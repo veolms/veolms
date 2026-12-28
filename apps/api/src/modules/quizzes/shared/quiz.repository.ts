@@ -2119,7 +2119,7 @@ export async function countLessonQuizzes(
  * Each assignment's outcomes from each student's latest attempt: who tried,
  * who passed and who did not. An attempt still open, or waiting for its
  * score, is neither; one closed without a score (out of time) did not pass,
- * as the panel and the student's report have it.
+ * whatever the pass mark, as the panel and the student's report have it.
  */
 export async function countLatestOutcomes(
   database: DatabaseExecutor,
@@ -2135,12 +2135,13 @@ export async function countLatestOutcomes(
           "assignment_id",
           "status",
           "score_percentage",
-          // What passing is judged on: none while open or being checked.
+          // What passing is judged on: none while open or being checked; -1,
+          // below every pass mark, when closed without a score.
           sql<string | null>`case
             when status = 'in_progress'
               or (status = 'submitted' and grading_next_at is not null)
             then null
-            else coalesce(score_percentage, 0)
+            else coalesce(score_percentage, -1)
           end`.as("outcome"),
         ])
         .where("assignment_id", "in", [...assignmentIds])

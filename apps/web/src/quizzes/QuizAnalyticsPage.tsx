@@ -2,7 +2,11 @@ import {
   EDITOR_RETURN_INDEX_KEY,
   EDITOR_RETURN_STATE_KEY,
 } from "../courses/editorReturn";
-import { getHistoryIndex, onItemStep } from "../navigation/useBackDismiss";
+import {
+  beneathBackEntry,
+  getHistoryIndex,
+  onItemStep,
+} from "../navigation/useBackDismiss";
 import { useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/ArrowRight";
@@ -68,19 +72,24 @@ export function QuizAnalyticsPage({
         onNavigatePage={onNavigatePage}
         // Replaced, so that Back from the editor leaves the closed form out.
         onWriteQuiz={(courseId, lessonId, quizTitle) =>
-          void navigate(getLessonEditPath(courseId, lessonId, "quiz"), {
-            replace: true,
-            state: {
-              // No title when an earlier quiz of the lesson is reopened.
-              ...(quizTitle ? { quizTitle } : {}),
-              // The editor's Back returns to the list as it was filtered:
-              // it lies right behind a form that was opened from it.
-              [EDITOR_RETURN_STATE_KEY]: `/quizzes${window.location.search}`,
-              [EDITOR_RETURN_INDEX_KEY]: onItemStep()
-                ? getHistoryIndex() - 1
-                : null,
-            },
-          })
+          // On a phone the form is a sheet with its own step for Back, which
+          // goes first: the replace then takes the form's own entry.
+          beneathBackEntry(
+            () =>
+              void navigate(getLessonEditPath(courseId, lessonId, "quiz"), {
+                replace: true,
+                state: {
+                  // No title when an earlier quiz of the lesson is reopened.
+                  ...(quizTitle ? { quizTitle } : {}),
+                  // The editor's Back returns to the list as it was
+                  // filtered: it lies right behind a form opened from it.
+                  [EDITOR_RETURN_STATE_KEY]: `/quizzes${window.location.search}`,
+                  [EDITOR_RETURN_INDEX_KEY]: onItemStep()
+                    ? getHistoryIndex() - 1
+                    : null,
+                },
+              }),
+          )
         }
       />
     );

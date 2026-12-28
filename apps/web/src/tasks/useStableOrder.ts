@@ -12,7 +12,8 @@ export function useStableOrder<Item extends { id: string }>(
   key: string,
   awaiting: boolean,
 ): Item[] {
-  const kept = useRef<{ key: string; ids: string[] }>({ key, ids: [] });
+  // No key yet: the first render may hold cached rows, awaiting like any other.
+  const kept = useRef<{ key: string; ids: string[] }>({ key: "", ids: [] });
   if (kept.current.key !== key) {
     kept.current = { key: awaiting ? "" : key, ids: [] };
     if (awaiting) return [...items];

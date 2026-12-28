@@ -237,7 +237,10 @@ test("going back to an order takes the server's places, not the ones it had befo
     title: `First ${label}`,
     priority: "low",
   });
-  await createTask(page, { title: `Second ${label}`, priority: "medium" });
+  const second = await createTask(page, {
+    title: `Second ${label}`,
+    priority: "medium",
+  });
   await page.goto(`/tasks?q=${label}`);
   const titles = page.getByRole("button", { name: new RegExp(label, "u") });
   await choose(page, sort, "Highest priority");
@@ -251,6 +254,21 @@ test("going back to an order takes the server's places, not the ones it had befo
   expect(changed.ok(), await changed.text()).toBe(true);
   await choose(page, sort, "Highest priority");
   await expect(titles.first()).toHaveAccessibleName(`First ${label}`);
+
+  // Changed while the page itself is left: coming back shows the new places.
+  await menu(page, "Quizzes").click();
+  await expect(page).toHaveURL(/\/quizzes/u);
+  for (const [id, priority] of [
+    [first, "low"],
+    [second, "urgent"],
+  ] as const) {
+    const response = await page.request.patch(`${API}/tasks/${id}`, {
+      data: { priority },
+    });
+    expect(response.ok(), await response.text()).toBe(true);
+  }
+  await menu(page, "Tasks").click();
+  await expect(titles.first()).toHaveAccessibleName(`Second ${label}`);
 });
 
 test("Back and, at once, another task: the next Back still stays in the app", async ({

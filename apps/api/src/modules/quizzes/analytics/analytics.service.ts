@@ -118,8 +118,10 @@ export function createAnalyticsService(options: QuizServiceOptions) {
             ? "being_checked"
             : latest &&
                 ["graded", "submitted", "expired"].includes(latest.status)
-              ? Number(latest.scorePercentage ?? 0) >=
-                Number(assignment.pass_percentage)
+              ? // No score did not pass, even with a pass mark of 0.
+                latest.scorePercentage !== null &&
+                Number(latest.scorePercentage) >=
+                  Number(assignment.pass_percentage)
                 ? "passed"
                 : "failed"
               : "not_attempted";

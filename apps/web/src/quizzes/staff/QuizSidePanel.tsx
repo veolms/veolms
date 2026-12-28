@@ -100,13 +100,19 @@ export function QuizSidePanel(props: QuizSidePanelProps) {
       : seesResults && (place.tab === "analytics" || place.tab === "students")
         ? place.tab
         : "details";
-  // Results open on a lesson whose results the caller may read.
+  // Analytics and Students take a lesson whose results the caller may read,
+  // also when Details has another one chosen. Details keeps them all.
+  const results = section === "analytics" || section === "students";
+  const chosen = quiz?.lessons.find(
+    (item) => item.assignmentId === place.lesson,
+  );
   const lesson =
-    quiz?.lessons.find((item) => item.assignmentId === place.lesson) ??
-    (section === "analytics" || section === "students"
+    (results && !chosen?.resultsVisible
       ? quiz?.lessons.find((item) => item.resultsVisible)
-      : undefined) ??
+      : chosen) ??
+    chosen ??
     quiz?.lessons[0];
+  const readable = quiz?.lessons.filter((item) => item.resultsVisible) ?? [];
 
   const analytics = useQuizAnalytics(
     seesResults ? (lesson?.assignmentId ?? null) : null,
@@ -320,9 +326,9 @@ export function QuizSidePanel(props: QuizSidePanelProps) {
                 role={seesResults ? "tabpanel" : undefined}
                 className="grid min-h-[calc(100%-3rem)] min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-5"
               >
-                {section !== "details" && quiz.lessons.length > 1 && lesson ? (
+                {section !== "details" && readable.length > 1 && lesson ? (
                   <LessonPicker
-                    quiz={quiz}
+                    quiz={{ ...quiz, lessons: readable }}
                     courses={courses}
                     assignmentId={lesson.assignmentId}
                     onPick={(assignmentId) => onPlace({ lesson: assignmentId })}

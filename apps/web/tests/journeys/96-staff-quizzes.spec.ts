@@ -282,3 +282,86 @@ test("a quiz is deleted and brought back also when its course links cannot be re
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect.poll(links).toEqual([1]);
 });
+
+test("on a phone, Back from the editor of a new quiz does not open the form again", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse();
+  await academy.signInAsAdmin();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/quizzes");
+  await page
+    .getByRole("button", { name: "Create quiz" })
+    .click({ timeout: 90_000 });
+  await page.locator("#new-quiz-course").click();
+  await page.getByRole("menu").getByText(course.title).click();
+  await page.locator("#new-quiz-lesson").click();
+  await page.getByRole("menu").getByRole("menuitem").first().click();
+  await page.getByRole("textbox", { name: "Title" }).fill("Phone quiz");
+  await page
+    .locator("form")
+    .getByRole("button", { name: "Write the questions" })
+    .click();
+  await expect(page.getByRole("textbox", { name: "Quiz title" })).toBeVisible({
+    timeout: 90_000,
+  });
+  await page.goBack();
+  await expect(page).toHaveURL(/\/quizzes$/u);
+  await expect(page.locator("#new-quiz-course")).toHaveCount(0);
+});
+
+test("Analytics takes a lesson whose results can be read, whatever Details chose", async ({
+  page,
+  academy,
+}) => {
+  const label = `read${Date.now().toString(36)}`;
+  const course = await academy.createCourse({ title: `Course ${label}` });
+  const other = await academy.createCourse({ title: `Other ${label}` });
+  const quiz = await academy.createQuiz(course, 1, {
+    title: `Twice ${label}`,
+    questions: oneQuestion,
+  });
+  await academy.signInAsAdmin();
+  const saved = (await (
+    await page.request.get(`${API}/quizzes/${quiz.quizId}`)
+  ).json()) as {
+    data: { versions: { id: string; publishedAt: string | null }[] };
+  };
+  const attached = await page.request.post(
+    `${API}/courses/${other.id}/lessons/${other.lessons[0]!.id}/quiz-assignment`,
+    {
+      data: {
+        quizVersionId: saved.data.versions.find((v) => v.publishedAt)!.id,
+      },
+    },
+  );
+  expect(attached.ok(), await attached.text()).toBe(true);
+  // As for someone who may read the results of one of the two only.
+  await page.route("**/quizzes/overview*", async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as {
+      data: {
+        quizzes: {
+          lessons: { assignmentId: string; resultsVisible: boolean }[];
+        }[];
+      };
+    };
+    for (const row of body.data.quizzes)
+      for (const lesson of row.lessons)
+        if (lesson.assignmentId === quiz.assignmentId)
+          lesson.resultsVisible = false;
+    await route.fulfill({ response, json: body });
+  });
+  await page.route(
+    `**/quiz-assignments/${quiz.assignmentId}/analytics`,
+    (route) => route.fulfill({ status: 403, json: { success: false } }),
+  );
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto(
+    `/quizzes/${quiz.quizId}?tab=analytics&lesson=${quiz.assignmentId}`,
+  );
+  await expect(page.getByText("Nobody has taken it yet.")).toBeVisible({
+    timeout: 90_000,
+  });
+});

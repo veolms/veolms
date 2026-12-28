@@ -377,6 +377,23 @@ await test("a lesson says whether it is out and whose results are readable, and 
   );
   assert.equal(seen.on(foreign.id).lessonTitle, "Lesson");
   assert.equal((await list(author, "?search=hidden+draft")).total, 0);
+  // Archived is kept from them the same way.
+  await flow.database
+    .updateTable("courses")
+    .set({ status: "archived" })
+    .where("id", "=", foreign.id)
+    .execute();
+  clearAllCaches();
+  const archived = await read(author);
+  assert.deepEqual(
+    [
+      archived.card(foreign.id).title,
+      archived.card(foreign.id).thumbnailUrl,
+      archived.on(foreign.id).lessonTitle,
+    ],
+    ["An archived course", null, "Lesson"],
+  );
+  assert.equal((await list(author, "?search=hidden+draft")).total, 0);
   // Who may see the course sees its name.
   assert.equal(
     (await read(admin)).card(foreign.id).title,
@@ -418,7 +435,8 @@ await test("an attempt that ran out of time is failed everywhere, and an open on
   const late = await take(timed, on, true);
   await flow.database
     .updateTable("quiz_assignments")
-    .set({ max_attempts: 2 })
+    // With a pass mark of 0, "no score" must still not pass.
+    .set({ max_attempts: 2, pass_percentage: 0 })
     .where("id", "=", on)
     .execute();
   clearAllCaches();
@@ -454,6 +472,13 @@ await test("an attempt that ran out of time is failed everywhere, and an open on
   assert.deepEqual(
     [data.passed, data.failed, data.averageScore, data.scoredAttempts],
     [0, 1, 100, 1],
+  );
+  const report = await admin.get<{
+    quizzes: { assignmentId: string; status: string }[];
+  }>(`/v1/students/${lateId}/quiz-report`);
+  assert.equal(
+    report.body.data!.quizzes.find((q) => q.assignmentId === on)!.status,
+    "failed",
   );
   const whole = await admin.get<{
     passRate: number;

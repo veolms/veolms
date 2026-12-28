@@ -81,12 +81,13 @@ export function createOverviewService(options: QuizServiceOptions) {
         ),
       ),
     );
-    // A draft course keeps its names and picture from whoever may not see it.
+    // A draft or archived course keeps its names and picture from whoever
+    // does not manage it, as the Courses pages do.
     const hidden = new Set<string>();
     for (const [id, course] of courseById) {
       const record = records.get(id);
       if (
-        course.status === "draft" &&
+        course.status !== "published" &&
         !(
           record &&
           (await canManageCourse(database, actor, record, "quiz.read"))
@@ -94,8 +95,13 @@ export function createOverviewService(options: QuizServiceOptions) {
       )
         hidden.add(id);
     }
-    const courseTitle = (id: string) =>
-      hidden.has(id) ? "A draft course" : courseById.get(id)!.title;
+    const courseTitle = (id: string) => {
+      const course = courseById.get(id)!;
+      if (!hidden.has(id)) return course.title;
+      return course.status === "draft"
+        ? "A draft course"
+        : "An archived course";
+    };
     const lessonTitle = (item: (typeof live)[number]) =>
       hidden.has(item.course_id)
         ? "Lesson"
