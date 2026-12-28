@@ -86,14 +86,12 @@ export function createMediaRetentionService({
           deleteMode: "prefix",
         });
       }
-      // A picture's original goes with its folder.
-      if (!(isOwnFolder && asset.type === "image")) {
-        objects.push({
-          mediaId: asset.id,
-          storageKey: asset.storage_key,
-          deleteMode: "object",
-        });
-      }
+      // Also by its own key: it may be in another bucket than its folder.
+      objects.push({
+        mediaId: asset.id,
+        storageKey: asset.storage_key,
+        deleteMode: "object",
+      });
       if (asset.veo_media_video_id) {
         objects.push({
           mediaId: asset.id,

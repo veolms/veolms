@@ -173,7 +173,7 @@ export async function deleteMediaAssets(
     .execute();
 }
 
-/** Whether an asset other than these has its file in this folder. */
+/** Whether an asset other than these has its file, or a size of it, in this folder. */
 export async function hasOtherMediaUnder(
   database: DatabaseExecutor,
   folder: string,
@@ -182,8 +182,13 @@ export async function hasOtherMediaUnder(
   const row = await database
     .selectFrom("media_assets")
     .select("id")
-    .where("storage_key", "like", `${folder}%`)
     .where("id", "not in", excludedIds)
+    .where((eb) =>
+      eb.or([
+        eb("storage_key", "like", `${folder}%`),
+        eb(sql<string>`metadata::text`, "like", `%${folder}%`),
+      ]),
+    )
     .limit(1)
     .executeTakeFirst();
   return row !== undefined;
