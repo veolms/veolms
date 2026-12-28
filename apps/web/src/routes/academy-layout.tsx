@@ -1985,6 +1985,14 @@ export default function AcademyLayout() {
 
   const restoreLearningMiniPlayer = useCallback(() => {
     const activePlayer = persistentPlayerRef.current;
+    // Minimized on a challenge's day, which has a page of its own.
+    const challengeDay = activePlayer
+      ? undefined
+      : learningMiniPlayer?.lessonPath;
+    if (challengeDay?.startsWith("/challenge/")) {
+      navigateTo(challengeDay, { exact: true });
+      return;
+    }
     const lessonPath = resolveLearningMiniPlayerLessonPath({
       courseRouteKey:
         activePlayer?.courseRouteKey ?? learningMiniPlayer?.courseSlug,

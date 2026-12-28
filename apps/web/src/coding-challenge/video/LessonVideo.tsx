@@ -13,7 +13,10 @@ import {
 import { Link } from "react-router";
 
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
-import { showOriginalThumbnail } from "../../courses/courseMedia";
+import {
+  getCourseCoverArtUrl,
+  showOriginalThumbnail,
+} from "../../courses/courseMedia";
 import { createLessonVideo } from "../../learning/courseContent";
 import { adaptCourseOverviewToCurriculum } from "../../learning/courseCurriculumAdapter";
 import { getCoursePlayerPath } from "../../learning/coursePlayerNavigation";
@@ -24,6 +27,13 @@ import {
   syncDetachedWatchTime,
   type DetachedProgressTarget,
 } from "../../learning/detachedLearningProgress";
+import { preloadLessonPlayback } from "../../learning/earlyHlsPreload";
+import { warmOpenedLesson } from "../../learning/player/cdnWarm";
+import {
+  closeLearningMiniPlayerSession,
+  getLearningMiniPlayerSnapshot,
+} from "../../learning/player/learningMiniPlayerStore";
+import type { LearningMiniPlayerRequest } from "../../learning/player/learningMiniPlayerTypes";
 import { subscribeToClaimRequests } from "../../learning/playbackClaim";
 import { subscribeProgressIdle } from "../../learning/progressSyncSchedule";
 import { useLearningCourse } from "../../learning/useLearningCourse";
@@ -32,7 +42,6 @@ import {
   refreshVideoPlaybackToken,
   VideoPlaybackBootstrapError,
 } from "../../learning/videoPlaybackBootstrap";
-import { cn } from "../../lib/utils";
 import { useCourseAccess } from "../../services/courses";
 import { useAuthStore } from "../../store/auth.store";
 import { useLessonFacts } from "./useLessonFacts";
@@ -48,6 +57,14 @@ const LessonVideoPlayer = lazy(async () => {
 
 const noop = () => undefined;
 
+const numberOf = (
+  curriculum: ReturnType<typeof adaptCourseOverviewToCurriculum> | undefined,
+  lessonId: string,
+) =>
+  [...(curriculum?.lessonsByNumber ?? [])].find(
+    ([, lesson]) => lesson.id === lessonId,
+  )?.[0];
+
 export interface LessonVideoProps {
   courseSlug: string;
   lessonId: string;
@@ -55,18 +72,23 @@ export interface LessonVideoProps {
   /** A part of the video, in seconds; watching it keeps no progress. */
   clip?: { from: number; to: number } | null;
   autoPlay?: boolean;
-  className?: string;
-  /** The video ended, or the clip reached its end. */
-  onEnded?: () => void;
+  /** Opens the video before or after this one; left out at the ends. */
+  onPrevious?: () => void;
+  onNext?: () => void;
+  /** What the screen at the end of the video offers with `onNext`. */
+  upNext?: { lessonId: string; title: string };
+  /** Holds the chapters beside the video; null: over its right edge. */
+  chaptersPanelHost?: HTMLElement | null;
+  onMinimize?: (request: LearningMiniPlayerRequest) => void;
 }
 
 /** One lesson's video, outside the course page. */
 export function LessonVideo(props: LessonVideoProps) {
   const { courseSlug, lessonId, clip } = props;
-  // Another video starts over: its own play button, position and errors.
+  // The next video goes on in the same player, so full screen stays.
   return (
     <LessonVideoFrame
-      key={`${courseSlug}:${lessonId}:${clip?.from}:${clip?.to}`}
+      key={clip ? `${lessonId}:${clip.from}:${clip.to}` : courseSlug}
       {...props}
     />
   );
@@ -78,39 +100,57 @@ function LessonVideoFrame({
   title,
   clip,
   autoPlay = false,
-  className,
-  onEnded,
+  onPrevious,
+  onNext,
+  upNext,
+  chaptersPanelHost = null,
+  onMinimize,
 }: LessonVideoProps) {
-  const [started, setStarted] = useState(autoPlay);
+  // Another video waits for its own play button, unless the player's Next or
+  // Previous led to it.
+  const [asked, setAsked] = useState({ lessonId, play: autoPlay });
+  const [goesOn, setGoesOn] = useState(false);
+  if (asked.lessonId !== lessonId) {
+    setAsked({ lessonId, play: autoPlay || goesOn });
+    setGoesOn(false);
+  }
+  const started = asked.lessonId === lessonId && asked.play;
+  const goOn = (go?: () => void) =>
+    go &&
+    (() => {
+      setGoesOn(true);
+      go();
+    });
   const course = useLearningCourse(courseSlug);
   const curriculum = useMemo(
     () => course.data && adaptCourseOverviewToCurriculum(course.data),
     [course.data],
   );
   const lessonNumber = useMemo(
-    () =>
-      [...(curriculum?.lessonsByNumber ?? [])].find(
-        ([, lesson]) => lesson.id === lessonId,
-      )?.[0],
+    () => numberOf(curriculum, lessonId),
     [curriculum, lessonId],
   );
-  const facts = useLessonFacts(courseSlug).get(lessonId);
+  const allFacts = useLessonFacts(courseSlug);
+  const facts = allFacts.get(lessonId);
   const thumbnail = facts?.thumbnailUrl ?? undefined;
 
-  const [answer, setAnswer] = useState<{
+  const [given, setAnswer] = useState<{
+    lessonNumber: number;
     bootstrap?: VideoPlaybackBootstrap;
     status?: number;
   }>();
+  const answer = given?.lessonNumber === lessonNumber ? given : undefined;
   useEffect(() => {
     if (!started || lessonNumber === undefined) return undefined;
     let cancelled = false;
     getVideoPlaybackBootstrap({ courseSlug, lessonNumber }).then(
       (bootstrap) => {
-        if (!cancelled) setAnswer({ bootstrap });
+        if (!cancelled) setAnswer({ lessonNumber, bootstrap });
       },
       (error: unknown) => {
         if (cancelled) return;
         setAnswer({
+          lessonNumber,
           status:
             error instanceof VideoPlaybackBootstrapError ? error.status : 0,
         });
@@ -148,16 +188,23 @@ function LessonVideoFrame({
     [lessonNumber, target],
   );
 
+  // As on the lesson page: the start of what plays, and of what plays next,
+  // is asked for ahead.
+  const nextNumber = upNext && numberOf(curriculum, upNext.lessonId);
+  const bootstrap = answer?.bootstrap;
+  useEffect(() => {
+    if (bootstrap && !clip) void warmOpenedLesson(bootstrap);
+  }, [bootstrap, clip]);
+  const preloaded = useRef<number | undefined>(undefined);
+  const preloadNext = () => {
+    if (nextNumber === undefined || preloaded.current === nextNumber) return;
+    preloaded.current = nextNumber;
+    void preloadLessonPlayback(courseSlug, nextNumber, { unlock: true });
+  };
+
   // The clip is put at its start once, and stops at its end once.
   const clipStarted = useRef(false);
   const clipEnded = useRef(false);
-  const end = () => {
-    if (clip) {
-      if (clipEnded.current) return;
-      clipEnded.current = true;
-    }
-    onEnded?.();
-  };
   const startClip = (event: SyntheticEvent) => {
     if (!clip || clipStarted.current) return;
     clipStarted.current = true;
@@ -168,7 +215,7 @@ function LessonVideoFrame({
     if (!clip || !clipStarted.current || clipEnded.current) return;
     if (video.currentTime < clip.to) return;
     video.pause();
-    end();
+    clipEnded.current = true;
   };
 
   // Not in the course's lessons, once all of them are in.
@@ -187,11 +234,7 @@ function LessonVideoFrame({
 
   return (
     <div
-      className={cn(
-        "relative aspect-video w-full overflow-hidden bg-black",
-        clip ? "rounded-xl" : "rounded-[14px]",
-        className,
-      )}
+      className="relative aspect-video w-full overflow-hidden bg-black"
       onCanPlayCapture={startClip}
       onTimeUpdateCapture={stopClip}
     >
@@ -217,25 +260,33 @@ function LessonVideoFrame({
           type="button"
           className="group absolute inset-0 grid size-full cursor-pointer place-items-center border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-(--accent)"
           aria-label={`Play ${title}`}
-          onClick={() => setStarted(true)}
+          onClick={() => {
+            // One video at a time: this one takes the small player's place.
+            if (getLearningMiniPlayerSnapshot())
+              closeLearningMiniPlayerSession();
+            setAsked({ lessonId, play: true });
+          }}
         >
           <Thumbnail src={thumbnail} />
-          <span
-            className={cn(
-              "relative grid place-items-center rounded-full bg-[rgb(11_13_17/0.82)] text-white group-hover:bg-[#0b0d11]",
-              clip ? "size-15.5" : "size-17.5",
-            )}
-          >
+          <span className="relative grid size-17.5 place-items-center rounded-full bg-[rgb(11_13_17/0.82)] text-white group-hover:bg-[#0b0d11]">
             <Play size={30} weight="fill" className="ml-1" aria-hidden="true" />
           </span>
         </button>
-      ) : answer?.bootstrap && lessonNumber !== undefined ? (
+      ) : lessonNumber !== undefined && (bootstrap || given) ? (
         <Suspense fallback={<Loading title={title} />}>
           <LessonVideoPlayer
             media={media}
             lessonTitle={title}
             lessonId={lessonId}
+            description={
+              clip
+                ? null
+                : curriculum?.lessonsByNumber.get(lessonNumber)?.description
+            }
+            courseTitle={course.data?.course.title}
+            coverArtUrl={getCourseCoverArtUrl(course.data?.course)}
             lessonIndex={lessonNumber}
+            totalLessons={curriculum?.lessonsByNumber.size}
             // The course page's key, so both resume at the same place; a
             // clip has its own and leaves that place alone.
             resumePersistenceKey={
@@ -243,16 +294,48 @@ function LessonVideoFrame({
                 ? `clip-${lessonId}`
                 : `${encodeURIComponent(courseSlug)}-lesson-${lessonNumber}`
             }
-            playbackBootstrap={answer.bootstrap}
+            playbackBootstrap={bootstrap}
+            playbackBootstrapPending={!bootstrap}
+            protectedPlayback
             refreshPlaybackToken={refreshPlaybackToken}
             watchTimeCourseKey={target?.courseKey}
             onProgressChange={recordProgress}
-            onLessonEnded={end}
             autoPlayOnMediaChange
             showAutoplayControl={false}
-            showCompletionOverlay={false}
-            showLessonNavigation={false}
-            circularSettingsControl
+            // The day's questions come after its video, so nothing starts by
+            // itself.
+            autoplayEnabled={false}
+            showCompletionOverlay={!clip}
+            courseComplete={false}
+            showLessonNavigation={!clip}
+            canGoNext={Boolean(onNext)}
+            canGoPrevious={Boolean(onPrevious)}
+            onGoNext={goOn(onNext)}
+            onGoPrevious={goOn(onPrevious)}
+            nextLessonInfo={
+              upNext && nextNumber !== undefined
+                ? {
+                    id: nextNumber,
+                    title: upNext.title,
+                    thumbnailSrc:
+                      allFacts.get(upNext.lessonId)?.thumbnailUrl ?? undefined,
+                    lectureNumber: nextNumber,
+                    totalLessons: curriculum?.lessonsByNumber.size,
+                  }
+                : undefined
+            }
+            chaptersPanelHost={chaptersPanelHost}
+            onNearLessonEnd={preloadNext}
+            onMinimize={
+              onMinimize &&
+              ((request) =>
+                onMinimize({
+                  ...request,
+                  courseSlug,
+                  selectedLesson: lessonNumber,
+                }))
+            }
+            onMiniPlayerRestoreReady={closeLearningMiniPlayerSession}
             theaterMode={false}
             onTheaterToggle={noop}
           />

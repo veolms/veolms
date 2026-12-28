@@ -1,4 +1,5 @@
 import type { Icon } from "@phosphor-icons/react";
+import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
 import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import { SkipBackIcon as SkipBack } from "@phosphor-icons/react/SkipBack";
@@ -54,54 +55,80 @@ export function Watch({
     if (!area.current?.contains(document.activeElement))
       area.current?.focus({ preventScroll: true });
   }, [pathname]);
+  const bar = (
+    <div className="grid min-h-11 grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center">
+      <button
+        type="button"
+        aria-label="Back to the challenge home"
+        onClick={onClose}
+        className={cn(
+          "grid size-11 cursor-pointer place-items-center rounded-lg border-0 bg-transparent text-(--text) hover:bg-[color-mix(in_srgb,var(--text)_8%,transparent)]",
+          FOCUS,
+        )}
+      >
+        {/* The player has an arrow down of its own, which makes it small. */}
+        {video ? (
+          <ArrowLeft size={20} weight="bold" aria-hidden="true" />
+        ) : (
+          <CaretDown size={20} weight="bold" aria-hidden="true" />
+        )}
+      </button>
+      <p className="text-center text-sm font-semibold text-(--text-secondary)">
+        {top}
+      </p>
+    </div>
+  );
+  const foot = (
+    <div className="flex min-h-11 items-center justify-between gap-3">
+      {previous === undefined && next === undefined ? (
+        <span />
+      ) : (
+        <nav
+          aria-label="Previous and next"
+          className="flex overflow-hidden rounded-full bg-(--button-helper)"
+        >
+          <Step to={previous} label="Previous" icon={SkipBack} />
+          <Step to={next} label="Next" icon={SkipForward} />
+        </nav>
+      )}
+      <ProblemsButton onOpen={onList} />
+    </div>
+  );
+  // The player stands outside the stage: it keeps the page's own colours, as
+  // on the lesson page.
+  if (video)
+    return (
+      <section
+        ref={area}
+        tabIndex={-1}
+        aria-label={top}
+        className="outline-none"
+      >
+        <div className="challenge-stage px-5.5 py-1.5 @max-[37.5rem]:px-3">
+          {bar}
+        </div>
+        <div className="bg-black">
+          {/* 16:9 over the whole width, and never higher than the window. */}
+          <div className="mx-auto max-w-[calc((100dvh-var(--app-inset-top)-var(--app-inset-bottom))*16/9)]">
+            {children}
+          </div>
+        </div>
+        <div className="challenge-stage border-b border-[color-mix(in_srgb,var(--text)_12%,transparent)] px-5.5 py-2.5 @max-[37.5rem]:px-3">
+          {foot}
+        </div>
+      </section>
+    );
   return (
     <StageArea
       ref={area}
       label={top}
-      className={cn(
-        "grid min-h-110 grid-rows-[auto_minmax(0,1fr)_auto] gap-3 @max-[37.5rem]:min-h-100",
-        video && "min-h-0!",
-      )}
+      className="grid min-h-110 grid-rows-[auto_minmax(0,1fr)_auto] gap-3 @max-[37.5rem]:min-h-100"
     >
-      <div className="grid min-h-11 grid-cols-[2.75rem_minmax(0,1fr)_2.75rem] items-center">
-        <button
-          type="button"
-          aria-label="Back to the challenge home"
-          onClick={onClose}
-          className={cn(
-            "grid size-11 cursor-pointer place-items-center rounded-lg border-0 bg-transparent text-(--text) hover:bg-[color-mix(in_srgb,var(--text)_8%,transparent)]",
-            FOCUS,
-          )}
-        >
-          <CaretDown size={20} weight="bold" aria-hidden="true" />
-        </button>
-        <p className="text-center text-sm font-semibold text-(--text-secondary)">
-          {top}
-        </p>
-      </div>
-      <div
-        className={
-          video
-            ? "mx-auto my-1.5 w-full max-w-120 rounded-[14px] shadow-[0_12px_30px_rgb(0_0_0/0.45)]"
-            : "mx-auto grid max-w-160 content-center justify-items-center gap-2.5 text-center"
-        }
-      >
+      {bar}
+      <div className="mx-auto grid max-w-160 content-center justify-items-center gap-2.5 text-center">
         {children}
       </div>
-      <div className="flex min-h-11 items-center justify-between gap-3">
-        {previous === undefined && next === undefined ? (
-          <span />
-        ) : (
-          <nav
-            aria-label="Previous and next"
-            className="flex overflow-hidden rounded-full bg-(--button-helper)"
-          >
-            <Step to={previous} label="Previous" icon={SkipBack} />
-            <Step to={next} label="Next" icon={SkipForward} />
-          </nav>
-        )}
-        <ProblemsButton onOpen={onList} />
-      </div>
+      {foot}
     </StageArea>
   );
 }

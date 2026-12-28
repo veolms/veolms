@@ -1,4 +1,4 @@
-import { useRef, type ReactNode } from "react";
+import { useRef, type ReactNode, type Ref } from "react";
 import {
   SplitFrameGutter,
   SplitFramePane,
@@ -18,16 +18,19 @@ import { useSidePanelVariant } from "../../components/useSidePanelVariant";
 export function ListFrame({
   sheetOpen,
   onSheetClose,
+  overRef,
   children,
 }: {
   sheetOpen: boolean;
   onSheetClose: () => void;
+  /** An empty layer over the pane, for the video's chapters. */
+  overRef: Ref<HTMLDivElement>;
   /** In a sheet, `close` runs what follows once it has gone. */
   children: (sheet: { close: DrawerDismissThen } | null) => ReactNode;
 }) {
   const beside = useSidePanelVariant() === "desktop";
   return beside ? (
-    <ListPane>{children(null)}</ListPane>
+    <ListPane overRef={overRef}>{children(null)}</ListPane>
   ) : (
     <ListSheet open={sheetOpen} onClose={onSheetClose}>
       {children}
@@ -35,7 +38,13 @@ export function ListFrame({
   );
 }
 
-function ListPane({ children }: { children: ReactNode }) {
+function ListPane({
+  overRef,
+  children,
+}: {
+  overRef: Ref<HTMLDivElement>;
+  children: ReactNode;
+}) {
   const { paneRef, contentRef, paneWidth, collapsed, gutterProps } =
     useSplitFrameWidth({
       storageKey: "veolms:challenge-list-width",
@@ -65,6 +74,12 @@ function ListPane({ children }: { children: ReactNode }) {
         >
           {collapsed ? null : children}
         </div>
+        {collapsed ? null : (
+          <div
+            ref={overRef}
+            className="pointer-events-none absolute inset-0 z-20 overflow-hidden rounded-[inherit]"
+          />
+        )}
       </div>
     </SplitFramePane>
   );

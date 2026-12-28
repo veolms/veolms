@@ -1,8 +1,12 @@
 import type { ChallengeBasicsResponse } from "@veolms/contracts";
-import { useLocation } from "react-router";
+import { useLocation, useNavigate } from "react-router";
+import {
+  getLearningMiniPlayerSnapshot,
+  openLearningMiniPlayerSession,
+} from "../../learning/player/learningMiniPlayerStore";
 import { LessonVideo } from "../video/LessonVideo";
 import type { LessonFacts } from "../video/useLessonFacts";
-import { plural, problemLink } from "../shared/challenge";
+import { challengePath, plural, problemLink } from "../shared/challenge";
 import { clock, lessonDay, minutes, type BasicsLesson } from "./challengeModel";
 import { ItemList, ItemRow } from "./ItemRow";
 import { BELOW } from "./ProblemView";
@@ -16,6 +20,7 @@ export function LessonView({
   lessons,
   isNow,
   facts,
+  chapters,
   previous,
   next,
   onClose,
@@ -29,12 +34,19 @@ export function LessonView({
   /** The learner's day: its first unsolved question is up next. */
   isNow: boolean;
   facts: ReadonlyMap<string, LessonFacts>;
+  chapters: HTMLElement | null;
   previous: string | null;
   next: string | null;
   onClose: () => void;
   onList: () => void;
 }) {
   const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const go = (to: string | null) =>
+    to
+      ? () => void navigate(to, { replace: true, state: { fromClimb: true } })
+      : undefined;
+  const after = lessons[lessons.indexOf(lesson) + 1];
   const day = lessonDay(lesson, lessons);
   const { questions } = lesson;
   const upNext = isNow ? questions.find((one) => !one.passed) : undefined;
@@ -93,6 +105,25 @@ export function LessonView({
             courseSlug={courseSlug}
             lessonId={lesson.lessonId}
             title={`${day}. ${lesson.title}`}
+            // Back from the small player: it goes on where it was.
+            autoPlay={getLearningMiniPlayerSnapshot()?.lessonPath === pathname}
+            chaptersPanelHost={chapters}
+            onPrevious={go(previous)}
+            onNext={go(next)}
+            upNext={
+              after && {
+                lessonId: after.lessonId,
+                title: `${lessonDay(after, lessons)}. ${after.title}`,
+              }
+            }
+            onMinimize={(request) => {
+              openLearningMiniPlayerSession({
+                ...request,
+                lessonPath: pathname,
+                returnPath: challengePath(slug),
+              });
+              onClose();
+            }}
           />
         ) : null}
       </Watch>

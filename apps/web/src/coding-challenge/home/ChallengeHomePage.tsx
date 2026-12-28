@@ -64,7 +64,15 @@ export function ChallengeHomePage() {
   const hasBasics = Boolean(me.data?.prerequisite);
   const basics = useChallengeBasics(slug, { enabled: hasBasics });
   useDocumentTitle(me.data ? `${me.data.title} · ${productName}` : undefined);
-  const ready = me.data && (!hasBasics || basics.data);
+  // The home offers it above other cards: shown with them, it pushes nothing
+  // down. An answer that does not come holds nothing up.
+  const quickCheck = useQuickCheck(slug, {
+    enabled: Boolean(me.data?.prerequisite && !me.data.prerequisite.met),
+  });
+  const ready =
+    me.data &&
+    (!hasBasics || basics.data) &&
+    !(quickCheck.isLoading && quickCheck.failureCount === 0);
 
   return (
     <main
@@ -110,6 +118,7 @@ function Home({
   const [chosen, setChosen] = useState<number | null>(null);
   const shown = chosen ?? stageOfRow(model, openRow) ?? model.current;
   const [sheet, setSheet] = useState(false);
+  const [chapters, setChapters] = useState<HTMLDivElement | null>(null);
   const [reveal, setReveal] = useState<Reveal | null>(null);
   const shownView = useRef(location.pathname);
 
@@ -174,6 +183,7 @@ function Home({
       facts={facts}
       view={view}
       itemId={itemId}
+      chapters={chapters}
       onClose={close}
       onList={() => setSheet(true)}
       onEnter={() => {
@@ -197,7 +207,11 @@ function Home({
   return (
     <>
       {middle}
-      <ListFrame sheetOpen={sheet} onSheetClose={() => setSheet(false)}>
+      <ListFrame
+        sheetOpen={sheet}
+        onSheetClose={() => setSheet(false)}
+        overRef={setChapters}
+      >
         {(sheetFrame) => (
           <ProblemList
             model={model}
@@ -263,6 +277,7 @@ function OpenView({
   facts,
   view,
   itemId,
+  chapters,
   onClose,
   onList,
   onEnter,
@@ -273,6 +288,8 @@ function OpenView({
   facts: ReadonlyMap<string, LessonFacts>;
   view: string;
   itemId: string | null;
+  /** Where a video's chapters open: over the list beside it. */
+  chapters: HTMLElement | null;
   onClose: () => void;
   onList: () => void;
   onEnter: () => void;
@@ -319,6 +336,7 @@ function OpenView({
             nextLesson(lessons) === lesson
           }
           facts={facts}
+          chapters={chapters}
           {...around(
             "video",
             lessons.map((one) => one.lessonId),
