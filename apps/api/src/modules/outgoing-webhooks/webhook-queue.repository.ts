@@ -201,8 +201,8 @@ export async function giveBack(
 /**
  * Saves what came of a try to `sentTo`, the webhook as it was claimed. An
  * answer from an address changed since says nothing about the new one: the
- * message goes there at once and the webhook's health stays. False, changing nothing, when the claim ran out
- * and the message is another's by now.
+ * message goes there at once and the webhook's health stays. False, changing
+ * nothing, when the claim ran out and the message is another's by now.
  */
 export async function saveAnswer(
   database: Kysely<Database>,
