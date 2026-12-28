@@ -784,6 +784,7 @@ export function createModerationService({
 
         if (input.action === "hide") {
           await repliesRepo.setStatus(trx, replyId, "hidden");
+          await threadsRepo.recountReplies(trx, reply.threadId);
           // A hidden reply is no longer the accepted answer. Left accepted,
           // the question stayed "answered" by something nobody could read,
           // and its author could not accept another in its place.
@@ -793,6 +794,7 @@ export function createModerationService({
           }
         } else if (input.action === "unhide") {
           await repliesRepo.setStatus(trx, replyId, "active");
+          await threadsRepo.recountReplies(trx, reply.threadId);
         } else if (input.action === "delete") {
           const deleted = await repliesRepo.deleteReply(trx, replyId);
           if (deleted) {
@@ -802,7 +804,7 @@ export function createModerationService({
             // again.
             await discussionRepo.deleteMentionsBySource(trx, "reply", replyId);
             await repliesRepo.markAttachmentsDeleted(trx, replyId);
-            await threadsRepo.incrementRepliesCount(trx, reply.threadId, -1);
+            await threadsRepo.recountReplies(trx, reply.threadId);
             if (reply.isAccepted || thread?.acceptedAnswerId === replyId) {
               await repliesRepo.setAcceptedStatus(trx, replyId, false);
               await threadsRepo.setAcceptedAnswer(trx, reply.threadId, null);
