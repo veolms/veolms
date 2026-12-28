@@ -682,7 +682,12 @@ const markdownComponents = (quiet: boolean): Components => ({
       );
     }
     return (
-      <HighlightedCodeBlock code={code} language={language} quiet={quiet} />
+      <HighlightedCodeBlock
+        code={code}
+        language={language}
+        quiet={quiet}
+        copyBeside={quiet}
+      />
     );
   },
   h1: ({ children }) => (
