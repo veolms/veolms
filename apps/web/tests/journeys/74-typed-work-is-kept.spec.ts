@@ -268,7 +268,7 @@ test("unsaved text of a legal page is asked about first", async ({
   await expect(heading).not.toHaveValue("A heading nobody saved");
 });
 
-test("a legal page's built-in text follows the academy's name until it is typed on", async ({
+test("a legal page's default text follows the academy's name until it is typed on", async ({
   page,
   academy,
 }) => {
@@ -296,7 +296,7 @@ test("a legal page's built-in text follows the academy's name until it is typed 
   const heading = page.getByRole("textbox", { name: /^Heading/u });
 
   await page.goto("/platform/legal");
-  await expect(title).toHaveValue(/ · /u, { timeout: 60_000 });
+  await expect(title).toHaveValue(/ \| /u, { timeout: 60_000 });
   release();
   await expect(description).toHaveValue(new RegExp(newName, "u"));
   // Too long for a title the page could be saved with: left out.
@@ -343,9 +343,7 @@ test("a legal page opened by a link shows its own text, and says so when it cann
   await expect(page.getByText("The saved privacy")).toBeVisible();
   await expect(page).toHaveTitle("Our privacy");
   await open("About Us");
-  await expect(
-    page.getByText(/has not published this page yet/u),
-  ).toBeVisible();
+  await expect(page.getByText(/is an online academy/u)).toBeVisible();
 
   await page.route(/\/legal-pages\/contact$/u, (route) => route.abort());
   await open("Contact Us");
@@ -356,6 +354,48 @@ test("a legal page opened by a link shows its own text, and says so when it cann
 
   for (const slug of slugs)
     await page.request.delete(address(slug), { headers: { origin: WEB_URL } });
+});
+
+test("legal pages without a saved text show a default one with the academy's name as it is", async ({
+  page,
+}) => {
+  const name = "A*B [x](y) <b> www.a.com";
+  await page.route(/\/platform\/public-settings(?:\?|$)/u, async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as {
+      data: PublicPlatformSettingsResponse;
+    };
+    body.data.academy = { name, logoUrl: null, supportEmail: null };
+    await route.fulfill({ response, json: body });
+  });
+  const main = page.getByRole("main");
+  await page.goto("/about");
+  for (const { link, section } of [
+    { link: "Terms of Service", section: "Your account" },
+    { link: "Privacy Policy", section: "Information we collect" },
+    { link: "Refund & Cancellation Policy", section: "Refunds" },
+    { link: "Community Guidelines", section: "Be respectful" },
+    { link: "Contact Us", section: "Write to us" },
+    { link: "Delete Your Account", section: "How to ask" },
+    { link: "About Us", section: "Your account" },
+  ]) {
+    await page.getByRole("link", { name: link }).first().click();
+    await expect(
+      main.getByRole("heading", { level: 2, name: section }),
+    ).toBeVisible({ timeout: 60_000 });
+    await expect
+      .poll(async () => (await main.innerText()).replaceAll("\u2060", ""))
+      .toContain(name);
+    await expect(main.locator('a[href="y"], a[href*="a.com"], b')).toHaveCount(
+      0,
+    );
+    await expect(
+      main.getByRole("link", { name: "Help and feedback" }).first(),
+    ).toHaveAttribute("href", "/support");
+  }
+  // "On this page" leads to the section.
+  await page.getByRole("link", { name: "What you can do here" }).click();
+  await expect(page).toHaveURL(/\/about#what-we-offer$/u);
 });
 
 test("legal page text typed while a save runs is kept, and a reset replaces it", async ({
@@ -393,11 +433,11 @@ test("legal page text typed while a save runs is kept, and a reset replaces it",
   await expect(page.getByRole("button", { name: "Discard" })).toHaveCount(0);
 
   await title.fill("Not saved");
-  await page.getByRole("button", { name: "Use the built-in text" }).click();
+  await page.getByRole("button", { name: "Use the default text" }).click();
   await page
-    .getByRole("button", { name: "Confirm: use the built-in text" })
+    .getByRole("button", { name: "Confirm: use the default text" })
     .click();
-  await expect(page.getByText(/Showing the built-in text/u)).toBeVisible();
+  await expect(page.getByText(/shows a general default text/u)).toBeVisible();
   await expect(title).toHaveValue(builtIn.title);
   await expect(heading).toHaveValue(builtIn.heading);
 });
@@ -452,11 +492,11 @@ test("a legal page another admin saved meanwhile is asked about before it is rep
   await expect.poll(savedTitle).toBe("My second title");
   await expect(question).toHaveCount(0);
 
-  await page.getByRole("button", { name: "Use the built-in text" }).click();
+  await page.getByRole("button", { name: "Use the default text" }).click();
   await page
-    .getByRole("button", { name: "Confirm: use the built-in text" })
+    .getByRole("button", { name: "Confirm: use the default text" })
     .click();
-  await expect(page.getByText(/Showing the built-in text/u)).toBeVisible();
+  await expect(page.getByText(/shows a general default text/u)).toBeVisible();
 });
 
 test("Discard after another admin's save starts from their text, and waits while a save looks it up", async ({
@@ -514,9 +554,9 @@ test("Discard after another admin's save starts from their text, and waits while
   await expect(page.getByText("Replace their version?")).toHaveCount(0);
   await expect(title).toHaveValue("Built on theirs");
 
-  await page.getByRole("button", { name: "Use the built-in text" }).click();
+  await page.getByRole("button", { name: "Use the default text" }).click();
   await page
-    .getByRole("button", { name: "Confirm: use the built-in text" })
+    .getByRole("button", { name: "Confirm: use the default text" })
     .click();
-  await expect(page.getByText(/Showing the built-in text/u)).toBeVisible();
+  await expect(page.getByText(/shows a general default text/u)).toBeVisible();
 });

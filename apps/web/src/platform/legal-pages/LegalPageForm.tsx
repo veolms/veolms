@@ -122,7 +122,7 @@ function LegalPageDraftForm({
   const save = useSaveLegalPage();
 
   // A save moves the starting point: what was typed while it ran stays, as
-  // unsaved text on top of it. A reset replaces everything. The built-in text
+  // unsaved text on top of it. A reset replaces everything. The default text
   // follows the academy's name until something is typed.
   const [draftStart, setDraftStart] = useState(start);
   const [wasSaved, setWasSaved] = useState(saved !== null);
@@ -235,7 +235,7 @@ function LegalPageDraftForm({
         onSuccess: () => {
           setConfirmReset(false);
           setNotice?.(
-            `${name} uses its built-in text again once the rebuild below finishes.`,
+            `${name} uses the default text again once the rebuild below finishes.`,
           );
         },
       },
@@ -265,16 +265,18 @@ function LegalPageDraftForm({
       className="grid gap-4"
       noValidate
     >
-      <p className="text-sm text-(--muted)">
-        {saved ? (
-          <>
-            Showing the text saved here, changed{" "}
-            <TimeAgo value={saved.updatedAt} />.
-          </>
-        ) : (
-          "Showing the built-in text. Saving here replaces it."
-        )}
-      </p>
+      {saved ? (
+        <p className="text-sm text-(--muted)">
+          Showing the text saved here, changed{" "}
+          <TimeAgo value={saved.updatedAt} />.
+        </p>
+      ) : (
+        <p className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-sm text-(--text)">
+          <strong>This page shows a general default text.</strong> It is not
+          legal advice. Check every statement, change what does not fit your
+          academy, and save your own version.
+        </p>
+      )}
 
       <SettingsSection
         id={`platform-legal-${slug}-search-heading`}
@@ -428,8 +430,8 @@ function LegalPageDraftForm({
           >
             <ArrowCounterClockwise size={16} weight="bold" />
             {confirmReset
-              ? "Confirm: use the built-in text"
-              : "Use the built-in text"}
+              ? "Confirm: use the default text"
+              : "Use the default text"}
           </Button>
         ) : null}
         {confirmReset ? (

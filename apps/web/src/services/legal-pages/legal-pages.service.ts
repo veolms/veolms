@@ -25,7 +25,7 @@ export const legalPagesService = {
       content,
     );
   },
-  /** Removes the saved text, so the page shows its built-in text again. */
+  /** Removes the saved text, so the page shows its default text again. */
   resetPage(slug: LegalPageSlug): Promise<LegalPageChangeResponse> {
     return api.delete<LegalPageChangeResponse>(`/platform/legal-pages/${slug}`);
   },

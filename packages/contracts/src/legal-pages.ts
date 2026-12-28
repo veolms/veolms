@@ -3,9 +3,9 @@ import { staticSiteRebuildStatusSchema } from "./platform-settings.ts";
 
 /**
  * The legal and company pages an administrator may rewrite (Platform →
- * Legal pages). Each is a page of the web app with built-in text; a saved
+ * Legal pages). Each is a page of the web app with a default text; a saved
  * version replaces that text on the next build of the public pages, and
- * removing it brings the built-in text back.
+ * removing it brings the default text back.
  */
 export const LEGAL_PAGE_SLUGS = [
   "terms",
@@ -59,7 +59,7 @@ export const legalPageParamsSchema = z.strictObject({
 export const saveLegalPageRequestSchema = legalPageContentSchema;
 export type SaveLegalPageRequest = LegalPageContent;
 
-/** One page's saved text, or null while it uses its built-in text. */
+/** One page's saved text, or null while it uses its default text. */
 export const publicLegalPageResponseSchema = z.strictObject({
   page: legalPageSchema.nullable(),
 });
@@ -67,7 +67,7 @@ export type PublicLegalPageResponse = z.infer<
   typeof publicLegalPageResponseSchema
 >;
 
-/** Every page with saved text; a page not listed uses its built-in text. */
+/** Every page with saved text; a page not listed uses its default text. */
 export const legalPagesResponseSchema = z.strictObject({
   pages: z.array(legalPageSchema),
 });

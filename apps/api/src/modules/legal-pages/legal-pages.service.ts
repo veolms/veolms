@@ -87,7 +87,7 @@ export function createLegalPagesService({
   ): Promise<LegalPageChangeResponse> {
     const removed = await repository.deleteLegalPage(database, slug);
     if (removed) return { page: null, rebuild: rebuild(slug) };
-    // Nothing was saved, so the built pages already show the built-in text.
+    // Nothing was saved, so the built pages already show the default text.
     return {
       page: null,
       rebuild: {

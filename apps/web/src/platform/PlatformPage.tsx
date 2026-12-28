@@ -1,8 +1,18 @@
 import { ShieldWarningIcon as ShieldWarning } from "@phosphor-icons/react/ShieldWarning";
 import { SlidersHorizontalIcon as SlidersHorizontal } from "@phosphor-icons/react/SlidersHorizontal";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  lazy,
+  memo,
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { StatusBarBand } from "../components/StatusBarBand";
 import { Button } from "../components/Button";
+import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
 import { PageHeading } from "../components/PageHeading";
 import { PageUnsavedGuard } from "../editing/PageUnsaved";
 import { AcademyBrandSection } from "../home-page-settings/AcademyBrandSection";
@@ -24,7 +34,6 @@ import { PlatformAiTab } from "./PlatformAiTab";
 import { PlatformAppearanceTab } from "./PlatformAppearanceTab";
 import { PlatformInvoiceTab } from "./PlatformInvoiceTab";
 import { PlatformLearningTab } from "./PlatformLearningTab";
-import { PlatformLegalPagesTab } from "./legal-pages/PlatformLegalPagesTab";
 import { PlatformSecurityTab } from "./PlatformSecurityTab";
 import { StaticSiteRebuildSection } from "./StaticSiteRebuildSection";
 import {
@@ -36,6 +45,13 @@ import { useWebContributions } from "../lib/web-contributions";
 import type { PlatformTabContribution } from "@veolms/web-core";
 import "../styles/features/settings/foundation.css";
 import "../styles/features/settings/preferences-responsive.css";
+
+// With the default texts of all the pages: only for who opens it.
+const PlatformLegalPagesTab = lazy(() =>
+  import("./legal-pages/PlatformLegalPagesTab").then((module) => ({
+    default: module.PlatformLegalPagesTab,
+  })),
+);
 
 export interface PlatformPageProps {
   tab?: string;
@@ -96,7 +112,13 @@ const PlatformTabContent = memo(function PlatformTabContent({
     case "certificates":
       return <PlatformCertificatesTab setNotice={setNotice} />;
     case "legal":
-      return <PlatformLegalPagesTab setNotice={setNotice} />;
+      return (
+        <Suspense
+          fallback={<CenteredLoadingSpinner label="Loading legal pages" />}
+        >
+          <PlatformLegalPagesTab setNotice={setNotice} />
+        </Suspense>
+      );
     case "ai":
       return <PlatformAiTab setNotice={setNotice} />;
   }

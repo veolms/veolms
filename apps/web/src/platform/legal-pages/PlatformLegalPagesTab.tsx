@@ -1,19 +1,36 @@
-import { unpublishedPage } from "../../legal/legalRoute";
-import { useBrand } from "../../store/academyBrand";
 import {
   LEGAL_PAGE_SLUGS,
   type LegalPage,
   type LegalPageSlug,
 } from "@veolms/contracts";
+import { about } from "@veolms/contracts/legal-page-defaults/about";
+import { communityGuidelines } from "@veolms/contracts/legal-page-defaults/community-guidelines";
+import { contact } from "@veolms/contracts/legal-page-defaults/contact";
+import { deleteAccount } from "@veolms/contracts/legal-page-defaults/delete-account";
+import type { LegalPageDefault } from "@veolms/contracts/legal-page-defaults/fill";
+import { policies } from "@veolms/contracts/legal-page-defaults/policies";
+import { privacy } from "@veolms/contracts/legal-page-defaults/privacy";
+import { terms } from "@veolms/contracts/legal-page-defaults/terms";
 import { useMemo, useRef, useState } from "react";
 import { LEGAL_PAGES } from "../../legal/legalPages";
 import { useLegalPages } from "../../services/legal-pages";
 import { SETTINGS_SELECT_TRIGGER } from "../../settings/SettingsControls";
 import { askFirst } from "../../shell/askFirst";
+import { useBrand } from "../../store/academyBrand";
 import { ThemedSelect, type ThemedSelectOption } from "../../ThemedSelect";
 import { PlatformSettingsStatus } from "../PlatformSettingsStatus";
 import { StaticSiteRebuildSection } from "../StaticSiteRebuildSection";
 import { LegalPageForm } from "./LegalPageForm";
+
+const DEFAULT_TEXTS: Record<LegalPageSlug, LegalPageDefault> = {
+  terms,
+  privacy,
+  policies,
+  "community-guidelines": communityGuidelines,
+  about,
+  contact,
+  "delete-account": deleteAccount,
+};
 
 /** The page's name as the legal pages' own menu shows it. */
 function pageName(slug: LegalPageSlug) {
@@ -31,14 +48,11 @@ export function PlatformLegalPagesTab({
 }: {
   setNotice?: (message: string) => void;
 }) {
-  const brandName = useBrand().name;
+  const brand = useBrand();
   const query = useLegalPages();
   const [slug, setSlug] = useState<LegalPageSlug>("policies");
   const unsavedRef = useRef(false);
-  const builtIn = useMemo(
-    () => unpublishedPage(`/${slug}`, brandName),
-    [slug, brandName],
-  );
+  const builtIn = useMemo(() => DEFAULT_TEXTS[slug](brand), [slug, brand]);
   const choosePage = (next: LegalPageSlug) => {
     if (next === slug) return;
     if (!unsavedRef.current) {
@@ -62,7 +76,7 @@ export function PlatformLegalPagesTab({
       value,
       pageName(value),
       {
-        subtitle: saved.has(value) ? "Edited here" : "Built-in text",
+        subtitle: saved.has(value) ? "Edited here" : "Default text",
       },
     ]);
 

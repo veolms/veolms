@@ -1,6 +1,7 @@
+import { policies } from "@veolms/contracts/legal-page-defaults/policies";
 import { createLegalRoute } from "../../legal/legalRoute";
 
-const route = createLegalRoute("/policies");
+const route = createLegalRoute("/policies", policies);
 
 export const meta = route.meta;
 

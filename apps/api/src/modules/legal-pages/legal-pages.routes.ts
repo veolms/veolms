@@ -34,7 +34,7 @@ const legalPagesRoutes: RoutePlugin = async (app, options) => {
         tags: ["Legal pages"],
         summary: "Get a legal page's saved text",
         description:
-          "Public: the web build prerenders the page from it. Null while the page uses its built-in text.",
+          "Public: the web build prerenders the page from it. Null while the page uses its default text.",
         params: legalPageParamsSchema,
         response: {
           200: jsonResponse(
@@ -58,7 +58,7 @@ const legalPagesRoutes: RoutePlugin = async (app, options) => {
         summary: "List the legal pages with saved text",
         response: {
           200: jsonResponse(
-            "Every page with saved text; the others use their built-in text.",
+            "Every page with saved text; the others use their default text.",
             legalPagesResponseSchema,
           ),
           401: errorResponse("Unauthorized"),
@@ -78,7 +78,7 @@ const legalPagesRoutes: RoutePlugin = async (app, options) => {
         tags: ["Legal pages"],
         summary: "Save a legal page's text",
         description:
-          "Replaces the page's built-in text and starts a rebuild of the public pages, which publishes it.",
+          "Replaces the page's default text and starts a rebuild of the public pages, which publishes it.",
         params: legalPageParamsSchema,
         body: saveLegalPageRequestSchema,
         response: {
@@ -102,11 +102,11 @@ const legalPagesRoutes: RoutePlugin = async (app, options) => {
       schema: {
         operationId: "resetLegalPage",
         tags: ["Legal pages"],
-        summary: "Bring back a legal page's built-in text",
+        summary: "Bring back a legal page's default text",
         params: legalPageParamsSchema,
         response: {
           200: jsonResponse(
-            "The page now uses its built-in text.",
+            "The page now uses its default text.",
             legalPageChangeResponseSchema,
           ),
           400: errorResponse("Unknown page"),

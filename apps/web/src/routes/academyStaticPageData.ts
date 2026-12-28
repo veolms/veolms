@@ -61,9 +61,11 @@ export interface AcademyStaticPageData {
   homeSearch?: HomePageSearch;
   /**
    * A legal page's text as an administrator saved it (Platform → Legal
-   * pages); without it the page shows its built-in text.
+   * pages); without it the page shows its default text.
    */
   legalPage?: LegalPage;
+  /** The legal page this document is of, when it has no saved text. */
+  defaultLegalPage?: LegalPageSlug;
 }
 
 function toGuestHomeCopy(page: GuestHomePageResponse): GuestHomePageResponse {
@@ -125,20 +127,20 @@ function readLegalPageSlug(pathname: string) {
 }
 
 /**
- * The text an administrator saved for a legal page, or nothing while the
- * page uses its built-in text. An API from before saved legal pages answers
+ * The text an administrator saved for a legal page, or that the page uses
+ * its default text. An API from before saved legal pages answers
  * 404, which means the same.
  */
 async function loadLegalPage(
   slug: LegalPageSlug,
   retryBudgetMs = STATIC_API_RETRY_BUDGET_MS,
-): Promise<LegalPage | undefined> {
+): Promise<Pick<AcademyStaticPageData, "legalPage" | "defaultLegalPage">> {
   const path = `/legal-pages/${slug}`;
   const response = await fetchStaticBuildApi(
     `${getStaticApiBaseUrl()}${path}`,
     retryBudgetMs,
   );
-  if (response.status === 404) return undefined;
+  if (response.status === 404) return { defaultLegalPage: slug };
   if (!response.ok) {
     throw new Error(
       `Static legal page request failed (${response.status}): ${path}`,
@@ -149,7 +151,8 @@ async function loadLegalPage(
     body && typeof body === "object" && "success" in body && "data" in body
       ? body.data
       : body;
-  return publicLegalPageResponseSchema.parse(payload).page ?? undefined;
+  const { page } = publicLegalPageResponseSchema.parse(payload);
+  return page ? { legalPage: page } : { defaultLegalPage: slug };
 }
 
 let guestHomePagePromise: Promise<GuestHomePageResponse> | undefined;
@@ -338,7 +341,7 @@ export async function loadDevelopmentHomePageData(request: Request) {
     await Promise.all([
       courseSlug ? loadDevelopmentCourseOverview(courseSlug) : undefined,
       lessonAddress ? loadDevelopmentLessonPage(lessonAddress) : undefined,
-      // Without a local API the page shows its built-in text.
+      // Without a local API the page shows its default text.
       legalSlug
         ? loadLegalPage(legalSlug, 0).catch(() => undefined)
         : undefined,
@@ -348,7 +351,7 @@ export async function loadDevelopmentHomePageData(request: Request) {
   const coursePageData = {
     ...(courseCurriculum ? { courseCurriculum } : {}),
     ...(lessonPage ? { lessonPage } : {}),
-    ...(legalPage ? { legalPage } : {}),
+    ...legalPage,
   } satisfies AcademyStaticPageData;
   if (!developmentGuestHomePage) {
     return courseCurriculum || lessonPage || legalPage ? coursePageData : null;
@@ -639,8 +642,7 @@ async function loadStaticPageData(
   }
   const legalSlug = readLegalPageSlug(pathname);
   if (legalSlug) {
-    const legalPage = await loadLegalPage(legalSlug);
-    return legalPage ? ({ legalPage } satisfies AcademyStaticPageData) : null;
+    return await loadLegalPage(legalSlug);
   }
   const lessonAddress = readLessonPageAddress(pathname);
   if (lessonAddress) {
