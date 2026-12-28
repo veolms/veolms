@@ -1,0 +1,96 @@
+/*
+ * What the open sheets share: their order, two key listeners, and which page
+ * parts a screen reader is not to reach behind a modal one. Plain DOM.
+ */
+
+export type PageSheet = {
+  /** A key is going down: note whether this sheet is on top right now. */
+  noteKey(): void;
+  /** A key that reached the page with nothing focused. */
+  bodyKey(event: KeyboardEvent): void;
+};
+
+const open: PageSheet[] = [];
+
+const onKeyCapture = () => {
+  for (const sheet of open) sheet.noteKey();
+};
+const onDocumentKey = (event: KeyboardEvent) => {
+  if (document.activeElement && document.activeElement !== document.body)
+    return;
+  open[open.length - 1]?.bodyKey(event);
+};
+
+export function joinPage(sheet: PageSheet) {
+  leavePage(sheet);
+  if (!open.length) {
+    window.addEventListener("keydown", onKeyCapture, true);
+    document.addEventListener("keydown", onDocumentKey);
+  }
+  open.push(sheet);
+}
+
+export function leavePage(sheet: PageSheet) {
+  const at = open.indexOf(sheet);
+  if (at < 0) return;
+  open.splice(at, 1);
+  if (open.length) return;
+  window.removeEventListener("keydown", onKeyCapture, true);
+  document.removeEventListener("keydown", onDocumentKey);
+}
+
+export const isTopSheet = (sheet: PageSheet) => open[open.length - 1] === sheet;
+
+/** How many sheets have each element hidden, so two do not undo each other. */
+const hidden = new Map<Element, number>();
+
+const LIVE = "[role=status], [role=alert], [aria-live]";
+
+/**
+ * `aria-hidden` on everything beside `layer`: the other children of `body`,
+ * or, where one holds a live region (a message must still be read out), what
+ * is beside that region inside it. Returns how to undo it: only what was set
+ * here is restored.
+ */
+export function hidePage(layer: HTMLElement): () => void {
+  const marked: Element[] = [];
+  const hide = (parent: Element) => {
+    for (const node of parent.children) {
+      if (
+        node === layer ||
+        node.matches(`script, style, link, template, ${LIVE}`)
+      )
+        continue;
+      // A closed sheet is unknown to a screen reader as it is.
+      if (
+        node instanceof HTMLElement &&
+        node.style.visibility === "hidden" &&
+        node.dataset.slot === "drawer-portal"
+      )
+        continue;
+      if (node.querySelector(LIVE)) {
+        hide(node);
+        continue;
+      }
+      const count = hidden.get(node) ?? 0;
+      if (!count) {
+        if (node.getAttribute("aria-hidden") === "true") continue;
+        node.setAttribute("aria-hidden", "true");
+      }
+      hidden.set(node, count + 1);
+      marked.push(node);
+    }
+  };
+  hide(document.body);
+  return () => {
+    for (const node of marked) {
+      const count = hidden.get(node) ?? 0;
+      if (count > 1) hidden.set(node, count - 1);
+      else {
+        hidden.delete(node);
+        node.removeAttribute("aria-hidden");
+      }
+    }
+    marked.length = 0;
+  };
+}
