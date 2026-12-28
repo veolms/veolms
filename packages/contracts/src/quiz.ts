@@ -577,6 +577,10 @@ export const staffQuizRowSchema = z.strictObject({
       passPercentage: z.number().min(0).max(100),
       maxAttempts: z.number().int().positive(),
       timeLimitSeconds: z.number().int().positive().nullable(),
+      /** The course and the lesson are published: learners can take it. */
+      live: z.boolean().default(false),
+      /** Whether the caller may read this lesson's results. */
+      resultsVisible: z.boolean().default(true),
     }),
   ),
   /** Null when the caller may not see this quiz's results. */
@@ -631,7 +635,11 @@ export const quizAnalyticsSchema = z.strictObject({
   attempted: z.number().int().nonnegative(),
   passed: z.number().int().nonnegative(),
   failed: z.number().int().nonnegative(),
-  beingChecked: z.number().int().nonnegative(),
+  // The fields with a default or optional here may be missing for the few
+  // minutes of a release in which the server is still the older one.
+  beingChecked: z.number().int().nonnegative().default(0),
+  /** Graded attempts, earlier ones too: what the scores below are over. */
+  scoredAttempts: z.number().int().nonnegative().optional(),
   notAttempted: z.number().int().nonnegative(),
   averageScore: z.number().nonnegative(),
   highestScore: z.number().nonnegative(),
@@ -645,7 +653,7 @@ export const quizAnalyticsSchema = z.strictObject({
        * find a student by email.
        */
       studentEmail: z.string().nullable(),
-      avatarUrl: z.string().nullable(),
+      avatarUrl: z.string().nullable().default(null),
       attemptCount: z.number().int().nonnegative(),
       latestScore: z.number().nullable(),
       /**
@@ -778,8 +786,8 @@ export const studentQuizReportSchema = z.strictObject({
   quizzes: z.array(
     z.strictObject({
       assignmentId: uuid,
-      quizId: uuid,
-      courseId: uuid,
+      quizId: uuid.optional(),
+      courseId: uuid.optional(),
       quizTitle: z.string(),
       attempts: z.number().int().nonnegative(),
       bestScore: z.number().nullable(),

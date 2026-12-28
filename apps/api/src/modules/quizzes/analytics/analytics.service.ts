@@ -180,6 +180,7 @@ export function createAnalyticsService(options: QuizServiceOptions) {
         : 0,
       highestScore: scores.length ? Math.max(...scores) : 0,
       lowestScore: scores.length ? Math.min(...scores) : 0,
+      scoredAttempts: scores.length,
       students,
     };
   }
@@ -276,6 +277,7 @@ export function createAnalyticsService(options: QuizServiceOptions) {
       0,
     );
     const passed = reports.reduce((sum, report) => sum + report.passed, 0);
+    const failed = reports.reduce((sum, report) => sum + report.failed, 0);
     const totalSlots = assignments.length * studentIds.length;
     return {
       totalQuizzes: assignments.length,
@@ -285,7 +287,7 @@ export function createAnalyticsService(options: QuizServiceOptions) {
         ? scores.reduce((sum, value) => sum + value, 0) / scores.length
         : 0,
       quizCompletionRate: pct(attempted, totalSlots),
-      passRate: pct(passed, attempted),
+      passRate: pct(passed, passed + failed),
       quizzes: assignments.map((item, index) => {
         const report = reports[index]!;
         return {
@@ -293,7 +295,7 @@ export function createAnalyticsService(options: QuizServiceOptions) {
           quizTitle: quizById.get(item.quiz_id)?.title ?? "Quiz",
           averageScore: report.averageScore,
           completionRate: pct(report.attempted, report.assignedStudents),
-          passRate: pct(report.passed, report.attempted),
+          passRate: pct(report.passed, report.passed + report.failed),
         };
       }),
     };

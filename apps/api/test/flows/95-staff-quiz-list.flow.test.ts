@@ -26,7 +26,12 @@ interface Row {
   id: string;
   title: string;
   status: string;
-  lessons: { courseId: string; lessonTitle: string }[];
+  lessons: {
+    courseId: string;
+    lessonTitle: string;
+    live: boolean;
+    resultsVisible: boolean;
+  }[];
   results: {
     attempted: number;
     passed: number;
@@ -38,7 +43,12 @@ interface List {
   quizzes: Row[];
   total: number;
   nextOffset: number | null;
-  courses: { id: string; quizzes: number }[];
+  courses: {
+    id: string;
+    title: string;
+    thumbnailUrl: string | null;
+    quizzes: number;
+  }[];
   statusCounts: Record<string, number>;
   canSeeResults: boolean;
   summary: {
@@ -119,6 +129,7 @@ async function take(course: FlowCourse, assignmentId: string, right: boolean) {
     {},
   );
   assert.equal(submitted.status, 200, JSON.stringify(submitted.body));
+  return client;
 }
 
 const course = await createCourse(flow, {
@@ -282,8 +293,11 @@ await test("someone who may read quizzes but not results is told nothing about l
       averageScore: null,
       passRate: null,
     });
-    const ordered = await reader.get("/v1/quizzes/overview?sort=pass");
-    assert.equal(ordered.status, 403, JSON.stringify(ordered.body));
+    // Both orders are made of results.
+    for (const sort of ["pass", "tried"]) {
+      const ordered = await reader.get(`/v1/quizzes/overview?sort=${sort}`);
+      assert.equal(ordered.status, 403, JSON.stringify(ordered.body));
+    }
   } finally {
     await flow.database
       .insertInto("role_permissions")
@@ -291,6 +305,165 @@ await test("someone who may read quizzes but not results is told nothing about l
       .execute();
     clearAllCaches();
   }
+});
+
+await test("a lesson says whether it is out and whose results are readable, and keeps a draft course to itself", async () => {
+  const account = await signedUpLearner(flow, "quizauthor");
+  await grantPlatformRole(flow.database, {
+    userId: account.userId,
+    roleId: SYSTEM_ROLES.instructor.id,
+  });
+  const theirs = await createCourse(flow, {
+    pricing: "free",
+    title: "Author's course",
+    lessons: [{}],
+  });
+  const foreign = await createCourse(flow, {
+    pricing: "free",
+    title: "Hidden draft course",
+    lessons: [{}],
+  });
+  await flow.database
+    .updateTable("courses")
+    .set({ creator_id: account.userId })
+    .where("id", "=", theirs.id)
+    .execute();
+  const quizId = await newQuiz("Zeta on two courses");
+  await attach(theirs, 0, quizId);
+  const version = await flow.database
+    .selectFrom("quiz_versions")
+    .select("id")
+    .where("quiz_id", "=", quizId)
+    .where("published_at", "is not", null)
+    .executeTakeFirstOrThrow();
+  const second = await admin.post(
+    `/v1/courses/${foreign.id}/lessons/${foreign.lessons[0]!.id}/quiz-assignment`,
+    { quizVersionId: version.id },
+  );
+  assert.equal(second.status, 201, JSON.stringify(second.body));
+  await flow.database
+    .updateTable("quizzes")
+    .set({ creator_id: account.userId })
+    .where("id", "=", quizId)
+    .execute();
+  await flow.database
+    .updateTable("courses")
+    .set({ status: "draft" })
+    .where("id", "=", foreign.id)
+    .execute();
+  clearAllCaches();
+  const author = flow.visitor();
+  await author.signIn(account.learner.email);
+
+  const read = async (client: FlowClient) => {
+    const data = await list(client, `?quizId=${quizId}`);
+    const lessons = data.quizzes[0]!.lessons;
+    const on = (id: string) => lessons.find((l) => l.courseId === id)!;
+    const card = (id: string) => data.courses.find((c) => c.id === id)!;
+    return { data, on, card };
+  };
+  const seen = await read(author);
+  assert.deepEqual(
+    [seen.on(theirs.id).live, seen.on(theirs.id).resultsVisible],
+    [true, true],
+  );
+  assert.deepEqual(
+    [seen.on(foreign.id).live, seen.on(foreign.id).resultsVisible],
+    [false, false],
+  );
+  assert.deepEqual(
+    [seen.card(foreign.id).title, seen.card(foreign.id).thumbnailUrl],
+    ["A draft course", null],
+  );
+  assert.equal(seen.on(foreign.id).lessonTitle, "Lesson");
+  assert.equal((await list(author, "?search=hidden+draft")).total, 0);
+  // Who may see the course sees its name.
+  assert.equal(
+    (await read(admin)).card(foreign.id).title,
+    "Hidden draft course",
+  );
+});
+
+await test("a deleted lesson's quiz link shows and counts nothing", async () => {
+  const gone = await createCourse(flow, {
+    pricing: "free",
+    title: "Shrinking course",
+    lessons: [{}, {}],
+  });
+  const quizId = await newQuiz("Eta on a lesson that goes");
+  await take(gone, await attach(gone, 1, quizId), true);
+  const removed = await admin.delete(
+    `/v1/courses/${gone.id}/lessons/${gone.lessons[1]!.id}`,
+  );
+  assert.equal(removed.status, 200, JSON.stringify(removed.body));
+
+  const data = await list(admin, `?quizId=${quizId}`);
+  assert.deepEqual(data.quizzes[0]!.lessons, []);
+  assert.equal(data.quizzes[0]!.results!.attempted, 0);
+  assert.equal(
+    (await list(admin, `?courseIds=${gone.id}`)).summary.passRate,
+    null,
+  );
+});
+
+await test("an attempt that ran out of time is failed everywhere, and an open one leaves the rates alone", async () => {
+  const timed = await createCourse(flow, {
+    pricing: "free",
+    title: "Timed course",
+    lessons: [{}],
+  });
+  const quizId = await newQuiz("Theta timed");
+  const on = await attach(timed, 0, quizId);
+  const passer = await take(timed, on, true);
+  const late = await take(timed, on, true);
+  await flow.database
+    .updateTable("quiz_assignments")
+    .set({ max_attempts: 2 })
+    .where("id", "=", on)
+    .execute();
+  clearAllCaches();
+  // As the clock closes an attempt: expired, with no score.
+  const lateId = (await late.whoAmI())!;
+  await flow.database
+    .updateTable("quiz_attempts")
+    .set({
+      status: "expired",
+      score_obtained: null,
+      score_percentage: null,
+      is_passed: null,
+    })
+    .where("assignment_id", "=", on)
+    .where("user_id", "=", lateId)
+    .execute();
+  // The one who passed starts again: nothing to show for this attempt yet.
+  const again = await passer.post(`/v1/quiz-assignments/${on}/attempts`, {});
+  assert.ok(again.body.data, JSON.stringify(again.body));
+
+  const row = (await list(admin, `?quizId=${quizId}`)).quizzes[0]!;
+  assert.deepEqual(
+    [row.results!.passed, row.results!.failed, row.results!.averageScore],
+    [0, 1, 100],
+  );
+  const analytics = await admin.get<{
+    passed: number;
+    failed: number;
+    averageScore: number;
+    scoredAttempts: number;
+  }>(`/v1/quiz-assignments/${on}/analytics`);
+  const data = analytics.body.data!;
+  assert.deepEqual(
+    [data.passed, data.failed, data.averageScore, data.scoredAttempts],
+    [0, 1, 100, 1],
+  );
+  const whole = await admin.get<{
+    passRate: number;
+    quizzes: { passRate: number }[];
+  }>(`/v1/courses/${timed.id}/quiz-analytics`);
+  assert.equal(whole.status, 200, JSON.stringify(whole.body));
+  assert.deepEqual(
+    [whole.body.data!.passRate, whole.body.data!.quizzes[0]!.passRate],
+    [0, 0],
+  );
 });
 
 await test("a learner has no list", async () => {

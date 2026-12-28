@@ -41,7 +41,8 @@ export function createOverviewService(options: QuizServiceOptions) {
         permissionKey: RESULTS,
       })
     ).allowed;
-    if (query.sort === "pass" && !canSeeResults)
+    // Both of these orders are made of results.
+    if ((query.sort === "pass" || query.sort === "tried") && !canSeeResults)
       throw new AppError(
         403,
         "FORBIDDEN",
@@ -66,10 +67,39 @@ export function createOverviewService(options: QuizServiceOptions) {
         assignments.map((item) => item.course_id),
       ),
     ]);
-    const lessonTitles = new Map(lessons.map((row) => [row.id, row.title]));
+    const lessonById = new Map(lessons.map((row) => [row.id, row]));
     const courseById = new Map(courses.map((course) => [course.id, course]));
-    // A deleted course's lessons are not shown.
-    const live = assignments.filter((item) => courseById.has(item.course_id));
+    // A deleted course or lesson is not shown, nor counted.
+    const live = assignments.filter(
+      (item) =>
+        courseById.has(item.course_id) && lessonById.has(item.lesson_id),
+    );
+    const records = new Map(
+      await Promise.all(
+        [...courseById.keys()].map(
+          async (id) => [id, await courseService.findCourseById(id)] as const,
+        ),
+      ),
+    );
+    // A draft course keeps its names and picture from whoever may not see it.
+    const hidden = new Set<string>();
+    for (const [id, course] of courseById) {
+      const record = records.get(id);
+      if (
+        course.status === "draft" &&
+        !(
+          record &&
+          (await canManageCourse(database, actor, record, "quiz.read"))
+        )
+      )
+        hidden.add(id);
+    }
+    const courseTitle = (id: string) =>
+      hidden.has(id) ? "A draft course" : courseById.get(id)!.title;
+    const lessonTitle = (item: (typeof live)[number]) =>
+      hidden.has(item.course_id)
+        ? "Lesson"
+        : lessonById.get(item.lesson_id)!.title;
 
     // Which assignments' results the caller may see: the rule the results of
     // one assignment are read with (analytics.service, assertOwned).
@@ -85,7 +115,7 @@ export function createOverviewService(options: QuizServiceOptions) {
       );
       const readableCourses = new Set<string>();
       for (const courseId of courseById.keys()) {
-        const course = await courseService.findCourseById(courseId);
+        const course = records.get(courseId);
         if (course && (await canManageCourse(database, actor, course, RESULTS)))
           readableCourses.add(courseId);
       }
@@ -137,11 +167,15 @@ export function createOverviewService(options: QuizServiceOptions) {
           assignmentId: item.id,
           courseId: item.course_id,
           lessonId: item.lesson_id,
-          lessonTitle: lessonTitles.get(item.lesson_id) ?? "Lesson",
+          lessonTitle: lessonTitle(item),
           required: item.required,
           passPercentage: Number(item.pass_percentage),
           maxAttempts: item.max_attempts,
           timeLimitSeconds: item.time_limit_seconds,
+          live:
+            courseById.get(item.course_id)!.status === "published" &&
+            lessonById.get(item.lesson_id)!.is_published,
+          resultsVisible: visibleSet.has(item.id),
         })),
         results: resultsOf(own),
       };
@@ -160,7 +194,7 @@ export function createOverviewService(options: QuizServiceOptions) {
         row.title,
         ...row.lessons.flatMap((lesson) => [
           lesson.lessonTitle,
-          courseById.get(lesson.courseId)!.title,
+          courseTitle(lesson.courseId),
         ]),
       ].join("\n");
 
@@ -234,8 +268,8 @@ export function createOverviewService(options: QuizServiceOptions) {
       courses: courses
         .map((course) => ({
           id: course.id,
-          title: course.title,
-          thumbnailUrl: course.thumbnailUrl,
+          title: courseTitle(course.id),
+          thumbnailUrl: hidden.has(course.id) ? null : course.thumbnailUrl,
           quizzes: rows.filter((row) =>
             row.lessons.some((lesson) => lesson.courseId === course.id),
           ).length,

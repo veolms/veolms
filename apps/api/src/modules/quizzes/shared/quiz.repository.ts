@@ -2118,7 +2118,8 @@ export async function countLessonQuizzes(
 /**
  * Each assignment's outcomes from each student's latest attempt: who tried,
  * who passed and who did not. An attempt still open, or waiting for its
- * score, is neither.
+ * score, is neither; one closed without a score (out of time) did not pass,
+ * as the panel and the student's report have it.
  */
 export async function countLatestOutcomes(
   database: DatabaseExecutor,
@@ -2130,7 +2131,18 @@ export async function countLatestOutcomes(
       db
         .selectFrom("quiz_attempts")
         .distinctOn(["assignment_id", "user_id"])
-        .select(["assignment_id", "status", "score_percentage"])
+        .select([
+          "assignment_id",
+          "status",
+          "score_percentage",
+          // What passing is judged on: none while open or being checked.
+          sql<string | null>`case
+            when status = 'in_progress'
+              or (status = 'submitted' and grading_next_at is not null)
+            then null
+            else coalesce(score_percentage, 0)
+          end`.as("outcome"),
+        ])
         .where("assignment_id", "in", [...assignmentIds])
         .orderBy("assignment_id")
         .orderBy("user_id")
@@ -2141,10 +2153,10 @@ export async function countLatestOutcomes(
     .select([
       "latest.assignment_id as assignmentId",
       sql<string>`count(*)`.as("attempted"),
-      sql<string>`count(*) filter (where latest.status <> 'in_progress' and latest.score_percentage >= a.pass_percentage)`.as(
+      sql<string>`count(*) filter (where latest.outcome >= a.pass_percentage)`.as(
         "passed",
       ),
-      sql<string>`count(*) filter (where latest.status <> 'in_progress' and latest.score_percentage < a.pass_percentage)`.as(
+      sql<string>`count(*) filter (where latest.outcome < a.pass_percentage)`.as(
         "failed",
       ),
       sql<string | null>`sum(latest.score_percentage)`.as("latestSum"),
