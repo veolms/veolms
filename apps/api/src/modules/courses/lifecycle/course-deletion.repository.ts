@@ -260,6 +260,14 @@ export async function findMediaAssetIdsReferencedByOtherCourses(
       ]),
     )
     .execute();
+  // A course can show a picture by its address alone, without its id.
+  const pictureInUrl = sql<string>`substring(thumbnail_url from '/thumbnails/([^/]+)/')`;
+  const urlReferences = await database
+    .selectFrom("courses")
+    .select(pictureInUrl.as("media_id"))
+    .where("id", "!=", excludedCourseId)
+    .where(pictureInUrl, "in", mediaIds)
+    .execute();
   const lessonReferences = await database
     .selectFrom("course_lessons")
     .select(["content_media_id", "thumbnail_media_id"])
@@ -299,6 +307,9 @@ export async function findMediaAssetIdsReferencedByOtherCourses(
     if (row.trailer_media_id) referenced.add(row.trailer_media_id);
     if (row.banner_media_id) referenced.add(row.banner_media_id);
     if (row.cover_art_media_id) referenced.add(row.cover_art_media_id);
+  }
+  for (const row of urlReferences) {
+    referenced.add(row.media_id);
   }
   for (const row of lessonReferences) {
     if (row.content_media_id) referenced.add(row.content_media_id);
