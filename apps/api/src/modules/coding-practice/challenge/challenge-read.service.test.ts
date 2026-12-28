@@ -630,6 +630,7 @@ void test("the public overview, and the header over a passed hidden problem", as
   assert.deepEqual(header.revealedPattern, {
     key: "tally",
     name: "Tally board",
+    whenToUse: "When to reach for it.",
   });
   assert.equal(header.pickWasRight, true);
   assert.deepEqual(header.pick, { key: "tally", name: "Tally board" });

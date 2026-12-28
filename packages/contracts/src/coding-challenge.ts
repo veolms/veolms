@@ -632,7 +632,9 @@ export const assignmentChallengeResponseSchema = z.strictObject({
       partOne: linkedPartSchema.nullable(),
       partTwo: linkedPartSchema.nullable(),
       /** After a pass on a problem that hid its pattern. */
-      revealedPattern: patternRefSchema.nullable(),
+      revealedPattern: patternRefSchema
+        .extend({ whenToUse: markdown })
+        .nullable(),
       pickWasRight: z.boolean().nullable(),
       /** What the learner locked, with nothing said about it being right. */
       pick: patternRefSchema.nullable(),

@@ -6,6 +6,7 @@ import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircl
 import type { ReactNode, Ref } from "react";
 import { Link } from "react-router";
 import { Button, buttonClassName } from "../../components/Button";
+import { PracticeMarkdown } from "../../coding-practice/shared/PracticeMarkdown";
 import { Meter } from "../shared/bits";
 import {
   challengeIcon,
@@ -89,7 +90,7 @@ export function SolvedBox({
         />
       ) : null}
       {challenge && me ? <PartRow challenge={challenge} me={me} /> : null}
-      <div className="mt-1 flex flex-wrap items-center gap-x-3.5 gap-y-3 @max-[47.5rem]:grid @max-[47.5rem]:[&>*]:min-h-12 @max-[47.5rem]:[&>*]:justify-center">
+      <div className="sticky -bottom-5 -mb-5 flex flex-wrap items-center gap-x-3.5 gap-y-3 bg-(--main-surface) pt-1 pb-4 @max-[47.5rem]:grid @max-[47.5rem]:[&>*]:min-h-12 @max-[47.5rem]:[&>*]:justify-center">
         {plan?.next ? (
           <KeyLink
             to={plan.next.to}
@@ -135,14 +136,19 @@ function PatternRow({
   me,
 }: {
   challenge: LabChallenge;
-  pattern: { key: string; name: string };
+  pattern: NonNullable<LabChallenge["revealedPattern"]>;
   me: ChallengeMeResponse | undefined;
 }) {
   const tile = me?.patterns.tiles.find(({ key }) => key === pattern.key);
   const { pickWasRight, pick } = challenge;
   let words: ReactNode = null;
   if (pickWasRight === false)
-    words = `${pick ? `You picked ${pick.name}. ` : ""}Your solve still counts, only the pattern does not.`;
+    words = (
+      <>
+        {pick ? `You picked ${pick.name}. ` : null}
+        Your solve still counts, only the pattern does not.
+      </>
+    );
   else if (pickWasRight)
     words = tile?.found
       ? "You named it before you solved it. Pattern found."
@@ -154,12 +160,21 @@ function PatternRow({
         metal={tile?.found ? "gold" : tile?.finds ? "silver" : null}
         className="h-13"
       />
-      <p>
+      <div className="min-w-0">
         <b className="block text-base text-(--text)">
           The pattern was {pattern.name}
         </b>
         {words}
-      </p>
+        {pickWasRight === false ? (
+          <div className="mt-2 text-(--text) [&_p]:my-0!">
+            <b className="block">When to reach for it</b>
+            <PracticeMarkdown
+              text={pattern.whenToUse}
+              label="When to reach for it"
+            />
+          </div>
+        ) : null}
+      </div>
     </div>
   );
 }

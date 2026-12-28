@@ -355,7 +355,11 @@ await test("a hidden pattern is not told before the learner passes, and the pick
 
   await solve(client, B);
   const after = await header(client, B);
-  assert.deepEqual(after.revealedPattern, { key: "bb", name: SECRET });
+  assert.deepEqual(after.revealedPattern, {
+    key: "bb",
+    name: SECRET,
+    whenToUse: "w",
+  });
   assert.equal(after.pickWasRight, true);
   assert.equal((await home(client)).patterns.found, 1);
   assert.deepEqual(ok(await openLab(client, B)).exercise.topics, [SECRET]);

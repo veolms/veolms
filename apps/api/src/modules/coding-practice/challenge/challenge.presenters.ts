@@ -615,6 +615,8 @@ export function presentAssignment(
   const pick = progress.picks.find(
     (p) => p.assignment_id === item.assignment_id,
   );
+  const reveal =
+    revealed && def.patterns.find((p) => p.key === item.pattern_key);
   const picked = def.patterns.find((p) => p.key === pick?.picked_key);
   return {
     slug: input.slug,
@@ -643,7 +645,9 @@ export function presentAssignment(
         (i) => i.part_one_assignment_id === item.assignment_id,
       ),
     ),
-    revealedPattern: revealed ? board.patternOf(item) : null,
+    revealedPattern: reveal
+      ? { key: reveal.key, name: reveal.name, whenToUse: reveal.whenToUse }
+      : null,
     pickWasRight: revealed ? (pick?.correct ?? null) : null,
     pick: picked ? { key: picked.key, name: picked.name } : null,
     mockEndsAt:
