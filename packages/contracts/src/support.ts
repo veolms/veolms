@@ -180,6 +180,18 @@ export const updateSupportTicketRequestSchema = z
     category: supportTicketCategorySchema.optional(),
     /** The other reports of the same row (`repeats`), changed with this one. */
     repeatIds: z.array(z.uuid()).max(SUPPORT_MAX_REPEATS).optional(),
+    /**
+     * What the list showed before this change. When one of these is no longer
+     * so, nothing changes (409): an old list never undoes newer work.
+     */
+    seen: z
+      .strictObject({
+        status: supportTicketStatusSchema.optional(),
+        assigneeId: z.uuid().nullable().optional(),
+        priority: supportPrioritySchema.nullable().optional(),
+        category: supportTicketCategorySchema.optional(),
+      })
+      .optional(),
     /** Puts back what was just changed: nobody is told a second time. */
     undo: z.literal(true).optional(),
   })
@@ -191,6 +203,10 @@ export const updateSupportTicketRequestSchema = z
       body.category !== undefined,
     { message: "Nothing to change." },
   );
+/** The values of a report that the team changes. */
+export type SupportTicketValues = NonNullable<
+  z.infer<typeof updateSupportTicketRequestSchema>["seen"]
+>;
 export type UpdateSupportTicketRequest = z.infer<
   typeof updateSupportTicketRequestSchema
 >;
@@ -346,11 +362,12 @@ export const supportAdminTicketSummarySchema =
     priority: supportPrioritySchema.nullable(),
     /**
      * The same error, sent again by the video player: every report this row
-     * stands for, the newest (this one) first. Empty for any other row.
+     * stands for, the newest (this one) first. Empty for any other row; only
+     * a server older than the page leaves it out, minutes long in a release.
      */
-    repeats: z.array(
-      z.strictObject({ id: z.uuid(), number: z.number().int() }),
-    ),
+    repeats: z
+      .array(z.strictObject({ id: z.uuid(), number: z.number().int() }))
+      .optional(),
   });
 export type SupportAdminTicketSummary = z.infer<
   typeof supportAdminTicketSummarySchema

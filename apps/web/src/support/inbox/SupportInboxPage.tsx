@@ -161,7 +161,7 @@ function SupportInbox({
   const selectedIndex = tickets.findIndex(
     (ticket) =>
       ticket.id === selectedId ||
-      ticket.repeats.some((repeat) => repeat.id === selectedId),
+      ticket.repeats?.some((repeat) => repeat.id === selectedId),
   );
   const selectedTicket = selectedIndex >= 0 ? tickets[selectedIndex] : null;
   const prevId = selectedIndex > 0 ? tickets[selectedIndex - 1]?.id : undefined;
@@ -177,20 +177,35 @@ function SupportInbox({
       { body, undo, said }: RowChange,
     ) => {
       const repeatIds = ticket.repeats
-        .map((repeat) => repeat.id)
+        ?.map((repeat) => repeat.id)
         .filter((id) => id !== ticket.id);
-      const row = repeatIds.length > 0 ? { repeatIds } : {};
-      const send = (values: typeof body) =>
-        changeRow({ ticketId: ticket.id, body: { ...values, ...row } });
+      const row = repeatIds?.length ? { repeatIds } : {};
+      /** `seen`: what stood there, so that a colleague's change since wins. */
+      const send = (values: typeof body, seen: typeof body, undoes = false) =>
+        changeRow({
+          ticketId: ticket.id,
+          body: {
+            ...values,
+            ...row,
+            // A server older than the page knows neither, nor `repeats`.
+            ...(ticket.repeats
+              ? { seen, ...(undoes ? { undo: true } : {}) }
+              : {}),
+          },
+        });
       setNotice(null);
       try {
-        const { senderTold } = await send(body);
-        if (isListed(latestView.current.query, ticket.id)) return;
+        const { senderTold } = await send(body, undo);
+        const listed = isListed(latestView.current.query, ticket.id);
+        if (listed) return;
         setNotice({
-          text: `${said}. It left this list.`,
+          text:
+            listed === null
+              ? `${said}. The list could not be loaded again.`
+              : `${said}. It left this list.`,
           onUndo: () => {
             setNotice(null);
-            send({ ...undo, undo: true }).then(
+            send(undo, body, true).then(
               () =>
                 setNotice({
                   text: senderTold
@@ -344,7 +359,7 @@ function SupportInbox({
       <StaffTicketPanel
         ticketId={selectedId}
         ticketNumber={
-          selectedTicket?.repeats.find((repeat) => repeat.id === selectedId)
+          selectedTicket?.repeats?.find((repeat) => repeat.id === selectedId)
             ?.number ??
           selectedTicket?.number ??
           null

@@ -146,7 +146,8 @@ export function createSupportStaffService({
 
   /**
    * Changes what was asked, in one step, and logs each change. With the
-   * row's other reports (`repeatIds`), all of them change or none. Assigning
+   * row's other reports (`repeatIds`), all of them change or none. With what
+   * the list showed (`seen`), only while that is still so. Assigning
    * someone else tells them once, by email and in the app. Returns the
    * ticket when this change finished it. An undo tells nobody.
    */
@@ -181,6 +182,24 @@ export function createSupportStaffService({
         );
       }
       const ticket = tickets.find((item) => item.id === ticketId)!;
+      // Repeats have the same values: what is true of one is true of each.
+      const current = {
+        status: ticket.status,
+        assigneeId: ticket.assignee_id,
+        priority: ticket.priority,
+        category: ticket.category,
+      };
+      if (
+        Object.entries(body.seen ?? {}).some(
+          ([field, value]) => current[field as keyof typeof current] !== value,
+        )
+      ) {
+        throw httpError(
+          409,
+          "SUPPORT_TICKET_CHANGED",
+          "Someone else has just changed this. Look at the list again.",
+        );
+      }
       if (body.status && !supportStatusFitsKind(ticket.kind, body.status)) {
         throw httpError(
           400,

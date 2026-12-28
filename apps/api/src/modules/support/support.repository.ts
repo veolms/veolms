@@ -1,3 +1,4 @@
+import { SUPPORT_MAX_REPEATS } from "@veolms/contracts";
 import type {
   DatabaseExecutor,
   SupportTicketCategory,
@@ -489,7 +490,11 @@ function adminTicketsQuery(
   return query;
 }
 
-/** The matching tickets as rows: repeats together, led by the newest. */
+/**
+ * The matching tickets as rows: repeats together, led by the newest. More
+ * than one change can take are split into several rows, counted from the
+ * oldest, so that a new report does not move the others to another row.
+ */
 function adminTicketRows(
   database: DatabaseExecutor,
   filters: AdminTicketFilters,
@@ -503,6 +508,9 @@ function adminTicketRows(
           "t.created_at",
           "t.staff_unread",
           repeatKey.as("key"),
+          sql<string>`(row_number() over (
+            partition by ${repeatKey} order by t.created_at, t.id
+          ) - 1) / ${SUPPORT_MAX_REPEATS}::int`.as("part"),
         ])
         .as("matched"),
     )
@@ -517,7 +525,7 @@ function adminTicketRows(
       ),
       sql<boolean>`bool_or(staff_unread)`.as("unread"),
     ])
-    .groupBy("key")
+    .groupBy(["key", "part"])
     .as("listed");
 }
 

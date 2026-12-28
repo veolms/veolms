@@ -2,7 +2,7 @@ import { CellSignalHighIcon as CellSignalHigh } from "@phosphor-icons/react/Cell
 import { UserPlusIcon as UserPlus } from "@phosphor-icons/react/UserPlus";
 import type {
   SupportAdminTicketSummary,
-  UpdateSupportTicketRequest,
+  SupportTicketValues,
 } from "@veolms/contracts/support";
 import { memo, useState, type ReactNode } from "react";
 
@@ -36,8 +36,8 @@ import {
 
 /** One change made in a row: what to send, and what it says and undoes. */
 export interface RowChange {
-  body: UpdateSupportTicketRequest;
-  undo: UpdateSupportTicketRequest;
+  body: SupportTicketValues;
+  undo: SupportTicketValues;
   /** "Status: Resolved" */
   said: string;
 }
@@ -71,10 +71,9 @@ export const TicketRow = memo(function TicketRow({
 }) {
   const rating = SUPPORT_RATINGS.find((item) => item.value === ticket.rating);
   const text = ticket.snippet || ticket.title;
+  const times = ticket.repeats?.length ?? 0;
   const message =
-    ticket.repeats.length > 1
-      ? `${text.replace(/\.$/u, "")}, sent ${ticket.repeats.length} times`
-      : text;
+    times > 1 ? `${text.replace(/\.$/u, "")}, sent ${times} times` : text;
   const priority = ticket.priority ?? NO_PRIORITY;
   const status = SUPPORT_STATUSES[ticket.status].staffLabel;
   const category = SUPPORT_CATEGORIES[ticket.category];

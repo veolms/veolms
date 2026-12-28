@@ -4,8 +4,10 @@
  * back with Undo, and feedback has a page of its own. An answer and a team
  * note go with Enter, each with a sound file.
  */
+import type { Page } from "@playwright/test";
+
 import { PORTS } from "./support/ports";
-import { expect, test } from "./support/test";
+import { expect, test, type Academy } from "./support/test";
 
 const API_URL = `http://127.0.0.1:${PORTS.api}/v1`;
 const REPORT = "The certificate shows my old name";
@@ -134,4 +136,192 @@ test("staff answer and leave a note with Enter, each with a sound file", async (
       answer.getByRole("textbox", { name: label }),
     ).not.toContainText(file);
   }
+});
+
+/** The team's list, with one new report of a learner in it. */
+async function openListWith(
+  page: Page,
+  academy: Academy,
+  report: string,
+  before: (id: string) => Promise<void> = async () => {},
+) {
+  await academy.signedInLearner("one_report");
+  const sent = await page.request.post(`${API_URL}/support/tickets`, {
+    data: { kind: "problem", category: "bug", content: report },
+  });
+  expect(sent.status()).toBe(201);
+  const { data } = (await sent.json()) as { data: { id: string } };
+  await page.context().clearCookies();
+  await academy.signInAsAdmin();
+  await before(data.id);
+  await page.goto("/support-inbox");
+  const row = page.getByRole("listitem").filter({
+    has: page.getByRole("button", { name: new RegExp(report, "u") }),
+  });
+  await expect(row).toBeVisible();
+  const choose = async (field: string, option: RegExp) => {
+    await row
+      .getByRole("button", { name: new RegExp(`^${field}`, "u") })
+      .click();
+    await page.getByRole("option", { name: option }).click();
+  };
+  return { id: data.id, row, choose };
+}
+
+test("an old list and an old Undo leave a colleague's newer change alone", async ({
+  page,
+  academy,
+}) => {
+  const { id, row, choose } = await openListWith(
+    page,
+    academy,
+    "Two of us handle this",
+  );
+  const colleague = async (values: Record<string, unknown>) =>
+    expect(
+      (
+        await page.request.patch(`${API_URL}/support/tickets/${id}`, {
+          data: values,
+        })
+      ).status(),
+    ).toBe(200);
+  const changed = page.getByText(/Someone else has just changed this/u);
+
+  await colleague({ priority: "urgent" });
+  await choose("Priority", /^Low/u);
+  await expect(changed).toBeVisible();
+  await expect(
+    row.getByRole("button", { name: "Priority: Urgent" }),
+  ).toBeVisible();
+
+  await choose("Status", /Resolved/u);
+  await expect(page.getByText(/It left this list/u)).toBeVisible();
+  await colleague({ status: "waiting" });
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(changed).toBeVisible();
+  await expect(
+    row.getByRole("button", { name: /^Status: Waiting/u }),
+  ).toBeVisible();
+});
+
+test("Undo is offered although the row waits in a list seen with other filters", async ({
+  page,
+  academy,
+}) => {
+  const { row, choose } = await openListWith(page, academy, "Seen two ways");
+  const pressNotAssigned = async () => {
+    await page.getByRole("button", { name: /^Assignee filter/u }).click();
+    const window = page.getByRole("dialog").last();
+    await window.getByText("Not assigned", { exact: true }).click();
+    await window.getByRole("button", { name: "Done" }).click();
+  };
+  await pressNotAssigned();
+  await expect(page).toHaveURL(/assignee=none/u);
+  await expect(row).toBeVisible();
+  await pressNotAssigned();
+  await expect(page).not.toHaveURL(/assignee=none/u);
+  await choose("Status", /Resolved/u);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(row.getByRole("button", { name: "Status: Open" })).toBeVisible();
+});
+
+test("Undo is offered although the list could not be loaded again", async ({
+  page,
+  academy,
+}) => {
+  const { id, choose } = await openListWith(page, academy, "Slow list");
+  const list = /\/support\/admin\/tickets\?/u;
+  await page.route(list, (route) =>
+    route.fulfill({
+      status: 500,
+      json: { success: false, error: { message: "Not now" } },
+    }),
+  );
+  await choose("Status", /Resolved/u);
+  await expect(
+    page.getByText(/The list could not be loaded again/u),
+  ).toBeVisible({ timeout: 30_000 });
+  await page.unroute(list);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page.getByText("Undone.")).toBeVisible();
+  const now = await page.request.get(
+    `${API_URL}/support/tickets/${id}?as=staff`,
+  );
+  expect((await now.json()).data.status).toBe("open");
+});
+
+test("the page works with a server that does not know repeats yet", async ({
+  page,
+  academy,
+}) => {
+  const { row, choose } = await openListWith(
+    page,
+    academy,
+    "Between two releases",
+    async () => {
+      await page.route(/\/support\/admin\/tickets\?/u, async (route) => {
+        const response = await route.fetch();
+        const body = await response.json();
+        for (const ticket of body.data.tickets) delete ticket.repeats;
+        await route.fulfill({ response, json: body });
+      });
+    },
+  );
+  const asked = page.waitForRequest((request) => request.method() === "PATCH");
+  await choose("Priority", /^High/u);
+  expect((await asked).postDataJSON()).toEqual({ priority: "high" });
+  await expect(
+    row.getByRole("button", { name: "Priority: High" }),
+  ).toBeVisible();
+  await row.getByRole("button", { name: /Between two releases/u }).click();
+  await expect(
+    page.locator('[aria-label="Report details"]').getByRole("heading").first(),
+  ).toBeVisible();
+});
+
+test("one's own reports in a colleague's link stay chosen beside others", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const me = await page.request.get(`${API_URL}/auth/me`);
+  const { id } = (await me.json()).data as { id: string };
+  await page.goto(`/support-inbox?assignee=${id}`);
+  const filter = page.getByRole("button", { name: /^Assignee filter/u });
+  await expect(filter).toHaveAccessibleName(/Assigned to me/u);
+  await filter.click();
+  const window = page.getByRole("dialog").last();
+  await window.getByText("Not assigned", { exact: true }).click();
+  await window.getByRole("button", { name: "Done" }).click();
+  await expect(filter).toHaveAccessibleName(/2 assignees/u);
+});
+
+test("ten files on a phone leave the send button within reach", async ({
+  page,
+  academy,
+}) => {
+  await page.setViewportSize({ width: 390, height: 664 });
+  const { id } = await openListWith(page, academy, "Ten files for this");
+  await page.goto(`/support-inbox?ticket=${id}`);
+  await page.getByRole("button", { name: /^Reply to/u }).click();
+  const answer = page.getByRole("region", { name: "Answer" });
+  await expect(
+    answer.getByRole("button", { name: "Attach files" }),
+  ).toBeEnabled();
+  await answer.locator('input[type="file"]').setInputFiles(
+    Array.from({ length: 10 }, (_, index) => ({
+      name: `clip-${index}.wav`,
+      mimeType: "audio/wav",
+      buffer: silentWav(),
+    })),
+  );
+  await expect(
+    answer.getByRole("list", { name: "Files" }).getByRole("listitem"),
+  ).toHaveCount(10);
+  // Scrolled as a person does: a hidden part cannot be scrolled to.
+  await answer.getByRole("tab", { name: "Reply" }).hover();
+  await page.mouse.wheel(0, 3000);
+  await expect(
+    answer.getByRole("button", { name: "Send", exact: true }),
+  ).toBeInViewport({ ratio: 1 });
 });

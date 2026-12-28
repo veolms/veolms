@@ -8,6 +8,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { sql } from "kysely";
+
 import {
   signedInAdmin,
   signedUpLearner,
@@ -275,17 +277,21 @@ test("the list filters by assignee and leaves out what is done", async () => {
 });
 
 test("the list takes several choices at once, or everything but those", async () => {
-  // first: in progress, a bug, the helper's. second: resolved, video, the admin's.
+  const working = await report("The player shows a black screen");
+  const done = await report("Subtitles are missing in the last lesson");
   const third = await report("Coupon code is refused at checkout");
-  ok(
-    await admin.patch(`/v1/support/tickets/${third.id}`, {
-      assigneeId: null,
-      category: "payment",
-    }),
-  );
+  for (const [{ id }, values] of [
+    [
+      working,
+      { status: "in_progress", category: "bug", assigneeId: helper.userId },
+    ],
+    [done, { status: "resolved", assigneeId: adminId }],
+    [third, { category: "payment", assigneeId: null }],
+  ] as const)
+    ok(await admin.patch(`/v1/support/tickets/${id}`, values));
   const found = async (query: string) => {
     const all = await list(admin, `limit=100&${query}`);
-    return [first.id, second.id, third.id].map((id) =>
+    return [working.id, done.id, third.id].map((id) =>
       all.some((ticket) => ticket.id === id),
     );
   };
@@ -527,6 +533,29 @@ test("the player's repeated error is one row; what a person wrote never is", asy
   );
   assert.equal(await notices(), told);
 
+  // A list from before the helper got them changes nothing, nor does an Undo
+  // of something that somebody changed again; one that is right still does.
+  for (const stale of [
+    { assigneeId: adminId, seen: { assigneeId: null } },
+    { status: "open", seen: { status: "resolved" }, undo: true },
+  ])
+    refused(
+      await change(admin, { ...stale, repeatIds: [middle, oldest] }),
+      409,
+      "SUPPORT_TICKET_CHANGED",
+    );
+  assert.equal(
+    (await rows()).find((row) => row.id === newest)?.assignee?.id,
+    helper.userId,
+  );
+  ok(
+    await change(admin, {
+      priority: "high",
+      seen: { priority: null },
+      repeatIds: [middle, oldest],
+    }),
+  );
+
   // Someone takes one: it leaves the row, and the old row changes nothing.
   ok(
     await admin.patch(`/v1/support/tickets/${oldest}`, { assigneeId: adminId }),
@@ -543,6 +572,47 @@ test("the player's repeated error is one row; what a person wrote never is", asy
   assert.equal(unread.get(newest), false);
   assert.equal(unread.get(oldest), true);
 
+  // An answer written in one while its row is being opened stays new.
+  await flow.database
+    .updateTable("support_tickets")
+    .set({ staff_unread: true })
+    .where("id", "in", [newest, middle])
+    .execute();
+  let opening: Promise<{ status: number }> | undefined;
+  await flow.database.transaction().execute(async (trx) => {
+    await trx
+      .updateTable("support_tickets")
+      .set({ staff_unread: true })
+      .where("id", "=", middle)
+      .execute();
+    await trx
+      .insertInto("support_messages")
+      .values({
+        id: crypto.randomUUID(),
+        ticket_id: middle,
+        author_id: viewer.userId,
+        author_role: "user",
+        content: "It is still so",
+        plain_text: "It is still so",
+      })
+      .execute();
+    opening = admin.get(`/v1/support/tickets/${newest}?as=staff`);
+    // Until the opening waits for this answer.
+    for (let tries = 0; ; tries += 1) {
+      const { rows: waiting } = await sql`
+        select 1 from pg_stat_activity
+        where datname = current_database() and wait_event_type = 'Lock'
+      `.execute(flow.database);
+      if (waiting.length > 0) break;
+      assert.ok(tries < 100, "opening the row waits for the answer");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  });
+  assert.equal((await opening)?.status, 200);
+  const after = new Map((await rows()).map((row) => [row.id, row.unread]));
+  assert.equal(after.get(newest), false);
+  assert.equal(after.get(middle), true);
+
   // Once somebody writes in one, it stands alone.
   ok(
     await viewer.client.post(`/v1/support/tickets/${middle}/messages`, {
@@ -551,6 +621,56 @@ test("the player's repeated error is one row; what a person wrote never is", asy
     201,
   );
   assert.ok((await rows()).every((row) => row.repeats.length === 0));
+});
+
+test("more repeats than one change can take are several rows", async () => {
+  const viewer = await signedUpLearner(flow, "stuck");
+  const { id } = ok<{ id: string }>(
+    await viewer.client.post("/v1/support/tickets", {
+      kind: "problem",
+      category: "video",
+      content: playerReport(1, "Endless", "3016", "The endless video stopped."),
+      pageLabel: "Endless",
+    }),
+    201,
+  );
+  const sent = await flow.database
+    .selectFrom("support_tickets")
+    .selectAll()
+    .where("id", "=", id)
+    .executeTakeFirstOrThrow();
+  const { number: _number, technical, ...copied } = sent;
+  await flow.database
+    .insertInto("support_tickets")
+    .values(
+      Array.from({ length: 501 }, (_, index) => ({
+        ...copied,
+        technical: technical === null ? null : JSON.stringify(technical),
+        id: crypto.randomUUID(),
+        created_at: new Date(sent.created_at.getTime() + index + 1),
+      })),
+    )
+    .execute();
+  const rows = ok<{
+    tickets: { id: string; repeats: { id: string }[] }[];
+  }>(
+    await admin.get(
+      "/v1/support/admin/tickets?kind=problem&search=endless%20video",
+    ),
+  ).tickets;
+  assert.deepEqual(
+    rows.map((row) => row.repeats.length),
+    [2, 500],
+  );
+  const [, large] = rows;
+  ok(
+    await admin.patch(`/v1/support/tickets/${large!.id}`, {
+      priority: "low",
+      repeatIds: large!.repeats
+        .map((repeat) => repeat.id)
+        .filter((repeat) => repeat !== large!.id),
+    }),
+  );
 });
 
 test("reading reports is not enough to change one from the list", async () => {

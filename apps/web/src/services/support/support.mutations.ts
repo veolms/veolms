@@ -83,6 +83,7 @@ export function useUpdateSupportTicket(ticketId: string) {
  */
 export function useChangeSupportRow() {
   const queryClient = useQueryClient();
+  const account = useAuthStore((state) => state.user?.id) ?? "";
   const refresh = async () => {
     for (const queryKey of [
       // The other reports of the row may be open or kept too.
@@ -93,23 +94,27 @@ export function useChangeSupportRow() {
       void queryClient.invalidateQueries({ queryKey });
     await queryClient.invalidateQueries({ queryKey: supportKeys.staffLists() });
   };
-  /** Read from what was loaded: the page itself is drawn a moment later. */
+  /**
+   * Read from what was loaded: the page itself is drawn a moment later. Null
+   * when the list could not be loaded again, so nobody knows.
+   */
   const isListed = useCallback(
-    (filters: SupportAdminFilters, ticketId: string) =>
-      queryClient
-        .getQueriesData<InfiniteData<SupportAdminListResponse>>({
-          queryKey: supportKeys.staffList(filters),
-        })
-        .some(([, list]) =>
-          list?.pages.some((page) =>
-            page.tickets.some(
-              (ticket) =>
-                ticket.id === ticketId ||
-                ticket.repeats.some((repeat) => repeat.id === ticketId),
-            ),
+    (filters: SupportAdminFilters, ticketId: string): boolean | null => {
+      const list = queryClient.getQueryState<
+        InfiniteData<SupportAdminListResponse>
+      >([...supportKeys.staffList(filters), account]);
+      if (list?.isInvalidated || list?.status === "error") return null;
+      return Boolean(
+        list?.data?.pages.some((page) =>
+          page.tickets.some(
+            (ticket) =>
+              ticket.id === ticketId ||
+              ticket.repeats?.some((repeat) => repeat.id === ticketId),
           ),
         ),
-    [queryClient],
+      );
+    },
+    [queryClient, account],
   );
   const change = useMutation<
     UpdateSupportTicketResponse,

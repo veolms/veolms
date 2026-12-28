@@ -1,5 +1,5 @@
-import type { DatabaseExecutor } from "@veolms/database";
-import { sql } from "kysely";
+import type { Database, DatabaseExecutor } from "@veolms/database";
+import { sql, type Kysely } from "kysely";
 
 /**
  * Repeats: the video player's "Report" button writes the whole report, so one
@@ -70,10 +70,22 @@ export async function areRepeats(
  * opened one was not part of that row yet, and stays new.
  */
 export async function markRepeatsRead(
-  database: DatabaseExecutor,
+  database: Kysely<Database>,
   ticket: { id: string; user_id: string },
 ) {
-  await sql`
+  await database.transaction().execute(async (trx) => {
+    // Locked first: an answer being written in one of them is then seen by
+    // the statement below, which leaves that report new.
+    const unread = await trx
+      .selectFrom("support_tickets")
+      .select("id")
+      .where("user_id", "=", ticket.user_id)
+      .where("staff_unread", "=", true)
+      .orderBy("id")
+      .forUpdate()
+      .execute();
+    if (unread.length === 0) return;
+    await sql`
     update support_tickets set staff_unread = false
     where staff_unread and id in (
       select id from (
@@ -88,5 +100,6 @@ export async function markRepeatsRead(
           select ${repeatKey} from support_tickets t where t.id = ${ticket.id}::uuid
         )
     )
-  `.execute(database);
+  `.execute(trx);
+  });
 }
