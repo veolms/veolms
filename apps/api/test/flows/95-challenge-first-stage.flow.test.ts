@@ -326,6 +326,39 @@ await test("the first stage shows every question open, and a pass there counts h
   ok(await openLab(client, FIRST));
 });
 
+await test("a day starts at the learner's own midnight, also for somebody who only codes", async () => {
+  // 20:00 in London is 01:30 of the next day in India.
+  const evening = new Date();
+  evening.setUTCHours(20, 0, 0, 0);
+  const dayAfter = new Date(evening.getTime() + 86_400_000);
+  const inIndia = dayAfter.toISOString().slice(0, 10);
+  ahead = evening.getTime() - Date.now();
+  try {
+    const home = await newLearner();
+    const opened = ok(
+      await home.get<ChallengeMeResponse>(
+        `/v1/challenges/${SLUG}/me?timeZone=Asia/Calcutta`,
+      ),
+    );
+    assert.equal(opened.today, inIndia);
+
+    // A shared link opens a problem before the challenge's own page.
+    const problem = await newLearner();
+    ok(
+      await problem.get<CodingLesson>(
+        `${labUrl(stepLabs[0]!)}?timeZone=Asia/Kolkata`,
+      ),
+    );
+    assert.equal((await me(problem)).today, inIndia);
+
+    // Known once, it is not changed by another device.
+    ok(await home.get(`/v1/challenges/${SLUG}/me?timeZone=Etc/UTC`));
+    assert.equal((await me(home)).today, inIndia);
+  } finally {
+    ahead = 0;
+  }
+});
+
 await test("one count everywhere: a part owns its days, the days after it are the finish", async () => {
   const client = await newLearner();
   const { sections } = await me(client);

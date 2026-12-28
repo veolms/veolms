@@ -16,6 +16,7 @@ import {
   type PatternPickRequest,
 } from "@veolms/contracts";
 import { api, getApiError } from "../../lib/api-client";
+import { getDeviceTimeZone } from "../../lib/device-time-zone";
 import { serverClockOffsetMs } from "../../quizzes/quizDraft";
 
 const id = encodeURIComponent;
@@ -47,7 +48,9 @@ export const codingChallengeService = {
     challengeOverviewResponseSchema.parse(await api.get<unknown>(bySlug(slug))),
   getMe: async (slug: string) => {
     const me = challengeMeResponseSchema.parse(
-      await api.get<unknown>(`${bySlug(slug)}/me`),
+      await api.get<unknown>(`${bySlug(slug)}/me`, {
+        params: { timeZone: getDeviceTimeZone() },
+      }),
     );
     const { mock } = me;
     return mock

@@ -38,6 +38,13 @@ export const learningProgressPlayingSchema = z.strictObject({
   event: z.enum(["play", "heartbeat"]),
 });
 
+/**
+ * The device's IANA time zone. Used only to set the learner's zone when they
+ * have never saved one, so their learning days follow their own calendar
+ * instead of UTC. Ignored once a zone is saved, or if unknown.
+ */
+export const deviceTimeZoneSchema = z.string().min(1).max(64).optional();
+
 export const learningProgressBatchRequestSchema = z.strictObject({
   /** May be empty when the batch only reports watch time. */
   items: z.array(learningProgressItemSchema).max(100),
@@ -50,12 +57,7 @@ export const learningProgressBatchRequestSchema = z.strictObject({
    * credited the old way from how far its progress moved.
    */
   watchedSeconds: z.number().min(0).max(86_400).optional(),
-  /**
-   * The device's IANA time zone. Used only to set the learner's zone when
-   * they have never saved one, so their learning days follow their own
-   * calendar instead of UTC. Ignored once a zone is saved, or if unknown.
-   */
-  timeZone: z.string().min(1).max(64).optional(),
+  timeZone: deviceTimeZoneSchema,
   /** The lesson playing on this device when the report was sent. Absent when
    *  nothing is playing here, which releases this device's claim. */
   playing: learningProgressPlayingSchema.optional(),

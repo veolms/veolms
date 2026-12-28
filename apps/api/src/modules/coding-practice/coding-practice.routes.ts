@@ -16,6 +16,7 @@ import {
   codingSubmissionsResponseSchema,
   courseCodingExercisesResponseSchema,
   createCodingExerciseRequestSchema,
+  deviceTimeZoneSchema,
   lecturePracticeResponseSchema,
   publishCodingExerciseRequestSchema,
   restoreCodingExerciseRequestSchema,
@@ -326,7 +327,10 @@ const codingPracticeRoutes: RoutePlugin = async (app, options) => {
         tags,
         params: assignmentParams,
         // Staff: the newest version, published or not, as a preview.
-        querystring: z.object({ preview: z.enum(["1"]).optional() }),
+        querystring: z.object({
+          preview: z.enum(["1"]).optional(),
+          timeZone: deviceTimeZoneSchema,
+        }),
         response: {
           200: jsonResponse("One practice exercise", codingLessonSchema),
           ...errors,
@@ -336,6 +340,7 @@ const codingPracticeRoutes: RoutePlugin = async (app, options) => {
       preHandler: [
         auth.middleware.authenticate,
         auth.middleware.requireUserOrEditor,
+        shared.activityCredit.rememberTimeZone,
       ],
     },
     controller.getPractice,

@@ -9,6 +9,7 @@ import {
   challengePatternsResponseSchema,
   challengeQuickCheckResponseSchema,
   courseChallengeResponseSchema,
+  deviceTimeZoneSchema,
   myChallengesResponseSchema,
   patternPickRequestSchema,
   patternPickResponseSchema,
@@ -105,12 +106,13 @@ const challengeRoutes: RoutePlugin = async (app, options) => {
         tags,
         summary: "The learner's own challenge: up next, project, week, days",
         params: slugParams,
+        querystring: z.object({ timeZone: deviceTimeZoneSchema }),
         response: {
           200: jsonResponse("My challenge", challengeMeResponseSchema),
           ...errors,
         },
       },
-      preHandler: learner,
+      preHandler: [...learner, shared.activityCredit.rememberTimeZone],
     },
     controller.me,
   );
