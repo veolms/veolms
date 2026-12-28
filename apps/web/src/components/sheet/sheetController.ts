@@ -376,6 +376,21 @@ export function createSheetController(flushNow: (run: () => void) => void) {
   const attachWhileOpen = () => {
     if (state !== "open" || !elements || !motion) return;
     const { popup, viewport, overlay, layer } = elements;
+    // A control that goes away with the focus on it (the lessons search as it
+    // closes) hands it back to the sheet, not to the page behind.
+    const keepFocus = ({ relatedTarget }: FocusEvent) => {
+      if (relatedTarget) return;
+      requestAnimationFrame(() => {
+        if (
+          state === "open" &&
+          isTopSheet(pageSheet) &&
+          document.activeElement === document.body
+        )
+          focusOn(popup);
+      });
+    };
+    popup.addEventListener("focusout", keepFocus);
+    whileOpen.push(() => popup.removeEventListener("focusout", keepFocus));
     if (modal()) {
       whileOpen.push(hidePage(layer), holdPage(viewport));
       if (overlay) whileOpen.push(holdPage(overlay));
