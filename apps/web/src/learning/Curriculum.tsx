@@ -38,6 +38,7 @@ import {
 import type { LessonDrawerHeroControlProps } from "./useLessonDrawerHeroControl";
 import { CurriculumLessonRows, lessonListHeight } from "./CurriculumLessonRows";
 import { DeferredSectionLessons } from "./DeferredSectionLessons";
+import { WindowedCurriculumSections } from "./WindowedCurriculumSections";
 import { useContinuousLessonNumbering } from "./useContinuousLessonNumbering";
 import { useLearningPreferenceValue } from "./useLearningPreferenceValue";
 import { useStuckSectionHeadings } from "./useStuckSectionHeadings";
@@ -219,6 +220,12 @@ interface CurriculumProps {
    * there.
    */
   editLessonOf?: (lessonNumber: number) => { onOpen(): void } | null;
+  /**
+   * Only the rows near the screen are in the page (the Lessons sheet on a
+   * phone or tablet, which has to open at once however long the course is).
+   * Not for the mini player's rows (`hideHero`).
+   */
+  windowed?: boolean;
 }
 
 /** A little over the time a section takes to close (learning.css). */
@@ -322,6 +329,7 @@ export const Curriculum = memo(function Curriculum({
   lessonPractice,
   lessonNotes,
   editLessonOf,
+  windowed = false,
 }: CurriculumProps) {
   // Signed out, a lesson card has no More menu. The page is built for nobody,
   // so its markup has none either: the account this tab remembers counts only
@@ -1157,6 +1165,40 @@ export const Curriculum = memo(function Curriculum({
     portalContainer: contextMenuPortalHostRef,
   });
 
+  /** A section as it is to be listed; null when a search leaves it out. */
+  const sectionViewOf = (section: CourseSection) => {
+    const matchingLessons = section.lessons.filter((lesson) =>
+      fuzzyMatches(activeLessonSearch, lesson[1]),
+    );
+    if (
+      activeLessonSearch &&
+      !fuzzyMatches(activeLessonSearch, section.title) &&
+      matchingLessons.length === 0
+    )
+      return null;
+    return {
+      section,
+      matchingLessons,
+      completedLessons: section.lessons.filter(
+        ([number, , , status]) =>
+          getLessonProgress(number, status) >=
+          LESSON_PROGRESS_COMPLETE_THRESHOLD,
+      ).length,
+      isOpen:
+        expanded.includes(section.id) ||
+        section.id === sectionOpeningForLesson ||
+        Boolean(activeLessonSearch && matchingLessons.length > 0),
+      // The section's own list when nothing is being searched for: the
+      // filtered one is a new list each time, and would have every
+      // section's lessons render again with the panel.
+      lessons: activeLessonSearch ? matchingLessons : section.lessons,
+    };
+  };
+  const sectionViews = sections.flatMap((section) => {
+    const view = sectionViewOf(section);
+    return view ? [{ ...view, rows: lessonRowsOf(section) }] : [];
+  });
+
   return (
     <ContextMenu>
       <aside
@@ -1472,27 +1514,30 @@ export const Curriculum = memo(function Curriculum({
                 Try one word from the lesson’s name.
               </p>
             </div>
+          ) : windowed && !hideHero ? (
+            <WindowedCurriculumSections
+              views={sectionViews}
+              selectedLesson={selectedLesson}
+              currentSectionId={currentSection.id}
+              currentSectionRef={currentSectionRef}
+              stickHeading={stickHeadings}
+              // As `revealOpenedLesson` below.
+              startAtLesson={
+                !searchOpen && !expandAllSections && !isExpandedControlled
+              }
+              onToggle={toggleSection}
+              onCollapseEnd={handleCollapseTransitionEnd}
+            />
           ) : (
-            sections.map((section) => {
-              const matchingLessons = section.lessons.filter((lesson) =>
-                fuzzyMatches(activeLessonSearch, lesson[1]),
-              );
-              const completedLessons = section.lessons.filter(
-                ([number, , , status]) =>
-                  getLessonProgress(number, status) >=
-                  LESSON_PROGRESS_COMPLETE_THRESHOLD,
-              ).length;
-              const isOpen =
-                expanded.includes(section.id) ||
-                section.id === sectionOpeningForLesson ||
-                Boolean(activeLessonSearch && matchingLessons.length > 0);
-              if (
-                activeLessonSearch &&
-                !fuzzyMatches(activeLessonSearch, section.title) &&
-                matchingLessons.length === 0
-              )
-                return null;
-              return (
+            sectionViews.map(
+              ({
+                section,
+                isOpen,
+                matchingLessons,
+                lessons,
+                completedLessons,
+                rows,
+              }) => (
                 <CurriculumSectionBlock
                   key={section.id}
                   section={section}
@@ -1517,21 +1562,12 @@ export const Curriculum = memo(function Curriculum({
                       height={lessonListHeight(matchingLessons.length)}
                       scrollportRef={curriculumRef}
                     >
-                      <CurriculumLessonRows
-                        {...lessonRowsOf(section)}
-                        // The section's own list when nothing is being
-                        // searched for: the filtered one is a new list
-                        // each time, and would have every section's
-                        // lessons render again with the panel.
-                        lessons={
-                          activeLessonSearch ? matchingLessons : section.lessons
-                        }
-                      />
+                      <CurriculumLessonRows {...rows} lessons={lessons} />
                     </DeferredSectionLessons>
                   </ClosingSectionLessons>
                 </CurriculumSectionBlock>
-              );
-            })
+              ),
+            )
           )}
         </div>
       </aside>

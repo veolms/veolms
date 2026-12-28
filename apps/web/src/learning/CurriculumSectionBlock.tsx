@@ -128,6 +128,7 @@ export function CurriculumSectionBlock({
   return (
     <section
       ref={sectionRef}
+      data-curriculum-section={section.id}
       // In the full panel a section is a block of its own, as on
       // the course's page: a thin edge and a faint fill, which
       // take a trace of the accent while it is open. The frame is
