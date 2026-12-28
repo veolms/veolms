@@ -5,7 +5,7 @@ export interface CreateUserInput {
   displayName: string;
   emailVerified: boolean;
   phoneVerified: boolean;
-  oauth?: { provider: string; providerUserId: string } | undefined;
+  oauth?: { provider: "google" | "github"; providerUserId: string } | undefined;
   /** The OAuth provider's own profile photo URL, if it exposed one. Gets
    * downloaded into R2; falls back to a DiceBear default on any failure. */
   avatarSourceUrl?: string | undefined;
@@ -19,3 +19,9 @@ export interface CreateUserInput {
    */
   allowBootstrapAdmin?: boolean | undefined;
 }
+
+/**
+ * Who made the account: the person themselves, staff for a student, or
+ * staff as someone's TA account, which is not a learner's.
+ */
+export type AccountMadeBy = "learner" | "staff" | "staff_as_ta";
