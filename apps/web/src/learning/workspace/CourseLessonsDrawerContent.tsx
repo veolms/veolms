@@ -252,6 +252,7 @@ export function CourseLessonsDrawerContent({
       >
         <Curriculum
           handleRef={lessonListRef}
+          windowed
           sections={curriculumSections}
           lessonsById={curriculumLessonsById}
           scrollportRef={lessonDrawerScrollportRef}
