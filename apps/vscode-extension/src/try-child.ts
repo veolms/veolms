@@ -82,7 +82,15 @@ async function load(asked: Asked, folder: string): Promise<Loads> {
     for (const key of Object.keys(exported))
       if (key in all && typeof all[key] !== "function") {
         delete all[key];
-        Object.defineProperty(live, key, { get: () => exported[key] });
+        Object.defineProperty(live, key, {
+          get: () => exported[key],
+          // As a real import: only its own file changes it.
+          set() {
+            throw new TypeError(
+              `${key} is an import: only its own file can change it`,
+            );
+          },
+        });
       }
   return { all, live, require };
 }
@@ -104,12 +112,14 @@ function typedCode(text: string, names: string[]) {
   const make = (body: string) =>
     new Async(
       "require",
-      "live",
+      "veoLive",
       ...names,
-      `with (live) { return (async () => {${body}\n})(); }`,
+      `with (veoLive) { return (async () => {${body}\n})(); }`,
     );
   const whole = make(text);
-  const code = text.trim().replace(/[;\s]+$/, "");
+  // By the shape: a remark may follow the last semicolon.
+  const all = text.trim();
+  const code = all.slice(0, shapeOf(all).replace(/[;\s]+$/, "").length);
   // Without what is inside strings and remarks.
   const shape = shapeOf(code);
   // The shortest end that is a whole value is the value.
@@ -120,7 +130,7 @@ function typedCode(text: string, names: string[]) {
     // A line that starts with one of these goes on from the line before it.
     const goesOn =
       shape[cut - 1] === "\n" &&
-      /^[-+([/`]/.test(
+      /^(?!\+\+|--)[-+([/`]/.test(
         code.slice(cut + /^\s*/.exec(shape.slice(cut))![0].length),
       ) &&
       !/[;}]\s*$/.test(shape.slice(0, cut));

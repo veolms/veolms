@@ -57,6 +57,8 @@ export function createMarksPort(
           run,
           over() {
             if (open === mine) open = undefined;
+            // One that a newer press replaced must not start later.
+            stopping.abort();
             run.end();
             settle();
           },

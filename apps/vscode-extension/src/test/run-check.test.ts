@@ -1777,15 +1777,28 @@ describe("one account at a time", () => {
 
   it("Stop does not wait for a slow site", async () => {
     const t = setup();
-    (t.deps as any).suites.read = () => new Promise(() => {}); // never answers
+    const { read } = (t.deps as any).suites;
+    const { readFiles } = t.deps as any;
     const rc = createRunCheck(t.deps);
     const seen = states(rc);
-    const running = rc.run(lab("function"), "/f");
-    await settle();
-    assert.equal(seen.at(-1)!.phase, "running");
-    rc.halt();
-    await running;
-    assert.equal(seen.at(-1)!.phase, "idle");
+    const never = () => new Promise(() => {});
+    for (const slow of ["checks", "files"]) {
+      (t.deps as any).suites.read = slow === "checks" ? never : read;
+      (t.deps as any).readFiles = slow === "files" ? never : readFiles;
+      const running = rc.run(lab("function"), "/f");
+      await settle();
+      assert.equal(seen.at(-1)!.phase, "running");
+      rc.halt();
+      // A check that is picked now runs: the stopped one is not in its way.
+      (t.deps as any).suites.read = read;
+      (t.deps as any).readFiles = readFiles;
+      const before = t.some.length;
+      await rc.runSome(lab("function"), "/f", ["a"]);
+      assert.equal(t.some.length, before + 1);
+      await running;
+      assert.equal(seen.at(-1)!.phase, "idle");
+    }
+    assert.equal(t.attemptsAdded.length, 0);
   });
 
   it("a run whose account changed while its checks were loading never starts its display", async () => {

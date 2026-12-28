@@ -524,7 +524,8 @@ export function createRunCheck(deps: RunCheckDeps) {
   ): Promise<void> {
     const labKey = `${lab.site}|${lab.assignmentId}`;
     // A whole run of this lab is under way: that is where it shows.
-    if (busy && owners.get(labKey) === busy) return deps.terminal.show();
+    if (busy && !busy.signal.aborted && owners.get(labKey) === busy)
+      return deps.terminal.show();
     busy?.abort();
     some?.abort();
     const mine = (some = new AbortController());
@@ -688,7 +689,10 @@ export function createRunCheck(deps: RunCheckDeps) {
         return;
       }
       const edits = deps.edits?.(folder);
-      const files = await deps.readFiles(folder, lab);
+      const files = await Promise.race([
+        deps.readFiles(folder, lab),
+        halted.catch(() => []),
+      ]);
       if (signal.aborted) return;
       let node;
       try {

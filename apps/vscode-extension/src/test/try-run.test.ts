@@ -50,6 +50,9 @@ describe("tryCode", () => {
       ["add(2, 3)\n- add(1, 1)", "3"],
       ["add(2, 3) // adds them; returns", "5"],
       ["add(2, 3) // ok; 7", "5"],
+      ["add(2, 3); // 5", "5"],
+      ["add(2, 3);\n// add(4, 5);", "5"],
+      ["let n = 1\n++n", "2"],
       ["add(2, 3);\n[4, 5].length", "2"],
     ] as const)
       assert.equal((await tryCode(at, typed)).value, value, typed);
@@ -61,6 +64,8 @@ describe("tryCode", () => {
       "index.mjs",
     );
     assert.equal((await tryCode(at, "inc();\ninc();\ncount")).value, "2");
+    const r = await tryCode(at, "count = 10;\ncount");
+    assert.match(r.value!, /^TypeError: count is an import/);
   });
 
   it("letters that are printed in pieces stay whole", async () => {
