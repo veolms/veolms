@@ -28,7 +28,7 @@ class Diff {
     this.modified = modified;
   }
 }
-type Tab = { input: unknown };
+type Tab = { input: unknown; label?: string; group?: unknown };
 const group = {
   viewColumn: 2,
   tabs: [] as Tab[],
@@ -822,6 +822,8 @@ describe("the answer beside the code", () => {
       { scheme: "file", fsPath: own },
       { scheme: "answer", fsPath: "/x/helper.js" },
     ),
+    label: "helper.js (yours ↔ the answer)",
+    group,
   };
 
   it("has a bar while it is on screen, and Back closes it and opens that file", async () => {
@@ -854,7 +856,16 @@ describe("the answer beside the code", () => {
     await settle();
     assert.equal(settings.renderSideBySide, false);
     assert.match(t.drawn(), /Show side by side/);
+    ran = [];
     t.press({ type: "sides" });
+    await settle();
+    // Opened anew, the same two files: VS Code would keep the left side's long lines cut off.
+    const { original, modified } = beside.input as Diff;
+    assert.deepEqual(
+      ran.filter(([c]) => c === "vscode.diff"),
+      [["vscode.diff", original, modified, beside.label, { viewColumn: 2 }]],
+    );
+    show(beside);
     await settle();
     assert.equal(settings.renderSideBySide, true);
     // Else a small window would still show one view.

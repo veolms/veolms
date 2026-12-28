@@ -730,6 +730,23 @@ export function createStripView(deps: StripDeps) {
       await set("renderSideBySide", sides);
       if (sides && diffSettings().get("useInlineViewWhenSpaceIsLimited"))
         await set("useInlineViewWhenSpaceIsLimited", false);
+      const { tabGroups } = vscode.window;
+      const tab = tabGroups.activeTabGroup.activeTab;
+      // VS Code keeps the left side's long lines cut off after its one view: opened anew, both sides wrap.
+      if (sides && compareIn(tab)) {
+        const { original, modified } = tab!.input as vscode.TabInputTextDiff;
+        const viewColumn = tab!.group.viewColumn;
+        // Saved first, as in toCode.
+        await deps.saveFiles(lab.folder);
+        await tabGroups.close(tab!);
+        await vscode.commands.executeCommand(
+          "vscode.diff",
+          original,
+          modified,
+          tab!.label,
+          { viewColumn },
+        );
+      }
       await render();
     }
   }
