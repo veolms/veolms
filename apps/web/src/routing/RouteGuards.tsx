@@ -43,6 +43,7 @@ import {
   normalizeAppPath,
   resolveAuthenticatedDestination,
   resolveSessionAccess,
+  SETUP_PATH,
   hasCourseAuthorRole,
   hasDashboardAnalyticsPermission,
   shouldBlockAcademyRender,
@@ -274,7 +275,8 @@ export function AuthRouteGuard() {
   const path = normalizeAppPath(location.pathname);
 
   useIsomorphicLayoutEffect(() => {
-    if (pending || path === "/auth/callback") {
+    // Setup makes the owner and signs them in part way; it moves itself on.
+    if (pending || path === "/auth/callback" || path === SETUP_PATH) {
       return;
     }
 
@@ -332,6 +334,10 @@ export function AuthRouteGuard() {
     searchParams,
     user,
   ]);
+
+  if (path === SETUP_PATH) {
+    return <Outlet />;
+  }
 
   if (pending) {
     return <AppLoadingScreen variant="embedded" />;

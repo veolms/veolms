@@ -6,6 +6,7 @@ export const authKeys = {
     [...authKeys.publicProfiles(), username] as const,
   memberUsername: (username: string) =>
     [...authKeys.all, "member-username", username] as const,
+  setupStatus: () => [...authKeys.all, "setup-status"] as const,
   config: () => [...authKeys.all, "config"] as const,
   phoneCodeStatus: (phoneNo: string, sentAt: number) =>
     [...authKeys.all, "phone-code-status", phoneNo, sentAt] as const,

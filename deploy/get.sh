@@ -4,25 +4,22 @@
 #   curl -fsSL https://veolms.org/install | sh
 #
 # Options (put them after "sh -s --"):
-#   --domain learn.example.com   your academy address (asked if missing)
+#   --domain learn.example.com   your academy address (one is picked if missing)
 #   --name "Acme Academy"        academy name (you can change it later)
-#   --yes                        no questions: take defaults (automatic)
-#   --mode auto|ai|manual        how to set up (asked if missing):
-#                                  auto    installs everything, asks only a few questions
+#   --yes                        no menu: automatic mode
+#   --mode auto|ai|manual        how to set up (a menu if missing):
+#                                  auto    installs everything; you finish in your browser
 #                                  ai      your AI (Claude, ChatGPT, Gemini, Grok key) does it
 #                                  manual  downloads the files and shows each step
 #   --version v1.2.0             a release to install (default: latest)
 #   --dir /opt/veolms            where VeoLMS lives (default: /opt/veolms)
 #
-# Example with no questions:
+# Example with no menu:
 #   curl -fsSL https://veolms.org/install | sh -s -- --domain learn.example.com --yes
 #
-# What it does: installs Docker if it is missing, downloads the VeoLMS deploy
-# kit (a few small files), checks it, and runs its installer with the
-# ready-made VeoLMS image. Nothing is built on your server. Safe to run again:
-# your settings, secrets and data are kept.
-#
-# The whole script is inside main(), so a download cut off half-way never runs.
+# Installs Docker if missing, downloads and checks the VeoLMS deploy kit, and
+# runs its installer with the ready-made image. Safe to run again.
+# All inside main(), so a download cut off half-way never runs.
 set -eu
 
 main() {
@@ -30,7 +27,7 @@ main() {
   DIR="${VEOLMS_DIR:-/opt/veolms}"
   REPO="veolms/veolms"
   PASS=""
-  ADMIN_PASS=""
+  ADMIN_ARGS=""
   YES=""
   MODE="${VEOLMS_MODE:-}"
 
@@ -40,13 +37,19 @@ main() {
       --dir) DIR="$2"; shift 2 ;;
       --domain|--name) PASS="$PASS $1 $(quote "$2")"; shift 2 ;;
       --yes|-y) PASS="$PASS --yes"; YES=1; shift ;;
-      --admin-name|--admin-email|--admin-phone) ADMIN_PASS="$ADMIN_PASS $1 $(quote "$2")"; shift 2 ;;
-      --accept-terms) ADMIN_PASS="$ADMIN_PASS --accept-terms"; shift ;;
+      --admin-name|--admin-email|--admin-phone) ADMIN_ARGS="$ADMIN_ARGS $1 $(quote "$2")"; shift 2 ;;
+      --accept-terms) ADMIN_ARGS="$ADMIN_ARGS --accept-terms"; shift ;;
       --mode) MODE="$2"; shift 2 ;;
-      -h|--help) sed -n '2,20p' "$0" 2>/dev/null || echo "See https://veolms.org/docs/self-host/install"; exit 0 ;;
+      -h|--help) sed -n '2,18p' "$0" 2>/dev/null || echo "See https://veolms.org/docs/self-host/install"; exit 0 ;;
       *) fail "Unknown option: $1" "See https://veolms.org/docs/self-host/install" ;;
     esac
   done
+
+  # install.sh checks this too; here it stops before Docker is installed.
+  case "$ADMIN_ARGS " in *" --admin-email "*)
+    case "$ADMIN_ARGS " in *" --accept-terms "*) ;; *) fail "--admin-email needs --accept-terms." "Terms: https://veolms.org/terms" ;; esac
+    case "$ADMIN_ARGS " in *" --admin-name "*) ;; *) fail "--admin-email needs --admin-name." ;; esac
+  esac
 
   if [ "$VERSION" = "latest" ]; then
     KIT_URL="${VEOLMS_KIT_URL:-https://github.com/$REPO/releases/latest/download/veolms-deploy.tar.gz}"
@@ -104,30 +107,34 @@ main() {
   step "Downloading VeoLMS ($VERSION)"
   work="$(mktemp -d)"
   trap 'rm -rf "$work"' EXIT
-  download "$KIT_URL" "$work/kit.tar.gz" || fail "Could not download the VeoLMS deploy kit." "From: $KIT_URL"
-  download "$KIT_URL.sha256" "$work/kit.sha256" || fail "Could not download the kit's checksum." "From: $KIT_URL.sha256"
-  expected="$(awk '{print $1; exit}' "$work/kit.sha256")"
-  if command -v sha256sum >/dev/null 2>&1; then
-    actual="$(sha256sum "$work/kit.tar.gz" | awk '{print $1}')"
+  if [ -f "$DIR/.kit-version" ] && [ "$(cat "$DIR/.kit-version" 2>/dev/null || true)" = "$VERSION" ] && [ -f "$DIR/install.sh" ] && [ -f "$DIR/compose.yaml" ]; then
+    ok "Kit ($VERSION) already downloaded in $DIR"
   else
-    actual="$(shasum -a 256 "$work/kit.tar.gz" | awk '{print $1}')"
-  fi
-  [ -n "$expected" ] && [ "$expected" = "$actual" ] || fail "The download is damaged (checksum does not match)." \
-    "Run the command again. If it keeps failing, tell us: https://github.com/$REPO/issues"
-  mkdir -p "$work/kit"
-  tar -xzf "$work/kit.tar.gz" -C "$work/kit"
-  [ -f "$work/kit/install.sh" ] && [ -f "$work/kit/compose.yaml" ] || fail "The kit is missing files." "From: $KIT_URL"
-  ok "Kit downloaded and checked"
+    download "$KIT_URL" "$work/kit.tar.gz" || fail "Could not download the VeoLMS deploy kit." "From: $KIT_URL"
+    download "$KIT_URL.sha256" "$work/kit.sha256" || fail "Could not download the kit's checksum." "From: $KIT_URL.sha256"
+    expected="$(awk '{print $1; exit}' "$work/kit.sha256")"
+    if command -v sha256sum >/dev/null 2>&1; then
+      actual="$(sha256sum "$work/kit.tar.gz" | awk '{print $1}')"
+    else
+      actual="$(shasum -a 256 "$work/kit.tar.gz" | awk '{print $1}')"
+    fi
+    [ -n "$expected" ] && [ "$expected" = "$actual" ] || fail "The download is damaged (checksum does not match)." \
+      "Run the command again. If it keeps failing, tell us: https://github.com/$REPO/issues"
+    mkdir -p "$work/kit"
+    tar -xzf "$work/kit.tar.gz" -C "$work/kit"
+    [ -f "$work/kit/install.sh" ] && [ -f "$work/kit/compose.yaml" ] || fail "The kit is missing files." "From: $KIT_URL"
+    ok "Kit downloaded and checked"
 
-  # New files replace old ones; your .env, backups and data are never touched.
-  $SUDO mkdir -p "$DIR"
-  $SUDO cp -R "$work/kit/." "$DIR/"
-  $SUDO chmod +x "$DIR/install.sh" "$DIR/veolms" "$DIR/get.sh" "$DIR/helper.sh" "$DIR/admin.sh" 2>/dev/null || true
-  ok "Installed in $DIR"
+    # New files replace old ones; your .env, backups and data are never touched.
+    $SUDO mkdir -p "$DIR"
+    $SUDO cp -R "$work/kit/." "$DIR/"
+    $SUDO chmod +x "$DIR/install.sh" "$DIR/veolms" "$DIR/get.sh" "$DIR/helper.sh" 2>/dev/null || true
+    printf '%s\n' "$VERSION" | $SUDO tee "$DIR/.kit-version" >/dev/null
+    ok "Installed in $DIR"
+  fi
 
   cd "$DIR"
-  # Questions are read from the terminal, also when this script arrives
-  # through a pipe (curl | sh).
+  # The menu reads the terminal, also under curl | sh.
   if [ -t 0 ]; then TTY=stdin
   elif (exec </dev/tty) 2>/dev/null; then TTY=/dev/tty
   else TTY=none; fi
@@ -135,12 +142,15 @@ main() {
   case "$MODE" in
     auto|ai|manual) ;;
     "")
-      if [ -n "$YES" ] || [ "$TTY" = none ]; then
+      if [ -f "$DIR/.env" ]; then
+        ok "Resuming previous setup in $DIR"
+        MODE=auto
+      elif [ -n "$YES" ] || [ "$TTY" = none ]; then
         MODE=auto
       else
         say ""
         say "${BOLD}How do you want to set up VeoLMS?${RESET}"
-        say "  1  Automatic  I install everything; you answer a few questions (free)"
+        say "  1  Automatic  I install everything; you finish in your browser (free)"
         say "  2  With AI    Paste a Claude, ChatGPT, Gemini or Grok API key; the AI does it all and fixes problems"
         say "  3  Manual     Download the files and show me each step"
         printf '  > [1] '
@@ -153,14 +163,15 @@ main() {
   esac
 
   # The installer for this release, also used by the AI.
-  # sudo drops the environment, so the ports and address the person set must be
-  # handed on by name, or install.sh falls back to 80/443.
+  # sudo drops the environment: hand the ports and address on by name, or
+  # install.sh falls back to 80/443.
   pass_env=""
   for v in HTTP_PORT HTTPS_PORT PUBLIC_URL; do
     eval "val=\${$v:-}"
     [ -n "$val" ] && pass_env="$pass_env $v=$(quote "$val")"
   done
-  install_cmd="cd $(quote "$DIR") && env$pass_env bash ./install.sh --image $(quote "$IMAGE")"
+  # Not part of PASS: the AI helper does not know the --admin options.
+  install_cmd="cd $(quote "$DIR") && env$pass_env bash ./install.sh --image $(quote "$IMAGE")$ADMIN_ARGS"
 
   case "$MODE" in
     manual)
@@ -169,10 +180,11 @@ main() {
       say ""
       say "    1. cd $DIR"
       say "    2. ${SUDO:+$SUDO }bash ./install.sh --image $IMAGE"
-      say "       Asks your academy address and name, then starts VeoLMS (3 to 6 minutes)."
-      say "    3. Open the setup link it prints, and create your admin account."
-      say "    4. Email, Google sign-in, video streaming, file storage, payments: run ./veolms settings"
-      say "       (it asks for each key and tests it), or edit .env and run ./veolms restart."
+      say "       It asks nothing: starts VeoLMS (3 to 6 minutes) and prints your setup link."
+      say "    3. Open that link and finish in your browser (your account, name, storage)."
+      say "    4. Email, Google sign-in, payments: run ./veolms settings (it asks for each"
+      say "       key and tests it), or edit .env and run ./veolms restart."
+      say "    Your own domain: ./veolms domain learn.example.com"
       say ""
       say "    Guide for each step: https://veolms.org/docs/self-host/install"
       ;;
@@ -183,8 +195,9 @@ main() {
       # The output is kept in install.log (only root can read it): with AI
       # set-up, it is how the AI sees what went wrong.
       status_file="$work/status"
-      ( set +e; run_tty "$SUDO env$pass_env bash ./install.sh --image $(quote "$IMAGE")$PASS --no-admin"; echo $? > "$status_file" ) 2>&1 | $SUDO tee "$DIR/install.log"
-      $SUDO chmod 600 "$DIR/install.log" 2>/dev/null || true
+      # It will hold the setup link: private before anything is written.
+      $SUDO touch "$DIR/install.log"; $SUDO chmod 600 "$DIR/install.log"
+      ( set +e; run_tty "$SUDO env$pass_env bash ./install.sh --image $(quote "$IMAGE")$PASS$ADMIN_ARGS"; echo $? > "$status_file" ) 2>&1 | $SUDO tee "$DIR/install.log"
       if [ "$(cat "$status_file" 2>/dev/null || echo 1)" != "0" ]; then
         if [ -z "$YES" ] && [ "$TTY" != none ]; then
           say ""
@@ -197,14 +210,6 @@ main() {
         say "    The full output is in $DIR/install.log. Run this command again after fixing the cause."
         exit 1
       fi
-      # Video streaming and file storage first, then the first administrator (terms and a Google link).
-      if [ -z "$YES" ] && [ "$TTY" != none ]; then run_helper server extras || true; fi
-      run_tty "$SUDO bash ./admin.sh$ADMIN_PASS${YES:+ --yes}" || true
-      # Then how learners sign in: Google and email (each can be skipped).
-      if [ -z "$YES" ] && [ "$TTY" != none ]; then run_helper server extras --with google_sign_in,email || true; fi
-      # The first sign-in code (made when the owner asks for it), then a thank-you.
-      if [ -z "$YES" ] && [ "$TTY" != none ]; then run_tty "$SUDO bash ./veolms first-login" || true; fi
-      run_tty "$SUDO bash ./veolms done" || true
       ;;
   esac
 }
@@ -218,8 +223,7 @@ run_tty() {
 
 # The setup helper (AI and settings questions); see helper.sh.
 run_helper() {
-  connect_url="${VEO_MEDIA_CONNECT_URL:-}"
-  run_tty "$SUDO env ${connect_url:+VEO_MEDIA_CONNECT_URL=$(quote "$connect_url") }VEOLMS_INSTALL_COMMAND=$(quote "${VEOLMS_INSTALL_COMMAND:-$install_cmd}") sh ./helper.sh $*"
+  run_tty "$SUDO env VEOLMS_INSTALL_COMMAND=$(quote "${VEOLMS_INSTALL_COMMAND:-$install_cmd}") sh ./helper.sh $*"
 }
 
 quote() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
@@ -238,4 +242,4 @@ fail() {
   exit 1
 }
 
-main "$@"
+main "$@"; exit

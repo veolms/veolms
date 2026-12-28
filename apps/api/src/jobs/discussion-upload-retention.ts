@@ -1,6 +1,10 @@
 import { createDatabase } from "@veolms/database";
 import { S3StorageService } from "@veolms/storage";
 import { config } from "../config.ts";
+import {
+  loadSavedStorage,
+  stderrLogger,
+} from "../modules/auth/setup/setup-storage.ts";
 import { findIdsMentionedInCourseContent } from "../modules/courses/curriculum/course-content-reference.service.ts";
 import { createDiscussionUploadStore } from "../modules/discussion-uploads/index.ts";
 import { createAttachmentsRepository } from "../modules/learning/discussions/attachments/attachments.repository.ts";
@@ -32,6 +36,8 @@ try {
   if (!Number.isInteger(limit) || limit < 1) {
     throw new Error("--limit must be a positive whole number.");
   }
+
+  await loadSavedStorage(database, stderrLogger);
 
   // Without storage credentials the upload store works on the local disk
   // only. On a deployment that would record uploads as removed while their
