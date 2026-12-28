@@ -76,6 +76,11 @@ function splitTableRow(cells: string): string[] {
   return parts;
 }
 
+// "_so_" and "__so__", but not the underscores inside a word or a username
+// ("my_file", "@john_doe"): those are part of it, as Markdown shows them.
+const UNDERSCORE_EMPHASIS =
+  /(^|[^\p{L}\p{N}_@\\])(__|_)(?=[^\s_])([^\n]{0,1000}?[^\s_\\])\2(?![\p{L}\p{N}_])/gmu;
+
 export function markdownToPlainText(markdown: string): string {
   return (
     markdown
@@ -96,10 +101,10 @@ export function markdownToPlainText(markdown: string): string {
       .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
       .replace(/^\s{0,3}(?:#{1,6}\s+|>\s?|[-+*]\s+|\d+[.)]\s+)/gm, "")
       .replace(/\*\*(.*?)\*\*/g, "$1")
-      .replace(/__(.*?)__/g, "$1")
+      .replace(UNDERSCORE_EMPHASIS, "$1$3")
       .replace(/~~(.*?)~~/g, "$1")
       .replace(/==(.*?)==/g, "$1")
-      .replace(/[*_`~]/g, "")
+      .replace(/[*`~]/g, "")
       .replace(/\\([\\`*{}\[\]()#+\-.!_>])/g, "$1")
       .replace(/\n{3,}/g, "\n\n")
       .trim()
