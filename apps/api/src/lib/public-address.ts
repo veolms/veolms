@@ -57,8 +57,20 @@ export interface AddressCheck {
   isBlocked: (address: string) => boolean;
 }
 
+const lookups = new Map<string, ReturnType<AddressCheck["resolve"]>>();
+
 export const publicAddresses: AddressCheck = {
-  resolve: (host) => lookup(host, { all: true, verbatim: true }),
+  // One lookup at a time for a host: each holds one of the process's few
+  // threads, for as long as a name server that never answers likes.
+  resolve(host) {
+    const running =
+      lookups.get(host) ??
+      lookup(host, { all: true, verbatim: true }).finally(() =>
+        lookups.delete(host),
+      );
+    lookups.set(host, running);
+    return running;
+  },
   isBlocked: isBlockedAddress,
 };
 

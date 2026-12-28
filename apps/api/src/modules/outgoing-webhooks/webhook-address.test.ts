@@ -45,6 +45,7 @@ const METADATA = [
   "192.0.0.192",
   "168.63.129.16",
   "fd00:ec2::254",
+  "fd20:ce::254",
   "fe80::1",
   // The same IPv4 addresses, inside IPv6 ones.
   "::ffff:169.254.169.254",
