@@ -199,6 +199,27 @@ await test("resolving writes to the sender once each time, and their reply reope
   assert.equal((await agentNews(learner.client)).length, 2);
 });
 
+await test("Undo says whether the sender was told, and writes nothing more", async () => {
+  const before = (await agentNews(learner.client)).length;
+  const ticket = await report(learner.client);
+  const change = async (body: object) => {
+    const response = await admin.patch<{ status: string; senderTold: boolean }>(
+      `/v1/support/tickets/${ticket.id}`,
+      body,
+    );
+    assert.equal(response.status, 200, JSON.stringify(response.body.error));
+    return response.body.data!;
+  };
+  assert.equal((await change({ priority: "high" })).senderTold, false);
+  assert.equal((await change({ status: "resolved" })).senderTold, true);
+  assert.equal((await agentNews(learner.client)).length, before + 1);
+
+  const undone = await change({ status: "open", undo: true });
+  assert.equal(undone.status, "open");
+  assert.equal(undone.senderTold, false);
+  assert.equal((await agentNews(learner.client)).length, before + 1);
+});
+
 await test("planned feedback is told, unless they asked not to be contacted", async () => {
   const before = (await agentNews(learner.client)).length;
   const quiet = await report(learner.client, {

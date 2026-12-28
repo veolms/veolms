@@ -12,6 +12,7 @@ import type {
   SupportTicketListResponse,
   SupportUnreadResponse,
   UpdateSupportTicketRequest,
+  UpdateSupportTicketResponse,
 } from "@veolms/contracts";
 
 import api, { getApiRequestUrl } from "../../lib/api-client";
@@ -57,8 +58,11 @@ export const supportService = {
   updateTicket: (
     ticketId: string,
     body: UpdateSupportTicketRequest,
-  ): Promise<SupportTicketDetail> =>
-    api.patch<SupportTicketDetail>(`/support/tickets/${ticketId}`, body),
+  ): Promise<UpdateSupportTicketResponse> =>
+    api.patch<UpdateSupportTicketResponse>(
+      `/support/tickets/${ticketId}`,
+      body,
+    ),
 
   editMessage: (
     ticketId: string,
