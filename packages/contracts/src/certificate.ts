@@ -315,6 +315,9 @@ export const CERTIFICATE_IMAGE_RULES: Record<
   },
 };
 
+/** The longest signer's name or title. */
+export const CERTIFICATE_SIGNER_MAX_LENGTH = 60;
+
 /**
  * The academy's certificate settings (Platform > Certificates), for
  * administrators.
@@ -327,6 +330,10 @@ export const certificateAcademySettingsSchema = z.object({
    * share (with a printable profile name). Off: learners claim it.
    */
   autoIssue: z.boolean(),
+  /** Printed under the signature; empty: the academy's name. */
+  signerName: z.string().optional(),
+  /** Printed under the signer's name; empty: no line. */
+  signerTitle: z.string().optional(),
   /** The uploaded signature printed on certificates, or none. */
   signature: certificateImageSchema.nullable(),
   /** The uploaded badge (in place of the built-in design's), or none. */
@@ -346,6 +353,8 @@ export const updateCertificateAcademySettingsRequestSchema = z.strictObject({
     .max(100)
     .optional(),
   autoIssue: z.boolean().optional(),
+  signerName: z.string().trim().max(CERTIFICATE_SIGNER_MAX_LENGTH).optional(),
+  signerTitle: z.string().trim().max(CERTIFICATE_SIGNER_MAX_LENGTH).optional(),
 });
 export type UpdateCertificateAcademySettingsRequest = z.input<
   typeof updateCertificateAcademySettingsRequestSchema

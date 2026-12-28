@@ -75,8 +75,8 @@ when the academy turns that off. Staff can also issue one by hand. Anyone can ch
     artwork only (navy, frame, wave; no text);
   - every word is drawn by pdfkit: the fixed text ("Certificate of
     Completion" and its gold rule, "AWARDED TO", "In recognition of
-    successful completion of", the signature's gold rule and the academy's
-    name under it) and the certificate's details (name, course and
+    successful completion of", the signature's gold rule and under it
+    the signer's name and title, or the academy's name without a signer) and the certificate's details (name, course and
     its line, issue date, QR code, "Verify Certificate", `<site>/verify`,
     the certificate ID). Ligatures are off so the text reads correctly when
     searched or copied;

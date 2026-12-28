@@ -1402,6 +1402,15 @@ const getRouteCourse = (
   ].find((course) => course?.slug === courseSlug || course?.id === courseSlug);
 };
 
+/** The home page's own search texts, when the document was built with any. */
+const getHomeSearch = (
+  matches: readonly (RouteMetaMatch | undefined)[] | undefined,
+) =>
+  (
+    matches?.find((match) => match?.id === "root")?.loaderData as
+      AcademyStaticPageData | null | undefined
+  )?.homeSearch;
+
 /**
  * The lesson a lesson page's document was built with, when it is the one
  * the address names: its title and, when it is for everyone, its
@@ -1506,7 +1515,8 @@ export const getCourseHeadTags = (
 
 /**
  * The share tags a route's `meta` adds to what `getRouteMeta` gives: those
- * of the course, on the overview of a course this document was built with.
+ * of the course, on the overview of a course this document was built with,
+ * and the home page's own search texts.
  * `origin` is the site's public address when the build knows it.
  */
 export const getRouteShareTags = (
@@ -1516,12 +1526,20 @@ export const getRouteShareTags = (
   matches?: readonly (RouteMetaMatch | undefined)[],
   origin?: string,
 ): HeadTagDescriptor[] => {
-  if (
-    routeId === undefined ||
-    getEffectiveRouteId(routeId, pathname) !== "course-overview"
-  ) {
-    return [];
+  const effectiveRouteId = routeId && getEffectiveRouteId(routeId, pathname);
+  if (effectiveRouteId === "root-courses" && getHomeSearch(matches)) {
+    const { title, description } = getRouteMeta(
+      routeId,
+      params,
+      pathname,
+      matches,
+    );
+    return [
+      { property: "og:title", content: title },
+      { property: "og:description", content: description },
+    ];
   }
+  if (effectiveRouteId !== "course-overview") return [];
   const course = getRouteCourse(params.courseSlug, matches);
   return course
     ? getCourseHeadTags(course, origin).filter((tag) => !("name" in tag))
@@ -1576,9 +1594,11 @@ export const getRouteMeta = (
     matchedDescriptor.kind === "shell"
       ? matchedDescriptor
       : routeDescriptors.home;
+  const search =
+    effectiveRouteId === "root-courses" ? getHomeSearch(matches) : undefined;
   return {
-    title: `${descriptor.title} \u00B7 ${academyName()}`,
-    description: descriptor.description,
+    title: search?.title || `${descriptor.title} \u00B7 ${academyName()}`,
+    description: search?.description || descriptor.description,
   };
 };
 

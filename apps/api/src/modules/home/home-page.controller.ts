@@ -14,6 +14,10 @@ export function createHomePageController({
     return await service.getGuestPage();
   }
 
+  async function getSearch() {
+    return await service.getSearch();
+  }
+
   async function getFestive() {
     return await service.getFestive();
   }
@@ -71,6 +75,7 @@ export function createHomePageController({
   return {
     getGuestPage,
     getFestive,
+    getSearch,
     getSettings,
     getOptions,
     updateSettings,

@@ -6,7 +6,8 @@
  *
  * Also here, for certificates: the panel that issues one by hand closes on
  * Escape from its empty search, and reopened it still knows what is on its
- * way; and a saved layout of a design closes without asking to discard it.
+ * way; a saved layout of a design closes without asking to discard it; and
+ * the signer's name and title stay after a reload.
  */
 import type { Page } from "@playwright/test";
 
@@ -255,4 +256,33 @@ test("saving a design's layout closes it without asking to discard it", async ({
   await expect(
     page.getByRole("dialog", { name: "Discard your layout changes?" }),
   ).toBeHidden();
+});
+
+test("the signer's name and title are saved, and Discard puts them back", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(240_000);
+  await academy.signInAsAdmin();
+  await page.goto("/platform/certificates");
+  const name = page.getByRole("textbox", { name: "Signer's name" });
+  const title = page.getByRole("textbox", { name: "Signer's title" });
+  await expect(name).toBeVisible({ timeout: 90_000 });
+  await name.fill("Asha Rao");
+  await title.fill("Founder");
+  await page.getByRole("button", { name: "Save signer" }).click();
+  await expect(page.getByText("Signer saved.")).toBeVisible();
+
+  await page.reload();
+  await expect(name).toHaveValue("Asha Rao", { timeout: 90_000 });
+  await expect(title).toHaveValue("Founder");
+
+  await name.fill("Someone else");
+  await page.getByRole("button", { name: "Discard" }).click();
+  await expect(name).toHaveValue("Asha Rao");
+  await name.fill("");
+  await title.fill("");
+  await page.getByRole("button", { name: "Save signer" }).click();
+  await expect(page.getByRole("button", { name: "Save signer" })).toBeHidden();
+  await expect(name).toHaveValue("");
 });

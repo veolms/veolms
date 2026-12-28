@@ -15,6 +15,7 @@ import {
   type HomePageLessonVideoOptionsResponse,
   type HomePageOptionsResponse,
   type HomePageSettings,
+  type HomePageSearch,
   type HomePageSettingsResponse,
   type PublicPopularDiscussion,
   type UpdateHomePageDiscussionRequest,
@@ -103,6 +104,8 @@ export interface HomePageService {
     updatedBy: string | null,
   ): Promise<HomePageDiscussionListResponse>;
   getGuestPage(): Promise<GuestHomePageResponse>;
+  /** What search results say, for the website's build. */
+  getSearch(): Promise<HomePageSearch>;
   /** The festive greeting and offer, read on every page. */
   getFestive(): Promise<HomeFestiveResponse>;
   /** The lessons of a course an admin can pick as the hero video. */
@@ -419,9 +422,19 @@ export function createHomePageService({
               "The home page was changed somewhere else, so your changes were not saved.",
             );
           }
-          return settings;
+          // An older website sends no `search`: what is saved stays. Empty
+          // texts are not stored, so an older API can read the document too.
+          const { search = stored.settings.search, ...rest } = settings;
+          return search?.title || search?.description
+            ? { ...rest, search }
+            : rest;
         }),
       );
+    },
+
+    async getSearch() {
+      const { settings } = await readSettings();
+      return settings.search ?? { title: "", description: "" };
     },
 
     async getDiscussionList() {

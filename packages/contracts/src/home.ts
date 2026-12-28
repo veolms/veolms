@@ -10,12 +10,14 @@ import {
   HOME_PAGE_MAX_HIDDEN_DISCUSSIONS,
   HOME_PAGE_MAX_PINNED_DISCUSSIONS,
   HOME_PAGE_MAX_SELECTED_COURSES,
+  HOME_PAGE_SEARCH_LIMITS,
   type HomePageCourseSection,
   type HomePageDiscussionSection,
   type HomePageFestive,
   type HomePageHero,
   type HomePageHeroVideo,
   type HomePageHighlights,
+  type HomePageSearch,
   type HomePageSettings,
 } from "./home-page-defaults.ts";
 import {
@@ -153,6 +155,11 @@ export const homePageFestiveSchema = z
 export const homeFestiveResponseSchema = homePageFestiveSchema;
 export type HomeFestiveResponse = HomePageFestive;
 
+export const homePageSearchSchema = z.strictObject({
+  title: z.string().trim().max(HOME_PAGE_SEARCH_LIMITS.title),
+  description: z.string().trim().max(HOME_PAGE_SEARCH_LIMITS.description),
+}) satisfies z.ZodType<HomePageSearch>;
+
 export const homePageSettingsSchema = z.strictObject({
   hero: homePageHeroSchema,
   // Settings saved before the hero video could be chosen play the default.
@@ -163,6 +170,7 @@ export const homePageSettingsSchema = z.strictObject({
   popularCourses: homePageCourseSectionSchema,
   freeCourses: homePageCourseSectionSchema,
   discussions: homePageDiscussionSectionSchema,
+  search: homePageSearchSchema.optional(),
 }) satisfies z.ZodType<HomePageSettings>;
 
 /**

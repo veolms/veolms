@@ -5,6 +5,7 @@ import {
   homePageDiscussionListResponseSchema,
   homePageLessonVideoOptionsResponseSchema,
   homePageOptionsResponseSchema,
+  homePageSearchSchema,
   homePageSettingsResponseSchema,
   updateHomePageDiscussionRequestSchema,
   updateHomePageSettingsRequestSchema,
@@ -82,6 +83,27 @@ const homePageRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.getGuestPage,
+  );
+
+  // Not part of the guest page: a website from before it refuses a guest page
+  // with anything it does not know.
+  app.get(
+    "/home/search-text",
+    {
+      schema: {
+        operationId: "getHomePageSearchText",
+        tags: ["Home"],
+        summary: "Get the home page's search title and description",
+        description: "Read when the website is built. Empty when not set.",
+        response: {
+          200: jsonResponse(
+            "The search title and description.",
+            homePageSearchSchema,
+          ),
+        },
+      },
+    },
+    controller.getSearch,
   );
 
   app.get(

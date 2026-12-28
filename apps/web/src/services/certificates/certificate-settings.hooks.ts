@@ -22,6 +22,11 @@ export function useCertificateAcademySettings() {
  */
 function useRefreshDependents() {
   const queryClient = useQueryClient();
+  /** Shown samples are drawn again; others when next shown. */
+  const samples = () =>
+    void queryClient.invalidateQueries({
+      queryKey: certificatesKeys.designImages(),
+    });
   return {
     threshold: () => {
       void queryClient.invalidateQueries({
@@ -32,11 +37,9 @@ function useRefreshDependents() {
         refetchType: "none",
       });
     },
+    samples,
     image: (kind: CertificateImageKind) => {
-      // Shown samples are drawn again; others when next shown.
-      void queryClient.invalidateQueries({
-        queryKey: [...certificatesKeys.all, "design-image"],
-      });
+      samples();
       queryClient.removeQueries({
         queryKey: [...certificatesKeys.all, `${kind}-image`],
       });
@@ -73,6 +76,8 @@ export function useUpdateCertificateAcademySettings() {
     onSuccess: (settings, body) => {
       queryClient.setQueryData(key, settings);
       if (body.thresholdPercent !== undefined) refresh.threshold();
+      if (body.signerName !== undefined || body.signerTitle !== undefined)
+        refresh.samples();
     },
   });
 }

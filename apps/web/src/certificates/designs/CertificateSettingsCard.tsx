@@ -2,7 +2,7 @@ import {
   CERTIFICATE_DEFAULT_THRESHOLD_PERCENT,
   CERTIFICATE_IMAGE_KINDS,
 } from "@veolms/contracts/certificate";
-import { useId } from "react";
+import { Fragment, useId } from "react";
 
 import { Switch } from "../../home-page-settings/homePageSettingsControls";
 import {
@@ -11,6 +11,7 @@ import {
 } from "../../services/certificates";
 import { PassMarkMosaic } from "../PassMarkMosaic";
 import { CertificateImageRow } from "./CertificateImageRow";
+import { CertificateSignerForm } from "./CertificateSignerForm";
 
 const cardClass =
   "flex flex-col gap-4 rounded-[14px] border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-(--surface) p-4 shadow-(--card-shadow) sm:p-5";
@@ -138,13 +139,21 @@ export function CertificateSettingsCard({
       </div>
 
       {CERTIFICATE_IMAGE_KINDS.map((kind) => (
-        <CertificateImageRow
-          key={kind}
-          kind={kind}
-          settings={current}
-          className={rowClass}
-          setNotice={setNotice}
-        />
+        <Fragment key={kind}>
+          <CertificateImageRow
+            kind={kind}
+            settings={current}
+            className={rowClass}
+            setNotice={setNotice}
+          />
+          {kind === "signature" ? (
+            <CertificateSignerForm
+              saved={current}
+              className={rowClass}
+              setNotice={setNotice}
+            />
+          ) : null}
+        </Fragment>
       ))}
     </section>
   );

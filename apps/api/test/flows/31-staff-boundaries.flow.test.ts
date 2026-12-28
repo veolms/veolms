@@ -153,6 +153,43 @@ async function homePageSettings(t: TestContext) {
   return settings;
 }
 
+await test("the home page's search texts are saved, kept by a save without them, and cleared", async (t) => {
+  const settings = await homePageSettings(t);
+  const save = (search?: { title: string; description: string }) =>
+    admin.put<HomePageSettingsResponse>("/v1/home/page-settings", {
+      ...settings,
+      search,
+    });
+  const read = async () =>
+    (await flow.visitor().get("/v1/home/search-text")).body.data;
+  const none = { title: "", description: "" };
+  assert.deepEqual(await read(), none);
+
+  const search = { title: "t".repeat(70), description: "d".repeat(200) };
+  assert.equal((await save(search)).status, 200);
+  assert.deepEqual(await read(), search);
+  for (const long of [
+    { ...search, title: "t".repeat(71) },
+    { ...search, description: "d".repeat(201) },
+  ]) {
+    assert.equal((await save(long)).status, 400);
+  }
+  // As a website without the fields saves.
+  assert.equal((await save()).status, 200);
+  assert.deepEqual(await read(), search);
+  // The guest page is as websites from before the fields expect it.
+  const guest = await flow
+    .visitor()
+    .get<Record<string, unknown>>("/v1/home/guest-page");
+  assert.equal(guest.status, 200);
+  assert.ok(!("search" in guest.body.data!));
+
+  // Cleared, the document is one an older API can read.
+  const cleared = await save({ title: " ", description: "" });
+  assert.ok(!("search" in cleared.body.data!.settings));
+  assert.deepEqual(await read(), none);
+});
+
 await test("a home page save from an out-of-date copy is refused", async (t) => {
   const settings = await homePageSettings(t);
   const save = (headline: string, expectedUpdatedAt?: string | null) =>

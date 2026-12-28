@@ -62,7 +62,8 @@ const certificateSettingsRoutes: RoutePlugin = async (app, options) => {
       schema: {
         operationId: "updateCertificateSettings",
         tags,
-        summary: "Change the default share of lessons, or automatic issue",
+        summary:
+          "Change the default share of lessons, automatic issue, or the signer",
         body: updateCertificateAcademySettingsRequestSchema,
         response: { 200: saved, ...common },
       },

@@ -257,4 +257,13 @@ test("upload, place the details, preview, finalise, and certificates follow", as
   );
   assert.equal(again.status, 200);
   assert.match(String(again.headers.etag), /builtin/u);
+
+  // With another signer it is drawn again, not served from a cache.
+  ok(await admin.put("/v1/certificates/settings", { signerName: "Asha Rao" }));
+  const signed = await client.get(
+    `/v1/certificates/${certificate.code}/download`,
+  );
+  assert.equal(signed.status, 200);
+  assert.notEqual(signed.headers.etag, again.headers.etag);
+  ok(await admin.put("/v1/certificates/settings", { signerName: "" }));
 });

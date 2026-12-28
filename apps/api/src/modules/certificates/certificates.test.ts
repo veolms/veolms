@@ -123,4 +123,23 @@ void test("a certificate is drawn as a PDF, the same each time", async () => {
       .length;
   assert.notEqual(await drawnFor("Sunrise"), await drawnFor("Sunrise Academy"));
   assert.equal(await drawnFor("学堂"), await drawnFor("学堂学堂学堂"));
+
+  const signedBy = async (signerName: string, signerTitle = "") =>
+    (
+      await renderCertificatePdf(input, {
+        kind: "builtin",
+        academyName: "Sunrise",
+        signerName,
+        signerTitle,
+      })
+    ).length;
+  // No signer: the academy's name. Named, with a title, and as long as allowed.
+  assert.equal(await signedBy(""), await drawnFor("Sunrise"));
+  assert.notEqual(await signedBy("Asha Rao"), await signedBy(""));
+  assert.notEqual(
+    await signedBy("Asha Rao", "Founder"),
+    await signedBy("Asha Rao"),
+  );
+  assert.ok((await signedBy("W".repeat(60), "W".repeat(60))) > 50_000);
+  assert.equal(await signedBy("Asha Rao", "学堂"), await signedBy("Asha Rao"));
 });

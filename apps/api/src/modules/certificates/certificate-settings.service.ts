@@ -87,6 +87,8 @@ export function createCertificateSettingsService({
       thresholdPercent:
         row?.threshold_percent ?? CERTIFICATE_DEFAULT_THRESHOLD_PERCENT,
       autoIssue: row?.auto_issue ?? true,
+      signerName: row?.signer_name ?? "",
+      signerTitle: row?.signer_title ?? "",
       signature: image("signature"),
       badge: image("badge"),
       background: image("background"),
@@ -100,6 +102,8 @@ export function createCertificateSettingsService({
     await repository.saveAcademySettings(database, {
       thresholdPercent: input.thresholdPercent,
       autoIssue: input.autoIssue,
+      signerName: input.signerName,
+      signerTitle: input.signerTitle,
       updatedBy: userId,
     });
     return get();

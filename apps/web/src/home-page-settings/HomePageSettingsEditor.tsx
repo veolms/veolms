@@ -9,6 +9,7 @@ import {
   DEFAULT_HOME_PAGE_SETTINGS,
   HOME_PAGE_FESTIVE_MAX_YEAR,
   HOME_PAGE_FESTIVE_MIN_YEAR,
+  HOME_PAGE_SEARCH_LIMITS,
 } from "@veolms/contracts/home-page-defaults";
 import { useRef, useState, type FormEvent } from "react";
 import { Button } from "../components/Button";
@@ -31,6 +32,8 @@ import {
   TextField,
   surfaceClass,
 } from "./homePageSettingsControls";
+
+const NO_SEARCH = { title: "", description: "" };
 
 const isFestiveYear = (year: number | null) =>
   year === null ||
@@ -166,6 +169,18 @@ function HomePageSettingsForm({
     if (key === "heroVideo") videoChoice.current += 1;
     setDraft((current) => ({ ...current, [key]: value }));
   };
+
+  const search = draft.search ?? NO_SEARCH;
+  // Empty again and nothing saved: absent, as it is saved.
+  const updateSearch = (next: typeof search) =>
+    update(
+      "search",
+      next.title || next.description || saved.search ? next : undefined,
+    );
+  // A save without `search` keeps the saved one, so clearing it is said.
+  const defaults: HomePageSettings = saved.search
+    ? { ...DEFAULT_HOME_PAGE_SETTINGS, search: NO_SEARCH }
+    : DEFAULT_HOME_PAGE_SETTINGS;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -492,6 +507,30 @@ function HomePageSettingsForm({
         optionsLoading={optionsQuery.isLoading}
       />
 
+      <SettingsSection
+        id="home-page-search-heading"
+        title="Search results and browser tab"
+        description="How search engines and shared links name the home page. They see a change after the home page has been built again."
+      >
+        <TextField
+          id="home-page-search-title"
+          label="Search title"
+          value={search.title}
+          onChange={(title) => updateSearch({ ...search, title })}
+          maxLength={HOME_PAGE_SEARCH_LIMITS.title}
+          hint="The whole title, with your academy's name if you want it there. About 60 characters are shown. Leave empty for the standard title."
+        />
+        <TextField
+          id="home-page-search-description"
+          label="Search description"
+          value={search.description}
+          onChange={(description) => updateSearch({ ...search, description })}
+          maxLength={HOME_PAGE_SEARCH_LIMITS.description}
+          multiline
+          hint="About 160 characters are shown. Leave empty for the standard description."
+        />
+      </SettingsSection>
+
       {optionsQuery.isError ? (
         <p className="text-sm text-(--muted)" role="status">
           Courses and discussions to choose from could not be loaded. The text
@@ -528,14 +567,12 @@ function HomePageSettingsForm({
             type="button"
             className="h-10 cursor-pointer rounded-xl px-3.5 text-sm font-semibold text-(--muted) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent) disabled:cursor-default disabled:opacity-45"
             disabled={
-              saving ||
-              JSON.stringify(draft) ===
-                JSON.stringify(DEFAULT_HOME_PAGE_SETTINGS)
+              saving || JSON.stringify(draft) === JSON.stringify(defaults)
             }
             onClick={() => {
               clearSaveErrors();
               videoChoice.current += 1;
-              setDraft(DEFAULT_HOME_PAGE_SETTINGS);
+              setDraft(defaults);
             }}
           >
             Reset to defaults

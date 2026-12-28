@@ -6,7 +6,8 @@
  * the template's fonts:
  * - fixed text: "Certificate of Completion" and its gold rule, "AWARDED
  *   TO", "In recognition of successful completion of", the signature's
- *   gold rule and the academy's name under it;
+ *   gold rule and, under it, the signer's name and title or else the
+ *   academy's name;
  * - the certificate's details: the learner's name, the course and its
  *   line, and the footer (issue date, QR code, "Verify Certificate", the
  *   /verify address, the certificate ID).
@@ -30,8 +31,11 @@ export interface BuiltinDesignAssets {
   sheet: Buffer;
   /** Whether `font` has every letter of `text` (names are checked). */
   covers: (font: string, text: string) => boolean;
-  /** Printed under the signature's rule. */
+  /** Printed under the signature's rule when no signer is named. */
   academyName: string;
+  /** Who signs, and their title; empty for none. */
+  signerName: string;
+  signerTitle: string;
 }
 
 /** Images uploaded in Platform > Certificates. */
@@ -278,13 +282,38 @@ function details(
   }
 }
 
-/** The signature over its gold rule, and the academy's name. */
+/** How far a line under the signature may run: the gold rule's width. */
+const SIGNER_WIDTH = 189;
+
+/**
+ * One line centred under the signature, made smaller when it is long. Left
+ * out, never empty boxes, in an alphabet the fonts do not have.
+ */
+function signerLine(
+  doc: Doc,
+  assets: BuiltinDesignAssets,
+  value: string,
+  line: { font: string; size: number; baseline: number; spacing?: number },
+) {
+  const font = [line.font, FALLBACK].find((file) => assets.covers(file, value));
+  if (!value || !font) return;
+  // Long text gives up its letter spacing first, then its size.
+  doc.font(font).fontSize(fit(doc, value, line.size, SIGNER_WIDTH));
+  const width = widthOf(doc, value);
+  const gaps = value.length - 1;
+  const spacing = Math.max(
+    0,
+    Math.min(line.spacing ?? 0, (SIGNER_WIDTH - width) / Math.max(1, gaps)),
+  );
+  text(doc, value, 688 - (width + spacing * gaps) / 2, line.baseline, spacing);
+}
+
+/** The signature over its gold rule; the signer, or the academy's name. */
 function signature(
   doc: Doc,
   assets: BuiltinDesignAssets,
   uploads: BuiltinDesignUploads,
 ) {
-  const { academyName } = assets;
   if (uploads.signature) {
     doc.image(uploads.signature.data, SIGNATURE_BOX.x, SIGNATURE_BOX.y, {
       fit: [SIGNATURE_BOX.w, SIGNATURE_BOX.h],
@@ -293,14 +322,19 @@ function signature(
     });
   }
   goldRule(doc, 593, 782, 506, 1.2);
-  const font = [SANS_BOLD, FALLBACK].find((file) =>
-    assets.covers(file, academyName),
-  );
-  // Left out, never empty boxes, in an alphabet the fonts do not have.
-  if (!font) return;
-  doc.font(font).fillColor("#FFFFFF");
-  doc.fontSize(fit(doc, academyName, 14, 189));
-  text(doc, academyName, 688 - widthOf(doc, academyName) / 2, 527.3);
+  const name = { font: SANS_BOLD, baseline: 527.3 };
+  doc.fillColor("#FFFFFF");
+  if (assets.signerName) {
+    const capitals = assets.signerName.toUpperCase();
+    signerLine(doc, assets, capitals, { ...name, size: 10, spacing: 4.24 });
+  } else signerLine(doc, assets, assets.academyName, { ...name, size: 14 });
+  doc.fillColor(MUTED);
+  signerLine(doc, assets, assets.signerTitle, {
+    font: SANS,
+    size: 9.6,
+    baseline: ID_BASELINE,
+    spacing: 1.8,
+  });
 }
 
 /** The baseline of the certificate ID, the footer's last line. */

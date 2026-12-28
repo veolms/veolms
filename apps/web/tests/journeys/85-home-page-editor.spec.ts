@@ -200,3 +200,33 @@ test("a save under way cannot be discarded, and another laptop video waits for i
     source: "default",
   });
 });
+
+test("the search title and description are saved and cleared", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  await page.goto("/platform/home");
+  const title = page.getByRole("textbox", { name: "Search title" });
+  const description = page.getByRole("textbox", { name: "Search description" });
+  await expect(title).toBeVisible({ timeout: 60_000 });
+  const search = {
+    title: `Courses "A" & <B> ${Date.now().toString(36)}`,
+    description: "Learn at your own pace.",
+  };
+  await title.fill(search.title);
+  await description.fill(search.description);
+  await expect(page.getByText("You have unsaved changes.")).toBeVisible();
+  await save(page).click();
+  await expect(
+    page.getByText(/Visitors see it on their next visit/u),
+  ).toBeVisible();
+  expect((await savedPage(page)).settings.search).toEqual(search);
+
+  // Cleared again, nothing is left unsaved.
+  await title.fill("");
+  await description.fill("");
+  await save(page).click();
+  await expect(page.getByRole("button", { name: "Discard" })).toHaveCount(0);
+  expect((await savedPage(page)).settings.search).toBeUndefined();
+});

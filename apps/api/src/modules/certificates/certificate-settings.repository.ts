@@ -6,6 +6,8 @@ type ImageType = "image/png" | "image/jpeg";
 export interface CertificateAcademySettingsRow {
   threshold_percent: number;
   auto_issue: boolean;
+  signer_name: string | null;
+  signer_title: string | null;
   signature_key: string | null;
   signature_content_type: ImageType | null;
   badge_key: string | null;
@@ -24,6 +26,8 @@ export async function findAcademySettings(
     .select([
       "threshold_percent",
       "auto_issue",
+      "signer_name",
+      "signer_title",
       "signature_key",
       "signature_content_type",
       "badge_key",
@@ -52,6 +56,8 @@ export async function saveAcademySettings(
   values: {
     thresholdPercent?: number | undefined;
     autoIssue?: boolean | undefined;
+    signerName?: string | undefined;
+    signerTitle?: string | undefined;
     image?: {
       kind: CertificateImageKind;
       value: { key: string; contentType: ImageType } | null;
@@ -65,6 +71,12 @@ export async function saveAcademySettings(
       ? { threshold_percent: values.thresholdPercent }
       : {}),
     ...(values.autoIssue !== undefined ? { auto_issue: values.autoIssue } : {}),
+    ...(values.signerName !== undefined
+      ? { signer_name: values.signerName || null }
+      : {}),
+    ...(values.signerTitle !== undefined
+      ? { signer_title: values.signerTitle || null }
+      : {}),
     ...(image
       ? {
           [`${image.kind}_key`]: image.value?.key ?? null,

@@ -23,6 +23,7 @@ import { sql, type Kysely } from "kysely";
 
 import { AppError } from "../../lib/errors.ts";
 import * as repository from "./certificate-designs.repository.ts";
+import { findAcademySettings } from "./certificate-settings.repository.ts";
 import {
   CERTIFICATE_TEMPLATE,
   SAMPLE_CERTIFICATE,
@@ -165,12 +166,17 @@ export function createCertificateDesignsService({
     return row;
   }
 
-  /** The built-in design, with this academy's name where the signer goes. */
+  /** The built-in design, with its signer, or this academy's name for one. */
   async function builtinDesign() {
-    const academy = await getAcademyRow(database);
+    const [academy, settings] = await Promise.all([
+      getAcademyRow(database),
+      findAcademySettings(database),
+    ]);
     return {
       kind: "builtin" as const,
       academyName: academy?.name.trim() || config.ACADEMY_NAME,
+      signerName: settings?.signer_name ?? "",
+      signerTitle: settings?.signer_title ?? "",
     };
   }
 
@@ -417,9 +423,13 @@ export function createCertificateDesignsService({
     const row = await repository.findActiveDesign(database);
     if (!row) {
       const design = await builtinDesign();
-      // A renamed academy is drawn again, not served from a cache.
+      // A renamed academy or signer is drawn again, not served from a cache.
       const named = createHash("sha1")
-        .update(design.academyName)
+        .update(
+          [design.academyName, design.signerName, design.signerTitle].join(
+            "\n",
+          ),
+        )
         .digest("hex")
         .slice(0, 8);
       return {

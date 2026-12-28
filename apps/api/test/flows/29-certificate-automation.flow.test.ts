@@ -175,6 +175,8 @@ function png(width: number, height: number): Buffer {
 interface Settings {
   thresholdPercent: number;
   autoIssue: boolean;
+  signerName: string;
+  signerTitle: string;
   signature: { contentType: string } | null;
 }
 
@@ -216,6 +218,33 @@ test("the academy asks for 95% by default; administrators change it, instructors
       .status,
     400,
   );
+});
+
+test("the signer's name and title are saved, kept by other saves, and cleared", async () => {
+  const path = "/v1/certificates/settings";
+  const signer = async (body: Record<string, unknown>) => {
+    const { signerName, signerTitle } = ok<Settings>(
+      await admin.put(path, body),
+    );
+    return [signerName, signerTitle];
+  };
+  assert.deepEqual(await signer({ autoIssue: true }), ["", ""]);
+  assert.deepEqual(
+    await signer({ signerName: " Asha Rao ", signerTitle: "Founder" }),
+    ["Asha Rao", "Founder"],
+  );
+  // As a website without the fields saves.
+  assert.deepEqual(await signer({ autoIssue: true }), ["Asha Rao", "Founder"]);
+  const longest = "a".repeat(60);
+  assert.deepEqual(await signer({ signerTitle: longest }), [
+    "Asha Rao",
+    longest,
+  ]);
+  for (const field of ["signerName", "signerTitle"]) {
+    const refused = await admin.put(path, { [field]: "a".repeat(61) });
+    assert.equal(refused.status, 400);
+  }
+  assert.deepEqual(await signer({ signerName: "", signerTitle: "" }), ["", ""]);
 });
 
 test("finishing the share issues the certificate and emails the PDF", async () => {

@@ -121,6 +121,15 @@ export const HOME_PAGE_FESTIVE_MAX_YEAR = 2099;
 export const HOME_PAGE_FESTIVE_ALIGNS = ["center", "start"] as const;
 export type HomePageFestiveAlign = (typeof HOME_PAGE_FESTIVE_ALIGNS)[number];
 
+/** The home page in search results and the browser tab. Either may be empty. */
+export interface HomePageSearch {
+  title: string;
+  description: string;
+}
+
+/** As much as search results show, with some room. */
+export const HOME_PAGE_SEARCH_LIMITS = { title: 70, description: 200 } as const;
+
 export interface HomePageSettings {
   hero: HomePageHero;
   heroVideo: HomePageHeroVideo;
@@ -129,6 +138,11 @@ export interface HomePageSettings {
   popularCourses: HomePageCourseSection;
   freeCourses: HomePageCourseSection;
   discussions: HomePageDiscussionSection;
+  /**
+   * Absent while neither is set, and from a sender that does not know it:
+   * then what is saved stays.
+   */
+  search?: HomePageSearch | undefined;
 }
 
 export const DEFAULT_HOME_PAGE_SETTINGS: HomePageSettings = {

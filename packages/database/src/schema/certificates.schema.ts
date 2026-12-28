@@ -91,6 +91,8 @@ export interface CertificateAcademySettingsTable {
   id: Generated<boolean>;
   threshold_percent: Generated<number>;
   auto_issue: Generated<boolean>;
+  signer_name: string | null;
+  signer_title: string | null;
   signature_key: string | null;
   signature_content_type: "image/png" | "image/jpeg" | null;
   badge_key: string | null;

@@ -197,6 +197,10 @@ export type CertificateRenderDesign =
       kind: "builtin";
       /** The academy, named under the signature; none on an upload's check. */
       academyName?: string;
+      /** Printed there instead of the academy's name, when set. */
+      signerName?: string;
+      /** Printed under that name, when set. */
+      signerTitle?: string;
     }
   | {
       kind: "upload";
@@ -553,6 +557,8 @@ export async function renderCertificatePdf(
           sheet: template.sheet,
           covers: (font, text) => fontCovers(template, font as FontFile, text),
           academyName: design.academyName ?? "",
+          signerName: design.signerName ?? "",
+          signerTitle: design.signerTitle ?? "",
         },
         input,
         {

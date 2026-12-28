@@ -4,6 +4,7 @@ import {
   coursePublicCurriculumSchema,
   guestHomePageResponseSchema,
   homeDiscoveryResponseSchema,
+  homePageSearchSchema,
   legalPageSlugSchema,
   lessonDiscussionsListResponseSchema,
   publicLegalPageResponseSchema,
@@ -12,6 +13,7 @@ import {
   type CoursePublicCurriculum,
   type GuestHomePageResponse,
   type HomeDiscoveryResponse,
+  type HomePageSearch,
   type LegalPage,
   type LegalPageSlug,
 } from "@veolms/contracts";
@@ -55,6 +57,8 @@ export interface AcademyStaticPageData {
    * at once; only the course rows are then still to load.
    */
   guestHomeCopy?: GuestHomePageResponse;
+  /** The home page's own search title and description, when either is set. */
+  homeSearch?: HomePageSearch;
   /**
    * A legal page's text as an administrator saved it (Platform → Legal
    * pages); without it the page shows its built-in text.
@@ -232,6 +236,35 @@ function loadGuestHomePage() {
   return guestHomePagePromise;
 }
 
+/** None when neither text is set, or from an API that does not know them. */
+async function fetchHomeSearch(retryBudgetMs?: number) {
+  const path = "/home/search-text";
+  const response = await fetchStaticBuildApi(
+    `${getStaticApiBaseUrl()}${path}`,
+    retryBudgetMs ?? STATIC_API_RETRY_BUDGET_MS,
+  );
+  if (response.status === 404) return undefined;
+  if (!response.ok) {
+    throw new Error(`Static request failed (${response.status}): ${path}`);
+  }
+  const body = (await response.json()) as { data?: unknown };
+  const search = homePageSearchSchema.parse(body.data ?? body);
+  return search.title || search.description ? search : undefined;
+}
+
+let homeSearchPromise: Promise<HomePageSearch | undefined> | undefined;
+
+function loadHomeSearch() {
+  homeSearchPromise ??= fetchHomeSearch().catch((error: unknown) => {
+    console.warn(
+      "The home page's search texts were not available; using the default ones:",
+      error instanceof Error ? error.message : error,
+    );
+    return undefined;
+  });
+  return homeSearchPromise;
+}
+
 function loadPublishedCourses() {
   publishedCoursePagePromise ??= fetchStaticApiData(
     "/courses?limit=24&sort=latest",
@@ -301,13 +334,17 @@ export async function loadDevelopmentHomePageData(request: Request) {
   const courseSlug = readCourseOverviewSlug(pathname);
   const lessonAddress = readLessonPageAddress(pathname);
   const legalSlug = readLegalPageSlug(pathname);
-  const [courseCurriculum, lessonPage, legalPage] = await Promise.all([
-    courseSlug ? loadDevelopmentCourseOverview(courseSlug) : undefined,
-    lessonAddress ? loadDevelopmentLessonPage(lessonAddress) : undefined,
-    // Without a local API the page shows its built-in text.
-    legalSlug ? loadLegalPage(legalSlug, 0).catch(() => undefined) : undefined,
-    developmentGuestHomePage ? undefined : refresh,
-  ]);
+  const [courseCurriculum, lessonPage, legalPage, homeSearch] =
+    await Promise.all([
+      courseSlug ? loadDevelopmentCourseOverview(courseSlug) : undefined,
+      lessonAddress ? loadDevelopmentLessonPage(lessonAddress) : undefined,
+      // Without a local API the page shows its built-in text.
+      legalSlug
+        ? loadLegalPage(legalSlug, 0).catch(() => undefined)
+        : undefined,
+      pathname === "/" ? fetchHomeSearch(0).catch(() => undefined) : undefined,
+      developmentGuestHomePage ? undefined : refresh,
+    ]);
   const coursePageData = {
     ...(courseCurriculum ? { courseCurriculum } : {}),
     ...(lessonPage ? { lessonPage } : {}),
@@ -318,7 +355,10 @@ export async function loadDevelopmentHomePageData(request: Request) {
   }
   return (
     pathname === "/" || pathname === "/home"
-      ? { guestHomePage: developmentGuestHomePage }
+      ? {
+          guestHomePage: developmentGuestHomePage,
+          ...(homeSearch ? { homeSearch } : {}),
+        }
       : {
           guestHomeCopy: toGuestHomeCopy(developmentGuestHomePage),
           ...coursePageData,
@@ -556,7 +596,11 @@ export async function loadAcademyStaticPageData(
   courseSlug?: string,
 ): Promise<AcademyStaticPageData | null> {
   if (process.env.VEO_REACT_ROUTER_BUILD !== "true") return null;
-  const pageData = await loadStaticPageData(request, courseSlug);
+  const [data, homeSearch] = await Promise.all([
+    loadStaticPageData(request, courseSlug),
+    loadHomeSearch(),
+  ]);
+  const pageData = homeSearch ? { ...data, homeSearch } : data;
   if (pageData?.guestHomePage) return pageData;
   // Secondary to the page being built: without it the home page loads its
   // copy in the browser when it is opened from this page.
