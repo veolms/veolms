@@ -4,7 +4,11 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 
-import { LEGAL_PAGE_SLUGS, legalPageContentSchema } from "@veolms/contracts";
+import {
+  LEGAL_PAGE_SLUGS,
+  legalPageContentSchema,
+  type LegalPageSlug,
+} from "@veolms/contracts";
 import {
   escapeMarkdown,
   type LegalPageDefault,
@@ -69,13 +73,16 @@ test("the default legal texts fit any academy, and say who it is", async () => {
         assert.match(words, /\S/u);
         assert.doesNotMatch(
           words,
-          /ProCodrr|LLP|Bengaluru|India|Anurag|Discord|Android|Google Play|Razorpay|Grievance|undefined|null|\d+ (?:hours|days)/u,
+          /procodrr|\bLLP\b|Bengaluru|Karnataka|India|Anurag|Discord|Android|Google Play|Grievance|Consumer Protection Act|learning to program|JavaScript|undefined|null|\[object/u,
         );
-        assert.equal(words.includes("mailto:"), supportEmail !== null);
-        assert.equal(words.includes("](/support)"), supportEmail === null);
+        // The About page names no way to write.
+        const writes = slug !== "about";
+        assert.equal(words.includes("mailto:"), writes && !!supportEmail);
+        assert.equal(words.includes("](/support)"), writes && !supportEmail);
         if (name.startsWith("A*B")) {
           assert.ok(page.markdown.includes("A\\*B \\[x\\]\\(y\\) \\<b\\>"));
-          assert.ok(!page.markdown.includes(name));
+          // A section heading is plain text, so only there it is as it is.
+          assert.ok(!page.markdown.replace(/^## .*$/gmu, "").includes(name));
         }
       }
     }
@@ -84,6 +91,38 @@ test("the default legal texts fit any academy, and say who it is", async () => {
     );
   });
   await Promise.all(pages);
+});
+
+/** Links from other pages, emails and search results lead to these. */
+const SECTION_ANCHORS: Record<LegalPageSlug, string> = {
+  terms:
+    "who-we-are-and-what-these-terms-cover who-may-use-the-services your-account courses-purchases-and-access the-android-app acceptable-use discussions-and-content-you-post content-and-intellectual-property third-party-services availability-and-changes-to-the-services disclaimers-and-limitation-of-liability suspension-termination-and-deleting-your-account governing-law-and-disputes changes-to-these-terms contact-and-grievance-officer",
+  privacy:
+    "scope collect google use share location retention delete rights security children third-party changes contact",
+  policies:
+    "refund-policy refund-and-cancellation-policy cancellation-policy delivery-policy account-deletion contact-us",
+  "community-guidelines":
+    "be-respectful stay-on-topic no-self-promotion-or-advertising keep-content-appropriate-and-legal respect-privacy reporting-a-problem moderation enjoy-and-learn",
+  about: "what-we-offer why-we-use-google-sign-in",
+  contact: "email postal-address grievance-officer",
+  "delete-account":
+    "how-to-request-deletion what-happens-next what-is-deleted public-comments what-is-kept-and-for-how-long questions",
+};
+
+test("the default legal texts keep the sections that links lead to", async () => {
+  const folder = path.join(root, "packages/contracts/src/legal-page-defaults");
+  for (const slug of LEGAL_PAGE_SLUGS) {
+    const [text] = Object.values(
+      await import(path.join(folder, `${slug}.ts`)),
+    ) as [LegalPageDefault];
+    const { markdown } = text({ name: "Sunrise {#x}", supportEmail: null });
+    const anchors = [...markdown.matchAll(/^## .+ \{(#[^}]+)\}$/gmu)];
+    assert.equal(
+      anchors.map(([, ids]) => ids!.replaceAll("#", "")).join(" "),
+      SECTION_ANCHORS[slug],
+      slug,
+    );
+  }
 });
 
 test("a name that reads like an address is not made a link", () => {

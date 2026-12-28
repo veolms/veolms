@@ -1,106 +1,173 @@
 import { fillAcademy, type LegalPageDefault } from "./fill.ts";
 
 export const privacy: LegalPageDefault = (academy) => {
-  const { plain, inDescription, name, writeToUs, title } = fillAcademy(academy);
+  const { plain, inDescription, name, hasEmail, contactLink, emailUs, title } =
+    fillAcademy(academy);
   return {
     title: title(`Privacy Policy | ${plain}`, "Privacy Policy"),
-    description: `What information ${inDescription} collects, why, and the choices you have.`,
+    description: `Privacy Policy for the ${inDescription} website, learning platform, and apps. Learn what we collect, why, how long we keep it, and how to delete your account.`,
     heading: "Privacy Policy",
     effective: "",
-    markdown: `This policy explains what information ${name} handles when you use this website and its courses, and the choices you have.
+    markdown: `This policy explains how ${name} handles your information when you use the ${name} website, the ${name} learning platform, or any app we offer. One policy covers all of them.
 
-## What this policy covers {#scope}
+## Who we are and what this policy covers {#scope}
 
-In this policy, “we” and “us” mean ${name}, and the **“Services”** are this website, its courses and discussions, and any app that shows them. We are responsible for the information described here.
+The ${name} services are provided by ${name} (“we”, “us”, or “our”). We are the data controller for the information described in this policy.
+
+This policy applies to all of the following, which we call the **“Services”**:
+
+-   **The ${name} website**, where we describe our courses.
+-   **The ${name} learning platform**, the web application where you sign in, buy courses, watch lessons, and take part in discussions.
+-   **Any app we offer** (the “app”). The app shows the learning platform inside a built-in browser view, so it handles your information in the same way as the learning platform, plus the app-specific items described below.
+-   Any other ${name} app or service that links to this policy.
+
+Where a practice applies only to the website, only to the learning platform, or only to the app, we say so. Everything else applies to all of the Services.
 
 ## Information we collect {#collect}
 
-What we hold depends on which parts of the Services you use.
+We collect only what we need to run the Services. Here is everything, grouped by where it comes from.
 
 ### Information you give us
 
-- **Account:** your name, username, email address, and a profile photo if you add one. If you give a phone number, we store it too.
-- **Sign-in codes:** if you sign in or confirm an address with a one-time code, we send it to your email address or phone number and keep a record that it was sent.
-- **Extra security:** if you turn on two-step verification, we store what is needed to check it, such as the public part of a passkey.
-- **Purchases:** if you order a course, the items, amount, currency and payment status, and the billing details you enter. Where a payment provider takes the payment, you give your card or bank login details to it and not to us. If you pay by bank transfer, we store the details you send us as proof of payment.
-- **What you write and upload:** for example questions, replies, reviews, chat messages, notes, answers to quizzes and exercises, and files.
-- **Messages to us:** what you send through Help and feedback or by email.
+-   **Account details:** your name, email address, username, and profile photo. If you sign in with Google, Google provides these along with a stable Google account identifier (see section 3). If you sign in with email, we send a one-time code to your address to verify it. We do not use passwords.
+-   **Mobile number:** before your first purchase or enrolment we may ask you to verify a mobile number with a one-time code sent on WhatsApp or by SMS. If it is sent on WhatsApp, the number must be able to receive WhatsApp messages. We keep a record of each code message we send: the number, why it was sent, and whether it was delivered, read, or failed. The code itself is never stored in that record. We use the country calling code of that number to determine your country for pricing, tax, and invoicing. A verified number can also receive a one-time code to sign you in; if your account has an email address, an unverified number is never used to sign you in. We do not collect your precise location.
+-   **Purchase details:** the courses you order, the amount paid, currency, payment status, the type of payment method used (for example card, UPI, or bank transfer), and any billing details you enter at checkout. Payments are processed by our payment provider; we never see or store your full card number, CVV, or bank password.
+-   **Content you post:** questions, replies, comments, and attachments you add to course discussions, notes you save, and reports you file about other content. Discussion posts are visible to other learners enrolled in the same course and show your name and profile photo.
+-   **Messages to us:** anything you include when you email support or contact us through the Services.
+-   **Security settings:** if you turn on two-step verification, we store the data needed for it, such as a passkey public key or an encrypted authenticator secret.
 
 ### Information created when you use the Services
 
-- **Learning:** the courses you have, the lessons you open and complete, your position in videos, results, certificates and settings.
-- **Sign-ins:** the date, the IP address and a description of the browser or device of each session. You can see your sessions in your settings.
-- **Technical records:** requests to our servers, including IP addresses and errors, used to run and protect the Services.
-- **Notifications:** which notifications and messages we sent you. If you allow push notifications, we store the address your browser or device gives us for them.
+-   **Learning data:** your enrolments, which lessons you have opened and completed, your position in a video, quiz answers and scores, wishlist, and preferences such as theme or playback settings.
+-   **Session and security records:** when you sign in we record the date and time, the IP address, and the browser or device description (the “user agent”) of that session. We show you this list in your account settings so you can see where you are signed in and sign out of other devices. We also count one-time code requests per IP address to prevent abuse.
+-   **Server logs:** our servers keep standard technical logs of requests, including IP address, requested page or endpoint, timestamp, and error details, used to keep the Services running and secure.
+-   **Notifications:** a record of the in-app and email notifications we send you, such as replies to your discussion posts or purchase receipts.
 
-### Cookies and storage in your browser
+### Information specific to the app
 
-We use cookies and your browser’s storage to keep you signed in, to protect sign-in and to remember your settings. If you arrive through one of our links or messages, a cookie with a random number may remember that visit, and another may remember an offer that came with it.
+-   **Device description:** the app identifies itself to our servers with the system version and device model as part of the user agent, in the same way a browser does. We do not collect an advertising ID, IMEI, or any other hardware identifier.
+-   **Push notifications:** if you allow notifications, the app registers a push token with Google’s Firebase Cloud Messaging service so we can deliver notifications to your device. The token identifies the app installation, not you personally, and is deleted when you uninstall the app, turn notifications off, or delete your account.
+-   **Offline downloads:** when offline viewing is available, lesson files you choose to download are stored in the app’s private storage on your device. They are encrypted, tied to your account, and removed when you sign out, delete your account, or uninstall the app. We record which lessons you downloaded so we can manage your access.
+-   **Permissions:** the app asks for the notifications permission. If offline downloads are enabled, it uses the app’s own private storage and does not need access to your photos, files, or other apps. The app does not request camera, microphone, location, contacts, or SMS permissions.
 
-If we use a service that measures visits, it may also receive the pages you open and technical details of your browser.
+### Cookies, local storage, and analytics
 
-## If you sign in with Google or another provider {#google}
+-   **Learning platform and app:** we use strictly necessary cookies and local storage to keep you signed in, protect against cross-site request forgery, and remember your settings. Besides these, a first-party cookie with a random number remembers for up to 30 days which link or message of ours brought you, so we know which of our messages help and can apply an offer; it is not shared and is not used for advertising. We do not use advertising cookies, cross-site tracking, or third-party analytics inside the learning platform or the app. Usage statistics we show to instructors (such as how many learners completed a lesson) are produced from the learning data described above on our own servers.
 
-If you choose to sign in with Google or another provider we offer, it sends us basic profile information: your name, email address, profile picture and an identifier for your account there. We use it to create or find your account, sign you in and show your profile. We do not receive your password, and this sign-in does not give us access to your email, files or contacts there.
+### Information we do not collect
 
-You can remove the connection in your account with that provider.
+We do not collect precise location, contacts, photos or files other than those you choose to upload, call or SMS logs, health or financial account data, government identifiers, or biometric data. We do not buy data about you from third parties and we do not use advertising networks.
+
+## How we use Google sign-in data {#google}
+
+When you choose “Sign in with Google”, Google shares the basic profile information you approve: your name, email address, profile picture, and a stable Google account identifier. We use it only to create or find your ${name} account, keep you signed in, show your name and photo in the Services, and associate your purchases and progress with your account.
+
+${name} does not request access to your YouTube account, Gmail, Google Drive, contacts, calendar, or any other Google service. We do not use Google sign-in data for advertising, sell it, or use it to train generalised artificial intelligence or machine learning models.
+
+Our use of information received from Google APIs complies with the [Google API Services User Data Policy](https://developers.google.com/terms/api-services-user-data-policy), including the Limited Use requirements. You can remove ${name}’s access at any time from your Google Account’s [third-party connections](https://myaccount.google.com/connections) page.
 
 ## Why we use your information {#use}
 
-- to provide the Services: your account, courses, progress, discussions and certificates;
-- to process purchases, invoices and refunds;
-- to send you messages about your account, purchases and activity, and answer your questions;
-- to send you news and offers where that is allowed, which you can turn off;
-- to prevent misuse, such as fraud, account sharing and copying of courses. Videos may carry a mark that shows which account they were played with;
-- to understand what works and improve the Services;
-- to meet legal duties, such as keeping accounting records.
+We use the information above for these purposes:
 
-## Who can see your information {#share}
+-   **To provide the Services:** create and secure your account, deliver the courses you bought, save your progress, run discussions, and show you notifications.
+-   **To process purchases:** take payment through our payment provider, issue invoices and receipts, apply the right tax for your country, and handle refunds.
+-   **To communicate with you:** send service messages such as sign-in codes, receipts, replies to your posts, security alerts, and answers to your support requests.
+-   **To send marketing, with your consent:** emails and, in the app, push notifications about new courses, offers, and sales. You can opt out at any time (see section 9).
+-   **To keep the Services safe:** detect and prevent fraud, abuse, account sharing, and unauthorised access, and enforce our [Terms of Service](/terms).
+-   **To improve the Services:** understand which lessons and features are used so we can fix problems and improve courses. We do this with aggregated data wherever possible.
+-   **To meet legal obligations:** keep tax and accounting records, respond to lawful requests, and resolve disputes.
 
-**Other people on the Services:** your name, username and profile photo are shown with what you post, to those who can open that course, discussion or chat, and on your public profile. Your email address is shown on your public profile only if you choose that. Reviews and comments may also be shown on public pages.
+Under the data protection law that applies, we process your information on the basis of your consent, given when you create an account or make a purchase, and for the legitimate uses that law permits, such as providing a service you requested and complying with law. You can withdraw consent at any time by deleting your account or contacting us; this does not affect processing that already happened.
 
-**Our team:** instructors, moderators and administrators see what they need for their work, such as your progress in a course or your messages to us.
+## Who we share information with {#share}
 
-**Companies that help us:** we use other companies to run the Services. Depending on what you use, they may include providers of hosting and file storage, video, email, text and WhatsApp messages, payments, sign-in, push notifications, profile pictures and live classes. They receive what they need for that task, and may process it in other countries.
+We do not sell personal information, and we do not share it with advertisers or data brokers. We share it only with service providers such as those below, who process it on our instructions to run the Services, and in the limited situations that follow.
 
-**AI features:** if you use a feature that relies on artificial intelligence, such as an assistant or automatic marking of an answer, what you write there and what is needed to answer it may be sent to the company that provides it.
+| Provider | What they do for us | What they receive |
+| --- | --- | --- |
+| Google (Google LLC) | Sign in with Google, if you use it; Firebase Cloud Messaging for push notifications in the app | Sign-in identity; push token |
+| A payment provider, such as Razorpay | Payment processing and refunds | Name, email, mobile number, amount, order reference, payment details you enter on the provider’s pages |
+| Meta Platforms (WhatsApp Business Platform) | Sending one-time codes on WhatsApp, where it is used | Mobile number, the code, and the message’s delivery status |
+| An SMS provider, such as MSG91, Vonage or Twilio | Sending one-time codes by SMS, where WhatsApp is not used | Mobile number and the code |
+| Our email delivery provider | Sending sign-in codes, receipts, notifications, and marketing emails | Email address, name, message content |
+| A hosting provider, such as Contabo | Hosting our servers and database | All platform data |
+| A storage and delivery provider, such as Cloudflare | Storing and delivering course videos, images, uploads, and encrypted database backups; protecting the Services from attacks | Media files, profile photos, attachments, backups, IP address of requests |
+| A video conversion provider, such as Amazon Web Services | Converting uploaded course videos into streaming formats | Course video files only; no learner data |
+| DiceBear | Drawing default profile pictures | Your display name, or your account ID when no name is set, used to draw the picture; the IP address and browser details of the request that loads it |
 
-**Legal reasons:** we may share information where the law requires it, or where needed to protect people, prevent fraud or defend our rights.
+**Other learners:** your name, profile photo, and anything you post in a course discussion are visible to other learners enrolled in that course and to our instructors and moderators. Your email and mobile number are shown to other learners only if you verify them and choose to show them on your public profile. Your purchase history is never shown to other learners.
 
-## How long information is kept {#retention}
+**Legal and safety reasons:** we may disclose information where required by law, a court order, or a government request, or where reasonably necessary to protect learners, prevent fraud, or protect our rights and safety.
 
-We keep information for as long as it is needed for the purposes above. Some of it must be kept longer, for example purchase records that accounting or tax law requires.
+**Business changes:** if ${name} is merged, acquired, or sells its assets, your information may be transferred to the new owner, who must continue to honour this policy. We will tell you before your information becomes subject to a different privacy policy.
+
+## Where your information is stored {#location}
+
+Our database, application servers, backups and course media are kept with the hosting and storage providers we use. Some of our providers, such as Google, Cloudflare’s global network, Meta (for WhatsApp messages), and SMS carriers, may process information in other countries, including the United States, where data protection laws may differ from those where you live. When that happens we rely on the provider’s contractual commitments to protect your information to a standard consistent with this policy.
+
+## How long we keep information {#retention}
+
+We keep information only as long as needed for the purpose we collected it. Our standard retention periods are:
+
+| Information | Kept for |
+| --- | --- |
+| Account, profile, learning progress, settings, wishlist, notes | While your account exists, then deleted within 30 days of your deletion request |
+| Sign-in sessions (IP address, user agent) | 30 days after the session ends or is signed out |
+| One-time sign-in codes and request counters | Codes expire within 10 minutes; counters are cleared within 24 hours |
+| Records of code messages sent on WhatsApp (number, purpose, delivery status; never the code) | Delivery receipts from WhatsApp are deleted after 30 days; the record of each message is deleted after 1 year |
+| Server and security logs | Up to 90 days |
+| Notification delivery records | 30 days |
+| Orders, invoices, payment and refund records | As long as the tax and accounting laws that apply require, even if you delete your account |
+| Discussion posts and attachments | While the course exists. If your account is deleted, your posts stay in the discussion and are shown as posted by a “Deleted user”, with your name, username, photo, and account link removed |
+| Support emails | Up to 2 years after the issue is closed |
+| Encrypted database backups | Up to 30 days, after which deleted data no longer exists in any backup |
 
 ## Deleting your account {#delete}
 
-You can ask us to delete your account and the information linked to it. The [account deletion page](/delete-account) explains how, and what may have to stay.
+You can ask us to delete your ${name} account and the personal information linked to it at any time ${hasEmail ? "by emailing" : "by writing to us on the"} ${contactLink("Delete my account")}${hasEmail ? "" : " page"} from ${hasEmail ? "the email address on " : ""}your account with the subject “Delete my account”. Our [account deletion page](/delete-account) gives the steps. We confirm the request within 48 hours and delete the account within 30 days.
+
+When your account is deleted we permanently remove all of your private data: your name, username, email address, mobile number, profile photo, sign-in sessions, learning progress, wishlist, notes, notification history, push tokens, and any downloaded lesson files on your devices. Your course access ends and cannot be restored, including for courses you paid for.
+
+Public comments you posted are not deleted, because others have replied to them; your name, username, and photo are removed and they are shown as posted by a “Deleted user”. We also keep order and invoice records (for tax purposes, without your account link) and records of fraud or abuse investigations. Section 7 lists how long each is kept. Deletion from backups completes within the backup retention period.
 
 ## Your choices and rights {#rights}
 
-- **See and correct:** you can view and change your profile in your settings.
-- **Sessions:** you can sign out your other devices in your settings.
-- **Notifications:** you can choose which ones you get in your settings. Marketing emails have a link to stop them.
-- **Cookies:** you can block or delete cookies in your browser. Without the sign-in cookie you cannot stay signed in.
-- **Other requests:** the law where you live may give you more rights, such as getting a copy of your information, having it deleted, objecting to its use or complaining to a data protection authority. To use them, ${writeToUs}. We may need to check that the request comes from you.
+-   **Access and correction:** you can view and update your name, photo, and settings in your account. For anything else, or for a copy of your data, ${hasEmail ? "email" : "write to"} us and we will provide it within 30 days.
+-   **Deletion:** see section 8.
+-   **Marketing emails:** every marketing email has an unsubscribe link. Service emails such as receipts and sign-in codes continue because they are needed to run your account.
+-   **Push notifications (app):** turn them off in the app’s notification settings or in your device’s system settings for the ${name} app.
+-   **Sessions:** review and sign out of other devices under Settings → Privacy & Security.
+-   **Google connection:** remove ${name} from your Google Account’s third-party connections. You can still sign in with your email afterwards.
+-   **Cookies:** block or delete cookies in your browser. The learning platform needs its session cookie to keep you signed in.
+-   **Withdraw consent and complain:** you can withdraw consent, nominate someone to exercise your rights on your behalf, or raise a complaint with us (section 14). If you are not satisfied with our response, you may complain to the data protection authority where you live.
+
+We do not discriminate against anyone for exercising these rights. We may ask you to verify your identity before acting on a request, usually by replying from the email address on your account.
 
 ## Security {#security}
 
-We take steps to protect your information, but no online service can promise complete security. If you think someone else has used your account, sign out your other devices in your settings and tell us.
+All traffic between your device and our servers is encrypted with HTTPS. Sign-in codes are short-lived and single-use. Course videos are delivered through signed, expiring links. Authenticator secrets and payment-gateway credentials are encrypted at rest. Access to production systems is limited to staff who need it and is protected with two-step verification. You can add a passkey or authenticator app to your own account for extra protection.
 
-## Children {#children}
+No online service can guarantee absolute security. If you believe your account has been accessed without permission, sign out of other sessions from your settings and contact us immediately. If you find a security vulnerability in the Services, please ${hasEmail ? "report it to" : "tell us on the"} ${contactLink()}${hasEmail ? "" : " page"}.
 
-If you are too young to agree to the use of your information under the law where you live, use the Services only with the permission of a parent or guardian. If you think a child has given us information without that permission, please tell us.
+## Children and age limits {#children}
 
-## Other websites {#third-party}
+The Services are not directed at children under 13. You must be at least 13 years old to create an account. If you are under 18, you may use the Services only with the consent and involvement of a parent or guardian, who must make any purchase on your behalf.
 
-The Services may link to other websites and communities. This policy does not cover what they do with your information.
+We do not knowingly collect personal information from children under 13. If you believe a child under 13 has created an account, or a minor has used the Services without a parent’s consent, ${hasEmail ? "email" : "write to"} us and we will delete the account and its information.
+
+## Third-party sites and communities {#third-party}
+
+The Services link to third-party sites and services, including any YouTube channel, social media pages, and communities we run. Those services have their own privacy policies, and this policy does not apply to information you share there. Our [Community Guidelines](/community-guidelines) apply to how you behave in those communities and in course discussions.
 
 ## Changes to this policy {#changes}
 
-We may change this policy. The current version is always on this page.
+We will update this policy when our practices or the law change. The current version is always on this page. If a change materially reduces your rights or changes how we use information we already hold, we will notify you by email or in the app before it takes effect, and where consent is required we will ask for it.
 
-## Contact {#contact}
+## Contact and complaints {#contact}
 
-For questions or requests about your information, ${writeToUs}.`,
+For any question, request, or complaint about this policy or your information, ${emailUs}. How to reach us is also on the [Contact page](/contact).
+
+We acknowledge complaints within 48 hours and aim to resolve them within 30 days. Please write from the email address on your account so we can verify that the request is yours.`,
   };
 };

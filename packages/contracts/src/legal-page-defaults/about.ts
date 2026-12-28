@@ -1,24 +1,22 @@
 import { fillAcademy, type LegalPageDefault } from "./fill.ts";
 
 export const about: LegalPageDefault = (academy) => {
-  const { plain, inDescription, name, writeToUs, title } = fillAcademy(academy);
+  const { plain, inDescription, name, title } = fillAcademy(academy);
   return {
     title: title(`About ${plain}`, "About Us"),
-    description: `What ${inDescription} offers and how to start learning.`,
+    description: `Learn what ${inDescription} offers and how Google sign-in is used to access learner accounts.`,
     heading: title(`About ${plain}`, "About Us"),
     effective: "",
-    markdown: `${name} is an online academy. Here you can take courses and learn at your own pace.
+    markdown: `${name} is an online education platform offering practical courses and learning resources.
 
-## What you can do here {#what-we-offer}
+## What ${plain} offers {#what-we-offer}
 
-The [course catalogue](/courses) shows the courses on offer. Each course page says what it covers, what is included and what it costs. With an account you can take courses, keep your progress and ask questions.
+Learners can study through in-depth video courses, guided practice, and projects. A ${name} learner account provides access to course enrollments and materials.
 
-## Your account {#signing-in}
+## Why ${plain} uses Google sign-in {#why-we-use-google-sign-in}
 
-You sign in with one of the ways shown on the sign-in page. If you choose Google or another provider there, it confirms who you are and sends us your basic profile, so that we can create or open your account. The [Privacy Policy](/privacy) explains how we handle your information.
+Learners can sign in on this website. If you choose Google sign-in, where we offer it, it verifies a learner’s identity and provides the basic Google account information needed to create or access a ${name} learner account.
 
-## Contact {#contact}
-
-If you have a question, ${writeToUs}.`,
+${name} does not request access to a learner’s YouTube account or other Google services as part of this sign-in. Read the [Privacy Policy](/privacy) for details about information handled during sign-in and course use.`,
   };
 };

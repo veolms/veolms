@@ -300,7 +300,9 @@ test("a legal page's default text follows the academy's name until it is typed o
   release();
   await expect(description).toHaveValue(new RegExp(newName, "u"));
   // Too long for a title the page could be saved with: left out.
-  await expect(title).toHaveValue("Refund & Cancellation Policy");
+  await expect(title).toHaveValue(
+    "Refund, Cancellation, Delivery & Contact Policies",
+  );
 
   held = new Promise<void>((resolve) => (release = resolve));
   await page.reload();
@@ -343,7 +345,9 @@ test("a legal page opened by a link shows its own text, and says so when it cann
   await expect(page.getByText("The saved privacy")).toBeVisible();
   await expect(page).toHaveTitle("Our privacy");
   await open("About Us");
-  await expect(page.getByText(/is an online academy/u)).toBeVisible();
+  await expect(
+    page.getByText(/is an online education platform/u),
+  ).toBeVisible();
 
   await page.route(/\/legal-pages\/contact$/u, (route) => route.abort());
   await open("Contact Us");
@@ -371,13 +375,13 @@ test("legal pages without a saved text show a default one with the academy's nam
   const main = page.getByRole("main");
   await page.goto("/about");
   for (const { link, section } of [
-    { link: "Terms of Service", section: "Your account" },
+    { link: "Terms of Service", section: "Acceptable use" },
     { link: "Privacy Policy", section: "Information we collect" },
-    { link: "Refund & Cancellation Policy", section: "Refunds" },
+    { link: "Refund & Cancellation Policy", section: "Refund Policy" },
     { link: "Community Guidelines", section: "Be respectful" },
     { link: "Contact Us", section: "Write to us" },
-    { link: "Delete Your Account", section: "How to ask" },
-    { link: "About Us", section: "Your account" },
+    { link: "Delete Your Account", section: "How to request deletion" },
+    { link: "About Us", section: `What ${name} offers` },
   ]) {
     await page.getByRole("link", { name: link }).first().click();
     await expect(
@@ -389,12 +393,14 @@ test("legal pages without a saved text show a default one with the academy's nam
     await expect(main.locator('a[href="y"], a[href*="a.com"], b')).toHaveCount(
       0,
     );
-    await expect(
-      main.getByRole("link", { name: "Help and feedback" }).first(),
-    ).toHaveAttribute("href", "/support");
+    // The About page names no way to write.
+    if (link !== "About Us")
+      await expect(
+        main.getByRole("link", { name: "Help and feedback" }).first(),
+      ).toHaveAttribute("href", "/support");
   }
   // "On this page" leads to the section.
-  await page.getByRole("link", { name: "What you can do here" }).click();
+  await page.getByRole("link", { name: `What ${name} offers` }).click();
   await expect(page).toHaveURL(/\/about#what-we-offer$/u);
 });
 

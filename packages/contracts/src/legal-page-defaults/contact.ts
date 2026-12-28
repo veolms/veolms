@@ -1,28 +1,25 @@
 import { fillAcademy, type LegalPageDefault } from "./fill.ts";
 
 export const contact: LegalPageDefault = (academy) => {
-  const { plain, inDescription, name, writeToUs, title } = fillAcademy(academy);
+  const { plain, inDescription, name, hasEmail, emailUs, title } =
+    fillAcademy(academy);
   return {
     title: title(`Contact ${plain}`, "Contact Us"),
-    description: `How to reach ${inDescription} about courses, your account, purchases or privacy.`,
+    description: `Contact ${inDescription} for course support, purchase questions, or privacy requests.`,
     heading: title(`Contact ${plain}`, "Contact Us"),
     effective: "",
-    markdown: `You can contact ${name} about courses, your account, purchases or your personal information.
+    markdown: `Contact us about courses, your learner account, purchases, or privacy requests.
 
-## Write to us {#email}
+## ${hasEmail ? "Email" : "Write to us"} {#email}
 
-To reach us, ${writeToUs}.
+For support or general questions, ${emailUs}.${hasEmail ? "" : " You need to sign in first."} For account or privacy requests, include the email address associated with your ${name} account.
 
-## What to include {#what-to-include}
+## Postal address {#postal-address}
 
-- **Your account:** the email address or phone number you sign in with. Never send a sign-in code.
-- **A purchase:** the order number from your Purchase History.
-- **A problem on the website:** the page it happened on and what you saw.
+If you need our postal address, ask us for it as described above.
 
-## Other pages that may help {#more-help}
+## Complaints {#grievance-officer}
 
-- [Refund & Cancellation Policy](/policies)
-- [Privacy Policy](/privacy)
-- [Delete your account](/delete-account)`,
+To make a complaint, ${emailUs} with “Complaint” in the subject line. We acknowledge complaints within 48 hours and aim to resolve them within 30 days.`,
   };
 };

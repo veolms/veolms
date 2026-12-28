@@ -1,40 +1,52 @@
 import { fillAcademy, type LegalPageDefault } from "./fill.ts";
 
 export const deleteAccount: LegalPageDefault = (academy) => {
-  const { plain, inDescription, name, writeToUs, title } = fillAcademy(academy);
+  const { plain, inDescription, name, hasEmail, contactLink, emailUs, title } =
+    fillAcademy(academy);
   return {
-    title: title(`Delete Your Account | ${plain}`, "Delete Your Account"),
-    description: `How to ask ${inDescription} to delete your account and personal information.`,
-    heading: "Delete your account",
+    title: title(`Delete Your ${plain} Account`, "Delete Your Account"),
+    description: `How to request deletion of your ${inDescription} account and personal data, what is deleted, and what is kept.`,
+    heading: title(`Delete your ${plain} account`, "Delete your account"),
     effective: "",
-    markdown: `You can ask ${name} to delete your account and the personal information linked to it. Our team handles each request.
+    markdown: `You can ask us to delete your ${name} account and the personal data linked to it at any time. This applies to the ${name} website, the learning platform, and any app we offer, which all use the same account. This page explains how to make the request, what is deleted, and what we keep.
 
-## How to ask {#how-to-request-deletion}
+## How to request deletion {#how-to-request-deletion}
 
-To have your account deleted, ${writeToUs}. Say that you want your account deleted, and give the email address or phone number you sign in with.
+${hasEmail ? "Account deletion is handled by email. " : ""}To delete your account:
 
-We may need to check that the request comes from you. Writing from the address of your account makes this easier.
+1.  ${hasEmail ? "Email" : "Sign in and write to us on the"} ${contactLink("Delete my account")}${hasEmail ? "" : " page"} with the subject line **“Delete my account”**.
+2.  ${hasEmail ? `Send it from the email address registered on your ${name} account` : "Write from the account you want deleted"}, so we can confirm the request is yours. If you signed up with a phone number or with Google, tell us the email or phone number shown in your profile.
 
-## Before you ask {#before-you-ask}
+You do not need ${hasEmail ? "to sign in, and you do not need the app installed," : "an app installed"} to make a request.
 
-- Deleting your account ends your access to all your courses, also those you paid for. It does not by itself lead to a refund: see our [Refund & Cancellation Policy](/policies#refund-policy).
-- Save what you want to keep first, such as certificates and invoices.
-- A deleted account may not be possible to restore.
+## What happens next {#what-happens-next}
+
+We reply within 48 hours to confirm your request, and may ask you to confirm it once more if the email did not come from the address on the account. We then delete your account within 30 days. Once it is deleted you are signed out of every device, the account can no longer be used, and it cannot be restored.
 
 ## What is deleted {#what-is-deleted}
 
-Your request covers the personal information linked to your account, such as your profile, contact details, sign-in sessions, learning progress, notes and settings.
+We permanently delete all of the private data linked to your account, including:
 
-## What may stay {#what-is-kept-and-for-how-long #public-comments}
+-   your name, username, email address, mobile number, and profile photo;
+-   your sign-in sessions, including IP addresses and device descriptions, and any passkeys or authenticator settings;
+-   your enrolments, learning progress, quiz results, wishlist, notes, and settings;
+-   your notification history and push notification tokens;
+-   any lesson files downloaded to your devices, the next time the app runs.
 
-- **Purchase records**, such as orders and invoices, where the law requires them to be kept.
-- **What you posted where others take part**, such as comments and replies. Tell us if you want these removed too.
-- **Records needed for safety or legal reasons**, for example about fraud or misuse.
+Your access to all courses ends, including courses you paid for. Deleting your account does not by itself trigger a refund; see our [Refund Policy](/policies#refund-policy). Deleted data is removed from our backups within a further 30 days.
 
-If you want to know what applies to you, ask us in your request.
+## Your public comments {#public-comments}
+
+Comments and replies you posted publicly, such as in course discussions, are not deleted, because other learners and creators have replied to them. Your name, username, profile photo, and link to your account are removed from them, and they are shown as posted by a **“Deleted user”**.
+
+## What is kept, and for how long {#what-is-kept-and-for-how-long}
+
+-   **Order, invoice, and payment records** are kept for as long as the tax and accounting laws that apply require it. They are detached from your account and are not used for any other purpose.
+-   **Public comments**, without your name or profile, as described above, for as long as the course exists.
+-   **Records of fraud or abuse investigations**, if any, are kept as long as needed to protect the Services and other learners.
 
 ## Questions {#questions}
 
-Our [Privacy Policy](/privacy) explains how we handle your information. For questions about deletion, ${writeToUs}.`,
+Our [Privacy Policy](/privacy) describes all of our data practices. For anything about deletion or your data, ${emailUs}.`,
   };
 };

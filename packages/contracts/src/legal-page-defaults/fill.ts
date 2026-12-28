@@ -1,9 +1,9 @@
 import type { LegalPageContent } from "../legal-pages.ts";
 
 /**
- * What a legal page says until the academy saves its own text. The words must
- * be true for every academy: no company, place, law, provider or time that is
- * one academy's own, and no promise made on an academy's behalf.
+ * What a legal page says until the academy saves its own text. Every academy
+ * shows these words: no company, person, address or law in them is one
+ * academy's own, and an optional provider is named as an example.
  */
 export type LegalPageDefault = (academy: LegalPageAcademy) => LegalPageContent;
 
@@ -31,17 +31,24 @@ export function escapeMarkdown(text: string): string {
 export function fillAcademy({ name, supportEmail }: LegalPageAcademy) {
   const plain = name.replace(/\s+/gu, " ").trim() || "Academy";
   const email = supportEmail?.trim();
+  const contactLink = (subject?: string) =>
+    email
+      ? `[${escapeMarkdown(email)}](<mailto:${encodeURIComponent(email).replace("%40", "@")}${subject ? `?subject=${encodeURIComponent(subject)}` : ""}>)`
+      : "[Help and feedback](/support)";
   return {
     /** For the title and heading, which are not Markdown. */
     plain,
     /** For the description, which has room for most names only. */
-    inDescription: plain.length <= 200 ? plain : "this academy",
+    inDescription: plain.length <= 160 ? plain : "this academy",
     /** For the text. */
     name: escapeMarkdown(plain),
+    hasEmail: Boolean(email),
+    /** The support email, or without one the page to write on. */
+    contactLink,
     /** Follows "you can", "please" or "to". */
-    writeToUs: email
-      ? `write to [${escapeMarkdown(email)}](<mailto:${encodeURIComponent(email).replace("%40", "@")}>)`
-      : "write to us on the [Help and feedback](/support) page after you sign in",
+    emailUs: email
+      ? `email ${contactLink()}`
+      : `write to us on the ${contactLink()} page`,
     /** `full` when a title may be that long, else `short`. */
     title: (full: string, short: string) =>
       full.length <= TITLE_LIMIT ? full : short,
