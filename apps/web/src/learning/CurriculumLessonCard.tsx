@@ -126,6 +126,13 @@ export interface CurriculumLessonCardProps {
   hoverPreloadCourseKey?: string;
   /** Extra classes for the card itself (how it behaves off screen). */
   className?: string;
+  /**
+   * The lesson's place in its section and the section's lessons, for a list
+   * that does not keep every card in the page: the card is then a list item
+   * that says both to a screen reader.
+   */
+  posInSet?: number;
+  setSize?: number;
 }
 
 /** Shown only while the card is marked so (see the card's attributes). */
@@ -214,6 +221,8 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
   portalContainer,
   hoverPreloadCourseKey,
   className = "",
+  posInSet,
+  setSize,
 }: CurriculumLessonCardProps) {
   const [number, title, duration, status, , contentType, lessonId] = lesson;
   const device = useLessonDeviceState(resourceCourseKey, lessonId, number);
@@ -310,6 +319,9 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
 
   return (
     <div
+      role={posInSet === undefined ? undefined : "listitem"}
+      aria-posinset={posInSet}
+      aria-setsize={setSize}
       data-learning-radius-surface=""
       data-curriculum-lesson-card=""
       data-lesson-number={number}
