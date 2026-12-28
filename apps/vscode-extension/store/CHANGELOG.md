@@ -1,5 +1,9 @@
 # What is new
 
+## 0.2.3
+
+- The labs list and the lab panel keep a smallest width: drag one too narrow and it goes back to where everything fits.
+
 ## 0.2.2
 
 - **Send request** is back, and now every lab has a way to try your own code: send a request, call your function with your own values, or run your program with your own words. It never counts as a try.
