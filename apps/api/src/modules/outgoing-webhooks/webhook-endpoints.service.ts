@@ -276,8 +276,10 @@ export function createWebhookEndpointsService({
           ...NOT_FAILING,
         });
         if (waiting === "skip") {
-          await repository.cancelWaiting(trx, id);
+          // In this order: an event being prepared right now is waited for,
+          // and its message is then among those cancelled.
           await repository.forgetUnpreparedEvents(trx, id);
+          await repository.cancelWaiting(trx, id);
         } else {
           await repository.sendWaitingNow(trx, id);
         }
