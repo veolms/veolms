@@ -8,12 +8,13 @@ import {
   useEffect,
   useEffectEvent,
   useId,
+  useImperativeHandle,
   useLayoutEffect,
   useRef,
   useState,
 } from "react";
 import { PAGE_FULLSCREEN_CHANGE_EVENT } from "@veolms/video-player";
-import type { ReactNode, RefObject } from "react";
+import type { ReactNode, Ref, RefObject } from "react";
 import type { LessonResource } from "@veolms/contracts";
 import { DEFAULT_DEBOUNCE_DELAY_MS, useDebounce } from "../hooks/useDebounce";
 import { ExpandableSearch } from "../ExpandableSearch";
@@ -154,6 +155,11 @@ const stuckHeadingTopOf = (heading: HTMLElement | null) =>
  * The lessons pad their foot by as much (CurriculumLessonRows).
  */
 const SECTION_FOOT_DEPTH = 16;
+export interface CurriculumHandle {
+  /** Puts the list at the lesson being played, at once. */
+  placeAtLesson(): void;
+}
+
 interface CurriculumProps {
   selectedLesson: number;
   sections?: readonly CourseSection[];
@@ -226,6 +232,8 @@ interface CurriculumProps {
    * Not for the mini player's rows (`hideHero`).
    */
   windowed?: boolean;
+  /** For an owner that shows the list itself (the Lessons sheet). */
+  handleRef?: Ref<CurriculumHandle>;
 }
 
 /** A little over the time a section takes to close (learning.css). */
@@ -330,6 +338,7 @@ export const Curriculum = memo(function Curriculum({
   lessonNotes,
   editLessonOf,
   windowed = false,
+  handleRef,
 }: CurriculumProps) {
   // Signed out, a lesson card has no More menu. The page is built for nobody,
   // so its markup has none either: the account this tab remembers counts only
@@ -916,6 +925,30 @@ export const Curriculum = memo(function Curriculum({
     selectedLesson,
     setExpanded,
   ]);
+
+  // Called in the tap that shows the list, so it is first seen at the lesson.
+  useImperativeHandle(
+    handleRef,
+    () => ({
+      placeAtLesson() {
+        if (hideHero) return;
+        if (searchOpen) setSearchOpen(false);
+        if (!expandedRef.current.includes(currentSection.id)) {
+          setExpanded((current) => [...current, currentSection.id]);
+        }
+        listTakenRef.current = false;
+        revealAtTop(() => activeLessonRef.current, { instant: true });
+      },
+    }),
+    [
+      currentSection.id,
+      hideHero,
+      revealAtTop,
+      searchOpen,
+      setExpanded,
+      setSearchOpen,
+    ],
+  );
 
   const openLessonSearch = useCallback(() => {
     onLessonSearchOpen?.();
