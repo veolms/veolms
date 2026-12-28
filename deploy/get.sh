@@ -16,10 +16,7 @@
 #
 # Example with no menu:
 #   curl -fsSL https://veolms.org/install | sh -s -- --domain learn.example.com --yes
-#
-# Installs Docker if missing, downloads and checks the VeoLMS deploy kit, and
-# runs its installer with the ready-made image. Safe to run again.
-# All inside main(), so a download cut off half-way never runs.
+# Safe to run again; all inside main().
 set -eu
 
 main() {
@@ -45,7 +42,6 @@ main() {
     esac
   done
 
-  # install.sh checks this too; here it stops before Docker is installed.
   case "$ADMIN_ARGS " in *" --admin-email "*)
     case "$ADMIN_ARGS " in *" --accept-terms "*) ;; *) fail "--admin-email needs --accept-terms." "Terms: https://veolms.org/terms" ;; esac
     case "$ADMIN_ARGS " in *" --admin-name "*) ;; *) fail "--admin-email needs --admin-name." ;; esac
@@ -125,7 +121,6 @@ main() {
     [ -f "$work/kit/install.sh" ] && [ -f "$work/kit/compose.yaml" ] || fail "The kit is missing files." "From: $KIT_URL"
     ok "Kit downloaded and checked"
 
-    # New files replace old ones; your .env, backups and data are never touched.
     $SUDO mkdir -p "$DIR"
     $SUDO cp -R "$work/kit/." "$DIR/"
     $SUDO chmod +x "$DIR/install.sh" "$DIR/veolms" "$DIR/get.sh" "$DIR/helper.sh" 2>/dev/null || true
@@ -134,7 +129,6 @@ main() {
   fi
 
   cd "$DIR"
-  # The menu reads the terminal, also under curl | sh.
   if [ -t 0 ]; then TTY=stdin
   elif (exec </dev/tty) 2>/dev/null; then TTY=/dev/tty
   else TTY=none; fi
@@ -162,15 +156,11 @@ main() {
     *) fail "Unknown --mode: $MODE" "Use auto, ai or manual." ;;
   esac
 
-  # The installer for this release, also used by the AI.
-  # sudo drops the environment: hand the ports and address on by name, or
-  # install.sh falls back to 80/443.
   pass_env=""
   for v in HTTP_PORT HTTPS_PORT PUBLIC_URL; do
     eval "val=\${$v:-}"
     [ -n "$val" ] && pass_env="$pass_env $v=$(quote "$val")"
   done
-  # Not part of PASS: the AI helper does not know the --admin options.
   install_cmd="cd $(quote "$DIR") && env$pass_env bash ./install.sh --image $(quote "$IMAGE")$ADMIN_ARGS"
 
   case "$MODE" in
@@ -192,10 +182,7 @@ main() {
       run_helper server ai$PASS
       ;;
     auto)
-      # The output is kept in install.log (only root can read it): with AI
-      # set-up, it is how the AI sees what went wrong.
       status_file="$work/status"
-      # It will hold the setup link: private before anything is written.
       $SUDO touch "$DIR/install.log"; $SUDO chmod 600 "$DIR/install.log"
       ( set +e; run_tty "$SUDO env$pass_env bash ./install.sh --image $(quote "$IMAGE")$PASS$ADMIN_ARGS"; echo $? > "$status_file" ) 2>&1 | $SUDO tee "$DIR/install.log"
       if [ "$(cat "$status_file" 2>/dev/null || echo 1)" != "0" ]; then
@@ -214,14 +201,12 @@ main() {
   esac
 }
 
-# Runs a command line with the terminal as its input.
 run_tty() {
   if [ "$TTY" = stdin ]; then eval "$1"
   elif [ "$TTY" = /dev/tty ]; then eval "$1" </dev/tty
   else eval "$1" </dev/null; fi
 }
 
-# The setup helper (AI and settings questions); see helper.sh.
 run_helper() {
   run_tty "$SUDO env VEOLMS_INSTALL_COMMAND=$(quote "${VEOLMS_INSTALL_COMMAND:-$install_cmd}") sh ./helper.sh $*"
 }
