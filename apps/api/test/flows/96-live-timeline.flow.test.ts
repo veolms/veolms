@@ -1,7 +1,7 @@
 /**
- * The staff Live page's list: one kind by time, what is ahead and what is
- * earlier, a page at a time, with a meeting's guests for who may see them
- * and its own picture.
+ * The staff Live page's list: one kind by time, what is over at the end, by
+ * status, a page at a time, with the counts of both kinds and a meeting's own
+ * picture.
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
@@ -83,8 +83,8 @@ async function moveSessions(id: string, hours: number) {
     .execute();
 }
 
-await test("meetings: on now first, then by time; over ones and cancelled ones are not ahead", async () => {
-  const before = (await timeline("kind=meeting")).counts;
+await test("meetings: on now first, then by time, over ones last; a cancelled one is nowhere", async () => {
+  const before = (await timeline("kind=meeting")).counts.meeting;
   await meet("Later one", { startsAt: at(48) });
   await meet("Sooner one", { startsAt: at(5) });
   await meet("On now");
@@ -100,19 +100,27 @@ await test("meetings: on now first, then by time; over ones and cancelled ones a
     .where("workshop_id", "=", ended.workshop.id)
     .execute();
 
-  const ahead = await timeline(`kind=meeting&search=${MARK}`);
-  assert.deepEqual(titles(ahead), ["On now", "Sooner one", "Later one"]);
-  assert.equal(ahead.items[0]!.session?.state, "live");
-  assert.deepEqual(ahead.totals, { ahead: 3, earlier: 2 });
-  assert.equal(ahead.counts.meetings, before.meetings + 3);
-  assert.equal(ahead.nextOffset, null);
-
-  const earlier = await timeline(`kind=meeting&part=earlier&search=${MARK}`);
-  assert.deepEqual(titles(earlier), ["Ended early", "Over by the clock"]);
-  assert.equal(earlier.items[0]!.session?.state, "ended");
+  const list = await timeline(`kind=meeting&search=${MARK}`);
+  assert.deepEqual(titles(list), [
+    "On now",
+    "Sooner one",
+    "Later one",
+    "Ended early",
+    "Over by the clock",
+  ]);
+  assert.equal(list.items[0]!.session?.state, "live");
+  assert.equal(list.items[3]!.session?.state, "ended");
+  assert.equal(list.total, 5);
+  assert.equal(list.nextOffset, null);
+  assert.deepEqual(list.counts.meeting, {
+    ...before,
+    live: before.live + 1,
+    upcoming: before.upcoming + 2,
+    ended: before.ended + 2,
+  });
 });
 
-await test("workshops: a draft stands at its day, one without a day comes last, cancelled ones are earlier", async () => {
+await test("workshops: a draft stands at its day, one without a day comes after, over and cancelled ones last", async () => {
   const before = (await timeline("kind=workshop")).counts;
   const twoDays = await draft("Two days", [-50, 20]);
   await publish(twoDays);
@@ -129,53 +137,72 @@ await test("workshops: a draft stands at its day, one without a day comes last, 
   });
   assert.equal(off.status, 200, JSON.stringify(off.body));
 
-  const ahead = await timeline(`kind=workshop&search=${MARK}`);
-  assert.deepEqual(titles(ahead).slice(0, 2), ["Draft with a day", "Two days"]);
-  assert.deepEqual(titles(ahead).slice(2).sort(), [
+  const list = await timeline(`kind=workshop&search=${MARK}`);
+  assert.deepEqual(titles(list).slice(0, 2), ["Draft with a day", "Two days"]);
+  assert.deepEqual(titles(list).slice(2, 4).sort(), [
     "Draft whose day has passed",
     "Draft without a day",
   ]);
-  const two = ahead.items[1]!;
+  assert.deepEqual(titles(list).slice(4), ["Cancelled", "Past"]);
+  const two = list.items[1]!;
   assert.equal(two.sessionCount, 2);
   assert.ok(Date.parse(two.session!.startsAt) > Date.now(), "the day to come");
   assert.equal(
-    ahead.items.find((item) => item.title === `${MARK} Draft without a day`)
+    list.items.find((item) => item.title === `${MARK} Draft without a day`)
       ?.session,
     null,
   );
-  assert.deepEqual(ahead.counts, {
+  assert.deepEqual(list.counts, {
     ...before,
-    workshops: before.workshops + 4,
+    workshop: {
+      ...before.workshop,
+      upcoming: before.workshop.upcoming + 1,
+      draft: before.workshop.draft + 3,
+      ended: before.workshop.ended + 1,
+      cancelled: before.workshop.cancelled + 1,
+    },
   });
-
-  const earlier = await timeline(`kind=workshop&part=earlier&search=${MARK}`);
-  assert.deepEqual(titles(earlier), ["Cancelled", "Past"]);
 });
 
-await test("a meeting shows at most four guests, by name and face only, without those not going", async () => {
-  const meeting = await meet("Full house", {
+await test("the status picks one, several or all but some, and the counts stay whole", async () => {
+  await meet("Starts soon", { startsAt: at(0.2) });
+  const meetings = `kind=meeting&search=${MARK}`;
+  const all = await timeline(meetings);
+  const pick = async (query: string) => {
+    const list = await timeline(query);
+    assert.equal(list.total, list.items.length);
+    assert.deepEqual(list.counts, all.counts);
+    return titles(list);
+  };
+  assert.deepEqual(await pick(`${meetings}&status=soon`), ["Starts soon"]);
+  assert.deepEqual(await pick(`${meetings}&status=ended,live`), [
+    "On now",
+    "Ended early",
+    "Over by the clock",
+  ]);
+  assert.deepEqual(
+    await pick(`${meetings}&status=ended,live&statusMode=exclude`),
+    ["Starts soon", "Sooner one", "Later one"],
+  );
+  const workshops = `kind=workshop&search=${MARK}`;
+  assert.deepEqual(await pick(`${workshops}&status=cancelled`), ["Cancelled"]);
+  assert.deepEqual(await pick(`${workshops}&status=upcoming`), ["Two days"]);
+  assert.equal((await pick(`${workshops}&status=draft`)).length, 3);
+  const wrong = await admin.get(
+    "/v1/workshops/admin/timeline?kind=meeting&status=nonsense",
+  );
+  assert.equal(wrong.status, 400);
+});
+
+await test("the list tells how many guests a meeting has, never who they are", async () => {
+  await meet("Full house", {
     startsAt: at(7),
     inviteeUserIds: guests.map((guest) => guest.userId),
   });
-  await flow.database
-    .updateTable("workshop_registrations")
-    .set({ declined_at: new Date() })
-    .where("workshop_id", "=", meeting.workshop.id)
-    .where("user_id", "=", guests[0]!.userId)
-    .execute();
   const list = await timeline("kind=meeting&search=full%20house");
-  const [item] = list.items;
-  assert.equal(item!.people.length, 4);
-  assert.equal(item!.peopleCount, 5);
-  assert.ok(!item!.people.some((one) => one.userId === guests[0]!.userId));
-  for (const person of item!.people) {
-    assert.deepEqual(Object.keys(person).sort(), [
-      "avatarUrl",
-      "name",
-      "userId",
-    ]);
-  }
+  assert.equal(list.items[0]!.invitedCount, guests.length);
   for (const guest of guests) {
+    assert.ok(!JSON.stringify(list).includes(guest.userId));
     assert.ok(!JSON.stringify(list).includes(guest.learner.email));
   }
 });
@@ -366,8 +393,8 @@ await test("search finds the title, the host and the course, and takes % as type
   );
   assert.ok(hosted.items.some((item) => item.title.startsWith(MARK)));
   const none = await timeline("kind=meeting&search=%25");
-  assert.deepEqual(none.totals, { ahead: 0, earlier: 0 });
-  assert.equal(none.counts.meetings, all.counts.meetings);
+  assert.equal(none.total, 0);
+  assert.deepEqual(none.counts, all.counts);
 });
 
 await test("a meeting gets its own picture and goes back to the default; only its maker changes it", async () => {
@@ -412,7 +439,7 @@ await test("a long list comes in pages, none twice and none left out", async () 
     .execute();
   const first = await timeline("kind=workshop&search=paged");
   assert.equal(first.items.length, WORKSHOP_TIMELINE_PAGE_SIZE);
-  assert.equal(first.totals.ahead, more);
+  assert.equal(first.total, more);
   assert.equal(first.nextOffset, WORKSHOP_TIMELINE_PAGE_SIZE);
   const second = await timeline(
     `kind=workshop&search=paged&offset=${first.nextOffset}`,

@@ -108,7 +108,7 @@ export function MenuAction({
   );
 }
 
-/** Upload a picture, or go back to the one that makes itself. */
+/** Upload a picture, or go back to the default one. */
 function PictureMenu({
   picture,
   trigger,
@@ -221,7 +221,7 @@ export function PanelLead({
   onPicture,
   onFailed,
 }: {
-  picture: LivePictureProps;
+  picture: LivePictureProps & { title: string };
   line: string;
   /** Left out: the picture is only looked at. */
   onPicture?: (value: CoverValue) => void;

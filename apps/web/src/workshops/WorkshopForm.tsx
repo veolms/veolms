@@ -328,8 +328,6 @@ export function WorkshopForm({
             picture={{
               kind: "workshop",
               coverUrl: form.coverUrl,
-              title: form.title,
-              host: { name: host.fullName, avatarUrl: host.avatarUrl },
             }}
             onChange={change}
             onFailed={say}

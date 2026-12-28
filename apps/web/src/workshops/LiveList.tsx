@@ -2,13 +2,10 @@ import type { WorkshopTimelineItem } from "@veolms/contracts";
 import type { Icon } from "@phosphor-icons/react";
 import { BookOpenIcon as BookOpen } from "@phosphor-icons/react/BookOpen";
 import { CalendarBlankIcon as CalendarBlank } from "@phosphor-icons/react/CalendarBlank";
-import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
-import { CircleHalfIcon as CircleHalf } from "@phosphor-icons/react/CircleHalf";
 import { CreditCardIcon as CreditCard } from "@phosphor-icons/react/CreditCard";
 import { GlobeIcon as Globe } from "@phosphor-icons/react/Globe";
 import { LockSimpleIcon as LockSimple } from "@phosphor-icons/react/LockSimple";
 import { UsersIcon as Users } from "@phosphor-icons/react/Users";
-import { XCircleIcon as XCircle } from "@phosphor-icons/react/XCircle";
 import { useEffect, useRef, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 
@@ -23,15 +20,8 @@ import { backToCall, useOnCall } from "../live/onCallSignal";
 import { CopyButton } from "../students/CopyButton";
 import { absoluteClassUrl } from "./calendarLinks";
 import { LivePicture } from "./LivePicture";
-import {
-  clock,
-  clockSpan,
-  dayHeading,
-  dayName,
-  liveStateOf,
-  sessionAhead,
-  startsIn,
-} from "./liveTimes";
+import { LiveStatus } from "./LiveStatus";
+import { clock, dayName, liveStateOf, sessionAhead } from "./liveTimes";
 import { formatWorkshopPrice } from "./workshopHelpers";
 
 const line = "border-[color-mix(in_srgb,var(--text)_8%,transparent)]";
@@ -90,19 +80,21 @@ function LiveRow({
   const call = useOnCall();
   const onCall = Boolean(session) && session?.id === call?.sessionId;
   const [AudienceIcon, who] = audience(item);
-  const by = `By ${item.host.userId === viewerId ? "you" : item.host.name.split(" ")[0]}`;
+  const by =
+    item.kind === "meeting"
+      ? `By ${item.host.userId === viewerId ? "you" : item.host.name.split(" ")[0]}`
+      : "";
 
-  let when = "";
-  if (session && state === "live") when = `Since ${clock(session.startsAt)}`;
-  else if (session) {
-    const heading = over ? "" : dayHeading(item, now);
-    const day =
-      heading === "Today" || heading === "Tomorrow"
-        ? ""
-        : `${dayName(session.startsAt, now)}, `;
-    when = `${day}${compact || over ? clock(session.startsAt) : clockSpan(session.startsAt, session.endsAt)}`;
+  // "Today", then the rest of the line in the plain weight.
+  let day = "No day yet";
+  let time = "";
+  if (session) {
+    const live = state === "live";
+    day = live ? "Now" : dayName(session.startsAt, now);
+    time = `, ${live ? "since " : ""}${clock(session.startsAt)}`;
+    if (!live && !compact && item.sessionCount > 1)
+      time += `, ${item.sessionCount} days`;
   }
-  const soon = !over && ahead ? startsIn(ahead.startsAt, now) : "";
 
   let people: ReactNode = null;
   if (state === "ended" || state === "live")
@@ -128,10 +120,12 @@ function LiveRow({
   );
   const whose = (
     <span className="mt-0.5 flex min-w-0 items-center gap-3.5 text-sm/5 text-(--muted)">
-      <span className={compact ? "truncate" : "max-w-1/2 shrink-0 truncate"}>
-        {by}
-      </span>
-      {compact ? null : (
+      {by ? (
+        <span className={compact ? "truncate" : "max-w-1/2 shrink-0 truncate"}>
+          {by}
+        </span>
+      ) : null}
+      {compact && by ? null : (
         <span className="flex min-w-0 items-center gap-1.5">
           <AudienceIcon size={15} aria-hidden="true" className="shrink-0" />
           <span className="truncate">{who}</span>
@@ -145,17 +139,19 @@ function LiveRow({
     <span
       className={`flex min-w-0 flex-wrap items-center gap-x-5 gap-y-0.5 text-sm/5 ${over ? "text-(--muted)" : "text-(--text-secondary) [&_b]:text-(--text)"} ${compact ? "mt-2.5 gap-y-1 text-[0.84375rem]/5" : "mt-1.25"}`}
     >
-      {when ? (
-        <span className={`${lineClasses} ${compact ? "basis-full" : ""}`}>
-          <CalendarBlank
-            size={16}
-            aria-hidden="true"
-            className="shrink-0 text-(--muted)"
-          />
-          <b>{when}</b>
-          {soon ? <span className="text-(--muted)">{soon}</span> : null}
+      <span
+        className={`${lineClasses} ${compact ? "basis-full" : ""} ${session ? "" : "text-(--muted)"}`}
+      >
+        <CalendarBlank
+          size={16}
+          aria-hidden="true"
+          className="shrink-0 text-(--muted)"
+        />
+        <span>
+          {session ? <b>{day}</b> : day}
+          {time}
         </span>
-      ) : null}
+      </span>
       {people ? (
         <span className={lineClasses}>
           <Users
@@ -166,27 +162,9 @@ function LiveRow({
           <span>{people}</span>
         </span>
       ) : null}
-      {state === "draft" ? (
-        <span className={`${lineClasses} font-medium`}>
-          <CircleHalf
-            size={16}
-            weight="fill"
-            aria-hidden="true"
-            className="shrink-0 text-[#d99a16] dark:text-[#fbbf24]"
-          />
-          Draft
-        </span>
-      ) : state === "cancelled" ? (
-        <span className={`${lineClasses} font-medium`}>
-          <XCircle
-            size={16}
-            weight="fill"
-            aria-hidden="true"
-            className="shrink-0 text-(--danger)"
-          />
-          Cancelled
-        </span>
-      ) : null}
+      <span className={`${lineClasses} font-medium`}>
+        <LiveStatus state={state} size={16} />
+      </span>
     </span>
   );
 
@@ -232,14 +210,10 @@ function LiveRow({
       <LivePicture
         kind={item.kind}
         coverUrl={item.coverUrl}
-        title={item.title}
-        host={item.host}
-        people={item.people}
-        peopleCount={item.peopleCount}
         className={
           compact
-            ? "w-30 rounded-[10px] max-[350px]:w-26"
-            : "w-40 rounded-[10px]"
+            ? "w-28 rounded-[10px] max-[350px]:w-24"
+            : "w-32 rounded-[10px]"
         }
       />
     </span>
@@ -249,7 +223,7 @@ function LiveRow({
     <li
       ref={rowRef}
       data-open={open ? "" : undefined}
-      className={`item-look relative border-b ${line} group-last/part:last:border-b-0 hover:bg-[color-mix(in_srgb,var(--text)_4%,transparent)] data-open:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] ${openRowLineClasses}`}
+      className={`item-look relative border-b ${line} last:border-b-0 hover:bg-[color-mix(in_srgb,var(--text)_4%,transparent)] data-open:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] ${openRowLineClasses}`}
     >
       {compact ? (
         <div className="px-3.5 py-3.5 max-[350px]:px-3">
@@ -291,7 +265,7 @@ function ShowMore({
   onMore: () => void;
 }) {
   return (
-    <div className={`flex flex-col items-center gap-1 border-b p-3 ${line}`}>
+    <div className={`flex flex-col items-center gap-1 border-t p-3 ${line}`}>
       {failed ? (
         <p role="alert" className="m-0 text-xs text-(--muted)">
           The next ones could not be loaded.
@@ -309,139 +283,39 @@ function ShowMore({
   );
 }
 
-export interface ListPart {
+/** Meetings or workshops as one list by time, what is over at the end. */
+export function LiveList({
+  label,
+  items,
+  total,
+  loadingMore,
+  moreFailed,
+  onMore,
+  ...rows
+}: RowsProps & {
+  label: string;
   items: WorkshopTimelineItem[];
   total: number;
   loadingMore: boolean;
   moreFailed: boolean;
   onMore: () => void;
-}
-
-/**
- * Meetings or workshops as one list by time, with the day written above. What
- * is over stands folded away at the end.
- */
-export function LiveList({
-  label,
-  ahead,
-  earlier,
-  showsEarlier,
-  loadingEarlier,
-  earlierFailed,
-  onRetryEarlier,
-  onShowEarlier,
-  ...rows
-}: RowsProps & {
-  label: string;
-  ahead: ListPart;
-  /** Its rows are there once it has been opened. */
-  earlier: ListPart;
-  showsEarlier: boolean;
-  loadingEarlier: boolean;
-  earlierFailed: boolean;
-  onRetryEarlier: () => void;
-  /** None while a search or the open item needs them to stay. */
-  onShowEarlier?: (show: boolean) => void;
 }) {
-  const groups: { heading: string; items: WorkshopTimelineItem[] }[] = [];
-  for (const item of ahead.items) {
-    const heading = dayHeading(item, rows.now);
-    const last = groups.at(-1);
-    if (last?.heading === heading) last.items.push(item);
-    else groups.push({ heading, items: [item] });
-  }
-  const more = (part: ListPart) =>
-    part.items.length < part.total ? (
-      <ShowMore
-        left={part.total - part.items.length}
-        loading={part.loadingMore}
-        failed={part.moreFailed}
-        onMore={part.onMore}
-      />
-    ) : null;
-  const list = (name: string, items: WorkshopTimelineItem[]) => (
-    <ul aria-label={name} className="m-0 list-none p-0">
-      {items.map((item) => (
-        <LiveRow key={item.id} item={item} {...rows} />
-      ))}
-    </ul>
-  );
-  const inset = rows.compact ? "px-3.5" : "px-5.5";
   return (
-    <div role="group" aria-label={label}>
-      {groups.map(({ heading, items }) => (
-        <section key={heading} className="group/part">
-          <h2
-            className={`m-0 flex items-center gap-2 pt-4 pb-0 text-[0.84375rem]/5 font-semibold ${inset} ${heading === "Live now" ? "text-(--text)" : "text-(--muted)"}`}
-          >
-            {heading === "Live now" ? (
-              <span
-                aria-hidden="true"
-                className="size-1.75 animate-pulse rounded-full bg-rose-500 motion-reduce:animate-none"
-              />
-            ) : null}
-            {heading}
-          </h2>
-          {list(heading, items)}
-        </section>
-      ))}
-      {more(ahead)}
-      {groups.length === 0 ? (
-        <p
-          className={`m-0 border-b py-6.5 text-sm text-(--muted) ${line} ${inset}`}
-        >
-          Nothing is planned.
-        </p>
+    <>
+      <ul aria-label={label} className="m-0 list-none p-0">
+        {items.map((item) => (
+          <LiveRow key={item.id} item={item} {...rows} />
+        ))}
+      </ul>
+      {items.length < total ? (
+        <ShowMore
+          left={total - items.length}
+          loading={loadingMore}
+          failed={moreFailed}
+          onMore={onMore}
+        />
       ) : null}
-      {earlier.total > 0 ? (
-        <section className="group/part">
-          <h2 className="m-0">
-            <button
-              type="button"
-              aria-expanded={showsEarlier}
-              disabled={!onShowEarlier}
-              onClick={() => onShowEarlier?.(!showsEarlier)}
-              className={`flex min-h-13 w-full cursor-pointer items-center gap-2 rounded-none! border-0 bg-transparent text-left text-[0.84375rem]! font-semibold! text-(--muted) enabled:hover:text-(--text) disabled:cursor-default focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent) ${inset}`}
-            >
-              {onShowEarlier ? (
-                <CaretRight
-                  size={14}
-                  weight="bold"
-                  aria-hidden="true"
-                  className={`transition-transform motion-reduce:transition-none ${showsEarlier ? "rotate-90" : ""}`}
-                />
-              ) : null}
-              Earlier
-              <span className="font-medium">{count(earlier.total)}</span>
-            </button>
-          </h2>
-          {showsEarlier ? (
-            earlierFailed ? (
-              <p
-                role="alert"
-                className={`m-0 pb-4 text-sm text-(--muted) ${inset}`}
-              >
-                These could not be loaded.{" "}
-                <button
-                  type="button"
-                  onClick={onRetryEarlier}
-                  className="cursor-pointer border-0 bg-transparent p-0 text-sm! font-semibold! text-(--accent-ink,var(--accent)) hover:underline"
-                >
-                  Try again
-                </button>
-              </p>
-            ) : loadingEarlier ? (
-              <LiveListSkeleton rows={Math.min(earlier.total, 3)} {...rows} />
-            ) : (
-              <>
-                {list("Earlier", earlier.items)}
-                {more(earlier)}
-              </>
-            )
-          ) : null}
-        </section>
-      ) : null}
-    </div>
+    </>
   );
 }
 
@@ -460,7 +334,7 @@ export function LiveListSkeleton({
           className={`flex items-center gap-5 border-b py-3.5 last:border-b-0 ${line} ${compact ? "px-3.5" : "px-5.5"}`}
         >
           <span
-            className={`aspect-video shrink-0 animate-pulse rounded-[10px] bg-(--surface-strong) motion-reduce:animate-none ${compact ? "w-30 max-[350px]:w-26" : "w-40"}`}
+            className={`aspect-video shrink-0 animate-pulse rounded-[10px] bg-(--surface-strong) motion-reduce:animate-none ${compact ? "w-28 max-[350px]:w-24" : "w-32"}`}
           />
           <span className="grid flex-1 gap-2.5">
             <span className="h-4 w-1/2 animate-pulse rounded bg-(--surface-strong) motion-reduce:animate-none" />

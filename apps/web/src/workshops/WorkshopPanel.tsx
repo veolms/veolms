@@ -346,7 +346,6 @@ function WorkshopView({
           kind: "workshop",
           coverUrl: workshop.coverUrl,
           title: workshop.title,
-          host: workshop.host,
         }}
         line={workshop.summary ?? "Workshop"}
         onFailed={say}

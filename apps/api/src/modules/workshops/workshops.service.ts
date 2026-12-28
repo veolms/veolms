@@ -59,7 +59,6 @@ import { createRegistration } from "./workshop-orders.ts";
 import {
   countTimeline,
   listTimeline,
-  listTimelinePeople,
   presentTimelineItem,
 } from "./workshop-timeline.ts";
 import type { WorkshopCourseLessons } from "./workshop-course-lessons.ts";
@@ -409,24 +408,18 @@ export function createWorkshopsService({
     query: WorkshopTimelineQuery,
   ): Promise<WorkshopTimelineResponse> {
     const now = new Date();
-    const [rows, { totals, counts }] = await Promise.all([
+    const [rows, { total, counts }] = await Promise.all([
       listTimeline(database, { ...query, now }),
-      countTimeline(database, { kind: query.kind, search: query.search, now }),
+      countTimeline(database, { ...query, now }),
     ]);
-    const [invited, people] = await Promise.all([
-      invitedCounts(rows),
-      listTimelinePeople(
-        database,
-        rows.flatMap((row) => (row.kind === "meeting" ? [row.id] : [])),
-      ),
-    ]);
+    const invited = await invitedCounts(rows);
     const end = query.offset + rows.length;
     return {
       items: rows.map((row, index) =>
-        presentTimelineItem(row, invited[index] ?? 0, people.get(row.id), now),
+        presentTimelineItem(row, invited[index] ?? 0, now),
       ),
-      nextOffset: rows.length > 0 && end < totals[query.part] ? end : null,
-      totals,
+      nextOffset: rows.length > 0 && end < total ? end : null,
+      total,
       counts,
     };
   }

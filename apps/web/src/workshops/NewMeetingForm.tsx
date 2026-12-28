@@ -200,9 +200,6 @@ export function NewMeetingForm({
           picture={{
             kind: "meeting",
             coverUrl: values.coverUrl,
-            title: values.title,
-            host: { name: hostName, avatarUrl: user?.avatarDataUrl ?? null },
-            people: values.people,
           }}
           onChange={change}
           onFailed={onFailed}

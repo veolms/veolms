@@ -147,11 +147,11 @@ const workshopsRoutes: RoutePlugin = async (app, options) => {
       schema: {
         operationId: "listWorkshopTimeline",
         tags,
-        summary: "Meetings or workshops by time: what is ahead, or earlier",
+        summary: "Meetings or workshops by time, what is over last",
         querystring: workshopTimelineQuerySchema,
         response: {
           200: jsonResponse(
-            "Ahead soonest first, earlier newest first.",
+            "Soonest first; what is over last, newest first.",
             workshopTimelineResponseSchema,
           ),
           ...common,

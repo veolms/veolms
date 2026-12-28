@@ -2,11 +2,11 @@ import {
   isOpenEndedSession,
   workshopSessionState,
   type WorkshopTimelineItem,
+  type WorkshopTimelineState,
 } from "@veolms/contracts";
 
 /** Where a meeting or workshop stands now, on the staff Live page. */
-export type LiveState =
-  "live" | "soon" | "upcoming" | "draft" | "ended" | "cancelled";
+export type LiveState = WorkshopTimelineState;
 
 type Session = NonNullable<WorkshopTimelineItem["session"]>;
 type Timed<Of = Session> = Pick<WorkshopTimelineItem, "status"> & {
@@ -57,17 +57,6 @@ const noon = (time: number) => new Date(time).setHours(12, 0, 0, 0);
 export const daysAhead = (iso: string, now: number) =>
   Math.round((noon(Date.parse(iso)) - noon(now)) / 86_400_000);
 
-/** The small heading a row stands under. */
-export function dayHeading(item: Timed, now: number): string {
-  if (liveStateOf(item, now) === "live") return "Live now";
-  const session = sessionAhead(item, now);
-  if (!session) return "No day yet";
-  const days = daysAhead(session.startsAt, now);
-  if (days <= 0) return "Today";
-  if (days === 1) return "Tomorrow";
-  return days < 7 ? "Next 7 days" : "Later";
-}
-
 /** "7:00 pm" */
 export const clock = (iso: string) =>
   new Date(iso)
@@ -100,18 +89,4 @@ export function clockSpan(startsAt: string, endsAt: string): string {
   if (isOpenEndedSession(startsAt, endsAt)) return `since ${from}`;
   const to = clock(endsAt);
   return `${from.slice(-2) === to.slice(-2) ? from.slice(0, -3) : from} to ${to}`;
-}
-
-/** "in 5 min", "in 2 h 10 min", "in 4 days", "in 2 weeks"; nothing when it is on. */
-export function startsIn(iso: string, now: number): string {
-  const minutes = Math.round((Date.parse(iso) - now) / 60_000);
-  if (minutes <= 0) return "";
-  if (minutes < 60) return `in ${minutes} min`;
-  if (minutes < 1440) {
-    const rest = minutes < 180 ? minutes % 60 : 0;
-    return `in ${Math.floor(minutes / 60)} h${rest ? ` ${rest} min` : ""}`;
-  }
-  const days = daysAhead(iso, now);
-  if (days < 2) return "";
-  return days < 14 ? `in ${days} days` : `in ${Math.round(days / 7)} weeks`;
 }

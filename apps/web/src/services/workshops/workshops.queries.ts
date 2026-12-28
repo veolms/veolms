@@ -40,17 +40,12 @@ export function workshopRefetchInterval(
   return near ? 30_000 : false;
 }
 
-/** The staff Live page's list: what is ahead, or what is earlier. */
+/** The staff Live page's list of one kind. */
 export function useWorkshopTimeline({
-  kind,
-  part,
-  search = "",
   enabled = true,
-}: Pick<WorkshopTimelineQuery, "kind" | "part"> & {
-  search?: string;
-  enabled?: boolean;
-}) {
-  const filters = { kind, part, ...(search ? { search } : {}) };
+  ...filters
+}: Omit<WorkshopTimelineQuery, "offset"> & { enabled?: boolean }) {
+  const { kind } = filters;
   return useInfiniteQuery<
     WorkshopTimelineResponse,
     ApiError,

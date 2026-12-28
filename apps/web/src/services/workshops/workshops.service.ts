@@ -30,9 +30,16 @@ import type {
 const ADMIN_BASE = "/workshops/admin";
 
 export const workshopsService = {
-  timeline: (query: WorkshopTimelineQuery): Promise<WorkshopTimelineResponse> =>
+  timeline: ({
+    status = [],
+    statusMode,
+    ...query
+  }: WorkshopTimelineQuery): Promise<WorkshopTimelineResponse> =>
     api.get<WorkshopTimelineResponse>(`${ADMIN_BASE}/timeline`, {
-      params: query,
+      params: {
+        ...query,
+        ...(status.length ? { status: status.join(","), statusMode } : {}),
+      },
     }),
 
   getAdmin: (workshopId: string): Promise<WorkshopAdmin> =>

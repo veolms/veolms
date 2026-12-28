@@ -285,8 +285,6 @@ function MeetingView({
           kind: "meeting",
           coverUrl: workshop.coverUrl,
           title: workshop.title,
-          host: workshop.host,
-          people: invitees.filter((person) => !person.declined),
         }}
         line={`Meeting by ${own ? "you" : workshop.host.name}`}
         onFailed={say}

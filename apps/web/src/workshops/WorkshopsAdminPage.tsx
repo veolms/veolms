@@ -1,7 +1,11 @@
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useRef } from "react";
 import { useSearchParams } from "react-router";
 import { useItemNavigate } from "../navigation/useItemNavigate";
-import type { WorkshopTimelineItem } from "@veolms/contracts";
+import {
+  workshopTimelineStates,
+  type WorkshopTimelineItem,
+  type WorkshopTimelineState,
+} from "@veolms/contracts";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { VideoCameraIcon as VideoCamera } from "@phosphor-icons/react/VideoCamera";
 import { fullId, shortId } from "../components/addressIds";
@@ -13,8 +17,10 @@ import { SidePanel, SidePanelHeader } from "../components/SidePanel";
 import { useSidePanelVariant } from "../components/useSidePanelVariant";
 import {
   ADDRESS_KEYS,
+  readSelection,
   useAddressFilters,
   useSearchBox,
+  writeSelection,
 } from "../components/useAddressFilters";
 import { beneathBackEntry } from "../navigation/useBackDismiss";
 import { useCurrentUser } from "../services/auth";
@@ -31,9 +37,14 @@ import { useAuthStore } from "../store/auth.store";
 import type { NavigateTo } from "../routing/navigation";
 import { useReturnAddress } from "../routing/sectionReturn";
 import { WorkshopsAccessDenied } from "./WorkshopsAccessDenied";
-import { LiveList, LiveListSkeleton, type ListPart } from "./LiveList";
+import { LiveList, LiveListSkeleton } from "./LiveList";
 import { sessionAhead } from "./liveTimes";
-import { LiveKindSwitch, LiveSearchBox } from "./LiveTopParts";
+import {
+  LiveBoxes,
+  LiveKindSwitch,
+  LiveSearchBox,
+  LiveStatusFilter,
+} from "./LiveTopParts";
 import { MeetingPanel } from "./MeetingPanel";
 import { LiveBar } from "./LiveBar";
 import type { LiveKind } from "./LivePageParts";
@@ -44,6 +55,7 @@ import { workshopEditPath } from "./workshopHelpers";
 const ADDRESS_NAMES = [
   ADDRESS_KEYS.kind,
   ADDRESS_KEYS.status,
+  ADDRESS_KEYS.exceptStatus,
   ADDRESS_KEYS.search,
   ADDRESS_KEYS.tab,
   ADDRESS_KEYS.person,
@@ -52,11 +64,13 @@ const ADDRESS_NAMES = [
 ] as const;
 /** These go with the open item. */
 const NO_PART = { tab: "", pq: "", way: "", xw: "" };
-/**
- * What is over is unfolded. The page's old tabs were in the address too:
- * "past" and "cancelled" lead here, "drafts" stand in the list itself.
- */
-const EARLIER = "past";
+const NO_STATUS = { status: "", xs: "" };
+/** What the page's old tabs were called in the address. */
+const OLD_STATUS: Record<string, string> = { past: "ended", drafts: "draft" };
+/** A meeting is never a draft, and a cancelled one is in no list. */
+const MEETING_STATES = workshopTimelineStates.filter(
+  (state) => state !== "draft" && state !== "cancelled",
+);
 const WORKSHOP_TABS = ["details", "people", "recordings", "edit"] as const;
 
 /** Tells an open meeting's panel from a workshop's. */
@@ -99,7 +113,7 @@ export function WorkshopsAdminPage({
   const meeting = named === null ? null : fullId(named);
   const workshopId = openWorkshop === "create" ? null : openWorkshop;
   const path = workshopId ? workshopEditPath(workshopId) : "/workshops";
-  // Meetings or Workshops, the tab, the search and the open workshop's tab are
+  // Meetings or Workshops, the status, the search and the open workshop's tab are
   // kept in the address: Back, a reload, a shared link and the menu bring the
   // same view back.
   const [address, setAddress] = useAddressFilters(ADDRESS_NAMES, {
@@ -139,45 +153,47 @@ export function WorkshopsAdminPage({
   const search = address.q.trim();
   const searchBox = useSearchBox(search, (q) => setAddress({ q }));
   const itemKind = kind === "meetings" ? "meeting" : "workshop";
-  const ahead = useWorkshopTimeline({
+  const states = kind === "meetings" ? MEETING_STATES : workshopTimelineStates;
+  const status = readSelection(
+    OLD_STATUS[address.status] ?? address.status,
+    address.xs,
+    states,
+  );
+  const narrowed = Boolean(search) || status.selected.length > 0;
+  const timeline = useWorkshopTimeline({
     kind: itemKind,
-    part: "ahead",
-    search,
+    ...(search ? { search } : {}),
+    ...(status.selected.length > 0
+      ? {
+          status: status.selected as WorkshopTimelineState[],
+          statusMode: status.mode,
+        }
+      : {}),
     enabled: canRead,
   });
   const openId = openWorkshop ?? meeting;
   const now = useNow(15_000);
-  const loadedAhead = (ahead.data?.pages ?? []).flatMap((page) => page.items);
-  // One that has just ended leaves at once; the next answer puts it below.
-  const aheadItems = loadedAhead.filter(
+  const items = (timeline.data?.pages ?? []).flatMap((page) => page.items);
+  // One that has just ended says so at once; the next answer moves it down.
+  const justOver = items.filter(
     (item) =>
-      item.status !== "published" || !item.session || sessionAhead(item, now),
-  );
-  const justOver = loadedAhead.length - aheadItems.length;
-  const unfolded = address.status === EARLIER || address.status === "cancelled";
-  const opensEarlier =
-    openId !== null &&
-    openId !== "new" &&
-    openId !== "create" &&
-    Boolean(ahead.data) &&
-    !aheadItems.some((item) => item.id === openId);
-  const earlier = useWorkshopTimeline({
-    kind: itemKind,
-    part: "earlier",
-    search,
-    enabled: canRead && (unfolded || Boolean(search) || opensEarlier),
-  });
-  const earlierItems = (earlier.data?.pages ?? []).flatMap(
-    (page) => page.items,
-  );
-  const showsEarlier =
-    unfolded ||
-    Boolean(search) ||
-    earlierItems.some((item) => item.id === openId);
-  const { refetch: refetchAhead } = ahead;
+      item.status === "published" &&
+      item.session &&
+      item.session.state !== "ended" &&
+      !sessionAhead(item, now),
+  ).length;
+  const { refetch } = timeline;
   useEffect(() => {
-    if (justOver > 0) void refetchAhead();
-  }, [justOver, refetchAhead]);
+    if (justOver > 0) void refetch();
+  }, [justOver, refetch]);
+  // Each kind has its own status: the other's waits here while this one shows.
+  const otherStatus = useRef(NO_STATUS);
+  const statusOfKind = (next: LiveKind) => {
+    const waiting = otherStatus.current;
+    if (next !== kind)
+      otherStatus.current = { status: address.status, xs: address.xs };
+    return waiting;
+  };
   // The list's view goes along; the open item and its tab are set anew.
   const show = (
     to: string,
@@ -201,6 +217,11 @@ export function WorkshopsAdminPage({
     // view, so that the menu can lead back to the list it was opened from.
     if (view === "meetings" && to === "/workshops") query.delete("kind");
     else query.set("kind", view);
+    if (view !== kind)
+      for (const [name, value] of Object.entries(statusOfKind(view))) {
+        if (value) query.set(name, value);
+        else query.delete(name);
+      }
     if (meetingId) query.set("meeting", shortId(meetingId));
     navigateItem(`${to}${query.size ? `?${query}` : ""}`, {
       open: Boolean(openWorkshop ?? meeting),
@@ -214,7 +235,11 @@ export function WorkshopsAdminPage({
   const setKind = (next: LiveKind) => {
     if (next === kind) return;
     if (openId) show("/workshops", { view: next, closes: true });
-    else setAddress({ kind: next === "meetings" ? "" : next });
+    else
+      setAddress({
+        kind: next === "meetings" ? "" : next,
+        ...statusOfKind(next),
+      });
   };
   const showWorkshop = (id: string, tab?: string) =>
     show(id === "create" ? "/workshops/new" : workshopEditPath(id), {
@@ -255,7 +280,6 @@ export function WorkshopsAdminPage({
     return <WorkshopsAccessDenied onNavigatePage={onNavigatePage} />;
   }
 
-  const items = showsEarlier ? [...aheadItems, ...earlierItems] : aheadItems;
   const openIndex = items.findIndex(({ id }) => id === openId);
   const stepTo = (index: number) => {
     const item = items[index];
@@ -264,19 +288,24 @@ export function WorkshopsAdminPage({
   };
   const showsMeeting = meeting !== null && (canManage || meeting !== "new");
 
-  const head = ahead.data?.pages[0];
-  const totals = ahead.data?.pages.at(-1)?.totals;
-  const part = (
-    query: typeof ahead,
-    rows: WorkshopTimelineItem[],
-    total: number,
-  ): ListPart => ({
-    items: rows,
-    total,
-    loadingMore: query.isFetchingNextPage,
-    moreFailed: query.isFetchNextPageError,
-    onMore: () => void query.fetchNextPage(),
-  });
+  const head = timeline.data?.pages[0];
+  const total = timeline.data?.pages.at(-1)?.total;
+  const clear = () => {
+    searchBox.type("");
+    setAddress({ q: "", ...NO_STATUS });
+  };
+  const statusFilter = (
+    <LiveStatusFilter
+      states={states}
+      counts={head?.counts[itemKind]}
+      value={status}
+      compact={compact}
+      onChange={(next) => {
+        const { chosen, except } = writeSelection(next);
+        setAddress({ status: chosen, xs: except });
+      }}
+    />
+  );
   const actions = (
     <div className="flex shrink-0 gap-2.5 max-[350px]:gap-1.75">
       {(
@@ -307,7 +336,7 @@ export function WorkshopsAdminPage({
   return (
     <main
       ref={ref}
-      className="mx-auto flex w-full max-w-[1800px] min-w-0 flex-col"
+      className="@container mx-auto flex w-full max-w-[1800px] min-w-0 flex-col"
       aria-labelledby="workshops-page-title"
     >
       <LiveBar
@@ -335,6 +364,8 @@ export function WorkshopsAdminPage({
         {canManage ? actions : null}
       </div>
 
+      <LiveBoxes counts={head?.counts} />
+
       <div
         className={`mb-4 flex justify-between gap-2.5 ${compact ? "flex-col" : "items-center"}`}
       >
@@ -344,41 +375,30 @@ export function WorkshopsAdminPage({
           compact={compact}
           onChange={setKind}
         />
-        <LiveSearchBox
-          value={searchBox.text}
-          label={kind === "meetings" ? "Search meetings" : "Search workshops"}
-          compact={compact}
-          onChange={searchBox.type}
-        />
+        <div className="flex min-w-0 flex-1 items-center justify-end gap-2.5">
+          {compact ? null : statusFilter}
+          <LiveSearchBox
+            value={searchBox.text}
+            label={kind === "meetings" ? "Search meetings" : "Search workshops"}
+            compact={compact}
+            found={narrowed ? total : undefined}
+            onChange={searchBox.type}
+            onClear={clear}
+          />
+          {compact ? statusFilter : null}
+        </div>
       </div>
 
       <ElevatedCard as="section" className="overflow-clip">
-        {ahead.isPending ? (
+        {timeline.isPending ? (
           <LiveListSkeleton rows={4} compact={compact} />
-        ) : !totals ? (
+        ) : total === undefined ? (
           <ListWords
             title={`The ${kind} could not be loaded`}
-            body={ahead.error?.message || "Try again in a moment."}
-            action={["Try again", () => void ahead.refetch()]}
+            body={timeline.error?.message || "Try again in a moment."}
+            action={["Try again", () => void timeline.refetch()]}
           />
-        ) : totals.ahead + totals.earlier === 0 ? (
-          search ? (
-            <ListWords
-              title={`Nothing matches "${search}"`}
-              body="Try another word, or clear the search."
-              action={["Clear", () => searchBox.type("")]}
-            />
-          ) : (
-            <ListWords
-              title={`No ${kind} yet`}
-              body={
-                kind === "meetings"
-                  ? "Press New meeting to get a link in one step."
-                  : "Create one, add the days, and publish it when it is ready."
-              }
-            />
-          )
-        ) : (
+        ) : total > 0 ? (
           <LiveList
             label={kind === "meetings" ? "Meetings" : "Workshops"}
             now={now}
@@ -387,20 +407,25 @@ export function WorkshopsAdminPage({
             openId={openId}
             onOpen={(item) => openItem(item)}
             onReveal={revealInList}
-            ahead={part(ahead, aheadItems, totals.ahead - justOver)}
-            earlier={part(
-              earlier,
-              earlierItems,
-              earlier.data?.pages.at(-1)?.totals.earlier ?? totals.earlier,
-            )}
-            showsEarlier={showsEarlier}
-            loadingEarlier={earlier.isPending}
-            earlierFailed={earlier.isError && !earlier.data}
-            onRetryEarlier={() => void earlier.refetch()}
-            onShowEarlier={
-              showsEarlier && !unfolded
-                ? undefined
-                : (show) => setAddress({ status: show ? EARLIER : "" })
+            items={items}
+            total={total}
+            loadingMore={timeline.isFetchingNextPage}
+            moreFailed={timeline.isFetchNextPageError}
+            onMore={() => void timeline.fetchNextPage()}
+          />
+        ) : narrowed ? (
+          <ListWords
+            title={`Nothing found in ${kind === "meetings" ? "Meetings" : "Workshops"}`}
+            body="Clear the search and the status to see everything."
+            action={["Clear", clear]}
+          />
+        ) : (
+          <ListWords
+            title={`No ${kind} yet`}
+            body={
+              kind === "meetings"
+                ? "Press New meeting to get a link in one step."
+                : "Create one, add the days, and publish it when it is ready."
             }
           />
         )}

@@ -1,6 +1,6 @@
 /**
- * The staff Live page keeps Meetings or Workshops, whether what is over is
- * unfolded, the search, the open workshop or meeting and its own part: over a reload, Back and
+ * The staff Live page keeps Meetings or Workshops, the status of each, the
+ * search, the open workshop or meeting and its own part: over a reload, Back and
  * Forward, a visit to another section by the menu, and not for another account.
  */
 import type { Page } from "@playwright/test";
@@ -15,8 +15,22 @@ const tab = (page: Page, list: string, name: string) =>
     .getByRole("tab", { name: new RegExp(`^${name}`, "u") });
 const kind = (page: Page, name: string) =>
   tab(page, "Meetings or workshops", name);
-/** What is over, folded at the list's end. */
-const earlier = (page: Page) => page.getByRole("button", { name: /^Earlier/u });
+const status = (page: Page, chosen: string | RegExp = /^Status filter/u) =>
+  page.getByRole("button", {
+    name: typeof chosen === "string" ? `Status filter: ${chosen}` : chosen,
+  });
+async function pickStatus(page: Page, ...names: string[]) {
+  await status(page).click();
+  for (const name of names)
+    // The row, not the hidden box.
+    await page
+      .locator("label")
+      .filter({
+        has: page.getByRole("checkbox", { name: new RegExp(`^${name}`, "u") }),
+      })
+      .click();
+  await page.getByRole("button", { name: "Done", exact: true }).click();
+}
 const part = (page: Page, name: string) => tab(page, "Sections", name);
 const search = (page: Page, what = "workshops") =>
   page.getByRole("searchbox", { name: `Search ${what}` });
@@ -52,7 +66,7 @@ const draft = (page: Page, title: string) =>
     sessions: [],
   });
 
-/** One that is called off: it stands under "Earlier". */
+/** One that is called off. */
 async function cancelled(page: Page, title: string) {
   const startsAt = new Date(Date.now() + 5 * 24 * 60 * 60_000);
   const id = await create(page, "/workshops/admin", {
@@ -79,7 +93,7 @@ async function cancelled(page: Page, title: string) {
   }
 }
 
-test("Workshops, what is over, a search and an open workshop with its part survive a reload, Back and Forward, and another section", async ({
+test("Workshops, their status, a search and an open workshop with its part survive a reload, Back and Forward, and another section", async ({
   page,
   academy,
 }) => {
@@ -93,9 +107,9 @@ test("Workshops, what is over, a search and an open workshop with its part survi
   await page.goto("/team");
   await menu(page, "Live").click();
   await kind(page, "Workshops").click({ timeout: 60_000 });
-  await earlier(page).click();
+  await pickStatus(page, "Draft", "Cancelled");
   await search(page).pressSequentially(label, { delay: 40 });
-  const filters = `?kind=workshops&status=past&q=${label}`;
+  const filters = `?kind=workshops&status=draft.cancelled&q=${label}`;
   await expect.poll(() => addressOf(page)).toBe(`/workshops${filters}`);
 
   await row(page, `${label} one`).click();
@@ -111,7 +125,7 @@ test("Workshops, what is over, a search and an open workshop with its part survi
       "aria-selected",
       "true",
     );
-    await expect(earlier(page)).toHaveAttribute("aria-expanded", "true");
+    await expect(status(page, "2 statuses")).toBeVisible();
     await expect(row(page, `${label} off`)).toBeVisible();
     await expect(row(page, `${label} two`)).toBeVisible();
     await expect(panel(page)).toHaveCount(item ? 1 : 0);
@@ -148,21 +162,38 @@ test("Workshops, what is over, a search and an open workshop with its part survi
     await expect.poll(() => addressOf(page)).toBe(`/workshops${filters}`);
   });
 
-  await test.step("folding what is over beside the open workshop stays after closing, without the workshop's own part, and one Back leaves", async () => {
+  await test.step("a status changed beside the open workshop stays after closing, without the workshop's own part, and one Back leaves", async () => {
     await menu(page, "Team").click();
     await menu(page, "Live").click();
     await row(page, `${label} one`).click();
     await part(page, "People").click();
-    await earlier(page).click();
+    // Untick one: the cancelled one leaves the list.
+    await pickStatus(page, "Cancelled");
+    await expect(row(page, `${label} off`)).toHaveCount(0);
     await panel(page).click();
     await expect(panel(page)).toHaveCount(0);
-    const changed = `/workshops?kind=workshops&q=${label}`;
+    const changed = `/workshops?kind=workshops&q=${label}&status=draft`;
     await expect.poll(() => sortedAddress(page)).toBe(changed);
     await page.goBack();
     await expect(page).toHaveURL(/\/team/u);
     await page.goForward();
     await expect.poll(() => sortedAddress(page)).toBe(changed);
     await page.goto(`/workshops${filters}`);
+  });
+
+  await test.step("Meetings have a status of their own, and the workshops' one comes back", async () => {
+    await kind(page, "Meetings").click();
+    await expect(status(page, "Status")).toBeVisible();
+    await status(page).click();
+    await expect(
+      page.getByRole("checkbox", { name: /^Upcoming/u }),
+    ).toBeVisible();
+    await expect(page.getByRole("checkbox", { name: /^Draft/u })).toHaveCount(
+      0,
+    );
+    await page.getByRole("button", { name: "Done", exact: true }).click();
+    await kind(page, "Workshops").click();
+    await asLeft(false);
   });
 
   await test.step("another workshop opens on Details, and closing keeps the list", async () => {
@@ -264,14 +295,15 @@ test.describe("on a phone", () => {
     await page.goto("/team");
     await go("Live");
     await kind(page, "Workshops").click({ timeout: 60_000 });
-    await earlier(page).click();
+    await pickStatus(page, "Draft");
     await search(page).fill(label);
-    const left = `/workshops?kind=workshops&status=past&q=${label}`;
+    const left = `/workshops?kind=workshops&status=draft&q=${label}`;
     await expect.poll(() => addressOf(page)).toBe(left);
 
     await page.reload();
     await expect(search(page)).toHaveValue(label, { timeout: 60_000 });
-    await expect(earlier(page)).toHaveAttribute("aria-expanded", "true");
+    await expect(status(page, "Draft")).toBeVisible();
+    await expect(row(page, `${label} off`)).toHaveCount(0);
 
     await row(page, label).click();
     await expect(panel(page)).toBeVisible();
@@ -304,8 +336,10 @@ test("the next account in the tab does not get the last one's Live filters", asy
     { data: { roleIds: [(await role.json()).data.id] } },
   );
   expect(given.ok(), await given.text()).toBe(true);
+  // An address of the page's old tabs: what is over is the status Ended now.
   const left = "/workshops?kind=workshops&status=past&q=private";
   await page.goto(left);
+  await expect(status(page, "Ended")).toBeVisible({ timeout: 60_000 });
   await expect(search(page)).toHaveValue("private", { timeout: 60_000 });
   await menu(page, "Team").click();
   await expect(menu(page, "Live")).toHaveAttribute("href", left);
@@ -321,6 +355,7 @@ test("the next account in the tab does not get the last one's Live filters", asy
   });
   await menu(page, "Live").click();
   await expect(search(page, "meetings")).toHaveValue("");
+  await expect(status(page, "Status")).toBeVisible();
 });
 
 test("a new workshop opens on its form, whatever part the address names", async ({
