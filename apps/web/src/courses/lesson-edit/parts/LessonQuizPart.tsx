@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import { useLocation } from "react-router";
 import { useEditorDrafts, useKeptRecords } from "../../../editing/drafts";
 import { SlidersIcon as Sliders } from "@phosphor-icons/react/Sliders";
 import { Button } from "../../../components/Button";
@@ -133,6 +134,10 @@ export function LessonQuizPart({
    */
   phoneSheet?: { open: boolean; onOpenChange: (open: boolean) => void };
 }) {
+  // "Create quiz" on the Quizzes page brings the title typed there. It is in
+  // the history entry, so a reload keeps it.
+  const askedTitle = (useLocation().state as { quizTitle?: string } | null)
+    ?.quizTitle;
   const { items, hasLessonQuiz, isLoading, isError, refetch } =
     useLessonQuizzes(courseId, lessonId, true);
   const refreshNoteLinks = useRefreshNoteLinks(courseId, lessonId);
@@ -481,7 +486,7 @@ export function LessonQuizPart({
                 active={shown && key === active}
                 courseId={courseId}
                 lessonId={lessonId}
-                lessonTitle={lessonTitle}
+                lessonTitle={askedTitle ?? lessonTitle}
                 onQuizDeleted={() => {
                   setStarted(null);
                   setTouched(false);

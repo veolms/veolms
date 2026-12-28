@@ -1340,11 +1340,20 @@ export async function findMediaIdsUsedAsWorkshopCover(
   database: DatabaseExecutor,
   mediaIds: string[],
 ) {
+  // A cover can also be given by its address alone, without its id.
+  const pictureInUrl = sql<
+    string | null
+  >`substring(cover_url from '/thumbnails/([^/]+)/')`;
   const rows = await database
     .selectFrom("workshops")
-    .select("cover_media_id")
-    .where("cover_media_id", "in", mediaIds)
+    .select(["cover_media_id", pictureInUrl.as("url_media_id")])
+    .where((eb) =>
+      eb.or([
+        eb("cover_media_id", "in", mediaIds),
+        eb(pictureInUrl, "in", mediaIds),
+      ]),
+    )
     .where("deleted_at", "is", null)
     .execute();
-  return rows.map((row) => row.cover_media_id);
+  return rows.flatMap((row) => [row.cover_media_id, row.url_media_id]);
 }

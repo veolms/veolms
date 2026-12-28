@@ -118,9 +118,7 @@ function RouteRow({
       </span>
       <MultiSelectFilter
         name={info.label}
-        buttonLabel={
-          loading ? "Loading…" : names.join(", ") || "Nobody (unassigned)"
-        }
+        buttonLabel={loading ? "Loading…" : names.join(", ") || "Nobody"}
         noun="people"
         groups={[
           {
@@ -141,7 +139,7 @@ function RouteRow({
         }
         allowExclude={false}
         isLoading={loading}
-        triggerClassName="w-full"
+        triggerClassName="w-full not-data-open:not-hover:bg-(--surface-strong)! not-data-open:border-[color-mix(in_srgb,var(--text)_10%,transparent)]!"
       />
     </li>
   );

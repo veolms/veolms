@@ -157,6 +157,7 @@ export function useSetQuizStatus() {
     onSuccess: (quiz) => {
       qc.setQueryData(quizKeys.detail(quiz.id), quiz);
       void qc.invalidateQueries({ queryKey: quizKeys.mine() });
+      void qc.invalidateQueries({ queryKey: quizKeys.staff() });
       refreshNoteLinks(qc);
     },
   });

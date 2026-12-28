@@ -137,3 +137,32 @@ test("a new task being sent is one resting form, until it is made or refused", a
     ).toHaveCount(1);
   });
 });
+
+test("a new release does not wipe the details of a task put aside", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  await page.goto("/tasks");
+  await page.getByRole("button", { name: "New task" }).click();
+  const details = page.getByRole("textbox", { name: "Task details" });
+  await details.click();
+  await page.keyboard.type("Ask for the invoices first");
+  // Closed: from now on the words are only in the page's memory.
+  await page.getByRole("button", { name: "Close panel" }).click();
+  await expect(details).toHaveCount(0);
+  await page.evaluate(() => {
+    (window as unknown as { stillHere: boolean }).stillHere = true;
+    // What the browser reports when a release took a screen's file away.
+    window.dispatchEvent(new Event("vite:preloadError", { cancelable: true }));
+  });
+  // The next change of page is where a waiting release is taken.
+  await page.getByRole("link", { name: "Orders", exact: true }).first().click();
+  await expect(page).toHaveURL(/\/orders/u);
+  await page.waitForTimeout(1000);
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { stillHere?: boolean }).stillHere,
+    ),
+  ).toBe(true);
+});

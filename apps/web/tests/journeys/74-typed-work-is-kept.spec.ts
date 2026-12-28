@@ -45,7 +45,7 @@ async function openTwoReports(
   await page.goto(`/support-inbox?ticket=${first.id}`);
   const panel = page.locator('[aria-label="Report details"]');
   const heading = (name: string) => panel.getByRole("heading", { name });
-  const note = panel.getByRole("textbox", { name: "Internal note" });
+  const note = panel.getByRole("textbox", { name: "Team note" });
   const open = (content: string) =>
     page
       .getByRole("button", { name: new RegExp(content, "u") })
@@ -67,7 +67,7 @@ test("a half-written note waits with its own report", async ({
     academy,
     "two_reports",
   );
-  await panel.getByRole("tab", { name: "Internal note" }).click();
+  await panel.getByRole("tab", { name: "Team note" }).click();
   await note.click();
   await page.keyboard.type(NOTE);
   await expect(note).toContainText(NOTE);
@@ -116,7 +116,7 @@ test("a note refused after its report was opened again comes back as a note", as
       return route.abort();
     },
   );
-  await panel.getByRole("tab", { name: "Internal note" }).click();
+  await panel.getByRole("tab", { name: "Team note" }).click();
   await note.click();
   await page.keyboard.type(NOTE);
   await panel.getByRole("button", { name: "Add note" }).click();
@@ -127,7 +127,7 @@ test("a note refused after its report was opened again comes back as a note", as
   await expect(heading(first.content)).toBeVisible();
 
   // The box stands ready for an answer to the student when the note returns.
-  await panel.getByRole("tab", { name: "Reply to student" }).click();
+  await panel.getByRole("tab", { name: "Reply" }).click();
   await expect(
     panel.getByRole("textbox", { name: "Your reply" }),
   ).not.toContainText(NOTE);
@@ -183,12 +183,12 @@ test("refused words come back as what they were sent as, whatever was chosen mea
   };
 
   // A note, left with the other kind chosen: never a reply to the student.
-  await tab("Internal note").click();
+  await tab("Team note").click();
   await note.click();
   await page.keyboard.type(NOTE);
   await panel.getByRole("button", { name: "Add note" }).click();
   await sent();
-  await tab("Reply to student").click();
+  await tab("Reply").click();
   await away();
   await refuse();
   await back();
@@ -197,7 +197,7 @@ test("refused words come back as what they were sent as, whatever was chosen mea
   // The same with the report still open.
   await panel.getByRole("button", { name: "Add note" }).click();
   await sent();
-  await tab("Reply to student").click();
+  await tab("Reply").click();
   await expect(reply).toContainText(NOTE);
   await refuse();
   await expect(note).toContainText(NOTE);
@@ -207,7 +207,7 @@ test("refused words come back as what they were sent as, whatever was chosen mea
   await sent();
   await away();
   await back();
-  await tab("Reply to student").click();
+  await tab("Reply").click();
   await reply.click();
   await page.keyboard.type("Dear learner");
   await away();
@@ -219,7 +219,7 @@ test("refused words come back as what they were sent as, whatever was chosen mea
   // And a reply, left with the note chosen, is still a reply.
   await panel.getByRole("button", { name: "Send", exact: true }).click();
   await sent();
-  await tab("Internal note").click();
+  await tab("Team note").click();
   await away();
   await refuse();
   await back();

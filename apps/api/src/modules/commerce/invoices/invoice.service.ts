@@ -86,19 +86,21 @@ export function invoiceFileName(invoiceNumber: string): string {
   return `invoice-${invoiceNumber.replace(/[^A-Za-z0-9-]+/g, "-")}.pdf`;
 }
 
-export function createInvoiceService({
-  database,
-  storage,
-  platformSettings = createPlatformSettingsService({ database }),
-}: {
+export function createInvoiceService(options: {
   database: Executor;
   /**
    * Where invoice PDFs are kept, and uploaded academy logos read from.
-   * Without it, each download makes the PDF afresh and sends it.
+   * Without it, each download makes the PDF afresh and sends it. Read on
+   * each use: storage can be connected while the API runs.
    */
   storage?: S3StorageService;
   platformSettings?: Pick<PlatformSettingsService, "getInvoiceSettings">;
 }): InvoiceService {
+  const {
+    database,
+    platformSettings = createPlatformSettingsService({ database }),
+  } = options;
+
   /**
    * The order's invoice number. Every order paid since invoice numbers
    * began has one; one that somehow has none is given the next number now,
@@ -247,7 +249,7 @@ export function createInvoiceService({
     const invoice = await buildInvoice(order);
     const [settings, logo] = await Promise.all([
       platformSettings.getInvoiceSettings(),
-      loadInvoiceLogo(invoice.seller.logoUrl, storage).catch(
+      loadInvoiceLogo(invoice.seller.logoUrl, options.storage).catch(
         (error: unknown) => {
           if (logoNeed === "optional" && error instanceof LogoUnavailableError)
             return null;
@@ -290,6 +292,7 @@ export function createInvoiceService({
     orderId: string,
   ): Promise<{ fileName: string; pdf: Buffer }> {
     const order = await findPaidOrder(null, orderId);
+    const { storage } = options;
     if (!storage) {
       const { invoiceNumber, pdf } = await renderPdf(order, "optional");
       return { fileName: invoiceFileName(invoiceNumber), pdf };
@@ -324,6 +327,7 @@ export function createInvoiceService({
     orderId: string,
   ): Promise<InvoiceDownload> {
     const order = await findPaidOrder(scope, orderId);
+    const { storage } = options;
     if (!storage) return await sendWithoutStoring(order);
 
     // Made shortly after payment. One paid moments ago, made before invoices
@@ -356,6 +360,7 @@ export function createInvoiceService({
     excludeOrderIds?: string[];
   }): Promise<InvoicePdfRun> {
     const run: InvoicePdfRun = { issued: 0, failures: [] };
+    const { storage } = options;
     if (!storage) return run;
     const orderIds = await listOrdersAwaitingInvoicePdf(database, {
       paidSince,
