@@ -164,11 +164,13 @@ const FOOT_UNDER_QUICK_ACTIONS_NARROW_CLASS =
 // The meta line's right end is under the card's buttons: room for each.
 const CLEAR_OF_BUTTONS = ["", "mr-9", "mr-19", "mr-28"];
 // With "Open in VS Code" drawn beside the notes and quiz, one more each.
+// Not `group-has-[…]`: Chrome then restyles the whole page at every change on
+// it (scripts/check-group-has.mjs).
 const CLEAR_OF_BUTTONS_AND_EDITOR = [
   "",
-  "group-has-[[data-open-in-editor]]/lesson:mr-19",
-  "group-has-[[data-open-in-editor]]/lesson:mr-28",
-  "group-has-[[data-open-in-editor]]/lesson:mr-38",
+  "[:where([data-lesson-number]):has([data-open-in-editor])_&]:mr-19",
+  "[:where([data-lesson-number]):has([data-open-in-editor])_&]:mr-28",
+  "[:where([data-lesson-number]):has([data-open-in-editor])_&]:mr-38",
 ];
 
 /**

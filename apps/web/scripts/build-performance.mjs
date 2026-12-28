@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { alignRouteStylesheets } from "./align-route-stylesheets.mjs";
 import { loadBuildEnvironment } from "./build-environment.mjs";
 import { buildLessonPages, readLessonImports } from "./build-lesson-pages.mjs";
+import { checkGroupHas } from "./check-group-has.mjs";
 import { runOldSafariCheck } from "./check-old-safari-syntax.mjs";
 import { checkShakaPatch } from "./check-shaka-patch.mjs";
 import { inlineCriticalCss } from "./inline-critical-css.mjs";
@@ -97,6 +98,8 @@ export const runPerformanceBuild = async (
         // A route stylesheet the browser knows by another name (see the
         // script): the page would be drawn twice.
         .then(() => alignRouteStylesheets(clientBuildDirectory))
+        // No style rule that makes Chrome restyle the whole page.
+        .then(() => checkGroupHas(clientBuildDirectory))
         // A copy of each stylesheet for browsers without CSS layers.
         .then(() => writeLegacyStylesheets(clientBuildDirectory))
         // Each course page's whole curriculum, beside the page.
