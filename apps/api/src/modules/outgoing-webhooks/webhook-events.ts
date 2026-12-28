@@ -108,6 +108,7 @@ export async function recordWebhookEvents<Type extends keyof WebhookFacts>(
     await sql`release savepoint webhook_event`.execute(transaction);
     recordingErrors += events.length;
     // Not the error itself: a database error quotes the row.
+    // eslint-disable-next-line no-console -- no request logger reaches here
     console.error("Webhook events were not recorded", {
       type,
       keys: events.slice(0, 20).map((event) => event.dedupeKey),
