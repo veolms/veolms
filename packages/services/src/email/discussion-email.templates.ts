@@ -8,6 +8,7 @@
  * no web fonts that the text depends on, so Gmail, Outlook and phone mail
  * apps lay them out the same.
  */
+import { findMentions } from "@veolms/contracts/username-rules";
 import {
   button,
   colors,
@@ -49,20 +50,28 @@ export interface DiscussionReplyEmailInput extends DiscussionEmailBase {
 /** About two lines of the card's width: the comment replied to is a reminder. */
 const ORIGINAL_SNIPPET_MAX = 100;
 
-const MENTION_PATTERN = /(^|[^A-Za-z0-9_])@([A-Za-z0-9_]{3,30})/g;
-
 function trimTo(text: string, max: number): string {
   const flat = text.trim().replace(/\s+/g, " ");
   return flat.length <= max ? flat : `${flat.slice(0, max - 1).trimEnd()}…`;
 }
 
-/** Escaped text with each @mention set in the accent, as the app shows it. */
+/**
+ * Escaped text with each @mention set in the accent, as the app shows it.
+ * Who is a member is not known here, so a name is taken to run up to the
+ * dot or hyphen that ends it.
+ */
 function withMentions(text: string): string {
-  return escapeHtml(text).replace(
-    MENTION_PATTERN,
-    (_match, before: string, username: string) =>
-      `${before}<span style="color:${colors.accent};font-weight:700">@${username}</span>`,
-  );
+  let html = "";
+  let done = 0;
+  for (const { index, candidates } of findMentions(text)) {
+    const name =
+      candidates.find((candidate) => !/[.-]$/.test(candidate)) ??
+      candidates[0]!;
+    const end = index + 1 + name.length;
+    html += `${escapeHtml(text.slice(done, index))}<span style="color:${colors.accent};font-weight:700">${escapeHtml(text.slice(index, end))}</span>`;
+    done = end;
+  }
+  return html + escapeHtml(text.slice(done));
 }
 
 /** "On <lecture> · <course>", or whichever of the two is known. */
