@@ -76,6 +76,7 @@ import {
   startCourseCompletionFill,
 } from "./modules/learning-progress/course-completions.ts";
 import { webhookAddressCheck } from "./modules/outgoing-webhooks/webhook-address.ts";
+import { getOutgoingWebhookGauge } from "./modules/outgoing-webhooks/webhook-upkeep.repository.ts";
 import { createWebhookWorker } from "./modules/outgoing-webhooks/webhook-worker.ts";
 import type { RoutePluginOptions } from "./lib/route-plugin.ts";
 import { getYoutubeImportTools } from "./modules/media/youtube-import/youtube-import.tools.ts";
@@ -298,13 +299,9 @@ export function registerBackgroundJobs(
       config.OUTGOING_WEBHOOKS_ALLOW_PRIVATE_NETWORK,
     ),
     intervalSeconds: config.OUTGOING_WEBHOOKS_INTERVAL_SECONDS,
+    sends: config.OUTGOING_WEBHOOKS_ENABLED,
   });
-  if (
-    config.OUTGOING_WEBHOOKS_ENABLED &&
-    config.OUTGOING_WEBHOOKS_INTERVAL_SECONDS > 0
-  ) {
-    webhookWorker.start();
-  }
+  if (config.OUTGOING_WEBHOOKS_INTERVAL_SECONDS > 0) webhookWorker.start();
 
   app.addHook("onClose", async () => {
     // Asked first: it needs its few seconds while the others stop.
@@ -945,12 +942,13 @@ function startOpsHeartbeat(
     if (running) return;
     running = true;
     try {
-      const [webhookQueue, outbox, emailBacklog, pushBacklog] =
+      const [webhookQueue, outbox, emailBacklog, pushBacklog, webhooks] =
         await Promise.all([
           webhookRepo.getWebhookQueueDepth(database),
           outboxRepo.getOutboxDepth(database),
           notificationRepo.getEmailDeliveryBacklog(database),
           getPushDeliveryBacklog(database),
+          getOutgoingWebhookGauge(database),
         ]);
       app.log.info(
         {
@@ -961,6 +959,7 @@ function startOpsHeartbeat(
           outbox,
           emailBacklog,
           pushBacklog,
+          outgoingWebhooks: webhooks,
         },
         "Ops heartbeat",
       );

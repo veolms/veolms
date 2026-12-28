@@ -12,6 +12,7 @@ import {
   saveAnswer,
   type ClaimedDelivery,
 } from "./webhook-queue.repository.ts";
+import { deleteOldEvents } from "./webhook-upkeep.repository.ts";
 import type { WebhookEndpointRow } from "./webhook-endpoints.repository.ts";
 import {
   openEndpoint,
@@ -23,9 +24,10 @@ import {
 const RUNNING_PER_PROCESS = 10;
 /** The process is killed 15 s after it is asked to stop; others stop too. */
 const STOP_AFTER_MS = 3_000;
+const CLEAN_UP_EVERY_MS = 3_600_000;
 
 /**
- * Prepares and sends webhook messages. Every API process runs one, every
+ * Prepares and sends webhook messages, and deletes old ones. Every API process runs one, every
  * few seconds and safely side by side. It uses one database connection at a
  * time (`oneByOne`), and none while a receiver is being waited for.
  */
@@ -34,17 +36,21 @@ export function createWebhookWorker({
   logger,
   addressCheck,
   intervalSeconds,
+  sends = true,
 }: {
   database: Kysely<Database>;
   logger: FastifyBaseLogger;
   addressCheck: AddressCheck;
   intervalSeconds: number;
+  /** False: only old messages are deleted (OUTGOING_WEBHOOKS_ENABLED). */
+  sends?: boolean;
 }) {
   const sending = new Set<Promise<void>>();
   /** Looking for more to send after a message is done. */
   const refills = new Set<Promise<void>>();
   const cutOff = new AbortController();
   let isStopping = false;
+  let nextCleanUp = 0;
   let timer: NodeJS.Timeout | undefined;
   let round: Promise<void> | null = null;
 
@@ -133,13 +139,22 @@ export function createWebhookWorker({
   }
 
   async function runRound(): Promise<void> {
+    const isCleanUpDue = Date.now() >= nextCleanUp;
+    if (!sends && !isCleanUpDue) return;
     await runBackgroundScopes("outgoing-webhooks", async () => {
       while (
+        sends &&
         !isStopping &&
         (await oneByOne(() => prepareWebhookEvents(database, logger))) > 0
       );
-      await sendDue();
+      if (sends) await sendDue();
+      while (
+        isCleanUpDue &&
+        !isStopping &&
+        (await oneByOne(() => deleteOldEvents(database)))
+      );
     });
+    if (isCleanUpDue) nextCleanUp = Date.now() + CLEAN_UP_EVERY_MS;
   }
 
   function logFailure(error: unknown): void {
