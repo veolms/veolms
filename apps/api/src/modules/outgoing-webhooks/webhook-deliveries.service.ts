@@ -197,7 +197,13 @@ export function createWebhookDeliveriesService({
           "This was a test message. Send a new test instead.",
         );
       }
-      const queuedId = await repository.insertResend(database, row);
+      const queuedId = await database.transaction().execute(async (trx) => {
+        // The webhook first, as everywhere, or two people could deadlock.
+        if (!(await lockEndpoint(trx, row.endpoint_id))) {
+          throw webhookNotFound();
+        }
+        return await repository.insertResend(trx, row);
+      });
       logger.info(
         { webhookId: row.endpoint_id, actorId, deliveryId: queuedId },
         "Webhook message queued again",

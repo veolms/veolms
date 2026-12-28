@@ -31,7 +31,10 @@ const PREPARE_BATCH = 100;
 const PREPARE_TRIES = 5;
 const MESSAGE_MAX_BYTES = 256 * 1024;
 
-/** Prepares the oldest events; returns how many it took. */
+/**
+ * Prepares the oldest events; returns how many succeeded: a batch of failures
+ * only is left for the next round.
+ */
 export async function prepareWebhookEvents(
   database: Kysely<Database>,
   logger: FastifyBaseLogger,
@@ -82,7 +85,7 @@ export async function prepareWebhookEvents(
     await savePrepared(trx, prepared);
     await saveFailed(trx, failed);
     await insertDeliveries(trx, prepared);
-    return events.length;
+    return prepared.length;
   });
 }
 
