@@ -13,6 +13,7 @@ import {
 import { SidePanelHeader, useSidePanel } from "../components/SidePanel";
 import { useSidePanelVariant } from "../components/useSidePanelVariant";
 import { holdPageReloadWhile } from "../lib/chunk-reload";
+import { accountScopedStorageKey } from "../store/accountScopedStorage";
 import { authStore, useAuthStore } from "../store/auth.store";
 import {
   taskCreateKey,
@@ -96,7 +97,11 @@ export function NewTaskForm({
   // Also a send made by this form before it was closed and opened again.
   const sending = useIsMutating({ mutationKey: taskCreateKey(viewerId) }) > 0;
   const resting = sending || undefined;
-  const draftKey = `${viewerId}:task-new`;
+  const draftKey = accountScopedStorageKey(viewerId, "task-new");
+  // A reload forgets the title, so the details go too: half a draft is none.
+  useState(() => {
+    if (!kept.has(viewerId)) dropKeptDraft(draftKey);
+  });
   const draft = useSupportDraft("", tasksService.uploadAttachment, draftKey);
   const [choices, setChoices] = useState(() => kept.get(viewerId) ?? EMPTY);
   useEffect(() => {
