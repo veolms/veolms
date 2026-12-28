@@ -383,10 +383,21 @@ export function DiscussionThreadPanel({
     );
   }, [clampPanelHeight, isPhone]);
 
+  // The panel opens small. After that the small size follows the screen
+  // height, which the keyboard changes, but a panel the reader has dragged to
+  // full screen (1) stays there.
+  const phonePanelSizedRef = useRef(false);
   useEffect(() => {
-    if (!open || !isPhone) return;
+    if (!open || !isPhone) {
+      phonePanelSizedRef.current = false;
+      return;
+    }
+    const opening = !phonePanelSizedRef.current;
+    phonePanelSizedRef.current = true;
     setExpanded(false);
-    setMobileSnapPoint(mobileCollapsedSnapPoint);
+    setMobileSnapPoint((current) =>
+      !opening && current === 1 ? 1 : mobileCollapsedSnapPoint,
+    );
   }, [isPhone, mobileCollapsedSnapPoint, open]);
 
   const commitPanelHeight = useCallback(
