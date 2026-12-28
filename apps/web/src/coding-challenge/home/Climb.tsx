@@ -105,7 +105,7 @@ export function Climb({
         src={veoUrl}
         alt=""
         aria-hidden="true"
-        className="challenge-veo pointer-events-none absolute -top-1 left-1/2 w-160 max-w-none -ml-80 opacity-7 @max-[37.5rem]:top-2.5 @max-[37.5rem]:-ml-37.5 @max-[37.5rem]:w-75"
+        className="challenge-veo pointer-events-none absolute top-4.5 left-1/2 w-50 max-w-none -ml-25 opacity-9 mask-[linear-gradient(#000_55%,transparent_92%)] @max-[37.5rem]:top-4 @max-[37.5rem]:-ml-15 @max-[37.5rem]:w-30"
       />
       <div className="relative z-1 flex items-center justify-between gap-3">
         <h1
