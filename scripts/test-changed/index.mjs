@@ -1,110 +1,112 @@
 // pnpm test:changed [--base <ref>] [--all] [--failed] [--plan]
-import { execFileSync } from "node:child_process";
-import fs from "node:fs";
 import path from "node:path";
 import { parseArgs } from "node:util";
-import { getChanges, readAtBase } from "./changes.mjs";
-import { baseRoutesOf, buildFlowMap, modulesReached } from "./flow-map.mjs";
-import { buildImportMap, testsFor } from "./import-map.mjs";
+import { getChanges } from "./changes.mjs";
 import { formatPlan, formatScreen } from "./output.mjs";
-import { makeRunDir, runSelection, stopEverything } from "./run.mjs";
-import { groupOf, mergeFailed, selectTests, toRepoPath } from "./select.mjs";
+import {
+  makeRunDir,
+  runSelection,
+  stopActiveChildren,
+  stopEverything,
+} from "./run.mjs";
+import {
+  createSelectionBuilder,
+  discoverTests,
+  loadRules,
+} from "./selection-context.mjs";
+import { groupOf, mergeFailed, toRepoPath } from "./select.mjs";
+import {
+  RunnerError,
+  isCiEnvironment,
+  readJsonState,
+  runnerStateDir,
+  updateJsonFileLocked,
+  writeFileAtomic,
+} from "./state.mjs";
 
 const repoRoot = path.resolve(import.meta.dirname, "../..");
-const { values: flags } = parseArgs({
-  options: {
-    base: { type: "string" },
-    all: { type: "boolean", default: false },
-    failed: { type: "boolean", default: false },
-    plan: { type: "boolean", default: false },
-  },
-});
 
-const rules = JSON.parse(
-  fs.readFileSync(path.join(import.meta.dirname, "rules.json"), "utf8"),
-);
-const lastFile = path.join(repoRoot, ".tmp/test-changed/last.json");
-const readLastFailed = () =>
-  fs.existsSync(lastFile)
-    ? JSON.parse(fs.readFileSync(lastFile, "utf8")).failed
-    : [];
-const lastFailed = readLastFailed();
-
-const { base, changed, error } = getChanges({
-  cwd: repoRoot,
-  base: flags.base,
-});
-
-const allTests = { apiUnit: [], packageUnit: [], flows: [], journeys: [] };
-const listed = execFileSync(
-  "git",
-  ["ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-  {
-    cwd: repoRoot,
-    encoding: "utf8",
-  },
-);
-for (const file of new Set(
-  listed.split("\0").filter(Boolean).map(toRepoPath),
-)) {
-  const group = groupOf(file);
-  if (group && fs.existsSync(path.join(repoRoot, file)))
-    allTests[group].push(file);
+function parseFlags() {
+  try {
+    return parseArgs({
+      options: {
+        base: { type: "string" },
+        all: { type: "boolean", default: false },
+        failed: { type: "boolean", default: false },
+        plan: { type: "boolean", default: false },
+      },
+    }).values;
+  } catch (error) {
+    throw new RunnerError(
+      `test:changed: ${error?.message ?? error}. Usage: pnpm test:changed [--base <ref>] [--all] [--failed] [--plan]`,
+      { cause: error },
+    );
+  }
 }
-for (const group of Object.keys(allTests)) allTests[group].sort();
 
-// The import map and flow map take a few seconds, so they are built only when needed.
-let importers;
-let flowMap;
-const lazyTestsFor = (file) => {
-  importers ??= buildImportMap(repoRoot);
-  return testsFor(importers, (p) => groupOf(p) !== null)(file);
-};
-const flowsFor = (file) => {
-  if (!file.startsWith("apps/api/src/") && !file.startsWith("packages/"))
-    return null;
-  importers ??= buildImportMap(repoRoot);
-  flowMap ??= buildFlowMap(
+const byText = (left, right) => (left < right ? -1 : left > right ? 1 : 0);
+
+async function main() {
+  const flags = parseFlags();
+  const ci = isCiEnvironment();
+  const rules = loadRules(repoRoot);
+  const stateDir = runnerStateDir(repoRoot);
+  const lastFile = path.join(stateDir, "last.json");
+  const stableReportFile = path.join(stateDir, "report.json");
+
+  const lastState = readJsonState(lastFile, { fallback: null });
+  if (lastState.error) {
+    console.warn(
+      `test:changed: warning: ${lastState.error.message}; continuing with no saved failures.`,
+    );
+  }
+  const lastFailed = Array.isArray(lastState.value?.failed)
+    ? lastState.value.failed.filter((test) => typeof test === "string")
+    : [];
+
+  const changes = getChanges({
+    cwd: repoRoot,
+    base: flags.base,
+    includeFiles: true,
+  });
+  if (changes.errorKind === "git-unavailable") {
+    throw new RunnerError(
+      `test:changed could not inspect git: ${changes.error}`,
+    );
+  }
+  const allTests = discoverTests(repoRoot, changes.files ?? []);
+  const selection = createSelectionBuilder({
     repoRoot,
-    baseRoutesOf(changed, (file) =>
-      readAtBase({ cwd: repoRoot, base, path: file }),
-    ),
+    changed: changes.changed,
+    base: changes.base,
+    allTests,
+  })({
+    rules,
+    lastFailed,
+    error: changes.error,
+    flags,
+  });
+
+  const runDir = makeRunDir(stateDir);
+  const runDirShown = toRepoPath(path.relative(repoRoot, runDir));
+  writeFileAtomic(
+    path.join(runDir, "plan.md"),
+    formatPlan(selection, changes.changed),
   );
-  const flowsOf = (modules) =>
-    [...new Set([...modules].flatMap((m) => flowMap.get(m) ?? []))].sort();
-  const reached = modulesReached(importers, file);
-  if (reached.appLevel) return null;
-  if (!reached.apiReached) return { flows: [], via: "not used by the API" };
-  return {
-    flows: flowsOf(reached.modules),
-    via: `used by API modules ${[...reached.modules].sort().join(", ")}`,
-  };
-};
 
-const selection = selectTests({
-  changed,
-  testsFor: lazyTestsFor,
-  flowsFor,
-  rules,
-  lastFailed,
-  allTests,
-  forceAll: flags.all || error !== null,
-  forceAllReason: flags.all
-    ? "asked with --all"
-    : `could not find the base: ${error}`,
-  onlyFailed: flags.failed,
-});
+  if (flags.plan) {
+    console.log(
+      formatScreen(selection, [], runDirShown, changes.changed.length),
+    );
+    console.log("plan only: nothing was run");
+    return;
+  }
 
-const runDir = makeRunDir(path.join(repoRoot, ".tmp/test-changed"));
-const runDirShown = toRepoPath(path.relative(repoRoot, runDir));
-fs.writeFileSync(path.join(runDir, "plan.md"), formatPlan(selection, changed));
+  const signals = ["SIGINT", "SIGTERM", "SIGHUP"];
+  if (process.platform === "win32") signals.push("SIGBREAK");
+  const onSignal = () => stopEverything();
+  for (const signal of signals) process.on(signal, onSignal);
 
-if (flags.plan) {
-  console.log(formatScreen(selection, [], runDirShown, changed.length));
-  console.log("plan only: nothing was run");
-} else {
-  for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"])
-    process.on(signal, stopEverything);
   const results = await runSelection(selection, { repoRoot, runDir });
   const failed = new Set();
   for (const r of results) {
@@ -112,40 +114,89 @@ if (flags.plan) {
     // A stopped group did not reach all its tests, so all of them run again.
     const files = r.stopped
       ? []
-      : r.failures.map((f) => f.test ?? f.file).filter((f) => f && groupOf(f));
+      : r.failures
+          .map((f) => f.test ?? f.file)
+          .filter((f) => f && groupOf(toRepoPath(f)));
     for (const f of files.length > 0 ? files : r.files) failed.add(f);
   }
-  fs.writeFileSync(
-    lastFile,
-    JSON.stringify(
-      {
-        failed: mergeFailed({
-          onDisk: readLastFailed(), // read again: another run may have saved since this one started
-          ran: new Set(results.flatMap((r) => r.files)),
-          failed: [...failed],
-          known: new Set(Object.values(allTests).flat()),
-        }),
+
+  const report = {
+    base: changes.base,
+    changed: changes.changed,
+    ci,
+    selection: {
+      ...selection,
+      reasons: Object.fromEntries(
+        [...selection.reasons].sort(([left], [right]) => byText(left, right)),
+      ),
+    },
+    results,
+  };
+  const reportText = `${JSON.stringify(report, null, 2)}\n`;
+  const writeErrors = [];
+
+  try {
+    await updateJsonFileLocked(
+      lastFile,
+      (saved) => {
+        const onDisk = Array.isArray(saved?.failed)
+          ? saved.failed.filter((test) => typeof test === "string")
+          : [];
+        return {
+          failed: mergeFailed({
+            onDisk, // read under the lock: another run may have saved since this one started
+            ran: new Set(results.flatMap((r) => r.files)),
+            failed: [...failed],
+            known: new Set(Object.values(allTests).flat()),
+          }),
+        };
       },
-      null,
-      2,
-    ),
-  );
-  fs.writeFileSync(
-    path.join(runDir, "report.json"),
-    JSON.stringify(
       {
-        base,
-        changed,
-        selection: {
-          ...selection,
-          reasons: Object.fromEntries(selection.reasons),
-        },
-        results,
+        onCorrupt: (error) =>
+          console.warn(
+            `test:changed: warning: ${error.message}; rebuilding saved failures.`,
+          ),
+        onWarning: (message) =>
+          console.warn(`test:changed: warning: ${message}`),
       },
-      null,
-      2,
-    ),
+    );
+  } catch (error) {
+    writeErrors.push(error);
+  }
+  for (const file of [path.join(runDir, "report.json"), stableReportFile]) {
+    try {
+      writeFileAtomic(file, reportText);
+    } catch (error) {
+      writeErrors.push(error);
+    }
+  }
+
+  console.log(
+    formatScreen(selection, results, runDirShown, changes.changed.length),
   );
-  console.log(formatScreen(selection, results, runDirShown, changed.length));
-  process.exitCode = results.some((r) => !r.ok) ? 1 : 0;
+  for (const error of writeErrors) {
+    const message =
+      error instanceof RunnerError ? error.message : (error?.message ?? error);
+    console.error(`test:changed: error: ${message}`);
+  }
+  if (writeErrors.length > 0) {
+    process.exitCode = 2;
+  } else {
+    process.exitCode = results.some((r) => !r.ok) ? 1 : 0;
+  }
 }
+
+main().catch(async (error) => {
+  try {
+    await stopActiveChildren();
+  } catch {
+    // Report the original runner error; cleanup is best effort and already
+    // logged by the process-tree helpers when it fails.
+  }
+  const message =
+    error instanceof RunnerError
+      ? error.message
+      : (error?.stack ?? String(error));
+  console.error(`test:changed: error: ${message}`);
+  process.exitCode = 2;
+});

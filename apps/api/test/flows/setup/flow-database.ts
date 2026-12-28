@@ -18,16 +18,24 @@ import {
   SYSTEM_ROLES,
   seedRolesAndPermissions,
 } from "../../../../../packages/database/src/seed/rbac.ts";
-import { assertFlowDatabaseName } from "./flow-env.ts";
+import {
+  assertSafeTestDatabaseUrl,
+  quoteDatabaseIdentifier,
+} from "./database-safety.ts";
 import { FLOW_ACADEMY, FLOW_ADMIN } from "./flow-fixtures.ts";
 
 export async function rebuildTestDatabase(
   databaseUrl: string,
   options: { fixtures?: boolean } = {},
 ): Promise<void> {
-  const databaseName = assertFlowDatabaseName(databaseUrl);
-  const maintenanceUrl = new URL(databaseUrl);
+  const target = assertSafeTestDatabaseUrl(
+    databaseUrl,
+    "The test database rebuild",
+  );
+  const { databaseName } = target;
+  const maintenanceUrl = new URL(target.url);
   maintenanceUrl.pathname = "/postgres";
+  const quotedName = quoteDatabaseIdentifier(databaseName);
 
   const maintenance = new pg.Client({
     connectionString: maintenanceUrl.toString(),
@@ -36,15 +44,18 @@ export async function rebuildTestDatabase(
     await maintenance.connect();
   } catch (error) {
     console.error(
-      `Could not reach Postgres at ${maintenanceUrl.host}. Start it first (docker compose up -d postgres).`,
+      `Could not reach the test Postgres at ${target.host}. Start it first (docker compose up -d postgres).`,
     );
-    throw error;
+    throw new Error(
+      `Could not connect to the test Postgres maintenance database at ${target.host} for "${databaseName}". Start Postgres first (docker compose up -d postgres).`,
+      { cause: error },
+    );
   }
   try {
     await maintenance.query(
-      `drop database if exists "${databaseName}" with (force)`,
+      `drop database if exists ${quotedName} with (force)`,
     );
-    await maintenance.query(`create database "${databaseName}"`);
+    await maintenance.query(`create database ${quotedName}`);
   } finally {
     await maintenance.end();
   }

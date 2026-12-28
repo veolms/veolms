@@ -68,7 +68,7 @@ export const EDITOR_MANUAL_ACCOUNTS = {
 // The rebuild drops the database: make sure it is this app's own.
 if (FLOW_DATABASE_URL !== EDITOR_MANUAL_DATABASE_URL) {
   throw new Error(
-    `Refusing to rebuild ${FLOW_DATABASE_URL}: this app only uses ${EDITOR_MANUAL_DATABASE_URL}. Unset FLOW_TEST_DATABASE_URL.`,
+    "Refusing to rebuild a different database: this app only uses its own manual test database. Unset FLOW_TEST_DATABASE_URL and use EDITOR_MANUAL_DATABASE_URL.",
   );
 }
 

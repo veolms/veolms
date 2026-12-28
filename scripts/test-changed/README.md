@@ -48,6 +48,43 @@ Every run writes `plan.md`: each chosen test and the reason it was chosen. A run
 runs tests also writes `report.json` for scripts; `--plan` runs nothing, so it writes
 no report. Each run gets its own folder under `.tmp/test-changed/`.
 
+The latest `report.json` and `last.json` are also written atomically to the runner state
+folder (`.tmp/test-changed/` by default, or `TEST_CHANGED_TMP_DIR`). `last.json` updates
+take a short local lock so concurrent runs do not lose each other's saved failures.
+Corrupted state is reported and rebuilt instead of stopping the run. Reports, plans and
+state use temporary-file-and-rename writes, so an interrupted run does not leave
+half-written JSON; logs are append-only and cut-off child result files are tolerated.
+
+## CI and cancellation
+
+`CI=true` (or `1`) is recorded in `report.json`; output is the same short summary and
+diagnostics go to stderr with a `test:changed:` prefix. Exit codes are deterministic:
+`0` success or `--plan`, `1` tests failed, `2` runner/config/filesystem/report error,
+and `130` when stopped by a signal. `TEST_CHANGED_TMP_DIR` can point at a predictable
+artifact folder in CI. Cancellation is non-interactive: Ctrl+C/SIGTERM asks every child
+process tree to stop, then forces leftovers after the grace period; on Windows system
+tools are invoked directly without POSIX signals. A second signal forces immediately.
+The runner does not delete files outside its own run/state paths.
+
+## Checking selection for false negatives
+
+`pnpm test:changed:verify` compares what `test:changed` would select with a conservative
+"could be relevant" full test set and prints every omitted test as a false negative. It
+never runs tests and does not update `last.json` or reports from normal runs. Use
+`--base <ref>`, `--all`, `--failed`, `--against=all|relevant`, `--json`, and
+`--report <file>` as needed. `--all` and a missing base compare against every discovered
+test; `--failed` checks that every known last failure is selected again. Exit code `0`
+means no false negatives, `1` means at least one was reported, and `2` is a
+runner/config error.
+
+## Database safety for covered tests
+
+Flow, browser-journey and manual-check database preparation all use the shared guard in
+`apps/api/test/flows/setup/database-safety.ts`. It rejects malformed or missing URLs,
+production-like environments/hosts/names (independently of `NODE_ENV`), maintenance
+database names, and names that do not contain `test`. Errors never include connection
+URLs or credentials.
+
 ## The notes at the end
 
 - **Used by the whole API, ran all flow tests:** the change reaches code every API

@@ -47,6 +47,7 @@
     "test:image-editor": "pnpm --filter @veolms/image-editor test",
     "test:all": "pnpm test:api && pnpm test:notes && pnpm test:image-editor && pnpm test:web-core && pnpm test:flows && pnpm test:browser",
     "test:changed": "node scripts/test-changed/index.mjs",
+    "test:changed:verify": "node scripts/test-changed/verify-selection.mjs",
     "migration:create": "pnpm --filter @veolms/database migration:create",
     "prepare": "husky",
     "test:web-core": "pnpm --filter @veolms/web-core test"

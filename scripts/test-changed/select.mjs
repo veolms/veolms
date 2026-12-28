@@ -85,9 +85,18 @@ export function selectTests({
   const files = changed.map((c) => ({ ...c, path: toRepoPath(c.path) }));
   if (forceAll)
     result.runAllReasons.push(forceAllReason ?? "asked to run everything");
-  for (const { path: file } of files) {
-    if (matches(file, rules.runAll))
+  for (const { path: file, status } of files) {
+    if (matches(file, rules.runAll)) {
       result.runAllReasons.push(`${file} changed`);
+    } else if (
+      status === "D" &&
+      !groupOf(file) &&
+      !matches(file, rules.noTests)
+    ) {
+      // A deleted file is absent from the current-tree import map. Be
+      // conservative rather than risk omitting tests that used to import it.
+      result.runAllReasons.push(`${file} was deleted`);
+    }
   }
   if (result.runAllReasons.length > 0) {
     result.runAll = true;
