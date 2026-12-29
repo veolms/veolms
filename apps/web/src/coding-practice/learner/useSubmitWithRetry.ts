@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import type {
-  CodingLesson,
-  SubmitCodingRequest,
-  SubmitCodingResponse,
+import {
+  CODING_LIMITS,
+  type CodingLesson,
+  type SubmitCodingRequest,
+  type SubmitCodingResponse,
 } from "@veolms/contracts";
 import { getApiError, isFinalRefusal } from "../../lib/api-error";
 import { useCurrentUser } from "../../services/auth";
@@ -41,18 +42,59 @@ export type SubmitOutcome =
   /** The server's result is not the one this device got; the response is the server's. */
   | { kind: "different"; response: SubmitCodingResponse; big?: BigFailure[] }
   /** Kept on the device; `sendAt` once the server said when it takes more. */
-  | { kind: "saving"; passed: boolean; sendAt?: number }
+  | {
+      kind: "saving";
+      passed: boolean;
+      sendAt?: number;
+      /** Not the answer just given: the one before it, which passed. */
+      earlier?: boolean;
+    }
   | { kind: "updated" }
   | { kind: "error"; message: string };
 
+const passedHere = ({ results }: SubmitCodingRequest) =>
+  results.length > 0 && results.every((result) => result.passed);
+
 const savingOutcome = (
-  { results }: SubmitCodingRequest,
+  payload: SubmitCodingRequest,
   sendAt?: number,
 ): SubmitOutcome => ({
   kind: "saving",
   sendAt,
-  passed: results.length > 0 && results.every((result) => result.passed),
+  passed: passedHere(payload),
 });
+
+/**
+ * One answer of a question waits at a time. The newest does, but one that
+ * passed is never given up for one that failed. The other one's coding time
+ * is added.
+ */
+function whichWaits(
+  kept: SubmitCodingRequest,
+  given: SubmitCodingRequest,
+  isOut: boolean,
+): SubmitCodingRequest {
+  const keepsPass =
+    kept.versionId === given.versionId &&
+    passedHere(kept) &&
+    !passedHere(given);
+  // Time in an answer that is given up, but whose request is out, is counted
+  // by the server already.
+  const counted = isOut && !keepsPass;
+  const seconds =
+    (given.activeSeconds ?? 0) + (counted ? 0 : (kept.activeSeconds ?? 0));
+  return {
+    ...(keepsPass ? kept : given),
+    ...(seconds > 0
+      ? {
+          activeSeconds: Math.min(
+            seconds,
+            CODING_LIMITS.maxActiveSecondsPerSave,
+          ),
+        }
+      : {}),
+  };
+}
 
 const RETRY_DELAYS_MS = [5_000, 15_000, 45_000, 120_000];
 
@@ -94,13 +136,19 @@ export function useSubmitWithRetry(
   solved.current = onSolvedLate;
   // The retry timer sends again through this, not through `send` itself.
   const resend = useRef<
-    (payload: SubmitCodingRequest, runOf?: number, withoutId?: boolean) => void
+    (
+      payload: SubmitCodingRequest,
+      runOf?: number,
+      withoutId?: boolean,
+    ) => unknown
   >(() => {});
   // A request is out right now: a back-online resend waits for its answer.
   const inFlight = useRef(false);
   inFlight.current = mutation.isPending;
   // The run that left the waiting submit on the device: every retry keeps it.
   const waitingRun = useRef<number | null>(null);
+  // The answer that waits is an earlier one, not the one just given.
+  const [earlier, setEarlier] = useState(false);
 
   /** The server's word on a submit, or that it is still checking. */
   const answered = useCallback(
@@ -208,15 +256,28 @@ export function useSubmitWithRetry(
     setWatching(null);
   }, [watching, attemptRead.error, attemptRead.data]);
 
+  /** Whether it is this answer that goes out, not one kept from before. */
   const send = useCallback(
-    (sent: SubmitCodingRequest, retryOf?: number, withoutId = false) => {
+    (
+      sent: SubmitCodingRequest,
+      retryOf?: number,
+      withoutId = false,
+    ): boolean => {
       if (timer.current) window.clearTimeout(timer.current);
       // One id per submit: every retry, and a submit left on the device,
       // keeps it, so the server stores the submit once.
-      const payload =
+      const given =
         sent.attemptId || withoutId
           ? sent
           : { ...sent, attemptId: crypto.randomUUID() };
+      const kept =
+        retryOf === undefined ? readPendingSubmit(userId, assignmentId) : null;
+      const payload =
+        kept && !sameSubmit(kept, given)
+          ? whichWaits(kept, given, mutation.isPending && !mutation.isPaused)
+          : given;
+      const isGiven = sameSubmit(payload, given);
+      if (retryOf === undefined) setEarlier(!isGiven);
       // Saved before it goes out, with its id: a reload or a back-online
       // resend before the answer comes sends this same submit, not a new one.
       const owner = userId;
@@ -300,6 +361,7 @@ export function useSubmitWithRetry(
           }, delay);
         },
       });
+      return isGiven;
     },
     [
       assignmentId,
@@ -349,15 +411,17 @@ export function useSubmitWithRetry(
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [assignmentId]);
 
+  // Offline the request is held, and goes out from any page once back online:
+  // nothing has answered yet, so say that it waits.
+  const shown =
+    mutation.isPaused && mutation.variables
+      ? savingOutcome(mutation.variables)
+      : outcome;
   return {
     submit: (payload: SubmitCodingRequest) => send(payload),
     sending: mutation.isPending && !mutation.isPaused,
-    // Offline the request is held, and goes out from any page once back online:
-    // nothing has answered yet, so say that it waits.
     outcome:
-      mutation.isPaused && mutation.variables
-        ? savingOutcome(mutation.variables)
-        : outcome,
+      earlier && shown?.kind === "saving" ? { ...shown, earlier } : shown,
     clearOutcome: () => {
       run.current += 1;
       setOutcome(null);

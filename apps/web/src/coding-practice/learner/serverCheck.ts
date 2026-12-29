@@ -13,16 +13,24 @@ export const COULD_NOT_CHECK_TEXT = `${ACADEMY} could not check this submit. Sub
 export function keptWords({
   passed,
   sendAt,
+  earlier = false,
 }: {
   passed: boolean;
   sendAt?: number;
+  earlier?: boolean;
 }) {
   const at = sendAt && clockTime(new Date(sendAt));
   return {
-    title: passed ? "Passed on this device. Not sent yet." : "Not sent yet.",
-    text: at
-      ? `You sent many answers in a short time. This one is kept on this device and will be sent at ${at}.`
-      : "We could not reach the server. Your code is safe on this device and will be sent when you are back online.",
+    title: earlier
+      ? "Your earlier answer passed on this device. Not sent yet."
+      : passed
+        ? "Passed on this device. Not sent yet."
+        : "Not sent yet.",
+    text: earlier
+      ? `This one did not pass, so the earlier one will be sent ${at ? `at ${at}` : "when you are back online"}. Your code here stays on this device.`
+      : at
+        ? `You sent many answers in a short time. This one is kept on this device and will be sent at ${at}.`
+        : "We could not reach the server. Your code is safe on this device and will be sent when you are back online.",
   };
 }
 

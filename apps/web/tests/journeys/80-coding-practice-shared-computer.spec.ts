@@ -484,6 +484,19 @@ test("the newest code comes back from the server when this browser is full", asy
   await expect(editor(page)).toContainText("// newer");
 });
 
+/** The answers of coding questions this page sends. */
+function sentAnswers(page: Page) {
+  const sent: { activeSeconds?: number; files: { content: string }[] }[] = [];
+  page.on("request", (request) => {
+    if (
+      request.method() === "POST" &&
+      /\/coding-assignments\/[^/]+\/submissions$/u.test(request.url())
+    )
+      sent.push(request.postDataJSON() as (typeof sent)[number]);
+  });
+  return sent;
+}
+
 test("an answer sent again and again without internet counts as one try", async ({
   page,
   academy,
@@ -492,14 +505,7 @@ test("an answer sent again and again without internet counts as one try", async 
   const { course, path } = await createQuestion(academy);
   const learner = await academy.signedInLearner("pressesagain");
   await academy.giveCourse(learner, course);
-  const submits: { attemptId: string }[] = [];
-  page.on("request", (request) => {
-    if (
-      request.method() === "POST" &&
-      /\/coding-assignments\/[^/]+\/submissions$/u.test(request.url())
-    )
-      submits.push(request.postDataJSON() as { attemptId: string });
-  });
+  const submits = sentAnswers(page);
   await openQuestion(page, path);
   const submit = page.getByRole("button", { name: "Submit", exact: true });
   const waits = page.getByText("will be sent when you are back online");
@@ -508,6 +514,14 @@ test("an answer sent again and again without internet counts as one try", async 
   await writeCode(page, "function double(n) {\n  return n;\n}");
   await submit.click();
   await expect(waits.first()).toBeVisible({ timeout: 60_000 });
+  // As if this first answer had taken ten minutes.
+  await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((name) =>
+      name.startsWith("veolms:coding-submit:"),
+    )!;
+    const kept = JSON.parse(localStorage.getItem(key)!) as object;
+    localStorage.setItem(key, JSON.stringify({ ...kept, activeSeconds: 600 }));
+  });
   await submit.click();
   await expect(submit).toBeEnabled({ timeout: 60_000 });
   await writeCode(page, "function double(n) {\n  return n * 2;\n}");
@@ -521,7 +535,46 @@ test("an answer sent again and again without internet counts as one try", async 
   // The older ones do not follow the newest.
   await page.waitForTimeout(3_000);
   expect(submits).toHaveLength(1);
+  // The coding time of the ones it replaced goes with it.
+  expect(submits[0]!.activeSeconds).toBeGreaterThanOrEqual(600);
   await openQuestion(page, path);
+  await page.getByRole("tab", { name: "Submissions" }).click();
+  await expect(page.getByText(/^\d\/2$/u)).toHaveText(["2/2"]);
+});
+
+test("an answer that passed without internet is not lost to a later one that fails", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(300_000);
+  const { course, path } = await createQuestion(academy);
+  const learner = await academy.signedInLearner("breaksitagain");
+  await academy.giveCourse(learner, course);
+  const submits = sentAnswers(page);
+  await openQuestion(page, path);
+  const submit = page.getByRole("button", { name: "Submit", exact: true });
+
+  await page.context().setOffline(true);
+  await writeCode(page, "function double(n) {\n  return n * 2; // right\n}");
+  await submit.click();
+  await expect(page.getByText("Passed on this device.").first()).toBeVisible({
+    timeout: 60_000,
+  });
+  await writeCode(page, "function double(n) {\n  return n; // broken\n}");
+  await submit.click();
+  await expect(
+    page.getByText("Your earlier answer passed on this device.").first(),
+  ).toBeVisible({ timeout: 60_000 });
+
+  await page.context().setOffline(false);
+  await expect.poll(() => submits.length, { timeout: 60_000 }).toBe(1);
+  expect(submits[0]!.files[0]!.content).toContain("// right");
+  await page.waitForTimeout(3_000);
+  expect(submits).toHaveLength(1);
+
+  // Solved, and the newer code is still what the learner typed last.
+  await openQuestion(page, path);
+  await expect(editor(page)).toContainText("// broken");
   await page.getByRole("tab", { name: "Submissions" }).click();
   await expect(page.getByText(/^\d\/2$/u)).toHaveText(["2/2"]);
 });

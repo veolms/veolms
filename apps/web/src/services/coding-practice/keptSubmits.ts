@@ -45,7 +45,7 @@ export const submitKeyOf = (assignmentId: string) =>
 
 /**
  * Offline every press of Submit waits, and all of them would go out once back
- * online, each as a try. Only the newest may: this person's older ones of this
+ * online, each as a try. Only one may: this person's other ones of this
  * question are dropped before it is sent.
  */
 export function dropWaitingSubmits(

@@ -179,7 +179,6 @@ export function NoteLabPanel({
     if (!ran) return;
     // The code that was tested, not whatever the editor holds by now.
     const { result, files } = ran;
-    submitted.current = files;
     // A node or function pass stops the timer once the server confirms it.
     if (
       !serverChecksLab(exercise.kind) &&
@@ -187,12 +186,13 @@ export function NoteLabPanel({
       result.tests.every((test) => test.status === "passed")
     )
       timer.pause();
-    submitter.submit(
+    const isSent = submitter.submit(
       submissionBody(lesson, files, result, {
         solveSeconds: timer.seconds,
         activeSeconds: activeTime.take(),
       }),
     );
+    submitted.current = isSent ? files : null;
   }, [run, submitter, lesson, exercise.kind, timer, activeTime]);
 
   const goToLine = useCallback((_file: string, line: number) => {

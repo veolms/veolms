@@ -394,13 +394,13 @@ export function useWorkspace({
       );
       return;
     }
-    submittedFiles.current = files;
-    submitter.submit(
+    const isSent = submitter.submit(
       submissionBody(lesson, files, result, {
         solveSeconds: timer.seconds,
         activeSeconds: activeTime.take(),
       }),
     );
+    submittedFiles.current = isSent ? files : null;
   }, [
     run,
     submitter,
