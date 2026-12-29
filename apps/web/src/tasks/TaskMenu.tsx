@@ -82,8 +82,7 @@ export function TaskMenu<Value extends string>({
       <DropdownMenuContent
         align="start"
         className="min-w-52"
-        // 1 to 9 take the choice at that place, 0 takes "Nobody". Left alone,
-        // the digit would open another page (the app's own keys).
+        // 1 to 9 take the choice at that place, 0 takes "Nobody".
         onKeyDown={(event) => {
           if (!/^\d$/u.test(event.key)) return;
           if (event.ctrlKey || event.metaKey || event.altKey) return;

@@ -1089,6 +1089,13 @@ export default function AcademyLayout() {
           ? getNumberShortcutIndex(event)
           : null;
       if (cycleDirection === null && numberIndex === null) return;
+      // In an open menu the number is the menu's.
+      if (
+        numberIndex !== null &&
+        event.target instanceof Element &&
+        event.target.closest("[role=menu], [role=listbox]")
+      )
+        return;
       if (isModalOpen("[data-coding-page]")) return;
 
       const storedWorkspaceRole = localStorage.getItem(

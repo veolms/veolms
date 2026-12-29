@@ -183,6 +183,8 @@ test("a number key takes the choice at that place, and does not leave the page",
   const second = page.getByRole("menuitem").nth(1);
   const name = (await second.innerText()).split("\n")[0]!;
   await page.keyboard.press("2");
+  // The app's own number keys open a page a moment later.
+  await page.waitForTimeout(1_000);
   await expect(status).toHaveAccessibleName(
     new RegExp(`^Status: ${name}`, "u"),
   );

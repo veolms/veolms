@@ -117,7 +117,13 @@ test("staff find a quiz, change its status, open a student and start a new one",
   await expect(page).toHaveURL(here);
   await expect(search).toHaveValue(label);
 
-  // Back goes to the quiz's students; one more closes it, on the searched list.
+  // Escape and Back go to the quiz's students; one more Back closes it, on
+  // the searched list.
+  await page.keyboard.press("Escape");
+  await expect(page).toHaveURL(/tab=students/u);
+  await expect(page).not.toHaveURL(/student=/u);
+  await page.locator("[data-student]").first().click();
+  await expect(page).toHaveURL(/student=/u);
   await page.goBack();
   await expect(page.locator("[data-student]").first()).toBeVisible();
   await expect(page).toHaveURL(/tab=students/u);
