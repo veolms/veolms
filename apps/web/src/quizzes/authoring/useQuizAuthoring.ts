@@ -2416,13 +2416,19 @@ export function useQuizAuthoring({
     if (!openId.startsWith("temp-q-")) setEditingQuestionId(null);
   }, [active, isPageMode]);
 
+  // Declared further down; `addAiQuestions` reaches it through this ref.
+  const putNewQuizOnLessonRef = useRef<(quizId: string) => Promise<boolean>>(
+    async () => false,
+  );
   /**
    * Questions AI wrote for this lecture go into the quiz like questions
    * typed by hand: into the unsaved draft before the quiz exists, or added
-   * to the quiz (its draft version) after.
+   * to the quiz (its draft version) after. A lesson's new quiz is then put
+   * on the lesson as a draft, hidden from learners, so that a reload shows
+   * them again (owner, 25 Dec 2026). Resolves true when they are kept.
    */
-  const addAiQuestions = async (result: QuizAiResult) => {
-    if (!result.questions.length) return;
+  const addAiQuestions = async (result: QuizAiResult): Promise<boolean> => {
+    if (!result.questions.length) return false;
     if (!quizId) {
       const start = draftQuestions.length;
       const stamp = Date.now();
@@ -2447,7 +2453,7 @@ export function useQuizAuthoring({
           answerLimits: null,
         })),
       ]);
-      return;
+      return false;
     }
     if (editingQuestionId) flushQuestionSave();
     for (const question of result.questions) {
@@ -2457,7 +2463,12 @@ export function useQuizAuthoring({
       });
       qc.setQueryData(quizKeys.detail(quizId), updated);
     }
+    return putNewQuizOnLessonRef.current(quizId);
   };
+  // The AI takes a while: its answer goes to the quiz as it is by then, not
+  // as it was at the press.
+  const addAiQuestionsRef = useRef(addAiQuestions);
+  addAiQuestionsRef.current = addAiQuestions;
 
   const handleAddNewQuestion = (
     newType: QuizQuestionType = "single_choice",
@@ -3518,6 +3529,31 @@ export function useQuizAuthoring({
       latestPublishedVersion &&
       assignment?.quizVersionId !== latestPublishedVersion.id,
     );
+  // On no lesson yet: a reload would not show it again.
+  const quizNotKept =
+    isPageMode &&
+    !forNote &&
+    Boolean(effectiveCourseId && effectiveLessonId) &&
+    !assignments.isPending &&
+    !assignment &&
+    !queuedQuizDelete &&
+    !queuedDetach &&
+    !latestPublishedVersion &&
+    editableQuestions.length > 0;
+  useChangeGroup(
+    quizNotKept
+      ? {
+          id: `quiz-not-kept:${quizId ?? "new"}`,
+          label: quizTitle.trim() || "Quiz",
+          part: "quiz",
+          order: 30,
+          unsaved: [],
+          problem: null,
+          notKept: true,
+          save: async () => ({ ok: true }),
+        }
+      : null,
+  );
   const publishingChanges =
     savingToPublish ||
     publishStep !== null ||
@@ -3533,6 +3569,43 @@ export function useQuizAuthoring({
       ? true
       : publishesQuizzes) &&
     (!assignsToLesson || editsSettings);
+  // What the AI writes stays by itself: the quiz is on the lesson (or in the
+  // note), or `addAiQuestions` puts it there.
+  const keepsAiQuestions =
+    Boolean(assignment) ||
+    Boolean(forNote) ||
+    (isPageMode &&
+      assignsToLesson &&
+      mayPublishAndAssign &&
+      !latestPublishedVersion);
+  /** "Save as draft" without the click; true once the quiz is on the lesson. */
+  const putNewQuizOnLesson = async (newQuizId: string): Promise<boolean> => {
+    if (assignment || forNote) return true;
+    if (
+      !keepsAiQuestions ||
+      !effectiveCourseId ||
+      !effectiveLessonId ||
+      publish.isPending ||
+      assign.isPending
+    )
+      return false;
+    const frozen = await publish.mutateAsync({
+      id: newQuizId,
+      visibility: "draft",
+    });
+    const frozenVersion = frozen.versions
+      .filter((item) => item.publishedAt)
+      .at(-1);
+    if (!frozenVersion) return false;
+    await assign.mutateAsync({
+      courseId: effectiveCourseId,
+      lessonId: effectiveLessonId,
+      payload: { quizVersionId: frozenVersion.id, ...assignmentPayload() },
+    });
+    finalizeQuizHistory();
+    return true;
+  };
+  putNewQuizOnLessonRef.current = putNewQuizOnLesson;
   const mayUpdateLessonVersion = hasUnpublishedChanges
     ? publishesQuizzes && editsSettings
     : editsSettings;
@@ -4394,7 +4467,8 @@ export function useQuizAuthoring({
     editQuestion,
     handleToggleExpandQuestion,
     wasActiveRef,
-    addAiQuestions,
+    addAiQuestions: (result: QuizAiResult) => addAiQuestionsRef.current(result),
+    keepsAiQuestions,
     handleAddNewQuestion,
     flushAssignmentPersistence,
     scheduleAutoSaveAssignment,

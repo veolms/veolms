@@ -10,12 +10,9 @@ export function QuizAiWriterBlock({ authoring }: { authoring: QuizAuthoring }) {
       courseId={authoring.effectiveCourseId}
       lessonId={authoring.effectiveLessonId}
       questions={authoring.editableQuestions}
-      // A quiz on no lesson yet is not there after a reload.
-      staysOnLesson={
-        Boolean(authoring.quizId) &&
-        (authoring.forNote || authoring.assignment?.quizId === authoring.quizId)
-      }
-      onResult={(result) => void authoring.addAiQuestions(result)}
+      keepsQuestions={authoring.keepsAiQuestions}
+      // A refused step is said by the quiz's own alert.
+      onResult={(result) => authoring.addAiQuestions(result).catch(() => false)}
     />
   ) : null;
 }
