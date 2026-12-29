@@ -40,6 +40,18 @@ export function askFirst(question: Question, onConfirm: () => void) {
   });
 }
 
+/** Asks before words that were not saved are dropped. */
+export function askToDiscard(discard: () => void) {
+  askFirst(
+    {
+      title: "Discard your unsaved changes?",
+      description: "They can't be brought back.",
+      confirmLabel: "Discard",
+    },
+    discard,
+  );
+}
+
 /** Draws the question. Once, in the shell. */
 export function AskFirstHost() {
   const question = useSyncExternalStore(
