@@ -115,7 +115,7 @@ void test("events only move a job forward, whatever order they come in", () => {
   assert.equal(veoMediaJobStatus("completed", "video.partially_ready"), null);
   assert.equal(veoMediaJobStatus("completed", "video.processing"), null);
   assert.equal(veoMediaJobStatus("processing", "video.errored"), "failed");
-  assert.equal(veoMediaJobStatus("failed", "video.ready"), null);
+  assert.equal(veoMediaJobStatus("failed", "video.ready"), "completed");
   assert.equal(veoMediaJobStatus("cancelled", "video.deleted"), null);
   assert.equal(veoMediaJobStatus("completed", "video.deleted"), "cancelled");
   assert.equal(veoMediaJobStatus("processing", "video.something"), null);
@@ -186,6 +186,38 @@ void test("an errored video fails with its reason kept server-side", async () =>
     String((state.job as Record<string, unknown>).error_message),
     /probe_failed/u,
   );
+});
+
+void test("a failed video that Veo Media encodes again becomes playable on ready only", async () => {
+  const state = {
+    asset: {
+      id: MEDIA_ID,
+      status: "uploaded",
+      storage_key: "k",
+      duration_seconds: null,
+    },
+    job: {
+      id: "job-1",
+      video_id: MEDIA_ID,
+      status: "processing",
+    } as Record<string, unknown>,
+  };
+  const service = serviceFor(fakeDatabase(state));
+  const deliver = (type: string) =>
+    service.handleVeoMediaWebhook(
+      signed(type, { id: VEO_ID, status: type.slice(6) }),
+    );
+
+  await deliver("video.errored");
+  assert.ok(state.job.failed_at);
+  await deliver("video.partially_ready");
+  assert.equal(state.job.status, "failed");
+
+  await deliver("video.ready");
+  assert.equal(state.job.status, "completed");
+  assert.equal(state.asset.status, "ready");
+  assert.equal(state.job.error_message, null);
+  assert.equal(state.job.failed_at, null);
 });
 
 void test("an unsigned or tampered event is refused, and an unknown video is answered 200", async () => {
