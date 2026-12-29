@@ -78,6 +78,7 @@ import { NoteDocEditorLazy } from "../learning/note-doc/NoteDocEditorLazy";
 import { createNoteDocDraft } from "../learning/note-doc/noteDocDraft";
 import { attachmentsBesidesPictures } from "../learning/note-doc/notePictures";
 import { ReactionSummaryBadge } from "../learning/reactions/ReactionSummaryBadge";
+import { askToDiscard } from "../shell/askFirst";
 import { WhoReactedModal } from "../learning/reactions/WhoReactedModal";
 
 /** The thread's replies as the replies query keeps them. */
@@ -201,7 +202,8 @@ const keptPostEdit = (postId: string) => `veolms-post-edit-${postId}`;
 
 /**
  * The post's text in the discussion editor, in place of the text itself.
- * Escape leaves the edit, not the panel; Ctrl/⌘+Enter saves.
+ * Escape leaves the edit, not the panel, and asks before words are lost;
+ * Ctrl/⌘+Enter saves.
  */
 function PanelEditForm({
   documentId,
@@ -239,6 +241,10 @@ function PanelEditForm({
     setText(next);
     keep(next, files.length);
   };
+  const cancel = () =>
+    text !== initialContent || files.length > 0
+      ? askToDiscard(onCancel)
+      : onCancel();
   const save = () => {
     const content = draft.markdown.trim();
     if (!hasDiscussionDraftContent(draft) || saving) return;
@@ -257,7 +263,7 @@ function PanelEditForm({
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
-      onCancel();
+      cancel();
     } else if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
       event.preventDefault();
       save();
@@ -298,7 +304,7 @@ function PanelEditForm({
       <PanelEditFooter
         saving={saving}
         canSave={hasDiscussionDraftContent(draft)}
-        onCancel={onCancel}
+        onCancel={cancel}
         onSave={save}
       />
     </div>
