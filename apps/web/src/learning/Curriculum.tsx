@@ -563,7 +563,9 @@ export const Curriculum = memo(function Curriculum({
     stickHeadings,
     STICKY_BAR_GAP,
     SECTION_FOOT_DEPTH,
-    `${selectedLesson}:${expanded.join(",")}`,
+    // Not the open lesson: what it changes is a size, which is watched, and
+    // measured again for each lesson it laid the whole page out once more.
+    expanded.join(","),
   );
   // With two decimals, as course progress is shown everywhere (0.42%).
   const courseProgress =
@@ -853,7 +855,7 @@ export const Curriculum = memo(function Curriculum({
   };
 
   /** Whether the lesson being played is whole in sight, below what holds. */
-  const isLessonInSight = () => {
+  const isLessonInSight = useCallback(() => {
     const lesson = activeLessonRef.current;
     const curriculum = lesson?.closest<HTMLElement>(".learning-curriculum");
     if (!lesson || !curriculum || curriculum.clientHeight === 0) return false;
@@ -863,7 +865,7 @@ export const Curriculum = memo(function Curriculum({
       lesson.getBoundingClientRect().bottom <=
         curriculum.getBoundingClientRect().bottom + 1
     );
-  };
+  }, [measureItemTop]);
 
   /**
    * A lesson tapped in the list is marked at once, and opened once that has
@@ -874,6 +876,8 @@ export const Curriculum = memo(function Curriculum({
    * opened directly.
    */
   const [tappedLesson, setTappedLesson] = useState<number | null>(null);
+  // The tapped lesson, when its row was whole in sight as it was opened.
+  const inSightLessonRef = useRef<number | null>(null);
   const tapLesson = useCallback(
     (lessonNumber: number) => {
       if (resourceCourseKey && lessonNumber !== selectedLesson) {
@@ -894,6 +898,9 @@ export const Curriculum = memo(function Curriculum({
     let timer = 0;
     const frame = window.requestAnimationFrame(() => {
       timer = window.setTimeout(() => {
+        // Looked at here, where the page is laid out: read while the lesson
+        // opens, it laid the whole page out once more.
+        inSightLessonRef.current = isLessonInSight() ? tappedLesson : null;
         // As the click itself would be rendered, effects and all, so that the
         // video's start waits for no later task.
         flushSync(() => {
@@ -907,7 +914,7 @@ export const Curriculum = memo(function Curriculum({
       window.cancelAnimationFrame(frame);
       window.clearTimeout(timer);
     };
-  }, [onClose, onSelectLesson, tappedLesson]);
+  }, [isLessonInSight, onClose, onSelectLesson, tappedLesson]);
 
   // A lesson is opened: its section is opened if it was closed, and every
   // other section stays as it is (closing the one left behind moved the
@@ -924,14 +931,20 @@ export const Curriculum = memo(function Curriculum({
   // Whether the learner has moved the list since it was last put at the
   // lesson: until they do, the list stays there (see keepLessonAtTop).
   const listTakenRef = useRef(false);
-  const revealOpenedLesson = useEffectEvent((sectionOpened: boolean) => {
-    const firstReveal = !lessonRevealedRef.current;
-    lessonRevealedRef.current = true;
-    if (hideHero || searchOpen) return;
-    if (!firstReveal && !sectionOpened && isLessonInSight()) return;
-    listTakenRef.current = false;
-    revealAtTop(() => activeLessonRef.current, { instant: true });
-  });
+  const revealOpenedLesson = useEffectEvent(
+    (lessonNumber: number, sectionOpened: boolean) => {
+      const firstReveal = !lessonRevealedRef.current;
+      lessonRevealedRef.current = true;
+      const seenAtTap = inSightLessonRef.current === lessonNumber;
+      inSightLessonRef.current = null;
+      if (hideHero || searchOpen) return;
+      if (!firstReveal && !sectionOpened && (seenAtTap || isLessonInSight())) {
+        return;
+      }
+      listTakenRef.current = false;
+      revealAtTop(() => activeLessonRef.current, { instant: true });
+    },
+  );
 
   /**
    * The lesson being played is brought back to the top, in one step,
@@ -1028,7 +1041,7 @@ export const Curriculum = memo(function Curriculum({
       openSectionsAtOnce();
       setExpanded((current) => [...current, currentSection.id]);
     }
-    revealOpenedLesson(opens);
+    revealOpenedLesson(selectedLesson, opens);
   }, [
     currentSection.id,
     expandAllSections,

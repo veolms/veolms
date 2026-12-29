@@ -83,14 +83,19 @@ function releaseNavigation(navigation: HTMLElement) {
 export function syncMobileNavigationWithMinimizeGesture(
   state: LessonPlayerMinimizeGestureState,
 ) {
+  if (state.phase === "idle") {
+    // Without `getMobileNavigation`, which measures the menu: this also runs
+    // at each change of lesson, where that laid the whole page out.
+    const followed = document.querySelector<HTMLElement>(
+      `${NAVIGATION_SELECTOR}[data-minimize-reveal]`,
+    );
+    if (followed) releaseNavigation(followed);
+    return;
+  }
   const navigation = getMobileNavigation();
   if (!navigation) return;
   const following = navigation.dataset.minimizeReveal !== undefined;
 
-  if (state.phase === "idle") {
-    if (following) releaseNavigation(navigation);
-    return;
-  }
   if (!following && !navigation.classList.contains(SCROLL_HIDDEN_CLASS)) {
     return;
   }

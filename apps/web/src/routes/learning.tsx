@@ -71,7 +71,10 @@ import { useLearningProgressResumeContext } from "../services/learning-progress"
 import { useLearningCourse } from "../learning/useLearningCourse";
 import { staticCurriculumUrl } from "../courses/staticCurriculum";
 import type { AcademyStaticPageData } from "./academyStaticPageData";
-import { withKeepScroll } from "../shell/applicationScroll";
+import {
+  readApplicationScrollPosition,
+  withKeepScroll,
+} from "../shell/applicationScroll";
 import { useAuthStore, useRememberedAccount } from "../store/auth.store";
 import type { AcademyOutletContext } from "./academy-layout";
 import type { LearningMiniPlayerRequest } from "../learning/player/learningMiniPlayerTypes";
@@ -495,7 +498,12 @@ export default function LearningRoute() {
         noteId,
         view,
       });
-      navigateTo(path, { exact: true });
+      // Read here, ahead of the lesson's render: `navigateTo` reads it after,
+      // and that laid the whole changed page out for this one number.
+      navigateTo(path, {
+        exact: true,
+        sourceScrollPosition: readApplicationScrollPosition(),
+      });
     },
     [courseSlug, lessonId, location.search, navigateTo],
   );
