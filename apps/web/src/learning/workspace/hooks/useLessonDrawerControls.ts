@@ -336,16 +336,13 @@ export function useLessonDrawerControls({
   // in the player, so it is listened for here.
   useEffect(() => {
     const prepare = ({ target }: PointerEvent) => {
-      const opener =
-        target instanceof Element && target.closest(LESSONS_OPENERS);
       if (
-        opener &&
+        target instanceof Element &&
+        target.closest(LESSONS_OPENERS) &&
         !mobileLandscapeFullscreenRef.current &&
         isCourseContentDrawerLayout()
-      ) {
-        const { bottom } = opener.getBoundingClientRect();
-        lessonSheet.prepare(readSheetPlace().box, bottom);
-      }
+      )
+        lessonSheet.prepare(readSheetPlace().box);
     };
     const cancel = () => lessonSheet.cancelPrepare();
     document.addEventListener("pointerdown", prepare, true);

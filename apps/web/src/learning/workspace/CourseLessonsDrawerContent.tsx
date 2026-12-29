@@ -177,6 +177,7 @@ export function CourseLessonsDrawerContent({
   return (
     <SheetContent
       keepMounted={keepBuilt}
+      keepDrawn
       data-lesson-theme={lessonTheme}
       ref={lessonDrawerSurfaceRef}
       viewportClassName={DRAWER_SWIPE_THROUGH_VIEWPORT_CLASS}
