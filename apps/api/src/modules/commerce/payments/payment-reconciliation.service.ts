@@ -39,6 +39,7 @@ import {
   describeSurplusCapture,
   isOrderAlreadyPaid,
 } from "./surplus-payment.ts";
+import { recordPaymentCompleted } from "../../outgoing-webhooks/index.ts";
 
 export interface FinalizePaymentParams {
   /** Internal payment record id */
@@ -531,6 +532,7 @@ export function createPaymentReconciliationService({
           itemTitles: orderItems.map((item) => item.title_snapshot),
         },
       });
+      await recordPaymentCompleted(trx, claimed, order, orderItems);
     });
 
     // If orderId was never set, the claim returned undefined → already captured

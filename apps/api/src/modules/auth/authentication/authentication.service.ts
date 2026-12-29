@@ -26,7 +26,7 @@ import {
   USERNAME_SUFFIX_ATTEMPTS,
 } from "../shared/auth.constants.ts";
 import type { IdentifierType, SessionUser } from "../shared/auth.types.ts";
-import type { CreateUserInput } from "./authentication.types.ts";
+import type { AccountMadeBy, CreateUserInput } from "./authentication.types.ts";
 import type { SendContactNotice } from "../contact-change/contact-change.notice.ts";
 import * as oauthRepository from "../oauth/oauth.repository.ts";
 import * as userRepository from "./authentication.repository.ts";
@@ -58,6 +58,7 @@ import {
 import { createOutboxService } from "../../../events/outbox.service.ts";
 import { type SessionLocation } from "../shared/request-location.ts";
 import { isShortLinkPath } from "../../links/index.ts";
+import { recordWebhookEvents } from "../../outgoing-webhooks/index.ts";
 import { createTaSignInService } from "../../ta-accounts/index.ts";
 
 const AVATAR_VALIDATION_RANGE = "bytes=0-31";
@@ -1413,6 +1414,7 @@ export function createAuthService({
       transaction: DatabaseExecutor,
       userId: string,
     ) => Promise<void>,
+    madeBy: AccountMadeBy = "learner",
   ): Promise<string> {
     const userId = crypto.randomUUID();
     // A provider (Google/GitHub) photo is downloaded into R2 and used as the
@@ -1510,6 +1512,21 @@ export function createAuthService({
         await userRepository.assignRole(trx, userId, roleId);
 
         await withinTransaction?.(trx, userId);
+
+        if (!isFirstUser && madeBy !== "staff_as_ta") {
+          await recordWebhookEvents(trx, "user.registered", [
+            {
+              dedupeKey: `user.registered:${userId}`,
+              userId,
+              facts: {
+                source:
+                  madeBy === "staff"
+                    ? "added_by_staff"
+                    : (input.oauth?.provider ?? "self_signup"),
+              },
+            },
+          ]);
+        }
       });
     } catch (error) {
       if (providerAvatarStored && storage && input.avatarSource) {

@@ -1,5 +1,10 @@
 import { sql } from "kysely";
 import type { Executor } from "./access.repository.ts";
+import {
+  recordStartedAccess,
+  startedAccess,
+  type StartedAccess,
+} from "../outgoing-webhooks/index.ts";
 
 /**
  * Access to linked courses (`course_links`): whoever holds a course also
@@ -88,7 +93,11 @@ function desiredLinkedAccess(userIds: string[]) {
   `;
 }
 
-async function syncChunk(database: Executor, userIds: string[]) {
+async function syncChunk(
+  database: Executor,
+  userIds: string[],
+  isHoldReleased: boolean,
+) {
   await sql`
     with desired as (${desiredLinkedAccess(userIds)})
     insert into access_grants
@@ -124,7 +133,7 @@ async function syncChunk(database: Executor, userIds: string[]) {
     )
   `.execute(database);
 
-  await sql`
+  const written = await sql<{ started_access: StartedAccess | null }>`
     with desired as (${desiredLinkedAccess(userIds)})
     insert into enrollments
       (id, user_id, course_id, order_id, status, source,
@@ -156,7 +165,9 @@ async function syncChunk(database: Executor, userIds: string[]) {
            or (enrollments.access_expires_at is not null
                and enrollments.access_expires_at <= now()))
     )
+    returning ${startedAccess} as started_access
   `.execute(database);
+  if (!isHoldReleased) await recordStartedAccess(database, written.rows);
 
   // Linked rows no parent backs any more, unless staff extended them and
   // the extension still runs.
@@ -199,14 +210,23 @@ async function syncChunk(database: Executor, userIds: string[]) {
   `.execute(database);
 }
 
-/** Brings these learners' linked-course access in line with their courses. */
+/**
+ * Brings these learners' linked-course access in line with their courses.
+ * `isHoldReleased`: a refund that did not happen gives back what it held, so
+ * no access starts as far as webhooks are concerned.
+ */
 export async function syncLinkedCourseAccess(
   database: Executor,
   userIds: readonly string[],
+  { isHoldReleased = false } = {},
 ): Promise<void> {
   const unique = [...new Set(userIds)];
   for (let i = 0; i < unique.length; i += SYNC_CHUNK_SIZE) {
-    await syncChunk(database, unique.slice(i, i + SYNC_CHUNK_SIZE));
+    await syncChunk(
+      database,
+      unique.slice(i, i + SYNC_CHUNK_SIZE),
+      isHoldReleased,
+    );
   }
 }
 

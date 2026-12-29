@@ -447,6 +447,14 @@ export const workshopUpdatedEventSchema = z.strictObject({
   meeting: z.boolean().optional(),
 });
 
+/** An outgoing webhook was stopped, and waits for someone to look at it. */
+export const webhookHeldEventSchema = z.strictObject({
+  webhookId: z.uuid(),
+  name: z.string().min(1),
+  host: z.string().min(1),
+  reason: z.enum(["failing", "gone", "secret_unreadable"]),
+});
+
 /** Someone turned off a group of emails from an email's unsubscribe link. */
 export const emailUnsubscribedEventSchema = z.strictObject({
   userId: z.uuid(),

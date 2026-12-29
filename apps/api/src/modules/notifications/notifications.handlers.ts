@@ -44,6 +44,7 @@ import {
   workshopUpdatedEventSchema,
   workshopAnnouncedEventSchema,
   emailUnsubscribedEventSchema,
+  webhookHeldEventSchema,
 } from "../../events/domain-event.schemas.ts";
 import type { Json } from "@veolms/database";
 
@@ -314,10 +315,15 @@ const notificationHandlers: Record<string, NotificationHandler> = {
   },
   // Not a notification: a finished lesson may complete the share a course's
   // certificate asks for; the certificate is then issued, and its own
-  // event (certificate.generated) tells the learner.
+  // event (certificate.generated) tells the learner. It may also be the
+  // course's last. Neither stops the other, and what failed is tried again.
   "learning.lesson_completed": async (payload, dependencies) => {
     const event = learningLessonCompletedEventSchema.parse(payload);
-    await dependencies.autoIssueCertificate?.(event.userId, event.courseId);
+    const [issued] = await Promise.allSettled([
+      dependencies.autoIssueCertificate?.(event.userId, event.courseId),
+    ]);
+    await dependencies.noteCourseCompletion?.(event.userId, event.courseId);
+    if (issued.status === "rejected") throw issued.reason;
     return [];
   },
   // Not a notification: the learner sees the finished phase on the challenge.
@@ -1023,6 +1029,27 @@ const notificationHandlers: Record<string, NotificationHandler> = {
           ? `/students/${encodeURIComponent(event.username)}`
           : "/students",
       }));
+  },
+  "webhook.held": async (payload, dependencies) => {
+    const event = webhookHeldEventSchema.parse(payload);
+    const recipientUserIds =
+      (await dependencies.listPermissionHolderUserIds?.("webhook.manage")) ??
+      [];
+    return recipientUserIds.map((recipientUserId) => ({
+      recipientUserId,
+      type: "webhook.held",
+      category: "system" as const,
+      templateKey: "webhook.held" as const,
+      templateData: {
+        name: event.name,
+        host: event.host,
+        reason: event.reason,
+      },
+      channels: commonChannels,
+      // Messages wait until somebody acts; not a preference.
+      mandatory: true,
+      deepLink: "/platform/webhooks",
+    }));
   },
   "learning.reminder": async (payload) => {
     const event = learningReminderEventSchema.parse(payload);
