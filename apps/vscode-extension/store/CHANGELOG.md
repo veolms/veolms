@@ -1,8 +1,8 @@
 # What is new
 
-## 0.2.3
+## 0.2.4
 
-- The labs list and the lab panel keep a smallest width: drag one too narrow and it goes back to where everything fits.
+- The labs list and the lab panel stay whole at every width, down to where the editor stops the edge.
 - The lab panel remembers which box you were typing in when you come back to it.
 
 ## 0.2.2

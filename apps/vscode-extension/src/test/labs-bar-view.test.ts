@@ -218,8 +218,6 @@ function page(
       setState: (s: object) => (kept = { ...s }),
       postMessage: (m: unknown) => posted.push(m),
     }),
-    innerWidth: 300,
-    outerWidth: 1452,
     addEventListener: (name: string, fn: () => void) => (on[name] = fn),
     document: {
       hasFocus: () => hasKeyboard,
@@ -232,24 +230,6 @@ function page(
   const of = (id: string) => buttons.find((b) => b.dataset.id === id)!;
   return { list, of, on, posted, kept: () => kept };
 }
-
-describe("the width of the labs list", () => {
-  it("goes to whoever fills the list, once it is a real size", async () => {
-    const made = await bar();
-    const v = fakeView();
-    provider.resolveWebviewView(v.view);
-    const sizes: unknown[] = [];
-    made.use({
-      read: async () => courses(),
-      message: () => assert.fail("a size is no press"),
-      sized: (size) => void sizes.push(size),
-    });
-    await v.press({ type: "size", width: 170, windowWidth: 1452 });
-    await v.press({ type: "size", width: "wide", windowWidth: 1452 });
-    await v.press({ type: "size" });
-    assert.deepEqual(sizes, [{ width: 170, windowWidth: 1452 }]);
-  });
-});
 
 describe("a press in the labs list", () => {
   it("opens a lab on this computer, or its page when it runs on the website", async () => {
@@ -539,7 +519,6 @@ describe("opening a lab, as the list shows it", () => {
     before.on.focusin!({ target: before.of("a2") });
     before.on.click!({ target: before.of("a2") });
     assert.deepEqual(JSON.parse(JSON.stringify(before.posted)), [
-      { type: "size", width: 300, windowWidth: 1452 },
       { type: "lab", id: "a2" },
     ]);
 

@@ -387,7 +387,7 @@ describe("lab page: the shell", () => {
 
   it("says once how wide the panel and the window are, then that it is ready", () => {
     assert.deepEqual(page().loaded(), [
-      { type: "size", width: 290, windowWidth: 1452, keyboard: true },
+      { type: "size", width: 290, windowWidth: 1452 },
       { type: "ready" },
     ]);
   });
@@ -422,14 +422,6 @@ describe("lab page: its size", () => {
     assert.equal(p.doc.focused, true);
     p.draw();
     assert.equal(p.doc.activeElement.id, "run");
-  });
-
-  it("goes with whether the learner is typing in the panel, said as that changes", () => {
-    const p = page();
-    p.keyboard(true);
-    assert.equal((p.loaded().at(-1) as any).keyboard, true);
-    p.keyboard(false);
-    assert.equal((p.loaded().at(-1) as any).keyboard, false);
   });
 });
 
@@ -1268,7 +1260,6 @@ describe("lab page: messages from the page", () => {
       type: "size",
       width: 290,
       windowWidth: 1452,
-      keyboard: false,
     });
     assert.deepEqual(parsed({ type: "askText", text: "hi" }), {
       type: "askText",

@@ -110,11 +110,6 @@ describe("quiz in the manifest", () => {
         name: "Making room",
         when: `${own}.makingRoom`,
       });
-      assert.deepEqual(m.contributes.views[own][1], {
-        id: `${own}.listRoom`,
-        name: "Making room",
-        when: `${own}.makingListRoom`,
-      });
       const [quiz, ...more] = m.contributes.views[`${own}-quiz`];
       assert.equal(more.length, 0);
       assert.equal(quiz.id, `${own}.quizStrip`);

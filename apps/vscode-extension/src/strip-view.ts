@@ -67,8 +67,6 @@ export interface StripDeps {
   barComplete(): boolean;
   /** `bar()` with the last lab's course in it; undefined when that one cannot be read. */
   withOwn(site: string, courses: BarCourse[]): Promise<BarCourse[] | undefined>;
-  /** The Lab page has a new size; `shown` says whether it is on screen. */
-  sized(size: Size, shown: () => boolean): void;
   /** The labs list is on screen. */
   barShown(): boolean;
   onVisibility(listener: () => void): vscode.Disposable;
@@ -557,10 +555,6 @@ export function createStripView(deps: StripDeps) {
     const sent = parseLabMessage(raw, [], 0);
     if (sent?.type === "size") {
       pageSize = { width: sent.width, windowWidth: sent.windowWidth };
-      deps.sized(
-        { ...pageSize, keyboard: sent.keyboard },
-        () => !!view?.visible,
-      );
       for (const tell of sizeWaiting) tell(pageSize);
       sizeWaiting.clear();
       return;

@@ -195,10 +195,9 @@ document.addEventListener("pointerdown",e=>{const s=e.target.closest("[data-sash
 document.addEventListener("pointermove",e=>{if(!drag)return;if(!e.buttons){drag=null;return}resize(e.clientY-drag.y,drag.from)});
 document.addEventListener("pointerup",()=>{drag=null});
 document.addEventListener("focusin",e=>{waiting=null;left=keyOf(e.target)});
-window.addEventListener("blur",()=>{waiting=null;size()});
-window.addEventListener("focus",()=>size());
+window.addEventListener("blur",()=>{waiting=null});
 window.addEventListener("message",e=>{const m=e.data;if(m&&m.type==="draw")draw(m.lab,m.html,m.tab)});
-const size=()=>post({type:"size",width:window.innerWidth,windowWidth:window.outerWidth,keyboard:document.hasFocus()});
+const size=()=>post({type:"size",width:window.innerWidth,windowWidth:window.outerWidth});
 window.addEventListener("resize",size);
 size();
 post({type:"ready"});`;
@@ -251,7 +250,7 @@ export type LabMessage =
   | { type: "draft"; input: RequestInput; open?: boolean }
   /** A send that cannot be made (bad path, too much text): the panel says why. */
   | { type: "refused" }
-  | { type: "size"; width: number; windowWidth: number; keyboard: boolean };
+  | { type: "size"; width: number; windowWidth: number };
 
 /** A message from the page, or undefined when it is not one we sent (or names a try or a row that does not exist). */
 export function parseLabMessage(
@@ -260,18 +259,16 @@ export function parseLabMessage(
   rows: number,
 ): LabMessage | undefined {
   if (typeof m !== "object" || m === null) return undefined;
-  const { type, n, input, open, text, on, width, windowWidth, keyboard } =
-    m as {
-      type?: unknown;
-      keyboard?: unknown;
-      width?: unknown;
-      windowWidth?: unknown;
-      text?: unknown;
-      on?: unknown;
-      n?: unknown;
-      input?: unknown;
-      open?: unknown;
-    };
+  const { type, n, input, open, text, on, width, windowWidth } = m as {
+    type?: unknown;
+    width?: unknown;
+    windowWidth?: unknown;
+    text?: unknown;
+    on?: unknown;
+    n?: unknown;
+    input?: unknown;
+    open?: unknown;
+  };
   if (type === "send") {
     const parsed = parseRequestInput(input);
     return parsed ? { type, input: parsed } : { type: "refused" };
@@ -290,12 +287,7 @@ export function parseLabMessage(
   if (plain) return { type: plain };
   if (type === "size")
     return Number.isFinite(width) && Number.isFinite(windowWidth)
-      ? {
-          type,
-          width: width as number,
-          windowWidth: windowWidth as number,
-          keyboard: keyboard === true,
-        }
+      ? { type, width: width as number, windowWidth: windowWidth as number }
       : undefined;
   if (type === "askCode")
     return typeof on === "boolean" ? { type, on } : undefined;

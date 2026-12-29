@@ -153,9 +153,6 @@ const course = (courseId: string, labs: ReturnType<typeof barLab>[]) => ({
   lectures: [{ title: "L", labs }],
 });
 
-/** What the panel said about its size, and whether it was on screen. */
-const sizes: [unknown, boolean][] = [];
-
 /** The lab view on screen for one lab. */
 async function panel(
   attempts: object[] = [],
@@ -194,8 +191,6 @@ async function panel(
     withOwn: async (_site: string, courses: unknown) => courses,
     cachedOutline: async () => two,
     outline: async () => two,
-    sized: (size: unknown, shown: () => boolean) =>
-      void sizes.push([size, shown()]),
     barShown: () => on.bar,
     onVisibility: (f: () => void) => {
       visibility = f;
@@ -417,11 +412,6 @@ describe("the Lab panel on the right", () => {
     t.press({ type: "size", width: 650, windowWidth: 1452 });
     await settle();
     assert.deepEqual(await t.strip.size(), { width: 650, windowWidth: 1452 });
-    // Handed on with every change, so the panel never stays too narrow.
-    assert.deepEqual(sizes.at(-1), [
-      { width: 650, windowWidth: 1452, keyboard: false },
-      true,
-    ]);
   });
 
   it("is still drawn while a quiz is open: it has its own place", async () => {

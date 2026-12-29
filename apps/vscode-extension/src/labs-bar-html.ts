@@ -4,7 +4,6 @@
  * approved drawing, in every VS Code theme.
  */
 
-import type { Size } from "./lab-width.ts";
 import type { BarCourse, BarLab, BarModel } from "./labs-list.ts";
 import { escapeHtml as esc, svg } from "./panel-chrome.ts";
 
@@ -45,17 +44,6 @@ export function parseBarMessage(
   }
   const plain = PLAIN.find((p) => p === type);
   return plain && { type: plain };
-}
-
-/** The page's own word on its width, sent as it loads and with every change. */
-export function parseBarSize(raw: unknown): Size | undefined {
-  if (!raw || typeof raw !== "object") return undefined;
-  const { type, width, windowWidth } = raw as Record<string, unknown>;
-  return type === "size" &&
-    Number.isFinite(width) &&
-    Number.isFinite(windowWidth)
-    ? { width: width as number, windowWidth: windowWidth as number }
-    : undefined;
 }
 
 const labRow = (lab: BarLab) =>
@@ -160,9 +148,6 @@ body.vscode-high-contrast button,body.vscode-high-contrast .say{border:1px solid
 
 // Every change is a new page, so it keeps its own place: scroll, keyboard, and which lab was "here".
 const SCRIPT = `const vs=acquireVsCodeApi();
-const size=()=>vs.postMessage({type:"size",width:innerWidth,windowWidth:outerWidth});
-addEventListener("resize",size);
-size();
 const kept=vs.getState()||{};
 const now=Object.assign({},kept);
 const save=o=>vs.setState(Object.assign(now,o));

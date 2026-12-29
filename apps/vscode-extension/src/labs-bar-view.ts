@@ -8,20 +8,12 @@ import * as vscode from "vscode";
 
 import { wayOut } from "./api.ts";
 import { FLAVOUR, id } from "./flavour.ts";
-import type { Size } from "./lab-width.ts";
-import {
-  barHtml,
-  parseBarMessage,
-  parseBarSize,
-  type BarMessage,
-} from "./labs-bar-html.ts";
+import { barHtml, parseBarMessage, type BarMessage } from "./labs-bar-html.ts";
 import type { BarCourse, BarModel } from "./labs-list.ts";
 
 export interface BarSource {
   read(): Promise<BarModel | undefined>;
   message(m: BarMessage): void;
-  /** The page has a new size. */
-  sized?(size: Size): void;
 }
 
 export function createLabsBar(page: {
@@ -104,8 +96,6 @@ export function createLabsBar(page: {
             localResourceRoots: [media],
           };
           v.webview.onDidReceiveMessage((raw: unknown) => {
-            const size = parseBarSize(raw);
-            if (size) return source?.sized?.(size);
             const message = parseBarMessage(raw, onScreen());
             if (message) source?.message(message);
           });
