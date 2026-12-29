@@ -36,6 +36,7 @@ import {
   type LabSuite,
   type SuiteStore,
 } from "./lab-suite.ts";
+import type { LabSync } from "./lab-sync.ts";
 import type { Outbox } from "./outbox.ts";
 import { functionLine } from "./jump-target.ts";
 
@@ -100,6 +101,10 @@ export interface RunCheckDeps {
   /** The lab a run is for comes into view. */
   reveal(entryFile: string): Promise<void>;
   saveFiles(folder: string): Promise<void>;
+  /** Whether the site has newer code than this computer: asked beside the checks, and nothing is sent before the answer. */
+  sync: Pick<LabSync, "pulls"> & {
+    check(folder: string, account: string): ReturnType<LabSync["check"]>;
+  };
   /** As they are on this computer: the site is not asked for newer ones. */
   readFiles(folder: string, lab: LabState): Promise<CodingFile[]>;
   statusBar: {
@@ -248,8 +253,6 @@ export function createRunCheck(deps: RunCheckDeps) {
   // Attempts on their way to the site now, and whether word of their verdict came meanwhile:
   // the send's own answer has it, so it is not fetched a second time.
   const sending = new Map<string, boolean>();
-  // Attempts the site refused because the lab has newer checks.
-  const outdated = new Set<string>();
 
   /** Seals what has a key now and queues it, then sends what is due. */
   async function flush(): Promise<void> {
@@ -648,12 +651,15 @@ export function createRunCheck(deps: RunCheckDeps) {
     }
   }
 
-  /** `fresh`: with the site's checks, not the saved ones. True: the site has newer checks than the ones that ran. */
+  /**
+   * What ran is only sent when it is the learner's newest code. "again": newer code came from the
+   * site meanwhile and is here now. "blocked": the site's code differs and the learner was asked.
+   * "error": the files here could not be compared.
+   */
   async function run(
     lab: LabState,
     folder: string,
-    fresh = false,
-  ): Promise<boolean> {
+  ): Promise<"again" | "blocked" | "error" | undefined> {
     current?.abort();
     some?.abort();
     const mine = (busy = current = new AbortController());
@@ -664,12 +670,13 @@ export function createRunCheck(deps: RunCheckDeps) {
     let keepBar = false; // the bar already says how this run ended
     const say = (...lines: string[]) => deps.terminal.write(lines);
     const madeId = uuidv7();
+    let sent: Promise<Pick<Finished, "status" | "server">> | undefined;
     try {
       // Who made it, fixed now: every write below goes to this account's log, and it is
       // only ever sent with this account's token, whoever signs in while the run goes on.
       const author = await deps.api.account(lab.site);
       // Another account's folder is never run: its code would count as this one's attempt.
-      if (!isFor(lab, author)) return false;
+      if (!isFor(lab, author)) return;
       // The run's own baseline, so a sign-in during the site's first run is noticed too.
       if (viewers.has(lab.site) && viewers.get(lab.site) !== author)
         forget(lab.site, author, labKey); // an earlier account's results are still on show
@@ -692,9 +699,12 @@ export function createRunCheck(deps: RunCheckDeps) {
         barLab = labKey;
         emit(labKey, { phase: "running", done: 0, total: 0 });
       });
-      if (signal.aborted) return false;
+      if (signal.aborted) return;
       await deps.saveFiles(folder);
-      if (signal.aborted) return false;
+      if (signal.aborted) return;
+      const compared = author
+        ? deps.sync.check(folder, author).catch(() => "error" as const)
+        : undefined;
       // Stop does not wait for a slow site.
       const halted = new Promise<never>((_, no) =>
         signal.addEventListener("abort", () => no(new Error("Stopped"))),
@@ -704,7 +714,7 @@ export function createRunCheck(deps: RunCheckDeps) {
         suite = await Promise.race([
           (async () => {
             // The checks were brought here when the lab was opened: nothing is fetched to start.
-            const saved = fresh ? undefined : await deps.suites.read(labKey);
+            const saved = await deps.suites.read(labKey);
             return saved?.versionId === lab.versionId
               ? saved
               : loadSuite(
@@ -716,35 +726,36 @@ export function createRunCheck(deps: RunCheckDeps) {
           halted,
         ]);
       } catch (error) {
-        if (signal.aborted) return false;
+        if (signal.aborted) return;
         const { message } = error as Error;
         await display(() => {
           deps.terminal.clear();
           say(message);
           stop(labKey, message);
         });
-        return false;
+        return;
       }
       const edits = deps.edits?.(folder);
+      const pulls = deps.sync.pulls(folder);
       const files = await Promise.race([
         deps.readFiles(folder, lab),
         halted.catch(() => []),
       ]);
-      if (signal.aborted) return false;
+      if (signal.aborted) return;
       let node;
       try {
         node = await deps.nodePath();
       } catch (error) {
-        if (signal.aborted) return false;
+        if (signal.aborted) return;
         const { message, link } = error as RunStopped;
         await display(() => {
           deps.terminal.clear();
           say(message);
           stop(labKey, message, link);
         });
-        return false;
+        return;
       }
-      if (signal.aborted) return false;
+      if (signal.aborted) return;
       const total =
         suite.tests.format === "cases"
           ? suite.tests.cases.length
@@ -754,13 +765,13 @@ export function createRunCheck(deps: RunCheckDeps) {
         deps.terminal.begin?.(folder);
         deps.terminal.clear();
       });
-      if (signal.aborted) return false;
+      if (signal.aborted) return;
       // Beside the checks, not before them: they use a copy of the files and a port of their own.
       let program = Promise.resolve("");
       if (suite.kind === "node") {
         deps.beforeProgram?.();
         const port = await (deps.freePort ?? freePort)();
-        if (signal.aborted) return false;
+        if (signal.aborted) return;
         program = deps.terminal.runProgram({
           node,
           folder,
@@ -794,7 +805,7 @@ export function createRunCheck(deps: RunCheckDeps) {
       );
       if (busy === mine) busy = undefined;
       // A newer run took over: this one leaves no attempt and no text.
-      if (signal.aborted) return false;
+      if (signal.aborted) return;
       if (report.error && report.results.length === 0) {
         await program;
         await display(() => {
@@ -804,7 +815,7 @@ export function createRunCheck(deps: RunCheckDeps) {
           stop(labKey, report.error!);
           finished = true; // the reason stays: it is not replaced by "idle"
         });
-        return false;
+        return;
       }
       const attemptId = madeId;
       // Not yet in `unsealed`: a rebuild after a reload must not mistake it for a lost one.
@@ -855,36 +866,53 @@ export function createRunCheck(deps: RunCheckDeps) {
             false,
           );
         });
-      if (author)
-        unsealed.set(attemptId, {
-          labKey,
-          site: lab.site,
-          author,
-          plain: {
+      let held: "again" | "blocked" | "error" | undefined;
+      sent = (async () => {
+        const online = await compared;
+        if (deps.sync.pulls(folder) !== pulls) held = "again";
+        else if (online === "blocked" || online === "error") held = online;
+        if (author && !held)
+          unsealed.set(attemptId, {
+            labKey,
+            site: lab.site,
+            author,
+            plain: {
+              attemptId,
+              assignmentId: lab.assignmentId,
+              versionId: suite.versionId,
+              suiteHash: suite.suiteHash,
+              files,
+              results: report.results.map(toSubmitted),
+              durationMs: Math.min(600_000, Math.round(report.durationMs)),
+              madeAt: attempt.at,
+              nodeVersion: localNode,
+            },
+          });
+        // Never sent: not the newest code, or nobody was signed in to make it.
+        else
+          await deps.attempts.setStatus(
+            labKey,
             attemptId,
-            assignmentId: lab.assignmentId,
-            versionId: suite.versionId,
-            suiteHash: suite.suiteHash,
-            files,
-            results: report.results.map(toSubmitted),
-            durationMs: Math.min(600_000, Math.round(report.durationMs)),
-            madeAt: attempt.at,
-            nodeVersion: localNode,
-          },
-        });
-      // Nobody was signed in to make it: it is never sent under whoever signs in later.
-      else {
-        await deps.attempts.setStatus(
-          labKey,
-          attemptId,
-          "not-checked",
-          undefined,
-          null,
+            "not-checked",
+            undefined,
+            author ?? null,
+          );
+        making.delete(attemptId);
+        // Still unsent after a failure: the status says it is waiting.
+        await flush().catch(() => {});
+        const stored = (await deps.attempts.list(labKey, author ?? null)).find(
+          (a) => a.attemptId === attemptId,
         );
-      }
-      making.delete(attemptId);
-      // Still unsent after a failure: the status below says it is waiting.
-      const sent = flush().catch(() => {});
+        const verdict = {
+          status: stored?.status ?? "waiting",
+          server: stored?.server,
+        };
+        // The site has answered: the panel does not wait for the learner's program to end.
+        if (suite.kind === "node")
+          await display(() => emit(labKey, { ...state, ...verdict }));
+        return verdict;
+      })();
+      sent.catch(() => {}); // it is awaited below
       // What the program printed stands above the list, so the list waits for it; the sending does not.
       const printed = await program;
       if (current === mine)
@@ -902,11 +930,7 @@ export function createRunCheck(deps: RunCheckDeps) {
               : [`Sign in to ${name} to have this checked there.`]),
           ),
         );
-      await sent;
-      const stored = (await deps.attempts.list(labKey, author ?? null)).find(
-        (a) => a.attemptId === attemptId,
-      );
-      const status = stored?.status ?? "waiting";
+      const { status, server } = await sent;
       if (status === "checking") poll(labKey, attemptId);
       // A newer run of this lab has the screen now, or the account changed: this result is in the history only.
       await display(() => {
@@ -916,16 +940,18 @@ export function createRunCheck(deps: RunCheckDeps) {
           state: {
             ...state,
             status,
-            server: stored?.server,
+            server,
             ...(printed && { printed }),
           },
         });
         present(labKey, true);
         finished = true;
       });
-      return outdated.delete(attemptId) && !signal.aborted;
+      return signal.aborted ? undefined : held;
     } finally {
-      making.delete(madeId);
+      // On its way still (the program failed to start): it is kept from being taken for a lost one.
+      if (sent) void sent.finally(() => making.delete(madeId)).catch(() => {});
+      else making.delete(madeId);
       if (busy === mine) busy = undefined;
       const newest = current === mine;
       if (newest) current = undefined;
@@ -1167,8 +1193,6 @@ export function createRunCheck(deps: RunCheckDeps) {
       if (await isOpen(labKey, attemptId))
         await refreshAttempt(labKey, attemptId);
     },
-    /** The site refused this attempt because the lab has newer checks. */
-    outdated: (attemptId: string) => void outdated.add(attemptId),
     onState: ((listener) => {
       listeners.add(listener);
       return { dispose: () => void listeners.delete(listener) };

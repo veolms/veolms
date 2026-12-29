@@ -468,8 +468,8 @@ async function start(
       (await labsRef.labs?.answer(labKey, attemptId, response, author)) ??
       false,
     // Through the run-check, so what the strip shows follows the stored status.
-    onRefused: async (labKey, attemptId, author, code) =>
-      (await labsRef.labs?.refused(labKey, attemptId, author, code)) ?? false,
+    onRefused: async (labKey, attemptId, author) =>
+      (await labsRef.labs?.refused(labKey, attemptId, author)) ?? false,
   });
   const run = (command: string, ...args: unknown[]) =>
     vscode.commands.executeCommand(command, ...args);
@@ -611,8 +611,7 @@ async function start(
         );
     },
     onReady: (gap) => {
-      // The first stream after a start missed nothing: what was just read stays.
-      if (gap) model.refresh();
+      model.streamUp(gap);
       void labs.flushAttempts();
       // A verdict sent while the stream was down is asked for now.
       void labs.reaskChecking();

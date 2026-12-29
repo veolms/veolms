@@ -94,6 +94,35 @@ describe("reading with a saved copy", () => {
     assert.deepEqual(await model.outline(SITE, course.id), fresh);
   });
 
+  it("a read that failed at the start is asked once more when the live stream opens, before it or after", async () => {
+    for (const status of [0, 429, 500, 403])
+      for (const streamFirst of [true, false]) {
+        const model = setup({
+          saved: memory(),
+          error: () => new ApiError(status, "no"),
+        });
+        let draws = 0;
+        model.onDidChange(() => draws++);
+        if (streamFirst) model.streamUp(false);
+        await assert.rejects(model.courses(SITE));
+        if (!streamFirst) model.streamUp(false);
+        assert.equal(draws, status === 403 ? 0 : 1, `${status}`);
+        await assert.rejects(model.courses(SITE)); // failing still: no loop
+        assert.equal(draws, status === 403 ? 0 : 1);
+      }
+  });
+
+  it("the first stream after a good start reads nothing again; one after a gap does", async () => {
+    const model = setup({ saved: memory() });
+    let draws = 0;
+    model.onDidChange(() => draws++);
+    await model.courses(SITE);
+    model.streamUp(false);
+    assert.equal(draws, 0);
+    model.streamUp(true);
+    assert.equal(draws, 1);
+  });
+
   /** A model whose requests wait until the test answers them, in the order asked. */
   function waiting(saved: SavedOutlines) {
     const replies: ((body: unknown) => void)[] = [];

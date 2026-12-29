@@ -41,8 +41,7 @@ interface Queued {
   nextAt: number;
 }
 
-type Outcome =
-  { answer: SubmitCodingResponse } | { refused: true; code?: string };
+type Outcome = { answer: SubmitCodingResponse } | { refused: true };
 
 export interface OutboxDeps {
   root: string;
@@ -65,8 +64,6 @@ export interface OutboxDeps {
     labKey: string,
     attemptId: string,
     author: string,
-    /** The site's own code for why, when it gave one. */
-    code?: string,
   ): boolean | void | Promise<boolean | void>;
 }
 
@@ -248,7 +245,7 @@ export function createOutbox(deps: OutboxDeps): Outbox {
       const recorded =
         "answer" in outcome
           ? await deps.onAnswer(item.labKey, id, outcome.answer, author)
-          : await deps.onRefused(item.labKey, id, author, outcome.code);
+          : await deps.onRefused(item.labKey, id, author);
       // No local record yet (or any more): the outcome stays, and is told again without another send.
       if (recorded !== false) await rm(fileOf(id), { force: true });
     } catch (error) {
@@ -298,10 +295,7 @@ export function createOutbox(deps: OutboxDeps): Outbox {
         error instanceof ApiError &&
         error.code === LAB_NOT_FOUND;
       if (status === 400 || labGone || status === 409) {
-        await settle(id, item, {
-          refused: true,
-          code: (error as ApiError).code,
-        });
+        await settle(id, item, { refused: true });
       } else if (status === 401) {
         // The token is gone, or it is another account's: the attempt waits, untouched, for its author to sign in.
         signedOut.add(waitKey);

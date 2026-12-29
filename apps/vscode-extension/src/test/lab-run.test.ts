@@ -198,6 +198,18 @@ describe("createNodeCheck", () => {
     assert.equal((await check("a.js")).ok, true);
     assert.equal(asked(), 2);
   });
+  it("asks again when VS Code's own Node had to stand in for theirs", async () => {
+    let own = "v20.11.0";
+    const inside = { node: "/vs/code", version: "v22.19.0" };
+    const check = createNodeCheck(async () => own, inside);
+    assert.deepEqual(await check("a.ts"), { ok: true, ...inside });
+    own = "v24.1.0";
+    assert.deepEqual(await check("a.ts"), {
+      ok: true,
+      node: "node",
+      version: "v24.1.0",
+    });
+  });
   it("asks again after their version could not run the file", async () => {
     const { check, asked } = asks("v20.0.0", "v24.1.0");
     assert.equal((await check("a.js")).ok, true);

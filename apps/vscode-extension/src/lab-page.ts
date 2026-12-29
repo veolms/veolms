@@ -159,7 +159,8 @@ save({share:Math.min(.8,Math.max(.2,(from[0]+by)/sum))});split();
 // These take a moment: the press shows at once, until the next draw, which always comes. False: one is on its way.
 const WAIT=${JSON.stringify(WAITS)};
 function busy(b){
-if(one("[aria-busy]"))return false;
+const go=["run","continue","prev","next"];
+if(all("[aria-busy]").some(x=>x===b||go.includes(b.dataset.type)&&go.includes(x.dataset.type)))return false;
 b.setAttribute("aria-busy","true");
 const words=WAIT[b.dataset.type];if(words)(b.querySelector("span")||b).textContent=words;
 return true;

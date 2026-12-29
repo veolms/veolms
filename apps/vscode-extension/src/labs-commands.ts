@@ -71,7 +71,7 @@ export interface LabsDeps {
   /** Where Run with Node goes when that is VS Code's copy: not the checks' terminal, so neither gets in the other's way. */
   fileTerminal: Pick<CheckTerminal, "show" | "clear" | "runProgram">;
   /** What Run needs from outside; the lab's own files come from here. */
-  check: Omit<RunCheckDeps, "saveFiles" | "readFiles">;
+  check: Omit<RunCheckDeps, "saveFiles" | "readFiles" | "sync">;
   /** The lab's file is open: the Lab view comes up for it. */
   labShown(): Promise<void>;
   /** A lab's checks were downloaded on open: the strip can show its task now. */
@@ -669,6 +669,13 @@ export function createLabs(deps: LabsDeps) {
   const runCheckNow = createRunCheck({
     ...deps.check,
     saveFiles: (folder) => saveDirty(folder),
+    sync: {
+      check: (folder, account) => {
+        syncedAt.set(folder, Date.now());
+        return sync.check(folder, { wait: false, account });
+      },
+      pulls: sync.pulls,
+    },
     readFiles: (folder, state) => readLabFilesHere(folder, state.assignmentId),
     nodePath: () => nodeAt(currentEntry),
   });
@@ -690,12 +697,13 @@ export function createLabs(deps: LabsDeps) {
       const inView = file ? await labForFile(file) : undefined;
       const folder =
         inView?.state.site === args.site &&
-        inView.state.assignmentId === args.assignmentId
+        inView.state.assignmentId === args.assignmentId &&
+        isFor(inView.state, await deps.who?.(args.site))
           ? inView.folder
           : ((await folderOfLab(args.site, args.assignmentId)) ??
             (await prepareLab(args))?.folder);
       if (!folder) return;
-      for (const fresh of [false, true]) {
+      for (const last of [false, true]) {
         const state = await readLabState(folder);
         if (!state)
           return showError("This lab's files are missing. Open it again.");
@@ -709,9 +717,17 @@ export function createLabs(deps: LabsDeps) {
         // Stopped while the lab was made ready.
         if (stop?.aborted) return;
         if (some) return await runCheckNow.runSome(state, folder, some);
-        // The author changed the lab since it was opened: its new files and checks are brought, and it runs once more.
-        if (!(await runCheckNow.run(state, folder, fresh))) return;
-        await syncNow(folder);
+        const held = await runCheckNow.run(state, folder);
+        if (held === "blocked")
+          return showInfo(
+            `This try was not sent to ${FLAVOUR.displayName}. Answer the question about your code, then press Run again.`,
+          );
+        if (held === "error")
+          return showError(
+            "This try was not sent: the lab files could not be read. Close any program using them, then press Run again.",
+          );
+        // Newer code came from the website while the checks ran: that is what counts, so it runs once more.
+        if (held !== "again" || last) return;
       }
     } catch (error) {
       if (error instanceof LabFilesError) showError(error.message);
@@ -901,10 +917,8 @@ export function createLabs(deps: LabsDeps) {
     /** The server's answer to an attempt, from the outbox or a fetch. */
     answer: runCheckNow.answer,
     /** The server refused an attempt: it is `not-checked`, here and on screen. */
-    refused(labKey: string, attemptId: string, author?: string, code?: string) {
-      if (code === "CODING_VERSION_CHANGED") runCheckNow.outdated(attemptId);
-      return runCheckNow.setStatus(labKey, attemptId, "not-checked", author);
-    },
+    refused: (labKey: string, attemptId: string, author?: string) =>
+      runCheckNow.setStatus(labKey, attemptId, "not-checked", author),
     /** A `coding.checked` event arrived. */
     checked: runCheckNow.checked,
     /** The lab (state and folder) a file belongs to, for the strip. */

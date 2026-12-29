@@ -110,8 +110,38 @@ export function createTreeModel({
   // Every request takes the next number, so a late reply can be told from a newer one.
   let asks = 0;
   let refreshedAt = 0;
+  // A read failed that the live stream's next "ready" makes worth asking again; or that ready came first.
+  let missed = false;
+  let streamIsUp = false;
   // The number of the request that gave each remembered outline.
   const outlineAt = new Map<string, number>();
+
+  /** Read one course's outline again (the live stream calls this), or everything when no id is given. */
+  function refresh(courseId?: string): void {
+    missed = streamIsUp = false;
+    refreshedAt = ++asks;
+    if (courseId) {
+      for (const key of outlines.keys())
+        if (key.endsWith(`|${courseId}`)) outlines.delete(key);
+    } else outlines.clear();
+    // Every read on its way is old now: nothing may join it.
+    outlineReads.clear();
+    // The list is read again too: a course may be new, or gone.
+    courses.clear();
+    listReads.clear();
+    changed();
+  }
+
+  /** The site did not answer a read: asked once more when the live stream shows it is there. */
+  function miss(error: unknown): void {
+    if (
+      !canUseSaved(error) &&
+      !(error instanceof ApiError && error.status === 429)
+    )
+      return;
+    if (streamIsUp) refresh();
+    else missed = true;
+  }
 
   function outline(
     site: string,
@@ -163,6 +193,7 @@ export function createTreeModel({
       if ((await who?.(site)) !== account) throw new WrongAccountError(site);
       // A download wants the site itself: say what went wrong, not "needs the internet".
       if (needOnline) throw error;
+      miss(error);
       const copy =
         account !== undefined && canUseSaved(error)
           ? await saved?.readOutline(account, site, courseId)
@@ -221,6 +252,7 @@ export function createTreeModel({
         void saved?.writeCourses(account, site, list).catch(() => {});
     } catch (error) {
       if ((await who?.(site)) !== account) throw new WrongAccountError(site);
+      miss(error);
       list =
         account !== undefined && canUseSaved(error)
           ? await saved?.readCourses(account, site)
@@ -269,19 +301,11 @@ export function createTreeModel({
         ? `${name} on ${new URL(site).host}`
         : name;
     },
-    /** Read one course's outline again (the live stream calls this), or everything when no id is given. */
-    refresh(courseId?: string): void {
-      refreshedAt = ++asks;
-      if (courseId) {
-        for (const key of outlines.keys())
-          if (key.endsWith(`|${courseId}`)) outlines.delete(key);
-      } else outlines.clear();
-      // Every read on its way is old now: nothing may join it.
-      outlineReads.clear();
-      // The list is read again too: a course may be new, or gone.
-      courses.clear();
-      listReads.clear();
-      changed();
+    refresh,
+    /** The live stream opened. `gap`: it was down before, so changes were missed; the first one after a start missed none. */
+    streamUp(gap: boolean): void {
+      if (gap || missed) refresh();
+      else streamIsUp = true;
     },
     onDidChange(listener: () => void): () => void {
       listeners.add(listener);

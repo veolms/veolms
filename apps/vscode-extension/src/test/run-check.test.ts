@@ -87,6 +87,10 @@ function setup(
     streamFor?: string;
     /** Who made the attempt; null: nobody was signed in. */
     author?: string | null;
+    /** What comparing with the site's code brings; default: nothing newer there. */
+    compare?: () => Promise<string>;
+    /** How often the site's code has replaced the files here. */
+    pulls?: () => number;
   } = {},
 ) {
   const kind = opts.kind ?? "function";
@@ -243,6 +247,10 @@ function setup(
     },
     nodePath: opts.nodePath ?? (async () => "node"),
     saveFiles: async () => void calls.push("save"),
+    sync: {
+      check: async () => (await opts.compare?.()) ?? "none",
+      pulls: () => opts.pulls?.() ?? 0,
+    },
     readFiles: async () => [{ path: "main.js", content: "x" }],
     statusBar: bar,
     name: "ProCodrr",
@@ -555,7 +563,7 @@ describe("run & check", () => {
   });
 
   it("a slow program does not hold back the results or the sending", async () => {
-    const t = setup({ kind: "node" });
+    const t = setup({ kind: "node", stillQueued: true });
     let end!: (printed: string) => void;
     (t.deps as any).terminal.runProgram = () =>
       new Promise<string>((r) => (end = r));
@@ -566,6 +574,10 @@ describe("run & check", () => {
     while (!t.flushes()) await new Promise((r) => setTimeout(r, 5));
     assert.equal(last?.phase, "finished");
     assert.equal((last as any).printed, undefined);
+    // The site's word shows as soon as it is there.
+    while ((last as any).status === "checking")
+      await new Promise((r) => setTimeout(r, 5));
+    assert.equal((last as any).status, "waiting");
     // The list stands under what the program prints, so it is not written yet.
     assert.ok(!t.written.some((l) => l.includes("1 of 1")));
     end("Hello");
@@ -574,16 +586,57 @@ describe("run & check", () => {
     assert.ok(t.written.some((l) => l.includes("1 of 1")));
   });
 
-  it("tells when the site refused the try because the lab has newer checks", async () => {
-    const t = setup();
+  it("shows the results at once, but sends nothing before it knows the site has no newer code", async () => {
+    let tell!: (found: string) => void;
+    const found = new Promise<string>((r) => (tell = r));
+    const t = setup({ compare: () => found });
     const rc = createRunCheck(t.deps);
-    assert.equal(await rc.run(lab("function"), "/f"), false);
-    (t.deps as any).outbox.flush = async () => {
-      const id = t.attemptsAdded.at(-1)!.attemptId!;
-      rc.outdated(id);
-      await rc.setStatus(keyOf(ID), id, "not-checked");
-    };
-    assert.equal(await rc.run(lab("function"), "/f"), true);
+    const shown = new Promise<void>((r) =>
+      rc.onState(({ state }) => state.phase === "finished" && r()),
+    );
+    const running = rc.run(lab("function"), "/f");
+    await shown;
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual([t.queued.length, t.flushes()], [0, 0]);
+    tell("none");
+    assert.equal(await running, undefined);
+    assert.equal(t.queued.length, 1);
+  });
+
+  it("a site that cannot be reached to compare does not hold the try back", async () => {
+    for (const found of ["offline", "signed-out", "failed", "pushed"]) {
+      const t = setup({ compare: async () => found });
+      assert.equal(
+        await createRunCheck(t.deps).run(lab("function"), "/f"),
+        undefined,
+      );
+      assert.equal(t.queued.length, 1, found);
+    }
+  });
+
+  it("older code than the site's is never sent, now or later, and the run says why", async () => {
+    let pulls = 0;
+    const cases = [
+      [
+        "again",
+        async () => {
+          await new Promise((r) => setTimeout(r, 20)); // after the files were read
+          pulls++;
+          return "pulled";
+        },
+      ],
+      ["blocked", async () => "blocked"],
+      ["error", async () => Promise.reject(new Error("EPERM"))],
+    ] as const;
+    for (const [held, compare] of cases) {
+      const t = setup({ compare, pulls: () => pulls });
+      const rc = createRunCheck(t.deps);
+      assert.equal(await rc.run(lab("function"), "/f"), held);
+      await rc.rebuild(keyOf(ID));
+      await rc.flush();
+      assert.equal(t.queued.length, 0, held);
+      assert.equal(t.attemptsAdded[0]!.status, "not-checked");
+    }
   });
 
   it("word of a verdict that comes while the try is being sent is not fetched: the send's answer has it", async () => {

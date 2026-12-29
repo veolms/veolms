@@ -57,7 +57,6 @@ describe("outbox", () => {
     // Whose record each callback was told to write to.
     const answeredBy: Array<string | undefined> = [];
     const refusedBy: Array<string | undefined> = [];
-    const codes: Array<string | undefined> = [];
     const outbox = createOutbox({
       root,
       now: () => clock.t,
@@ -81,10 +80,9 @@ describe("outbox", () => {
         answers.push(id);
         answeredBy.push(author);
       },
-      onRefused: (_k, id, author, code) => {
+      onRefused: (_k, id, author) => {
         refused.push(id);
         refusedBy.push(author);
-        codes.push(code);
       },
     });
     const add = (id: string, author?: string) =>
@@ -104,7 +102,6 @@ describe("outbox", () => {
       refused,
       answeredBy,
       refusedBy,
-      codes,
       add,
       root,
       clock,
@@ -439,7 +436,6 @@ describe("outbox", () => {
       await t.add("a1");
       await t.outbox.flush();
       assert.deepEqual(t.refused, ["a1"]);
-      assert.deepEqual(t.codes, ["CODING_ASSIGNMENT_NOT_FOUND"]); // the run is told why
       assert.deepEqual(t.answers, []);
       assert.equal(await t.outbox.pending(), 0);
     });

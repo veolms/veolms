@@ -1325,6 +1325,14 @@ describe("lab page: a press that takes a moment", () => {
       assert.equal(p.posted().length, 2);
     });
 
+  it("Run is not held up by an answer that is still loading", () => {
+    const p = page();
+    p.draw({ help: { hints: [], answer: { state: "ready" } } });
+    p.click('[data-type="answer"]');
+    p.click("#run");
+    assert.deepEqual(p.posted(), [{ type: "answer" }, { type: "run" }]);
+  });
+
   it("Ctrl+Enter in the post box posts once", () => {
     const p = page();
     p.draw({ ask: asking });

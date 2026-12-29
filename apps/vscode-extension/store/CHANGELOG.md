@@ -2,6 +2,8 @@
 
 ## 0.2.4
 
+- Much faster. A lab you have opened before opens at once, and **Run** shows your results without waiting for the website.
+- Less data. Things your computer already has are not downloaded again.
 - The labs list and the lab panel stay whole at every width, down to where the editor stops the edge.
 - The lab panel remembers which box you were typing in when you come back to it.
 

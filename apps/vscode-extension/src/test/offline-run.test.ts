@@ -122,6 +122,7 @@ async function wire(down: ApiError, as: string | null = "u1") {
     } as never,
     harness: "/h/check-harness.js",
     reveal: async () => {},
+    sync: { check: async () => "offline", pulls: () => 0 },
     nodePath: async () => "node",
     saveFiles: async () => {},
     // The same line labs-commands.ts gives createRunCheck.

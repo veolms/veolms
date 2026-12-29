@@ -129,6 +129,8 @@ const enc = encodeURIComponent;
  * the learner's is replaced. Uploads wait for quiet and are spaced apart, so
  * continuous saving stays under the server's draft limit.
  */
+export type LabSync = ReturnType<typeof createLabSync>;
+
 export function createLabSync(deps: LabSyncDeps) {
   const { api, timers, showError } = deps;
   const dirty = new Set<string>();
@@ -136,6 +138,7 @@ export function createLabSync(deps: LabSyncDeps) {
   const dismissed = new Set<string>();
   const questions = new Map<string, Promise<Result>>();
   const tails = new Map<string, Promise<unknown>>();
+  const pulls = new Map<string, number>();
   let timer: unknown;
   let lastUpload = -Infinity;
   let notBefore = -Infinity;
@@ -265,6 +268,7 @@ export function createLabSync(deps: LabSyncDeps) {
       files: hashes,
       syncedAt: updatedAt,
     });
+    pulls.set(folder, (pulls.get(folder) ?? 0) + 1);
   }
 
   async function push(
@@ -555,6 +559,9 @@ export function createLabSync(deps: LabSyncDeps) {
           ? await result.pending
           : "blocked";
     },
+
+    /** How often online code took the place of the files here: files read before the last time are old. */
+    pulls: (folder: string): number => pulls.get(folder) ?? 0,
 
     /** Whether a file of the lab is no longer what was last synced, told from this computer alone. */
     async changedHere(folder: string): Promise<boolean> {

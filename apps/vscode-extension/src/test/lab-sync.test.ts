@@ -306,7 +306,11 @@ describe("lab sync", () => {
   it("check pull: the draft text replaces the file, state follows, no backup, no question", async () => {
     const dir = await labFolder("A");
     const h = harness({ draft: { text: "C", at: LATER } });
+    assert.equal(h.sync.pulls(dir), 0);
     assert.equal(await h.sync.check(dir, { wait: true }), "pulled");
+    assert.equal(h.sync.pulls(dir), 1); // files read before this are old
+    assert.equal(await h.sync.check(dir, { wait: true }), "none");
+    assert.equal(h.sync.pulls(dir), 1);
     assert.equal(await readFile(join(dir, "index.js"), "utf8"), "C");
     const state = await stateOf(dir);
     assert.equal(state.syncedAt, LATER);

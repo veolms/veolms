@@ -129,7 +129,7 @@ export function createNodeCheck(
   return async (file: string): Promise<NodeCheck> => {
     const asked = (known ??= exec("node", ["--version"]));
     const check = await checkNode({ exec: () => asked, inside }, file);
-    if (!check.ok || check.none) known = undefined;
+    if (!check.ok || check.node !== "node") known = undefined;
     return check;
   };
 }
