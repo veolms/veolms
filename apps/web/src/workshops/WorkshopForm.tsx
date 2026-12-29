@@ -38,6 +38,7 @@ import {
   fieldLabelClasses,
   panelLineClasses,
   PictureField,
+  stopPicture,
   SwitchLine,
   WindowButtons,
   type SayDone,
@@ -93,7 +94,7 @@ export function WorkshopForm({
     () => (workshop ? valuesOf(workshop) : null),
     [workshop],
   );
-  const { values, set, drop } = useKeptForm(
+  const { values, set, drop, send } = useKeptForm(
     workshop ? `workshop-${workshop.id}` : "workshop",
     () => {
       const start = server ?? emptyWorkshop(zone);
@@ -114,6 +115,8 @@ export function WorkshopForm({
   const [error, setError] = useState<string | null>(null);
   const [more, setMore] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const leavesRef = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
   // A save can end after the panel has closed: it must not open it again.
   const openRef = useRef(true);
@@ -126,7 +129,8 @@ export function WorkshopForm({
   const change = (next: Partial<WorkshopValues>) => {
     setProblem(null);
     setError(null);
-    set({ now: { ...form, ...next } });
+    // A picture arrives long after it was picked: what was typed stays.
+    set((current) => ({ now: { ...current.now, ...next } }));
   };
 
   const create = useCreateWorkshop();
@@ -202,6 +206,8 @@ export function WorkshopForm({
     setSaving(true);
     // The panel can be left while this goes on: a reload would cut it off.
     const letGo = holdPageReload();
+    const sendFailed = send();
+    let done = false;
     try {
       let saved: WorkshopAdmin;
       if (workshop) {
@@ -228,13 +234,17 @@ export function WorkshopForm({
         saved = await create.mutateAsync(request);
         say("Draft made. Publish it when it is ready");
       }
-      drop();
-      if (openRef.current) onSaved(saved);
+      done = true;
+      if (openRef.current) {
+        drop();
+        onSaved(saved);
+      }
     } catch (failure) {
       const message = getApiError(failure).message || "Couldn't save it.";
       if (openRef.current) setError(message);
       else say(`The workshop was not saved. ${message}`);
     } finally {
+      if (!done) sendFailed();
       letGo();
       setSaving(false);
     }
@@ -242,9 +252,14 @@ export function WorkshopForm({
 
   const cancel = () => {
     if (!workshop) {
-      drop();
-      return close();
+      const leave = () => {
+        leavesRef.current = true;
+        drop();
+        close();
+      };
+      return picking ? askFirst(stopPicture, leave) : leave();
     }
+    if (picking) return askFirst(stopPicture, onCancel);
     if (!dirty) return onCancel();
     askFirst(
       {
@@ -280,7 +295,8 @@ export function WorkshopForm({
         }
       />
       <UnsavedPanelGuard
-        unsaved={saving || uploading || (Boolean(workshop) && dirty)}
+        unsaved={saving || uploading || picking || (Boolean(workshop) && dirty)}
+        allows={() => leavesRef.current}
         {...(uploading
           ? {
               title: "Stop the upload?",
@@ -293,7 +309,9 @@ export function WorkshopForm({
                 description:
                   "Leaving does not stop it: the workshop may still be saved.",
               }
-            : {})}
+            : picking
+              ? stopPicture
+              : {})}
       />
       <form
         ref={formRef}
@@ -302,7 +320,7 @@ export function WorkshopForm({
         className="flex min-h-0 flex-1 flex-col"
         onSubmit={(event) => {
           event.preventDefault();
-          if (!saving) void submit();
+          if (!saving && !picking) void submit();
         }}
       >
         <div
@@ -331,6 +349,7 @@ export function WorkshopForm({
             }}
             onChange={change}
             onFailed={say}
+            onBusy={setPicking}
           />
           <WorkshopDaysField
             sessions={form.sessions}
@@ -558,7 +577,8 @@ export function WorkshopForm({
                     ? `Save and tell ${tells}`
                     : "Save"
             }
-            disabled={saving}
+            disabled={picking}
+            busy={saving}
           />
         </div>
       </form>

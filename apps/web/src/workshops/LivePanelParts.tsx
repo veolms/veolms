@@ -25,7 +25,7 @@ import {
 } from "../components/ui/dropdown-menu";
 import { getApiError } from "../lib/api-error";
 import { taskFieldClasses } from "../tasks/taskStyles";
-import { uploadCover, type CoverValue } from "./coverUpload";
+import { CoverFileError, uploadCover, type CoverValue } from "./coverUpload";
 import { LivePicture, type LivePictureProps } from "./LivePicture";
 
 /** What the panel of a meeting and of a workshop are both made of. */
@@ -114,21 +114,31 @@ function PictureMenu({
   trigger,
   onChange,
   onFailed,
+  onBusy,
 }: {
   picture: LivePictureProps;
   trigger: (busy: boolean) => ComponentProps<typeof DropdownMenuTrigger>;
   onChange: (value: CoverValue) => void;
   onFailed: (message: string) => void;
+  onBusy?: (busy: boolean) => void;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusyHere] = useState(false);
+  const setBusy = (next: boolean) => {
+    setBusyHere(next);
+    onBusy?.(next);
+  };
   const upload = async (file: File | undefined) => {
     if (!file) return;
     setBusy(true);
     try {
       onChange(await uploadCover(file));
     } catch (error) {
-      onFailed(getApiError(error).message || "The upload did not finish.");
+      onFailed(
+        error instanceof CoverFileError
+          ? error.message
+          : getApiError(error).message || "The upload did not finish.",
+      );
     } finally {
       setBusy(false);
     }
@@ -269,15 +279,26 @@ export function PanelLead({
   );
 }
 
+/** Asked before a panel closes on a picture that is still on its way. */
+export const stopPicture = {
+  title: "Stop the upload?",
+  description:
+    "The picture is still uploading. If you leave, it stops and you have to pick it again.",
+  confirmLabel: "Leave",
+};
+
 /** The picture as a field of a form. */
 export function PictureField({
   picture,
   onChange,
   onFailed,
+  onBusy,
 }: {
   picture: LivePictureProps;
   onChange: (value: CoverValue) => void;
   onFailed: (message: string) => void;
+  /** Its upload began or ended: saved meanwhile, the picture would be lost. */
+  onBusy: (busy: boolean) => void;
 }) {
   const own = picture.coverUrl ? "Your picture" : "Default picture";
   return (
@@ -287,6 +308,7 @@ export function PictureField({
         picture={picture}
         onChange={onChange}
         onFailed={onFailed}
+        onBusy={onBusy}
         trigger={(busy) => ({
           "aria-label": `Picture: ${own}. Change`,
           className: `${taskFieldClasses} flex h-15! cursor-pointer items-center gap-3 text-left font-medium! hover:bg-(--hover)`,
@@ -510,6 +532,7 @@ export function WindowButtons({
   onNo,
   onYes,
   disabled = false,
+  busy = false,
   danger = false,
 }: {
   no: string;
@@ -518,6 +541,8 @@ export function WindowButtons({
   /** Left out: the button sends the form it is in. */
   onYes?: () => void;
   disabled?: boolean;
+  /** It is being sent, which "no" would not stop: both rest. */
+  busy?: boolean;
   danger?: boolean;
 }) {
   return (
@@ -526,6 +551,7 @@ export function WindowButtons({
         variant="quiet"
         motion="static"
         className="bg-transparent! text-sm! font-semibold! hover:bg-(--hover)!"
+        disabled={busy}
         onClick={onNo}
       >
         {no}
@@ -536,7 +562,7 @@ export function WindowButtons({
         motion="static"
         elevation="flat"
         className="text-sm! font-semibold!"
-        disabled={disabled}
+        disabled={disabled || busy}
         onClick={onYes}
       >
         {yes}

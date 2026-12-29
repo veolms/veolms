@@ -13,11 +13,13 @@ import {
   type MeetingLinkAccess,
   type MeetingNotify,
 } from "@veolms/contracts";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import { useSidePanel } from "../components/SidePanel";
+import { UnsavedPanelGuard, useSidePanel } from "../components/SidePanel";
 import { getApiError } from "../lib/api-error";
+import { holdPageReload } from "../lib/chunk-reload";
 import { useCreateMeeting } from "../services/workshops";
+import { askFirst } from "../shell/askFirst";
 import { useAuthStore } from "../store/auth.store";
 import { StudentAvatar } from "../students/StudentAvatar";
 import { SmallWindow } from "../tasks/SmallWindow";
@@ -31,6 +33,7 @@ import {
   panelLineClasses,
   PickButton,
   PictureField,
+  stopPicture,
   WindowButtons,
 } from "./LivePanelParts";
 import { PeoplePicker, type Person } from "./PeoplePicker";
@@ -104,10 +107,22 @@ export function NewMeetingForm({
   const { close } = useSidePanel();
   const user = useAuthStore((state) => state.user);
   const zone = browserTimeZone();
-  const { values, set, drop } = useKeptForm("meeting", emptyMeeting);
+  const { values, set, drop, send } = useKeptForm("meeting", emptyMeeting);
   const [error, setError] = useState<string | null>(null);
   const [addsPeople, setAddsPeople] = useState(false);
+  const [picking, setPicking] = useState(false);
+  const [creating, setCreating] = useState(false);
   const create = useCreateMeeting();
+  // It can be made after the panel has closed: that must not open it again.
+  const openRef = useRef(true);
+  useEffect(() => {
+    openRef.current = true;
+    return () => {
+      openRef.current = false;
+    };
+  }, []);
+  /** Chosen, or answered already: no question. */
+  const leavesRef = useRef(false);
   const peopleRef = useRef<HTMLDivElement>(null);
   const hostName = user?.displayName || user?.username || "you";
   const change = (next: Partial<NewMeeting>) => {
@@ -115,7 +130,7 @@ export function NewMeetingForm({
     set(next);
   };
 
-  const submit = () => {
+  const submit = async () => {
     let start: Date | null = null;
     if (values.when === "later") {
       start = wallValueToInstant(values.startsAt, zone);
@@ -134,8 +149,12 @@ export function NewMeetingForm({
       return setError(`Pick between 2 and ${MEETING_MAX_SEATS} people.`);
     if (values.people.length > MEETING_MAX_INVITEES)
       return setError(`Add up to ${MEETING_MAX_INVITEES} people.`);
-    create.mutate(
-      {
+    setCreating(true);
+    // The panel can be left while this goes on: a reload would cut it off.
+    const letGo = holdPageReload();
+    const sendFailed = send();
+    try {
+      const meeting = await create.mutateAsync({
         ...(values.title.trim() ? { title: values.title.trim() } : {}),
         ...(start
           ? {
@@ -150,16 +169,31 @@ export function NewMeetingForm({
         notify: values.notify,
         coverMediaId: values.coverMediaId,
         coverUrl: values.coverUrl,
-      },
-      {
-        onSuccess: (meeting) => {
-          drop();
-          onCreated(meeting);
-        },
-        onError: (failure) =>
-          setError(getApiError(failure).message || "Couldn't create it."),
-      },
-    );
+      });
+      if (openRef.current) {
+        drop();
+        leavesRef.current = true;
+        onCreated(meeting);
+      }
+    } catch (failure) {
+      sendFailed();
+      const message = getApiError(failure).message || "Couldn't create it.";
+      if (openRef.current) setError(message);
+      else onFailed(`The meeting was not made. ${message}`);
+    } finally {
+      letGo();
+      setCreating(false);
+    }
+  };
+
+  const cancel = () => {
+    const leave = () => {
+      leavesRef.current = true;
+      drop();
+      close();
+    };
+    if (picking) askFirst(stopPicture, leave);
+    else leave();
   };
 
   const length =
@@ -181,10 +215,25 @@ export function NewMeetingForm({
       className="flex min-h-0 flex-1 flex-col"
       onSubmit={(event) => {
         event.preventDefault();
-        if (!create.isPending) submit();
+        if (!creating && !picking) void submit();
       }}
     >
-      <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4.5 overflow-x-hidden overflow-y-auto overscroll-contain p-5 max-sm:px-4">
+      <UnsavedPanelGuard
+        unsaved={creating || picking}
+        allows={() => leavesRef.current}
+        {...(creating
+          ? {
+              title: "Still saving",
+              description:
+                "Leaving does not stop it: the meeting may still be made and the people told.",
+            }
+          : stopPicture)}
+      />
+      <div
+        // What is typed while it is sent would be lost.
+        inert={creating}
+        className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4.5 overflow-x-hidden overflow-y-auto overscroll-contain p-5 max-sm:px-4"
+      >
         <label className="grid gap-1.5">
           <span className={fieldLabelClasses}>Name (optional)</span>
           <input
@@ -203,6 +252,7 @@ export function NewMeetingForm({
           }}
           onChange={change}
           onFailed={onFailed}
+          onBusy={setPicking}
         />
         <div className="grid gap-1.5">
           <span className={fieldLabelClasses}>When</span>
@@ -412,18 +462,16 @@ export function NewMeetingForm({
         ) : null}
         <WindowButtons
           no="Cancel"
-          onNo={() => {
-            drop();
-            close();
-          }}
+          onNo={cancel}
           yes={
-            create.isPending
+            creating
               ? "Creating…"
               : values.when === "now"
                 ? "Create and get link"
                 : "Schedule"
           }
-          disabled={create.isPending}
+          disabled={picking}
+          busy={creating}
         />
       </div>
     </form>

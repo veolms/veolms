@@ -90,8 +90,10 @@ export function useDeleteWorkshop() {
       void queryClient.invalidateQueries({
         queryKey: workshopKeys.adminLists(),
       });
-      queryClient.removeQueries({
+      // Its panel is still closing: removed, it would be asked for once more.
+      void queryClient.invalidateQueries({
         queryKey: workshopKeys.adminDetail(workshopId),
+        refetchType: "none",
       });
     },
   });

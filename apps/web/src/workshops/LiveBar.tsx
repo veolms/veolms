@@ -37,8 +37,8 @@ const caretClasses =
 const buttonClasses =
   "inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-1.75 rounded-[11px] border-0 px-3.5 text-[0.84375rem]! font-semibold! whitespace-nowrap max-[780px]:h-10 max-[780px]:px-3";
 
-const stateOf = (card: WorkshopHomeCard, now: number) =>
-  liveStateOf(
+const stateOf = (card: WorkshopHomeCard, now: number): LiveState => {
+  const state = liveStateOf(
     {
       status: "published",
       session: {
@@ -50,6 +50,11 @@ const stateOf = (card: WorkshopHomeCard, now: number) =>
     },
     now,
   );
+  // Our own room runs when its host has opened it, not by the clock.
+  return state === "live" && card.delivery === "live" && card.state !== "live"
+    ? "soon"
+    : state;
+};
 
 /** "4:12", going on by the second. */
 function Spent({ since }: { since: number }) {
@@ -93,7 +98,9 @@ function Pill({
     const minutes = Math.round((Date.parse(card.startsAt) - now) / 60_000);
     return (
       <span className={`${box} ${green}`}>
-        Starts in {Math.max(1, minutes)} min
+        {Date.parse(card.startsAt) <= now
+          ? "Starts now"
+          : `Starts in ${Math.max(1, minutes)} min`}
       </span>
     );
   }

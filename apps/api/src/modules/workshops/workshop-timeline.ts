@@ -32,9 +32,14 @@ interface TimelineRow extends WorkshopDetailRow {
   session_live_state: LiveSessionState | null;
 }
 
+/** Its host has our own room open, before or after the planned time. */
+const running = (session: "s" | "at") =>
+  sql<boolean>`coalesce(${sql.ref(`${session}.delivery`)} = 'live'
+    and ${sql.ref(`${session}.live_state`)} = 'live', false)`;
+
 /** `sessionStateOf` is not "ended", for a session `s`. */
 const notOver = (now: Date) => sql<boolean>`(case
-  when s.delivery = 'live' and s.live_state = 'live' then true
+  when ${running("s")} then true
   when s.delivery = 'live' and s.live_state = 'ended' then false
   else s.ends_at > ${now}
 end)`;
@@ -55,6 +60,7 @@ function standsAt(database: Kysely<Database>, now: Date) {
         ])
         .whereRef("s.workshop_id", "=", "workshops.id")
         .orderBy(notOver(now), "desc")
+        .orderBy(running("s"), "desc")
         .orderBy(sql`case when ${notOver(now)} then s.starts_at end`, "asc")
         .orderBy("s.starts_at", "desc")
         .orderBy("s.id")
@@ -68,7 +74,7 @@ function standsAt(database: Kysely<Database>, now: Date) {
 const stateAt = (now: Date) => sql<WorkshopTimelineState>`(case
   when workshops.status <> 'published' then workshops.status
   when not coalesce(at.open, true) then 'ended'
-  when at.live_state = 'live' or at.starts_at <= ${now} then 'live'
+  when ${running("at")} or at.starts_at <= ${now} then 'live'
   when at.starts_at <= ${new Date(
     now.getTime() + WORKSHOP_JOIN_OPENS_MINUTES_BEFORE * 60_000,
   )} then 'soon'

@@ -54,6 +54,8 @@ export interface SidePanelProps {
   /** Where the width the person dragged is remembered. */
   storageKey: string;
   onClose: () => void;
+  /** Asked before unsaved typing is lost, the person chose to stay. */
+  onStay?: () => void;
   /** The desktop gutter was dragged or double-clicked open: show this item
    * again (the last one shown). */
   onReopen: (itemId: string) => void;
@@ -84,6 +86,7 @@ interface SidePanelContextValue {
   step?: SidePanelStep;
   noun: string;
   leave: DrawerDismissThen;
+  onStay?: () => void;
   /** Something typed here is not saved: the question comes before the panel
    * is put away, so staying keeps the typing. */
   unsavedRef: RefObject<boolean>;
@@ -239,6 +242,7 @@ export function SidePanel(props: SidePanelProps) {
               noun,
               leave: overPage ? leave : leaveAtOnce,
               unsavedRef,
+              onStay: props.onStay,
             }}
           >
             {children}
@@ -711,7 +715,7 @@ export function UnsavedPanelGuard({
   title?: string;
   description?: string;
 }) {
-  const { noun, unsavedRef } = useSidePanel();
+  const { noun, unsavedRef, onStay } = useSidePanel();
   useEffect(() => {
     unsavedRef.current = unsaved;
     return () => {
@@ -721,6 +725,7 @@ export function UnsavedPanelGuard({
   return (
     <LeaveGuard
       id="side-panel-unsaved"
+      onStay={onStay}
       active={unsaved}
       allows={({ currentLocation, nextLocation, historyAction }) =>
         // Filtering the list beside the form leaves nothing.

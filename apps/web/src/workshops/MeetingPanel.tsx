@@ -229,6 +229,7 @@ function MeetingView({
   const own = workshop.host.userId === viewerId;
   const update = useUpdateMeeting();
   const cancel = useCancelMeeting();
+  const cancelledRef = useRef(false);
   const change = useMeetingChange(meeting, { refetch, say });
   const [open, setOpen] = useState<"change" | "cancel" | null>(null);
   const [copied, setCopied] = useState(false);
@@ -271,7 +272,9 @@ function MeetingView({
     <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-4.5 overflow-x-hidden overflow-y-auto overscroll-contain px-5 pt-4.5 pb-6 max-sm:px-4">
       <UnsavedPanelGuard
         // A save goes on when the meeting starts and its time no longer counts.
-        unsaved={change.changed || change.pending}
+        unsaved={(!over && change.changed) || change.pending}
+        // Cancelled: nothing typed counts any more.
+        allows={() => cancelledRef.current}
         {...(change.pending
           ? {
               title: "Still saving",
@@ -445,7 +448,10 @@ function MeetingView({
                       // once would leave the panel open.
                       setOpen(null);
                       cancel.mutate(meetingId, {
-                        onSuccess: onCancelled,
+                        onSuccess: () => {
+                          cancelledRef.current = true;
+                          onCancelled();
+                        },
                         onError: (error) =>
                           say(
                             getApiError(error).message || "Couldn't cancel it.",

@@ -187,13 +187,10 @@ export function WorkshopsAdminPage({
     if (justOver > 0) void refetch();
   }, [justOver, refetch]);
   // Each kind has its own status: the other's waits here while this one shows.
-  const otherStatus = useRef(NO_STATUS);
-  const statusOfKind = (next: LiveKind) => {
-    const waiting = otherStatus.current;
-    if (next !== kind)
-      otherStatus.current = { status: address.status, xs: address.xs };
-    return waiting;
-  };
+  const statuses = useRef({ meetings: NO_STATUS, workshops: NO_STATUS });
+  useEffect(() => {
+    statuses.current[kind] = { status: address.status, xs: address.xs };
+  }, [kind, address.status, address.xs]);
   // The list's view goes along; the open item and its tab are set anew.
   const show = (
     to: string,
@@ -218,7 +215,7 @@ export function WorkshopsAdminPage({
     if (view === "meetings" && to === "/workshops") query.delete("kind");
     else query.set("kind", view);
     if (view !== kind)
-      for (const [name, value] of Object.entries(statusOfKind(view))) {
+      for (const [name, value] of Object.entries(statuses.current[view])) {
         if (value) query.set(name, value);
         else query.delete(name);
       }
@@ -230,17 +227,31 @@ export function WorkshopsAdminPage({
       own: ["meeting", ...Object.keys(NO_PART)],
     });
   };
-  const close = () => show("/workshops", { closes: true });
-  // An open item goes with its kind.
+  const switchKind = (next: LiveKind) =>
+    setAddress({
+      kind: next === "meetings" ? "" : next,
+      ...statuses.current[next],
+    });
+  // An open item goes with its kind: it closes first, which may ask and be
+  // refused, and leads back to the list it was opened from.
+  const nextKind = useRef<LiveKind | null>(null);
+  const close = () => {
+    nextKind.current = null;
+    show("/workshops", { closes: true });
+  };
   const setKind = (next: LiveKind) => {
     if (next === kind) return;
-    if (openId) show("/workshops", { view: next, closes: true });
-    else
-      setAddress({
-        kind: next === "meetings" ? "" : next,
-        ...statusOfKind(next),
-      });
+    if (!openId) return switchKind(next);
+    close();
+    nextKind.current = next;
   };
+  useEffect(() => {
+    const next = nextKind.current;
+    if (openId || !next) return;
+    nextKind.current = null;
+    if (next !== kind) switchKind(next);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openId]);
   const showWorkshop = (id: string, tab?: string) =>
     show(id === "create" ? "/workshops/new" : workshopEditPath(id), {
       view: "workshops",
@@ -259,7 +270,7 @@ export function WorkshopsAdminPage({
   // A sheet or slide-over shuts the page off, to a screen reader too: the
   // message, and its Undo, then go inside it.
   const covered = useSidePanelVariant() !== "desktop" && openId !== null;
-  const { ref, compact } = useCompactList();
+  const { ref, filterBarRef, compact } = useCompactList();
   const color = getNavigationIconColor(
     "Live",
     useExtensionPageSidebarPreferences(),
@@ -375,7 +386,10 @@ export function WorkshopsAdminPage({
           compact={compact}
           onChange={setKind}
         />
-        <div className="flex min-w-0 flex-1 items-center justify-end gap-2.5">
+        <div
+          ref={filterBarRef}
+          className="flex min-w-0 flex-1 items-center justify-end gap-2.5"
+        >
           {compact ? null : statusFilter}
           <LiveSearchBox
             value={searchBox.text}
@@ -436,6 +450,9 @@ export function WorkshopsAdminPage({
         noun={meeting ? "meeting" : "workshop"}
         storageKey="veolms-live-panel-width"
         onClose={close}
+        onStay={() => {
+          nextKind.current = null;
+        }}
         onReopen={(id) =>
           id.startsWith(MEETING_PREFIX)
             ? showMeeting(id.slice(MEETING_PREFIX.length))

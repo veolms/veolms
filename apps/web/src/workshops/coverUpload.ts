@@ -6,6 +6,9 @@ export interface CoverValue {
   coverUrl: string | null;
 }
 
+/** A file that cannot be the picture; its message is for the person. */
+export class CoverFileError extends Error {}
+
 const MAX_BYTES = 8 * 1024 * 1024;
 
 /**
@@ -14,8 +17,9 @@ const MAX_BYTES = 8 * 1024 * 1024;
  */
 export async function uploadCover(file: File): Promise<CoverValue> {
   if (!file.type.startsWith("image/"))
-    throw new Error("Choose an image file (JPG, PNG or WebP).");
-  if (file.size > MAX_BYTES) throw new Error("Keep the image under 8 MB.");
+    throw new CoverFileError("Choose an image file (JPG, PNG or WebP).");
+  if (file.size > MAX_BYTES)
+    throw new CoverFileError("Keep the image under 8 MB.");
   const presigned = await mediaService.presignMediaUpload({
     filename: file.name,
     contentType: file.type,

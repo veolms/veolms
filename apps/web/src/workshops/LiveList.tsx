@@ -77,7 +77,7 @@ function LiveRow({
   const state = liveStateOf(item, now);
   const over = state === "ended" || state === "cancelled";
   const ahead = sessionAhead(item, now);
-  const session = over ? item.session : ahead;
+  const session = over || state === "draft" ? item.session : ahead;
   const call = useOnCall();
   const onCall = Boolean(session) && session?.id === call?.sessionId;
   const [AudienceIcon, who] = audience(item);
@@ -92,7 +92,9 @@ function LiveRow({
   if (session) {
     const live = state === "live";
     day = live ? "Now" : dayName(session.startsAt, now);
-    time = `, ${live ? "since " : ""}${clock(session.startsAt)}`;
+    // A room can be opened before its time.
+    if (!live || Date.parse(session.startsAt) <= now)
+      time = `, ${live ? "since " : ""}${clock(session.startsAt)}`;
     if (!live && !compact && item.sessionCount > 1)
       time += `, ${item.sessionCount} days`;
   }

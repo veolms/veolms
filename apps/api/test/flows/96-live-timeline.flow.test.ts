@@ -40,8 +40,8 @@ async function timeline(query: string, client = admin) {
   assert.equal(response.status, 200, JSON.stringify(response.body));
   return response.body.data!;
 }
-const titles = (list: WorkshopTimelineResponse) =>
-  list.items.map((item) => item.title.replace(`${MARK} `, ""));
+const titles = (list: WorkshopTimelineResponse, mark = "") =>
+  list.items.map((item) => item.title.replace(`${MARK} ${mark}`, ""));
 
 async function meet(title: string, more: Record<string, unknown> = {}) {
   const made = await admin.post<Meeting>("/v1/meetings", {
@@ -83,25 +83,38 @@ async function moveSessions(id: string, hours: number) {
     .execute();
 }
 
-await test("meetings: on now first, then by time, over ones last; a cancelled one is nowhere", async () => {
-  const before = (await timeline("kind=meeting")).counts.meeting;
-  await meet("Later one", { startsAt: at(48) });
-  await meet("Sooner one", { startsAt: at(5) });
-  await meet("On now");
-  const over = await meet("Over by the clock", { startsAt: at(3) });
+/** What the first and the status test look at: one of each state. */
+async function someMeetings(mark: string) {
+  await meet(`${mark} Later one`, { startsAt: at(48) });
+  await meet(`${mark} Sooner one`, { startsAt: at(5) });
+  await meet(`${mark} On now`);
+  const over = await meet(`${mark} Over by the clock`, { startsAt: at(3) });
   await moveSessions(over.workshop.id, -30);
-  const off = await meet("Called off", { startsAt: at(6) });
-  await admin.post(`/v1/meetings/${off.workshop.id}/cancel`);
   // Its room was ended, though its planned end is hours away.
-  const ended = await meet("Ended early");
+  const ended = await meet(`${mark} Ended early`);
   await flow.database
     .updateTable("workshop_sessions")
     .set({ live_state: "ended" })
     .where("workshop_id", "=", ended.workshop.id)
     .execute();
+}
+async function cancelledWorkshop(title: string) {
+  const id = await draft(title, [30]);
+  await publish(id);
+  const off = await admin.post(`/v1/workshops/admin/${id}/cancel`, {
+    reason: "The host is unwell.",
+  });
+  assert.equal(off.status, 200, JSON.stringify(off.body));
+}
 
-  const list = await timeline(`kind=meeting&search=${MARK}`);
-  assert.deepEqual(titles(list), [
+await test("meetings: on now first, then by time, over ones last; a cancelled one is nowhere", async () => {
+  const before = (await timeline("kind=meeting")).counts.meeting;
+  await someMeetings("order");
+  const off = await meet("order Called off", { startsAt: at(6) });
+  await admin.post(`/v1/meetings/${off.workshop.id}/cancel`);
+
+  const list = await timeline(`kind=meeting&search=${MARK}%20order`);
+  assert.deepEqual(titles(list, "order "), [
     "On now",
     "Sooner one",
     "Later one",
@@ -122,33 +135,31 @@ await test("meetings: on now first, then by time, over ones last; a cancelled on
 
 await test("workshops: a draft stands at its day, one without a day comes after, over and cancelled ones last", async () => {
   const before = (await timeline("kind=workshop")).counts;
-  const twoDays = await draft("Two days", [-50, 20]);
+  const twoDays = await draft("days Two days", [-50, 20]);
   await publish(twoDays);
-  await draft("Draft with a day", [10]);
-  await draft("Draft without a day");
-  await draft("Draft whose day has passed", [-20]);
-  const past = await draft("Past", [2]);
+  await draft("days Draft with a day", [10]);
+  await draft("days Draft without a day");
+  await draft("days Draft whose day has passed", [-20]);
+  const past = await draft("days Past", [2]);
   await publish(past);
   await moveSessions(past, -40);
-  const cancelled = await draft("Cancelled", [30]);
-  await publish(cancelled);
-  const off = await admin.post(`/v1/workshops/admin/${cancelled}/cancel`, {
-    reason: "The host is unwell.",
-  });
-  assert.equal(off.status, 200, JSON.stringify(off.body));
+  await cancelledWorkshop("days Cancelled");
 
-  const list = await timeline(`kind=workshop&search=${MARK}`);
-  assert.deepEqual(titles(list).slice(0, 2), ["Draft with a day", "Two days"]);
-  assert.deepEqual(titles(list).slice(2, 4).sort(), [
+  const list = await timeline(`kind=workshop&search=${MARK}%20days`);
+  assert.deepEqual(titles(list, "days ").slice(0, 2), [
+    "Draft with a day",
+    "Two days",
+  ]);
+  assert.deepEqual(titles(list, "days ").slice(2, 4).sort(), [
     "Draft whose day has passed",
     "Draft without a day",
   ]);
-  assert.deepEqual(titles(list).slice(4), ["Cancelled", "Past"]);
+  assert.deepEqual(titles(list, "days ").slice(4), ["Cancelled", "Past"]);
   const two = list.items[1]!;
   assert.equal(two.sessionCount, 2);
   assert.ok(Date.parse(two.session!.startsAt) > Date.now(), "the day to come");
   assert.equal(
-    list.items.find((item) => item.title === `${MARK} Draft without a day`)
+    list.items.find((item) => item.title === `${MARK} days Draft without a day`)
       ?.session,
     null,
   );
@@ -165,14 +176,19 @@ await test("workshops: a draft stands at its day, one without a day comes after,
 });
 
 await test("the status picks one, several or all but some, and the counts stay whole", async () => {
-  await meet("Starts soon", { startsAt: at(0.2) });
-  const meetings = `kind=meeting&search=${MARK}`;
+  await someMeetings("state");
+  await meet("state Starts soon", { startsAt: at(0.2) });
+  const twoDays = await draft("state Two days", [-50, 20]);
+  await publish(twoDays);
+  for (const name of ["One", "Two", "Three"]) await draft(`state ${name}`);
+  await cancelledWorkshop("state Cancelled");
+  const meetings = `kind=meeting&search=${MARK}%20state`;
   const all = await timeline(meetings);
   const pick = async (query: string) => {
     const list = await timeline(query);
     assert.equal(list.total, list.items.length);
     assert.deepEqual(list.counts, all.counts);
-    return titles(list);
+    return titles(list, "state ");
   };
   assert.deepEqual(await pick(`${meetings}&status=soon`), ["Starts soon"]);
   assert.deepEqual(await pick(`${meetings}&status=ended,live`), [
@@ -184,7 +200,7 @@ await test("the status picks one, several or all but some, and the counts stay w
     await pick(`${meetings}&status=ended,live&statusMode=exclude`),
     ["Starts soon", "Sooner one", "Later one"],
   );
-  const workshops = `kind=workshop&search=${MARK}`;
+  const workshops = `kind=workshop&search=${MARK}%20state`;
   assert.deepEqual(await pick(`${workshops}&status=cancelled`), ["Cancelled"]);
   assert.deepEqual(await pick(`${workshops}&status=upcoming`), ["Two days"]);
   assert.equal((await pick(`${workshops}&status=draft`)).length, 3);
@@ -210,9 +226,10 @@ await test("the list tells how many guests a meeting has, never who they are", a
 await test("without the right to read workshops nobody gets the list or its guests", async () => {
   const path = "/v1/workshops/admin/timeline?kind=meeting";
   const guest = guests[1]!;
+  await meet("Private house", { startsAt: at(8) });
   const refused = await guest.client.get(path);
   assert.equal(refused.status, 403, JSON.stringify(refused.body));
-  assert.ok(!JSON.stringify(refused.body).includes("Full house"));
+  assert.ok(!JSON.stringify(refused.body).includes("Private house"));
   const stranger = await flow.visitor().get(path);
   assert.equal(stranger.status, 401);
 
@@ -386,12 +403,13 @@ await test("search finds the title, the host and the course, and takes % as type
     titles(await timeline("kind=workshop&search=streams%20in")),
     ["Practice day"],
   );
+  const mine = await meet("Hosted", { startsAt: at(13) });
   const all = await timeline("kind=meeting");
-  const { name } = all.items[0]!.host;
+  const { name } = mine.workshop.host;
   const hosted = await timeline(
     `kind=meeting&search=${encodeURIComponent(name)}`,
   );
-  assert.ok(hosted.items.some((item) => item.title.startsWith(MARK)));
+  assert.ok(hosted.items.some((item) => item.id === mine.workshop.id));
   const none = await timeline("kind=meeting&search=%25");
   assert.equal(none.total, 0);
   assert.deepEqual(none.counts, all.counts);
@@ -422,7 +440,7 @@ await test("a meeting gets its own picture and goes back to the default; only it
 
 await test("a long list comes in pages, none twice and none left out", async () => {
   const more = WORKSHOP_TIMELINE_PAGE_SIZE + 3;
-  const [host] = (await timeline("kind=workshop")).items;
+  const { host } = (await meet("Paged host")).workshop;
   await flow.database
     .insertInto("workshops")
     .values(
@@ -430,8 +448,8 @@ await test("a long list comes in pages, none twice and none left out", async () 
         id: crypto.randomUUID(),
         slug: `paged-${n}`,
         title: `Paged ${n}`,
-        host_user_id: host!.host.userId,
-        created_by: host!.host.userId,
+        host_user_id: host.userId,
+        created_by: host.userId,
         currency: "INR",
         resources: "[]",
       })),
@@ -447,6 +465,47 @@ await test("a long list comes in pages, none twice and none left out", async () 
   assert.equal(second.nextOffset, null);
   const ids = [...first.items, ...second.items].map((item) => item.id);
   assert.equal(new Set(ids).size, more);
+});
+
+await test("a room its host opened early is what the workshop stands at, and only our own room counts as opened", async () => {
+  const id = await draft("early Opened", [2, 5]);
+  await publish(id);
+  const days = await flow.database
+    .selectFrom("workshop_sessions")
+    .select("id")
+    .where("workshop_id", "=", id)
+    .orderBy("starts_at")
+    .execute();
+  // The later day's host has opened the room; the first is still to come.
+  await flow.database
+    .updateTable("workshop_sessions")
+    .set({ live_state: "live" })
+    .where("id", "=", days[1]!.id)
+    .execute();
+  const query = `kind=workshop&search=${MARK}%20early`;
+  const opened = await timeline(query);
+  assert.equal(opened.items[0]!.session?.id, days[1]!.id);
+  assert.equal(opened.items[0]!.session?.state, "live");
+  assert.equal((await timeline(`${query}&status=live`)).total, 1);
+
+  // Moved to a link elsewhere, what the room was no longer counts.
+  await flow.database
+    .updateTable("workshop_sessions")
+    .set({ delivery: "external" })
+    .where("id", "=", days[1]!.id)
+    .execute();
+  const moved = await timeline(query);
+  assert.equal(moved.items[0]!.session?.id, days[0]!.id);
+  assert.equal((await timeline(`${query}&status=live`)).total, 0);
+  assert.equal((await timeline(`${query}&status=upcoming`)).total, 1);
+
+  // A single day of that kind: not running before its time either.
+  await flow.database
+    .deleteFrom("workshop_sessions")
+    .where("id", "=", days[0]!.id)
+    .execute();
+  assert.equal((await timeline(`${query}&status=live`)).total, 0);
+  assert.equal((await timeline(`${query}&status=upcoming`)).total, 1);
 });
 
 await flow.close();
