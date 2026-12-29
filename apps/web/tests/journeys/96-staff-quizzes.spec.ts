@@ -598,6 +598,10 @@ test("someone who may not make a course is not sent to make one from a new quiz"
   expect(given.ok(), await given.text()).toBe(true);
 
   await academy.signInAs(writer);
+  // An academy with no course yet: other tests leave theirs behind.
+  await page.route(/\/v1\/courses\/mine(\?|$)/u, (route) =>
+    route.fulfill({ json: { success: true, data: { courses: [] } } }),
+  );
   await page.goto("/");
   await page
     .getByRole("button", { name: /Open profile menu/u })
