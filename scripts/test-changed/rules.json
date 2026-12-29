@@ -45,8 +45,7 @@
         "apps/web/tests/journeys/43-wake-lock-and-swipe-adjustments.spec.ts",
         "apps/web/tests/journeys/44-fullscreen-swipe.spec.ts",
         "apps/web/tests/journeys/69-editor-video-cannot-open.spec.ts",
-        "apps/web/tests/journeys/72-release-while-lesson-plays.spec.ts",
-        "apps/web/tests/journeys/75-course-lock-screen-picture.spec.ts"
+        "apps/web/tests/journeys/72-release-while-lesson-plays.spec.ts"
       ]
     },
     {
@@ -125,9 +124,7 @@
       "flows": [],
       "journeys": [
         "apps/web/tests/journeys/08-support-queue.spec.ts",
-        "apps/web/tests/journeys/74-typed-work-is-kept.spec.ts",
-        "apps/web/tests/journeys/84-support-from-the-list.spec.ts",
-        "apps/web/tests/journeys/87-support-remembers.spec.ts"
+        "apps/web/tests/journeys/74-typed-work-is-kept.spec.ts"
       ]
     },
     {
@@ -173,8 +170,7 @@
         "apps/web/tests/journeys/70-quiz-try-again.spec.ts",
         "apps/web/tests/journeys/71-quiz-try-again-edges.spec.ts",
         "apps/web/tests/journeys/75-answers-stay-with-their-learner.spec.ts",
-        "apps/web/tests/journeys/84-late-answers.spec.ts",
-        "apps/web/tests/journeys/96-staff-quizzes.spec.ts"
+        "apps/web/tests/journeys/84-late-answers.spec.ts"
       ]
     },
     {
@@ -329,8 +325,7 @@
         "apps/web/tests/journeys/36-course-edit-preview-pictures.spec.ts",
         "apps/web/tests/journeys/37-certificate-pass-mark-dial.spec.ts",
         "apps/web/tests/journeys/41-editor-back.spec.ts",
-        "apps/web/tests/journeys/42-course-edit-parts.spec.ts",
-        "apps/web/tests/journeys/75-course-lock-screen-picture.spec.ts"
+        "apps/web/tests/journeys/42-course-edit-parts.spec.ts"
       ]
     },
     {
@@ -359,8 +354,7 @@
       "flows": [],
       "journeys": [
         "apps/web/tests/journeys/06-active-sessions.spec.ts",
-        "apps/web/tests/journeys/43-settings-json.spec.ts",
-        "apps/web/tests/journeys/96-settings-slight-swipe.spec.ts"
+        "apps/web/tests/journeys/43-settings-json.spec.ts"
       ]
     },
     {
@@ -488,34 +482,6 @@
       "journeys": ["apps/web/tests/journeys/85-home-page-editor.spec.ts"]
     },
     {
-      "name": "webhooks",
-      "paths": [
-        "apps/web/src/platform/webhooks/**",
-        "apps/web/src/services/webhooks/**"
-      ],
-      "flows": [],
-      "journeys": ["apps/web/tests/journeys/97-webhooks.spec.ts"]
-    },
-    {
-      "name": "course page banner",
-      "paths": [
-        "apps/web/src/courses/overview/CourseOverviewHero.tsx",
-        "apps/web/src/courses/overview/CourseHeroArtwork.tsx",
-        "apps/web/src/courses/overview/CourseOverviewSkeleton.tsx",
-        "apps/web/src/courses/overview/overviewStyles.ts"
-      ],
-      "flows": [],
-      "journeys": ["apps/web/tests/journeys/77-course-page-banner.spec.ts"]
-    },
-    {
-      "name": "lock screen player",
-      "paths": ["apps/web/src/native-bridge/nowPlaying.ts"],
-      "flows": [],
-      "journeys": [
-        "apps/web/tests/journeys/75-course-lock-screen-picture.spec.ts"
-      ]
-    },
-    {
       "name": "reload after a release",
       "paths": [
         "apps/web/src/lib/chunk-reload.ts",
@@ -542,7 +508,6 @@
       "flows": [],
       "journeys": [
         "apps/web/tests/journeys/86-menu-returns-as-left.spec.ts",
-        "apps/web/tests/journeys/87-support-remembers.spec.ts",
         "apps/web/tests/journeys/88-coupons-remember.spec.ts",
         "apps/web/tests/journeys/89-one-back-after-filters.spec.ts",
         "apps/web/tests/journeys/91-tasks-remember.spec.ts",
@@ -582,12 +547,6 @@
         "apps/web/tests/journeys/84-lists-and-their-panels.spec.ts",
         "apps/web/tests/journeys/90-one-back-after-a-panel.spec.ts"
       ]
-    },
-    {
-      "name": "swipe between tabs",
-      "paths": ["apps/web/src/navigation/SwipeableTabPanel*"],
-      "flows": [],
-      "journeys": ["apps/web/tests/journeys/96-settings-slight-swipe.spec.ts"]
     }
   ]
 }
