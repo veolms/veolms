@@ -11,6 +11,7 @@ import type {
 import {
   recordStartedAccess,
   startedAccess,
+  upgradedAccess,
 } from "../outgoing-webhooks/index.ts";
 export type { Executor };
 
@@ -175,7 +176,7 @@ export async function insertAccessGrant(
          or access_grants.valid_until > now())
   )`;
 
-  return await database
+  const { upgraded, ...grant } = await database
     .insertInto("access_grants")
     .values(values)
     .onConflict((oc) =>
@@ -231,7 +232,10 @@ export async function insertAccessGrant(
       }),
     )
     .returningAll()
+    .returning(upgradedAccess.as("upgraded"))
     .executeTakeFirstOrThrow();
+  await recordStartedAccess(database, [{ started_access: upgraded }]);
+  return grant;
 }
 
 export async function updateAccessGrantStatus(

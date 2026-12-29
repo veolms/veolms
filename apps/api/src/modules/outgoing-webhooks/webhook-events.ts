@@ -18,7 +18,7 @@ export type WebhookFacts = {
   };
   "enrollment.created": {
     enrollmentId: string;
-    kind: "new" | "reactivated";
+    kind: "new" | "reactivated" | "upgraded";
     source: string;
     startsAt: string;
     endsAt: string | null;
