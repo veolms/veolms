@@ -341,13 +341,18 @@ export function attachSheetDrag(
       if (!dx && !dy) return false;
       const along = axis === "y" ? dy : dx;
       const across = axis === "y" ? dx : dy;
+      // At any stop a list with more to show scrolls under the finger; the
+      // sheet goes up from its handle, or once the list is at its end.
       const scrolls =
         !onHandle &&
-        (along < 0
-          ? scrollers.length > 0 && motion.y <= Math.min(...stops())
-          : scrollers.some(
-              (node) => (axis === "y" ? node.scrollTop : node.scrollLeft) > 0,
-            ));
+        scrollers.some((node) => {
+          const at = axis === "y" ? node.scrollTop : node.scrollLeft;
+          if (along > 0) return at > 0;
+          if (motion.y <= Math.min(...stops())) return true;
+          return axis === "y"
+            ? node.scrollHeight - node.clientHeight - at >= 1
+            : node.scrollWidth - node.clientWidth - at >= 1;
+        });
       // A long press selects text after the touch has started.
       const ours =
         cancelable &&
