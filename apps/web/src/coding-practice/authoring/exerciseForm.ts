@@ -34,7 +34,7 @@ export function formFrom(exercise: CodingExercise): ExerciseForm {
     statement: editable.statement,
     starterFiles: editable.starterFiles,
     solutionFiles: editable.solutionFiles,
-    slowSolutionFiles: editable.slowSolutionFiles,
+    slowSolutionFiles: editable.slowSolutionFiles ?? [],
     entry: editable.entry,
     tests: editable.tests,
     hints: editable.hints,

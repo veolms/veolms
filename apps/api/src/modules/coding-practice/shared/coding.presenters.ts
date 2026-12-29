@@ -83,13 +83,13 @@ export function readFiles(value: unknown): CodingFile[] {
 }
 
 export function presentVersion(row: VersionRow): CodingExerciseVersion {
-  const content = readContent(row);
+  const { slowSolutionFiles, ...content } = readContent(row);
   return {
     id: row.id,
     versionNumber: row.version_number,
     ...content,
     tests: withoutAnswers(content.tests),
-    slowSolutionFiles: content.slowSolutionFiles ?? [],
+    ...(slowSolutionFiles?.length ? { slowSolutionFiles } : {}),
     suiteHash: row.suite_hash,
     validatedAt: iso(row.validated_at),
     publishedAt: iso(row.published_at),

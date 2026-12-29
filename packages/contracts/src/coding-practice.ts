@@ -308,9 +308,10 @@ export const codingExerciseVersionSchema = z.strictObject({
   editorial: z.string(),
   /**
    * A right but slow answer. A lab with generated cases needs one: it must
-   * run out of time on at least one of them.
+   * run out of time on at least one of them. Only there when it has files: an
+   * editor opened before this key existed refuses an answer that names it.
    */
-  slowSolutionFiles: codingFilesSchema.default([]),
+  slowSolutionFiles: codingFilesSchema.optional(),
   suiteHash: z.string(),
   validatedAt: z.string().nullable(),
   publishedAt: z.string().nullable(),
