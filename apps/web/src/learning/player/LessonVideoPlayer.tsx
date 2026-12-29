@@ -298,6 +298,12 @@ export interface LessonVideoPlayerProps {
   onMinimizeGestureChange?: (state: LessonPlayerMinimizeGestureState) => void;
   minimizeMotionTarget?: () => HTMLElement | null;
   onMiniPlayerRestoreReady?: () => void;
+  /**
+   * Taken over from the mini player it goes on where that was, also for a
+   * learner whose lessons always start from the beginning. For a page that
+   * closes the mini player before this one plays.
+   */
+  keepsMiniPlayerPlace?: boolean;
   onMiniClose?: () => void;
   onMiniRestore?: () => void;
   /**
@@ -589,6 +595,7 @@ export function LessonVideoPlayer({
   onMinimizeGestureChange,
   minimizeMotionTarget,
   onMiniPlayerRestoreReady,
+  keepsMiniPlayerPlace = false,
   onMiniClose,
   onMiniRestore,
   fadeOutAudio = false,
@@ -805,11 +812,12 @@ export function LessonVideoPlayer({
     const lessonSource = createLearningLessonVideoSource({
       media: playbackMedia,
       mediaKey,
-      startTime: !resumeFromLastPosition
-        ? 0
-        : handedOver
+      startTime:
+        handedOver && (resumeFromLastPosition || keepsMiniPlayerPlace)
           ? readResumePosition(mediaKey)
-          : readStartPosition(mediaKey),
+          : resumeFromLastPosition
+            ? readStartPosition(mediaKey)
+            : 0,
       protectedPlayback: playbackBootstrap
         ? playbackBootstrap.source === "paid-bootstrap-api"
         : protectedPlayback,
@@ -832,6 +840,7 @@ export function LessonVideoPlayer({
   }, [
     mediaKey,
     openedFromMiniPlayer,
+    keepsMiniPlayerPlace,
     playbackBootstrap,
     playbackMedia,
     playerStops,

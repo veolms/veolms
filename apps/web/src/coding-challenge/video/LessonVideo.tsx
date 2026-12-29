@@ -343,6 +343,7 @@ function LessonVideoFrame({
                 setAsked({ lessonId, visit, play: false });
               })
             }
+            keepsMiniPlayerPlace
             theaterMode={false}
             onTheaterToggle={noop}
           />
