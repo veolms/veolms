@@ -178,6 +178,22 @@ export async function listStartedPhaseKeys(
   return rows.map((row) => row.phase_key);
 }
 
+/** The patterns of this course's challenge that some learner picked right. */
+export async function listPickedPatternKeys(
+  db: DatabaseExecutor,
+  courseId: string,
+): Promise<string[]> {
+  const rows = await db
+    .selectFrom("coding_challenge_picks as p")
+    .innerJoin("coding_challenges as c", "c.id", "p.challenge_id")
+    .select("p.right_key")
+    .distinct()
+    .where("c.course_id", "=", courseId)
+    .where("p.correct", "=", true)
+    .execute();
+  return rows.map((row) => row.right_key);
+}
+
 /* --------------------------------------------------------------------- labs */
 
 /**

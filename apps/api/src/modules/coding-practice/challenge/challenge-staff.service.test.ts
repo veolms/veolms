@@ -11,11 +11,19 @@ import {
   type QueryResult,
 } from "kysely";
 import { createChallengeStaffService } from "./challenge-staff.service.ts";
-import { sampleDefinition, sampleFacts } from "./challenge.sample.ts";
+import {
+  sampleDefinition,
+  sampleFacts,
+  samplePrerequisite,
+} from "./challenge.sample.ts";
 
 const def = sampleDefinition();
 const facts = sampleFacts(def);
 const COURSE = facts.courseId;
+/** The same challenge with a course before Day 1. */
+const withBefore = sampleDefinition({ prerequisite: samplePrerequisite() });
+const BEFORE = withBefore.prerequisite!.courseId;
+const before = sampleFacts(withBefore).prerequisite!;
 const staff = { id: "staff", roles: [] };
 const learner = { id: "learner", roles: ["student"] };
 
@@ -46,6 +54,16 @@ function setup() {
     })),
     taken: [] as string[],
     startedPhases: [] as string[],
+    pickedPatterns: [] as string[],
+    before: { creator_id: staff.id, status: "published" },
+    beforeLabs: [...before.labs].map(([id, lab]) => ({
+      assignment_id: id,
+      lesson_id: lab.lessonId,
+      pinned_version_id: "version",
+      title: lab.title,
+      kind: "function",
+      tests: { format: "cases", cases: [{ id: "a" }] },
+    })),
     clash: undefined as
       { on: string; constraint: string; detail?: string } | undefined,
   };
@@ -88,9 +106,12 @@ function setup() {
     }
     if (sql.includes('from "coding_challenge_enrolments"'))
       return state.startedPhases.map((phase_key) => ({ phase_key }));
+    if (sql.includes('from "coding_challenge_picks"'))
+      return state.pickedPatterns.map((right_key) => ({ right_key }));
     if (sql.includes('from "coding_challenge_items" as "i"'))
       return state.taken.map((assignment_id) => ({ assignment_id }));
-    if (sql.includes('from "coding_assignments" as "a"')) return state.labs;
+    if (sql.includes('from "coding_assignments" as "a"'))
+      return parameters.includes(BEFORE) ? state.beforeLabs : state.labs;
     return []; // permission lookups: this actor holds none
   }
 
@@ -122,13 +143,19 @@ function setup() {
       findCourseById: async (id: string) =>
         id === COURSE
           ? ({ id, creator_id: staff.id, deleted_at: null } as never)
-          : undefined,
-      getCourseContent: async () =>
+          : id === BEFORE
+            ? ({ id, deleted_at: null, ...state.before } as never)
+            : undefined,
+      getCourseContent: async (course: { id: string }) =>
         ({
-          lessons: [...facts.lessons].map(([id, lesson]) => ({
-            id,
-            ...lesson,
-          })),
+          lessons:
+            course.id === BEFORE
+              ? [...before.lessons].map(([id, { title, published }]) => ({
+                  id,
+                  title,
+                  is_published: published,
+                }))
+              : [...facts.lessons].map(([id, lesson]) => ({ id, ...lesson })),
         }) as never,
     },
   });
@@ -257,8 +284,9 @@ void test("a re-import writes the challenge and its items, never a learner table
       /^(insert into|update|delete from) "coding_challenge(s|_items)" /,
     );
   for (const { sql } of queries)
-    // The one learner fact an import reads: which phases have been started.
-    if (!sql.startsWith('select distinct "e"."phase_key"'))
+    // The two learner facts an import reads: which phases have been started,
+    // and which patterns have been picked right.
+    if (!/^select distinct "(e"."phase_key|p"."right_key)"/.test(sql))
       assert.doesNotMatch(
         sql,
         /coding_challenge_(enrolments|completions|mock_starts|solves|picks)/,
@@ -367,6 +395,66 @@ void test("a phase learners have started cannot be renamed or removed", async ()
   assert.match(result.report.errors[0]!.message, /"first"/);
   assert.deepEqual(writes(), []);
   assert.equal((await service.importChallenge(staff, COURSE, def)).saved, true);
+});
+
+void test("a pattern learners have picked right cannot be renamed or removed", async () => {
+  const { service, state, writes } = setup();
+  state.pickedPatterns = ["tally"];
+  const renamed = JSON.parse(
+    JSON.stringify(def).replaceAll('"tally"', '"score"'),
+  ) as typeof def;
+  const result = await service.importChallenge(staff, COURSE, renamed);
+  assert.equal(result.saved, false);
+  assert.deepEqual(
+    result.report.errors.map((e) => e.path),
+    ["/patterns"],
+  );
+  assert.match(result.report.errors[0]!.message, /"tally"/);
+  assert.deepEqual(writes(), []);
+
+  const retitled = structuredClone(def);
+  retitled.patterns[0]!.name = "Score board";
+  assert.equal(
+    (await service.importChallenge(staff, COURSE, retitled)).saved,
+    true,
+  );
+});
+
+void test("a new file for a published challenge is checked as strictly as publishing", async () => {
+  const { service, state, challenges } = setup();
+  state.before.status = "draft";
+  const asDraft = await service.importChallenge(staff, COURSE, withBefore);
+  assert.equal(asDraft.saved, true, JSON.stringify(asDraft.report.errors));
+
+  state.before.status = "published";
+  assert.equal((await service.publishChallenge(staff, COURSE)).saved, true);
+  state.before.status = "draft";
+  const live = challenges[0]!.definition;
+  const refused = await service.importChallenge(staff, COURSE, {
+    ...withBefore,
+    title: "Another title",
+  });
+  assert.equal(refused.saved, false);
+  assert.match(refused.report.errors[0]!.message, /not published/);
+  assert.equal(challenges[0]!.definition, live);
+});
+
+void test("a first course the person does not manage reads as one that does not exist", async () => {
+  const { service, state } = setup();
+  assert.equal(
+    (await service.importChallenge(staff, COURSE, withBefore)).saved,
+    true,
+  );
+  state.before.creator_id = "somebody else";
+  const theirs = await service.importChallenge(staff, COURSE, withBefore);
+  const publishing = await service.publishChallenge(staff, COURSE);
+  const gone = structuredClone(withBefore);
+  gone.prerequisite!.courseId = "30000000-0000-4000-8000-000000000009";
+  const missing = await service.importChallenge(staff, COURSE, gone);
+  assert.equal(missing.saved, false);
+  assert.match(missing.report.errors[0]!.message, /does not exist/);
+  assert.deepEqual(theirs, missing);
+  assert.deepEqual(publishing, missing);
 });
 
 void test("the pattern warning reads test names and the files learners see, not the answer", async () => {

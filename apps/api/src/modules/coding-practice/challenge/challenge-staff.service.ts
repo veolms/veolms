@@ -11,6 +11,7 @@ import type { Database } from "@veolms/database";
 import type { Kysely } from "kysely";
 import { AppError } from "../../../lib/errors.ts";
 import type { CourseService } from "../../courses/course/course.service.ts";
+import { mayManageCourse } from "../../courses/shared/courses.utils.ts";
 import { readContent } from "../shared/coding.presenters.ts";
 import {
   expectedTests,
@@ -171,10 +172,23 @@ export function createChallengeStaffService({
   }
 
   async function prerequisiteFacts(
+    actor: CodingActor,
     courseId: string,
   ): Promise<CourseFacts["prerequisite"]> {
     const course = await courseService.findCourseById(courseId);
-    if (!course || course.deleted_at) return null;
+    // Somebody else's course is not told of: the report names its lessons.
+    if (
+      !course ||
+      course.deleted_at ||
+      !(await mayManageCourse(
+        database,
+        course,
+        actor.id,
+        actor.roles,
+        "coding.manage",
+      ))
+    )
+      return null;
     const { lessons } = await courseService.getCourseContent(course);
     const labs = await repo.listCourseLabs(database, course.id);
     return {
@@ -205,6 +219,7 @@ export function createChallengeStaffService({
   }
 
   async function courseFacts(
+    actor: CodingActor,
     course: Course,
     def: ChallengeDefinition,
   ): Promise<CourseFacts> {
@@ -212,7 +227,7 @@ export function createChallengeStaffService({
     const [content, labs, prerequisite] = await Promise.all([
       courseService.getCourseContent(course),
       repo.listCourseLabs(database, course.id),
-      prerequisiteId ? prerequisiteFacts(prerequisiteId) : null,
+      prerequisiteId ? prerequisiteFacts(actor, prerequisiteId) : null,
     ]);
     return {
       courseId: course.id,
@@ -258,14 +273,15 @@ export function createChallengeStaffService({
   }
 
   async function check(
+    actor: CodingActor,
     course: Course,
     def: ChallengeDefinition,
-    options?: { publishing: boolean },
+    options: { publishing: boolean },
   ): Promise<ChallengeImportReport> {
     const labs = namedLabs(def);
     const heldBack = heldBackLabs(def);
-    const [facts, sameSlug, taken, started, twice] = await Promise.all([
-      courseFacts(course, def),
+    const [facts, sameSlug, taken, started, picked, twice] = await Promise.all([
+      courseFacts(actor, course, def),
       repo.findChallengeBySlug(database, def.slug),
       repo.listTakenAssignments(
         database,
@@ -273,6 +289,7 @@ export function createChallengeStaffService({
         labs.map((lab) => lab.assignmentId),
       ),
       repo.listStartedPhaseKeys(database, course.id),
+      repo.listPickedPatternKeys(database, course.id),
       repo.listLabsPlacedTwice(
         database,
         heldBack.map((lab) => lab.assignmentId),
@@ -284,6 +301,13 @@ export function createChallengeStaffService({
         report.errors.push({
           path: "/phases",
           message: `Learners have already started the phase "${key}", so it cannot be removed or renamed. Keep a phase with the key "${key}"; its title may change.`,
+        });
+    // Without its pattern a learner's find counts for nothing.
+    for (const key of picked)
+      if (!def.patterns.some((pattern) => pattern.key === key))
+        report.errors.push({
+          path: "/patterns",
+          message: `Learners have already picked the pattern "${key}" right, so it cannot be removed or renamed. Keep a pattern with the key "${key}"; its name may change.`,
         });
     if (sameSlug && sameSlug.course_id !== course.id)
       report.errors.push(slugTaken);
@@ -327,7 +351,11 @@ export function createChallengeStaffService({
     const course = await requireCourse(actor, courseId);
     const { definition, report: unreadable } = parseDefinition(body);
     if (!definition) return { saved: false, report: unreadable };
-    const report = await check(course, definition);
+    // A new file for a published challenge goes live at once.
+    const stored = await repo.findChallengeByCourse(database, course.id);
+    const report = await check(actor, course, definition, {
+      publishing: stored?.status === "published",
+    });
     if (report.errors.length > 0) return { saved: false, report };
     const rows = itemRows(definition);
     try {
@@ -360,7 +388,9 @@ export function createChallengeStaffService({
       challenge.definition,
     );
     if (!definition) return { saved: false, report: unreadable };
-    const report = await check(course, definition, { publishing: true });
+    const report = await check(actor, course, definition, {
+      publishing: true,
+    });
     if (report.errors.length > 0) return { saved: false, report };
     await repo.setStatus(database, challenge.id, "published", new Date());
     return { saved: true, report };
