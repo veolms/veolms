@@ -59,7 +59,8 @@ pnpm dev:web       # Start the frontend
 pnpm dev:api       # Start the API
 pnpm lint          # Check code quality
 pnpm typecheck     # Check TypeScript types
-pnpm test:all      # Run API, flow, and browser tests
+pnpm test:changed  # Run only the tests your change can break
+pnpm test:all      # Run API, flow, and browser tests (hours; GitHub does it every night)
 ```
 
 ## Checks
@@ -71,7 +72,7 @@ pnpm typecheck
 pnpm test:api
 ```
 
-Before pushing to `dev`, run `pnpm test:all`. Flow tests require Docker PostgreSQL; browser tests also require Google Chrome. They rebuild separate test databases. See the [flow tests](../apps/api/test/flows/README.md) and [browser tests](../apps/web/tests/journeys/README.md) for details. See [CONTRIBUTING.md](../CONTRIBUTING.md) for contribution and test rules.
+Before opening a pull request, run `pnpm test:changed`. GitHub runs the same tests on the pull request ("Tests"), and all of them every night. Flow tests require Docker PostgreSQL; browser tests also require Google Chrome. They rebuild separate test databases. See the [flow tests](../apps/api/test/flows/README.md) and [browser tests](../apps/web/tests/journeys/README.md) for details. See [CONTRIBUTING.md](../CONTRIBUTING.md) for contribution and test rules.
 
 ### Native PostgreSQL 18
 

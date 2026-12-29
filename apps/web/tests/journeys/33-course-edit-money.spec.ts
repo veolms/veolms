@@ -2,7 +2,7 @@
  * Money on the Edit Course page. On a published course a new price waits
  * for "Save price": leaving the part, Preview and Unpublish never send it.
  */
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import {
   expect,
@@ -101,20 +101,21 @@ test("a new price on a published course waits for Save price", async ({
 });
 
 /**
- * Runs `change` in the few milliseconds between a redraw of the page and the
+ * Runs `change` on `control` in the few milliseconds between a redraw of the page and the
  * work React does after it, where a slow computer can take the next key or
  * click. The redraw is the list of categories arriving, held until then.
  */
 async function changeRightAfterRedraw(
   page: Page,
   path: string,
-  change: () => void,
+  control: Locator,
+  change: (control: HTMLInputElement) => void,
 ) {
   await page.addInitScript(`window.changeNow = ${change.toString()};`);
   await page.addInitScript(() => {
     const view = window as unknown as {
-      changeNow(): void;
-      armed?: boolean;
+      changeNow(control: HTMLInputElement): void;
+      control?: HTMLInputElement;
       __REACT_DEVTOOLS_GLOBAL_HOOK__: object;
     };
     // React calls this at each redraw, before the work that follows it.
@@ -127,10 +128,11 @@ async function changeRightAfterRedraw(
       onCommitFiberUnmount() {},
       onPostCommitFiberRoot() {},
       onCommitFiberRoot() {
-        if (!view.armed) return;
-        view.armed = false;
+        const { control } = view;
+        if (!control) return;
+        view.control = undefined;
         const next = new MessageChannel();
-        next.port1.onmessage = () => view.changeNow();
+        next.port1.onmessage = () => view.changeNow(control);
         next.port2.postMessage(null);
         // Long enough that React lets the browser go first.
         const until = performance.now() + 30;
@@ -147,8 +149,9 @@ async function changeRightAfterRedraw(
   await page.goto(path);
   await expect(saveState(page, "All saved")).toBeVisible({ timeout: 60_000 });
   await page.waitForTimeout(1_500);
-  await page.evaluate(() => {
-    (window as unknown as { armed: boolean }).armed = true;
+  // From here on, the next redraw runs the change.
+  await control.evaluate((element) => {
+    (window as unknown as { control: Element }).control = element;
   });
   answer();
 }
@@ -169,17 +172,17 @@ test("a price typed right as the page redraws still waits for Save price", async
     if (request.method() !== "GET" && request.url().endsWith("/pricing"))
       sent.push(request.method());
   });
+  const selling = page.getByRole("textbox", { name: "Selling price" });
   await changeRightAfterRedraw(
     page,
     `/courses/${course.id}/edit/pricing`,
-    () => {
-      const box = document.querySelector<HTMLInputElement>("#selling-price")!;
+    selling,
+    (box) => {
       box.focus();
       box.select();
       document.execCommand("insertText", false, "3999");
     },
   );
-  const selling = page.getByRole("textbox", { name: "Selling price" });
   await expect(selling).toHaveValue("3999");
   // Leaving the box sends nothing either.
   await selling.blur();
@@ -211,11 +214,8 @@ test("an access length chosen right as the page redraws still waits for Save acc
   await changeRightAfterRedraw(
     page,
     `/courses/${course.id}/edit/access-rules`,
-    () =>
-      // Lifetime access, then Fixed time.
-      document
-        .querySelectorAll<HTMLInputElement>("[name=course-access-length]")[1]!
-        .click(),
+    page.getByRole("radio", { name: /Fixed time/u }),
+    (choice) => choice.click(),
   );
   const length = page.getByRole("spinbutton", { name: "How long" });
   await expect(length).toBeVisible();
