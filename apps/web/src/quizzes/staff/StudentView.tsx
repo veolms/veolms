@@ -58,7 +58,8 @@ export function StudentView({
         event.target.closest("[role=menu], [role=dialog] input")
       )
         return;
-      if (document.querySelector("[role=menu], [role=alertdialog]")) return;
+      // Not any menu: the app keeps its closed profile menu on the page.
+      if (document.querySelector("[role=alertdialog]")) return;
       event.preventDefault();
       event.stopPropagation();
       onBack();

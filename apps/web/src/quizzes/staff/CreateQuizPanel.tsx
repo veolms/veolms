@@ -6,6 +6,7 @@ import { useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 
 import { SidePanelHeader, useSidePanel } from "../../components/SidePanel";
+import { DropdownMenuItem } from "../../components/ui/dropdown-menu";
 import { useCourseEditor, useMyCourses } from "../../services/courses";
 import {
   quizKeys,
@@ -40,6 +41,34 @@ export const EMPTY_DRAFT: NewQuizDraft = {
 
 type Missing = "course" | "lesson" | "title";
 
+/** In a menu with no choice in it: why, and what to do about it. */
+function MenuNote({
+  children,
+  action,
+  onAction,
+}: {
+  children: ReactNode;
+  action?: string;
+  onAction?: () => void;
+}) {
+  return (
+    <>
+      <p role="status" className="m-0 px-2.5 py-2 text-sm text-(--muted)">
+        {children}
+      </p>
+      {action ? (
+        <DropdownMenuItem
+          closeOnClick={false}
+          className="min-h-10 font-semibold"
+          onClick={onAction}
+        >
+          {action}
+        </DropdownMenuItem>
+      ) : null}
+    </>
+  );
+}
+
 /**
  * Course, lesson and title. The quiz itself is made in the lesson's own
  * editor, which this opens with the title filled in.
@@ -49,11 +78,14 @@ export function CreateQuizPanel({
   onDraft,
   onCancel,
   onCreate,
+  onCreateCourse,
 }: {
   draft: NewQuizDraft;
   onDraft: (draft: NewQuizDraft) => void;
   onCancel: () => void;
   onCreate: (draft: NewQuizDraft) => void;
+  /** Left out for someone who may not make a course. */
+  onCreateCourse?: () => void;
 }) {
   const { close } = useSidePanel();
   const courses = useMyCourses();
@@ -91,8 +123,11 @@ export function CreateQuizPanel({
   const earlier = started.find((query) =>
     query.data?.versions.every((version) => !version.publishedAt),
   )?.data;
+  // Lessons that are already there stay in use when asking again fails.
   const failed = Boolean(
-    draft.courseId && (editor.isError || assignments.isError),
+    draft.courseId &&
+    free.length === 0 &&
+    (editor.isError || assignments.isError),
   );
 
   const submit = (event: FormEvent) => {
@@ -149,7 +184,28 @@ export function CreateQuizPanel({
             <TaskMenu
               heading="Course"
               value={draft.courseId || null}
-              searchable={false}
+              searchable
+              searchLabel="Find a course"
+              notFound="No course with that name."
+              empty={
+                courses.isPending ? (
+                  <MenuNote>Loading courses…</MenuNote>
+                ) : courses.isError ? (
+                  <MenuNote
+                    action="Try again"
+                    onAction={() => void courses.refetch()}
+                  >
+                    The courses could not be loaded.
+                  </MenuNote>
+                ) : (
+                  <MenuNote
+                    action={onCreateCourse && "Create a course"}
+                    onAction={onCreateCourse}
+                  >
+                    You have no course yet.
+                  </MenuNote>
+                )
+              }
               options={(courses.data?.courses ?? []).map((item) => ({
                 value: item.id,
                 label: item.title,
@@ -187,6 +243,23 @@ export function CreateQuizPanel({
             "Choose a lesson first",
             <TaskMenu
               heading="Lessons that have no quiz yet"
+              empty={
+                failed ? (
+                  <MenuNote
+                    action="Try again"
+                    onAction={() => {
+                      if (editor.isError) void editor.refetch();
+                      if (assignments.isError) void assignments.refetch();
+                    }}
+                  >
+                    The lessons could not be loaded.
+                  </MenuNote>
+                ) : (
+                  <MenuNote>
+                    {loaded ? "Every lesson has a quiz." : "Loading lessons…"}
+                  </MenuNote>
+                )
+              }
               value={draft.lessonId || null}
               options={free.map((item) => ({
                 value: item.id,
@@ -206,7 +279,7 @@ export function CreateQuizPanel({
                 <button
                   id="new-quiz-lesson"
                   type="button"
-                  disabled={!loaded || free.length === 0}
+                  disabled={!failed && (!loaded || free.length === 0)}
                   className={picker}
                 >
                   <ListBullets size={17} aria-hidden="true" />
