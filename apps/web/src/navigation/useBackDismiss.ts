@@ -387,10 +387,6 @@ const stepBack = (then: () => void) => {
  */
 export function closeItemStep(showList: () => void): void {
   if (afterClosing) return;
-  if (!getItemStep(window.history.state)) {
-    showList();
-    return;
-  }
   const waiting: ((waited: boolean) => void)[] = [];
   afterClosing = waiting;
   const finish = () => {

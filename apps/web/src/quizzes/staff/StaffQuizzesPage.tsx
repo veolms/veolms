@@ -19,6 +19,7 @@ import { UndoNotice } from "../../components/UndoNotice";
 import { useSidePanelVariant } from "../../components/useSidePanelVariant";
 import { useCompactList } from "../../coupons/useCompactList";
 import { getApiError } from "../../lib/api-error";
+import { beneathBackEntry } from "../../navigation/useBackDismiss";
 import { useItemNavigate } from "../../navigation/useItemNavigate";
 import { useCapabilities } from "../../services/authorization/authorization.queries";
 import {
@@ -119,24 +120,41 @@ export function StaffQuizzesPage({
     if (refused) setSort("recent");
   }, [refused, setSort]);
 
+  // Another one over the open quiz goes beneath the steps for Back of its
+  // student and, where it covers the page, of the panel. Left there, they
+  // would keep the old quiz as one more stop.
+  const inPlace = useCallback(
+    (go: () => void) => {
+      if (openQuiz) beneathBackEntry(() => beneathBackEntry(go));
+      else go();
+    },
+    [openQuiz],
+  );
   // The open quiz is in the path; what of it shows, in the query.
   const showQuiz = useCallback(
     (id: string | null, also: Record<string, string> = {}) => {
-      const query = new URLSearchParams(window.location.search);
-      query.delete("lesson");
-      for (const name of ["student", "find", "result", "xresult"])
-        query.delete(name);
-      // Stepping on keeps the section; a freshly opened quiz starts at Details.
-      if (!openQuiz || !id || query.get("tab") === "edit") query.delete("tab");
-      for (const [name, value] of Object.entries(also)) query.set(name, value);
-      const search = query.size ? `?${query}` : "";
-      navigateItem(`/quizzes${id ? `/${id}` : ""}${search}`, {
-        open: Boolean(openQuiz) || creating,
-        closes: id === null,
-        own: OWN,
-      });
+      const go = () => {
+        const query = new URLSearchParams(window.location.search);
+        query.delete("lesson");
+        for (const name of ["student", "find", "result", "xresult"])
+          query.delete(name);
+        // Stepping on keeps the section; a freshly opened quiz starts at Details.
+        if (!openQuiz || !id || query.get("tab") === "edit")
+          query.delete("tab");
+        for (const [name, value] of Object.entries(also))
+          query.set(name, value);
+        const search = query.size ? `?${query}` : "";
+        navigateItem(`/quizzes${id ? `/${id}` : ""}${search}`, {
+          open: Boolean(openQuiz) || creating,
+          closes: id === null,
+          own: OWN,
+        });
+      };
+      // Closing sees to those steps itself.
+      if (id) inPlace(go);
+      else go();
     },
-    [openQuiz, creating, navigateItem],
+    [openQuiz, creating, navigateItem, inPlace],
   );
   const openIndex = rows.findIndex((quiz) => quiz.id === openQuiz);
   const stepTo = (index: number) => {
@@ -253,11 +271,13 @@ export function StaffQuizzesPage({
       filter.course.mode === "include"
     )
       setDraft({ ...draft, courseId: only });
-    navigateItem(`/quizzes/create${window.location.search}`, {
-      open: Boolean(openQuiz) || creating,
-      closes: false,
-      own: OWN,
-    });
+    inPlace(() =>
+      navigateItem(`/quizzes/create${window.location.search}`, {
+        open: Boolean(openQuiz) || creating,
+        closes: false,
+        own: OWN,
+      }),
+    );
   };
 
   // How many learners there are, of all courses, is the Students list's count.

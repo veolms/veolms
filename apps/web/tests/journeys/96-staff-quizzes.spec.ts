@@ -448,3 +448,126 @@ test("a new quiz says why there is no course to choose, tries again, and finds o
   await menu.getByRole("menuitem").click();
   await expect(page.locator("#new-quiz-course")).toContainText(course.title);
 });
+
+for (const [device, width, height] of [
+  ["a phone", 390, 844],
+  ["a laptop", 1600, 1000],
+] as const) {
+  test(`on ${device}, a quiz with a student open steps, opens another quiz and closes without coming back`, async ({
+    page,
+    academy,
+  }) => {
+    const label = `step${Date.now().toString(36)}`;
+    const course = await academy.createCourse({ title: `Course ${label}` });
+    for (const name of ["ana", "bela", "cara"])
+      await academy.giveCourse(
+        await academy.createLearner(name + label),
+        course,
+      );
+    const [first, second] = [
+      await academy.createQuiz(course, 1, {
+        title: `First ${label}`,
+        questions: oneQuestion,
+      }),
+      await academy.createQuiz(course, 2, {
+        title: `Second ${label}`,
+        questions: oneQuestion,
+      }),
+    ];
+    await academy.signInAsAdmin();
+    await page.setViewportSize({ width, height });
+    const student = page.locator("[data-student]").first();
+    const list = new RegExp(`/quizzes\\?q=${label}$`, "u");
+    const openFirst = async () => {
+      await page.goto("/courses");
+      await page.goto(`/quizzes?q=${label}`);
+      await page
+        .getByRole("list", { name: "Quizzes list" })
+        .getByRole("button", { name: `First ${label}`, exact: true })
+        .click({ timeout: 90_000 });
+      await page.getByRole("tab", { name: /Students/u }).click();
+      await student.click();
+      await expect(page).toHaveURL(/student=/u);
+    };
+    const close = () =>
+      page.getByRole("button", { name: "Close panel" }).click();
+
+    await test.step("two students on, Back goes to the students", async () => {
+      await openFirst();
+      for (const place of ["2 of 3", "3 of 3"]) {
+        await page.getByRole("button", { name: /^Next student/u }).click();
+        await expect(page.getByText(place)).toBeVisible();
+      }
+      await page.goBack();
+      await expect(student).toBeVisible();
+      await expect(page).toHaveURL(new RegExp(first.quizId, "u"));
+      await expect(page).not.toHaveURL(/student=/u);
+    });
+
+    await test.step("another quiz of the student, closed: Back leaves the list", async () => {
+      await openFirst();
+      await page
+        .getByRole("complementary")
+        .or(page.getByRole("dialog"))
+        .getByRole("button", { name: `Second ${label}` })
+        .click();
+      await expect(page).toHaveURL(new RegExp(second.quizId, "u"));
+      await expect(page).toHaveURL(/student=/u);
+      await close();
+      await expect(page).toHaveURL(list);
+      await page.goBack();
+      await expect(page).not.toHaveURL(/\/quizzes\//u);
+    });
+
+    if (width > 1000)
+      await test.step("another row, or Create quiz, over the student: the same", async () => {
+        for (const [button, opens] of [
+          [`Second ${label}`, new RegExp(second.quizId, "u")],
+          ["Create quiz", /\/quizzes\/create/u],
+        ] as const) {
+          await openFirst();
+          await page
+            .getByRole("main")
+            .getByRole("button", { name: button, exact: true })
+            .first()
+            .click();
+          await expect(page).toHaveURL(opens);
+          await close();
+          await expect(page).toHaveURL(list);
+          await page.goBack();
+          await expect(page).not.toHaveURL(/\/quizzes\//u);
+        }
+      });
+
+    await test.step("opened by a link, closed: Back does not open it again", async () => {
+      await openFirst();
+      const link = page.url();
+      await page.goto("/courses");
+      await page.goto(link);
+      await expect(page.getByRole("heading", { level: 3 }).first()).toBeVisible(
+        { timeout: 90_000 },
+      );
+      await close();
+      await expect(page).toHaveURL(list);
+      await page.goBack();
+      await expect(page).not.toHaveURL(/\/quizzes\//u);
+    });
+
+    if (width > 1000)
+      await test.step("a search just typed does not go on to the next quiz", async () => {
+        await page.goto(`/quizzes?q=${label}`);
+        const open = (name: string) =>
+          page
+            .getByRole("list", { name: "Quizzes list" })
+            .getByRole("button", { name: `${name} ${label}`, exact: true });
+        await open("First").click({ timeout: 90_000 });
+        await page.getByRole("tab", { name: /Students/u }).click();
+        const box = page.getByRole("searchbox", { name: /^Search students/u });
+        await box.fill("ana");
+        await open("Second").click();
+        await expect(page).toHaveURL(new RegExp(second.quizId, "u"));
+        await expect(box).toHaveValue("");
+        await expect(page).not.toHaveURL(/find=/u);
+      });
+  });
+}

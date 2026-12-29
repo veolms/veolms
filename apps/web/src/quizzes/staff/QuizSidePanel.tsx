@@ -9,7 +9,13 @@ import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSi
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
 import { UsersIcon as Users } from "@phosphor-icons/react/Users";
 import type { StaffQuizList } from "@veolms/contracts";
-import { useRef, useState, type ReactNode, type RefObject } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 
 import { handleRovingTabKeyDown } from "../../accessibility/rovingTabFocus";
 import { Button } from "../../components/Button";
@@ -30,7 +36,10 @@ import {
   useSearchBox,
   writeSelection,
 } from "../../components/useAddressFilters";
-import { useBackDismiss } from "../../navigation/useBackDismiss";
+import {
+  scheduleActiveLayerRestoration,
+  useBackDismiss,
+} from "../../navigation/useBackDismiss";
 import { useQuizAnalytics } from "../../services/quizzes";
 import { SmallWindow } from "../../tasks/SmallWindow";
 import { taskQuietClasses, taskSendClasses } from "../../tasks/taskStyles";
@@ -137,6 +146,8 @@ export function QuizSidePanel(props: QuizSidePanelProps) {
   if (filterFor !== lesson?.assignmentId) {
     setFilterFor(lesson?.assignmentId);
     setShown(FIRST_STUDENTS);
+    // Typed for the one before, and not in the address yet.
+    if (!place.find) studentSearch.empty();
   }
   const students = shownStudents(analytics.data?.students ?? [], filter);
   const student =
@@ -153,6 +164,10 @@ export function QuizSidePanel(props: QuizSidePanelProps) {
     open: Boolean(student),
     onDismiss: () => onPlace({ student: undefined }),
   });
+  // Stepping on to the next student takes that step away: it goes on again.
+  useEffect(() => {
+    if (place.student) scheduleActiveLayerRestoration();
+  }, [place.student]);
   const openStudent = (studentId: string) =>
     onPlace({ tab: "students", student: studentId });
   const stepStudent = (to: number) => {
