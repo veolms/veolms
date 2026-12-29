@@ -185,7 +185,10 @@ export async function postQuestion(
       error:
         error.status === 0
           ? `Sending needs the internet. Your ${kind} is kept here.`
-          : (error.serverMessage ?? `Could not send your ${kind}. Try again.`),
+          : kind === "clue" && error.code === "ASK_ABOUT_QUESTION"
+            ? "Clues are not taken for this lab. Your clue is kept here."
+            : (error.serverMessage ??
+              `Could not send your ${kind}. Try again.`),
     };
   }
   // Someone else is signed in now: A's reply is not shown to them.

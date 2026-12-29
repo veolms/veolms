@@ -544,6 +544,21 @@ describe("run & check", () => {
     assert.deepEqual(asked, [`/coding-assignments/${ID}`]);
   });
 
+  it("a lab saved during a quick check is read again at Run, so its hints come back", async () => {
+    const t = setup();
+    const asked: string[] = [];
+    const { api, suites } = t.deps as any;
+    api.get = async (_s: string, path: string) => {
+      asked.push(path);
+      throw new ApiError(0, "offline");
+    };
+    suites.read = async () => ({ ...suiteOf("function"), quickCheck: true });
+    await createRunCheck(t.deps).run(lab("function"), "/f");
+    assert.deepEqual(asked, [`/coding-assignments/${ID}`]);
+    // Offline the saved copy still runs.
+    assert.equal(t.attemptsAdded.length, 1);
+  });
+
   it("the results show before the site has answered, and a pass is not called passed yet", async () => {
     const t = setup();
     const rc = createRunCheck(t.deps);

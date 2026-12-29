@@ -317,6 +317,18 @@ describe("hints the server keeps closed", () => {
       assert.equal((await store.read(key))?.help?.policy, "always");
     }));
 
+  it("a copy from a quick check is marked, and the mark goes after it, also without hints", () =>
+    withStore(async (store) => {
+      const l = lesson("v1") as any;
+      const api = { get: async (_s: string, p: string) => lessonOnly(p, l) };
+      l.quickCheck = { slug: "days", title: "Days" };
+      await loadSuite({ api, store }, SITE, ID);
+      assert.equal((await store.read(key))?.quickCheck, true);
+      delete l.quickCheck;
+      await loadSuite({ api, store }, SITE, ID);
+      assert.equal((await store.read(key))?.quickCheck, undefined);
+    }));
+
   it("refreshHints fetches only when a count opens another hint", () =>
     withStore(async (store) => {
       await loadSuite({ api: served(closed, "always"), store }, SITE, ID);

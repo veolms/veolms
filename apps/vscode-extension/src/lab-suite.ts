@@ -41,6 +41,8 @@ export interface LabSuite {
   /** The server's counts when `hints` were fetched; older saved copies lack it. */
   hintsAt?: HintsAt;
   settings: CodingSettings;
+  /** Saved during a quick check: its hints and answer are missing. */
+  quickCheck?: true;
   /** When the answer opens, from the assignment; older saved copies lack it. */
   help?: {
     policy: CodingSolutionPolicy;
@@ -261,6 +263,7 @@ async function readSuite(
       },
     }),
     settings: exercise.settings,
+    ...(data.quickCheck && { quickCheck: true as const }),
     help: {
       policy: data.assignment.solutionPolicy,
       after: data.assignment.solutionAfterFailedSubmits,
@@ -272,8 +275,8 @@ async function readSuite(
     cached?.versionId !== suite.versionId ||
     cached.suiteHash !== suite.suiteHash ||
     // A quick check takes the hints and the answer away, and gives them back.
-    JSON.stringify([cached.hints, cached.help]) !==
-      JSON.stringify([suite.hints, suite.help])
+    JSON.stringify([cached.hints, cached.help, cached.quickCheck]) !==
+      JSON.stringify([suite.hints, suite.help, suite.quickCheck])
   )
     await deps.store.write(labKey, suite);
   if (who && data.state && (await deps.api.account?.(site)) === who)

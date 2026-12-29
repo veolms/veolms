@@ -698,6 +698,13 @@ await test("a challenge's course has no clues from the class: they are refused, 
       );
       assert.deepEqual(listed.threads, []);
     }
+    // The website's list over all courses names no course.
+    const everywhere = ok(
+      await reader.client.get<{ threads: LearningThread[] }>(
+        `/v1/threads?assignmentId=${lab}`,
+      ),
+    );
+    assert.deepEqual(everywhere.threads, []);
   }
 
   const outline = ok(

@@ -241,6 +241,14 @@ describe("postQuestion", () => {
       visibility: "public",
     });
   });
+  it("a clue for a lab that takes none says so, and that it is kept", async () => {
+    const t = deps(async () => {
+      throw new ApiError(409, "x", "ASK_ABOUT_QUESTION", "Please update.");
+    }, ["A"]);
+    assert.deepEqual(await postQuestion(t.deps, at, draft, "clue"), {
+      error: "Clues are not taken for this lab. Your clue is kept here.",
+    });
+  });
   it("shows the server's words for a refusal", async () => {
     const t = deps(async () => {
       throw new ApiError(403, "x", "FORBIDDEN", "Join the course first.");

@@ -733,7 +733,8 @@ export function createThreadsService(
           { id: actor.userId, roles: [...actor.roles] },
           query.assignmentId,
         );
-        if (query.courseId && (await isCourseOfChallenge(db, query.courseId)))
+        const lab = await findLabPlace(db, query.assignmentId);
+        if (lab && (await isCourseOfChallenge(db, lab.course_id)))
           return { threads: [], nextCursor: null };
       }
 

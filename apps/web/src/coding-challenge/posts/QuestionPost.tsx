@@ -76,6 +76,7 @@ export function QuestionPost({
     (updateThread.error && getApiError(updateThread.error).message);
   const saveEdit = async () => {
     if (!edit || updateThread.isPending) return;
+    setFileError(null);
     try {
       await updateThread.mutateAsync({
         threadId,

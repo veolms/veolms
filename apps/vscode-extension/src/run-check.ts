@@ -737,8 +737,9 @@ export function createRunCheck(deps: RunCheckDeps) {
         suite = await Promise.race([
           (async () => {
             // The checks were brought here when the lab was opened: nothing is fetched to start.
+            // Not so for a copy from a quick check: its hints may be back by now.
             const saved = await deps.suites.read(labKey);
-            return saved?.versionId === lab.versionId
+            return saved?.versionId === lab.versionId && !saved.quickCheck
               ? saved
               : loadSuite(
                   { api: deps.api, store: deps.suites },
