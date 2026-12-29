@@ -1,5 +1,9 @@
 # What is new
 
+## 0.2.7
+
+- A question to the class no longer shows the folder of your computer, which has your user name in it.
+
 ## 0.2.6
 
 - After **Run** the panel looks as calm as before it. The checks stay where they are and turn green or red. One check shows its details; press another to see that one.
