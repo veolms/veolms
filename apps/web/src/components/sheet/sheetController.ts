@@ -127,6 +127,18 @@ function focusOn(target: unknown) {
     target.focus({ preventScroll: true });
 }
 
+/** For a key: what gets the focus is also brought into view. */
+function focusInView(target: HTMLElement) {
+  focusOn(target);
+  const show = () => {
+    if (document.activeElement === target)
+      target.scrollIntoView({ block: "nearest" });
+  };
+  show();
+  // Again once a list that draws only what is near has drawn what is there.
+  requestAnimationFrame(show);
+}
+
 /** `false`: leave focus alone. `null`: the fallback. */
 function focusTarget(wanted: SheetFocus): HTMLElement | false | null {
   if (wanted === false) return false;
@@ -730,7 +742,8 @@ export function createSheetController(flushNow: (run: () => void) => void) {
       if (event.key === "Tab" && event.target === popup && modal()) {
         const all = tabbable(popup);
         event.preventDefault();
-        focusOn(event.shiftKey ? all[all.length - 1] : all[0]);
+        const target = event.shiftKey ? all[all.length - 1] : all[0];
+        if (target) focusInView(target);
         return false;
       }
       if (modal()) holdPageKey(event, viewport);
@@ -741,9 +754,9 @@ export function createSheetController(flushNow: (run: () => void) => void) {
       if (!elements) return;
       if (!modal()) return focusOn(previous);
       const all = tabbable(elements.popup);
-      focusOn(
-        (end === "start" ? all[all.length - 1] : all[0]) ?? elements.popup,
-      );
+      const target = end === "start" ? all[all.length - 1] : all[0];
+      if (target) focusInView(target);
+      else focusOn(elements.popup);
     },
   };
 }
