@@ -17,7 +17,7 @@ You can start without [Node.js](https://nodejs.org): your code then runs with th
 **Labs.** Everything for one lab is on the right:
 
 - **Task** says what to write.
-- **Help** has the hints. More open as you try, and in many labs the answer opens after a few tries or once you pass. You can also ask the class from here.
+- **Help** has the hints. More open as you try, and in many labs the answer opens after a few tries or once you pass. You can also read clues from your class, share one, or ask a question.
 - **My tries** keeps every try, so you can go back to older code.
 - **Try it**, in Node.js server labs, sends a request to your own server and shows the reply.
 
@@ -37,7 +37,7 @@ When you pass, ProCodrr runs your code once more and confirms it, and **Next** t
 
 - The code in your lab folders, your results, your Node.js version and your quiz answers
 - The time you spend coding in a lab
-- A question for the class, only after you read it and press **Post to the discussion**
+- A clue, question or reply for the class, only after you wrote it and pressed the button that sends it
 
 Your code runs on your own computer. The extension does not read or send your other files, and it does not track how you use VS Code. Your sign-in is kept in VS Code's own safe storage. You can read the [privacy policy](https://procodrr.com/privacy).
 

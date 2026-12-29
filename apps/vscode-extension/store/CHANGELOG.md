@@ -1,5 +1,10 @@
 # What is new
 
+## 0.2.6
+
+- After **Run** the panel looks as calm as before it. The checks stay where they are and turn green or red. One check shows its details; press another to see that one.
+- **Help** has clues from your class: what helped others in this lab, and what they asked. You can say that a clue helped, reply, share your own, or ask a question. Code in a clue stays covered until you open it.
+
 ## 0.2.5
 
 - Going to another lab changes everything at once, when the lab is ready. Nothing jumps while it downloads.

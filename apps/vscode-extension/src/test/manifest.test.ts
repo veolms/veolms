@@ -238,7 +238,7 @@ describe("the side panel before the courses", () => {
       (c: any) => c.command === "procodrr.showView",
     );
     assert.equal(show.title, "Show my labs");
-    assert.equal(pro.version, "0.2.5");
+    assert.equal(pro.version, "0.2.6");
   });
 
   it("takes the title buttons away while paused", () => {
