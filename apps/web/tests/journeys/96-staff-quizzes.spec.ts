@@ -117,7 +117,11 @@ test("staff find a quiz, change its status, open a student and start a new one",
   await expect(page).toHaveURL(here);
   await expect(search).toHaveValue(label);
 
-  // One Back closes the quiz and leaves the searched list.
+  // Back goes to the quiz's students; one more closes it, on the searched list.
+  await page.goBack();
+  await expect(page.locator("[data-student]").first()).toBeVisible();
+  await expect(page).toHaveURL(/tab=students/u);
+  await expect(page).not.toHaveURL(/student=/u);
   await page.goBack();
   await expect(page).toHaveURL(new RegExp(`/quizzes\\?q=${label}$`, "u"));
   await expect(search).toHaveValue(label);
@@ -374,4 +378,67 @@ test("Analytics takes a lesson whose results can be read, whatever Details chose
   await expect(page.getByText("Nobody has taken it yet.")).toBeVisible({
     timeout: 90_000,
   });
+});
+
+test("the students found in a quiz are still the ones shown after a reload and after one of them", async ({
+  page,
+  academy,
+}) => {
+  const label = `found${Date.now().toString(36)}`;
+  const course = await academy.createCourse({ title: `Course ${label}` });
+  for (const name of ["ana", "bela"])
+    await academy.giveCourse(await academy.createLearner(name + label), course);
+  const quiz = await academy.createQuiz(course, 1, {
+    title: `Sums ${label}`,
+    questions: oneQuestion,
+  });
+  await academy.signInAsAdmin();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/quizzes/${quiz.quizId}?tab=students`);
+  const students = page.locator("[data-student]");
+  await expect(students).toHaveCount(2, { timeout: 90_000 });
+  const box = page.getByRole("searchbox", { name: /^Search students/u });
+  await box.fill(`ana${label}`);
+  await expect(students).toHaveCount(1);
+  await expect(page).toHaveURL(/find=/u);
+  await page.reload();
+  await expect(students).toHaveCount(1, { timeout: 90_000 });
+  await students.first().click();
+  await expect(page).toHaveURL(/student=/u);
+  await page.goBack();
+  await expect(students).toHaveCount(1);
+  await expect(box).toHaveValue(`ana${label}`);
+});
+
+test("a new quiz says why there is no course to choose, tries again, and finds one by name", async ({
+  page,
+  academy,
+}) => {
+  const label = `pick${Date.now().toString(36)}`;
+  const course = await academy.createCourse({ title: `Course ${label}` });
+  // The search box is there for a longer list.
+  for (let more = 0; more < 8; more += 1)
+    await academy.createCourse({ title: `Other ${more} ${label}` });
+  await academy.signInAsAdmin();
+  let refuse = true;
+  await page.route(/\/v1\/courses(\/mine)?(\?|$)/u, (route) =>
+    refuse
+      ? route.fulfill({
+          status: 500,
+          json: { success: false, error: { message: "Not now" } },
+        })
+      : route.fallback(),
+  );
+  await page.goto("/quizzes/create");
+  await page.locator("#new-quiz-course").click({ timeout: 90_000 });
+  const menu = page.getByRole("menu");
+  await expect(menu.getByText("The courses could not be loaded.")).toBeVisible({
+    timeout: 30_000,
+  });
+  refuse = false;
+  await menu.getByRole("menuitem", { name: "Try again" }).click();
+  await menu.getByRole("textbox", { name: "Find a course" }).fill(course.title);
+  await expect(menu.getByRole("menuitem")).toHaveCount(1);
+  await menu.getByRole("menuitem").click();
+  await expect(page.locator("#new-quiz-course")).toContainText(course.title);
 });

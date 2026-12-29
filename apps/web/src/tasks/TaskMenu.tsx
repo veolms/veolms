@@ -8,6 +8,7 @@ import {
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu";
 import { dayFromToday } from "./taskCatalog";
+import { NOBODY } from "./taskFields";
 
 export interface TaskMenuOption<Value extends string> {
   value: Value;
@@ -30,6 +31,9 @@ export function TaskMenu<Value extends string>({
   onPick,
   trigger,
   searchable = false,
+  searchLabel = "Find a person",
+  notFound = "Nobody with that name.",
+  empty,
   day,
 }: {
   heading: string;
@@ -38,6 +42,11 @@ export function TaskMenu<Value extends string>({
   onPick: (value: Value) => void;
   trigger: ReactElement;
   searchable?: boolean;
+  /** What the search box is for, and what it says when nothing fits. */
+  searchLabel?: string;
+  notFound?: string;
+  /** Shown while there is no choice at all: still loading, failed, none yet. */
+  empty?: ReactNode;
   day?: { value: string; onPick: (day: string) => void };
 }) {
   const [open, setOpen] = useState(false);
@@ -70,7 +79,25 @@ export function TaskMenu<Value extends string>({
       }}
     >
       <DropdownMenuTrigger render={trigger} />
-      <DropdownMenuContent align="start" className="min-w-52">
+      <DropdownMenuContent
+        align="start"
+        className="min-w-52"
+        // 1 to 9 take the choice at that place, 0 takes "Nobody". Left alone,
+        // the digit would open another page (the app's own keys).
+        onKeyDown={(event) => {
+          if (!/^\d$/u.test(event.key)) return;
+          if (event.ctrlKey || event.metaKey || event.altKey) return;
+          event.preventDefault();
+          event.stopPropagation();
+          const option =
+            event.key === "0"
+              ? options.find((item) => item.value === NOBODY)
+              : shown[Number(event.key) - 1];
+          if (!option) return;
+          setOpen(false);
+          if (option.value !== value) onPick(option.value);
+        }}
+      >
         <p className="m-0 px-2.5 pt-1.5 pb-2 text-xs font-bold text-(--text)">
           {heading}
         </p>
@@ -84,15 +111,15 @@ export function TaskMenu<Value extends string>({
               if (event.key !== "Escape" && event.key !== "ArrowDown")
                 event.stopPropagation();
             }}
-            placeholder="Find a person"
-            aria-label="Find a person"
+            placeholder={searchLabel}
+            aria-label={searchLabel}
             className="mb-1 h-9 w-full rounded-lg border-0 bg-(--surface-strong) px-2.5 text-base! text-(--text) outline-none min-[781px]:text-sm!"
           />
         ) : null}
-        {shown.length === 0 ? (
-          <p className="m-0 px-2.5 py-2 text-sm text-(--muted)">
-            Nobody with that name.
-          </p>
+        {options.length === 0 && empty ? (
+          empty
+        ) : shown.length === 0 ? (
+          <p className="m-0 px-2.5 py-2 text-sm text-(--muted)">{notFound}</p>
         ) : null}
         {shown.map((option) => (
           <DropdownMenuItem

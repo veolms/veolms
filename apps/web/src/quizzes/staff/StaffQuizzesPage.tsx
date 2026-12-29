@@ -45,7 +45,7 @@ import { quizColumns, StaffQuizRow } from "./StaffQuizRow";
 import { useStaffQuizFilters } from "./useStaffQuizFilters";
 
 /** What in the address belongs to the open quiz, and leaves with it. */
-const OWN = ["tab", "lesson", "student"] as const;
+const OWN = ["tab", "lesson", "student", "find", "result", "xresult"] as const;
 
 const NOTICE_MS = 8_000;
 
@@ -124,7 +124,8 @@ export function StaffQuizzesPage({
     (id: string | null, also: Record<string, string> = {}) => {
       const query = new URLSearchParams(window.location.search);
       query.delete("lesson");
-      query.delete("student");
+      for (const name of ["student", "find", "result", "xresult"])
+        query.delete(name);
       // Stepping on keeps the section; a freshly opened quiz starts at Details.
       if (!openQuiz || !id || query.get("tab") === "edit") query.delete("tab");
       for (const [name, value] of Object.entries(also)) query.set(name, value);
@@ -147,6 +148,9 @@ export function StaffQuizzesPage({
     tab: address.tab,
     lesson: address.lesson ? fullId(address.lesson) : undefined,
     student: address.student ? fullId(address.student) : undefined,
+    find: address.find,
+    result: address.result,
+    exceptResult: address.xresult,
   };
   const onPlace = (changes: Partial<QuizPanelPlace>) => {
     // The editor's changes show in the list once it is left.
@@ -155,7 +159,17 @@ export function StaffQuizzesPage({
     setAddress({
       ...("tab" in changes ? { tab: changes.tab ?? "", student: "" } : {}),
       ...("lesson" in changes
-        ? { lesson: shortId(changes.lesson!), student: "" }
+        ? {
+            lesson: shortId(changes.lesson!),
+            student: "",
+            find: "",
+            result: "",
+            xresult: "",
+          }
+        : {}),
+      ...("find" in changes ? { find: changes.find } : {}),
+      ...("result" in changes
+        ? { result: changes.result, xresult: changes.exceptResult }
         : {}),
       ...("student" in changes
         ? { student: changes.student ? shortId(changes.student) : "" }
@@ -458,6 +472,7 @@ export function StaffQuizzesPage({
               setDraft(EMPTY_DRAFT);
               onWriteQuiz(courseId, lessonId, title);
             }}
+            onCreateCourse={() => onNavigatePage?.("/courses/create")}
           />
         </SidePanel>
       ) : (

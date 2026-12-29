@@ -166,3 +166,51 @@ test("a new release does not wipe the details of a task put aside", async ({
     ),
   ).toBe(true);
 });
+
+test("a number key takes the choice at that place, and does not leave the page", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const title = `keys ${Date.now().toString(36)}`;
+  await page.request.post(`${API}/tasks`, { data: { title } });
+  await page.goto(`/tasks?q=${encodeURIComponent(title)}`);
+  const status = page
+    .getByRole("listitem")
+    .filter({ hasText: title })
+    .getByRole("button", { name: /^Status: /u });
+  await status.click({ timeout: 60_000 });
+  const second = page.getByRole("menuitem").nth(1);
+  const name = (await second.innerText()).split("\n")[0]!;
+  await page.keyboard.press("2");
+  await expect(status).toHaveAccessibleName(
+    new RegExp(`^Status: ${name}`, "u"),
+  );
+  await expect(page).toHaveURL(/\/tasks/u);
+});
+
+test("Create task pressed twice in one instant makes one task", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const title = `twice ${Date.now().toString(36)}`;
+  let sent = 0;
+  page.on("request", (request) => {
+    if (request.method() === "POST" && /\/v1\/tasks$/u.test(request.url()))
+      sent += 1;
+  });
+  await page.goto("/tasks");
+  await page.getByRole("button", { name: "New task" }).click();
+  await page.getByRole("textbox", { name: "Title" }).fill(title);
+  await page
+    .getByRole("button", { name: "Create task" })
+    .evaluate((button: HTMLButtonElement) => {
+      button.click();
+      button.click();
+    });
+  await expect(
+    page.getByRole("listitem").filter({ hasText: title }),
+  ).toHaveCount(1);
+  expect(sent).toBe(1);
+});

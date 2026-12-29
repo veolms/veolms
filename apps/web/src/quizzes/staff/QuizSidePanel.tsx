@@ -25,6 +25,12 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../../components/ui/dropdown-menu";
+import {
+  readSelection,
+  useSearchBox,
+  writeSelection,
+} from "../../components/useAddressFilters";
+import { useBackDismiss } from "../../navigation/useBackDismiss";
 import { useQuizAnalytics } from "../../services/quizzes";
 import { SmallWindow } from "../../tasks/SmallWindow";
 import { taskQuietClasses, taskSendClasses } from "../../tasks/taskStyles";
@@ -33,7 +39,7 @@ import { LessonPicker } from "./LessonPicker";
 import { Failed, Loading, Nothing } from "./PanelParts";
 import { QuizAnalytics } from "./QuizAnalytics";
 import { QuizDetails } from "./QuizDetails";
-import { CourseCover, plural, type QuizCourse } from "./quizLook";
+import { CourseCover, plural, QUIZ_RESULT, type QuizCourse } from "./quizLook";
 import {
   QuizStudents,
   shownStudents,
@@ -54,12 +60,12 @@ export interface QuizPanelPlace {
   tab: string;
   lesson: string | undefined;
   student: string | undefined;
+  /** Of its students: the search and the picked results. */
+  find: string;
+  result: string;
+  exceptResult: string;
 }
 
-const NO_FILTER: StudentFilter = {
-  search: "",
-  result: { selected: [], mode: "include" },
-};
 /** Students shown before "Show more". */
 const FIRST_STUDENTS = 8;
 
@@ -117,12 +123,19 @@ export function QuizSidePanel(props: QuizSidePanelProps) {
   const analytics = useQuizAnalytics(
     seesResults ? (lesson?.assignmentId ?? null) : null,
   );
-  const [filter, setFilter] = useState(NO_FILTER);
+  const studentSearch = useSearchBox(place.find, (find) => onPlace({ find }));
+  const filter: StudentFilter = {
+    search: studentSearch.text,
+    result: readSelection(
+      place.result,
+      place.exceptResult,
+      Object.keys(QUIZ_RESULT),
+    ),
+  };
   const [shown, setShown] = useState(FIRST_STUDENTS);
   const [filterFor, setFilterFor] = useState(lesson?.assignmentId);
   if (filterFor !== lesson?.assignmentId) {
     setFilterFor(lesson?.assignmentId);
-    setFilter(NO_FILTER);
     setShown(FIRST_STUDENTS);
   }
   const students = shownStudents(analytics.data?.students ?? [], filter);
@@ -135,6 +148,11 @@ export function QuizSidePanel(props: QuizSidePanelProps) {
   const studentIndex = student
     ? students.findIndex((item) => item.studentId === student.studentId)
     : -1;
+  // Back goes from a student to the students, and only then to the list.
+  useBackDismiss({
+    open: Boolean(student),
+    onDismiss: () => onPlace({ student: undefined }),
+  });
   const openStudent = (studentId: string) =>
     onPlace({ tab: "students", student: studentId });
   const stepStudent = (to: number) => {
@@ -381,8 +399,13 @@ export function QuizSidePanel(props: QuizSidePanelProps) {
                   <QuizStudents
                     students={analytics.data.students}
                     filter={filter}
-                    onFilter={(next) => {
-                      setFilter(next);
+                    onSearch={(text) => {
+                      studentSearch.type(text);
+                      setShown(FIRST_STUDENTS);
+                    }}
+                    onResult={(next) => {
+                      const { chosen, except } = writeSelection(next);
+                      onPlace({ result: chosen, exceptResult: except });
                       setShown(FIRST_STUDENTS);
                     }}
                     shown={shown}
