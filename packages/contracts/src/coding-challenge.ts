@@ -283,44 +283,50 @@ export const patternPickRequestSchema = z.strictObject({
   reason: z.string().trim().min(20).max(300),
 });
 /** Whether the pick was right stays unsaid until the problem is passed. */
-export const patternPickResponseSchema = z.strictObject({
+export const patternPickResponseSchema = z.object({
   lockedAt: z.iso.datetime(),
   correct: z.null(),
 });
 
 /* ---------- What learners see ---------- */
 
-const patternRefSchema = z.strictObject({ key: z.string(), name: z.string() });
+/*
+ * `z.object`, not `z.strictObject`, all the way down: a page left open reads
+ * these answers from a newer server and must skip a field it does not know.
+ * What people and files send us, the staff answers and the event stay strict.
+ */
+
+const patternRefSchema = z.object({ key: z.string(), name: z.string() });
 const pictureOrNull = challengePictureSchema.nullable();
 const isoDay = z.iso.date();
 
-const publicPhaseSchema = z.strictObject({
+const publicPhaseSchema = z.object({
   key: z.string(),
   title: z.string(),
   fromDay: z.number().int(),
   toDay: z.number().int(),
   intro: z.string().nullable(),
   minPatternsFound: z.number().int().nullable(),
-  project: z.strictObject({ name: z.string(), description: z.string() }),
+  project: z.object({ name: z.string(), description: z.string() }),
 });
 
 /** The public page about the challenge: no learner data. */
-export const challengeOverviewResponseSchema = z.strictObject({
+export const challengeOverviewResponseSchema = z.object({
   id: z.uuid(),
   slug: z.string(),
   title: z.string(),
   intro: z.string(),
   whyPatterns: z.string(),
   howADay: z.array(
-    z.strictObject({
+    z.object({
       title: z.string(),
       minutes: z.number().int(),
       body: z.string(),
     }),
   ),
-  course: z.strictObject({ id: z.uuid(), slug: z.string(), title: z.string() }),
+  course: z.object({ id: z.uuid(), slug: z.string(), title: z.string() }),
   prerequisite: z
-    .strictObject({
+    .object({
       courseTitle: z.string(),
       courseSlug: z.string(),
       minPassedPercent: z.number().int(),
@@ -328,7 +334,7 @@ export const challengeOverviewResponseSchema = z.strictObject({
     .nullable(),
   phases: z.array(publicPhaseSchema),
   patterns: z.array(
-    z.strictObject({
+    z.object({
       key: z.string(),
       phaseKey: z.string(),
       name: z.string(),
@@ -338,7 +344,7 @@ export const challengeOverviewResponseSchema = z.strictObject({
     }),
   ),
   parts: z.array(
-    z.strictObject({
+    z.object({
       phaseKey: z.string(),
       name: z.string(),
       job: z.string(),
@@ -359,7 +365,7 @@ export const challengeItemStateSchema = z.enum([
   "needs_check",
   "unavailable",
 ]);
-export const challengeItemViewSchema = z.strictObject({
+export const challengeItemViewSchema = z.object({
   assignmentId: z.uuid(),
   title: z.string(),
   difficulty: codingDifficultySchema,
@@ -370,7 +376,7 @@ export const challengeItemViewSchema = z.strictObject({
   state: challengeItemStateSchema,
   /** Locked: the problem that opens this one. */
   waitingFor: z
-    .strictObject({ assignmentId: z.uuid(), title: z.string() })
+    .object({ assignmentId: z.uuid(), title: z.string() })
     .nullable(),
   day: z.number().int().nullable(),
   /** The day hides its patterns ("Mixed review"). */
@@ -381,12 +387,12 @@ export const challengeItemViewSchema = z.strictObject({
   partOneAssignmentId: z.uuid().nullable(),
 });
 
-export const challengeStageSchema = z.strictObject({
+export const challengeStageSchema = z.object({
   stage: z.number().int(),
   built: z.boolean(),
   items: z.array(challengeItemViewSchema),
 });
-export const challengePartViewSchema = z.strictObject({
+export const challengePartViewSchema = z.object({
   key: z.string(),
   phaseKey: z.string(),
   name: z.string(),
@@ -400,7 +406,7 @@ export const challengePartViewSchema = z.strictObject({
   stages: z.array(challengeStageSchema),
 });
 
-export const challengeDayViewSchema = z.strictObject({
+export const challengeDayViewSchema = z.object({
   day: z.number().int(),
   phaseKey: z.string(),
   kind: challengeDayKindSchema,
@@ -418,7 +424,7 @@ export const challengeDayViewSchema = z.strictObject({
   items: z.array(challengeItemViewSchema),
 });
 
-export const challengePrerequisiteStateSchema = z.strictObject({
+export const challengePrerequisiteStateSchema = z.object({
   courseId: z.uuid(),
   /** Null when the course is gone: then nobody new gets past it. */
   courseTitle: z.string().nullable(),
@@ -442,11 +448,11 @@ export const challengePrerequisiteProblemSchema = z.enum([
  * agree. `total` counts every problem a learner can open, review days too;
  * a "make it fast" is the same problem again and is not counted.
  */
-export const challengeSectionSchema = z.strictObject({
+export const challengeSectionSchema = z.object({
   phaseKey: z.string(),
   /** Null: the days after the last part, or a phase without parts. */
   part: z
-    .strictObject({
+    .object({
       key: z.string(),
       name: z.string(),
       shortName: z.string().nullable(),
@@ -461,14 +467,14 @@ export const challengeSectionSchema = z.strictObject({
   total: z.number().int(),
 });
 
-const closestPatternSchema = z.strictObject({
+const closestPatternSchema = z.object({
   patternKey: z.string(),
   name: z.string(),
   finds: z.number().int(),
 });
 
 /** Everything the home and the track need for one learner. */
-export const challengeMeResponseSchema = z.strictObject({
+export const challengeMeResponseSchema = z.object({
   id: z.uuid(),
   slug: z.string(),
   title: z.string(),
@@ -486,7 +492,7 @@ export const challengeMeResponseSchema = z.strictObject({
     .nullable(),
   sections: z.array(challengeSectionSchema),
   upNext: z
-    .strictObject({
+    .object({
       item: challengeItemViewSchema,
       dayKind: challengeDayKindSchema,
       dayLabel: z.string().nullable(),
@@ -496,7 +502,7 @@ export const challengeMeResponseSchema = z.strictObject({
     })
     .nullable(),
   mock: z
-    .strictObject({
+    .object({
       day: z.number().int(),
       minutes: z.number().int(),
       startedAt: z.iso.datetime().nullable(),
@@ -514,9 +520,9 @@ export const challengeMeResponseSchema = z.strictObject({
   ),
   parts: z.array(challengePartViewSchema),
   dayPlan: z.array(challengeDayViewSchema),
-  week: z.strictObject({
+  week: z.object({
     days: z.array(
-      z.strictObject({
+      z.object({
         date: isoDay,
         goalMet: z.boolean(),
         learnedSeconds: z.number().int(),
@@ -524,7 +530,7 @@ export const challengeMeResponseSchema = z.strictObject({
     ),
     streak: z.number().int(),
   }),
-  patterns: z.strictObject({
+  patterns: z.object({
     found: z.number().int(),
     total: z.number().int(),
     solvesToFind: z.number().int(),
@@ -540,7 +546,7 @@ export const challengeMeResponseSchema = z.strictObject({
     closestNext: closestPatternSchema.nullable(),
   }),
   revisit: z
-    .strictObject({
+    .object({
       assignmentId: z.uuid(),
       title: z.string(),
       passedOn: isoDay,
@@ -548,7 +554,7 @@ export const challengeMeResponseSchema = z.strictObject({
     })
     .nullable(),
   nextPhase: z
-    .strictObject({
+    .object({
       key: z.string(),
       title: z.string(),
       canStart: z.boolean(),
@@ -557,7 +563,7 @@ export const challengeMeResponseSchema = z.strictObject({
       needed: z.number().int(),
       closest: z.array(closestPatternSchema),
       checks: z.array(
-        z.strictObject({
+        z.object({
           assignmentId: z.uuid(),
           title: z.string(),
           state: challengeItemStateSchema,
@@ -565,17 +571,18 @@ export const challengeMeResponseSchema = z.strictObject({
       ),
     })
     .nullable(),
-  settings: challengeSettingsSchema,
+  settings: z.object(challengeSettingsSchema.shape),
 });
 
-export const challengePatternsResponseSchema = z.strictObject({
+export const challengePatternsResponseSchema = z.object({
   title: z.string(),
   courseSlug: z.string(),
   found: z.number().int(),
   total: z.number().int(),
   solvesToFind: z.number().int(),
   patterns: z.array(
-    challengePatternSchema.extend({
+    z.object({
+      ...challengePatternSchema.shape,
       phaseLocked: z.boolean(),
       /** The first day of its phase. */
       opensAtDay: z.number().int(),
@@ -583,7 +590,7 @@ export const challengePatternsResponseSchema = z.strictObject({
       found: z.boolean(),
       /** Where the learner met it, once they have reached it. */
       metIn: z
-        .strictObject({
+        .object({
           projectName: z.string(),
           partName: z.string(),
           job: z.string(),
@@ -591,7 +598,7 @@ export const challengePatternsResponseSchema = z.strictObject({
         .nullable(),
       /** Problems that show this pattern's name; never the hidden ones. */
       practise: z.array(
-        z.strictObject({
+        z.object({
           assignmentId: z.uuid(),
           title: z.string(),
           state: challengeItemStateSchema,
@@ -601,15 +608,15 @@ export const challengePatternsResponseSchema = z.strictObject({
   ),
 });
 
-const linkedPartSchema = z.strictObject({
+const linkedPartSchema = z.object({
   assignmentId: z.uuid(),
   open: z.boolean(),
   passed: z.boolean(),
 });
 /** The header over a lab. `challenge` null: the lab is in no challenge. */
-export const assignmentChallengeResponseSchema = z.strictObject({
+export const assignmentChallengeResponseSchema = z.object({
   challenge: z
-    .strictObject({
+    .object({
       slug: z.string(),
       title: z.string(),
       day: z.number().int().nullable(),
@@ -621,7 +628,7 @@ export const assignmentChallengeResponseSchema = z.strictObject({
       stagesInPart: z.number().int().nullable(),
       projectName: z.string(),
       parts: z.array(
-        z.strictObject({
+        z.object({
           name: z.string(),
           job: z.string(),
           state: z.enum(["working", "in_progress", "locked"]),
@@ -644,16 +651,16 @@ export const assignmentChallengeResponseSchema = z.strictObject({
       solutionViewed: z.boolean(),
       /** The lesson that teaches the pattern, once the learner may know it. */
       ideaLesson: z
-        .strictObject({ lessonId: z.uuid(), title: z.string() })
+        .object({ lessonId: z.uuid(), title: z.string() })
         .nullable(),
     })
     .nullable(),
 });
 
 /** The course before Day 1, laid out as the challenge's first stage. */
-export const challengeBasicsResponseSchema = z.strictObject({
+export const challengeBasicsResponseSchema = z.object({
   course: z
-    .strictObject({ id: z.uuid(), slug: z.string(), title: z.string() })
+    .object({ id: z.uuid(), slug: z.string(), title: z.string() })
     .nullable(),
   /** Whether this learner may open its lessons now. */
   open: z.boolean(),
@@ -661,19 +668,19 @@ export const challengeBasicsResponseSchema = z.strictObject({
   total: z.number().int(),
   days: z.number().int(),
   groups: z.array(
-    z.strictObject({
+    z.object({
       key: z.string(),
       name: z.string(),
       icon: challengeIconSchema.nullable(),
       passed: z.number().int(),
       total: z.number().int(),
       lessons: z.array(
-        z.strictObject({
+        z.object({
           day: z.number().int(),
           lessonId: z.uuid(),
           title: z.string(),
           questions: z.array(
-            z.strictObject({
+            z.object({
               assignmentId: z.uuid(),
               title: z.string(),
               difficulty: codingDifficultySchema,
@@ -683,7 +690,7 @@ export const challengeBasicsResponseSchema = z.strictObject({
               homework: z.boolean(),
               /** In the learner's running quick check: no help is given. */
               inQuickCheck: z.boolean(),
-              idea: z.strictObject({ from: second, to: second }).nullable(),
+              idea: z.object({ from: second, to: second }).nullable(),
               answerAt: second.nullable(),
             }),
           ),
@@ -698,7 +705,7 @@ export const challengeBasicsResponseSchema = z.strictObject({
  * all of them on our server opens Day 1. The questions are told only once the
  * check runs.
  */
-export const challengeQuickCheckResponseSchema = z.strictObject({
+export const challengeQuickCheckResponseSchema = z.object({
   /**
    * `not_needed`: Day 1 is open already. `unavailable`: there is none for this
    * learner now. `tomorrow`: a new try opens at `nextTryAt`.
@@ -713,7 +720,7 @@ export const challengeQuickCheckResponseSchema = z.strictObject({
   ]),
   nextTryAt: z.iso.datetime().nullable(),
   topics: z.array(
-    z.strictObject({
+    z.object({
       key: z.string(),
       name: z.string(),
       icon: challengeIconSchema.nullable(),
@@ -722,10 +729,10 @@ export const challengeQuickCheckResponseSchema = z.strictObject({
   /** About how long it takes. */
   minutes: z.number().int(),
   running: z
-    .strictObject({
+    .object({
       startedAt: z.iso.datetime(),
       questions: z.array(
-        z.strictObject({
+        z.object({
           assignmentId: z.uuid(),
           groupKey: z.string(),
           title: z.string(),
@@ -740,7 +747,7 @@ export const challengeQuickCheckResponseSchema = z.strictObject({
   /** After a check that was not passed: which topics, and where they are. */
   missed: z
     .array(
-      z.strictObject({
+      z.object({
         groupKey: z.string(),
         name: z.string(),
         days: z.array(z.number().int()),
@@ -749,19 +756,19 @@ export const challengeQuickCheckResponseSchema = z.strictObject({
     .nullable(),
 });
 
-export const challengeEnrolmentSchema = z.strictObject({
+export const challengeEnrolmentSchema = z.object({
   phaseKey: z.string(),
   startedOn: isoDay,
 });
-export const challengeMockStartSchema = z.strictObject({
+export const challengeMockStartSchema = z.object({
   startedAt: z.iso.datetime(),
   endsAt: z.iso.datetime(),
 });
 
 /** The challenge of a course, and the learner's day in it. For links to it. */
-export const courseChallengeResponseSchema = z.strictObject({
+export const courseChallengeResponseSchema = z.object({
   challenge: z
-    .strictObject({
+    .object({
       slug: z.string(),
       title: z.string(),
       started: z.boolean(),
@@ -771,7 +778,7 @@ export const courseChallengeResponseSchema = z.strictObject({
     .nullable(),
 });
 /** The learner's own challenges, newest start first. */
-export const myChallengesResponseSchema = z.strictObject({
+export const myChallengesResponseSchema = z.object({
   challenges: z.array(courseChallengeResponseSchema.shape.challenge.unwrap()),
 });
 
@@ -792,24 +799,24 @@ export const CHALLENGE_ERROR_CODES = {
 const doorBase = { slug: z.string(), challengeTitle: z.string() };
 export const challengePrerequisiteDetailsSchema =
   challengePrerequisiteStateSchema.extend(doorBase);
-export const challengePhaseLockedDetailsSchema = z.strictObject({
+export const challengePhaseLockedDetailsSchema = z.object({
   ...doorBase,
   phaseTitle: z.string(),
   missing: z.array(z.enum(["complete", "patterns"])),
   found: z.number().int(),
   needed: z.number().int(),
 });
-export const challengeItemLockedDetailsSchema = z.strictObject({
+export const challengeItemLockedDetailsSchema = z.object({
   ...doorBase,
-  waitingFor: z.strictObject({ assignmentId: z.uuid(), title: z.string() }),
+  waitingFor: z.object({ assignmentId: z.uuid(), title: z.string() }),
 });
-export const challengeMockStartDetailsSchema = z.strictObject({
+export const challengeMockStartDetailsSchema = z.object({
   ...doorBase,
   day: z.number().int(),
   minutes: z.number().int(),
   problems: z.number().int(),
 });
-export const challengePickRequiredDetailsSchema = z.strictObject({
+export const challengePickRequiredDetailsSchema = z.object({
   ...doorBase,
   day: z.number().int().nullable(),
   title: z.string(),

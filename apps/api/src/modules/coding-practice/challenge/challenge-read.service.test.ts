@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { z } from "zod";
 import {
   assignmentChallengeResponseSchema,
   challengeMeResponseSchema,
@@ -294,9 +295,20 @@ function setup(w: World) {
   return { read, id, items };
 }
 
+/**
+ * The answer as the contract reads it. A page skips a field it does not know,
+ * so the check is made on what the server really made: nothing beside it.
+ */
+function exact<S extends z.ZodType>(schema: S, made: unknown): z.output<S> {
+  const read = schema.parse(made);
+  assert.deepEqual(read, made);
+  return read;
+}
+
 async function me(w: World) {
   const { read, id } = setup(w);
-  const response = challengeMeResponseSchema.parse(
+  const response = exact(
+    challengeMeResponseSchema,
     await read.me(USER, "sample-run"),
   );
   const views = [
@@ -620,11 +632,13 @@ void test("the public overview, and the header over a passed hidden problem", as
   const { read, id } = setup(
     finished({ passes: { 1: { first: 2 }, 4: { first: 2 } } }),
   );
-  const overview = challengeOverviewResponseSchema.parse(
+  const overview = exact(
+    challengeOverviewResponseSchema,
     await read.overview("sample-run"),
   );
   assert.equal(overview.patterns.length, 4);
-  const header = assignmentChallengeResponseSchema.parse(
+  const header = exact(
+    assignmentChallengeResponseSchema,
     await read.assignmentChallenge(USER, id(4)),
   ).challenge!;
   assert.deepEqual(header.revealedPattern, {
@@ -662,6 +676,28 @@ void test("an answer opened after the pass is not one opened first", async () =>
     (await read.assignmentChallenge(USER, id(lab))).challenge!.solutionViewed;
   assert.equal(await opened(1), false);
   assert.equal(await opened(4), true);
+});
+
+/** The same answer from a newer server: one field more in every object. */
+const newer = (value: unknown): unknown =>
+  Array.isArray(value)
+    ? value.map(newer)
+    : value && typeof value === "object"
+      ? {
+          ...Object.fromEntries(
+            Object.entries(value).map(([key, child]) => [key, newer(child)]),
+          ),
+          addedLater: { quiz: true },
+        }
+      : value;
+
+void test("a page left open reads an answer with new fields", async () => {
+  const { read, id } = setup(finished());
+  const mine = await read.me(USER, "sample-run");
+  assert.deepEqual(challengeMeResponseSchema.parse(newer(mine)), mine);
+  const link = await read.assignmentChallenge(USER, id(4));
+  assert.ok(link.challenge);
+  assert.deepEqual(assignmentChallengeResponseSchema.parse(newer(link)), link);
 });
 
 /* ------------------------------------------------------------ the leak */
@@ -756,15 +792,17 @@ void test("no response ties an unpassed hidden problem to its pattern", async ()
           item.hide_pattern && w.passes[lab]?.first === undefined,
       );
     const shared = [
-      challengeMeResponseSchema.parse(await read.me(USER, "sample-run")),
-      challengePatternsResponseSchema.parse(
+      exact(challengeMeResponseSchema, await read.me(USER, "sample-run")),
+      exact(
+        challengePatternsResponseSchema,
         await read.patterns(USER, "sample-run"),
       ),
-      courseChallengeResponseSchema.parse(
+      exact(
+        courseChallengeResponseSchema,
         await read.courseChallenge(USER, COURSE_ID),
       ),
-      myChallengesResponseSchema.parse(await read.myChallenges(USER)),
-      challengeOverviewResponseSchema.parse(await read.overview("sample-run")),
+      exact(myChallengesResponseSchema, await read.myChallenges(USER)),
+      exact(challengeOverviewResponseSchema, await read.overview("sample-run")),
       await read.dayStatus(USER.id, CHALLENGE_ID),
       await read.patternsFound(USER.id),
       await read.completions(USER.id),
@@ -774,7 +812,8 @@ void test("no response ties an unpassed hidden problem to its pattern", async ()
         (p) => p.key === item.pattern_key,
       )!;
       const problem = { id: item.assignment_id, title: item.title };
-      const header = assignmentChallengeResponseSchema.parse(
+      const header = exact(
+        assignmentChallengeResponseSchema,
         await read.assignmentChallenge(USER, item.assignment_id),
       );
       assert.equal(header.challenge!.item.pattern, null);

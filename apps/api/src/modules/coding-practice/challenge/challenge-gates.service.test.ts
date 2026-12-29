@@ -546,7 +546,7 @@ const detailSchemas = {
   [CODES.pickRequired]: challengePickRequiredDetailsSchema,
 };
 
-/** The refusal, its details checked against the contract. */
+/** The refusal, its details exactly what the contract names. */
 async function refused<T = Row>(
   promise: Promise<unknown>,
   code: string,
@@ -559,7 +559,10 @@ async function refused<T = Row>(
   assert.equal(error.code, code, error.message);
   assert.equal(error.statusCode, status);
   const schema = detailSchemas[code as keyof typeof detailSchemas];
-  return (schema ? schema.parse(error.details) : error.details) as T;
+  // The API sends the details as they are, so nothing may stand beside what
+  // the contract names: not the right pattern, a hidden test or our answer.
+  if (schema) assert.deepEqual(schema.parse(error.details), error.details);
+  return error.details as T;
 }
 
 const waitsFor = async (promise: Promise<unknown>) =>
@@ -807,7 +810,7 @@ void test("a mock day asks in order: phase, order, clock, pick", async () => {
   assert.equal(state.enrolments.length, 1, "reaching it starts the challenge");
 
   const clock = await gates.startMock(learner, sample.slug, 3);
-  challengeMockStartSchema.parse(clock);
+  assert.deepEqual(challengeMockStartSchema.parse(clock), clock);
   assert.equal(clock.endsAt, "2026-12-24T21:00:00.000Z");
   setNow("2026-12-25T09:00:00Z");
   assert.deepEqual(await gates.startMock(learner, sample.slug, 3), clock);
@@ -871,7 +874,7 @@ void test("a hidden item asks for a pick, then opens", async () => {
     patternKey: "twins",
     reason,
   });
-  patternPickResponseSchema.parse(answer);
+  assert.deepEqual(patternPickResponseSchema.parse(answer), answer);
   assert.equal(answer.correct, null);
   assert.deepEqual(
     [state.picks[0]!.right_key, state.picks[0]!.correct],
@@ -1157,7 +1160,7 @@ void test("a first-ever submit starts the challenge and its pass counts", async 
 void test("start twice keeps one enrolment", async () => {
   const { gates, state, setNow } = setup();
   const first = await gates.start(learner, sample.slug);
-  challengeEnrolmentSchema.parse(first);
+  assert.deepEqual(challengeEnrolmentSchema.parse(first), first);
   assert.deepEqual(first, { phaseKey: "first", startedOn: "2026-12-25" });
   setNow("2026-12-30T10:00:00Z");
   assert.deepEqual(await gates.start(learner, sample.slug), first);
