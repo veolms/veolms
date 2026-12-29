@@ -546,3 +546,17 @@ test("a saved link opens a purchase further down than is loaded", async ({
       .first(),
   ).toBeVisible({ timeout: 60_000 });
 });
+
+test("a second press on the open task closes it", async ({ page, academy }) => {
+  await academy.signInAsAdmin();
+  const title = `Pressed twice ${unique()}`;
+  await post(page, "/tasks", { title });
+  await page.goto("/tasks");
+  const row = page.getByRole("button", { name: title, exact: true });
+  const close = page.getByRole("button", { name: "Close panel" });
+  await row.click({ timeout: 60_000 });
+  await expect(close).toBeVisible();
+  await row.click();
+  await expect(close).toHaveCount(0);
+  await expect(page).toHaveURL(/\/tasks(\?|$)/u);
+});
