@@ -11,7 +11,10 @@ import {
 import "../styles/features/discussions.css";
 import { DiscussionMarkdown } from "../learning/discussion-editor/DiscussionMarkdown";
 import { elevatedCardTokenScopeClasses } from "../components/ElevatedCard";
-import type { PublicPopularDiscussion } from "@veolms/contracts";
+import type {
+  PublicPopularDiscussion,
+  WorkspaceDiscussionItem,
+} from "@veolms/contracts";
 import type {
   CSSProperties,
   FormEvent,
@@ -107,6 +110,7 @@ import {
 import { DiscussionWorkspaceListRow } from "./DiscussionWorkspaceRow";
 import { isRightPanelShortcut } from "../keyboardShortcuts";
 import { DiscussionWorkspacePanel } from "./DiscussionWorkspacePanel";
+import { useOpenDiscussionItem } from "./useOpenDiscussionItem";
 import { ReactionIcon } from "../learning/reactions/ReactionIcon";
 import { WhoReactedModal } from "../learning/reactions/WhoReactedModal";
 import { useSettingsTabShortcuts } from "../settings/useSettingsTabShortcuts";
@@ -2189,27 +2193,20 @@ export function DiscussionsWorkspace({
     // `setPage` is new on every render and always does the same.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentPage, isChangingPage, listTotal, perPage]);
+  const toCard = useCallback(
+    (item: WorkspaceDiscussionItem) =>
+      adaptDiscussionWorkspaceItem(item, {
+        comments: isCommentsTab,
+        mentions: isMentionsTab,
+        notes: isNotesTab,
+        following: isFollowingTab,
+        bookmarks: isBookmarksTab,
+      }),
+    [isBookmarksTab, isCommentsTab, isFollowingTab, isMentionsTab, isNotesTab],
+  );
   const cards = useMemo(
-    () =>
-      workspaceData?.pages
-        .flatMap((page) => page.items)
-        .map((item) =>
-          adaptDiscussionWorkspaceItem(item, {
-            comments: isCommentsTab,
-            mentions: isMentionsTab,
-            notes: isNotesTab,
-            following: isFollowingTab,
-            bookmarks: isBookmarksTab,
-          }),
-        ) ?? [],
-    [
-      isBookmarksTab,
-      isCommentsTab,
-      isFollowingTab,
-      isMentionsTab,
-      isNotesTab,
-      workspaceData,
-    ],
+    () => workspaceData?.pages.flatMap((page) => page.items).map(toCard) ?? [],
+    [toCard, workspaceData],
   );
 
   const [knownCourseOptions, setKnownCourseOptions] = useState<
@@ -2483,21 +2480,43 @@ export function DiscussionsWorkspace({
   // The discussion last open, which the panel shows again when it is
   // brought back after being closed.
   const [lastPanelKey, setLastPanelKey] = useState<string | null>(null);
+  // Where the open discussion is in this tab's list, for previous and next.
+  const openPanelKey = openPanelCard
+    ? getDiscussionWorkspaceItemKey(openPanelCard)
+    : null;
+  const openPanelIndex =
+    openPanelKey === null
+      ? -1
+      : cards.findIndex(
+          (card) => getDiscussionWorkspaceItemKey(card) === openPanelKey,
+        );
+  // The open discussion as it is now, whether this list has it or not, so
+  // a like or an edit made in the panel shows there at once.
+  const { item: openPanelItem, keep: keepOpenItem } = useOpenDiscussionItem(
+    openPanelCard,
+    cards[openPanelIndex],
+  );
+  const livePanelCard = useMemo(
+    () => (openPanelItem ? toCard(openPanelItem) : null),
+    [openPanelItem, toCard],
+  );
   const openPanel = useCallback(
     (card: DiscussionWorkspaceCard) => {
+      keepOpenItem(card);
       setOpenPanelCard(card);
       setIsEditingPanelCard(false);
       setLastPanelKey(getDiscussionWorkspaceItemKey(card));
     },
-    [setIsEditingPanelCard, setOpenPanelCard],
+    [keepOpenItem, setIsEditingPanelCard, setOpenPanelCard],
   );
   const editInPanel = useCallback(
     (card: DiscussionWorkspaceCard) => {
+      keepOpenItem(card);
       setOpenPanelCard(card);
       setIsEditingPanelCard(true);
       setLastPanelKey(getDiscussionWorkspaceItemKey(card));
     },
-    [setIsEditingPanelCard, setOpenPanelCard],
+    [keepOpenItem, setIsEditingPanelCard, setOpenPanelCard],
   );
   const closePanel = useCallback(() => {
     setOpenPanelCard(null);
@@ -2932,22 +2951,6 @@ export function DiscussionsWorkspace({
     </section>
   );
 
-  // Where the open discussion is in this tab's list, for previous and next.
-  const openPanelKey = openPanelCard
-    ? getDiscussionWorkspaceItemKey(openPanelCard)
-    : null;
-  const openPanelIndex =
-    openPanelKey === null
-      ? -1
-      : cards.findIndex(
-          (card) => getDiscussionWorkspaceItemKey(card) === openPanelKey,
-        );
-  // The list's own copy of the open card, so a like or an edit made in the
-  // panel shows there at once.
-  const livePanelCard =
-    openPanelIndex >= 0
-      ? (cards[openPanelIndex] ?? openPanelCard)
-      : openPanelCard;
   // What the panel holds: the open discussion, or while it is closed the
   // one it would open with (the last open, else the list's first). On a
   // desktop the closed panel stays at the frame's edge, where its gutter
