@@ -182,7 +182,8 @@ body.vscode-high-contrast .tabs [aria-pressed=true]{border-bottom:3px solid #fff
 @media(max-width:419px){.head>div{min-height:64px}.head{gap:8px;padding:10px 8px}.head h1{font-size:17px}.tabs{padding:0 2px;gap:0}.tabs button{padding-inline:5px}#stack{padding:0 6px 6px}.tip{margin:0 6px 8px}.scroll{padding:12px}.checks.two{grid-template-columns:minmax(0,1fr)}.diff{grid-template-columns:minmax(0,1fr);gap:4px}.run{flex-wrap:wrap}.run>.big,.run>.alldone{flex-basis:100%}.run>.btn{flex:1}}
 /* Down to 170px, where the editor itself stops the edge: smaller, the name on its own line, tabs two by two. */
 @media(max-width:300px){#app{zoom:.88}.head{flex-wrap:wrap;gap:6px 8px}.head>div{order:1;flex-basis:100%}.head nav{margin-left:auto}.tabs{display:grid;grid-template-columns:1fr 1fr;overflow:visible}.tabs button{min-height:40px;padding:3px 4px 0;white-space:normal;line-height:1.2}.big small{display:none}.box{min-height:150px}.scroll{padding:10px}.task p,.task li{font-size:16px;line-height:1.6}.task ul,.task ol{padding-left:18px}.cases,.cases tbody,.cases tr,.cases th,.cases td{display:block;border:0}.cases thead{display:none}.cases tr{padding:8px 0;border-top:1px solid var(--line)}.cases tbody tr>*,.cases th,.cases td{border:0;padding:2px 0;white-space:normal}.chk{gap:8px}.more{padding-left:0}.name{font-size:16px;gap:8px}.card{padding:10px}.ways{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:220px){#app{zoom:.8}.swap>.acts{flex-direction:column}.swap>.acts>.btn{flex:none}}
+/* Room for "Send request" on two lines, also when the lab has "Try it" there. */
+@media(max-width:220px){#app{zoom:.8}.tabs button{min-height:44px}.swap>.acts{flex-direction:column}.swap>.acts>.btn{flex:none}}
 /* Narrow and short: Run and Hint share one row, so both stay in sight. */
 @media(max-width:419px) and (max-height:600px){.run>#run.big{flex-basis:0}.run>#run.big small{display:none}}
 `;

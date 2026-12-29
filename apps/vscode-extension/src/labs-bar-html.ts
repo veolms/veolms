@@ -131,12 +131,12 @@ h2{font-size:22px;font-weight:700;letter-spacing:-.02em;color:var(--text)}
 section,.lec{display:flex;flex-direction:column;gap:2px}
 .lec{padding-bottom:10px}
 .lec h3{padding:8px 12px 4px;font-size:14.5px;line-height:1.4;font-weight:600;color:var(--muted)}
-.row{width:100%;min-height:48px;border-radius:10px;padding:8px 12px;background:none;color:var(--sec);font-weight:500;line-height:1.35;text-align:left;display:flex;align-items:center;gap:12px}
+.row{position:relative;width:100%;min-height:48px;border-radius:10px;padding:8px 12px;background:none;color:var(--sec);font-weight:500;line-height:1.35;text-align:left;display:flex;align-items:center;gap:12px}
 .row>span{flex:1;min-width:0;overflow-wrap:anywhere}
 .row:hover,.row[aria-current]{background:var(--sel);color:#fff}
 /* Bold by its outline: a wider letter could push a name onto a second line. */
 .row[aria-current]>span{-webkit-text-stroke:.5px}
-.row[aria-busy]{position:relative;cursor:progress}
+.row[aria-busy]{cursor:progress}
 .row[aria-busy]>svg{visibility:hidden}
 .row[aria-busy]::before{content:"";box-sizing:border-box;position:absolute;left:12px;top:calc(50% - 11px);width:22px;height:22px;border:3px solid #6b6b73;border-top-color:var(--now);border-radius:50%;animation:turn .8s linear infinite}
 @keyframes turn{to{transform:rotate(1turn)}}
