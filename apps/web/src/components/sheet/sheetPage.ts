@@ -88,7 +88,7 @@ export function hidePage(layer: HTMLElement): () => void {
       // A closed sheet is unknown to a screen reader as it is.
       if (
         node instanceof HTMLElement &&
-        node.style.visibility === "hidden" &&
+        node.inert &&
         node.dataset.slot === "drawer-portal"
       )
         continue;
