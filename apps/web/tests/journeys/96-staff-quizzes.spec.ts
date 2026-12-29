@@ -110,9 +110,12 @@ test("staff find a quiz, change its status, open a student and start a new one",
   await page.getByRole("tab", { name: /Students/u }).click();
   await page.locator("[data-student]").first().click();
   await expect(page).toHaveURL(/student=/u);
+  // The address changes just before the student shows, and the step for Back
+  // comes with the student: go on once they are there, as a person would.
+  const studentName = page.getByRole("heading", { level: 3 }).first();
+  await expect(studentName).toBeVisible();
   const here = page.url();
   await page.reload();
-  const studentName = page.getByRole("heading", { level: 3 }).first();
   await expect(studentName).toBeVisible({ timeout: 90_000 });
   await expect(page).toHaveURL(here);
   await expect(search).toHaveValue(label);
@@ -124,6 +127,7 @@ test("staff find a quiz, change its status, open a student and start a new one",
   await expect(page).not.toHaveURL(/student=/u);
   await page.locator("[data-student]").first().click();
   await expect(page).toHaveURL(/student=/u);
+  await expect(studentName).toBeVisible();
   await page.goBack();
   await expect(page.locator("[data-student]").first()).toBeVisible();
   await expect(page).toHaveURL(/tab=students/u);
