@@ -14,6 +14,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { flushSync } from "react-dom";
 import { PAGE_FULLSCREEN_CHANGE_EVENT } from "@veolms/video-player";
 import type { ReactNode, RefObject } from "react";
 import type { LessonResource } from "@veolms/contracts";
@@ -37,6 +38,7 @@ import {
   isStoredString,
   useSessionStorageState,
 } from "./useSessionStorageState";
+import { requestLessonStart } from "./lessonStartRequest";
 import type { LessonDrawerHeroControlProps } from "./useLessonDrawerHeroControl";
 import { CurriculumLessonRows, lessonListHeight } from "./CurriculumLessonRows";
 import { DeferredSectionLessons } from "./DeferredSectionLessons";
@@ -862,6 +864,50 @@ export const Curriculum = memo(function Curriculum({
         curriculum.getBoundingClientRect().bottom + 1
     );
   };
+
+  /**
+   * A lesson tapped in the list is marked at once, and opened once that has
+   * been painted: opening it holds the page's thread (a third of a second
+   * and more on a phone), and the tapped row used to change only at the end
+   * of it. Its start is asked for at the tap all the same. A second tap
+   * takes the place of one not opened yet. The mini player's few rows are
+   * opened directly.
+   */
+  const [tappedLesson, setTappedLesson] = useState<number | null>(null);
+  const tapLesson = useCallback(
+    (lessonNumber: number) => {
+      if (resourceCourseKey && lessonNumber !== selectedLesson) {
+        requestLessonStart(
+          resourceCourseKey,
+          lessonNumber,
+          lessonsById?.get(lessonNumber)?.[5],
+        );
+      }
+      setTappedLesson(lessonNumber);
+    },
+    [lessonsById, resourceCourseKey, selectedLesson],
+  );
+  // Not an effect event: in a `memo` component React 19.2.8 keeps the first
+  // render's, which knows of no tap.
+  useEffect(() => {
+    if (tappedLesson === null) return undefined;
+    let timer = 0;
+    const frame = window.requestAnimationFrame(() => {
+      timer = window.setTimeout(() => {
+        // As the click itself would be rendered, effects and all, so that the
+        // video's start waits for no later task.
+        flushSync(() => {
+          setTappedLesson(null);
+          onSelectLesson(tappedLesson);
+          onClose?.();
+        });
+      }, 0);
+    });
+    return () => {
+      window.cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+    };
+  }, [onClose, onSelectLesson, tappedLesson]);
 
   // A lesson is opened: its section is opened if it was closed, and every
   // other section stays as it is (closing the one left behind moved the
@@ -1776,12 +1822,13 @@ export const Curriculum = memo(function Curriculum({
                                   : section.lessons
                               }
                               lessonNumberBase={getLessonNumberBase(section)}
-                              selectedLesson={selectedLesson}
+                              selectedLesson={tappedLesson ?? selectedLesson}
                               lessonProgress={lessonProgress}
-                              onSelectLesson={onSelectLesson}
+                              onSelectLesson={
+                                hideHero ? onSelectLesson : tapLesson
+                              }
                               isLessonAvailable={isLessonAvailable}
                               lockedLessonNumbers={lockedLessonNumbers}
-                              onClose={onClose}
                               activeLessonRef={activeLessonRef}
                               compact={hideHero}
                               lessonResources={lessonResources}

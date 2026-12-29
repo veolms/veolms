@@ -26,7 +26,6 @@ interface CurriculumLessonButtonProps {
   isActive: boolean;
   isAvailable: boolean;
   onSelectLesson: (lessonNumber: number) => void;
-  onClose?: () => void;
   activeLessonRef?: RefObject<HTMLButtonElement | null>;
   /**
    * The course to preload the lesson through while the pointer rests on
@@ -44,7 +43,6 @@ const CurriculumLessonButton = memo(function CurriculumLessonButton({
   isActive,
   isAvailable,
   onSelectLesson,
-  onClose,
   activeLessonRef,
   hoverPreloadCourseKey,
   className = "",
@@ -75,7 +73,6 @@ const CurriculumLessonButton = memo(function CurriculumLessonButton({
         if (!isAvailable) return;
         hoverPreload?.cancel();
         onSelectLesson(number);
-        onClose?.();
       }}
       className={`${className} learning-curriculum__lesson ${isActive ? "is-active" : ""} ${!isAvailable ? "cursor-not-allowed opacity-50" : ""}`}
     >
@@ -133,7 +130,6 @@ interface CurriculumLessonRowsProps {
   isLessonAvailable?: (lessonNumber: number) => boolean;
   /** Lessons the visitor cannot play yet; their cards show a lock. */
   lockedLessonNumbers?: ReadonlySet<number>;
-  onClose?: () => void;
   activeLessonRef: RefObject<HTMLButtonElement | null>;
   /** The mini player's playlist keeps the dense single-line rows. */
   compact?: boolean;
@@ -290,7 +286,6 @@ function CurriculumLesson({ rows, lesson, className }: CurriculumLessonProps) {
     isActive,
     isAvailable: rows.isLessonAvailable?.(number) ?? true,
     onSelectLesson: rows.onSelectLesson,
-    onClose: rows.onClose,
     activeLessonRef: isActive ? rows.activeLessonRef : undefined,
     // A locked lesson would only be refused; nothing to preload.
     hoverPreloadCourseKey: rows.lockedLessonNumbers?.has(number)

@@ -24,8 +24,7 @@ import {
   LESSON_PROGRESS_COMPLETE_THRESHOLD,
 } from "../workspaceConstants";
 import { safeResumeVideo } from "../workspaceDom";
-import { getVideoPlaybackBootstrap } from "../../videoPlaybackBootstrap";
-import { noteLessonSwitch } from "../../../lib/scheduleWarmUp";
+import { requestLessonStart } from "../../lessonStartRequest";
 import type { CoursePlayerView } from "../../coursePlayerNavigation";
 
 /**
@@ -244,16 +243,8 @@ export function useLessonNavigation({
         resumeLessonVideoPlayback();
       }
       if (lessonNumber === selectedLesson) return;
-      // The lesson's bootstrap is asked for at the click, not once the page
-      // has rendered for the new lesson (0.3-0.75 s later on production);
-      // the player's own request for it shares this one.
-      if (courseSlug && !isTargetDedicatedQuiz && view !== "quiz") {
-        // Only a video has a first frame to wait for (a reading shows its
-        // discussions as before).
-        if ((targetLesson?.[5] ?? "video") === "video") noteLessonSwitch();
-        void getVideoPlaybackBootstrap({ courseSlug, lessonNumber }).catch(
-          () => undefined,
-        );
+      if (courseSlug && view !== "quiz") {
+        requestLessonStart(courseSlug, lessonNumber, targetLesson?.[5]);
       }
       pendingLessonSelectionRef.current = lessonNumber;
       setSelectedLesson(lessonNumber);

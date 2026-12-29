@@ -95,7 +95,6 @@ export interface CurriculumLessonCardProps {
    */
   isLocked?: boolean;
   onSelectLesson: (lessonNumber: number) => void;
-  onClose?: () => void;
   activeLessonRef?: RefObject<HTMLButtonElement | null>;
   resources?: readonly LessonResource[];
   /**
@@ -200,7 +199,6 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
   isAvailable,
   isLocked = false,
   onSelectLesson,
-  onClose,
   activeLessonRef,
   resources,
   resourceCourseKey,
@@ -349,7 +347,6 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
             return;
           hoverPreload?.cancel();
           onSelectLesson(number);
-          onClose?.();
         }}
         // Every card keeps room for an action at its foot (a download, the
         // quiz, the lock), whether or not it has one yet: actions a plugin
