@@ -1,0 +1,241 @@
+00:00 Okay, good evening everyone, can you hear me at the back? Good. Today is the big one, the event loop, and I want you to stop being scared of it by the end.
+00:17 Quick question before we start, and be honest. How many of you have said in an interview that Node is single threaded, and then hoped there would be no follow up question?
+00:34 I see a few hands, and a few people looking at their shoes. That's fine. The sentence is half true, and the other half is where all the interesting bugs live.
+00:50 Here is the half that's true. Your JavaScript, the code you actually write, runs on one thread, one call stack, one thing at a time. Nothing interrupts your function in the middle.
+01:07 And here is the half that's missing. The Node process has more threads than that. There is a small pool inside libuv, there are V8 threads for garbage collection, and you can create your own workers.
+01:26 So our plan is this. Call stack first, then libuv, then the phases of the loop one by one, then the queues that jump the line, which is where people get confused.
+01:43 After that we break things on purpose. We block the loop, we move work to worker threads, we measure the delay, and I will tell you about a day when I broke production.
+02:00 Please don't try to memorise a diagram. If you memorise the diagram you will forget it on Friday. Understand who is waiting for whom, and the diagram draws itself. Okay?
+02:16 Let's start with the call stack. You all know it from the browser. A function is called, a frame goes on top. The function returns, the frame comes off. Very boring, very important.
+02:34 Let me type something tiny. Function a calls function b, function b calls function c, and c logs hello. When the log runs, how many of our frames are sitting on the stack?
+02:51 Somebody said three. Yes, c on top, b under it, a at the bottom, plus the module wrapper underneath all of them, which people forget. Node wraps your CommonJS file in a function.
+03:08 While we're on the stack, let me make it overflow. A function that calls itself with no stopping condition. There we go, RangeError, maximum call stack size exceeded. You've all met that one.
+03:26 That error is the stack telling you it has a ceiling. And notice, recursion that goes too deep throws, but a loop that runs too long throws nothing at all. It just sits there, silently.
+03:44 Also look at the error trace. It is a photograph of the stack at the moment things went wrong. Reading it from the top tells you where you were, and who sent you there.
+04:02 One thing that surprises people, a stack trace from an asynchronous callback is short. The function that asked for the work has already returned, its frame is gone, only the callback is there.
+04:19 Async functions with await are kinder, Node can stitch the awaiting callers back into the trace. With bare callbacks you often get much less help, which is one reason we moved to promises.
+04:37 Now the rule that the whole lecture hangs on. The event loop cannot give you anything until this stack is empty. No timer, no network data, no promise callback. Nothing gets in.
+04:53 Think of a shop with one person at the counter. While that person is serving you, the phone can ring all it likes. Messages pile up, but nobody picks up until you leave.
+05:11 I know the analogy is a bit old, sorry, but hold on to it. The customer at the counter is the code on the stack. The pile of messages is the queues.
+05:28 So when you call something like reading a file the asynchronous way, what actually happens? Your function does not read the file. It asks for the file to be read, and it returns immediately.
+05:45 The request goes down through Node's internal bindings, written in C++, into libuv. Your callback is remembered. Your stack carries on to the next line and eventually empties. Then the waiting begins.
+06:02 Let me run this to prove it. Log start, then readFile with a callback that logs done, then log end. Before I press enter, tell me the order. Shout it out.
+06:19 Start, end, done. Good, everyone got it. Even if the file is tiny, even if the operating system already has it cached in memory, done can never come before end. Never.
+06:35 Why never? Because the callback needs an empty stack, and the stack is not empty until the log saying end has run. It is not about speed. It is about the rules.
+06:52 Keep that difference in your head, speed versus rules. Half the confusion about Node is people guessing by speed, this one is faster so it goes first, when actually a rule decides it.
+07:09 Somebody asks, is Node slow because it has one thread? For a typical web service, no. Most of the time a request is waiting for a database or another service, not calculating.
+07:26 Waiting is cheap here. A waiting request is a small object in memory with a callback attached. A thread per request model pays for a whole thread stack while it waits for the same answer.
+07:44 Where Node is a poor fit is heavy calculation on the main thread. Video encoding in pure JavaScript, please don't. We'll see later how you move that kind of thing out of the way.
+08:02 Now, the class project. For the whole course we have one small app to poke at, so we are not inventing a new toy every week. Open your terminals, clone it if you haven't.
+08:20 Our sample project for this class is called "Teapot", and yes, the name is a joke about the HTTP status code, and its server listens on port 4173, so write that down.
+08:30 I picked an unusual port on purpose, because half of you already have something running on three thousand, and I don't want to spend twenty minutes of class on an address already in use error.
+08:42 Start it with npm start, and in a second terminal hit the health route with curl. You should get a little okay back. Raise your hand if you get connection refused instead.
+08:52 Two hands. Check you are in the right folder, and check that the server actually printed its listening message. If it crashed on boot, curl has nobody to talk to. Good, all sorted.
+09:02 Look at what this server is doing right now while we talk. Nothing. No requests. And yet the process has not exited. A normal script runs to the end and quits. Why not this one?
+09:14 Because there is something still alive, a listening socket. Node exits when the loop has nothing left that could ever call you back. A server that is listening can always call you back.
+09:24 That's the meaning of the word handle you will see in libuv. A handle is a long living thing, like a server or a timer. A request is a single operation, like one file read.
+09:36 You can ask Node about it too. There is process.getActiveResourcesInfo, which gives you a list of what is keeping the process up. I use it when a test run hangs and won't finish.
+09:46 So, libuv. What is it? It's a C library. It gives Node one common way to do asynchronous things on Linux, macOS and Windows, because every operating system does it differently underneath.
+09:56 On Linux it uses epoll, on macOS kqueue, on Windows something called IO completion ports. You don't need to know those deeply. You need to know the operating system can watch many sockets for you.
+10:08 And this is the magic, although it isn't magic. Ten thousand idle connections do not need ten thousand threads. One thread asks the kernel, tell me which of these have something for me.
+10:18 The kernel answers with a short list, only the ones that are ready. Node runs your JavaScript for those, one after another, and then goes back to asking. That is the loop.
+10:29 So the event loop is literally a loop. A while loop, written in C, inside libuv. Each trip around it is often called a tick or an iteration. I'll say iteration to avoid confusion.
+10:40 Why confusion? Because there is a function called process.nextTick which does not wait for the next iteration at all. Terrible name. We will get to it, and you can complain then.
+10:50 One trip around the loop has phases. Each phase has its own queue of callbacks, and the loop empties that queue, more or less, before moving to the next phase.
+10:59 In order, the ones you care about are timers, pending callbacks, poll, check, and close callbacks. There is also an idle and prepare step which is only for Node's internal use, so ignore it.
+11:10 Let me write those five on the board in a circle. Timers at the top, then going clockwise, pending, poll, check, close, and back up to timers. Copy it once, then look up.
+11:21 First phase, timers. This is where callbacks from setTimeout and setInterval run, if their time has passed. Notice the wording. If their time has passed, not exactly when their time comes.
+11:31 When you write setTimeout with a delay of fifty, you are not booking an appointment at fifty milliseconds. You are saying, not before fifty. After that, run it when you get a chance.
+11:41 libuv keeps the timers in a structure called a min heap, so it can always see the nearest one cheaply. Node on top of that groups timers that share the same duration into lists.
+11:52 You don't have to remember the data structures. Just the consequence, which is that having thousands of timers is usually fine, and creating and cancelling them is cheap. Servers do it for every connection.
+12:03 One small aside, because somebody asked me after class last week. In Node, setTimeout does not return a number like in the browser. It returns a Timeout object with methods on it.
+12:13 Second phase, pending callbacks. This one is small and a bit dull. Some system level callbacks that were put off from the previous iteration run here, for example certain TCP errors on some systems.
+12:24 If you try to connect and the other side refuses, on some Unix systems that error can be reported here. In daily work you will almost never think about this phase. Moving on.
+12:35 Third phase, poll. This is the heart. Here the loop asks the operating system for new input and output events, and runs the callbacks for them. Incoming data, new connections, finished file reads.
+12:46 So when your own request handler runs, it is almost always being called from the poll phase. That is where the life of a web server happens.
+12:54 And poll is also where Node sleeps. If there is nothing to do, it does not spin around burning your CPU. It blocks inside the kernel call and waits to be woken.
+13:05 How long does it sleep? Long enough, but not too long. It looks at the nearest timer. If a timer is due in two hundred milliseconds, it waits at most that long for events.
+13:16 If there is a setImmediate already queued, it does not sleep at all, it just collects whatever is ready and moves on, because there is work waiting in the very next phase.
+13:26 Question for you. If there are no timers, no immediates, and one open server, how long does poll wait? Yes, you at the window. Indefinitely. Until a connection arrives. Exactly right.
+13:36 That's why an idle Node server shows nearly zero CPU. People imagine a loop running a million times a second. It isn't. It is asleep inside one system call, very peacefully.
+13:46 One detail people ask about, what exactly is ready? For a socket, ready means there are bytes to read, or room to write, or a new connection waiting to be accepted. The kernel keeps track.
+13:57 Files are different. A normal file on disk is always considered ready by these kernel tools, which is useless to us. That is why file work goes to the thread pool instead.
+14:07 When a pool thread finishes reading your file, it has to tell the main thread. It does that by writing to a little internal signal that the poll step is watching. Then your callback runs in poll.
+14:19 So from your point of view a finished file read and an incoming packet arrive the same way. Underneath, one came from the kernel and one came from a helper thread knocking on the door.
+14:30 If many sockets are ready at once, their callbacks run one after another in that same poll step. The fifth one waits for the first four. Keep your handlers short and nobody notices.
+14:41 Fourth phase, check. This is where setImmediate callbacks run. It sits right after poll, so setImmediate really means, run this once you have finished handling the current batch of input and output.
+14:51 Fifth phase, close callbacks. If a socket is destroyed suddenly, its close event can be delivered here. Not every close event, some are sent through nextTick, but this phase exists for it.
+15:02 After close, the loop asks one question. Is there anything still alive? Any active handle or pending request? If yes, go around again. If no, the loop ends and the process exits.
+15:12 Let me trace one full request so it's concrete. A browser connects. The listening socket becomes readable, poll wakes up, Node accepts the connection and sets up a new socket object for it.
+15:23 On a later iteration, or maybe the same one, the bytes of the request arrive. Poll again. Node parses the headers, creates your request and response objects, and calls your handler function.
+15:33 Your handler queries the database. That writes some bytes to another socket and returns. The stack empties. The loop goes to sleep in poll, or serves somebody else who arrived meanwhile.
+15:43 The database replies, that socket becomes readable, the promise resolves, your function continues after the await, writes the response and ends. Count how little of that time was your code.
+15:52 Now ask yourself what happens with a hundred of these at once. They interleave. Each one does a small burst of JavaScript and then gets out of the way. That is concurrency without parallelism.
+16:03 Pause here. Any questions on the five phases? Yes? Good question, is each phase's queue drained completely? Mostly, but libuv has limits so one busy phase can't starve the others forever.
+16:13 For example, if your setImmediate callback schedules another setImmediate, the new one does not run in the same check phase. It waits for the next iteration. So the loop still gets to poll.
+16:24 Hold that thought, because in ten minutes you will see that nextTick does the exact opposite, and that difference has caused real outages. Not mine. Well, not that one anyway.
+16:34 Right, now the famous one. setTimeout with zero, versus setImmediate, both written in the main file of your program. Which callback prints first? Put your hands up for timeout.
+16:43 And hands for immediate. About half and half. And the correct answer is, it depends, and I am not dodging the question. Let me run this a few times and watch.
+16:53 Timeout first. Again, timeout. Again, ah, immediate first. Same file, same machine, nothing changed between runs. Some of you look offended. That is the correct emotional response.
+17:02 Here is why. First, a delay of zero is not really zero. Node turns it into one millisecond. So the timer is due one millisecond after you created it, not instantly.
+17:12 Your script finishes, the loop starts, and it looks at the timers. Has one millisecond gone by? If your machine was quick getting there, no, so the timer is not ready yet.
+17:22 Then it goes through poll, reaches check, runs the immediate, and only on the next trip does the timer fire. So immediate wins. That happens on a fast, idle machine.
+17:32 If something made startup a bit slower, the millisecond has already passed when the loop first looks at timers, and the timeout wins. So it is a race against the clock.
+17:41 Now change one thing. Put both of them inside the callback of a readFile. Who goes first now? Think about which phase you are standing in when that callback runs.
+17:51 You are in poll. What comes after poll? Check. So setImmediate runs first, every single time, and the timer has to go all the way around. Let me run it ten times.
+18:01 Ten out of ten, immediate first. This is the interview answer. In the main module the order is not guaranteed. Inside an input or output callback, immediate is always first.
+18:11 A small honest footnote. Newer versions of libuv, the ones that came with Node twenty, moved some details of when timers are processed around the poll step. So don't build on fine ordering.
+18:22 If your program only works when a timer and an immediate happen in a particular order from the top level, your program is relying on luck. Make the dependency explicit instead.
+18:32 Now the queues that jump the line. There are two that are not phases at all. The process.nextTick queue, which belongs to Node, and the microtask queue, which belongs to V8 and serves promises.
+18:43 Where do they run? Between things. When the current JavaScript operation finishes and the stack is empty, Node runs the nextTick queue completely, then the promise microtasks completely, then continues.
+18:52 And since Node eleven, this happens between individual timer and immediate callbacks too, not only between phases. So if two timers are due, the microtasks of the first run before the second timer.
+19:03 That matches what browsers do, which is nice. Before that change, Node would run all the due timers and only afterwards the promises, and code behaved differently in the two places.
+19:13 Let me write the classic puzzle. A console log, then setTimeout, then setImmediate, then process.nextTick, then a resolved promise with then, then another console log. Take one minute. Write the order down.
+19:23 Okay, pens down. The two plain logs come first, obviously, because they are on the stack right now. Then nextTick. Then the promise. Then the timer and immediate, in the uncertain order.
+19:33 I'm running it in a CommonJS file, a dot cjs, and you can see it. Sync, sync, tick, promise, and then the other two. Did anybody get all six in place? Three of you, nice.
+19:45 Now the dangerous part of nextTick. I said the queue is run completely. Completely means if a tick schedules another tick, that new one also runs before anything else. There is no limit.
+19:55 So write a function that calls process.nextTick on itself, forever. Also start a timer that should log help after one second. I'll run it. Count with me. One, two, three, four, five.
+20:06 Nothing. No help message. The process is busy, one core is at full, and the loop never moves. We never reach timers or poll. The server would accept no requests.
+20:15 It's called starving the event loop. A recursive promise chain that never waits on real input or output does the same thing, because microtasks are also drained to the end.
+20:25 Change nextTick to setImmediate and run again. There is the help message, after about a second, while the immediates keep going. Because each new immediate waits for the next trip around.
+20:35 So my advice, and the Node documentation says something close to this, prefer setImmediate when you just want to do something later. It is easier to reason about, and it cannot starve input.
+20:45 When is nextTick right then? Mostly for library authors. You create an object, and you want to emit an event, but the caller has not had a chance to attach the listener yet.
+20:56 If you emit inside the constructor, nobody is listening. If you emit with nextTick, the constructor returns, the caller attaches the listener on the next line, and then the event fires. Neat.
+21:06 The other use is making a function consistently asynchronous. If your function sometimes calls back immediately from a cache and sometimes later from disk, your callers will have very strange bugs.
+21:16 We call that releasing Zalgo, if you like internet folklore. The fix is to defer the cached answer too, with nextTick or queueMicrotask, so the order is always the same.
+21:26 And what about await, since that is what you actually write? Await does not block the thread. It pauses that one function, gives the stack back, and resumes it later as a microtask.
+21:37 So code after an await behaves like code inside a then. When you await a promise that is already resolved, you still give up your place for a moment. It is never instant.
+21:47 But be careful, await on a promise that resolves immediately does not let input or output happen. You only jumped to the microtask queue. The poll phase has not had a turn.
+21:57 I've seen a loop over a huge array with an await on every item, and the author believed it was being polite to the server. It wasn't, because nothing real was being awaited.
+22:08 Now a twist that catches experienced people. Everything I told you about nextTick coming before the promise, take the same file, rename it to dot mjs, make it an ES module, run it.
+22:19 Look at the output. The promise printed before the nextTick. Somebody just said that's a bug. It's not a bug. Let's work out why, because you can, with what you already know.
+22:29 An ES module is loaded asynchronously. Node has to parse it, find all the imports, link them, and only then evaluate. That evaluation is itself happening from inside the promise job machinery.
+22:39 So while your top level code runs, we are already in the middle of draining microtasks. Your new then callback joins the queue being drained. It runs before Node gets back to the tick queue.
+22:51 In CommonJS the main file runs as ordinary synchronous code, so when it finishes, Node does the normal thing, ticks first and promises second. Same language, different starting position.
+23:00 Only the top level start differs. Inside a timer callback or a request handler, both module systems give you tick before promise. So don't panic and rewrite your whole application.
+23:10 The other start up difference is loading order. With require, a module is run at the exact line where you call require, synchronously, top to bottom, like a function call.
+23:19 With import, all the imports are hoisted. The whole dependency graph is found and linked first, then modules are evaluated, the dependencies before the file that imports them. The position on the page doesn't matter.
+23:30 So if you put a console log above an import statement, the imported module's log still prints first. Let me show you. There. A few surprised faces, good, that's why we run things.
+23:41 And ES modules allow top level await. That means a module can delay every module that depends on it. Useful for opening a database connection, and a good way to make startup mysteriously slow.
+23:52 Circular imports are another place where the two differ. With require, the second module gets a half filled exports object, whatever had been assigned so far. It fails quietly, later, somewhere strange.
+24:02 With ES modules the bindings are live, so a cycle often works, but if you touch a value before its module has run, you get a ReferenceError. Louder, and honestly I prefer the louder one.
+24:14 Can you require an ES module from CommonJS? Recent Node versions allow it, as long as that module and its imports don't use top level await, because require has to stay synchronous.
+24:24 And import with brackets, the dynamic import, works in both worlds and returns a promise. So it is loaded asynchronously, and the code after it runs before the module has arrived.
+24:34 One more for CommonJS. require is synchronous and it reads from disk. The first time it blocks. That's fine at startup, and it's a poor idea inside a request handler for something large.
+24:44 Let's do one more puzzle, harder. Inside a setTimeout callback, I schedule a setImmediate, a nextTick and a promise then. You tell me the order. Think about where you are standing.
+24:54 We are in the timers phase. When the callback returns, ticks drain first, then promises. Then the loop walks on through pending and poll and reaches check, where the immediate runs.
+25:04 So tick, promise, immediate. No uncertainty this time. Let me run it. Yes. If you got that without guessing, you are already ahead of a lot of people who interview for senior roles.
+25:15 And if the promise then schedules another nextTick? It runs after the current microtasks are done, and before the loop moves on. The two queues keep handing over until both are empty.
+25:25 There is also queueMicrotask, a plain function that puts a callback in the same queue promises use. It's handy when you want that timing without creating a promise object you'll never use.
+25:36 Let's take five minutes. Stretch, drink water. When you come back we are going to stop the loop completely, on purpose, and watch your server ignore you. It's quite satisfying.
+25:45 Welcome back. Sit, sit. Blocking the loop. The idea is simple, any JavaScript that runs for a long time without giving the stack back delays every other person using your server.
+25:55 Not just the person who asked for the heavy work. Everyone. That is the difference from a server with one thread per request, where one slow request mostly hurts only itself.
+26:05 Let me add a silly route. It runs a while loop until three seconds of clock time have passed, then responds. Also we have the health route that normally answers instantly.
+26:15 Now, in one terminal I call the slow route, and immediately in the other I call health. Watch the second terminal. It is just sitting there. Health check, waiting, waiting, and there it is.
+26:26 The health route did nothing slow. Its request arrived, the kernel accepted it and held the bytes, but our JavaScript was not there to pick them up. That's all blocking means.
+26:36 And if your load balancer is calling that health route with a short timeout, it now decides your server is dead and removes it. Then the other servers get more traffic. Lovely chain reaction.
+26:47 There's a nice number to keep in your head. If each request needs ten milliseconds of pure JavaScript, one thread cannot do more than about a hundred of them per second. Simple division.
+26:58 No amount of async and await changes that ceiling, because it is calculation and not waiting. You either make the calculation cheaper, do less of it, or run it on more threads or processes.
+27:08 And the queue hurts before you reach the ceiling. As you get close to full, small bursts pile up and the slowest requests get much slower, long before the average looks alarming.
+27:19 Who blocks in real life? Nobody writes a while loop on the clock. It is usually the synchronous functions. readFileSync, writeFileSync, execSync, the synchronous versions in crypto and zlib.
+27:28 Those are perfectly fine in a startup script or a command line tool, where there is nobody else waiting. Inside a request handler they are a queue that you have built by hand.
+27:39 Second culprit, JSON. JSON.parse and JSON.stringify are synchronous, they cannot be paused, and the time grows with the size of the data. Small payloads, you never notice. Big ones, you will.
+27:49 Third, regular expressions. Some patterns, with nested repetition, take exponential time on certain inputs. It's called catastrophic backtracking. A person can send you a short string and freeze your process.
+27:58 Fourth, ordinary loops over data that grew. Your report function was fine with two hundred rows in testing. In production it has two million rows, and there's a sort inside a loop.
+28:09 Here is a small regular expression for you. A group of one or more letters, and then a plus on the whole group, and then an end anchor. Looks innocent on the screen.
+28:19 Feed it thirty letters followed by an exclamation mark. It has to try every way of splitting those letters between the inner plus and the outer plus. Every extra letter roughly doubles the work.
+28:30 The defence is to write patterns without nested repetition, to limit the length of the input before matching, and to be very suspicious of any pattern that a user can supply.
+28:40 What can you do? Option one, do less. Paginate, set a limit on request body size, stream the data instead of loading it all. The cheapest work is the work you don't do.
+28:51 Option two, break it into chunks. Process a slice, then schedule the next slice with setImmediate, so the loop can visit poll in between and serve other people. Total time slightly longer, everyone happier.
+29:02 Note that I said setImmediate. If you chunk with nextTick or with an already resolved promise, you have achieved exactly nothing, because poll never gets a turn. We just proved that.
+29:12 There is a tidy way to write it. Import setImmediate from node timers slash promises, and inside your loop, every thousand items, await it. The code reads straight and it still yields.
+29:22 Option three, move the work to another thread or another process. That brings us to the thread pool and to worker threads, which are two different things that people mix up.
+29:32 The thread pool first. libuv has a pool with four threads by default. You don't create them and you can't run your own JavaScript on them. They run specific native work.
+29:42 What goes there? Most file system operations, dns.lookup, some crypto functions like pbkdf2 and scrypt, and the asynchronous zlib compression. Because the operating system has no nice non blocking way for these.
+29:52 What does not go there? Network sockets. Your HTTP traffic uses the kernel notification system we talked about. So four pool threads does not mean four connections. Please, please remember that.
+30:02 Let me run this demo, it's my favourite. I call pbkdf2 four times with a high iteration count and time each one. Look, all four finish together, at roughly the same moment.
+30:12 Now five calls. Four finish together, and the fifth takes about twice as long. It was standing in line behind the others, waiting for a pool thread to become free. You can see the queue.
+30:24 On a machine with fewer than four cores the numbers look different, because the threads share the CPU. So if your laptop shows something messy, that's the reason, don't worry.
+30:33 You can change the size with the environment variable UV_THREADPOOL_SIZE. Set it before the process starts, that is the reliable way. The pool is created on first use, and then it's fixed.
+30:44 Should you set it to five hundred? No. For CPU heavy crypto, more threads than cores just means they take turns. For slow disk or slow name lookups, a somewhat bigger pool can help.
+30:55 The name lookup one is a sneaky problem. Every outgoing request by host name usually goes through dns.lookup, which uses the pool. If name resolution becomes slow, your file reads wait behind it.
+31:05 I once watched somebody debug a slow file upload for two days, and the cause was a flaky name server. Nothing wrong with the files. Four threads, all stuck asking about a host.
+31:16 How do you see the pool being the problem? Your CPU is not necessarily busy, the loop delay looks fine, and yet file reads or lookups are slow. That combination should make you think of the pool.
+31:28 Because notice, a full pool does not block the event loop. The loop is free and happily serving. It's only the work waiting for a pool thread that is stuck in line. Different disease.
+31:39 And the pool is shared by the whole process. A library you didn't write may be filling it with password hashing while your innocent little file read waits at the back.
+31:49 Now worker threads. This is when you have heavy JavaScript of your own. Image resizing written in JavaScript, parsing a huge document, scoring ten thousand records. The pool can't help you there.
+31:59 A worker is a separate thread with its own V8 instance, its own heap and its own event loop. You create it with new Worker from node worker_threads, pointing at a file.
+32:09 You talk to it with messages. postMessage on one side, an on message listener on the other. The data is copied using the structured clone algorithm, so objects arrive as copies, not as shared references.
+32:20 Copying costs time, and the copy on your side happens on your main thread. If you send a gigantic object to a worker to avoid blocking, the sending itself can block. Think about that.
+32:31 For binary data you can do better. Put it in an ArrayBuffer and pass it in the transfer list, so ownership moves without copying. Afterwards your side can't use that buffer any more.
+32:42 Or give the worker the file path and let the worker read and parse the file itself, then send back only the small answer. That is often the simplest and best design.
+32:52 Don't create a new worker for every request. Starting one takes real time and memory, it's a whole JavaScript engine. Keep a small pool of workers, about as many as your cores, and queue jobs.
+33:03 And workers are not for waiting. If the job is mostly waiting on a database, a worker gives you nothing, the event loop already waits beautifully. Workers are for calculating.
+33:13 Error handling, please. A worker can crash. Listen for the error event and the exit event, and fail the waiting job if it dies, otherwise a request hangs forever with nobody working on it.
+33:24 Give every job an id. Messages come back in whatever order the work finishes, and if you match answers to requests by order, one day a student will receive somebody else's report.
+33:34 If a job runs too long, you can call terminate on the worker. That is something you can't do to a function on your own thread. Then start a fresh worker to replace it.
+33:45 You also have SharedArrayBuffer, real shared memory between threads, together with Atomics to coordinate. It's powerful and easy to get wrong. For this course, messages are enough.
+33:54 What about the cluster module, or running several copies behind a load balancer? Those give you several processes, each with its own loop. That spreads requests out, but a blocked process still blocks its own.
+34:05 So, question to the room. Password hashing with scrypt, asynchronous version. Do you need a worker? No, it already goes to the pool. Good. Resizing images with a pure JavaScript library? Worker.
+34:16 Now, measuring. You cannot fix what you cannot see, and blocking is invisible in normal logs. Your request logs only say the health route was slow, not who made it slow.
+34:25 The simplest meter is a timer that checks itself. Schedule something every half second, note the time when it actually runs, and subtract the time you expected. The difference is the delay.
+34:36 If you expected half a second and got half a second plus three hundred milliseconds, something sat on the stack for roughly that long. Ten lines of code, and it works everywhere.
+34:46 Node has a better one built in. In perf_hooks there is monitorEventLoopDelay. You call it, you get a histogram, you call enable, and it samples for you in native code.
+34:56 The values come in nanoseconds, and this catches everyone the first time. You see a huge number, you panic, and it is just a few milliseconds. Divide by a million before reading it.
+35:06 There is a resolution option, ten milliseconds by default. On a completely idle process you may see readings around that resolution, so learn your own baseline before deciding something is wrong.
+35:16 From the histogram, don't only look at the mean. Look at the ninety ninth percentile and the max. One freeze of two seconds hides very comfortably inside a friendly average.
+35:26 And reset the histogram after you report it, each interval, or the old spike stays in the max forever and your graph looks like the server never recovered. I've been fooled.
+35:36 There is also event loop utilization, performance.eventLoopUtilization. It tells you what fraction of the time the loop was busy rather than idle in poll. Delay tells you about pain, utilization about headroom.
+35:46 Let me wire it up live. Create the histogram, enable it, and in an interval every ten seconds print the ninety ninth percentile and the max in milliseconds, then reset. About eight lines.
+35:57 I'm unrefing that interval, by the way, so my monitoring doesn't keep the process alive during shutdown. A small courtesy to whoever has to deploy this later, which is probably you.
+36:07 Now I hit the slow route while the meter is running. Watch the next line. There, the max jumps to around three seconds, exactly the length of the silly loop we added.
+36:17 Notice the meter could not print during the freeze. Of course not, the printing is a callback too. It reports afterwards. The histogram remembers what happened even though nobody could speak.
+36:27 Which is also why a health check inside the same process can't announce that the process is frozen. Something outside has to notice the silence, a probe, a load balancer, a monitoring agent.
+36:38 To find the guilty function, take a CPU profile. Start node with the cpu-prof flag, or connect the inspector, reproduce the slow request, and open the profile. Look for wide flat blocks.
+36:48 In the profile, the wide blocks are where time went. Width is time, the height is just how deep the calls were. A tall thin tower is harmless, a short wide table is your problem.
+36:59 If the wide block says garbage collector, then look at what you are allocating. Creating millions of short lived objects inside a hot loop gives the collector a lot of sweeping to do.
+37:10 Story time. Put the pens down for this one, you can write afterwards. This happened to me, I was the one who wrote the code, so nobody gets to feel superior.
+37:20 We had a service with a catalogue file. At the start it was small, a few megabytes of products as JSON. An endpoint refreshed it from disk every few minutes. Worked for months.
+37:30 The data team kept adding things. Descriptions, translations, then price history for every product. Nobody told me, and to be fair, nobody had to, the file just quietly grew.
+37:40 One afternoon the alerts started. Health checks failing, servers restarted by the orchestrator, then failing again. Not all the time. Every few minutes, like a heartbeat. That rhythm was the clue.
+37:50 My first guess was the database, because the first guess is always the database. The database was bored. CPU on our boxes jumped in short spikes, memory jumped at the same moments.
+38:00 We finally took a CPU profile, and there it was, a single JSON.parse of a 212 MB file that blocked the loop for 3.4 seconds, every time the refresh ran.
+38:51 Think what happens during that. Every request on that process freezes. The health check times out. The orchestrator kills the instance. The new instance starts, and at startup it parses the file again.
+39:47 Somebody had even made it async, which is the funny part. They used the promise version of readFile, so the reading was non blocking. Then the parse on the next line froze everything anyway.
+40:44 Async on the reading does not make the parsing async. Putting the parse inside a promise doesn't help either, a promise does not move work to another thread. Write that down.
+41:37 What did we do? Short term, we raised the health check timeout, which is a plaster on a broken leg, but it stopped the restart loop and let us think.
+42:28 Then we moved the parsing into a worker thread. The main loop stayed responsive, but sending the whole parsed object back was also expensive, because of the copying I warned you about.
+43:22 So the real fix was to stop needing the whole thing. We moved the catalogue into a database and queried only the products each request needed. The file disappeared. So did the problem.
+44:18 The lesson isn't that JSON is bad. The lesson is that a cost which grows with your data will eventually find you, and you want a graph that shows it early.
+45:10 Looking back, what would have caught it earlier? A loop delay graph, obviously. It had been creeping up for weeks as the file grew, and there was no graph, so nobody saw the creeping.
+46:08 A size limit would also have helped. If the loader had refused a file above an agreed size and shouted about it, we'd have had a boring ticket instead of a bad afternoon.
+47:04 And staging had a tiny copy of the data. Of course everything was fast there. Test with data shaped like production, at least the sizes, even if the contents are all invented.
+47:58 Exercise, ten minutes. In your sample project there's a route that builds a report. I planted two blocking things in it. Find them with the delay meter, don't just read the code.
+48:52 While you work, a hint. One of the two is easy, it ends with the letters Sync. The other one only shows up if you send enough items, so send a lot of them.
+49:50 How are we doing? I see one person has found both. Don't tell your neighbour yet. The second one is the array lookup inside the loop, which makes it quadratic.
+50:41 For those using a Map instead, well done. Build the Map once, then each lookup is cheap. No threads needed, no fancy architecture. Most performance work is this boring, honestly.
+51:32 Some questions from the chat. Does garbage collection block the loop? Parts of it do pause your JavaScript, yes. V8 does much of the work in parallel, but a huge heap still shows up as delay.
+52:33 Next one. Can a stream block? A stream handles data in pieces, so the loop breathes between pieces. But if your processing of one piece is slow, that piece still blocks. Streams aren't magic.
+53:30 Another one, someone asks about setInterval for the refresh job. It won't wait for the previous run to finish. If your work is async and slow, runs overlap. Use a recursive setTimeout instead.
+54:26 And does console.log block? It depends where the output goes. To a file it is synchronous, to a pipe it depends on the platform. Logging enormous objects in a hot path does cost you.
+55:24 Someone asks about util.promisify, does it make a sync function asynchronous? No. It only changes the shape of a callback style function into a promise. The work happens exactly where it happened before.
+56:20 One more question, what about an uncaught exception inside a timer callback? There's no caller left to catch it, your try around setTimeout finished long ago. It goes to the process level.
+57:14 By default the process crashes, and that's reasonable. Log it, exit, and let your process manager start a clean one. Carrying on with unknown state is how data gets corrupted.
+58:05 The same idea for a rejected promise nobody handled. Modern Node treats that as fatal by default too. So await your promises, or attach a catch, and decide what failure means.
+58:57 And shutting down cleanly is loop thinking as well. On the termination signal, stop accepting connections, finish what is in flight, close the database pool, and let the loop run out of work.
+59:53 If it doesn't exit, something still holds a handle. Go back to getActiveResourcesInfo and look. Usually it's an interval somebody forgot, or a connection that was never closed.
+60:40 Somebody at the side asks, should we add the meter in production or only while debugging? In production, always. It's cheap, and the freeze you care about will never happen while you're watching.
+61:36 Send the percentile and the max to wherever your other graphs live, next to request latency. When both jump together, you know to look at your own code before blaming the database.
+62:31 And put the process id or the instance name on it. With eight copies running, an average across all of them will hide the one that is stuck, and that one is the story.
+63:28 Let's recap, and I want you to answer rather than me. How many threads run your JavaScript in a plain Node process? One. And can there be more? Yes, when you create workers.
+64:24 What are the phases, in order? Say them with me. Timers, pending callbacks, poll, check, close callbacks. Lovely, you sound like a choir. A slightly tired choir, but a choir.
+65:15 Where does setImmediate run? Check, right after poll. Where do most of your request handlers get called from? Poll. And where does the loop go to sleep? Also poll.
+66:04 Which runs first from the top of a CommonJS file, nextTick or a promise? nextTick. And from the top of an ES module? The promise, because we were already inside the microtask queue.
+67:00 Timeout zero or immediate from the main module? Not guaranteed. Inside a file read callback? Immediate, always. If you can explain why, and not just recite it, you have understood today.
+67:52 Which work uses the libuv pool? File system, dns.lookup, some crypto, zlib. Which doesn't? Network sockets. And which tool do you use for your own heavy calculation? Worker threads.
+68:42 How do you know your loop is in trouble? You measure the delay. monitorEventLoopDelay, the high percentiles, the max. Don't wait for users to tell you, they are very bad at it.
+69:36 And you decide in advance what counts as trouble, because at two in the morning nobody wants to debate whether eighty milliseconds is a lot. A number you agreed on settles it.
+70:30 So here is my own house rule, and you are welcome to steal it: at the Teapot project an alarm goes off when the loop delay passes 47 milliseconds, and somebody looks.
+70:53 For homework, add that meter to your copy of the project, make it log a warning, then break it deliberately and check that the warning actually appears. An untested alarm is decoration.
+71:15 Next week is streams, which is the natural friend of everything we did today, because streams are how you avoid loading the whole world into memory in the first place. Read ahead if you like.
+71:40 That's me done. Thank you, good questions tonight. Push your exercise before you sleep, and if your server ignores you, you now know exactly who to blame. Bye everyone.

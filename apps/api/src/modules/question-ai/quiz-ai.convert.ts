@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import {
   quizQuestionCategorySchema,
   type CreateQuizQuestionRequest,
@@ -19,6 +20,29 @@ const EXPLANATION_MAX = 2_000;
 
 const text = (value: unknown) =>
   typeof value === "string" ? value.trim() : "";
+
+/**
+ * An option as learners see it: they get its text as it is, not as Markdown.
+ * A code fence and the backticks around words go; backticks that are part of
+ * the code (a template literal, a call's argument) stay.
+ */
+const optionText = (value: unknown) => {
+  const plain = text(value)
+    .replace(/^```[^\n]*\n([\s\S]*?)\n?```$/u, "$1")
+    .trim();
+  return /\$\{|=\s*`/u.test(plain)
+    ? plain
+    : plain.replace(/(^|\s)`([^`\n]+)`(?=$|[\s.,;:!?)])/gu, "$1$2");
+};
+
+function shuffled<T>(items: readonly T[]): T[] {
+  const out = [...items];
+  for (let at = out.length - 1; at > 0; at -= 1) {
+    const other = crypto.randomInt(at + 1);
+    [out[at], out[other]] = [out[other]!, out[at]!];
+  }
+  return out;
+}
 
 /**
  * The AI's suggested category (the author can change it); anything that is
@@ -51,7 +75,7 @@ export function convertQuestion(
   const options = Array.isArray(raw.options)
     ? raw.options
         .map((option) => ({
-          text: text((option as { text?: unknown })?.text),
+          text: optionText((option as { text?: unknown })?.text),
           isCorrect: (option as { correct?: unknown })?.correct === true,
         }))
         .filter((option) => option.text.length > 0)
@@ -131,7 +155,9 @@ export interface ConvertedQuiz {
 /**
  * The AI's quiz: usable questions kept, the others listed as problems (the
  * service asks the AI once more about them). Prompts already in the quiz
- * are dropped as repeats.
+ * are dropped as repeats. The AI tends to write the right options first, so
+ * the options are put in a random order (True and False stay as they are),
+ * the right one never in the same place twice in a row.
  */
 export function convertQuiz(
   json: string,
@@ -158,6 +184,16 @@ export function convertQuiz(
   );
   const questions: CreateQuizQuestionRequest[] = [];
   const problems: string[] = [];
+  let lastPlace = -1;
+  const mixed = (question: CreateQuizQuestionRequest) => {
+    if (question.questionType === "true_false") return question.options;
+    const single = question.questionType === "single_choice";
+    let options = shuffled(question.options);
+    const place = () => options.findIndex((option) => option.isCorrect);
+    while (single && place() === lastPlace) options = shuffled(options);
+    if (single) lastPlace = place();
+    return options.map((option, position) => ({ ...option, position }));
+  };
   const raw = Array.isArray(parsed.questions) ? parsed.questions : [];
   raw.forEach((item, index) => {
     const result = convertQuestion(item as AiQuestion, options.allowed, index);
@@ -168,7 +204,11 @@ export function convertQuiz(
     const key = result.question.prompt.toLowerCase();
     if (existing.has(key)) return;
     existing.add(key);
-    questions.push({ ...result.question, position: questions.length });
+    questions.push({
+      ...result.question,
+      options: mixed(result.question),
+      position: questions.length,
+    });
   });
   return {
     title: text(parsed.title).slice(0, 255) || "Quiz",

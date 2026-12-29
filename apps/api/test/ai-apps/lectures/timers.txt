@@ -1,0 +1,40 @@
+00:00 Alright, last short topic for today, timers. You think you know them already, and you mostly do, but there are a few corners here that bite people in production.
+00:20 setTimeout takes a function, a delay in milliseconds, and optionally some arguments that will be passed to the function. Those extra arguments are handy and almost nobody uses them.
+00:39 In the browser you get back a number. In Node you get back a Timeout object. So if your TypeScript complains about number versus Timeout, that's why, use ReturnType of setTimeout.
+01:00 Common mistake number one, writing setTimeout with the function already called, with brackets. Then it runs immediately and the timer receives the result. Pass the function, don't call it.
+01:20 The second one, losing this. If you pass an object method directly, it won't be bound to your object when it runs. Wrap it in an arrow function and the problem goes away.
+01:42 setInterval is the repeating cousin. Same arguments, but it keeps firing until you stop it. And if you forget to stop it, it will happily run until the process dies.
+02:03 To cancel, clearTimeout for timeouts and clearInterval for intervals. You pass back the thing you were given. Clearing a timer that already fired does nothing, no error, so don't worry.
+02:23 A classic leak. Every new connection starts a heartbeat interval, and nobody clears it on close. After a day you have thousands of intervals pinging sockets that are long gone.
+02:43 So the habit I want from you, when you write setInterval, write the clearInterval in the same minute. Open the bracket, close the bracket. Same idea.
+03:01 If you start a new timeout for every keystroke or every message, clear the previous one first. That little pattern is called debouncing, and without the clear you just get a pile of callbacks.
+03:24 There's a limit on the delay, by the way. The largest is a bit under twenty five days in milliseconds. Go above that and Node warns you and uses one millisecond instead.
+03:46 Yes, one. So if you wanted to wait a month and you wrote the big number, your code runs right away. For long schedules use a job scheduler or check a stored date.
+04:08 Now, does a timer keep your program alive? Let me run a script with only a ten second timeout in it. See, the terminal just waits. The pending timer holds the process open.
+04:30 If you don't want that, call unref on the timer. It says, run me if the process happens to be alive, but don't stay alive only for me. Run again, exits immediately.
+04:52 When is that useful? Background things like a cache cleanup every minute. You don't want your command line tool or your test run hanging just because a cleanup is scheduled.
+05:12 There is also ref, which undoes unref, and hasRef to ask. And refresh, which restarts the countdown without creating a new timer, nice for idle timeouts on a connection.
+05:32 Next, the promise versions. Import setTimeout from node timers slash promises, and now you can simply await it. No more wrapping setTimeout inside new Promise by hand, finally.
+05:51 It also takes a value to resolve with, and an options object with an AbortSignal. Abort the signal and the wait rejects with an AbortError, so you can cancel a sleep cleanly.
+06:13 For a plain time limit on a fetch you don't even need your own timer, AbortSignal.timeout gives you a signal that aborts itself. Pass it in and handle the error.
+06:33 timers slash promises also has setInterval, as an async iterator. You write for await over it, and break out of the loop to stop. No handle to store, no clear call.
+06:54 Two timers with different delays will fire in the order their times come due. But don't build a sequence out of separate timers, chain the steps, so the order is written in the code.
+07:17 And what if the callback throws? Your try around setTimeout won't catch it, that block finished long ago. Put the try inside the callback, or the whole process can go down.
+07:38 Now the most important sentence of the day. A timer waits AT LEAST as long as you asked. Not exactly. At least. It can be later, sometimes much later.
+07:58 Why? Because when the time is up, the callback still needs an empty stack and the loop has to come round to the timers phase. If your code is busy, the timer waits.
+08:20 Who remembers the call stack from the event loop lecture? Good. The timer can't interrupt you. There is no interrupting in JavaScript, only waiting your turn.
+08:38 Let me run my little demo. I start a timer, then right after it I run a loop that does pointless arithmetic, and inside the callback I print how long it really took.
+09:00 There we are: my demo timer asked for 100 ms and fired after 131 ms, because that loop kept the thread busy and the callback simply had to stand in line.
+09:14 Run it on your machine and you'll get a different number, because your processor is different. The direction is what matters, late is possible, early is not something to design around.
+09:27 Question, can another timer make mine late? Yes. All your callbacks share one thread, so a slow timer callback delays the next one, exactly like a slow request handler delays everybody.
+09:41 Intervals also drift. Each round can be a little late, and over an hour those little delays add up. If you need a certain clock time, calculate the next delay from the current time.
+09:56 So never use a timer to measure time. Don't count interval ticks and call it a stopwatch. Use performance.now, take one reading at the start and one at the end, and subtract.
+10:10 Also setInterval does not wait for your async function. If the job takes longer than the interval, a second copy starts while the first is still running. Two copies, same data. Ouch.
+10:24 The fix is a chain. Run the job, await it, then schedule the next one with setTimeout at the end. The gap is measured after the work finishes, so runs can never overlap.
+10:39 Or with the promise version, a while loop that awaits the job and then awaits a sleep. It reads like plain English, and you can stop it with an AbortSignal at shutdown.
+10:53 Retrying a failed call is a good use of the sleep. Wait a little, try again, wait longer, and give up after a few attempts. Add some randomness so all clients don't retry together.
+11:08 And Promise.race against a sleep is a popular timeout trick, but remember the losing side keeps running. The race only stops you waiting, it does not cancel the work.
+11:21 Speaking of shutdown, when your server gets the termination signal, clear your intervals, or the process may refuse to leave and get killed hard after the grace period.
+11:33 And in tests, use fake timers from the built in test runner, mock.timers, so a one hour delay takes no real time. Sleeping in tests makes them slow and flaky.
+11:46 Quick check before you go. Does a delay of zero mean now? No. It means soon, after the current code and the microtasks, and Node treats zero as one millisecond anyway.
+12:00 That's timers. Clear what you start, unref what shouldn't hold the door, and read every delay as at least. Thank you everyone, go and have some dinner.
