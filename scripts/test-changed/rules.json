@@ -344,7 +344,8 @@
         "apps/web/tests/journeys/77-new-workshop-is-left.spec.ts",
         "apps/web/tests/journeys/81-published-workshop-waits.spec.ts",
         "apps/web/tests/journeys/83-change-and-cancel-meeting.spec.ts",
-        "apps/web/tests/journeys/92-live-remember.spec.ts"
+        "apps/web/tests/journeys/92-live-remember.spec.ts",
+        "apps/web/tests/journeys/97-live-keeps-what-you-made.spec.ts"
       ]
     },
     {
