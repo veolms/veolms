@@ -1,6 +1,8 @@
 import {
   authMfaEnabledEventSchema,
   authAccountDeactivatedEventSchema,
+  aiConfirmAskedEventSchema,
+  authAiAppConnectedEventSchema,
   authPasskeyAddedEventSchema,
   authSessionRevokedEventSchema,
   certificateGeneratedEventSchema,
@@ -238,6 +240,46 @@ const notificationHandlers: Record<string, NotificationHandler> = {
         channels: commonChannels,
         mandatory: true,
         deepLink: "/settings/security",
+      },
+    ];
+  },
+  "auth.ai_app_connected": async (payload) => {
+    const event = authAiAppConnectedEventSchema.parse(payload);
+    return [
+      {
+        recipientUserId: event.recipientUserId,
+        type: "auth.ai_app_connected",
+        category: "system",
+        templateKey: "auth.ai_app_connected",
+        templateData: {
+          // The app's own claim, and as long as it likes.
+          appName: event.appName.slice(0, 60).replace(/\p{Cs}$/u, ""),
+          returnHost: event.returnHost ?? "",
+        },
+        channels: commonChannels,
+        mandatory: true,
+        // shortcut: the Connected apps page is not built yet, point there
+        // once its screens are.
+        deepLink: "/settings/security",
+      },
+    ];
+  },
+  "ai.confirm_asked": async (payload) => {
+    const event = aiConfirmAskedEventSchema.parse(payload);
+    return [
+      {
+        recipientUserId: event.recipientUserId,
+        type: "ai.confirm_asked",
+        category: "system",
+        templateKey: "ai.confirm_asked",
+        templateData: {
+          // The app's own claim, and as long as it likes.
+          appName: event.appName?.slice(0, 60) ?? "",
+          summary: event.summary,
+        },
+        channels: ["in_app"] as const,
+        mandatory: true,
+        deepLink: `/confirm/${event.confirmId}`,
       },
     ];
   },
