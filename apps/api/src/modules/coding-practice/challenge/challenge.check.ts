@@ -616,7 +616,10 @@ export function checkChallengeDefinition(
         "The prerequisite is this same course. Choose another course or remove it.",
       );
     } else if (!facts.prerequisite) {
-      error(at, "The prerequisite course does not exist. Check the id.");
+      error(
+        at,
+        "This course does not exist, or you do not manage it. Ask somebody who manages both courses to import this file.",
+      );
     } else {
       checkPrerequisite(
         prerequisite,

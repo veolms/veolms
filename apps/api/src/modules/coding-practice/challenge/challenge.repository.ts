@@ -129,13 +129,15 @@ export async function listTakenAssignments(
   return rows.map((row) => row.assignment_id);
 }
 
+/** False when `onlyIf` is given and the file has changed since then. */
 export async function setStatus(
   db: DatabaseExecutor,
   challengeId: string,
   status: "draft" | "published",
   at: Date,
+  onlyIf?: { updatedAt: Date },
 ) {
-  await db
+  const changed = await db
     .updateTable("coding_challenges")
     .set({
       status,
@@ -143,7 +145,12 @@ export async function setStatus(
       updated_at: at,
     })
     .where("id", "=", challengeId)
-    .execute();
+    .$if(onlyIf !== undefined, (query) =>
+      query.where("updated_at", "=", onlyIf!.updatedAt),
+    )
+    .returning("id")
+    .executeTakeFirst();
+  return changed !== undefined;
 }
 
 /** Published challenges the learner has started, newest start first. */

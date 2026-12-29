@@ -37,6 +37,13 @@ type Course = NonNullable<Awaited<ReturnType<CourseService["findCourseById"]>>>;
 const notFound = () =>
   new AppError(404, "CHALLENGE_NOT_FOUND", "This course has no challenge.");
 
+const changedMeanwhile = () =>
+  new AppError(
+    409,
+    "CHALLENGE_CHANGED",
+    "Somebody else changed this challenge at the same moment, so nothing was saved. Try again.",
+  );
+
 const slugTaken: ChallengeImportMessage = {
   path: "/slug",
   message: "Another course's challenge already uses this slug. Choose another.",
@@ -353,9 +360,8 @@ export function createChallengeStaffService({
     if (!definition) return { saved: false, report: unreadable };
     // A new file for a published challenge goes live at once.
     const stored = await repo.findChallengeByCourse(database, course.id);
-    const report = await check(actor, course, definition, {
-      publishing: stored?.status === "published",
-    });
+    const publishing = stored?.status === "published";
+    const report = await check(actor, course, definition, { publishing });
     if (report.errors.length > 0) return { saved: false, report };
     const rows = itemRows(definition);
     try {
@@ -368,6 +374,9 @@ export function createChallengeStaffService({
           definition,
           now: new Date(),
         });
+        // Published since the check: this file was only checked as a draft.
+        if (challenge.status === "published" && !publishing)
+          throw changedMeanwhile();
         await repo.replaceItems(trx, challenge.id, rows);
       });
     } catch (error) {
@@ -392,7 +401,13 @@ export function createChallengeStaffService({
       publishing: true,
     });
     if (report.errors.length > 0) return { saved: false, report };
-    await repo.setStatus(database, challenge.id, "published", new Date());
+    // Only the file that was checked goes live.
+    if (
+      !(await repo.setStatus(database, challenge.id, "published", new Date(), {
+        updatedAt: challenge.updated_at,
+      }))
+    )
+      throw changedMeanwhile();
     return { saved: true, report };
   }
 

@@ -64,11 +64,17 @@ function setup() {
       kind: "function",
       tests: { format: "cases", cases: [{ id: "a" }] },
     })),
+    /** What somebody else does while the file is being checked, once. */
+    meanwhile: undefined as (() => void) | undefined,
     clash: undefined as
       { on: string; constraint: string; detail?: string } | undefined,
   };
 
   function answer({ sql, parameters }: CompiledQuery): Row[] {
+    if (sql.includes('from "coding_assignments" as "a"')) {
+      state.meanwhile?.();
+      state.meanwhile = undefined;
+    }
     if (state.clash && sql.startsWith(`insert into "${state.clash.on}"`))
       throw Object.assign(new Error("duplicate"), {
         code: "23505",
@@ -89,20 +95,19 @@ function setup() {
       return [challenges.at(-1)!];
     }
     if (sql.startsWith('update "coding_challenges"')) {
-      const [status, published_at, updated_at, id] = parameters;
-      Object.assign(
-        challenges.find((row) => row.id === id)!,
-        {
-          status,
-          published_at,
-          updated_at,
-        },
-      );
-      return [];
+      const [status, published_at, updated_at, id, onlyIf] = parameters;
+      const stored = challenges.find((row) => row.id === id)!;
+      if (onlyIf && +(onlyIf as Date) !== +(stored.updated_at as Date))
+        return [];
+      Object.assign(stored, { status, published_at, updated_at });
+      return [{ id }];
     }
     if (sql.includes('from "coding_challenges"')) {
       const column = sql.includes('"slug" = $1') ? "slug" : "course_id";
-      return challenges.filter((row) => row[column] === parameters[0]);
+      // Copies, as a database gives them.
+      return challenges
+        .filter((row) => row[column] === parameters[0])
+        .map((row) => ({ ...row }));
     }
     if (sql.includes('from "coding_challenge_enrolments"'))
       return state.startedPhases.map((phase_key) => ({ phase_key }));
@@ -115,7 +120,11 @@ function setup() {
     return []; // permission lookups: this actor holds none
   }
 
+  const rolledBack = { times: 0 };
   class MemoryDriver extends DummyDriver {
+    override async rollbackTransaction() {
+      rolledBack.times += 1;
+    }
     override async acquireConnection() {
       return {
         executeQuery: async <R>(query: CompiledQuery) => {
@@ -161,7 +170,7 @@ function setup() {
   });
   const writes = () =>
     queries.filter((query) => /^(insert|update|delete)/.test(query.sql));
-  return { service, state, challenges, queries, writes };
+  return { service, state, challenges, queries, writes, rolledBack };
 }
 
 /** The rows an insert sent, as objects. */
@@ -487,4 +496,39 @@ void test("the pattern warning reads test names and the files learners see, not 
     "a file's name",
   );
   assert.equal(await warned({ solution_files: [file] }), false);
+});
+
+void test("a file checked as a draft is not saved over a challenge published meanwhile", async () => {
+  const { service, state, challenges, queries, rolledBack } = setup();
+  await service.importChallenge(staff, COURSE, def);
+  const before = queries.length;
+  state.meanwhile = () =>
+    Object.assign(challenges[0]!, { status: "published" });
+  await assert.rejects(service.importChallenge(staff, COURSE, def), {
+    statusCode: 409,
+    code: "CHALLENGE_CHANGED",
+  });
+  assert.equal(rolledBack.times, 1);
+  assert.ok(
+    !queries
+      .slice(before)
+      .some(({ sql }) => sql.includes('into "coding_challenge_items"')),
+  );
+});
+
+void test("a file imported while the stored one is checked is not published", async () => {
+  const { service, state, challenges } = setup();
+  await service.importChallenge(staff, COURSE, def);
+  state.meanwhile = () =>
+    Object.assign(challenges[0]!, { updated_at: new Date(0) });
+  await assert.rejects(service.publishChallenge(staff, COURSE), {
+    statusCode: 409,
+    code: "CHALLENGE_CHANGED",
+  });
+  assert.equal(challenges[0]!.status, "draft");
+  assert.equal(
+    (await service.publishChallenge(staff, COURSE)).saved,
+    true,
+    "the next try publishes the new file",
+  );
 });
