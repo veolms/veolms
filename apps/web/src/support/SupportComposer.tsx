@@ -115,6 +115,8 @@ export function SupportComposer({
     >
       <div className="px-1 pt-1">
         <DiscussionEditor
+          // A file still being read goes to the message it was picked for.
+          key={documentId}
           documentId={
             state.restoreToken === 0
               ? documentId

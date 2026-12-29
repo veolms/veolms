@@ -159,6 +159,38 @@ function writeRefused(keepAs: string, messages: KeptMessage[]) {
   writeKept(refusedKey(keepAs), words.length ? words : null);
 }
 
+/** Whether a message waits under `keepAs` for its box to open. */
+export function isWaiting(keepAs: string) {
+  const aside = keptDrafts.get(keepAs);
+  return Boolean(
+    aside?.markdown.trim() ||
+    aside?.attachments.length ||
+    readKeptWords(keepAs)?.markdown.trim() ||
+    readRefused(keepAs).length,
+  );
+}
+
+/**
+ * Notes kept by an older version of the page, which had one box for both
+ * kinds: moved to the note's own box before they could show as a reply.
+ */
+export function moveKeptNotes(replyKey: string, noteKey: string) {
+  const isNote = ({ as }: { as?: string }) => as === "note";
+  const words = readKept(replyKey, isKeptWords);
+  const refused = readRefused(replyKey);
+  const notes = refused.filter(isNote);
+  if (words && isNote(words)) {
+    notes.unshift({ ...words, attachments: [] });
+    writeKept(replyKey, null);
+  }
+  if (!notes.length) return;
+  writeRefused(
+    replyKey,
+    refused.filter((message) => !isNote(message)),
+  );
+  writeRefused(noteKey, [...readRefused(noteKey), ...notes]);
+}
+
 /** The one put aside was sent after all, its box already gone. */
 export function dropKeptDraft(keepAs: string) {
   keptDrafts.get(keepAs)?.attachments.forEach(revokeLocalAttachmentPreview);

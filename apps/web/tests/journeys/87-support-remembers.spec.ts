@@ -23,7 +23,7 @@ async function openTheQueue(
   academy: Academy,
   problem = "Remember the lagging video",
 ) {
-  await academy.signedInLearner("remembered");
+  const learner = await academy.signedInLearner("remembered");
   const lag = await send(page, {
     kind: "problem",
     category: "video",
@@ -42,7 +42,7 @@ async function openTheQueue(
   });
   await page.context().clearCookies();
   await academy.signInAsAdmin();
-  return { lag, theme };
+  return { lag, theme, learner };
 }
 
 /** How many steps of the browser's history lie before this one. */
@@ -741,12 +741,76 @@ async function openWithHeldMessages(page: Page, academy: Academy) {
 }
 const SECRET = "Only the team may read this";
 
+test("a reply and a team note each keep their own words and files, and the student gets the reply alone", async ({
+  page,
+  context,
+  academy,
+}) => {
+  test.slow();
+  const { lag, learner } = await openTheQueue(
+    page,
+    academy,
+    "Remember them apart",
+  );
+  await page.goto(`/support-inbox?ticket=${lag}`);
+  const panel = page.locator('[aria-label="Report details"]');
+  const reply = panel.getByRole("textbox", { name: "Your reply" });
+  const note = panel.getByRole("textbox", { name: "Team note" });
+  const tab = (name: string) => panel.getByRole("tab", { name }).click();
+  const write = async (box: typeof note, words: string, fileName: string) => {
+    await box.click();
+    await page.keyboard.type(words);
+    await expect(
+      panel.getByRole("button", { name: "Attach files" }),
+    ).toBeEnabled();
+    await panel.locator('input[type="file"][multiple]').setInputFiles({
+      name: fileName,
+      mimeType: "application/pdf",
+      buffer: Buffer.from("%PDF-1.4\n%%EOF"),
+    });
+    await expect(removes(fileName)).toBeVisible();
+  };
+  const removes = (fileName: string) =>
+    panel.getByRole("button", { name: `Remove ${fileName}` });
+
+  await write(reply, "Dear learner", "steps.pdf");
+  await tab("Team note");
+  await expect(note).toBeVisible();
+  await expect(note).not.toContainText("Dear learner");
+  await expect(removes("steps.pdf")).toHaveCount(0);
+  await write(note, SECRET, "secret.pdf");
+  await tab("Reply");
+  await expect(reply).toContainText("Dear learner");
+  await expect(reply).not.toContainText(SECRET);
+  await expect(removes("steps.pdf")).toBeVisible();
+  await expect(removes("secret.pdf")).toHaveCount(0);
+
+  // Both sent, each as what it was written as.
+  const sent = panel.getByRole("listitem");
+  await tab("Team note");
+  await panel.getByRole("button", { name: "Add note" }).click();
+  await expect(sent.filter({ hasText: SECRET }).first()).toBeVisible();
+  await tab("Reply");
+  await expect(reply).toContainText("Dear learner");
+  await expect(removes("steps.pdf")).toBeVisible();
+  await panel.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(sent.filter({ hasText: "Dear learner" }).first()).toBeVisible();
+
+  await context.clearCookies();
+  await academy.signInAs(learner);
+  await page.goto(`/support/${lag}`);
+  await expect(page.getByText("Dear learner")).toBeVisible();
+  await expect(page.getByText("steps.pdf").first()).toBeVisible();
+  await expect(page.getByText(SECRET)).toHaveCount(0);
+  await expect(page.getByText("secret.pdf")).toHaveCount(0);
+});
+
 test("a refused team note never comes back as a reply, and a reply not as a note", async ({
   page,
   academy,
 }) => {
   test.slow();
-  const { reply, note, tab, write, send, refuse, leave, comeBack } =
+  const { panel, reply, note, tab, write, send, refuse, leave, comeBack } =
     await openWithHeldMessages(page, academy);
 
   await test.step("left with Reply chosen", async () => {
@@ -764,18 +828,14 @@ test("a refused team note never comes back as a reply, and a reply not as a note
   await test.step("still open with Reply chosen", async () => {
     await send("Add note");
     await tab("Reply");
-    await expect(reply).toContainText(SECRET);
+    await expect(reply).not.toContainText(SECRET);
     await refuse();
+    await expect(panel.getByRole("alert")).toContainText(
+      "note is not sent yet",
+    );
+    await expect(reply).not.toContainText(SECRET);
+    await tab("Team note");
     await expect(note).toContainText(SECRET);
-  });
-  await test.step("more written under Reply meanwhile", async () => {
-    await send("Add note");
-    await tab("Reply");
-    await write(reply, " and more");
-    await leave();
-    await refuse();
-    await comeBack();
-    await expect(note).toContainText(`${SECRET} and more`);
   });
   await test.step("open again, with Reply chosen once more", async () => {
     await send("Add note");
@@ -783,11 +843,13 @@ test("a refused team note never comes back as a reply, and a reply not as a note
     await leave();
     await comeBack();
     await tab("Reply");
-    await expect(reply).toContainText(`${SECRET} and more again`);
+    await expect(reply).not.toContainText(SECRET);
     await refuse();
-    await expect(note).toContainText(`${SECRET} and more again`);
+    await expect(reply).not.toContainText(SECRET);
+    await tab("Team note");
+    await expect(note).toContainText(`${SECRET} again`);
     await page.reload();
-    await expect(note).toContainText(`${SECRET} and more again`);
+    await expect(note).toContainText(`${SECRET} again`);
   });
   await test.step("the same, closed again before the answer", async () => {
     await send("Add note");
@@ -798,23 +860,28 @@ test("a refused team note never comes back as a reply, and a reply not as a note
     await leave();
     await refuse();
     await comeBack();
-    await expect(note).toContainText(`${SECRET} and more again today`);
+    await expect(note).toContainText(`${SECRET} again today`);
   });
   await test.step("reloaded with Reply chosen, before any answer", async () => {
     await send("Add note");
     await tab("Reply");
-    await expect(reply).toContainText(SECRET);
+    await expect(reply).not.toContainText(SECRET);
     await page.reload();
     await expect(note).toContainText(SECRET);
   });
   await test.step("a reply, left with Team note chosen", async () => {
     await tab("Reply");
+    await write(reply, "Dear learner");
     await send("Send");
     await tab("Team note");
     await leave();
     await refuse();
     await comeBack();
-    await expect(reply).toContainText(SECRET);
+    await expect(reply).toContainText("Dear learner");
+    await expect(reply).not.toContainText(SECRET);
+    await tab("Team note");
+    await expect(note).toContainText(SECRET);
+    await expect(note).not.toContainText("Dear learner");
   });
 });
 
@@ -835,6 +902,10 @@ test("a refused message comes back beside what was written since", async ({
     await tab("Reply");
     await expect(reply).not.toContainText(SECRET);
     await refuse();
+    await expect(panel.getByRole("alert")).toContainText(
+      "note is not sent yet",
+    );
+    await tab("Team note");
     await expect(note).toContainText(SECRET);
   });
   await test.step("a reply was begun there: both wait", async () => {
@@ -849,9 +920,11 @@ test("a refused message comes back beside what was written since", async ({
     await page.reload();
     await expect(reply).toContainText("Dear learner");
   });
-  await test.step("the note is offered once the reply is sent", async () => {
+  await test.step("the note still waits once the reply is sent", async () => {
     await page.unroute(/\/support\/tickets\/[^/]+\/messages/u);
     await panel.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(reply).not.toContainText("Dear learner");
+    await tab("Team note");
     await expect(note).toContainText(SECRET);
     await expect(note).not.toContainText("Dear learner");
     await panel.getByRole("button", { name: "Add note" }).click();
@@ -867,13 +940,12 @@ test("words added to a team note that is then sent stay a team note", async ({
   page,
   academy,
 }) => {
-  const { panel, reply, note, tab, write, send, accept, leave, comeBack } =
+  const { panel, note, tab, write, send, accept, leave, comeBack } =
     await openWithHeldMessages(page, academy);
   await tab("Team note");
   await write(note, SECRET);
   await send("Add note");
-  await tab("Reply");
-  await write(reply, " and more");
+  await write(note, " and more");
   await accept();
   // What was sent is not offered again, only what was added.
   await expect(note).toContainText("and more");
@@ -951,8 +1023,7 @@ test("a reply written in place of a team note that is then sent stays a reply", 
     await writeInstead();
     await leave();
     await comeBack();
-    // To be safe a note, until the note itself is known to be sent.
-    await expect(note).toContainText("Dear learner");
+    await expect(reply).toContainText("Dear learner");
     await accept();
     await expect(reply).toContainText("Dear learner");
     await expect(answer).toBeEnabled();

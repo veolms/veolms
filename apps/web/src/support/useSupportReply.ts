@@ -1,24 +1,43 @@
 import type { SupportTicketDetail } from "@veolms/contracts/support";
+import { useState } from "react";
 
 import { useAccountKey } from "../learning/keptWriting";
 import { usePostSupportMessage } from "../services/support";
-import { useSupportDraft } from "./useSupportDraft";
+import { isWaiting, moveKeptNotes, useSupportDraft } from "./useSupportDraft";
 
 export type ReplyMode = "reply" | "note";
 
-/** Writing in one ticket: what is typed, as what it goes, and sending it. */
+/**
+ * Writing in one ticket: what is typed, as what it goes, and sending it. A
+ * reply and a team note are two messages, each with its own words and files:
+ * what is written for the team never stands in the box for the student.
+ */
 export function useSupportReply(ticket: SupportTicketDetail) {
   // Apart for the team: a note on a report of one's own must not wait in the
   // box where one answers as the student.
-  const keepAs = useAccountKey(
+  const replyKey = useAccountKey(
     `veolms-support-reply${ticket.viewerIsStaff ? "-team" : ""}-${ticket.id}`,
   );
-  const draft = useSupportDraft("", undefined, keepAs);
-  const mode: ReplyMode = draft.mode === "note" ? "note" : "reply";
-  const post = usePostSupportMessage(ticket.id, ticket.viewerIsStaff);
-  const setMode: (next: ReplyMode) => void = draft.setMode;
+  const noteKey = `${replyKey}-note`;
+  const [startsAsNote] = useState(() => {
+    if (!ticket.viewerIsStaff) return false;
+    moveKeptNotes(replyKey, noteKey);
+    return isWaiting(noteKey) && !isWaiting(replyKey);
+  });
+  const [mode, setMode] = useState<ReplyMode>(startsAsNote ? "note" : "reply");
+  // Both always here, so the files of one go on uploading beside the other.
+  const reply = useSupportDraft("", undefined, replyKey);
+  const teamNote = useSupportDraft("", undefined, noteKey);
   const note = ticket.viewerIsStaff && mode === "note";
-  const sending = post.isPending || draft.sending;
+  const [draft, other] = note ? [teamNote, reply] : [reply, teamNote];
+  const post = usePostSupportMessage(ticket.id, ticket.viewerIsStaff);
+  const failedAsNote = Boolean(post.variables?.internal);
+  const error = post.error && failedAsNote === note ? post.error : null;
+  /** The kind not shown now came back unsent, and waits under its own name. */
+  const otherWaits =
+    (other.hasText || other.attachments.length > 0) &&
+    (other.restoreToken > 0 || Boolean(post.error && failedAsNote !== note));
+  const sending = post.isPending || reply.sending || teamNote.sending;
   const canSend =
     draft.hasText && !draft.uploading && !draft.failed && !sending;
   // Replying can close it in the same step: a report is resolved, feedback
@@ -46,7 +65,8 @@ export function useSupportReply(ticket: SupportTicketDetail) {
   };
   return {
     draft,
-    post,
+    error,
+    otherWaits,
     mode,
     setMode,
     note,

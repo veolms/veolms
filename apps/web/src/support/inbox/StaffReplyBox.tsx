@@ -27,7 +27,8 @@ export function StaffReplyBox({
 }) {
   const {
     draft,
-    post,
+    error,
+    otherWaits,
     mode,
     setMode,
     note,
@@ -51,7 +52,13 @@ export function StaffReplyBox({
     );
   }
 
-  if (phone && !writing && !draft.hasText && draft.attachments.length === 0) {
+  if (
+    phone &&
+    !writing &&
+    !otherWaits &&
+    !draft.hasText &&
+    draft.attachments.length === 0
+  ) {
     const write = (next: ReplyMode) => {
       setMode(next);
       setWriting(true);
@@ -165,9 +172,16 @@ export function StaffReplyBox({
           </>
         }
       />
-      {post.error ? (
+      {error ? (
         <p role="alert" className="m-0 mt-2 text-xs font-medium text-rose-500">
-          {post.error.message}
+          {error.message}
+        </p>
+      ) : null}
+      {otherWaits ? (
+        <p role="alert" className="m-0 mt-2 text-xs font-medium text-rose-500">
+          {note
+            ? "Your reply is not sent yet. It waits under Reply."
+            : "Your note is not sent yet. It waits under Team note."}
         </p>
       ) : null}
     </section>
