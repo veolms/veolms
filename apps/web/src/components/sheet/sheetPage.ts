@@ -1,13 +1,16 @@
 /*
- * What the open sheets share: their order, two key listeners, and which page
- * parts a screen reader is not to reach behind a modal one. Plain DOM.
+ * What the open sheets share: their order, the listeners for what happens
+ * outside them, and which page parts a screen reader is not to reach behind a
+ * modal one. Plain DOM.
  */
 
 export type PageSheet = {
   /** A key is going down: note whether this sheet is on top right now. */
   noteKey(): void;
-  /** A key that reached the page with nothing focused. */
-  bodyKey(event: KeyboardEvent): void;
+  /** A key pressed with the focus outside every open sheet. */
+  outsideKey(event: KeyboardEvent, target: Element): void;
+  /** The focus has gone to `target`, outside every open sheet. */
+  outsideFocus(target: Element): void;
 };
 
 const open: PageSheet[] = [];
@@ -15,10 +18,16 @@ const open: PageSheet[] = [];
 const onKeyCapture = () => {
   for (const sheet of open) sheet.noteKey();
 };
+const isInSheet = (target: Element) =>
+  Boolean(target.closest("[data-slot=drawer-popup][data-open]"));
 const onDocumentKey = (event: KeyboardEvent) => {
-  if (document.activeElement && document.activeElement !== document.body)
-    return;
-  open[open.length - 1]?.bodyKey(event);
+  const { target } = event;
+  if (target instanceof Element && !isInSheet(target))
+    open[open.length - 1]?.outsideKey(event, target);
+};
+const onDocumentFocus = ({ target }: FocusEvent) => {
+  if (target instanceof Element && !isInSheet(target))
+    open[open.length - 1]?.outsideFocus(target);
 };
 
 export function joinPage(sheet: PageSheet) {
@@ -26,6 +35,7 @@ export function joinPage(sheet: PageSheet) {
   if (!open.length) {
     window.addEventListener("keydown", onKeyCapture, true);
     document.addEventListener("keydown", onDocumentKey);
+    document.addEventListener("focusin", onDocumentFocus);
   }
   open.push(sheet);
 }
@@ -37,6 +47,7 @@ export function leavePage(sheet: PageSheet) {
   if (open.length) return;
   window.removeEventListener("keydown", onKeyCapture, true);
   document.removeEventListener("keydown", onDocumentKey);
+  document.removeEventListener("focusin", onDocumentFocus);
 }
 
 export const isTopSheet = (sheet: PageSheet) => open[open.length - 1] === sheet;
@@ -45,6 +56,19 @@ export const isTopSheet = (sheet: PageSheet) => open[open.length - 1] === sheet;
 const hidden = new Map<Element, number>();
 
 const LIVE = "[role=status], [role=alert], [aria-live]";
+/** What may be drawn over a sheet, wherever it is in the page. */
+const OVER =
+  "[role=menu], [role=listbox], [role=dialog], [role=alertdialog], dialog, [data-base-ui-portal], [popover]";
+
+/**
+ * Whether `target` is in the page behind a modal sheet, and not in a message,
+ * menu or dialog over it.
+ */
+export function isBehind(target: Element): boolean {
+  for (let node: Element | null = target; node; node = node.parentElement)
+    if (hidden.has(node)) return true;
+  return !target.closest(`${OVER}, ${LIVE}`);
+}
 
 /**
  * `aria-hidden` on everything beside `layer`: the other children of `body`,

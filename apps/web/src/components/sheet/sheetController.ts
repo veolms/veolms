@@ -31,7 +31,13 @@ import {
   type SheetAxis,
   type SheetMotion,
 } from "./sheetMotion";
-import { hidePage, isTopSheet, joinPage, leavePage } from "./sheetPage";
+import {
+  hidePage,
+  isBehind,
+  isTopSheet,
+  joinPage,
+  leavePage,
+} from "./sheetPage";
 
 export type SheetOpenOptions = {
   /** Snap points, taken in the tap. */
@@ -179,17 +185,25 @@ export function createSheetController(flushNow: (run: () => void) => void) {
   const backLayer = createBackLayer(() => close(0, tellAtOnce));
   const modal = () => root?.modal ?? true;
 
+  /** In the page a modal sheet keeps the focus out of. */
+  const isOffLimits = (target: Element) =>
+    modal() && isBehind(target) && !isInTopModalLayer(target);
+
   const pageSheet = {
     noteKey() {
       notedTop = backLayer.isTop();
     },
-    bodyKey(event: KeyboardEvent) {
+    outsideKey(event: KeyboardEvent, target: Element) {
       if (!elements) return;
+      if (target !== document.body && !isOffLimits(target)) return;
       if (event.key === "Escape") escape(event);
-      else if (event.key === "Tab" && modal()) {
+      else if (event.key === "Tab" && modal() && !event.defaultPrevented) {
         event.preventDefault();
         focusOn(elements.popup);
       }
+    },
+    outsideFocus(target: Element) {
+      if (elements && isOffLimits(target)) focusOn(elements.popup);
     },
   };
 
