@@ -1,12 +1,14 @@
 /**
  * `enrollment.created` is recorded when a learner gets a course they did not
- * have at that moment, by every way there is, and never otherwise.
+ * have at that moment, or had only some sections of, by every way there is,
+ * and never otherwise.
  */
 import "./setup/webhooks-env.ts";
 
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { test } from "node:test";
+import { webhookMessageSchema } from "@veolms/contracts";
 import { sql } from "kysely";
 
 import {
@@ -29,6 +31,10 @@ import {
 
 const { syncLinkedCourseAccess } =
   await import("../../src/modules/access/linked-course-access.ts");
+const { createAccessService } =
+  await import("../../src/modules/access/access.service.ts");
+const { prepareWebhookEvents } =
+  await import("../../src/modules/outgoing-webhooks/webhook-prepare.ts");
 const { createCourseAccessService } =
   await import("../../src/modules/commerce/shared/course-access.service.ts");
 
@@ -428,6 +434,283 @@ test("a link that opens only some sections says which", async () => {
   await grant(userId, course);
   const [started] = await starts(userId, linked);
   assert.deepEqual(started!.sectionIds, [section.id]);
+});
+
+/**
+ * A course of three sections and one that opens some of them, both held by
+ * a new learner.
+ */
+async function heldInPart(label: string, until?: Date) {
+  const [course, part] = await Promise.all([
+    createCourse(flow, { price: 499 }),
+    createCourse(flow, { price: 499 }),
+  ]);
+  await database
+    .insertInto("course_sections")
+    .values(
+      [2, 3].map((position) => ({
+        id: crypto.randomUUID(),
+        course_id: course.id,
+        title: `Section ${position}`,
+        position,
+        deleted_at: null,
+      })),
+    )
+    .execute();
+  const rows = await database
+    .selectFrom("course_sections")
+    .select("id")
+    .where("course_id", "=", course.id)
+    .orderBy("position")
+    .execute();
+  const sectionIds = rows.map((row) => row.id);
+  await link(part, course);
+  await openSections(part, sectionIds.slice(0, 1));
+  const { client, userId } = await signedUpLearner(flow, label);
+  await grant(userId, part, until);
+  await assertStarts(userId, course, ["new linked_course"]);
+  return { course, part, sectionIds, client, userId };
+}
+const openSections = (part: FlowCourse, sectionIds: string[] | null) =>
+  database
+    .updateTable("course_links")
+    .set({ section_ids: sectionIds })
+    .where("course_id", "=", part.id)
+    .execute();
+const sync = (userId: string, options = {}) =>
+  database
+    .transaction()
+    .execute((trx) => syncLinkedCourseAccess(trx, [userId], options));
+
+test("some sections, then the whole course bought: one upgrade, however often it is paid or bought", async () => {
+  const { course, client, userId } = await heldInPart("wholebuy");
+  const placed = await order(client, {
+    itemType: "course",
+    courseId: course.id,
+  });
+  const body = await placed.pay();
+  await Promise.all(
+    [1, 2, 3].map(() => client.post("/v1/payments/verify", body)),
+  );
+  // Held whole now: given again, extended and synced it stays one.
+  await grant(userId, course, new Date(Date.now() + 90 * 86_400_000));
+  await sync(userId);
+  await assertStarts(userId, course, [
+    "new linked_course",
+    "upgraded direct_purchase",
+  ]);
+  const [part, whole] = await starts(userId, course);
+  const row = await database
+    .selectFrom("enrollments")
+    .selectAll()
+    .where("user_id", "=", userId)
+    .where("course_id", "=", course.id)
+    .executeTakeFirstOrThrow();
+  assert.ok(part!.sectionIds);
+  assert.equal(whole!.sectionIds, null);
+  assert.equal(whole!.enrollmentId, row.id);
+  assert.equal(whole!.orderId, placed.id);
+  assert.equal(whole!.endsAt, row.access_expires_at);
+  assert.equal(
+    new Date(whole!.startsAt).getTime(),
+    row.access_starts_at.getTime(),
+  );
+
+  // As the receiver gets it.
+  await prepareWebhookEvents(database, console as never, 5000);
+  const sent = await recordedEvents(database, "enrollment.created", userId);
+  const { enrollment } = webhookMessageSchema.parse(
+    JSON.parse(sent.at(-1)!.body!),
+  ).data as { enrollment: Record<string, unknown> };
+  assert.equal(enrollment.kind, "upgraded");
+  assert.equal(enrollment.wholeCourse, true);
+  assert.deepEqual(enrollment.sections, []);
+});
+
+test("some sections, then the whole course in a bundle: one upgrade", async () => {
+  const { course, client, userId } = await heldInPart("wholebundle");
+  const other = await createCourse(flow, { price: 499 });
+  const bundle = ok<{ id: string }>(
+    await admin.post("/v1/bundles", {
+      slug: `webhooks-${crypto.randomUUID().slice(0, 8)}`,
+      title: "Webhook bundle",
+      status: "published",
+      price: 900,
+      courseIds: [course.id, other.id],
+    }),
+  );
+  await (
+    await order(client, { itemType: "bundle", bundleId: bundle.id })
+  ).pay();
+  await assertStarts(userId, course, [
+    "new linked_course",
+    "upgraded bundle_purchase",
+  ]);
+  await assertStarts(userId, other, ["new bundle_purchase"]);
+});
+
+test("some sections, then the whole course given by staff: one upgrade", async () => {
+  const { course, userId } = await heldInPart("wholegift");
+  await grant(userId, course);
+  await grant(userId, course);
+  await assertStarts(userId, course, [
+    "new linked_course",
+    "upgraded admin_grant",
+  ]);
+});
+
+test("some sections, then the whole course through a link: one upgrade, also when synced again", async () => {
+  // Through another course that opens all of it.
+  const { course, userId } = await heldInPart("wholelink");
+  const parent = await createCourse(flow, { price: 499 });
+  await link(parent, course);
+  await grant(userId, parent);
+  await sync(userId);
+  await sync(userId);
+  await assertStarts(userId, course, [
+    "new linked_course",
+    "upgraded linked_course",
+  ]);
+
+  // And when staff open all of it to those who hold the part.
+  const held = await heldInPart("wholeopened");
+  await openSections(held.part, null);
+  await sync(held.userId);
+  await sync(held.userId);
+  await assertStarts(held.userId, held.course, [
+    "new linked_course",
+    "upgraded linked_course",
+  ]);
+  assert.equal((await starts(held.userId, held.course))[1]!.sectionIds, null);
+});
+
+test("other sections, or the same ones for longer, send nothing", async () => {
+  const { course, part, sectionIds, userId } = await heldInPart(
+    "othersections",
+    new Date(Date.now() + 30 * 86_400_000),
+  );
+  await openSections(part, sectionIds.slice(1));
+  await sync(userId);
+  ok(
+    await admin.post(`${accessPath(userId, course)}/validity`, {
+      kind: "extend",
+      amount: 1,
+      unit: "months",
+    }),
+  );
+  const row = await database
+    .selectFrom("access_grants")
+    .select("section_ids")
+    .where("user_id", "=", userId)
+    .where("course_id", "=", course.id)
+    .executeTakeFirstOrThrow();
+  assert.deepEqual(row.section_ids, sectionIds.slice(1).sort());
+  await assertStarts(userId, course, ["new linked_course"]);
+});
+
+test("some sections that ended, then the whole course: reactivated, not upgraded", async () => {
+  const { course, client, userId } = await heldInPart("partended");
+  await endLastWeek(userId, course);
+  await buyCourse(client, course);
+  await assertStarts(userId, course, [
+    "new linked_course",
+    "reactivated direct_purchase",
+  ]);
+});
+
+test("a refund that is held and undone, or moves the course, sends no upgrade", async () => {
+  const { course, userId, client } = await heldInPart("heldpart");
+  const parent = await createCourse(flow, { price: 499 });
+  await link(parent, course);
+  const id = await buyCourse(client, parent);
+  const twice = ["new linked_course", "upgraded linked_course"];
+  await assertStarts(userId, course, twice);
+
+  const service = createCourseAccessService();
+  const opened = async () =>
+    (
+      await database
+        .selectFrom("access_grants")
+        .select("section_ids")
+        .where("user_id", "=", userId)
+        .where("course_id", "=", course.id)
+        .executeTakeFirstOrThrow()
+    ).section_ids;
+  const heldOrder = { id, user_id: userId };
+  await database
+    .transaction()
+    .execute((trx) => service.holdAccessForRefund(trx, heldOrder, null));
+  assert.ok(await opened(), "only the part is left while the refund waits");
+  await database
+    .transaction()
+    .execute((trx) => service.releaseRefundHold(trx, heldOrder));
+  assert.equal(await opened(), null);
+  await assertStarts(userId, course, twice);
+
+  // Bought on its own, then refunded while a link gives all of it.
+  const moved = await heldInPart("movedpart");
+  const refunded = await buyCourse(moved.client, moved.course);
+  await link(parent, moved.course);
+  await grant(moved.userId, parent);
+  ok(
+    await admin.post("/v1/refunds", {
+      orderId: refunded,
+      idempotencyKey: crypto.randomUUID(),
+    }),
+  );
+  await assertStarts(moved.userId, moved.course, [
+    "new linked_course",
+    "upgraded direct_purchase",
+  ]);
+});
+
+test("two purchases at the same moment by someone with some sections: one upgrade", async () => {
+  const { course, userId } = await heldInPart("wholetwice");
+  const buy = async () => {
+    await database.transaction().execute(async (trx) => {
+      await createAccessService().grantAccess(trx, {
+        userId,
+        courseId: course.id,
+        source: "purchase",
+      });
+      // All are inside their transaction at once.
+      await sql`select pg_sleep(0.3)`.execute(trx);
+      await syncLinkedCourseAccess(trx, [userId]);
+    });
+  };
+  await Promise.all([buy(), buy(), buy()]);
+  await assertStarts(userId, course, [
+    "new linked_course",
+    "upgraded direct_purchase",
+  ]);
+});
+
+test("whoever has the whole course already costs no step for webhooks", async (t) => {
+  const course = await createCourse(flow, { price: 499 });
+  const { userId } = await signedUpLearner(flow, "nostep");
+  await grant(userId, course);
+  const said = t.mock.method(console, "error", () => {});
+  // Any insert of events is refused, and that is said: also one of none.
+  await whileRecordingFails(database, async () => {
+    await grant(userId, course);
+    await sync(userId);
+  });
+  assert.equal(said.mock.callCount(), 0);
+});
+
+test("when recording fails the whole course is still bought and opens", async () => {
+  const { course, client, userId } = await heldInPart("wholesaved");
+  await whileRecordingFails(database, async () => {
+    await buyCourse(client, course);
+  });
+  const row = await database
+    .selectFrom("access_grants")
+    .select(["status", "source"])
+    .where("user_id", "=", userId)
+    .where("course_id", "=", course.id)
+    .executeTakeFirstOrThrow();
+  assert.deepEqual(row, { status: "active", source: "purchase" });
+  await assertStarts(userId, course, ["new linked_course"]);
 });
 
 test("when recording fails the course is still bought and opens", async () => {
