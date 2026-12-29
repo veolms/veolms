@@ -25,6 +25,9 @@ import { addEndpoint, clearWebhooks } from "./setup/flow-webhooks.ts";
 const { createRefundReconciliationWorker } =
   await import("../../src/modules/commerce/fulfillment/refund-reconciliation.worker.ts");
 
+const { createAccessService } =
+  await import("../../src/modules/access/access.service.ts");
+
 const flow = await startFlowApp();
 const admin = await signedInAdmin(flow);
 const { database } = flow;
@@ -345,6 +348,79 @@ test("two refunds of one order: each gives back its own, and the first copy stay
   assert.deepEqual(await second(), before.second);
   assert.deepEqual(await course(), part);
 });
+
+test("two refunds wait, one completes and the other fails: only the first takes its course", async () => {
+  const { client, userId } = await signedUpLearner(flow, "holdmixed");
+  const one = await createCourse(flow, { price: 499 });
+  const two = await createCourse(flow, { price: 499 });
+  const order = await buy(client, item(one), item(two));
+  const before = await access(userId, two);
+  const status = async () =>
+    (
+      await database
+        .selectFrom("orders")
+        .select("status")
+        .where("id", "=", order.orderId)
+        .executeTakeFirstOrThrow()
+    ).status;
+  const first = await startRefund(order, one);
+  const second = await startRefund(order, two);
+  await complete(first);
+  assert.equal((await access(userId, one)).grant.status, "revoked");
+  assert.equal((await access(userId, two)).grant.status, "suspended");
+  await fail(second);
+  assert.deepEqual(await access(userId, two), before);
+  assert.equal((await access(userId, one)).grant.status, "revoked");
+  assert.equal(await status(), "partially_refunded");
+
+  // And when the other one completes too, all of it is gone.
+  await complete(await startRefund(order, two));
+  assert.equal((await access(userId, two)).grant.status, "revoked");
+  assert.equal(await status(), "refunded");
+  assert.deepEqual(await copiesOf(order.orderId), []);
+});
+
+for (const act of ["remove", "give"] as const) {
+  test(`staff ${act} access in the moment the refund starts: what they did stands`, async () => {
+    const staff = createAccessService();
+    const course = await createCourse(flow, { price: 499 });
+    await lastsDays(course, 30);
+    const { client, userId } = await signedUpLearner(flow, `heldrace${act}`);
+    const bought = await buy(client, item(course));
+    const until = inDays(90);
+    let starting: Promise<string> | undefined;
+    await database.transaction().execute(async (trx) => {
+      if (act === "remove") {
+        await staff.revokeCourseAccess(trx, userId, course.id);
+      } else {
+        await staff.grantManualAccess(trx, {
+          userId,
+          courseId: course.id,
+          validUntil: until,
+        });
+      }
+      starting = startRefund(bought);
+      // Until the hold waits for what staff have not saved yet.
+      for (let tries = 0; tries < 100; tries++) {
+        const { rows } = await sql`
+          select 1 from pg_stat_activity
+          where datname = current_database() and wait_event_type = 'Lock'
+        `.execute(database);
+        if (rows.length > 0) return;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
+      assert.fail("The hold did not wait for the staff's change");
+    });
+    await fail(await starting!);
+    const { grant } = await access(userId, course);
+    if (act === "remove") {
+      assert.equal(grant.status, "revoked");
+    } else {
+      assert.equal(grant.status, "active");
+      assert.deepEqual(grant.valid_until, until);
+    }
+  });
+}
 
 test("staff gave the course while the refund waited: the longer end counts", async () => {
   for (const [label, days] of [

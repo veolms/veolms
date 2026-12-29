@@ -7,7 +7,8 @@ import type { Executor } from "./access.repository.ts";
  * (`refund_held_access`). A learner has one row per course, and while the
  * refund waits a linked course, staff or another order may write over it.
  * All of these run inside the transaction that holds, gives back or takes
- * away the access itself.
+ * away the access itself, and the access row is always locked before its
+ * copy: staff and a refund acting at once then see what the other did.
  */
 
 /**
@@ -34,6 +35,8 @@ export async function saveHeldAccess(
     where g.order_id = ${orderId}
       and g.course_id = any(${[...courseIds]}::uuid[])
       and g.status = 'active'
+    order by g.course_id
+    for update of g
     on conflict (order_id, course_id) do nothing
   `.execute(database);
 }
@@ -54,8 +57,8 @@ export async function forgetHeldAccess(
 
 /**
  * Staff took the course from the learner while a refund waits, or restored
- * it: whether the refund failing gives the purchase back. Called before the
- * access rows are changed, the order `giveBackHeldAccess` locks them in.
+ * it: whether the refund failing gives the purchase back. Called after the
+ * access row is changed, which locks it.
  */
 export async function noteHeldAccessTakenAway(
   database: Executor,
@@ -89,6 +92,14 @@ export async function giveBackHeldAccess(
   orderId: string,
   stillHeld: readonly string[],
 ): Promise<void> {
+  await sql`
+    select 1 from access_grants g
+    join refund_held_access copy
+      on copy.user_id = g.user_id and copy.course_id = g.course_id
+    where copy.order_id = ${orderId}
+    order by g.course_id
+    for update of g
+  `.execute(database);
   let taking = database
     .deleteFrom("refund_held_access")
     .where("order_id", "=", orderId);
@@ -105,7 +116,6 @@ export async function giveBackHeldAccess(
       .selectAll()
       .where("user_id", "=", copy.user_id)
       .where("course_id", "=", copy.course_id)
-      .forUpdate()
       .executeTakeFirst();
     if (!grant) continue;
 
