@@ -3,6 +3,7 @@ import type { Executor } from "./access.repository.ts";
 import {
   recordStartedAccess,
   startedAccess,
+  upgradedAccess,
   type StartedAccess,
 } from "../outgoing-webhooks/index.ts";
 
@@ -98,7 +99,7 @@ async function syncChunk(
   userIds: string[],
   isHoldReleased: boolean,
 ) {
-  await sql`
+  const opened = await sql<{ started_access: StartedAccess | null }>`
     with desired as (${desiredLinkedAccess(userIds)})
     insert into access_grants
       (id, user_id, course_id, order_id, status, source,
@@ -131,6 +132,7 @@ async function syncChunk(
            or (access_grants.valid_until is not null
                and access_grants.valid_until <= now()))
     )
+    returning ${upgradedAccess} as started_access
   `.execute(database);
 
   const written = await sql<{ started_access: StartedAccess | null }>`
@@ -167,7 +169,9 @@ async function syncChunk(
     )
     returning ${startedAccess} as started_access
   `.execute(database);
-  if (!isHoldReleased) await recordStartedAccess(database, written.rows);
+  if (!isHoldReleased) {
+    await recordStartedAccess(database, [...opened.rows, ...written.rows]);
+  }
 
   // Linked rows no parent backs any more, unless staff extended them and
   // the extension still runs.
