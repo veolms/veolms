@@ -1139,26 +1139,22 @@ export const Composer = forwardRef<
         <FormatBar onFormat={applyFormat} />
       ) : null}
 
-      {emojiOpen ? (
-        <EmojiPanel
-          ref={emojiPanelRef}
-          // WhatsApp: the panel spans the chat above the message box.
-          className="absolute inset-x-2 bottom-full z-40 mb-2"
-          onPick={(emoji) => {
-            const area = textareaRef.current;
-            const start = area?.selectionStart ?? text.length;
-            const end = area?.selectionEnd ?? text.length;
-            updateText(text.slice(0, start) + emoji + text.slice(end));
-            requestAnimationFrame(() => {
-              area?.focus({ preventScroll: true });
-              area?.setSelectionRange(
-                start + emoji.length,
-                start + emoji.length,
-              );
-            });
-          }}
-        />
-      ) : null}
+      <EmojiPanel
+        open={emojiOpen}
+        ref={emojiPanelRef}
+        // WhatsApp: the panel spans the chat above the message box.
+        className="absolute inset-x-2 bottom-full z-40 mb-2"
+        onPick={(emoji) => {
+          const area = textareaRef.current;
+          const start = area?.selectionStart ?? text.length;
+          const end = area?.selectionEnd ?? text.length;
+          updateText(text.slice(0, start) + emoji + text.slice(end));
+          requestAnimationFrame(() => {
+            area?.focus({ preventScroll: true });
+            area?.setSelectionRange(start + emoji.length, start + emoji.length);
+          });
+        }}
+      />
     </>
   );
   const emojiButton = (

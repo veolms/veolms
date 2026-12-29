@@ -71,6 +71,13 @@ import { createAuthContext } from "./modules/auth/shared/auth.context.ts";
 import { createAccessService } from "./modules/access/access.service.ts";
 import { createCourseService } from "./modules/courses/course/course.service.ts";
 import { createLearningActivityCredit } from "./modules/learning-progress/index.ts";
+import {
+  noteCourseCompletion,
+  startCourseCompletionFill,
+} from "./modules/learning-progress/course-completions.ts";
+import { webhookAddressCheck } from "./modules/outgoing-webhooks/webhook-address.ts";
+import { getOutgoingWebhookGauge } from "./modules/outgoing-webhooks/webhook-upkeep.repository.ts";
+import { createWebhookWorker } from "./modules/outgoing-webhooks/webhook-worker.ts";
 import type { RoutePluginOptions } from "./lib/route-plugin.ts";
 import { getYoutubeImportTools } from "./modules/media/youtube-import/youtube-import.tools.ts";
 import { getHeroVideoReadyWatch } from "./modules/home/home-hero-video-ready.ts";
@@ -280,7 +287,25 @@ export function registerBackgroundJobs(
     logger: app.log,
   });
 
+  const stopCourseCompletionFill = startCourseCompletionFill({
+    database,
+    logger: app.log,
+  });
+
+  const webhookWorker = createWebhookWorker({
+    database,
+    logger: app.log,
+    addressCheck: webhookAddressCheck(
+      config.OUTGOING_WEBHOOKS_ALLOW_PRIVATE_NETWORK,
+    ),
+    intervalSeconds: config.OUTGOING_WEBHOOKS_INTERVAL_SECONDS,
+    sends: config.OUTGOING_WEBHOOKS_ENABLED,
+  });
+  if (config.OUTGOING_WEBHOOKS_INTERVAL_SECONDS > 0) webhookWorker.start();
+
   app.addHook("onClose", async () => {
+    // Asked first: it needs its few seconds while the others stop.
+    const webhooksStopped = webhookWorker.stop();
     stopFollowingStorage();
     heroVideoReadyWatch.stop();
     await paymentEventQueue.stop?.();
@@ -303,6 +328,8 @@ export function registerBackgroundJobs(
     await stopQuestionJobsWorker();
     await stopWrittenGradingWorker();
     await codeCheckWorker.stop();
+    await stopCourseCompletionFill();
+    await webhooksStopped;
     stopHeartbeat?.();
   });
 
@@ -915,12 +942,13 @@ function startOpsHeartbeat(
     if (running) return;
     running = true;
     try {
-      const [webhookQueue, outbox, emailBacklog, pushBacklog] =
+      const [webhookQueue, outbox, emailBacklog, pushBacklog, webhooks] =
         await Promise.all([
           webhookRepo.getWebhookQueueDepth(database),
           outboxRepo.getOutboxDepth(database),
           notificationRepo.getEmailDeliveryBacklog(database),
           getPushDeliveryBacklog(database),
+          getOutgoingWebhookGauge(database),
         ]);
       app.log.info(
         {
@@ -931,6 +959,7 @@ function startOpsHeartbeat(
           outbox,
           emailBacklog,
           pushBacklog,
+          outgoingWebhooks: webhooks,
         },
         "Ops heartbeat",
       );
@@ -1019,6 +1048,8 @@ function startInlineNotificationLoop(
         audience.listActiveUserIdsForCourse(courseId),
       // A finished lesson may complete a course's certificate share.
       autoIssueCertificate: certificateHooks.autoIssueCertificate,
+      noteCourseCompletion: (userId, courseId) =>
+        noteCourseCompletion(database, userId, courseId),
       quizNotificationsEnabled: async (courseId) =>
         (
           await database

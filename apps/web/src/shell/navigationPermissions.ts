@@ -33,6 +33,7 @@ export const NAVIGATION_PERMISSIONS: Readonly<
     "platform.settings.update",
     "platform.branding.update",
     "platform.homepage.update",
+    "webhook.manage",
   ],
   "/team": ["team.read", "role.read"],
   "/support-inbox": ["support.read", "support.manage"],
