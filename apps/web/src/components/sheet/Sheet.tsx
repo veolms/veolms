@@ -273,8 +273,9 @@ function SheetShell({
           className={cn(
             // Base. `translate` is for a control inside the sheet that drags
             // it (useLessonDrawerHeroControl): it adds to the `transform`
-            // the sheet is moved by.
-            "group/drawer-popup pointer-events-auto fixed z-180 m-(--drawer-inset,0px) flex h-(--drawer-content-height) max-h-(--drawer-content-max-height,none) min-h-0 w-(--drawer-content-width,auto) [translate:0_var(--drawer-swipe-movement-y,0px)] flex-col border-(--border) bg-(--surface) text-sm text-(--text) will-change-transform outline-none select-none data-[swipe-direction=down]:rounded-t-xl data-[swipe-direction=down]:border-t data-[swipe-direction=right]:rounded-l-xl data-[swipe-direction=right]:border-l",
+            // the sheet is moved by. Its opacity changes only while it is
+            // drawn ahead; undeclared, that change would draw it again.
+            "group/drawer-popup pointer-events-auto fixed z-180 m-(--drawer-inset,0px) flex h-(--drawer-content-height) max-h-(--drawer-content-max-height,none) min-h-0 w-(--drawer-content-width,auto) [translate:0_var(--drawer-swipe-movement-y,0px)] flex-col border-(--border) bg-(--surface) text-sm text-(--text) will-change-[transform,opacity] outline-none select-none data-[swipe-direction=down]:rounded-t-xl data-[swipe-direction=down]:border-t data-[swipe-direction=right]:rounded-l-xl data-[swipe-direction=right]:border-l",
             // Bleed.
             "after:pointer-events-none after:absolute after:bg-(--drawer-bleed-background,var(--surface)) data-[swipe-axis=x]:after:inset-y-0 data-[swipe-axis=x]:after:w-(--bleed) data-[swipe-axis=y]:after:inset-x-0 data-[swipe-axis=y]:after:h-(--bleed) data-[swipe-direction=down]:after:top-full data-[swipe-direction=right]:after:left-full",
             // Sizing.

@@ -62,9 +62,10 @@ export type SheetHandle = {
    * A finger is down on the opener: the closed sheet gets ready, in the
    * `box` it is to open with. A custom property written in it is inherited, so
    * the browser styles the whole sheet for it, as it does to show it: once for
-   * both, and not between the tap and the first frame.
+   * both, and not between the tap and the first frame. A bottom sheet is also
+   * drawn ahead, below `openerBottom` on the screen.
    */
-  prepare(box?: SheetOpenOptions["box"]): void;
+  prepare(box?: SheetOpenOptions["box"], openerBottom?: number): void;
   cancelPrepare(): void;
   open(options?: SheetOpenOptions): void;
   close(): void;
@@ -193,6 +194,8 @@ export function createSheetController(flushNow: (run: () => void) => void) {
 
   let previous: HTMLElement | null = null;
   let prepareTimer = 0;
+  /** A prepared sheet stays below this, in pixels on the screen. */
+  let keepClear: number | undefined;
   let notedTop = false;
   let fingerDown = false;
   let releasePresence: (() => void) | null = null;
@@ -395,7 +398,29 @@ export function createSheetController(flushNow: (run: () => void) => void) {
     if (state !== "prepared" || !elements) return;
     state = "closed";
     hide();
+    endDrawAhead();
     if (content && !content.keepMounted) content.unbuild();
+  };
+
+  /**
+   * A sheet below the screen is not drawn at all, so its first frames had to
+   * wait for that. A prepared one stands where it will rest, where the browser
+   * draws it ahead of the tap, too faint to be seen (at 0 it is left out), and
+   * clear of the opener, which must get the click. The slide starts from below
+   * all the same.
+   */
+  const drawAhead = () => {
+    if (!box?.length || root!.axis !== "y" || keepClear === undefined) return;
+    const top = box.screen - box.length - box.gap;
+    const { popup } = elements!;
+    Object.assign(
+      popup.style,
+      frames(Math.max(rest(), keepClear - top))[0]![1],
+      { opacity: "0.001" },
+    );
+  };
+  const endDrawAhead = () => {
+    elements!.popup.style.opacity = "";
   };
 
   const writeBox = (next: SheetOpenOptions["box"] = {}) => {
@@ -403,13 +428,15 @@ export function createSheetController(flushNow: (run: () => void) => void) {
       elements!.popup.style.setProperty(property, value);
   };
 
-  const prepare = (next?: SheetOpenOptions["box"]) => {
+  const prepare = (next?: SheetOpenOptions["box"], openerBottom?: number) => {
     if (!elements || state !== "closed") return;
     build();
     content?.prepare?.();
     writeBox(next);
     state = "prepared";
     reveal();
+    keepClear = openerBottom;
+    drawAhead();
     window.clearTimeout(prepareTimer);
     prepareTimer = window.setTimeout(cancelPrepare, PREPARED_MS);
   };
@@ -489,6 +516,7 @@ export function createSheetController(flushNow: (run: () => void) => void) {
       if (!layer.contains(focused)) previous = focused;
     } else previous = null;
 
+    if (state === "prepared") endDrawAhead();
     // Over a sheet already open: after it in `body`, so above it.
     if (!wasClosing && isAnyDrawerOpen()) document.body.appendChild(layer);
     apply(next);
@@ -612,6 +640,7 @@ export function createSheetController(flushNow: (run: () => void) => void) {
     motion ??= createSheetMotion(frames, root.axis, settled);
     if (state === "closed" || state === "prepared") {
       motion.jump(geometry.size);
+      if (state === "prepared") drawAhead();
       return;
     }
     if (
