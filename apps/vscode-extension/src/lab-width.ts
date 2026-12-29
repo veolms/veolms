@@ -91,6 +91,7 @@ export function createLabWidth(deps: {
     }
   }
   const waiting: { [bar in Bar]?: NodeJS.Timeout } = {};
+  const latest: { [bar in Bar]?: [Size, () => boolean] } = {};
   // The size a bar was widened from, until it has another one: a window with no room to give is asked once.
   const asked: { [bar in Bar]?: string } = {};
   const text = (size: Size) => `${size.width} of ${size.windowWidth}`;
@@ -140,7 +141,16 @@ export function createLabWidth(deps: {
       // While a bar is widened the page has lost the keyboard to it, not by the learner's wish.
       if (bar === "lab" && !busy) typing = () => !!size.keyboard && shown();
       if (asked[bar] !== text(size)) asked[bar] = undefined;
+      latest[bar] = [size, shown];
       settle(bar, size, shown);
+    },
+    /** A column of code closed: a bar that was refused the room may have it now. */
+    roomier(): void {
+      turn = { at: 0, n: 0 };
+      for (const bar of ["labs", "lab"] as const) {
+        asked[bar] = undefined;
+        if (latest[bar]) settle(bar, ...latest[bar]);
+      }
     },
     async widen(size: Size | undefined): Promise<void> {
       if (deps.state.get(done) || !size) return;

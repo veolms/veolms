@@ -475,6 +475,11 @@ async function start(
       vscode.workspace.getConfiguration("window").get<number>("zoomLevel", 0),
     log: (line) => output.appendLine(line),
   });
+  context.subscriptions.push(
+    vscode.window.tabGroups.onDidChangeTabGroups(({ closed }) => {
+      if (closed.length) labWidth.roomier();
+    }),
+  );
   const showStrip = createShowStrip({
     run,
     size: () => strip.size(),

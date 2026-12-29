@@ -221,6 +221,19 @@ describe("how narrow a bar can be left", () => {
     assert.equal(t.ran.at(-1), "veolms.strip.focus");
   });
 
+  it("a bar that was refused the room is widened once a column of code closes", async () => {
+    const t = setup();
+    const pressed = () => t.ran.filter((c) => c === SIZE).length;
+    t.width.roomier(); // nothing on screen yet
+    t.width.keep("labs", { width: 170, windowWidth: wide }, on);
+    t.width.keep("lab", { width: 440, windowWidth: wide }, () => false);
+    await sleep(300);
+    assert.equal(pressed(), 2);
+    t.width.roomier();
+    await sleep(300);
+    assert.equal(pressed(), 4);
+  });
+
   it("a lab panel that was closed while typing there stays closed", async () => {
     const t = setup();
     let open = true;
