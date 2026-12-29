@@ -1,17 +1,28 @@
 import type { ReactNode } from "react";
 import { ProfileLink } from "../../profiles/ProfileLink";
-import { useMemberUsername } from "../../services/auth";
+import { useFirstMember } from "../../services/auth";
+import { findMentions } from "@veolms/contracts/username-rules";
 
 /**
  * An "@name" in a post. Only a member who exists is marked (and opens their
  * profile); any other "@word" reads as the plain text it is. The names on
  * screen are checked together and kept for a few minutes
- * (useMemberUsername), and until the answer comes the text stays plain.
+ * (useFirstMember), and until the answer comes the text stays plain.
+ *
+ * `text` is what was written after the "@", up to the end of the longest of
+ * `candidates`; what the member's name leaves of it follows the link.
  */
-export function MentionLink({ username }: { username: string }) {
-  const member = useMemberUsername(username);
-  if (!member.data) return <>@{username}</>;
-  return (
+function MentionLink({
+  text,
+  candidates,
+}: {
+  text: string;
+  candidates: readonly string[];
+}) {
+  const member = useFirstMember(candidates);
+  if (!member) return <>@{text}</>;
+  const username = text.slice(0, member.length);
+  const link = (
     <ProfileLink
       username={username}
       variant="name"
@@ -20,36 +31,29 @@ export function MentionLink({ username }: { username: string }) {
       <span data-mention={username}>@{username}</span>
     </ProfileLink>
   );
+  return (
+    <>
+      {link}
+      {text.slice(member.length)}
+    </>
+  );
 }
-
-const MENTION_PATTERN =
-  /(^|[^A-Za-z0-9_])@([A-Za-z0-9_]{3,30})(?=[^A-Za-z0-9_]|$)/g;
 
 export function renderContentWithMentions(text: string): ReactNode {
   const parts: ReactNode[] = [];
   let lastIndex = 0;
-  const regex = new RegExp(MENTION_PATTERN.source, "g");
-  let match: RegExpExecArray | null;
 
-  while ((match = regex.exec(text)) !== null) {
-    const prefix = match[1] ?? "";
-    const username = match[2];
-    const matchStart = match.index;
-    const mentionStart = matchStart + prefix.length;
-    const matchEnd = match.index + match[0].length;
-
-    if (mentionStart > lastIndex) {
-      parts.push(text.slice(lastIndex, mentionStart));
-    }
-
+  for (const { index, candidates } of findMentions(text)) {
+    const end = index + 1 + candidates[0]!.length;
+    if (index > lastIndex) parts.push(text.slice(lastIndex, index));
     parts.push(
       <MentionLink
-        key={`mention-${mentionStart}-${username}`}
-        username={username!}
+        key={`mention-${index}-${candidates[0]}`}
+        text={text.slice(index + 1, end)}
+        candidates={candidates}
       />,
     );
-
-    lastIndex = matchEnd;
+    lastIndex = end;
   }
 
   if (lastIndex === 0) {

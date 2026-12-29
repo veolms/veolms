@@ -155,6 +155,47 @@ await test("the editor's token is refused on staff, admin and commerce routes", 
   assert.ok((await myCourseIds(learner.client)).includes(course.id));
 });
 
+await test("when the editor's token was last used is written at most every 15 minutes", async () => {
+  const { client } = await signedUpLearner(flow);
+  const { editor, token, tokenId } = await signInEditor(client);
+  const lastUsed = async () =>
+    (
+      await flow.database
+        .selectFrom("editor_tokens")
+        .select("last_used_at")
+        .where("id", "=", tokenId)
+        .executeTakeFirstOrThrow()
+    ).last_used_at?.getTime() ?? 0;
+  const setLastUsed = async (minutesAgo: number) => {
+    const at = new Date(Date.now() - minutesAgo * 60_000);
+    await flow.database
+      .updateTable("editor_tokens")
+      .set({ last_used_at: at })
+      .where("id", "=", tokenId)
+      .execute();
+    return at.getTime();
+  };
+  // The write is not awaited by the request: give it a moment.
+  const writtenAfter = async (time: number) => {
+    for (let i = 0; i < 40 && (await lastUsed()) <= time; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return (await lastUsed()) > time;
+  };
+
+  assert.equal(await accepted(editor, token), true);
+  assert.ok(await writtenAfter(0), "the first use is written");
+
+  const recent = await setLastUsed(5);
+  assert.equal(await accepted(editor, token), true);
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(await lastUsed(), recent, "five minutes old: left alone");
+
+  const old = await setLastUsed(16);
+  assert.equal(await accepted(editor, token), true);
+  assert.ok(await writtenAfter(old), "sixteen minutes old: written again");
+});
+
 await test("a handoff code works once: a second exchange, or a made-up code, is refused", async () => {
   const { client } = await signedUpLearner(flow);
   const handoff = await client.post<{ code: string }>(

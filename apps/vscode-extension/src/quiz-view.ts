@@ -41,7 +41,6 @@ export interface QuizViewDeps {
     ): void;
     endQuiz(): void;
   };
-  focus: { enter(lab: { folder: string; files: string[] }): Promise<void> };
   tips: Pick<Tips, "for" | "done">;
   /** The quiz's own terminal, in the editor area: closed when the quiz ends. */
   terminal: Pick<
@@ -58,7 +57,7 @@ export interface QuizViewDeps {
   opened?(site: string, account: string, item: Omit<LastOpened, "at">): void;
 }
 
-/** A lesson quiz in focus mode: the code in a read-only editor, the choices in the strip. */
+/** A lesson quiz: the code in a read-only editor, the choices in the strip. */
 export function createQuizView(deps: QuizViewDeps) {
   const docs = new Map<string, string>(); // document path -> text
   const changed = new vscode.EventEmitter<vscode.Uri>();
@@ -166,7 +165,7 @@ export function createQuizView(deps: QuizViewDeps) {
   }
 
   async function allLessons(): Promise<void> {
-    await vscode.commands.executeCommand(id("leaveFocus"));
+    end();
     await vscode.commands.executeCommand(id("showView"));
   }
 
@@ -252,9 +251,9 @@ export function createQuizView(deps: QuizViewDeps) {
     openWebsite: (url) => void vscode.env.openExternal(vscode.Uri.parse(url)),
   });
 
-  /** The session is over: strip back to the lab, keys off, quiz tabs closed. True when one was open. */
-  function end(): boolean {
-    if (!active) return false;
+  /** The session is over: strip back to the lab, keys off, quiz tabs closed. */
+  function end(): void {
+    if (!active) return;
     active = last = shown = undefined;
     controller.close();
     running?.abort();
@@ -262,7 +261,6 @@ export function createQuizView(deps: QuizViewDeps) {
     deps.strip.endQuiz();
     void setContext(false);
     void closeOldTabs();
-    return true;
   }
 
   async function openQuiz(args: OpenArgs): Promise<void> {
@@ -308,15 +306,7 @@ export function createQuizView(deps: QuizViewDeps) {
     // "All lessons" on the opening page, here or after any wait below: nothing more to open.
     if (active !== quiz) return;
     try {
-      await deps.focus.enter({ folder: "", files: [] });
-    } catch (error) {
-      deps.log(`quiz: could not enter focus — ${String(error)}`);
-      end();
-      return deps.showError("The quiz could not be opened.");
-    }
-    if (active !== quiz) return;
-    try {
-      // Its own panel tab: shown even when focus mode was already on with another tab up.
+      // Its own panel tab: another one may be up (Terminal, Problems).
       await vscode.commands.executeCommand(`${id("quizStrip")}.focus`);
       await vscode.commands.executeCommand(
         "workbench.action.focusActiveEditorGroup",

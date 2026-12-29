@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { describe, it } from "node:test";
 
 import {
   checkNode,
+  codeStamp,
+  createNodeCheck,
   folderOf,
   isRunnable,
   nodeSupportsTs,
@@ -30,6 +34,37 @@ describe("isRunnable", () => {
     it(`${f} runs`, () => assert.equal(isRunnable(f), true));
   for (const f of ["a.json", "a.sh", "a.txt", "a.md"])
     it(`${f} does not`, () => assert.equal(isRunnable(f), false));
+});
+
+describe("codeStamp", () => {
+  it("changes with the lab's code, not with what its program writes or installs", async () => {
+    const folder = await mkdtemp(join(tmpdir(), "stamp-"));
+    const write = (name: string, text: string) =>
+      writeFile(join(folder, name), text, "utf8");
+    try {
+      await write("server.js", "1");
+      const first = await codeStamp(folder);
+      // Saved again with the same text.
+      await write("server.js", "1");
+      await write("data.json", "[]");
+      for (const dir of ["node_modules", ".procodrr"]) {
+        await mkdir(join(folder, dir));
+        await writeFile(join(folder, dir, "x.js"), "x", "utf8");
+      }
+      assert.equal(await codeStamp(folder), first);
+      await write("server.js", "2");
+      const second = await codeStamp(folder);
+      assert.notEqual(second, first);
+      await mkdir(join(folder, "routes"));
+      await writeFile(join(folder, "routes", "users.js"), "1", "utf8");
+      const third = await codeStamp(folder);
+      assert.notEqual(third, second);
+      await write("package.json", '{"type":"module"}');
+      assert.notEqual(await codeStamp(folder), third);
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("runCommand", () => {
@@ -131,4 +166,59 @@ describe("checkNode", () => {
       node: "node",
       version: "v24.1.0",
     }));
+});
+
+describe("createNodeCheck", () => {
+  const OLD = { node: "/vs/code", version: "v20.16.0" };
+  /** Answers each `node --version` with the next of these; the last one repeats. */
+  const asks = (...answers: (string | Error)[]) => {
+    let asked = 0;
+    const exec = async () => {
+      const a = answers[Math.min(asked++, answers.length - 1)]!;
+      if (a instanceof Error) throw a;
+      return a;
+    };
+    return { check: createNodeCheck(exec, OLD), asked: () => asked };
+  };
+
+  it("asks once, then remembers their version for every file", async () => {
+    const { check, asked } = asks("v24.1.0\n");
+    for (const file of ["a.js", "a.ts", "a.js"])
+      assert.deepEqual(await check(file), {
+        ok: true,
+        node: "node",
+        version: "v24.1.0",
+      });
+    assert.equal(asked(), 1);
+  });
+  it("does not remember that there is no Node", async () => {
+    const { check, asked } = asks(new Error("ENOENT"), "v24.1.0");
+    assert.deepEqual(await check("a.js"), { ok: true, ...OLD, none: true });
+    assert.equal((await check("a.js")).ok, true);
+    assert.equal((await check("a.js")).ok, true);
+    assert.equal(asked(), 2);
+  });
+  it("asks again when VS Code's own Node had to stand in for theirs", async () => {
+    let own = "v20.11.0";
+    const inside = { node: "/vs/code", version: "v22.19.0" };
+    const check = createNodeCheck(async () => own, inside);
+    assert.deepEqual(await check("a.ts"), { ok: true, ...inside });
+    own = "v24.1.0";
+    assert.deepEqual(await check("a.ts"), {
+      ok: true,
+      node: "node",
+      version: "v24.1.0",
+    });
+  });
+  it("asks again after their version could not run the file", async () => {
+    const { check, asked } = asks("v20.0.0", "v24.1.0");
+    assert.equal((await check("a.js")).ok, true);
+    assert.equal((await check("a.ts")).ok, false);
+    assert.deepEqual(await check("a.ts"), {
+      ok: true,
+      node: "node",
+      version: "v24.1.0",
+    });
+    assert.equal(asked(), 2);
+  });
 });

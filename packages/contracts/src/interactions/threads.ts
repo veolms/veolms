@@ -188,6 +188,7 @@ export const learningThreadEditResponseSchema = z.object({
   plainText: z.string().max(20000),
   timestampSeconds: z.number().int().nonnegative().nullable(),
   visibility: discussionVisibilitySchema,
+  attachments: z.array(learningThreadAttachmentSummarySchema),
   updatedAt: z.string(),
 });
 export type LearningThreadEditResponse = z.infer<
@@ -198,6 +199,8 @@ export const createLearningThreadRequestSchema = z
   .object({
     courseId: z.uuid(),
     lessonId: z.uuid().optional(),
+    /** The lab this post is about; it must be in the same lesson. */
+    assignmentId: z.uuid().optional(),
     kind: discussionEntryKindSchema.default("comment"),
     title: z.string().max(255).optional(),
     content: writtenContentSchema(20000),
@@ -228,6 +231,8 @@ export const updateLearningThreadRequestSchema = z.object({
   content: writtenContentSchema(20000).optional(),
   timestampSeconds: z.number().int().nonnegative().nullable().optional(),
   visibility: discussionVisibilitySchema.optional(),
+  /** Uploads to add; the files the thread already has stay. */
+  attachmentIds: z.array(z.uuid()).max(50).optional(),
 });
 export type UpdateLearningThreadRequest = z.infer<
   typeof updateLearningThreadRequestSchema
@@ -255,6 +260,8 @@ export const listLearningThreadsQuerySchema = z.object({
     )
     .optional(),
   lessonId: z.uuid().optional(),
+  /** Only posts about this lab. */
+  assignmentId: z.uuid().optional(),
   search: z.string().trim().max(200).optional(),
   status: questionFilterStatusSchema.default("all"),
   visibility: discussionVisibilitySchema.optional(),

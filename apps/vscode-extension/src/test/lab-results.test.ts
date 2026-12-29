@@ -5,11 +5,10 @@ import {
   createCheckLine,
   createLabResults,
   createPageSide,
-  decorationFor,
   runStatusBar,
   statusFor,
 } from "../lab-results.ts";
-import { LAB_SCHEME, type LabArgs } from "../tree-model.ts";
+import type { LabArgs } from "../tree-model.ts";
 
 const args = (assignmentId = crypto.randomUUID()): LabArgs => ({
   site: "https://learn.example.com",
@@ -17,8 +16,6 @@ const args = (assignmentId = crypto.randomUUID()): LabArgs => ({
   lessonId: crypto.randomUUID(),
   assignmentId,
 });
-const uri = (a: LabArgs, done = 0) =>
-  `${LAB_SCHEME}:/${a.assignmentId}?done=${done}`;
 
 describe("createLabResults", () => {
   it("remembers the last result per lab and the latest one overall", () => {
@@ -67,66 +64,6 @@ describe("createLabResults", () => {
     stop();
     r.set(args(), 1, 1);
     assert.equal(calls, 2);
-  });
-});
-
-describe("decorationFor", () => {
-  it("shows the number of failing checks", () => {
-    const r = createLabResults();
-    const a = args();
-    r.set(a, 1, 4);
-    assert.deepEqual(decorationFor(uri(a), r), {
-      badge: "3",
-      tooltip: "3 checks failing",
-    });
-    // The lab's name keeps its colour.
-    assert.equal(decorationFor(uri(a), r)?.color, undefined);
-    r.set(a, 3, 4);
-    assert.equal(decorationFor(uri(a), r)?.tooltip, "1 check failing");
-  });
-
-  it("never needs more than two characters", () => {
-    const r = createLabResults();
-    const a = args();
-    r.set(a, 0, 250);
-    assert.equal(decorationFor(uri(a), r)?.badge, "99");
-  });
-
-  it("adds no badge to a pass: the row's own green icon is the one mark", () => {
-    const r = createLabResults();
-    const a = args();
-    assert.equal(decorationFor(uri(a, 1), r), undefined);
-    r.set(a, 2, 2);
-    assert.equal(decorationFor(uri(a, 0), r), undefined);
-    assert.equal(decorationFor(uri(a, 1), r), undefined);
-  });
-
-  it("adds no badge to a passed lab, also when a later run fails", () => {
-    const r = createLabResults();
-    const a = args();
-    r.set(a, 0, 2);
-    assert.equal(decorationFor(uri(a, 1), r), undefined);
-    // As VS Code writes the row's address back: the "=" is encoded.
-    assert.equal(
-      decorationFor(uri(a, 1).replace("done=", "done%3D"), r),
-      undefined,
-    );
-    assert.equal(
-      decorationFor(uri(a, 0).replace("done=", "done%3D"), r)?.badge,
-      "2",
-    );
-  });
-
-  it("shows nothing for an unknown lab, or another kind of address", () => {
-    const r = createLabResults();
-    const a = args();
-    assert.equal(decorationFor(uri(a, 0), r), undefined);
-    r.set(a, 0, 2);
-    assert.equal(
-      decorationFor(`file:///${a.assignmentId}?done=1`, r),
-      undefined,
-    );
-    assert.equal(decorationFor("not a uri", r), undefined);
   });
 });
 

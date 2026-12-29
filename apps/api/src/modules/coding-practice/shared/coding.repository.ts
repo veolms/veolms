@@ -1291,6 +1291,29 @@ export async function listCoursesWithPractice(database: DatabaseExecutor) {
   return rows.map((row) => row.course_id);
 }
 
+/**
+ * Which of these courses have a published lab on a lecture, note-only ones
+ * too (staff see those). Who may open it is not asked, so it can only say
+ * yes too often, never no wrongly.
+ */
+export async function listCoursesWithAnyLab(
+  database: DatabaseExecutor,
+  courseIds: readonly string[],
+) {
+  if (courseIds.length === 0) return [];
+  const rows = await database
+    .selectFrom("coding_assignments as a")
+    .innerJoin("coding_exercises as e", "e.id", "a.exercise_id")
+    .select("a.course_id")
+    .distinct()
+    .where("a.course_id", "in", [...courseIds])
+    .where("a.lesson_id", "is not", null)
+    .where("a.exercise_version_id", "is not", null)
+    .where("e.deleted_at", "is", null)
+    .execute();
+  return rows.map((row) => row.course_id);
+}
+
 /** The learner's state on each question they touched. */
 export function listMyStates(database: DatabaseExecutor, userId: string) {
   return database

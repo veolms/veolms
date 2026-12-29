@@ -10,11 +10,13 @@ import {
   toggleLikeResponseSchema,
   userAutocompleteQuerySchema,
   userAutocompleteResponseSchema,
+  type ToggleLikeRequest,
 } from "@veolms/contracts";
 import { errorResponse } from "../../../../lib/errors.ts";
 import { jsonResponse } from "../../../../lib/responses.ts";
 import type { RoutePlugin } from "../../../../lib/route-plugin.ts";
 import { createDiscussionPermissions } from "../shared/discussion.permissions.ts";
+import { editorOnLabThreadsOnly } from "../shared/editor-lab-posts.ts";
 import { createNotesRepository } from "../notes/notes.repository.ts";
 import { createRepliesRepository } from "../replies/replies.repository.ts";
 import { createThreadsRepository } from "../threads/threads.repository.ts";
@@ -45,7 +47,15 @@ const engagementsRoutes: RoutePlugin = async (app, options) => {
     "/interactions/likes",
     {
       config: { rateLimit: perAccount(120, "1 minute") },
-      preHandler: permissions.requireAuthenticated,
+      // The extension's token likes a lab's post, and nothing else.
+      preHandler: [
+        permissions.middleware.authenticate,
+        permissions.middleware.requireUserOrEditor,
+        editorOnLabThreadsOnly(options.database, (request) => {
+          const { targetType, targetId } = request.body as ToggleLikeRequest;
+          return targetType === "thread" ? targetId : null;
+        }),
+      ],
       schema: {
         operationId: "toggleLearningLike",
         tags: ["Learning Engagements"],

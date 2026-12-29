@@ -7,6 +7,7 @@ import React, {
 } from "react";
 import {
   defaultRangeExtractor,
+  measureElement as measureRow,
   useVirtualizer,
   useWindowVirtualizer,
   type Virtualizer,
@@ -187,6 +188,24 @@ function DiscussionVirtualFeedRows({
   );
 }
 
+/**
+ * A row's height, only once the browser reports it (before it paints). Read
+ * the moment the row was added, it had the whole lesson page styled an extra
+ * time while the page was starting. Until then: what it was, or the guess.
+ */
+const measureRowWhenReported: typeof measureRow<Element> = (
+  element,
+  entry,
+  instance,
+) => {
+  if (entry) return measureRow(element, entry, instance);
+  const index = instance.indexFromElement(element);
+  return (
+    instance.itemSizeCache.get(instance.options.getItemKey(index)) ??
+    instance.options.estimateSize(index)
+  );
+};
+
 function DiscussionViewportVirtualFeed({
   viewportRef,
   ...props
@@ -205,9 +224,10 @@ function DiscussionViewportVirtualFeed({
     marginMeasuredRef,
   );
 
-  const virtualizer = useVirtualizer({
+  const virtualizer = useVirtualizer<HTMLElement, Element>({
     count: props.entries.length,
     getScrollElement: () => viewportRef.current,
+    measureElement: measureRowWhenReported,
     // The list can mount while the page is already scrolled (a linked
     // comment, a filter change). Without this the virtualizer assumes it
     // starts at the top and scrolls the page there.

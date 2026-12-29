@@ -36,8 +36,9 @@ async function setup(code = SERVER) {
   const dir = await mkdtemp(join(tmpdir(), "procodrr-ms-"));
   await writeFile(join(dir, "server.js"), code);
   const core = createPtyCore();
+  let shown = 0;
   const ms = createMyServer({
-    terminal: { show() {}, runProgram: core.runProgram },
+    terminal: { show: () => void shown++, runProgram: core.runProgram },
     freePort,
     nodePath: async () => process.execPath,
   });
@@ -48,15 +49,16 @@ async function setup(code = SERVER) {
     if (port) await until(async () => !(await isOpen(port)));
     await rm(dir, { recursive: true, force: true }).catch(() => {});
   };
-  return { ms, lab, dir, cleanup };
+  return { ms, lab, dir, cleanup, shown: () => shown };
 }
 
 describe("my server", () => {
   it("start probes it listening, answers a request, stop frees the port", async () => {
-    const { ms, lab, cleanup } = await setup();
+    const { ms, lab, cleanup, shown } = await setup();
     try {
       await ms.start(lab);
       const st = ms.state();
+      assert.equal(shown(), 0); // the reply is on the page: no terminal opens by itself
       assert.equal(st.running, true);
       assert.equal(st.listening, true);
       assert.equal(st.labKey, "a");
@@ -73,6 +75,21 @@ describe("my server", () => {
       await cleanup();
     }
   });
+  it("sees the server soon after it starts listening", async () => {
+    let probes = 0;
+    const ms = createMyServer({
+      terminal: { show() {}, runProgram: () => new Promise<string>(() => {}) },
+      freePort: async () => 1,
+      nodePath: async () => "node",
+      probe: async () => ++probes === 8, // listening at the eighth look
+    });
+    const began = Date.now();
+    await ms.start({ labKey: "a", folder: "f", entry: "server.js" });
+    assert.equal(ms.state().listening, true);
+    // Seven waits: 0.7 s at 100 ms each, about 0.2 s at 25 ms.
+    assert.ok(Date.now() - began < 500, `took ${Date.now() - began} ms`);
+    ms.stop();
+  });
   it("a second start stops the first", async () => {
     const { ms, lab, cleanup } = await setup();
     try {
@@ -86,12 +103,7 @@ describe("my server", () => {
       await cleanup();
     }
   });
-  for (const ev of [
-    "check",
-    "retarget",
-    "leaveFocus",
-    "terminalClosed",
-  ] as const)
+  for (const ev of ["check", "retarget", "terminalClosed"] as const)
     it(`stopOn(${ev}) frees the port`, async () => {
       const { ms, lab, cleanup } = await setup();
       try {
@@ -120,8 +132,8 @@ describe("my server", () => {
     }
   });
   it("a server that exits by itself shows as stopped", async () => {
-    const { ms, lab, cleanup } = await setup(
-      `setTimeout(()=>process.exit(0), 300);`,
+    const { ms, lab, cleanup, shown } = await setup(
+      `console.log("bye"); setTimeout(()=>process.exit(0), 300);`,
     );
     try {
       let fired = 0;
@@ -129,6 +141,10 @@ describe("my server", () => {
       await ms.start(lab);
       assert.ok(await until(() => !ms.state().running));
       assert.ok(fired > 0);
+      assert.ok(shown() > 0); // why it ended is in the terminal
+      assert.equal(ms.state().ended, "bye"); // and on the page
+      ms.stop();
+      assert.equal(ms.state().ended, undefined);
     } finally {
       await cleanup();
     }
@@ -140,7 +156,7 @@ describe("my server", () => {
       assert.equal(ms.state().listening, false);
       assert.equal(
         ms.state().note,
-        "Your server must listen on process.env.PORT",
+        "Your code is running, but not on the port it was given. Use listen(process.env.PORT).",
       );
     } finally {
       await cleanup();
