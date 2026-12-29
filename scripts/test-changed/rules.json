@@ -67,6 +67,29 @@
       ]
     },
     {
+      "name": "discussions",
+      "paths": [
+        "apps/web/src/learning/discussion/**",
+        "apps/web/src/learning/discussion-editor/**",
+        "apps/web/src/learning/Discussion*",
+        "apps/web/src/learning/ThreadReply*",
+        "apps/web/src/learning/useThreadSwipeAxisLock.ts",
+        "apps/web/src/workspace/**",
+        "apps/web/src/services/learning-interactions/**"
+      ],
+      "flows": [],
+      "journeys": [
+        "apps/web/tests/journeys/97-comment-edit-files.spec.ts",
+        "apps/web/tests/journeys/98-mention-usernames.spec.ts",
+        "apps/web/tests/journeys/99-discussion-panel-off-list.spec.ts",
+        "apps/web/tests/journeys/99-discussions-remember.spec.ts",
+        "apps/web/tests/journeys/99-mention-opens-the-reply.spec.ts",
+        "apps/web/tests/journeys/99-reply-words-are-kept.spec.ts",
+        "apps/web/tests/journeys/99-thread-keeps-full-screen.spec.ts",
+        "apps/web/tests/journeys/99-thread-wide-content-swipe.spec.ts"
+      ]
+    },
+    {
       "name": "lesson page",
       "paths": [
         "apps/web/src/learning/*.ts",

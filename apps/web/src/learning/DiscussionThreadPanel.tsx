@@ -1981,6 +1981,7 @@ function ThreadReplyEntry({
                     onAddFile={addEditFile}
                     onRemoveFile={removeEditFile}
                     onFileError={(message) => setUpdateError(message ?? "")}
+                    unsaved={editUnsaved}
                     onCancel={() => {
                       cancelEdit();
                       setUpdateError("");

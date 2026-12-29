@@ -61,7 +61,7 @@ import type {
   LessonContentAccessState,
   LessonParticipationState,
 } from "./discussionTypes";
-import { askFirst } from "../../shell/askFirst";
+import { askToDiscard } from "../../shell/askFirst";
 import { usePhoneDiscussionScrollMemory } from "./phoneScroll";
 
 interface ThreadSurfaceProps {
@@ -514,14 +514,7 @@ export function ThreadSurface({
       if (editingEntryId !== null) onCancelEdit();
     };
     if (editingEntryId === null || !editUnsaved) return close();
-    askFirst(
-      {
-        title: "Discard your unsaved changes?",
-        description: "They can't be brought back.",
-        confirmLabel: "Discard",
-      },
-      close,
-    );
+    askToDiscard(close);
   }, [editUnsaved, editingEntryId, onCancelEdit]);
 
   // A press or swipe elsewhere only puts the composer away while an edit has
