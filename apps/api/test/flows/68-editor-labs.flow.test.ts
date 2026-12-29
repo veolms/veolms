@@ -600,4 +600,50 @@ await test("a token without the course gets the cookie's refusal on reading and 
   }
 });
 
+await test("the course list says which courses may have labs", async () => {
+  const none = await createCourse(flow, { pricing: "paid" });
+  // Made but never published: the outline shows no lab for it.
+  const unpublished = await admin.post(
+    `/v1/courses/${none.id}/coding-exercises`,
+    { lessonId: none.lessons[0]!.id, title: "Not yet", kind: "function" },
+  );
+  assert.equal(unpublished.status, 201);
+  const client = await grantedLearner(course, "labslist");
+  const granted = await admin.post("/v1/access/grants", {
+    userId: await client.whoAmI(),
+    courseId: none.id,
+  });
+  assert.equal(granted.status, 201, JSON.stringify(granted.body));
+  clearAllCaches();
+  const listed = await client.get<{
+    courses: { id: string; hasLabs: boolean }[];
+  }>("/v1/editor/courses");
+  assert.equal(listed.status, 200, JSON.stringify(listed.body));
+  assert.deepEqual(
+    new Map(listed.body.data!.courses.map((row) => [row.id, row.hasLabs])),
+    new Map([
+      [course.id, true],
+      [none.id, false],
+    ]),
+  );
+});
+
+await test("a lab's files, its page and the learner's attempts are 304 when already held", async () => {
+  const { editor, token } = bEditor;
+  for (const url of [
+    `/v1/editor/labs/${lab1.assignmentId}/files`,
+    `/v1/coding-assignments/${lab1.assignmentId}`,
+    `/v1/coding-assignments/${lab1.assignmentId}/submissions`,
+  ]) {
+    const first = await editor.request("GET", url, undefined, bearer(token));
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    const again = await editor.request("GET", url, undefined, {
+      ...bearer(token),
+      "if-none-match": String(first.headers.etag),
+    });
+    assert.equal(again.status, 304, url);
+    assert.deepEqual(again.body, {}, "no body");
+  }
+});
+
 await flow.close();

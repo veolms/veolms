@@ -917,7 +917,8 @@ export function createAttemptService(options: QuizServiceOptions) {
     }));
   }
 
-  async function listAssignments(userId: string) {
+  /** `courseId` reads that course's quizzes only (the editor's outline). */
+  async function listAssignments(userId: string, courseId?: string) {
     const scopes = await accessService.listAccessScopes(database, userId);
     const freeCourseIds = new Set(
       await publishedFreeCourseIds.fetch(
@@ -926,7 +927,9 @@ export function createAttemptService(options: QuizServiceOptions) {
         { tags: [cacheTags.catalog, cacheTags.site] },
       ),
     );
-    const courseIds = [...new Set([...scopes.keys(), ...freeCourseIds])];
+    const courseIds = [...new Set([...scopes.keys(), ...freeCourseIds])].filter(
+      (id) => courseId === undefined || id === courseId,
+    );
     const assignments = await repo.listAssignmentsForCourses(
       database,
       courseIds,

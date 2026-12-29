@@ -86,6 +86,8 @@ export async function runChecks(
   // A lab with big tests gets a new folder for each case, so one case cannot
   // leave files for another; a generator's file is written for its case only.
   let shared: string | undefined;
+  // Processes started early for the checks to come, by their place in the list.
+  const early = new Map<number, ChildProcess>();
   try {
     if (generators.size === 0) shared = await makeFolder(input.files);
     const nodeArgs = options.harness.endsWith(".ts")
@@ -166,6 +168,25 @@ export async function runChecks(
               },
             };
           });
+    const jobFileOf = (dir: string, index: number) =>
+      path.join(dir, `.veo-job-${index}.json`);
+    const start = (dir: string, index: number, waits: boolean) => {
+      const child = spawn(
+        options.node,
+        [...nodeArgs, jobFileOf(dir, index), ...(waits ? ["wait"] : [])],
+        {
+          shell: false,
+          cwd: dir,
+          env: options.env ?? defaultEnv(options.node),
+          stdio: [waits ? "pipe" : "ignore", "pipe", "pipe"],
+          detached: process.platform !== "win32",
+        },
+      );
+      // One that fails while nobody waits for it yet must not crash us; alive() finds it.
+      child.on("error", () => {});
+      child.stdin?.on("error", () => {});
+      return child;
+    };
     let outOfTime = false;
     for (const [index, { base, job, timeoutMs, big }] of jobs.entries()) {
       if (options.signal?.aborted) break;
@@ -185,26 +206,53 @@ export async function runChecks(
         (file) => !generators.has(file.path) || file.path === own,
       );
       const dir = shared ?? (await makeFolder(files));
-      const jobFile = path.join(dir, `.veo-job-${index}.json`);
+      // The nonce is made and written only now: a waiting process and earlier checks never see it.
       const nonce = randomBytes(16).toString("hex");
-      await writeFile(
-        jobFile,
-        JSON.stringify({
-          ...job,
-          dir,
-          files: files.map((file) => file.path),
+      const writeJob = () =>
+        writeFile(
+          jobFileOf(dir, index),
+          JSON.stringify({
+            ...job,
+            dir,
+            files: files.map((file) => file.path),
+            nonce,
+          }),
+        );
+      const runFresh = () =>
+        runCase(
+          options,
           nonce,
-        }),
-      );
-      const outcome = await runCase(
-        options,
-        nonce,
-        [...nodeArgs, jobFile],
-        dir,
-        timeoutMs,
-        deadline,
-        big,
-      );
+          start(dir, index, false),
+          timeoutMs,
+          deadline,
+          big,
+        );
+      await writeJob();
+      const waiting = early.get(index);
+      early.delete(index);
+      const running =
+        // One that died while it waited is replaced, also when it dies as its turn comes.
+        waiting && alive(waiting)
+          ? runCase(
+              options,
+              nonce,
+              waiting,
+              timeoutMs,
+              deadline,
+              big,
+              async () => {
+                await writeJob();
+                return options.signal?.aborted ? "aborted" : runFresh();
+              },
+            )
+          : runFresh();
+      // Only in the shared folder: a big test's own is made when its turn comes.
+      if (shared) {
+        const last = Math.min(jobs.length - 1, index + (options.ahead ?? 0));
+        for (let next = index + 1; next <= last; next++)
+          if (!early.has(next)) early.set(next, start(shared, next, true));
+      }
+      const outcome = await running;
       if (!shared) await removeFolder(dir);
       if (outcome === "aborted") break;
       if ("unavailable" in outcome) {
@@ -219,6 +267,12 @@ export async function runChecks(
     }
     if (options.signal?.aborted) error = "Stopped.";
   } finally {
+    // They have run nothing of the learner's, so there is no program of theirs to stop.
+    await Promise.all(
+      [...early.values()].map((child) =>
+        stop(child, () => child.kill("SIGKILL")),
+      ),
+    );
     if (shared) await removeFolder(shared);
   }
   return { results, durationMs: Date.now() - began, error };
@@ -348,26 +402,42 @@ function judgeBig(
 
 type Outcome = Partial<CheckResult> | { unavailable: string };
 
+const alive = (child: ChildProcess) =>
+  child.pid !== undefined &&
+  child.exitCode === null &&
+  child.signalCode === null;
+
+/** Kills it and waits for it to go: Windows cannot delete its working folder while it runs. */
+function stop(child: ChildProcess, kill: () => void) {
+  return new Promise<void>((resolve) => {
+    if (child.exitCode !== null || child.signalCode !== null) return resolve();
+    // A stuck kill must not hang the caller: give up waiting after 2 s.
+    const giveUp = setTimeout(resolve, 2000);
+    child.once("close", () => {
+      clearTimeout(giveUp);
+      resolve();
+    });
+    kill();
+  });
+}
+
 /** Runs one harness process; resolves "aborted" when the signal fires first. */
 function runCase(
   options: CheckOptions,
   nonce: string,
-  args: string[],
-  cwd: string,
+  child: ChildProcess,
   timeoutMs: number,
   deadline: number,
   big?: BigCase,
+  /** Runs the check again when this process went away before any learner code. */
+  again?: () => Promise<Outcome | "aborted">,
 ): Promise<Outcome | "aborted"> {
   return new Promise((resolve) => {
-    const child = spawn(options.node, args, {
-      shell: false,
-      cwd,
-      env: options.env ?? defaultEnv(options.node),
-      stdio: ["ignore", "pipe", "pipe"],
-      detached: process.platform !== "win32",
-    });
+    // A waiting process is told to go, and its stdin ends here; the others have none.
+    child.stdin?.end("go");
     let timer: NodeJS.Timeout | undefined;
     let settled = false;
+    let began = false;
     let result: Partial<CheckResult> | undefined;
     let buffer = "";
     const marker = PREFIX + nonce + " ";
@@ -380,21 +450,14 @@ function runCase(
       : `Timed out after ${timeoutMs / 1000} s. Is there a loop that never ends?`;
     const verdict = (from: Raw): Partial<CheckResult> =>
       !big || from.broken ? from : judgeBig(from, big, timeoutMs, tooSlow);
-    const done = (value: Outcome | "aborted") => {
+    const done = (
+      value: Outcome | "aborted" | Promise<Outcome | "aborted">,
+    ) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       options.signal?.removeEventListener("abort", onAbort);
-      // Wait for the process to go: Windows cannot delete its working folder while it runs.
-      if (child.exitCode === null && child.signalCode === null) {
-        // A stuck kill must not hang the caller: give up waiting after 2 s.
-        const giveUp = setTimeout(() => resolve(value), 2000);
-        child.once("close", () => {
-          clearTimeout(giveUp);
-          resolve(value);
-        });
-        killTree(child);
-      } else resolve(value);
+      void stop(child, () => killTree(child)).then(() => resolve(value));
     };
     const onAbort = () => done("aborted");
     options.signal?.addEventListener("abort", onAbort, { once: true });
@@ -416,7 +479,7 @@ function runCase(
     // Start-up of node is not the learner's time; the clock starts when the harness says so.
     arm(30_000, "The checker did not start.");
 
-    child.stdout.on("data", (chunk: Buffer) => {
+    child.stdout!.on("data", (chunk: Buffer) => {
       buffer += chunk.toString();
       let newline: number;
       while ((newline = buffer.indexOf("\n")) >= 0) {
@@ -429,6 +492,7 @@ function runCase(
         } catch {
           continue; // a learner line that only looks like ours
         }
+        began = true;
         // Once a big test has started, a second "start" (or any other stage)
         // could only be learner code stretching its own time.
         if (big && started && message.type !== "result") continue;
@@ -469,14 +533,16 @@ function runCase(
         }
       }
     });
-    child.stderr.on(
+    child.stderr!.on(
       "data",
       (chunk: Buffer) => (stderr = (stderr + chunk).slice(-500)),
     );
     child.on("error", (error) =>
       done({ unavailable: `Could not start Node: ${error.message}` }),
     );
-    child.on("close", () =>
+    child.on("close", () => {
+      if (settled) return;
+      if (again && !began) return done(again());
       done(
         result ??
           verdict({
@@ -485,8 +551,8 @@ function runCase(
             message: `The checker stopped unexpectedly.${stderr ? " " + stderr.trim() : ""}`,
             ...(generating ? { broken: true } : {}),
           }),
-      ),
-    );
+      );
+    });
   });
 }
 

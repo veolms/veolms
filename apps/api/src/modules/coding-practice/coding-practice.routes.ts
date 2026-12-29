@@ -38,6 +38,7 @@ import { createAccessService } from "../access/access.service.ts";
 import { createCourseService } from "../courses/course/course.service.ts";
 import { createLearningActivityCredit } from "../learning-progress/index.ts";
 import { errorResponse } from "../../lib/errors.ts";
+import { answerNotModified } from "../../lib/not-modified.ts";
 import { jsonResponse } from "../../lib/responses.ts";
 import type { RoutePlugin } from "../../lib/route-plugin.ts";
 import { learnerCheckOptions } from "./check/check-options.ts";
@@ -322,6 +323,7 @@ const codingPracticeRoutes: RoutePlugin = async (app, options) => {
   app.get(
     "/coding-assignments/:assignmentId",
     {
+      onSend: answerNotModified,
       schema: {
         operationId: "getCodingPractice",
         tags,
@@ -424,6 +426,7 @@ const codingPracticeRoutes: RoutePlugin = async (app, options) => {
   app.get(
     "/coding-assignments/:assignmentId/submissions",
     {
+      onSend: answerNotModified,
       schema: {
         operationId: "listMyCodingSubmissions",
         tags,

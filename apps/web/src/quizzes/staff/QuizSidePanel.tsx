@@ -9,7 +9,14 @@ import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSi
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
 import { UsersIcon as Users } from "@phosphor-icons/react/Users";
 import type { StaffQuizList } from "@veolms/contracts";
-import { useRef, useState, type ReactNode, type RefObject } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
 
 import { handleRovingTabKeyDown } from "../../accessibility/rovingTabFocus";
 import { Button } from "../../components/Button";
@@ -17,6 +24,7 @@ import {
   SidePanel,
   SidePanelHeader,
   sidePanelIconButtonClasses,
+  useSidePanel,
   type SidePanelStep,
 } from "../../components/SidePanel";
 import {
@@ -25,6 +33,15 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../../components/ui/dropdown-menu";
+import {
+  readSelection,
+  useSearchBox,
+  writeSelection,
+} from "../../components/useAddressFilters";
+import {
+  scheduleActiveLayerRestoration,
+  useBackDismiss,
+} from "../../navigation/useBackDismiss";
 import { useQuizAnalytics } from "../../services/quizzes";
 import { SmallWindow } from "../../tasks/SmallWindow";
 import { taskQuietClasses, taskSendClasses } from "../../tasks/taskStyles";
@@ -33,7 +50,7 @@ import { LessonPicker } from "./LessonPicker";
 import { Failed, Loading, Nothing } from "./PanelParts";
 import { QuizAnalytics } from "./QuizAnalytics";
 import { QuizDetails } from "./QuizDetails";
-import { CourseCover, plural, type QuizCourse } from "./quizLook";
+import { CourseCover, plural, QUIZ_RESULT, type QuizCourse } from "./quizLook";
 import {
   QuizStudents,
   shownStudents,
@@ -54,12 +71,12 @@ export interface QuizPanelPlace {
   tab: string;
   lesson: string | undefined;
   student: string | undefined;
+  /** Of its students: the search and the picked results. */
+  find: string;
+  result: string;
+  exceptResult: string;
 }
 
-const NO_FILTER: StudentFilter = {
-  search: "",
-  result: { selected: [], mode: "include" },
-};
 /** Students shown before "Show more". */
 const FIRST_STUDENTS = 8;
 
@@ -117,13 +134,22 @@ export function QuizSidePanel(props: QuizSidePanelProps) {
   const analytics = useQuizAnalytics(
     seesResults ? (lesson?.assignmentId ?? null) : null,
   );
-  const [filter, setFilter] = useState(NO_FILTER);
+  const studentSearch = useSearchBox(place.find, (find) => onPlace({ find }));
+  const filter: StudentFilter = {
+    search: studentSearch.text,
+    result: readSelection(
+      place.result,
+      place.exceptResult,
+      Object.keys(QUIZ_RESULT),
+    ),
+  };
   const [shown, setShown] = useState(FIRST_STUDENTS);
   const [filterFor, setFilterFor] = useState(lesson?.assignmentId);
   if (filterFor !== lesson?.assignmentId) {
     setFilterFor(lesson?.assignmentId);
-    setFilter(NO_FILTER);
     setShown(FIRST_STUDENTS);
+    // Typed for the one before, and not in the address yet.
+    if (!place.find) studentSearch.empty();
   }
   const students = shownStudents(analytics.data?.students ?? [], filter);
   const student =
@@ -381,8 +407,13 @@ export function QuizSidePanel(props: QuizSidePanelProps) {
                   <QuizStudents
                     students={analytics.data.students}
                     filter={filter}
-                    onFilter={(next) => {
-                      setFilter(next);
+                    onSearch={(text) => {
+                      studentSearch.type(text);
+                      setShown(FIRST_STUDENTS);
+                    }}
+                    onResult={(next) => {
+                      const { chosen, except } = writeSelection(next);
+                      onPlace({ result: chosen, exceptResult: except });
                       setShown(FIRST_STUDENTS);
                     }}
                     shown={shown}
@@ -420,10 +451,38 @@ export function QuizSidePanel(props: QuizSidePanelProps) {
           : props.step
       }
     >
+      <StudentBackStep
+        studentId={student?.studentId}
+        onBack={() => onPlace({ student: undefined })}
+      />
       {body}
       {props.notice}
     </SidePanel>
   );
+}
+
+/** Back goes from a student to the students, and only then to the list. */
+function StudentBackStep({
+  studentId,
+  onBack,
+}: {
+  studentId?: string;
+  onBack: () => void;
+}) {
+  const { variant } = useSidePanel();
+  // A turned phone puts another frame around the panel, with its own step for
+  // Back. The student's goes on after it, so that it is still the first one.
+  const [frame, setFrame] = useState<typeof variant>();
+  useLayoutEffect(() => setFrame(variant), [variant]);
+  useBackDismiss({
+    open: Boolean(studentId) && frame === variant,
+    onDismiss: onBack,
+  });
+  // Stepping on to the next student takes that step away: it goes on again.
+  useEffect(() => {
+    if (studentId) scheduleActiveLayerRestoration();
+  }, [studentId]);
+  return null;
 }
 
 function MoreMenu({

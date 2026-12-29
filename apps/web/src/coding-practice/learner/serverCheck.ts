@@ -9,11 +9,11 @@ export const CHECKING_TEXT = `Checking your code on ${ACADEMY}…`;
 export const DIFFERENT_TEXT = `${ACADEMY} got a different result. The failing tests below are from ${ACADEMY}.`;
 export const COULD_NOT_CHECK_TEXT = `${ACADEMY} could not check this submit. Submit again.`;
 
-/** An answer that has not reached the server: what to say about it. */
 /** Beside the result of newer code, which did not pass. */
 export const EARLIER_PASSED_TEXT =
   "Your earlier answer passed, so this one is solved. The result here is for your newer code.";
 
+/** An answer that has not reached the server: what to say about it. */
 export function keptWords({
   passed,
   sendAt,

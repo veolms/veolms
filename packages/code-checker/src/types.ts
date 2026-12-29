@@ -59,6 +59,11 @@ export interface CheckOptions {
   onResult?(result: CheckResult): void;
   /** What the harness and learner code see as process.env; never the parent's secrets. */
   env?: Record<string, string>;
+  /**
+   * How many processes for the next checks to start early, so none waits for Node to start.
+   * Checks still run one at a time. Default 0.
+   */
+  ahead?: number;
 }
 
 /** What run-checks hands the harness for one case (written as job.json). */

@@ -245,7 +245,7 @@ export function createStorageRepository() {
             )
             when 'reply' then (
               -- Someone else's title may name a coding problem's answer.
-              select case when t.coding_assignment_id is null
+              select case when t.question_assignment_id is null
                 then coalesce(t.title, tc.title) else tc.title end
               from learning_replies rp
               join learning_threads t on t.id = rp.thread_id

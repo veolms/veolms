@@ -30,21 +30,31 @@ export interface LiveEditorToken {
   userId: string;
   mfaVerified: boolean;
   expiresAt: Date;
+  /** Written at most every 15 minutes; null until first used. */
+  lastUsedAt: Date | null;
 }
 
-const liveColumns = ["id", "user_id", "mfa_verified", "expires_at"] as const;
+const liveColumns = [
+  "id",
+  "user_id",
+  "mfa_verified",
+  "expires_at",
+  "last_used_at",
+] as const;
 
 function present(row: {
   id: string;
   user_id: string;
   mfa_verified: boolean;
   expires_at: Date;
+  last_used_at: Date | null;
 }): LiveEditorToken {
   return {
     id: row.id,
     userId: row.user_id,
     mfaVerified: row.mfa_verified,
     expiresAt: row.expires_at,
+    lastUsedAt: row.last_used_at,
   };
 }
 

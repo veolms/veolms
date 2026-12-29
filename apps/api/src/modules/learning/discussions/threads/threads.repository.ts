@@ -100,6 +100,8 @@ export interface ThreadRowWithAuthor {
   authorAvatarUrl: string | null;
   authorRole: string | null;
   authorTitle: string | null;
+  /** The lab the post is about; read by `findThreadById` only. */
+  assignmentId?: string | null;
 }
 
 export interface ThreadMarksRow {
@@ -275,7 +277,7 @@ function applyMentionFilters<O>(
 
   q = q.where(
     notAboutAQuestionSql(
-      "coalesce(t.coding_assignment_id, pt.coding_assignment_id)",
+      "coalesce(t.question_assignment_id, pt.question_assignment_id)",
       "coalesce(t.course_id, pt.course_id)",
       options.staffCourseIds,
     ),
@@ -467,7 +469,10 @@ export interface ThreadsRepository {
       academyId: string;
       courseId: string;
       lessonId?: string | null;
+      /** Set on a post in one coding question's own room. */
       codingAssignmentId?: string;
+      /** The lab a lesson's post is about. */
+      assignmentId?: string | null;
       userId: string;
       kind: DiscussionEntryKind;
       title: string | null;
@@ -846,7 +851,7 @@ function applyThreadFilters<O>(
 
   if (options.codingAssignmentId) {
     // Who may read them was asked of the question itself.
-    q = q.where("t.coding_assignment_id", "=", options.codingAssignmentId);
+    q = q.where("t.question_assignment_id", "=", options.codingAssignmentId);
   } else {
     q = q.where(
       sql<boolean>`(
@@ -867,7 +872,7 @@ function applyThreadFilters<O>(
     if (!(options.mine || options.sort === "me")) {
       q = q.where(
         notAboutAQuestionSql(
-          "t.coding_assignment_id",
+          "t.question_assignment_id",
           "t.course_id",
           options.staffCourseIds,
         ),
@@ -886,6 +891,10 @@ function applyThreadFilters<O>(
 
   if (options.lessonId) {
     q = q.where("t.lesson_id", "=", options.lessonId);
+  }
+
+  if (options.assignmentId) {
+    q = q.where("t.coding_assignment_id", "=", options.assignmentId);
   }
 
   if (options.ids) {
@@ -1162,7 +1171,8 @@ export function createThreadsRepository(): ThreadsRepository {
           academy_id: thread.academyId,
           course_id: thread.courseId,
           lesson_id: thread.lessonId || null,
-          coding_assignment_id: thread.codingAssignmentId ?? null,
+          question_assignment_id: thread.codingAssignmentId ?? null,
+          coding_assignment_id: thread.assignmentId ?? null,
           user_id: thread.userId,
           kind: thread.kind === "qna" ? "question" : thread.kind,
           title: thread.title,
@@ -1193,7 +1203,7 @@ export function createThreadsRepository(): ThreadsRepository {
           "c.title as courseTitle",
           "t.lesson_id as lessonId",
           "cl.title as lessonTitle",
-          "t.coding_assignment_id as codingAssignmentId",
+          "t.question_assignment_id as codingAssignmentId",
           "t.user_id as userId",
           "t.kind as kind",
           "t.title as title",
@@ -1213,6 +1223,7 @@ export function createThreadsRepository(): ThreadsRepository {
           "u.avatar_data_url as authorAvatarUrl",
           authorRoleSql("t.user_id"),
           "u.team_title as authorTitle",
+          "t.coding_assignment_id as assignmentId",
         ])
         .where("t.id", "=", threadId)
         .executeTakeFirst();
@@ -1249,7 +1260,7 @@ export function createThreadsRepository(): ThreadsRepository {
           "c.title as courseTitle",
           "t.lesson_id as lessonId",
           "cl.title as lessonTitle",
-          "t.coding_assignment_id as codingAssignmentId",
+          "t.question_assignment_id as codingAssignmentId",
           "t.user_id as userId",
           "t.kind as kind",
           "t.title as title",
@@ -1353,7 +1364,7 @@ export function createThreadsRepository(): ThreadsRepository {
         .where("t.academy_id", "=", academyId)
         .where("t.kind", "in", ["comment", "question"])
         .where("t.status", "=", "active")
-        .where("t.coding_assignment_id", "is", null)
+        .where("t.question_assignment_id", "is", null)
         .where(discussionVisibilityPredicate("t", null, false));
       ranked = threadIds
         ? ranked
@@ -1710,11 +1721,11 @@ export function createThreadsRepository(): ThreadsRepository {
         .innerJoin("courses as c", "c.id", "t.course_id")
         .select([
           "t.id as id",
-          "t.coding_assignment_id as codingAssignmentId",
+          "t.question_assignment_id as codingAssignmentId",
           "c.slug as courseSlug",
         ])
         .where("t.id", "in", [...threadIds])
-        .where("t.coding_assignment_id", "is not", null)
+        .where("t.question_assignment_id", "is not", null)
         .execute();
     },
 

@@ -16,7 +16,7 @@ import { sql, type Kysely } from "kysely";
  *   import that changes the pool does not change a check in progress.
  *   `finished_zone` is the learner's time zone when they ended it: the next
  *   try opens on the day after, there, whatever zone they choose later.
- * - `learning_threads.coding_assignment_id`: a discussion of one lab.
+ * - `learning_threads.question_assignment_id`: a discussion of one lab.
  */
 export async function up(database: Kysely<unknown>): Promise<void> {
   await sql`
@@ -176,23 +176,23 @@ export async function up(database: Kysely<unknown>): Promise<void> {
 
   await sql`
     alter table learning_threads
-      add column coding_assignment_id uuid
+      add column question_assignment_id uuid
         references coding_assignments (id) on delete cascade
   `.execute(database);
   await sql`
-    create index learning_threads_coding_assignment_idx
-      on learning_threads (coding_assignment_id, created_at)
-      where coding_assignment_id is not null
+    create index learning_threads_question_idx
+      on learning_threads (question_assignment_id, created_at)
+      where question_assignment_id is not null
   `.execute(database);
 }
 
 export async function down(database: Kysely<unknown>): Promise<void> {
   // Its posts would otherwise turn up among the lesson's own.
   await sql`
-    delete from learning_threads where coding_assignment_id is not null
+    delete from learning_threads where question_assignment_id is not null
   `.execute(database);
   await sql`
-    alter table learning_threads drop column coding_assignment_id
+    alter table learning_threads drop column question_assignment_id
   `.execute(database);
   for (const table of [
     "coding_quick_checks",

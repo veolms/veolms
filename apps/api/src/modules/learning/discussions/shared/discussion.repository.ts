@@ -282,7 +282,7 @@ export function createDiscussionRepository(): DiscussionRepository {
       return db
         .selectFrom("learning_threads")
         .select(["course_id as courseId", "lesson_id as lessonId"])
-        .where("coding_assignment_id", "=", assignmentId)
+        .where("question_assignment_id", "=", assignmentId)
         .executeTakeFirst();
     },
 

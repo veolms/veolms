@@ -59,6 +59,9 @@ import {
   createLessonDiscussionAccess,
   type LessonDiscussionAccess,
 } from "../shared/lesson-discussion-access.ts";
+import { isCourseOfChallenge } from "../../../coding-practice/challenge/challenge.repository.ts";
+import { findLabPlace } from "../../../coding-practice/learner/learner.service.ts";
+import type { CodingActor } from "../../../coding-practice/shared/coding.types.ts";
 import type {
   PublicPopularThreadRow,
   ThreadsRepository,
@@ -130,6 +133,7 @@ export interface ThreadsService {
       roles: readonly string[];
       courseId: string;
       lessonId?: string | null;
+      assignmentId?: string;
       kind: CreateLearningThreadRequest["kind"];
       title?: string;
       content: string;
@@ -207,6 +211,11 @@ export function createThreadsService(
   bookmarksRepo: BookmarksRepository = createBookmarksRepository(),
   lessonAccess: LessonDiscussionAccess = createLessonDiscussionAccess(),
   storage?: S3StorageService,
+  // Only the routes that take `assignmentId` pass it; without it, refused.
+  requireLabAccess: (
+    actor: CodingActor,
+    assignmentId: string,
+  ) => Promise<void> = () => Promise.reject(DiscussionErrors.threadNotFound()),
 ): ThreadsService {
   const outbox = createDiscussionOutbox();
   const discussionRepo = createDiscussionRepository();
@@ -572,6 +581,24 @@ export function createThreadsService(
         }
       }
 
+      if (input.assignmentId) {
+        const lab = await findLabPlace(db, input.assignmentId);
+        if (
+          !lab ||
+          lab.course_id !== input.courseId ||
+          lab.lesson_id !== input.lessonId
+        ) {
+          throw httpError(
+            400,
+            "INVALID_LAB",
+            "This lab is not part of this lesson.",
+          );
+        }
+        // A challenge's labs have posts of their own, with the code covered.
+        if (await isCourseOfChallenge(db, input.courseId))
+          throw DiscussionErrors.askAboutQuestionInstead();
+      }
+
       await courseAccess.assertNotSuspended(
         db,
         input.userId,
@@ -592,6 +619,7 @@ export function createThreadsService(
           courseId: input.courseId,
           lessonId: input.lessonId || null,
           codingAssignmentId: input.codingAssignmentId,
+          assignmentId: input.assignmentId,
           userId: input.userId,
           kind: threadKind,
           title: input.title || null,
@@ -697,6 +725,15 @@ export function createThreadsService(
           throw httpError(404, "COURSE_NOT_FOUND", "Course not found");
         }
         await courseAccess.assertCanAccessCourse(db, actor, query.courseId);
+      }
+      // A lab's posts are for those who can open the lab.
+      if (query.assignmentId) {
+        await requireLabAccess(
+          { id: actor.userId, roles: [...actor.roles] },
+          query.assignmentId,
+        );
+        if (query.courseId && (await isCourseOfChallenge(db, query.courseId)))
+          return { threads: [], nextCursor: null };
       }
 
       const accessibleCourseIds = query.courseId
@@ -1389,6 +1426,8 @@ export function createThreadsService(
 
       const threadOptions = {
         ...query,
+        // The workspace has no lab filter.
+        assignmentId: undefined,
         tab,
         status: effectiveStatus,
         mine: effectiveMine,

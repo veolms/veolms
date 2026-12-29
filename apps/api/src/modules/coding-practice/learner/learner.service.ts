@@ -63,7 +63,10 @@ import {
   type CodingActor,
   type CodingServiceOptions,
 } from "../shared/coding.types.ts";
-import { createLessonAccess } from "./lesson-access.ts";
+import {
+  createLessonAccess,
+  type LessonAccessOptions,
+} from "./lesson-access.ts";
 
 /**
  * Published versions never change, so a version read once serves every
@@ -205,6 +208,26 @@ export interface LearnerServiceOptions extends CodingServiceOptions {
   /** The keys that open sealed attempts from the extension. */
   sealing: SealingKeys;
   logger?: Pick<FastifyBaseLogger, "error">;
+}
+
+/** The course and lesson a published lab is on, for a post about it. */
+export async function findLabPlace(db: DatabaseExecutor, assignmentId: string) {
+  return await repo.findAssignment(db, assignmentId);
+}
+
+/** Who may open a lab: the lab's posts ask here. */
+export function createPracticeAccess(options: LessonAccessOptions) {
+  const { requireLessonAccess } = createLessonAccess(options);
+  /** Refuses a caller who may not open the lab, as its files are refused. */
+  async function requireLabAccess(actor: CodingActor, assignmentId: string) {
+    const assignment = await repo.findAssignment(
+      options.database,
+      assignmentId,
+    );
+    if (!assignment) throw CodingErrors.assignmentNotFound();
+    await requireLessonAccess(actor, assignment);
+  }
+  return { requireLabAccess };
 }
 
 export function createLearnerService(options: LearnerServiceOptions) {
@@ -1440,6 +1463,9 @@ export function createLearnerService(options: LearnerServiceOptions) {
     stats,
     practiceCourses,
     listCoursePractice,
+    /** Of these courses, the ones that have any published lab. */
+    coursesWithLabs: (courseIds: readonly string[]) =>
+      repo.listCoursesWithAnyLab(database, courseIds),
     listLecturePractice,
     getPractice,
     hints,

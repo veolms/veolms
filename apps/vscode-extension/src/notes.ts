@@ -252,21 +252,3 @@ export function createNotes(deps: NotesDeps) {
 }
 
 export type Notes = ReturnType<typeof createNotes>;
-
-/**
- * Reading a note ends a quiz on screen, and the focus mode that quiz set up
- * (as Esc Esc does). A lab's focus mode stays: its notes open beside it.
- */
-export async function startReading(deps: {
-  endQuiz(): boolean;
-  focus: { leave(): Promise<void> };
-  log(line: string): void;
-}): Promise<void> {
-  if (!deps.endQuiz()) return;
-  try {
-    await deps.focus.leave();
-  } catch (error) {
-    // The notes still open; leaving put back what it could.
-    deps.log(`notes: could not leave focus mode — ${String(error)}`);
-  }
-}

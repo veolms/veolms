@@ -316,7 +316,7 @@ function searchableReplySql(viewer: SearchViewer) {
     or exists (
       select 1 from learning_threads q
       where q.id = sr.thread_id
-        and ${notAboutAQuestionSql("q.coding_assignment_id", "q.course_id", viewer.staffCourseIds)}
+        and ${notAboutAQuestionSql("q.question_assignment_id", "q.course_id", viewer.staffCourseIds)}
     )
   )`;
 }

@@ -1,4 +1,10 @@
-import { useEffect, useState, type ComponentProps } from "react";
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+} from "react";
 
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
 
@@ -31,19 +37,63 @@ export function loadedMediaScreen(): Screen | null {
   return loaded;
 }
 
+/** A tap's click can come a moment after the finger is lifted. */
+const CLICK_AFTER_RELEASE_MS = 100;
+
+/**
+ * Runs `action` once nothing is pressed. The screen replaces this one with
+ * its Send button: a press that began on the old button would be lost.
+ */
+function useAfterPress() {
+  const pressed = useRef(false);
+  const waiting = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const press = () => {
+      clearTimeout(timer);
+      pressed.current = true;
+    };
+    const release = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        pressed.current = false;
+        waiting.current?.();
+        waiting.current = null;
+      }, CLICK_AFTER_RELEASE_MS);
+    };
+    window.addEventListener("pointerdown", press, true);
+    window.addEventListener("pointerup", release, true);
+    window.addEventListener("pointercancel", release, true);
+    return () => {
+      clearTimeout(timer);
+      waiting.current = null;
+      window.removeEventListener("pointerdown", press, true);
+      window.removeEventListener("pointerup", release, true);
+      window.removeEventListener("pointercancel", release, true);
+    };
+  }, []);
+  return useCallback((action: () => void) => {
+    if (pressed.current) waiting.current = action;
+    else action();
+  }, []);
+}
+
 type Props = ComponentProps<Screen["MediaSendScreen"]>;
 
 export function MediaSendLoader(props: Props) {
   const [screen, setScreen] = useState<Screen | null>(loaded);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
+  const afterPress = useAfterPress();
   useEffect(() => {
     if (screen) return;
     let live = true;
     setFailed(false);
     preloadMediaScreen()
       .then((ready) => {
-        if (live) setScreen(() => ready);
+        afterPress(() => {
+          if (live) setScreen(() => ready);
+        });
       })
       .catch(() => {
         if (live) setFailed(true);
@@ -51,7 +101,7 @@ export function MediaSendLoader(props: Props) {
     return () => {
       live = false;
     };
-  }, [screen, attempt]);
+  }, [screen, attempt, afterPress]);
 
   if (screen) return <screen.MediaSendScreen {...props} />;
   const button =

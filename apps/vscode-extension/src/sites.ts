@@ -35,6 +35,8 @@ const APIS_KEY = "veolms.siteApis";
 export class SiteList {
   private readonly state: Memento;
   private readonly fixedSite: string | null;
+  /** Called when another site becomes the active one. */
+  onSwitch?: () => void;
 
   constructor(state: Memento, fixedSite: string | null = null) {
     this.state = state;
@@ -84,6 +86,8 @@ export class SiteList {
     if (this.checkFixed(origin)) return;
     if (!this.list().includes(origin))
       throw new Error(`${origin} is not one of your sites.`);
+    const was = this.active();
     await this.state.update(ACTIVE_KEY, origin);
+    if (origin !== was) this.onSwitch?.();
   }
 }

@@ -202,6 +202,8 @@ export const createLearningThreadRequestSchema = z
   .object({
     courseId: z.uuid(),
     lessonId: z.uuid().optional(),
+    /** The lab this post is about; it must be in the same lesson. */
+    assignmentId: z.uuid().optional(),
     kind: discussionEntryKindSchema.default("comment"),
     title: z.string().max(255).optional(),
     content: writtenContentSchema(20000),
@@ -259,6 +261,8 @@ export const listLearningThreadsQuerySchema = z.object({
     )
     .optional(),
   lessonId: z.uuid().optional(),
+  /** Only posts about this lab. */
+  assignmentId: z.uuid().optional(),
   search: z.string().trim().max(200).optional(),
   status: questionFilterStatusSchema.default("all"),
   visibility: discussionVisibilitySchema.optional(),

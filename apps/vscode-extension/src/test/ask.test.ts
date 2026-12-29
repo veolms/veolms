@@ -3,11 +3,10 @@ import { describe, it } from "node:test";
 
 import { ApiError, WrongAccountError } from "../api.ts";
 import {
-  askDraft,
+  askPost,
   askThreadUrl,
   createAskSession,
   postQuestion,
-  readDraft,
 } from "../ask.ts";
 
 const check = (over: object = {}) => ({
@@ -18,7 +17,7 @@ const check = (over: object = {}) => ({
   ms: 1,
   ...over,
 });
-const input = (over: object = {}) => ({
+const about = (over: object = {}) => ({
   labTitle: "Add two numbers",
   attempt: 2,
   result: check({ expected: "5", actual: "4", call: "add(2, 3)" }),
@@ -26,6 +25,12 @@ const input = (over: object = {}) => ({
   files: [{ path: "add.js", content: "export const add = () => 4;" }],
   ...over,
 });
+/** What is posted. */
+const post = (over: object = {}, text = "Why 4?", code = true) => {
+  const p = askPost(about(over), text, code);
+  assert.ok("content" in p);
+  return p;
+};
 const hiddenResult = check({
   hidden: true,
   message: "Expected 42, got 41",
@@ -34,101 +39,114 @@ const hiddenResult = check({
   call: "add(40, 2)",
 });
 
-describe("askDraft", () => {
-  it("shows a visible check's expected and got, and the code", () => {
-    const d = askDraft(input());
-    assert.match(d, /^# Help with Add two numbers: adds two numbers\n/);
-    assert.match(d, /My check \*\*adds two numbers\*\* fails \(attempt 2\)\./);
-    assert.match(d, /Expected: 5/);
-    assert.match(d, /Got: 4/);
-    assert.match(d, /add\(2, 3\)/);
-    assert.match(d, /\*\*add\.js\*\*\n```js\nexport const add/);
+describe("askPost", () => {
+  it("starts with the learner's question, then the check and the code", () => {
+    const { title, content } = post();
+    assert.equal(title, "Help with Add two numbers: adds two numbers");
+    assert.match(
+      content,
+      /^Why 4\?\n\nMy check \*\*adds two numbers\*\* fails \(try 2\)\./,
+    );
+    assert.match(content, /It uses:\n```js\nadd\(2, 3\)\n```/);
+    assert.match(content, /Should be:\n```js\n5\n```/);
+    assert.match(content, /I got:\n```js\n4\n```/);
+    assert.match(content, /\*\*add\.js\*\*\n```js\nexport const add/);
+  });
+  it("lays out long values, one part per line", () => {
+    const message = `Expected {"status":200,"body":{"ok":true}}, got {"status":404}.`;
+    const { content } = post({ result: check({ message }) });
+    assert.match(content, /Should be:\n```js\n\{\n {2}"?status"?: 200,\n/);
+  });
+  it("keeps the learner's own folder, and so their name, out of what the class reads", () => {
+    const shown = (home: string, actual: string) =>
+      askPost(
+        about({ result: check({ expected: "'Hi'", actual }) }),
+        "Why?",
+        true,
+        "question",
+        home,
+      );
+    const has = (home: string, actual: string, want: string) => {
+      const p = shown(home, actual);
+      assert.ok("content" in p && p.content.includes(want), JSON.stringify(p));
+      assert.ok(!/asha/i.test(p.content));
+    };
+    const win = "C:\\Users\\Asha Rao";
+    has(win, `'Hi ${win}\\Temp\\index.js!'`, "'Hi ~\\Temp\\index.js!'");
+    has(win, "'Hi C:\\\\Users\\\\Asha Rao\\\\a.js'", "~\\\\a.js");
+    has(win, "'file:///c:/Users/Asha%20Rao/a.js'", "file:///~/a.js");
+    has("/home/asha", "'/home/asha'", "'~'");
+    // A folder that only starts the same, and a home that is no folder of its own, change nothing.
+    for (const [home, value] of [
+      ["/home/dev", "'/home/devices/a.js'"],
+      ["/", "'/tmp/a.js'"],
+      ["", "'/tmp/a.js'"],
+    ] as const) {
+      const p = shown(home, value);
+      assert.ok("content" in p && p.content.includes(value));
+    }
+  });
+  it("leaves the code out when the learner says so", () => {
+    assert.doesNotMatch(post({}, "Why?", false).content, /add\.js/);
   });
   it("shows a hidden check by name only", () => {
-    const d = askDraft(input({ result: hiddenResult }));
-    assert.match(d, /adds two numbers/);
-    assert.match(d, /It is a hidden check\./);
+    const { content } = post({ result: hiddenResult });
+    assert.match(content, /It is a hidden check\./);
     for (const secret of ["42", "41", "add(40"])
-      assert.ok(!d.includes(secret), secret);
+      assert.ok(!content.includes(secret), secret);
   });
   it("shows a hidden check's details when the lab allows it", () => {
-    const d = askDraft(input({ result: hiddenResult, showHiddenInputs: true }));
+    const { content } = post({ result: hiddenResult, showHiddenInputs: true });
     for (const shown of ["42", "41", "add(40, 2)"])
-      assert.ok(d.includes(shown));
+      assert.ok(content.includes(shown));
   });
   it("uses a longer fence than any backticks in the code", () => {
-    const d = askDraft(
-      input({ files: [{ path: "a.md", content: "x ``` y" }] }),
+    assert.match(
+      post({ files: [{ path: "a.md", content: "x ``` y" }] }).content,
+      /````\nx ``` y\n````/,
     );
-    assert.match(d, /````\nx ``` y\n````/);
   });
   it("cuts later files to stay within 20 000 characters", () => {
-    const d = askDraft(
-      input({
+    const { content } = post(
+      {
+        result: check({ message: "m".repeat(50000) }),
         files: [
           { path: "a.js", content: "a".repeat(30000) },
           { path: "b.js", content: "b" },
         ],
-      }),
+      },
+      "q".repeat(5000),
     );
-    assert.ok(d.length <= 20000);
-    assert.ok(d.includes("(The rest of the code was cut to fit.)"));
-    assert.ok(d.endsWith("\n\nWhat am I missing?"));
-    assert.ok(!d.includes("**b.js**"));
+    assert.ok(content.length <= 20000);
+    assert.ok(content.endsWith("(The rest of the code was cut to fit.)"));
+    assert.ok(!content.includes("**b.js**"));
   });
-  it("ends with the plain question, and the draft still reads back", () => {
-    const d = askDraft(input());
-    assert.ok(d.endsWith("\n\nWhat am I missing?"));
-    assert.ok("title" in readDraft(d));
-  });
-  it("caps the title at 200 characters", () => {
-    const d = askDraft(input({ labTitle: "t".repeat(500) }));
-    assert.ok(d.split("\n")[0]!.length <= 200);
-  });
-});
-
-describe("askDraft limits", () => {
-  it("cuts a very long message so the draft is still sendable", () => {
-    const d = askDraft(
-      input({ result: check({ message: "m".repeat(50000) }) }),
+  it("keeps the title short and on one line", () => {
+    assert.equal(
+      post({ labTitle: "A\nB", result: check({ name: "x\n\ny" }) }).title,
+      "Help with A B: x y",
     );
-    assert.ok(d.includes("(cut)"));
-    assert.ok("title" in readDraft(d));
+    assert.equal(post({ labTitle: "t".repeat(500) }).title?.length, 200);
   });
-  it("keeps the title on one line", () => {
-    const d = askDraft(
-      input({ labTitle: "A\nB", result: check({ name: "x\n\ny" }) }),
-    );
-    assert.equal(d.split("\n")[0], "# Help with A B: x y");
-  });
-});
-
-describe("readDraft", () => {
-  it("round-trips the title", () => {
-    const r = readDraft(askDraft(input()));
-    assert.ok("title" in r);
-    assert.equal(r.title, "Help with Add two numbers: adds two numbers");
-    assert.match(r.content, /^My check/);
-  });
-  it("a draft with no # title line is all question, under a plain title", () => {
-    assert.deepEqual(readDraft("no hash\nbody"), {
-      title: "Help with a lab check",
-      content: "no hash\nbody",
+  it("a clue is the words, with the code only if it is put in, and no title", () => {
+    const clue = { ...about(), result: undefined };
+    assert.deepEqual(askPost(clue, " Print it. ", false, "clue"), {
+      content: "Print it.",
+    });
+    const withCode = askPost(clue, "Print it.", true, "clue");
+    assert.ok("content" in withCode);
+    assert.match(withCode.content, /^Print it\.\n\n\*\*add\.js\*\*\n```js\n/);
+    assert.deepEqual(askPost(clue, " ", true, "clue"), {
+      error: "Write your clue first.",
     });
   });
-  it("explains a long title, an empty body and a long body", () => {
-    assert.deepEqual(readDraft(`# ${"t".repeat(300)}\nbody`), {
-      error: "Keep the title under 255 characters.",
-    });
-    assert.deepEqual(readDraft("#\nbody"), {
-      error: "Write a title after the #.",
-    });
-    assert.deepEqual(readDraft("# Title\n  \n"), {
+  it("a question with no failing check names the lab only", () => {
+    const { title, content } = post({ result: undefined }, "Why?", false);
+    assert.deepEqual([title, content], ["Help with Add two numbers", "Why?"]);
+  });
+  it("asks for a question when there is none", () => {
+    assert.deepEqual(askPost(about(), " \n ", true), {
       error: "Write your question first.",
-    });
-    assert.deepEqual(readDraft(`# T\n${"x".repeat(20001)}`), {
-      error:
-        "Your question is too long. Make it shorter than 20,000 characters.",
     });
   });
 });
@@ -138,7 +156,6 @@ describe("postQuestion", () => {
     site: "https://s",
     courseId: "C",
     lessonId: "L",
-    assignmentId: "Q",
     account: "A",
   };
   const draft = { title: "T", content: "body" };
@@ -161,7 +178,7 @@ describe("postQuestion", () => {
   it("sends the question as the drafting account", async () => {
     const t = deps(async () => ({ id: "th1" }), ["A"]);
     assert.deepEqual(await postQuestion(t.deps, at, draft), {
-      threadId: "th1",
+      thread: { id: "th1" },
     });
     assert.equal(t.calls[0]![1], "/courses/C/lessons/L/threads");
     assert.deepEqual(t.calls[0]![3], {
@@ -175,6 +192,7 @@ describe("postQuestion", () => {
     assert.equal(t.calls[0]![4], "A");
   });
   it("asks about the problem itself where the lesson refuses it, and never as a lesson's post", async () => {
+    const lab = { ...at, labId: "Q" };
     let sent = 0;
     const refuse = () =>
       new ApiError(409, "x", "ASK_ABOUT_QUESTION", "Please update.");
@@ -182,8 +200,8 @@ describe("postQuestion", () => {
       if (sent++ === 0) throw refuse();
       return { id: "th2" };
     }, ["A"]);
-    assert.deepEqual(await postQuestion(t.deps, at, draft), {
-      threadId: "th2",
+    assert.deepEqual(await postQuestion(t.deps, lab, draft), {
+      thread: { id: "th2" },
       assignmentId: "Q",
     });
     assert.equal(t.calls[1]![1], "/coding-assignments/Q/threads");
@@ -201,8 +219,26 @@ describe("postQuestion", () => {
       if (sent++ === 0) throw refuse();
       throw new ApiError(409, "x", "DISCUSSION_CLOSED", "Not right now.");
     }, ["A"]);
-    assert.deepEqual(await postQuestion(t.deps, at, draft), {
+    assert.deepEqual(await postQuestion(t.deps, lab, draft), {
       error: "Not right now.",
+    });
+  });
+
+  it("a clue goes out as a comment on its lab", async () => {
+    const t = deps(async () => ({ id: "th1" }), ["A"]);
+    await postQuestion(
+      t.deps,
+      { ...at, assignmentId: "lab" },
+      { content: "body" },
+      "clue",
+    );
+    assert.deepEqual(t.calls[0]![3], {
+      courseId: "C",
+      lessonId: "L",
+      assignmentId: "lab",
+      kind: "comment",
+      content: "body",
+      visibility: "public",
     });
   });
   it("shows the server's words for a refusal", async () => {
@@ -218,7 +254,7 @@ describe("postQuestion", () => {
       throw new ApiError(0, "x");
     }, ["A"]);
     assert.deepEqual(await postQuestion(t.deps, at, draft), {
-      error: "Sending needs the internet. Your draft is kept.",
+      error: "Sending needs the internet. Your question is kept here.",
     });
     t = deps(async () => {
       throw new ApiError(500, "x");
@@ -240,13 +276,8 @@ describe("postQuestion", () => {
 });
 
 describe("createAskSession", () => {
-  const at = {
-    site: "https://s",
-    courseId: "C",
-    lessonId: "L",
-    assignmentId: "Q",
-  };
-  const POST = "# T\n\nbody";
+  const at = { site: "https://s", courseId: "C", lessonId: "L" };
+  const Q = "Why?";
   function make(accounts: string[], post: () => Promise<unknown>) {
     let i = 0;
     let sent = 0;
@@ -262,96 +293,171 @@ describe("createAskSession", () => {
     });
     return { session, sent: () => sent };
   }
-  it("a draft that starts with an error shows it (the code could not be read)", () => {
+  /** The page opened, with this written in it. */
+  const write = (t: ReturnType<typeof make>, text = Q, who = "A") => {
+    t.session.begin("lab", who, about());
+    t.session.edit("lab", who, { text });
+  };
+  it("opens with an empty box, and why the code is missing if it could not be read", () => {
     const t = make(["A"], async () => ({ id: "x" }));
-    t.session.begin("lab", "A", POST, "Your code could not be read.");
-    assert.equal(
-      t.session.view("lab", "A")?.error,
-      "Your code could not be read.",
+    t.session.begin("lab", "A", about(), "Your code could not be read.");
+    const v = t.session.view("lab", "A")!;
+    assert.equal(v.text, "");
+    assert.equal(v.code, true);
+    assert.equal(v.error, "Your code could not be read.");
+  });
+  it("back to the lab keeps the words; asking again shows them with today's check", () => {
+    const t = make(["A"], async () => ({ id: "x" }));
+    write(t);
+    t.session.edit("lab", "A", { code: false });
+    t.session.close("lab");
+    assert.equal(t.session.view("lab", "A")?.closed, true);
+    t.session.begin("lab", "A", about({ attempt: 3 }));
+    const v = t.session.view("lab", "A")!;
+    assert.deepEqual(
+      [v.closed, v.text, v.code, v.about.attempt],
+      [undefined, Q, false, 3],
     );
   });
-  it("keeps an unposted draft when asked again by the same account", () => {
+  it("R-T18: B never sees A's words, B asking does not overwrite them, A gets them back", () => {
     const t = make(["A"], async () => ({ id: "x" }));
-    t.session.begin("lab", "A", POST);
-    t.session.edit("lab", "A", "# T\n\nedited");
-    t.session.begin("lab", "A", POST);
-    assert.equal(t.session.view("lab", "A")?.text, "# T\n\nedited");
-  });
-  it("R-T18: B never sees A's draft, B asking does not overwrite it, A gets it back", () => {
-    const t = make(["A"], async () => ({ id: "x" }));
-    t.session.begin("lab", "A", "# A\n\nA code");
+    write(t, "A asks");
     assert.equal(t.session.view("lab", "B"), undefined);
-    t.session.begin("lab", "B", "# B\n\nB code");
-    t.session.edit("lab", "B", "# B\n\nedited");
-    t.session.cancel("lab", "B");
-    assert.equal(t.session.view("lab", "A")?.text, "# A\n\nA code");
-    assert.equal(t.session.view("lab", "B"), undefined);
+    write(t, "B asks", "B");
+    assert.equal(t.session.view("lab", "A")?.text, "A asks");
+    assert.equal(t.session.view("lab", "B")?.text, "B asks");
   });
-  it("posts the edited text and shows the thread", async () => {
+  it("posts what was written and shows the thread; going back is then done with it", async () => {
     const t = make(["A"], async () => ({ id: "th1" }));
-    t.session.begin("lab", "A", "# Old\n\nold");
-    t.session.edit("lab", "A", POST);
+    write(t);
     await t.session.post("lab", "A", at);
     assert.deepEqual(t.session.view("lab", "A")?.posted, { threadId: "th1" });
     assert.equal(t.sent(), 1);
+    t.session.close("lab");
+    assert.equal(t.session.view("lab", "A"), undefined);
   });
-  it("R-T12: another account at Post sends nothing, says so, and keeps the draft under its own account", async () => {
+  it("a question that went to the problem itself is no clue: its page stays, and knows the problem", async () => {
+    const shared: unknown[] = [];
+    let sent = 0;
+    const session = createAskSession({
+      api: {
+        account: async () => "A",
+        post: async () => {
+          if (sent++ === 0)
+            throw new ApiError(
+              409,
+              "x",
+              "ASK_ABOUT_QUESTION",
+              "Please update.",
+            );
+          return { id: "th2" } as never;
+        },
+      },
+      changed: () => {},
+      shared: (...a) => void shared.push(a),
+    });
+    session.begin("lab", "A", about({}));
+    session.edit("lab", "A", { text: "Why?" });
+    // The outline is from before the course became a challenge's.
+    await session.post("lab", "A", { ...at, labId: "Q", assignmentId: "Q" });
+    assert.deepEqual(session.view("lab", "A")?.posted, {
+      threadId: "th2",
+      assignmentId: "Q",
+    });
+    assert.deepEqual(shared, []);
+  });
+  it("a clue leaves the code out at first; once shared it is handed on and its page is done", async () => {
+    const shared: unknown[][] = [];
+    const session = createAskSession({
+      kind: "clue",
+      api: {
+        account: async () => "A",
+        post: async () => ({ id: "th1" }) as never,
+      },
+      changed: () => {},
+      shared: (...a) => void shared.push(a),
+    });
+    session.begin("lab", "A", about({ result: undefined }));
+    assert.equal(session.view("lab", "A")?.code, false);
+    session.edit("lab", "A", { text: "Print it." });
+    await session.post("lab", "A", { ...at, assignmentId: "x" });
+    assert.deepEqual(shared, [["lab", "A", { id: "th1" }]]);
+    assert.equal(session.view("lab", "A"), undefined);
+  });
+  it("R-T12: another account at Post sends nothing, says so, and keeps the words under their own account", async () => {
     const t = make(["B"], async () => ({ id: "th1" }));
-    t.session.begin("lab", "A", POST);
+    write(t);
     await t.session.post("lab", "A", at);
     assert.equal(t.sent(), 0);
     const v = t.session.view("lab", "A");
-    assert.equal(v?.error, "You switched accounts. Your draft was not sent.");
-    assert.equal(v?.text, POST);
+    assert.equal(
+      v?.error,
+      "You switched accounts. Your question was not sent.",
+    );
+    assert.equal(v?.text, Q);
     assert.equal(v?.busy, false);
     assert.equal(t.session.view("lab", "B"), undefined);
   });
-  it("a reply after a switch never shows a thread, and the draft is kept", async () => {
+  it("a reply after a switch never shows a thread, and the words are kept", async () => {
     const t = make(["A", "B"], async () => ({ id: "th1" }));
-    t.session.begin("lab", "A", POST);
+    write(t);
     await t.session.post("lab", "A", at);
     const v = t.session.view("lab", "A");
     assert.equal(v?.posted, undefined);
-    assert.equal(v?.text, POST);
+    assert.equal(v?.text, Q);
     assert.match(v?.error ?? "", /switched accounts/);
   });
   it("pressing Post twice at once sends one question", async () => {
     const t = make(["A"], async () => ({ id: "th1" }));
-    t.session.begin("lab", "A", POST);
+    write(t);
     await Promise.all([
       t.session.post("lab", "A", at),
       t.session.post("lab", "A", at),
     ]);
     assert.equal(t.sent(), 1);
   });
-  it("a missing title or text is explained and nothing is sent", async () => {
+  it("an empty question is explained and nothing is sent", async () => {
     const t = make(["A"], async () => ({ id: "th1" }));
-    t.session.begin("lab", "A", `# ${"t".repeat(300)}\nbody`);
+    write(t, " ");
     await t.session.post("lab", "A", at);
-    assert.match(t.session.view("lab", "A")?.error ?? "", /title/);
+    assert.match(t.session.view("lab", "A")?.error ?? "", /Write your/);
     assert.equal(t.sent(), 0);
   });
-  it("a refusal is shown and the draft kept; Cancel throws the draft away", async () => {
+  it("a refusal is shown and the words kept", async () => {
     const t = make(["A"], async () => {
       throw new ApiError(403, "x", "FORBIDDEN", "Join the course first.");
     });
-    t.session.begin("lab", "A", POST);
+    write(t);
     await t.session.post("lab", "A", at);
-    assert.equal(t.session.view("lab", "A")?.error, "Join the course first.");
-    assert.equal(t.session.view("lab", "A")?.busy, false);
-    t.session.cancel("lab", "A");
-    assert.equal(t.session.view("lab", "A"), undefined);
+    const v = t.session.view("lab", "A");
+    assert.equal(v?.error, "Join the course first.");
+    assert.deepEqual([v?.busy, v?.text], [false, Q]);
   });
-  it("Cancel while sending: the late reply does not bring the draft back", async () => {
+  it("back to the lab while it is on its way: how it went is still shown", async () => {
     let release!: (v: unknown) => void;
     const t = make(["A"], () => new Promise((r) => (release = r)));
-    t.session.begin("lab", "A", POST);
+    write(t);
     const p = t.session.post("lab", "A", at);
     await new Promise((r) => setImmediate(r));
-    t.session.cancel("lab", "A");
+    t.session.close("lab");
     release({ id: "th1" });
     await p;
-    assert.equal(t.session.view("lab", "A"), undefined);
+    const v = t.session.view("lab", "A");
+    assert.deepEqual([v?.closed, v?.posted], [false, { threadId: "th1" }]);
+  });
+  it("opened again while it is on its way, the page shows, and nothing is sent twice", async () => {
+    let release!: (v: unknown) => void;
+    const t = make(["A"], () => new Promise((r) => (release = r)));
+    write(t);
+    const p = t.session.post("lab", "A", at);
+    await new Promise((r) => setImmediate(r));
+    t.session.close("lab");
+    t.session.begin("lab", "A", about());
+    const v = t.session.view("lab", "A");
+    assert.deepEqual([v?.closed, v?.busy, v?.text], [false, true, Q]);
+    release({ id: "th1" });
+    await p;
+    assert.equal(t.sent(), 1);
   });
 });
 

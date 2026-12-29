@@ -85,6 +85,26 @@ describe("loadSuite", () => {
     assert.equal((await store.read(`${SITE}|${ID}`))?.versionId, "v1");
   });
 
+  it("two asks at the same time are one request; a later one asks again", async () => {
+    let asked = 0;
+    const api = {
+      account: async () => "u",
+      get: async (_s: string, path: string) => {
+        const answer = lessonOnly(path, lesson("v1"));
+        asked++;
+        await new Promise((r) => setTimeout(r, 10));
+        return answer;
+      },
+    };
+    await Promise.all([
+      loadSuite({ api, store }, SITE, ID),
+      prefetchSuite({ api, store }, SITE, ID),
+    ]);
+    assert.equal(asked, 1);
+    await loadSuite({ api, store }, SITE, ID);
+    assert.equal(asked, 2);
+  });
+
   it("uses the cached suite when the request fails", async () => {
     for (const error of [
       new ApiError(0, "Could not reach https://learn.example.com."),
@@ -458,19 +478,29 @@ describe("loadSealingKey", () => {
         await loadSealingKey({ api: keyApi(async () => KEY), store }, SITE),
         KEY,
       );
-      // Offline now: the kept copy stands in.
+      const offline = keyApi(async () => {
+        throw new ApiError(0, "offline");
+      });
+      // Another window, offline: the kept copy stands in.
       assert.deepEqual(
         await loadSealingKey(
-          {
-            api: keyApi(async () => {
-              throw new ApiError(0, "offline");
-            }),
-            store,
-          },
+          { api: offline, store: createSuiteStore(dir) },
           SITE,
         ),
         KEY,
       );
+      // This window asked a moment ago, so it does not ask again until ten minutes have passed.
+      let asked = 0;
+      const api = keyApi(async () => {
+        asked++;
+        return KEY;
+      });
+      await loadSealingKey({ api, store }, SITE);
+      assert.equal(asked, 0);
+      await loadSealingKey({ api, store }, SITE, Date.now() + 11 * 60_000);
+      assert.equal(asked, 1);
+      await loadSealingKey({ api, store }, "https://other.example.com");
+      assert.equal(asked, 2);
     } finally {
       await rm(dir, { recursive: true, force: true });
     }

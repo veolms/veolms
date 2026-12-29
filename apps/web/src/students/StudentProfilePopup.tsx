@@ -9,6 +9,7 @@ import {
   PopoverTrigger,
 } from "../components/ui/popover";
 import { useSidePanelVariant } from "../components/useSidePanelVariant";
+import { beneathBackEntry } from "../navigation/useBackDismiss";
 import {
   getPublicProfilePath,
   ProfileNavigationContext,
@@ -50,6 +51,13 @@ export function StudentProfilePopup({
   const navigateTo = useContext(ProfileNavigationContext);
   const [open, setOpen] = useState(false);
   const path = getPublicProfilePath(student.username);
+  // The pop-up's own step for Back goes first: gone later, it would take the
+  // page just opened with it.
+  const leave = (then: () => void) =>
+    beneathBackEntry(() => {
+      setOpen(false);
+      then();
+    });
   const contacts = [
     ["email", student.email],
     ["phone number", student.phoneNo],
@@ -94,10 +102,7 @@ export function StudentProfilePopup({
         <button
           type="button"
           className={actionClasses}
-          onClick={() => {
-            setOpen(false);
-            onMessage(student.id);
-          }}
+          onClick={() => leave(() => onMessage(student.id))}
         >
           <ChatCircleText size={17} aria-hidden="true" />
           Message
@@ -105,10 +110,7 @@ export function StudentProfilePopup({
         <button
           type="button"
           className={`${actionClasses} border-l! border-[color-mix(in_srgb,var(--text)_8%,transparent)]!`}
-          onClick={() => {
-            setOpen(false);
-            if (path) navigateTo?.(path);
-          }}
+          onClick={() => leave(() => path && navigateTo?.(path))}
         >
           View profile
           <ArrowRight size={16} aria-hidden="true" />

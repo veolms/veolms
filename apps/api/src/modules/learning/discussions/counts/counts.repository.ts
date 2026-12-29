@@ -37,7 +37,7 @@ export function createLessonDiscussionCountsRepository(): LessonDiscussionCounts
             and t.course_id = ${input.courseId}
             and t.lesson_id = ${input.lessonId}
             and t.status = 'active'
-            and t.coding_assignment_id is null
+            and t.question_assignment_id is null
             and t.kind in (${sql.join(
               threadKinds.map((kind) => sql`${kind}`),
               sql`, `,

@@ -7,6 +7,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { sql } from "kysely";
+
 import type {
   ChallengeDefinitionInput,
   CodingLesson,
@@ -491,7 +493,7 @@ await test("a learner's own post stays readable when the question closes, with o
   // As if the question this post is about had closed to them since.
   await flow.database
     .updateTable("learning_threads")
-    .set({ coding_assignment_id: B })
+    .set({ question_assignment_id: B })
     .where("id", "=", mine.id)
     .execute();
 
@@ -648,6 +650,112 @@ await test("a question asked from VS Code belongs to its problem, and a challeng
   const plain = await createCourse(flow, { pricing: "free", lessons: [{}] });
   ok(await enrollForFree(reader.client, plain));
   ok(await onLesson(plain), 201);
+});
+
+await test("a challenge's course has no clues from the class: they are refused, listed nowhere, and VS Code is told of none", async () => {
+  const { editor, token } = await editorTokenFor(flow, reader.client);
+  const fromEditor = <T>(method: "GET" | "POST", url: string, body?: object) =>
+    editor.request<T>(method, url, body, { authorization: `Bearer ${token}` });
+  const fromWebsite = <T>(method: "GET" | "POST", url: string, body?: object) =>
+    reader.client.request<T>(method, url, body);
+
+  for (const [lab, lessonId] of [
+    [A, day1],
+    [B, day2],
+  ] as const) {
+    const path = `/v1/courses/${course.id}/lessons/${lessonId}/threads`;
+    // One from before the course was a challenge's.
+    const before = ok(
+      await reader.client.post<LearningThread>(path, {
+        courseId: course.id,
+        lessonId,
+        kind: "comment",
+        content: "An early clue",
+      }),
+      201,
+    );
+    await flow.database
+      .updateTable("learning_threads")
+      .set({ coding_assignment_id: lab })
+      .where("id", "=", before.id)
+      .execute();
+    for (const call of [fromEditor, fromWebsite]) {
+      const refused = await call("POST", path, {
+        courseId: course.id,
+        lessonId,
+        assignmentId: lab,
+        kind: "comment",
+        content: "Two pointers",
+        visibility: "public",
+      });
+      assert.equal(refused.status, 409, JSON.stringify(refused.body));
+      assert.equal(refused.body.error?.code, "ASK_ABOUT_QUESTION");
+      const listed = ok(
+        await call<{ threads: LearningThread[] }>(
+          "GET",
+          `${path}?assignmentId=${lab}`,
+        ),
+      );
+      assert.deepEqual(listed.threads, []);
+    }
+  }
+
+  const outline = ok(
+    await fromEditor<{ sections: unknown[]; labPosts?: object }>(
+      "GET",
+      `/v1/editor/courses/${course.id}/outline`,
+    ),
+  );
+  assert.ok(outline.sections.length > 0);
+  assert.equal(outline.labPosts, undefined);
+});
+
+await test("the database changes for these posts and for a lab's clues run in either order, and undoing one leaves the other", async () => {
+  const folder = "../../../../packages/database/migrations";
+  const ours = await import(`${folder}/20261229100000-coding-challenges.ts`);
+  const clues = await import(`${folder}/20261229120000-thread-lab.ts`);
+  const undone = new Error("undo it all");
+  const trial = flow.database.transaction().execute(async (trx) => {
+    const posts = async (column: string) =>
+      (
+        await sql<{ id: string }>`
+          select id from learning_threads where ${sql.ref(column)} is not null
+        `.execute(trx)
+      ).rows.length;
+    const onDelete = async () =>
+      (
+        await sql<{ column: string; rule: string }>`
+          select a.attname as "column", c.confdeltype::text as rule
+          from pg_constraint c
+          join pg_attribute a
+            on a.attrelid = c.conrelid and a.attnum = c.conkey[1]
+          where c.contype = 'f'
+            and c.conrelid = 'learning_threads'::regclass
+            and c.confrelid = 'coding_assignments'::regclass
+          order by a.attname
+        `.execute(trx)
+      ).rows;
+    // A removed lab keeps its clues ("n") and takes its questions along ("c").
+    const both = [
+      { column: "coding_assignment_id", rule: "n" },
+      { column: "question_assignment_id", rule: "c" },
+    ];
+    assert.deepEqual(await onDelete(), both);
+    const kept = await posts("coding_assignment_id");
+    assert.ok(kept > 0 && (await posts("question_assignment_id")) > 0);
+
+    await ours.down(trx);
+    assert.equal(await posts("coding_assignment_id"), kept);
+    // The clues were there first, as on a site that already has them.
+    await ours.up(trx);
+    assert.deepEqual(await onDelete(), both);
+    await clues.down(trx);
+    assert.deepEqual(await onDelete(), both.slice(1));
+    await clues.up(trx);
+    assert.deepEqual(await onDelete(), both);
+    throw undone;
+  });
+  await assert.rejects(trial, undone);
 });
 
 await flow.close();

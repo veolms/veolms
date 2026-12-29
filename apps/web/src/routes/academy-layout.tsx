@@ -127,6 +127,7 @@ import {
   scrollApplicationTo,
   type ApplicationScrollPosition,
 } from "../shell/applicationScroll";
+import { ITEM_STEP_KEY } from "../navigation/useBackDismiss";
 import { getInitialSidebarPreferences } from "../shell/sidebarPreferences";
 import { normalizeSidebarDockItems } from "../settings/settingsPreferences";
 // Not the autosync barrel: that would pull the autosave UI and TanStack
@@ -788,6 +789,9 @@ export default function AcademyLayout() {
         const navigationState = {
           ...readAcademyNavigationState(location.state),
         };
+        // Of the item left. On the next page, Back would take the list's
+        // search and filters away.
+        delete navigationState[ITEM_STEP_KEY];
         // Read the menu afresh: the role may have been switched since the
         // last navigation, which is the only time the list above is rebuilt.
         const workspaceNavigationItems = getWorkspaceNavigationItems(
@@ -1085,6 +1089,13 @@ export default function AcademyLayout() {
           ? getNumberShortcutIndex(event)
           : null;
       if (cycleDirection === null && numberIndex === null) return;
+      // In an open menu the number is the menu's.
+      if (
+        numberIndex !== null &&
+        event.target instanceof Element &&
+        event.target.closest("[role=menu], [role=listbox]")
+      )
+        return;
       if (isModalOpen("[data-coding-page]")) return;
 
       const storedWorkspaceRole = localStorage.getItem(

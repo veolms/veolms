@@ -12,6 +12,7 @@ import { createStaffAudit } from "../../../ta-accounts/index.ts";
 import { discussionActor } from "../shared/discussion.access.ts";
 import { DiscussionErrors } from "../shared/discussion.errors.ts";
 import { isCourseOfChallenge } from "../../../coding-practice/challenge/challenge.repository.ts";
+import { isEditorRequest } from "../shared/editor-lab-posts.ts";
 import { httpError } from "../../../../lib/errors.ts";
 
 export interface ThreadsController {
@@ -112,9 +113,11 @@ export function createThreadsController({
       const { courseId, lessonId } = request.params;
       const body = request.body;
 
-      // The extension's token asks questions only; comments and the rest need the website.
-      if (request.editorBearer && !request.session) {
-        assertEditorAsks(body.kind);
+      if (isEditorRequest(request)) {
+        // The extension's token asks questions, and comments on a lab; the rest
+        // needs the website.
+        if (!(body.kind === "comment" && body.assignmentId))
+          assertEditorAsks(body.kind);
         // It sends the learner's code, which a lesson's post shows to everyone.
         if (await isCourseOfChallenge(database, courseId))
           throw DiscussionErrors.askAboutQuestionInstead();
@@ -125,6 +128,7 @@ export function createThreadsController({
         roles: user.roles,
         courseId,
         lessonId,
+        assignmentId: body.assignmentId,
         kind: body.kind,
         title: body.title,
         content: body.content,
@@ -144,8 +148,7 @@ export function createThreadsController({
     async createQuestionThread(request, reply) {
       const user = request.user!;
       const { assignmentId } = request.params;
-      if (request.editorBearer && !request.session)
-        assertEditorAsks(request.body.kind);
+      if (isEditorRequest(request)) assertEditorAsks(request.body.kind);
       const thread = await service.createQuestionThread(
         database,
         discussionActor(user),

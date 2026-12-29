@@ -149,7 +149,7 @@ function applyBookmarkFilters<O>(
     .where("c.id", "is not", null)
     .where(
       notAboutAQuestionSql(
-        "t.coding_assignment_id",
+        "t.question_assignment_id",
         "t.course_id",
         options.staffCourseIds,
       ),
