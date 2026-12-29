@@ -137,6 +137,19 @@ body {
   }
 }
 
+/* The duration above gives a transition of every property to elements that
+   have none of their own. A sheet is shown and hidden through its inherited
+   `visibility`, so each element in it began one: over a second for a list of
+   lessons on a slow phone. In the base layer, so an element's own transition
+   still counts (and still ends). */
+@layer base {
+  @media (prefers-reduced-motion: reduce) {
+    [data-sheet-layer] * {
+      transition-property: none;
+    }
+  }
+}
+
 button,
 input {
   font: inherit;

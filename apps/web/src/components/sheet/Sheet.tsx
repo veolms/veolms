@@ -231,6 +231,7 @@ function SheetShell({
     <div
       ref={layerRef}
       data-slot="drawer-portal"
+      data-sheet-layer=""
       className={AT_ONCE_CLASS}
       style={CLOSED_LAYER}
     >
