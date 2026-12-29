@@ -17,7 +17,12 @@ export interface AnswerLab {
 export interface AnswerDocsDeps {
   /** The scheme of the virtual documents: `${FLAVOUR.name}-answer`. */
   scheme: string;
-  openDiff: AttemptDocsDeps["openDiff"];
+  /** The learner's own file on the left, the answer on the right. */
+  openDiff(
+    answer: { scheme: string; path: string },
+    file: string,
+    title: string,
+  ): Promise<void>;
   pickFile(paths: string[]): Promise<string | undefined>;
 }
 
@@ -53,7 +58,7 @@ export function createAnswerDocs(deps: AnswerDocsDeps) {
         await deps.openDiff(
           { scheme: deps.scheme, path },
           join(lab.folder, f.path),
-          `${basename(f.path)} (answer ↔ your code)`,
+          `${basename(f.path)} (yours ↔ the answer)`,
         );
         return generation === started;
       };

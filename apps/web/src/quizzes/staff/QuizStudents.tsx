@@ -41,7 +41,8 @@ const RESULTS = Object.keys(QUIZ_RESULT) as (keyof typeof QUIZ_RESULT)[];
 export function QuizStudents({
   students,
   filter,
-  onFilter,
+  onSearch,
+  onResult,
   shown,
   onShowMore,
   onOpen,
@@ -49,7 +50,8 @@ export function QuizStudents({
 }: {
   students: readonly QuizStudent[];
   filter: StudentFilter;
-  onFilter: (filter: StudentFilter) => void;
+  onSearch: (search: string) => void;
+  onResult: (result: MultiSelectValue) => void;
   /** How many rows show so far. */
   shown: number;
   onShowMore: () => void;
@@ -78,9 +80,7 @@ export function QuizStudents({
           <input
             type="search"
             value={filter.search}
-            onChange={(event) =>
-              onFilter({ ...filter, search: event.target.value })
-            }
+            onChange={(event) => onSearch(event.target.value)}
             placeholder={byEmail ? "Search by name or email" : "Search by name"}
             aria-label={
               byEmail
@@ -116,7 +116,7 @@ export function QuizStudents({
           ]}
           value={filter.result}
           defaultValue={{ selected: [], mode: "include" }}
-          onChange={(result) => onFilter({ ...filter, result })}
+          onChange={onResult}
           triggerClassName={`${filterTriggerClasses} w-11 shrink-0 justify-center px-0! [&>span:not(:first-child)]:hidden [&>svg:last-child]:hidden`}
         />
       </div>

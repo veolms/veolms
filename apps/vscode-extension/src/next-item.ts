@@ -86,50 +86,23 @@ export function isWin(state: RunState): boolean {
   );
 }
 
-export function winModel(
-  state: RunState,
-  outline: EditorOutline | undefined,
-  at: At,
-): { win: boolean; next?: { title: string; args: LabArgs } } {
-  if (!isWin(state)) return { win: false };
-  const next = outline && nextLab(outline, at);
-  return next
-    ? {
-        win: true,
-        next: {
-          title: next.title,
-          args: {
-            site: at.site,
-            courseId: at.courseId,
-            lessonId: next.lessonId,
-            assignmentId: next.assignmentId,
-          },
-        },
-      }
-    : { win: true };
-}
-
-/** Looks again at click time, so a lesson that locked or a verdict that changed opens nothing. */
-export async function nextAtClick(
-  deps: {
-    state(): RunState | undefined;
-    outline(): Promise<EditorOutline | undefined>;
-    /** Who is signed in to the site now. */
-    account(): Promise<unknown>;
-    /** Who was signed in when the run started. */
-    ranUnder(): unknown;
-    executeCommand(command: string, args: LabArgs): PromiseLike<unknown>;
-  },
-  at: At,
-): Promise<boolean> {
+/**
+ * Opens the lab a button on the panel offered. Looked at again at the click: another
+ * account, another page on screen, or a lock that came since opens nothing.
+ */
+export async function openAtClick(deps: {
+  /** Who is signed in to the site now. */
+  account(): Promise<unknown>;
+  /** The lab to open, as the course stands now; undefined when it may not be. */
+  target(): Promise<LabArgs | undefined>;
+  /** The page that was clicked is still on screen, and is this account's. */
+  still(who: unknown): boolean;
+  executeCommand(command: string, args: LabArgs): PromiseLike<unknown>;
+}): Promise<boolean> {
   // The account at the click: another sign-in while we look opens nothing.
   const who = await deps.account();
-  const outline = await deps.outline();
-  const state = deps.state();
-  if (!state || deps.ranUnder() !== who || (await deps.account()) !== who)
-    return false;
-  const { next } = winModel(state, outline, at);
-  if (!next) return false;
-  await deps.executeCommand(id("openLab"), next.args);
+  const args = await deps.target();
+  if (!args || (await deps.account()) !== who || !deps.still(who)) return false;
+  await deps.executeCommand(id("openLab"), args);
   return true;
 }

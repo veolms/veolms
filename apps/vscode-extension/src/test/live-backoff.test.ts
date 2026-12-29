@@ -98,7 +98,7 @@ describe("a site that has the live stream switched off (503)", () => {
       userName: "Adarsh",
       live: "unavailable",
     });
-    assert.match(view.lines.at(-1)!, /Press Refresh in the course list/);
+    assert.match(view.lines.at(-1)!, /Press Refresh in My labs/);
   });
 });
 

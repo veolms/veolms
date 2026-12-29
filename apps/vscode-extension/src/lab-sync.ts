@@ -89,6 +89,8 @@ export interface LabSyncDeps {
     pairs: { path: string; online: string }[],
   ): Promise<void>;
   showError(message: string): void;
+  /** Saves the folder's open, unsaved files; true when there were any. */
+  saveTyped?(folder: string): Promise<boolean>;
   /** Time spent coding: goes up with the code, and `credited` says the site has counted some. */
   active?: {
     take(folder: string, most: number): number;
@@ -127,6 +129,8 @@ const enc = encodeURIComponent;
  * the learner's is replaced. Uploads wait for quiet and are spaced apart, so
  * continuous saving stays under the server's draft limit.
  */
+export type LabSync = ReturnType<typeof createLabSync>;
+
 export function createLabSync(deps: LabSyncDeps) {
   const { api, timers, showError } = deps;
   const dirty = new Set<string>();
@@ -134,6 +138,7 @@ export function createLabSync(deps: LabSyncDeps) {
   const dismissed = new Set<string>();
   const questions = new Map<string, Promise<Result>>();
   const tails = new Map<string, Promise<unknown>>();
+  const pulls = new Map<string, number>();
   let timer: unknown;
   let lastUpload = -Infinity;
   let notBefore = -Infinity;
@@ -263,6 +268,7 @@ export function createLabSync(deps: LabSyncDeps) {
       files: hashes,
       syncedAt: updatedAt,
     });
+    pulls.set(folder, (pulls.get(folder) ?? 0) + 1);
   }
 
   async function push(
@@ -430,6 +436,12 @@ export function createLabSync(deps: LabSyncDeps) {
         return decision.action === "none" || decision.action === "push"
           ? push(folder, state, texts)
           : "none";
+      // Online code is about to take the place of a file here: what is typed but not saved counts as the learner's too.
+      if (
+        ["pull", "ask", "new-version"].includes(decision.action) &&
+        (await deps.saveTyped?.(folder))
+      )
+        return reconcile(folder, false, asked);
       switch (decision.action) {
         case "none":
           return "none";
@@ -539,6 +551,7 @@ export function createLabSync(deps: LabSyncDeps) {
       opts: { wait: boolean; account?: string },
     ): Promise<Result> {
       dismissed.delete(folder);
+      dirty.delete(folder); // this uploads it
       const result = await run(folder, opts.account);
       return typeof result === "string"
         ? result
@@ -547,31 +560,25 @@ export function createLabSync(deps: LabSyncDeps) {
           : "blocked";
     },
 
+    /** How often online code took the place of the files here: files read before the last time are old. */
+    pulls: (folder: string): number => pulls.get(folder) ?? 0,
+
+    /** Whether a file of the lab is no longer what was last synced, told from this computer alone. */
+    async changedHere(folder: string): Promise<boolean> {
+      const state = await readLabState(folder);
+      for (const [path, hash] of Object.entries(state?.files ?? {})) {
+        const read = safe(path) ? await readText(folder, path) : undefined;
+        if (read && (read.text === undefined || sha256(read.text) !== hash))
+          return true;
+      }
+      return false;
+    },
+
     /** Something in the folder was saved: upload after a quiet moment. */
     markDirty(folder: string): void {
       if (disposed || dismissed.has(folder) || questions.has(folder)) return;
       dirty.add(folder);
       schedule(QUIET_MS);
-    },
-
-    /** Upload now, ignoring the quiet time and the gap (closing the window, signing out). */
-    async flush(
-      folder: string,
-    ): Promise<"uploaded" | "nothing" | "failed" | "blocked"> {
-      dirty.delete(folder);
-      const result = await run(folder);
-      // A question is open: local and online differ until it is answered.
-      if (typeof result !== "string") return "blocked";
-      return result === "pushed"
-        ? "uploaded"
-        : result === "blocked"
-          ? "blocked"
-          : result === "failed" ||
-              result === "offline" ||
-              result === "signed-out" ||
-              result === "error"
-            ? "failed"
-            : "nothing";
     },
 
     dispose(): void {

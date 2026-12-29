@@ -39,6 +39,7 @@ async function setup(opts: { node?: NodeCheck } = {}) {
       runProgram: async (a: unknown) => {
         calls.push("run");
         ran.push(a);
+        return "";
       },
     },
     nodeFor: async (): Promise<NodeCheck> => {

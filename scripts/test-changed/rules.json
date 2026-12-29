@@ -452,7 +452,8 @@
       "journeys": [
         "apps/web/tests/journeys/79-panel-keeps-typing.spec.ts",
         "apps/web/tests/journeys/93-students-remember.spec.ts",
-        "apps/web/tests/journeys/95-students-money-and-access.spec.ts"
+        "apps/web/tests/journeys/95-students-money-and-access.spec.ts",
+        "apps/web/tests/journeys/97-students-leave-panel.spec.ts"
       ]
     },
     {
@@ -563,7 +564,9 @@
         "apps/web/tests/journeys/72-back-then-stay.spec.ts",
         "apps/web/tests/journeys/76-back-after-a-closed-form.spec.ts",
         "apps/web/tests/journeys/89-one-back-after-filters.spec.ts",
-        "apps/web/tests/journeys/90-one-back-after-a-panel.spec.ts"
+        "apps/web/tests/journeys/90-one-back-after-a-panel.spec.ts",
+        "apps/web/tests/journeys/96-staff-quizzes.spec.ts",
+        "apps/web/tests/journeys/97-students-leave-panel.spec.ts"
       ]
     },
     {
@@ -581,7 +584,9 @@
         "apps/web/tests/journeys/79-panel-keeps-typing.spec.ts",
         "apps/web/tests/journeys/80-panel-follows-its-item.spec.ts",
         "apps/web/tests/journeys/84-lists-and-their-panels.spec.ts",
-        "apps/web/tests/journeys/90-one-back-after-a-panel.spec.ts"
+        "apps/web/tests/journeys/90-one-back-after-a-panel.spec.ts",
+        "apps/web/tests/journeys/96-staff-quizzes.spec.ts",
+        "apps/web/tests/journeys/97-students-leave-panel.spec.ts"
       ]
     },
     {

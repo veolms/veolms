@@ -6,9 +6,9 @@
 <text x="24" y="80" font-size="13" fill="var(--vscode-foreground)" font-family="var(--vscode-editor-font-family, monospace)">function add(a, b) {</text>
 <text x="24" y="100" font-size="13" fill="var(--vscode-foreground)" font-family="var(--vscode-editor-font-family, monospace)">&#160;&#160;return a + b;</text>
 <text x="24" y="120" font-size="13" fill="var(--vscode-foreground)" font-family="var(--vscode-editor-font-family, monospace)">}</text>
-<rect x="24" y="138" width="132" height="30" rx="4" fill="var(--vscode-button-background)"/>
+<rect x="24" y="138" width="84" height="30" rx="4" fill="var(--vscode-button-background)"/>
 <path d="M40 147l10 6-10 6z" fill="none" stroke="var(--vscode-button-foreground)" stroke-width="1.5" stroke-linejoin="round"/>
-<text x="58" y="158" font-size="13" fill="var(--vscode-button-foreground)">Run &amp; check</text>
+<text x="58" y="158" font-size="13" fill="var(--vscode-button-foreground)">Run</text>
 <path d="M8 186h384" fill="none" stroke="var(--vscode-foreground)" stroke-opacity="0.3" stroke-width="1"/>
 <circle cx="32" cy="206" r="7.5" fill="none" stroke="var(--vscode-testing-iconPassed)" stroke-width="1.5"/><path d="M28.5 206l2.5 2.5 4.5-5" fill="none" stroke="var(--vscode-testing-iconPassed)" stroke-width="1.5"/>
 <text x="50" y="211" font-size="13" fill="var(--vscode-foreground)">Adds 2 and 3</text>

@@ -13,6 +13,7 @@ import { errorResponse } from "../../../../lib/errors.ts";
 import { jsonResponse } from "../../../../lib/responses.ts";
 import type { RoutePlugin } from "../../../../lib/route-plugin.ts";
 import { createDiscussionPermissions } from "../shared/discussion.permissions.ts";
+import { editorOnLabThreadsOnly } from "../shared/editor-lab-posts.ts";
 import { createThreadsRepository } from "../threads/threads.repository.ts";
 import { createRepliesController } from "./replies.controller.ts";
 import { createRepliesRepository } from "./replies.repository.ts";
@@ -33,11 +34,22 @@ const repliesRoutes: RoutePlugin = async (app, options) => {
     service,
   });
 
+  const labThreadOnly = editorOnLabThreadsOnly(
+    options.database,
+    (request) => (request.params as { threadId: string }).threadId,
+  );
+
   // 1. GET /threads/:threadId/replies
   app.get(
     "/threads/:threadId/replies",
     {
-      preHandler: permissions.optionalAuthenticated,
+      // The extension's token is known here as its user, on a lab's post.
+      preHandler: [
+        permissions.middleware.authenticate,
+        permissions.middleware.adoptEditorBearer,
+        permissions.middleware.requireMfaVerifiedIfAuthenticated,
+        labThreadOnly,
+      ],
       schema: {
         operationId: "listLearningReplies",
         tags: ["Learning Discussions"],
@@ -62,7 +74,12 @@ const repliesRoutes: RoutePlugin = async (app, options) => {
     "/threads/:threadId/replies",
     {
       config: { rateLimit: perAccount(30, "1 minute") },
-      preHandler: permissions.requireAuthenticated,
+      // The extension's token replies on a lab's post too.
+      preHandler: [
+        permissions.middleware.authenticate,
+        permissions.middleware.requireUserOrEditor,
+        labThreadOnly,
+      ],
       schema: {
         operationId: "createLearningReply",
         tags: ["Learning Discussions"],

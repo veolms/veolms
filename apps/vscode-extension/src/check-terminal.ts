@@ -4,10 +4,12 @@ import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import type * as vscode from "vscode";
 
 import { runAsNode } from "@veolms/code-checker";
+import { plainCrash } from "./pretty.ts";
 
 export interface CheckTerminal {
   show(): void;
-  runProgram(args: RunArgs): Promise<void>;
+  /** Settles when the program has ended, with the last of what it printed (see plainCrash). */
+  runProgram(args: RunArgs): Promise<string>;
   write(lines: string[]): void;
   clear(): void;
   /** Output for this lab's folder starts: a screen last used by another lab is cleared first. */
@@ -39,9 +41,13 @@ interface RunArgs {
   signal: AbortSignal;
 }
 
+/** The most kept of what a program printed. */
+const PRINTED_MAX = 4000;
+const COLOURS = /\u001b\[[0-9;]*m/g;
+
 const crlf = (s: string) => s.replace(/\r?\n/g, "\r\n");
 
-function killTree(child: ChildProcess) {
+export function killTree(child: ChildProcess) {
   if (child.pid === undefined) return;
   if (process.platform === "win32")
     spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], {
@@ -106,7 +112,8 @@ export function createPtyCore() {
         }
       }
     },
-    runProgram(a: RunArgs): Promise<void> {
+    runProgram(a: RunArgs): Promise<string> {
+      let printed = "";
       emit(`› node ${a.entry}   (started by ProCodrr, port ${a.port})\r\n`);
       return new Promise((resolve) => {
         const c = spawn(a.node, [a.entry], {
@@ -121,7 +128,10 @@ export function createPtyCore() {
           detached: process.platform !== "win32",
         });
         child = c;
-        const onOut = (b: Buffer) => emit(crlf(b.toString()));
+        const onOut = (b: Buffer) => {
+          printed = (printed + b.toString()).slice(-PRINTED_MAX);
+          emit(crlf(b.toString()));
+        };
         c.stdout?.on("data", onOut);
         c.stderr?.on("data", onOut);
         c.stdin?.on("error", () => {});
@@ -136,7 +146,7 @@ export function createPtyCore() {
             child = undefined;
             line = "";
           }
-          resolve();
+          resolve(plainCrash(printed.replace(COLOURS, "").trim()));
         };
         c.on("close", done);
         c.on("error", done);

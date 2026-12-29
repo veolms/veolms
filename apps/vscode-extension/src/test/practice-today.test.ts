@@ -1,10 +1,10 @@
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { describe, it, mock } from "node:test";
 
 import type { LearningSummaryResponse } from "@veolms/contracts";
 
 import { ApiError } from "../api.ts";
-import { createToday, todayWords } from "../practice-today.ts";
+import { cameBack, createToday, todayWords } from "../practice-today.ts";
 
 const summary = (o: Partial<LearningSummaryResponse> = {}) =>
   ({
@@ -188,5 +188,81 @@ describe("createToday", () => {
       shown.map((words) => words?.long),
       ["12 of 30 minutes today. 2 days in a row."],
     );
+  });
+});
+
+describe("asking for today's numbers", () => {
+  const SITE = "https://s.test";
+  const settle = () => new Promise((r) => setImmediate(r));
+  function counted(now?: () => Date) {
+    let gets = 0;
+    const made = setup(async () => (gets++, summary()), ["a"], now);
+    return { ...made, gets: () => gets };
+  }
+
+  it("asks at once when nothing is shown, and once for calls close together after", async () => {
+    mock.timers.enable({ apis: ["setTimeout"] });
+    try {
+      const t = counted();
+      t.today.ask(SITE);
+      mock.timers.tick(0);
+      await settle();
+      assert.equal(t.gets(), 1);
+      for (let i = 0; i < 4; i++) t.today.ask(SITE);
+      mock.timers.tick(499);
+      await settle();
+      assert.equal(t.gets(), 1);
+      mock.timers.tick(1);
+      await settle();
+      assert.equal(t.gets(), 2);
+      // Another account: nothing on screen, so no wait.
+      t.today.clear();
+      t.today.ask(SITE);
+      mock.timers.tick(0);
+      await settle();
+      assert.equal(t.gets(), 3);
+    } finally {
+      mock.timers.reset();
+    }
+  });
+
+  it("a clear drops the call that was waiting", async () => {
+    mock.timers.enable({ apis: ["setTimeout"] });
+    try {
+      const t = counted();
+      await t.today.refresh(SITE);
+      t.today.ask(SITE);
+      t.today.clear();
+      mock.timers.tick(1000);
+      await settle();
+      assert.equal(t.gets(), 1);
+    } finally {
+      mock.timers.reset();
+    }
+  });
+
+  it("is old after a minute, on another day or site, and with nothing shown", async () => {
+    let now = new Date(2026, 11, 20, 23, 59, 30);
+    const t = counted(() => now);
+    assert.equal(t.today.stale(SITE), true);
+    await t.today.refresh(SITE);
+    assert.equal(t.today.stale(SITE), false);
+    assert.equal(t.today.stale("https://other.test"), true);
+    now = new Date(2026, 11, 21, 0, 0, 1);
+    assert.equal(t.today.stale(SITE), true);
+    now = new Date(2026, 11, 20, 23, 59, 59);
+    assert.equal(t.today.stale(SITE), false);
+    await t.today.refresh(SITE);
+    now = new Date(now.getTime() + 60_001);
+    assert.equal(t.today.stale(SITE), true);
+  });
+
+  it("counts only a change from away to back", () => {
+    const back = cameBack(true);
+    assert.equal(back(true), false);
+    assert.equal(back(false), false);
+    assert.equal(back(true), true);
+    assert.equal(back(true), false);
+    assert.equal(cameBack(false)(true), true);
   });
 });
