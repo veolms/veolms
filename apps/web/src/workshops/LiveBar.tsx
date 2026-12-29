@@ -222,7 +222,8 @@ export function LiveBar({
               />
               <span className="truncate">
                 {card.kind === "meeting" ? "Meeting" : card.hostName},{" "}
-                {state === "live"
+                {/* A room can be opened before its time. */}
+                {state === "live" && Date.parse(card.startsAt) <= now
                   ? `started ${clock(card.startsAt)}`
                   : clockSpan(card.startsAt, card.endsAt)}
               </span>

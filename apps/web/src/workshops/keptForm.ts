@@ -2,6 +2,10 @@ import { useEffect, useState } from "react";
 
 import { authStore, useAuthStore } from "../store/auth.store";
 
+/** Forms that came back because their sending failed: the last of each. */
+const putBack = new Map<string, { sending: number; text: string }>();
+let sendings = 0;
+
 /**
  * What is filled in, kept in this tab for this person; `drop` empties it. A
  * new meeting or workshop is kept when the panel closes too; with
@@ -76,15 +80,25 @@ export function useKeptForm<Values extends object>(
     /** It is being sent: opened again meanwhile, the form is not filled with
      * it a second time. Call what comes back when the sending failed. */
     send: () => {
+      const sending = ++sendings;
+      const text = JSON.stringify(values);
       forget();
       return () => {
         try {
-          // A newer one was begun meanwhile.
-          if (sessionStorage.getItem(key) !== null) return;
+          const kept = sessionStorage.getItem(key);
+          const back = putBack.get(key);
+          // A newer one was begun meanwhile. One that was sent earlier, came
+          // back too and was not touched since, gives way to this one.
+          if (
+            kept !== null &&
+            !(back && back.sending < sending && back.text === kept)
+          )
+            return;
+          sessionStorage.setItem(key, text);
+          putBack.set(key, { sending, text });
         } catch {
-          return;
+          // Closed or full storage: nothing can be kept.
         }
-        keep();
       };
     },
   };

@@ -173,7 +173,11 @@ export function WorkshopsAdminPage({
   });
   const openId = openWorkshop ?? meeting;
   const now = useNow(15_000);
-  const items = (timeline.data?.pages ?? []).flatMap((page) => page.items);
+  const loaded = (timeline.data?.pages ?? []).flatMap((page) => page.items);
+  // One that ends, or moves, between two parts comes with both: the later one
+  // is where it is now.
+  const newest = new Map(loaded.map((item) => [item.id, item]));
+  const items = loaded.filter((item) => newest.get(item.id) === item);
   // One that has just ended says so at once; the next answer moves it down.
   const justOver = items.filter(
     (item) =>

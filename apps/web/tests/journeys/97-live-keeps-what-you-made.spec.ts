@@ -401,3 +401,138 @@ test("the bar puts a running call before a room that nobody has opened yet", asy
   await button(page, "Next one").click();
   await expect(bar).toContainText(`${label} waits`);
 });
+
+test("one that ends between two parts of the list stands there once, where it is now", async ({
+  page,
+}) => {
+  const label = `part${Date.now().toString(36)}`;
+  for (const [name, hours] of [
+    ["one", 30],
+    ["two", 31],
+    ["three", 32],
+  ] as const)
+    await meet(page, `${label} ${name}`, { startsAt: at(hours) });
+  // Two parts; the first one has ended before the second is asked for.
+  await page.route(/\/workshops\/admin\/timeline\?/u, async (route) => {
+    const url = new URL(route.request().url());
+    const later = url.searchParams.get("offset") === "2";
+    url.searchParams.set("offset", "0");
+    const response = await route.fetch({ url: url.href });
+    const body = (await response.json()) as { data: WorkshopTimelineResponse };
+    const [one, two, three] = body.data.items;
+    if (three) {
+      body.data.items = later
+        ? [three, { ...one!, session: { ...one!.session!, state: "ended" } }]
+        : [one!, two!];
+      body.data.nextOffset = later ? null : 2;
+    }
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto(`/workshops?q=${label}`);
+  const rows = page.getByRole("listitem").filter({ hasText: label });
+  await expect(rows).toHaveCount(2);
+  await button(page, /^Show more/u).click();
+  await expect(rows).toHaveText([/two/u, /three/u, /one/u]);
+});
+
+test("a deleted workshop is not shown again at its old address, and is not asked for while it closes", async ({
+  page,
+}) => {
+  const label = `gone${Date.now().toString(36)}`;
+  const { id } = await draft(page, label);
+  // Its own address stands further back: opened, then another section.
+  await page.goto(`/workshops/${id}/edit?kind=workshops`);
+  await expect(button(page, "Edit")).toBeVisible();
+  await page.getByRole("link", { name: "Team", exact: true }).first().click();
+  await expect(page).toHaveURL(/\/team/u);
+  await page.getByRole("link", { name: "Live", exact: true }).first().click();
+  await kind(page, "Workshops").click();
+  await button(page, label).click();
+  await expect(button(page, "Edit")).toBeVisible();
+  const asked: string[] = [];
+  page.on("request", (request) => {
+    if (
+      request.method() === "GET" &&
+      request.url().endsWith(`/workshops/admin/${id}`)
+    )
+      asked.push(request.url());
+  });
+  await button(page, "More for this workshop").click();
+  await page.getByRole("menuitem", { name: /^Delete/u }).click();
+  await page
+    .getByRole("dialog", { name: /^Delete/u })
+    .getByRole("button", { name: /^Delete/u })
+    .click();
+  await expect(page.getByText("Workshop deleted.")).toBeVisible();
+  await expect(button(page, "Close panel")).toHaveCount(0);
+  await expect(page).toHaveURL(/\/workshops\?/u);
+  expect(asked).toEqual([]);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/team/u);
+  await page.goBack();
+  await expect(page).toHaveURL(new RegExp(id, "u"));
+  await expect(page.getByText(/load this workshop/u)).toBeVisible();
+  await expect(button(page, "Edit")).toHaveCount(0);
+});
+
+test("when two new meetings fail one after the other, the newer text is kept", async ({
+  page,
+}) => {
+  const fail = new Map<string, () => void>();
+  await page.route(/\/v1\/meetings$/u, async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    const { title } = route.request().postDataJSON() as { title: string };
+    await new Promise<void>((resolve) => fail.set(title, resolve));
+    return route.abort();
+  });
+  await page.goto("/workshops?meeting=new");
+  const name = page.getByLabel("Name (optional)");
+  const notMade = page.getByText(/^The meeting was not made\./u);
+  for (const title of ["The older one", "The newer one"]) {
+    await name.fill(title);
+    await button(page, "Create and get link").click();
+    await button(page, "Close panel").click();
+    await page
+      .getByRole("dialog", { name: "Still saving" })
+      .getByRole("button", { name: "Leave" })
+      .click();
+    await expect(name).toBeHidden();
+    if (title === "The older one") {
+      await button(page, "New meeting").click();
+      await expect(name).toHaveValue("");
+    }
+  }
+  const failed = (title: string) => {
+    const gone = page.waitForEvent("requestfailed", (request) =>
+      Boolean(request.postData()?.includes(title)),
+    );
+    fail.get(title)!();
+    return gone;
+  };
+  await failed("The older one");
+  await expect(notMade).toBeVisible();
+  await failed("The newer one");
+  await page.waitForTimeout(500);
+  await button(page, "New meeting").click();
+  await expect(name).toHaveValue("The newer one");
+});
+
+test("the bar does not say that a room opened early has started at a time still to come", async ({
+  page,
+}) => {
+  const label = `early${Date.now().toString(36)}`;
+  await meet(page, label, { startsAt: at(0.2) });
+  await page.route(/\/workshops\/me\/home/u, async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as { data: WorkshopHomeList };
+    body.data.items = body.data.items
+      .filter(({ title }) => title === label)
+      .map((card) => ({ ...card, state: "live" }));
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto("/workshops");
+  const bar = page.getByRole("region", { name: "On now or next" });
+  await expect(bar).toContainText(label);
+  await expect(bar).toContainText("Live now");
+  await expect(bar).not.toContainText("started");
+});

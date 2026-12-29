@@ -19,6 +19,7 @@ import { UsersIcon as Users } from "@phosphor-icons/react/Users";
 import { VideoCameraIcon as VideoCamera } from "@phosphor-icons/react/VideoCamera";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import type { Icon } from "@phosphor-icons/react";
+import { useQueryClient } from "@tanstack/react-query";
 import type { WorkshopAdmin } from "@veolms/contracts";
 import {
   useCallback,
@@ -50,6 +51,7 @@ import {
   useUpdateWorkshop,
   useWorkshopAdmin,
   useWorkshopPublishCheck,
+  workshopKeys,
   workshopsService,
 } from "../services/workshops";
 import { useAuthStore } from "../store/auth.store";
@@ -124,6 +126,19 @@ export function WorkshopPanel({
     isNew ? null : workshopId,
     { refetchOnMount: "always" },
   );
+  // Deleted: once the panel is gone, its old address must not show it again.
+  const queryClient = useQueryClient();
+  const deletedRef = useRef(false);
+  useEffect(
+    () => () => {
+      if (!deletedRef.current) return;
+      deletedRef.current = false;
+      queryClient.removeQueries({
+        queryKey: workshopKeys.adminDetail(workshopId),
+      });
+    },
+    [queryClient, workshopId],
+  );
   const [uploads, setUploads] = useState<readonly string[]>([]);
   const markUploading = useCallback(
     (sessionId: string, on: boolean) =>
@@ -178,7 +193,10 @@ export function WorkshopPanel({
           onTab={onTab}
           canManage={canManage}
           say={say}
-          onDeleted={onDeleted}
+          onDeleted={() => {
+            deletedRef.current = true;
+            onDeleted();
+          }}
           onUploading={markUploading}
         />
       ) : query.isError ? (
