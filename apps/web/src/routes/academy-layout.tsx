@@ -1944,8 +1944,6 @@ export default function AcademyLayout() {
       if (state.phase !== "idle" && restoringPlayerRef.current) {
         finishLearningPlayerRestoreMotion();
       }
-      const viewportHeight =
-        window.visualViewport?.height ?? window.innerHeight;
       const motionStage = learningMotionStageRef.current;
       if (!motionStage) return;
       if (state.phase === "idle") {
@@ -1961,6 +1959,10 @@ export default function AcademyLayout() {
         return;
       }
 
+      // Not read for idle: it lays the page out, and a lesson picked in the
+      // phone's list ends here as the list closes.
+      const viewportHeight =
+        window.visualViewport?.height ?? window.innerHeight;
       setLearningLessonContentMotionActive(true);
       if (state.phase === "dragging") {
         if (learningMotionOffsetYRef.current === 0) {
