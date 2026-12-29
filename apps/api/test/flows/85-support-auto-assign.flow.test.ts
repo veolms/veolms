@@ -200,6 +200,8 @@ await test("resolving writes to the sender once each time, and their reply reope
 });
 
 await test("a reply that resolves a group resolves all of it, and tells the student once", async () => {
+  // Students of their own: a student may send ten reports an hour.
+  const learner = await signedUpLearner(flow, "saautogroup");
   const other = await signedUpLearner(flow, "saautoother");
   /** What the player's "Report" button writes (videoProblemReport.ts). */
   const send = async (client: FlowClient, message = "The video got stuck.") =>
@@ -251,7 +253,9 @@ await test("a reply that resolves a group resolves all of it, and tells the stud
         ? [[event_type, about.ticketId, about.recipientUserId]]
         : [];
     });
+  // The agent's hello says "resolved" too, so both chats are opened first.
   const chat = (await agentNews(learner.client)).length;
+  const otherChat = (await agentNews(other.client)).length;
   const answer = (repeatIds: string[]) =>
     admin.post(`/v1/support/tickets/${open}/messages?as=staff`, {
       content: "The video plays again",
@@ -288,7 +292,7 @@ await test("a reply that resolves a group resolves all of it, and tells the stud
   const news = await agentNews(learner.client);
   assert.equal(news.length, chat + 1);
   assert.ok(news.some((message) => message.endsWith(`/support/${open}`)));
-  assert.equal((await agentNews(other.client)).length, 0);
+  assert.equal((await agentNews(other.client)).length, otherChat);
 });
 
 await test("Undo says whether the sender was told, and writes nothing more", async () => {

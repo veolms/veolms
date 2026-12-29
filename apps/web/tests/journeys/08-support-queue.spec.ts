@@ -150,7 +150,7 @@ test("an inbox with nothing to show says when its refresh failed", async ({
   await page
     .getByRole("searchbox", { name: "Search reports" })
     .fill("nothing-is-called-this");
-  const nothing = page.getByText("Nothing matches these filters.");
+  const nothing = page.getByText("No report matches");
   await expect(nothing).toBeVisible({ timeout: 60_000 });
 
   const list = /\/v1\/support\/admin\/tickets\?/u;

@@ -106,9 +106,9 @@ function refused(
   assert.equal(response.body.error?.code, code);
 }
 
-async function report(content: string) {
+async function report(content: string, by = learner) {
   return ok<{ id: string; number: number }>(
-    await learner.client.post("/v1/support/tickets", {
+    await by.client.post("/v1/support/tickets", {
       kind: "problem",
       category: "video",
       content,
@@ -252,7 +252,9 @@ test("status and category changes are logged with what they were", async () => {
 });
 
 test("a status changed by a reply is in the History too, by whoever wrote it", async () => {
-  const { id } = await report("The answer closes this one");
+  // A student of its own: a student may send ten reports an hour.
+  const learner = await signedUpLearner(flow, "answered");
+  const { id } = await report("The answer closes this one", learner);
   const opened = async () =>
     ok<Detail>(await helper.client.get(`/v1/support/tickets/${id}?as=staff`));
   const changes = async () =>
