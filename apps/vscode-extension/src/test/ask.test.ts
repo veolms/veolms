@@ -57,6 +57,35 @@ describe("askPost", () => {
     const { content } = post({ result: check({ message }) });
     assert.match(content, /Should be:\n```js\n\{\n {2}"?status"?: 200,\n/);
   });
+  it("keeps the learner's own folder, and so their name, out of what the class reads", () => {
+    const shown = (home: string, actual: string) =>
+      askPost(
+        about({ result: check({ expected: "'Hi'", actual }) }),
+        "Why?",
+        true,
+        "question",
+        home,
+      );
+    const has = (home: string, actual: string, want: string) => {
+      const p = shown(home, actual);
+      assert.ok("content" in p && p.content.includes(want), JSON.stringify(p));
+      assert.ok(!/asha/i.test(p.content));
+    };
+    const win = "C:\\Users\\Asha Rao";
+    has(win, `'Hi ${win}\\Temp\\index.js!'`, "'Hi ~\\Temp\\index.js!'");
+    has(win, "'Hi C:\\\\Users\\\\Asha Rao\\\\a.js'", "~\\\\a.js");
+    has(win, "'file:///c:/Users/Asha%20Rao/a.js'", "file:///~/a.js");
+    has("/home/asha", "'/home/asha'", "'~'");
+    // A folder that only starts the same, and a home that is no folder of its own, change nothing.
+    for (const [home, value] of [
+      ["/home/dev", "'/home/devices/a.js'"],
+      ["/", "'/tmp/a.js'"],
+      ["", "'/tmp/a.js'"],
+    ] as const) {
+      const p = shown(home, value);
+      assert.ok("content" in p && p.content.includes(value));
+    }
+  });
   it("leaves the code out when the learner says so", () => {
     assert.doesNotMatch(post({}, "Why?", false).content, /add\.js/);
   });

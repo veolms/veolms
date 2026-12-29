@@ -1,3 +1,5 @@
+import { homedir } from "node:os";
+
 import {
   learningThreadSchema,
   type CodingFile,
@@ -63,19 +65,34 @@ function failingCheck(about: AskAbout, result: CheckResult): string[] {
   ];
 }
 
+/** A value can hold a path in the learner's own folder, and that names them: the class reads `~` there. */
+function withoutHome(text: string, home: string): string {
+  const parts = home.split(/[\\/]+/);
+  if (!parts.some((part) => part && !part.endsWith(":"))) return text;
+  const safe = (part: string) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const folder = parts
+    .map((part) => `(?:${safe(part)}|${safe(encodeURI(part))})`)
+    .join("[\\\\/]+");
+  return text.replace(new RegExp(`${folder}(?!\\w)`, "gi"), "~");
+}
+
 /** The post: the learner's own words first, then the failing check, then their code if they left it in. */
 export function askPost(
   about: AskAbout,
   text: string,
   code: boolean,
   kind: PostKind = "question",
+  home = homedir(),
 ): { title?: string; content: string } | { error: string } {
   const words = text.trim();
   if (!words) return { error: `Write your ${kind} first.` };
   const { result } = about;
-  let content = [words, ...(result ? failingCheck(about, result) : [])].join(
-    "\n\n",
-  );
+  let content = [
+    words,
+    ...(result
+      ? failingCheck(about, result).map((part) => withoutHome(part, home))
+      : []),
+  ].join("\n\n");
   for (const file of code ? about.files : []) {
     const block = `\n\n${fenced(file)}`;
     if (content.length + block.length <= LIMIT) {
