@@ -253,10 +253,10 @@ test("status and category changes are logged with what they were", async () => {
 
 test("a status changed by a reply is in the History too, by whoever wrote it", async () => {
   const { id } = await report("The answer closes this one");
-  const read = async () =>
+  const opened = async () =>
     ok<Detail>(await helper.client.get(`/v1/support/tickets/${id}?as=staff`));
   const changes = async () =>
-    (await read()).staff?.events
+    (await opened()).staff?.events
       .filter((event) => event.type === "status_changed")
       .map(({ from, to, actor }) => [from, to, actor.id]);
   const write = async (client: FlowClient, body: Record<string, unknown>) =>
@@ -272,7 +272,7 @@ test("a status changed by a reply is in the History too, by whoever wrote it", a
   assert.deepEqual(await changes(), [["open", "resolved", helper.userId]]);
 
   await write(learner.client, { content: "It still happens" });
-  assert.equal((await read()).status, "open");
+  assert.equal((await opened()).status, "open");
   const both = [
     ["open", "resolved", helper.userId],
     ["resolved", "open", learner.userId],
@@ -283,6 +283,30 @@ test("a status changed by a reply is in the History too, by whoever wrote it", a
   await write(helper.client, { content: "Looking again", status: "open" });
   await write(learner.client, { content: "Thank you" });
   assert.deepEqual(await changes(), both);
+
+  // Feedback answered and marked read in one step.
+  const idea = ok<{ id: string }>(
+    await learner.client.post("/v1/support/tickets", {
+      kind: "feedback",
+      category: "idea",
+      content: "A dark theme for certificates",
+    }),
+    201,
+  );
+  const read = ok<Detail>(
+    await helper.client.post(
+      `/v1/support/tickets/${idea.id}/messages?as=staff`,
+      { content: "Good idea", status: "reviewed" },
+    ),
+    201,
+  );
+  const step = read.staff?.events.filter(
+    (event) => event.type === "status_changed",
+  );
+  assert.deepEqual(
+    step?.map(({ from, to, actor }) => [from, to, actor.id]),
+    [["new", "reviewed", helper.userId]],
+  );
 
   // Only the team reads the steps.
   const own = ok<Detail>(await learner.client.get(`/v1/support/tickets/${id}`));
