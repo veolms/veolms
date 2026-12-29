@@ -51,6 +51,7 @@ function useStoreTicket() {
 }
 
 export function usePostSupportMessage(ticketId: string, asStaff = false) {
+  const queryClient = useQueryClient();
   const storeTicket = useStoreTicket();
   return useMutation<
     SupportTicketDetail,
@@ -59,6 +60,18 @@ export function usePostSupportMessage(ticketId: string, asStaff = false) {
   >({
     mutationFn: (body) => supportService.postMessage(ticketId, body, asStaff),
     onSuccess: storeTicket,
+    onSettled: (_ticket, error, { repeatIds }) => {
+      if (!repeatIds?.length) return;
+      // The other reports of the row may be kept, as they were before.
+      void queryClient.invalidateQueries({
+        queryKey: [...supportKeys.all, "ticket"],
+      });
+      // Refused as the row has changed: sent again, it goes by the new one.
+      if (error)
+        void queryClient.invalidateQueries({
+          queryKey: supportKeys.staffLists(),
+        });
+    },
   });
 }
 

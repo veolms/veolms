@@ -42,7 +42,11 @@ import {
 import { createStorageGuard } from "../storage/index.ts";
 import { veoAgentName } from "../veo-agent/veo-agent.profile.ts";
 import * as staffRepository from "./support-staff.repository.ts";
-import { markRepeatsRead, playerReportText } from "./support-repeats.ts";
+import {
+  areRepeats,
+  markRepeatsRead,
+  playerReportText,
+} from "./support-repeats.ts";
 import { routeTicket } from "./support-routing.ts";
 import * as supportRepository from "./support.repository.ts";
 import { insertEvent } from "./support-staff.repository.ts";
@@ -592,6 +596,9 @@ export function createSupportService({
     const content = body.content.trim();
     const plainText = markdownToPlainText(content);
     const attachmentIds = [...new Set(body.attachmentIds ?? [])];
+    const repeatIds = body.status
+      ? [...new Set(body.repeatIds ?? [])].filter((id) => id !== ticketId)
+      : [];
     const messageId = crypto.randomUUID();
     const now = new Date();
     let finished = false;
@@ -599,10 +606,24 @@ export function createSupportService({
     await database.transaction().execute(async (trx) => {
       // The status as it stands now, held until this reply is saved, so a
       // change made meanwhile by the team is not missed.
-      const currentStatus = await supportRepository.lockTicketStatus(
-        trx,
-        ticketId,
-      );
+      // Always locked in the same order, so two changes cannot block each
+      // other.
+      let currentStatus: SupportTicketStatus | undefined;
+      for (const id of [ticketId, ...repeatIds].sort()) {
+        const status = await supportRepository.lockTicketStatus(trx, id);
+        if (id === ticketId) currentStatus = status;
+      }
+      // Before the message is in: it makes this one a row of its own.
+      if (
+        repeatIds.length > 0 &&
+        !(await areRepeats(trx, [ticketId, ...repeatIds]))
+      ) {
+        throw httpError(
+          409,
+          "SUPPORT_REPEATS_CHANGED",
+          "These reports have just changed. Look at the list again.",
+        );
+      }
       // A learner answering a report that was waiting on them, or that was
       // closed, opens it again.
       const nextStatus: SupportTicketStatus | undefined = isStaff
@@ -651,12 +672,21 @@ export function createSupportService({
             : { staffUnread: true, lastMessageAt: now }),
       });
       if (nextStatus && nextStatus !== currentStatus) {
-        await insertEvent(trx, {
-          ticketId,
-          actorId: viewerId,
-          type: "status_changed",
-          data: { from: currentStatus, to: nextStatus },
-        });
+        // The sender is one person with one problem: told once, below.
+        for (const id of repeatIds) {
+          await supportRepository.updateTicket(trx, id, {
+            status: nextStatus,
+            resolvedAt: nextStatus === "resolved" ? now : null,
+          });
+        }
+        for (const id of [ticketId, ...repeatIds]) {
+          await insertEvent(trx, {
+            ticketId: id,
+            actorId: viewerId,
+            type: "status_changed",
+            data: { from: currentStatus, to: nextStatus },
+          });
+        }
       }
       if (isStaff && !internal) {
         await outbox.publish(trx, {

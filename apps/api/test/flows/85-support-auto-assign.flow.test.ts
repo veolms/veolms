@@ -199,6 +199,98 @@ await test("resolving writes to the sender once each time, and their reply reope
   assert.equal((await agentNews(learner.client)).length, 2);
 });
 
+await test("a reply that resolves a group resolves all of it, and tells the student once", async () => {
+  const other = await signedUpLearner(flow, "saautoother");
+  /** What the player's "Report" button writes (videoProblemReport.ts). */
+  const send = async (client: FlowClient, message = "The video got stuck.") =>
+    (
+      await report(client, {
+        pageLabel: "Event loop",
+        content: [
+          "Video error reported by the learner from the player.",
+          "",
+          "Lesson: Event loop",
+          "Page: https://procodrr.test/learn/node/event-loop",
+          `Error: 3016 (media): ${message}`,
+          "",
+          "The screenshot and the full request list are attached (video-report.json).",
+        ].join("\n"),
+      })
+    ).id;
+  const first = await send(learner.client);
+  const second = await send(learner.client);
+  const open = await send(learner.client);
+  const otherProblem = await send(learner.client, "The sound got stuck.");
+  const otherStudent = await send(other.client);
+  const all = [first, second, open, otherProblem, otherStudent];
+  /** Its status, how many messages stand in it, and its History of statuses. */
+  const read = async (id: string) => {
+    const response = await admin.get<{
+      status: string;
+      messages: unknown[];
+      staff: { events: { type: string; from: string; to: string }[] };
+    }>(`/v1/support/tickets/${id}?as=staff`);
+    const { status, messages, staff } = response.body.data!;
+    const steps = staff.events
+      .filter(({ type }) => type === "status_changed")
+      .map(({ from, to }) => `${from} > ${to}`);
+    return [status, messages.length, ...steps];
+  };
+  const readAll = () => Promise.all(all.map(read));
+  /** Everything that went out about these reports since they were sent. */
+  const sentOut = async () =>
+    (
+      await flow.database
+        .selectFrom("outbox_events")
+        .select(["event_type", "payload"])
+        .where("event_type", "!=", "support.ticket_created")
+        .execute()
+    ).flatMap(({ event_type, payload }) => {
+      const about = payload as { ticketId?: string; recipientUserId?: string };
+      return all.includes(about.ticketId ?? "")
+        ? [[event_type, about.ticketId, about.recipientUserId]]
+        : [];
+    });
+  const chat = (await agentNews(learner.client)).length;
+  const answer = (repeatIds: string[]) =>
+    admin.post(`/v1/support/tickets/${open}/messages?as=staff`, {
+      content: "The video plays again",
+      status: "resolved",
+      repeatIds,
+    });
+  const untouched = ["open", 0];
+
+  // One that is not of the group: nothing is saved and nobody is told.
+  for (const stranger of [otherStudent, otherProblem]) {
+    const refused = await answer([first, second, stranger]);
+    assert.equal(refused.status, 409);
+    assert.equal(refused.body.error?.code, "SUPPORT_REPEATS_CHANGED");
+  }
+  assert.deepEqual(
+    await readAll(),
+    all.map(() => untouched),
+  );
+  assert.deepEqual(await sentOut(), []);
+
+  const answered = await answer([first, second]);
+  assert.equal(answered.status, 201, JSON.stringify(answered.body.error));
+  assert.deepEqual(await readAll(), [
+    ["resolved", 0, "open > resolved"],
+    ["resolved", 0, "open > resolved"],
+    ["resolved", 1, "open > resolved"],
+    untouched,
+    untouched,
+  ]);
+  // One reply (its email and bell) and one chat message, for the open one.
+  assert.deepEqual(await sentOut(), [
+    ["support.reply_posted", open, learner.userId],
+  ]);
+  const news = await agentNews(learner.client);
+  assert.equal(news.length, chat + 1);
+  assert.ok(news.some((message) => message.endsWith(`/support/${open}`)));
+  assert.equal((await agentNews(other.client)).length, 0);
+});
+
 await test("Undo says whether the sender was told, and writes nothing more", async () => {
   const before = (await agentNews(learner.client)).length;
   const ticket = await report(learner.client);

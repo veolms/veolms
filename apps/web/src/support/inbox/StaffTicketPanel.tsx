@@ -170,6 +170,7 @@ function PanelContent({
         <StaffReplyBox
           key={`${viewerId}:${ticket.data.id}`}
           ticket={ticket.data}
+          repeats={repeats}
           canReply={canManage}
         />
       ) : null}

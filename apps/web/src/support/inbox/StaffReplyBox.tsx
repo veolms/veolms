@@ -20,9 +20,12 @@ const footClasses =
  */
 export function StaffReplyBox({
   ticket,
+  repeats,
   canReply,
 }: {
   ticket: SupportTicketDetail;
+  /** All reports of its row; empty when it stands alone. */
+  repeats: readonly { id: string }[];
   /** False for staff who may read reports but not answer them. */
   canReply: boolean;
 }) {
@@ -39,12 +42,15 @@ export function StaffReplyBox({
     canSend,
     closingStatus,
     send,
-  } = useSupportReply(ticket, (sent) =>
-    say(
-      sent.note
-        ? "Note added"
-        : `Sent to ${firstName}${sent.status === "resolved" ? " and resolved" : sent.status ? ", marked reviewed" : ""}`,
-    ),
+  } = useSupportReply(
+    ticket,
+    (sent) =>
+      say(
+        sent.note
+          ? "Note added"
+          : `Sent to ${firstName}${sent.status === "resolved" ? " and resolved" : sent.status ? ", marked reviewed" : ""}`,
+      ),
+    repeats,
   );
   const phone = useSidePanelVariant() === "phone";
   const [writing, setWriting] = useState(false);

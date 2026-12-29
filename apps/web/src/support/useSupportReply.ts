@@ -22,6 +22,8 @@ export function useSupportReply(
     note: boolean;
     status: SupportTicketStatus | null;
   }) => void,
+  /** All reports of its row, closed together with this one. */
+  repeats: readonly { id: string }[] = [],
 ) {
   // Apart for the team: a note on a report of one's own must not wait in the
   // box where one answers as the student.
@@ -64,6 +66,9 @@ export function useSupportReply(
   const send = async (close = false) => {
     if (!canSend) return false;
     const status = close ? closingStatus : null;
+    const repeatIds = repeats
+      .map(({ id }) => id)
+      .filter((id) => id !== ticket.id);
     // A promise, not `onSuccess`: that is not called once the panel moved
     // on, and the sent message would wait here as if it were not sent.
     return draft.clearOnceSent(
@@ -73,6 +78,7 @@ export function useSupportReply(
           attachmentIds: draft.attachmentIds,
           internal: note,
           ...(status ? { status } : {}),
+          ...(status && repeatIds.length ? { repeatIds } : {}),
         })
         .then(() => onSent?.({ note, status })),
     );
