@@ -49,7 +49,7 @@ import {
   WindowButtons,
   type SayDone,
 } from "./LivePanelParts";
-import { dayName } from "./liveTimes";
+import { onDay } from "./liveTimes";
 import { selectTriggerClass } from "./workshopHelpers";
 
 function videoProblem(file: File): string | null {
@@ -203,17 +203,29 @@ function RecordingRow({
       },
     );
   };
-  const remove = () =>
+  const remove = () => {
+    if (!inCourse)
+      return save(null, () =>
+        // Nobody is told of the same video twice.
+        say("Recording removed.", () =>
+          attach.mutateAsync({
+            workshopId: workshop.id,
+            sessionId: session.id,
+            mediaId,
+          }),
+        ),
+      );
+    // Brought back, it would become a second lesson.
     askFirst(
       {
         title: "Remove this recording?",
-        description: inCourse
-          ? "It goes from the workshop. Its lesson stays in the course until you delete it there."
-          : "Learners can no longer watch it.",
+        description:
+          "It goes from the workshop. Its lesson stays in the course until you delete it there.",
         confirmLabel: "Remove recording",
       },
       () => save(null, () => say("Recording removed.")),
     );
+  };
 
   const over = session.state === "ended";
   const job = progress.data;
@@ -252,7 +264,9 @@ function RecordingRow({
           : !over && session.delivery === "live" && session.liveRecord
             ? [
                 <Clock key="later" size={20} aria-hidden="true" />,
-                `Comes after ${dayName(session.startsAt, now)}`,
+                `Comes after ${onDay(session.startsAt, now)
+                  .replace(/^today$/u, "it ends today")
+                  .replace(/^on /u, "")}`,
               ]
             : [
                 <FilmStrip key="none" size={20} aria-hidden="true" />,

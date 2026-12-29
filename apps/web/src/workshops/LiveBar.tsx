@@ -119,9 +119,12 @@ function Pill({
  */
 export function LiveBar({
   compact,
+  onClosed,
   onOpen,
 }: {
   compact: boolean;
+  /** Its x was pressed, and is gone with it: the keyboard needs a place. */
+  onClosed: () => void;
   /** Opens it in the side panel. */
   onOpen: (card: WorkshopHomeCard) => void;
 }) {
@@ -189,6 +192,7 @@ export function LiveBar({
         onCall={Boolean(onCall)}
         onClose={() => {
           setClosed(key);
+          onClosed();
           try {
             window.localStorage.setItem(CLOSED_KEY, key);
           } catch {

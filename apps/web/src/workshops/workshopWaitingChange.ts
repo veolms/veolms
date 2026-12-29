@@ -86,6 +86,7 @@ export function rebaseSessions(
 /** "Wed 30 Dec, 21:00", in the session's own zone, as its picker writes it. */
 function startLabel(session: SessionDraft, withWeekday: boolean): string {
   const [date = "", time = ""] = session.startsWall.split("T");
+  if (!date || !time) return "no time yet";
   // The wall date is read as UTC only to name its day and month.
   const day = new Date(`${date}T00:00:00Z`);
   const part = (options: Intl.DateTimeFormatOptions) =>

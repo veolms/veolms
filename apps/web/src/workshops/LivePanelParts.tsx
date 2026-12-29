@@ -1,5 +1,6 @@
 import type { Icon } from "@phosphor-icons/react";
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
+import { DotsThreeIcon as DotsThree } from "@phosphor-icons/react/DotsThree";
 import { ImageIcon as Image } from "@phosphor-icons/react/Image";
 import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
 import { UploadSimpleIcon as UploadSimple } from "@phosphor-icons/react/UploadSimple";
@@ -24,6 +25,7 @@ import {
   useDropdownMenuDismissThen,
 } from "../components/ui/dropdown-menu";
 import { getApiError } from "../lib/api-error";
+import { StudentAvatar } from "../students/StudentAvatar";
 import { taskFieldClasses } from "../tasks/taskStyles";
 import { CoverFileError, uploadCover, type CoverValue } from "./coverUpload";
 import { LivePicture, type LivePictureProps } from "./LivePicture";
@@ -112,17 +114,20 @@ export function MenuAction({
 function PictureMenu({
   picture,
   trigger,
+  base = null,
   onChange,
   onFailed,
   onBusy,
 }: {
   picture: LivePictureProps;
+  base?: string | null;
   trigger: (busy: boolean) => ComponentProps<typeof DropdownMenuTrigger>;
   onChange: (value: CoverValue) => void;
   onFailed: (message: string) => void;
   onBusy?: (busy: boolean) => void;
 }) {
   const fileRef = useRef<HTMLInputElement>(null);
+  const own = picture.coverUrl !== null && picture.coverUrl !== base;
   const [busy, setBusyHere] = useState(false);
   const setBusy = (next: boolean) => {
     setBusyHere(next);
@@ -161,16 +166,16 @@ function PictureMenu({
         <DropdownMenuContent align="start" className="min-w-56">
           <MenuAction
             icon={UploadSimple}
-            label={
-              picture.coverUrl ? "Upload a different one" : "Upload a picture"
-            }
+            label={own ? "Upload a different one" : "Upload a picture"}
             onPick={() => fileRef.current?.click()}
           />
-          {picture.coverUrl ? (
+          {own ? (
             <MenuAction
               icon={Image}
-              label="Use the default picture"
-              onPick={() => onChange({ coverMediaId: null, coverUrl: null })}
+              label={
+                base ? "Use the course picture" : "Use the default picture"
+              }
+              onPick={() => onChange({ coverMediaId: null, coverUrl: base })}
             />
           ) : null}
         </DropdownMenuContent>
@@ -216,6 +221,90 @@ export function PanelWait() {
       <span className="h-11 animate-pulse rounded-xl bg-(--surface-strong) motion-reduce:animate-none" />
       <span className="h-56 animate-pulse rounded-2xl bg-(--surface-strong) motion-reduce:animate-none" />
     </div>
+  );
+}
+
+/** On a button that is only an icon: how many are ticked behind it. */
+export function CountBadge({ count }: { count: number }) {
+  return count > 0 ? (
+    <b
+      aria-hidden="true"
+      className="absolute -top-1.25 -right-1.25 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-(--accent) px-1 text-[0.6875rem] font-bold text-(--on-accent)"
+    >
+      {count}
+    </b>
+  ) : null;
+}
+
+/** People shown at first, and how many more each press adds. */
+export const FEW_PEOPLE = 8;
+export const MORE_PEOPLE = 20;
+
+/** Somebody in it. With a `menu` the whole line opens it. */
+export function PersonRow({
+  person,
+  word,
+  menu,
+}: {
+  person: { name: string; avatarUrl: string | null };
+  /** Under the name, and at the right. */
+  word: { line: string | null; end: string | null };
+  menu: ReactNode;
+}) {
+  const row = `flex min-h-18 w-full items-center gap-3 px-3.5 text-left`;
+  const inside = (
+    <>
+      <StudentAvatar name={person.name} src={person.avatarUrl} />
+      <span className="grid min-w-0 flex-1">
+        <span className="truncate text-[0.9375rem] font-semibold text-(--text)">
+          {person.name}
+        </span>
+        {word.line ? (
+          <span className="truncate text-[0.84375rem] text-(--muted)">
+            {word.line}
+          </span>
+        ) : null}
+      </span>
+      {word.end ? (
+        <span className="shrink-0 text-[0.8125rem] text-(--muted)">
+          {word.end}
+        </span>
+      ) : null}
+    </>
+  );
+  return (
+    <li className={`border-0 border-t first:border-t-0 ${panelLineClasses}`}>
+      {menu ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger
+            aria-label={`${person.name}: more`}
+            className={`${row} cursor-pointer rounded-none! border-0 bg-transparent font-normal! hover:bg-(--hover) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent)`}
+          >
+            {inside}
+            <DotsThree
+              size={20}
+              weight="bold"
+              aria-hidden="true"
+              className="shrink-0 text-(--muted)"
+            />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-64">
+            {menu}
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : (
+        <div className={row}>{inside}</div>
+      )}
+    </li>
+  );
+}
+
+/** What stands under the lines of a menu. */
+export function MenuNote({ children }: { children: ReactNode }) {
+  return (
+    <p className="m-0 px-2.5 py-2 text-[0.8125rem]/5 text-(--muted)">
+      {children}
+    </p>
   );
 }
 
@@ -290,22 +379,30 @@ export const stopPicture = {
 /** The picture as a field of a form. */
 export function PictureField({
   picture,
+  base = null,
   onChange,
   onFailed,
   onBusy,
 }: {
   picture: LivePictureProps;
+  /** The picture of its course, which it has without one of its own. */
+  base?: string | null;
   onChange: (value: CoverValue) => void;
   onFailed: (message: string) => void;
   /** Its upload began or ended: saved meanwhile, the picture would be lost. */
   onBusy: (busy: boolean) => void;
 }) {
-  const own = picture.coverUrl ? "Your picture" : "Default picture";
+  const own = !picture.coverUrl
+    ? "Default picture"
+    : picture.coverUrl === base
+      ? "Course picture"
+      : "Your picture";
   return (
     <div className="grid gap-1.5">
       <span className={fieldLabelClasses}>Picture</span>
       <PictureMenu
         picture={picture}
+        base={base}
         onChange={onChange}
         onFailed={onFailed}
         onBusy={onBusy}

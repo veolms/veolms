@@ -6,6 +6,7 @@ import { XIcon as X } from "@phosphor-icons/react/X";
 import {
   WORKSHOP_DEFAULT_CURRENCY,
   WORKSHOP_DEFAULT_TIME_ZONE,
+  type UpdateWorkshopRequest,
   type WorkshopAdmin,
 } from "@veolms/contracts";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -64,6 +65,30 @@ import {
 
 /** Folded away with the rare things. */
 const UNDER_MORE: readonly string[] = ["price", "seats", "links"];
+
+/** Puts back what a save changed; none when a day went, with its recording. */
+function undoOf(
+  before: WorkshopAdmin,
+  changed: UpdateWorkshopRequest,
+  saved: WorkshopAdmin,
+): UpdateWorkshopRequest | null {
+  if (
+    changed.sessions &&
+    before.sessions.some(({ id }) => !saved.sessions.some((s) => s.id === id))
+  )
+    return null;
+  const was = workshopRequest(valuesOf(before));
+  if ("field" in was) return null;
+  const { sessionsBefore: _read, ...parts } = changed;
+  return {
+    ...(Object.fromEntries(
+      Object.keys(parts).map((key) => [key, was[key as keyof typeof was]]),
+    ) as UpdateWorkshopRequest),
+    // The form drops the limit of one without a price.
+    ...("capacity" in changed ? { capacity: before.capacity } : {}),
+    ...(changed.sessions ? { sessionsBefore: saved.sessions } : {}),
+  };
+}
 
 /**
  * A workshop's form, in the side panel: a new one or an open one. Nothing is
@@ -131,6 +156,10 @@ export function WorkshopForm({
   const update = useUpdateWorkshop();
   const { refetch } = useWorkshopAdmin(workshop?.id ?? null);
   const courses = useMyCourses().data?.courses ?? [];
+  const pictureOf = (courseId: string) => {
+    const url = courses.find(({ id }) => id === courseId)?.thumbnailUrl;
+    return url ? new URL(url, window.location.origin).href : null;
+  };
   const team = useTeamMembers("");
   // The list of hosts searches what is loaded, so it needs the whole team.
   const { hasNextPage, isFetchingNextPage, isError, fetchNextPage } = team;
@@ -208,22 +237,30 @@ export function WorkshopForm({
         const changed = changedRequest(base, request);
         if (changed.sessions) {
           // All days go out together, so none that someone else added
-          // meanwhile may be missing.
+          // meanwhile may be missing. The server looks once more as it saves.
           const { data: latest } = await refetch({ throwOnError: true });
           if (latest && !sameSessions(valuesOf(latest).sessions, base.sessions))
             return setError(
               "Someone else changed the days meanwhile. Check them, then save again.",
             );
+          changed.sessionsBefore = latest?.sessions;
         }
         saved = await update.mutateAsync({
           workshopId: workshop.id,
           payload: changed,
         });
-        say(
-          tells > 0
-            ? `Saved. ${tells} ${tells === 1 ? "person is" : "people are"} being told`
-            : "Saved.",
-        );
+        if (tells > 0)
+          say(`Saved. ${tells} ${tells === 1 ? "person" : "people"} told`);
+        else {
+          const back = undoOf(workshop, changed, saved);
+          say(
+            "Saved.",
+            back
+              ? () =>
+                  update.mutateAsync({ workshopId: workshop.id, payload: back })
+              : undefined,
+          );
+        }
       } else {
         saved = await create.mutateAsync(request);
         say("Draft made. Publish it when it is ready");
@@ -234,7 +271,10 @@ export function WorkshopForm({
         onSaved(saved);
       }
     } catch (failure) {
-      const message = getApiError(failure).message || "Couldn't save it.";
+      const { code, message: words } = getApiError(failure);
+      const message = words || "Couldn't save it.";
+      // Their days come into the form, to be looked at.
+      if (code === "WORKSHOP_DAYS_CHANGED") void refetch();
       if (staysOpen()) setError(message);
       else say(`The workshop was not saved. ${message}`);
     } finally {
@@ -333,7 +373,7 @@ export function WorkshopForm({
               onChange={(event) => change({ title: event.target.value })}
               placeholder="React performance day"
               maxLength={160}
-              autoFocus={!workshop}
+              autoFocus
             />
           </label>
           <PictureField
@@ -341,6 +381,7 @@ export function WorkshopForm({
               kind: "workshop",
               coverUrl: form.coverUrl,
             }}
+            base={pictureOf(form.courseId)}
             onChange={change}
             onFailed={say}
             onBusy={setPicking}
@@ -359,7 +400,16 @@ export function WorkshopForm({
             <div className={`${taskFieldClasses} flex items-center`}>
               <ThemedSelect
                 value={form.courseId}
-                onValueChange={(courseId) => change({ courseId })}
+                onValueChange={(courseId) =>
+                  change({
+                    courseId,
+                    // Without a picture of its own it has its course's.
+                    ...(!form.coverUrl ||
+                    form.coverUrl === pictureOf(form.courseId)
+                      ? { coverMediaId: null, coverUrl: pictureOf(courseId) }
+                      : {}),
+                  })
+                }
                 options={[
                   [
                     "",
@@ -499,7 +549,7 @@ export function WorkshopForm({
                     <div className="grid grid-cols-2 gap-2.5">
                       {(
                         [
-                          ["price", "Price in ₹", "Like 499", form.priceRupees],
+                          ["price", "Price in ₹", "499", form.priceRupees],
                           ["seats", "Seats", "No limit", form.capacity],
                         ] as const
                       ).map(([field, label, hint, value]) => (
@@ -603,7 +653,7 @@ function Links({
           <input
             value={link.title}
             onChange={(event) => type(link.key, "title", event.target.value)}
-            placeholder="Slides"
+            placeholder="Name"
             aria-label={`Name of link ${index + 1}`}
             maxLength={120}
             className={`${taskFieldClasses} min-w-0 flex-3 px-3.5!`}

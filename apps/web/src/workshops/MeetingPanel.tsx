@@ -5,7 +5,6 @@ import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { CopyIcon as Copy } from "@phosphor-icons/react/Copy";
 import { DotsThreeIcon as DotsThree } from "@phosphor-icons/react/DotsThree";
-import { GoogleLogoIcon as GoogleLogo } from "@phosphor-icons/react/GoogleLogo";
 import { InfoIcon as Info } from "@phosphor-icons/react/Info";
 import { LinkSimpleIcon as LinkSimple } from "@phosphor-icons/react/LinkSimple";
 import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
@@ -54,9 +53,12 @@ import {
   icsFileName,
 } from "./calendarLinks";
 import {
+  FEW_PEOPLE,
   Fact,
   FactButton,
   MenuAction,
+  MenuNote,
+  MORE_PEOPLE,
   noButton,
   panelButtonClasses,
   panelCardClasses,
@@ -65,6 +67,7 @@ import {
   PanelPlace,
   PanelTabs,
   PanelWait,
+  PersonRow,
   WindowButtons,
   type SayDone,
 } from "./LivePanelParts";
@@ -82,9 +85,6 @@ import { PeoplePicker } from "./PeoplePicker";
 import { useNow } from "./useNow";
 
 export type MeetingTab = "details" | "people";
-
-/** People shown before "Show more". */
-const FEW = 20;
 
 /** A meeting in the Live page's side panel: a new one, or an open one. */
 export function MeetingPanel({
@@ -232,6 +232,7 @@ function MeetingView({
   const cancelledRef = useRef(false);
   const change = useMeetingChange(meeting, { refetch, say });
   const [open, setOpen] = useState<"change" | "cancel" | null>(null);
+  const [calendars, setCalendars] = useState(false);
   const [copied, setCopied] = useState(false);
   const buttonsRef = useRef<HTMLDivElement>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
@@ -356,33 +357,11 @@ function MeetingView({
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="min-w-60">
               {event ? (
-                <>
-                  <DropdownMenuItem
-                    className="min-h-10 gap-2.5 font-semibold"
-                    render={
-                      <a
-                        href={googleCalendarUrl(event)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                      />
-                    }
-                  >
-                    <GoogleLogo size={17} aria-hidden="true" />
-                    Add to Google Calendar
-                  </DropdownMenuItem>
-                  <DropdownMenuItem
-                    className="min-h-10 gap-2.5 font-semibold"
-                    render={
-                      <a
-                        href={`data:text/calendar;charset=utf-8,${encodeURIComponent(icsFile(event, `${meeting.sessionId}@veolms`))}`}
-                        download={icsFileName(event)}
-                      />
-                    }
-                  >
-                    <CalendarPlus size={17} aria-hidden="true" />
-                    Add to Apple or Outlook
-                  </DropdownMenuItem>
-                </>
+                <MenuAction
+                  icon={CalendarPlus}
+                  label="Add to calendar"
+                  onPick={() => setCalendars(true)}
+                />
               ) : null}
               {canChange ? (
                 <>
@@ -401,12 +380,56 @@ function MeetingView({
               ) : null}
             </DropdownMenuContent>
           </DropdownMenu>
+          {event ? (
+            <DropdownMenu open={calendars} onOpenChange={setCalendars}>
+              <DropdownMenuTrigger render={noButton} />
+              <DropdownMenuContent
+                anchor={moreRef}
+                finalFocus={moreRef}
+                aria-label="Add to calendar"
+                className="min-w-60"
+              >
+                {(
+                  [
+                    ["Google Calendar", googleCalendarUrl(event)],
+                    ["Outlook", null],
+                    ["Apple or another calendar", null],
+                  ] as const
+                ).map(([name, page]) => (
+                  <DropdownMenuItem
+                    key={name}
+                    className="min-h-10 gap-2.5 font-semibold"
+                    render={
+                      page ? (
+                        <a
+                          href={page}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                        />
+                      ) : (
+                        // Both open the same file.
+                        <a
+                          href={`data:text/calendar;charset=utf-8,${encodeURIComponent(icsFile(event, `${meeting.sessionId}@veolms`))}`}
+                          download={icsFileName(event)}
+                        />
+                      )
+                    }
+                  >
+                    <CalendarPlus size={17} aria-hidden="true" />
+                    {name}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          ) : null}
           {canChange ? (
             <>
               <SmallWindow
                 anchor={buttonsRef}
                 open={open === "change"}
                 onOpenChange={onWindow("change")}
+                busy={change.pending}
+                staysOpen
                 icon={PencilSimple}
                 title="Change meeting"
                 line="The link stays the same."
@@ -423,6 +446,7 @@ function MeetingView({
                 anchor={buttonsRef}
                 open={open === "cancel"}
                 onOpenChange={onWindow("cancel")}
+                staysOpen
                 icon={CalendarX}
                 danger
                 title="Cancel this meeting?"
@@ -431,7 +455,7 @@ function MeetingView({
                     ? `${guests} told once, and it leaves their calendar.`
                     : null,
                   state === "live" ? "The call ends for everyone." : null,
-                  "The link stops working. This can't be undone.",
+                  "The link stops working.",
                 ]
                   .filter(Boolean)
                   .join(" ")}
@@ -642,14 +666,14 @@ function MeetingPeople({
 }) {
   const meetingId = meeting.workshop.id;
   const [query, setQuery] = useState("");
-  const [shown, setShown] = useState(FEW);
+  const [shown, setShown] = useState(FEW_PEOPLE);
   const [adds, setAdds] = useState(false);
   const [removes, setRemoves] = useState<string | null>(null);
   const searchRef = useRef<HTMLDivElement>(null);
   const invite = useInviteToMeeting();
   const update = useUpdateMeeting();
   const needle = query.trim().toLowerCase();
-  useEffect(() => setShown(FEW), [needle]);
+  useEffect(() => setShown(FEW_PEOPLE), [needle]);
   const people = meeting.invitees.filter((person) =>
     `${person.name} ${person.email ?? ""}`.toLowerCase().includes(needle),
   );
@@ -685,6 +709,7 @@ function MeetingPeople({
               invite.reset();
               setAdds(next);
             }}
+            busy={invite.isPending}
             icon={UserPlus}
             title="Add people"
             line="Everybody added gets a notice in the app."
@@ -734,45 +759,27 @@ function MeetingPeople({
       <div className={panelCardClasses}>
         <ul aria-label="People" className="m-0 list-none p-0">
           {people.slice(0, shown).map((person) => (
-            <li
+            <PersonRow
               key={person.userId}
-              className={`flex min-h-18 items-center gap-3 border-0 border-t px-3.5 first:border-t-0 ${panelLineClasses}`}
-            >
-              <StudentAvatar name={person.name} src={person.avatarUrl} />
-              <span className="grid min-w-0 flex-1">
-                <span className="truncate text-[0.9375rem] font-semibold text-(--text)">
-                  {person.name}
-                </span>
-                {person.email ? (
-                  <span className="truncate text-[0.84375rem] text-(--muted)">
-                    {person.email}
-                  </span>
-                ) : null}
-              </span>
-              {person.declined ? (
-                <span className="shrink-0 text-[0.8125rem] text-(--muted)">
-                  Not going
-                </span>
-              ) : null}
-              {canRemove ? (
-                <DropdownMenu>
-                  <DropdownMenuTrigger
-                    aria-label={`${person.name}: more`}
-                    className="grid size-10 shrink-0 cursor-pointer place-items-center rounded-lg border-0 bg-transparent text-(--muted) hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent)"
-                  >
-                    <DotsThree size={20} weight="bold" aria-hidden="true" />
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="min-w-56">
+              person={person}
+              word={{
+                line: person.email ?? null,
+                end: person.declined ? "Not going" : null,
+              }}
+              menu={
+                canRemove ? (
+                  <>
                     <MenuAction
                       icon={Trash}
                       danger
                       label="Remove from the meeting"
                       onPick={() => setRemoves(person.userId)}
                     />
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              ) : null}
-            </li>
+                    <MenuNote>They are not told.</MenuNote>
+                  </>
+                ) : null
+              }
+            />
           ))}
         </ul>
         {people.length === 0 ? (
@@ -787,10 +794,10 @@ function MeetingPeople({
         {left > 0 ? (
           <button
             type="button"
-            onClick={() => setShown(shown + FEW)}
+            onClick={() => setShown(shown + MORE_PEOPLE)}
             className={`flex min-h-12 w-full cursor-pointer items-center justify-center gap-2 rounded-none! border-0 border-t bg-transparent text-sm! font-semibold! text-(--text-secondary) hover:bg-(--hover) ${panelLineClasses}`}
           >
-            Show {Math.min(left, FEW)} more
+            Show {Math.min(left, MORE_PEOPLE)} more
             <CaretDown size={14} aria-hidden="true" />
           </button>
         ) : null}
@@ -801,6 +808,7 @@ function MeetingPeople({
         onOpenChange={(next) => {
           if (!next) setRemoves(null);
         }}
+        busy={update.isPending}
         icon={Trash}
         danger
         title={`Remove ${removing?.name ?? "them"}?`}
@@ -812,7 +820,7 @@ function MeetingPeople({
             no="Keep"
             yes={update.isPending ? "Removing…" : "Remove"}
             danger
-            disabled={update.isPending}
+            busy={update.isPending}
             onNo={shut}
             onYes={() =>
               update.mutate(

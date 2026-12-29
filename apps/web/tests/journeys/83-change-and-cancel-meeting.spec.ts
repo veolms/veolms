@@ -24,10 +24,10 @@ const MONTHS = [
   "December",
 ];
 
-/** Picks a day `daysAhead` from today at `hour`:00 in an open date field. */
+/** Picks a day `daysAhead` from today, and `hour`:00 as its start. */
 async function pick(page: Page, daysAhead: number, hour: number) {
-  await page.getByRole("button", { name: /^Starts:/u }).click();
-  const calendar = page.getByRole("dialog", { name: "Starts", exact: true });
+  await page.getByRole("button", { name: /^Day:/u }).click();
+  const calendar = page.getByRole("dialog", { name: "Day", exact: true });
   const today = new Date();
   const day = new Date(today.getTime() + daysAhead * 24 * 60 * 60_000);
   // The calendar opens on the month of the day already chosen, or today's.
@@ -37,11 +37,10 @@ async function pick(page: Page, daysAhead: number, hour: number) {
     await calendar.getByRole("button", { name: "Next month" }).click();
   }
   await cell.click();
-  await calendar.getByRole("button", { name: `Hour ${hour}` }).click();
-  await calendar.getByRole("button", { name: "Minute 00" }).click();
-  await page.keyboard.press("Escape");
   await expect(calendar).toBeHidden();
+  await starts(page).fill(`${hour}:00`);
 }
+const starts = (page: Page) => page.getByLabel("Starts", { exact: true });
 
 /** An entry of the open meeting's own menu. */
 async function menu(page: Page, entry: string) {
@@ -108,7 +107,7 @@ test("a moved and then cancelled meeting tells its guest once each time", async 
   const question = page.getByRole("dialog", { name: "Cancel this meeting?" });
   await expect(question).toContainText(/guest is told once/iu);
   await question.getByRole("button", { name: "Cancel meeting" }).click();
-  await expect(page.getByText("Meeting cancelled.")).toBeVisible();
+  await expect(page.getByText("Meeting cancelled")).toBeVisible();
   // The panel is gone, not left open on a meeting that is off.
   await expect(page.getByRole("button", { name: "Close panel" })).toHaveCount(
     0,
@@ -203,7 +202,7 @@ test("Cancel asks before changes to a meeting are lost, and a save locks the for
   await name.fill("Saved name");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(name).toBeDisabled();
-  await expect(page.getByRole("button", { name: /^Starts:/u })).toBeDisabled();
+  await expect(starts(page)).toBeDisabled();
   await expect(page.getByRole("button", { name: /^Length/u })).toBeDisabled();
   letGo();
   await expect(changeWindow(page)).toBeHidden();
@@ -218,9 +217,8 @@ test("a meeting that starts while its form is open has no time to change", async
 }) => {
   await academy.signInAsAdmin();
   await openChangeForm(page, "Starts soon", new Date(Date.now() + 25_000));
-  const starts = page.getByRole("button", { name: /^Starts:/u });
-  await expect(starts).toBeVisible();
-  await expect(starts).toBeHidden({ timeout: 45_000 });
+  await expect(starts(page)).toBeVisible();
+  await expect(starts(page)).toBeHidden({ timeout: 45_000 });
   await expect(
     page.getByRole("textbox", { name: "Name", exact: true }),
   ).toBeVisible();
@@ -245,7 +243,7 @@ test("leaving asks while a new length is still being saved, though the meeting s
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByRole("button", { name: "Saving…" })).toBeVisible();
 
-  await expect(page.getByRole("button", { name: /^Starts:/u })).toBeHidden({
+  await expect(starts(page)).toBeHidden({
     timeout: 60_000,
   });
   await page.getByRole("button", { name: "Close panel" }).click();
@@ -262,7 +260,7 @@ test("a new length that was not saved before the meeting started says so", async
   await academy.signInAsAdmin();
   await openChangeForm(page, "Starts unsaved", new Date(Date.now() + 40_000));
   await pickLength(page, "2 hours");
-  await expect(page.getByRole("button", { name: /^Starts:/u })).toBeHidden({
+  await expect(starts(page)).toBeHidden({
     timeout: 60_000,
   });
   await expect(

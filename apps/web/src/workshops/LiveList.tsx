@@ -291,6 +291,7 @@ export function LiveList({
   label,
   items,
   total,
+  hasMore,
   loadingMore,
   moreFailed,
   onMore,
@@ -299,6 +300,7 @@ export function LiveList({
   label: string;
   items: WorkshopTimelineItem[];
   total: number;
+  hasMore: boolean;
   loadingMore: boolean;
   moreFailed: boolean;
   onMore: () => void;
@@ -310,7 +312,7 @@ export function LiveList({
           <LiveRow key={item.id} item={item} {...rows} />
         ))}
       </ul>
-      {items.length < total ? (
+      {hasMore ? (
         <ShowMore
           left={total - items.length}
           loading={loadingMore}

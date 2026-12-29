@@ -83,6 +83,14 @@ export function dayName(iso: string, now: number): string {
     .replace(",", "");
 }
 
+/** "today", or "on Sat 2 Jan", inside a sentence. */
+export function onDay(iso: string, now: number): string {
+  const name = dayName(iso, now);
+  return /^(?:Yesterday|Today|Tomorrow)$/u.test(name)
+    ? name.toLowerCase()
+    : `on ${name}`;
+}
+
 /** "7:00 to 8:30 pm"; "since 7:00 pm" for a meeting without a planned end. */
 export function clockSpan(startsAt: string, endsAt: string): string {
   const from = clock(startsAt);

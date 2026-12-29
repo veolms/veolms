@@ -34,27 +34,29 @@ import {
 import { getApiError } from "../lib/api-error";
 import {
   useAddWorkshopRegistrant,
+  useImportWorkshopRegistrants,
   useRemoveWorkshopRegistrant,
   useWorkshopRegistrants,
 } from "../services/workshops";
-import { StudentAvatar } from "../students/StudentAvatar";
 import { SmallWindow } from "../tasks/SmallWindow";
 import { taskFieldClasses } from "../tasks/taskStyles";
 import {
+  CountBadge,
+  FEW_PEOPLE,
   MenuAction,
+  MenuNote,
+  MORE_PEOPLE,
   noButton,
   panelCardClasses,
   panelLineClasses,
+  PersonRow,
   WindowButtons,
   type SayDone,
 } from "./LivePanelParts";
-import { dayName, type LiveState } from "./liveTimes";
+import { onDay, type LiveState } from "./liveTimes";
 import { PeoplePicker, type Person } from "./PeoplePicker";
 import { WorkshopImport } from "./WorkshopCsvImport";
 import { workshopRegistrantsCsvUrl } from "./workshopHelpers";
-
-/** People shown before "Show more"; more are fetched as they are asked for. */
-const FEW = 20;
 
 const WAYS = [
   ["free", "Signed up", User],
@@ -123,12 +125,12 @@ export function WorkshopPeople({
   const loaded = (people.data?.pages ?? []).flatMap((page) => page.items);
   // Another search or choice starts at its beginning again.
   const view = `${search}|${address.way}|${address.xw}`;
-  const [asked, setAsked] = useState({ view, rows: FEW });
-  const shown = asked.view === view ? asked.rows : FEW;
+  const [asked, setAsked] = useState({ view, rows: FEW_PEOPLE });
+  const shown = asked.view === view ? asked.rows : FEW_PEOPLE;
   const rows = loaded.slice(0, shown);
   const left = total - rows.length;
   const showMore = () => {
-    const next = shown + FEW;
+    const next = shown + MORE_PEOPLE;
     setAsked({ view, rows: next });
     if (next > loaded.length && people.hasNextPage) void people.fetchNextPage();
   };
@@ -137,6 +139,7 @@ export function WorkshopPeople({
   const canAdd = canManage && workshop.status !== "cancelled";
   const add = useAddWorkshopRegistrant();
   const remove = useRemoveWorkshopRegistrant();
+  const importRows = useImportWorkshopRegistrants();
   const [window, setWindow] = useState<"add" | "import" | null>(null);
   const [adding, setAdding] = useState(false);
   const [addError, setAddError] = useState<string | null>(null);
@@ -202,11 +205,10 @@ export function WorkshopPeople({
                   .join(", ")}`
           }
           buttonLeading={
-            <Funnel
-              size={18}
-              weight={ways.selected.length > 0 ? "fill" : "regular"}
-              aria-hidden="true"
-            />
+            <>
+              <Funnel size={18} aria-hidden="true" />
+              <CountBadge count={ways.selected.length} />
+            </>
           }
           noun=""
           groups={[
@@ -234,17 +236,17 @@ export function WorkshopPeople({
           // Narrow enough to stay inside the panel.
           contentClassName="w-68"
           // Only its icon: the row is as wide as the panel.
-          triggerClassName={`${squareClasses} w-11! min-w-0! justify-center! gap-0! [&>span]:hidden [&>svg:not(:first-child)]:hidden ${ways.selected.length > 0 ? "ring-2 ring-(--accent) ring-inset" : ""}`}
+          triggerClassName={`${squareClasses} relative w-11! min-w-0! justify-center! gap-0! [&>span]:hidden [&>svg:not(:first-child)]:hidden`}
         />
         {canAdd ? (
           <SmallWindow
             anchor={barRef}
             open={window === "add"}
             onOpenChange={(next) => {
-              if (adding) return;
               setAddError(null);
               setWindow(next ? "add" : null);
             }}
+            busy={adding}
             icon={UserPlus}
             title="Add people"
             line="They get the same confirmation as somebody who signs up."
@@ -283,7 +285,7 @@ export function WorkshopPeople({
             {canAdd ? (
               <MenuAction
                 icon={UploadSimple}
-                label="Import a list (CSV)"
+                label="Add from a file"
                 onPick={() => setWindow("import")}
               />
             ) : null}
@@ -295,7 +297,7 @@ export function WorkshopPeople({
               }
             >
               <DownloadSimple size={17} aria-hidden="true" />
-              Download everybody (CSV)
+              Download the list
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -318,31 +320,17 @@ export function WorkshopPeople({
         <div className={panelCardClasses}>
           <ul aria-label="People" className="m-0 list-none p-0">
             {rows.map((person) => (
-              <li
+              <PersonRow
                 key={person.registrationId}
-                className={`flex min-h-18 items-center gap-3 border-0 border-t px-3.5 first:border-t-0 ${panelLineClasses}`}
-              >
-                <StudentAvatar name={person.name} src={person.avatarUrl} />
-                <span className="grid min-w-0 flex-1">
-                  <span className="truncate text-[0.9375rem] font-semibold text-(--text)">
-                    {person.name}
-                  </span>
-                  <span className="truncate text-[0.84375rem] text-(--muted)">
-                    {person.email ??
-                      (person.username ? `@${person.username}` : "No email")}
-                  </span>
-                </span>
-                <span className="shrink-0 text-[0.8125rem] text-(--muted)">
-                  {wordOf(person, workshop, over)}
-                </span>
-                <DropdownMenu>
-                  <DropdownMenuTrigger
-                    aria-label={`${person.name}: more`}
-                    className="-mr-1.5 grid size-10 shrink-0 cursor-pointer place-items-center rounded-lg border-0 bg-transparent text-(--muted) hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent)"
-                  >
-                    <DotsThree size={20} weight="bold" aria-hidden="true" />
-                  </DropdownMenuTrigger>
-                  <DropdownMenuContent align="end" className="w-64">
+                person={person}
+                word={{
+                  line:
+                    person.email ??
+                    (person.username ? `@${person.username}` : "No email"),
+                  end: wordOf(person, workshop, over),
+                }}
+                menu={
+                  <>
                     {canManage ? (
                       <MenuAction
                         icon={Trash}
@@ -351,16 +339,15 @@ export function WorkshopPeople({
                         onPick={() => setRemoves(person)}
                       />
                     ) : null}
-                    <p className="m-0 px-2.5 py-2 text-[0.8125rem]/5 text-(--muted)">
-                      {wayOf(person.source)},{" "}
-                      {dayName(person.registeredAt, now)}.
+                    <MenuNote>
+                      {wayOf(person.source)} {onDay(person.registeredAt, now)}.
                       {person.source === "order"
                         ? " Removing does not refund, that is done in Orders."
                         : ""}
-                    </p>
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              </li>
+                    </MenuNote>
+                  </>
+                }
+              />
             ))}
           </ul>
           {rows.length === 0 ? (
@@ -383,7 +370,7 @@ export function WorkshopPeople({
                 ? "Loading…"
                 : people.isFetchNextPageError
                   ? "Couldn't load more. Try again"
-                  : `Show ${Math.min(left, FEW)} more`}
+                  : `Show ${Math.min(left, MORE_PEOPLE)} more`}
               <CaretDown size={14} aria-hidden="true" />
             </button>
           ) : null}
@@ -398,12 +385,19 @@ export function WorkshopPeople({
             setWindow(next ? "import" : null);
             if (!next) barMoreRef.current?.focus();
           }}
+          busy={importRows.isPending}
           icon={UploadSimple}
-          title="Import a list"
+          title="Add from a file"
           line="A CSV file with one person per row."
           trigger={noButton}
         >
-          {(shut) => <WorkshopImport workshopId={workshopId} onClose={shut} />}
+          {(shut) => (
+            <WorkshopImport
+              workshopId={workshopId}
+              importRows={importRows}
+              onClose={shut}
+            />
+          )}
         </SmallWindow>
       ) : null}
       <SmallWindow
@@ -412,6 +406,7 @@ export function WorkshopPeople({
         onOpenChange={(next) => {
           if (!next) setRemoves(null);
         }}
+        busy={remove.isPending}
         icon={Trash}
         danger
         title={`Remove ${removes?.name ?? "them"}?`}
@@ -427,7 +422,7 @@ export function WorkshopPeople({
             no="Keep"
             yes={remove.isPending ? "Removing…" : "Remove"}
             danger
-            disabled={remove.isPending}
+            busy={remove.isPending}
             onNo={shut}
             onYes={() =>
               remove.mutate(

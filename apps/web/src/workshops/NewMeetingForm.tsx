@@ -25,8 +25,8 @@ import { StudentAvatar } from "../students/StudentAvatar";
 import { SmallWindow } from "../tasks/SmallWindow";
 import { TaskMenu } from "../tasks/TaskMenu";
 import { taskFieldClasses } from "../tasks/taskStyles";
-import { ThemedDateTimePicker } from "../ThemedDateTimePicker";
 import type { CoverValue } from "./coverUpload";
+import { DayAndStart } from "./DayAndStart";
 import { useKeptForm } from "./keptForm";
 import { useStaysOpen } from "./useStaysOpen";
 import {
@@ -40,7 +40,6 @@ import {
 import { PeoplePicker, type Person } from "./PeoplePicker";
 import {
   browserTimeZone,
-  dateFieldColours,
   DURATION_OPTIONS,
   instantToWallValue,
   wallValueToInstant,
@@ -117,6 +116,7 @@ export function NewMeetingForm({
   const staysOpen = useStaysOpen();
   /** Chosen, or answered already: no question. */
   const leavesRef = useRef(false);
+  const formRef = useRef<HTMLFormElement>(null);
   const peopleRef = useRef<HTMLDivElement>(null);
   const hostName = user?.displayName || user?.username || "you";
   const change = (next: Partial<NewMeeting>) => {
@@ -124,13 +124,21 @@ export function NewMeetingForm({
     set(next);
   };
 
+  /** Says what is wrong, with the keyboard on its field. */
+  const wrong = (message: string, field: string) => {
+    setError(message);
+    formRef.current
+      ?.querySelector<HTMLElement>(`[data-field=${field}] input`)
+      ?.focus();
+  };
+
   const submit = async () => {
     let start: Date | null = null;
     if (values.when === "later") {
       start = wallValueToInstant(values.startsAt, zone);
-      if (!start) return setError("Pick a day and a time.");
+      if (!start) return wrong("Pick a day and time", "when");
       if (start.getTime() < Date.now())
-        return setError("That time is over. Pick a later one.");
+        return wrong("That time is over", "when");
     }
     const seatCap = Number(
       values.seats === "custom" ? values.customSeats : values.seats,
@@ -140,7 +148,7 @@ export function NewMeetingForm({
       seatCap < 2 ||
       seatCap > MEETING_MAX_SEATS
     )
-      return setError(`Pick between 2 and ${MEETING_MAX_SEATS} people.`);
+      return wrong(`Between 2 and ${MEETING_MAX_SEATS}`, "seats");
     if (values.people.length > MEETING_MAX_INVITEES)
       return setError(`Add up to ${MEETING_MAX_INVITEES} people.`);
     setCreating(true);
@@ -204,6 +212,7 @@ export function NewMeetingForm({
 
   return (
     <form
+      ref={formRef}
       noValidate
       autoComplete="off"
       className="flex min-h-0 flex-1 flex-col"
@@ -304,18 +313,10 @@ export function NewMeetingForm({
         </div>
         {values.when === "later" ? (
           <>
-            <div className="grid gap-1.5">
-              <label htmlFor="meeting-starts-at" className={fieldLabelClasses}>
-                Starts
-              </label>
-              <ThemedDateTimePicker
-                id="meeting-starts-at"
+            <div data-field="when">
+              <DayAndStart
                 value={values.startsAt}
                 onChange={(startsAt) => change({ startsAt })}
-                ariaLabel="Starts"
-                placeholder="Day and time"
-                className="w-full"
-                triggerClassName={`${dateFieldColours} h-11 rounded-xl! text-sm!`}
               />
             </div>
             <div className="grid gap-1.5">
@@ -430,7 +431,7 @@ export function NewMeetingForm({
           />
         </div>
         {values.seats === "custom" ? (
-          <label className="grid gap-1.5">
+          <label data-field="seats" className="grid gap-1.5">
             <span className={fieldLabelClasses}>
               How many people, up to {MEETING_MAX_SEATS}
             </span>

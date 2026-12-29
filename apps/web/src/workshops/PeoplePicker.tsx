@@ -185,7 +185,8 @@ export function PeoplePicker({
         yes={
           busy ? "Adding…" : picked.length ? `Add ${picked.length}` : noneLabel
         }
-        disabled={busy || (picked.length === 0 && initial.length === 0)}
+        busy={busy}
+        disabled={picked.length === 0 && initial.length === 0}
         onNo={onCancel}
         onYes={() => onDone(picked, notify)}
       />

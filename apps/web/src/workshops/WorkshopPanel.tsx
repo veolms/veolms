@@ -19,7 +19,11 @@ import { UsersIcon as Users } from "@phosphor-icons/react/Users";
 import { VideoCameraIcon as VideoCamera } from "@phosphor-icons/react/VideoCamera";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import type { Icon } from "@phosphor-icons/react";
-import { useQueryClient } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQueryClient,
+  type UseMutationResult,
+} from "@tanstack/react-query";
 import type { WorkshopAdmin } from "@veolms/contracts";
 import {
   useCallback,
@@ -39,10 +43,11 @@ import {
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu";
 import { DiscussionMarkdown } from "../learning/discussion-editor/DiscussionMarkdown";
-import { getApiError } from "../lib/api-error";
+import { getApiError, type ApiError } from "../lib/api-error";
 import { copyTextToClipboard } from "../lib/clipboard";
 import { liveClassPath, openLiveClass } from "../live/liveClassLink";
 import { backToCall, useOnCall } from "../live/onCallSignal";
+import { askFirst } from "../shell/askFirst";
 import {
   useCancelWorkshop,
   useDeleteWorkshop,
@@ -75,11 +80,12 @@ import {
   WindowButtons,
   type SayDone,
 } from "./LivePanelParts";
-import { LiveStatus } from "./LiveStatus";
+import { LiveStatus, liveStateWord } from "./LiveStatus";
 import {
   clockSpan,
   dayName,
   liveStateOf,
+  onDay,
   sessionAhead,
   type LiveState,
 } from "./liveTimes";
@@ -179,6 +185,8 @@ export function WorkshopPanel({
           />
           <UnsavedPanelGuard
             unsaved={uploads.length > 0}
+            // Deleted: there is nothing left to upload for.
+            allows={() => deletedRef.current}
             title="Stop the upload?"
             description="The recording is still uploading. If you leave, it stops and you have to start again."
           />
@@ -192,6 +200,7 @@ export function WorkshopPanel({
           hidden={edits}
           onTab={onTab}
           canManage={canManage}
+          uploading={uploads.length > 0}
           say={say}
           onDeleted={() => {
             deletedRef.current = true;
@@ -238,6 +247,7 @@ function WorkshopView({
   hidden,
   onTab,
   canManage,
+  uploading,
   say,
   onDeleted,
   onUploading,
@@ -247,6 +257,7 @@ function WorkshopView({
   hidden: boolean;
   onTab: (tab: WorkshopTab) => void;
   canManage: boolean;
+  uploading: boolean;
   say: SayDone;
   onDeleted: () => void;
   onUploading: (sessionId: string, uploading: boolean) => void;
@@ -286,6 +297,18 @@ function WorkshopView({
   const update = useUpdateWorkshop();
   const publish = usePublishWorkshop();
   const unpublish = useUnpublishWorkshop();
+  // Here and not in their windows: what follows must happen without those too.
+  const cancel = useCancelWorkshop();
+  const remove = useDeleteWorkshop();
+  const email = useMutation<{ queued: boolean }, ApiError, EmailAudience>({
+    mutationFn: (audience) =>
+      workshopsService.emailLearners(workshopId, audience),
+  });
+  const busy =
+    publish.isPending ||
+    cancel.isPending ||
+    remove.isPending ||
+    email.isPending;
   const [open, setOpen] = useState<Window | null>(null);
   const buttonsRef = useRef<HTMLDivElement>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
@@ -298,6 +321,8 @@ function WorkshopView({
   const windowOf = (name: Window) => ({
     anchor: buttonsRef,
     open: open === name,
+    busy,
+    staysOpen: true,
     onOpenChange: (next: boolean) => (next ? setOpen(name) : shut()),
     trigger: noButton,
   });
@@ -309,6 +334,14 @@ function WorkshopView({
     if (shown === "recordings") setFilmed(true);
   }, [shown]);
 
+  const takeBack = () =>
+    unpublish.mutate(workshopId, {
+      onSuccess: () =>
+        say("Now a draft. Learners do not see it.", () =>
+          publish.mutateAsync({ workshopId, announce: false }),
+        ),
+      onError: failed,
+    });
   const copy = async () =>
     say(
       (await copyTextToClipboard(absoluteClassUrl(page)))
@@ -431,16 +464,18 @@ function WorkshopView({
                       icon={EyeSlash}
                       label="Unpublish"
                       onPick={() =>
-                        unpublish.mutate(workshopId, {
-                          onSuccess: () =>
-                            say("Now a draft. Learners do not see it.", () =>
-                              publish.mutateAsync({
-                                workshopId,
-                                announce: false,
-                              }),
-                            ),
-                          onError: failed,
-                        })
+                        // A draft has no recordings: its upload would end.
+                        uploading
+                          ? askFirst(
+                              {
+                                title: "Stop the upload?",
+                                description:
+                                  "The recording is still uploading. If you unpublish, it stops and you have to start again.",
+                                confirmLabel: "Unpublish",
+                              },
+                              takeBack,
+                            )
+                          : takeBack()
                       }
                     />
                     <MenuAction
@@ -487,7 +522,13 @@ function WorkshopView({
                   }}
                 />
               ) : (
-                <PublishWindow workshop={workshop} say={say} onClose={shut} />
+                <PublishWindow
+                  workshop={workshop}
+                  publish={publish}
+                  unpublish={unpublish}
+                  say={say}
+                  onClose={shut}
+                />
               )
             }
           </SmallWindow>
@@ -498,14 +539,19 @@ function WorkshopView({
             title="Cancel this workshop?"
             line={`${
               over
-                ? "Everybody in it is told, with your reason. "
+                ? "Everybody in it is told, with your reason."
                 : workshop.invitedCount > 0
-                  ? `${peopleCount(workshop.invitedCount)} ${workshop.invitedCount === 1 ? "is" : "are"} told, with your reason. `
-                  : ""
-            }This can't be undone.`}
+                  ? `${peopleCount(workshop.invitedCount)} ${workshop.invitedCount === 1 ? "is" : "are"} told, with your reason.`
+                  : "Nobody is in it yet."
+            }`}
           >
             {() => (
-              <CancelWindow workshop={workshop} say={say} onClose={shut} />
+              <CancelWindow
+                workshop={workshop}
+                cancel={cancel}
+                say={say}
+                onClose={shut}
+              />
             )}
           </SmallWindow>
           <SmallWindow
@@ -518,6 +564,7 @@ function WorkshopView({
             {() => (
               <DeleteWindow
                 workshopId={workshopId}
+                remove={remove}
                 say={say}
                 onClose={shut}
                 onDeleted={onDeleted}
@@ -528,9 +575,16 @@ function WorkshopView({
             {...windowOf("email")}
             icon={EnvelopeSimple}
             title="Email the details"
-            line="With the calendar invitation. An email can't be taken back."
+            line="With the calendar invitation."
           >
-            {() => <EmailWindow workshop={workshop} say={say} onClose={shut} />}
+            {() => (
+              <EmailWindow
+                workshop={workshop}
+                email={email}
+                say={say}
+                onClose={shut}
+              />
+            )}
           </SmallWindow>
         </>
       ) : null}
@@ -659,14 +713,26 @@ function WorkshopDetails({
           <Globe key="all" size={18} aria-hidden="true" />,
           "Everyone signed up",
         ];
-  const box = (icon: ReactNode, text: string) => (
-    <p
-      className={`m-0 flex items-start gap-3 px-3.5 py-3 text-sm/5 [overflow-wrap:anywhere] text-(--text) ${panelCardClasses}`}
-    >
-      {icon}
-      {text}
-    </p>
+  const box = (icon: ReactNode, ...lines: string[]) => (
+    <div className={`grid gap-2.5 px-3.5 py-3 ${panelCardClasses}`}>
+      {lines.map((line) => (
+        <p
+          key={line}
+          className="m-0 flex items-start gap-3 text-sm/5 [overflow-wrap:anywhere] text-(--text)"
+        >
+          {icon}
+          {line}
+        </p>
+      ))}
+    </div>
   );
+  // The line under the name cuts a long summary off.
+  const about = [
+    (workshop.summary?.length ?? 0) > 90 ? workshop.summary : null,
+    workshop.description,
+  ]
+    .filter(Boolean)
+    .join("\n\n");
   return (
     <>
       {issues
@@ -678,7 +744,7 @@ function WorkshopDetails({
                 aria-hidden="true"
                 className="mt-px shrink-0 text-[#d99a16] dark:text-[#fbbf24]"
               />,
-              issues.join(" "),
+              ...issues,
             )
           : box(
               <CheckCircle
@@ -695,9 +761,7 @@ function WorkshopDetails({
             <LiveStatus state="cancelled" iconOnly />,
             [
               workshop.cancelledAt
-                ? `Cancelled on ${dayName(workshop.cancelledAt, now)}.`
-                    .replace("on Today", "today")
-                    .replace("on Yesterday", "yesterday")
+                ? `Cancelled ${onDay(workshop.cancelledAt, now)}.`
                 : "Cancelled.",
               workshop.cancelReason,
             ]
@@ -782,8 +846,13 @@ function WorkshopDetails({
                 </span>
               </span>
               {workshop.status === "published" && dayState !== "upcoming" ? (
-                <span className="flex shrink-0 items-center gap-1.5 text-[0.8125rem] text-(--muted)">
-                  <LiveStatus state={dayState} />
+                <span
+                  role="img"
+                  aria-label={liveStateWord(dayState)}
+                  title={liveStateWord(dayState)}
+                  className="flex shrink-0"
+                >
+                  <LiveStatus state={dayState} size={20} iconOnly />
                 </span>
               ) : null}
             </li>
@@ -794,7 +863,7 @@ function WorkshopDetails({
         ) : null}
       </ul>
 
-      {workshop.description ? (
+      {about ? (
         <>
           <Heading icon={Article}>About it</Heading>
           <DiscussionMarkdown
@@ -802,8 +871,8 @@ function WorkshopDetails({
             className="text-sm"
             content={{
               format: "markdown",
-              markdown: workshop.description,
-              plainText: workshop.description,
+              markdown: about,
+              plainText: about,
             }}
           />
         </>
@@ -839,12 +908,20 @@ interface WindowProps {
   onClose: () => void;
 }
 
-function PublishWindow({ workshop, say, onClose }: WindowProps) {
+function PublishWindow({
+  workshop,
+  publish,
+  unpublish,
+  say,
+  onClose,
+}: WindowProps & {
+  publish: ReturnType<typeof usePublishWorkshop>;
+  unpublish: ReturnType<typeof useUnpublishWorkshop>;
+}) {
   // Only a course's own learners are emailed unless it is switched off;
   // emailing everybody is always a choice. Told once, on the first time.
   const [emails, setEmails] = useState(Boolean(workshop.courseId));
   const canEmail = !workshop.publishedAt;
-  const publish = usePublishWorkshop();
   return (
     <>
       {canEmail ? (
@@ -856,8 +933,8 @@ function PublishWindow({ workshop, say, onClose }: WindowProps) {
           }
           line={
             workshop.priceMinor && !workshop.courseId
-              ? "To announce the seats. An email can't be taken back."
-              : "With the details and a calendar invitation. An email can't be taken back."
+              ? "To announce the seats. An email cannot be taken back."
+              : "With the details and a calendar invitation. An email cannot be taken back."
           }
           checked={emails}
           onChange={setEmails}
@@ -866,7 +943,7 @@ function PublishWindow({ workshop, say, onClose }: WindowProps) {
       <WindowButtons
         no="Not now"
         yes={publish.isPending ? "Publishing…" : "Publish"}
-        disabled={publish.isPending}
+        busy={publish.isPending}
         onNo={onClose}
         onYes={() =>
           publish.mutate(
@@ -874,11 +951,12 @@ function PublishWindow({ workshop, say, onClose }: WindowProps) {
             {
               onSuccess: () => {
                 onClose();
-                say(
-                  canEmail && emails
-                    ? "Published. The emails are on their way"
-                    : "Published. Learners can see it now.",
-                );
+                if (canEmail && emails)
+                  say("Published. The emails are on their way");
+                else
+                  say("Published. Learners can see it now.", () =>
+                    unpublish.mutateAsync(workshop.id),
+                  );
               },
               onError: (error) => {
                 onClose();
@@ -892,11 +970,15 @@ function PublishWindow({ workshop, say, onClose }: WindowProps) {
   );
 }
 
-function CancelWindow({ workshop, say, onClose }: WindowProps) {
+function CancelWindow({
+  workshop,
+  cancel,
+  say,
+  onClose,
+}: WindowProps & { cancel: ReturnType<typeof useCancelWorkshop> }) {
   const paid = Boolean(workshop.priceMinor);
   const [reason, setReason] = useState("");
   const [refunds, setRefunds] = useState(true);
-  const cancel = useCancelWorkshop();
   return (
     <>
       <label className="grid gap-1.5">
@@ -922,7 +1004,8 @@ function CancelWindow({ workshop, say, onClose }: WindowProps) {
         no="Keep it"
         yes={cancel.isPending ? "Cancelling…" : "Cancel workshop"}
         danger
-        disabled={cancel.isPending || reason.trim().length < 3}
+        busy={cancel.isPending}
+        disabled={reason.trim().length < 3}
         onNo={onClose}
         onYes={() =>
           cancel.mutate(
@@ -935,8 +1018,8 @@ function CancelWindow({ workshop, say, onClose }: WindowProps) {
                 onClose();
                 say(
                   paid && refunds
-                    ? "Workshop cancelled. Refunds are on their way."
-                    : "Workshop cancelled.",
+                    ? "Workshop cancelled. Refunds are on their way"
+                    : "Workshop cancelled",
                 );
               },
               onError: (error) =>
@@ -951,20 +1034,21 @@ function CancelWindow({ workshop, say, onClose }: WindowProps) {
 
 function DeleteWindow({
   workshopId,
+  remove,
   say,
   onClose,
   onDeleted,
 }: Omit<WindowProps, "workshop"> & {
   workshopId: string;
+  remove: ReturnType<typeof useDeleteWorkshop>;
   onDeleted: () => void;
 }) {
-  const remove = useDeleteWorkshop();
   return (
     <WindowButtons
       no="Keep it"
       yes={remove.isPending ? "Deleting…" : "Delete workshop"}
       danger
-      disabled={remove.isPending}
+      busy={remove.isPending}
       onNo={onClose}
       onYes={() =>
         remove.mutate(workshopId, {
@@ -980,29 +1064,17 @@ function DeleteWindow({
   );
 }
 
-function EmailWindow({ workshop, say, onClose }: WindowProps) {
-  const [audience, setAudience] = useState<"registered" | "all">("registered");
-  const [sending, setSending] = useState(false);
-  const send = async () => {
-    setSending(true);
-    try {
-      const { queued } = await workshopsService.emailLearners(
-        workshop.id,
-        audience,
-      );
-      onClose();
-      say(
-        queued
-          ? "The details are being emailed."
-          : "That email went out in the last 10 minutes. Try again later.",
-      );
-    } catch (error) {
-      onClose();
-      say(getApiError(error).message || "Couldn't send it.");
-    } finally {
-      setSending(false);
-    }
-  };
+type EmailAudience = "registered" | "all";
+
+function EmailWindow({
+  workshop,
+  email,
+  say,
+  onClose,
+}: WindowProps & {
+  email: UseMutationResult<{ queued: boolean }, ApiError, EmailAudience>;
+}) {
+  const [audience, setAudience] = useState<EmailAudience>("registered");
   return (
     <>
       <fieldset className="m-0 -mx-1.5 grid border-0 p-0">
@@ -1011,7 +1083,9 @@ function EmailWindow({ workshop, say, onClose }: WindowProps) {
           [
             [
               "registered",
-              workshop.courseId ? "The course's learners" : "Everybody in it",
+              workshop.courseId
+                ? "The course's learners"
+                : `The ${peopleCount(workshop.registrationCount)} in it`,
             ],
             ["all", "Every learner"],
           ] as const
@@ -1033,10 +1107,25 @@ function EmailWindow({ workshop, say, onClose }: WindowProps) {
       </fieldset>
       <WindowButtons
         no="Not now"
-        yes={sending ? "Sending…" : "Send email"}
-        disabled={sending}
+        yes={email.isPending ? "Sending…" : "Send email"}
+        busy={email.isPending}
         onNo={onClose}
-        onYes={() => void send()}
+        onYes={() =>
+          email.mutate(audience, {
+            onSuccess: ({ queued }) => {
+              onClose();
+              say(
+                queued
+                  ? "The details are being emailed."
+                  : "That email went out in the last 10 minutes. Try again later.",
+              );
+            },
+            onError: (error) => {
+              onClose();
+              say(getApiError(error).message || "Couldn't send it.");
+            },
+          })
+        }
       />
     </>
   );

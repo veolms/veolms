@@ -98,13 +98,14 @@ export function parseAttendeeCsv(
  */
 export function WorkshopImport({
   workshopId,
+  importRows,
   onClose,
 }: {
   workshopId: string;
+  importRows: ReturnType<typeof useImportWorkshopRegistrants>;
   onClose: () => void;
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
-  const importRows = useImportWorkshopRegistrants();
   const [problem, setProblem] = useState<string | null>(null);
   const [result, setResult] =
     useState<ImportWorkshopRegistrantsResponse | null>(null);
@@ -200,7 +201,7 @@ export function WorkshopImport({
               ? "Pick another file"
               : "Pick a file"
         }
-        disabled={importRows.isPending}
+        busy={importRows.isPending}
         onNo={onClose}
         onYes={() => inputRef.current?.click()}
       />

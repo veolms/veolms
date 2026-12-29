@@ -30,6 +30,8 @@ export function SmallWindow({
   title,
   line,
   danger = false,
+  busy = false,
+  staysOpen = false,
   anchor,
   children,
 }: {
@@ -41,6 +43,10 @@ export function SmallWindow({
   title: string;
   line: string;
   danger?: boolean;
+  /** Something is being sent, which closing would not stop: it stays open. */
+  busy?: boolean;
+  /** Only its own buttons or Escape put it away, not a press beside it. */
+  staysOpen?: boolean;
   anchor?: RefObject<HTMLElement | null>;
   children: (close: () => void) => ReactNode;
 }) {
@@ -92,7 +98,13 @@ export function SmallWindow({
         >
           {trigger}
         </span>
-        <Drawer open={open} onOpenChange={setOpen} showSwipeHandle>
+        <Drawer
+          open={open}
+          onOpenChange={(next, details) =>
+            !next && busy ? details.cancel() : setOpen(next)
+          }
+          showSwipeHandle
+        >
           <DrawerContent
             aria-label={title}
             className="bg-(--surface) data-[swipe-axis=y]:[--drawer-content-max-height:calc(100dvh-2.5rem)]"
@@ -109,7 +121,15 @@ export function SmallWindow({
   return (
     <Popover
       open={open}
-      onOpenChange={(next, { event }) => {
+      onOpenChange={(next, details) => {
+        if (!next && busy) return details.cancel();
+        const { event, reason } = details;
+        if (
+          !next &&
+          staysOpen &&
+          (reason === "outside-press" || reason === "focus-out")
+        )
+          return details.cancel();
         // Pressed in a window that opened over this one (a date's calendar).
         const at =
           event instanceof FocusEvent ? event.relatedTarget : event.target;

@@ -133,7 +133,7 @@ function sessionInputs(
   for (const session of sessions) {
     const field = `day-${session.key}` as const;
     const instants = sessionDraftInstants(session);
-    if (!instants) return { field, message: "Pick a day and a time" };
+    if (!instants) return { field, message: "Pick a day and time" };
     const joinUrl = session.joinUrl.trim();
     const own = session.delivery === "live";
     if (!own && joinUrl && !/^https?:\/\//i.test(joinUrl))
@@ -161,31 +161,27 @@ export function workshopRequest(
   values: WorkshopValues,
 ): CreateWorkshopRequest | WorkshopProblem {
   const title = values.title.trim();
-  if (!title) return { field: "title", message: "Write a title first" };
   if (title.length < 3)
-    return { field: "title", message: "At least 3 letters" };
+    return { field: "title", message: "Write a title first" };
   const sessions = sessionInputs(values.sessions);
   if (!Array.isArray(sessions)) return sessions;
   // A course's own learners do not pay again, and seats are only sold.
   const sold = values.isPaid && !values.courseId;
   const rupees = Number(values.priceRupees);
   if (sold && !(Number.isFinite(rupees) && rupees > 0))
-    return { field: "price", message: "Enter the price" };
+    return { field: "price", message: "Add a price" };
   const limited = sold && values.capacity.trim() !== "";
   const seats = Number(values.capacity);
   if (limited && !(Number.isInteger(seats) && seats > 0))
     return { field: "seats", message: "A whole number" };
   const resources = values.resources
     .map(({ title: name, url }) => ({ title: name.trim(), url: url.trim() }))
-    .filter((resource) => resource.title || resource.url);
-  if (
-    resources.some(
-      (resource) => !resource.title || !/^https?:\/\//i.test(resource.url),
-    )
-  )
+    // One with an empty box is left out.
+    .filter((resource) => resource.title && resource.url);
+  if (resources.some(({ url }) => !/^https?:\/\//i.test(url)))
     return {
       field: "links",
-      message: "Every link needs a name and an address with https://",
+      message: "The address of a link must start with https://",
     };
   return {
     title,

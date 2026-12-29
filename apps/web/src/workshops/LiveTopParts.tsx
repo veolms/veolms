@@ -18,6 +18,7 @@ import {
   SEARCH_SHORTCUT_ARIA_KEYSHORTCUTS,
   SearchShortcutHint,
 } from "../searchShortcut";
+import { CountBadge } from "./LivePanelParts";
 import { LIVE_SEARCH_INPUT_ID, type LiveKind } from "./LivePageParts";
 import { LiveStatus, liveStateWord } from "./LiveStatus";
 import type { LiveState } from "./liveTimes";
@@ -113,14 +114,7 @@ export function LiveStatusFilter({
             aria-hidden="true"
             className="shrink-0 text-(--muted)"
           />
-          {compact && selected.length > 0 ? (
-            <b
-              aria-hidden="true"
-              className="absolute -top-1.25 -right-1.25 grid h-4.5 min-w-4.5 place-items-center rounded-full bg-(--accent) px-1 text-[0.6875rem] font-bold text-(--on-accent)"
-            >
-              {selected.length}
-            </b>
-          ) : null}
+          {compact ? <CountBadge count={selected.length} /> : null}
         </>
       }
       noun="statuses"

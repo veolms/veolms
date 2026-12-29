@@ -5,14 +5,14 @@ import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
 import { VideoCameraIcon as VideoCamera } from "@phosphor-icons/react/VideoCamera";
 import type { LiveStreamMode } from "@veolms/contracts";
-import { useId, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 import { Button } from "../components/Button";
 import { askFirst } from "../shell/askFirst";
 import { TaskMenu } from "../tasks/TaskMenu";
 import { taskFieldClasses } from "../tasks/taskStyles";
-import { ThemedDateTimePicker } from "../ThemedDateTimePicker";
 import { ThemedSelect } from "../ThemedSelect";
+import { DayAndStart } from "./DayAndStart";
 import {
   FieldError,
   fieldLabelClasses,
@@ -22,7 +22,6 @@ import {
 } from "./LivePanelParts";
 import type { WorkshopProblem } from "./workshopFormValues";
 import {
-  dateFieldColours,
   DURATION_OPTIONS,
   formatDuration,
   selectTriggerClass,
@@ -150,7 +149,6 @@ function DayBox({
   const outside = session.delivery === "external";
   // What is wrong may stand under "More".
   const more = opened || (outside && error !== null);
-  const id = useId();
   const minutes = String(session.durationMinutes);
   const lengths = DURATION_OPTIONS.some(([value]) => value === minutes)
     ? DURATION_OPTIONS
@@ -196,21 +194,12 @@ function DayBox({
         </div>
       )}
       <div className="grid gap-1.5">
-        <div className="flex items-baseline justify-between gap-3">
-          <label htmlFor={`${id}-start`} className={fieldLabelClasses}>
-            Starts
-          </label>
-          <FieldError>{error}</FieldError>
-        </div>
-        <ThemedDateTimePicker
-          id={`${id}-start`}
+        <DayAndStart
           value={session.startsWall}
           onChange={(startsWall) => onChange({ startsWall })}
-          ariaLabel={`Start${name}`}
-          placeholder="Day and time"
-          className="w-full"
-          triggerClassName={`${dateFieldColours} h-11 rounded-xl! text-sm!`}
+          of={name}
         />
+        <FieldError>{error}</FieldError>
         {stillSeen ? (
           <p className="m-0 text-[0.8125rem] text-(--muted)">
             Learners still see {stillSeen}

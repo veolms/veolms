@@ -190,6 +190,13 @@ export function WorkshopsAdminPage({
   useEffect(() => {
     if (justOver > 0) void refetch();
   }, [justOver, refetch]);
+  const total = timeline.data?.pages.at(-1)?.total;
+  // One that moved up meanwhile was passed over: read all parts again.
+  const gap =
+    total !== undefined && !timeline.hasNextPage && items.length < total;
+  useEffect(() => {
+    if (gap) void refetch();
+  }, [gap, refetch]);
   // Each kind has its own status: the other's waits here while this one shows.
   const statuses = useRef({ meetings: NO_STATUS, workshops: NO_STATUS });
   useEffect(() => {
@@ -272,6 +279,7 @@ export function WorkshopsAdminPage({
       : showWorkshop(item.id, tab);
 
   const { say, notice } = useLiveNotice();
+  const newMeetingRef = useRef<HTMLButtonElement>(null);
   // A sheet or slide-over shuts the page off, to a screen reader too: the
   // message, and its Undo, then go inside it.
   const covered = useSidePanelVariant() !== "desktop" && openId !== null;
@@ -305,7 +313,6 @@ export function WorkshopsAdminPage({
   const showsMeeting = meeting !== null && (canManage || meeting !== "new");
 
   const head = timeline.data?.pages[0];
-  const total = timeline.data?.pages.at(-1)?.total;
   const clear = () => {
     searchBox.type("");
     setAddress({ q: "", ...NO_STATUS });
@@ -334,6 +341,7 @@ export function WorkshopsAdminPage({
         return (
           <Button
             key={of}
+            ref={of === "meetings" ? newMeetingRef : undefined}
             motion="static"
             elevation="flat"
             variant={kind === of ? "primary" : "quiet"}
@@ -357,6 +365,7 @@ export function WorkshopsAdminPage({
     >
       <LiveBar
         compact={compact}
+        onClosed={() => newMeetingRef.current?.focus()}
         onOpen={(card) =>
           card.kind === "meeting" ? showMeeting(card.id) : showWorkshop(card.id)
         }
@@ -424,10 +433,16 @@ export function WorkshopsAdminPage({
             viewerId={user?.id}
             compact={compact}
             openId={openId}
-            onOpen={(item) => openItem(item)}
+            onOpen={(item) =>
+              // Pressed again it closes; its form goes back to the workshop.
+              item.id === openId && address.tab !== "edit"
+                ? close()
+                : openItem(item)
+            }
             onReveal={revealInList}
             items={items}
             total={total}
+            hasMore={timeline.hasNextPage}
             loadingMore={timeline.isFetchingNextPage}
             moreFailed={timeline.isFetchNextPageError}
             onMore={() => void timeline.fetchNextPage()}
@@ -491,7 +506,7 @@ export function WorkshopsAdminPage({
             say={say}
             onCreated={(id) => beneathBackEntry(() => showMeeting(id))}
             onCancelled={() => {
-              say("Meeting cancelled.");
+              say("Meeting cancelled");
               beneathBackEntry(close);
             }}
           />

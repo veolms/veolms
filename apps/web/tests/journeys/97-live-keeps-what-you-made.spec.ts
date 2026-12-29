@@ -14,6 +14,7 @@ import type {
 import { API } from "./support/chatFiles";
 import { CONTROL_URL, PORTS } from "./support/ports";
 import { expect, test } from "./support/test";
+import { stubVideoUpload, VIDEO_FILE } from "./support/videoUploadStub";
 
 const HOUR = 60 * 60_000;
 const at = (hours: number) => new Date(Date.now() + hours * HOUR).toISOString();
@@ -348,7 +349,7 @@ test("a cancelled meeting does not ask about a name that was typed and not saved
     .getByRole("dialog", { name: /^Cancel/u })
     .getByRole("button", { name: /^Cancel (the )?meeting|^Cancel and tell/u })
     .click();
-  await expect(page.getByText("Meeting cancelled.")).toBeVisible();
+  await expect(page.getByText("Meeting cancelled")).toBeVisible();
   await expect(button(page, "Close panel")).toHaveCount(0);
 });
 
@@ -596,3 +597,436 @@ for (const [what, address, label, make, post] of [
       page.getByRole("heading", { name: "Students", level: 1 }),
     ).toBeVisible({ timeout: 60_000 });
   });
+
+const more = (page: Page) => button(page, "More for this workshop");
+const publish = (page: Page, id: string) =>
+  create(page, `/workshops/admin/${id}/publish`, { announce: false });
+const openWorkshop = async (page: Page, id: string) => {
+  await page.goto(`/workshops/${id}/edit?kind=workshops`);
+  await expect(more(page)).toBeVisible({ timeout: 60_000 });
+};
+/** Holds the requests of a kind until `letGo` is called. */
+async function hold(page: Page, method: string, path: RegExp) {
+  let letGo = () => {};
+  const held = new Promise<void>((resolve) => (letGo = resolve));
+  await page.route(path, async (route) => {
+    if (route.request().method() === method) await held;
+    await route.fallback();
+  });
+  return letGo;
+}
+/** "No" rests, and neither Escape nor a press outside puts the window away. */
+async function staysWhileSent(page: Page, title: string, no: string) {
+  const asked = page.getByRole("dialog", { name: title });
+  await expect(asked.getByRole("button", { name: no })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await page.getByRole("heading", { name: "Live", level: 1 }).click();
+  // It would close within this time.
+  await page.waitForTimeout(500);
+  await expect(asked).toBeVisible();
+  await expect(button(page, "Close panel")).toBeVisible();
+}
+
+for (const [what, title, no, yes, method, path, done] of [
+  [
+    "Publishing",
+    "Publish this workshop?",
+    "Not now",
+    "Publish",
+    "POST",
+    /\/publish$/u,
+    "Published. Learners can see it now.",
+  ],
+  [
+    "Cancelling",
+    "Cancel this workshop?",
+    "Keep it",
+    "Cancel workshop",
+    "POST",
+    /\/cancel$/u,
+    "Workshop cancelled",
+  ],
+  [
+    "Emailing",
+    "Email the details",
+    "Not now",
+    "Send email",
+    "POST",
+    /\/email-learners$/u,
+    "The details are being emailed.",
+  ],
+  [
+    "Deleting",
+    "Delete this workshop?",
+    "Keep it",
+    "Delete workshop",
+    "DELETE",
+    /\/workshops\/admin\/[^/]+$/u,
+    "Workshop deleted.",
+  ],
+] as const)
+  test(`${what} a workshop cannot be waved away while it is being done`, async ({
+    page,
+  }) => {
+    const { id } = await draft(
+      page,
+      `${what} ${Date.now().toString(36)}`,
+      [48],
+    );
+    const opens = { Cancelling: yes, Emailing: "Email learners the details" };
+    if (what in opens) await publish(page, id);
+    await openWorkshop(page, id);
+    if (what === "Publishing") await button(page, "Publish").click();
+    else {
+      await more(page).click();
+      await page
+        .getByRole("menuitem", {
+          name: what === "Emailing" ? opens.Emailing : yes,
+        })
+        .click();
+    }
+    const asked = page.getByRole("dialog", { name: title });
+    if (what === "Cancelling")
+      await asked.getByRole("textbox").fill("The host is unwell");
+    const letGo = await hold(page, method, path);
+    await asked.getByRole("button", { name: yes, exact: true }).click();
+    await staysWhileSent(page, title, no);
+    letGo();
+    await expect(page.getByText(done)).toBeVisible();
+    await expect(asked).toBeHidden();
+    // Only a deleted workshop takes its panel along.
+    await expect(button(page, "Close panel")).toHaveCount(
+      what === "Deleting" ? 0 : 1,
+    );
+  });
+
+test("taking a guest out of a meeting, and saving its new name, cannot be waved away meanwhile", async ({
+  page,
+  academy,
+}) => {
+  const guest = await academy.createLearner("waved");
+  const { workshop } = await meet(page, `wave${Date.now().toString(36)}`, {
+    startsAt: at(48),
+    inviteeUserIds: [guest.userId],
+  });
+  await page.goto(`/workshops?meeting=${workshop.id}&tab=people`);
+  const letGo = await hold(page, "PATCH", /\/v1\/meetings\/[^/]+$/u);
+  await button(page, `${guest.displayName}: more`).click({ timeout: 60_000 });
+  await page.getByRole("menuitem", { name: "Remove from the meeting" }).click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Remove" })
+    .click();
+  await staysWhileSent(page, `Remove ${guest.displayName}?`, "Keep");
+  letGo();
+  await expect(page.getByText(`${guest.displayName} removed.`)).toBeVisible();
+
+  await button(page, "More for this meeting").click();
+  await page.getByRole("menuitem", { name: "Change name or time" }).click();
+  await page
+    .getByRole("textbox", { name: "Name", exact: true })
+    .fill("Its new name");
+  const saves = await hold(page, "PATCH", /\/v1\/meetings\/[^/]+$/u);
+  await button(page, "Save").click();
+  await staysWhileSent(page, "Change meeting", "Cancel");
+  saves();
+  await expect(
+    page.getByRole("heading", { name: "Its new name", level: 2 }),
+  ).toBeVisible();
+});
+
+test("a list of people that is being imported cannot be waved away", async ({
+  page,
+}) => {
+  const { id } = await draft(page, `list${Date.now().toString(36)}`, [48]);
+  await publish(page, id);
+  await page.goto(`/workshops/${id}/edit?kind=workshops&tab=people`);
+  await button(page, "More for this list").click({ timeout: 60_000 });
+  await page.getByRole("menuitem", { name: /^Import/u }).click();
+  const letGo = await hold(page, "POST", /\/registrants\/import$/u);
+  await page
+    .getByRole("dialog", { name: "Add from a file" })
+    .locator("input[type=file]")
+    .setInputFiles({
+      name: "people.csv",
+      mimeType: "text/csv",
+      buffer: Buffer.from("email\nimported.one@flow.test\n"),
+    });
+  await staysWhileSent(page, "Add from a file", "Cancel");
+  letGo();
+  await expect(page.getByText(/^1 added/u)).toBeVisible();
+});
+
+test("unpublishing asks before it stops a recording's upload, and a deleted workshop does not", async ({
+  page,
+  context,
+}) => {
+  const label = `film${Date.now().toString(36)}`;
+  const { id } = await draft(page, label, [48]);
+  await publish(page, id);
+  await stubVideoUpload(context, crypto.randomUUID(), { held: true });
+  await page.goto(`/workshops/${id}/edit?kind=workshops&tab=recordings`);
+  await page
+    .getByLabel(`Video of ${label}`)
+    .setInputFiles(VIDEO_FILE, { timeout: 60_000 });
+  const uploading = page.getByText(/^Uploading, /u);
+  await expect(uploading).toBeVisible();
+
+  const question = page.getByRole("dialog", { name: "Stop the upload?" });
+  const unpublish = async () => {
+    await more(page).click();
+    await page.getByRole("menuitem", { name: "Unpublish" }).click();
+  };
+  await unpublish();
+  await question.getByRole("button", { name: "Cancel" }).click();
+  await expect(question).toBeHidden();
+  await expect(uploading).toBeVisible();
+  const status = async () =>
+    (
+      (await (
+        await page.request.get(`${API}/workshops/admin/${id}`)
+      ).json()) as { data: WorkshopAdmin }
+    ).data.status;
+  expect(await status()).toBe("published");
+  await unpublish();
+  await question.getByRole("button", { name: "Unpublish" }).click();
+  await expect(page.getByText(/^Now a draft\./u)).toBeVisible();
+  expect(await status()).toBe("draft");
+
+  // A cancelled one still takes a recording; deleted, there is nothing to ask.
+  await publish(page, id);
+  await create(page, `/workshops/admin/${id}/cancel`, { reason: "No host" });
+  await page.reload();
+  await page
+    .getByLabel(`Video of ${label}`)
+    .setInputFiles(VIDEO_FILE, { timeout: 60_000 });
+  await expect(uploading).toBeVisible();
+  await more(page).click();
+  await page.getByRole("menuitem", { name: "Delete workshop" }).click();
+  await page
+    .getByRole("dialog", { name: "Delete this workshop?" })
+    .getByRole("button", { name: "Delete workshop" })
+    .click();
+  await expect(page.getByText("Workshop deleted.")).toBeVisible();
+  await expect(button(page, "Close panel")).toHaveCount(0);
+});
+
+test("one passed over between two parts of the list comes by itself, and Show more is not left standing", async ({
+  page,
+}) => {
+  const label = `gap${Date.now().toString(36)}`;
+  for (const [name, hours] of [
+    ["one", 30],
+    ["two", 31],
+    ["three", 32],
+  ] as const)
+    await meet(page, `${label} ${name}`, { startsAt: at(hours) });
+  // The first ends before the second part is asked for: the third moves up
+  // into the part that was already read.
+  let ended = false;
+  let gap = 0;
+  await page.route(/\/workshops\/admin\/timeline\?/u, async (route) => {
+    const url = new URL(route.request().url());
+    const later = url.searchParams.get("offset") === "2";
+    url.searchParams.set("offset", "0");
+    const response = await route.fetch({ url: url.href });
+    const body = (await response.json()) as { data: WorkshopTimelineResponse };
+    const [one, two, three] = body.data.items;
+    if (three) {
+      if (later) ended = true;
+      const now = ended ? [two!, three, one!] : [one!, two!, three];
+      body.data.items = later ? now.slice(2) : now.slice(0, 2);
+      body.data.nextOffset = later ? null : 2;
+      if (later) gap += 1;
+    }
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto(`/workshops?q=${label}`);
+  const rows = page.getByRole("listitem").filter({ hasText: label });
+  await expect(rows).toHaveCount(2, { timeout: 60_000 });
+  await button(page, /^Show more/u).click();
+  await expect(rows).toHaveText([/two/u, /three/u, /one/u]);
+  await expect(button(page, /^Show more/u)).toHaveCount(0);
+  // Asked for again once, not over and over.
+  await page.waitForTimeout(1_000);
+  expect(gap).toBe(2);
+});
+
+test("a day that someone else changes while yours is being saved is not overwritten", async ({
+  page,
+}) => {
+  const { id } = await draft(page, `race${Date.now().toString(36)}`, [48]);
+  const address = `${API}/workshops/admin/${id}`;
+  const day = async () =>
+    (
+      (await (await page.request.get(address)).json()) as {
+        data: WorkshopAdmin;
+      }
+    ).data.sessions[0]!;
+  const minutes = async () => {
+    const { startsAt, endsAt } = await day();
+    return (Date.parse(endsAt) - Date.parse(startsAt)) / 60_000;
+  };
+  await openWorkshop(page, id);
+  await button(page, "Edit").click();
+  await button(page, /^Length/u).click();
+  await page.getByRole("menuitem", { name: "2 hours", exact: true }).click();
+  // The colleague's save comes after the form has looked, before its own.
+  let raced = false;
+  await page.route(address, async (route) => {
+    if (route.request().method() === "PATCH" && !raced) {
+      raced = true;
+      const { id: dayId, startsAt, endsAt, timeZone } = await day();
+      const theirs = await page.request.patch(address, {
+        data: {
+          sessions: [
+            {
+              id: dayId,
+              startsAt,
+              endsAt,
+              timeZone,
+              delivery: "live",
+              title: "Named meanwhile",
+            },
+          ],
+        },
+      });
+      expect(theirs.ok(), await theirs.text()).toBe(true);
+    }
+    await route.fallback();
+  });
+  const save = page.getByRole("button", { name: /^Save/u });
+  await save.click();
+  await expect(
+    page.getByText("Someone else changed the days meanwhile."),
+  ).toBeVisible();
+  expect(raced).toBe(true);
+  expect(await minutes()).toBe(60);
+  expect((await day()).title).toBe("Named meanwhile");
+  // Their change is in the form now, so the next save keeps both.
+  await save.click();
+  await expect.poll(minutes).toBe(120);
+  expect((await day()).title).toBe("Named meanwhile");
+});
+
+test("the open row pressed again closes its panel, and a press beside a small window leaves it open", async ({
+  page,
+}) => {
+  const title = `twice${Date.now().toString(36)}`;
+  const { workshop } = await meet(page, title, { startsAt: at(48) });
+  await page.goto(`/workshops?q=${title}`);
+  await button(page, title).click();
+  await expect(button(page, "Close panel")).toBeVisible();
+  await button(page, title).click();
+  await expect(button(page, "Close panel")).toBeHidden();
+
+  await button(page, title).click();
+  await button(page, "More for this meeting").click();
+  await page.getByRole("menuitem", { name: "Change name or time" }).click();
+  const asked = page.getByRole("dialog", { name: "Change meeting" });
+  const name = asked.getByLabel("Name", { exact: true });
+  await name.fill(`${title} moved`);
+  await page.getByRole("heading", { name: "Live", level: 1 }).click();
+  // It would close within this time.
+  await page.waitForTimeout(500);
+  await expect(name).toHaveValue(`${title} moved`);
+  // Nothing goes out without a day or a time.
+  await asked.getByLabel("Starts", { exact: true }).fill("");
+  await expect(
+    asked.getByText("A name, a day and a time are needed."),
+  ).toBeVisible();
+  await expect(asked.getByRole("button", { name: /^Save/u })).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await expect(asked).toBeHidden();
+  expect(
+    (await timeline(page, `kind=meeting&search=${title}`)).items[0]!.id,
+  ).toBe(workshop.id);
+});
+
+test("a meeting goes to a calendar from a second menu", async ({ page }) => {
+  const title = `cal${Date.now().toString(36)}`;
+  const { workshop } = await meet(page, title, { startsAt: at(48) });
+  await page.goto(`/workshops?meeting=${workshop.id}`);
+  await button(page, "More for this meeting").click({ timeout: 60_000 });
+  await page.getByRole("menuitem", { name: "Add to calendar" }).click();
+  await expect(
+    page.getByRole("menuitem", { name: "Google Calendar" }),
+  ).toHaveAttribute("href", new RegExp(title, "u"));
+  const file = page.waitForEvent("download");
+  await page.getByRole("menuitem", { name: "Outlook" }).click();
+  expect((await file).suggestedFilename()).toBe(`${title}.ics`);
+  await expect(button(page, "More for this meeting")).toBeFocused();
+});
+
+test("a workshop published without an email, and a quiet change, can be taken back", async ({
+  page,
+}) => {
+  const title = `back${Date.now().toString(36)}`;
+  const { id } = await draft(page, title, [48]);
+  await openWorkshop(page, id);
+  await button(page, "Publish").click();
+  await page
+    .getByRole("dialog", { name: "Publish this workshop?" })
+    .getByRole("button", { name: "Publish" })
+    .click();
+  await expect(
+    page.getByText("Published. Learners can see it now."),
+  ).toBeVisible();
+  await button(page, "Undo").click();
+  await expect(button(page, "Publish")).toBeVisible();
+
+  await button(page, "Edit").click();
+  await titleField(page).fill(`${title} new`);
+  await button(page, "Save").click();
+  await expect(
+    page.getByRole("heading", { name: `${title} new`, level: 2 }),
+  ).toBeVisible();
+  await button(page, "Undo").click();
+  await expect(
+    page.getByRole("heading", { name: title, level: 2, exact: true }),
+  ).toBeVisible();
+});
+
+test("a saved workshop keeps its seats without a price, and a link with an empty box is left out", async ({
+  page,
+}) => {
+  const title = `seats${Date.now().toString(36)}`;
+  const made = await create<WorkshopAdmin>(page, "/workshops/admin", {
+    title,
+    capacity: 100,
+    sessions: [],
+  });
+  await openWorkshop(page, made.id);
+  await button(page, "Edit").click();
+  await titleField(page).fill(`${title} new`);
+  await button(page, /^More options/u).click();
+  for (const [number, name, address] of [
+    [1, "Slides", "https://example.com/slides"],
+    [2, "No address", ""],
+  ] as const) {
+    await button(page, "Add a link").click();
+    await page.getByLabel(`Name of link ${number}`).fill(name);
+    await page.getByLabel(`Address of link ${number}`).fill(address);
+  }
+  await button(page, "Save").click();
+  await expect(
+    page.getByRole("heading", { name: `${title} new`, level: 2 }),
+  ).toBeVisible();
+  const answer = await page.request.get(`${API}/workshops/admin/${made.id}`);
+  const saved = (await answer.json()).data as WorkshopAdmin;
+  expect(saved.capacity).toBe(100);
+  expect(saved.resources.map((link) => link.title)).toEqual(["Slides"]);
+});
+
+test("a published workshop's form stays whole while its day has no time", async ({
+  page,
+}) => {
+  const { id } = await draft(page, `empty${Date.now().toString(36)}`, [48]);
+  await publish(page, id);
+  await openWorkshop(page, id);
+  await button(page, "Edit").click();
+  await page.getByLabel("Starts", { exact: true }).fill("");
+  await expect(page.getByText(/becomes no time yet/u)).toBeVisible();
+  await button(page, /^Save/u).click();
+  await expect(page.getByText("Pick a day and time")).toBeVisible();
+});

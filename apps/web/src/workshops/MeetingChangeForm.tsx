@@ -8,7 +8,8 @@ import { useUpdateMeeting } from "../services/workshops";
 import { ConfirmActionModal } from "../shell/ConfirmActionModal";
 import { TaskMenu } from "../tasks/TaskMenu";
 import { taskFieldClasses } from "../tasks/taskStyles";
-import { MONTH_NAMES, ThemedDateTimePicker } from "../ThemedDateTimePicker";
+import { MONTH_NAMES } from "../ThemedDateTimePicker";
+import { DayAndStart } from "./DayAndStart";
 import {
   fieldLabelClasses,
   PickButton,
@@ -18,7 +19,6 @@ import {
 import { useNow } from "./useNow";
 import {
   browserTimeZone,
-  dateFieldColours,
   DURATION_OPTIONS,
   durationMinutes,
   instantToWallValue,
@@ -70,6 +70,9 @@ export function useMeetingChange(
   const newTitle = values.title.trim() !== initial.title;
   const changed = newTitle || newStart || newLength;
   const tells = (newStart || newLength) && told > 0;
+  const complete =
+    Boolean(values.title.trim()) &&
+    (started || wallValueToInstant(values.startsAt, zone) !== null);
 
   return {
     initial,
@@ -85,6 +88,8 @@ export function useMeetingChange(
       setError(null);
     },
     changed,
+    /** Nothing that is needed is empty. */
+    complete,
     pending: update.isPending,
     error:
       error ??
@@ -98,17 +103,17 @@ export function useMeetingChange(
       ? started
         ? "It has started, so its time cannot change."
         : "Nothing has changed yet."
-      : !tells
-        ? "Nobody gets a message about this."
-        : `${
-            told < guests.length
-              ? `${told} ${told === 1 ? "guest" : "guests"}`
-              : told === 1
-                ? "The guest"
-                : `The ${told} guests`
-          } ${told === 1 ? "gets" : "get"} one message with the new ${
-            newStart ? "time" : "length"
-          }${told < guests.length ? "; those not going aren't told" : ""}.`,
+      : !complete
+        ? "A name, a day and a time are needed."
+        : !tells
+          ? "Nobody gets a message about this."
+          : `${
+              told < guests.length
+                ? `${told} ${told === 1 ? "guest" : "guests"}`
+                : told === 1
+                  ? "The guest"
+                  : `The ${told} guests`
+            } ${told === 1 ? "gets" : "get"} one message with the new time${told < guests.length ? "; those not going aren't told" : ""}.`,
     saveLabel: tells ? `Save and tell ${told}` : "Save",
     /** Guests go by the time they were told. */
     stillSee:
@@ -119,15 +124,15 @@ export function useMeetingChange(
       setError(null);
       const payload: UpdateMeetingRequest = {};
       const back: UpdateMeetingRequest = {};
-      if (!values.title.trim()) return setError("Give the meeting a name.");
       if (newTitle) {
         payload.title = values.title.trim();
         back.title = initial.title;
       }
       if (newStart) {
-        const instant = wallValueToInstant(values.startsAt, zone);
-        if (!instant) return setError("Pick a day and a time.");
-        payload.startsAt = instant.toISOString();
+        payload.startsAt = wallValueToInstant(
+          values.startsAt,
+          zone,
+        )!.toISOString();
         back.startsAt = session!.startsAt;
       }
       if (newLength) {
@@ -191,7 +196,7 @@ export function MeetingChangeForm({
       className="grid gap-3.5"
       onSubmit={(event) => {
         event.preventDefault();
-        if (change.changed && !pending) change.save(onClose);
+        if (change.changed && change.complete && !pending) change.save(onClose);
       }}
     >
       <ConfirmActionModal
@@ -226,21 +231,10 @@ export function MeetingChangeForm({
       {change.started ? null : (
         <>
           <div className="grid gap-1.5">
-            <label
-              htmlFor="meeting-change-starts"
-              className={fieldLabelClasses}
-            >
-              Starts
-            </label>
-            <ThemedDateTimePicker
-              id="meeting-change-starts"
+            <DayAndStart
               value={values.startsAt}
               onChange={(value) => change.type("startsAt", value)}
               disabled={pending}
-              ariaLabel="Starts"
-              placeholder="Day and time"
-              className="w-full"
-              triggerClassName={`${dateFieldColours} h-11 rounded-xl! text-sm!`}
             />
             {change.stillSee ? (
               <p className="m-0 text-[0.8125rem] text-(--muted)">
@@ -286,7 +280,8 @@ export function MeetingChangeForm({
         no="Cancel"
         onNo={() => (change.changed ? setAskingToLeave(true) : leave())}
         yes={pending ? "Saving…" : change.saveLabel}
-        disabled={!change.changed || pending}
+        busy={pending}
+        disabled={!change.changed || !change.complete}
       />
     </form>
   );
