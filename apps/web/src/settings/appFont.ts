@@ -1,5 +1,4 @@
 // The app's typeface, chosen in Settings > Appearance and kept on this device.
-// No imports: appFont.test.ts runs this file in plain Node.
 
 export const APP_FONT_STORAGE_KEY = "veolms-app-font";
 
@@ -9,36 +8,25 @@ export const APP_FONTS = [
     id: "default",
     name: "Manrope",
     note: "The app's own font",
-    family: "var(--app-font-default)",
     face: null,
   },
   {
     id: "system",
     name: "System",
     note: "The font of your phone or computer",
-    family: "system-ui, sans-serif",
     face: null,
   },
   {
     id: "inter",
     name: "Inter",
     note: "Plain and compact",
-    family: '"App Inter"',
     face: "App Inter",
   },
   {
     id: "poppins",
     name: "Poppins",
     note: "Round and friendly",
-    family: '"App Poppins"',
     face: "App Poppins",
-  },
-  {
-    id: "atkinson",
-    name: "Atkinson Hyperlegible Next",
-    note: "Letters that are hard to mix up",
-    family: '"App Atkinson"',
-    face: "App Atkinson",
   },
 ] as const;
 
