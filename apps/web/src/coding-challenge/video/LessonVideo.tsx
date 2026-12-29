@@ -10,7 +10,7 @@ import {
   useState,
   type SyntheticEvent,
 } from "react";
-import { Link, useLocation } from "react-router";
+import { Link } from "react-router";
 
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
 import {
@@ -29,10 +29,7 @@ import {
 } from "../../learning/detachedLearningProgress";
 import { preloadLessonPlayback } from "../../learning/earlyHlsPreload";
 import { warmOpenedLesson } from "../../learning/player/cdnWarm";
-import {
-  closeLearningMiniPlayerSession,
-  getLearningMiniPlayerSnapshot,
-} from "../../learning/player/learningMiniPlayerStore";
+import { closeLearningMiniPlayerSession } from "../../learning/player/learningMiniPlayerStore";
 import type { LearningMiniPlayerRequest } from "../../learning/player/learningMiniPlayerTypes";
 import { subscribeToClaimRequests } from "../../learning/playbackClaim";
 import { subscribeProgressIdle } from "../../learning/progressSyncSchedule";
@@ -124,12 +121,10 @@ function LessonVideoFrame({
     });
   const closeSmallPlayer =
     useExtensionPageMiniPlayerClose() ?? closeLearningMiniPlayerSession;
-  const { pathname } = useLocation();
-  // One video at a time: this one takes the small player's place. A small one
-  // of this same video goes on here, and is closed once it does.
+  // One video at a time: this one takes the small player's place, also when
+  // that plays this same video. It keeps where it was as it closes.
   useEffect(() => {
-    if (started && getLearningMiniPlayerSnapshot()?.lessonPath !== pathname)
-      closeSmallPlayer();
+    if (started) closeSmallPlayer();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- when a video starts only
   }, [started, lessonId]);
   const course = useLearningCourse(courseSlug);
@@ -334,14 +329,16 @@ function LessonVideoFrame({
             onNearLessonEnd={preloadNext}
             onMinimize={
               onMinimize &&
-              ((request) =>
+              ((request) => {
                 onMinimize({
                   ...request,
                   courseSlug,
                   selectedLesson: lessonNumber,
-                }))
+                });
+                // The small one plays on, also when this page stays open.
+                setAsked({ lessonId, play: false });
+              })
             }
-            onMiniPlayerRestoreReady={closeSmallPlayer}
             theaterMode={false}
             onTheaterToggle={noop}
           />

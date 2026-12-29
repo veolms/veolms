@@ -131,7 +131,7 @@ async function createChallenge(academy: Academy) {
     pricing: "free",
     // The last one is a lesson of the course and no day of the challenge.
     lessons: [
-      { title: "Small steps" },
+      { title: "Small steps", description: "00:00 Welcome\n00:06 The idea" },
       { title: "Small sums" },
       { title: "Small talk" },
     ],
@@ -323,6 +323,88 @@ test("a learner in the first days solves a day's question, misses the quick chec
     await expectUpNext(page, "Day 1. Small steps");
     await expect(page).toHaveURL(home);
     await page.goto(`/challenge/${slug}/video/${before.lessons[0]!.id}`);
+  });
+
+  await test.step("opens the day that plays small, and only one video plays", async () => {
+    const videos = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll("video")]
+          .filter((video) => !video.paused)
+          .map((video) => video.currentTime),
+      );
+    const small = page.getByLabel(/^Mini player for .*Small steps/u);
+    // From its beginning, wherever the steps before left it.
+    await page
+      .getByRole("button", { name: "Play Day 1. Small steps" })
+      .click({ timeout: 60_000 });
+    // Moving, not only asked to play: made small before that, it stands still.
+    await expect.poll(async () => (await videos())[0] ?? 0).toBeGreaterThan(0);
+    await page.evaluate(() => {
+      const playing = [...document.querySelectorAll("video")].find(
+        (video) => !video.paused,
+      );
+      playing!.currentTime = 4;
+    });
+    await expect.poll(async () => (await videos())[0] ?? 0).toBeGreaterThan(4);
+    await page.getByRole("button", { name: "Minimize", exact: true }).click();
+    await expect(small).toBeVisible();
+    await expect(page).toHaveURL(home);
+    await expect
+      .poll(async () => (await videos())[0] ?? 0)
+      .toBeGreaterThan(4.5);
+
+    await page
+      .getByRole("link", { name: /^Day 1\. Small steps/u })
+      .first()
+      .click();
+    await expect(small).toHaveCount(0);
+    await expect
+      .poll(async () => (await videos()).length, { timeout: 60_000 })
+      .toBe(1);
+    // It goes on where it was: from the start it could not be here so soon.
+    await expect
+      .poll(async () => (await videos())[0] ?? 0, { timeout: 3_000 })
+      .toBeGreaterThan(4);
+    // Longer than a second video would need to start.
+    await page.waitForTimeout(1_500);
+    expect((await videos()).length).toBeLessThanOrEqual(1);
+  });
+
+  await test.step("closes the chapters with Escape, and the day stays open", async () => {
+    const day = `/challenge/${slug}/video/${before.lessons[0]!.id}`;
+    const chapters = page.getByRole("complementary", { name: "Chapters" });
+    await page.goto(day);
+    await page
+      .getByRole("button", { name: "Play Day 1. Small steps" })
+      .click({ timeout: 60_000 });
+    // Held still: at its end the short video covers its own controls.
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const playing = [...document.querySelectorAll("video")].find(
+            (video) => !video.paused,
+          );
+          playing?.pause();
+          return Boolean(playing);
+        }),
+      )
+      .toBe(true);
+    await expect(async () => {
+      await page
+        .getByRole("region", { name: /^Lesson video player/u })
+        .hover({ timeout: 2_000 });
+      await page
+        .getByRole("button", { name: "Open chapters" })
+        .click({ timeout: 2_000 });
+    }).toPass({ timeout: 60_000 });
+    await expect(chapters).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(chapters).toHaveCount(0);
+    await expect(page).toHaveURL(day);
+    // With nothing open beside it, Escape leads home as before.
+    await page.keyboard.press("Escape");
+    await expect(page).toHaveURL(home);
+    await page.goto(day);
   });
 
   await test.step("solves the day's question", async () => {

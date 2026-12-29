@@ -159,11 +159,16 @@ function Home({
         target?.closest("input, textarea, [contenteditable=true]")
       )
         return;
-      closeRef.current();
+      // Chapters beside the video close first, wherever the focus is.
+      const closeChapters = chapters?.querySelector<HTMLElement>(
+        "[data-lesson-chapters-panel]:not([inert]) [aria-label='Close chapters']",
+      );
+      if (closeChapters) closeChapters.click();
+      else closeRef.current();
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [view]);
+  }, [view, chapters]);
 
   const showStage = (stage: number) => {
     setChosen(stage);

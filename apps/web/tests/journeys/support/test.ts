@@ -51,6 +51,8 @@ export interface CourseOptions {
    */
   lessons?: {
     title?: string;
+    /** Lines that begin with a time ("00:06 The idea") are its chapters. */
+    description?: string;
     preview?: boolean;
     published?: boolean;
     video?: "ready" | "processing" | "queued" | "none";
