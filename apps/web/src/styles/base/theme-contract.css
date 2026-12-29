@@ -11,6 +11,8 @@
     "Manrope Variable", Manrope, "Manrope Fallback", ui-sans-serif, system-ui,
     sans-serif;
   --app-font-family: var(--app-font-default);
+  /* Pages set in Tailwind's font-sans use the app's typeface too. */
+  --font-sans: var(--app-font-family);
   font-family: var(--app-font-family);
   color-scheme: dark;
   --canvas: #060b14;
@@ -85,11 +87,4 @@
 }
 :root[data-app-font="poppins"] {
   --app-font-family: "App Poppins", var(--app-font-default);
-}
-:root[data-app-font="atkinson"] {
-  --app-font-family: "App Atkinson", var(--app-font-default);
-}
-/* Pages set in Tailwind's font-sans follow the choice too. */
-:root[data-app-font] {
-  --font-sans: var(--app-font-family);
 }
