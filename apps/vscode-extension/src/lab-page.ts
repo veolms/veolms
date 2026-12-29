@@ -60,9 +60,12 @@ if(d.sash)return "[data-sash]";
 // A box that scrolls by itself, or the pane it is in.
 const p=el.closest("[data-pane]");return p?'[data-pane="'+p.dataset.pane+'"]':null;
 }
-// Gone (or on a tab now hidden), Run takes its place.
+// What had the keyboard last.
+let left=null;
+// Gone (or on a tab now hidden), Run takes its place. This is also the window.focus() VS Code calls, with no
+// name, to hand the page the keyboard: it goes where it was, so typing goes on in the same box.
 function focus(want){
-let el=one(want);
+const at=want||left;let el=at&&one(at);
 if(!el||el.closest("[hidden]"))el=q("run");
 if(!el)return;
 if(el.disabled)waiting=keyOf(el);else el.focus({preventScroll:true});
@@ -188,10 +191,11 @@ document.addEventListener("scroll",e=>{const d=e.target.dataset;if(d&&d.pane){no
 document.addEventListener("pointerdown",e=>{const s=e.target.closest("[data-sash]");if(!s)return;e.preventDefault();s.setPointerCapture(e.pointerId);drag={y:e.clientY,from:heights()}});
 document.addEventListener("pointermove",e=>{if(!drag)return;if(!e.buttons){drag=null;return}resize(e.clientY-drag.y,drag.from)});
 document.addEventListener("pointerup",()=>{drag=null});
-document.addEventListener("focusin",()=>{waiting=null});
-window.addEventListener("blur",()=>{waiting=null});
+document.addEventListener("focusin",e=>{waiting=null;left=keyOf(e.target)});
+window.addEventListener("blur",()=>{waiting=null;size()});
+window.addEventListener("focus",()=>size());
 window.addEventListener("message",e=>{const m=e.data;if(m&&m.type==="draw")draw(m.lab,m.html,m.tab)});
-const size=()=>post({type:"size",width:window.innerWidth,windowWidth:window.outerWidth});
+const size=()=>post({type:"size",width:window.innerWidth,windowWidth:window.outerWidth,keyboard:document.hasFocus()});
 window.addEventListener("resize",size);
 size();
 post({type:"ready"});`;
@@ -244,7 +248,7 @@ export type LabMessage =
   | { type: "draft"; input: RequestInput; open?: boolean }
   /** A send that cannot be made (bad path, too much text): the panel says why. */
   | { type: "refused" }
-  | { type: "size"; width: number; windowWidth: number };
+  | { type: "size"; width: number; windowWidth: number; keyboard: boolean };
 
 /** A message from the page, or undefined when it is not one we sent (or names a try or a row that does not exist). */
 export function parseLabMessage(
@@ -253,16 +257,18 @@ export function parseLabMessage(
   rows: number,
 ): LabMessage | undefined {
   if (typeof m !== "object" || m === null) return undefined;
-  const { type, n, input, open, text, on, width, windowWidth } = m as {
-    type?: unknown;
-    width?: unknown;
-    windowWidth?: unknown;
-    text?: unknown;
-    on?: unknown;
-    n?: unknown;
-    input?: unknown;
-    open?: unknown;
-  };
+  const { type, n, input, open, text, on, width, windowWidth, keyboard } =
+    m as {
+      type?: unknown;
+      keyboard?: unknown;
+      width?: unknown;
+      windowWidth?: unknown;
+      text?: unknown;
+      on?: unknown;
+      n?: unknown;
+      input?: unknown;
+      open?: unknown;
+    };
   if (type === "send") {
     const parsed = parseRequestInput(input);
     return parsed ? { type, input: parsed } : { type: "refused" };
@@ -281,7 +287,12 @@ export function parseLabMessage(
   if (plain) return { type: plain };
   if (type === "size")
     return Number.isFinite(width) && Number.isFinite(windowWidth)
-      ? { type, width: width as number, windowWidth: windowWidth as number }
+      ? {
+          type,
+          width: width as number,
+          windowWidth: windowWidth as number,
+          keyboard: keyboard === true,
+        }
       : undefined;
   if (type === "askCode")
     return typeof on === "boolean" ? { type, on } : undefined;

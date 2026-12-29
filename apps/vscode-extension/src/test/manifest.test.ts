@@ -230,6 +230,12 @@ describe("the side panel before the courses", () => {
     assert.equal(pro.contributes.viewsWelcome, undefined);
     assert.deepEqual(pro.contributes.views.procodrr, [
       { id: "procodrr.courses", name: "My labs", type: "webview" },
+      // On screen only while the bar is widened (lab-width.test.ts).
+      {
+        id: "procodrr.listRoom",
+        name: "Making room",
+        when: "procodrr.makingListRoom",
+      },
     ]);
   });
 

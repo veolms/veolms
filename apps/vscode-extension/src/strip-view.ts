@@ -557,7 +557,10 @@ export function createStripView(deps: StripDeps) {
     const sent = parseLabMessage(raw, [], 0);
     if (sent?.type === "size") {
       pageSize = { width: sent.width, windowWidth: sent.windowWidth };
-      deps.sized(pageSize, () => !!view?.visible);
+      deps.sized(
+        { ...pageSize, keyboard: sent.keyboard },
+        () => !!view?.visible,
+      );
       for (const tell of sizeWaiting) tell(pageSize);
       sizeWaiting.clear();
       return;

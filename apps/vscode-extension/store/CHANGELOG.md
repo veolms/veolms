@@ -3,6 +3,7 @@
 ## 0.2.3
 
 - The labs list and the lab panel keep a smallest width: drag one too narrow and it goes back to where everything fits.
+- The lab panel remembers which box you were typing in when you come back to it.
 
 ## 0.2.2
 

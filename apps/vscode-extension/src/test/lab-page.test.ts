@@ -187,8 +187,8 @@ function page(state?: Record<string, unknown>) {
   const posted: { type: string }[] = [];
   let kept = state;
   const windowListeners: Record<string, Handler> = {};
-  runInNewContext(
-    /<script nonce="N0NCE">([\s\S]*)<\/script>/.exec(shell)![1]!,
+  const globals: Record<string, unknown> = runInNewContext(
+    /<script nonce="N0NCE">([\s\S]*)<\/script>/.exec(shell)![1]! + "\nthis",
     {
       document: doc,
       window: {
@@ -252,6 +252,13 @@ function page(state?: Record<string, unknown>) {
       posted.filter((m) => m.type !== "size" && m.type !== "ready") as object[],
     loaded: () => posted,
     resize: () => windowListeners.resize!({}),
+    /** VS Code hands the page the keyboard. */
+    handed: () => (globals.focus as () => void)(),
+    /** The panel gets the keyboard, or loses it. */
+    keyboard: (on: boolean) => {
+      doc.focused = on;
+      windowListeners[on ? "focus" : "blur"]!({});
+    },
     state: () => kept!,
   };
 }
@@ -379,7 +386,7 @@ describe("lab page: the shell", () => {
 
   it("says once how wide the panel and the window are, then that it is ready", () => {
     assert.deepEqual(page().loaded(), [
-      { type: "size", width: 290, windowWidth: 1452 },
+      { type: "size", width: 290, windowWidth: 1452, keyboard: true },
       { type: "ready" },
     ]);
   });
@@ -390,6 +397,25 @@ describe("lab page: its size", () => {
     const p = page();
     p.resize();
     assert.equal(p.loaded().filter((m) => m.type === "size").length, 2);
+  });
+
+  it("VS Code hands the keyboard back to the box that had it, or to Run", () => {
+    const p = page();
+    p.draw({ request }, "A", "server");
+    p.handed();
+    assert.equal(p.doc.activeElement.id, "run");
+    p.type("#path", "/he");
+    p.doc.activeElement = p.doc.body;
+    p.handed();
+    assert.equal(p.doc.activeElement.id, "path");
+  });
+
+  it("goes with whether the learner is typing in the panel, said as that changes", () => {
+    const p = page();
+    p.keyboard(true);
+    assert.equal((p.loaded().at(-1) as any).keyboard, true);
+    p.keyboard(false);
+    assert.equal((p.loaded().at(-1) as any).keyboard, false);
   });
 });
 
@@ -1228,6 +1254,7 @@ describe("lab page: messages from the page", () => {
       type: "size",
       width: 290,
       windowWidth: 1452,
+      keyboard: false,
     });
     assert.deepEqual(parsed({ type: "askText", text: "hi" }), {
       type: "askText",

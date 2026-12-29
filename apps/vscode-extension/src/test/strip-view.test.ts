@@ -418,7 +418,10 @@ describe("the Lab panel on the right", () => {
     await settle();
     assert.deepEqual(await t.strip.size(), { width: 650, windowWidth: 1452 });
     // Handed on with every change, so the panel never stays too narrow.
-    assert.deepEqual(sizes.at(-1), [{ width: 650, windowWidth: 1452 }, true]);
+    assert.deepEqual(sizes.at(-1), [
+      { width: 650, windowWidth: 1452, keyboard: false },
+      true,
+    ]);
   });
 
   it("is still drawn while a quiz is open: it has its own place", async () => {

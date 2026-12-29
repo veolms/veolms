@@ -108,17 +108,19 @@ describe("widening the lab panel", () => {
 });
 
 describe("how narrow a bar can be left", () => {
-  it("counts the presses back to 260px for the list and 420px for the lab", () => {
+  it("holds the list at 260px and the lab at 420px, in whole presses", () => {
     assert.equal(stepsBack("labs", { width: 170, windowWidth: 1452 }), 2);
-    assert.equal(stepsBack("labs", { width: 260, windowWidth: 1452 }), 0);
     assert.equal(stepsBack("lab", { width: 170, windowWidth: 1452 }), 5);
-    assert.equal(stepsBack("lab", { width: 419, windowWidth: 1452 }), 1);
-    assert.equal(stepsBack("lab", { width: 420, windowWidth: 1452 }), 0);
+    // Half a press short or less: a press would leave it wider than before the drag.
+    assert.equal(stepsBack("labs", { width: 260, windowWidth: 1452 }), 1);
+    assert.equal(stepsBack("labs", { width: 261, windowWidth: 1452 }), 0);
+    assert.equal(stepsBack("lab", { width: 420, windowWidth: 1452 }), 1);
+    assert.equal(stepsBack("lab", { width: 421, windowWidth: 1452 }), 0);
   });
 
   it("asks less of a small window and nothing of a very small one", () => {
     assert.equal(stepsBack("lab", { width: 360, windowWidth: 1024 }), 0);
-    assert.equal(stepsBack("lab", { width: 170, windowWidth: 900 }), 3);
+    assert.equal(stepsBack("lab", { width: 170, windowWidth: 900 }), 2);
     assert.equal(stepsBack("labs", { width: 190, windowWidth: 900 }), 0);
     assert.equal(stepsBack("lab", { width: 170, windowWidth: 850 }), 0);
   });
@@ -150,7 +152,7 @@ describe("how narrow a bar can be left", () => {
 
   it("waits until the edge is let go, then widens that bar and gives the keyboard back", async () => {
     const t = setup();
-    for (const width of [300, 240, 170])
+    for (const width of [300, 235, 170])
       t.width.keep("labs", { width, windowWidth: wide }, on);
     assert.deepEqual(t.ran, []);
     await sleep(300);
@@ -164,8 +166,27 @@ describe("how narrow a bar can be left", () => {
     await sleep(600);
     assert.deepEqual(t.ran, [
       ...back("listRoom", "makingListRoom", 2),
-      ...back("room", "makingRoom", 2),
+      ...back("room", "makingRoom", 3),
     ]);
+  });
+
+  it("a narrow bar that has to wait for the other one still gets its turn", async () => {
+    const ran: string[] = [];
+    const width = createLabWidth({
+      state: memento(),
+      zoom: () => 0,
+      log: (line) => assert.fail(line),
+      run: async (command) => {
+        ran.push(command);
+        await sleep(command === SIZE ? 150 : 0);
+      },
+    });
+    width.keep("labs", { width: 170, windowWidth: wide }, on);
+    await sleep(100);
+    width.keep("lab", { width: 300, windowWidth: wide }, on);
+    await sleep(1400);
+    assert.equal(ran.filter((c) => c === SIZE).length, 5);
+    assert.ok(ran.includes("veolms.room.focus"));
   });
 
   it("a bar that was closed stays closed", async () => {
@@ -175,7 +196,7 @@ describe("how narrow a bar can be left", () => {
     assert.deepEqual(t.ran, []);
   });
 
-  it("asks once when nothing gets wider, and again after the next drag", async () => {
+  it("asks once when nothing gets wider, and again once the bar has moved", async () => {
     const t = setup();
     const narrow = { width: 170, windowWidth: wide };
     t.width.keep("labs", narrow, on);
@@ -184,11 +205,52 @@ describe("how narrow a bar can be left", () => {
     t.width.keep("labs", narrow, on);
     await sleep(300);
     assert.equal(t.ran.length, once);
-    t.width.keep("labs", { width: 290, windowWidth: wide }, on);
-    await sleep(300);
+    // Wider for a moment, and put back by a drag of the other bar.
+    t.width.keep("labs", { width: 230, windowWidth: wide }, on);
     t.width.keep("labs", narrow, on);
     await sleep(300);
     assert.equal(t.ran.length, 2 * once);
+  });
+
+  it("gives the keyboard back to the panel when the learner was typing there", async () => {
+    const t = setup();
+    const lab = { width: 440, windowWidth: wide, keyboard: true };
+    t.width.keep("lab", lab, on);
+    t.width.keep("labs", { width: 170, windowWidth: wide }, on);
+    await sleep(300);
+    assert.equal(t.ran.at(-1), "veolms.strip.focus");
+  });
+
+  it("two bars with no room for both do not go on taking it from each other", async () => {
+    // Two columns of code keep 440px: what a press adds to one bar, it takes from the other.
+    const px = { labs: 260, lab: 270 };
+    let on: "labs" | "lab" = "labs";
+    let presses = 0;
+    const tell = (bar: "labs" | "lab") =>
+      width.keep(bar, { width: px[bar], windowWidth: 1024 }, () => true);
+    const width = createLabWidth({
+      state: memento(),
+      zoom: () => 0,
+      log: (line) => assert.fail(line),
+      run: async (command) => {
+        if (command === "veolms.listRoom.focus") on = "labs";
+        if (command === "veolms.room.focus") on = "lab";
+        if (command !== SIZE) return;
+        presses++;
+        const other = on === "labs" ? "lab" : "labs";
+        const room = Math.min(60, px[other] - 170);
+        px[on] += room;
+        px[other] -= room;
+        // The pages say so a moment later.
+        setTimeout(() => (tell("labs"), tell("lab")), 20);
+      },
+    });
+    tell("lab");
+    await sleep(2500);
+    assert.ok(presses > 0 && presses <= 6, `${presses} presses`);
+    const then = presses;
+    await sleep(700);
+    assert.equal(presses, then, "still going");
   });
 
   it("a command that fails is written down, not thrown", async () => {
