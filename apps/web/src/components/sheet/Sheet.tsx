@@ -9,7 +9,8 @@ import "./sheet.css";
 
 /*
  * The app's own bottom sheet and side drawer, with no library under them. A
- * closed sheet is a hidden, inert shell in `body`; `sheetController.ts` shows
+ * closed sheet is an inert shell in `body`, hidden or, with `keepDrawn`,
+ * parked at the screen's edge too faint to see; `sheetController.ts` shows
  * it, moves it, gives it focus and its Back entry without React, and
  * `sheetMotion.ts` is the motion and the touch. It looks like
  * `ui/drawer.tsx` at rest and carries the same `data-slot` and `data-*`

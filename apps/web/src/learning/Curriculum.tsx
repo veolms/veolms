@@ -653,9 +653,8 @@ export const Curriculum = memo(function Curriculum({
         );
         const lessonList = lessonListRef.current;
         if (!targetElement || !curriculum || !lessonList) return false;
-        // A list in a sheet kept built while closed is not laid out until
-        // the sheet opens (`display: none`): nothing can be measured or
-        // scrolled yet, so it is looked for again on the next frame.
+        // A list that is not laid out (`display: none`) cannot be measured
+        // or scrolled yet, so it is looked for again on the next frame.
         if (curriculum.getClientRects().length === 0) return false;
 
         const targetTop = measureItemTop(targetElement, curriculum);
