@@ -132,6 +132,13 @@ const no = () => false;
 /** Pages are prerendered: a portal is drawn after hydration only. */
 const useHydrated = () => React.useSyncExternalStore(never, yes, no);
 
+/**
+ * Shown and hidden at once. Reduced motion gives every element a transition
+ * of 0.01ms (foundation.css), and one of `visibility` leaves the sheet hidden,
+ * and so without the focus, for some frames after it was shown.
+ */
+const AT_ONCE_CLASS = "transition-none";
+
 /** Only the controller changes these, so React must never write them again. */
 const CLOSED_LAYER: React.CSSProperties = { visibility: "hidden" };
 const CLOSED_OVERLAY: React.CSSProperties = { pointerEvents: "none" };
@@ -221,14 +228,22 @@ function SheetShell({
   );
 
   return createPortal(
-    <div ref={layerRef} data-slot="drawer-portal" style={CLOSED_LAYER}>
+    <div
+      ref={layerRef}
+      data-slot="drawer-portal"
+      className={AT_ONCE_CLASS}
+      style={CLOSED_LAYER}
+    >
       {modal && (
         <div
           ref={overlayRef}
           role="presentation"
           data-slot="drawer-overlay"
           data-snap-points={snapPoints ? "" : undefined}
-          className="fixed inset-0 z-180 min-h-dvh bg-black/60 opacity-0 will-change-[opacity] select-none supports-[-webkit-touch-callout:none]:absolute"
+          className={cn(
+            "fixed inset-0 z-180 min-h-dvh bg-black/60 opacity-0 will-change-[opacity] select-none supports-[-webkit-touch-callout:none]:absolute",
+            AT_ONCE_CLASS,
+          )}
           style={CLOSED_OVERLAY}
         />
       )}
@@ -239,6 +254,7 @@ function SheetShell({
         data-modal={modal}
         className={cn(
           "pointer-events-none fixed inset-0 z-180 select-none",
+          AT_ONCE_CLASS,
           viewportClassName,
         )}
         style={viewportStyle}
@@ -270,6 +286,7 @@ function SheetShell({
             // From the right. Its content keeps clear of the cutout on that
             // screen edge the same way.
             "data-[swipe-axis=x]:inset-y-0 data-[swipe-axis=x]:flex-row data-[swipe-direction=right]:right-0 data-[swipe-direction=right]:border-r-(length:--app-inset-right) data-[swipe-direction=right]:border-r-transparent",
+            AT_ONCE_CLASS,
             className,
           )}
           {...props}

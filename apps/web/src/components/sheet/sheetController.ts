@@ -464,7 +464,18 @@ export function createSheetController(flushNow: (run: () => void) => void) {
       // The mini player steps out of the way of a sheet.
       releasePresence ??= markDrawerOpen();
       const target = focusTarget(content?.initialFocus);
-      if (target !== false) focusOn(target ?? popup);
+      if (target !== false) {
+        focusOn(target ?? popup);
+        // What cannot take the focus yet has left it on the page behind.
+        requestAnimationFrame(() => {
+          if (
+            state === "open" &&
+            turn === opening &&
+            document.activeElement === focused
+          )
+            focusOn(popup);
+        });
+      }
       attachWhileOpen();
       // A slide of no length has settled already.
       checkRest();
