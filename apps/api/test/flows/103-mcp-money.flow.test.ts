@@ -228,6 +228,7 @@ await test("a refund pays once, what the page said, and not after the order chan
     select (jsonb_populate_record(p, jsonb_build_object(
       'id', ${extra}::text, 'gateway_payment_id', 'pay_extra',
       'gateway_order_id', 'order_extra',
+      'status', 'refunded',
       'error_code', ${SURPLUS_CAPTURE_ERROR_CODE}::text))).*
     from payments p where id = ${paid}::uuid
   `.execute(flow.database);
