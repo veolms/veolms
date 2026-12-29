@@ -228,6 +228,7 @@ export function CouponsPage({
           itemId={openCoupon}
           noun="coupon"
           storageKey="veolms-coupon-panel-width"
+          onTablet="beside"
           onClose={() => showCoupon(null)}
           onReopen={showCoupon}
           step={

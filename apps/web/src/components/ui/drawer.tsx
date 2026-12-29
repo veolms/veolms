@@ -90,6 +90,7 @@ type DrawerContextProps = {
   modal: DrawerPrimitive.Root.Props["modal"];
   showSwipeHandle: boolean;
   swipeHandleClassName?: string;
+  onSwipeHandleTap?: () => void;
   swipeDirection: NonNullable<DrawerPrimitive.Root.Props["swipeDirection"]>;
   /** Open, or still sliding closed: what counts as on screen. */
   shown: boolean;
@@ -113,6 +114,7 @@ function Drawer({
   modal = true,
   showSwipeHandle = false,
   swipeHandleClassName,
+  onSwipeHandleTap,
   snapPoints,
   swipeDirection = "down",
   open: openProp,
@@ -126,6 +128,8 @@ function Drawer({
 }: DrawerPrimitive.Root.Props & {
   showSwipeHandle?: boolean;
   swipeHandleClassName?: string;
+  /** A tap on the handle, not a drag. */
+  onSwipeHandleTap?: () => void;
   dismissThenRef?: React.Ref<DrawerDismissThen>;
 }) {
   const [uncontrolledOpen, setUncontrolledOpen] = React.useState(defaultOpen);
@@ -274,6 +278,7 @@ function Drawer({
       modal,
       showSwipeHandle,
       swipeHandleClassName,
+      onSwipeHandleTap,
       swipeDirection,
       shown,
     }),
@@ -282,6 +287,7 @@ function Drawer({
       modal,
       showSwipeHandle,
       swipeHandleClassName,
+      onSwipeHandleTap,
       swipeDirection,
       shown,
     ],
@@ -338,16 +344,25 @@ function DrawerOverlay({
 
 function DrawerSwipeHandle({
   className,
+  onTap,
   ...props
-}: React.ComponentProps<"div">) {
+}: React.ComponentProps<"div"> & { onTap?: () => void }) {
+  const pressedAt = React.useRef(0);
   return (
     <div
       data-slot="drawer-swipe-handle"
       aria-hidden="true"
       className={cn(
         "relative z-10 flex shrink-0 cursor-grab transition-opacity duration-150 group-data-nested-drawer-open/drawer-popup:opacity-0 group-data-nested-drawer-swiping/drawer-popup:opacity-100 group-data-[swipe-axis=x]/drawer-popup:h-full group-data-[swipe-axis=x]/drawer-popup:w-3 group-data-[swipe-axis=x]/drawer-popup:items-center group-data-[swipe-axis=y]/drawer-popup:h-3 group-data-[swipe-axis=y]/drawer-popup:w-full group-data-[swipe-axis=y]/drawer-popup:justify-center group-data-[swipe-direction=down]/drawer-popup:items-end group-data-[swipe-direction=left]/drawer-popup:order-last group-data-[swipe-direction=left]/drawer-popup:justify-start group-data-[swipe-direction=right]/drawer-popup:justify-end group-data-[swipe-direction=up]/drawer-popup:order-last group-data-[swipe-direction=up]/drawer-popup:items-start after:block after:shrink-0 after:rounded-full after:bg-[color-mix(in_srgb,var(--muted)_58%,transparent)] group-data-[swipe-axis=x]/drawer-popup:after:h-24 group-data-[swipe-axis=x]/drawer-popup:after:w-1 group-data-[swipe-axis=y]/drawer-popup:after:h-1 group-data-[swipe-axis=y]/drawer-popup:after:w-24 active:cursor-grabbing",
+        // A finger needs more than the bar to hit.
+        onTap &&
+          "before:absolute before:top-0 before:left-1/2 before:h-8 before:w-32 before:-translate-x-1/2",
         className,
       )}
+      onPointerDown={(event) => (pressedAt.current = event.screenY)}
+      onClick={(event) => {
+        if (Math.abs(event.screenY - pressedAt.current) < 6) onTap?.();
+      }}
       {...props}
     />
   );
@@ -391,6 +406,7 @@ function DrawerContent({
     modal,
     showSwipeHandle,
     swipeHandleClassName,
+    onSwipeHandleTap,
     swipeDirection,
   } = useDrawer();
   const swipeAxis =
@@ -455,7 +471,10 @@ function DrawerContent({
           {...props}
         >
           {showSwipeHandle && (
-            <DrawerSwipeHandle className={swipeHandleClassName} />
+            <DrawerSwipeHandle
+              className={swipeHandleClassName}
+              onTap={onSwipeHandleTap}
+            />
           )}
           {/* No `group-data-swiping` class here: such a rule restyles the whole
               sheet at every touch and release. */}

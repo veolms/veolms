@@ -115,6 +115,7 @@ export function TaskPanel({
       itemId={taskId}
       noun="task"
       storageKey="veolms-tasks-panel-width"
+      onTablet="narrow"
       onClose={onClose}
       onReopen={onReopen}
       step={taskId === NEW_TASK ? undefined : step}

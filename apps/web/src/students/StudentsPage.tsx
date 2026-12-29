@@ -326,7 +326,7 @@ export function StudentsPage({
         onReopen={(id) =>
           id === NEW_STUDENT_ID ? showAdding(true) : showStudent(id)
         }
-        wideList
+        onTablet="narrow"
         step={
           addingStudent
             ? undefined

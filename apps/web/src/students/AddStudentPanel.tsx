@@ -7,7 +7,7 @@ import {
   type StudentCreateResponse,
 } from "@veolms/contracts";
 import { Button } from "../components/Button";
-import { SidePanelHeader } from "../components/SidePanel";
+import { escapeCloses, SidePanelHeader } from "../components/SidePanel";
 import { useSavedPanel } from "../components/useSavedPanel";
 import { useBeforeUnloadWarning } from "../hooks/useBeforeUnloadWarning";
 import { holdPageReloadWhile } from "../lib/chunk-reload";
@@ -173,6 +173,7 @@ export function AddStudentPanel({
     <>
       <SidePanelHeader title="Add student" />
       <form
+        {...escapeCloses}
         noValidate
         className="flex min-h-0 flex-1 flex-col"
         onSubmit={(event) => {

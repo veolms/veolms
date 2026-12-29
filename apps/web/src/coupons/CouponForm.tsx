@@ -24,6 +24,7 @@ import {
 } from "../services/coupons";
 import { getApiError } from "../lib/api-error";
 import {
+  escapeCloses,
   SidePanelHeader,
   UnsavedPanelGuard,
   useSidePanel,
@@ -705,6 +706,7 @@ export function CouponForm({
       />
       {header}
       <form
+        {...escapeCloses}
         onSubmit={handleSubmit}
         noValidate
         className="flex min-h-0 flex-1 flex-col"
