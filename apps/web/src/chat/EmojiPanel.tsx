@@ -1,6 +1,10 @@
 import {
   Suspense,
   useEffect,
+  useImperativeHandle,
+  useLayoutEffect,
+  useMemo,
+  useRef,
   useState,
   type CSSProperties,
   type Ref,
@@ -73,27 +77,81 @@ const PICKER_THEME = {
  * WhatsApp's emoji panel: category tabs along the top, "Search emoji",
  * titled sections (recently used first), large emoji, skin tones on a long
  * press. Uses the device's own emoji, like the messages it goes into.
+ *
+ * Building it froze a phone each time it opened, so a closed panel is kept
+ * out of sight for the next time. One that was searched or picked from is
+ * built anew: its search must be empty and its recent emoji up to date.
  */
 export function EmojiPanel({
+  open = true,
   onPick,
   className,
   height = 360,
   ref,
 }: {
+  open?: boolean;
   onPick: (emoji: string) => void;
   className?: string;
   height?: number | string;
   ref?: Ref<HTMLDivElement>;
 }) {
   const scheme = useColorScheme();
+  const [built, setBuilt] = useState(open);
+  if (open && !built) setBuilt(true);
+  const panelRef = useRef<HTMLDivElement>(null);
+  useImperativeHandle(ref, () => panelRef.current!);
+  const pickedRef = useRef(false);
+  useLayoutEffect(() => {
+    const panel = panelRef.current;
+    if (!open || !panel) return undefined;
+    // Shown again: from the top, ready to search. A new one does it itself.
+    panel.querySelector(".epr-body")?.scrollTo({ top: 0 });
+    if (!isTouchScreen()) panel.querySelector("input")?.focus();
+    return () => {
+      if (!pickedRef.current && !panel.querySelector("input")?.value) return;
+      pickedRef.current = false;
+      setBuilt(false);
+    };
+  }, [open]);
+
+  // One element for as long as it looks the same: kept out of sight, it must
+  // not be drawn again at each letter typed in the message box.
+  const onPickRef = useRef(onPick);
+  useEffect(() => {
+    onPickRef.current = onPick;
+  });
+  const picker = useMemo(
+    () => (
+      <EmojiPicker
+        emojiStyle="native"
+        colorScheme={scheme}
+        width="100%"
+        height={height}
+        lazyLoadEmojis
+        autoFocusSearch={!isTouchScreen()}
+        searchPlaceholder="Search emoji"
+        suggestedEmojisMode="recent"
+        previewConfig={{ showPreview: false }}
+        style={PICKER_THEME}
+        onEmojiClick={(emoji) => {
+          pickedRef.current = true;
+          onPickRef.current(emoji.emoji);
+        }}
+      />
+    ),
+    [height, scheme],
+  );
+
+  if (!built) return null;
   return (
     <div
-      ref={ref}
+      ref={panelRef}
       role="dialog"
       aria-label="Emoji"
       className={cn(
         "overflow-hidden rounded-2xl border border-solid border-(--chat-line) bg-(--chat-panel) shadow-[0_18px_48px_rgb(0_0_0/0.3)]",
         className,
+        !open && "hidden",
       )}
     >
       <Suspense
@@ -106,19 +164,7 @@ export function EmojiPanel({
           </div>
         }
       >
-        <EmojiPicker
-          emojiStyle="native"
-          colorScheme={scheme}
-          width="100%"
-          height={height}
-          lazyLoadEmojis
-          autoFocusSearch={!isTouchScreen()}
-          searchPlaceholder="Search emoji"
-          suggestedEmojisMode="recent"
-          previewConfig={{ showPreview: false }}
-          style={PICKER_THEME}
-          onEmojiClick={(emoji) => onPick(emoji.emoji)}
-        />
+        {picker}
       </Suspense>
     </div>
   );

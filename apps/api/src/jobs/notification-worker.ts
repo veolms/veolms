@@ -36,6 +36,7 @@ import { createMarketingSender } from "../modules/marketing/marketing-sender.ts"
 import { createServices } from "../services/index.ts";
 import { createEmailService } from "@veolms/services/email";
 import { isChatUnread } from "../modules/whatsapp-chats/chats.repository.ts";
+import { noteCourseCompletion } from "../modules/learning-progress/course-completions.ts";
 
 const database = createDatabase(config.DATABASE_URL, {
   applicationName: "veolms-notification-worker",
@@ -108,6 +109,8 @@ try {
         audience.listActiveUserIdsForCourse(courseId),
       // A finished lesson may complete a course's certificate share.
       autoIssueCertificate: certificateHooks.autoIssueCertificate,
+      noteCourseCompletion: (userId, courseId) =>
+        noteCourseCompletion(database, userId, courseId),
       quizNotificationsEnabled: async (courseId) =>
         (
           await database

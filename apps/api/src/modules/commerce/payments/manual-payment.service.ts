@@ -29,6 +29,7 @@ import { createCourseAccessService } from "../shared/course-access.service.ts";
 import { createOutboxService } from "../../../events/outbox.service.ts";
 import { isOrderAlreadyPaid } from "./surplus-payment.ts";
 import { skipCheckoutRemindersForPaidOrder } from "../../marketing/marketing.repository.ts";
+import { recordPaymentCompleted } from "../../outgoing-webhooks/index.ts";
 
 export interface ManualPaymentService {
   submitManualPayment(
@@ -399,6 +400,17 @@ export function createManualPaymentService({
               itemTitles: orderItems.map((item) => item.title_snapshot),
             },
           });
+          await recordPaymentCompleted(
+            trx,
+            {
+              id: paymentId,
+              amount: order.total_amount,
+              currency: order.currency,
+              gateway_provider: "manual",
+            },
+            order,
+            orderItems,
+          );
         })
         .catch((error: unknown) => {
           // Two requests with one reference verified at the same moment:
