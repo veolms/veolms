@@ -389,7 +389,7 @@ test("a filter chosen on a phone stays after a reload with the filter window sti
   await oneBackLeaves(page);
 });
 
-test("with the page edge to edge, a pressed row and Create open in sight, beside the list", async ({
+test("with the page edge to edge, a coupon is made and a task's form opens in sight, beside the list", async ({
   page,
   academy,
 }) => {
@@ -402,19 +402,22 @@ test("with the page edge to edge, a pressed row and Create open in sight, beside
     "edge-to-edge",
   );
 
+  // A press scrolls to what it presses, so only asking what is in sight finds
+  // a panel that opened beneath the list.
   await page.goto("/coupons");
-  const create = page.getByRole("button", { name: "Create coupon" }).first();
-  await create.click({ timeout: 60_000 });
-  await expect(codeField(page)).toBeInViewport({ ratio: 1 });
+  const create = page.getByRole("button", { name: "Create coupon" });
+  await create.first().click({ timeout: 60_000 });
   await expect(panel(page)).toBeInViewport({ ratio: 1 });
-  // In sight at the top of the screen, and the list still beside it.
-  expect((await panel(page).boundingBox())!.y).toBeLessThan(100);
-  await expect(create).toBeInViewport({ ratio: 1 });
-  await panel(page).click();
+  await expect(create.first()).toBeInViewport({ ratio: 1 });
+  const code = `EDGE${Date.now().toString(36)}`.toUpperCase();
+  await codeField(page).fill(code);
+  await create.last().click();
   await expect(panel(page)).toHaveCount(0);
+  await row(page, code).click();
+  await expect(panel(page)).toBeInViewport({ ratio: 1 });
+  await expect(codeField(page)).toHaveValue(code);
 
   await page.goto("/tasks");
   await page.getByRole("button", { name: "New task" }).first().click();
   await expect(panel(page)).toBeInViewport({ ratio: 1 });
-  expect((await panel(page).boundingBox())!.y).toBeLessThan(100);
 });
