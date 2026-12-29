@@ -6,10 +6,10 @@
  */
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import {
-  DEFAULT_HOME_PAGE_SETTINGS,
-  type GuestHomePageResponse,
-  type HomePageSettingsResponse,
+import type {
+  AcademyBrandResponse,
+  GuestHomePageResponse,
+  HomePageSettingsResponse,
 } from "@veolms/contracts";
 import type { Kysely } from "kysely";
 
@@ -27,8 +27,7 @@ const { FLOW_DATABASE_URL } = await import("./setup/flow-env.ts");
 const { rebuildTestDatabase } = await import("./setup/flow-database.ts");
 await rebuildTestDatabase(FLOW_DATABASE_URL, { fixtures: false });
 const { startFlowApp } = await import("./setup/flow-app.ts");
-const { findHomePageSettings, saveHomePageSettings } =
-  await import("../../src/modules/home/home-page.repository.ts");
+const { forgetAcademy } = await import("../../src/modules/auth/index.ts");
 
 const flow = await startFlowApp();
 const setupKey = process.env.SETUP_TOKEN;
@@ -42,8 +41,10 @@ await test("a wrong setup key is refused", async () => {
   assert.equal(response.body.error?.code, "INVALID_SETUP_TOKEN");
 });
 
+let browser: ReturnType<typeof flow.visitor>;
+
 await test("the first administrator is created on a new install, and setup then locks", async () => {
-  const browser = flow.visitor();
+  browser = flow.visitor();
   assert.equal(
     (await browser.post("/v1/auth/verify-token", { token: setupKey })).status,
     200,
@@ -67,9 +68,15 @@ await test("the first administrator is created on a new install, and setup then 
 
   // Every visitor's pages are given this academy's name, not a built-in one.
   const shown = await flow.visitor().get<{
-    academy: { name: string };
+    academy: {
+      name: string;
+      companyName: string | null;
+      legacyBrand: boolean;
+    };
   }>("/v1/platform/public-settings");
   assert.equal(shown.body.data?.academy.name, "Installer Academy");
+  assert.equal(shown.body.data?.academy.companyName, null);
+  assert.equal(shown.body.data?.academy.legacyBrand, false);
 
   // Nor does its certificate carry anybody's signature or badge.
   const certificate = await browser.get<{
@@ -94,8 +101,6 @@ await test("the first administrator is created on a new install, and setup then 
     assert.equal(editor.status, 200, JSON.stringify(editor.body.error));
     return editor.body.data!.settings.hero.eyebrow;
   };
-  const { up: renameSavedWelcome } =
-    await import("../../../../packages/database/migrations/20261228100000-home-welcome-academy-name.ts");
   for (const [length, named] of [
     [29, true],
     [30, false],
@@ -111,25 +116,6 @@ await test("the first administrator is created on a new install, and setup then 
       .get<GuestHomePageResponse>("/v1/home/guest-page");
     assert.equal(page.status, 200, JSON.stringify(page.body.error));
     assert.equal(page.body.data!.hero.eyebrow, line);
-
-    // A page saved with the old built-in line gets the same one on an update,
-    // as a new version for an editor that was left open.
-    const old = {
-      ...DEFAULT_HOME_PAGE_SETTINGS,
-      hero: {
-        ...DEFAULT_HOME_PAGE_SETTINGS.hero,
-        eyebrow: "Welcome to ProCodrr",
-      },
-    };
-    const before = await saveHomePageSettings(flow.database, {
-      settings: old,
-      updatedBy: null,
-    });
-    await renameSavedWelcome(flow.database as unknown as Kysely<unknown>);
-    assert.equal(await welcome(), line);
-    const after = await findHomePageSettings(flow.database);
-    assert.ok(after!.updatedAt.getTime() > before.updatedAt.getTime());
-    await flow.database.deleteFrom("home_page_settings").execute();
   }
 
   // The first save of anything else on the home page keeps the welcome.
@@ -140,6 +126,49 @@ await test("the first administrator is created on a new install, and setup then 
   );
   assert.equal(hidden.status, 200, JSON.stringify(hidden.body.error));
   assert.equal(await welcome(), "Welcome to Installer Academy");
+});
+
+await test("an academy set up before the update keeps the legacy branding until it is turned off", async () => {
+  const admin = browser;
+  const shown = async () =>
+    (
+      await flow
+        .visitor()
+        .get<{ academy: { legacyBrand: boolean } }>(
+          "/v1/platform/public-settings",
+        )
+    ).body.data?.academy.legacyBrand;
+  const welcome = async () =>
+    (await flow.visitor().get<GuestHomePageResponse>("/v1/home/guest-page"))
+      .body.data?.hero.eyebrow;
+  const choose = async (legacyBrand: boolean) =>
+    (
+      await admin.put<AcademyBrandResponse>("/v1/academy/brand", {
+        legacyBrand,
+      })
+    ).body.data?.legacyBrand;
+
+  // A newer academy has none, and no way in.
+  assert.equal(await choose(true), null);
+  assert.equal(await shown(), false);
+
+  const { up: update } =
+    await import("../../../../packages/database/migrations/20261228120000-certificate-legacy-art.ts");
+  await update(flow.database as unknown as Kysely<unknown>);
+  forgetAcademy();
+  await flow.database.deleteFrom("home_page_settings").execute();
+  assert.equal(await shown(), true);
+  assert.equal(await welcome(), "Welcome to ProCodrr");
+
+  // A rename leaves the choice as it is, and the choice leaves the name.
+  const renamed = await admin.put<AcademyBrandResponse>("/v1/academy/brand", {
+    name: "Older Academy",
+  });
+  assert.equal(renamed.body.data?.legacyBrand, true);
+  assert.equal(await choose(false), false);
+  assert.equal(await shown(), false);
+  assert.equal(await welcome(), "Welcome to Older Academy");
+  assert.equal((await admin.put("/v1/academy/brand", {})).status, 400);
 });
 
 await flow.close();

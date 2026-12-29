@@ -1,8 +1,5 @@
 import type { GuestHomePageResponse } from "@veolms/contracts";
-import {
-  DEFAULT_HOME_PAGE_SETTINGS,
-  HOME_PAGE_HERO_LESSON,
-} from "@veolms/contracts/home-page-defaults";
+import { HOME_PAGE_HERO_LESSON } from "@veolms/contracts/home-page-defaults";
 import { useEffect, useState } from "react";
 import {
   GuestHomeCourseSection,
@@ -23,6 +20,8 @@ import {
 } from "./home/guest/guestHomeSpacing";
 import { courseSurfaceElevation } from "./components/cardElevation";
 import type { NavigateTo } from "./routing/navigation";
+import { homePageDefaults } from "./home/homePageDefaults";
+import { useBrand } from "./store/academyBrand";
 import { useGuestHomePage, useHomeFestive } from "./services/home";
 import { useViewerCourseState } from "./courses/viewerCourseState";
 import "./home/guest/guest-home-shell.css";
@@ -107,7 +106,7 @@ export function GuestHome({
 
   // Without a page (still loading, or the request failed) the sections fall
   // back to the default headings around their skeleton or error state.
-  const defaults = DEFAULT_HOME_PAGE_SETTINGS;
+  const defaults = homePageDefaults(useBrand());
   const popular = copy?.popularCourses ?? {
     ...defaults.popularCourses,
     courses: [],

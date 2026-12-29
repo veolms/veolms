@@ -6,12 +6,13 @@ import type {
   HomePageSettingsResponse,
 } from "@veolms/contracts";
 import {
-  DEFAULT_HOME_PAGE_SETTINGS,
   HOME_PAGE_FESTIVE_MAX_YEAR,
   HOME_PAGE_FESTIVE_MIN_YEAR,
   HOME_PAGE_SEARCH_LIMITS,
 } from "@veolms/contracts/home-page-defaults";
 import { useRef, useState, type FormEvent } from "react";
+import { homePageDefaults } from "../home/homePageDefaults";
+import { useBrand } from "../store/academyBrand";
 import { Button } from "../components/Button";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
 import { getFestiveTheme } from "../festive/festiveThemes";
@@ -178,9 +179,10 @@ function HomePageSettingsForm({
       next.title || next.description || saved.search ? next : undefined,
     );
   // A save without `search` keeps the saved one, so clearing it is said.
+  const unsaved = homePageDefaults(useBrand());
   const defaults: HomePageSettings = saved.search
-    ? { ...DEFAULT_HOME_PAGE_SETTINGS, search: NO_SEARCH }
-    : DEFAULT_HOME_PAGE_SETTINGS;
+    ? { ...unsaved, search: NO_SEARCH }
+    : unsaved;
 
   const submit = (event: FormEvent) => {
     event.preventDefault();

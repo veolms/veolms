@@ -1,3 +1,4 @@
+import { LEGACY_BRAND } from "@veolms/contracts/legacy-brand";
 import type { PublicAcademyBrand } from "@veolms/contracts/platform-settings-defaults";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
@@ -964,6 +965,17 @@ function bundleReportPlugin(): Plugin {
   };
 }
 
+const LEGACY_SITE: PublicAcademyBrand = {
+  name: LEGACY_BRAND.name,
+  logoUrl: null,
+  supportEmail: null,
+  companyName: null,
+  legacyBrand: true,
+};
+const LEGACY_FOLDER = fileURLToPath(
+  new URL("./src/legacy-brand/", import.meta.url),
+);
+
 /** Rewrites the built site's non-page files for the academy. */
 function applyAcademyBrand(outDir: string, brand: PublicAcademyBrand | null) {
   const file = (name: string) => path.join(outDir, name);
@@ -978,6 +990,21 @@ function applyAcademyBrand(outDir: string, brand: PublicAcademyBrand | null) {
     );
   }
 
+  if (brand?.legacyBrand) {
+    fs.cpSync(path.join(LEGACY_FOLDER, "public"), outDir, { recursive: true });
+    const worker = file("sw.js");
+    fs.writeFileSync(
+      worker,
+      fs
+        .readFileSync(worker, "utf8")
+        .replace(
+          'showNotification("New message"',
+          () => `showNotification(${JSON.stringify(name)}`,
+        ),
+    );
+    return;
+  }
+
   const llms = file("llms.txt");
   if (fs.existsSync(llms)) {
     fs.writeFileSync(
@@ -988,8 +1015,8 @@ function applyAcademyBrand(outDir: string, brand: PublicAcademyBrand | null) {
 }
 
 /**
- * The files that are not pages name the academy too: the install manifest and
- * llms.txt.
+ * The files that are not pages name the academy too: the install manifest,
+ * llms.txt, and on a site from before its app icons.
  */
 function academyStaticFilesPlugin(brand: PublicAcademyBrand | null): Plugin {
   return {
@@ -1014,7 +1041,7 @@ function academyStaticFilesPlugin(brand: PublicAcademyBrand | null): Plugin {
  */
 async function fetchPublicSettings(apiUrl: string): Promise<{
   appearance?: unknown;
-  academy?: PublicAcademyBrand;
+  academy?: PublicAcademyBrand | null;
 } | null> {
   const base = apiUrl.replace(/\/+$/u, "").replace(/\/api\/v1$/u, "/v1");
   const url = `${base.endsWith("/v1") ? base : `${base}/v1`}/platform/public-settings`;
@@ -1049,7 +1076,11 @@ export default defineConfig(async ({ command, mode }): Promise<UserConfig> => {
   }
 
   const publicSettings = await fetchPublicSettings(config.STATIC_BUILD_API_URL);
-  const academyBrand = publicSettings?.academy ?? null;
+  // An API that does not know `academy` yet serves a site from before.
+  const academyBrand =
+    publicSettings && publicSettings.academy === undefined
+      ? LEGACY_SITE
+      : (publicSettings?.academy ?? null);
   const platformAppearance =
     command === "build" ? (publicSettings?.appearance ?? null) : null;
 
@@ -1181,6 +1212,13 @@ export default defineConfig(async ({ command, mode }): Promise<UserConfig> => {
       // not see the app's router or QueryClient.
       dedupe: ["react", "react-dom", "react-router", "@tanstack/react-query"],
       alias: [
+        {
+          find: "#built-legacy-brand",
+          replacement: path.join(
+            LEGACY_FOLDER,
+            academyBrand?.legacyBrand ? "built.ts" : "none.ts",
+          ),
+        },
         { find: "@", replacement: webSourceRoot },
         // monaco-editor's JSON worker helper imports `internal/common/workers`,
         // which side-effect-imports every editor feature. The settings editor

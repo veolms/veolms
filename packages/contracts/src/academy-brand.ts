@@ -10,12 +10,32 @@ export const academyBrandResponseSchema = z.object({
     .string()
     .nullable()
     .meta({ example: "https://learn.example.com/static/email-logo.png" }),
+  /**
+   * Whether a site from before shows its original branding where nothing is
+   * set. Null: a newer academy, which has none.
+   */
+  legacyBrand: z.boolean().nullable().optional(),
 });
 
-/** Changes the academy's name. The logo is uploaded or removed on its own. */
-export const updateAcademyBrandRequestSchema = z.object({
-  name: z.string().trim().min(1, "Enter the academy's name").max(255),
-});
+/**
+ * Changes the academy's name or its original branding; what is left out stays.
+ * The logo is uploaded or removed on its own.
+ */
+export const updateAcademyBrandRequestSchema = z
+  .object({
+    name: z
+      .string()
+      .trim()
+      .min(1, "Enter the academy's name")
+      .max(255)
+      .optional(),
+    /** Changes nothing on an academy that has none. */
+    legacyBrand: z.boolean().optional(),
+  })
+  .refine(
+    ({ name, legacyBrand }) => name !== undefined || legacyBrand !== undefined,
+    "Nothing to change",
+  );
 
 /**
  * The image types a logo may be: the ones every mail app shows and an

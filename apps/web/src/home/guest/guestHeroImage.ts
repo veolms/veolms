@@ -23,6 +23,14 @@ import dayLampOnWide960 from "../../assets/home/guest-hero-day-lamp-on-960.webp"
 import dayLampOnWide1440 from "../../assets/home/guest-hero-day-lamp-on-1440.webp";
 import dayLampOnWide2000 from "../../assets/home/guest-hero-day-lamp-on-2000.webp";
 
+/** The desk in its four lights. */
+export interface GuestHeroPictures {
+  night: GuestHeroPicture;
+  nightLampOff: GuestHeroPicture;
+  day: GuestHeroPicture;
+  dayLampOn: GuestHeroPicture;
+}
+
 export interface GuestHeroPicture {
   phone: GuestHeroPictureSource;
   wide: GuestHeroPictureSource;
@@ -38,7 +46,7 @@ interface GuestHeroPictureSource {
 }
 
 /** Every hero picture is the same scene in the same two crops. */
-function heroPicture(
+export function heroPicture(
   phone: readonly [string, string, string],
   wide: readonly [string, string, string],
 ): GuestHeroPicture {
@@ -93,3 +101,11 @@ export const guestHeroDayLampOnImage = heroPicture(
   [dayLampOnPhone480, dayLampOnPhone800, dayLampOnPhone1000],
   [dayLampOnWide960, dayLampOnWide1440, dayLampOnWide2000],
 );
+
+/** What every academy shows, unless it is a site from before (`useBrand`). */
+export const GUEST_HERO: GuestHeroPictures = {
+  night: guestHeroImage,
+  nightLampOff: guestHeroLampOffImage,
+  day: guestHeroDayImage,
+  dayLampOn: guestHeroDayLampOnImage,
+};

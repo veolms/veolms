@@ -5,6 +5,7 @@
     "moduleResolution": "Bundler",
     "paths": {
       "@/*": ["./src/*"],
+      "#built-legacy-brand": ["./src/legacy-brand/built.ts"],
       "@veolms/video-player/shaka-preload": [
         "../../packages/video-player/src/engines/shaka/shaka-early-preload.ts"
       ]

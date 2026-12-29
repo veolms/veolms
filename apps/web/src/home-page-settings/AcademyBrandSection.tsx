@@ -10,6 +10,7 @@ import {
   useUpdateAcademyBrand,
   useUploadAcademyLogo,
 } from "../services/academy";
+import { SettingsToggle } from "../settings/SettingsControls";
 import { SettingsSection, TextField } from "./homePageSettingsControls";
 import { LogoUploadField } from "./LogoUploadField";
 
@@ -49,6 +50,12 @@ export function AcademyBrandSection({
             saved={brandQuery.data}
             setNotice={setNotice}
           />
+          {typeof brandQuery.data.legacyBrand === "boolean" ? (
+            <LegacyBrandField
+              checked={brandQuery.data.legacyBrand}
+              setNotice={setNotice}
+            />
+          ) : null}
         </>
       )}
     </SettingsSection>
@@ -85,6 +92,56 @@ function AcademyLogoField({
       removedNotice="Academy logo removed."
       setNotice={setNotice}
     />
+  );
+}
+
+/** Only for a site from before academies had their own branding. */
+function LegacyBrandField({
+  checked,
+  setNotice,
+}: {
+  checked: boolean;
+  setNotice?: (message: string) => void;
+}) {
+  const update = useUpdateAcademyBrand();
+  const label = "Use the original default branding";
+  return (
+    <div className="border-t border-(--border) pt-4">
+      <div className="flex items-center justify-between gap-4">
+        <div>
+          <p className="text-[13px] font-medium text-(--text)">{label}</p>
+          <p className="mt-1 text-xs text-(--muted)">
+            Whatever you have not set yourself (logo, icons, home page picture,
+            search texts, legal pages, support email) stays as it was before
+            academies had their own branding. Off: neutral defaults. Rebuild the
+            public pages below after a change.
+          </p>
+        </div>
+        <SettingsToggle
+          checked={checked}
+          disabled={update.isPending}
+          label={label}
+          onChange={(legacyBrand) =>
+            update.mutate(
+              { legacyBrand },
+              {
+                onSuccess: () =>
+                  setNotice?.(
+                    legacyBrand
+                      ? "The original default branding is on."
+                      : "The original default branding is off.",
+                  ),
+              },
+            )
+          }
+        />
+      </div>
+      {update.isError ? (
+        <p className="mt-2 text-xs text-rose-500" role="alert">
+          {getApiError(update.error).message}
+        </p>
+      ) : null}
+    </div>
   );
 }
 

@@ -7,7 +7,8 @@ import { CreatorDashboardSkeleton } from "../home/creator/CreatorDashboardSkelet
 import { LearnerHomeShell } from "../home/learner/LearnerHomeSkeleton";
 import { GUEST_HOME_CHUNK_URL_PLACEHOLDER } from "../routing/routeChunkPreloads";
 import { ChunkStylesheets } from "../routing/ChunkStylesheets";
-import { guestHeroImage } from "../home/guest/guestHeroImage";
+import { GUEST_HERO } from "../home/guest/guestHeroImage";
+import { useBrand } from "../store/academyBrand";
 import type { NavigateTo } from "../routing/navigation";
 import {
   GUEST_HOME_CSS_URLS,
@@ -63,6 +64,7 @@ export function LearnerHomeContent({
   shellProfileKnownName,
   onOpenCourse,
 }: LearnerHomeContentProps) {
+  const hero = useBrand().legacy?.hero.night ?? GUEST_HERO.night;
   // prettier-ignore
   return (
     <Suspense fallback={<AcademyPageFallback />}>
@@ -87,9 +89,9 @@ export function LearnerHomeContent({
         rel="preload"
         as="image"
         media="(min-width: 888px)"
-        href={guestHeroImage.wide.src}
-        imageSrcSet={guestHeroImage.wide.srcSet}
-        imageSizes={guestHeroImage.wide.sizes}
+        href={hero.wide.src}
+        imageSrcSet={hero.wide.srcSet}
+        imageSizes={hero.wide.sizes}
         fetchPriority="high"
       />
       {showGuestHomePreview ? (

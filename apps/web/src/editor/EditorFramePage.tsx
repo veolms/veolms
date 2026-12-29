@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
+import { academyBrand } from "../store/academyBrand";
 import { EditorCard } from "./EditorCard";
 import { editorExtensionFor, embeddedPagePath } from "./editorLink";
 
@@ -26,7 +27,7 @@ export function EditorFramePage() {
     return (
       <EditorCard
         title="This page cannot open here"
-        note={`Open it again from the ${editorExtensionFor(window.location.origin).name} view in your editor.`}
+        note={`Open it again from the ${academyBrand().legacy?.name ?? editorExtensionFor(window.location.origin).name} view in your editor.`}
       />
     );
 

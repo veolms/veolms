@@ -116,8 +116,8 @@ export interface PlatformSettings {
 }
 
 /**
- * What every visitor's browser is sent. The invoice details are left out:
- * no page needs them, and only the invoices themselves print them.
+ * What every visitor's browser is sent. The invoice details are left out,
+ * except the email and company name `academy` carries.
  */
 export type PublicPlatformSettings = Omit<PlatformSettings, "invoice"> & {
   /**
@@ -126,8 +126,11 @@ export type PublicPlatformSettings = Omit<PlatformSettings, "invoice"> & {
    * by SMS, other countries on WhatsApp). Absent from older servers.
    */
   phoneCodes?: "whatsapp" | "sms" | "mixed";
-  /** The academy as its pages present it. Absent from older servers. */
-  academy?: PublicAcademyBrand;
+  /**
+   * The academy as its pages present it. Absent from older servers, null when
+   * it could not be read.
+   */
+  academy?: PublicAcademyBrand | null;
 };
 
 export interface PublicAcademyBrand {
@@ -135,6 +138,13 @@ export interface PublicAcademyBrand {
   logoUrl: string | null;
   /** The email printed on invoices (Platform > Invoice), if any. */
   supportEmail: string | null;
+  /** The company name on invoices, shown in the public footer, if any. */
+  companyName: string | null;
+  /**
+   * A site set up before academies had their own branding: what is not set
+   * shows as it did then (`LEGACY_BRAND`), until the owner turns that off.
+   */
+  legacyBrand: boolean;
 }
 
 export const DEFAULT_PLATFORM_INVOICE_SETTINGS: PlatformInvoiceSettings = {

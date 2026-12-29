@@ -22,6 +22,7 @@ import {
   type VideoPlaybackToken,
 } from "@veolms/contracts";
 import { cacheTags, createCache } from "@veolms/api-core";
+import { LEGACY_BRAND } from "@veolms/contracts/legacy-brand";
 import type { Database } from "@veolms/database";
 import type { Kysely } from "kysely";
 import { config } from "../../config.ts";
@@ -187,20 +188,27 @@ export function createHomePageService({
 
   function toStored(
     row: NonNullable<Awaited<ReturnType<typeof findHomePageSettings>>>,
+    unsaved: StoredSettings,
   ): StoredSettings {
     // A document saved by an older version of the contract falls back to the
     // defaults rather than breaking the public page.
-    const parsed = homePageSettingsSchema.safeParse(row.settings);
+    const saved = row.settings as Partial<HomePageSettings>;
+    const parsed = homePageSettingsSchema.safeParse({
+      ...saved,
+      // One saved before the welcome line could be changed has none.
+      hero: { eyebrow: unsaved.settings.hero.eyebrow, ...saved.hero },
+    });
     return parsed.success
       ? { settings: parsed.data, updatedAt: row.updatedAt }
-      : { settings: DEFAULT_HOME_PAGE_SETTINGS, updatedAt: null };
+      : unsaved;
   }
 
   async function storedSettings(
     executor: Kysely<Database>,
   ): Promise<StoredSettings> {
     const row = await findHomePageSettings(executor);
-    return row ? toStored(row) : await unsavedSettings(executor);
+    const unsaved = await unsavedSettings(executor);
+    return row ? toStored(row, unsaved) : unsaved;
   }
 
   async function readSettings(): Promise<StoredSettings> {
@@ -222,10 +230,13 @@ export function createHomePageService({
     const name = academy?.name.trim() || config.ACADEMY_NAME;
     const { hero } = DEFAULT_HOME_PAGE_SETTINGS;
     const welcome = `Welcome to ${name}`;
+    const fits = homePageHeroSchema.shape.eyebrow.safeParse(welcome).success;
     // A name too long for the line leaves the plain "Welcome", not half a name.
-    const eyebrow = homePageHeroSchema.shape.eyebrow.safeParse(welcome).success
-      ? welcome
-      : hero.eyebrow;
+    const eyebrow = academy?.legacy_brand
+      ? LEGACY_BRAND.homeWelcome
+      : fits
+        ? welcome
+        : hero.eyebrow;
     return {
       settings: { ...DEFAULT_HOME_PAGE_SETTINGS, hero: { ...hero, eyebrow } },
       updatedAt: null,

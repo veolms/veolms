@@ -378,4 +378,9 @@ await test("an academy from before the update keeps the old signature and badge 
   assert.equal((await printed()).signerName, "Anurag Singh");
 
   await flow.database.deleteFrom(table).execute();
+  // The other flow files' academy is a new one.
+  await flow.database
+    .updateTable("academy")
+    .set({ legacy_brand: null })
+    .execute();
 });

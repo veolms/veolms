@@ -15,9 +15,12 @@ import {
   type HomeDiscoveryResponse,
   type HomePageSearch,
   type LegalPage,
+  type LegalPageContent,
   type LegalPageSlug,
 } from "@veolms/contracts";
-import { DEFAULT_HOME_PAGE_SETTINGS } from "@veolms/contracts/home-page-defaults";
+import { homePageDefaults } from "../home/homePageDefaults";
+import { loadLegacyLegalPage } from "../legacy-brand/legal";
+import { academyBrand } from "../store/academyBrand";
 import {
   GUEST_HOME_DISCUSSION_COUNT,
   selectGuestHomeCourses,
@@ -66,6 +69,8 @@ export interface AcademyStaticPageData {
   legalPage?: LegalPage;
   /** The legal page this document is of, when it has no saved text. */
   defaultLegalPage?: LegalPageSlug;
+  /** That page's legacy text, on a site that shows it. */
+  legacyLegalPage?: LegalPageContent;
 }
 
 function toGuestHomeCopy(page: GuestHomePageResponse): GuestHomePageResponse {
@@ -126,6 +131,15 @@ function readLegalPageSlug(pathname: string) {
   return slug.success ? slug.data : undefined;
 }
 
+async function defaultLegalPage(slug: LegalPageSlug) {
+  return {
+    defaultLegalPage: slug,
+    ...(academyBrand().legacy
+      ? { legacyLegalPage: await loadLegacyLegalPage(slug) }
+      : {}),
+  };
+}
+
 /**
  * The text an administrator saved for a legal page, or that the page uses
  * its default text. An API from before saved legal pages answers
@@ -134,13 +148,18 @@ function readLegalPageSlug(pathname: string) {
 async function loadLegalPage(
   slug: LegalPageSlug,
   retryBudgetMs = STATIC_API_RETRY_BUDGET_MS,
-): Promise<Pick<AcademyStaticPageData, "legalPage" | "defaultLegalPage">> {
+): Promise<
+  Pick<
+    AcademyStaticPageData,
+    "legalPage" | "defaultLegalPage" | "legacyLegalPage"
+  >
+> {
   const path = `/legal-pages/${slug}`;
   const response = await fetchStaticBuildApi(
     `${getStaticApiBaseUrl()}${path}`,
     retryBudgetMs,
   );
-  if (response.status === 404) return { defaultLegalPage: slug };
+  if (response.status === 404) return await defaultLegalPage(slug);
   if (!response.ok) {
     throw new Error(
       `Static legal page request failed (${response.status}): ${path}`,
@@ -152,7 +171,7 @@ async function loadLegalPage(
       ? body.data
       : body;
   const { page } = publicLegalPageResponseSchema.parse(payload);
-  return page ? { legalPage: page } : { defaultLegalPage: slug };
+  return page ? { legalPage: page } : await defaultLegalPage(slug);
 }
 
 let guestHomePagePromise: Promise<GuestHomePageResponse> | undefined;
@@ -188,7 +207,7 @@ async function loadDefaultGuestHomePage(): Promise<GuestHomePageResponse> {
     popularCourses,
     freeCourses,
     discussions: rail,
-  } = DEFAULT_HOME_PAGE_SETTINGS;
+  } = homePageDefaults(academyBrand());
   return {
     version: "build-default",
     hero,

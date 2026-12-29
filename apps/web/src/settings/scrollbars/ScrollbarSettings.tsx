@@ -1,3 +1,4 @@
+import { useBrand } from "../../store/academyBrand";
 import { ArrowsDownUpIcon as ArrowsDownUp } from "@phosphor-icons/react/ArrowsDownUp";
 import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/ArrowRight";
@@ -304,6 +305,7 @@ export function ScrollbarSettings() {
     persistElasticScrollPreferences(elasticScrollPreferences);
   }, [elasticScrollPreferences, storageReady]);
 
+  const { legacy } = useBrand();
   const selectedStyleLabel =
     SCROLLBAR_STYLES.find(({ id }) => id === scrollbarStyle)?.label ?? "Theme";
   const selectedElasticAppearanceLabel =
@@ -363,7 +365,7 @@ export function ScrollbarSettings() {
                 checked={scrollbarStyle === id}
                 onChange={() => setScrollbarStyle(id)}
                 label={label}
-                note={note}
+                note={(id === "theme" && legacy?.scrollbarThemeNote) || note}
                 preview={<ScrollbarStylePreview style={id} />}
                 className="min-h-44 disabled:cursor-not-allowed disabled:opacity-45"
                 disabled={!scrollbarsEnabled}

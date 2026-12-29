@@ -52,7 +52,7 @@ const academyBrandRoutes: RoutePlugin = async (app, options) => {
       schema: {
         operationId: "updateAcademyBrand",
         tags: ["Academy"],
-        summary: "Change the academy's name",
+        summary: "Change the academy's name or original branding",
         body: updateAcademyBrandRequestSchema,
         response: {
           200: jsonResponse("The saved brand.", academyBrandResponseSchema),

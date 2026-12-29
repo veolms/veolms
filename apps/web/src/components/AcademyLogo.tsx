@@ -15,7 +15,16 @@ export function AcademyLogo({
   className?: string;
   withInitial?: boolean;
 }) {
-  const { name, logoUrl } = useBrand();
+  const { name, logoUrl, legacy } = useBrand();
+  if (legacy && !logoUrl) {
+    return (
+      <span
+        aria-hidden="true"
+        className={className}
+        dangerouslySetInnerHTML={{ __html: legacy.logoSvg }}
+      />
+    );
+  }
   return (
     <span aria-hidden="true" className={className}>
       {logoUrl ? (
@@ -43,5 +52,6 @@ export function AcademyLogo({
 
 /** The square icon where only one fits: the tab and the loading screen. */
 export function useAcademyIcon(): string {
-  return useBrand().logoUrl ?? "/static/app-icon-192.png";
+  const { logoUrl, legacy } = useBrand();
+  return legacy?.iconUrl ?? logoUrl ?? "/static/app-icon-192.png";
 }

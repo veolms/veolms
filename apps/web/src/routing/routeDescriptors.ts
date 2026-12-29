@@ -2,7 +2,7 @@
 // schema into this module's chunk, which loads in the startup path of every
 // page. username-rules is dependency-free and stays in lockstep with
 // publicProfileUsernameParamsSchema.
-import { academyName } from "../store/academyBrand";
+import { academyBrand, academyName } from "../store/academyBrand";
 import { isValidPublicProfileUsername } from "@veolms/contracts/username-rules";
 import { getDemoCourseTitle } from "../learning/courseMetadata";
 import type { AcademyStaticPageData } from "../routes/academyStaticPageData";
@@ -1594,11 +1594,16 @@ export const getRouteMeta = (
     matchedDescriptor.kind === "shell"
       ? matchedDescriptor
       : routeDescriptors.home;
-  const search =
-    effectiveRouteId === "root-courses" ? getHomeSearch(matches) : undefined;
+  const isHomePage = effectiveRouteId === "root-courses";
+  const search = isHomePage ? getHomeSearch(matches) : undefined;
+  const legacy = isHomePage ? academyBrand().legacy?.search : undefined;
   return {
-    title: search?.title || `${descriptor.title} \u00B7 ${academyName()}`,
-    description: search?.description || descriptor.description,
+    title:
+      search?.title ||
+      legacy?.title ||
+      `${descriptor.title} \u00B7 ${academyName()}`,
+    description:
+      search?.description || legacy?.description || descriptor.description,
   };
 };
 

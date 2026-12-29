@@ -1,13 +1,20 @@
 import { sql, type Kysely } from "kysely";
 
 /**
- * The signature and badge the built-in certificate used to print for
+ * An academy that is already set up keeps looking as it did: `legacy_brand`
+ * for its pages, and on its certificates the signature and badge the built-in certificate used to print for
  * everyone. An academy that is already set up keeps them where it uploaded
  * none, so its certificates do not change: true prints it, false is turned
  * off, null (every new academy, whose setup comes after the migrations) has
  * none.
  */
 export async function up(database: Kysely<unknown>): Promise<void> {
+  await sql`
+    alter table academy add column if not exists legacy_brand boolean
+  `.execute(database);
+  await sql`
+    update academy set legacy_brand = true where setup_completed
+  `.execute(database);
   await sql`
     alter table certificate_academy_settings
       add column if not exists legacy_signature boolean,
@@ -23,6 +30,9 @@ export async function up(database: Kysely<unknown>): Promise<void> {
 }
 
 export async function down(database: Kysely<unknown>): Promise<void> {
+  await sql`alter table academy drop column if exists legacy_brand`.execute(
+    database,
+  );
   await sql`
     alter table certificate_academy_settings
       drop column if exists legacy_signature,

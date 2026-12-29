@@ -61,6 +61,7 @@ export function LegalPageForm({
   slug,
   name,
   builtIn,
+  isGeneral,
   saved,
   unsavedRef,
   setNotice,
@@ -69,6 +70,8 @@ export function LegalPageForm({
   name: string;
   /** What the page says while no text is saved. */
   builtIn: LegalPageContent;
+  /** That text is one for any academy, not this site's own. */
+  isGeneral: boolean;
   saved: LegalPage | null;
   /** Says whether something typed here is not saved. */
   unsavedRef: RefObject<boolean>;
@@ -93,6 +96,7 @@ export function LegalPageForm({
       slug={slug}
       name={name}
       start={savedDraft ?? builtIn}
+      isGeneral={isGeneral}
       saved={saved}
       unsavedRef={unsavedRef}
       setNotice={setNotice}
@@ -104,6 +108,7 @@ function LegalPageDraftForm({
   slug,
   name,
   start,
+  isGeneral,
   saved,
   unsavedRef,
   setNotice,
@@ -111,6 +116,7 @@ function LegalPageDraftForm({
   slug: LegalPageSlug;
   name: string;
   start: Draft;
+  isGeneral: boolean;
   saved: LegalPage | null;
   /** Says whether something typed here is not saved. */
   unsavedRef: RefObject<boolean>;
@@ -269,6 +275,10 @@ function LegalPageDraftForm({
         <p className="text-sm text-(--muted)">
           Showing the text saved here, changed{" "}
           <TimeAgo value={saved.updatedAt} />.
+        </p>
+      ) : !isGeneral ? (
+        <p className="text-sm text-(--muted)">
+          Showing the built-in text. Saving here replaces it.
         </p>
       ) : (
         <p className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3.5 text-sm text-(--text)">

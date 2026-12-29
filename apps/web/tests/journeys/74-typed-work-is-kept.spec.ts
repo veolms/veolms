@@ -285,6 +285,8 @@ test("a legal page's default text follows the academy's name until it is typed o
     body.data.academy = {
       logoUrl: null,
       supportEmail: null,
+      companyName: null,
+      legacyBrand: false,
       ...body.data.academy,
       name: newName,
     };
@@ -369,7 +371,13 @@ test("legal pages without a saved text show a default one with the academy's nam
     const body = (await response.json()) as {
       data: PublicPlatformSettingsResponse;
     };
-    body.data.academy = { name, logoUrl: null, supportEmail: null };
+    body.data.academy = {
+      name,
+      logoUrl: null,
+      supportEmail: null,
+      companyName: null,
+      legacyBrand: false,
+    };
     await route.fulfill({ response, json: body });
   });
   const main = page.getByRole("main");

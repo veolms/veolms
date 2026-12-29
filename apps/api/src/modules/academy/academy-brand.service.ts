@@ -43,7 +43,11 @@ export function createAcademyBrandService({
   async function readBrand(): Promise<AcademyBrandResponse> {
     const row = await repository.findAcademyBrand(database);
     return row
-      ? { name: row.name.trim() || config.ACADEMY_NAME, logoUrl: row.logo_url }
+      ? {
+          name: row.name.trim() || config.ACADEMY_NAME,
+          logoUrl: row.logo_url,
+          legacyBrand: row.legacy_brand,
+        }
       : fallbackBrand();
   }
 
@@ -82,21 +86,23 @@ export function createAcademyBrandService({
 
   async function saveBrand(
     id: string,
-    brand: AcademyBrandResponse,
+    changes: Parameters<typeof repository.updateAcademyBrand>[2],
   ): Promise<AcademyBrandResponse> {
-    await repository.updateAcademyBrand(database, { id, ...brand });
+    await repository.updateAcademyBrand(database, id, changes);
     forgetAcademy();
-    return brand;
+    return await readBrand();
   }
 
-  /** Renames the academy; the logo stays as it is. */
+  /** Renames the academy, or turns its original branding on or off. */
   async function updateBrand(
     input: UpdateAcademyBrandRequest,
   ): Promise<AcademyBrandResponse> {
     const row = await requireAcademy();
     return await saveBrand(row.id, {
-      name: input.name.trim(),
-      logoUrl: row.logo_url,
+      ...(input.name === undefined ? {} : { name: input.name.trim() }),
+      ...(input.legacyBrand === undefined || row.legacy_brand === null
+        ? {}
+        : { legacy_brand: input.legacyBrand }),
     });
   }
 
@@ -187,7 +193,7 @@ export function createAcademyBrandService({
   ): Promise<AcademyBrandResponse> {
     const row = await requireAcademy();
     const logoUrl = await verifyUploadedLogo(input);
-    return await saveBrand(row.id, { name: row.name, logoUrl });
+    return await saveBrand(row.id, { logo_url: logoUrl });
   }
 
   /**
@@ -196,7 +202,7 @@ export function createAcademyBrandService({
    */
   async function removeLogo(): Promise<AcademyBrandResponse> {
     const row = await requireAcademy();
-    return await saveBrand(row.id, { name: row.name, logoUrl: null });
+    return await saveBrand(row.id, { logo_url: null });
   }
 
   return {

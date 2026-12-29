@@ -40,6 +40,8 @@ export interface AcademyTable {
   logo_url: string | null;
   custom_domain: string | null;
   setup_completed: Generated<boolean>;
+  /** True shows the old built-in branding where nothing is set, false is off, null has none. */
+  legacy_brand: boolean | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
 }

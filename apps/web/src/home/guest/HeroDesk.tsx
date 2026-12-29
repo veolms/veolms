@@ -5,6 +5,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { useBrand } from "../../store/academyBrand";
 import { isEditingShortcutTarget } from "../../keyboardShortcuts";
 import { HeroLampSoundToggle } from "./HeroLampSoundToggle";
 import { HeroLaptopPower, useHeroLaptopPower } from "./HeroLaptopPower";
@@ -16,12 +17,7 @@ import {
   heroSceneClasses,
   heroThemeTintClasses,
 } from "./HeroPicture";
-import {
-  guestHeroDayImage,
-  guestHeroDayLampOnImage,
-  guestHeroImage,
-  guestHeroLampOffImage,
-} from "./guestHeroImage";
+import { GUEST_HERO } from "./guestHeroImage";
 import {
   playLampSwitchSound,
   readLampSoundMuted,
@@ -409,14 +405,15 @@ export function HeroDesk({
     };
   }, []);
 
+  const hero = useBrand().legacy?.hero ?? GUEST_HERO;
   // The theme's other picture, as `warmPictures` describes; `themeLampIsOn`
   // follows the theme, so a theme switch loads that theme's.
   const otherPicture =
     themeLampIsOn === undefined
       ? undefined
       : themeLampIsOn
-        ? guestHeroLampOffImage
-        : guestHeroDayLampOnImage;
+        ? hero.nightLampOff
+        : hero.dayLampOn;
 
   const pictures = (
     <>
@@ -449,7 +446,7 @@ export function HeroDesk({
         </div>
       ) : null}
       <HeroPicture
-        picture={guestHeroImage}
+        picture={hero.night}
         position={picturePosition}
         whenShown={picturesWhenShown}
         priority
@@ -472,19 +469,19 @@ export function HeroDesk({
           land on the same device pixels while the page scrolls, and the one
           underneath would otherwise show as a line along the hero's edge. */}
       <HeroPicture
-        picture={guestHeroLampOffImage}
+        picture={hero.nightLampOff}
         position={picturePosition}
         whenShown={picturesWhenShown}
         className="-z-30 hidden motion-reduce:transition-none [:root:not([data-theme=light])_[data-lamp]_&]:block [[data-lamp]_&]:transition-opacity [[data-lamp]_&]:duration-300 [[data-lamp=off]_&]:starting:opacity-0 [[data-lamp=on]_&]:opacity-0"
       />
       <HeroPicture
-        picture={guestHeroDayImage}
+        picture={hero.day}
         position={picturePosition}
         whenShown={picturesWhenShown}
         className="-z-20 hidden [:root[data-theme=light]_&]:block [[data-lamp=on]_&]:invisible [[data-lamp=on]_&]:transition-[visibility] [[data-lamp=on]_&]:delay-300"
       />
       <HeroPicture
-        picture={guestHeroDayLampOnImage}
+        picture={hero.dayLampOn}
         position={picturePosition}
         whenShown={picturesWhenShown}
         className="-z-15 hidden motion-reduce:transition-none [:root[data-theme=light]_[data-lamp]_&]:block [[data-lamp]_&]:transition-opacity [[data-lamp]_&]:duration-300 [[data-lamp=off]_&]:opacity-0 [[data-lamp=on]_&]:starting:opacity-0"

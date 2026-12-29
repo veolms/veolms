@@ -172,7 +172,7 @@ function InvoiceForm({
           {...text("companyName")}
           maxLength={120}
           placeholder="Your company's legal name"
-          hint="The seller's legal name. Leave empty to use the academy's name."
+          hint="The seller's legal name. Also shown in the public footer. Empty: the academy's name."
         />
         <TextField
           id="platform-invoice-address"

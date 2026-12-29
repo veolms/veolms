@@ -57,4 +57,10 @@ export const LEGAL_PAGES = [
   },
 ] as const satisfies readonly LegalPageLink[];
 
+/** A site from before keeps its About page's old name in the menus. */
+export const legalPageTitle = (
+  { path, title }: LegalPageLink,
+  legacy: { aboutPageName: string } | null,
+) => (path === "/about" && legacy ? legacy.aboutPageName : title);
+
 export type LegalPagePath = (typeof LEGAL_PAGES)[number]["path"];

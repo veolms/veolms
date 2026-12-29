@@ -8,6 +8,7 @@ import { LegalPageLayout } from "./LegalPageLayout";
 import type { LegalPagePath } from "./legalPages";
 import { useDocumentTitle } from "../routing/useDocumentTitle";
 import { usePublicLegalPage } from "../services/legal-pages";
+import { useLegacyLegalPage } from "../legacy-brand/legal";
 import { academyBrand, useBrand } from "../store/academyBrand";
 
 interface MetaMatch {
@@ -26,13 +27,17 @@ export function createLegalRoute(
 ) {
   const slug = path.slice(1) as LegalPageSlug;
 
+  const builtLegacyText = (data: AcademyStaticPageData | null | undefined) =>
+    data?.defaultLegalPage === slug ? data.legacyLegalPage : undefined;
+
   function meta({ matches }: { matches: readonly (MetaMatch | undefined)[] }) {
     const data = matches.find((match) => match?.id === "root")?.loaderData as
       AcademyStaticPageData | null | undefined;
+    const brand = academyBrand();
     const page =
       data?.legalPage?.slug === slug
         ? data.legalPage
-        : defaultText(academyBrand());
+        : ((brand.legacy && builtLegacyText(data)) ?? defaultText(brand));
     return [
       { title: page.title },
       { name: "description", content: page.description },
@@ -52,22 +57,33 @@ export function createLegalRoute(
     // The build, or the API now, says that no text is saved. Until one does,
     // the default is not shown: it could be taken for the academy's own text.
     const usesDefault = data?.defaultLegalPage === slug || query.isSuccess;
+    const legacyText = useLegacyLegalPage(slug, {
+      enabled: Boolean(brand.legacy) && !saved,
+      built: builtLegacyText(data),
+    });
     const page = useMemo(() => {
       if (saved) return saved;
-      const page = defaultText(brand);
-      if (!usesDefault) {
-        page.markdown = isError
+      const page = legacyText ?? defaultText(brand);
+      if (usesDefault && (legacyText || !brand.legacy)) return page;
+      return {
+        ...page,
+        markdown: isError
           ? "This page could not be loaded. Check your connection and reload it."
-          : "Loading…";
-      }
-      return page;
-    }, [saved, brand, usesDefault, isError]);
+          : "Loading…",
+      };
+    }, [saved, brand, legacyText, usesDefault, isError]);
     useDocumentTitle(page.title);
     const document = useMemo(
       () => legalDocumentFromPage({ path }, page),
       [page],
     );
-    return <LegalPageLayout document={document} />;
+    const layout = <LegalPageLayout document={document} />;
+    // An address in the legacy pages had no space of its own under it.
+    return page === legacyText ? (
+      <div className="contents [&_p:has(>br)]:mb-0">{layout}</div>
+    ) : (
+      layout
+    );
   }
 
   return { meta, LegalRoute };

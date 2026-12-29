@@ -12,11 +12,13 @@ import { policies } from "@veolms/contracts/legal-page-defaults/policies";
 import { privacy } from "@veolms/contracts/legal-page-defaults/privacy";
 import { terms } from "@veolms/contracts/legal-page-defaults/terms";
 import { useMemo, useRef, useState } from "react";
-import { LEGAL_PAGES } from "../../legal/legalPages";
+import { CenteredLoadingSpinner } from "../../components/LoadingSpinner";
+import { LEGAL_PAGES, legalPageTitle } from "../../legal/legalPages";
+import { useLegacyLegalPage } from "../../legacy-brand/legal";
 import { useLegalPages } from "../../services/legal-pages";
 import { SETTINGS_SELECT_TRIGGER } from "../../settings/SettingsControls";
 import { askFirst } from "../../shell/askFirst";
-import { useBrand } from "../../store/academyBrand";
+import { useBrand, type AcademyBrand } from "../../store/academyBrand";
 import { ThemedSelect, type ThemedSelectOption } from "../../ThemedSelect";
 import { PlatformSettingsStatus } from "../PlatformSettingsStatus";
 import { StaticSiteRebuildSection } from "../StaticSiteRebuildSection";
@@ -33,8 +35,9 @@ const DEFAULT_TEXTS: Record<LegalPageSlug, LegalPageDefault> = {
 };
 
 /** The page's name as the legal pages' own menu shows it. */
-function pageName(slug: LegalPageSlug) {
-  return LEGAL_PAGES.find((page) => page.path === `/${slug}`)?.title ?? slug;
+function nameOf(slug: LegalPageSlug, legacy: AcademyBrand["legacy"]) {
+  const page = LEGAL_PAGES.find(({ path }) => path === `/${slug}`);
+  return page ? legalPageTitle(page, legacy) : slug;
 }
 
 /**
@@ -52,7 +55,11 @@ export function PlatformLegalPagesTab({
   const query = useLegalPages();
   const [slug, setSlug] = useState<LegalPageSlug>("policies");
   const unsavedRef = useRef(false);
-  const builtIn = useMemo(() => DEFAULT_TEXTS[slug](brand), [slug, brand]);
+  const { legacy } = brand;
+  const pageName = (page: LegalPageSlug) => nameOf(page, legacy);
+  const general = useMemo(() => DEFAULT_TEXTS[slug](brand), [slug, brand]);
+  const legacyText = useLegacyLegalPage(slug, { enabled: Boolean(legacy) });
+  const builtIn = legacy ? legacyText : general;
   const choosePage = (next: LegalPageSlug) => {
     if (next === slug) return;
     if (!unsavedRef.current) {
@@ -111,16 +118,24 @@ export function PlatformLegalPagesTab({
               onValueChange={choosePage}
             />
           </div>
-          <LegalPageForm
-            // A new page starts a new draft.
-            key={slug}
-            slug={slug}
-            name={pageName(slug)}
-            builtIn={builtIn}
-            saved={saved.get(slug) ?? null}
-            unsavedRef={unsavedRef}
-            setNotice={setNotice}
-          />
+          {builtIn ? (
+            <LegalPageForm
+              // A new page starts a new draft.
+              key={slug}
+              slug={slug}
+              name={pageName(slug)}
+              builtIn={builtIn}
+              isGeneral={!legacy}
+              saved={saved.get(slug) ?? null}
+              unsavedRef={unsavedRef}
+              setNotice={setNotice}
+            />
+          ) : (
+            <CenteredLoadingSpinner
+              label="Loading the page's text"
+              className="min-h-52 py-24"
+            />
+          )}
           <StaticSiteRebuildSection />
         </>
       ) : (

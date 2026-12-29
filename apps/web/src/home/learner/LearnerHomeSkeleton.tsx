@@ -2,7 +2,8 @@ import {
   courseSurfaceElevation,
   raisedCourseCardClasses,
 } from "../../components/cardElevation";
-import { guestHeroDayImage, guestHeroImage } from "../guest/guestHeroImage";
+import { useBrand } from "../../store/academyBrand";
+import { GUEST_HERO } from "../guest/guestHeroImage";
 import { GuestHomeSectionHeader } from "../guest/GuestHomeSectionHeader";
 import {
   guestHomeBlockStart,
@@ -239,17 +240,18 @@ export function LearnerHomeShell({
    */
   pictureWhenShown?: boolean;
 }) {
+  const hero = useBrand().legacy?.hero ?? GUEST_HERO;
   const firstName = learnerName.trim().split(/\s+/u)[0] ?? "";
   const pictures = (
     <>
       <HeroPicture
-        picture={guestHeroImage}
+        picture={hero.night}
         position={picturePlacementClasses}
         priority={!pictureWhenShown}
         className="-z-40 max-sm:translate-x-[calc(0.34%+0.72px)] [:root[data-theme=light]_&]:invisible"
       />
       <HeroPicture
-        picture={guestHeroDayImage}
+        picture={hero.day}
         position={picturePlacementClasses}
         className="-z-20 hidden [:root[data-theme=light]_&]:block"
       />

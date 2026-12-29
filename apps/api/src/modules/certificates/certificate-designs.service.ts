@@ -14,6 +14,7 @@ import {
   type CreateCertificateDesignRequest,
   type UpdateCertificateDesignRequest,
 } from "@veolms/contracts";
+import { LEGACY_BRAND } from "@veolms/contracts/legacy-brand";
 import type { Database, Json } from "@veolms/database";
 import { config } from "../../config.ts";
 import { getAcademyRow } from "../auth/index.ts";
@@ -130,10 +131,13 @@ export function createCertificateDesignsService({
     };
   }
 
-  function builtin(isActive: boolean): CertificateDesign {
+  async function builtin(isActive: boolean): Promise<CertificateDesign> {
+    const academy = await getAcademyRow(database);
     return {
       id: BUILTIN_CERTIFICATE_DESIGN_ID,
-      name: "Built in",
+      name: academy?.legacy_brand
+        ? LEGACY_BRAND.certificateDesignName
+        : "Built in",
       kind: "builtin",
       contentType: null,
       fileSize: null,
@@ -149,7 +153,7 @@ export function createCertificateDesignsService({
   async function list(): Promise<CertificateDesign[]> {
     const rows = await repository.listDesigns(database);
     const anyActive = rows.some((row) => row.is_active);
-    return [builtin(!anyActive), ...rows.map(present)];
+    return [await builtin(!anyActive), ...rows.map(present)];
   }
 
   async function requireDesign(id: string) {

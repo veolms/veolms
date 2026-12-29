@@ -74,7 +74,7 @@ export function SidebarBrand({
   sidebarPresentedAsOverlay,
   sidebarDraggedToCollapsedWidth,
 }: SidebarBrandProps) {
-  const { name } = useBrand();
+  const { name, logoUrl, legacy } = useBrand();
   // prettier-ignore
   return (
     <div
@@ -107,9 +107,11 @@ export function SidebarBrand({
           // A finger held on the logo floats the sidebar, not a link menu.
           if (sidebarLogoGesture.isSecondPressHolding) event.preventDefault();
         }}
-      >
-        <AcademyLogo withInitial />
-      </a>
+        // The legacy logo is sized as the link's own child.
+        {...(legacy && !logoUrl
+          ? { dangerouslySetInnerHTML: { __html: legacy.logoSvg } }
+          : { children: <AcademyLogo withInitial /> })}
+      />
       <button
         key={sidebarControlKey}
         type="button"

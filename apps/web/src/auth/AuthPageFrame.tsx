@@ -6,7 +6,7 @@ import {
 } from "./LoginCardParts";
 
 export function AuthPageFrame({ children }: { children: ReactNode }) {
-  const brandName = useBrand().name;
+  const brand = useBrand();
   return (
     <div className="auth-page">
       <div className={`auth-page__container ${loginCardFrameClasses}`}>
@@ -16,7 +16,9 @@ export function AuthPageFrame({ children }: { children: ReactNode }) {
       </div>
 
       <p className="auth-page__footer">
-        <span>&copy; 2026 {brandName}. All rights reserved.</span>
+        <span className="wrap-anywhere">
+          &copy; 2026 {brand.companyName || brand.name}. All rights reserved.
+        </span>
       </p>
     </div>
   );

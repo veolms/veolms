@@ -444,21 +444,23 @@ export function createPlatformSettingsService({
   }
 
   /**
-   * The academy as its pages present it. Left out when it cannot be read, so
-   * the page keeps what it was built with and the settings still arrive.
+   * The academy as its pages present it. Null when it cannot be read, so the
+   * page keeps what it was built with and the settings still arrive.
    */
-  async function readAcademy(invoiceEmail: string) {
+  async function readAcademy(invoice: PlatformInvoiceSettings) {
     try {
       const academy = await getAcademyRow(database);
       return {
         academy: {
           name: academy?.name.trim() || config.ACADEMY_NAME,
           logoUrl: academy?.logo_url ?? null,
-          supportEmail: invoiceEmail.trim() || null,
+          supportEmail: invoice.email.trim() || null,
+          companyName: invoice.companyName.trim() || null,
+          legacyBrand: academy?.legacy_brand === true,
         },
       };
     } catch {
-      return {};
+      return { academy: null };
     }
   }
 
@@ -468,7 +470,7 @@ export function createPlatformSettingsService({
       const { settings } = await readSettings();
       return {
         ...toPublicSettings(settings),
-        ...(await readAcademy(settings.invoice.email)),
+        ...(await readAcademy(settings.invoice)),
       };
     },
     getInvoiceSettings: async () => (await readSettings()).settings.invoice,

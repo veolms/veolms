@@ -26,7 +26,10 @@ const ALLOWED = [
   "apps/web/src/editor/editorLink.ts", // the published extension's name
   "apps/web/src/learning/courseMetadata.ts", // a demo course's title
   "apps/web/src/reviews/reviewsData.ts",
-  // Whose old signature an academy from before may still print.
+  // What a site from before keeps showing where nothing is set.
+  "apps/web/src/legacy-brand/",
+  "packages/contracts/src/legacy-brand.ts",
+  // Whose old signature it may still print.
   "apps/api/src/modules/certificates/certificate-designs.service.ts",
 ];
 const COMMENT = /^\s*(\/\/|\/\*|\*|\{\/\*)/u;
@@ -61,6 +64,32 @@ test("no academy's name is written into what people see", () => {
     }
   }
   assert.deepEqual(found, []);
+});
+
+test("only the lazy way leads to the legacy branding", () => {
+  // Anything else would put it in the bundle of the academies without it.
+  const allowed =
+    /import type|from "#built-legacy-brand"|await import\("\.\.\/legacy-brand"\)|from "[./]+\/legacy-brand\/legal"/u;
+  const source = path.join(root, "apps/web/src");
+  const found: string[] = [];
+  for (const file of files(source)) {
+    if (file.includes("/legacy-brand/")) continue;
+    for (const line of fs.readFileSync(file, "utf8").split("\n")) {
+      if (/["/]legacy-brand["/]/u.test(line) && !allowed.test(line)) {
+        found.push(`${path.relative(source, file)}: ${line.trim()}`);
+      }
+    }
+  }
+  assert.deepEqual(found, []);
+});
+
+test("the legacy legal texts can be saved as they are", async () => {
+  const folder = path.join(root, "apps/web/src/legacy-brand/legal");
+  for (const slug of LEGAL_PAGE_SLUGS) {
+    const { default: page } = await import(path.join(folder, `${slug}.ts`));
+    legalPageContentSchema.parse(page);
+    assert.match(page.title, /ProCodrr/u, slug);
+  }
 });
 
 test("the default legal texts fit any academy, and say who it is", async () => {

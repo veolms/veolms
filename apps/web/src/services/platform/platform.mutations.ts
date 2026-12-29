@@ -59,7 +59,7 @@ export function useUpdatePlatformSettings() {
       const { appearance, security, learning } = saved.settings;
       queryClient.setQueryData<PublicPlatformSettingsResponse>(
         platformKeys.publicSettings(),
-        (current) => ({ ...current, appearance, security, learning }),
+        (current) => current && { ...current, appearance, security, learning },
       );
       // The support address every page shows is the invoices' one.
       if (changes.invoice) {

@@ -164,8 +164,8 @@ export type UpdatePlatformSettingsRequest = z.input<
 
 /**
  * What every visitor's browser needs before it shows a page: the default look
- * and the student rules the screens follow. Nothing in it is private; the
- * invoice details are not part of it.
+ * and the student rules the screens follow. Nothing in it is private; of the
+ * invoice details, only the email and company name are part of it.
  */
 export const publicPlatformSettingsResponseSchema = platformSettingsSchema
   .omit({ invoice: true })
@@ -176,7 +176,10 @@ export const publicPlatformSettingsResponseSchema = platformSettingsSchema
         name: z.string(),
         logoUrl: z.string().nullable(),
         supportEmail: z.string().nullable(),
+        companyName: z.string().nullable(),
+        legacyBrand: z.boolean(),
       })
+      .nullable()
       .optional(),
   }) satisfies z.ZodType<PublicPlatformSettings>;
 export type PublicPlatformSettingsResponse = PublicPlatformSettings;

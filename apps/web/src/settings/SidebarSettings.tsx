@@ -11,6 +11,7 @@ import { StackIcon as Stack } from "@phosphor-icons/react/Stack";
 import { TextTIcon as TextT } from "@phosphor-icons/react/TextT";
 import { useEffect, useRef, useState } from "react";
 import { AppSlider } from "../AppSlider";
+import { useBrand } from "../store/academyBrand";
 import { academyThemes } from "../themes";
 import type { AcademyTheme } from "../themes";
 import { useShortcutPlatform } from "../useShortcutPlatform";
@@ -149,6 +150,7 @@ export function SidebarSettings({
   sidebarWidthIsDefault = true,
   onSidebarWidthReset,
 }: SidebarSettingsProps) {
+  const { logoUrl, legacy } = useBrand();
   const preferences = sidebarPreferences || {};
   const iconStyle = preferences.iconStyle || "multicolor";
   const colorMode = preferences.monochromeMode || "theme";
@@ -255,7 +257,10 @@ export function SidebarSettings({
           <SettingRow
             icon={SidebarSimple}
             label="Show logo when collapsed"
-            note="Keep the academy's logo visible in the compact rail"
+            note={
+              (!logoUrl && legacy?.collapsedLogoNote) ||
+              "Keep the academy's logo visible in the compact rail"
+            }
           >
             <SettingsToggle
               checked={showCollapsedLogo}

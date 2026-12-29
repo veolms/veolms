@@ -17,7 +17,7 @@ import { useBrand } from "../store/academyBrand";
 import { useEmbedMode } from "../shell/embedMode";
 import type { LegalDocument } from "./legalDocument";
 import { leaveLegalPages } from "./legalReturn";
-import { LEGAL_PAGES, type LegalPagePath } from "./legalPages";
+import { LEGAL_PAGES, legalPageTitle, type LegalPagePath } from "./legalPages";
 
 const PAGE_ICONS: Record<
   LegalPagePath,
@@ -128,7 +128,10 @@ function BackButton() {
   const content = (
     <>
       <ArrowLeft className="size-4.5 shrink-0" weight="bold" />
-      <span className="hidden truncate sm:inline">
+      <span
+        // Cutting off shaves the last letter of a name that fits.
+        className={`hidden sm:inline ${name.length > 20 ? "truncate" : ""}`}
+      >
         {cameFromApp ? "Back" : `Back to ${name}`}
       </span>
     </>
@@ -150,6 +153,7 @@ function BackButton() {
 }
 
 function SideNavigation({ currentPath }: { currentPath: string }) {
+  const { legacy } = useBrand();
   return (
     <nav
       aria-label="Legal pages"
@@ -178,7 +182,7 @@ function SideNavigation({ currentPath }: { currentPath: string }) {
                 <Icon
                   className={`size-4.5 shrink-0 ${current ? "text-(--accent-ink,var(--accent))" : "text-(--muted)"}`}
                 />
-                {page.title}
+                {legalPageTitle(page, legacy)}
               </Link>
             );
           })}
@@ -436,7 +440,11 @@ export function LegalPageLayout({
       {!embedded && (
         <footer className="border-t border-(--border) bg-(--surface) pr-(--app-inset-right) pl-(--app-inset-left)">
           <div className="mx-auto flex w-full max-w-340 flex-col-reverse gap-2.5 px-5 pt-5 pb-[max(2rem,var(--app-inset-bottom))] text-[13px] text-(--muted) sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3 sm:px-8 sm:pb-[max(1.25rem,var(--app-inset-bottom))]">
-            <span>© 2026 {brand.name}. All rights reserved.</span>
+            <span className="wrap-anywhere">
+              © 2026{" "}
+              {brand.companyName || brand.legacy?.companyName || brand.name}.
+              All rights reserved.
+            </span>
             <span className="flex flex-wrap gap-x-5 gap-y-2">
               {LEGAL_PAGES.map((link) => (
                 <Link

@@ -25,7 +25,11 @@ import { useTruncatedTextTitles } from "./shell/useTruncatedTextTitles";
 import { appBaseStylesheet } from "./appStylesheet";
 import manropeFontUrl from "./assets/fonts/manrope-core.woff2?url";
 import { useAcademyIcon } from "./components/AcademyLogo";
-import { academyName, rememberAcademyBrand } from "./store/academyBrand";
+import {
+  academyBrand,
+  academyName,
+  rememberAcademyBrand,
+} from "./store/academyBrand";
 import { usePublicPlatformSettings } from "./services/platform";
 import { getLearningPlayerBootstrapScript } from "./learning/learningPlayerPreferences";
 import { getPlayerThemeBootstrapScript } from "./learning/player/playerThemeEarlyState";
@@ -464,6 +468,7 @@ export const meta = () => [
   {
     name: "description",
     content:
+      academyBrand().legacy?.siteDescription ??
       "Continue your courses, track learning progress, and explore practical learning at your academy.",
   },
 ];
@@ -531,7 +536,9 @@ function SessionInitializer({ children }: { children: ReactNode }) {
 /** Brings the built pages' academy name and logo up to the API's. */
 function AcademyBrandSync() {
   const { data } = usePublicPlatformSettings();
-  useEffect(() => rememberAcademyBrand(data?.academy), [data]);
+  useEffect(() => {
+    if (data) void rememberAcademyBrand(data.academy).catch(() => undefined);
+  }, [data]);
   return null;
 }
 
