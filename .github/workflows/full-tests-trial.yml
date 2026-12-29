@@ -1,0 +1,198 @@
+name: Full tests (trial)
+
+# A trial: every browser, API flow and unit test on GitHub's free machines,
+# split over several of them, to measure how long a full run takes and which
+# tests fail. It starts only from its own branch, reads the code and nothing
+# else, and gets no secrets: the tests bring made-up settings of their own.
+#
+# A small run (a few files, to see that everything starts) unless the commit
+# message contains "[full]".
+on:
+  push:
+    branches: [trial/lesson-change-full-tests]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lesson-change-full-tests-trial
+  cancel-in-progress: true
+
+env:
+  # There are no commits to guard here, so the git hooks are not installed.
+  HUSKY: 0
+  # Some tests expect the day to change when it does in India.
+  TZ: Asia/Kolkata
+
+jobs:
+  size:
+    name: Choose the size
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      full: ${{ steps.size.outputs.full }}
+      browser: ${{ steps.size.outputs.browser }}
+      flows: ${{ steps.size.outputs.flows }}
+    steps:
+      - id: size
+        env:
+          FULL: ${{ contains(github.event.head_commit.message, '[full]') }}
+        run: |
+          if [ "${FULL}" = "true" ]; then
+            browser='[1,2,3,4,5,6,7,8,9,10]'
+            flows='[1,2,3,4,5]'
+          else
+            browser='[1]'
+            flows='[1]'
+          fi
+          {
+            echo "full=${FULL}"
+            echo "browser=${browser}"
+            echo "flows=${flows}"
+          } >> "${GITHUB_OUTPUT}"
+
+  browser:
+    name: Browser ${{ matrix.part }}
+    needs: size
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.size.outputs.browser) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services: &database
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: veolms
+          POSTGRES_PASSWORD: veolms
+          POSTGRES_DB: veolms
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U veolms -d veolms"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - &checkout
+        name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - &pnpm
+        name: Set up pnpm
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+        with:
+          run_install: false
+
+      - &node
+        name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: package.json
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - &install
+        name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      # Chrome itself is on the machine; Playwright films failing tests with this.
+      - name: Install the video recorder
+        working-directory: apps/web
+        run: pnpm exec playwright install ffmpeg
+
+      - name: Run the browser tests
+        working-directory: apps/web
+        env:
+          FULL: ${{ needs.size.outputs.full }}
+          PART: ${{ matrix.part }}
+          PLAYWRIGHT_JSON_OUTPUT_NAME: browser-${{ matrix.part }}.json
+        run: |
+          if [ "${FULL}" = "true" ]; then
+            pnpm exec playwright test --shard="${PART}/10" --reporter=list,json
+          else
+            pnpm exec playwright test 01-sign-in 03-buying --reporter=list,json
+          fi
+
+      - name: Keep the results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-${{ matrix.part }}
+          path: |
+            apps/web/browser-*.json
+            apps/web/test-results/
+          retention-days: 3
+
+  flows:
+    name: Flows ${{ matrix.part }}
+    needs: size
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.size.outputs.flows) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    services: *database
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *install
+
+      - name: Run the API flow tests
+        working-directory: apps/api
+        env:
+          FULL: ${{ needs.size.outputs.full }}
+          PART: ${{ matrix.part }}
+        run: |
+          node test/flows/setup/prepare-database.ts
+          # Every fifth file, so long neighbours are spread out.
+          if [ "${FULL}" = "true" ]; then
+            mapfile -t files < <(ls test/flows/*.flow.test.ts | awk -v part="${PART}" 'NR % 5 == part % 5')
+          else
+            mapfile -t files < <(ls test/flows/*.flow.test.ts | head -3)
+          fi
+          echo "${#files[@]} files"
+          node --test --test-concurrency=1 \
+            --test-reporter=spec --test-reporter-destination=stdout \
+            --test-reporter=junit --test-reporter-destination="flows-${PART}.xml" \
+            "${files[@]}"
+
+      - name: Keep the results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: flows-${{ matrix.part }}
+          path: apps/api/flows-*.xml
+          retention-days: 3
+
+  unit:
+    name: Unit tests
+    needs: size
+    if: needs.size.outputs.full == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - *checkout
+      - *pnpm
+      - *node
+      - *install
+
+      - name: API
+        run: pnpm test:api
+
+      - name: Packages and the VS Code extension
+        if: ${{ !cancelled() }}
+        run: pnpm --recursive --no-bail --workspace-concurrency=2 --filter "./packages/*" --filter "./apps/vscode-extension" test
+
+      - name: Web app
+        if: ${{ !cancelled() }}
+        working-directory: apps/web
+        run: node --test "src/**/*.test.ts"
+
+      - name: The changed-tests tool
+        if: ${{ !cancelled() }}
+        run: node --test --test-concurrency=1 "scripts/test-changed/*.test.mjs"
