@@ -8,6 +8,7 @@ import type {
 import type { ThreadsService } from "./threads.service.ts";
 import { createStaffAudit } from "../../../ta-accounts/index.ts";
 import { discussionActor } from "../shared/discussion.access.ts";
+import { isEditorRequest } from "../shared/editor-lab-posts.ts";
 import { httpError } from "../../../../lib/errors.ts";
 
 export interface ThreadsController {
@@ -83,12 +84,13 @@ export function createThreadsController({
       const { courseId, lessonId } = request.params;
       const body = request.body;
 
-      // The extension's token asks questions only; comments and the rest need the website.
+      // The extension's token asks questions, and comments on a lab; the rest
+      // needs the website.
       if (
-        request.editorBearer &&
-        !request.session &&
+        isEditorRequest(request) &&
         body.kind !== "question" &&
-        body.kind !== "qna"
+        body.kind !== "qna" &&
+        !(body.kind === "comment" && body.assignmentId)
       )
         throw httpError(
           400,
@@ -101,6 +103,7 @@ export function createThreadsController({
         roles: user.roles,
         courseId,
         lessonId,
+        assignmentId: body.assignmentId,
         kind: body.kind,
         title: body.title,
         content: body.content,

@@ -7,6 +7,7 @@ import {
 } from "@veolms/contracts";
 
 import { errorResponse } from "../../../lib/errors.ts";
+import { answerNotModified } from "../../../lib/not-modified.ts";
 import { jsonResponse } from "../../../lib/responses.ts";
 import type { RoutePlugin } from "../../../lib/route-plugin.ts";
 import { createAccessService } from "../../access/access.service.ts";
@@ -69,6 +70,7 @@ const editorOutlineRoutes: RoutePlugin = async (app, options) => {
     "/editor/courses",
     {
       preHandler: browserOrEditor,
+      onSend: answerNotModified,
       schema: {
         operationId: "listEditorCourses",
         tags: ["Editor"],
@@ -88,6 +90,7 @@ const editorOutlineRoutes: RoutePlugin = async (app, options) => {
     "/editor/courses/:courseId/outline",
     {
       preHandler: browserOrEditor,
+      onSend: answerNotModified,
       schema: {
         operationId: "getEditorCourseOutline",
         tags: ["Editor"],
@@ -110,6 +113,7 @@ const editorOutlineRoutes: RoutePlugin = async (app, options) => {
     "/editor/labs/:assignmentId/files",
     {
       preHandler: browserOrEditor,
+      onSend: answerNotModified,
       schema: {
         operationId: "getEditorLabFiles",
         tags: ["Editor"],

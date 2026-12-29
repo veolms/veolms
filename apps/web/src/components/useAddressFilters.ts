@@ -136,12 +136,24 @@ export function writeSelection(
   };
 }
 
+function without(search: string, names: readonly string[]) {
+  if (names.length === 0) return search;
+  const params = new URLSearchParams(search);
+  for (const name of names) params.delete(name);
+  return params.toString();
+}
+
 /**
  * A search box over a search kept elsewhere (the address): the text shows at
  * once and is saved when typing rests; a search changed from outside (Back, a
- * link, "Clear filters") shows in the box.
+ * link, "Clear filters") shows in the box. `writtenByPage`: names the page
+ * writes in the address itself, which the router does not know of.
  */
-export function useSearchBox(saved: string, save: (search: string) => void) {
+export function useSearchBox(
+  saved: string,
+  save: (search: string) => void,
+  writtenByPage: readonly string[] = [],
+) {
   const [text, setText] = useState(saved);
   // Typed and not saved yet.
   const typed = useRef(false);
@@ -168,7 +180,8 @@ export function useSearchBox(saved: string, save: (search: string) => void) {
         // call that off. This runs again on arrival.
         if (
           window.location.pathname !== location.pathname ||
-          window.location.search !== location.search
+          without(window.location.search, writtenByPage) !==
+            without(location.search, writtenByPage)
         )
           return;
         typed.current = false;

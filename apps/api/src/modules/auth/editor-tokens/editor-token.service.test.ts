@@ -37,6 +37,7 @@ function fakeStore() {
           userId: t.userId,
           mfaVerified: t.mfaVerified,
           expiresAt: t.expiresAt,
+          lastUsedAt: t.lastUsedAt,
         }
       : null;
   const store: EditorTokenStore = {
@@ -178,4 +179,36 @@ void test("a code expires after 60 s", async () => {
   const fresh = await service.createHandoffCode("user-1", false);
   clock.at = new Date(clock.at.getTime() + 59_000);
   assert.equal((await service.consumeHandoffCode(fresh))?.userId, "user-1");
+});
+
+void test("writes when a token was used at most every 15 minutes", async () => {
+  const { service, tokens, clock } = setup();
+  const { token } = await service.createEditorToken("user-1", "VS Code");
+  const first = clock.at;
+  const useAfter = async (minutes: number) => {
+    clock.at = new Date(first.getTime() + minutes * 60_000);
+    assert.ok(await service.authenticateEditorToken(token));
+    return tokens[0]!.lastUsedAt;
+  };
+  assert.deepEqual(await useAfter(0), first);
+  assert.deepEqual(await useAfter(14), first);
+  assert.deepEqual(await useAfter(15), clock.at);
+});
+
+void test("a request neither waits for that write nor fails with it", async (t) => {
+  const { store, service } = setup();
+  const { token } = await service.createEditorToken("user-1", "VS Code");
+  const warn = t.mock.method(console, "warn", () => {});
+  let fail!: (error: Error) => void;
+  store.touchToken = () =>
+    new Promise<void>((_resolve, reject) => {
+      fail = reject;
+    });
+  assert.equal(
+    (await service.authenticateEditorToken(token))?.userId,
+    "user-1",
+  );
+  fail(new Error("database away"));
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(warn.mock.callCount(), 1);
 });

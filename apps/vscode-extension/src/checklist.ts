@@ -1,8 +1,9 @@
 import type { CheckReport } from "@veolms/code-checker";
 
 import type { AttemptStatus, ServerResult } from "./attempts.ts";
-import { plainWords } from "./check-rows.ts";
+import { checkRow, plainWords } from "./check-rows.ts";
 import { jumpTarget } from "./jump-target.ts";
+import { changedLines } from "./pretty.ts";
 
 const WIDTH = 60;
 const green = (s: string) => `\u001b[32m${s}\u001b[0m`;
@@ -10,8 +11,24 @@ const red = (s: string) => `\u001b[31m${s}\u001b[0m`;
 const white = (s: string) => `\u001b[1;37m${s}\u001b[0m`;
 const dim = (s: string) => `\u001b[2m${s}\u001b[0m`;
 
+/** One value under its label: beside it when short, else each part on its own line below. */
+function valueLines(
+  label: string,
+  value: string,
+  other: string,
+  color: (s: string) => string,
+): string[] {
+  const lines = changedLines(value, other).map((l) =>
+    l.changed ? color(l.text) : l.text,
+  );
+  return lines.length === 1
+    ? [`    ${label}  ${lines[0]}`]
+    : [`    ${label.trimEnd()}`, ...lines.map((l) => `      ${l}`)];
+}
+
 export function formatChecklist(input: {
-  attempt: number;
+  /** Left out when only some checks were run: that is no attempt. */
+  attempt?: number;
   report: CheckReport;
   files: string[];
   /** The suite's showHiddenInputs: hidden checks show expected/got only when true. */
@@ -22,7 +39,7 @@ export function formatChecklist(input: {
 }): string[] {
   const { results } = input.report;
   const passed = results.filter((r) => r.passed).length;
-  const head = `Attempt ${input.attempt} · ${passed} of ${results.length} checks passed`;
+  const head = `${passed} of ${results.length} ${results.length === 1 ? "check" : "checks"} passed${input.attempt === undefined ? "" : ` (try ${input.attempt})`}`;
   const lines = [passed === results.length ? green(head) : white(head)];
   let linked = false;
   for (const r of results) {
@@ -39,15 +56,22 @@ export function formatChecklist(input: {
         : undefined;
     const loc = to ? `${to.file}:${to.line}` : "";
     linked ||= !!to;
-    // shortcut: CheckResult has expected/actual strings; no expected means the message carries the detail.
-    const detail =
-      show && r.expected !== undefined
-        ? `expected  ${r.expected}   got  ${r.actual ?? ""}`
-        : show
-          ? plainWords(r.message ?? "")
-          : "";
-    const row = [detail, loc].filter(Boolean).join("   ");
-    if (row) lines.push(`    ${row}`);
+    const row = checkRow(r, input.showHiddenInputs);
+    if (row.want !== undefined) {
+      const got = row.got ?? "nothing";
+      const word = row.word ?? "Should be";
+      lines.push(
+        ...valueLines(word, row.want, got, green),
+        ...valueLines("You got".padEnd(word.length), got, row.want, red),
+      );
+    } else if (show && r.message)
+      lines.push(
+        ...plainWords(r.message)
+          .split(/\r?\n/)
+          .map((l) => `    ${l}`),
+      );
+    if (loc) lines.push(`    ${loc}`);
+    lines.push("");
   }
   if (linked) {
     const key = (input.mac ?? process.platform === "darwin") ? "Cmd" : "Ctrl";
@@ -122,7 +146,7 @@ export function verdictLines(input: {
       return lines;
     }
     case "not-checked":
-      return [`${name} could not check this attempt. Run & check again.`];
+      return [`${name} could not check this try. Press Run again.`];
     case "local":
       return [];
   }

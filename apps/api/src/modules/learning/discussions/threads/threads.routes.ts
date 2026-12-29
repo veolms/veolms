@@ -15,6 +15,10 @@ import type { RoutePlugin } from "../../../../lib/route-plugin.ts";
 import { createDiscussionPermissions } from "../shared/discussion.permissions.ts";
 import { createAttachmentsRepository } from "../attachments/attachments.repository.ts";
 import { createBookmarksRepository } from "../bookmarks/bookmarks.repository.ts";
+import { refuseEditorWithoutLab } from "../shared/editor-lab-posts.ts";
+import { createAccessService } from "../../../access/index.ts";
+import { createPracticeAccess } from "../../../coding-practice/learner/learner.service.ts";
+import { createCourseService } from "../../../courses/course/course.service.ts";
 import { createThreadsController } from "./threads.controller.ts";
 import { createThreadsRepository } from "./threads.repository.ts";
 import { createThreadsService } from "./threads.service.ts";
@@ -28,6 +32,14 @@ const threadsRoutes: RoutePlugin = async (app, options) => {
   const repository = createThreadsRepository();
   const attachmentsRepository = createAttachmentsRepository();
   const bookmarksRepository = createBookmarksRepository();
+  const { requireLabAccess } = createPracticeAccess({
+    database: options.database,
+    courseService: createCourseService({
+      database: options.database,
+      services: options.services,
+    }),
+    accessService: createAccessService(),
+  });
   const service = createThreadsService(
     repository,
     attachmentsRepository,
@@ -35,6 +47,7 @@ const threadsRoutes: RoutePlugin = async (app, options) => {
     bookmarksRepository,
     undefined,
     options.services.storage,
+    requireLabAccess,
   );
   const controller = createThreadsController({
     database: options.database,
@@ -45,7 +58,12 @@ const threadsRoutes: RoutePlugin = async (app, options) => {
   app.get(
     "/courses/:courseId/lessons/:lessonId/threads",
     {
-      preHandler: permissions.requireAuthenticated,
+      // The extension's token reads one lab's posts here.
+      preValidation: [
+        permissions.middleware.authenticate,
+        refuseEditorWithoutLab,
+        permissions.middleware.requireUserOrEditor,
+      ],
       schema: {
         operationId: "listLessonThreads",
         tags: ["Learning Discussions"],
@@ -74,7 +92,8 @@ const threadsRoutes: RoutePlugin = async (app, options) => {
     "/courses/:courseId/lessons/:lessonId/threads",
     {
       config: { rateLimit: perAccount(20, "1 minute") },
-      // The extension's token asks a question on the lesson too.
+      // The extension's token asks a question on the lesson too, and comments
+      // on a lab.
       preHandler: [
         permissions.middleware.authenticate,
         permissions.middleware.requireUserOrEditor,

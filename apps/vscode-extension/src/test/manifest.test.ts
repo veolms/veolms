@@ -87,8 +87,18 @@ describe("package.json against the code", () => {
       );
   });
 
-  it("registers every command the tree points a click at", () => {
-    const all = ids(read("../tree-model.ts"), /id\("([A-Za-z]+)"\)/g);
+  it("registers every command the labs list points a press at", () => {
+    const views = Object.values(base.contributes.views as any)
+      .flat()
+      .map((v: any) => v.id.slice("veolms.".length));
+    // The contexts it sets are not commands.
+    const code = read("../labs-bar-view.ts").replace(
+      /"setContext",\s*id\("\w+"\)/g,
+      "",
+    );
+    const all = ids(code, /id\("([A-Za-z]+)"\)/g).filter(
+      (x) => !views.includes(x),
+    );
     // Names ending in Icon are theme colours, not commands.
     const used = all.filter((x) => !x.endsWith("Icon"));
     assert.ok(used.length > 0);
@@ -100,17 +110,16 @@ describe("package.json against the code", () => {
     for (const x of used)
       assert.ok(
         registered.includes(x),
-        `${x} is used by the tree but never registered`,
+        `${x} is used by the list but never registered`,
       );
   });
 
-  it("keeps commands that only the tree calls out of the Command Palette", () => {
+  it("keeps commands that only the list calls out of the Command Palette", () => {
     for (const m of [pro, veo]) {
       const hidden = m.contributes.menus.commandPalette
         .filter((e: { when: string }) => e.when === "false")
         .map((e: { command: string }) => e.command);
-      for (const x of ["open", "lockedInfo"])
-        assert.ok(hidden.includes(`${m.name}.${x}`), x);
+      assert.ok(hidden.includes(`${m.name}.open`));
     }
   });
 
@@ -135,7 +144,12 @@ describe("package.json against the code", () => {
   });
 
   it("leaves no bare veolms.* command string in the code", () => {
-    for (const f of ["../extension.ts", "../tree-model.ts", "../panel-view.ts"])
+    for (const f of [
+      "../extension.ts",
+      "../tree-model.ts",
+      "../labs-bar-view.ts",
+      "../panel-view.ts",
+    ])
       assert.ok(!/"veolms\./.test(read(f)), f);
   });
 });
@@ -156,8 +170,8 @@ describe("display name", () => {
 
 describe("icons", () => {
   it("shows each build's own logo in the side bar and the panels", () => {
-    for (const c of ["activitybar", "panel"] as const) {
-      // The panel has two containers (Lab and Quiz): both wear the logo.
+    for (const c of ["activitybar", "panel", "secondarySidebar"] as const) {
+      // The Lab (right) and Quiz (panel) containers wear the logo too.
       for (const box of pro.contributes.viewsContainers[c])
         assert.equal(box.icon, "media/procodrr.svg");
       for (const box of veo.contributes.viewsContainers[c])
@@ -191,6 +205,9 @@ describe("icons", () => {
       const paths = [
         m.contributes.viewsContainers.activitybar[0].icon,
         ...m.contributes.viewsContainers.panel.map((c: any) => c.icon),
+        ...m.contributes.viewsContainers.secondarySidebar.map(
+          (c: any) => c.icon,
+        ),
         ...(m.icon ? [m.icon] : []),
       ];
       for (const path of paths)
@@ -203,25 +220,25 @@ describe("icons", () => {
 });
 
 describe("the side panel before the courses", () => {
-  it("greets a signed-out learner and says why an untrusted folder is paused", () => {
+  it("is a page of its own, which also greets and says why a folder is paused", () => {
     assert.equal(pro.capabilities.untrustedWorkspaces.supported, "limited");
     assert.equal(
       pro.capabilities.untrustedWorkspaces.description,
       "ProCodrr starts when you trust the folder.",
     );
-    const [out, paused] = pro.contributes.viewsWelcome;
-    assert.equal(out.view, "procodrr.courses");
-    assert.equal(out.when, "procodrr.signedOut");
-    assert.equal(
-      out.contents,
-      "Open your ProCodrr labs, notes and quizzes here. Your code is checked right in VS Code.\n[Sign in to ProCodrr](command:procodrr.signIn)\nNew here? [Get started](command:procodrr.getStarted)",
+    // The words are on the page itself (labs-bar-html.test.ts).
+    assert.equal(pro.contributes.viewsWelcome, undefined);
+    assert.deepEqual(pro.contributes.views.procodrr, [
+      { id: "procodrr.courses", name: "My labs", type: "webview" },
+    ]);
+  });
+
+  it("calls the list My labs, also in the command that shows it", () => {
+    const show = pro.contributes.commands.find(
+      (c: any) => c.command === "procodrr.showView",
     );
-    assert.equal(paused.view, "procodrr.courses");
-    assert.equal(paused.when, "procodrr.paused");
-    assert.equal(
-      paused.contents,
-      "ProCodrr is paused because this folder is not trusted yet.\n[Trust this folder](command:workbench.trust.manage)\nTrust it if you made it, or know who did.",
-    );
+    assert.equal(show.title, "Show my labs");
+    assert.equal(pro.version, "0.2.7");
   });
 
   it("takes the title buttons away while paused", () => {

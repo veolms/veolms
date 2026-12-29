@@ -417,6 +417,24 @@ const serverConfigSchema = z.object({
     .min(1)
     .max(300)
     .default(5),
+  /** Webhooks (docs/webhooks.md). Off: nothing is recorded or sent. */
+  OUTGOING_WEBHOOKS_ENABLED: booleanEnvironmentValueSchema.default(true),
+  /**
+   * How often this process looks for webhook messages to send. 0: it
+   * records them and leaves sending to other processes.
+   */
+  OUTGOING_WEBHOOKS_INTERVAL_SECONDS: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(300)
+    .default(5),
+  /**
+   * Lets webhooks go to private addresses, over http and to any port: for
+   * an n8n of your own on a private network. Never to metadata addresses.
+   */
+  OUTGOING_WEBHOOKS_ALLOW_PRIVATE_NETWORK:
+    booleanEnvironmentValueSchema.default(false),
   /**
    * Interval for the one-line ops gauge (pool saturation, webhook/outbox
    * queue depths, email backlog) in the API log. 0 disables it.

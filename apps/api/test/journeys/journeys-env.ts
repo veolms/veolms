@@ -40,6 +40,9 @@ Object.assign(process.env, {
   // switch for them is still off until a test turns it on.
   MCP_ENABLED: "true",
   API_PUBLIC_URL: `http://127.0.0.1:${JOURNEY_PORTS.api}`,
+  // Webhooks go out to a receiver on this machine (97-webhooks.spec.ts).
+  OUTGOING_WEBHOOKS_ALLOW_PRIVATE_NETWORK: "true",
+  OUTGOING_WEBHOOKS_INTERVAL_SECONDS: "1",
 });
 
 // Live classes run on a stand-in LiveKit (the flow tests' fake), so the

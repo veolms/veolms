@@ -35,14 +35,6 @@ export function rememberDiscussionPerPage(perPage: number) {
   }
 }
 
-export function readDiscussionPageParam(): number {
-  if (typeof window === "undefined") return 1;
-  const page = Number(
-    new URLSearchParams(window.location.search).get(DISCUSSION_PAGE_PARAM),
-  );
-  return Number.isInteger(page) && page >= 1 ? page : 1;
-}
-
 /**
  * The page numbers to show, with `null` for a gap: every page when there
  * are seven or fewer, otherwise the first, the last and those around the

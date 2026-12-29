@@ -83,7 +83,7 @@ export function createAttemptDocs(deps: AttemptDocsDeps) {
         deps.openDiff(
           { scheme: deps.scheme, path: pathOf(lab.labKey, n, file, owner) },
           join(lab.folder, file),
-          `${basename(file)} (attempt ${n} ↔ now)`,
+          `${basename(file)} (try ${n} ↔ now)`,
         );
       await diff(lab.entry);
       deps.terminal.clear();
@@ -129,7 +129,7 @@ export function createAttemptDocs(deps: AttemptDocsDeps) {
       if (state && !isFor(state, who ?? undefined)) {
         deps.terminal.show();
         deps.terminal.write([
-          "This folder holds the work of another account, so nothing was restored. Open the lab from the course list to get your own.",
+          "This folder holds the work of another account, so nothing was restored. Open the lab from My labs to get your own.",
         ]);
         return false;
       }
