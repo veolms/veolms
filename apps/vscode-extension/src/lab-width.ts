@@ -97,17 +97,18 @@ export function createLabWidth(deps: {
   // With no room for both, each bar takes it from the other: after a few turns they stop.
   let turn: { bar?: Bar; at: number; n: number } = { at: 0, n: 0 };
   // The learner may be typing in one of the Lab page's boxes.
-  let typing = false;
+  let typing = () => false;
   async function hold(bar: Bar, size: Size): Promise<void> {
     const steps = stepsBack(bar, unzoomed(size));
     if (!steps || asked[bar]) return;
-    const answers = turn.bar !== bar && Date.now() - turn.at < 1500;
-    turn = { bar, at: Date.now(), n: answers ? turn.n + 1 : 0 };
-    if (turn.n > 2) return;
     asked[bar] = text(size);
+    const soon = Date.now() - turn.at < 1500;
+    const n = soon ? turn.n + (turn.bar === bar ? 0 : 1) : 0;
+    turn = { bar, at: Date.now(), n };
+    if (n > 2) return;
     try {
       await alone(async () => {
-        const page = typing;
+        const page = typing();
         await press(bar, steps);
         // shortcut: a terminal that had the keyboard loses it to the code; VS Code does not say it had it.
         await deps.run(
@@ -123,17 +124,21 @@ export function createLabWidth(deps: {
   }
   function settle(bar: Bar, size: Size, shown: () => boolean): void {
     clearTimeout(waiting[bar]);
-    waiting[bar] = setTimeout(() => {
-      // The presses themselves change the size: what counts is the size after them.
-      if (busy) settle(bar, size, shown);
-      else if (shown()) void hold(bar, size);
-    }, SETTLED);
+    waiting[bar] = setTimeout(
+      () => {
+        // The presses themselves change the size: what counts is the size after them.
+        if (busy) settle(bar, size, shown);
+        else if (shown()) void hold(bar, size);
+      },
+      // A size from the middle of the presses is soon an old one: a slow page gets longer to say so.
+      busy ? 2 * SETTLED : SETTLED,
+    );
   }
   return {
     /** A bar's page has a new size. `shown` says whether it is on screen: a closed bar stays closed. */
     keep(bar: Bar, size: Size, shown: () => boolean): void {
       // While a bar is widened the page has lost the keyboard to it, not by the learner's wish.
-      if (bar === "lab" && !busy) typing = !!size.keyboard;
+      if (bar === "lab" && !busy) typing = () => !!size.keyboard && shown();
       if (asked[bar] !== text(size)) asked[bar] = undefined;
       settle(bar, size, shown);
     },

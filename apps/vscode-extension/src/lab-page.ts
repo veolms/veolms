@@ -68,7 +68,10 @@ function focus(want){
 const at=want||left;let el=at&&one(at);
 if(!el||el.closest("[hidden]"))el=q("run");
 if(!el)return;
-if(el.disabled)waiting=keyOf(el);else el.focus({preventScroll:true});
+if(!el.disabled)return el.focus({preventScroll:true});
+// Busy: the page holds the keyboard until the button can have it again.
+if(!document.hasFocus()){document.body.tabIndex=-1;document.body.focus({preventScroll:true})}
+waiting=keyOf(el);
 }
 function draw(lab,html,tab){
 const same=lab===now.lab;

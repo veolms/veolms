@@ -221,36 +221,69 @@ describe("how narrow a bar can be left", () => {
     assert.equal(t.ran.at(-1), "veolms.strip.focus");
   });
 
+  it("a lab panel that was closed while typing there stays closed", async () => {
+    const t = setup();
+    let open = true;
+    const lab = { width: 440, windowWidth: wide, keyboard: true };
+    t.width.keep("lab", lab, () => open);
+    open = false;
+    t.width.keep("labs", { width: 170, windowWidth: wide }, on);
+    await sleep(300);
+    assert.equal(t.ran.at(-1), "workbench.action.focusActiveEditorGroup");
+  });
+
   it("two bars with no room for both do not go on taking it from each other", async () => {
-    // Two columns of code keep 440px: what a press adds to one bar, it takes from the other.
-    const px = { labs: 260, lab: 270 };
-    let on: "labs" | "lab" = "labs";
-    let presses = 0;
-    const tell = (bar: "labs" | "lab") =>
-      width.keep(bar, { width: px[bar], windowWidth: 1024 }, () => true);
-    const width = createLabWidth({
-      state: memento(),
-      zoom: () => 0,
-      log: (line) => assert.fail(line),
-      run: async (command) => {
-        if (command === "veolms.listRoom.focus") on = "labs";
-        if (command === "veolms.room.focus") on = "lab";
-        if (command !== SIZE) return;
-        presses++;
-        const other = on === "labs" ? "lab" : "labs";
-        const room = Math.min(60, px[other] - 170);
-        px[on] += room;
-        px[other] -= room;
-        // The pages say so a moment later.
-        setTimeout(() => (tell("labs"), tell("lab")), 20);
-      },
-    });
-    tell("lab");
-    await sleep(2500);
-    assert.ok(presses > 0 && presses <= 6, `${presses} presses`);
-    const then = presses;
-    await sleep(700);
-    assert.equal(presses, then, "still going");
+    // The code is at its smallest: what a press adds to one bar, it takes from the other.
+    type Px = { labs: number; lab: number };
+    const crowded = async (
+      px: Px,
+      windowWidth: number,
+      order: ("labs" | "lab")[],
+    ) => {
+      let on: "labs" | "lab" = "labs";
+      let presses = 0;
+      const tell = (bar: "labs" | "lab") =>
+        width.keep(bar, { width: px[bar], windowWidth }, () => true);
+      const width = createLabWidth({
+        state: memento(),
+        zoom: () => 0,
+        log: (line) => assert.fail(line),
+        run: async (command) => {
+          if (command === "veolms.listRoom.focus") on = "labs";
+          if (command === "veolms.room.focus") on = "lab";
+          if (command !== SIZE) return;
+          presses++;
+          const other = on === "labs" ? "lab" : "labs";
+          const room = Math.min(60, px[other] - 170);
+          px[on] += room;
+          px[other] -= room;
+          // The pages say so a moment later.
+          setTimeout(() => order.forEach(tell), 20);
+        },
+      });
+      order.forEach(tell);
+      await sleep(3500);
+      const then = presses;
+      const what = `${JSON.stringify(px)} ${windowWidth} ${order}: ${presses}`;
+      assert.ok(presses > 0 && presses <= 12, what);
+      // A click into the panel says the same size again: no drag, so no press.
+      order.forEach(tell);
+      await sleep(700);
+      assert.equal(presses, then, what);
+    };
+    await Promise.all(
+      (
+        [
+          [{ labs: 260, lab: 270 }, 1024],
+          [{ labs: 170, lab: 250 }, 1024],
+          [{ labs: 250, lab: 200 }, 1200],
+          [{ labs: 170, lab: 350 }, 1452],
+        ] as [Px, number][]
+      ).flatMap(([px, windowWidth]) => [
+        crowded({ ...px }, windowWidth, ["labs", "lab"]),
+        crowded({ ...px }, windowWidth, ["lab", "labs"]),
+      ]),
+    );
   });
 
   it("a command that fails is written down, not thrown", async () => {

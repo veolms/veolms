@@ -131,6 +131,7 @@ class El {
   focus() {
     if (this.disabled || this.closest("[hidden]")) return;
     this.doc.activeElement = this;
+    this.doc.focused = true;
     this.doc.fire("focusin", { target: this });
   }
   setSelectionRange(s: number, e: number) {
@@ -408,6 +409,19 @@ describe("lab page: its size", () => {
     p.doc.activeElement = p.doc.body;
     p.handed();
     assert.equal(p.doc.activeElement.id, "path");
+  });
+
+  it("handed the keyboard while Run is busy, the page keeps it and Run has it after", () => {
+    const p = page();
+    p.draw();
+    p.$("#run").focus();
+    p.doc.activeElement = p.doc.body;
+    p.keyboard(false);
+    p.$("#run").attrs.set("disabled", "");
+    p.handed();
+    assert.equal(p.doc.focused, true);
+    p.draw();
+    assert.equal(p.doc.activeElement.id, "run");
   });
 
   it("goes with whether the learner is typing in the panel, said as that changes", () => {
