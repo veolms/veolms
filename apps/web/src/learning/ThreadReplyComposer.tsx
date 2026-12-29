@@ -35,6 +35,16 @@ const sendingReplies = new Set<string>();
 const keptReply = (key: string) =>
   sendingReplies.has(key) ? null : readKept(key, isKeptText);
 
+/**
+ * What is left to send of `written` now that `sent` has arrived: the words
+ * added after it, or all of it when the sent ones were changed.
+ */
+const stillUnsent = (written: string, sent: string) => {
+  if (written === sent) return "";
+  const added = written.startsWith(sent) ? written.slice(sent.length) : "";
+  return /^\s/u.test(added) ? added.trimStart() : written;
+};
+
 const REPLY_PLACEHOLDER_TEXT = "Write a reply…";
 
 const EMPTY_FORMATTING_STATE: DiscussionFormattingState = {
@@ -301,14 +311,21 @@ export function ThreadReplyComposer({
         return;
       }
       sendingReplies.delete(storageKey);
-      if (readKept(storageKey, isKeptText) === submittedDraft.markdown)
-        writeKept(storageKey, null);
+      const kept = readKept(storageKey, isKeptText) ?? "";
+      const keptRest = stillUnsent(kept, submittedDraft.markdown);
+      if (keptRest !== kept) writeKept(storageKey, keptRest || null);
       if (stillHere()) {
-        // One refused while this one was written comes next.
-        const waiting = keptReply(waitingKey);
-        setDraft(createDiscussionDraft(waiting ?? ""));
-        setReplyAttachments([]);
-        if (waiting) setDraftRestoreToken((current) => current + 1);
+        // Words and files added while it was on its way stay. Without any,
+        // one refused while this one was written comes next.
+        const newFiles = replyAttachmentsRef.current.filter(
+          (file) => !submittedAttachments.includes(file),
+        );
+        const next =
+          stillUnsent(draftRef.current.markdown, submittedDraft.markdown) ||
+          (newFiles.length === 0 ? keptReply(waitingKey) : null);
+        setDraft(createDiscussionDraft(next ?? ""));
+        setReplyAttachments(newFiles);
+        if (next) setDraftRestoreToken((current) => current + 1);
         else setComposerKey((k) => k + 1);
         setSubmitError("");
       }
