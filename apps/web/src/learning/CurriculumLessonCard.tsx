@@ -16,6 +16,7 @@ import {
   LESSON_CARD_ACTION_CLASS,
   LESSON_CARD_PLUGIN_ROW_ICON_CLASS,
 } from "./lessonCardAction";
+import { useShownLessonEditorTarget } from "./lessonEditorTarget";
 import { NON_VIDEO_LESSON_LABELS } from "./lessonWithoutVideo";
 import { endsTextSelection, notePress } from "./textSelectionClick";
 import { useLessonHoverPreload } from "./useLessonHoverPreload";
@@ -171,14 +172,30 @@ const FOOT_UNDER_QUICK_ACTIONS_NARROW_CLASS =
   "@max-[330px]/lessons:pb-[calc(0.375rem+2rem+0.25rem)] @max-[330px]/lessons:[[data-unavailable]_&]:pb-1.5 @max-[330px]/lessons:[[data-locked]_&]:pb-1.5";
 
 // The meta line's right end is under the card's buttons: room for each.
-const CLEAR_OF_BUTTONS = ["", "mr-9", "mr-19", "mr-28"];
-// With "Open in VS Code" drawn beside the notes and quiz, one more each.
-const CLEAR_OF_BUTTONS_AND_EDITOR = [
-  "",
-  "group-has-[[data-open-in-editor]]/lesson:mr-19",
-  "group-has-[[data-open-in-editor]]/lesson:mr-28",
-  "group-has-[[data-open-in-editor]]/lesson:mr-38",
-];
+const CLEAR_OF_BUTTONS = ["", "mr-9", "mr-19", "mr-28", "mr-38"];
+
+/**
+ * The open lesson's mark, clear of its buttons: "Open in VS Code" is one more
+ * while it is drawn beside the notes and quiz. Asked here and not with
+ * `:has()` on the card: a rule of that kind had the browser restyle the
+ * whole page (1,450 elements) for every lesson added to a list or taken away.
+ */
+function OpenLessonDeviceMark({
+  label,
+  buttonsBesideFacts,
+}: {
+  label: string;
+  buttonsBesideFacts: number;
+}) {
+  const editor = useShownLessonEditorTarget() ? 1 : 0;
+  return (
+    <LessonDeviceMark
+      label={label}
+      // On a narrow card its buttons have a row of their own.
+      className={`${CLEAR_OF_BUTTONS[buttonsBesideFacts + editor]} @max-[330px]/lessons:mr-0!`}
+    />
+  );
+}
 
 /**
  * One lesson in the course content list. Watch progress is the percentage
@@ -421,19 +438,20 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
             <span className={WHEN_IN_PROGRESS} data-lesson-watched="">
               {`${Math.round(watched)}% complete`}
             </span>
-            {device.label && isAvailable ? (
+            {!device.label || !isAvailable ? null : hasQuickActions &&
+              !showLock ? (
+              <OpenLessonDeviceMark
+                label={device.label}
+                buttonsBesideFacts={buttonsBesideFacts}
+              />
+            ) : (
               <LessonDeviceMark
                 label={device.label}
                 className={`${CLEAR_OF_BUTTONS[buttonsBesideFacts]} ${
-                  hasQuickActions && !showLock
-                    ? CLEAR_OF_BUTTONS_AND_EDITOR[buttonsBesideFacts]
-                    : ""
-                } ${
-                  // There the open lesson's buttons have a row of their own.
                   hasQuickActions ? "@max-[330px]/lessons:mr-0!" : ""
                 }`}
               />
-            ) : null}
+            )}
             {/* Said after the lesson's length to a screen reader, each part
               only while the card is in that state. */}
             <span className={`sr-only ${WHEN_UNAVAILABLE}`}>
