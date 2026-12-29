@@ -536,3 +536,63 @@ test("the bar does not say that a room opened early has started at a time still 
   await expect(bar).toContainText("Live now");
   await expect(bar).not.toContainText("started");
 });
+
+for (const [what, address, label, make, post] of [
+  [
+    "workshop",
+    "/workshops/new",
+    /^Title/u,
+    "Create draft",
+    /\/v1\/workshops\/admin$/u,
+  ],
+  [
+    "meeting",
+    "/workshops?meeting=new",
+    "Name (optional)",
+    "Create and get link",
+    /\/v1\/meetings$/u,
+  ],
+] as const)
+  test(`a new ${what} that is made while the next page still opens does not bring you back`, async ({
+    page,
+  }) => {
+    let save = () => {};
+    const saving = new Promise<void>((resolve) => (save = resolve));
+    await page.route(post, async (route) => {
+      if (route.request().method() === "POST") await saving;
+      await route.fallback();
+    });
+    await page.goto(address);
+    await page.getByLabel(label).fill("Left on a slow line");
+    // A slow line: the code of the next page is long on its way.
+    let open = () => {};
+    const opening = new Promise<void>((resolve) => (open = resolve));
+    let asked = false;
+    await page.route(/students/iu, async (route) => {
+      if (route.request().resourceType() === "script") {
+        asked = true;
+        await opening;
+      }
+      await route.fallback();
+    });
+    await button(page, make).click();
+    await page.getByRole("link", { name: "Students", exact: true }).click();
+    await page
+      .getByRole("dialog", { name: "Still saving" })
+      .getByRole("button", { name: "Leave" })
+      .click();
+    await expect.poll(() => asked).toBe(true);
+    const made = page.waitForResponse(
+      (answer) =>
+        post.test(answer.url()) && answer.request().method() === "POST",
+    );
+    save();
+    expect((await made).ok()).toBe(true);
+    // Being brought back would come just after.
+    await page.waitForTimeout(2_000);
+    open();
+    await expect(page).toHaveURL(/\/students$/u, { timeout: 60_000 });
+    await expect(
+      page.getByRole("heading", { name: "Students", level: 1 }),
+    ).toBeVisible({ timeout: 60_000 });
+  });

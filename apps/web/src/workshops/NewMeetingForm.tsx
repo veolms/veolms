@@ -13,7 +13,7 @@ import {
   type MeetingLinkAccess,
   type MeetingNotify,
 } from "@veolms/contracts";
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 import { UnsavedPanelGuard, useSidePanel } from "../components/SidePanel";
 import { getApiError } from "../lib/api-error";
@@ -28,6 +28,7 @@ import { taskFieldClasses } from "../tasks/taskStyles";
 import { ThemedDateTimePicker } from "../ThemedDateTimePicker";
 import type { CoverValue } from "./coverUpload";
 import { useKeptForm } from "./keptForm";
+import { useStaysOpen } from "./useStaysOpen";
 import {
   fieldLabelClasses,
   panelLineClasses,
@@ -113,14 +114,7 @@ export function NewMeetingForm({
   const [picking, setPicking] = useState(false);
   const [creating, setCreating] = useState(false);
   const create = useCreateMeeting();
-  // It can be made after the panel has closed: that must not open it again.
-  const openRef = useRef(true);
-  useEffect(() => {
-    openRef.current = true;
-    return () => {
-      openRef.current = false;
-    };
-  }, []);
+  const staysOpen = useStaysOpen();
   /** Chosen, or answered already: no question. */
   const leavesRef = useRef(false);
   const peopleRef = useRef<HTMLDivElement>(null);
@@ -170,7 +164,7 @@ export function NewMeetingForm({
         coverMediaId: values.coverMediaId,
         coverUrl: values.coverUrl,
       });
-      if (openRef.current) {
+      if (staysOpen()) {
         drop();
         leavesRef.current = true;
         onCreated(meeting);
@@ -178,7 +172,7 @@ export function NewMeetingForm({
     } catch (failure) {
       sendFailed();
       const message = getApiError(failure).message || "Couldn't create it.";
-      if (openRef.current) setError(message);
+      if (staysOpen()) setError(message);
       else onFailed(`The meeting was not made. ${message}`);
     } finally {
       letGo();

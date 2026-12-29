@@ -33,6 +33,7 @@ import { StudentAvatar } from "../students/StudentAvatar";
 import { taskFieldClasses } from "../tasks/taskStyles";
 import { ThemedSelect } from "../ThemedSelect";
 import { useKeptForm } from "./keptForm";
+import { useStaysOpen } from "./useStaysOpen";
 import {
   FieldError,
   fieldLabelClasses,
@@ -118,14 +119,7 @@ export function WorkshopForm({
   const [picking, setPicking] = useState(false);
   const leavesRef = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
-  // A save can end after the panel has closed: it must not open it again.
-  const openRef = useRef(true);
-  useEffect(() => {
-    openRef.current = true;
-    return () => {
-      openRef.current = false;
-    };
-  }, []);
+  const staysOpen = useStaysOpen();
   const change = (next: Partial<WorkshopValues>) => {
     setProblem(null);
     setError(null);
@@ -235,13 +229,13 @@ export function WorkshopForm({
         say("Draft made. Publish it when it is ready");
       }
       done = true;
-      if (openRef.current) {
+      if (staysOpen()) {
         drop();
         onSaved(saved);
       }
     } catch (failure) {
       const message = getApiError(failure).message || "Couldn't save it.";
-      if (openRef.current) setError(message);
+      if (staysOpen()) setError(message);
       else say(`The workshop was not saved. ${message}`);
     } finally {
       if (!done) sendFailed();
