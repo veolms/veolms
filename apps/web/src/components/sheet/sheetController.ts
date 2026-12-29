@@ -116,6 +116,8 @@ export type SheetContentState = {
 
 /** A finger down that opens nothing is forgotten after this long. */
 const PREPARED_MS = 700;
+/** How long a parked sheet stands where it will rest, to be drawn. */
+const DRAW_MS = 700;
 
 const TABBABLE =
   "a[href], button, input:not([type=hidden]), select, textarea, summary, audio[controls], video[controls], [tabindex], [contenteditable]:not([contenteditable=false])";
@@ -200,6 +202,9 @@ export function createSheetController(flushNow: (run: () => void) => void) {
   /** The page has been idle since the sheet mounted: it may be parked. */
   let mayPark = false;
   let waitingToPark = false;
+  /** The parked sheet has stood where it will rest, or need not any more. */
+  let drawn = false;
+  let drawTimer = 0;
   let notedTop = false;
   let fingerDown = false;
   let releasePresence: (() => void) | null = null;
@@ -383,6 +388,11 @@ export function createSheetController(flushNow: (run: () => void) => void) {
    * the screen, too faint to be seen (at 0 it is left out), so it is drawn by
    * the time of the tap. The slide starts from below all the same. Only where
    * `inert` alone keeps the focus and screen readers out of it.
+   *
+   * What is far below the screen the browser still leaves out (on a phone the
+   * lower half of a tall sheet), but it keeps what it has drawn. So the sheet
+   * first stands for a moment where it will rest: as faint, and touches go
+   * through it.
    */
   const park = () => {
     if (
@@ -397,10 +407,21 @@ export function createSheetController(flushNow: (run: () => void) => void) {
     Object.assign(
       elements!.popup.style,
       // `size` is 2px past the screen's edge.
-      frames(geometry.size - 3)[0]![1],
+      frames(drawn ? geometry.size - 3 : rest())[0]![1],
       { opacity: "0.001" },
     );
+    if (!drawn && !drawTimer)
+      drawTimer = window.setTimeout(() => {
+        endDraw();
+        if (elements && state === "closed") hide();
+      }, DRAW_MS);
     return true;
+  };
+
+  const endDraw = () => {
+    window.clearTimeout(drawTimer);
+    drawTimer = 0;
+    drawn = true;
   };
 
   /** Drawing it must not hold up the page as it loads. */
@@ -480,6 +501,9 @@ export function createSheetController(flushNow: (run: () => void) => void) {
     content?.prepare?.();
     writeBox(next);
     state = "prepared";
+    // Not over the opener, which must get the click.
+    endDraw();
+    park();
     reveal();
     window.clearTimeout(prepareTimer);
     prepareTimer = window.setTimeout(cancelPrepare, PREPARED_MS);
@@ -560,6 +584,7 @@ export function createSheetController(flushNow: (run: () => void) => void) {
       if (!layer.contains(focused)) previous = focused;
     } else previous = null;
 
+    endDraw();
     popup.style.opacity = "";
     // Over a sheet already open: after it in `body`, so above it.
     if (!wasClosing && isAnyDrawerOpen()) document.body.appendChild(layer);
@@ -781,7 +806,9 @@ export function createSheetController(flushNow: (run: () => void) => void) {
       releasePresence = null;
       elements = null;
       box = null;
+      endDraw();
       mayPark = false;
+      drawn = false;
       geometry = { size: 0, stops: [0], values: [1] };
       state = "closed";
       isOpen = false;
@@ -805,6 +832,7 @@ export function createSheetController(flushNow: (run: () => void) => void) {
       if (!elements || state !== "closed") return;
       writeBox(next);
       // What is in it may only now be there.
+      drawn = false;
       hide();
     },
     prepare,
