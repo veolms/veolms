@@ -71,6 +71,7 @@ export function dayFromToday(offset = 0): string {
 export function dueLabel(dueOn: string): string {
   if (dueOn === dayFromToday()) return "Today";
   if (dueOn === dayFromToday(1)) return "Tomorrow";
+  if (dueOn === dayFromToday(-1)) return "Yesterday";
   return new Date(`${dueOn}T00:00:00`).toLocaleDateString(undefined, {
     day: "numeric",
     month: "short",

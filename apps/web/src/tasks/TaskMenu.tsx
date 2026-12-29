@@ -26,6 +26,7 @@ const SEARCH_ABOVE = 8;
  */
 export function TaskMenu<Value extends string>({
   heading,
+  headingIcon,
   value,
   options,
   onPick,
@@ -37,6 +38,7 @@ export function TaskMenu<Value extends string>({
   day,
 }: {
   heading: string;
+  headingIcon?: ReactNode;
   value: Value | null;
   options: readonly TaskMenuOption<Value>[];
   onPick: (value: Value) => void;
@@ -93,7 +95,7 @@ export function TaskMenu<Value extends string>({
       <DropdownMenuContent
         ref={popup}
         align="start"
-        className="min-w-52"
+        className="w-[19rem] rounded-2xl! [&_input[type=date]]:shrink-0"
         // 1 to 9 take the choice at that place, 0 takes "Nobody".
         onKeyDown={(event) => {
           // Tab closes a menu, but not the one with a date to reach.
@@ -118,7 +120,10 @@ export function TaskMenu<Value extends string>({
           if (option.value !== value) onPick(option.value);
         }}
       >
-        <p className="m-0 px-2.5 pt-1.5 pb-2 text-xs font-bold text-(--text)">
+        <p className="-mx-1.5 mt-0 mb-1.5 flex items-center gap-3 border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-4 pt-2 pb-3 text-[0.8125rem] font-semibold text-(--text)">
+          <span aria-hidden="true" className="flex text-(--muted)">
+            {headingIcon}
+          </span>
           {heading}
         </p>
         {searchable && options.length > SEARCH_ABOVE ? (
@@ -145,7 +150,7 @@ export function TaskMenu<Value extends string>({
           <DropdownMenuItem
             key={option.value}
             aria-current={option.value === value ? "true" : undefined}
-            className="min-h-10 gap-2.5"
+            className="min-h-11 gap-3"
             onClick={() => {
               if (option.value !== value) onPick(option.value);
             }}
