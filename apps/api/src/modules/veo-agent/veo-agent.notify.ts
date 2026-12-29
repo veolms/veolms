@@ -32,20 +32,20 @@ export function createVeoAgentNotifier({
     /**
      * Tells the sender, in their chat with the agent, that their ticket is
      * done. Best effort: the change is already saved, so a failure is logged
-     * and nothing more.
+     * and nothing more. Answers whether the message went out.
      */
-    async ticketFinished(ticket: FinishedTicket): Promise<void> {
+    async ticketFinished(ticket: FinishedTicket): Promise<boolean> {
       try {
-        if (!config.VEO_AGENT_ENABLED) return;
+        if (!config.VEO_AGENT_ENABLED) return false;
         // Feedback sent with "don't contact me" gets no message.
-        if (ticket.kind === "feedback" && !ticket.contactAllowed) return;
+        if (ticket.kind === "feedback" && !ticket.contactAllowed) return false;
         const sender = await database
           .selectFrom("users")
           .select("display_name")
           .where("id", "=", ticket.userId)
           .where("is_deleted", "=", false)
           .executeTakeFirst();
-        if (!sender) return;
+        if (!sender) return false;
         const { roomId } = await chat.openConversation(
           ticket.userId,
           VEO_AGENT_USER_ID,
@@ -62,11 +62,13 @@ export function createVeoAgentNotifier({
             `${new URL(config.WEB_URL).origin}/support/${ticket.id}`,
           ),
         });
+        return true;
       } catch (error) {
         logger.warn(
           { err: error, ticketId: ticket.id },
           "veo-agent could not tell the sender their ticket is done",
         );
+        return false;
       }
     },
   };

@@ -79,6 +79,13 @@ export class FakeObjectStorage {
         this.#files.delete(key);
         this.#objects.delete(key);
       },
+      deletePrefix: async (prefix: string) => {
+        for (const key of this.#objects.keys()) {
+          if (!key.startsWith(prefix)) continue;
+          this.#files.delete(key);
+          this.#objects.delete(key);
+        }
+      },
       // The chat's clean-up deletes files in batches.
       deleteObjects: async (keys: string[]) => {
         for (const key of keys) {

@@ -32,13 +32,6 @@
 		}
 	}
 
-	# One-time first-administrator page (it stops working once setup is done).
-	handle_path /setup* {
-		root * /srv/setup
-		try_files {path} /index.html
-		file_server
-	}
-
 	# Built files never change under the same name.
 	handle /assets/* {
 		root * /srv/web

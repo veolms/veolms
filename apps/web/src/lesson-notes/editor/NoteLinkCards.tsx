@@ -225,7 +225,7 @@ function QuizCardBody({
             </button>
           ) : (
             <a
-              href={`/quizzes/${quizId}`}
+              href={`/quizzes/${quizId}?tab=edit`}
               target="_blank"
               rel="noopener noreferrer"
               className={onPage ? PAGE_ACTION_CLASS : ACTION_CLASS}

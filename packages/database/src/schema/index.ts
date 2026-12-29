@@ -15,6 +15,7 @@ export * from "./media.schema.ts";
 export * from "./commerce.schema.ts";
 export * from "./learning-interactions.schema.ts";
 export * from "./webhooks.schema.ts";
+export * from "./outgoing-webhooks.schema.ts";
 export * from "./notifications.schema.ts";
 export * from "./json.schema.ts";
 export * from "./quizzes.schema.ts";
@@ -144,6 +145,14 @@ import type {
   OutboxEventTable,
 } from "./webhooks.schema.ts";
 import type {
+  CourseCompletionFillTable,
+  CourseCompletionTable,
+  OutgoingWebhookAttemptTable,
+  OutgoingWebhookDeliveryTable,
+  OutgoingWebhookEndpointTable,
+  OutgoingWebhookEventTable,
+} from "./outgoing-webhooks.schema.ts";
+import type {
   NotificationTable,
   NotificationDeliveryTable,
   NotificationQuietHoursScheduleTable,
@@ -179,6 +188,7 @@ import type { PlatformSettingsTable } from "./platform-settings.schema.ts";
 import type { LegalPageTable } from "./legal-pages.schema.ts";
 import type { QuoteTable } from "./quotes.schema.ts";
 import type { PageLinkTable, ShortLinkTable } from "./short-links.schema.ts";
+import type { SelfHostStorageSettingsTable } from "./storage-settings.schema.ts";
 import type {
   OrderSourceTable,
   SiteVisitTable,
@@ -389,6 +399,10 @@ export interface Database {
   webhook_events: WebhookEventTable;
   callback_inbox: CallbackInboxTable;
   outbox_events: OutboxEventTable;
+  outgoing_webhook_endpoints: OutgoingWebhookEndpointTable;
+  outgoing_webhook_events: OutgoingWebhookEventTable;
+  outgoing_webhook_deliveries: OutgoingWebhookDeliveryTable;
+  outgoing_webhook_attempts: OutgoingWebhookAttemptTable;
 
   // Notifications
   notifications: NotificationTable;
@@ -416,6 +430,8 @@ export interface Database {
   learning_daily_activity: LearningDailyActivityTable;
   learning_daily_course_activity: LearningDailyCourseActivityTable;
   learning_progress: LearningProgressTable;
+  course_completions: CourseCompletionTable;
+  course_completion_fill: CourseCompletionFillTable;
   lesson_playback_records: LessonPlaybackRecordTable;
   user_learning_settings: UserLearningSettingsTable;
   user_learning_streaks: UserLearningStreakTable;
@@ -548,6 +564,9 @@ export interface Database {
 
   // Subtitle tracks for lesson videos
   lesson_subtitles: LessonSubtitleTable;
+
+  // Self-host web setup storage config
+  self_host_storage_settings: SelfHostStorageSettingsTable;
 }
 
 export type PurchaseTable = OrderTable;

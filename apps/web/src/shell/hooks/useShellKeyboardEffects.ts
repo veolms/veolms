@@ -95,9 +95,12 @@ export function useShellKeyboardEffects({
         ? Math.max(0, source.scrollTop)
         : rootScrollTop();
 
-    const scrollPositions = new Map<ScrollSource, number>([
-      [document, rootScrollTop()],
-    ]);
+    const scrollPositions = new Map<ScrollSource, number>();
+    // In the next frame: read while the page is still being built, it had
+    // the whole page styled an extra time.
+    const startFrame = window.requestAnimationFrame(() =>
+      scrollPositions.set(document, rootScrollTop()),
+    );
     let pendingScrollSource: ScrollSource = document;
     let direction: -1 | 0 | 1 = 0;
     let directionalTravel = 0;
@@ -249,6 +252,7 @@ export function useShellKeyboardEffects({
     window.addEventListener("scroll", handleScroll, { passive: true });
     window.addEventListener("keydown", handleKeyboardNavigation);
     return () => {
+      window.cancelAnimationFrame(startFrame);
       if (frame !== null) window.cancelAnimationFrame(frame);
       document.removeEventListener("scroll", handleScroll, true);
       document.removeEventListener("touchstart", startUserScroll, true);

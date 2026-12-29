@@ -19,7 +19,8 @@ export type PlatformTab =
   | "invoice"
   | "certificates"
   | "legal"
-  | "ai";
+  | "ai"
+  | "webhooks";
 
 export type DiscussionTab =
   "all" | "q-and-a" | "comments" | "notes" | "mentions" | "following" | "saved";
@@ -68,6 +69,7 @@ export const PLATFORM_TABS: readonly PlatformTab[] = [
   "certificates",
   "legal",
   "ai",
+  "webhooks",
 ];
 const platformTabs = new Set<PlatformTab>(PLATFORM_TABS);
 
