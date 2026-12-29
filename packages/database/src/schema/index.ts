@@ -22,6 +22,7 @@ export * from "./learning-goals.schema.ts";
 export * from "./home-page.schema.ts";
 export * from "./quotes.schema.ts";
 export * from "./short-links.schema.ts";
+export * from "./campaign-tracking.schema.ts";
 export * from "./whatsapp.schema.ts";
 export * from "./wishlist.schema.ts";
 export * from "./certificates.schema.ts";
@@ -178,7 +179,12 @@ import type { HomePageSettingsTable } from "./home-page.schema.ts";
 import type { PlatformSettingsTable } from "./platform-settings.schema.ts";
 import type { LegalPageTable } from "./legal-pages.schema.ts";
 import type { QuoteTable } from "./quotes.schema.ts";
-import type { ShortLinkTable } from "./short-links.schema.ts";
+import type { PageLinkTable, ShortLinkTable } from "./short-links.schema.ts";
+import type { SelfHostStorageSettingsTable } from "./storage-settings.schema.ts";
+import type {
+  OrderSourceTable,
+  SiteVisitTable,
+} from "./campaign-tracking.schema.ts";
 import type {
   WhatsAppCampaignRecipientTable,
   WhatsAppCampaignTable,
@@ -211,6 +217,7 @@ import type {
 } from "./ta-accounts.schema.ts";
 import type { UserThemeTable } from "./user-themes.schema.ts";
 import type { UserSettingsTable } from "./user-settings.schema.ts";
+import type { UserSettingsRevisionTable } from "./user-settings-revisions.schema.ts";
 import type { WishlistItemTable } from "./wishlist.schema.ts";
 import type {
   CertificateAcademySettingsTable,
@@ -430,6 +437,9 @@ export interface Database {
   legal_pages: LegalPageTable;
   quotes: QuoteTable;
   short_links: ShortLinkTable;
+  page_links: PageLinkTable;
+  site_visits: SiteVisitTable;
+  order_sources: OrderSourceTable;
 
   // WhatsApp (Meta Cloud API)
   whatsapp_messages: WhatsAppMessageTable;
@@ -489,6 +499,9 @@ export interface Database {
 
   // One settings.json per learner (the theme method is stored inside it)
   user_settings: UserSettingsTable;
+
+  // Immutable theme settings snapshots, one per explicit Apply
+  user_settings_revisions: UserSettingsRevisionTable;
 
   // Workshops
   workshops: WorkshopTable;
@@ -560,6 +573,9 @@ export interface Database {
 
   // Subtitle tracks for lesson videos
   lesson_subtitles: LessonSubtitleTable;
+
+  // Self-host web setup storage config
+  self_host_storage_settings: SelfHostStorageSettingsTable;
 }
 
 export type PurchaseTable = OrderTable;

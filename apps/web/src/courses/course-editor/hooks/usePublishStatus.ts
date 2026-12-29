@@ -8,8 +8,6 @@ import {
 } from "react";
 
 export interface UsePublishStatusArgs {
-  isPreviewModalOpen: boolean;
-  setIsPreviewModalOpen: Dispatch<SetStateAction<boolean>>;
   isSavingPublish: boolean;
 }
 
@@ -22,22 +20,8 @@ export interface UsePublishStatusResult {
 }
 
 export function usePublishStatus({
-  isPreviewModalOpen,
-  setIsPreviewModalOpen,
   isSavingPublish,
 }: UsePublishStatusArgs): UsePublishStatusResult {
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && isPreviewModalOpen) {
-        setIsPreviewModalOpen(false);
-      }
-    };
-    if (isPreviewModalOpen) {
-      window.addEventListener("keydown", handleKeyDown);
-    }
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isPreviewModalOpen]);
-
   const [publishValidationError, setPublishValidationError] = useState<
     string | null
   >(null);

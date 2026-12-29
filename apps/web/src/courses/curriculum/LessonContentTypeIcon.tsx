@@ -100,7 +100,9 @@ export function LessonContentTypeIcon({
   return (
     <span
       className={`inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center ${
-        muted ? "text-(--accent) opacity-60" : "text-(--accent)"
+        muted
+          ? "text-(--accent-ink,var(--accent)) opacity-60"
+          : "text-(--accent-ink,var(--accent))"
       }`}
       title={label}
       aria-label={label}

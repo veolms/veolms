@@ -127,7 +127,8 @@ export function useSpeakToText({
   finishRef.current = () => void finish();
 
   const cancel = useCallback(() => {
-    if (recorder.state === "recording") recorder.cancel();
+    // Also calls off one that is still starting.
+    recorder.cancel();
     abortRef.current?.abort();
     abortRef.current = null;
     setConverting(false);
@@ -144,6 +145,7 @@ export function useSpeakToText({
       : recorder.state === "recording"
         ? ("recording" as const)
         : ("idle" as const),
+    starting: recorder.starting,
     elapsedMs: recorder.elapsedMs,
     levels: recorder.levels,
     start,

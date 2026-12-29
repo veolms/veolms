@@ -7,7 +7,6 @@ import type {
   SupportMessage,
   SupportTicketDetail,
 } from "@veolms/contracts/support";
-import { useState } from "react";
 
 import { TimeAgo } from "../components/TimeAgo";
 import { DiscussionAvatar } from "../learning/DiscussionAvatar";
@@ -15,9 +14,9 @@ import { DiscussionAttachmentsList } from "../learning/discussion-attachments/Di
 import type { DiscussionAttachmentItem } from "../learning/discussion-attachments/types";
 import { DiscussionMarkdown } from "../learning/discussion-editor/DiscussionMarkdown";
 import { createDiscussionDraft } from "../learning/discussion-editor/types";
-import { supportFileUrl, usePostSupportMessage } from "../services/support";
+import { supportFileUrl } from "../services/support";
 import { SupportComposer } from "./SupportComposer";
-import { useSupportDraft } from "./useSupportDraft";
+import { useSupportReply } from "./useSupportReply";
 
 export function toAttachmentItems(
   attachments: readonly SupportAttachment[],
@@ -34,7 +33,9 @@ export function toAttachmentItems(
       ? "image"
       : attachment.mimeType.startsWith("video/")
         ? "video"
-        : "document",
+        : attachment.mimeType.startsWith("audio/")
+          ? "audio"
+          : "document",
   }));
 }
 
@@ -43,10 +44,15 @@ export function SupportMessageBody({
   content,
   attachments,
   label,
+  className = "text-[0.92rem] leading-7 text-(--text-secondary) [overflow-wrap:anywhere]",
+  attachmentsClassName = "",
 }: {
   content: string;
   attachments: readonly SupportAttachment[];
   label: string;
+  /** The look of the text. */
+  className?: string;
+  attachmentsClassName?: string;
 }) {
   return (
     <>
@@ -54,12 +60,12 @@ export function SupportMessageBody({
         content={createDiscussionDraft(content)}
         preserveSoftBreaks
         label={label}
-        className="text-[0.92rem] leading-7 text-(--text-secondary) [overflow-wrap:anywhere]"
+        className={className}
       />
       {attachments.length > 0 ? (
         <DiscussionAttachmentsList
           attachments={toAttachmentItems(attachments)}
-          className="mt-3"
+          className={`mt-3 ${attachmentsClassName}`}
         />
       ) : null}
     </>
@@ -100,7 +106,7 @@ function MessageItem({
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           <span className="text-sm font-semibold text-(--text)">{name}</span>
           {fromTeam ? (
-            <span className="inline-flex items-center gap-1 rounded-full bg-(--accent)/14 px-2 py-0.5 text-[0.68rem] font-bold tracking-wide text-(--accent) uppercase">
+            <span className="inline-flex items-center gap-1 rounded-full bg-(--accent)/14 px-2 py-0.5 text-[0.68rem] font-bold tracking-wide text-(--accent-ink,var(--accent)) uppercase">
               <SealCheck size={12} weight="fill" aria-hidden="true" />
               ProCodrr team
             </span>
@@ -164,8 +170,9 @@ const quietButtonClasses =
   "inline-flex h-10 shrink-0 items-center gap-2 rounded-lg bg-(--surface) px-3.5 text-sm font-semibold text-(--text-secondary) ring-1 ring-[color-mix(in_srgb,var(--text)_10%,transparent)] ring-inset transition-colors hover:bg-(--hover) hover:text-(--text) disabled:cursor-not-allowed disabled:opacity-45";
 
 /**
- * Where a reply is written: the learner answers the team; staff answer the
- * learner, or leave an internal note only staff see.
+ * Where a reply is written (its `key` is the account and the ticket): the
+ * learner answers the team; staff answer the learner, or leave an internal
+ * note only staff see.
  */
 export function SupportReplyBox({
   ticket,
@@ -175,37 +182,19 @@ export function SupportReplyBox({
   /** False for staff who may read reports but not answer them. */
   canReply?: boolean;
 }) {
-  const draft = useSupportDraft();
-  const post = usePostSupportMessage(ticket.id, ticket.viewerIsStaff);
-  const [mode, setMode] = useState<"reply" | "note">("reply");
+  const {
+    draft,
+    post,
+    mode,
+    setMode,
+    note,
+    sending,
+    canSend,
+    closingStatus,
+    send,
+  } = useSupportReply(ticket);
   const staff = ticket.viewerIsStaff;
-  const note = staff && mode === "note";
-  const canSend =
-    draft.hasText && !draft.uploading && !draft.failed && !post.isPending;
-  // Replying can close it in the same step: a report is resolved, feedback
-  // is marked reviewed.
-  const closingStatus =
-    ticket.kind === "problem"
-      ? ticket.status !== "resolved"
-        ? ("resolved" as const)
-        : null
-      : ticket.status === "new"
-        ? ("reviewed" as const)
-        : null;
   const studentFirstName = ticket.requester.name.split(" ")[0] || "The student";
-
-  const send = (close = false) => {
-    if (!canSend) return;
-    post.mutate(
-      {
-        content: draft.draft.markdown,
-        attachmentIds: draft.attachmentIds,
-        internal: note,
-        ...(close && closingStatus ? { status: closingStatus } : {}),
-      },
-      { onSuccess: () => draft.reset() },
-    );
-  };
 
   if (staff && !canReply) {
     return (
@@ -238,7 +227,7 @@ export function SupportReplyBox({
               type="button"
               role="tab"
               aria-selected={mode === value}
-              onClick={() => setMode(value)}
+              onClick={() => draft.setMode(value)}
               className="h-8 rounded-md px-3 text-[0.8rem] font-semibold text-(--text-secondary) transition-colors hover:text-(--text) aria-selected:bg-(--surface) aria-selected:text-(--text) aria-selected:shadow-sm"
             >
               {label}
@@ -267,7 +256,9 @@ export function SupportReplyBox({
               : "Write a reply…"
         }
         minHeightClassName="min-h-24"
+        acceptAudio
         className={note ? "ring-amber-400/40" : ""}
+        onSend={() => send(false)}
         actions={
           <>
             {staff && !note && closingStatus ? (
@@ -292,7 +283,7 @@ export function SupportReplyBox({
               onClick={() => send(false)}
             >
               <PaperPlaneRight size={17} weight="fill" aria-hidden="true" />
-              {post.isPending ? "Sending…" : note ? "Add note" : "Send"}
+              {sending ? "Sending…" : note ? "Add note" : "Send"}
             </button>
           </>
         }

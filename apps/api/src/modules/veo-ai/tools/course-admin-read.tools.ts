@@ -253,10 +253,10 @@ export const coursesShortLinks = defineTool({
   permission: "link.manage",
   platformWide: true,
   courseOf: () => null,
-  run: async ({ reads }: ToolServices, _actor, { check }) => {
+  run: async ({ reads }: ToolServices, actor, { check }) => {
     if (check)
       return { links: null, check: await reads.shortLinks.check(check) };
-    const links = await reads.shortLinks.list();
+    const links = await reads.shortLinks.list(actor.id);
     return {
       links: links.map((link) => ({
         ...link,

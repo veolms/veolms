@@ -8,6 +8,7 @@
  */
 import type { Page } from "@playwright/test";
 
+import { API } from "./support/chatFiles";
 import { storedDrafts } from "./support/kept-work";
 import { CONTROL_URL } from "./support/ports";
 import { expect, test, type Academy, type TestCourse } from "./support/test";
@@ -19,7 +20,7 @@ const NOTES = "notes.doc";
 const STORED = { timeout: 20_000 };
 
 /** The lesson's notes as saved before, a draft not yet published. */
-async function writeNotes(course: TestCourse) {
+async function writeNotes(course: TestCourse, text = SAVED) {
   const response = await fetch(`${CONTROL_URL}/lesson-notes`, {
     method: "POST",
     body: JSON.stringify({
@@ -27,9 +28,7 @@ async function writeNotes(course: TestCourse) {
       lessonId: course.lessons[0]!.id,
       doc: {
         schemaVersion: 1,
-        blocks: [
-          { type: "paragraph", content: [{ type: "text", text: SAVED }] },
-        ],
+        blocks: [{ type: "paragraph", content: [{ type: "text", text }] }],
       },
       publish: false,
     }),
@@ -156,6 +155,11 @@ test("Discarded words never come back, not even after a Save", async ({
   const { lessonId } = await notesRestored(page, academy);
 
   await page.getByRole("button", { name: "Discard", exact: true }).click();
+  // It asks first: the kept words can't be brought back.
+  await page
+    .getByRole("dialog", { name: "Discard your unsaved changes?" })
+    .getByRole("button", { name: "Discard", exact: true })
+    .click();
   await expect(notes(page)).not.toContainText(ADDED.trim());
   await expect(notes(page)).toContainText(SAVED);
 
@@ -174,4 +178,62 @@ test("Discarded words never come back, not even after a Save", async ({
   await expect(notes(page)).toContainText(AFTER.trim());
   await expect(notes(page)).not.toContainText(ADDED.trim());
   await expect(page.getByText(/Restored your unsaved changes/u)).toHaveCount(0);
+});
+
+test("Keep theirs discards the changes it was asked about, not one that shows up meanwhile", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(240_000);
+  const { course, lessonId } = await notesRestored(page, academy);
+  await page.getByRole("button", { name: "Keep", exact: true }).click();
+  await page
+    .getByRole("navigation", { name: "Lesson parts" })
+    .getByRole("button", { name: /^Description/u })
+    .click();
+  await page.getByRole("textbox", { name: "Lesson Description" }).click();
+  await page.keyboard.type("My words.");
+  await expect
+    .poll(() => storedDrafts(page, lessonId, "lesson.description"), STORED)
+    .toEqual([expect.stringContaining("My words.")]);
+
+  // Someone else saves both meanwhile.
+  const url = `${API}/courses/${course.id}/lessons/${lessonId}`;
+  const theirs = await page.request.patch(url, {
+    data: { description: "Their words." },
+  });
+  expect(theirs.ok(), await theirs.text()).toBe(true);
+  await writeNotes(course, "Their note.");
+
+  // Opened again: the notes are slow to load, so only the description is asked.
+  let answerNotes!: () => void;
+  const mayAnswer = new Promise<void>((resolve) => (answerNotes = resolve));
+  await page.route("**/notes/draft", async (route) => {
+    await mayAnswer;
+    await route.continue();
+  });
+  page.once("dialog", (dialog) => void dialog.accept());
+  await page.goto(`/courses/${course.id}/edit/lessons/${lessonId}?part=notes`);
+  const notice = page.getByText(/^Someone saved this lesson after/u);
+  await expect(notice).toBeVisible({ timeout: 90_000 });
+  const clash = page.getByRole("status").filter({ has: notice });
+  await clash.getByText("What changed").click();
+  const listed = clash.locator("details li");
+  await expect(listed).toHaveText(["Description"]);
+  await page.getByRole("button", { name: "Keep theirs" }).click();
+  const question = page.getByRole("dialog", {
+    name: "Discard your unsaved changes?",
+  });
+  await expect(question).toBeVisible();
+  answerNotes();
+  await expect(listed).toHaveText(["Description", "Notes"]);
+  await question.getByRole("button", { name: "Discard", exact: true }).click();
+
+  await expect
+    .poll(() => storedDrafts(page, lessonId, "lesson.description"), STORED)
+    .toEqual([]);
+  await expect(listed).toHaveText(["Notes"]);
+  expect(await storedDrafts(page, lessonId, NOTES)).toEqual([
+    expect.stringContaining(ADDED.trim()),
+  ]);
 });

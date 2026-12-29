@@ -1,9 +1,9 @@
 import { readPastedCouponCode } from "../pastedCouponCode.ts";
 
 /**
- * What a checkout-reminder link asks of the course page: open ready to buy
- * (`checkout=1`), with its coupon code tried (`coupon`). A code that cannot
- * be one is ignored.
+ * What a link asks of the course page: open ready to buy (`checkout=1`, as
+ * checkout reminders do) and apply a coupon code (`coupon`, with or without
+ * it). A code that cannot be one is ignored.
  */
 export function readCheckoutLinkParams(search: string): {
   checkout: boolean;

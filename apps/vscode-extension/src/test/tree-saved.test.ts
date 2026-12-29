@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 
 import type { z } from "zod";
 
-import { ApiError } from "../api.ts";
+import { ApiError, WrongAccountError } from "../api.ts";
 import { labLocations } from "../lab-layout.ts";
 import { createContinue } from "../last-opened.ts";
 import type { SavedOutlines } from "../saved-outline.ts";
@@ -37,6 +37,17 @@ function memory(): SavedOutlines & { kept: Map<string, unknown> } {
     writeCourses: async (a, s, v) => void kept.set(`c|${a}|${s}`, v),
     readOutline: async (a, s, c) => kept.get(`o|${a}|${s}|${c}`) as never,
     writeOutline: async (a, s, c, v) => void kept.set(`o|${a}|${s}|${c}`, v),
+    writeProgress: async (a, s, c, progress) => {
+      const list = kept.get(`c|${a}|${s}`) as
+        { id: string; progress?: unknown }[] | undefined;
+      if (list)
+        kept.set(
+          `c|${a}|${s}`,
+          list.map((row) =>
+            row.id === c && row.progress ? { ...row, progress } : row,
+          ),
+        );
+    },
   };
 }
 
@@ -106,6 +117,250 @@ describe("tree with a saved copy", () => {
     model.refresh();
     const [c2] = await model.children(undefined);
     assert.equal(model.describe(c2!).label, "Node");
+  });
+
+  it("opening a course keeps the saved list's percent over an older saved outline's", async () => {
+    const saved = memory();
+    saved.kept.set(`c|a|${SITE}`, [
+      { ...course, progress: { done: 3, total: 4 } },
+    ]);
+    saved.kept.set(
+      `o|a|${SITE}|${course.id}`,
+      outlineOf([lesson({ done: true }), lesson(), lesson(), lesson()]),
+    );
+    const model = setup({ saved, error: () => new ApiError(0, "offline") });
+    const { c, kids } = await labels(model);
+    assert.equal(kids[0]!.kind, "section");
+    assert.equal(model.describe(c).description, "75%");
+  });
+
+  it("a saved outline read before any row is drawn does not replace the saved list's percent", async () => {
+    const saved = memory();
+    saved.kept.set(`c|a|${SITE}`, [
+      { ...course, progress: { done: 3, total: 4 } },
+    ]);
+    saved.kept.set(
+      `o|a|${SITE}|${course.id}`,
+      outlineOf([lesson({ done: true }), lesson(), lesson(), lesson()]),
+    );
+    const model = setup({ saved, error: () => new ApiError(0, "offline") });
+    await model.outline(SITE, course.id);
+    const [c] = await model.children(undefined);
+    assert.equal(model.describe(c!).description, "75%");
+  });
+
+  it("a saved outline still opens when the saved list cannot be read", async () => {
+    const saved = memory();
+    const kept = outlineOf([lesson({ done: true }), lesson()]);
+    saved.kept.set(`o|a|${SITE}|${course.id}`, kept);
+    saved.readCourses = async () => {
+      throw new Error("EPERM");
+    };
+    const model = setup({ saved, error: () => new ApiError(0, "offline") });
+    assert.deepEqual(await model.outline(SITE, course.id), kept);
+  });
+
+  it("lessons finished while the list was hidden are in the saved percent after an offline restart", async () => {
+    const saved = memory();
+    saved.kept.set(`c|a|${SITE}`, [
+      { ...course, progress: { done: 1, total: 4 } },
+    ]);
+    const done = lesson({ done: true });
+    await setup({
+      saved,
+      outline: () => outlineOf([done, done, done, lesson()]),
+    }).outline(SITE, course.id);
+
+    const model = setup({ saved, error: () => new ApiError(0, "offline") });
+    const [c] = await model.children(undefined);
+    assert.equal(model.describe(c!).description, "75%");
+    await model.children(c!);
+    assert.equal(model.describe(c!).description, "75%");
+  });
+
+  /** A model whose requests wait until the test answers them, in the order asked. */
+  function waiting(saved: SavedOutlines) {
+    const replies: ((body: unknown) => void)[] = [];
+    const model = createTreeModel({
+      sites: { active: () => SITE },
+      tokens: {
+        get: async () => ({ token: "t", tokenId: "i", userName: "A" }),
+      },
+      saved,
+      who: async () => "a",
+      api: {
+        get: async (_s: string, _p: string, schema: z.ZodType) =>
+          schema.parse(await new Promise((done) => replies.push(done))),
+      },
+    } as never);
+    const settle = () => new Promise((done) => setImmediate(done));
+    return { model, replies, settle };
+  }
+  const listOf = (done: number) => ({
+    courses: [{ ...course, progress: { done, total: 2 } }],
+  });
+
+  it("of a list and an outline on the way together, the one asked for last gives the percent", async () => {
+    const lessons = (done: number) =>
+      outlineOf([lesson({ done: done > 0 }), lesson({ done: done > 1 })]);
+    for (const listLast of [true, false]) {
+      const saved = memory();
+      const { model, replies, settle } = waiting(saved);
+      const reads = [
+        () => model.outline(SITE, course.id),
+        () => model.children(undefined),
+      ];
+      if (!listLast) reads.reverse();
+      const older = reads[0]!();
+      await settle();
+      const newer = reads[1]!();
+      await settle();
+      replies[1]!(listLast ? listOf(1) : lessons(1));
+      await newer;
+      replies[0]!(listLast ? lessons(0) : listOf(0));
+      await older;
+      const [c] = await model.children(undefined);
+      assert.equal(model.describe(c!).description, "50%");
+      assert.deepEqual(saved.kept.get(`c|a|${SITE}`), listOf(1).courses);
+    }
+  });
+
+  it("an outline asked for first but answered last does not put older lessons back", async () => {
+    const saved = memory();
+    const { model, replies, settle } = waiting(saved);
+    const one = lesson();
+    const newest = outlineOf([{ ...one, done: true }]);
+    const first = model.outline(SITE, course.id);
+    await settle();
+    const second = model.outline(SITE, course.id, true);
+    await settle();
+    replies[1]!(newest);
+    await second;
+    replies[0]!(outlineOf([one]));
+    const done = (o: unknown) =>
+      (o as typeof newest).sections[0]!.lessons.map(
+        (l) => (l as { done: boolean }).done,
+      );
+    assert.deepEqual(done(await first), [true]);
+    assert.deepEqual(done(await model.outline(SITE, course.id)), [true]);
+    assert.deepEqual(done(saved.kept.get(`o|a|${SITE}|${course.id}`)), [true]);
+  });
+
+  it("an outline that fails after a newer one arrived gives the newer one, not the saved copy", async () => {
+    const saved = memory();
+    const one = lesson();
+    saved.kept.set(`o|a|${SITE}|${course.id}`, outlineOf([one]));
+    saved.writeOutline = async () => {
+      throw new Error("disk full");
+    };
+    let fail = (_: unknown) => {};
+    let calls = 0;
+    const model = createTreeModel({
+      sites: { active: () => SITE },
+      saved,
+      who: async () => "a",
+      api: {
+        get: (_s: string, _p: string, schema: z.ZodType) =>
+          calls++ === 0
+            ? new Promise((_, reject) => (fail = reject))
+            : Promise.resolve(
+                schema.parse(outlineOf([{ ...one, done: true }])),
+              ),
+      },
+    } as never);
+    const first = model.outline(SITE, course.id);
+    await new Promise((r) => setTimeout(r, 5));
+    await model.outline(SITE, course.id, true);
+    fail(new ApiError(0, "offline"));
+    assert.equal((await first).sections[0]!.lessons[0]!.done, true);
+  });
+
+  it("an outline that fails with no saved copy gives the newer one that arrived meanwhile", async () => {
+    const one = lesson();
+    let fail = (_: unknown) => {};
+    let calls = 0;
+    const model = createTreeModel({
+      sites: { active: () => SITE },
+      who: async () => "a",
+      api: {
+        get: (_s: string, _p: string, schema: z.ZodType) =>
+          calls++ === 0
+            ? new Promise((_, reject) => (fail = reject))
+            : Promise.resolve(
+                schema.parse(outlineOf([{ ...one, done: true }])),
+              ),
+      },
+    } as never);
+    const first = model.outline(SITE, course.id);
+    await new Promise((r) => setTimeout(r, 5));
+    await model.outline(SITE, course.id, true);
+    fail(new ApiError(0, "offline"));
+    assert.equal((await first).sections[0]!.lessons[0]!.done, true);
+  });
+
+  it("a saved outline is not given to an account that signed in while the saved list was read", async () => {
+    const saved = memory();
+    let account = "a";
+    saved.kept.set(`o|a|${SITE}|${course.id}`, outlineOf([lesson()]));
+    saved.readCourses = async () => {
+      account = "b";
+      return undefined;
+    };
+    const model = setup({
+      saved,
+      who: () => account,
+      error: () => new ApiError(0, "offline"),
+    });
+    await assert.rejects(model.outline(SITE, course.id), WrongAccountError);
+  });
+
+  it("a reply asked for before a refresh never replaces the newer one", async () => {
+    const saved = memory();
+    const { model, replies, settle } = waiting(saved);
+    const twice = async (
+      read: () => Promise<unknown>,
+      older: unknown,
+      newer: unknown,
+    ) => {
+      replies.length = 0;
+      const first = read();
+      await settle();
+      model.refresh(course.id);
+      const second = read();
+      await settle();
+      assert.equal(replies.length, 2);
+      replies[1]!(newer);
+      await second;
+      replies[0]!(older);
+      await first;
+    };
+    // The older list still names a course the learner has left.
+    const left = { id: id(), title: "Git", slug: "git" };
+    await twice(
+      () => model.children(undefined),
+      { courses: [...listOf(0).courses, left] },
+      listOf(1),
+    );
+    const [c] = await model.children(undefined);
+    assert.equal(model.describe(c!).description, "50%");
+    assert.deepEqual(saved.kept.get(`c|a|${SITE}`), listOf(1).courses);
+
+    const lessons = [lesson(), lesson()];
+    const newer = outlineOf([
+      { ...lessons[0], done: true },
+      { ...lessons[1], done: true },
+    ]);
+    await twice(
+      () => model.outline(SITE, course.id),
+      outlineOf(lessons),
+      newer,
+    );
+    assert.equal(model.describe(c!).description, "100%");
+    const kept = saved.kept.get(`o|a|${SITE}|${course.id}`) as typeof newer;
+    assert.equal(
+      (kept.sections[0]!.lessons[0] as { done: boolean }).done,
+      true,
+    );
   });
 
   it("a server error (500) also falls back", async () => {

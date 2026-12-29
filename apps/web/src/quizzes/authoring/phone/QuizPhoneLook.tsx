@@ -229,7 +229,7 @@ export function QuizPhoneLook({
                   data-quiz-add-question=""
                   disabled={authoring.create.isPending}
                   onClick={() => setAddOpen(true)}
-                  className="flex h-13 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-(--accent) text-base font-semibold text-(--accent) transition-colors hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-55 motion-reduce:transition-none"
+                  className="flex h-13 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-(--accent) text-base font-semibold text-(--accent-ink,var(--accent)) transition-colors hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-55 motion-reduce:transition-none"
                 >
                   <Plus size={18} weight="bold" aria-hidden="true" />
                   Add a question

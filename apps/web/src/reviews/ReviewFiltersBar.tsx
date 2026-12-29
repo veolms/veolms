@@ -133,7 +133,7 @@ export function ReviewFiltersBar({
           onClick={onToggleVerified}
           className={`flex min-h-11 items-center gap-2 rounded-xl px-3.5 text-xs md:text-sm font-medium transition-all cursor-pointer select-none ${
             verifiedOnly
-              ? "bg-(--accent-soft) text-(--accent) shadow-[inset_0_0_0_1px_var(--accent)]"
+              ? "bg-(--accent-soft) text-(--accent-ink) shadow-[inset_0_0_0_1px_var(--accent)]"
               : "bg-[color-mix(in_srgb,var(--surface-strong)_72%,var(--canvas))] text-(--muted) shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--accent)_20%,transparent)] hover:text-(--text)"
           }`}
         >

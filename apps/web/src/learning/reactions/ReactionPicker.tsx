@@ -1,35 +1,47 @@
-import React, {
+import {
   useCallback,
   useEffect,
   useLayoutEffect,
-  useRef,
   useState,
+  type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
 import type { DiscussionReactionType } from "@veolms/contracts";
 import { REACTION_CONFIGS, REACTION_TYPES } from "./reactionConstants";
+import { ReactionIcon } from "./ReactionIcon";
 import { screenBox } from "../../shell/readAppInsets";
 
+const ROW_WIDTH = 278;
+const ROW_HEIGHT = 54;
+/** Over the row: the grown reaction and its name. */
+const ROOM_ABOVE = 48;
+
 interface ReactionPickerProps {
-  anchorRef: React.RefObject<HTMLElement | null>;
+  anchorRef: RefObject<HTMLElement | null>;
+  rowRef: RefObject<HTMLDivElement | null>;
   currentReaction?: DiscussionReactionType | null;
+  /** The reaction under the mouse, the sliding finger or the focus. */
+  pointedAt: DiscussionReactionType | null;
+  onPoint: (reaction: DiscussionReactionType | null) => void;
   onSelect: (reaction: DiscussionReactionType) => void;
   onClose: () => void;
-  onMouseEnter?: () => void;
-  onMouseLeave?: () => void;
   autoFocusFirst?: boolean;
 }
 
+/**
+ * The row of reactions over a like button. The one pointed at grows out of
+ * the row with its name over it, and the others make room for it.
+ */
 export function ReactionPicker({
   anchorRef,
+  rowRef,
   currentReaction,
+  pointedAt,
+  onPoint,
   onSelect,
   onClose,
-  onMouseEnter,
-  onMouseLeave,
   autoFocusFirst = false,
 }: ReactionPickerProps) {
-  const containerRef = useRef<HTMLDivElement>(null);
   const [coords, setCoords] = useState<{ top: number; left: number } | null>(
     null,
   );
@@ -38,19 +50,15 @@ export function ReactionPicker({
     const anchor = anchorRef.current;
     if (!anchor) return;
     const rect = anchor.getBoundingClientRect();
-    const pickerWidth = 264;
-    const pickerHeight = 48;
 
     // 8 px from the window's edges and clear of the safe areas.
     const box = screenBox(8);
 
-    let top = rect.top - pickerHeight - 8;
-    if (top < box.top) {
-      top = rect.bottom + 8;
-    }
-    top = Math.max(box.top, Math.min(top, box.bottom - pickerHeight));
+    let top = rect.top - ROW_HEIGHT - 8;
+    if (top < box.top + ROOM_ABOVE) top = rect.bottom + 8;
+    top = Math.max(box.top, Math.min(top, box.bottom - ROW_HEIGHT));
 
-    const maxLeft = Math.max(box.left, box.right - pickerWidth);
+    const maxLeft = Math.max(box.left, box.right - ROW_WIDTH);
     const left = Math.max(box.left, Math.min(rect.left, maxLeft));
 
     setCoords({ top, left });
@@ -71,7 +79,7 @@ export function ReactionPicker({
       const target = e.target as Node | null;
       if (!target) return;
       if (
-        containerRef.current?.contains(target) ||
+        rowRef.current?.contains(target) ||
         anchorRef.current?.contains(target)
       ) {
         return;
@@ -81,97 +89,103 @@ export function ReactionPicker({
     window.addEventListener("pointerdown", handlePointerDown, true);
     return () =>
       window.removeEventListener("pointerdown", handlePointerDown, true);
-  }, [anchorRef, onClose]);
+  }, [anchorRef, onClose, rowRef]);
 
+  const placed = coords !== null;
   useEffect(() => {
-    if (autoFocusFirst) {
-      const firstButton =
-        containerRef.current?.querySelector<HTMLButtonElement>("button");
-      firstButton?.focus();
+    if (autoFocusFirst && placed) {
+      rowRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
     }
-  }, [autoFocusFirst]);
+  }, [autoFocusFirst, placed, rowRef]);
 
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape") {
+        // The row closes, not the drawer or dialog it is in.
+        e.stopPropagation();
         onClose();
+        anchorRef.current?.focus({ preventScroll: true });
       } else if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
         const buttons = Array.from(
-          containerRef.current?.querySelectorAll<HTMLButtonElement>("button") ??
-            [],
+          rowRef.current?.querySelectorAll<HTMLButtonElement>("button") ?? [],
         );
-        if (buttons.length === 0) return;
         const activeIndex = buttons.indexOf(
           document.activeElement as HTMLButtonElement,
         );
-        if (activeIndex >= 0) {
-          e.preventDefault();
-          const nextIndex =
-            e.key === "ArrowRight"
-              ? (activeIndex + 1) % buttons.length
-              : (activeIndex - 1 + buttons.length) % buttons.length;
-          buttons[nextIndex]?.focus();
-        }
+        if (activeIndex < 0) return;
+        e.preventDefault();
+        const step = e.key === "ArrowRight" ? 1 : -1;
+        buttons[
+          (activeIndex + step + buttons.length) % buttons.length
+        ]?.focus();
       }
     }
-    window.addEventListener("keydown", handleKeyDown);
-    return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [onClose]);
+    window.addEventListener("keydown", handleKeyDown, true);
+    return () => window.removeEventListener("keydown", handleKeyDown, true);
+  }, [anchorRef, onClose, rowRef]);
 
   if (typeof document === "undefined" || !coords) return null;
 
+  const pointedIndex = pointedAt ? REACTION_TYPES.indexOf(pointedAt) : -1;
+
   return createPortal(
     <div
-      ref={containerRef}
+      ref={rowRef}
       role="toolbar"
       aria-label="Reactions"
       data-reaction-picker
-      style={{
-        position: "fixed",
-        top: `${coords.top}px`,
-        left: `${coords.left}px`,
-        zIndex: 1000,
+      style={{ top: `${coords.top}px`, left: `${coords.left}px` }}
+      className="fixed z-1000 flex animate-in touch-manipulation items-center rounded-full border border-[color-mix(in_srgb,var(--text)_14%,transparent)] bg-[color-mix(in_srgb,var(--text)_7%,var(--surface))] px-1.5 py-1 shadow-xl duration-150 select-none fade-in zoom-in-95 slide-in-from-bottom-2 [-webkit-touch-callout:none] motion-reduce:animate-none"
+      onPointerLeave={(e) => {
+        if (e.pointerType === "mouse") onPoint(null);
       }}
-      className="flex items-center gap-1 rounded-full border border-(--border) bg-(--surface) px-2 py-1.5 shadow-xl backdrop-blur-md animate-in fade-in zoom-in-95 duration-150"
-      onMouseEnter={onMouseEnter}
-      onMouseLeave={onMouseLeave}
       onClick={(e) => e.stopPropagation()}
     >
-      {REACTION_TYPES.map((type) => {
-        const config = REACTION_CONFIGS[type];
-        const Icon = config.icon;
-        const isSelected = currentReaction === type;
+      {REACTION_TYPES.map((type, index) => {
+        const { label } = REACTION_CONFIGS[type];
+        const isPointed = index === pointedIndex;
+        const transform = isPointed
+          ? "translateY(-4px) scale(1.65)"
+          : pointedIndex >= 0
+            ? `translateX(${index < pointedIndex ? -6 : 6}px) scale(0.84)`
+            : undefined;
 
         return (
           <button
             key={type}
             type="button"
-            aria-label={config.label}
-            onTouchEnd={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              onSelect(type);
+            aria-label={label}
+            aria-pressed={currentReaction === type}
+            data-reaction={type}
+            onPointerEnter={(e) => {
+              if (e.pointerType === "mouse") onPoint(type);
             }}
+            onFocus={() => onPoint(type)}
             onClick={(e) => {
               e.stopPropagation();
               onSelect(type);
             }}
-            className={`group relative flex h-9 w-9 items-center justify-center rounded-full transition-transform duration-150 hover:scale-125 focus-visible:outline-2 focus-visible:outline-(--accent) ${
-              isSelected
-                ? "bg-(--surface-sunken) scale-110"
-                : "hover:bg-(--surface-sunken)"
-            }`}
+            className={`relative flex size-11 cursor-pointer items-center justify-center rounded-full focus-visible:outline-2 focus-visible:outline-(--accent) ${isPointed ? "z-10" : ""}`}
           >
             <span
-              className={`${config.colorClass} flex items-center justify-center`}
+              className="flex origin-bottom animate-in transition-transform duration-200 ease-[cubic-bezier(0.2,0.9,0.3,1.2)] fade-in fill-mode-backwards slide-in-from-bottom-4 motion-reduce:animate-none motion-reduce:transition-none"
+              style={{ transform, animationDelay: `${index * 22}ms` }}
             >
-              <Icon size={22} weight={isSelected ? "fill" : "bold"} />
+              <ReactionIcon type={type} size={38} />
             </span>
 
-            {/* Tooltip on hover */}
-            <span className="pointer-events-none absolute -top-7 left-1/2 -translate-x-1/2 z-50 whitespace-nowrap rounded-md bg-(--surface-inverted,#0f172a) px-2 py-0.5 text-[11px] font-medium text-white opacity-0 shadow-lg transition-all duration-100 group-hover:opacity-100">
-              {config.label}
-            </span>
+            {currentReaction === type && !isPointed && (
+              <span className="absolute -bottom-0.5 size-1 rounded-full bg-(--text)" />
+            )}
+
+            {isPointed && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute bottom-[calc(100%+30px)] left-1/2 -translate-x-1/2 animate-in rounded-full bg-black/85 px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap text-white duration-150 fade-in motion-reduce:animate-none"
+              >
+                {label}
+              </span>
+            )}
           </button>
         );
       })}

@@ -32,6 +32,7 @@ import {
   viewableMediaOf,
   type ViewableMedia,
 } from "./MessageAttachments";
+import { ReadMore, useFoldedText } from "./FoldedText";
 import {
   MessageContextMenu,
   MessageMenu,
@@ -101,11 +102,6 @@ export interface BubbleContext {
   /** Messages here can be made tasks (the chat is staff only). */
   tasksEnabled?: boolean;
 }
-
-/** Longer messages show this much, then "Read more". */
-const LONG_MESSAGE_CHARS = 700;
-/** Not folded for only a few more characters. */
-const FOLD_SLACK = 200;
 
 const EMOJI_ONLY =
   /^(?:\p{Extended_Pictographic}(?:\p{Emoji_Modifier}|\uFE0F|\u200D\p{Extended_Pictographic})*\s*){1,3}$/u;
@@ -220,13 +216,7 @@ export const MessageBubble = memo(function MessageBubble({
   onFollow,
 }: MessageBubbleProps) {
   const [menuOpen, setMenuOpen] = useState(false);
-  // WhatsApp folds a very long message: the start, then "Read more".
-  const [expanded, setExpanded] = useState(false);
-  const collapsed =
-    !expanded && message.body.length > LONG_MESSAGE_CHARS + FOLD_SLACK;
-  const shownBody = collapsed
-    ? message.body.slice(0, LONG_MESSAGE_CHARS).replace(/\s+\S*$/, "")
-    : message.body;
+  const { shown: shownBody, collapsed, expand } = useFoldedText(message.body);
   const bigEmoji = emojiOnlyCount(message.body);
   // An assistant's status card: drawn from the card's own data.
   const card = ctx.assistantCards?.get(message.seq) ?? null;
@@ -356,10 +346,13 @@ export const MessageBubble = memo(function MessageBubble({
       // Off-screen messages skip layout and paint (sizes are remembered),
       // so a chat with thousands of messages scrolls as lightly as a short one.
       // The row with the reaction bar paints outside itself (the bar
-      // floats over the message above), which `auto` would clip.
+      // floats over the message above), which `auto` would clip. It keeps
+      // the size rule: a row that loses it forgets its height, stood at 56px
+      // when unselected, and a tall last message threw the chat upwards.
+      "[contain-intrinsic-size:auto_56px]",
       showReactionBar
         ? "z-30 [content-visibility:visible]"
-        : "[contain-intrinsic-size:auto_56px] [content-visibility:auto]",
+        : "[content-visibility:auto]",
       // A long press selects the message (WhatsApp), not the phone's own
       // text selection and callout; Copy is in the selection bar.
       "[-webkit-touch-callout:none] [@media(hover:none)]:select-none",
@@ -523,15 +516,16 @@ export const MessageBubble = memo(function MessageBubble({
         className={cn(
           "relative max-w-[min(68%,560px)] min-w-24 rounded-[20px] px-2.5 pt-2 pb-1.5 text-(length:--chat-text,0.92rem) leading-[1.4] max-[640px]:max-w-[84%]",
           outgoing
-            ? "bg-(--chat-out) text-(--text)"
+            ? "bg-(--chat-out) text-(--text) [--accent-ink:var(--chat-out-link)] [--chat-mention:var(--chat-out-mention)] [--muted:var(--chat-out-muted)]"
             : "bg-(--chat-in) text-(--text)",
           // Leaf: soft corners all round but one, the same on every
           // message: tight at the top on the sender's side.
           outgoing ? "rounded-tr-[6px]" : "rounded-tl-[6px]",
           hasMedia && "p-1",
-          // A photo or video with a caption: the caption wraps at the
-          // photo's width instead of widening the bubble (WhatsApp).
-          hasMedia && !onlyMedia && "w-min max-w-[min(19rem,85vw)] min-w-0",
+          // A photo or video sets the bubble's width, as in WhatsApp: its
+          // caption wraps there, and a long quote or name over it is cut
+          // there instead of leaving an empty area beside the picture.
+          hasMedia && "w-min max-w-[min(19rem,85vw)] min-w-0",
           reactions.length > 0 && "pb-3.5",
           // Claude's reply: wide like the Claude app, but on the bubble's
           // own background so it never sits on the chat wallpaper.
@@ -597,6 +591,8 @@ export const MessageBubble = memo(function MessageBubble({
             onStatus={(status) => onAction(`task-${status}`, message)}
             onOpen={() => onAction("task-open", message)}
             onForward={() => onAction("task-forward", message)}
+            onEdit={() => onAction("task-edit", message)}
+            onUnassign={() => onAction("task-unassign", message)}
           />
         ) : null}
 
@@ -742,7 +738,7 @@ export const MessageBubble = memo(function MessageBubble({
                 )}
               >
                 {!hasMedia && !asReply && !bigEmoji ? (
-                  <LinkPreviewCard text={shownBody} />
+                  <LinkPreviewCard text={message.body} />
                 ) : null}
                 <MessageText
                   text={shownBody}
@@ -763,18 +759,7 @@ export const MessageBubble = memo(function MessageBubble({
                       : {}),
                   }}
                 />
-                {collapsed ? (
-                  <>
-                    {"… "}
-                    <button
-                      type="button"
-                      onClick={() => setExpanded(true)}
-                      className="cursor-pointer border-0 bg-transparent p-0 text-[0.88em] font-semibold text-(--accent-ink) hover:underline"
-                    >
-                      Read more
-                    </button>
-                  </>
-                ) : null}
+                {collapsed ? <ReadMore onClick={expand} /> : null}
                 {/* Room for "Edited", the time and ticks, exactly as wide as
                     they are, so the last line never runs under them. */}
                 <Meta
@@ -817,6 +802,10 @@ export const MessageBubble = memo(function MessageBubble({
           <div
             className={cn(
               "absolute top-0 right-0 opacity-0 group-hover/message:opacity-100 focus-within:opacity-100",
+              // Touch: holding the message selects it; the unseen arrow
+              // must not take taps meant for what is under it. One still on
+              // its way can't be selected: this is how it is discarded.
+              message.seq > 0 && "[@media(hover:none)]:pointer-events-none",
               menuOpen && "opacity-100",
             )}
           >

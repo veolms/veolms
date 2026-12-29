@@ -50,7 +50,12 @@ const COMPACT_COMPOSER_SURFACE = `${DESCRIPTION_SURFACE_BASE} rounded-xl transit
 // surface pads that 1px back, so no sub-pixel seam shows between them on
 // iPhone and the box stays where it was.
 const MOBILE_COMPOSER_SURFACE_BASE =
-  "border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-transparent backdrop-blur-xl px-3 pt-1 pb-[calc(max(4px,var(--app-safe-area-bottom))+1px)]";
+  "border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-transparent backdrop-blur-xl px-3 pt-1";
+// The bottom navigation already clears the iPhone's home indicator, so above
+// it the surface keeps only the 4px; at the screen's edge it clears it itself.
+const MOBILE_COMPOSER_ABOVE_NAV_PADDING = "pb-[5px]";
+const MOBILE_COMPOSER_AT_EDGE_PADDING =
+  "pb-[calc(max(4px,var(--app-safe-area-bottom))+1px)]";
 const MOBILE_BOTTOM_ACTION_OFFSET_CLASS =
   "bottom-[calc(58px+var(--app-viewport-safe-area-bottom)-1px)]";
 
@@ -102,7 +107,7 @@ export function MobileCompactComposerPortal({
         data-testid="mobile-discussion-composer"
         data-scroll-hidden={scrollHidden}
         aria-hidden={scrollHidden}
-        className={`pointer-events-auto relative box-border min-w-0 max-w-full overflow-x-clip ${MOBILE_COMPOSER_SURFACE_BASE} transition-[transform,opacity,visibility] will-change-transform motion-reduce:transition-none ${scrollHidden ? "pointer-events-none invisible translate-y-[calc(100%+58px+var(--app-viewport-safe-area-bottom)+4px)] opacity-0 duration-180 ease-[cubic-bezier(0.4,0,1,1)]" : "visible translate-y-0 opacity-100 duration-[220ms] ease-[cubic-bezier(0.16,1,0.3,1)]"}`}
+        className={`pointer-events-auto relative box-border min-w-0 max-w-full overflow-x-clip ${MOBILE_COMPOSER_SURFACE_BASE} ${mobileBottomNavigation ? MOBILE_COMPOSER_ABOVE_NAV_PADDING : MOBILE_COMPOSER_AT_EDGE_PADDING} transition-[transform,opacity,visibility] will-change-transform motion-reduce:transition-none ${scrollHidden ? "pointer-events-none invisible translate-y-[calc(100%+58px+var(--app-viewport-safe-area-bottom)+4px)] opacity-0 duration-180 ease-[cubic-bezier(0.4,0,1,1)]" : "visible translate-y-0 opacity-100 duration-[220ms] ease-[cubic-bezier(0.16,1,0.3,1)]"}`}
       >
         <CompactComposer
           draft={draft}
@@ -129,7 +134,7 @@ export function PrerenderedMobileCommentComposer() {
       className="pointer-events-none fixed inset-x-0 bottom-[calc(58px+var(--app-viewport-safe-area-bottom)-1px)] z-130 box-border hidden min-w-0 max-w-full overflow-x-clip [[data-navigation-layout=compact]_&]:block [[data-learning-mobile-composer-ready=true]_&]:hidden!"
     >
       <div
-        className={`relative box-border min-w-0 max-w-full overflow-x-clip ${MOBILE_COMPOSER_SURFACE_BASE}`}
+        className={`relative box-border min-w-0 max-w-full overflow-x-clip ${MOBILE_COMPOSER_SURFACE_BASE} ${MOBILE_COMPOSER_ABOVE_NAV_PADDING}`}
       >
         <CompactComposer
           draft={EMPTY_MOBILE_COMPOSER_DRAFT}
@@ -216,7 +221,7 @@ export function CompactComposer({
         // It is pinned to the box's centre: left to the grid, the oversized
         // mark was laid at the box's top-left corner, 6px off each way.
         <span
-          className={`pointer-events-none relative shrink-0 text-(--accent) ${avatarSize}`}
+          className={`pointer-events-none relative shrink-0 text-(--accent-ink,var(--accent)) ${avatarSize}`}
           aria-hidden="true"
         >
           <GuestProfileIcon

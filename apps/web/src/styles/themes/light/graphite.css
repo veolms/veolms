@@ -1,8 +1,9 @@
-/* graphite palette - light mode. */
-:root[data-theme="light"] {
+/* graphite palette - light mode. Only for graphite: this file stays loaded
+   after another palette is chosen. */
+:root[data-theme="light"][data-palette="graphite"] {
   /* "only": the browser must not darken the page itself. In the Android
      app, a phone set to dark mode had the WebView darken the Light theme
-     the learner chose (24 Nov 2026). The base rule for every light palette. */
+     the learner chose (24 Nov 2026). contracts.css says it for the others. */
   color-scheme: only light;
   --canvas: #f4f6fb;
   --header: #ffffff;
@@ -22,11 +23,8 @@
   --accent-shadow: rgba(101, 66, 234, 0.2);
   --on-accent: #ffffff;
   --on-accent-glyph: var(--on-accent);
-  --success: #16803b;
-  --danger: #c0263e;
 }
 
-:root[data-theme="light"],
 :root[data-theme="light"][data-palette="graphite"] {
   --app-shell: #e4e6e6;
   --main-surface: #f4f5f4;
@@ -41,7 +39,7 @@
   --border-strong: transparent;
   --text: #1c1f1d;
   --text-secondary: #464b48;
-  --muted: #68706b;
+  --muted: #616864;
   --accent: #7150df;
   --accent-hover: #6242ca;
   --accent-soft: rgba(113, 80, 223, 0.12);

@@ -184,6 +184,19 @@ export function createThreadsService(
   const outbox = createDiscussionOutbox();
   const discussionRepo = createDiscussionRepository();
 
+  // A course with only an uploaded thumbnail has no stored address. It is made
+  // here, from the API's media address, as the course lists do: the website's
+  // own setting is fixed when it is built and can point nowhere.
+  const withCoursePicture = (
+    course: DiscussionsWorkspaceResponse["courses"][number],
+  ): DiscussionsWorkspaceResponse["courses"][number] => {
+    if (course.thumbnailUrl || !course.thumbnailMediaId) return course;
+    const url = storage?.getPublicObjectUrl(
+      `public/thumbnails/${course.thumbnailMediaId}/160.webp`,
+    );
+    return url ? { ...course, thumbnailUrl: url } : course;
+  };
+
   const emptyAttachmentSummary = (): DiscussionAttachmentSummary => ({
     count: 0,
     hasImages: false,
@@ -906,10 +919,12 @@ export function createThreadsService(
         !query.cursor &&
         (accessibleCourseIds === "all" || accessibleCourseIds.length > 0)
       ) {
-        courses = await discussionRepo.listPublishedCourseTitles(
-          db,
-          accessibleCourseIds,
-        );
+        courses = (
+          await discussionRepo.listPublishedCourseTitles(
+            db,
+            accessibleCourseIds,
+          )
+        ).map(withCoursePicture);
       }
       // Several courses picked: every tab filters by this set (the filter
       // above still lists all the courses the actor reads).

@@ -2,11 +2,10 @@ import type {
   SupportTeamMember,
   SupportTicketCategory,
 } from "@veolms/contracts";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
 import { MultiSelectFilter } from "../../components/MultiSelectFilter";
 import { SlideOverPanel } from "../../components/SlideOverPanel";
-import { useBackDismiss } from "../../navigation/useBackDismiss";
 import {
   useSetSupportRoute,
   useSupportRoutes,
@@ -31,16 +30,6 @@ export function AutoAssignPanel({ onClose }: { onClose: () => void }) {
   const routes = useSupportRoutes();
   const [error, setError] = useState<string | null>(null);
   // The panel covers the page, so Back and Esc close it.
-  useBackDismiss({ open: true, onDismiss: onClose });
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent) => {
-      // Esc in an open picker closes the picker only.
-      if (event.key === "Escape" && !event.defaultPrevented) onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [onClose]);
-
   const failed = routes.error ?? team.error;
   return (
     <>
@@ -53,7 +42,7 @@ export function AutoAssignPanel({ onClose }: { onClose: () => void }) {
         <div className="flex flex-1 flex-col gap-5 overflow-y-auto p-5 sm:p-6">
           <p className="m-0 text-sm text-(--muted)">
             New tickets go to the people you pick here. If you pick several,
-            they take turns.
+            they take turns. A category with nobody picked stays unassigned.
           </p>
           {failed ? (
             <p role="alert" className="m-0 text-sm text-rose-500">
@@ -129,7 +118,7 @@ function RouteRow({
       </span>
       <MultiSelectFilter
         name={info.label}
-        buttonLabel={loading ? "Loading…" : names.join(", ") || "Anyone free"}
+        buttonLabel={loading ? "Loading…" : names.join(", ") || "Nobody"}
         noun="people"
         groups={[
           {
@@ -150,7 +139,7 @@ function RouteRow({
         }
         allowExclude={false}
         isLoading={loading}
-        triggerClassName="w-full"
+        triggerClassName="w-full not-data-open:not-hover:bg-(--surface-strong)! not-data-open:border-[color-mix(in_srgb,var(--text)_10%,transparent)]!"
       />
     </li>
   );

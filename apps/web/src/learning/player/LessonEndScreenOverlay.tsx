@@ -12,6 +12,7 @@ import { ArrowElbowDownLeftIcon as ArrowElbowDownLeft } from "@phosphor-icons/re
 import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/ListChecks";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { usePlayerMobileInteraction } from "@veolms/video-player";
+import { UNSAVED_WRITING_SELECTOR } from "../keptWriting";
 
 export interface NextLessonInfo {
   id: number;
@@ -126,6 +127,13 @@ export function LessonEndScreenOverlay({
 
   useEffect(() => {
     if (!isCountdownActive || countdownHeld || minimized) {
+      return;
+    }
+
+    // Someone with unsaved words on the page is writing: the next lesson
+    // waits, as after a click on this screen.
+    if (document.querySelector(UNSAVED_WRITING_SELECTOR)) {
+      setCountdownHeld(true);
       return;
     }
 
@@ -280,7 +288,7 @@ export function LessonEndScreenOverlay({
           <ListChecks
             weight="bold"
             aria-hidden="true"
-            className="mb-3 hidden size-11 text-(--accent) [@container_(min-height:15rem)]:block @4xl:size-16"
+            className="mb-3 hidden size-11 text-(--accent-on-dark) [@container_(min-height:15rem)]:block @4xl:size-16"
           />
           <p className="text-sm font-medium text-white/65 @4xl:text-base">
             {QUIZ_LABEL}
@@ -385,7 +393,7 @@ export function LessonEndScreenOverlay({
             <CheckCircle
               weight="fill"
               aria-hidden="true"
-              className="mb-3 hidden size-11 text-(--accent) [@container_(min-height:15rem)]:block @4xl:size-16"
+              className="mb-3 hidden size-11 text-(--accent-on-dark) [@container_(min-height:15rem)]:block @4xl:size-16"
             />
             {/* The last lesson ending used to announce the course as
                 completed even with earlier lessons skipped. */}
@@ -836,7 +844,7 @@ function CountdownRing({
           strokeWidth="3"
           strokeDasharray={RING_LENGTH}
           strokeDashoffset={RING_LENGTH}
-          className="stroke-(--accent)"
+          className="stroke-(--accent-on-dark)"
         />
       </svg>
       <span className="text-xl font-semibold tabular-nums @4xl:text-3xl">

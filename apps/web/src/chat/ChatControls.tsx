@@ -54,7 +54,7 @@ export function ChatToggle({
       onClick={() => onChange(!checked)}
       className={cn(
         "relative h-6 w-10.5 shrink-0 cursor-pointer rounded-full border-0 transition-colors disabled:cursor-default disabled:opacity-50",
-        checked ? "bg-(--accent)" : "bg-(--chat-line-strong)",
+        checked ? "bg-(--accent)" : "bg-(--switch-off-track)",
       )}
     >
       <span
@@ -134,11 +134,11 @@ export function ChatHeader({
     >
       <button
         type="button"
-        className={cn(chatIconButton, "@[720px]/chat:hidden")}
+        className={cn(chatIconButton, "text-(--text) @[720px]/chat:hidden")}
         onClick={onBack}
         aria-label="Back to chats"
       >
-        <ArrowLeft size={24} />
+        <ArrowLeft size={24} weight="bold" />
       </button>
       <button
         type="button"

@@ -262,6 +262,7 @@ export function createNotificationProcessor({
           event.payload,
           {
             ...handlers,
+            claim: { eventId: event.id, lockedUntil: leaseUntil },
             courseWideEmail: config.NOTIFICATION_COURSE_WIDE_EMAIL,
             courseWidePush: config.NOTIFICATION_COURSE_WIDE_PUSH,
           },
@@ -610,6 +611,11 @@ export function createNotificationProcessor({
         );
         return emptyQuietHoursResult();
       });
+    if (push && chat) {
+      await service.releaseHeldChats(chat).catch((error: unknown) => {
+        log.error({ err: error }, "Could not release held chat pushes");
+      });
+    }
     const incompleteUserIds = quietHours.openingIncomplete
       ? quietHours.openingIncompleteUserIds
       : [];

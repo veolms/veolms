@@ -20,11 +20,19 @@ export const CHAT_THEME = [
   "[--chat-line-strong:color-mix(in_srgb,var(--text)_20%,transparent)]",
   "[--chat-read:#53bdeb]",
   "[--chat-mention:var(--accent-ink)]",
+  // Time, "Edited", links and mentions on your own bubble: lifted toward the
+  // text colour, since the bubble is tinted with the accent.
+  "[--chat-out-muted:color-mix(in_srgb,var(--text)_45%,var(--muted))]",
+  "[--chat-out-link:color-mix(in_srgb,var(--text)_25%,var(--accent-ink))]",
+  "[--chat-out-mention:color-mix(in_srgb,var(--text)_25%,var(--chat-mention))]",
   // By day the panel is white and inputs a step darker, as in WhatsApp.
   "[:root[data-theme=light]_&]:[--chat-panel:var(--surface)]",
   "[:root[data-theme=light]_&]:[--chat-input:var(--surface-strong)]",
   "[:root[data-theme=light]_&]:[--chat-out:color-mix(in_srgb,var(--accent)_15%,var(--surface))]",
   "[:root[data-theme=light]_&]:[--chat-read:#0f9fe6]",
+  "[:root[data-theme=light]_&]:[--chat-out-muted:color-mix(in_srgb,var(--text)_10%,var(--muted))]",
+  "[:root[data-theme=light]_&]:[--chat-out-link:var(--accent-ink)]",
+  "[:root[data-theme=light]_&]:[--chat-out-mention:var(--chat-mention)]",
   // Veo Onyx (codex) has a neutral accent (white in dark mode, near-black in
   // light mode), so @mentions use blue here while all other themes keep their
   // own accents. In dark mode, lift its outgoing bubble a subtle grayish-dark

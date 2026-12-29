@@ -699,10 +699,7 @@ export function createAnalyticsService(options: AnalyticsServiceOptions) {
         uniqueBuyers: kpi(current.uniqueBuyers, previous.uniqueBuyers),
         averageOrderValue: kpi(aov(current), aov(previous)),
         refundRate: kpi(refundRateOf(funnelCurrent), refundRateOf(funnelPrev)),
-        refundedAmount: kpi(
-          current.refundedAgainstPaid,
-          previous.refundedAgainstPaid,
-        ),
+        refundedAmount: kpi(current.refundedAmount, previous.refundedAmount),
         refundCount: kpi(funnelCurrent.refunded, funnelPrev.refunded),
         funnel: {
           inCarts,
@@ -902,8 +899,11 @@ export function createAnalyticsService(options: AnalyticsServiceOptions) {
       }),
     ]);
 
-    const currentNetRevenue = current.grossPaid - current.refundedAmount;
-    const previousNetRevenue = previous.grossPaid - previous.refundedAmount;
+    // Only refunds of the sales counted above: a fully refunded sale is
+    // already left out of the gross.
+    const currentNetRevenue = current.grossPaid - current.refundedAgainstPaid;
+    const previousNetRevenue =
+      previous.grossPaid - previous.refundedAgainstPaid;
 
     return {
       currency: current.currency,
@@ -1059,8 +1059,8 @@ export function createAnalyticsService(options: AnalyticsServiceOptions) {
     return {
       revenue: {
         ...kpi(
-          currentRevenue.grossPaid - currentRevenue.refundedAmount,
-          previousRevenue.grossPaid - previousRevenue.refundedAmount,
+          currentRevenue.grossPaid - currentRevenue.refundedAgainstPaid,
+          previousRevenue.grossPaid - previousRevenue.refundedAgainstPaid,
         ),
         currency: currentRevenue.currency,
       },

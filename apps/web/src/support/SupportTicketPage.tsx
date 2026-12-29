@@ -1,5 +1,6 @@
 import { useNavigate, useParams } from "react-router";
 
+import { LoadError } from "../components/LoadError";
 import { ElevatedCard } from "../components/ElevatedCard";
 import { PageBackButton } from "../components/PageBackButton";
 import { useSupportTicket } from "../services/support";
@@ -24,21 +25,24 @@ export function SupportTicketPage() {
       <ElevatedCard padded className="max-sm:px-4">
         {ticket.isPending ? (
           <TicketSkeleton />
-        ) : ticket.error ? (
+        ) : ticket.error?.status === 404 ? (
           <div className="py-10 text-center">
             <p className="m-0 font-semibold text-(--text)">
-              {ticket.error.status === 404
-                ? "We couldn't find this"
-                : "We couldn't load this"}
+              We couldn&rsquo;t find this
             </p>
             <p className="mt-1 mb-0 text-sm text-(--muted)">
-              {ticket.error.status === 404
-                ? "It may have been removed, or it belongs to another account."
-                : ticket.error.message}
+              It may have been removed, or it belongs to another account.
             </p>
           </div>
-        ) : (
+        ) : ticket.data ? (
           <SupportTicketView ticket={ticket.data} />
+        ) : (
+          <LoadError
+            subject="your message"
+            message="It is safe with us. Check your connection and try again."
+            error={ticket.error}
+            onRetry={() => void ticket.refetch()}
+          />
         )}
       </ElevatedCard>
     </main>

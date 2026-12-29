@@ -1,6 +1,6 @@
 import React from "react";
 import type { DiscussionReactionType } from "@veolms/contracts";
-import { getReactionConfig } from "./reactionConstants";
+import { ReactionIcon } from "./ReactionIcon";
 
 interface ReactionSummaryBadgeProps {
   topReactions?: DiscussionReactionType[];
@@ -34,22 +34,18 @@ export function ReactionSummaryBadge({
         totalCount === 1 ? "reaction" : "reactions"
       }`}
       title="View who reacted"
-      className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium text-(--muted) transition-colors hover:bg-(--surface-sunken) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent) ${className}`}
+      className={`inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-xs font-medium text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent) ${className}`}
     >
       <span className="flex items-center -space-x-1">
-        {displayReactions.map((reaction, idx) => {
-          const config = getReactionConfig(reaction);
-          const Icon = config.icon;
-          return (
-            <span
-              key={`${reaction}-${idx}`}
-              className={`relative inline-flex h-4 w-4 items-center justify-center rounded-full border border-(--surface) bg-(--surface) ${config.colorClass}`}
-              style={{ zIndex: displayReactions.length - idx }}
-            >
-              <Icon size={12} weight="fill" />
-            </span>
-          );
-        })}
+        {displayReactions.map((reaction, idx) => (
+          <span
+            key={`${reaction}-${idx}`}
+            className="relative inline-flex rounded-full ring-[1.5px] ring-(--surface)"
+            style={{ zIndex: displayReactions.length - idx }}
+          >
+            <ReactionIcon type={reaction} size={17} />
+          </span>
+        ))}
       </span>
       <span className="tabular-nums font-semibold">{totalCount}</span>
     </button>

@@ -98,6 +98,7 @@ const RESERVED_USERNAMES: ReadonlySet<string> = new Set([
   "login",
   "register",
   "mfa-setup",
+  "setup",
   "auth",
   "explore-courses",
   // Legal and Help and feedback pages.

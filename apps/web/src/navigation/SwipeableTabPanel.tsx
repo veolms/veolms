@@ -16,6 +16,11 @@ import "./SwipeableTabPanel.css";
 const TAB_VISIBILITY_INSET = 12;
 const TAB_SWIPE_MAX_COMPLETION_DISTANCE = 116;
 const TAB_SWIPE_MAX_COMPLETION_RATIO = 0.24;
+// The finger travels this far before its direction is read, so the first
+// pixels of a scroll cannot pass for a sideways swipe.
+const TAB_SWIPE_START_DISTANCE = 10;
+// Anything steeper than this many degrees from level is a scroll.
+const TAB_SWIPE_MAX_ANGLE = 30;
 const FINE_POINTER_QUERY = "(hover: hover) and (pointer: fine)";
 const COARSE_POINTER_QUERY = "(any-pointer: coarse)";
 
@@ -388,7 +393,9 @@ export function SwipeableTabPanel<T extends string>({
       disposed = true;
       observer.disconnect();
     };
-  }, [activeTab]);
+    // `tabs` too: tabs that join the row late (Links, Student storage) move
+    // the open slide, and the first one was watched instead of it.
+  }, [activeTab, tabs]);
 
   useEffect(() => {
     const tabList = tabListRef.current;
@@ -556,9 +563,13 @@ export function SwipeableTabPanel<T extends string>({
           allowTouchMove={!disabled}
           simulateTouch={false}
           longSwipesRatio={TAB_SWIPE_MAX_COMPLETION_RATIO}
+          // Swiper lets a touch shorter than this change slides however
+          // little it moved. At 0 a quick touch must cover the same distance.
+          longSwipesMs={0}
           noSwiping
           noSwipingSelector={TAB_SWIPE_NO_SWIPING_SELECTOR}
-          threshold={0}
+          threshold={TAB_SWIPE_START_DISTANCE}
+          touchAngle={TAB_SWIPE_MAX_ANGLE}
           initialSlide={initialSlide}
           onBeforeInit={(swiper) => {
             syncAdjacentSlideSpacing(swiper, spaceBetween, spaceBetweenOffset);

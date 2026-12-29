@@ -3,6 +3,7 @@ import { extname } from "node:path";
 import type { Readable } from "node:stream";
 
 import {
+  CHAT_UPLOAD_MIME_TYPES,
   SUPPORT_ATTACHMENT_MAX_BYTES,
   supportStatusFitsKind,
   type CreateSupportMessageRequest,
@@ -15,6 +16,7 @@ import {
   type SupportTicketListResponse,
   type SupportTicketStatus,
   type UpdateSupportTicketRequest,
+  type UpdateSupportTicketResponse,
 } from "@veolms/contracts";
 import {
   VEO_AGENT_USER_ID,
@@ -41,6 +43,7 @@ import {
 import { createStorageGuard } from "../storage/index.ts";
 import { veoAgentName } from "../veo-agent/veo-agent.profile.ts";
 import * as staffRepository from "./support-staff.repository.ts";
+import { markRepeatsRead, playerReportText } from "./support-repeats.ts";
 import { routeTicket } from "./support-routing.ts";
 import * as supportRepository from "./support.repository.ts";
 import {
@@ -50,6 +53,8 @@ import {
 } from "./support-staff.service.ts";
 import { iso, markdownToPlainText, snippetFrom } from "./support.text.ts";
 
+/** The list shows a message whole: up to 12 lines on a phone, then dots. */
+const ROW_TEXT_LENGTH = 1_000;
 const OBJECT_PREFIX = "protected/support-uploads";
 const DAILY_UPLOAD_BYTES = 500 * 1024 * 1024;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -99,6 +104,18 @@ function presentAttachment(row: {
   };
 }
 
+/** Several values of a filter or, from older pages, the single one. */
+function choice<Value>(
+  values: readonly Value[] | undefined,
+  mode: "include" | "exclude" | undefined,
+  single: Value | undefined,
+) {
+  if (values) return { values, exclude: mode === "exclude" };
+  return single === undefined
+    ? undefined
+    : { values: [single], exclude: false };
+}
+
 function encodeCursor(row: { id: string; created_at: Date }): string {
   return Buffer.from(
     JSON.stringify({ id: row.id, t: row.created_at.toISOString() }),
@@ -123,7 +140,32 @@ function decodeCursor(
   throw httpError(400, "INVALID_CURSOR", "This page link is not valid.");
 }
 
+/**
+ * Voice messages and recordings: the audio types chat takes (its list types
+ * this one, so they cannot drift apart) and the extension each is kept under.
+ */
+const AUDIO_EXTENSIONS: Record<
+  (typeof CHAT_UPLOAD_MIME_TYPES.audio)[number],
+  string
+> = {
+  "audio/webm": ".weba",
+  "audio/ogg": ".ogg",
+  "audio/mp4": ".m4a",
+  "audio/x-m4a": ".m4a",
+  "audio/mpeg": ".mp3",
+  "audio/mp3": ".mp3",
+  "audio/aac": ".aac",
+  "audio/wav": ".wav",
+  "audio/x-wav": ".wav",
+};
+
+const isSupportAudio = (mimeType: string) =>
+  Object.hasOwn(AUDIO_EXTENSIONS, mimeType);
+
 function resolveExtension(fileName: string, mimeType: string): string {
+  if (isSupportAudio(mimeType)) {
+    return AUDIO_EXTENSIONS[mimeType as keyof typeof AUDIO_EXTENSIONS];
+  }
   const ext = extname(fileName).toLowerCase();
   if (ext && isAllowedExtensionForMimeType(mimeType, ext)) return ext;
   return DISCUSSION_DEFAULT_EXTENSION_FOR_MIME[mimeType] ?? "";
@@ -141,8 +183,11 @@ export function createSupportService({
 }: {
   database: Kysely<Database>;
   services: AppServices;
-  /** Called after the team finishes someone else's ticket. Must not throw. */
-  onTicketFinished?: (ticket: FinishedTicket) => Promise<void>;
+  /**
+   * Called after the team finishes someone else's ticket; answers whether
+   * its sender got a message. Must not throw.
+   */
+  onTicketFinished?: (ticket: FinishedTicket) => Promise<boolean | undefined>;
 }) {
   const outbox = createOutboxService();
   const staff = createSupportStaffService({ database });
@@ -150,6 +195,7 @@ export function createSupportService({
   const uploadStore = createDiscussionUploadStore(services.storage, {
     objectPrefix: OBJECT_PREFIX,
     diskDirectory: `${process.cwd()}/.data/support-uploads`,
+    alsoAccepts: isSupportAudio,
   });
 
   function fileNameOf(storageKey: string): string {
@@ -407,6 +453,7 @@ export function createSupportService({
     viewerId: string,
     ticketId: string,
     asStaff = false,
+    opened = true,
   ): Promise<SupportTicketDetail> {
     const { ticket, isStaff } = await loadVisibleTicket(
       viewerId,
@@ -415,12 +462,13 @@ export function createSupportService({
     );
     // Opening it is reading it. Cleared before the messages are read: a
     // reply that lands in between is then in this answer, or sets the flag
-    // again, and is never marked read unseen. An AI app's call (in process)
-    // is nobody opening it.
-    if (
-      !inProcessCaller() &&
-      (isStaff ? ticket.staff_unread : ticket.user_unread)
-    ) {
+    // again, and is never marked read unseen.
+    if (!opened || inProcessCaller()) {
+      // Changed from the list, or read by an AI app (in process): nobody has
+      // read it yet.
+    } else if (isStaff && playerReportText(ticket.content)) {
+      await markRepeatsRead(database, ticket);
+    } else if (isStaff ? ticket.staff_unread : ticket.user_unread) {
       await supportRepository.markRead(
         database,
         ticketId,
@@ -472,7 +520,7 @@ export function createSupportService({
       createdAt: iso(ticket.created_at),
       lastMessageAt: iso(ticket.last_message_at),
       resolvedAt: ticket.resolved_at ? iso(ticket.resolved_at) : null,
-      unread: false,
+      unread: !opened && (isStaff ? ticket.staff_unread : ticket.user_unread),
       replyCount: staffReplies.length,
       // What this viewer can open: a learner never counts internal notes' files.
       attachmentCount:
@@ -638,17 +686,24 @@ export function createSupportService({
     return await getTicket(viewerId, ticketId, asStaff);
   }
 
-  /** Status, assignee, priority or category, changed by staff and logged. */
+  /**
+   * Status, assignee, priority or category, changed by staff and logged.
+   * From the list too, so it does not count as reading the ticket.
+   */
   async function updateTicket(
     staffId: string,
     ticketId: string,
     body: UpdateSupportTicketRequest,
-  ): Promise<SupportTicketDetail> {
+  ): Promise<UpdateSupportTicketResponse> {
     const finished = await staff.updateTicket(staffId, ticketId, body);
-    if (finished && finished.userId !== staffId) {
-      await onTicketFinished?.(finished);
-    }
-    return await getTicket(staffId, ticketId, true);
+    const senderTold =
+      finished && finished.userId !== staffId
+        ? ((await onTicketFinished?.(finished)) ?? false)
+        : false;
+    return {
+      ...(await getTicket(staffId, ticketId, true, false)),
+      senderTold,
+    };
   }
 
   async function editMessage(
@@ -686,20 +741,23 @@ export function createSupportService({
   ): Promise<SupportAdminListResponse> {
     const limit = query.limit ?? 30;
     const sort = query.sort ?? "newest";
+    const assignee = choice(
+      query.assignees,
+      query.assigneeMode,
+      query.assignee,
+    );
     const filters = {
       kind: query.kind,
-      status: query.status,
-      category: query.category,
-      rating: query.rating,
+      status: choice(query.statuses, query.statusMode, query.status),
+      category: choice(query.categories, query.categoryMode, query.category),
+      rating: choice(query.ratings, query.ratingMode, query.rating),
       active: query.active,
-      assigneeId:
-        query.assignee === undefined
-          ? undefined
-          : query.assignee === "none"
-            ? null
-            : query.assignee === "me"
-              ? viewerId
-              : query.assignee,
+      assignee: assignee && {
+        ...assignee,
+        values: assignee.values.map((value) =>
+          value === "none" ? null : value === "me" ? viewerId : value,
+        ),
+      },
       search: query.search,
     };
     const [rows, totalCount] = await Promise.all([
@@ -721,7 +779,10 @@ export function createSupportService({
         rating: row.rating,
         status: row.status,
         title: row.title,
-        snippet: snippetFrom(row.plain_text, 280),
+        snippet: snippetFrom(
+          playerReportText(row.content) ?? row.plain_text,
+          ROW_TEXT_LENGTH,
+        ),
         pageLabel: row.page_label,
         contactAllowed: row.contact_allowed,
         createdAt: iso(row.created_at),
@@ -745,6 +806,7 @@ export function createSupportService({
             }
           : null,
         priority: row.priority,
+        repeats: row.members.length > 1 ? row.members : [],
       })),
       nextCursor: rows.length > limit && last ? encodeCursor(last) : null,
       totalCount,
@@ -831,13 +893,18 @@ export function createSupportService({
   async function uploadAttachment(
     userId: string,
     file: IncomingSupportFile,
-    roles: readonly string[] = [],
+    roles: readonly string[],
   ): Promise<SupportAttachment> {
-    if (!isSupportedDiscussionUploadMimeType(file.mimetype)) {
+    // Without codec parameters: "audio/webm;codecs=opus" is "audio/webm".
+    const mimeType = file.mimetype.split(";")[0]!.trim().toLowerCase();
+    if (
+      !isSupportedDiscussionUploadMimeType(mimeType) &&
+      !isSupportAudio(mimeType)
+    ) {
       throw httpError(
         415,
         "UNSUPPORTED_MEDIA_TYPE",
-        "Choose an image, a video, a PDF or a document.",
+        "Choose an image, a video, an audio recording, a PDF or a document.",
       );
     }
     const usedBytes = await supportRepository.uploadedBytesSince(
@@ -856,10 +923,10 @@ export function createSupportService({
     await storageGuard.precheck(database, { userId, roles, bytes: 0 });
 
     const id = crypto.randomUUID();
-    const fileName = `${id}${resolveExtension(file.filename, file.mimetype)}`;
+    const fileName = `${id}${resolveExtension(file.filename, mimeType)}`;
     const stored = await uploadStore.putNamedFromStream({
       fileName,
-      mimeType: file.mimetype,
+      mimeType,
       stream: file.stream,
     });
     if (stored.size > SUPPORT_ATTACHMENT_MAX_BYTES || file.isTruncated()) {
@@ -875,7 +942,7 @@ export function createSupportService({
       ownerId: userId,
       storageKey: `${OBJECT_PREFIX}/${fileName}`,
       fileName: file.filename.slice(0, 255) || fileName,
-      mimeType: file.mimetype,
+      mimeType,
       fileSize: stored.size,
       ...file.dimensions(),
     };

@@ -2,6 +2,8 @@ import { useEffect } from "react";
 import { useNavigate, useSearchParams } from "react-router";
 
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
+import { productName } from "../routing/routeDescriptors";
+import { EditorCard } from "./EditorCard";
 import { embeddedPagePath } from "./editorLink";
 
 /**
@@ -17,10 +19,17 @@ export function EditorFramePage() {
   const path = embeddedPagePath(searchParams.get("next"));
 
   useEffect(() => {
-    void navigate(path ?? "/editor/signed-out?embed=editor", {
-      replace: true,
-    });
+    if (path) void navigate(path, { replace: true });
   }, [navigate, path]);
+
+  // A missing or bad `next` says nothing about the sign-in.
+  if (!path)
+    return (
+      <EditorCard
+        title="This page cannot open here"
+        note={`Open it again from the ${productName} view in your editor.`}
+      />
+    );
 
   return (
     <main className="min-h-dvh">

@@ -39,6 +39,36 @@ describe("saved outlines", () => {
     assert.deepEqual(await saved.readOutline("a", SITE, course.id), outline);
   });
 
+  it("a course's new progress goes into the saved list, after a list write that was asked for first", async () => {
+    const saved = createSavedOutlines(await mkdtemp(join(tmpdir(), "so-")));
+    const node = { ...course, progress: { done: 1, total: 4 } };
+    const git = { ...course, id: crypto.randomUUID(), title: "Git" };
+    const progress = { done: 3, total: 4 };
+    await saved.writeProgress("a", SITE, course.id, progress);
+    assert.equal(await saved.readCourses("a", SITE), undefined);
+    await Promise.all([
+      saved.writeCourses("a", SITE, [node, git]),
+      saved.writeProgress("a", SITE, course.id, progress),
+      saved.writeProgress("a", SITE, git.id, { done: 1, total: 1 }),
+    ]);
+    assert.deepEqual(await saved.readCourses("a", SITE), [
+      { ...course, progress },
+      // The server sent no progress for this one: the row stays as sent.
+      git,
+    ]);
+  });
+
+  it("of two outline writes on the way together, the one asked for last stays", async () => {
+    const saved = createSavedOutlines(await mkdtemp(join(tmpdir(), "so-")));
+    // The older one is large, so its write takes longer than the newer one's.
+    const older = { ...outline, course: { ...course, title: "x".repeat(5e6) } };
+    await Promise.all([
+      saved.writeOutline("a", SITE, course.id, older as never),
+      saved.writeOutline("a", SITE, course.id, outline as never),
+    ]);
+    assert.deepEqual(await saved.readOutline("a", SITE, course.id), outline);
+  });
+
   it("another account or site reads nothing", async () => {
     const saved = createSavedOutlines(await mkdtemp(join(tmpdir(), "so-")));
     await saved.writeCourses("a", SITE, [course]);

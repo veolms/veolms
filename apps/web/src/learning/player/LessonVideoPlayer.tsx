@@ -9,6 +9,7 @@ import {
 } from "react";
 import type { CSSProperties, ReactNode } from "react";
 import { LockKeyIcon as LockKey } from "@phosphor-icons/react/LockKey";
+import { FULLSCREEN_LESSONS_SIZED_CLASS } from "../fullscreenLessonsDrag";
 import { resolveLearningBackgroundSurface } from "../learningPagePreview";
 import { getLearningReturnLocation } from "../learningReturnLocation";
 import {
@@ -69,6 +70,7 @@ import {
   lessonReadingShellClasses,
 } from "./LessonReadingStage";
 import { parseLessonMediaReading } from "../lessonWithoutVideo";
+import type { RefusedPrompts } from "./LessonMediaStage";
 import {
   LessonReadingFullscreenControls,
   LessonReadingNavigationControls,
@@ -143,14 +145,6 @@ import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import type { PlayerErrorReport } from "@veolms/video-player";
 import type { LessonStagePlan } from "../lessonWithoutVideo";
 import { ChapterPictureContext } from "./chapters/chapterPicture";
-
-/** Whether the lesson's video is not playing (none on screen counts too). */
-function isLessonVideoPaused(): boolean {
-  const video = document.querySelector<HTMLVideoElement>(
-    "[data-video-player-root] video",
-  );
-  return !video || video.paused;
-}
 
 /**
  * The stream has been waiting out failures for this many retries in a row
@@ -356,6 +350,7 @@ export interface LessonVideoPlayerProps {
     message: string;
     actionLabel: string;
     onAction?: () => void;
+    refusedPrompts?: RefusedPrompts;
     /** Shown as the heading in place of the one the kind would get. */
     title?: string;
     /** A way out to another page, shown under the action. */
@@ -1071,8 +1066,9 @@ export function LessonVideoPlayer({
   useEffect(() => {
     effectiveLessonIdRef.current = effectiveLessonId;
   }, [effectiveLessonId]);
-  // A tab open across a deploy moves onto the new player between lessons.
-  usePlayerBuildRefresh(effectiveLessonId, isLessonVideoPaused);
+  // A tab open across a deploy moves onto the new player once no lesson is
+  // open (never under one).
+  usePlayerBuildRefresh();
 
   useEffect(() => {
     const courseKey = watchTimeCourseKey;
@@ -2059,6 +2055,7 @@ export function LessonVideoPlayer({
             clearBottom
             lessonTitle={lessonTitle}
             courseTitle={courseTitle}
+            refusedPrompts={playbackAccessError?.refusedPrompts}
             controlsHidden={readingControlsHidden}
             onTap={toggleReadingControls}
           />
@@ -2490,6 +2487,7 @@ export function LessonVideoPlayer({
           ? `${MINI_PLAYER_VIDEO_CORNERS_CLASS} !shadow-none`
           : fullscreenCoursePanelActive
             ? cn(
+                FULLSCREEN_LESSONS_SIZED_CLASS,
                 "border-0 !aspect-video !h-auto !max-h-full !w-(--learning-fullscreen-video-width) !max-w-none !translate-x-(--learning-fullscreen-video-offset-x) !shrink-0 !rounded-none !shadow-none [[data-fullscreen-lessons-beside=wide]_&]:!h-full [[data-fullscreen-lessons-beside=wide]_&]:!aspect-auto",
                 // `!aspect-video`: a real full screen sets `aspect-ratio: auto`
                 // on the player (player.css), which with `!h-auto` left it

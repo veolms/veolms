@@ -6,12 +6,12 @@ import {
 import {
   discussionMentionEmail,
   discussionReplyEmail,
-  escapeHtml,
   type EmailContent,
 } from "@veolms/services/email";
 
 import { config } from "../../config.ts";
 import { clampText } from "../../lib/text.ts";
+import { noticeEmailHtml } from "./notice-email-layout.ts";
 
 /** Limits of `notificationSchema` in @veolms/contracts. */
 export const NOTIFICATION_TITLE_MAX = 255;
@@ -117,16 +117,18 @@ function emailContent(
   const actionUrl = absoluteUrl(deepLink);
   const actionLabel = `Open ${brand.name}`;
   const action = actionUrl ? `\n\n${actionLabel}: ${actionUrl}` : "";
-  const actionHtml = actionUrl
-    ? `<p style="margin-top: 20px;"><a href="${escapeHtml(actionUrl)}">${escapeHtml(actionLabel)}</a></p>`
-    : "";
   const settingsUrl = settingsPageUrl();
   const footer = `\n\nManage which emails you receive: ${settingsUrl}`;
-  const footerHtml = `<p style="margin-top: 28px; font-size: 12px; color: #777;">You can choose which emails you receive in your <a href="${escapeHtml(settingsUrl)}" style="color: #777;">notification settings</a>.</p>`;
   return {
     subject,
     text: `${body}${action}${footer}`,
-    html: `<div style="font-family: sans-serif; line-height: 1.5; color: #222;"><h2>${escapeHtml(subject)}</h2><p>${escapeHtml(body)}</p>${actionHtml}${footerHtml}</div>`,
+    html: noticeEmailHtml({
+      brand,
+      subject,
+      lines: [body],
+      action: actionUrl ? { url: actionUrl, label: actionLabel } : null,
+      settingsUrl,
+    }),
   };
 }
 
@@ -261,17 +263,16 @@ function workshopRegisteredEmail(
   ]
     .filter((line): line is string => Boolean(line))
     .join("\n");
-  const html = `<div style="font-family: sans-serif; line-height: 1.5; color: #222;"><h2>${escapeHtml(subject)}</h2>${lines
-    .map((line) => `<p>${escapeHtml(line)}</p>`)
-    .join("")}${
-    pageUrl
-      ? `<p style="margin-top: 20px;"><a href="${escapeHtml(pageUrl)}">${escapeHtml(openLabel)}</a></p>`
-      : ""
-  }${
-    calendarUrl
-      ? `<p><a href="${escapeHtml(calendarUrl)}">Add to Google Calendar</a></p>`
-      : ""
-  }<p style="margin-top: 28px; font-size: 12px; color: #777;">You can choose which emails you receive in your <a href="${escapeHtml(settingsUrl)}" style="color: #777;">notification settings</a>.</p></div>`;
+  const html = noticeEmailHtml({
+    brand,
+    subject,
+    lines,
+    action: pageUrl ? { url: pageUrl, label: openLabel } : null,
+    link: calendarUrl
+      ? { url: calendarUrl, label: "Add to Google Calendar" }
+      : null,
+    settingsUrl,
+  });
   return { subject, text, html };
 }
 
@@ -282,6 +283,7 @@ function workshopRegisteredEmail(
 function workshopAnnouncedEmail(
   data: NotificationTemplateData,
   deepLink: string | null,
+  brand: NotificationEmailBrand,
 ): EmailContent {
   const title = stringValue(data, "workshopTitle");
   const summary = optionalString(data, "summary");
@@ -334,17 +336,16 @@ function workshopAnnouncedEmail(
   ]
     .filter((line): line is string => Boolean(line))
     .join("\n");
-  const html = `<div style="font-family: sans-serif; line-height: 1.5; color: #222;"><h2>${escapeHtml(subject)}</h2>${lines
-    .map((line) => `<p>${escapeHtml(line)}</p>`)
-    .join("")}${
-    pageUrl
-      ? `<p style="margin-top: 20px;"><a href="${escapeHtml(pageUrl)}">Open the workshop</a></p>`
-      : ""
-  }${
-    calendarUrl
-      ? `<p><a href="${escapeHtml(calendarUrl)}">Add to Google Calendar</a></p>`
-      : ""
-  }<p style="margin-top: 28px; font-size: 12px; color: #777;">You can choose which emails you receive in your <a href="${escapeHtml(settingsUrl)}" style="color: #777;">notification settings</a>.</p></div>`;
+  const html = noticeEmailHtml({
+    brand,
+    subject,
+    lines,
+    action: pageUrl ? { url: pageUrl, label: "Open the workshop" } : null,
+    link: calendarUrl
+      ? { url: calendarUrl, label: "Add to Google Calendar" }
+      : null,
+    settingsUrl,
+  });
   return { subject, text, html };
 }
 
@@ -381,14 +382,18 @@ function workshopReminderEmail(
   ]
     .filter((line): line is string => Boolean(line))
     .join("\n");
-  const html = `<div style="font-family: sans-serif; line-height: 1.5; color: #222;"><h2>${escapeHtml(subject)}</h2>${lines
-    .map((line) => `<p>${escapeHtml(line)}</p>`)
-    .join("")}${
-    pageUrl
-      ? `<p style="margin-top: 20px;"><a href="${escapeHtml(pageUrl)}">${window === "now" ? "Join now" : "Open the workshop"}</a></p>`
-      : ""
-  }<p style="margin-top: 28px; font-size: 12px; color: #777;">You can choose which emails you receive in your <a href="${escapeHtml(settingsUrl)}" style="color: #777;">notification settings</a>.</p></div>`;
-  void brand;
+  const html = noticeEmailHtml({
+    brand,
+    subject,
+    lines,
+    action: pageUrl
+      ? {
+          url: pageUrl,
+          label: window === "now" ? "Join now" : "Open the workshop",
+        }
+      : null,
+    settingsUrl,
+  });
   return { subject, text, html };
 }
 
@@ -785,11 +790,12 @@ export function renderNotificationTemplate(
     case "workshop.updated": {
       const workshopTitle = stringValue(data, "workshopTitle");
       const change = optionalString(data, "change");
+      const noun = optionalString(data, "meeting") ? "Meeting" : "Workshop";
       if (change === "cancelled") {
         const reason = optionalString(data, "reason");
         const refunding = optionalString(data, "refunding") === "yes";
         inApp = {
-          title: "Workshop cancelled",
+          title: `${noun} cancelled`,
           body: [
             reason
               ? `${workshopTitle} was cancelled: ${reason}`
@@ -802,10 +808,13 @@ export function renderNotificationTemplate(
       } else {
         const when = workshopWhenLabel(data);
         inApp = {
-          title: "Workshop time changed",
-          body: when
-            ? `${workshopTitle} now starts ${when}. Your calendar entry may need updating.`
-            : `${workshopTitle} has a new schedule. See the workshop page.`,
+          title: `${noun} time changed`,
+          // A meeting's length can change alone, so it is said too.
+          body: optionalString(data, "meeting")
+            ? `${workshopTitle} now starts ${when} and lasts ${Math.round((Date.parse(stringValue(data, "endsAt")) - Date.parse(stringValue(data, "startsAt"))) / 60_000)} minutes. Your calendar entry may need updating.`
+            : when
+              ? `${workshopTitle} now starts ${when}. Your calendar entry may need updating.`
+              : `${workshopTitle} has a new schedule. See the workshop page.`,
         };
       }
       break;
@@ -863,7 +872,7 @@ export function renderNotificationTemplate(
           : templateKey === "workshop.reminder"
             ? workshopReminderEmail(data, deepLink, brand)
             : templateKey === "workshop.announced"
-              ? workshopAnnouncedEmail(data, deepLink)
+              ? workshopAnnouncedEmail(data, deepLink, brand)
               : emailContent(inApp.title, inApp.body, deepLink, brand),
   };
 }

@@ -5,6 +5,7 @@ import type { CodingFile } from "@veolms/contracts";
 import type { Account, Attempts } from "./attempts.ts";
 import type { CheckTerminal, TerminalLab } from "./check-terminal.ts";
 import { formatChecklist, verdictLines } from "./checklist.ts";
+import { isFor, readLabState } from "./lab-state.ts";
 import { sha256 } from "./local-fs.ts";
 
 /** The lab an attempt belongs to. */
@@ -124,6 +125,14 @@ export function createAttemptDocs(deps: AttemptDocsDeps) {
       // Whose log this is, fixed before any awaited work: saving the folder can outlast a sign-in switch.
       const who = await deps.attempts.who(lab.labKey);
       if (chosen && chosen.who !== who) return false;
+      const state = await readLabState(lab.folder);
+      if (state && !isFor(state, who ?? undefined)) {
+        deps.terminal.show();
+        deps.terminal.write([
+          "This folder holds the work of another account, so nothing was restored. Open the lab from the course list to get your own.",
+        ]);
+        return false;
+      }
       const list = await deps.attempts.list(lab.labKey, who);
       const [latest] = list;
       if (chosen && list.find((a) => a.n === n)?.attemptId !== chosen.attemptId)

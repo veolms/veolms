@@ -45,7 +45,7 @@ const DATE_GROUPS: readonly [NotificationDateGroup, string][] = [
 ];
 
 const iconButton =
-  "inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-(--accent)";
+  "relative tap-area inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-(--accent)";
 
 /* Lines and field fills mixed from the text colour, so they show on every
    palette (some have a transparent --border). */

@@ -56,11 +56,16 @@ function lengthSentence(rules: AccessRulesFormState): string {
  */
 export function AccessRulesPanel({
   accessRules,
+  linkedOnly,
 }: {
   accessRules: AccessRulesFormState;
+  /** "Linked course only": the course is not sold on its own. */
+  linkedOnly: boolean;
 }) {
   const sentences = [
-    "Anyone on the academy can buy or join.",
+    linkedOnly
+      ? "Not sold on its own. Learners get it through a course that links it."
+      : "Anyone on the academy can buy or join.",
     lengthSentence(accessRules),
     takingPartSentence(accessRules),
   ];

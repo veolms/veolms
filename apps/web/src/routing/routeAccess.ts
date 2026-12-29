@@ -16,6 +16,7 @@ import {
 
 export const APP_HOME_PATH = "/";
 export const LOGIN_PATH = "/login";
+export const SETUP_PATH = "/setup";
 export const MFA_CHALLENGE_PATH = "/mfa-setup?mfa=required";
 
 // Temporary product flag: keep lessons accessible while the login flow is disabled.
@@ -24,6 +25,7 @@ export const ALLOW_GUEST_LEARNING = true;
 
 const AUTH_FLOW_PATHS = new Set([
   LOGIN_PATH,
+  SETUP_PATH,
   "/register",
   "/mfa-setup",
   "/auth/callback",
@@ -64,6 +66,7 @@ const RESERVED_PROFILE_PATHS = new Set([
   "/connect",
   "/logout",
   LOGIN_PATH,
+  SETUP_PATH,
   "/register",
   "/mfa-setup",
   "/auth",
@@ -201,6 +204,18 @@ export function isLearningPath(pathname: string): boolean {
 }
 
 /**
+ * Whether the address is on its way to a lesson's player. A course's own
+ * page and the course lists live under `/courses/` too, and are not.
+ */
+export function opensLessonPlayer(pathname: string): boolean {
+  return (
+    isLearningPath(pathname) &&
+    !isCoursesPublicPath(pathname) &&
+    !/^\/courses\/[^/]+\/overview$/.test(normalizeAppPath(pathname))
+  );
+}
+
+/**
  * A certificate's page, `/verify/<code>` (and the old `/certificate/<code>`,
  * which sends people on to it): anyone may check a
  * certificate, signed in or not (the QR code on each PDF opens it).
@@ -251,6 +266,7 @@ const LOGIN_PROMPT_PATH_ROOTS = [
   "/chat",
   "/practice",
   "/coupons",
+  "/s",
   "/home-page",
   "/marketing",
   "/platform",
@@ -350,7 +366,9 @@ export function sanitizeReturnTo(
       return null;
     }
     const path = normalizeAppPath(url.pathname);
-    if (isAuthFlowPath(path)) {
+    // The sign-out step is refused too: a link returning to it would end the
+    // person's session without a tap.
+    if (isAuthFlowPath(path) || path === "/logout") {
       return null;
     }
     return `${url.pathname}${url.search}`;

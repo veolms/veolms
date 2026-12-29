@@ -58,6 +58,8 @@ export interface UseShellSessionArgs {
 export interface UseShellSessionResult {
   authUser: ReturnType<typeof useCurrentUser>["data"];
   authUserFetched: boolean;
+  /** `/auth/me` answered successfully, so `activeUser` is authoritative. */
+  authUserConfirmed: boolean;
   authIdentityHint: AuthIdentityHint | null;
   workspaceRoleHint: "student" | "creator" | null;
   hydratedWorkspaceRoleHint: "student" | "creator" | null;
@@ -146,7 +148,8 @@ export function useShellSession({
   // Once `/auth/me` has completed, its null result must win over any
   // in-memory login snapshot. Before that, the snapshot is useful only for
   // same-page navigation after login; it is never persisted across reloads.
-  const activeUser = authUserFetched && !authUserError ? authUser : storeUser;
+  const authUserConfirmed = authUserFetched && !authUserError;
+  const activeUser = authUserConfirmed ? authUser : storeUser;
   const isAuthenticated = Boolean(activeUser);
   // The catalogue search belongs to whoever typed it. Its stored copy is
   // forgotten when the session ends (`forgetAccountBrowserState`), but this
@@ -281,9 +284,12 @@ export function useShellSession({
   // lets them register.
   // A signed-out visitor follows the same rule, on the public list.
   const onLivePage = studentView && page === "workshops-browse";
+  // Held for the first answer only. A failed list is pending again each time
+  // it is asked for, and the page asks when it opens: holding it back then
+  // closed and opened it without end.
   const liveListPending = isAuthenticated
-    ? learnerLive.isPending
-    : !isAuthReady || guestLive.isPending;
+    ? learnerLive.isPending && learnerLive.errorUpdateCount === 0
+    : !isAuthReady || (guestLive.isPending && guestLive.errorUpdateCount === 0);
   // Only once the list has answered: a failed load leaves the page as it was.
   const liveListAnswered = isAuthenticated
     ? learnerLive.isSuccess
@@ -346,6 +352,7 @@ export function useShellSession({
   return {
     authUser,
     authUserFetched,
+    authUserConfirmed,
     authIdentityHint,
     workspaceRoleHint,
     hydratedWorkspaceRoleHint,

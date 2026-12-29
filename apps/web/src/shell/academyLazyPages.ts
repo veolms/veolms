@@ -15,7 +15,6 @@ import {
   notificationsPageBody,
   ordersPageBody,
   platformPageBody,
-  studentDetailsPageBody,
   studentsPageBody,
   teamPageBody,
 } from "../routing/staffPageBodies";
@@ -154,18 +153,12 @@ export const QuizAnalyticsPage = lazy(() =>
     default: module.QuizAnalyticsPage,
   })),
 );
-export const QuizBuilderPage = lazy(() =>
-  import("../quizzes/QuizBuilderPage").then((module) => ({
-    default: module.QuizBuilderPage,
-  })),
-);
 export const QuizDirectAttemptPage = lazy(() =>
   import("../quizzes/QuizDirectAttemptPage").then((module) => ({
     default: module.QuizDirectAttemptPage,
   })),
 );
 export const StudentsPage = studentsPageBody.Body;
-export const StudentDetailsPage = studentDetailsPageBody.Body;
 export const ProgressPage = lazy(() =>
   import("../progress/ProgressPage").then((module) => ({
     default: module.ProgressPage,
@@ -177,21 +170,6 @@ export const PublicProfilePageRoute = lazy(() =>
   })),
 );
 export const PlatformPage = platformPageBody.Body;
-export const CouponBuilderPage = lazy(() =>
-  import("../coupons/CouponBuilderPage").then((module) => ({
-    default: module.CouponBuilderPage,
-  })),
-);
-export const CouponsAccessDenied = lazy(() =>
-  import("../coupons/CouponsAccessDenied").then((module) => ({
-    default: module.CouponsAccessDenied,
-  })),
-);
-export const WorkshopBuilderPage = lazy(() =>
-  import("../workshops/WorkshopBuilderPage").then((module) => ({
-    default: module.WorkshopBuilderPage,
-  })),
-);
 export const WorkshopsAccessDenied = lazy(() =>
   import("../workshops/WorkshopsAccessDenied").then((module) => ({
     default: module.WorkshopsAccessDenied,

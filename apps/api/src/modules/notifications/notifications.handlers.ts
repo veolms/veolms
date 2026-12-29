@@ -844,8 +844,10 @@ const notificationHandlers: Record<string, NotificationHandler> = {
       },
     ];
   },
-  "workshop.registered": async (payload) => {
+  "workshop.registered": async (payload, dependencies) => {
     const event = workshopRegisteredEventSchema.parse(payload);
+    // It may have been called off while the invitation waited.
+    if (await dependencies.isCancelledMeeting?.(event.workshopId)) return [];
     return [
       {
         recipientUserId: event.recipientUserId,
@@ -895,6 +897,16 @@ const notificationHandlers: Record<string, NotificationHandler> = {
   },
   "workshop.reminder": async (payload, dependencies) => {
     const event = workshopReminderEventSchema.parse(payload);
+    // It may have been moved or cancelled while the reminder waited.
+    if ((await dependencies.isWorkshopReminderCurrent?.(event)) === false) {
+      const dropped =
+        dependencies.claim &&
+        (await dependencies.forgetWorkshopReminder?.(dependencies.claim));
+      // Kept: its start time may have come back that moment. Then it is sent.
+      if (dropped || !(await dependencies.isWorkshopReminderCurrent?.(event))) {
+        return [];
+      }
+    }
     const recipientUserIds =
       (await dependencies.listWorkshopRegistrantUserIds?.(event.workshopId)) ??
       [];
@@ -945,8 +957,10 @@ const notificationHandlers: Record<string, NotificationHandler> = {
   "workshop.updated": async (payload, dependencies) => {
     const event = workshopUpdatedEventSchema.parse(payload);
     const recipientUserIds =
-      (await dependencies.listWorkshopRegistrantUserIds?.(event.workshopId)) ??
-      [];
+      (await dependencies.listWorkshopRegistrantUserIds?.(
+        event.workshopId,
+        event.audienceBefore,
+      )) ?? [];
     return recipientUserIds.map((recipientUserId) => ({
       recipientUserId,
       type: "workshop.updated",
@@ -961,6 +975,7 @@ const notificationHandlers: Record<string, NotificationHandler> = {
         startsAt: event.startsAt ?? "",
         endsAt: event.endsAt ?? "",
         timeZone: event.timeZone ?? "",
+        meeting: event.meeting ? "yes" : "",
       },
       channels: commonChannels,
       // A cancellation or a new time is about something they signed up for.

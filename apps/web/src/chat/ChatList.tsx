@@ -6,6 +6,7 @@ import { ChecksIcon as Checks } from "@phosphor-icons/react/Checks";
 import { DotsThreeVerticalIcon as DotsThreeVertical } from "@phosphor-icons/react/DotsThreeVertical";
 import { GearSixIcon as GearSix } from "@phosphor-icons/react/GearSix";
 import { KeyboardIcon as Keyboard } from "@phosphor-icons/react/Keyboard";
+import { MicrophoneIcon as Microphone } from "@phosphor-icons/react/Microphone";
 import { NotePencilIcon as NotePencil } from "@phosphor-icons/react/NotePencil";
 import { ProhibitIcon as Prohibit } from "@phosphor-icons/react/Prohibit";
 import { PushPinIcon as PushPin } from "@phosphor-icons/react/PushPin";
@@ -21,6 +22,7 @@ import {
   CHAT_TEAM_ROOM_TITLE_MAX,
   type ChatRoomSummary,
 } from "@veolms/contracts";
+import { LoadError } from "../components/LoadError";
 import { getApiError } from "../lib/api-error";
 import { useCapabilities } from "../services/authorization";
 import { useMemo, useRef, useState } from "react";
@@ -51,10 +53,13 @@ import {
   useLeaveChat,
   useRefreshChatRooms,
   useStarredMessages,
+  useIsRecording,
   useTypingNames,
   useUpdateMyChatState,
 } from "../services/chat";
 import { useChatDraft } from "../store/chatDrafts.store";
+import { useChatDraftFiles } from "../store/chatDraftFiles.store";
+import { useChatDraftVoice } from "../store/chatDraftVoices.store";
 import { useTouchLongPress } from "../storage/useTouchLongPress";
 import { useAssistantInfo, useAssistantRoomId } from "../services/assistant";
 import { useVeoAgentInfo } from "../services/veo-agent";
@@ -68,6 +73,7 @@ import { ChatHeading } from "./ChatHeading";
 import { StatusTicks } from "./ChatTicks";
 import { teamBadge } from "../team/teamBadge";
 import {
+  formatDuration,
   formatPersonSubline,
   listTime,
   messageTime,
@@ -79,11 +85,19 @@ import { useHideOnScrollDown } from "./useHideOnScrollDown";
 import { usePullToRefresh } from "./usePullToRefresh";
 import { PeoplePicker, usePickedPeople } from "./PeoplePicker";
 import { ProfilePhotoPreview } from "./ProfilePhotoPreview";
+import { WaitingFilesIcon, waitingFilesLabel } from "./WaitingFiles";
 import type { DraftChatPerson } from "./useStartDirectChat";
+import { askFirst } from "../shell/askFirst";
+import { blockQuestion, leaveGroupQuestion } from "./chatQuestions";
 
 type Filter = "all" | "unread" | "courses" | "direct" | "requests";
 export type ListPanel =
   "chats" | "archived" | "new" | "newGroup" | "starred" | "settings" | "groups";
+
+/** One line is shown, so only the start is formatted: a very long draft
+    took seconds to go through. */
+const draftPreview = (draft: string) =>
+  plainPreview(draft.trimStart().slice(0, 300));
 
 const FILTERS: Array<{ id: Filter; label: string }> = [
   { id: "all", label: "All" },
@@ -96,6 +110,8 @@ const FILTERS: Array<{ id: Filter; label: string }> = [
 export function ChatList({
   rooms,
   loading,
+  error,
+  onRetry,
   requestsCount,
   selectedId,
   viewerId,
@@ -115,6 +131,8 @@ export function ChatList({
   withWhatsApp: boolean;
   rooms: ChatRoomSummary[] | undefined;
   loading: boolean;
+  error: unknown;
+  onRetry: () => void;
   requestsCount: number;
   selectedId: string | null;
   viewerId: string | null;
@@ -184,18 +202,15 @@ export function ChatList({
   // A group its admins turned off goes with the archived chats too.
   const isArchived = (room: ChatRoomSummary) =>
     room.me.archived || room.status === "archived";
-  // Counted the way the list shows them: an empty private chat is not listed.
-  const archivedCount =
-    rooms?.filter(
-      (room) =>
-        isArchived(room) && !(room.kind === "direct" && room.lastSeq === 0),
-    ).length ?? 0;
-  const listedRoomIds = new Set((rooms ?? []).map((room) => room.id));
+  // A private chat joins the list with its first message, as in WhatsApp:
+  // opening someone's chat from their name or profile adds nothing.
+  const listed = (rooms ?? []).filter(
+    (room) => room.kind !== "direct" || room.lastSeq > 0,
+  );
+  const archivedCount = listed.filter(isArchived).length;
+  const listedRoomIds = new Set(listed.map((room) => room.id));
   const term = search.trim();
-  const visible = (rooms ?? []).filter((room) => {
-    // A private chat joins the list with its first message, as in WhatsApp:
-    // opening someone's chat from their name or profile adds nothing.
-    if (room.kind === "direct" && room.lastSeq === 0) return false;
+  const visible = listed.filter((room) => {
     if (isArchived(room) !== archivedView) return false;
     // Loose, like the app's other search boxes: typos, parts of words and
     // any order ("bhupsh", "node backend") still find the chat.
@@ -376,7 +391,7 @@ export function ChatList({
               <VeoAgentStartRow
                 listedRoomIds={listedRoomIds}
                 onOpen={onSelect}
-                onError={onToast}
+                onStart={onStartDirect}
               />
             </>
           ) : null}
@@ -400,6 +415,14 @@ export function ChatList({
             </button>
           ) : null}
           {loading && !rooms ? <ChatListSkeleton /> : null}
+          {error && !rooms ? (
+            <LoadError
+              subject="your chats"
+              message="Your messages are safe. Check your connection and try again."
+              error={error}
+              onRetry={onRetry}
+            />
+          ) : null}
           <ul
             className="m-0 flex list-none flex-col gap-0.5 p-0"
             aria-label="Chats"
@@ -467,6 +490,17 @@ export function ChatList({
                 })}
               </ul>
             </section>
+          ) : null}
+          {!archivedView &&
+          peopleTerm.length >= 2 &&
+          people.isError &&
+          !people.data ? (
+            <LoadError
+              compact
+              subject="people"
+              error={people.error}
+              onRetry={() => void people.refetch()}
+            />
           ) : null}
           {rooms &&
           visible.length === 0 &&
@@ -546,9 +580,13 @@ function ChatRow({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [choosingMute, setChoosingMute] = useState(false);
   const typing = useTypingNames(room.id);
+  const doing = useIsRecording(room.id) ? "recording audio…" : "typing…";
   // An unsent message shows instead of the last one (WhatsApp, Telegram).
   const draft = useChatDraft(room.id);
-  const showDraft = Boolean(draft) && !selected;
+  const draftVoice = useChatDraftVoice(room.id);
+  const draftFiles = useChatDraftFiles(room.id);
+  const showDraft =
+    Boolean(draft || draftVoice || draftFiles.length > 0) && !selected;
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuMounted, setMenuMounted] = useState(false);
   const openMenu = () => {
@@ -743,8 +781,8 @@ function ChatRow({
             {typing.length > 0 ? (
               <span className="min-w-0 flex-1 truncate font-medium text-(--accent-ink)">
                 {room.kind === "direct"
-                  ? "typing…"
-                  : `${typing[0]!.split(" ")[0]} is typing…`}
+                  ? doing
+                  : `${typing[0]!.split(" ")[0]} is ${doing}`}
               </span>
             ) : (
               <>
@@ -770,7 +808,29 @@ function ChatRow({
                       <span className="font-semibold text-red-500">
                         Draft:{" "}
                       </span>
-                      {plainPreview(draft!)}
+                      {draftFiles.length > 0 ? (
+                        // Its caption, when it has one, as in WhatsApp.
+                        <>
+                          <WaitingFilesIcon
+                            files={draftFiles}
+                            className="mr-[3px] inline align-[-2px]"
+                          />
+                          {draft
+                            ? draftPreview(draft)
+                            : waitingFilesLabel(draftFiles)}
+                        </>
+                      ) : draftVoice ? (
+                        <>
+                          <Microphone
+                            size={15}
+                            className="mr-[3px] inline align-[-2px]"
+                            aria-hidden="true"
+                          />
+                          Voice message, {formatDuration(draftVoice.durationMs)}
+                        </>
+                      ) : (
+                        draftPreview(draft!)
+                      )}
                     </>
                   ) : (
                     <>
@@ -878,12 +938,15 @@ function ChatRow({
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
                     className="text-red-500"
-                    onClick={() =>
-                      block.mutate({
-                        userId: room.peer!.id,
-                        blocked: room.me.cannotPostReason !== "blocked",
-                      })
-                    }
+                    onClick={() => {
+                      const userId = room.peer!.id;
+                      if (room.me.cannotPostReason === "blocked")
+                        block.mutate({ userId, blocked: false });
+                      else
+                        askFirst(blockQuestion(room.peer!.name), () =>
+                          block.mutate({ userId, blocked: true }),
+                        );
+                    }}
                   >
                     <Prohibit size={18} aria-hidden="true" />
                     {room.me.cannotPostReason === "blocked"
@@ -903,7 +966,11 @@ function ChatRow({
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
                     className="text-red-500"
-                    onClick={() => leave.mutate(room.id)}
+                    onClick={() =>
+                      askFirst(leaveGroupQuestion(room.title), () =>
+                        leave.mutate(room.id),
+                      )
+                    }
                   >
                     <SignOut size={18} aria-hidden="true" /> Exit group
                   </DropdownMenuItem>
@@ -1039,6 +1106,14 @@ function NewChatPanel({
           </button>
         ) : null}
         {candidates.isLoading ? <ChatListSkeleton /> : null}
+        {candidates.isError && !candidates.data ? (
+          <LoadError
+            compact
+            subject="people"
+            error={candidates.error}
+            onRetry={() => void candidates.refetch()}
+          />
+        ) : null}
         {search.trim().length >= 2 && candidates.data ? (
           candidates.data.results.length > 0 ? (
             <>
@@ -1197,6 +1272,15 @@ function StarredPanel({
       <ListPanelHeader title="Starred messages" onBack={onBack} />
       <ul className="m-0 flex min-h-0 flex-1 list-none flex-col gap-0.5 overflow-y-auto px-2 pb-4">
         {stars.isLoading ? <ChatListSkeleton /> : null}
+        {stars.isError && !stars.data ? (
+          <li>
+            <LoadError
+              subject="your starred messages"
+              error={stars.error}
+              onRetry={() => void stars.refetch()}
+            />
+          </li>
+        ) : null}
         {messages.map((message) => (
           <li key={message.id}>
             <button

@@ -415,13 +415,22 @@ test("notes link to a locked lesson shows the lock", async ({
 
 test("Back to video returns to the player", async ({ page, academy }) => {
   const course = await academy.createCourse({ pricing: "free" });
-  await writeNotes(course, 1, [paragraph("Warm the pot first")]);
+  await writeNotes(course, 1, [
+    paragraph("Warm the pot first"),
+    { type: "math", latex: "v = \\frac{d}{t}" },
+    // A formula with a mistake in it.
+    { type: "math", latex: "\\frac{1}{" },
+  ]);
   await learnerWithCourse(academy, course);
 
   await page.goto(`/learn/${course.slug}/lecture-1?view=notes`);
   await expect(page.getByText("Warm the pot first")).toBeVisible({
     timeout: 60_000,
   });
+  // The formula is drawn; the faulty one shows what was typed.
+  await expect(page.getByRole("math")).toHaveCount(1);
+  await expect(page.getByRole("math")).toBeVisible();
+  await expect(page.getByText("\\frac{1}{", { exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: "Back to video" }).click();
 

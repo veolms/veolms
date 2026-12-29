@@ -44,11 +44,15 @@ async function fakeVeoMedia() {
   const calls: FakeCall[] = [];
   /** The percentage each video's progress answers with. */
   const progress = new Map<string, number>();
+  /** What GET /videos/:id says of a video; "processing" when not listed. */
+  const videos = new Map<string, Record<string, unknown>>();
   const state = {
     failDeletes: 0,
     created: 0,
     /** Runs before upload-complete is answered (an event sent at once). */
     onComplete: null as ((videoId: string) => Promise<unknown>) | null,
+    /** Runs before GET /videos/:id is answered. */
+    onGet: null as ((videoId: string) => Promise<unknown>) | null,
   };
   const server = http.createServer(async (request, response) => {
     const chunks: Buffer[] = [];
@@ -106,7 +110,10 @@ async function fakeVeoMedia() {
       return send(200, { percent: progress.get(id!) ?? 0 });
     }
     if (method === "GET" && !action) {
-      return send(200, { video: { id, status: "processing" } });
+      await state.onGet?.(id!);
+      return send(200, {
+        video: videos.get(id!) ?? { id, status: "processing" },
+      });
     }
     if (method === "POST" && action === "playback") {
       const token = `${id}-token`;
@@ -129,7 +136,14 @@ async function fakeVeoMedia() {
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
   const { port } = server.address() as AddressInfo;
-  return { server, url: `http://127.0.0.1:${port}`, calls, progress, state };
+  return {
+    server,
+    url: `http://127.0.0.1:${port}`,
+    calls,
+    progress,
+    videos,
+    state,
+  };
 }
 
 const veoMedia = await fakeVeoMedia();
@@ -545,6 +559,74 @@ await test("cancelling an upload while Veo Media is down keeps it, so cancelling
   assert.equal(aborted.status, 200, JSON.stringify(aborted.body));
   assert.equal(await row(), undefined);
   assert.equal(callsTo(videoId, "DELETE").length, 2);
+});
+
+await test("a video whose events never arrived is asked about, and becomes ready or failed", async () => {
+  const { createMediaService } =
+    await import("../../src/modules/media/media.service.ts");
+  const service = createMediaService({
+    database: flow.database,
+    services: flow.services,
+  });
+  const course = await createCourse(flow, { lessons: [{ video: "none" }] });
+  const done = await uploadLessonVideo(course.id);
+  const broken = await uploadLessonVideo(course.id);
+  const encoding = await uploadLessonVideo(course.id);
+  veoMedia.videos.set(done.videoId, readyVideo(done.videoId));
+  veoMedia.videos.set(broken.videoId, {
+    id: broken.videoId,
+    status: "errored",
+    error: { code: "bad_input", message: null },
+  });
+
+  // Just uploaded: its events may still be on their way.
+  await service.checkWaitingVeoMediaVideos();
+  assert.equal((await jobOf(done.mediaId)).job, "processing");
+  assert.deepEqual(callsTo(done.videoId, "GET"), []);
+
+  const later = new Date(Date.now() + 5 * 60_000);
+  assert.equal(await service.checkWaitingVeoMediaVideos({ now: later }), 2);
+  const ready = await jobOf(done.mediaId);
+  assert.equal(ready.job, "completed");
+  assert.equal(ready.media, "ready");
+  assert.equal(
+    (ready.playback as { folder?: string }).folder,
+    folderOf(done.videoId),
+  );
+  assert.equal((await jobOf(broken.mediaId)).media, "failed");
+  assert.equal((await jobOf(encoding.mediaId)).job, "processing");
+  await posterAsked(done.videoId);
+
+  // Finished videos are not asked about again.
+  const asked = callsTo(done.videoId, "GET").length;
+  assert.equal(await service.checkWaitingVeoMediaVideos({ now: later }), 0);
+  assert.equal(callsTo(done.videoId, "GET").length, asked);
+
+  // Its event arrives while it is asked about: not counted as moved here.
+  veoMedia.videos.set(encoding.videoId, readyVideo(encoding.videoId));
+  veoMedia.state.onGet = async (id) => {
+    if (id === encoding.videoId) await deliver("video.ready", readyVideo(id));
+  };
+  try {
+    assert.equal(await service.checkWaitingVeoMediaVideos({ now: later }), 0);
+    assert.equal((await jobOf(encoding.mediaId)).job, "completed");
+
+    // Stopping the API does not wait for an answer.
+    await uploadLessonVideo(course.id);
+    const stopping = new AbortController();
+    veoMedia.state.onGet = async () => {
+      stopping.abort();
+      await sleep(3_000);
+    };
+    const started = Date.now();
+    await service.checkWaitingVeoMediaVideos({
+      now: later,
+      signal: stopping.signal,
+    });
+    assert.ok(Date.now() - started < 2_000, "stopped at once");
+  } finally {
+    veoMedia.state.onGet = null;
+  }
 });
 
 await test("an older or first-sizes event arriving after ready does not take the video back", async () => {

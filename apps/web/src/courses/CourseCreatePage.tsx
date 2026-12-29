@@ -42,6 +42,7 @@ import {
 } from "../services/courses";
 import { CourseBannerUpload } from "./course-editor/CourseBannerUpload";
 import { CourseCoverArtUpload } from "./course-editor/CourseCoverArtUpload";
+import { CourseEditorStatusBarSpace } from "./course-editor/CourseEditorStatusBarSpace";
 import type { CoursePictureSave } from "./course-editor/CoursePictureUpload";
 import { isBasicsMetaEqual } from "./course-editor/basicsState";
 import { useCourseThumbnailUpload } from "./course-edit/useCourseThumbnailUpload";
@@ -933,8 +934,6 @@ function CourseEditorPage({
     triggerPublishSavedBriefly,
     publishOverallStatus,
   } = usePublishStatus({
-    isPreviewModalOpen,
-    setIsPreviewModalOpen,
     isSavingPublish,
   });
 
@@ -2351,6 +2350,7 @@ function CourseEditorPage({
       className="relative flex w-full flex-1 flex-col min-h-full p-0 text-[--text] box-border"
       data-course-wizard
     >
+      <CourseEditorStatusBarSpace />
       {thumbnailAdjustDialog}
       <CourseStaticPageRefreshNotice
         courseId={followsPageRefresh ? currentCourseId : null}
@@ -2489,6 +2489,7 @@ function CourseEditorPage({
                     ...ACCESS_RULES_PANEL,
                     node: (
                       <AccessRulesPanel
+                        linkedOnly={factPricing.linkedOnly}
                         accessRules={
                           // A length waiting for "Save access" is not live:
                           // the panel says what learners get now.
