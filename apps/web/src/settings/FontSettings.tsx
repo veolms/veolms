@@ -11,16 +11,9 @@ import {
 import { APP_FONT_FILES } from "./appFontFiles";
 import { SETTINGS_SELECT_TRIGGER, SettingRow } from "./SettingsControls";
 
+// No sample in each font: drawing one would download a font nobody chose.
 const OPTIONS = getAppFontChoices(APP_FONT_FILES).map(
-  ({ id, name, note, family }) =>
-    [
-      id,
-      name,
-      {
-        description: note,
-        flag: <span style={{ fontFamily: family }}>Aa</span>,
-      },
-    ] as const,
+  ({ id, name, note }) => [id, name, { description: note }] as const,
 );
 
 export function FontSettings() {
