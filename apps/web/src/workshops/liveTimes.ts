@@ -64,7 +64,7 @@ export const clock = (iso: string) =>
     .replace(/\s/gu, " ")
     .toLowerCase();
 
-/** "Today", "Tomorrow", "Wed 30 Dec"; with the year when it is another one. */
+/** "Today", "Tomorrow", "Wed 30 Dec"; with the year when it is half a year away. */
 export function dayName(iso: string, now: number): string {
   const near = { "-1": "Yesterday", "0": "Today", "1": "Tomorrow" }[
     String(daysAhead(iso, now))
@@ -76,9 +76,7 @@ export function dayName(iso: string, now: number): string {
       weekday: "short",
       day: "numeric",
       month: "short",
-      ...(date.getFullYear() === new Date(now).getFullYear()
-        ? {}
-        : { year: "numeric" }),
+      ...(Math.abs(daysAhead(iso, now)) < 183 ? {} : { year: "numeric" }),
     })
     .replace(",", "");
 }

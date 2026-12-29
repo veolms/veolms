@@ -742,7 +742,7 @@ test("a list of people that is being imported cannot be waved away", async ({
   await publish(page, id);
   await page.goto(`/workshops/${id}/edit?kind=workshops&tab=people`);
   await button(page, "More for this list").click({ timeout: 60_000 });
-  await page.getByRole("menuitem", { name: /^Import/u }).click();
+  await page.getByRole("menuitem", { name: "Add from a file" }).click();
   const letGo = await hold(page, "POST", /\/registrants\/import$/u);
   await page
     .getByRole("dialog", { name: "Add from a file" })

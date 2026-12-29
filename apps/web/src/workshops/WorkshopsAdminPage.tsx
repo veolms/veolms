@@ -374,7 +374,7 @@ export function WorkshopsAdminPage({
         <PageHeading
           id="workshops-page-title"
           title="Live"
-          copyClassName={`min-w-0 flex-1 ${compact ? "[&>p]:hidden" : ""}`}
+          copyClassName={`min-w-0 flex-1 ${compact ? "[&>p]:hidden" : "[&>p]:whitespace-nowrap"}`}
           icon={
             <VideoCamera
               size={28}

@@ -413,7 +413,11 @@ export function WorkshopPeople({
         line={
           removes?.source === "order"
             ? "They are not told, and their money does not go back: refund it in Orders."
-            : "They are not told. If you add them again, they get a new confirmation."
+            : workshop.courseId
+              ? "They are not told. With the course they can still join."
+              : workshop.priceMinor
+                ? "They are not told. If you add them again, they get a new confirmation."
+                : "They are not told. It is open to everybody, so they can still join."
         }
         trigger={noButton}
       >

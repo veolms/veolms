@@ -1085,7 +1085,7 @@ function EmailWindow({
               "registered",
               workshop.courseId
                 ? "The course's learners"
-                : `The ${peopleCount(workshop.registrationCount)} in it`,
+                : `The ${peopleCount(workshop.invitedCount)} ${workshop.priceMinor ? "in it" : "it is open to"}`,
             ],
             ["all", "Every learner"],
           ] as const

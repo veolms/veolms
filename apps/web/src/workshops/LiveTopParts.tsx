@@ -214,7 +214,7 @@ export function LiveSearchBox({
   usePageSearchShortcut(LIVE_SEARCH_INPUT_ID);
   return (
     <label
-      className={`${filterControlClasses} min-w-0 gap-2.5 ${compact ? "flex-1" : "w-72 shrink"}`}
+      className={`${filterControlClasses} min-w-0 gap-2.5 ${compact ? "flex-1" : "@container w-72 shrink"}`}
     >
       <MagnifyingGlass
         size={17}
@@ -252,7 +252,7 @@ export function LiveSearchBox({
           <X size={14} weight="bold" aria-hidden="true" />
         </button>
       ) : compact ? null : (
-        <SearchShortcutHint />
+        <SearchShortcutHint className="@max-[15rem]:hidden" />
       )}
     </label>
   );

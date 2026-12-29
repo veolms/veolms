@@ -448,7 +448,7 @@ export function NewMeetingForm({
         ) : null}
       </div>
       <div
-        className={`grid shrink-0 gap-2.5 border-0 border-t px-5 py-4 max-sm:px-4 ${panelLineClasses}`}
+        className={`grid shrink-0 gap-2.5 border-0 border-t px-5 py-4 max-sm:px-4 [&_button:last-child]:min-w-32 ${panelLineClasses}`}
       >
         {error ? (
           <p className="m-0 text-sm text-rose-500" role="alert">
