@@ -1,5 +1,10 @@
 import type { ReactNode } from "react";
-import { CHECKING_TEXT, DIFFERENT_TEXT, keptWords } from "./serverCheck";
+import {
+  CHECKING_TEXT,
+  DIFFERENT_TEXT,
+  EARLIER_PASSED_TEXT,
+  keptWords,
+} from "./serverCheck";
 import type { SubmitOutcome } from "./useSubmitWithRetry";
 
 /** The lab's word on a submit: what the server recorded, never the local run. */
@@ -73,6 +78,12 @@ export function SubmitVerdict({ outcome }: { outcome: SubmitOutcome }) {
       </div>
     );
   }
+  if (outcome.kind === "earlierPassed")
+    return (
+      <p className="px-4 pt-3 text-sm font-semibold text-(--text)">
+        {EARLIER_PASSED_TEXT}
+      </p>
+    );
   if (outcome.kind === "updated") {
     return (
       <p className="px-4 pt-3 text-sm text-(--text)">

@@ -569,6 +569,22 @@ test("an answer that passed without internet is not lost to a later one that fai
   await page.context().setOffline(false);
   await expect.poll(() => submits.length, { timeout: 60_000 }).toBe(1);
   expect(submits[0]!.files[0]!.content).toContain("// right");
+  // The earlier one counts; the result on the screen stays the newer code's.
+  await expect(
+    page.getByText("Your earlier answer passed, so this one is solved."),
+  ).toBeVisible({ timeout: 60_000 });
+  await expect(
+    page
+      .getByRole("tabpanel", { name: "Result", exact: true })
+      .getByRole("heading", { name: "Wrong Answer", exact: true }),
+  ).toBeVisible();
+  for (const words of [
+    "All 2 tests passed",
+    "Accepted",
+    "Not sent yet",
+    "Sending…",
+  ])
+    await expect(page.getByText(words)).toHaveCount(0);
   await page.waitForTimeout(3_000);
   expect(submits).toHaveLength(1);
 

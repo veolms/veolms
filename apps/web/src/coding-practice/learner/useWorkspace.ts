@@ -401,6 +401,9 @@ export function useWorkspace({
       }),
     );
     submittedFiles.current = isSent ? files : null;
+    // An earlier answer goes out instead: nothing is on its way for this one.
+    if (!isSent)
+      setSubmitResult((current) => current && { ...current, pending: false });
   }, [
     run,
     submitter,

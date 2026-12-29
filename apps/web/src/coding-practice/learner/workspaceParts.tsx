@@ -9,7 +9,12 @@ import { ArrowsOutSimpleIcon as ArrowsOut } from "@phosphor-icons/react/ArrowsOu
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { Button } from "../../components/Button";
 import { FOCUS_RING, HAIRLINE, IconAction } from "../shared/ui";
-import { CHECKING_TEXT, DIFFERENT_TEXT, keptWords } from "./serverCheck";
+import {
+  CHECKING_TEXT,
+  DIFFERENT_TEXT,
+  EARLIER_PASSED_TEXT,
+  keptWords,
+} from "./serverCheck";
 import type { WorkspacePane } from "./useWorkspaceLayout";
 import type { useSubmitWithRetry } from "./useSubmitWithRetry";
 
@@ -138,7 +143,7 @@ export function OutcomeBar({
 }) {
   if (!outcome) return null;
   const base = `flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b px-4 py-2.5 text-sm sm:px-5 ${HAIRLINE}`;
-  if (outcome.kind === "passed") {
+  if (outcome.kind === "passed" || outcome.kind === "earlierPassed") {
     return (
       <div
         className={`${base} bg-[color-mix(in_srgb,var(--code-pass)_11%,transparent)]`}
@@ -149,10 +154,14 @@ export function OutcomeBar({
           aria-hidden="true"
           className="text-(--code-pass)"
         />
-        <span className="font-semibold text-(--text)">
-          {outcome.response.totalCount === 0
-            ? "Marked as done. Run it again any time."
-            : `All ${outcome.response.totalCount} tests passed. Practice done.`}
+        <span
+          className={`font-semibold text-(--text) ${outcome.kind === "earlierPassed" ? "min-w-0 flex-1" : ""}`}
+        >
+          {outcome.kind === "earlierPassed"
+            ? EARLIER_PASSED_TEXT
+            : outcome.response.totalCount === 0
+              ? "Marked as done. Run it again any time."
+              : `All ${outcome.response.totalCount} tests passed. Practice done.`}
         </span>
         {onContinue ? (
           <Button className="ml-auto h-9" onClick={onContinue}>

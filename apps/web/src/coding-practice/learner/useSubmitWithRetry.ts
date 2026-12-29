@@ -49,6 +49,8 @@ export type SubmitOutcome =
       /** Not the answer just given: the one before it, which passed. */
       earlier?: boolean;
     }
+  /** The answer before this one was sent and passed; this one's result stays. */
+  | { kind: "earlierPassed" }
   | { kind: "updated" }
   | { kind: "error"; message: string };
 
@@ -107,7 +109,7 @@ export function useSubmitWithRetry(
   lesson: CodingLesson,
   onRecorded: (response: SubmitCodingResponse) => void,
   /** An older submit passed after a newer run began: only the solve counts. */
-  onSolvedLate?: () => void,
+  onSolvedLate?: (response: SubmitCodingResponse) => void,
 ) {
   const assignmentId = lesson.assignment.id;
   const { serverCases, versionId } = lesson.exercise;
@@ -145,10 +147,27 @@ export function useSubmitWithRetry(
   // A request is out right now: a back-online resend waits for its answer.
   const inFlight = useRef(false);
   inFlight.current = mutation.isPending;
+  // The same, but not while it waits for the internet.
+  const isOut = useRef(false);
+  isOut.current = mutation.isPending && !mutation.isPaused;
   // The run that left the waiting submit on the device: every retry keeps it.
   const waitingRun = useRef<number | null>(null);
   // The answer that waits is an earlier one, not the one just given.
   const [earlier, setEarlier] = useState(false);
+
+  /**
+   * The server's word on a submit whose result is no longer on the screen: a
+   * pass still counts as a solve, and nothing else of it is shown.
+   */
+  const answeredLate = useCallback(
+    (response: SubmitCodingResponse, runOf: number) => {
+      const passed = response.check.status === "checked" && response.passed;
+      if (passed) solved.current?.(response);
+      if (runOf === -run.current)
+        setOutcome(passed ? { kind: "earlierPassed" } : null);
+    },
+    [],
+  );
 
   /** The server's word on a submit, or that it is still checking. */
   const answered = useCallback(
@@ -235,13 +254,12 @@ export function useSubmitWithRetry(
     // A newer run has started since: its screen is not this verdict's, but a
     // pass is still a solve (the practice timer must stop).
     if (watching.run !== run.current) {
-      if (verdict.check.status === "checked" && verdict.passed)
-        solved.current?.();
+      answeredLate(verdict, watching.run);
       setWatching(null);
       return;
     }
     answered(verdict, watching.run);
-  }, [watching, verdict, answered, refreshAfterCheck]);
+  }, [watching, verdict, answered, answeredLate, refreshAfterCheck]);
   useEffect(() => {
     // The server refused the read for good (the submit is gone, or no
     // access), even after it once said "checking": there is no verdict to
@@ -274,7 +292,7 @@ export function useSubmitWithRetry(
         retryOf === undefined ? readPendingSubmit(userId, assignmentId) : null;
       const payload =
         kept && !sameSubmit(kept, given)
-          ? whichWaits(kept, given, mutation.isPending && !mutation.isPaused)
+          ? whichWaits(kept, given, isOut.current)
           : given;
       const isGiven = sameSubmit(payload, given);
       if (retryOf === undefined) setEarlier(!isGiven);
@@ -288,8 +306,10 @@ export function useSubmitWithRetry(
         if (!saved || sameSubmit(saved, payload))
           writePendingSubmit(owner, assignmentId, null);
       };
-      // A retry is still the run it first went out in; only a new submit starts a run.
-      const sentIn = retryOf ?? ++run.current;
+      // A retry is still the run it first went out in; only a new submit starts
+      // a run. An earlier answer sent in its place has that run's number below
+      // zero: its verdict is never the one of the code on the screen.
+      const sentIn = retryOf ?? (isGiven ? ++run.current : -++run.current);
       dropWaitingSubmits(queryClient, assignmentId, owner);
       mutation.mutate(payload, {
         onSuccess: (response) => {
@@ -299,8 +319,9 @@ export function useSubmitWithRetry(
           // A newer run has started: keep its screen, still count a solve.
           if (sentIn !== run.current) {
             refreshAfterCheck();
-            if (response.check.status === "checked" && response.passed)
-              solved.current?.();
+            answeredLate(response, sentIn);
+            if (response.check.status === "checking")
+              setWatching({ response, since: Date.now(), run: sentIn });
             return;
           }
           answered(response, sentIn, payload);
@@ -326,6 +347,7 @@ export function useSubmitWithRetry(
           if (isFinalRefusal(status)) {
             if (isRefusedForGood(apiError)) forget();
             waitingRun.current = null;
+            if (sentIn === -run.current) setOutcome(null);
             if (current)
               setOutcome(
                 apiError.code !== VERSION_CHANGED
@@ -342,7 +364,7 @@ export function useSubmitWithRetry(
           waitingRun.current = sentIn;
           // "Too many requests" says itself when it takes more.
           const wait = waitOf(apiError);
-          if (current)
+          if (current || sentIn === -run.current)
             setOutcome(
               savingOutcome(
                 payload,
@@ -370,6 +392,7 @@ export function useSubmitWithRetry(
       mutation,
       queryClient,
       answered,
+      answeredLate,
       refreshAfterCheck,
     ],
   );

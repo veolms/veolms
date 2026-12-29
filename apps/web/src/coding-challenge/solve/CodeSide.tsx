@@ -27,7 +27,7 @@ const SAVE_WORDS = {
   offline: "Saved on this device",
 };
 /** What only these say: a submit that could not be sent or counted. */
-const TROUBLE = ["saving", "updated", "error"];
+const TROUBLE = ["saving", "earlierPassed", "updated", "error"];
 
 /** The right card: the code, and what came of running it. */
 export function CodeSide({
