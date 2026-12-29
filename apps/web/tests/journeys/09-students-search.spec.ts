@@ -108,3 +108,36 @@ test("a student just added is open in the panel at once", async ({
   await page.getByRole("button", { name: "Add student" }).first().click();
   await expect(page.getByRole("textbox", { name: "Name" })).toHaveValue("");
 });
+
+test("the next student's text stays when the one before is added late", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route(/\/v1\/students$/u, async (route) => {
+    if (route.request().method() === "POST") await held;
+    await route.continue();
+  });
+  await page.goto("/students?student=new");
+  const name = page.getByRole("textbox", { name: "Name" });
+  const close = page.getByRole("button", { name: "Close panel" });
+  const add = page.getByRole("button", { name: "Add student" });
+  const first = `First ${Date.now().toString(36)}`;
+  await name.fill(first, { timeout: 60_000 });
+  await page
+    .getByRole("textbox", { name: "Email" })
+    .fill(`first-${Date.now()}@journey.test`);
+  await add.last().click();
+  await close.click();
+  await add.first().click();
+  await name.fill("The next one");
+  await close.click();
+  await expect(name).toHaveCount(0);
+
+  answer();
+  await expect(page.getByText(first).first()).toBeVisible();
+  await add.first().click();
+  await expect(name).toHaveValue("The next one");
+});

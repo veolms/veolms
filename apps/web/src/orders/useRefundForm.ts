@@ -46,9 +46,11 @@ export function useRefundForm(
   // carries the same key, so the server resumes the first refund instead of
   // issuing a second one. Reopening the dialog starts a new refund.
   const openOrderId = order?.id;
+  // So does one after a refusal: the old key would only bring the refusal again.
+  const [refusals, setRefusals] = useState(0);
   const idempotencyKey = useMemo(
-    () => (openOrderId ? crypto.randomUUID() : undefined),
-    [openOrderId],
+    () => (openOrderId && refusals >= 0 ? crypto.randomUUID() : undefined),
+    [openOrderId, refusals],
   );
 
   // Nothing is shown without an order, so these are never read without one.
@@ -116,6 +118,7 @@ export function useRefundForm(
       });
 
       if (refund.status === "failed") {
+        setRefusals((count) => count + 1);
         setErrorMessage("The payment provider refused this refund.");
         return;
       }

@@ -47,7 +47,7 @@ const kept = new Map<string, Typed>();
 // Only in this tab: the app does not reload itself over it.
 holdPageReloadWhile(() => {
   const typed = kept.get(authStore.getState().user?.id ?? "");
-  return Boolean(typed?.displayName || typed?.email || typed?.phoneNo);
+  return Boolean(typed && JSON.stringify(typed) !== JSON.stringify(EMPTY));
 });
 
 type Field = "displayName" | "email" | "phoneNo" | "courseIds" | "form";
@@ -122,9 +122,11 @@ export function AddStudentPanel({
 
     setErrors({});
     // A promise, not the callbacks: those are dropped once the form is closed.
+    const sent = JSON.stringify(kept.get(viewerId));
     createStudent.mutateAsync(parsed.data).then(
       (student) => {
-        kept.delete(viewerId);
+        // Closed and opened again meanwhile: the next student's text stays.
+        if (JSON.stringify(kept.get(viewerId)) === sent) kept.delete(viewerId);
         onCreated(student);
         // Closed or on another student by then: that stays.
         if (!panel.gone()) onOpen(student);

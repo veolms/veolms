@@ -37,6 +37,8 @@ function handleKeyDown(event: KeyboardEvent) {
   if (!top || event.defaultPrevented) return;
 
   if (event.key === "Escape") {
+    // It ends the composing of a letter (Hindi, Japanese), nothing else.
+    if (event.isComposing) return;
     const target = event.target instanceof Element ? event.target : null;
     // A menu inside it, or a native dialog over it, closes first.
     if (!top.close || target?.closest("[role=menu], [role=listbox]")) return;
@@ -59,6 +61,15 @@ function handleKeyDown(event: KeyboardEvent) {
     if (!popUp || popUp.contains(holder)) return;
     holder = popUp;
   }
+  keepTabIn(event, holder);
+}
+
+/** Tab past the last thing in `holder` goes on at its first one, and back. */
+export function keepTabIn(
+  event: Pick<KeyboardEvent, "shiftKey" | "preventDefault">,
+  holder: Element,
+) {
+  const active = document.activeElement;
   const items = [...holder.querySelectorAll<HTMLElement>(FOCUSABLE)].filter(
     (item) => item.getClientRects().length > 0,
   );
