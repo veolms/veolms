@@ -536,3 +536,17 @@ test("the kind of discount is chosen on a phone without the Popover API", async 
   await expect(list).toHaveCount(0);
   await expect(discount(page)).toHaveAttribute("placeholder", "500");
 });
+
+test("a new coupon starts with the cursor in its code, and closing gives the keyboard back", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  await page.goto("/coupons");
+  const create = page.getByRole("button", { name: "Create coupon" }).first();
+  await create.click({ timeout: 60_000 });
+  await expect(codeField(page)).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(codeField(page)).toHaveCount(0);
+  await expect(create).toBeFocused();
+});

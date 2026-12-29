@@ -12,6 +12,7 @@ import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/Warnin
 import { XIcon as X } from "@phosphor-icons/react/X";
 import { Button } from "../components/Button";
 import { ToggleSwitch } from "../components/ToggleSwitch";
+import { useSidePanelVariant } from "../components/useSidePanelVariant";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
 import { ThemedSelect } from "../ThemedSelect";
 import { ThemedDateTimePicker } from "../ThemedDateTimePicker";
@@ -187,6 +188,7 @@ export function CouponForm({
 }: CouponFormProps) {
   const { close } = useSidePanel();
   const isEditMode = couponId !== "create";
+  const phone = useSidePanelVariant() === "phone";
   const [searchParams] = useSearchParams();
   const presetCourseId = searchParams.get("courseId");
   const couponQuery = useCouponById(isEditMode ? couponId : null);
@@ -729,6 +731,8 @@ export function CouponForm({
                   type="text"
                   value={code}
                   disabled={isEditMode}
+                  // Not on a phone: its keyboard would cover the form.
+                  autoFocus={!isEditMode && !phone}
                   onChange={(event) =>
                     setCode(
                       event.target.value

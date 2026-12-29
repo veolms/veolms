@@ -67,3 +67,44 @@ test("a student opened from Add student closes back to the list", async ({
   await expect(page).toHaveURL(/\/students(\?|$)/u);
   await expect(adding).toHaveCount(0);
 });
+
+test("a second press on the open student closes it", async ({
+  page,
+  academy,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const learner = await academy.createLearner("presstwice");
+  await academy.signInAsAdmin();
+  await page.goto(`/students?q=${learner.username}`);
+  const row = page.getByRole("row", {
+    name: `View profile of ${learner.displayName}`,
+  });
+  const close = page.getByRole("button", { name: "Close panel" });
+  await row.click({ position: { x: 8, y: 8 }, timeout: 60_000 });
+  await expect(close).toBeVisible();
+  await row.click({ position: { x: 8, y: 8 } });
+  await expect(close).toHaveCount(0);
+});
+
+test("a student just added is open in the panel at once", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  await page.goto("/students?student=new");
+  const name = `Added ${Date.now().toString(36)}`;
+  await page
+    .getByRole("textbox", { name: "Name" })
+    .fill(name, { timeout: 60_000 });
+  await page
+    .getByRole("textbox", { name: "Email" })
+    .fill(`added-${Date.now()}@journey.test`);
+  await page.getByRole("button", { name: "Add student" }).last().click();
+  await expect(page).toHaveURL(/\/students\/[^?/]+/u);
+  await expect(
+    page.getByRole("complementary", { name: "Student details" }),
+  ).toContainText(name);
+  // The next one starts empty.
+  await page.getByRole("button", { name: "Add student" }).first().click();
+  await expect(page.getByRole("textbox", { name: "Name" })).toHaveValue("");
+});

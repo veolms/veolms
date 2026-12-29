@@ -1,16 +1,19 @@
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
 import { UserPlusIcon as UserPlus } from "@phosphor-icons/react/UserPlus";
 import { XIcon as X } from "@phosphor-icons/react/X";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   studentCreateRequestSchema,
   type StudentCreateResponse,
 } from "@veolms/contracts";
 import { Button } from "../components/Button";
-import { SidePanelHeader, UnsavedPanelGuard } from "../components/SidePanel";
+import { SidePanelHeader } from "../components/SidePanel";
 import { useSavedPanel } from "../components/useSavedPanel";
+import { useBeforeUnloadWarning } from "../hooks/useBeforeUnloadWarning";
+import { holdPageReloadWhile } from "../lib/chunk-reload";
 import { useCourses } from "../services/courses";
 import { useCreateStudent } from "../services/students";
+import { authStore, useAuthStore } from "../store/auth.store";
 import { secondaryButtonClassName } from "../team/TeamBits";
 import {
   accessEndFromInput,
@@ -24,6 +27,29 @@ import { fullDate } from "./studentDates";
 
 const line = "border-(--border)";
 
+interface Typed {
+  displayName: string;
+  email: string;
+  phoneNo: string;
+  courseIds: string[];
+  accessEnd: string | null;
+}
+
+const EMPTY: Typed = {
+  displayName: "",
+  email: "",
+  phoneNo: "",
+  courseIds: [],
+  accessEnd: null,
+};
+/** Closing the panel keeps what was filled in, for this visit; Cancel does not. */
+const kept = new Map<string, Typed>();
+// Only in this tab: the app does not reload itself over it.
+holdPageReloadWhile(() => {
+  const typed = kept.get(authStore.getState().user?.id ?? "");
+  return Boolean(typed?.displayName || typed?.email || typed?.phoneNo);
+});
+
 type Field = "displayName" | "email" | "phoneNo" | "courseIds" | "form";
 
 /**
@@ -35,16 +61,30 @@ type Field = "displayName" | "email" | "phoneNo" | "courseIds" | "form";
 export function AddStudentPanel({
   canGrantCourses,
   onCreated,
+  onOpen,
 }: {
   canGrantCourses: boolean;
   onCreated: (student: StudentCreateResponse) => void;
+  /** Shows the student just added in the form's place. */
+  onOpen: (student: StudentCreateResponse) => void;
 }) {
   const panel = useSavedPanel();
-  const [displayName, setDisplayName] = useState("");
-  const [email, setEmail] = useState("");
-  const [phoneNo, setPhoneNo] = useState("");
-  const [courseIds, setCourseIds] = useState<string[]>([]);
-  const [accessEnd, setAccessEnd] = useState<string | null>(null);
+  const viewerId = useAuthStore((state) => state.user?.id) ?? "";
+  const [before] = useState(() => kept.get(viewerId) ?? EMPTY);
+  const [displayName, setDisplayName] = useState(before.displayName);
+  const [email, setEmail] = useState(before.email);
+  const [phoneNo, setPhoneNo] = useState(before.phoneNo);
+  const [courseIds, setCourseIds] = useState(before.courseIds);
+  const [accessEnd, setAccessEnd] = useState(before.accessEnd);
+  useEffect(() => {
+    kept.set(viewerId, { displayName, email, phoneNo, courseIds, accessEnd });
+  }, [viewerId, displayName, email, phoneNo, courseIds, accessEnd]);
+  // Closing keeps it; only a reload or a closed tab loses it.
+  useBeforeUnloadWarning(
+    Boolean(displayName.trim() || email.trim() || phoneNo.trim()) ||
+      courseIds.length > 0 ||
+      accessEnd !== null,
+  );
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
   const createStudent = useCreateStudent();
   const [coursesField, setCoursesField] = useState<HTMLElement | null>(null);
@@ -81,12 +121,15 @@ export function AddStudentPanel({
     }
 
     setErrors({});
-    createStudent.mutate(parsed.data, {
-      onSuccess: (student) => {
+    // A promise, not the callbacks: those are dropped once the form is closed.
+    createStudent.mutateAsync(parsed.data).then(
+      (student) => {
+        kept.delete(viewerId);
         onCreated(student);
-        panel.done();
+        // Closed or on another student by then: that stays.
+        if (!panel.gone()) onOpen(student);
       },
-      onError: (error) => {
+      (error) => {
         const field: Field =
           error.code === "EMAIL_TAKEN"
             ? "email"
@@ -102,7 +145,7 @@ export function AddStudentPanel({
             error.message || "Could not add the student. Please try again.",
         });
       },
-    });
+    );
   };
 
   const fieldError = (field: Field) =>
@@ -128,15 +171,6 @@ export function AddStudentPanel({
 
   return (
     <>
-      <UnsavedPanelGuard
-        unsaved={
-          Boolean(displayName.trim() || email.trim() || phoneNo.trim()) ||
-          courseIds.length > 0 ||
-          accessEnd !== null
-        }
-        allows={panel.allows}
-        description="The student is not added yet. If you leave, what you filled in is lost."
-      />
       <SidePanelHeader title="Add student" />
       <form
         noValidate
@@ -344,7 +378,10 @@ export function AddStudentPanel({
             <button
               type="button"
               className={secondaryButtonClassName}
-              onClick={panel.cancel}
+              onClick={() => {
+                kept.delete(viewerId);
+                panel.cancel();
+              }}
             >
               Cancel
             </button>

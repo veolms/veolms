@@ -122,7 +122,6 @@ test("Lifetime access switched off with no date gives no access", async ({
     await expect(page.getByRole("alert")).toContainText("last day of access");
     await expect(page).toHaveURL(/student=new/u);
     await page.getByRole("button", { name: "Cancel" }).click();
-    await page.getByRole("button", { name: "Leave" }).click();
   });
 
   await test.step("Grant course access", async () => {

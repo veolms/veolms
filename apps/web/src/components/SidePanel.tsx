@@ -309,9 +309,12 @@ function PanelBody({
   // Read at the closing: a change of frame is not one.
   const takesFocusRef = useRef(takesFocus);
   takesFocusRef.current = takesFocus;
+  // Read before the form's own field takes the focus as it appears.
+  const [opener] = useState(() =>
+    typeof document === "undefined" ? null : document.activeElement,
+  );
   useEffect(() => {
     const body = bodyRef.current;
-    const opener = document.activeElement;
     return () => {
       const active = document.activeElement;
       if (
@@ -322,7 +325,7 @@ function PanelBody({
       )
         opener.focus({ preventScroll: true });
     };
-  }, []);
+  }, [opener]);
   useEffect(() => {
     const body = bodyRef.current;
     if (takesFocus && body && !body.contains(document.activeElement))

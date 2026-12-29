@@ -271,7 +271,10 @@ export function StudentsPage({
             <StudentsTable
               students={students}
               openUsername={openUsername}
-              onOpenStudent={showStudent}
+              // Pressed again, the open one closes.
+              onOpenStudent={(username) =>
+                showStudent(username === openUsername ? null : username)
+              }
               compact={compact}
               sortBy={filters.sortBy}
               search={queryFilter.search ?? ""}
@@ -341,6 +344,7 @@ export function StudentsPage({
           <Suspense fallback={null}>
             <AddStudentPanel
               canGrantCourses={can("student.access.manage")}
+              onOpen={(student) => showStudent(student.username)}
               onCreated={(student) =>
                 setNotice?.(
                   student.welcomeEmailSent
