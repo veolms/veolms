@@ -1,11 +1,11 @@
 /*
  * One sheet's controller: plain DOM, no React. The shell is already in the
  * page, so `open` shows it and starts the slide in the tap itself, writing
- * only: nothing there reads layout, and no React state changes. Focus, the
- * marks for screen readers and the drag follow after the first frame. The
- * owner of the sheet hears of it when the sheet has come to rest, or earlier
- * if the user presses something that needs it. It alone knows whether the
- * sheet is open.
+ * only: nothing there reads layout, and no React state changes. Focus and the
+ * drag follow after the first frame, the marks for screen readers once the
+ * sheet has come to rest. The owner of the sheet hears of it then too, or
+ * earlier if the user presses something that needs it. It alone knows whether
+ * the sheet is open.
  */
 
 import { createBackLayer } from "../../navigation/useBackDismiss";
@@ -198,6 +198,7 @@ export function createSheetController(flushNow: (run: () => void) => void) {
   let releasePresence: (() => void) | null = null;
   /** What goes as soon as closing starts. */
   let whileOpen: (() => void)[] = [];
+  let pageHidden = false;
   let stopEarly: (() => void) | null = null;
 
   /** A `closeThen` is under way: the owner hears at once, as it closes. */
@@ -318,6 +319,17 @@ export function createSheetController(flushNow: (run: () => void) => void) {
     };
   };
 
+  /**
+   * The page behind is hidden from screen readers. Each mark restyles what
+   * it is set on, and the player fades its controls out for theirs, styling
+   * itself anew every frame: never while the sheet slides.
+   */
+  const hideRest = () => {
+    if (pageHidden || !modal()) return;
+    pageHidden = true;
+    whileOpen.push(hidePage(elements!.layer));
+  };
+
   /** The slide in has ended and no finger is on the sheet. */
   const checkRest = () => {
     if (
@@ -329,6 +341,7 @@ export function createSheetController(flushNow: (run: () => void) => void) {
     )
       return;
     tellNow();
+    hideRest();
     if (!completed && told) {
       completed = true;
       root?.openComplete(true);
@@ -413,7 +426,7 @@ export function createSheetController(flushNow: (run: () => void) => void) {
 
   const attachWhileOpen = () => {
     if (state !== "open" || !elements || !motion) return;
-    const { popup, viewport, overlay, layer } = elements;
+    const { popup, viewport, overlay } = elements;
     // A control that goes away with the focus on it (the lessons search as it
     // closes) hands it back to the sheet, not to the page behind.
     const keepFocus = ({ relatedTarget }: FocusEvent) => {
@@ -430,7 +443,7 @@ export function createSheetController(flushNow: (run: () => void) => void) {
     popup.addEventListener("focusout", keepFocus);
     whileOpen.push(() => popup.removeEventListener("focusout", keepFocus));
     if (modal()) {
-      whileOpen.push(hidePage(layer), holdPage(viewport));
+      whileOpen.push(holdPage(viewport));
       if (overlay) whileOpen.push(holdPage(overlay));
     }
     whileOpen.push(
@@ -542,6 +555,7 @@ export function createSheetController(flushNow: (run: () => void) => void) {
     stopEarly?.();
     for (const release of whileOpen) release();
     whileOpen = [];
+    pageHidden = false;
     leavePage(pageSheet);
     fingerDown = false;
   };
