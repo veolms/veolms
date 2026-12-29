@@ -3,24 +3,31 @@ import { useEffect, useRef } from "react";
 const rowButton = (task: string) =>
   `${task ? `[data-task="${task}"]` : "[data-task]"} [data-opens-row]`;
 
-/** After a panel closed and took the keyboard with it: once it has gone. */
-const whenLost = (find: () => HTMLElement | null) =>
+/**
+ * For a control about to go (a panel closing, a window shutting): once the
+ * keyboard is lost, within a few seconds, it goes where `find` says.
+ */
+export function focusOnceLost(find: () => HTMLElement | null, tries = 30) {
   window.setTimeout(() => {
-    if (document.activeElement && document.activeElement !== document.body)
+    const at = document.activeElement;
+    if (at && at !== document.body && at.isConnected) {
+      if (tries > 1) focusOnceLost(find, tries - 1);
       return;
+    }
     find()?.focus({ preventScroll: true });
-  }, 400);
+  }, 100);
+}
 
 /** To this task's row, or the first one when it is not in the list. */
 export const focusRowIfLost = (task = "") =>
-  whenLost(
+  focusOnceLost(
     () =>
       document.querySelector<HTMLElement>(rowButton(task)) ??
       document.querySelector<HTMLElement>(rowButton("")),
   );
 
 export const focusNewTaskButton = () =>
-  whenLost(() => document.querySelector<HTMLElement>("[data-new-task]"));
+  focusOnceLost(() => document.querySelector<HTMLElement>("[data-new-task]"));
 
 /**
  * Keeps the keyboard in the list when the thing it was on goes: a row that

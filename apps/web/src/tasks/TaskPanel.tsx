@@ -76,7 +76,7 @@ import {
 } from "./taskFields";
 import { TaskMenu } from "./TaskMenu";
 import { TaskProfile } from "./TaskProfile";
-import { focusRowIfLost } from "./useListKeyboard";
+import { focusOnceLost, focusRowIfLost } from "./useListKeyboard";
 import {
   taskFieldClasses,
   taskLabelClasses,
@@ -331,6 +331,7 @@ function TaskView({
   // The small windows stand inside the task: under its buttons, or over its top.
   const topRef = useRef<HTMLDivElement>(null);
   const buttonsRef = useRef<HTMLDivElement>(null);
+  const pencilRef = useRef<HTMLButtonElement>(null);
   const forward = (assigneeId: string, note: string) =>
     changes.forward(task, assigneeId, note);
 
@@ -413,6 +414,7 @@ function TaskView({
               line="Everybody on the task sees the change."
               trigger={
                 <button
+                  ref={pencilRef}
                   type="button"
                   aria-label="Edit title and details"
                   title="Edit"
@@ -433,6 +435,8 @@ function TaskView({
                       const saved = () => {
                         stopEdit();
                         changes.say("Saved");
+                        // "Saving…" rested the button the keyboard was on.
+                        focusOnceLost(() => pencilRef.current);
                       };
                       if (unchanged) saved();
                       else update.mutate(changed, { onSuccess: saved });
