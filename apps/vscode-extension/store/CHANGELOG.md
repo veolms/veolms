@@ -1,10 +1,14 @@
 # What is new
 
+## 0.2.5
+
+- Going to another lab changes everything at once, when the lab is ready. Nothing jumps while it downloads.
+- In the labs list, the lab you are in is marked by its colour, and a lab that is on its way has a turning ring.
+
 ## 0.2.4
 
 - Much faster. A lab you have opened before opens at once, and **Run** shows your results without waiting for the website.
 - Less data. Things your computer already has are not downloaded again.
-- Going to another lab changes everything at once, when the lab is ready. Nothing jumps while it downloads.
 - The labs list and the lab panel stay whole at every width, down to where the editor stops the edge.
 - The lab panel remembers which box you were typing in when you come back to it.
 

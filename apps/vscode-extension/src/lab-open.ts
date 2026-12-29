@@ -17,7 +17,8 @@ export function createLabOpening(deps: {
       files(): Promise<T | undefined>;
       /** Its task and past tries, asked for together with the files. */
       rest(): Promise<unknown>;
-      show(files: T): Promise<void>;
+      /** `latest` is false once the learner has pressed another lab. */
+      show(files: T, latest: () => boolean): Promise<void>;
       failed(error: unknown): void;
     },
   ): Promise<void> => {
@@ -33,7 +34,8 @@ export function createLabOpening(deps: {
         rest,
         new Promise((late) => (timer = setTimeout(late, deps.waitMs))),
       ]);
-      if (mine === newest) await lab.show(files);
+      const latest = () => mine === newest;
+      if (latest()) await lab.show(files, latest);
     } catch (error) {
       // The learner is on the way to another lab already.
       if (mine === newest) lab.failed(error);

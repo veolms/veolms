@@ -80,6 +80,26 @@ describe("opening a lab", () => {
     );
   });
 
+  it("tells a lab that is about to be shown when another was pressed", async () => {
+    const { open, lab, seen } = setup();
+    let go!: () => void;
+    const a = open<string>("a", {
+      files: async () => "a",
+      rest: async () => {},
+      show: async (_folder, latest) => {
+        assert.equal(latest(), true);
+        await new Promise<void>((ok) => (go = ok));
+        seen.push(`latest ${latest()}`);
+      },
+      failed: () => {},
+    });
+    await settle();
+    lab("b");
+    go();
+    await a;
+    assert.ok(seen.includes("latest false"));
+  });
+
   it("says why a lab could not be opened, unless the learner went on to another", async () => {
     const { lab, seen } = setup();
     const a = lab("a");

@@ -229,6 +229,9 @@ function page(
     setAttribute(name: string) {
       this[name === "aria-busy" ? "busy" : "current"] = true;
     },
+    hasAttribute(name: string) {
+      return name === "aria-busy" ? this.busy : this.current;
+    },
     removeAttribute(name: string) {
       this[name === "aria-busy" ? "busy" : "current"] = false;
     },
@@ -813,6 +816,16 @@ describe("a press, in the page itself", () => {
     // Pressed, so in view already: the list is not scrolled for it.
     p.on.message!({ data: { type: "draw", html: await html("a2") } });
     assert.equal(p.of("a2").scrolled, 0);
+  });
+
+  it("stays where it is when a pressed lab could not be opened", async () => {
+    const p = page(await html());
+    p.on.click!({ target: p.of("a2") });
+    p.on.message!({ data: { type: "draw", html: await html() } });
+    assert.deepEqual([p.of("a1").current, p.of("a1").scrolled], [true, 0]);
+    // Reached another way later, its row does come into view.
+    p.on.message!({ data: { type: "draw", html: await html("a2") } });
+    assert.equal(p.of("a2").scrolled, 1);
   });
 
   it("swaps only the list on a draw, keeping the scroll place and the keyboard", async () => {

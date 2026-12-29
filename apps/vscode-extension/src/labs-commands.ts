@@ -497,12 +497,12 @@ export function createLabs(deps: LabsDeps) {
         // With its task on this computer there is nothing to wait for.
         if (!known) await rest;
       },
-      show: async (lab) => {
+      show: async (lab, latest) => {
         // Somebody else signed in meanwhile: the lab is not opened for them.
         const now = await deps.who?.(args.site);
         if (account !== undefined && now !== undefined && now !== account)
           return;
-        await show(args, lab, account);
+        await show(args, lab, account, latest);
       },
       failed: (error) => {
         // A request that outlived a reload is dropped quietly for another account.
@@ -516,19 +516,33 @@ export function createLabs(deps: LabsDeps) {
     args: LabArgs,
     lab: { folder: string; entryFile: string },
     account: string | undefined,
+    latest: () => boolean,
   ): Promise<void> {
     const state = await readLabState(lab.folder);
+    // The panel is drawn first: its page takes as long as the editor does, so both change together.
+    await Promise.race([
+      deps
+        .turnTo(lab.entryFile)
+        .catch((error) =>
+          deps.log(`labs: could not draw the panel — ${reason(error)}`),
+        ),
+      new Promise((late) => setTimeout(late, 250)),
+    ]);
+    // Another lab was pressed meanwhile, and may be open already.
+    if (!latest()) return;
     await showLab(
       {
         showFile: async (file) => {
-          // The panel is drawn first: its page takes as long as the editor does, so both change together.
-          await Promise.race([
-            deps.turnTo(file),
-            new Promise((late) => setTimeout(late, 250)),
-          ]);
-          await vscode.window.showTextDocument(vscode.Uri.file(file), {
-            viewColumn: vscode.ViewColumn.One,
-          });
+          try {
+            await vscode.window.showTextDocument(vscode.Uri.file(file), {
+              viewColumn: vscode.ViewColumn.One,
+            });
+          } catch (error) {
+            // Its file is gone: the panel goes back to the lab that is still on screen.
+            const on = vscode.window.activeTextEditor?.document.uri;
+            if (on?.scheme === "file") await deps.turnTo(on.fsPath);
+            throw error;
+          }
         },
         openPage: () =>
           deps.openRunTests({

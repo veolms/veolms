@@ -95,7 +95,7 @@ describe("the labs list's page", () => {
     assert.match(busy, /data-id="a1" aria-current="true" aria-busy="true"/);
     assert.equal(busy.match(/aria-current/g)!.length, 1);
     const bare = (html: string) =>
-      html.replace(/ aria-(current|busy)="true"/g, "");
+      html.replace(/ aria-(current|busy)="true"/g, "").replace(", opening", "");
     assert.equal(bare(busy), bare(plain));
   });
 

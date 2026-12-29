@@ -48,7 +48,7 @@ export function parseBarMessage(
 
 /** Where the learner is, and what is on its way, never changes a row's size: nothing below it moves. */
 const labRow = (lab: BarLab, onItsWay?: string) =>
-  `<button type="button" class="row" data-type="lab" data-id="${esc(lab.assignmentId)}"${(onItsWay ? lab.assignmentId === onItsWay : lab.here) ? ' aria-current="true"' : ""}${lab.assignmentId === onItsWay ? ' aria-busy="true"' : ""}>${svg(lab.done ? "pass" : "flask", 22, lab.done ? "done" : "flask")}<span>${esc(lab.title)}<span class="vh">${lab.done ? ", done" : ", to do"}</span>${lab.online ? '<small class="web">Opens on the website</small>' : ""}</span></button>`;
+  `<button type="button" class="row" data-type="lab" data-id="${esc(lab.assignmentId)}"${(onItsWay ? lab.assignmentId === onItsWay : lab.here) ? ' aria-current="true"' : ""}${lab.assignmentId === onItsWay ? ' aria-busy="true"' : ""}>${svg(lab.done ? "pass" : "flask", 22, lab.done ? "done" : "flask")}<span>${esc(lab.title)}<span class="vh">${lab.done ? ", done" : ", to do"}${lab.assignmentId === onItsWay ? ", opening" : ""}</span>${lab.online ? '<small class="web">Opens on the website</small>' : ""}</span></button>`;
 
 const courseBlock = (course: BarCourse, onItsWay?: string) =>
   `<section><button type="button" class="row course" data-type="course" data-id="${esc(course.id)}" aria-expanded="${course.open}">${svg("down", 16)}<span>${esc(course.title)}</span><small>${course.done} of ${course.total}<span class="vh"> done</span></small></button>${
@@ -160,6 +160,7 @@ small{font-size:14px;font-weight:600;color:var(--now);white-space:nowrap}
 /* A narrow list: the count goes under the name, so words stay whole. */
 @media(max-width:290px){header{padding-left:14px}.list{padding-inline:4px}.row{flex-wrap:wrap;gap:2px 8px;padding-inline:10px}.row[aria-busy]::before{left:10px}.row>span{flex-basis:calc(100% - 34px)}.row>small{flex-basis:100%;padding-left:30px}.course>small{padding-left:24px}.lec h3{padding-inline:10px}}
 body.vscode-high-contrast button,body.vscode-high-contrast .say{border:1px solid #fff}
+body.vscode-high-contrast .row[aria-current]{border-color:var(--now)}
 `;
 
 // One page: a draw swaps the list's inside. VS Code may make the page again, so its place is kept too:
@@ -170,12 +171,15 @@ const save=o=>vs.setState(Object.assign(now,o));
 const list=document.querySelector(".list");
 const key=b=>b.dataset.type+" "+(b.dataset.id||"");
 const all=()=>[...document.querySelectorAll("button[data-type]")];
-// The scroll place is kept. Another lab than before: its row comes into view, once.
+// The scroll place is kept. Another lab than before: its row comes into view, once it is open.
+// One pressed here is in view already, and one that could not be opened moves nothing.
 function place(){
 list.scrollTop=now.top||0;
 const here=document.querySelector("[aria-current]");
 if(!here)save({here:null});
-else if(here.dataset.id!==now.here){here.scrollIntoView({block:"nearest"});save({here:here.dataset.id,top:list.scrollTop})}
+else if(here.hasAttribute("aria-busy"))return;
+else if(here.dataset.id!==now.here){if(here.dataset.id!==now.pressed)here.scrollIntoView({block:"nearest"});save({here:here.dataset.id,pressed:null,top:list.scrollTop})}
+else if(now.pressed)save({pressed:null});
 }
 const back=k=>{const b=all().find(x=>key(x)===k);if(b)b.focus({preventScroll:true})};
 place();
@@ -192,8 +196,7 @@ function opening(b){
 all().forEach(x=>{if(x.dataset.type==="lab"){x.removeAttribute("aria-current");x.removeAttribute("aria-busy")}});
 b.setAttribute("aria-current","true");
 b.setAttribute("aria-busy","true");
-// It was pressed, so it is in view: the list stays where it is.
-save({here:b.dataset.id});
+save({pressed:b.dataset.id});
 }
 document.addEventListener("click",e=>{const b=e.target.closest("button[data-type]");if(!b)return;const m={type:b.dataset.type};if(b.dataset.id)m.id=b.dataset.id;if(m.type==="lab")opening(b);vs.postMessage(m)});
 // A drawing would put the keyboard's frame on a row that was only clicked.
