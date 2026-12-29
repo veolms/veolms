@@ -316,3 +316,83 @@
     }
   }
 }
+
+/* Edge to edge, the shell's frame has no box (`display: contents`) and the
+   window scrolls, so the page itself makes the room and the pane is a card
+   fixed beside it. The lesson page's course content is a column of its own
+   there (learning.css). */
+@media (min-width: 1024px) {
+  :root[data-content-layout="edge-to-edge"]
+    .courses-main-frame[data-split-frame]
+    > .courses-main:not(.courses-main--learning) {
+    /* Written on the frame, which passes nothing on by itself. */
+    --split-frame-drag-width: inherit;
+    --split-frame-target-width: inherit;
+    margin-right: calc(var(--split-frame-space) + var(--app-inset-right));
+
+    &,
+    & [data-split-frame-pane] {
+      --split-frame-width: var(
+        --split-frame-drag-width,
+        var(--split-frame-target-width, 0px)
+      );
+      --split-frame-gap: min(12px, var(--split-frame-width));
+      --split-frame-space: calc(
+        var(--split-frame-width) + var(--split-frame-gap)
+      );
+      transition: --split-frame-width 280ms cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    & [data-split-frame-pane] {
+      position: fixed;
+      z-index: 40;
+      top: max(12px, var(--app-inset-top));
+      right: calc(var(--split-frame-gap) + var(--app-inset-right));
+      bottom: max(12px, var(--app-inset-bottom));
+      width: var(--split-frame-width);
+      border-radius: 18px;
+      background: color-mix(in srgb, var(--surface) 91%, var(--canvas));
+      box-shadow: var(--application-frame-shadow, var(--card-shadow));
+    }
+
+    & [data-split-frame-pane]::after {
+      content: "";
+      position: absolute;
+      z-index: 13;
+      inset: 0;
+      border-radius: inherit;
+      pointer-events: none;
+      box-shadow: var(
+        --application-frame-edge-shadow,
+        var(--surface-depth-edge-shadow, none)
+      );
+    }
+
+    & [data-split-frame-gutter] {
+      position: absolute;
+      z-index: 12;
+      top: 0;
+      bottom: 0;
+      left: -14px;
+      display: flex;
+      width: 16px;
+      align-items: center;
+      justify-content: center;
+      cursor: e-resize;
+      touch-action: none;
+    }
+  }
+
+  /* As the pointer has it, and at once from one pane to the next. */
+  :root[data-content-layout="edge-to-edge"]
+    .courses-main-frame:is(
+      [data-split-frame-resizing],
+      [data-split-frame-instant]
+    )
+    > .courses-main:not(.courses-main--learning) {
+    &,
+    & [data-split-frame-pane] {
+      transition: none !important;
+    }
+  }
+}
