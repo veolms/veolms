@@ -77,9 +77,17 @@ test("a refund amount with a comma is refused, and a refunded student leaves the
   await expect(box.getByRole("alert")).toContainText("digits only");
   expect((await readOrder()).status).toBe("paid");
 
+  // As when the payment provider has taken it on but not finished it.
+  await staff.page.route(/\/v1\/orders\/[^/]+\/refund$/u, async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    body.data.status = "pending";
+    await route.fulfill({ response, json: body });
+  });
   await box.getByRole("radio", { name: /^Full refund/u }).check();
   await box.getByRole("button", { name: /^Refund/u }).click();
   await expect(box).toBeHidden();
+  await expect(staff.page.getByText(/still has to finish it/u)).toBeVisible();
   // Without a reload.
   await expect(row).toHaveCount(0);
   await staff.context.close();

@@ -103,7 +103,7 @@ export function useRefundForm(
     }
 
     try {
-      await refundMutation.mutateAsync({
+      const refund = await refundMutation.mutateAsync({
         orderId: order.id,
         payload: {
           amount: amountPaise,
@@ -115,10 +115,16 @@ export function useRefundForm(
         },
       });
 
+      if (refund.status === "failed") {
+        setErrorMessage("The payment provider refused this refund.");
+        return;
+      }
       setNotice?.(
         paidByManualTransfer
           ? `Refund recorded successfully for order ${order.orderNumber}.`
-          : `Refund processed successfully for order ${order.orderNumber}.`,
+          : refund.status === "pending"
+            ? `Refund started for order ${order.orderNumber}. The payment provider still has to finish it.`
+            : `Refund processed successfully for order ${order.orderNumber}.`,
       );
       onDone();
     } catch (err) {
