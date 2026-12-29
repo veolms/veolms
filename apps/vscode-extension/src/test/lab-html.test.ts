@@ -97,6 +97,11 @@ const button = (out: string, attrs: string) =>
 const textOf = (markup: string) => markup.replace(/<[^>]*>/g, "").trim();
 /** The results box only. */
 const low = (out: string) => out.slice(out.indexOf('id="low"'));
+/** What one check shows once it is picked. */
+const look = (out: string, i: number) =>
+  new RegExp(
+    `data-look="${i}"(?: hidden)?>([^]*?)</div>(?:<div class="look"|<div><button|</div>)`,
+  ).exec(out)![1]!;
 const hints = { hints: [{ n: 1, body: "Use +." }] };
 const idleRequest = {
   lab: { kind: "server" } as const,
@@ -180,7 +185,7 @@ describe("lab html: the header", () => {
       );
   });
 
-  it("one tip at most, above the task, with its close button", () => {
+  it("one tip at most, below the results so it moves nothing, with its close button", () => {
     assert.doesNotMatch(html(), /tipClose/);
     const out = html({ tip: { id: "run", text: "Press <Run>." } });
     assert.match(out, /Press &lt;Run&gt;\./);
@@ -188,7 +193,7 @@ describe("lab html: the header", () => {
       button(out, 'data-type="tipClose"'),
       /aria-label="Close this tip"/,
     );
-    assert.ok(out.indexOf("tipClose") < out.indexOf("Return the sum."));
+    assert.ok(out.indexOf("tipClose") > out.indexOf('data-pane="results"'));
   });
 
   it("nothing sets a style, and every value is text", () => {
@@ -226,7 +231,7 @@ describe("lab html: run", () => {
     const out = low(html());
     assert.match(out, /<h2 class="t">5 checks to pass<\/h2>/);
     assert.equal(out.match(/class="chk wait"/g)?.length, 5);
-    assert.match(out, /class="checks two"/);
+    assert.match(out, /class="checks two">/);
     assert.match(low(html({ checks: ["One"] })), /1 check to pass/);
     assert.doesNotMatch(low(html({ checks: [] })), /to pass/);
   });
@@ -235,6 +240,7 @@ describe("lab html: run", () => {
     const out = html({ state: { phase: "running", done: 2, total: 5 } });
     assert.match(out, /<h2 class="t">Checking your code…<\/h2>/);
     assert.match(button(out, 'data-type="run"'), /disabled/);
+    assert.match(out, /class="checks two busy">/);
     assert.equal(out.match(/class="chk wait"/g)?.length, 5);
     assert.doesNotMatch(out, /code printed/);
   });
@@ -253,11 +259,11 @@ describe("lab html: run", () => {
     assert.doesNotMatch(button(out, 'data-type="run"'), /disabled/);
   });
 
-  it("shows what the learner's code printed, as text, only when it printed something", () => {
+  it("has what the learner's code printed in one closed line, as text, only when it printed something", () => {
     for (const r of [report(2, 5), report(5, 5)]) {
       assert.match(
         html({ state: run(r, { printed: "Hello <b>" }) }),
-        /What your code printed<\/h3><div class="out printed">Hello &lt;b&gt;</,
+        /data-open="printed" aria-expanded="false"><span>What your code printed<\/span>.*?<\/button><div hidden><div class="out printed">Hello &lt;b&gt;</,
       );
       assert.doesNotMatch(html({ state: run(r) }), /code printed/);
     }
@@ -265,52 +271,55 @@ describe("lab html: run", () => {
 });
 
 describe("lab html: failed", () => {
-  it("shows the score, the parts, the first failing check open and the rest as rows", () => {
+  it("the checks keep their place and order; only the first failing one shows its values", () => {
+    const names = (out: string) =>
+      [...out.matchAll(/(?:<\/span>|<span>)(Check \d)</g)].map((m) => m[1]);
+    const checks = [1, 2, 3, 4, 5].map((n) => `Check ${n}`);
     const out = low(html({ state: run(), help: hints }));
+    // The heading and the list are the same before and after a run.
+    for (const drawn of [low(html({ checks })), out])
+      assert.match(
+        drawn,
+        /<div class="col"><h2 class="t">[^<]*<\/h2><div class="checks two">/,
+      );
     assert.match(out, /<h2 class="t">2 of 5 checks passed<\/h2>/);
-    const bits = /<div class="bits" aria-hidden="true">(.*?)<\/div>/.exec(out)!;
-    assert.equal(bits[1], '<i class="y"></i>'.repeat(2) + "<i></i>".repeat(3));
-    const card = out.slice(
-      out.indexOf('class="card"'),
-      out.indexOf('class="checks"'),
-    );
-    assert.match(card, /<span class="sr">Failed: <\/span>Check 3/);
-    assert.match(
-      card,
-      /We called<\/dt><dd><div class="out"><div class="ln">add\(2, 1\)<\/div><\/div><\/dd><dt>Should return<\/dt><dd><div class="out want"><div class="ln x">3<\/div><\/div><\/dd><dt>You returned<\/dt><dd><div class="out got"><div class="ln x">0<\/div>/,
-    );
-    assert.doesNotMatch(card, /Expected 3/);
-    assert.match(card, /data-type="jump" data-n="2"[^]*Show line 8</);
-    assert.match(button(card, 'data-tab="help"'), /<span>Get a hint<\/span>/);
-    // The other four are rows: the open one is not listed again.
-    const rows = out.slice(out.indexOf('class="checks"'));
+    assert.deepEqual(names(low(html({ checks }))), checks);
+    assert.deepEqual(names(out), checks);
+    assert.match(out, /<span class="sr">Passed: <\/span>Check 1/);
+    assert.match(out, /<span class="sr">Failed: <\/span>Check 4/);
     assert.deepEqual(
-      [...rows.matchAll(/<\/span>(Check \d)</g)].map((m) => m[1]),
-      ["Check 1", "Check 2", "Check 4", "Check 5"],
+      [...out.matchAll(/data-pick="(\d)" aria-pressed="true"/g)].map(
+        (m) => m[1],
+      ),
+      ["2"],
     );
-    assert.match(rows, /<span class="sr">Passed: <\/span>Check 1/);
-    assert.match(rows, /<span class="sr">Failed: <\/span>Check 4/);
-    assert.doesNotMatch(out, /Lab passed/);
+    assert.deepEqual(
+      [...out.matchAll(/data-look="(\d)">/g)].map((m) => m[1]),
+      ["2"],
+    );
+    assert.doesNotMatch(out, /Lab passed|class="card"|class="bits|Get a hint/);
   });
 
-  it("with very many checks the parts of the bar touch, so it still shows", () => {
-    assert.match(html({ state: run(report(50, 100)) }), /class="bits many"/);
-    assert.match(html({ state: run(report(2, 30)) }), /class="bits"/);
+  it("says what it should be and what it got first, then what was called", () => {
+    const shown = look(low(html({ state: run() })), 2);
+    assert.match(
+      shown,
+      /^<dl class="vals"><div class="want"><dt>Should return<\/dt><dd><div class="ln x">3<\/div><\/dd><\/div><div class="got"><dt>You returned<\/dt><dd><div class="ln x">0<\/div><\/dd><\/div><div><dt>We called<\/dt><dd><div class="ln">add\(2, 1\)<\/div>/,
+    );
+    assert.doesNotMatch(shown, /Expected 3/);
+    assert.match(shown, /data-type="jump" data-n="2"[^]*Show line 8</);
   });
 
-  it("another failing row opens to its own three values and its own line", () => {
+  it("every other check has its own values and line, not on screen until picked", () => {
     const out = low(html({ state: run() }));
-    const row = out.slice(out.indexOf('data-open="3"'));
-    assert.match(row, /^data-open="3" aria-expanded="false">/);
-    const inside = row.slice(
-      row.indexOf('<div class="more" hidden>'),
-      row.indexOf('data-open="4"'),
-    );
-    assert.match(inside, /add\(3, 1\)/);
-    assert.match(inside, />4<\/div>/);
-    assert.match(inside, />0<\/div>/);
-    assert.match(inside, /data-type="jump" data-n="3"/);
-    assert.doesNotMatch(out, /Get a hint/);
+    assert.match(out, /data-look="3" hidden>/);
+    const failed = look(out, 3);
+    assert.match(failed, /add\(3, 1\)[^]*data-type="jump" data-n="3"/);
+    assert.match(failed, />4<\/div>[^]*>0<\/div>/);
+    // Passed: what it got is what it should be, so it is said once.
+    const passed = look(out, 0);
+    assert.match(passed, /Should return[^]*We called/);
+    assert.doesNotMatch(passed, /You returned|data-type="jump"/);
   });
 
   it("names the other file a line is in", () => {
@@ -337,7 +346,10 @@ describe("lab html: failed", () => {
         'Expected {"status":404,"body":"<b>"}, got {"status":404,"body":"Not foun"}.',
     };
     const out = low(html({ kind: "node", state: run(r) }));
-    assert.match(out, /<dl class="diff tall two"><dt>Should be<\/dt>/);
+    assert.match(
+      out,
+      /<dl class="vals tall two"><div class="want"><dt>Should be<\/dt>/,
+    );
     assert.match(
       out,
       /<div class="ln">  <span class="key">&quot;status&quot;<\/span>: 404,<\/div><div class="ln x">  <span class="key">&quot;body&quot;<\/span>: &quot;&lt;b&gt;&quot;<\/div>/,
@@ -372,7 +384,7 @@ describe("lab html: failed", () => {
     delete r.results[0]!.actual;
     assert.match(
       html({ state: run(r) }),
-      /class="out got"><div class="ln x">nothing</,
+      /You returned<\/dt><dd><div class="ln x">nothing</,
     );
   });
 
@@ -397,7 +409,7 @@ describe("lab html: failed", () => {
     assert.doesNotMatch(out, /<script/);
     assert.match(
       out,
-      /class="out want"><div class="ln x">&lt;script&gt;alert\(1\)/,
+      /Should return<\/dt><dd><div class="ln x">&lt;script&gt;alert\(1\)/,
     );
     assert.match(out, /x \(cut\)<\/div>/);
     assert.ok(!out.includes("x".repeat(2000)));
@@ -480,7 +492,7 @@ describe("lab html: passed", () => {
 
   it('says where the pass is, never "saved" before the server confirmed it', () => {
     const line = (status: AttemptStatus, over: Partial<LabModel> = {}) =>
-      /<h2 class="t">Lab passed<\/h2><p class="sec">([^<]*)<\/p>/.exec(
+      /<h2 class="t">Lab passed<\/h2><div class="checks two">.*?<\/div><p class="sec">([^<]*)<\/p>/.exec(
         html({
           state: passedRun(status),
           displayName: "ProCodrr",
@@ -531,12 +543,22 @@ describe("lab html: passed", () => {
 });
 
 describe("lab html: after a reload", () => {
+  it("marks the checks as passed only when all of them were", () => {
+    const green = (passed: number) =>
+      low(html({ attempts: [attempt("waiting", passed)] })).match(
+        /<svg class="pass"/g,
+      )?.length ?? 0;
+    assert.deepEqual([green(5), green(4)], [5, 0]);
+  });
+
   it("shows the newest try's count and status, not the checks to pass", () => {
     const out = low(html({ attempts: [attempt("waiting")] }));
     assert.match(out, /2 of 5 checks passed/);
     assert.match(out, /Waiting to send\./);
     assert.match(out, /This is from last time\. Press Run/);
-    assert.doesNotMatch(out, /to pass|class="chk|Lab passed|code printed/);
+    // The checks keep their place, unmarked: how each one went is not known any more.
+    assert.equal(out.match(/class="chk wait"/g)?.length, 5);
+    assert.doesNotMatch(out, /to pass|data-pick|Lab passed|code printed/);
     // The server's count once it has answered; a restored copy on top is not a try.
     const answered = low(
       html({
@@ -662,6 +684,61 @@ describe("lab html: Help", () => {
       /<span>Ask the class about this<\/span>/,
     );
     assert.doesNotMatch(asking(false), /Ask the class/);
+  });
+});
+
+describe("lab html: Clues from your class", () => {
+  const clues: NonNullable<LabModel["clues"]> = {
+    state: "ready",
+    list: [],
+    more: false,
+    signedOut: false,
+    canClue: true,
+    canAsk: true,
+  };
+  it("stand below the hints and the answer, in place of the one question button", () => {
+    const out = html({
+      help: { ...hints, answer: { state: "locked", reason: "Not yet." } },
+      clues,
+      ask: { canAsk: true, open: false, text: "" },
+    });
+    const order = ["Hint 1", "Not yet", "Clues from your class"].map((w) =>
+      out.indexOf(w),
+    );
+    assert.ok(order.every((at, i) => at > (order[i - 1] ?? 0)));
+    assert.doesNotMatch(out, /Ask the class about this/);
+    // The clues are there, so an empty tab needs no excuse.
+    assert.doesNotMatch(
+      html({ help: { hints: [] }, clues }),
+      /This lab has no hints/,
+    );
+  });
+
+  it("the page to share one has its own words, and says where it also shows", () => {
+    const page = (over: object = {}) =>
+      html({
+        displayName: "ProCodrr",
+        clues,
+        ask: {
+          canAsk: false,
+          kind: "clue",
+          open: true,
+          text: "",
+          files: ["index.js"],
+          code: false,
+          ...over,
+        },
+      });
+    const out = page();
+    assert.match(out, /<h2 class="t">Share a clue<\/h2>/);
+    assert.match(out, /Leave the last step for them to find\./);
+    assert.match(out, /also shows in this lesson's discussion on ProCodrr\./);
+    assert.match(
+      out,
+      /id="askCode">.*?index\.js\. In VS Code it stays covered until someone opens it\./,
+    );
+    assert.equal(textOf(button(out, 'data-type="askSend"')), "Share it");
+    assert.match(page({ kind: "question" }), /<h2 class="t">Ask a question</);
   });
 });
 
@@ -1176,11 +1253,9 @@ describe("lab html: before the site has answered", () => {
     });
     assert.match(
       out,
-      /<h2 class="t">5 of 5 checks passed<\/h2><p class="sec">Passed on your computer\. ProCodrr is checking it now\.<\/p>/,
+      /<h2 class="t">5 of 5 checks passed<\/h2><div class="checks two">.*?<\/div><p class="sec">Passed on your computer\. ProCodrr is checking it now\.<\/p>/,
     );
     assert.doesNotMatch(out, /Lab passed|data-type="continue"|>Hint</);
-    // No green mark over the score until the site has answered.
-    assert.match(out, /<div class="won"><svg class="dot"/);
     assert.equal(textOf(button(out, 'data-type="run"')).includes("Run"), true);
     assert.equal(low(out).match(/class="sr">Passed: /g)?.length, 5);
   });

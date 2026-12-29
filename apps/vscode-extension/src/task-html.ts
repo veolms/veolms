@@ -6,7 +6,7 @@
 import { escapeHtml as esc } from "./panel-chrome.ts";
 
 // The same opening as plainTask: a fence opened and closed on one line is inline code.
-const FENCE = /^(\s*)(`{3,}(?=[^`]*$)|~{3,})/;
+export const FENCE = /^(\s*)(`{3,}(?=[^`]*$)|~{3,})/;
 const ITEM = /^\s*(?:[-*+]|(\d{1,9})[.)])\s+(.*)$/;
 const HEADING = /^\s*#{1,6}\s+(.*)$/;
 /** The line under a table's header, as in `|---|:-:|`. */

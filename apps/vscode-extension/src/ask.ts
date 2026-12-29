@@ -1,4 +1,8 @@
-import { learningThreadSchema, type CodingFile } from "@veolms/contracts";
+import {
+  learningThreadSchema,
+  type CodingFile,
+  type LearningThread,
+} from "@veolms/contracts";
 import type { CheckResult } from "@veolms/code-checker";
 
 import { ApiError, WrongAccountError, type Api } from "./api.ts";
@@ -25,28 +29,23 @@ function fence(content: string, lang: string): string {
 const fenced = (file: CodingFile, content = file.content) =>
   `**${file.path}**\n${fence(content, LANG[file.path.split(".").pop()?.toLowerCase() ?? ""] ?? "")}`;
 
-/** The failing check a question is about, as it was when the learner opened it. */
+/** Shared to help others, or asked. */
+export type PostKind = "clue" | "question";
+
+/** What a post is about, as it was when the learner opened it: the lab, and for a question its failing check, if any. */
 export interface AskAbout {
   labTitle: string;
-  attempt: number;
-  result: CheckResult;
+  attempt?: number;
+  result?: CheckResult;
   showHiddenInputs: boolean;
   files: CodingFile[];
 }
 
-/** The post: the learner's own words first, then the failing check, then their code if they left it in. */
-export function askPost(
-  about: AskAbout,
-  text: string,
-  code: boolean,
-): { title: string; content: string } | { error: string } {
-  const question = text.trim();
-  if (!question) return { error: "Write your question first." };
-  const { result } = about;
+/** The failing check, as a question shows it. */
+function failingCheck(about: AskAbout, result: CheckResult): string[] {
   // A hidden check gives its name only, as in the panel.
   const row = checkRow(result, about.showHiddenInputs);
-  let content = [
-    question,
+  return [
     `My check **${result.name}** fails (try ${about.attempt}).`,
     ...(result.hidden && !about.showHiddenInputs
       ? ["It is a hidden check."]
@@ -61,7 +60,22 @@ export function askPost(
                 `I got:\n${fence(row.got ?? "nothing", "js")}`,
               ]),
         ]),
-  ].join("\n\n");
+  ];
+}
+
+/** The post: the learner's own words first, then the failing check, then their code if they left it in. */
+export function askPost(
+  about: AskAbout,
+  text: string,
+  code: boolean,
+  kind: PostKind = "question",
+): { title?: string; content: string } | { error: string } {
+  const words = text.trim();
+  if (!words) return { error: `Write your ${kind} first.` };
+  const { result } = about;
+  let content = [words, ...(result ? failingCheck(about, result) : [])].join(
+    "\n\n",
+  );
   for (const file of code ? about.files : []) {
     const block = `\n\n${fenced(file)}`;
     if (content.length + block.length <= LIMIT) {
@@ -76,19 +90,31 @@ export function askPost(
     break;
   }
   return {
-    title: `Help with ${about.labTitle}: ${result.name}`
-      .replace(/\s+/g, " ")
-      .slice(0, 200),
+    // A clue is a comment on the site, and those have no title.
+    ...(kind === "question" && {
+      title: `Help with ${about.labTitle}${result ? `: ${result.name}` : ""}`
+        .replace(/\s+/g, " ")
+        .slice(0, 200),
+    }),
     content,
   };
 }
 
+/** Where a post goes. `assignmentId` only where the site keeps which lab a post is about. */
+export interface PostAt {
+  site: string;
+  courseId: string;
+  lessonId: string;
+  assignmentId?: string;
+}
+
 export async function postQuestion(
   deps: { api: Pick<Api, "post" | "account"> },
-  at: { site: string; courseId: string; lessonId: string; account: string },
-  draft: { title: string; content: string },
-): Promise<{ threadId: string } | { error: string } | undefined> {
-  let result: { threadId: string } | { error: string };
+  at: PostAt & { account: string },
+  draft: { title?: string; content: string },
+  kind: PostKind = "question",
+): Promise<{ thread: LearningThread } | { error: string } | undefined> {
+  let result: { thread: LearningThread } | { error: string };
   try {
     const thread = await deps.api.post(
       at.site,
@@ -97,29 +123,31 @@ export async function postQuestion(
       {
         courseId: at.courseId,
         lessonId: at.lessonId,
-        kind: "question",
-        title: draft.title,
+        ...(at.assignmentId && { assignmentId: at.assignmentId }),
+        kind: kind === "clue" ? "comment" : "question",
+        ...(draft.title && { title: draft.title }),
         content: draft.content,
         visibility: "public",
       },
       at.account,
     );
-    result = { threadId: thread.id };
+    result = { thread };
   } catch (error) {
     if (error instanceof WrongAccountError) return undefined;
     if (!(error instanceof ApiError)) throw error;
     result = {
       error:
         error.status === 0
-          ? "Sending needs the internet. Your question is kept here."
-          : (error.serverMessage ?? "Could not send your question. Try again."),
+          ? `Sending needs the internet. Your ${kind} is kept here.`
+          : (error.serverMessage ?? `Could not send your ${kind}. Try again.`),
     };
   }
   // Someone else is signed in now: A's reply is not shown to them.
   return (await deps.api.account(at.site)) === at.account ? result : undefined;
 }
 
-export const SWITCHED = "You switched accounts. Your question was not sent.";
+const switched = (kind: PostKind) =>
+  `You switched accounts. Your ${kind} was not sent.`;
 const SWITCHED_SENDING =
   "You switched accounts while sending. Look in the lesson's discussion before you send again.";
 
@@ -148,11 +176,15 @@ export function askThreadUrl(
   return `${site}${lessonSitePath(courseSlug, lessonSlug)}?thread=${encodeURIComponent(threadId)}&focus=comment`;
 }
 
-/** "Ask the class": one question per account and lab, written on its own page, sent only on Post. */
+/** What the learner writes to the class: one post of its kind per account and lab, on its own page, sent only on Post. */
 export function createAskSession(deps: {
   api: Pick<Api, "post" | "account">;
   changed(): void;
+  kind?: PostKind;
+  /** A post about a lab: it shows with the lab's other clues, so its page is done. */
+  shared?(labKey: string, account: string, thread: LearningThread): void;
 }) {
+  const { kind = "question" } = deps;
   // Kept per account: another account never sees this one's draft, and it comes back on sign-in.
   const entries = new Map<string, AskEntry>();
   const key = (labKey: string, account: string) => `${account}\n${labKey}`;
@@ -175,7 +207,8 @@ export function createAskSession(deps: {
         account,
         about,
         text: old && !old.posted ? old.text : "",
-        code: old?.code ?? true,
+        // A clue leaves the solution out unless the learner puts it in.
+        code: old?.code ?? kind === "question",
         ...(error && { error }),
       });
     },
@@ -199,26 +232,28 @@ export function createAskSession(deps: {
       }
       if (shown) deps.changed();
     },
-    async post(
-      labKey: string,
-      account: string,
-      at: { site: string; courseId: string; lessonId: string },
-    ) {
+    async post(labKey: string, account: string, at: PostAt) {
       const e = entries.get(key(labKey, account));
       if (!e || e.busy || e.posted) return;
-      const draft = askPost(e.about, e.text, e.code);
+      const draft = askPost(e.about, e.text, e.code, kind);
       if ("error" in draft) return set(labKey, { ...e, error: draft.error });
       // Busy before the first wait: a second press is ignored.
       const sending = { ...e, busy: true, error: undefined };
       entries.set(key(labKey, account), sending);
       if ((await deps.api.account(at.site)) !== account)
-        return set(labKey, { ...e, busy: false, error: SWITCHED });
+        return set(labKey, { ...e, busy: false, error: switched(kind) });
       deps.changed();
       const result = await postQuestion(
         { api: deps.api },
         { ...at, account },
         draft,
+        kind,
       );
+      if (result && "thread" in result && at.assignmentId) {
+        entries.delete(key(labKey, account));
+        deps.shared?.(labKey, account, result.thread);
+        return deps.changed();
+      }
       // Closed meanwhile: how it went is shown all the same.
       const done = { ...sending, busy: false, closed: false };
       set(
@@ -227,7 +262,7 @@ export function createAskSession(deps: {
           ? { ...done, error: SWITCHED_SENDING }
           : "error" in result
             ? { ...done, error: result.error }
-            : { ...done, posted: result },
+            : { ...done, posted: { threadId: result.thread.id } },
       );
     },
   };

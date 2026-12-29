@@ -16,11 +16,12 @@ import {
   type CheckRow,
 } from "./check-rows.ts";
 import { verdictLines, versionLine } from "./checklist.ts";
+import { ASK_LIMIT, cluesPart, type CluesModel } from "./clues-html.ts";
 import { FLAVOUR } from "./flavour.ts";
 import type { AnswerState, HintRow } from "./lab-help.ts";
 import type { BarLab, labPlace } from "./labs-list.ts";
 import { isWin } from "./next-item.ts";
-import { escapeHtml as esc, svg } from "./panel-chrome.ts";
+import { acts, ago, escapeHtml as esc, press, svg } from "./panel-chrome.ts";
 import { changedLines } from "./pretty.ts";
 import type { RunState } from "./run-check.ts";
 import { taskHtml } from "./task-html.ts";
@@ -50,7 +51,7 @@ export type LabModel = {
   displayName?: string;
   /** Says Cmd instead of Ctrl. */
   mac: boolean;
-  /** At most one tip, above the task. */
+  /** At most one tip, below the results: coming and going, it moves nothing. */
   tip?: { id: string; text: string };
   /** Nobody is signed in to the lab's site. */
   signedOut?: boolean;
@@ -61,9 +62,12 @@ export type LabModel = {
     /** Why a click did nothing, e.g. "The answer opens when you pass." */
     note?: string;
   };
-  /** "Ask the class about this": the button, and the page the question is written on once opened. */
+  /** What the class wrote about the lab. Left out where the site has none of it, or the course allows none. */
+  clues?: CluesModel;
+  /** The page a question or a clue is written on once opened; `canAsk` is the one button of a site without clues. */
   ask?: {
     canAsk: boolean;
+    kind?: "clue" | "question";
     open: boolean;
     text: string;
     /** The failing check it is about, and the files that go along while `code` is on. */
@@ -132,16 +136,6 @@ export function plainTask(statement: string, lines = 2): string {
     .join("\n");
 }
 
-function ago(iso: string, now: number): string {
-  const min = Math.floor((now - Date.parse(iso)) / 60_000);
-  if (!(min >= 1)) return "just now";
-  if (min < 60) return `${min} min ago`;
-  const hours = Math.floor(min / 60);
-  if (hours < 24) return `${hours} h ago`;
-  const days = Math.floor(hours / 24);
-  return days === 1 ? "yesterday" : `${days} days ago`;
-}
-
 /** How far the server's check of an attempt got; a restored copy says nothing. */
 const STATUS_WORD: Record<AttemptStatus, string> = {
   waiting: "waiting",
@@ -196,13 +190,6 @@ function serverSays(
   return said;
 }
 
-/** The most the post box takes: a little over what a question can hold. */
-/** The longest question; the check and the code are added to it. */
-export const ASK_LIMIT = 5_000;
-
-const press = (attrs: string, cls: string, inner: string) =>
-  `<button type="button" class="${cls}" ${attrs}>${inner}</button>`;
-
 /** A button with no word on it: its name is for screen readers and the tooltip. */
 const iconButton = (attrs: string, name: string, icon: string) =>
   `<button type="button" ${attrs} class="btn icon" aria-label="${name}" title="${name}">${icon}</button>`;
@@ -214,17 +201,15 @@ const checksWord = (n: number) => (n === 1 ? "check" : "checks");
 const title = (words: string) => `<h2 class="t">${words}</h2>`;
 
 const score = (passed: number, total: number) =>
-  title(`${passed} of ${total} ${checksWord(total)} passed`) +
-  bits(passed, total);
-
-// Past this many, the gaps alone are wider than a narrow panel.
-const bits = (passed: number, total: number) =>
-  `<div class="bits${total > 30 ? " many" : ""}" aria-hidden="true">${Array.from({ length: total }, (_, i) => (i < passed ? '<i class="y"></i>' : "<i></i>")).join("")}</div>`;
+  title(`${passed} of ${total} ${checksWord(total)} passed`);
 
 /** What the learner's program printed, in its own words; nothing when it printed nothing. */
-const printedPart = (text?: string) =>
+const PRINTED = "What your code printed";
+const printedBox = (text: string) =>
+  `<div class="out printed">${esc(text)}</div>`;
+const printedLine = (text?: string) =>
   text
-    ? `<div><h3>What your code printed</h3><div class="out printed">${esc(text)}</div></div>`
+    ? `<div><button type="button" class="chk fold" data-open="printed" aria-expanded="false"><span>${PRINTED}</span>${svg("right", 14, "caret")}</button><div hidden>${printedBox(text)}</div></div>`
     : "";
 
 function head(m: LabModel): string {
@@ -249,8 +234,6 @@ const tip = (m: LabModel) =>
 
 const lockedRow = (words: string) =>
   `<div class="locked">${svg("lock", 24)}<span>${esc(words)}</span></div>`;
-
-const acts = (buttons: string) => `<div class="acts">${buttons}</div>`;
 
 /** What the editor shows beside the code: the way back, the other way to see it, and which side is which. */
 const besideCode = (c: NonNullable<LabModel["compare"]>, first = "") => {
@@ -286,7 +269,7 @@ function answerRow(m: LabModel): string {
   return a?.state === "locked" ? lockedRow(a.reason.replace(/\.$/, "")) : "";
 }
 
-/** "Ask the class" on the Help tab; the question itself has a page of its own. */
+/** "Ask the class" on the Help tab, for a site that has no clues. */
 const askButton = (a: LabModel["ask"]) =>
   a?.canAsk
     ? acts(
@@ -298,28 +281,47 @@ const askButton = (a: LabModel["ask"]) =>
       )
     : "";
 
-/** The question to the class: one box to write in, and what goes along with it. */
+/** What the learner writes to the class: one box, and what goes along with it. */
 function askPage(m: LabModel, a: NonNullable<LabModel["ask"]>): string {
+  const clue = a.kind === "clue";
+  const name = esc(nameOf(m));
   const back = press(
     'data-type="askClose"',
     "btn",
     `${svg("left", 18)}<span>Back to the lab</span>`,
   );
   const page = (inner: string) =>
-    `<div class="scroll" id="askPage"><div class="col">${acts(back)}${inner}</div></div>`;
+    `<div class="scroll" id="askPage" data-from="${clue ? "clue" : "ask"}"><div class="col">${acts(back)}${inner}</div></div>`;
   if (a.posted)
     return page(
-      `<div class="won">${svg("pass", 34, "pass")}${title("Your question is posted")}</div><p class="sec">Answers come on this lesson's discussion on ${esc(nameOf(m))}.</p><div class="card"><p class="pre">${esc(a.text)}</p></div>${acts(press('data-type="askOpen"', "btn white", "See it on the website"))}`,
+      `<div class="won">${svg("pass", 34, "pass")}${title("Your question is posted")}</div><p class="sec">Answers come on this lesson's discussion on ${name}.</p><div class="card"><p class="pre">${esc(a.text)}</p></div>${acts(press('data-type="askOpen"', "btn white", "See it on the website"))}`,
     );
+  // The website shows code as it is.
+  const files = `${(a.files ?? []).join(", ")}${m.clues ? ". In VS Code it stays covered until someone opens it." : ""}`;
   const code = a.files?.length
-    ? `<label class="tick"><input type="checkbox" id="askCode"${a.code ? " checked" : ""}${a.busy ? " disabled" : ""}><span><b>Add my code</b><small>${esc(a.files.join(", "))}</small></span></label>`
+    ? `<label class="tick"><input type="checkbox" id="askCode"${a.code ? " checked" : ""}${a.busy ? " disabled" : ""}><span><b>Add my code</b><small>${esc(files)}</small></span></label>`
     : "";
+  const [heading, about, label, example, send] = clue
+    ? [
+        "Share a clue",
+        `Say what helped you. Leave the last step for them to find. Your clue also shows in this lesson's discussion on ${name}.`,
+        "What helped you?",
+        "For example: I printed the value first, to see what I really had.",
+        "Share it",
+      ]
+    : [
+        m.clues ? "Ask a question" : "Ask the class",
+        "Everyone in this course can read your question and answer it.",
+        "What do you want to ask?",
+        "For example: I think my code is right, but this check still fails. What am I missing?",
+        "Post to the class",
+      ];
   return page(
-    `<div class="won">${svg("chat", 34, "talk")}${title("Ask the class")}</div><p class="sec">Everyone in this course can read your question and answer it.</p><label class="f" for="askText">What do you want to ask?</label><textarea class="i words" id="askText" maxlength="${ASK_LIMIT}" placeholder="For example: I think my code is right, but this check still fails. What am I missing?"${a.busy ? " readonly" : ""}>${esc(a.text)}</textarea>${a.error ? `<p class="err" role="alert">${esc(a.error)}</p>` : ""}${acts(
+    `<div class="won">${clue ? svg("bulb", 34, "now") : svg("chat", 34, "talk")}${title(heading)}</div><p class="sec">${about}</p><label class="f" for="askText">${label}</label><textarea class="i words" id="askText" maxlength="${ASK_LIMIT}" placeholder="${example}"${a.busy ? " readonly" : ""}>${esc(a.text)}</textarea>${a.error ? `<p class="err" role="alert">${esc(a.error)}</p>` : ""}${a.row ? "" : code}${acts(
       press(
         `data-type="askSend"${a.busy ? " disabled" : ""}`,
         "btn white",
-        `${svg("send", 20)}<span>${a.busy ? "Posting…" : "Post to the class"}</span>`,
+        `${svg("send", 20)}<span>${a.busy ? "Posting…" : send}</span>`,
       ),
     )}${a.row ? `<h3>Added below your question</h3><div class="card"><div class="name">${svg("fail", 26, "fail")}<span>${esc(a.row.name)}</span></div>${details(a.row, m.kind === "node")}${code}</div>` : ""}`,
   );
@@ -334,9 +336,9 @@ function helpPane(m: LabModel): string {
         : `<div class="card hint-card">${svg("signpost", 26, "hint")}<div><b>Hint ${h.n}</b><p class="sec pre">${esc(plainTask(h.body, Infinity))}</p></div></div>`,
     )
     .join("");
-  // Without `help` the lab's checks are not read yet, so nothing is known about hints.
-  const none = m.help ? "<p>This lab has no hints.</p>" : "";
-  return `<div class="col">${hints.length ? title("Stuck? Start with a hint") + list : none}${answerRow(m)}${askButton(m.ask)}</div>`;
+  // Said only where nothing else is on the tab. Without `help` the lab's checks are not read yet.
+  const none = m.help && !m.clues ? "<p>This lab has no hints.</p>" : "";
+  return `<div class="col">${hints.length ? title("Stuck? Start with a hint") + list : none}${answerRow(m)}${m.clues ? cluesPart(m.clues) : askButton(m.ask)}</div>`;
 }
 
 /** One try: a press opens its checks and the way to see its code. */
@@ -432,7 +434,7 @@ function resultPart(r: TryResult | undefined): string {
   const words = r.ok
     ? `<h3>${esc(r.words)}</h3>`
     : `<div class="name">${svg("fail", 26, "fail")}<span>${esc(r.words)}</span></div>`;
-  return `<div class="card" id="result">${words}${status}${value ? `<div class="out" id="reply">${valueLines(shown)}</div>` : ""}${r.note ? `<p>${esc(r.note)}</p>` : ""}${printedPart(r.printed)}</div>`;
+  return `<div class="card" id="result">${words}${status}${value ? `<div class="out" id="reply">${valueLines(shown)}</div>` : ""}${r.note ? `<p>${esc(r.note)}</p>` : ""}${r.printed ? `<div><h3>${PRINTED}</h3>${printedBox(r.printed)}</div>` : ""}</div>`;
 }
 
 /** The kind of request, the address and, where one is sent, the body. */
@@ -530,8 +532,20 @@ function tabs(m: LabModel): string {
   return `<div class="tabs">${list.map(([tab, words]) => `<button type="button" data-tab="${tab}" aria-pressed="${tab === "task"}"${tab === marked ? ` class="marked" title="${m.compare!.with === "answer" ? "The answer is open beside your code" : "An old try is open beside your code"}"` : ""}>${words}</button>`).join("")}</div>${list.map(([tab, , pane]) => `<div class="scroll" data-pane="${tab}"${tab === "task" ? "" : " hidden"}>${pane}</div>`).join("")}`;
 }
 
-const waiting = (names: string[]) =>
-  `<div class="checks two">${names.map((n) => `<div class="chk wait">${svg("dot", 24, "dot")}<span>${esc(n)}</span></div>`).join("")}</div>`;
+/** The checks in two columns: the same place and size before, during and after a run. */
+const checkList = (rows: string[], busy = false) =>
+  rows.length
+    ? `<div class="checks two${busy ? " busy" : ""}">${rows.join("")}</div>`
+    : "";
+
+const waiting = (names: string[], busy = false, icon: "dot" | "pass" = "dot") =>
+  checkList(
+    names.map(
+      (n) =>
+        `<div class="chk wait">${svg(icon, 24, icon)}<span>${esc(n)}</span></div>`,
+    ),
+    busy,
+  );
 
 const lineButton = (r: CheckRow, i: number, entry: string) =>
   r.at
@@ -555,7 +569,7 @@ const valueLines = (value: string, other = value) =>
     })
     .join("");
 
-/** What was called, wanted and given; else the check's own message. */
+/** What was wanted, given and called; else the check's own message. */
 function details(r: CheckRow, node: boolean): string {
   // A script check looks at one value of many: "return" and "reply" would often be wrong.
   const [want, gave] =
@@ -564,14 +578,16 @@ function details(r: CheckRow, node: boolean): string {
       : ["Should return", "You returned"];
   // A pass needs no "nothing": only a value that was wanted can be missing.
   const got = r.got ?? (r.want === undefined ? undefined : "nothing");
+  // Given what was wanted, one of the two says it all.
+  const both = r.want !== undefined && r.want !== got;
   const pairs = [
+    [want, r.want, "want", got],
+    [gave, r.want === got ? undefined : got, "got", r.want],
     [node ? "We sent" : "We called", r.sent, "", r.sent],
-    [want, r.want, " want", got],
-    [gave, got, " got", r.want],
   ].filter(([, value]) => value !== undefined);
   const tall = pairs.some(([, value]) => value!.includes("\n"));
   const table = pairs.length
-    ? `<dl class="diff${tall ? (r.want === undefined ? " tall" : " tall two") : ""}">${pairs.map(([word, value, tone, other]) => `<dt>${word}</dt><dd><div class="out${tone}">${valueLines(value!, other)}</div></dd>`).join("")}</dl>`
+    ? `<dl class="vals${tall ? ` tall${both ? " two" : ""}` : ""}">${pairs.map(([word, value, tone, other]) => `<div${tone ? ` class="${tone}"` : ""}><dt>${word}</dt><dd>${valueLines(value!, other)}</dd></div>`).join("")}</dl>`
     : "";
   // With an expected value the reason only says it again.
   return (
@@ -579,29 +595,15 @@ function details(r: CheckRow, node: boolean): string {
   );
 }
 
-/** One check in the list: it opens when there is something to show. */
-function checkLine(r: CheckRow, i: number, m: LabModel, s: Finished): string {
+/** One check in the list: a press shows what it wanted and got, below the list. */
+function checkLine(r: CheckRow, i: number, on: boolean): string {
   const mark = r.passed ? "pass" : "fail";
-  const body = `${svg(mark, 24, mark)}<span><span class="sr">${r.passed ? "Passed" : "Failed"}: </span>${esc(r.name)}</span>`;
-  const inside = details(r, m.kind === "node") + lineButton(r, i, s.entry);
-  return inside
-    ? `<div><button type="button" class="chk" data-open="${i}" aria-expanded="false">${body}${svg("right", 14, "caret")}</button><div class="more" hidden>${inside}</div></div>`
-    : `<div class="chk">${body}</div>`;
+  return `<button type="button" class="chk" data-pick="${i}" aria-pressed="${on}">${svg(mark, 24, mark)}<span><span class="sr">${r.passed ? "Passed" : "Failed"}: </span>${esc(r.name)}</span></button>`;
 }
 
-/** The first failing check, open, with the ways on. */
-function card(r: CheckRow, i: number, m: LabModel, s: Finished): string {
-  const acts =
-    lineButton(r, i, s.entry) +
-    (m.help?.hints.length
-      ? press(
-          'data-tab="help"',
-          "btn",
-          `${svg("signpost", 22, "hint")}<span>Get a hint</span>`,
-        )
-      : "");
-  return `<div class="card"><div class="name">${svg("fail", 26, "fail")}<span><span class="sr">Failed: </span>${esc(r.name)}</span></div>${details(r, m.kind === "node")}${acts ? `<div class="acts">${acts}</div>` : ""}</div>`;
-}
+/** One check's values and its line: only the picked one is on screen. */
+const look = (r: CheckRow, i: number, m: LabModel, s: Finished, on: boolean) =>
+  `<div class="look" data-look="${i}"${on ? "" : " hidden"}>${details(r, m.kind === "node") || (r.passed ? '<p class="sec">This check passed.</p>' : "")}${lineButton(r, i, s.entry)}</div>`;
 
 /** How far the server's check got, where the screen does not already say it. */
 function said(
@@ -665,34 +667,43 @@ const counted = (s: Finished, rows: CheckRow[]) =>
 function finished(m: LabModel, s: Finished): string {
   const rows = checkRows(s);
   const count = counted(s, rows);
-  const list = (skip?: number) =>
-    rows.length
-      ? `<div class="checks">${rows.map((r, i) => (i === skip ? "" : checkLine(r, i, m, s))).join("")}</div>`
-      : "";
   const won = passed(m);
-  // The same shape before and after the site's answer: nothing below it moves.
-  if (won || beingChecked(s))
-    return `<div class="col"><div class="won">${won ? svg("pass", 46, "pass") : svg("dot", 46, "dot")}<div>${title(won ? "Lab passed" : `${count.total} of ${count.total} ${checksWord(count.total)} passed`)}<p class="sec">${esc(savedLine(m, s, count.total))}</p></div></div>${bits(count.total, count.total)}${list()}${printedPart(s.printed)}</div>`;
   const first = rows.findIndex((r) => !r.passed);
-  const version =
-    s.status === "different" &&
-    versionLine(nameOf(m), s.localNode, s.server?.nodeVersion);
-  return `<div class="col">${score(count.passed, count.total)}${said(m, s.status, localPass(s))}${version ? `<p class="note">${esc(version)}</p>` : ""}${first < 0 ? "" : card(rows[first]!, first, m, s)}${list(first)}${printedPart(s.printed)}</div>`;
+  const list = checkList(rows.map((r, i) => checkLine(r, i, i === first)));
+  const looks = rows.map((r, i) => look(r, i, m, s, i === first)).join("");
+  const col = (heading: string, note: string, last = "") =>
+    `<div class="col">${heading}${list}${note}${looks}${printedLine(s.printed)}${last}</div>`;
+  // The same shape before and after the site's answer: nothing moves.
+  if (won || beingChecked(s))
+    return col(
+      won ? title("Lab passed") : score(count.total, count.total),
+      `<p class="sec">${esc(savedLine(m, s, count.total))}</p>`,
+    );
+  const words = said(m, s.status, localPass(s));
+  const heading = score(count.passed, count.total);
+  // Words that go away again are last, so nothing moves up when they do.
+  if (s.status !== "different") return col(heading, "", words);
+  const version = versionLine(nameOf(m), s.localNode, s.server?.nodeVersion);
+  return col(
+    heading,
+    `${words}${version ? `<p class="note">${esc(version)}</p>` : ""}`,
+  );
 }
 
 function results(m: LabModel): string {
   const { state } = m;
   if (state.phase === "finished") return finished(m, state);
   if (state.phase === "running")
-    return `<div class="col">${title("Checking your code…")}${waiting(m.checks)}</div>`;
+    return `<div class="col">${title("Checking your code…")}${waiting(m.checks, true)}</div>`;
   if (state.phase === "stopped")
     return `<div class="col"><p>${esc(state.message)}</p>${state.link ? press('data-type="link"', "link", esc(state.link.label)) : ""}</div>`;
   // A restored ("local") attempt is a copy, never a run.
   const newest = m.attempts.find((a) => a.status !== "local");
   if (newest) {
-    // After a reload only the counts are left: they must not read as a confirmed pass.
+    // After a reload only the counts are left: they must not read as a confirmed pass,
+    // and only a full count says how each check went.
     const { passed, total } = newest.server ?? newest;
-    return `<div class="col">${score(passed, total)}${said(m, newest.status, newest.total > 0 && newest.passed === newest.total)}${passed < total ? `<p class="note">This is from last time. Press Run to check your code again.</p>` : ""}</div>`;
+    return `<div class="col">${score(passed, total)}${waiting(m.checks, false, total === m.checks.length && passed === total ? "pass" : "dot")}${said(m, newest.status, newest.total > 0 && newest.passed === newest.total)}${passed < total ? `<p class="note">This is from last time. Press Run to check your code again.</p>` : ""}</div>`;
   }
   const n = m.checks.length;
   return n
@@ -757,9 +768,8 @@ function runRow(m: LabModel): string {
 
 export function labHtml(m: LabModel): string {
   if (m.ask?.open) return `${head(m)}${askPage(m, m.ask)}`;
-  // `ran` gives the results the bigger box.
   const { run, say } = news(m);
-  return `${head(m)}${tip(m)}<div id="stack"${m.state.phase === "idle" ? "" : ' class="ran"'}><section class="box" id="top">${tabs(m)}</section><div class="sash" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Resize the task and the results" aria-valuemin="20" aria-valuemax="80" data-sash="split"></div><div class="run">${runRow(m)}</div>${m.help?.note ? `<p class="note why">${esc(m.help.note)}</p>` : ""}<section class="box" id="low" aria-label="Results"><div class="scroll" data-pane="results" data-run="${esc(run)}" data-say="${esc(say)}">${results(m)}</div></section></div>`;
+  return `${head(m)}<div id="stack"><section class="box" id="top">${tabs(m)}</section><div class="sash" role="separator" tabindex="0" aria-orientation="horizontal" aria-label="Resize the task and the results" aria-valuemin="20" aria-valuemax="80" data-sash="split"></div><div class="run">${runRow(m)}</div>${m.help?.note ? `<p class="note why">${esc(m.help.note)}</p>` : ""}<section class="box" id="low" aria-label="Results"><div class="scroll" data-pane="results" data-run="${esc(run)}" data-say="${esc(say)}">${results(m)}${tip(m)}</div></section></div>`;
 }
 
 export function emptyHtml(

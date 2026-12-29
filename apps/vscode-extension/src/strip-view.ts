@@ -5,13 +5,14 @@ import * as vscode from "vscode";
 
 import type { EditorOutline } from "@veolms/contracts";
 
-import { askThreadUrl, createAskSession } from "./ask.ts";
+import { askThreadUrl, createAskSession, type PostKind } from "./ask.ts";
 import type { Api } from "./api.ts";
 
 import type { createAnswerDocs } from "./answer-docs.ts";
 import type { createAttemptDocs, DocsLab } from "./attempt-docs.ts";
 import type { Account, Attempts } from "./attempts.ts";
 import { checkRow, checkRows, firstFailing } from "./check-rows.ts";
+import { createClues, type CluesAt } from "./clues.ts";
 import { FLAVOUR, id } from "./flavour.ts";
 import { columnOf } from "./focus-mode.ts";
 import { growSteps, isReading, STEP } from "./quiz-fit.ts";
@@ -98,8 +99,8 @@ export interface StripDeps {
   outline(site: string, courseId: string): Promise<EditorOutline | undefined>;
   /** The paths of the lab's own files, saved copy allowed offline. */
   labFiles(lab: DocsLab): Promise<string[]>;
-  /** For "Ask about this check": the account and the question post. */
-  api: Pick<Api, "post" | "account">;
+  /** For what the class writes: the account, the clues and the posts. */
+  api: Pick<Api, "get" | "post" | "account">;
   /** The lab's files with what is in them now. */
   labFileContents(lab: DocsLab): Promise<{ path: string; content: string }[]>;
   openExternal(url: string): void;
@@ -182,11 +183,48 @@ export function createStripView(deps: StripDeps) {
       replyLines(await sendRequest({ fetch }, port, input)),
     changed: () => void render(),
   });
-  // "Ask the class": the question of each lab, written on the panel and sent only on Post.
-  const asks = createAskSession({
-    api: deps.api,
-    changed: () => void render(),
-  });
+  const clues = createClues({ api: deps.api, changed: () => void render() });
+  // The clue and the question of each lab, written on the panel and sent only on Post.
+  const session = (kind: PostKind) =>
+    createAskSession({
+      api: deps.api,
+      changed: () => void render(),
+      kind,
+      shared: clues.add,
+    });
+  const posts = { clue: session("clue"), question: session("question") };
+  /** The kind opened last: one that comes back because it was not sent waits behind it. */
+  let onTop: PostKind = "question";
+  /** The page being written on, if one is open. */
+  const writing = (labKey: string, account: string) => {
+    const under = onTop === "clue" ? "question" : "clue";
+    for (const kind of [onTop, under] as const) {
+      const entry = posts[kind].view(labKey, account);
+      if (entry && !entry.closed) return { kind, entry, session: posts[kind] };
+    }
+    return undefined;
+  };
+  const closePosts = (labKey: string) => {
+    posts.clue.close(labKey);
+    posts.question.close(labKey);
+  };
+  /**
+   * The lab's place on the site, for reading and posting about it. A lab may have been moved to
+   * another lesson since it was set up. `assignmentId` only where the site keeps clues.
+   */
+  const postAt = (state: LabState, outline: EditorOutline | undefined) => {
+    const lessonId =
+      (outline && labLocations(outline).get(state.assignmentId)?.lesson.id) ??
+      state.lessonId;
+    return lessonId
+      ? {
+          site: state.site,
+          courseId: state.courseId,
+          lessonId,
+          ...(outline?.labPosts && { assignmentId: state.assignmentId }),
+        }
+      : undefined;
+  };
   // The Lab page's newest width, and who is waiting for the first one.
   let pageSize: Size | undefined;
   const sizeWaiting = new Set<(size: Size) => void>();
@@ -341,6 +379,21 @@ export function createStripView(deps: StripDeps) {
     });
   }
 
+  /** Where the clues of the lab on screen are, and who reads them; undefined where there are none. */
+  async function cluesAt(cur: {
+    state: LabState;
+    labKey: string;
+  }): Promise<CluesAt | undefined> {
+    const [account, outline] = await Promise.all([
+      deps.api.account(cur.state.site),
+      knownOutline(placeOf(cur)),
+    ]);
+    const at = postAt(cur.state, outline);
+    return account && at?.assignmentId
+      ? { ...at, assignmentId: at.assignmentId, labKey: cur.labKey, account }
+      : undefined;
+  }
+
   /** The quiz page: only the quiz's own events draw it, so a lab-side change never wipes an unsent answer. */
   function renderQuiz(): void {
     if (quiz && quizView)
@@ -449,7 +502,10 @@ export function createStripView(deps: StripDeps) {
       : undefined;
     const failing =
       runState.phase === "finished" ? firstFailing(runState) : undefined;
-    const entry = me ? asks.view(cur.labKey, me) : undefined;
+    const page = me ? writing(cur.labKey, me) : undefined;
+    const entry = page?.entry;
+    const post = postAt(cur.state, outline);
+    const may = post?.assignmentId ? outline?.labPosts : undefined;
     const tip = deps.tips.for({
       in: "lab",
       phase: runState.phase,
@@ -471,12 +527,23 @@ export function createStripView(deps: StripDeps) {
         sides: diffSettings().get("renderSideBySide", true),
       },
       tip,
+      clues:
+        may && (may.comments || may.questions)
+          ? {
+              ...clues.view(cur.labKey, me ?? ""),
+              signedOut: !me,
+              canClue: may.comments,
+              canAsk: may.questions,
+            }
+          : undefined,
       ask: {
-        canAsk: !!failing && !!cur.state.lessonId,
-        open: !!entry && !entry.closed,
+        canAsk: !may && !!failing && !!post,
+        kind: page?.kind,
+        open: !!entry,
         text: entry?.text ?? "",
         row:
-          entry && checkRow(entry.about.result, entry.about.showHiddenInputs),
+          entry?.about.result &&
+          checkRow(entry.about.result, entry.about.showHiddenInputs),
         files: entry?.about.files.map((f) => f.path),
         code: entry?.code,
         busy: entry?.busy,
@@ -597,7 +664,7 @@ export function createStripView(deps: StripDeps) {
         ?.attemptId ?? null;
     viewing = { n, who, attemptId };
     toTries ||= showTries;
-    asks.close(lab.labKey);
+    closePosts(lab.labKey);
     await render();
     await deps.docs.compare(lab, n, who);
   }
@@ -662,11 +729,27 @@ export function createStripView(deps: StripDeps) {
       await render();
     } else if (m.type === "draft") {
       requests.draft(current.labKey, m.input, m.open);
-    } else if (m.type === "ask") {
+    } else if (m.type === "load" || m.type === "clues") {
+      if (m.type === "load" && m.id !== "clues") return clues.replies(m.id);
+      const at = await cluesAt(current);
+      if (at) await clues.load(at, m.type === "clues");
+    } else if (m.type === "replies" || m.type === "like") {
+      await clues[m.type](m.id);
+    } else if (m.type === "replyText") {
+      clues.draft(m.id, m.text);
+    } else if (m.type === "reply") {
+      await clues.reply(m.id);
+    } else if (m.type === "ask" || m.type === "clue") {
       const cur = current;
-      const result = run?.phase === "finished" ? firstFailing(run) : undefined;
+      const kind = m.type === "clue" ? "clue" : "question";
+      const result =
+        kind === "question" && run?.phase === "finished"
+          ? firstFailing(run)
+          : undefined;
       const account = await deps.api.account(cur.state.site);
-      if (!result || !account || !cur.state.lessonId) return;
+      const at = postAt(cur.state, await knownOutline(placeOf(cur)));
+      // A site without clues takes a question about a failing check only.
+      if (!account || !at || !(at.assignmentId || result)) return;
       // The lab's files may not be readable: the post still opens, and says why its code is missing.
       let files: { path: string; content: string }[] = [];
       let unreadable: string | undefined;
@@ -676,9 +759,10 @@ export function createStripView(deps: StripDeps) {
         files = await deps.labFileContents(lab);
       } catch (error) {
         if (!(error instanceof LabFilesError)) throw error;
-        unreadable = `${error.message} Your question goes without it.`;
+        unreadable = `${error.message} Your ${kind} goes without it.`;
       }
-      asks.begin(
+      onTop = kind;
+      posts[kind].begin(
         cur.labKey,
         account,
         {
@@ -692,29 +776,37 @@ export function createStripView(deps: StripDeps) {
       );
     } else if (m.type === "askText") {
       const me = await deps.api.account(current.state.site);
-      if (me) asks.edit(current.labKey, me, { text: m.text });
+      if (me)
+        writing(current.labKey, me)?.session.edit(current.labKey, me, {
+          text: m.text,
+        });
     } else if (m.type === "askCode") {
       const me = await deps.api.account(current.state.site);
-      if (me) asks.edit(current.labKey, me, { code: m.on });
-    } else if (m.type === "askSend") {
-      const me = await deps.api.account(current.state.site);
-      if (me && current.state.lessonId)
-        await asks.post(current.labKey, me, {
-          site: current.state.site,
-          courseId: current.state.courseId,
-          lessonId: current.state.lessonId,
+      if (me)
+        writing(current.labKey, me)?.session.edit(current.labKey, me, {
+          code: m.on,
         });
+    } else if (m.type === "askSend") {
+      const { labKey, state } = current;
+      const me = await deps.api.account(state.site);
+      const at = postAt(state, await knownOutline(placeOf(current)));
+      if (me && at) await writing(labKey, me)?.session.post(labKey, me, at);
     } else if (m.type === "askClose") {
-      asks.close(current.labKey);
+      const { labKey, state } = current;
+      const me = await deps.api.account(state.site);
+      const page = me ? writing(labKey, me) : undefined;
+      if (page) page.session.close(labKey);
+      else closePosts(labKey);
     } else if (m.type === "askOpen") {
       const me = await deps.api.account(current.state.site);
       const thread = me
-        ? asks.view(current.labKey, me)?.posted?.threadId
+        ? writing(current.labKey, me)?.entry.posted?.threadId
         : undefined;
       const outline = await outlineOf(placeOf(current));
+      const lessonId = postAt(current.state, outline)?.lessonId;
       const lesson = outline?.sections
         .flatMap((x) => x.lessons)
-        .find((l) => l.id === current?.state.lessonId);
+        .find((l) => l.id === lessonId);
       if (thread && outline && lesson)
         deps.openExternal(
           askThreadUrl(
@@ -907,6 +999,7 @@ export function createStripView(deps: StripDeps) {
       viewing = undefined;
       toTries = false;
       note.clear();
+      clues.clear();
       requests.retarget();
     }
     current = { ...found, labKey };
@@ -1046,6 +1139,7 @@ export function createStripView(deps: StripDeps) {
     accountChanged: () => {
       requests.accountChanged();
       note.clear();
+      clues.clear();
       ranUnder.clear();
       offered = undefined;
       listed = undefined;
@@ -1095,7 +1189,7 @@ export function createStripView(deps: StripDeps) {
         // A finished check moves only a count, which this page does not show: nothing to draw.
         if (state.phase === "running" && state.done > 0) return;
         if (state.phase === "running") {
-          asks.close(labKey); // the results come where the question was being written
+          closePosts(labKey); // the results come where the question was being written
           void deps.tips.done("run");
           for (const tip of leaveOnRun) void deps.tips.done(tip);
           leaveOnRun.clear();

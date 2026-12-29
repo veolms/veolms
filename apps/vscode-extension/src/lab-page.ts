@@ -5,7 +5,7 @@
  */
 
 import { LAB_CSS } from "./lab-css.ts";
-import { ASK_LIMIT } from "./lab-html.ts";
+import { ASK_LIMIT } from "./clues-html.ts";
 import {
   parseRequestInput,
   parseTyped,
@@ -23,6 +23,10 @@ export const WAITS: Record<string, string> = {
   next: "",
   answer: "Opening…",
   ask: "Opening…",
+  clue: "Opening…",
+  clues: "Loading…",
+  replies: "Loading…",
+  reply: "Sending…",
   compare: "Opening…",
   restore: "Putting it back…",
   askSend: "Posting…",
@@ -36,7 +40,7 @@ export const WAITS: Record<string, string> = {
 const SCRIPT = `const vs=acquireVsCodeApi();
 const app=document.getElementById("app");
 const said=document.getElementById("say");
-const now=Object.assign({lab:"",tab:"task",open:[],scroll:{},run:"",say:"",reply:""},vs.getState()||{});
+const now=Object.assign({lab:"",tab:"task",open:[],scroll:{},run:"",say:"",reply:"",pick:"",told:""},vs.getState()||{});
 const save=o=>vs.setState(Object.assign(now,o));
 const post=m=>vs.postMessage(m);
 const q=i=>document.getElementById(i);
@@ -50,7 +54,7 @@ function split(){
 const sash=one("[data-sash]");if(!sash)return;
 let share=now.share;
 if(share){q("top").style.flexGrow=share;q("low").style.flexGrow=1-share}
-else share=now.tab==="server"?.8:q("stack").className==="ran"&&now.tab==="task"?.36:.64;
+else share=now.tab==="server"?.8:.5;
 sash.setAttribute("aria-valuenow",String(Math.round(share*100)));
 }
 function show(){
@@ -60,17 +64,26 @@ all("[data-tab]").forEach(b=>{if(b.hasAttribute("aria-pressed"))b.setAttribute("
 one('[data-tab][aria-pressed="true"]').scrollIntoView({block:"nearest",inline:"nearest"});
 all("[data-pane]").forEach(p=>{const name=p.dataset.pane;if(name!=="results")p.hidden=name!==tab;if(!p.hidden)p.scrollTop=now.scroll[name]||0});
 split();
+load();
 }
+// What is read from the site only once it is on screen: the extension is asked for it then.
+const load=()=>all("[data-wait]").forEach(w=>{if(!w.closest("[hidden]"))post({type:"load",id:w.dataset.wait})});
 function open(b,on){
 b.setAttribute("aria-expanded",String(on));
-b.nextElementSibling.hidden=!on;
+(q(b.getAttribute("aria-controls"))||b.nextElementSibling).hidden=!on;
 save({open:now.open.filter(k=>k!==b.dataset.open).concat(on?[b.dataset.open]:[])});
+}
+// The check whose values are on screen.
+function pick(i){
+all("[data-pick]").forEach(b=>b.setAttribute("aria-pressed",String(b.dataset.pick===i)));
+all("[data-look]").forEach(l=>{l.hidden=l.dataset.look!==i});
 }
 function keyOf(el){
 if(el.id)return "#"+el.id;
 const d=el.dataset;
-if(d.type)return '[data-type="'+d.type+'"]'+(d.n?'[data-n="'+d.n+'"]':"");
+if(d.type)return '[data-type="'+d.type+'"]'+(d.n?'[data-n="'+d.n+'"]':"")+(d.id?'[data-id="'+d.id+'"]':"");
 if(d.open)return '[data-open="'+d.open+'"]';
+if(d.pick)return '[data-pick="'+d.pick+'"]';
 if(d.method)return '[data-method="'+d.method+'"]';
 if(d.tab)return '[data-tab="'+d.tab+'"]'+(el.hasAttribute("aria-pressed")?"[aria-pressed]":"."+el.className.split(" ").join("."));
 if(d.sash)return "[data-sash]";
@@ -83,7 +96,8 @@ let left=null;
 // name, to hand the page the keyboard: it goes where it was, so typing goes on in the same box.
 function focus(want){
 const at=want||left;let el=at&&one(at);
-if(!el||el.closest("[hidden]"))el=q("run");
+// Gone from Help, its tab does: the next Enter must not run the code.
+if(!el||el.closest("[hidden]"))el=/data-type="(clues|replies)"/.test(at)&&one('[data-tab="help"][aria-pressed]')||q("run");
 if(!el)return;
 if(!el.disabled)return el.focus({preventScroll:true});
 // Busy: the page holds the keyboard until the button can have it again.
@@ -96,35 +110,37 @@ const same=lab===now.lab;
 const has=same&&document.hasFocus();
 const at=has&&document.activeElement!==document.body?document.activeElement:null;
 // What is being typed is newer than what the extension drew from.
-const typed=at&&BOXES.includes(at.id)?{id:at.id,value:at.value,from:at.selectionStart,to:at.selectionEnd}:null;
+// A reply on its way is not: it is gone from its box once it is sent.
+const typed=at&&!at.readOnly&&(BOXES.includes(at.id)||at.id.startsWith("reply-"))?{id:at.id,value:at.value,from:at.selectionStart,to:at.selectionEnd}:null;
 const want=at?keyOf(at):has?waiting:null;
-const drawn=same&&!!one("#stack"),asking=!!q("askText");
+const drawn=same&&!!one("#stack"),asking=q("askPage")&&q("askPage").dataset.from;
 // These scroll by themselves, and are made anew too.
-const scrolled=same?["stack","askPage","askText","body","code","reply"].map(i=>q(i)).filter(Boolean).map(el=>[el.id,el.scrollTop,el.id==="reply"?el.textContent:"",el.style.height]):[];
+const scrolled=same?["stack","askPage","askText","body","code","reply"].map(i=>q(i)).filter(Boolean).concat(all("textarea.words[id^=reply-]")).map(el=>[el.id,el.scrollTop,el.id==="reply"?el.textContent:"",el.style.height]):[];
 // These have no name of their own: the one with the same words is the same one.
 const lists=same?all(".out").filter(el=>!el.id&&el.scrollTop).map(el=>[el.textContent,el.scrollTop]):[];
-if(same)keep();else save({lab,tab:"task",open:[],scroll:{},run:"",say:"",reply:""});
+if(same)keep();else save({lab,tab:"task",open:[],scroll:{},run:"",say:"",reply:"",pick:"",told:""});
 app.innerHTML=html;
 // A box dragged taller stays so; set before anything is scrolled by its size.
 scrolled.forEach(([i,,,height])=>{const el=q(i);if(el&&height)el.style.height=height});
 // The question to the class has the page to itself: the lab's place is kept for when it is back.
 const onLab=!!one("#stack");
 const low=one("[data-run]"),server=one("[data-reply]");
-const run=low?low.dataset.run:"",say=low?low.dataset.say:"",reply=server?server.dataset.reply:"";
+const run=low?low.dataset.run:"",say=low?low.dataset.say:"",reply=server?server.dataset.reply:"",told=one("[data-told]")?one("[data-told]").dataset.told:"";
 if(same&&run&&run!==now.run){
 // A new run or result. A box being typed in is not taken away for it.
 if(!typed||!q(typed.id))now.tab="task";
 now.scroll.results=0;
-now.open=now.open.filter(k=>k.startsWith("try-"));
+now.pick="";
 }
 if(tab)now.tab=tab;
+if(now.pick&&one('[data-pick="'+now.pick+'"]'))pick(now.pick);
 all("[data-open]").forEach(b=>{if(now.open.includes(b.dataset.open))open(b,true)});
 if(onLab)show();
 if(typed){const box=q(typed.id);if(box){box.value=typed.value;box.setSelectionRange(typed.from,typed.to)}}
 waiting=null;
 if(want)focus(want);
 if(drawn&&!onLab&&q("askText")&&document.hasFocus())q("askText").focus();
-if(asking&&!q("askText")&&has)focus(onLab?'[data-type="ask"]':'[data-type="askOpen"]');
+if(asking&&!q("askText")&&has)focus(onLab?'[data-type="'+asking+'"]':'[data-type="askOpen"]');
 // A reply that has just arrived starts at its top.
 scrolled.forEach(([i,top,text])=>{const el=q(i);if(el&&(i!=="reply"||el.textContent===text))el.scrollTop=top});
 lists.forEach(([text,top])=>{const el=all(".out").find(o=>!o.id&&o.textContent===text);if(el)el.scrollTop=top});
@@ -134,8 +150,9 @@ if(say!==now.say)said.textContent=say;
 const fresh=sent&&reply&&!q("send").disabled;
 if(reply!==now.reply||fresh){said.textContent=reply;const r=q("result");if(reply&&r)r.scrollIntoView({block:"nearest"})}
 if(fresh)sent=false;
+if(told&&told!==now.told)said.textContent=told.slice(told.indexOf(" ")+1);
 }
-save(onLab?{run,say,reply}:{});
+save(onLab?{run,say,reply,told}:{});
 }
 const toTask=()=>{keep();now.tab="task";now.scroll.results=0;show();save({})};
 // Which boxes there are depends on the lab.
@@ -169,6 +186,7 @@ document.addEventListener("click",e=>{
 const b=e.target.closest("button");if(!b||b.disabled)return;
 const d=b.dataset;
 if(b.id==="send")send();
+else if(d.pick){pick(d.pick);save({pick:d.pick})}
 else if(d.method){
 all("[data-method]").forEach(x=>x.setAttribute("aria-pressed",String(x===b)));
 if(q("body"))q("body").parentElement.hidden=d.method!=="POST";
@@ -180,18 +198,27 @@ const hint=!b.hasAttribute("aria-pressed");
 // A hint button (not a tab) opens Help at its top.
 if(hint)now.scroll[d.tab]=0;
 show();save({});
+// Opened again, it may have new clues.
+if(d.tab==="help"&&one(".clues")&&!one('[data-wait="clues"]'))post({type:"load",id:"clues"});
 // The keyboard goes to the tab it opened, so the press is noticed.
 if(hint)one('[data-tab="'+d.tab+'"][aria-pressed]').focus({preventScroll:true});
-}else if(d.open)open(b,b.getAttribute("aria-expanded")!=="true");
+}else if(d.open){
+const on=b.getAttribute("aria-expanded")!=="true";open(b,on);load();
+// Replies read before are read again: an answer may have come.
+if(on&&d.replies&&!q(d.open).querySelector("[data-wait]"))post({type:"load",id:d.replies});
+}
 else if(d.type){
 if(WAIT[d.type]!==undefined&&!busy(b))return;
 if(d.type==="run")toTask();
-const m={type:d.type};if(d.n)m.n=Number(d.n);post(m);
+const m={type:d.type};if(d.n)m.n=Number(d.n);if(d.id)m.id=d.id;
+if(d.type==="reply")q("reply-"+d.id).readOnly=true;
+post(m);
 }
 });
 document.addEventListener("input",e=>{
 const id=e.target.id;
 if(id==="askText")post({type:"askText",text:e.target.value});
+else if(id.startsWith("reply-"))post({type:"replyText",id:id.slice(6),text:e.target.value});
 else if(id==="askCode")post({type:"askCode",on:e.target.checked});
 else if(id==="path"||id==="body"||id==="code")post({type:"draft",input:input()});
 });
@@ -202,6 +229,7 @@ if(e.key!=="Enter")return;
 // Ctrl+Enter in a box must not reach VS Code, where it would run the check.
 const stop=()=>{e.preventDefault();e.stopPropagation()};
 if(t.id==="askText"){if(mod){stop();const b=one('[data-type="askSend"]');if(b&&!b.disabled&&busy(b))post({type:"askSend"})}return}
+if(t.id.startsWith("reply-")){if(mod){stop();one('[data-type="reply"][data-id="'+t.id.slice(6)+'"]').click()}return}
 if(t.id==="path"||(t.id==="code"&&t.tagName==="INPUT")||(mod&&(t.id==="body"||t.id==="code"||t.dataset.method))){stop();send();return}
 const r=q("run");
 if(!mod||!r||r.disabled)return;
@@ -250,15 +278,23 @@ const PLAIN = [
   "tipClose",
   "serverStop",
   "ask",
+  "clue",
+  "clues",
   "askSend",
   "askClose",
   "askOpen",
 ] as const;
 
+const OF_A_CLUE = ["load", "replies", "like", "reply"] as const;
+
 export type LabMessage =
   | { type: (typeof PLAIN)[number] }
   /** The post as typed, kept so a redraw does not lose it. */
   | { type: "askText"; text: string }
+  /** One clue: its replies are to be read, it helped, or a reply goes out. "load" has "clues" for the list itself. */
+  | { type: (typeof OF_A_CLUE)[number]; id: string }
+  /** The reply as typed, kept so a redraw does not lose it. */
+  | { type: "replyText"; id: string; text: string }
   /** The "Add my code" box. */
   | { type: "askCode"; on: boolean }
   /** "jump" names a row by its place in the list, the others a try by its number. */
@@ -277,8 +313,9 @@ export function parseLabMessage(
   rows: number,
 ): LabMessage | undefined {
   if (typeof m !== "object" || m === null) return undefined;
-  const { type, n, input, open, text, on, width, windowWidth } = m as {
+  const { type, n, id, input, open, text, on, width, windowWidth } = m as {
     type?: unknown;
+    id?: unknown;
     width?: unknown;
     windowWidth?: unknown;
     text?: unknown;
@@ -309,10 +346,14 @@ export function parseLabMessage(
       : undefined;
   if (type === "askCode")
     return typeof on === "boolean" ? { type, on } : undefined;
-  if (type === "askText")
-    return typeof text === "string" && text.length <= ASK_LIMIT
-      ? { type, text }
-      : undefined;
+  const words = typeof text === "string" && text.length <= ASK_LIMIT;
+  if (type === "askText") return words ? { type, text } : undefined;
+  // An id that is not on screen is for the clues to leave alone.
+  if (typeof id === "string") {
+    const about = OF_A_CLUE.find((t) => t === type);
+    if (about) return { type: about, id };
+    if (type === "replyText" && words) return { type, id, text };
+  }
   if (!Number.isInteger(n)) return undefined;
   if (type === "jump" && (n as number) >= 0 && (n as number) < rows)
     return { type, n: n as number };

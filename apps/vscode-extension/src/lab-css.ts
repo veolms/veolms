@@ -34,16 +34,14 @@ code{font:500 14px var(--mono);color:var(--text);background:var(--quiet);border-
 .head h1{font-size:21px;line-height:1.2;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .head p{font-size:15px;font-weight:600;color:var(--muted)}
 .head nav{display:flex;gap:6px}
-.tip{flex:none;display:flex;align-items:center;gap:12px;margin:0 12px 10px;padding:6px 6px 6px 14px;border-radius:14px;background:var(--card);color:var(--sec)}
+.tip{display:flex;align-items:center;gap:12px;margin-top:18px;padding:6px 6px 6px 14px;border-radius:14px;background:var(--card);color:var(--sec)}
 .tip p{flex:1;min-width:0}
 .tip .btn.icon{background:none}
 
 #stack{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;padding:0 12px 12px}
 .box{min-height:110px;background:var(--panel);border:1px solid var(--line);border-radius:14px;display:flex;flex-direction:column;overflow:hidden}
-#top{flex:.64 1 0}
-#low{flex:.36 1 0}
-.ran:has([data-tab=task][aria-pressed=true]) #top{flex-grow:.36}
-.ran:has([data-tab=task][aria-pressed=true]) #low{flex-grow:.64}
+/* The same before and after a run, so Run never moves. */
+#top,#low{flex:.5 1 0}
 /* Try it needs its boxes and the reply in sight at once. */
 :has([data-tab=server][aria-pressed=true])>#top{flex-grow:.8}
 :has([data-tab=server][aria-pressed=true])>#low{flex-grow:.2}
@@ -80,34 +78,37 @@ h2.t{font-size:25px;line-height:1.25;letter-spacing:-.02em}
 .out{font:500 14px/1.6 var(--mono);background:var(--card);border-radius:9px;padding:10px 14px;overflow-wrap:anywhere;white-space:pre-wrap}
 
 .card{background:var(--card);border-radius:14px;padding:16px 18px 18px;display:flex;flex-direction:column;gap:14px;flex:none}
-.card .out,.more .out{background:#0d0d0f}
+.card .out{background:#0d0d0f}
 .name{display:flex;align-items:center;gap:12px;font-size:18px;font-weight:700;line-height:1.35}
 .name span,.card p,.more p{min-width:0;overflow-wrap:anywhere}
-.diff{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px 14px;align-items:center}
-.diff dt{font-size:15px;color:var(--muted)}
-.diff .out{padding:8px 0;max-height:16em;overflow:auto}
-.diff.tall{grid-template-columns:minmax(0,1fr);gap:6px}
-.diff.tall dt:not(:first-child){margin-top:8px}
-.ln{padding:0 14px;min-height:1.6em}
+.look{display:flex;flex-direction:column;gap:12px;color:var(--sec)}
+.look .btn{align-self:flex-start}
+.look p{overflow-wrap:anywhere}
+.vals{display:flex;flex-direction:column;gap:8px}
+.vals>div{display:grid;grid-template-columns:104px minmax(0,1fr);gap:0 14px;align-items:baseline}
+.vals dt{font-size:15px;color:var(--muted)}
+.vals dd{font:500 15px/1.6 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere}
+.tall>div{display:block}
+.tall.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px 20px}
+.vals.two>:nth-child(3){grid-column:span 2}
+.ln{min-height:1.6em}
+.out .ln{padding:0 14px}
 .key{color:#9ecbf0}
 .want .x,.want .x .key{color:#7eeac0}
-.want .x{background:#12382b}
 .got .x,.got .x .key{color:#ffb0b2}
-.got .x{background:#431c1f}
 .acts{display:flex;gap:10px;flex-wrap:wrap}
 .acts>.btn{max-width:100%;white-space:normal;text-align:center;padding-block:8px}
 .acts>.btn span{min-width:0;overflow-wrap:anywhere}
-.bits{display:flex;gap:5px}
-.bits i{flex:1;height:7px;border-radius:4px;background:#3a3a3f}
-.bits .y{background:var(--pass)}
-.bits.many{gap:0}
-.bits.many i{border-radius:0}
 .checks{display:flex;flex-direction:column;gap:2px}
-.checks.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:10px}
+.checks.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:26px}
+.busy .dot{animation:soft 1s ease-in-out infinite alternate}
+@keyframes soft{to{color:#8a8a91}}
+@media(prefers-reduced-motion:reduce){.busy .dot{animation:none}}
 .chk{width:calc(100% + 16px);min-height:46px;margin:0 -8px;padding:6px 8px;border-radius:10px;background:none;text-align:left;display:flex;align-items:center;gap:12px;color:var(--sec);font-weight:500;line-height:1.35}
-.checks.two .chk{width:100%;margin:0;padding:6px 0}
 .chk>span{flex:1;min-width:0;overflow-wrap:anywhere}
 button.chk:hover{background:var(--card);color:#fff}
+[data-pick][aria-pressed=true],[data-pick][aria-pressed=true]:hover{background:var(--sel);color:#fff}
+.fold{color:var(--muted)}
 .chk.wait{color:var(--muted)}
 .more{padding:2px 0 14px 36px;display:flex;flex-direction:column;gap:8px;color:var(--sec)}
 .more .btn{align-self:flex-start}
@@ -148,7 +149,7 @@ textarea.i{resize:vertical;flex:none}
 .way:hover{background:#3a3a40}
 .way[aria-pressed=true]{background:var(--sel);border-color:#f4f4f5}
 .card>p.sec{font-size:15px}
-[data-pane=server] h3,[data-pane=results] h3{font-size:16px}
+[data-pane=server] h3{font-size:16px}
 .printed{margin-top:8px;max-height:16em;overflow:auto}
 .status{display:flex;align-items:baseline;gap:12px;font-size:18px}
 .status span{font-size:14px;color:var(--muted)}
@@ -161,16 +162,37 @@ textarea.i{resize:vertical;flex:none}
 .tick input{flex:none;width:22px;height:22px;margin:0;accent-color:#f4f4f5}
 .tick b,.tick small{display:block;overflow-wrap:anywhere}
 .tick small{font-size:15px;color:var(--muted)}
+.clues{display:flex;flex-direction:column;gap:14px}
+.clues h2.t{font-size:21px}
+.clues .acts{flex-wrap:nowrap}
+.clues .acts>.btn{padding-inline:14px}
+*+.clues{border-top:1px solid var(--line);padding-top:18px}
+.clue{display:flex;gap:12px;padding:16px 0 10px}
+.clue+.clue{border-top:1px solid var(--line)}
+.replies .clue{padding:6px 0;border:0}
+.clue>div{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.face{flex:none;width:34px;height:34px;border-radius:50%;background:var(--sel);color:var(--text);font-weight:700;font-size:15px;display:grid;place-items:center}
+.by{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 8px}
+.by b,.badge{min-width:0;overflow-wrap:anywhere}
+.by small{font-size:14px;color:var(--muted)}
+.badge{font-size:13px;font-weight:700;color:#171719;background:#d8d8dc;border-radius:6px;padding:0 7px}
+.cover{min-height:44px;padding:8px 14px;border-radius:10px;background:var(--card);color:var(--sec);font-weight:600;display:flex;align-items:center;gap:10px;align-self:flex-start;text-align:left}
+.cover:hover{background:var(--quiet);color:#fff}
+[aria-expanded=true]>.shut,[aria-expanded=false]>.shown{display:none}
+.foot{display:flex;flex-wrap:wrap;gap:4px;margin-left:-10px}
+.soft{min-height:44px;padding:0 10px;border-radius:10px;background:none;color:var(--muted);font-size:15px;font-weight:600;display:flex;align-items:center;gap:8px}
+.soft:hover{background:var(--card);color:#fff}
+.soft[aria-pressed=true]{color:var(--pass)}
+.replies{display:flex;flex-direction:column;gap:8px}
+.replies .i{min-height:46px;width:100%}
 .lab-tone{color:var(--lab)}
 .talk{color:#f08bb4}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 body.vscode-high-contrast :is(button,.box,.card,.out,.tip,.i){border:1px solid #fff}
 body.vscode-high-contrast .tabs [aria-pressed=true]{border-bottom:3px solid #fff}
 
-/* Room for both: what it should be on the left, what you got on the right. */
-@media(min-width:480px){.diff.tall.two{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 10px;align-items:stretch}.diff.two>:nth-last-child(6){grid-area:1/1/auto/span 2}.diff.two>:nth-last-child(5){grid-area:2/1/auto/span 2}.diff.two>:nth-last-child(4){grid-area:3/1}.diff.two>:nth-last-child(3){grid-area:4/1}.diff.two>:nth-last-child(2){grid-area:3/2}.diff.tall.two>dt{margin:0}.diff.two>:last-child{grid-area:4/2}.diff.two>dd>.out{height:100%}}
 /* Short windows: less air around things, so the task and the results both stay readable. */
-@media(max-height:760px){.head{padding:7px 14px}.head h1{font-size:19px}.tabs button{min-height:44px}.big,.btn.tall,.alldone{min-height:50px}.box{min-height:92px}.scroll{padding:12px 16px}h2.t{font-size:21px}.sash{height:8px}.card{padding:10px 14px 12px;gap:8px}.diff{gap:5px 12px}.diff .out{padding:4px 0}.btn{min-height:44px}}
+@media(max-height:760px){.head{padding:7px 14px}.head h1{font-size:19px}.tabs button{min-height:44px}.big,.btn.tall,.alldone{min-height:50px}.box{min-height:92px}.scroll{padding:12px 16px}h2.t{font-size:21px}.sash{height:8px}.card{padding:10px 14px 12px;gap:8px}.col:has(>.checks.two){gap:8px}.btn{min-height:44px}}
 /* A long name goes on a second line. */
 /* One line or two, the title takes the same room: nothing below it moves from lab to lab. */
 @media(max-width:519px){.head>div{min-height:69px;display:flex;flex-direction:column;justify-content:center}.head h1{font-size:19px;white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}}
@@ -179,9 +201,9 @@ body.vscode-high-contrast .tabs [aria-pressed=true]{border-bottom:3px solid #fff
 @media(max-width:460px){.swap{min-height:160px}}
 @media(max-width:310px){.swap{min-height:185px}.tabs button{padding-inline:2px}}
 /* A narrow panel: one column. */
-@media(max-width:419px){.head>div{min-height:64px}.head{gap:8px;padding:10px 8px}.head h1{font-size:17px}.tabs{padding:0 2px;gap:0}.tabs button{padding-inline:5px}#stack{padding:0 6px 6px}.tip{margin:0 6px 8px}.scroll{padding:12px}.checks.two{grid-template-columns:minmax(0,1fr)}.diff{grid-template-columns:minmax(0,1fr);gap:4px}.run{flex-wrap:wrap}.run>.big,.run>.alldone{flex-basis:100%}.run>.btn{flex:1}}
+@media(max-width:419px){.head>div{min-height:64px}.head{gap:8px;padding:10px 8px}.head h1{font-size:17px}.tabs{padding:0 2px;gap:0}.tabs button{padding-inline:5px}#stack{padding:0 6px 6px}.scroll{padding:12px}.checks.two{grid-template-columns:minmax(0,1fr)}.vals>div{grid-template-columns:minmax(0,1fr)}.tall.two{grid-template-columns:minmax(0,1fr);gap:10px}.vals.two>:nth-child(3){grid-column:auto}.run{flex-wrap:wrap}.run>.big,.run>.alldone{flex-basis:100%}.run>.btn{flex:1}.clues .acts>.btn{flex:1;padding-inline:4px;gap:6px;font-size:15px}}
 /* Down to 170px, where the editor itself stops the edge: smaller, the name on its own line, tabs two by two. */
-@media(max-width:300px){#app{zoom:.88}.head{flex-wrap:wrap;gap:6px 8px}.head>div{order:1;flex-basis:100%}.head nav{margin-left:auto}.tabs{display:grid;grid-template-columns:1fr 1fr;overflow:visible}.tabs button{min-height:40px;padding:3px 4px 0;white-space:normal;line-height:1.2}.big small{display:none}.box{min-height:150px}.scroll{padding:10px}.task p,.task li{font-size:16px;line-height:1.6}.task ul,.task ol{padding-left:18px}.cases,.cases tbody,.cases tr,.cases th,.cases td{display:block;border:0}.cases thead{display:none}.cases tr{padding:8px 0;border-top:1px solid var(--line)}.cases tbody tr>*,.cases th,.cases td{border:0;padding:2px 0;white-space:normal}.chk{gap:8px}.more{padding-left:0}.name{font-size:16px;gap:8px}.card{padding:10px}.ways{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:300px){#app{zoom:.88}.head{flex-wrap:wrap;gap:6px 8px}.head>div{order:1;flex-basis:100%}.head nav{margin-left:auto}.tabs{display:grid;grid-template-columns:1fr 1fr;overflow:visible}.tabs button{min-height:40px;padding:3px 4px 0;white-space:normal;line-height:1.2}.big small{display:none}.box{min-height:150px}.scroll{padding:10px}.task p,.task li{font-size:16px;line-height:1.6}.task ul,.task ol{padding-left:18px}.cases,.cases tbody,.cases tr,.cases th,.cases td{display:block;border:0}.cases thead{display:none}.cases tr{padding:8px 0;border-top:1px solid var(--line)}.cases tbody tr>*,.cases th,.cases td{border:0;padding:2px 0;white-space:normal}.chk{gap:8px}.more{padding-left:0}.name{font-size:16px;gap:8px}.card{padding:10px}.ways{grid-template-columns:minmax(0,1fr)}.clues .acts{flex-wrap:wrap}.clues .acts>.btn{flex:1 0 100%}.clue{flex-wrap:wrap}.clue>div{flex-basis:100%}}
 /* Room for "Send request" on two lines, also when the lab has "Try it" there. */
 @media(max-width:220px){#app{zoom:.8}.tabs button{min-height:44px}.swap>.acts{flex-direction:column}.swap>.acts>.btn{flex:none}}
 /* Narrow and short: Run and Hint share one row, so both stay in sight. */

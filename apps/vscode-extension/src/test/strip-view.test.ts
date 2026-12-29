@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { describe, it } from "node:test";
 
+import { ApiError } from "../api.ts";
 import { id } from "../flavour.ts";
 import { TRY_CHILD } from "./try-child-source.ts";
 
@@ -1417,5 +1418,125 @@ test("a", () => { expect(twice(2)).toBe(4); });`,
     saved();
     await settle();
     assert.match(t.drawn(), /No Node\.js\./);
+  });
+});
+
+describe("clues from the class", () => {
+  const labPosts = { comments: true, questions: true };
+  const thread = (id: string, content: string, isOwn = false) => ({
+    id,
+    author: { displayName: "Meera", username: null, role: "Student" },
+    kind: "comment",
+    content,
+    likesCount: 0,
+    repliesCount: 0,
+    isOwn,
+    createdAt: new Date().toISOString(),
+  });
+  /** A lab on a site that keeps clues, its calls noted. */
+  const withClues = async (outline: object = { ...two, labPosts }) => {
+    const calls: unknown[][] = [];
+    const hooks = { calls, answer: (): unknown => thread("t2", "Mine", true) };
+    const t = await panel([], "function", {
+      cachedOutline: async () => outline,
+      labFileContents: async () => [{ path: "index.js", content: "code()" }],
+      api: {
+        account: async () => "asha",
+        get: async (...a: unknown[]) => {
+          calls.push(["get", a[1]]);
+          return {
+            threads: [thread("t1", "Print it first.")],
+            nextCursor: null,
+          };
+        },
+        post: async (...a: unknown[]) => {
+          calls.push(["post", a[1], a[3]]);
+          return hooks.answer();
+        },
+      },
+    });
+    await settle();
+    return Object.assign(hooks, { press: t.press, drawn: t.drawn });
+  };
+
+  it("nothing is asked of the site until Help shows them, then once", async () => {
+    const t = await withClues();
+    assert.match(t.drawn(), /data-wait="clues"/);
+    assert.deepEqual(t.calls, []);
+    t.press({ type: "load", id: "clues" });
+    t.press({ type: "load", id: "clues" });
+    await settle();
+    assert.equal(t.calls.length, 1);
+    assert.match(
+      String(t.calls[0]![1]),
+      /^\/courses\/c\/lessons\/l\/threads\?assignmentId=/,
+    );
+    assert.match(t.drawn(), /Print it first\./);
+  });
+
+  it("a site without clues, or a course that allows none, is not asked", async () => {
+    for (const outline of [
+      two,
+      { ...two, labPosts: { comments: false, questions: false } },
+    ]) {
+      const t = await withClues(outline);
+      assert.doesNotMatch(t.drawn(), /Clues from your class/);
+    }
+    const old = await withClues(two);
+    old.press({ type: "load", id: "clues" });
+    old.press({ type: "clue" });
+    await settle();
+    assert.deepEqual(old.calls, []);
+    assert.doesNotMatch(old.drawn(), /id="askText"/);
+  });
+
+  it("a clue is written on its own page and is on top once shared", async () => {
+    const t = await withClues();
+    t.press({ type: "load", id: "clues" });
+    await settle();
+    t.press({ type: "clue" });
+    await settle();
+    assert.match(t.drawn(), /Share a clue<\/h2>/);
+    t.press({ type: "askText", text: "Mine" });
+    t.press({ type: "askSend" });
+    await settle();
+    const [, path, body] = t.calls.at(-1)! as [string, string, object];
+    assert.equal(path, "/courses/c/lessons/l/threads");
+    assert.partialDeepStrictEqual(body, {
+      lessonId: "l",
+      kind: "comment",
+      content: "Mine",
+    });
+    assert.ok("assignmentId" in body);
+    assert.doesNotMatch(t.drawn(), /id="askText"/);
+    assert.ok(t.drawn().indexOf("Mine") < t.drawn().indexOf("Print it first."));
+  });
+
+  it("a question needs no failing check", async () => {
+    const t = await withClues();
+    t.press({ type: "ask" });
+    await settle();
+    assert.match(t.drawn(), /Ask a question<\/h2>/);
+  });
+
+  it("a clue that could not be sent waits behind the question being written", async () => {
+    let refuse = (_: Error) => {};
+    const t = await withClues();
+    t.press({ type: "clue" });
+    await settle();
+    t.press({ type: "askText", text: "My clue" });
+    t.answer = () => new Promise((_, no) => (refuse = no));
+    t.press({ type: "askSend" });
+    await settle();
+    t.press({ type: "askClose" });
+    await settle();
+    t.press({ type: "ask" });
+    await settle();
+    refuse(new ApiError(500, "x", "X"));
+    await settle();
+    assert.match(t.drawn(), /Ask a question<\/h2>/);
+    t.press({ type: "askClose" });
+    await settle();
+    assert.match(t.drawn(), /Share a clue<\/h2>.*My clue/s);
   });
 });

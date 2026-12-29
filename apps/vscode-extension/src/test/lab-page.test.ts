@@ -425,27 +425,41 @@ describe("lab page: its size", () => {
   });
 });
 
+/** The check marked in the list, and the one whose values are on screen. */
+const picked = (p: ReturnType<typeof page>) => [
+  p.$('[data-pick][aria-pressed="true"]').getAttribute("data-pick"),
+  p
+    .all("[data-look]")
+    .filter((el) => !el.hidden)
+    .map((el) => el.getAttribute("data-look"))
+    .join(),
+];
+
 /* ---------- a draw keeps the learner's place ---------- */
 
 describe("lab page: a draw keeps what the learner had", () => {
-  it("the tab, the open rows, the scroll and the focused button", () => {
+  it("the tab, the picked check, the open rows, the scroll and the focused button", () => {
     const p = page();
-    p.draw({ state: finished(1) });
-    p.click('[data-open="3"]');
+    const printed = { ...finished(1), printed: "hi" } as LabModel["state"];
+    p.draw({ state: printed });
+    assert.deepEqual(picked(p), ["2", "2"]);
+    p.click('[data-pick="3"]');
+    assert.deepEqual(picked(p), ["3", "3"]);
+    p.click('[data-open="printed"]');
     p.click('[data-tab="tries"]');
     p.click('[data-open="try-1"]');
     p.scroll('[data-pane="tries"]', 70);
     p.scroll('[data-pane="results"]', 40);
     p.click('[data-type="compare"]');
-    p.draw({ state: finished(1) });
+    p.draw({ state: printed });
     assert.equal(tab(p), "tries");
+    assert.deepEqual(picked(p), ["3", "3"]);
     assert.deepEqual(shown(p), ["tries", "results"]);
-    for (const open of ["3", "try-1"]) {
+    for (const open of ["printed", "try-1"]) {
       const row = p.$(`[data-open="${open}"]`);
       assert.equal(row.getAttribute("aria-expanded"), "true");
       assert.equal(row.nextElementSibling!.hidden, false);
     }
-    assert.equal(p.$('[data-open="4"]').nextElementSibling!.hidden, true);
     assert.equal(p.$('[data-pane="tries"]').scrollTop, 70);
     assert.equal(p.$('[data-pane="results"]').scrollTop, 40);
     assert.equal(p.doc.activeElement, p.$('[data-type="compare"]'));
@@ -454,10 +468,14 @@ describe("lab page: a draw keeps what the learner had", () => {
   it("a row the learner closed stays closed", () => {
     const p = page();
     p.draw({ state: finished(1) });
-    p.click('[data-open="3"]');
-    p.click('[data-open="3"]');
-    p.draw({ state: finished(1) });
-    assert.equal(p.$('[data-open="3"]').getAttribute("aria-expanded"), "false");
+    p.draw();
+    p.click('[data-open="try-1"]');
+    p.click('[data-open="try-1"]');
+    p.draw();
+    assert.equal(
+      p.$('[data-open="try-1"]').getAttribute("aria-expanded"),
+      "false",
+    );
   });
 
   it("a row drawn open (the try being compared) stays open", () => {
@@ -526,7 +544,7 @@ describe("lab page: a draw keeps what the learner had", () => {
   it("a pane being read by keyboard keeps it, also from a box inside it", () => {
     for (const [selector, pane] of [
       ['[data-pane="task"]', "task"],
-      [".out", "results"],
+      [".two", "results"],
     ] as const) {
       const p = page();
       p.draw({ state: finished(1) });
@@ -561,10 +579,10 @@ describe("lab page: a draw keeps what the learner had", () => {
     assert.equal(p.doc.activeElement, p.doc.body);
   });
 
-  it("another lab starts on Task, with rows closed, at the top, keeping only the divider", () => {
+  it("another lab starts on Task, with the first failing check, at the top, keeping only the divider", () => {
     const p = page();
     p.draw({ state: finished(1) });
-    p.click('[data-open="3"]');
+    p.click('[data-pick="3"]');
     p.scroll('[data-pane="results"]', 40);
     p.$("#top").height = p.$("#low").height = 300;
     p.key(p.$("[data-sash]"), { key: "ArrowDown" });
@@ -574,7 +592,7 @@ describe("lab page: a draw keeps what the learner had", () => {
     assert.equal(share, 0.54);
     p.draw({ state: finished(1) }, "B");
     assert.equal(tab(p), "task");
-    assert.equal(p.$('[data-open="3"]').getAttribute("aria-expanded"), "false");
+    assert.deepEqual(picked(p), ["2", "2"]);
     assert.equal(p.$('[data-pane="results"]').scrollTop, 0);
     assert.equal(p.$("#path").value, "/");
     assert.equal(p.doc.activeElement, p.doc.body);
@@ -590,20 +608,17 @@ describe("lab page: a draw keeps what the learner had", () => {
     assert.deepEqual(shown(p), ["task", "results"]);
   });
 
-  it("a page VS Code made again keeps the tab, rows and scroll, and takes no keyboard", () => {
+  it("a page VS Code made again keeps the tab, the picked check and the scroll, and takes no keyboard", () => {
     const first = page();
     first.draw({ state: finished(1) });
-    first.click('[data-open="3"]');
+    first.click('[data-pick="3"]');
     first.click('[data-tab="help"]');
     first.scroll('[data-pane="help"]', 25);
     const again = page(first.state());
     again.draw({ state: finished(1) });
     assert.equal(tab(again), "help");
     assert.equal(again.$('[data-pane="help"]').scrollTop, 25);
-    assert.equal(
-      again.$('[data-open="3"]').getAttribute("aria-expanded"),
-      "true",
-    );
+    assert.deepEqual(picked(again), ["3", "3"]);
     assert.equal(again.doc.activeElement, again.doc.body);
     assert.equal(again.said(), "");
   });
@@ -909,22 +924,19 @@ describe("lab page: presses", () => {
     assert.deepEqual(p.posted(), []);
   });
 
-  it("both hint buttons open Help at its top", () => {
-    // The one beside Run, and the one on the failed check.
-    for (const which of [-2, -1]) {
-      const p = page();
-      p.draw({ state: finished(1) });
-      p.click('[data-tab="help"][aria-pressed]');
-      p.scroll('[data-pane="help"]', 90);
-      p.click('[data-tab="task"]');
-      const hint = p.all('[data-tab="help"]').at(which)!;
-      assert.match(hint.textContent, /hint/i);
-      p.click(hint);
-      assert.equal(tab(p), "help");
-      // The keyboard goes to the Help tab, so the press is noticed.
-      assert.ok(p.doc.activeElement === p.$('[data-tab="help"][aria-pressed]'));
-      assert.equal(p.$('[data-pane="help"]').scrollTop, 0);
-    }
+  it("the Hint button beside Run opens Help at its top", () => {
+    const p = page();
+    p.draw({ state: finished(1) });
+    p.click('[data-tab="help"][aria-pressed]');
+    p.scroll('[data-pane="help"]', 90);
+    p.click('[data-tab="task"]');
+    const hint = p.all('[data-tab="help"]').at(-1)!;
+    assert.match(hint.textContent, /hint/i);
+    p.click(hint);
+    assert.equal(tab(p), "help");
+    // The keyboard goes to the Help tab, so the press is noticed.
+    assert.ok(p.doc.activeElement === p.$('[data-tab="help"][aria-pressed]'));
+    assert.equal(p.$('[data-pane="help"]').scrollTop, 0);
   });
 
   it("Run, or a new result, shows the Task tab with the results at their top", () => {
@@ -958,14 +970,14 @@ describe("lab page: presses", () => {
     assert.equal(tab(p), "help");
   });
 
-  it("a new result closes the rows of the old one, not the tries", () => {
+  it("a new result shows its own first failing check; an open try stays open", () => {
     const p = page();
     p.draw({ state: finished(1) });
-    p.click('[data-open="3"]');
+    p.click('[data-pick="3"]');
     p.click('[data-tab="tries"]');
     p.click('[data-open="try-1"]');
     p.draw({ state: finished(2) });
-    assert.equal(p.$('[data-open="3"]').getAttribute("aria-expanded"), "false");
+    assert.deepEqual(picked(p), ["2", "2"]);
     assert.equal(
       p.$('[data-open="try-1"]').getAttribute("aria-expanded"),
       "true",
@@ -1075,24 +1087,15 @@ describe("lab page: the divider", () => {
     p.$("#low").height = 300;
   };
 
-  it("until it is moved the stylesheet sizes the boxes: 0.64 before a run or off the Task tab, else 0.36", () => {
-    assert.match(shell, /#top\{flex:\.64 1 0\}/);
-    assert.match(shell, /#low\{flex:\.36 1 0\}/);
-    assert.match(
-      shell,
-      /\.ran:has\(\[data-tab=task\]\[aria-pressed=true\]\) #top\{flex-grow:\.36\}/,
-    );
+  it("until it is moved both boxes are the same size, so Run stays where it is when pressed", () => {
+    assert.match(shell, /#top,#low\{flex:\.5 1 0\}/);
     const p = page();
-    p.draw();
-    assert.deepEqual(sizes(p), [undefined, undefined]);
-    assert.equal(p.$("#stack").className, "");
-    assert.equal(now(p), "64");
-    p.draw({ state: finished(1) });
-    assert.equal(p.$("#stack").className, "ran");
-    assert.equal(now(p), "36");
-    p.click('[data-tab="help"][aria-pressed]');
-    assert.equal(now(p), "64");
-    assert.deepEqual(sizes(p), [undefined, undefined]);
+    for (const state of [{ phase: "idle" }, running, finished(1)] as const) {
+      p.draw({ state });
+      assert.deepEqual(sizes(p), [undefined, undefined]);
+      assert.equal(p.$("#stack").className, "");
+      assert.equal(now(p), "50");
+    }
   });
 
   it("dragging sets the share, always between 0.2 and 0.8, and it stays", () => {
@@ -1341,15 +1344,145 @@ describe("lab page: a press that takes a moment", () => {
     assert.deepEqual(p.posted(), [{ type: "askSend" }]);
   });
 
-  it("the site's answer to a local pass keeps the open row, the scroll and the focus", () => {
+  it("the site's answer to a local pass keeps the picked check, the scroll and the focus", () => {
     const p = page();
     p.draw({ state: finished(1, 5, "checking") });
-    p.click('[data-open="2"]');
+    p.click('[data-pick="2"]');
     p.scroll('[data-pane="results"]', 40);
     p.draw({ state: finished(1, 5, "confirmed") });
-    assert.equal(p.$('[data-open="2"]').getAttribute("aria-expanded"), "true");
+    assert.deepEqual(picked(p), ["2", "2"]);
     assert.equal(p.$('[data-pane="results"]').scrollTop, 40);
-    assert.equal(p.doc.activeElement, p.$('[data-open="2"]'));
+    assert.equal(p.doc.activeElement, p.$('[data-pick="2"]'));
     assert.equal(p.said(), "Lab passed");
+  });
+});
+
+describe("lab page: clues from the class", () => {
+  const one = {
+    id: "a",
+    who: "Meera",
+    at: "2026-01-01T00:00:00Z",
+    text: "Print it.",
+    code: "x",
+    kind: "clue" as const,
+    likes: 1,
+    liked: false,
+    replies: 2,
+    locked: false,
+    draft: "",
+  };
+  const clues = (over: object = {}): Partial<LabModel> => ({
+    clues: {
+      state: "ready",
+      list: [],
+      more: false,
+      signedOut: false,
+      canClue: true,
+      canAsk: true,
+      ...over,
+    },
+  });
+  const loads = (p: ReturnType<typeof page>) =>
+    p.posted().filter((m) => (m as { type: string }).type === "load");
+
+  it("asks for them only once Help is on screen", () => {
+    const p = page();
+    p.draw(clues({ state: "idle" }));
+    assert.deepEqual(loads(p), []);
+    p.click('[data-tab="help"]');
+    assert.deepEqual(loads(p), [{ type: "load", id: "clues" }]);
+    p.draw(clues({ state: "loading" }));
+    assert.equal(loads(p).length, 1);
+  });
+
+  it("asks for the replies only once they are opened, and keeps them open", () => {
+    const p = page();
+    p.draw(clues({ list: [one] }));
+    p.click('[data-tab="help"]');
+    p.click('[data-open="code-a"]');
+    const replies = () =>
+      loads(p).filter((m) => (m as { id: string }).id === "a");
+    assert.deepEqual(replies(), []);
+    p.click('[data-open="re-a"]');
+    assert.equal(replies().length, 1);
+    p.draw(clues({ list: [{ ...one, thread: [] }] }));
+    assert.equal(p.$("#re-a").hidden, false);
+    assert.equal(replies().length, 1);
+  });
+
+  it("asks again when Help or the replies are opened again: there may be an answer", () => {
+    const p = page();
+    p.draw(clues({ list: [{ ...one, thread: [] }] }));
+    p.click('[data-tab="help"]');
+    p.click('[data-open="re-a"]');
+    p.click('[data-open="re-a"]');
+    p.click('[data-tab="task"]');
+    p.click('[data-tab="help"]');
+    assert.deepEqual(loads(p), [
+      { type: "load", id: "clues" },
+      { type: "load", id: "a" },
+      { type: "load", id: "clues" },
+    ]);
+  });
+
+  it("the keyboard never goes from Show more to Run", () => {
+    const p = page();
+    p.draw(clues({ list: [one], more: true }));
+    p.click('[data-tab="help"]');
+    p.click('[data-type="clues"]');
+    p.draw(clues({ list: [one] }));
+    assert.equal(p.doc.activeElement, p.$('[data-tab="help"][aria-pressed]'));
+  });
+
+  it("a reply is told as typed, kept over a draw, and gone from the box once sent", () => {
+    const p = page();
+    const open = (over: object = {}) =>
+      p.draw(clues({ list: [{ ...one, thread: [], ...over }] }));
+    open();
+    p.click('[data-tab="help"]');
+    p.click('[data-open="re-a"]');
+    p.type("#reply-a", "It help", 4);
+    open();
+    assert.equal(p.$("#reply-a").value, "It help");
+    assert.equal(p.$("#reply-a").selectionStart, 4);
+    p.click('[data-type="reply"]');
+    p.click('[data-type="reply"]');
+    assert.deepEqual(p.posted().slice(-2), [
+      { type: "replyText", id: "a", text: "It help" },
+      { type: "reply", id: "a" },
+    ]);
+    open({ draft: "" });
+    assert.equal(p.$("#reply-a").value, "");
+  });
+
+  it("Helpful names its clue; back from sharing, the keyboard is on Share a clue", () => {
+    const p = page();
+    p.draw(clues({ list: [one] }));
+    p.click('[data-tab="help"]');
+    p.click('[data-type="like"]');
+    assert.deepEqual(p.posted().at(-1), { type: "like", id: "a" });
+    p.click('[data-type="clue"]');
+    p.draw({ ...clues(), ask: { ...asking, kind: "clue" } });
+    p.click('[data-type="askSend"]');
+    p.draw(
+      clues({ list: [one], told: { n: 1, words: "Your clue is shared." } }),
+    );
+    assert.equal(tab(p), "help");
+    assert.equal(p.doc.activeElement, p.$('[data-type="clue"]'));
+    assert.equal(p.said(), "Your clue is shared.");
+  });
+
+  it("takes only messages of its own shape", () => {
+    assert.deepEqual(parseLabMessage({ type: "like", id: "a" }, [], 0), {
+      type: "like",
+      id: "a",
+    });
+    for (const bad of [
+      { type: "like" },
+      { type: "load", id: 4 },
+      { type: "replyText", id: "a" },
+      { type: "replyText", id: "a", text: "x".repeat(5001) },
+    ])
+      assert.equal(parseLabMessage(bad, [], 0), undefined);
   });
 });

@@ -97,7 +97,23 @@ describe("askPost", () => {
       post({ labTitle: "A\nB", result: check({ name: "x\n\ny" }) }).title,
       "Help with A B: x y",
     );
-    assert.equal(post({ labTitle: "t".repeat(500) }).title.length, 200);
+    assert.equal(post({ labTitle: "t".repeat(500) }).title?.length, 200);
+  });
+  it("a clue is the words, with the code only if it is put in, and no title", () => {
+    const clue = { ...about(), result: undefined };
+    assert.deepEqual(askPost(clue, " Print it. ", false, "clue"), {
+      content: "Print it.",
+    });
+    const withCode = askPost(clue, "Print it.", true, "clue");
+    assert.ok("content" in withCode);
+    assert.match(withCode.content, /^Print it\.\n\n\*\*add\.js\*\*\n```js\n/);
+    assert.deepEqual(askPost(clue, " ", true, "clue"), {
+      error: "Write your clue first.",
+    });
+  });
+  it("a question with no failing check names the lab only", () => {
+    const { title, content } = post({ result: undefined }, "Why?", false);
+    assert.deepEqual([title, content], ["Help with Add two numbers", "Why?"]);
   });
   it("asks for a question when there is none", () => {
     assert.deepEqual(askPost(about(), " \n ", true), {
@@ -128,7 +144,7 @@ describe("postQuestion", () => {
   it("sends the question as the drafting account", async () => {
     const t = deps(async () => ({ id: "th1" }), ["A"]);
     assert.deepEqual(await postQuestion(t.deps, at, draft), {
-      threadId: "th1",
+      thread: { id: "th1" },
     });
     assert.equal(t.calls[0]![1], "/courses/C/lessons/L/threads");
     assert.deepEqual(t.calls[0]![3], {
@@ -140,6 +156,23 @@ describe("postQuestion", () => {
       visibility: "public",
     });
     assert.equal(t.calls[0]![4], "A");
+  });
+  it("a clue goes out as a comment on its lab", async () => {
+    const t = deps(async () => ({ id: "th1" }), ["A"]);
+    await postQuestion(
+      t.deps,
+      { ...at, assignmentId: "lab" },
+      { content: "body" },
+      "clue",
+    );
+    assert.deepEqual(t.calls[0]![3], {
+      courseId: "C",
+      lessonId: "L",
+      assignmentId: "lab",
+      kind: "comment",
+      content: "body",
+      visibility: "public",
+    });
   });
   it("shows the server's words for a refusal", async () => {
     const t = deps(async () => {
@@ -235,6 +268,24 @@ describe("createAskSession", () => {
     assert.equal(t.sent(), 1);
     t.session.close("lab");
     assert.equal(t.session.view("lab", "A"), undefined);
+  });
+  it("a clue leaves the code out at first; once shared it is handed on and its page is done", async () => {
+    const shared: unknown[][] = [];
+    const session = createAskSession({
+      kind: "clue",
+      api: {
+        account: async () => "A",
+        post: async () => ({ id: "th1" }) as never,
+      },
+      changed: () => {},
+      shared: (...a) => void shared.push(a),
+    });
+    session.begin("lab", "A", about({ result: undefined }));
+    assert.equal(session.view("lab", "A")?.code, false);
+    session.edit("lab", "A", { text: "Print it." });
+    await session.post("lab", "A", { ...at, assignmentId: "x" });
+    assert.deepEqual(shared, [["lab", "A", { id: "th1" }]]);
+    assert.equal(session.view("lab", "A"), undefined);
   });
   it("R-T12: another account at Post sends nothing, says so, and keeps the words under their own account", async () => {
     const t = make(["B"], async () => ({ id: "th1" }));
