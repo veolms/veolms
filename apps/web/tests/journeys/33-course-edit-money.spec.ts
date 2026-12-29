@@ -100,6 +100,133 @@ test("a new price on a published course waits for Save price", async ({
   await learner.context.close();
 });
 
+/**
+ * Runs `change` in the few milliseconds between a redraw of the page and the
+ * work React does after it, where a slow computer can take the next key or
+ * click. The redraw is the list of categories arriving, held until then.
+ */
+async function changeRightAfterRedraw(
+  page: Page,
+  path: string,
+  change: () => void,
+) {
+  await page.addInitScript(`window.changeNow = ${change.toString()};`);
+  await page.addInitScript(() => {
+    const view = window as unknown as {
+      changeNow(): void;
+      armed?: boolean;
+      __REACT_DEVTOOLS_GLOBAL_HOOK__: object;
+    };
+    // React calls this at each redraw, before the work that follows it.
+    view.__REACT_DEVTOOLS_GLOBAL_HOOK__ = {
+      renderers: new Map(),
+      supportsFiber: true,
+      checkDCE() {},
+      inject: () => 1,
+      onScheduleFiberRoot() {},
+      onCommitFiberUnmount() {},
+      onPostCommitFiberRoot() {},
+      onCommitFiberRoot() {
+        if (!view.armed) return;
+        view.armed = false;
+        const next = new MessageChannel();
+        next.port1.onmessage = () => view.changeNow();
+        next.port2.postMessage(null);
+        // Long enough that React lets the browser go first.
+        const until = performance.now() + 30;
+        while (performance.now() < until);
+      },
+    };
+  });
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route(/\/v1\/categories$/u, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto(path);
+  await expect(saveState(page, "All saved")).toBeVisible({ timeout: 60_000 });
+  await page.waitForTimeout(1_500);
+  await page.evaluate(() => {
+    (window as unknown as { armed: boolean }).armed = true;
+  });
+  answer();
+}
+
+test("a price typed right as the page redraws still waits for Save price", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse({
+    title: "Redrawn price",
+    status: "published",
+    pricing: "paid",
+    price: 4999,
+  });
+  await academy.signInAsAdmin();
+  const sent: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() !== "GET" && request.url().endsWith("/pricing"))
+      sent.push(request.method());
+  });
+  await changeRightAfterRedraw(
+    page,
+    `/courses/${course.id}/edit/pricing`,
+    () => {
+      const box = document.querySelector<HTMLInputElement>("#selling-price")!;
+      box.focus();
+      box.select();
+      document.execCommand("insertText", false, "3999");
+    },
+  );
+  const selling = page.getByRole("textbox", { name: "Selling price" });
+  await expect(selling).toHaveValue("3999");
+  // Leaving the box sends nothing either.
+  await selling.blur();
+  await expect(
+    page.getByText("Price changed from ₹4,999 to ₹3,999."),
+  ).toBeVisible();
+  await expect(saveState(page, "1 change waiting for you")).toBeVisible();
+  expect(sent).toEqual([]);
+
+  await page.getByRole("button", { name: "Save price" }).click();
+  await expect(saveState(page, "All saved")).toBeVisible();
+  await expect.poll(() => sent.length).toBe(1);
+});
+
+test("an access length chosen right as the page redraws still waits for Save access", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse({
+    title: "Redrawn access",
+    status: "published",
+  });
+  await academy.signInAsAdmin();
+  const sent: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() !== "GET" && request.url().includes("/access-rules"))
+      sent.push(request.method());
+  });
+  await changeRightAfterRedraw(
+    page,
+    `/courses/${course.id}/edit/access-rules`,
+    () =>
+      // Lifetime access, then Fixed time.
+      document
+        .querySelectorAll<HTMLInputElement>("[name=course-access-length]")[1]!
+        .click(),
+  );
+  const length = page.getByRole("spinbutton", { name: "How long" });
+  await expect(length).toBeVisible();
+  // Going through the length sends nothing either.
+  await length.focus();
+  await length.blur();
+  await expect(page.getByRole("button", { name: "Save access" })).toBeVisible();
+  await expect(saveState(page, "1 change waiting for you")).toBeVisible();
+  expect(sent).toEqual([]);
+});
+
 test("a wrong price says why and is not saved", async ({ page, academy }) => {
   const course = await academy.createCourse({
     title: "Wrong price",
