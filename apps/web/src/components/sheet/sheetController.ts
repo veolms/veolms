@@ -118,6 +118,8 @@ export type SheetContentState = {
 const PREPARED_MS = 700;
 /** How long a parked sheet stands where it will rest, to be drawn. */
 const DRAW_MS = 700;
+/** After the last of several changes to a closed sheet. */
+const REDRAW_MS = 300;
 
 const TABBABLE =
   "a[href], button, input:not([type=hidden]), select, textarea, summary, audio[controls], video[controls], [tabindex], [contenteditable]:not([contenteditable=false])";
@@ -216,6 +218,7 @@ export function createSheetController(flushNow: (run: () => void) => void) {
   /** The parked sheet has stood where it will rest, or need not any more. */
   let drawn = false;
   let drawTimer = 0;
+  let redrawTimer = 0;
   let notedTop = false;
   let fingerDown = false;
   let releasePresence: (() => void) | null = null;
@@ -448,6 +451,16 @@ export function createSheetController(flushNow: (run: () => void) => void) {
     if (window.requestIdleCallback)
       window.requestIdleCallback(ready, { timeout: 3000 });
     else window.setTimeout(ready, 1000);
+  };
+
+  /** What a closed sheet shows has changed: once that has settled. */
+  const redraw = () => {
+    window.clearTimeout(redrawTimer);
+    redrawTimer = window.setTimeout(() => {
+      if (!elements || state !== "closed") return;
+      drawn = false;
+      hide();
+    }, REDRAW_MS);
   };
 
   const hide = () => {
@@ -722,8 +735,10 @@ export function createSheetController(flushNow: (run: () => void) => void) {
     motion ??= createSheetMotion(frames, root.axis, settled);
     if (state === "closed" || state === "prepared") {
       motion.jump(geometry.size);
-      if (state === "closed") hide();
-      else park();
+      if (state === "closed") {
+        hide();
+        redraw();
+      } else park();
       parkWhenIdle();
       return;
     }
@@ -818,6 +833,7 @@ export function createSheetController(flushNow: (run: () => void) => void) {
       elements = null;
       box = null;
       endDraw();
+      window.clearTimeout(redrawTimer);
       mayPark = false;
       drawn = false;
       geometry = { size: 0, stops: [0], values: [1] };
@@ -842,9 +858,7 @@ export function createSheetController(flushNow: (run: () => void) => void) {
     place(next) {
       if (!elements || state !== "closed") return;
       writeBox(next);
-      // What is in it may only now be there.
-      drawn = false;
-      hide();
+      redraw();
     },
     prepare,
     cancelPrepare,
@@ -869,7 +883,12 @@ export function createSheetController(flushNow: (run: () => void) => void) {
       root = next;
     },
     setContent(next: SheetContentState) {
+      const before = content;
       content = next;
+      if (!elements || state !== "closed" || !before) return;
+      // Built by an early tap, and no longer to be kept.
+      if (before.keepMounted && !next.keepMounted) next.unbuild();
+      if (before.shown !== next.shown) redraw();
     },
     answerNow: () => answer,
     /**

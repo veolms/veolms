@@ -166,7 +166,8 @@ export function CourseLessonsDrawerContent({
   // the list was drawn again in the middle of the slide.
   useLayoutEffect(() => {
     if (keepBuilt) placeLessonSheet();
-  }, [keepBuilt, placeLessonSheet]);
+    // Another lesson moves the list as well.
+  }, [keepBuilt, placeLessonSheet, selectedLesson]);
   // The same handler on every render, so the list (a memo) is not drawn
   // again whenever the page is.
   const expandOnSearch = useCallback(
