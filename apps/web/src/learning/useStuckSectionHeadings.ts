@@ -26,6 +26,13 @@ const SLOW_ARRIVAL_PX_PER_MS = 0.8;
  * counts as theirs (a finger's glide goes on after it lifts).
  */
 const USER_SCROLL_WINDOW_MS = 1_000;
+/**
+ * How far ahead of a scroll up the frame under a held heading is uncovered.
+ * The browser moves the list without waiting for this script: until the next
+ * scroll event, lessons that come out from under the heading are still cut
+ * off, and were seen as an empty band under it on a flick.
+ */
+const UNCOVER_AHEAD_MS = 50;
 /** Keys that scroll the list. */
 const SCROLL_KEYS = new Set([
   "ArrowUp",
@@ -155,6 +162,7 @@ export function useStuckSectionHeadings(
     const update = (fromScroll = false) => {
       const now = performance.now();
       const scrollTop = scrollport.scrollTop;
+      const scrollsUp = fromScroll && scrollTop < lastScrollTop;
       if (lastScrollAt) {
         const elapsed = now - lastScrollAt;
         if (elapsed > 0) {
@@ -244,6 +252,7 @@ export function useStuckSectionHeadings(
             stuck: {
               sectionBottom: sectionBounds.bottom,
               headingBottom: headingBounds.bottom,
+              headingHeight: headingBounds.height,
               frameTop: frame?.getBoundingClientRect().top ?? 0,
             },
           };
@@ -279,9 +288,18 @@ export function useStuckSectionHeadings(
           const frameTop = frameMoves
             ? frame.getBoundingClientRect().top
             : stuck.frameTop;
+          // Behind the heading (opaque) the cut can be anywhere below its
+          // top corners, except where the frame's foot closes up with it.
+          const ahead =
+            scrollsUp && remaining === footDepth
+              ? Math.min(
+                  speed * UNCOVER_AHEAD_MS,
+                  Math.max(0, stuck.headingHeight - footDepth),
+                )
+              : 0;
           frame.style.setProperty(
             "--frame-clip-top",
-            `${Math.max(0, stuck.headingBottom - frameTop)}px`,
+            `${Math.max(0, stuck.headingBottom - ahead - frameTop)}px`,
           );
         }
       }
