@@ -405,7 +405,9 @@ test("the students found in a quiz are still the ones shown after a reload and a
   await academy.signInAsAdmin();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/quizzes/${quiz.quizId}?tab=students`);
-  const students = page.locator("[data-student]");
+  const students = page.getByRole("button", {
+    name: new RegExp(`(ana|bela)${label}`, "u"),
+  });
   await expect(students).toHaveCount(2, { timeout: 90_000 });
   const box = page.getByRole("searchbox", { name: /^Search students/u });
   await box.fill(`ana${label}`);
@@ -440,7 +442,8 @@ test("a new quiz says why there is no course to choose, tries again, and finds o
       : route.fallback(),
   );
   await page.goto("/quizzes/create");
-  await page.locator("#new-quiz-course").click({ timeout: 90_000 });
+  const picker = page.getByRole("button", { name: "Course", exact: true });
+  await picker.click({ timeout: 90_000 });
   const menu = page.getByRole("menu");
   await expect(menu.getByText("The courses could not be loaded.")).toBeVisible({
     timeout: 30_000,
@@ -450,7 +453,7 @@ test("a new quiz says why there is no course to choose, tries again, and finds o
   await menu.getByRole("textbox", { name: "Find a course" }).fill(course.title);
   await expect(menu.getByRole("menuitem")).toHaveCount(1);
   await menu.getByRole("menuitem").click();
-  await expect(page.locator("#new-quiz-course")).toContainText(course.title);
+  await expect(picker).toContainText(course.title);
 });
 
 for (const [device, width, height] of [
@@ -482,7 +485,9 @@ for (const [device, width, height] of [
     ];
     await academy.signInAsAdmin();
     await page.setViewportSize({ width, height });
-    const student = page.locator("[data-student]").first();
+    const student = page
+      .getByRole("button", { name: new RegExp(`(ana|bela|cara)${label}`, "u") })
+      .first();
     const list = new RegExp(`/quizzes\\?q=${label}$`, "u");
     const openFirst = async () => {
       await page.goto("/courses");

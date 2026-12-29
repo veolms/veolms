@@ -123,8 +123,9 @@ export function CreateQuizPanel({
   const earlier = started.find((query) =>
     query.data?.versions.every((version) => !version.publishedAt),
   )?.data;
+  // Lessons that are already there stay in use when asking again fails.
   const failed = Boolean(
-    draft.courseId && (editor.isError || assignments.isError),
+    draft.courseId && !loaded && (editor.isError || assignments.isError),
   );
 
   const submit = (event: FormEvent) => {
