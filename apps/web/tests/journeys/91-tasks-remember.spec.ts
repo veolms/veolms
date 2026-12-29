@@ -62,11 +62,15 @@ async function inMenu(
 const done = (page: Page) =>
   page.getByRole("button", { name: "Done", exact: true }).click();
 
-/** Whose tasks and Order: one press chooses and closes. */
+/** Whose tasks: one press chooses and closes. Order: applied by Done. */
 const choose = (page: Page, filter: typeof sort, option: string) =>
-  inMenu(page, filter, () =>
-    page.getByRole("radiogroup").getByText(option, { exact: true }).click(),
-  );
+  inMenu(page, filter, async () => {
+    await page
+      .getByRole("radiogroup")
+      .getByText(option, { exact: true })
+      .click();
+    if (filter === sort) await done(page);
+  });
 
 /** Status and Priorities: ticks, applied by Done. */
 const tick = (page: Page, filter: typeof sort, ...options: string[]) =>

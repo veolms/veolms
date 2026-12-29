@@ -1,7 +1,11 @@
 import { ArrowsDownUpIcon as ArrowsDownUp } from "@phosphor-icons/react/ArrowsDownUp";
 import { CircleHalfIcon as CircleHalf } from "@phosphor-icons/react/CircleHalf";
+import { ClockIcon as Clock } from "@phosphor-icons/react/Clock";
 import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
+import { PauseCircleIcon as PauseCircle } from "@phosphor-icons/react/PauseCircle";
+import { ShareFatIcon as ShareFat } from "@phosphor-icons/react/ShareFat";
 import { UserIcon as User } from "@phosphor-icons/react/User";
+import { UsersThreeIcon as UsersThree } from "@phosphor-icons/react/UsersThree";
 import { XIcon as X } from "@phosphor-icons/react/X";
 import type { TaskPerson, TaskScope } from "@veolms/contracts";
 import { useState, type Ref, type ComponentType } from "react";
@@ -19,8 +23,10 @@ import {
 } from "../searchShortcut";
 import { StudentChoiceFilter } from "../students/StudentChoiceFilter";
 import {
+  TASK_OVERDUE_TONE,
   TASK_PRIORITIES,
   TASK_STATUSES,
+  TASK_STUCK_TONE,
   PriorityBars,
   TaskPriorityIcon,
   TaskStatusIcon,
@@ -66,9 +72,14 @@ const statusGroups = [
     options: STATUS_CHOICES.map((status) => ({
       id: status,
       label: statusLabel(status),
-      ...(status === "overdue" || status === "stuck"
-        ? {}
-        : { leading: <TaskStatusIcon status={status} size={17} /> }),
+      leading:
+        status === "overdue" ? (
+          <Clock size={17} weight="fill" className={TASK_OVERDUE_TONE} />
+        ) : status === "stuck" ? (
+          <PauseCircle size={17} weight="fill" className={TASK_STUCK_TONE} />
+        ) : (
+          <TaskStatusIcon status={status} size={17} />
+        ),
     })),
   },
 ];
@@ -145,21 +156,37 @@ function WhoseFilter({
   );
 
   const options = [
-    { id: "mine", label: "My tasks", trailing: open(mine.data) },
-    { id: "given", label: "Given by me", trailing: open(given.data) },
+    {
+      id: "mine",
+      label: "My tasks",
+      leading: <User size={19} />,
+      trailing: open(mine.data),
+    },
+    {
+      id: "given",
+      label: "Given by me",
+      leading: <ShareFat size={19} />,
+      trailing: open(given.data),
+    },
     ...(canSeeTeam
       ? [
-          { id: "team", label: "Team", trailing: open(everyone.data) },
-          ...names.map((person) => ({
-            id: person.id,
-            label:
-              person.id === viewerId ? `${person.name} (you)` : person.name,
-            leading: <PersonFace person={person} size={22} />,
-            // With a chat filter the answer has no numbers per person.
-            trailing: everyone.data?.people
-              ? (openOf.get(person.id) ?? 0)
-              : undefined,
-          })),
+          {
+            id: "team",
+            label: "Team",
+            leading: <UsersThree size={19} />,
+            trailing: open(everyone.data),
+          },
+          ...names
+            .filter((person) => person.id !== viewerId)
+            .map((person) => ({
+              id: person.id,
+              label: person.name,
+              leading: <PersonFace person={person} size={22} />,
+              // With a chat filter the answer has no numbers per person.
+              trailing: everyone.data?.people
+                ? (openOf.get(person.id) ?? 0)
+                : undefined,
+            })),
           {
             id: "none",
             label: "Nobody has it",
@@ -195,7 +222,7 @@ function WhoseFilter({
         note="Whose tasks"
         closeOnPick
         buttonText={text}
-        buttonLeading={lead(User, asLines ? "Tasks" : undefined)}
+        buttonLeading={lead(User, asLines ? "Tasks of" : undefined)}
         options={options}
         value={value}
         defaultValue="mine"
@@ -242,7 +269,6 @@ function TaskFilterControls(props: ControlProps & { asLines?: boolean }) {
         value={filter.status}
         defaultValue={DEFAULT_STATUS}
         onChange={filter.setStatus}
-        searchPlaceholder="Search statuses..."
         triggerClassName={triggerClassName}
       />
       <MultiSelectFilter
@@ -254,13 +280,11 @@ function TaskFilterControls(props: ControlProps & { asLines?: boolean }) {
         value={filter.priority}
         defaultValue={DEFAULT_PRIORITY}
         onChange={filter.setPriority}
-        searchPlaceholder="Search priorities..."
         triggerClassName={triggerClassName}
       />
       <StudentChoiceFilter
         name="Order"
-        note="Showing the selected order"
-        closeOnPick
+        note="Choose the order"
         buttonText={sortName}
         buttonLeading={lead(ArrowsDownUp, asLines ? "Order" : undefined)}
         options={sortOptions}
