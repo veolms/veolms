@@ -2,8 +2,19 @@
 
 Runs only the tests your change can break, and prints a short result.
 
-Use it after each fix in a fix round. Run `pnpm test:all` once before pushing to `dev`:
-the full run is still the safety net.
+Use it after each fix in a fix round. GitHub does the same on every pull request, and runs
+everything each night: the full run is still the safety net.
+
+## On GitHub
+
+`.github/workflows/tests.yml` makes the plan (`--plan --machines <file>`), then starts one
+machine for each part of it, and each runs its own files with `run-files.mjs`.
+`machines.mjs` shares the files out by how long each takes (`seconds.json`), so all
+machines finish at about the same time. A new test file counts as an average one; when one
+machine takes much longer than the others, correct the numbers in `seconds.json`.
+
+On a failure, open the run's summary for the error, and its artifacts for the logs, the
+recording and the trace. The `plan` artifact says why each test was chosen.
 
 ## What it does
 
@@ -69,8 +80,8 @@ Add an entry to `areas` in `rules.json`:
 }
 ```
 
-`flows` can stay empty: flow tests are found by themselves. When the full run before a
-push catches something `test:changed` missed, add the rule that would have caught it.
+`flows` can stay empty: flow tests are found by themselves. When the night's full run
+catches something `test:changed` missed, add the rule that would have caught it.
 
 ## The tool's own tests
 
