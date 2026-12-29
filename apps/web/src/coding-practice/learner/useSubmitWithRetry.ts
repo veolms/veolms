@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import type {
   CodingLesson,
   SubmitCodingRequest,
@@ -7,6 +8,7 @@ import type {
 import { getApiError, isFinalRefusal } from "../../lib/api-error";
 import { useCurrentUser } from "../../services/auth";
 import {
+  dropWaitingSubmits,
   isRefusedForGood,
   OUTDATED_TEXT,
   useCodingAttempt,
@@ -68,6 +70,7 @@ export function useSubmitWithRetry(
   const assignmentId = lesson.assignment.id;
   const { serverCases, versionId } = lesson.exercise;
   const mutation = useSubmitCoding(lesson);
+  const queryClient = useQueryClient();
   // The saved submit belongs to the account that made it.
   const userId = useCurrentUser().data?.id;
   const userRef = useRef(userId);
@@ -226,6 +229,7 @@ export function useSubmitWithRetry(
       };
       // A retry is still the run it first went out in; only a new submit starts a run.
       const sentIn = retryOf ?? ++run.current;
+      dropWaitingSubmits(queryClient, assignmentId, owner);
       mutation.mutate(payload, {
         onSuccess: (response) => {
           forget();
@@ -297,7 +301,15 @@ export function useSubmitWithRetry(
         },
       });
     },
-    [assignmentId, versionId, userId, mutation, answered, refreshAfterCheck],
+    [
+      assignmentId,
+      versionId,
+      userId,
+      mutation,
+      queryClient,
+      answered,
+      refreshAfterCheck,
+    ],
   );
   resend.current = send;
 

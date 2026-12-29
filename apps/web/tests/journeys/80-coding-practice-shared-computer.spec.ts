@@ -483,3 +483,45 @@ test("the newest code comes back from the server when this browser is full", asy
   await openQuestion(page, path);
   await expect(editor(page)).toContainText("// newer");
 });
+
+test("an answer sent again and again without internet counts as one try", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(300_000);
+  const { course, path } = await createQuestion(academy);
+  const learner = await academy.signedInLearner("pressesagain");
+  await academy.giveCourse(learner, course);
+  const submits: { attemptId: string }[] = [];
+  page.on("request", (request) => {
+    if (
+      request.method() === "POST" &&
+      /\/coding-assignments\/[^/]+\/submissions$/u.test(request.url())
+    )
+      submits.push(request.postDataJSON() as { attemptId: string });
+  });
+  await openQuestion(page, path);
+  const submit = page.getByRole("button", { name: "Submit", exact: true });
+  const waits = page.getByText("will be sent when you are back online");
+
+  await page.context().setOffline(true);
+  await writeCode(page, "function double(n) {\n  return n;\n}");
+  await submit.click();
+  await expect(waits.first()).toBeVisible({ timeout: 60_000 });
+  await submit.click();
+  await expect(submit).toBeEnabled({ timeout: 60_000 });
+  await writeCode(page, "function double(n) {\n  return n * 2;\n}");
+  await submit.click();
+  await expect(page.getByText("Passed on this device.").first()).toBeVisible({
+    timeout: 60_000,
+  });
+
+  await page.context().setOffline(false);
+  await expect.poll(() => submits.length, { timeout: 60_000 }).toBe(1);
+  // The older ones do not follow the newest.
+  await page.waitForTimeout(3_000);
+  expect(submits).toHaveLength(1);
+  await openQuestion(page, path);
+  await page.getByRole("tab", { name: "Submissions" }).click();
+  await expect(page.getByText(/^\d\/2$/u)).toHaveText(["2/2"]);
+});

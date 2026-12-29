@@ -214,6 +214,7 @@ export function useSubmitCoding(lesson: CodingLesson | undefined) {
   const userId = useCurrentUser().data?.id;
   return useMutation({
     mutationKey: submitKeyOf(lesson?.assignment.id ?? ""),
+    meta: { userId },
     mutationFn: (payload: SubmitCodingRequest) =>
       codingPracticeService.submit(lesson!.assignment.id, payload),
     // The list shows the new status at once. For a node or function lab

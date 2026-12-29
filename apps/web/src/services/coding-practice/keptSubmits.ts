@@ -43,6 +43,24 @@ export function waitOf(error: ApiError): number | null {
 export const submitKeyOf = (assignmentId: string) =>
   [...codingKeys.all, "submit", assignmentId] as const;
 
+/**
+ * Offline every press of Submit waits, and all of them would go out once back
+ * online, each as a try. Only the newest may: this person's older ones of this
+ * question are dropped before it is sent.
+ */
+export function dropWaitingSubmits(
+  queryClient: QueryClient,
+  assignmentId: string,
+  userId: string | undefined,
+) {
+  const cache = queryClient.getMutationCache();
+  for (const waiting of cache.findAll({
+    mutationKey: submitKeyOf(assignmentId),
+    predicate: ({ state, meta }) => state.isPaused && meta?.userId === userId,
+  }))
+    cache.remove(waiting);
+}
+
 // A refusal that may pass later is not asked again before the next visit.
 const refusedNow = new Set<string>();
 let waitUntil = 0;
