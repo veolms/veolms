@@ -129,7 +129,12 @@ const CHALLENGE_TITLE = "Three days of doubling";
 async function createChallenge(academy: Academy) {
   const before = await academy.createCourse({
     pricing: "free",
-    lessons: [{ title: "Small steps" }, { title: "Small sums" }],
+    // The last one is a lesson of the course and no day of the challenge.
+    lessons: [
+      { title: "Small steps" },
+      { title: "Small sums" },
+      { title: "Small talk" },
+    ],
   });
   const basics: string[] = [];
   for (const [index, title] of BASICS.entries())
@@ -149,7 +154,7 @@ async function createChallenge(academy: Academy) {
     prerequisite: {
       courseId: before.id,
       groups: [{ key: "first", name: "First steps" }],
-      dayPlan: before.lessons.map((lesson, index) => ({
+      dayPlan: before.lessons.slice(0, 2).map((lesson, index) => ({
         day: index + 1,
         lessonId: lesson.id,
         groupKey: "first",
@@ -263,6 +268,60 @@ test("a learner in the first days solves a day's question, misses the quick chec
       page.getByRole("heading", { name: "Day 2. Small sums" }),
     ).toBeVisible();
     await played(2);
+  });
+
+  await test.step("changes the day in the small player and is still in the challenge", async () => {
+    const small = (lesson: string) =>
+      page.getByLabel(new RegExp(`^Mini player for .*${lesson}`, "u"));
+    /** Its buttons show while the mouse is on the picture, which moves. */
+    const press = (lesson: string, button: string | RegExp) =>
+      expect(async () => {
+        await small(lesson)
+          .getByRole("region", { name: /^Mini player video/u })
+          .hover({ timeout: 2_000 });
+        await small(lesson)
+          .getByRole("button", { name: button })
+          .click({ timeout: 2_000 });
+      }).toPass({ timeout: 60_000 });
+    const makeSmall = () =>
+      page.getByRole("button", { name: "Minimize", exact: true }).click();
+    const opensDay = async (day: number, title: string, question: string) => {
+      await expect(page).toHaveURL(
+        `/challenge/${slug}/video/${before.lessons[day - 1]!.id}`,
+      );
+      await expect(
+        page.getByRole("heading", { name: `Day ${day}. ${title}` }),
+      ).toBeVisible();
+      await expect(
+        page.getByRole("link", { name: new RegExp(question, "u") }).first(),
+      ).toBeVisible();
+    };
+
+    await makeSmall();
+    await press("Small sums", "Previous lesson");
+    await press("Small steps", /^Expand \[/u);
+    await opensDay(1, "Small steps", BASICS[0]!);
+
+    // The same from the list under the small video.
+    await page
+      .getByRole("button", { name: "Play Day 1. Small steps" })
+      .or(page.getByRole("button", { name: "Minimize", exact: true }))
+      .first()
+      .waitFor();
+    await makeSmall();
+    await small("Small steps")
+      .getByRole("button", { name: "Expand curriculum menu" })
+      .click();
+    await small("Small steps").getByText("Small sums").click();
+    await press("Small sums", /^Expand \[/u);
+    await opensDay(2, "Small sums", BASICS[2]!);
+
+    // No day of the challenge: its home, not the course's page.
+    await makeSmall();
+    await press("Small sums", "Next lesson");
+    await press("Small talk", /^Expand \[/u);
+    await expectUpNext(page, "Day 1. Small steps");
+    await expect(page).toHaveURL(home);
     await page.goto(`/challenge/${slug}/video/${before.lessons[0]!.id}`);
   });
 

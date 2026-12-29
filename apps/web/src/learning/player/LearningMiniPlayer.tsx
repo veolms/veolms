@@ -314,6 +314,7 @@ export function LearningMiniPlayer({
         resolveLearningMiniPlayerLessonPath({
           courseRouteKey: courseSlug,
           lessonNumber,
+          lessonId: adaptedCurriculum?.lessonsByNumber.get(lessonNumber)?.id,
           lessonPath: session.lessonPath,
         }) ?? session.lessonPath;
       const openLesson = (manifestUrl: string, mediaKey: string) => {
@@ -364,7 +365,7 @@ export function LearningMiniPlayer({
         })
         .catch(() => undefined);
     },
-    [curriculumLessonsById, lessonSequence, session],
+    [adaptedCurriculum, curriculumLessonsById, lessonSequence, session],
   );
 
   const handleGoPrevious = useCallback(() => {
