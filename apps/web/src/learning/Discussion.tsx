@@ -1605,6 +1605,10 @@ function DiscussionInner({
   // address change asks the app to leave the scroll position alone.
   useEffect(() => {
     if (!spotlightIdFromUrl || !isThreadDeepLinkReady) return;
+    // Back was pressed meanwhile: the bar already has the page gone back to,
+    // whose own address (a list's filters) this would empty.
+    const inBar = new URLSearchParams(window.location.search);
+    if (inBar.get("thread") !== spotlightIdFromUrl) return;
     setSearchParams(
       (prev) => {
         if (prev.get("thread") !== spotlightIdFromUrl) return prev;
