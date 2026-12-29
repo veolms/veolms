@@ -576,4 +576,53 @@ await test("an answer nobody has checked yet is neither passed nor failed", asyn
   );
 });
 
+await test("a student's other quizzes are only ones that open with them on it", async () => {
+  const mine = await createCourse(flow, {
+    pricing: "free",
+    title: "Report course",
+    lessons: [{}, {}, {}, {}],
+  });
+  const done = await newQuiz("Iota taken");
+  const doneOn = await attach(mine, 0, done);
+  const open = await newQuiz("Kappa untaken");
+  const openOn = await attach(mine, 1, open);
+  const hidden = await newQuiz("Lambda back to draft");
+  const hiddenOn = await attach(mine, 2, hidden);
+  const lost = await newQuiz("Mu taken, lesson gone");
+  const lostOn = await attach(mine, 3, lost);
+  const client = await take(mine, doneOn, true);
+  const second = await client.post<{ id: string }>(
+    `/v1/quiz-assignments/${lostOn}/attempts`,
+    {},
+  );
+  assert.ok(second.body.data, JSON.stringify(second.body));
+  await flow.database
+    .updateTable("quizzes")
+    .set({ status: "draft" })
+    .where("id", "=", hidden)
+    .execute();
+  const removed = await admin.delete(
+    `/v1/courses/${mine.id}/lessons/${mine.lessons[3]!.id}`,
+  );
+  assert.equal(removed.status, 200, JSON.stringify(removed.body));
+  clearAllCaches();
+
+  const report = await admin.get<{
+    quizzes: { assignmentId: string; quizId?: string }[];
+  }>(`/v1/students/${(await client.whoAmI())!}/quiz-report`);
+  assert.equal(report.status, 200, JSON.stringify(report.body));
+  const rows = new Map(
+    report.body.data!.quizzes.map((row) => [row.assignmentId, row.quizId]),
+  );
+  assert.equal(rows.get(doneOn), done);
+  assert.equal(rows.get(openOn), open);
+  // A draft nobody can take, and a course they are not in.
+  assert.equal(rows.has(hiddenOn), false);
+  assert.equal(rows.has(hardOn), false);
+  assert.equal(rows.size, 3);
+  // Their history stays, but there is no quiz page to open.
+  assert.equal(rows.has(lostOn), true);
+  assert.equal(rows.get(lostOn), undefined);
+});
+
 await flow.close();

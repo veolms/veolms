@@ -310,7 +310,7 @@ export function createAnalyticsService(options: QuizServiceOptions) {
         ? { academyId: await requireAcademyId(options) }
         : { creatorId: actor.id },
     );
-    const quizTitles = new Map(quizzes.map((quiz) => [quiz.id, quiz.title]));
+    const quizById = new Map(quizzes.map((quiz) => [quiz.id, quiz]));
     const assignments = await repo.listAssignmentRefsForQuizzes(
       database,
       quizzes.map((quiz) => quiz.id),
@@ -321,7 +321,35 @@ export function createAnalyticsService(options: QuizServiceOptions) {
       studentId,
       assignments.map((assignment) => assignment.id),
     );
-    const items = assignments.map((assignment) => {
+    // Which courses' results the caller may read, and the student is in.
+    const lessons = new Set(
+      (
+        await repo.listLessonsByIds(database, [
+          ...new Set(assignments.map((item) => item.lesson_id)),
+        ])
+      ).map((lesson) => lesson.id),
+    );
+    const readable = new Set<string>();
+    const enrolled = new Set<string>();
+    for (const courseId of new Set(assignments.map((item) => item.course_id))) {
+      const course = await courseService.findCourseById(courseId);
+      if (
+        !course ||
+        !(await canManageCourse(database, actor, course, "submission.read"))
+      )
+        continue;
+      readable.add(courseId);
+      if (
+        await accessService.hasActiveAccess(database, studentId, courseId, {
+          grantsOnly: true,
+        })
+      )
+        enrolled.add(courseId);
+    }
+    // Only these open on this student: another quiz page would lose them.
+    const opens = (assignment: (typeof assignments)[number]) =>
+      readable.has(assignment.course_id) && lessons.has(assignment.lesson_id);
+    const all = assignments.map((assignment) => {
       const records = attempts.filter(
         (attempt) => attempt.assignment_id === assignment.id,
       );
@@ -342,9 +370,10 @@ export function createAnalyticsService(options: QuizServiceOptions) {
               : "not_attempted";
       return {
         assignmentId: assignment.id,
-        quizId: assignment.quiz_id,
+        // Left out when there is no page to open; the history stays.
+        ...(opens(assignment) ? { quizId: assignment.quiz_id } : {}),
         courseId: assignment.course_id,
-        quizTitle: quizTitles.get(assignment.quiz_id) ?? "Quiz",
+        quizTitle: quizById.get(assignment.quiz_id)?.title ?? "Quiz",
         attempts: records.length,
         bestScore: scores.length ? Math.max(...scores) : null,
         latestScore:
@@ -355,6 +384,14 @@ export function createAnalyticsService(options: QuizServiceOptions) {
         status,
       };
     });
+    // Untaken ones only when the student could be on their page.
+    const items = all.filter(
+      (item, index) =>
+        item.attempts > 0 ||
+        (opens(assignments[index]!) &&
+          enrolled.has(item.courseId) &&
+          quizById.get(assignments[index]!.quiz_id)?.status === "published"),
+    );
     const completed = items.filter(
       (item) => item.status === "passed" || item.status === "failed",
     );

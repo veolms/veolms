@@ -147,42 +147,49 @@ export function StudentView({
             </div>
             {others.length ? (
               <div className={panelCardClasses}>
-                {others.map((quiz, index) => (
-                  <button
-                    key={quiz.assignmentId}
-                    type="button"
-                    onClick={() =>
-                      quiz.quizId && onOtherQuiz(quiz.quizId, quiz.assignmentId)
-                    }
-                    className={`flex min-h-18 w-full cursor-pointer items-center gap-3 rounded-none border-0 bg-transparent px-3.5 py-2.5 text-left text-(--text) hover:bg-(--hover) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent) ${index ? panelLineClasses : ""}`}
-                  >
-                    <CourseCover
-                      url={
-                        courses.find((course) => course.id === quiz.courseId)
-                          ?.thumbnailUrl
-                      }
-                      className="w-14"
-                    />
-                    <span className="grid min-w-0 flex-1 gap-0.5">
-                      <b className="truncate text-[0.9375rem]/5.5 font-semibold">
-                        {quiz.quizTitle}
-                      </b>
-                      <span className="truncate text-[0.84375rem] text-(--muted)">
-                        {quiz.attempts
-                          ? `${plural(quiz.attempts, "attempt")}${quiz.bestScore !== null ? `, best ${percent(quiz.bestScore)}` : ""}`
-                          : "Not attempted"}
+                {others.map((quiz, index) => {
+                  // A deleted lesson's history: nothing to open.
+                  const Row = quiz.quizId ? "button" : "div";
+                  return (
+                    <Row
+                      key={quiz.assignmentId}
+                      {...(quiz.quizId
+                        ? {
+                            type: "button" as const,
+                            onClick: () =>
+                              onOtherQuiz(quiz.quizId!, quiz.assignmentId),
+                          }
+                        : {})}
+                      className={`flex min-h-18 w-full items-center gap-3 rounded-none border-0 bg-transparent px-3.5 py-2.5 text-left text-(--text) ${quiz.quizId ? "cursor-pointer hover:bg-(--hover) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent)" : ""} ${index ? panelLineClasses : ""}`}
+                    >
+                      <CourseCover
+                        url={
+                          courses.find((course) => course.id === quiz.courseId)
+                            ?.thumbnailUrl
+                        }
+                        className="w-14"
+                      />
+                      <span className="grid min-w-0 flex-1 gap-0.5">
+                        <b className="truncate text-[0.9375rem]/5.5 font-semibold">
+                          {quiz.quizTitle}
+                        </b>
+                        <span className="truncate text-[0.84375rem] text-(--muted)">
+                          {quiz.attempts
+                            ? `${plural(quiz.attempts, "attempt")}${quiz.bestScore !== null ? `, best ${percent(quiz.bestScore)}` : ""}`
+                            : "Not attempted"}
+                        </span>
                       </span>
-                    </span>
-                    {quiz.latestScore !== null ? (
-                      <b className="shrink-0 text-[0.9375rem] font-semibold">
-                        {percent(quiz.latestScore)}
-                      </b>
-                    ) : null}
-                    {quiz.attempts ? (
-                      <ResultIcon result={quiz.status} size={20} />
-                    ) : null}
-                  </button>
-                ))}
+                      {quiz.latestScore !== null ? (
+                        <b className="shrink-0 text-[0.9375rem] font-semibold">
+                          {percent(quiz.latestScore)}
+                        </b>
+                      ) : null}
+                      {quiz.attempts ? (
+                        <ResultIcon result={quiz.status} size={20} />
+                      ) : null}
+                    </Row>
+                  );
+                })}
               </div>
             ) : null}
           </>
