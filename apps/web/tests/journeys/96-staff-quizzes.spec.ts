@@ -575,3 +575,53 @@ for (const [device, width, height] of [
       });
   });
 }
+
+test("turning a phone with a quiz's student open keeps Back and Escape going to the students", async ({
+  page,
+  academy,
+}) => {
+  const label = `turn${Date.now().toString(36)}`;
+  const course = await academy.createCourse({ title: `Course ${label}` });
+  await academy.giveCourse(await academy.createLearner(label), course);
+  const quiz = await academy.createQuiz(course, 1, {
+    title: `Turned ${label}`,
+    questions: oneQuestion,
+  });
+  await academy.signInAsAdmin();
+  const upright = { width: 390, height: 844 };
+  const sideways = { width: 844, height: 390 };
+  const student = page.locator("[data-student]").first();
+  const studentName = page.getByRole("heading", { level: 3 }).first();
+
+  for (const [from, to] of [
+    [upright, sideways],
+    [sideways, upright],
+  ] as const)
+    for (const way of ["Back", "Escape"]) {
+      await page.setViewportSize(from);
+      await page.goto("/courses");
+      await page.goto(`/quizzes?q=${label}`);
+      await page
+        .getByRole("list", { name: "Quizzes list" })
+        .getByRole("button", { name: `Turned ${label}`, exact: true })
+        .click({ timeout: 90_000 });
+      await page.getByRole("tab", { name: /Students/u }).click();
+      await student.click();
+      await expect(studentName).toBeVisible();
+
+      await page.setViewportSize(to);
+      await expect(
+        page.getByRole("dialog").getByRole("heading", { level: 3 }).first(),
+      ).toBeInViewport();
+      if (way === "Back") await page.goBack();
+      else await page.keyboard.press("Escape");
+      await expect(student).toBeVisible();
+      await expect(page).toHaveURL(new RegExp(quiz.quizId, "u"));
+      await expect(page).not.toHaveURL(/student=/u);
+
+      await page.goBack();
+      await expect(page).toHaveURL(new RegExp(`/quizzes\\?q=${label}$`, "u"));
+      await page.goBack();
+      await expect(page).toHaveURL(/\/courses/u);
+    }
+});

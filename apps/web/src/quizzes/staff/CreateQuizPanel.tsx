@@ -248,7 +248,9 @@ export function CreateQuizPanel({
                     The lessons could not be loaded.
                   </MenuNote>
                 ) : (
-                  <MenuNote>Loading lessons…</MenuNote>
+                  <MenuNote>
+                    {loaded ? "Every lesson has a quiz." : "Loading lessons…"}
+                  </MenuNote>
                 )
               }
               value={draft.lessonId || null}

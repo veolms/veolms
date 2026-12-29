@@ -11,6 +11,7 @@ import { UsersIcon as Users } from "@phosphor-icons/react/Users";
 import type { StaffQuizList } from "@veolms/contracts";
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
@@ -23,6 +24,7 @@ import {
   SidePanel,
   SidePanelHeader,
   sidePanelIconButtonClasses,
+  useSidePanel,
   type SidePanelStep,
 } from "../../components/SidePanel";
 import {
@@ -159,15 +161,6 @@ export function QuizSidePanel(props: QuizSidePanelProps) {
   const studentIndex = student
     ? students.findIndex((item) => item.studentId === student.studentId)
     : -1;
-  // Back goes from a student to the students, and only then to the list.
-  useBackDismiss({
-    open: Boolean(student),
-    onDismiss: () => onPlace({ student: undefined }),
-  });
-  // Stepping on to the next student takes that step away: it goes on again.
-  useEffect(() => {
-    if (place.student) scheduleActiveLayerRestoration();
-  }, [place.student]);
   const openStudent = (studentId: string) =>
     onPlace({ tab: "students", student: studentId });
   const stepStudent = (to: number) => {
@@ -458,10 +451,38 @@ export function QuizSidePanel(props: QuizSidePanelProps) {
           : props.step
       }
     >
+      <StudentBackStep
+        studentId={student?.studentId}
+        onBack={() => onPlace({ student: undefined })}
+      />
       {body}
       {props.notice}
     </SidePanel>
   );
+}
+
+/** Back goes from a student to the students, and only then to the list. */
+function StudentBackStep({
+  studentId,
+  onBack,
+}: {
+  studentId?: string;
+  onBack: () => void;
+}) {
+  const { variant } = useSidePanel();
+  // A turned phone puts another frame around the panel, with its own step for
+  // Back. The student's goes on after it, so that it is still the first one.
+  const [frame, setFrame] = useState<typeof variant>();
+  useLayoutEffect(() => setFrame(variant), [variant]);
+  useBackDismiss({
+    open: Boolean(studentId) && frame === variant,
+    onDismiss: onBack,
+  });
+  // Stepping on to the next student takes that step away: it goes on again.
+  useEffect(() => {
+    if (studentId) scheduleActiveLayerRestoration();
+  }, [studentId]);
+  return null;
 }
 
 function MoreMenu({
