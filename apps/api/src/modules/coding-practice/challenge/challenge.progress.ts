@@ -177,7 +177,7 @@ export interface Prerequisite {
   problem: ChallengePrerequisiteProblem | null;
   course: Awaited<ReturnType<CourseService["findCourseById"]>> | null;
   /** The planned lessons learners can open, by id. */
-  lessons: Map<string, { title: string }>;
+  lessons: Map<string, { title: string; preview: boolean }>;
   /** Their questions: the ones the stage shows and the counts are of. */
   questions: repo.CourseQuestionRow[];
   /** The learner's quick checks, newest first. */
@@ -206,7 +206,10 @@ export async function loadPrerequisite(
   const lessons = new Map(
     (content?.lessons ?? [])
       .filter((lesson) => lesson.is_published && planned.has(lesson.id))
-      .map((lesson) => [lesson.id, { title: lesson.title }]),
+      .map((lesson) => [
+        lesson.id,
+        { title: lesson.title, preview: lesson.is_preview },
+      ]),
   );
   const [questions, checks] = [
     await repo.listCourseQuestions(db, userId, wanted.courseId, [

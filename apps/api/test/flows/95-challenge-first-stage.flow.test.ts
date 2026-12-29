@@ -647,6 +647,52 @@ await test("a learner who loses the course during a check keeps the check's ques
   }
 });
 
+await test("a free preview does not pass for having the first course", async () => {
+  const stage = async (client: FlowClient) => {
+    clearAllCaches();
+    return {
+      open: (await basics(client)).open,
+      check: await quickCheck(client),
+    };
+  };
+  const price = (pricing_type: "free" | "paid") => {
+    const price = pricing_type === "paid" ? 499 : 0;
+    return flow.database
+      .updateTable("course_pricing")
+      .set({ pricing_type, price, sale_price: price })
+      .where("course_id", "=", before.id)
+      .execute();
+  };
+  const preview = (is_preview: boolean, ids: string[]) =>
+    flow.database
+      .updateTable("course_lessons")
+      .set({ is_preview })
+      .where("id", "in", ids)
+      .execute();
+  const client = await newLearner();
+  const holder = await signedUpLearner(flow);
+  ok(await enrollForFree(holder.client, main));
+  ok(await enrollForFree(holder.client, before));
+  try {
+    await price("paid");
+    await preview(true, [steps]);
+    const without = await stage(client);
+    assert.equal(without.open, false);
+    // One topic has no question they may open, so no check is offered.
+    assert.equal(without.check.status, "unavailable");
+    assert.equal((await openLab(client, stepLabs[0]!)).status, 200);
+    assert.notEqual((await openLab(client, sumLabs[0]!)).status, 200);
+    assert.equal((await stage(holder.client)).open, true);
+    // Nothing but previews: nobody needs the course for them.
+    await preview(true, [steps, sums, moreSums]);
+    assert.equal((await stage(client)).open, true);
+  } finally {
+    await price("free");
+    await preview(false, [steps, sums, moreSums]);
+    clearAllCaches();
+  }
+});
+
 await test("the extension cannot ask about a question of a running check, on the lesson or on the question", async () => {
   const client = await newLearner();
   const [drawn] = (await startCheck(client)).running!.questions;

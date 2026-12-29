@@ -170,11 +170,15 @@ export function createChallengeRead({
         })
       : new Set<string>();
     const hidden = course?.status !== "published" && lessons !== null;
+    // A free preview is open to everybody, so it does not say that this
+    // learner has the course, unless there is nothing else in it.
+    const planned = [...(prerequisite?.lessons ?? [])];
+    const own = planned.filter(([, { preview }]) => !preview);
     return presentBasics(
       board.def,
       prerequisite && hidden ? { ...prerequisite, course: null } : prerequisite,
       lessons === null ||
-        [...(prerequisite?.lessons.keys() ?? [])].some((id) => lessons.has(id)),
+        (own.length > 0 ? own : planned).some(([id]) => lessons.has(id)),
     );
   }
 
