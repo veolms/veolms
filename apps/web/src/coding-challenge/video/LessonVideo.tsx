@@ -10,7 +10,7 @@ import {
   useState,
   type SyntheticEvent,
 } from "react";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
 import {
@@ -106,11 +106,15 @@ function LessonVideoFrame({
 }: LessonVideoProps) {
   // Another video waits for its own play button, unless the player's Next or
   // Previous led to it.
-  const [asked, setAsked] = useState({ lessonId, play: autoPlay });
+  const { key: visit } = useLocation();
+  const [asked, setAsked] = useState({ lessonId, visit, play: autoPlay });
   const [goesOn, setGoesOn] = useState(false);
   if (asked.lessonId !== lessonId) {
-    setAsked({ lessonId, play: autoPlay || goesOn });
+    setAsked({ lessonId, visit, play: autoPlay || goesOn });
     setGoesOn(false);
+  } else if (asked.visit !== visit) {
+    // The same video opened again before its page had closed.
+    setAsked({ lessonId, visit, play: autoPlay || asked.play });
   }
   const started = asked.lessonId === lessonId && asked.play;
   const goOn = (go?: () => void) =>
@@ -266,7 +270,7 @@ function LessonVideoFrame({
           type="button"
           className="group absolute inset-0 grid size-full cursor-pointer place-items-center border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-(--accent)"
           aria-label={`Play ${title}`}
-          onClick={() => setAsked({ lessonId, play: true })}
+          onClick={() => setAsked({ lessonId, visit, play: true })}
         >
           <Thumbnail src={thumbnail} />
           <span className="relative grid size-17.5 place-items-center rounded-full bg-[rgb(11_13_17/0.82)] text-white group-hover:bg-[#0b0d11]">
@@ -336,7 +340,7 @@ function LessonVideoFrame({
                   selectedLesson: lessonNumber,
                 });
                 // The small one plays on, also when this page stays open.
-                setAsked({ lessonId, play: false });
+                setAsked({ lessonId, visit, play: false });
               })
             }
             theaterMode={false}
