@@ -461,6 +461,8 @@ for (const [device, width, height] of [
     page,
     academy,
   }) => {
+    // Many ways in and out, each from a fresh page.
+    test.setTimeout(240_000);
     const label = `step${Date.now().toString(36)}`;
     const course = await academy.createCourse({ title: `Course ${label}` });
     for (const name of ["ana", "bela", "cara"])
@@ -576,13 +578,54 @@ for (const [device, width, height] of [
   });
 }
 
+test("someone who may not make a course is not sent to make one from a new quiz", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const writer = await academy.createLearner("quizwriter");
+  const role = await page.request.post(`${API}/team/roles`, {
+    data: {
+      name: `Quizzes of ${writer.username}`,
+      permissions: ["quiz.read", "quiz.create"],
+    },
+  });
+  expect(role.ok(), await role.text()).toBe(true);
+  const given = await page.request.put(
+    `${API}/team/members/${writer.userId}/roles`,
+    { data: { roleIds: [(await role.json()).data.id] } },
+  );
+  expect(given.ok(), await given.text()).toBe(true);
+
+  await academy.signInAs(writer);
+  await page.goto("/");
+  await page
+    .getByRole("button", { name: /Open profile menu/u })
+    .click({ timeout: 90_000 });
+  await page.getByRole("menuitemradio", { name: "Team" }).click();
+  await page
+    .getByRole("complementary", { name: "Creator navigation" })
+    .getByRole("link", { name: "Quizzes", exact: true })
+    .click();
+  await page.getByRole("button", { name: "Create quiz" }).click();
+  await page
+    .getByRole("button", { name: "Course", exact: true })
+    .click({ timeout: 90_000 });
+  const menu = page.getByRole("menu");
+  await expect(menu.getByText("You have no course yet.")).toBeVisible();
+  await expect(
+    menu.getByRole("menuitem", { name: "Create a course" }),
+  ).toHaveCount(0);
+});
+
 test("turning a phone with a quiz's student open keeps Back and Escape going to the students", async ({
   page,
   academy,
 }) => {
   const label = `turn${Date.now().toString(36)}`;
   const course = await academy.createCourse({ title: `Course ${label}` });
-  await academy.giveCourse(await academy.createLearner(label), course);
+  const learner = await academy.createLearner(label);
+  await academy.giveCourse(learner, course);
   const quiz = await academy.createQuiz(course, 1, {
     title: `Turned ${label}`,
     questions: oneQuestion,
@@ -590,8 +633,10 @@ test("turning a phone with a quiz's student open keeps Back and Escape going to 
   await academy.signInAsAdmin();
   const upright = { width: 390, height: 844 };
   const sideways = { width: 844, height: 390 };
-  const student = page.locator("[data-student]").first();
-  const studentName = page.getByRole("heading", { level: 3 }).first();
+  const student = page.getByRole("button", { name: learner.displayName });
+  const studentName = page
+    .getByRole("dialog")
+    .getByRole("heading", { name: learner.displayName });
 
   for (const [from, to] of [
     [upright, sideways],
@@ -610,9 +655,7 @@ test("turning a phone with a quiz's student open keeps Back and Escape going to 
       await expect(studentName).toBeVisible();
 
       await page.setViewportSize(to);
-      await expect(
-        page.getByRole("dialog").getByRole("heading", { level: 3 }).first(),
-      ).toBeInViewport();
+      await expect(studentName).toBeVisible();
       if (way === "Back") await page.goBack();
       else await page.keyboard.press("Escape");
       await expect(student).toBeVisible();

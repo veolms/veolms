@@ -84,7 +84,8 @@ export function CreateQuizPanel({
   onDraft: (draft: NewQuizDraft) => void;
   onCancel: () => void;
   onCreate: (draft: NewQuizDraft) => void;
-  onCreateCourse: () => void;
+  /** Left out for someone who may not make a course. */
+  onCreateCourse?: () => void;
 }) {
   const { close } = useSidePanel();
   const courses = useMyCourses();
@@ -194,7 +195,10 @@ export function CreateQuizPanel({
                     The courses could not be loaded.
                   </MenuNote>
                 ) : (
-                  <MenuNote action="Create a course" onAction={onCreateCourse}>
+                  <MenuNote
+                    action={onCreateCourse && "Create a course"}
+                    onAction={onCreateCourse}
+                  >
                     You have no course yet.
                   </MenuNote>
                 )

@@ -492,7 +492,11 @@ export function StaffQuizzesPage({
               setDraft(EMPTY_DRAFT);
               onWriteQuiz(courseId, lessonId, title);
             }}
-            onCreateCourse={() => onNavigatePage?.("/courses/create")}
+            onCreateCourse={
+              can("course.create")
+                ? () => onNavigatePage?.("/courses/create")
+                : undefined
+            }
           />
         </SidePanel>
       ) : (
