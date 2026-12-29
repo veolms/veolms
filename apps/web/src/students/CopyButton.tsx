@@ -44,7 +44,9 @@ export function CopyButton({
       type="button"
       onClick={copy}
       // Enter and Space are the button's own, not the row's.
-      onKeyDown={(event) => event.stopPropagation()}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") event.stopPropagation();
+      }}
       aria-label={label}
       title="Copy"
       className={`relative cursor-pointer text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) ${className}`}

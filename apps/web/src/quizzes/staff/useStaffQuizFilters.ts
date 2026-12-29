@@ -31,6 +31,10 @@ const ADDRESS_NAMES = [
   ADDRESS_KEYS.tab,
   "lesson",
   "student",
+  // Of its students: the search and the picked results.
+  "find",
+  "result",
+  "xresult",
 ] as const;
 
 /** The Quizzes page's search, filters and order, kept in the address. */
