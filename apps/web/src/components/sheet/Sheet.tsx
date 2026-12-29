@@ -297,8 +297,10 @@ function SheetShell({
             if (controller.keyDown(event.nativeEvent)) event.stopPropagation();
           }}
         >
+          {/* For the Tab key alone: a screen reader is not told of them. */}
           <span
             tabIndex={0}
+            aria-hidden="true"
             data-sheet-edge="start"
             className="sr-only"
             onFocus={() => controller.edge("start")}
@@ -324,6 +326,7 @@ function SheetShell({
           </div>
           <span
             tabIndex={0}
+            aria-hidden="true"
             data-sheet-edge="end"
             className="sr-only"
             onFocus={() => controller.edge("end")}
