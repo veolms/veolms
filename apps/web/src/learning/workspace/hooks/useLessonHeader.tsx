@@ -173,9 +173,9 @@ export function useLessonHeader({
         id="learning-course-content-trigger"
         ref={lessonTriggerRef}
         type="button"
-        // Drawn on its own: pressed, it changes, and the page around it was
-        // drawn again with it while the lessons slid in.
-        className={`learning-workspace__lesson-heading will-change-transform ${appliedPlayerHeight === null && !readingGrowable ? "touch-pan-up" : "touch-none"}`}
+        // On a phone drawn on its own: pressed, it changes, and the page
+        // around it was drawn again with it while the lessons slid in.
+        className={`learning-workspace__lesson-heading max-sm:will-change-transform ${appliedPlayerHeight === null && !readingGrowable ? "touch-pan-up" : "touch-none"}`}
         {...(stickyPlayer ? titleSwipeHandlers : undefined)}
         aria-label={`Open course lessons for ${currentLesson[1]}`}
         aria-expanded={lessonDrawer}
