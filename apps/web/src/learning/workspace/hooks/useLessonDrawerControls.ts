@@ -396,7 +396,11 @@ export function useLessonDrawerControls({
       scheduleCollapsedSnapPoint();
     };
 
-    syncDrawerGeometry();
+    // The page hears of the sheet when it has come to rest: a screen that
+    // turned in the slide may by now show the lessons beside the video.
+    if (isCourseContentDrawerLayout() || lessonDrawerForcedFloating)
+      syncDrawerGeometry();
+    else syncWorkspaceLayout();
     const playerResizeObserver =
       typeof ResizeObserver === "undefined"
         ? null

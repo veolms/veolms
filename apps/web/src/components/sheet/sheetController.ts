@@ -654,6 +654,12 @@ export function createSheetController(flushNow: (run: () => void) => void) {
     }
 
     return () => {
+      // The owner has not heard of this opening, so it cannot ask for it
+      // again. A shell that takes this one's place at once (the screen turned
+      // in the slide, and the sheet now comes from another side) opens with
+      // it, where its own box and stops put it.
+      const carried: SheetOpenOptions | null =
+        isOpen && !told ? { tell: options.tell } : null;
       controller.abort();
       resize.disconnect();
       window.clearTimeout(prepareTimer);
@@ -669,9 +675,12 @@ export function createSheetController(flushNow: (run: () => void) => void) {
       isOpen = false;
       told = false;
       heard = false;
+      if (carried) pending = carried;
       // A frame later: Strict Mode mounts the same open sheet again at once.
       requestAnimationFrame(() => {
-        if (!isOpen) backLayer.close();
+        if (isOpen) return;
+        if (pending === carried) pending = null;
+        backLayer.close();
       });
     };
   };
