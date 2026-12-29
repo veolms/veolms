@@ -12,6 +12,7 @@ import type {
   PublicProfileResponse,
   SessionResponse,
   UserAvatarListResponse,
+  SetupStatusResponse,
 } from "@veolms/contracts";
 import type { ApiError } from "../../lib/api-error";
 import {
@@ -164,6 +165,17 @@ export function useAuthConfig() {
     queryFn: loadAuthConfig,
     staleTime: 5 * 60 * 1000,
     retry: false,
+  });
+}
+
+/** Which setup step to show is the server's answer, asked again each visit. */
+export function useSetupStatus() {
+  return useQuery<SetupStatusResponse, ApiError>({
+    queryKey: authKeys.setupStatus(),
+    queryFn: () => authService.getSetupStatus(),
+    staleTime: Infinity,
+    gcTime: 0,
+    refetchOnReconnect: false,
   });
 }
 

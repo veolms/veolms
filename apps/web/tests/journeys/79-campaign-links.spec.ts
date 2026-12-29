@@ -64,6 +64,14 @@ async function openLinkForm(page: Page, link: MadeLink) {
   return page.getByRole("form", { name: `Edit ${link.path}` });
 }
 
+/**
+ * The course list loads a page at a time, oldest first: a course is found by
+ * searching for a word of its own. "Flow Course 12" would find them all.
+ */
+const ownWord = () => `sale${Date.now().toString(36)}`;
+const searchCourses = (page: Page, text: string) =>
+  page.getByPlaceholder("Search courses...").fill(text);
+
 async function signInOnPage(page: Page, academy: Academy, email: string) {
   const signIn = page.getByRole("dialog");
   await signIn.getByRole("textbox", { name: "Email" }).fill(email);
@@ -248,7 +256,7 @@ test("one link shows every course's price with its coupon", async ({
 }) => {
   await academy.signInAsAdmin();
   // A tag of their own in the titles, to find these three by searching.
-  const tag = `sale${Date.now().toString(36)}`;
+  const tag = ownWord();
   const [most, usual, free] = [
     await academy.createCourse({ title: `Most off ${tag}`, price: 1000 }),
     await academy.createCourse({ title: `Usual off ${tag}`, price: 800 }),
@@ -276,9 +284,7 @@ test("one link shows every course's price with its coupon", async ({
   const offer = page.locator("[data-link-offer-banner]");
   await expect(offer).toContainText("The sale is on!", { timeout: 60_000 });
   await expect(offer).toContainText("Up to 55% off");
-  // The list loads a page at a time: search, or the three may not be on it.
-  const search = () => page.getByPlaceholder("Search courses...").fill(tag);
-  await search();
+  await searchCourses(page, tag);
   const cardOf = (title: string) =>
     page.locator("[data-course-card]").filter({ hasText: title });
   await expect(cardOf(most.title)).toContainText("₹450");
@@ -291,7 +297,7 @@ test("one link shows every course's price with its coupon", async ({
 
   // A later load, without the link's id, keeps the prices.
   await page.goto("/courses");
-  await search();
+  await searchCourses(page, tag);
   await expect(cardOf(most.title)).toContainText("₹450", { timeout: 60_000 });
 });
 
@@ -301,7 +307,10 @@ test("a link's changed coupon is followed, also where nothing can be stored", as
   browser,
 }) => {
   await academy.signInAsAdmin();
-  const course = await academy.createCourse({ price: 1000 });
+  const course = await academy.createCourse({
+    title: `Changed coupon ${ownWord()}`,
+    price: 1000,
+  });
   const [before, after] = [
     await createCoupon(page),
     await createCoupon(page, { discountValue: 30 }),
@@ -328,6 +337,7 @@ test("a link's changed coupon is followed, also where nothing can be stored", as
     "The sale is on!",
     { timeout: 60_000 },
   );
+  await searchCourses(theirs, course.title);
   await expect(cardOf(theirs)).toContainText("₹800");
   await visitor.close();
 
@@ -347,7 +357,10 @@ test("a course's link shows the bar with what that course gets", async ({
   academy,
 }) => {
   await academy.signInAsAdmin();
-  const course = await academy.createCourse({ price: 1000 });
+  const course = await academy.createCourse({
+    title: `Own link ${ownWord()}`,
+    price: 1000,
+  });
   const coupon = await createCoupon(page, {
     discountRules: [
       {
@@ -379,6 +392,7 @@ test("a course's link shows the bar with what that course gets", async ({
   await bar.getByRole("button", { name: "Close" }).click();
   await expect(bar).toHaveCount(0);
   await page.goto("/courses");
+  await searchCourses(page, course.title);
   await expect(
     page.locator("[data-course-card]").filter({ hasText: course.title }),
   ).toContainText("₹450", { timeout: 60_000 });
