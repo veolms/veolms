@@ -47,6 +47,7 @@ function setup(script: Script[] = []) {
   const refreshed: string[] = [];
   const checked: Array<[string, string | null]> = [];
   let readies = 0;
+  const gaps: boolean[] = [];
   const timers: { id: number; ms: number; fn: () => void }[] = [];
   let nextId = 0;
   let random = 0;
@@ -71,7 +72,7 @@ function setup(script: Script[] = []) {
     onLearningChanged: (courseId) => void refreshed.push(courseId),
     onCodingChecked: (event, site) =>
       void checked.push([site, event.attemptId]),
-    onReady: () => void readies++,
+    onReady: (gap) => void (readies++, gaps.push(gap)),
     onStatus: (status) => void statuses.push(status),
     timers: {
       setTimeout: (fn: () => void, ms: number) => {
@@ -98,6 +99,7 @@ function setup(script: Script[] = []) {
     refreshed,
     checked,
     readies: () => readies,
+    gaps,
     timers,
     lastTimer,
     setRandom: (v: number) => void (random = v),
@@ -188,6 +190,70 @@ describe("the live stream", () => {
     await settle();
     assert.equal(t.readies(), 1);
     assert.deepEqual(t.refreshed, []);
+  });
+
+  it("says whether a ready follows a gap: not the first after a start, yes after a reconnect", async () => {
+    const t = setup();
+    const ready = async (at: number) => {
+      t.connections[at]!.stream.write("event: ready\ndata: {}\n\n");
+      await settle();
+    };
+    t.live.start(A);
+    await settle();
+    await ready(0);
+    t.connections[0]!.stream.end();
+    await settle();
+    t.lastTimer()!.fn();
+    await settle();
+    await ready(1);
+    // Another site is a fresh start.
+    t.live.start(B);
+    await settle();
+    await ready(2);
+    assert.deepEqual(t.gaps, [false, true, false]);
+  });
+
+  it("a ready after a first try that failed follows a gap", async () => {
+    const t = setup([new Error("offline")]);
+    t.live.start(A);
+    await settle();
+    t.lastTimer()!.fn();
+    await settle();
+    t.connections[0]!.stream.write("event: ready\ndata: {}\n\n");
+    await settle();
+    assert.deepEqual(t.gaps, [true]);
+  });
+
+  it("says whether a ready follows a gap: not the first after a start, yes after a reconnect", async () => {
+    const t = setup();
+    const ready = async (at: number) => {
+      t.connections[at]!.stream.write("event: ready\ndata: {}\n\n");
+      await settle();
+    };
+    t.live.start(A);
+    await settle();
+    await ready(0);
+    t.connections[0]!.stream.end();
+    await settle();
+    t.lastTimer()!.fn();
+    await settle();
+    await ready(1);
+    // Another site is a fresh start.
+    t.live.start(B);
+    await settle();
+    await ready(2);
+    assert.deepEqual(t.gaps, [false, true, false]);
+  });
+
+  it("a ready after a first try that failed follows a gap", async () => {
+    const t = setup([new Error("offline")]);
+    t.live.start(A);
+    await settle();
+    t.lastTimer()!.fn();
+    await settle();
+    t.connections[0]!.stream.write("event: ready\ndata: {}\n\n");
+    await settle();
+    assert.deepEqual(t.gaps, [true]);
   });
 
   it("notes the time of the last sync for the status", async () => {

@@ -166,6 +166,7 @@ await test("the tree lists a learner's courses, by cookie or by the extension's 
       title: mine.course.title,
       slug: mine.course.slug,
       progress: { done: 0, total: 5 },
+      hasLabs: false,
     },
   );
   assert.ok(
@@ -623,6 +624,54 @@ await test("submitting a quiz tells the learner's streams", async () => {
     "the stream is told the quiz was submitted",
   );
   stream.close();
+});
+
+await test("an answer the extension already has is 304 with no body, until it changes or the token is gone", async () => {
+  const course = await createCourse(flow, {
+    pricing: "free",
+    lessons: [{ preview: true }, {}],
+  });
+  const { client } = await signedUpLearner(flow, "outlineetag");
+  assert.equal((await enrollForFree(client, course)).status, 200);
+  const { editor, token, tokenId } = await editorToken(client);
+  const ask = (url: string, tag?: unknown) =>
+    editor.request("GET", url, undefined, {
+      ...bearer(token),
+      ...(tag ? { "if-none-match": String(tag) } : {}),
+    });
+
+  const tags = new Map<string, unknown>();
+  for (const url of [
+    "/v1/editor/courses",
+    `/v1/editor/courses/${course.id}/outline`,
+  ]) {
+    const first = await ask(url);
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    assert.ok(first.headers.etag, url);
+    const again = await ask(url, first.headers.etag);
+    assert.equal(again.status, 304, url);
+    assert.deepEqual(again.body, {}, "no body");
+    assert.equal(again.headers["cache-control"], "private, no-store");
+    tags.set(url, first.headers.etag);
+  }
+
+  await report(client, course, [
+    {
+      lessonId: course.lessons[0]!.id,
+      progressPercent: 100,
+      positionSeconds: 600,
+    },
+  ]);
+  for (const [url, tag] of tags) {
+    const after = await ask(url, tag);
+    assert.equal(after.status, 200, `${url} changed`);
+    assert.notEqual(after.headers.etag, tag);
+  }
+
+  await client.delete(`/v1/auth/editor/tokens/${tokenId}`);
+  for (const [url, tag] of tags) {
+    assert.equal((await ask(url, tag)).status, 401, `${url} after sign-out`);
+  }
 });
 
 await flow.close();

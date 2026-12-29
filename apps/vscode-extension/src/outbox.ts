@@ -312,6 +312,24 @@ export function createOutbox(deps: OutboxDeps): Outbox {
     await settle(id, item, { answer: response });
   }
 
+  /** One pass at a time in this window: a try queued while another is being sent goes right after it. */
+  let passes: Promise<void> = Promise.resolve();
+  async function pass(): Promise<void> {
+    await mkdir(dir, { recursive: true });
+    const owner = randomUUID();
+    if (!(await lock(owner))) return;
+    try {
+      const signedOut = new Set<string>();
+      for (const id of await ids()) {
+        if (!(await beat(owner))) return; // the lock was taken over: stop sending
+        await send(id, signedOut);
+      }
+    } finally {
+      if ((await readLock())?.owner === owner)
+        await rm(lockFile, { force: true });
+    }
+  }
+
   return {
     async add(labKey, site, assignmentId, attemptId, envelope, author) {
       const by = author ?? (await deps.api.account(site));
@@ -328,20 +346,10 @@ export function createOutbox(deps: OutboxDeps): Outbox {
       };
       await createOnly(fileOf(attemptId), JSON.stringify(item));
     },
-    async flush() {
-      await mkdir(dir, { recursive: true });
-      const owner = randomUUID();
-      if (!(await lock(owner))) return;
-      try {
-        const signedOut = new Set<string>();
-        for (const id of await ids()) {
-          if (!(await beat(owner))) return; // the lock was taken over: stop sending
-          await send(id, signedOut);
-        }
-      } finally {
-        if ((await readLock())?.owner === owner)
-          await rm(lockFile, { force: true });
-      }
+    flush() {
+      const mine = passes.then(pass);
+      passes = mine.catch(() => {});
+      return mine;
     },
     async pending() {
       return (await ids()).length;

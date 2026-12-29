@@ -42,7 +42,7 @@ describe("the Get started page", () => {
         "Use the same account as on procodrr.com. Your browser opens, then brings you back here.\n[Sign in to ProCodrr](command:procodrr.signIn)",
         "Your labs are saved here. VS Code will ask if you trust the folder. It is your own, so choose Yes.\n[Make it for me](command:procodrr.makeFolder)",
         "Most labs run without it, with the copy inside VS Code. You need your own to use the node and npm commands.\n[Check now](command:procodrr.checkNode)\n[Download Node.js](https://nodejs.org)",
-        "Write a few lines, press Run & check, and see what passed.\n[Open my first lab](command:procodrr.continue)",
+        "Write a few lines, press Run, and see what passed.\n[Open my first lab](command:procodrr.continue)",
       ],
     );
     assert.equal(
@@ -64,7 +64,10 @@ describe("the Get started page", () => {
   });
 
   it("sets every context a step waits for", () => {
-    const code = readFileSync(file("src/extension.ts"), "utf8");
+    // signedIn is set where the labs list is told who is signed in.
+    const code = ["src/extension.ts", "src/labs-bar-view.ts"]
+      .map((path) => readFileSync(file(path), "utf8"))
+      .join("");
     for (const step of stepsOf(veo)) {
       const key = step.completionEvents[0].replace("onContext:veolms.", "");
       assert.match(
