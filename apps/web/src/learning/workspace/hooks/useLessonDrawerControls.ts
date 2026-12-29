@@ -182,6 +182,7 @@ export function useLessonDrawerControls({
         snapPoints: collapsed === null ? undefined : [collapsed, 1],
         snapPoint: collapsed ?? undefined,
         box,
+        overBars: phoneLessonDrawer,
         tell: () => {
           setFullscreenLessonPanelOpen(false);
           setLessonDrawerForcedFloating(forcedFloating);
@@ -197,6 +198,7 @@ export function useLessonDrawerControls({
     [
       lessonListRef,
       lessonSheet,
+      phoneLessonDrawer,
       previousFocusRef,
       readSheetPlace,
       setFullscreenLessonPanelOpen,

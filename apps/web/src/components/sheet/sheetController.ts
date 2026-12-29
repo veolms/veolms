@@ -46,6 +46,8 @@ export type SheetOpenOptions = {
   snapPoint?: number;
   /** Where a floating sheet stands: CSS properties of the sheet. */
   box?: Record<string, string>;
+  /** It rests over the whole of the bars at the foot of the page. */
+  overBars?: boolean;
   /** The owner's own state change, instead of `onOpenChange(true)`. */
   tell?: () => void;
 };
@@ -207,6 +209,7 @@ export function createSheetController(flushNow: (run: () => void) => void) {
   let entered = false;
   let pageHidden = false;
   let stopEarly: (() => void) | null = null;
+  let blurAgain: (() => void) | null = null;
 
   /** A `closeThen` is under way: the owner hears at once, as it closes. */
   let tellAtOnce = false;
@@ -338,6 +341,21 @@ export function createSheetController(flushNow: (run: () => void) => void) {
     whileOpen.push(hidePage(elements!.layer));
   };
 
+  /**
+   * The bars at the foot of the page blur what is behind them, and the
+   * browser did so again for every frame of the slide, although the sheet
+   * covers them from its first frames on. They stop until it has come to rest.
+   */
+  const holdBlur = () => {
+    blurAgain?.();
+    const page = document.documentElement;
+    page.setAttribute("data-sheet-over-bars", "");
+    blurAgain = () => {
+      blurAgain = null;
+      page.removeAttribute("data-sheet-over-bars");
+    };
+  };
+
   /** The slide in may have ended, or a finger may have left the sheet. */
   const checkRest = () => {
     if (
@@ -347,6 +365,7 @@ export function createSheetController(flushNow: (run: () => void) => void) {
       elements.popup.hasAttribute("data-swiping")
     )
       return;
+    blurAgain?.();
     // A finger holding the sheet still holds up the owner's work only.
     hideRest();
     if (fingerDown) return;
@@ -555,6 +574,7 @@ export function createSheetController(flushNow: (run: () => void) => void) {
     if (!wasClosing && !motion.moving && motion.y !== geometry.size)
       motion.jump(geometry.size);
     motion.to(rest(), OPEN_MS);
+    if (next.overBars && motion.moving) holdBlur();
 
     if (modal()) viewport.style.pointerEvents = "auto";
     if (overlay) {
@@ -611,6 +631,7 @@ export function createSheetController(flushNow: (run: () => void) => void) {
 
   const dropOpenState = () => {
     stopEarly?.();
+    blurAgain?.();
     for (const release of whileOpen) release();
     whileOpen = [];
     entered = false;
@@ -691,6 +712,8 @@ export function createSheetController(flushNow: (run: () => void) => void) {
     resize.observe(next.viewport);
 
     const press = () => {
+      // It may be dragged off the bars.
+      blurAgain?.();
       fingerDown = true;
     };
     const lift = () => {
