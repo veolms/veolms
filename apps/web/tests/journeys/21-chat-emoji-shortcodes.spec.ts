@@ -5,11 +5,20 @@ import { Academy, expect, test, type TestLearner } from "./support/test";
 
 const API = `http://127.0.0.1:${PORTS.api}/v1`;
 
+/**
+ * Puts the caret at `position` and waits for the browser to tell the page,
+ * which it does a moment later. A person's next key never comes before that.
+ */
 async function setCaret(box: Locator, position: number) {
-  await box.evaluate((element, at) => {
+  await box.evaluate(async (element, at) => {
     const area = element as HTMLTextAreaElement;
     area.focus();
+    if (area.selectionStart === at && area.selectionEnd === at) return;
+    const told = new Promise((resolve) =>
+      area.addEventListener("select", resolve, { once: true }),
+    );
     area.setSelectionRange(at, at);
+    await told;
   }, position);
 }
 

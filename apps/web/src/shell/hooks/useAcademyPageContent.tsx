@@ -61,7 +61,6 @@ import {
   CouponsPage,
   NotificationsPage,
   QuizAnalyticsPage,
-  QuizBuilderPage,
   QuizDirectAttemptPage,
   StudentsPage,
   ProgressPage,
@@ -788,16 +787,6 @@ export function useAcademyPageContent({
             onNavigateBack={onNavigateBack}
             setNotice={setNotice}
           />
-        </Suspense>
-      );
-    }
-    if (surfacePage === "quiz-builder" && !quizId) {
-      if (effectiveRole !== "creator") {
-        return null;
-      }
-      return (
-        <Suspense fallback={<AcademyRouteSkeleton page="quiz-builder" />}>
-          <QuizBuilderPage onNavigatePage={onNavigatePage} />
         </Suspense>
       );
     }

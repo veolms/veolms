@@ -129,7 +129,7 @@ test("a note's quiz deleted in another tab leaves every count on the Edit lesson
 
   // The quiz builder, in a tab of its own, deletes one of the note's quizzes.
   const builder = await page.context().newPage();
-  await builder.goto(`/quizzes/${deleted}`);
+  await builder.goto(`/quizzes/${deleted}?tab=edit`);
   await builder
     .getByRole("button", { name: "Delete quiz" })
     .click({ timeout: 90_000 });
@@ -253,16 +253,20 @@ test("a question added, taken back with Undo and put back with Redo is counted r
   );
   // Without a reload, which would read the list again anyway. The editor
   // covers the sidebar: its keys lead out to the next page.
-  const inTheList = async (words: string) => {
+  const inTheList = async (count: number) => {
     await page.getByRole("button", { name: "Edit lesson title" }).focus();
     await page.keyboard.press("Control+ArrowDown");
     await page.getByRole("link", { name: "Quizzes", exact: true }).click();
     await page
-      .getByRole("button", { name: "Quiz library", exact: true })
+      .getByRole("list", { name: "Quizzes list" })
+      .getByRole("button", { name: title, exact: true })
       .click();
     await expect(
-      page.locator("p", { hasText: title }).locator("xpath=.."),
-    ).toContainText(words);
+      page.getByText("Questions", { exact: true }).locator("xpath=.."),
+    ).toHaveText(`Questions${count}`);
+    // Closed again, so that one Back leads to the editor.
+    await page.getByRole("button", { name: "Close panel" }).click();
+    await expect(page).toHaveURL(/\/quizzes$/u);
   };
 
   await expect(questions).toBeVisible({ timeout: 90_000 });
@@ -282,12 +286,12 @@ test("a question added, taken back with Undo and put back with Redo is counted r
   const taken = answered("DELETE");
   await undo.click();
   await taken;
-  await inTheList("1 question ·");
+  await inTheList(1);
   await page.goBack();
   await page.goBack();
 
   const back = answered("POST");
   await redo.click();
   await back;
-  await inTheList("2 questions ·");
+  await inTheList(2);
 });

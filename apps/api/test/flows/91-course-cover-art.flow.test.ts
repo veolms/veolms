@@ -254,6 +254,40 @@ await test("deleting a course for good takes its picture, not one another course
   assert.equal(flow.storage.has(file), false);
 });
 
+await test("a picture another course shows by its address, or another file's size, is kept", async () => {
+  const [deleted, byAddress] = await Promise.all([
+    createCourse(flow, { pricing: "free" }),
+    createCourse(flow, { pricing: "free" }),
+  ]);
+  const shown = await uploadPicture(png(1400, 1400));
+  const copy = (await fileOf(shown))!.replace(/[^/]+$/u, "1280.webp");
+  flow.storage.put(copy, Buffer.from("size"), "image/webp");
+  const saved = await admin.patch(`/v1/courses/${byAddress.id}/thumbnail`, {
+    thumbnailUrl: `https://cdn.flow.test/${copy}`,
+  });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  assert.equal((await saveCoverArt(deleted, shown)).status, 200);
+  await deleteForGood(deleted);
+  assert.ok(flow.storage.has(copy), "shown by its address");
+
+  // Another picture whose saved sizes are in this one's folder.
+  const [course, borrower] = [
+    await createCourse(flow, { pricing: "free" }),
+    await uploadPicture(png(1400, 1400)),
+  ];
+  const lender = await uploadPicture(png(1400, 1400));
+  const size = (await fileOf(lender))!.replace(/[^/]+$/u, "1280.webp");
+  flow.storage.put(size, Buffer.from("size"), "image/webp");
+  await flow.database
+    .updateTable("media_assets")
+    .set({ metadata: JSON.stringify({ variants: [{ key: size }] }) })
+    .where("id", "=", borrower)
+    .execute();
+  assert.equal((await saveCoverArt(course, lender)).status, 200);
+  await deleteForGood(course);
+  assert.ok(flow.storage.has(size), "another picture's size");
+});
+
 /** Reports a transfer with this file as its proof; reads the proof back. */
 async function sentAsProof(client: FlowClient, mediaId: string) {
   const course = await createCourse(flow, { price: 900 });
@@ -315,6 +349,14 @@ await test("deleting a course for good leaves a picture a bundle, a workshop or 
         .select("cover_media_id")
         .where("id", "=", made.body.data!.id);
       return async () => (await row.executeTakeFirstOrThrow()).cover_media_id;
+    },
+    async "workshop by address"(mediaId) {
+      const made = await admin.post<{ id: string }>("/v1/workshops/admin", {
+        title: "Workshop",
+        coverUrl: `https://cdn.flow.test/${await fileOf(mediaId)}`,
+      });
+      assert.equal(made.status, 201, JSON.stringify(made.body));
+      return async () => ((await fileOf(mediaId)) ? mediaId : null);
     },
     payment: async (mediaId) => sentAsProof(admin, mediaId),
   };

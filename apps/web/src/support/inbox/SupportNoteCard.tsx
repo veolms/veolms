@@ -17,14 +17,16 @@ import {
   DropdownMenuTrigger,
 } from "../../components/ui/dropdown-menu";
 import { copyTextToClipboard } from "../../lib/clipboard";
+import { shortId } from "../../components/addressIds";
 import { useSupportMessageAction } from "../../services/support";
 import { SupportMessageBody } from "../SupportConversation";
 import {
   SupportDeleteConfirm,
   SupportMessageEditor,
+  useEditWaiting,
 } from "./SupportMessageEditing";
 import { CardActionBar } from "./CardActionBar";
-import { AssigneeAvatar } from "./supportQueueCatalog";
+import { AssigneeAvatar, clearMutedClasses } from "./supportQueueCatalog";
 
 const barButton =
   "grid size-7 place-items-center rounded-md text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent) disabled:opacity-40";
@@ -33,13 +35,13 @@ const barButton =
 export function noteLink(ticketId: string, messageId: string): string {
   const url = new URL(window.location.href);
   url.search = "";
-  url.searchParams.set("ticket", ticketId);
-  url.searchParams.set("note", messageId);
+  url.searchParams.set("ticket", shortId(ticketId));
+  url.searchParams.set("note", shortId(messageId));
   return url.toString();
 }
 
 /**
- * An internal note: amber, with a lock, for the team only. On hover (or
+ * A team note: amber, with a lock, for the team only. On hover (or
  * focus) its actions appear: edit, pin, copy link, and a menu with hand off
  * and delete. Edited in place; deleted after a confirmation inside it.
  */
@@ -62,7 +64,10 @@ export function SupportNoteCard({
   onHandOff: () => void;
 }) {
   const action = useSupportMessageAction(ticketId);
-  const [mode, setMode] = useState<"view" | "edit" | "delete">("view");
+  const editWaiting = useEditWaiting(note.id);
+  const [mode, setMode] = useState<"view" | "edit" | "delete">(
+    canChange && editWaiting ? "edit" : "view",
+  );
   const [copied, setCopied] = useState(false);
 
   const startEdit = () => setMode("edit");
@@ -97,7 +102,7 @@ export function SupportNoteCard({
       className={`group relative flex gap-3 rounded-2xl p-3.5 ring-1 ring-inset transition-shadow outline-none ${
         deleting
           ? "bg-rose-500/8 ring-rose-500/35"
-          : "bg-amber-400/8 ring-amber-400/30"
+          : `bg-amber-400/8 ring-amber-400/30 ${clearMutedClasses}`
       } ${highlighted ? "ring-2 ring-amber-400/70" : ""}`}
     >
       <AssigneeAvatar person={note.author} size={28} />
@@ -108,7 +113,7 @@ export function SupportNoteCard({
           </span>
           <span className="inline-flex items-center gap-1 font-semibold text-amber-600 [:root[data-theme=dark]_&]:text-amber-300">
             <LockSimple size={12} weight="fill" aria-hidden="true" />
-            Internal note
+            Team note
           </span>
           {note.pinned ? (
             <span className="inline-flex items-center gap-1 text-(--muted)">
@@ -130,14 +135,14 @@ export function SupportNoteCard({
             note
             saving={action.isPending}
             onSave={save}
-            onCancel={() => setMode("view")}
+            onClose={() => setMode("view")}
           />
         ) : (
           <div className={`mt-1 ${deleting ? "opacity-60" : ""}`}>
             <SupportMessageBody
               content={note.content}
               attachments={note.attachments}
-              label={`Internal note from ${note.author.name}`}
+              label={`Team note from ${note.author.name}`}
             />
           </div>
         )}
@@ -214,7 +219,7 @@ export function SupportNoteCard({
                     <DropdownMenuItem onClick={startEdit}>
                       <PencilSimple size={15} aria-hidden="true" />
                       <span className="flex-1">Edit note</span>
-                      <kbd className="font-sans text-[0.68rem] text-(--muted) pointer-coarse:hidden">
+                      <kbd className="[font-family:inherit] text-[0.68rem] text-(--muted) pointer-coarse:hidden">
                         E
                       </kbd>
                     </DropdownMenuItem>
@@ -225,7 +230,7 @@ export function SupportNoteCard({
                       <span className="flex-1">
                         {note.pinned ? "Unpin" : "Pin to top"}
                       </span>
-                      <kbd className="font-sans text-[0.68rem] text-(--muted) pointer-coarse:hidden">
+                      <kbd className="[font-family:inherit] text-[0.68rem] text-(--muted) pointer-coarse:hidden">
                         P
                       </kbd>
                     </DropdownMenuItem>

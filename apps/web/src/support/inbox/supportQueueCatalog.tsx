@@ -36,7 +36,7 @@ export const QUEUE_STATUSES: Record<SupportTicketStatus, QueueStatusInfo> = {
   open: {
     icon: Circle,
     weight: "bold",
-    tone: "text-(--accent-ink,var(--accent))",
+    tone: "text-(--text)",
     description: "New, nobody has looked at it yet",
   },
   in_progress: {
@@ -60,7 +60,7 @@ export const QUEUE_STATUSES: Record<SupportTicketStatus, QueueStatusInfo> = {
   new: {
     icon: Circle,
     weight: "bold",
-    tone: "text-(--accent-ink,var(--accent))",
+    tone: "text-(--text)",
     description: "Nobody has read it yet",
   },
   reviewed: {
@@ -129,10 +129,10 @@ export const QUEUE_PRIORITIES: Record<
 
 export const PRIORITY_ORDER = [
   NO_PRIORITY,
-  "urgent",
-  "high",
-  "medium",
   "low",
+  "medium",
+  "high",
+  "urgent",
 ] as const;
 
 export function PriorityIcon({
@@ -153,6 +153,10 @@ export function PriorityIcon({
     />
   );
 }
+
+/** On a tinted box that has this, the grey words inside stay easy to read. */
+export const clearMutedClasses =
+  "[--clear-muted:color-mix(in_srgb,var(--muted)_80%,var(--text))] *:[--muted:var(--clear-muted)]";
 
 /** First letters of a name, for an avatar without a picture. */
 function initials(name: string): string {

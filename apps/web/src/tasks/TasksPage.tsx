@@ -90,6 +90,7 @@ function Tasks({
   const loaded = useStableOrder(
     list.data?.pages.flatMap((page) => page.items) ?? [],
     JSON.stringify(filters),
+    list.isFetching,
   );
   const total = list.data?.pages.at(-1)?.total;
 
