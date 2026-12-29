@@ -4,7 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 
+import { HINT_NOT_SENT } from "@veolms/contracts";
+
 import { ApiError } from "../api.ts";
+import { hintRows } from "../lab-help.ts";
 import {
   NOT_DOWNLOADED,
   createSuiteStore,
@@ -247,7 +250,7 @@ const hint = (body: string, unlockAfterFailedSubmits: number) => ({
   body,
   unlockAfterFailedSubmits,
 });
-const closed = [hint("first", 0), hint("placeholder", 2)];
+const closed = [hint("first", 0), hint(HINT_NOT_SENT, 2)];
 const open = [hint("first", 0), hint("second", 2)];
 const counts = (failedAttempts: number, passed = false) => ({
   failedAttempts,
@@ -283,7 +286,8 @@ describe("hints the server keeps closed", () => {
       });
       await loadSuite({ api: served(open, "always", 2), store }, SITE, ID);
       assert.deepEqual((await store.read(key))?.hints, open);
-      assert.equal((await store.read(key))?.hintsAt?.failedAttempts, 2);
+      // Every text is there: nothing left to fetch.
+      assert.equal((await store.read(key))?.hintsAt, undefined);
       // A quick check: no hints and no answer; after it, both are back.
       await loadSuite({ api: served([], "never", 2), store }, SITE, ID);
       assert.deepEqual((await store.read(key))?.hints, []);
@@ -323,6 +327,24 @@ describe("hints the server keeps closed", () => {
       );
       assert.deepEqual((await store.read(key))?.hints, closed);
       assert.equal((await store.read(key))?.hintsAt?.passed, false);
+    }));
+
+  it("a server that sends every text has none left to fetch when a hint opens", () =>
+    withStore(async (store) => {
+      const suite = await loadSuite(
+        { api: served(open, "always"), store },
+        SITE,
+        ID,
+      );
+      const api = apiFailing(new Error("must not ask"));
+      assert.equal(
+        await refreshHints({ api, store }, SITE, ID, counts(2)),
+        false,
+      );
+      assert.deepEqual(hintRows(suite.hints, 2, false, suite.hintsAt), [
+        { n: 1, body: "first" },
+        { n: 2, body: "second" },
+      ]);
     }));
 
   it("a copy saved before the marker has its full text: nothing to fetch", () =>

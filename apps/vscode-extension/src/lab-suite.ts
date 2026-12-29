@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   codingHintsResponseSchema,
   codingLessonSchema,
+  HINT_NOT_SENT,
   sealingKeyResponseSchema,
   type SealingKeyResponse,
   type CodingEntry,
@@ -218,10 +219,13 @@ export async function loadSuite(
     supportFiles: exercise.supportFiles,
     readOnlyFiles: exercise.starterFiles.filter((f) => f.readOnly),
     hints: exercise.hints,
-    hintsAt: {
-      failedAttempts: data.state?.failedAttempts ?? 0,
-      passed: data.state?.passed ?? false,
-    },
+    // A server from before closed hints sends every text: nothing to fetch later.
+    ...(exercise.hints.some((hint) => hint.body === HINT_NOT_SENT) && {
+      hintsAt: {
+        failedAttempts: data.state?.failedAttempts ?? 0,
+        passed: data.state?.passed ?? false,
+      },
+    }),
     settings: exercise.settings,
     help: {
       policy: data.assignment.solutionPolicy,
