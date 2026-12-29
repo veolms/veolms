@@ -855,7 +855,7 @@ export const Curriculum = memo(function Curriculum({
   };
 
   /** Whether the lesson being played is whole in sight, below what holds. */
-  const isLessonInSight = useCallback(() => {
+  const isLessonInSight = () => {
     const lesson = activeLessonRef.current;
     const curriculum = lesson?.closest<HTMLElement>(".learning-curriculum");
     if (!lesson || !curriculum || curriculum.clientHeight === 0) return false;
@@ -865,15 +865,17 @@ export const Curriculum = memo(function Curriculum({
       lesson.getBoundingClientRect().bottom <=
         curriculum.getBoundingClientRect().bottom + 1
     );
-  }, [measureItemTop]);
+  };
 
   /**
    * A lesson tapped in the list is marked at once, and opened once that has
    * been painted: opening it holds the page's thread (a third of a second
    * and more on a phone), and the tapped row used to change only at the end
-   * of it. Its start is asked for at the tap all the same. A second tap
-   * takes the place of one not opened yet. The mini player's few rows are
-   * opened directly.
+   * of it. Its start is asked for at the tap all the same. Whatever the
+   * learner does in between comes after the tap, as if the tap had opened
+   * the lesson itself: another click or key opens it first, and so does a
+   * resize (which may draw another list in this one's place); Back leaves
+   * it unopened. The mini player's few rows are opened directly.
    */
   const [tappedLesson, setTappedLesson] = useState<number | null>(null);
   // The tapped lesson, when its row was whole in sight as it was opened.
@@ -891,30 +893,51 @@ export const Curriculum = memo(function Curriculum({
     },
     [lessonsById, resourceCourseKey, selectedLesson],
   );
-  // Not an effect event: in a `memo` component React 19.2.8 keeps the first
-  // render's, which knows of no tap.
+  // In a ref, so that a render does not start the effect below again. Back's
+  // own render, in the middle of its event, did: the browser never called
+  // the new listener, and the tapped lesson opened over it. Not an effect
+  // event: in a `memo` component React 19.2.8 keeps the first render's.
+  const openTappedRef = useRef<(lessonNumber: number) => void>(() => undefined);
+  openTappedRef.current = (lessonNumber) => {
+    // Looked at here, where the page is laid out: read while the lesson
+    // opens, it laid the whole page out once more.
+    inSightLessonRef.current = isLessonInSight() ? lessonNumber : null;
+    // As the click itself would be rendered, effects and all, so that the
+    // video's start waits for no later task.
+    flushSync(() => {
+      setTappedLesson(null);
+      onSelectLesson(lessonNumber);
+      onClose?.();
+    });
+  };
   useEffect(() => {
     if (tappedLesson === null) return undefined;
+    const open = () => {
+      stopWaiting();
+      openTappedRef.current(tappedLesson);
+    };
+    const forget = () => {
+      stopWaiting();
+      setTappedLesson(null);
+    };
     let timer = 0;
     const frame = window.requestAnimationFrame(() => {
-      timer = window.setTimeout(() => {
-        // Looked at here, where the page is laid out: read while the lesson
-        // opens, it laid the whole page out once more.
-        inSightLessonRef.current = isLessonInSight() ? tappedLesson : null;
-        // As the click itself would be rendered, effects and all, so that the
-        // video's start waits for no later task.
-        flushSync(() => {
-          setTappedLesson(null);
-          onSelectLesson(tappedLesson);
-          onClose?.();
-        });
-      }, 0);
+      timer = window.setTimeout(open, 0);
     });
-    return () => {
+    window.addEventListener("click", open, true);
+    window.addEventListener("keydown", open, true);
+    window.addEventListener("resize", open);
+    window.addEventListener("popstate", forget);
+    const stopWaiting = () => {
       window.cancelAnimationFrame(frame);
       window.clearTimeout(timer);
+      window.removeEventListener("click", open, true);
+      window.removeEventListener("keydown", open, true);
+      window.removeEventListener("resize", open);
+      window.removeEventListener("popstate", forget);
     };
-  }, [isLessonInSight, onClose, onSelectLesson, tappedLesson]);
+    return stopWaiting;
+  }, [tappedLesson]);
 
   // A lesson is opened: its section is opened if it was closed, and every
   // other section stays as it is (closing the one left behind moved the

@@ -74,6 +74,39 @@ test("a learner who picks a lesson and at once another one gets the second, and 
   await expectLessonOpen(page, course, 3);
 });
 
+test("Back or another click in the same moment as a pick counts, not the pick", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse();
+  const learner = await academy.signedInLearner("quick_picker");
+  await academy.giveCourse(learner, course);
+  await openLesson(page, course, 1);
+  await expectVideoToPlay(page);
+  await lessonInList(page, 2).click();
+  await expectLessonOpen(page, course, 2);
+
+  // Two clicks of a mouse are too far apart: both in one turn of the page.
+  await lessonInList(page, 3).evaluate((row: HTMLElement) => {
+    row.click();
+    return Promise.resolve().then(() => window.history.back());
+  });
+  await expectLessonOpen(page, course, 1);
+
+  const row = await lessonInList(page, 3).elementHandle();
+  await page
+    .getByRole("link", { name: "Home", exact: true })
+    .first()
+    .evaluate((link: HTMLElement, picked) => {
+      (picked as HTMLElement).click();
+      return Promise.resolve().then(() => link.click());
+    }, row);
+  await expect(page).toHaveURL((url) => url.pathname === "/");
+  await expect(
+    page.getByRole("complementary", { name: "Course curriculum" }),
+  ).toBeHidden();
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
