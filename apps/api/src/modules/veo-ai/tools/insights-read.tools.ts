@@ -106,7 +106,9 @@ export const INSIGHTS_READS = [
     output: quizAnalyticsSchema
       .extend({
         students: z.array(
-          student.omit({ studentName: true, studentEmail: true }).strip(),
+          student
+            .omit({ studentName: true, studentEmail: true, avatarUrl: true })
+            .strip(),
         ),
       })
       .strip(),
