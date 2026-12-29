@@ -698,11 +698,19 @@ test("every order is in exactly one channel", async () => {
     .execute();
   assert.deepEqual(unsourced, []);
 
+  // Other files put orders straight into the table, without a source: one
+  // made since counting began is in the "direct" channel.
   const counted = await sql<{ count: string }>`
-    select count(*) as count from order_sources s
-    join orders o on o.id = s.order_id
+    select count(*) as count from orders o
     where o.status in ('paid', 'partially_refunded')
       and o.paid_at >= now() - interval '30 days'
+      and (
+        exists (select 1 from order_sources s where s.order_id = o.id)
+        or o.created_at >= least(
+          (select min(created_at) from site_visits),
+          (select min(created_at) from order_sources)
+        )
+      )
   `.execute(flow.database);
   const { channels } = ok(
     await admin.get<MarketingSources>("/v1/marketing/sources?days=30"),

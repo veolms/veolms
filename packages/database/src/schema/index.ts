@@ -179,6 +179,7 @@ import type { PlatformSettingsTable } from "./platform-settings.schema.ts";
 import type { LegalPageTable } from "./legal-pages.schema.ts";
 import type { QuoteTable } from "./quotes.schema.ts";
 import type { PageLinkTable, ShortLinkTable } from "./short-links.schema.ts";
+import type { SelfHostStorageSettingsTable } from "./storage-settings.schema.ts";
 import type {
   OrderSourceTable,
   SiteVisitTable,
@@ -548,6 +549,9 @@ export interface Database {
 
   // Subtitle tracks for lesson videos
   lesson_subtitles: LessonSubtitleTable;
+
+  // Self-host web setup storage config
+  self_host_storage_settings: SelfHostStorageSettingsTable;
 }
 
 export type PurchaseTable = OrderTable;

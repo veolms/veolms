@@ -15,6 +15,10 @@ import { CLAUDE_ASSISTANT_USER_ID, createDatabase } from "@veolms/database";
 import { sql } from "kysely";
 
 import { config } from "../config.ts";
+import {
+  loadSavedStorage,
+  stderrLogger,
+} from "../modules/auth/setup/setup-storage.ts";
 import { createAuthService } from "../modules/auth/index.ts";
 import {
   AVATAR_UPLOAD_MAX_BYTES,
@@ -120,6 +124,7 @@ async function main() {
   }
 
   const database = createDatabase(config.DATABASE_URL);
+  await loadSavedStorage(database, stderrLogger);
   const services = createServices({ config, logger: cliLogger as never });
   const auth = createAuthService({ database, storage: services.storage });
 

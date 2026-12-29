@@ -14,6 +14,10 @@ import {
 import { cacheTags, publishCacheInvalidation } from "@veolms/api-core";
 import { canonicalYoutubeWatchUrl } from "@veolms/contracts";
 import { config } from "../config.ts";
+import {
+  loadSavedStorage,
+  stderrLogger,
+} from "../modules/auth/setup/setup-storage.ts";
 import { createServices } from "../services/index.ts";
 import { createMediaService } from "../modules/media/index.ts";
 import {
@@ -1480,6 +1484,7 @@ ${bold("Examples:")}
   }
 
   const database = createDatabase(config.DATABASE_URL);
+  await loadSavedStorage(database, stderrLogger);
   const services = createServices({
     config,
     logger: cliLogger as never,

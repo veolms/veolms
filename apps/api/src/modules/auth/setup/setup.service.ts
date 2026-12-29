@@ -1,7 +1,13 @@
 import crypto from "node:crypto";
 
-import type { AcademyRequest, CreatorRegisterRequest } from "@veolms/contracts";
+import type {
+  AcademyRequest,
+  CreatorRegisterRequest,
+  SetupGoogleStartRequest,
+  SetupStorageRequest,
+} from "@veolms/contracts";
 import type { Database } from "@veolms/database";
+import type { S3StorageService } from "@veolms/storage";
 import type { Kysely } from "kysely";
 import { z } from "zod";
 
@@ -11,6 +17,10 @@ import { secureCompare } from "../../../lib/secure-compare.ts";
 import type { CreateUserInput } from "../authentication/authentication.types.ts";
 import * as academyRepository from "./setup.repository.ts";
 import { forgetAcademy, getAcademyRow } from "./academy-cache.ts";
+import {
+  storageSetOnServer,
+  testAndSaveSetupStorage,
+} from "./setup-storage.ts";
 import type { AuthService } from "../authentication/authentication.service.ts";
 import type { SessionService } from "../session/session.service.ts";
 import { normalizePhoneIdentifier } from "../shared/auth.utils.ts";
@@ -19,6 +29,36 @@ import type { SessionLocation } from "../shared/request-location.ts";
 const setupSessionSchema = z.object({ exp: z.number() });
 
 const GOOGLE_STATE_TTL_MS = 15 * 60_000;
+
+/** `w`: the sign-in was started on the setup page, which carries on after it. */
+const googleStateSchema = setupSessionSchema.extend({
+  w: z.boolean().optional(),
+});
+
+const ID_UP_FOR_MS = 60_000;
+const ID_DOWN_FOR_MS = 15_000;
+let idProbe: { until: number; result: Promise<boolean> } | null = null;
+
+/** Whether the VeoLMS sign-in service answers; concurrent callers share one ask. */
+function isIdServiceUp(): Promise<boolean> {
+  const base = config.VEOLMS_ID_URL;
+  if (!base) return Promise.resolve(false);
+  if (idProbe && Date.now() < idProbe.until) return idProbe.result;
+  const entry = {
+    until: Number.POSITIVE_INFINITY,
+    result: fetch(new URL("/v1/self-host/status", base), {
+      signal: AbortSignal.timeout(2_000),
+    }).then(
+      (response) => response.status === 200,
+      () => false,
+    ),
+  };
+  idProbe = entry;
+  void entry.result.then((up) => {
+    entry.until = Date.now() + (up ? ID_UP_FOR_MS : ID_DOWN_FOR_MS);
+  });
+  return entry.result;
+}
 
 /** What the VeoLMS sign-in service says about the Google account. */
 const googleIdentitySchema = z.object({
@@ -38,12 +78,14 @@ export interface SetupServiceOptions {
   database: Kysely<Database>;
   authService: AuthService;
   sessionService: SessionService;
+  storageService?: S3StorageService;
 }
 
 export function createSetupService({
   database,
   authService,
   sessionService,
+  storageService,
 }: SetupServiceOptions) {
   function isValidSetupToken(submitted: string): boolean {
     // An empty configured token would match an empty submission.
@@ -104,6 +146,17 @@ export function createSetupService({
         "SETUP_TOKEN_REQUIRED",
         "Setup session is missing or expired. Please re-verify the setup token.",
       );
+    }
+  }
+
+  function hasSetupSession(
+    signedCookie: Parameters<typeof assertValidSetupSession>[0],
+  ): boolean {
+    try {
+      assertValidSetupSession(signedCookie);
+      return true;
+    } catch {
+      return false;
     }
   }
 
@@ -224,11 +277,12 @@ export function createSetupService({
   // The installer asks for a link; the browser signs in with Google at the
   // VeoLMS service, which sends it back here with a one-time ticket. The ticket
   // is checked with the service from this server, so the browser can't forge it.
-  function signGoogleState(): string {
+  function signGoogleState(fromSetupPage: boolean): string {
     const body = Buffer.from(
       JSON.stringify({
         exp: Date.now() + GOOGLE_STATE_TTL_MS,
         n: crypto.randomBytes(12).toString("hex"),
+        ...(fromSetupPage ? { w: true } : {}),
       }),
     ).toString("base64url");
     const mac = crypto
@@ -238,18 +292,23 @@ export function createSetupService({
     return `${body}.${mac}`;
   }
 
-  function assertValidGoogleState(state: string): void {
+  /** Returns whether the setup page started this sign-in. */
+  function assertValidGoogleState(state: string): boolean {
     const [body = "", mac = ""] = state.split(".");
     const expected = crypto
       .createHmac("sha256", config.SETUP_TOKEN)
       .update(body)
       .digest("base64url");
     let exp = 0;
+    let fromSetupPage = false;
     try {
-      const parsed = setupSessionSchema.safeParse(
+      const parsed = googleStateSchema.safeParse(
         JSON.parse(Buffer.from(body, "base64url").toString()),
       );
-      if (parsed.success) exp = parsed.data.exp;
+      if (parsed.success) {
+        exp = parsed.data.exp;
+        fromSetupPage = parsed.data.w ?? false;
+      }
     } catch {
       // Not a state we made: exp stays 0 and it is refused below.
     }
@@ -260,6 +319,7 @@ export function createSetupService({
         "This sign-in link has expired. Run the setup again to get a new one.",
       );
     }
+    return fromSetupPage;
   }
 
   function requireIdService(): string {
@@ -273,15 +333,20 @@ export function createSetupService({
     return config.VEOLMS_ID_URL;
   }
 
-  async function startGoogleSetup(token: string): Promise<{ url: string }> {
-    await verifySetupToken(token);
+  async function startGoogleSetup(
+    { token, academyName }: SetupGoogleStartRequest,
+    unlocked: boolean,
+  ): Promise<{ url: string }> {
+    if (unlocked) await assertSetupOpen();
+    else await verifySetupToken(token ?? "");
     const idService = requireIdService();
+    if (academyName) await configureAcademy({ name: academyName });
     const url = new URL("/v1/self-host/google", idService);
     url.searchParams.set(
       "return",
       new URL("/v1/auth/setup/google/callback", config.WEB_URL).toString(),
     );
-    url.searchParams.set("state", signGoogleState());
+    url.searchParams.set("state", signGoogleState(Boolean(academyName)));
     return { url: url.toString() };
   }
 
@@ -294,7 +359,7 @@ export function createSetupService({
     },
   ) {
     await assertSetupOpen();
-    assertValidGoogleState(input.state);
+    const fromSetupPage = assertValidGoogleState(input.state);
     const idService = requireIdService();
 
     const response = await fetch(new URL("/v1/self-host/verify", idService), {
@@ -326,18 +391,68 @@ export function createSetupService({
       },
       request,
     );
-    await configureAcademy({});
-    await finalizeSetup();
-    return result;
+    // The setup page saved the name already and finishes after storage.
+    if (!fromSetupPage) {
+      await configureAcademy({});
+      await finalizeSetup();
+    }
+    return { ...result, fromSetupPage };
+  }
+
+  async function getSetupStatus(unlocked: boolean) {
+    const academy = await academyRepository.findAcademy(database);
+    const setupCompleted = Boolean(academy?.setup_completed);
+    const status = {
+      setupCompleted,
+      unlocked,
+      adminCreated: true,
+      academyName: academy?.name?.trim() || config.ACADEMY_NAME,
+      idServiceAvailable: false,
+      storageConfigured: Boolean(
+        config.STORAGE_ACCESS_KEY_ID && config.STORAGE_SECRET_ACCESS_KEY,
+      ),
+    };
+    // A finished academy: nothing more to ask, here or outside.
+    if (setupCompleted) return status;
+
+    const [users, idServiceAvailable] = await Promise.all([
+      authService.countUsers(),
+      isIdServiceUp(),
+    ]);
+    return { ...status, adminCreated: users > 0, idServiceAvailable };
+  }
+
+  async function configureStorage(
+    input: SetupStorageRequest,
+    logger: Parameters<typeof testAndSaveSetupStorage>[3],
+  ) {
+    await assertSetupOpen();
+    // A site with a guessable setup key must never be pointed elsewhere.
+    if (storageSetOnServer) {
+      throw new AppError(
+        409,
+        "STORAGE_SET_ON_SERVER",
+        "Storage is already set in this server's settings file.",
+      );
+    }
+    await testAndSaveSetupStorage(database, storageService, input, logger);
+    return {
+      message: "Storage connected and verified.",
+      provider: input.provider,
+      bucket: input.bucket.trim(),
+    };
   }
 
   return {
     getAcademy,
+    getSetupStatus,
     assertSetupOpen,
     assertValidSetupSession,
+    hasSetupSession,
     verifySetupToken,
     registerCreator,
     configureAcademy,
+    configureStorage,
     finalizeSetup,
     startGoogleSetup,
     completeGoogleSetup,
