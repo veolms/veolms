@@ -240,7 +240,8 @@ export function WorkshopsAdminPage({
     show("/workshops", { closes: true });
   };
   const setKind = (next: LiveKind) => {
-    if (next === kind) return;
+    // Pressed again while the item still closes: the last one counts.
+    if (next === (nextKind.current ?? kind)) return;
     if (!openId) return switchKind(next);
     close();
     nextKind.current = next;

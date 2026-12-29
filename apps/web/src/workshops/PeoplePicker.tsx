@@ -52,6 +52,20 @@ export function PeoplePicker({
       )
     : [];
   const rows: Person[] = searching ? found : picked;
+  const add = (person: Person) =>
+    setPicked((current) =>
+      current.some(({ userId }) => userId === person.userId)
+        ? current
+        : [
+            ...current,
+            {
+              userId: person.userId,
+              name: person.name,
+              avatarUrl: person.avatarUrl,
+              email: person.email,
+            },
+          ],
+    );
   const id = useId();
 
   return (
@@ -67,6 +81,15 @@ export function PeoplePicker({
           autoFocus
           value={query}
           onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            // Enter adds the first one found.
+            if (event.key !== "Enter") return;
+            event.preventDefault();
+            const [first] = search === query.trim() ? found : [];
+            if (!first) return;
+            add(first);
+            setQuery("");
+          }}
           placeholder="Name or email"
           aria-label="Find people by name or email"
           autoComplete="off"
@@ -89,19 +112,11 @@ export function PeoplePicker({
               type="checkbox"
               checked={isPicked(person.userId)}
               onChange={() =>
-                setPicked((current) =>
-                  isPicked(person.userId)
-                    ? current.filter((one) => one.userId !== person.userId)
-                    : [
-                        ...current,
-                        {
-                          userId: person.userId,
-                          name: person.name,
-                          avatarUrl: person.avatarUrl,
-                          email: person.email,
-                        },
-                      ],
-                )
+                isPicked(person.userId)
+                  ? setPicked((current) =>
+                      current.filter((one) => one.userId !== person.userId),
+                    )
+                  : add(person)
               }
               className="size-4.5 shrink-0 cursor-pointer accent-(--accent)"
             />

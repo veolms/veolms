@@ -202,6 +202,23 @@ for (const [what, address, field, make] of [
       .toBe(true);
   });
 
+test("Enter in the search for people adds the first one found", async ({
+  page,
+  academy,
+}) => {
+  const { email } = await academy.createLearner("entered");
+  await page.goto("/workshops?meeting=new");
+  await button(page, "Add people").click();
+  const find = page.getByLabel("Find people by name or email");
+  await find.fill(email);
+  await expect(page.getByRole("checkbox")).toHaveCount(1);
+  await find.press("Enter");
+  await expect(find).toHaveValue("");
+  await expect(page.getByRole("checkbox")).toBeChecked();
+  await button(page, "Add 1").click();
+  await expect(button(page, /^People: /u)).toBeVisible();
+});
+
 test("a picture that is refused says why", async ({ page }) => {
   await page.goto("/workshops/new");
   const file = page.getByLabel("Picture file");
@@ -260,6 +277,23 @@ test("Meetings and Workshops switch at once with an item open, and staying keeps
   await expect(kind(page, "Meetings")).toHaveAttribute("aria-selected", "true");
   await expect(statusFilter(page, "Status")).toBeVisible();
   await kind(page, "Workshops").click();
+  await expect(statusFilter(page, "Draft")).toBeVisible();
+
+  // Pressed one after the other: the last one counts.
+  await button(page, label).click();
+  await expect(button(page, "Close panel")).toBeVisible();
+  await page.evaluate(() => {
+    const [meetings, workshops] = document.querySelectorAll<HTMLElement>(
+      '[aria-label="Meetings or workshops"] [role=tab]',
+    );
+    meetings!.click();
+    workshops!.click();
+  });
+  await expect(button(page, "Close panel")).toHaveCount(0);
+  await expect(kind(page, "Workshops")).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
   await expect(statusFilter(page, "Draft")).toBeVisible();
 
   await button(page, label).click();
@@ -346,27 +380,24 @@ test("the bar puts a running call before a room that nobody has opened yet", asy
   page,
 }) => {
   const label = `bar${Date.now().toString(36)}`;
-  await meet(page, `${label} waits`, { startsAt: at(1) });
-  await meet(page, `${label} runs`, { startsAt: at(2) });
+  await meet(page, `${label} any`, { startsAt: at(1) });
   await page.route(/\/workshops\/me\/home/u, async (route) => {
     const response = await route.fetch();
     const body = (await response.json()) as { data: WorkshopHomeList };
-    body.data.items = body.data.items.filter(({ title }) =>
-      title.startsWith(label),
-    );
-    for (const card of body.data.items) {
-      const runs = card.title.endsWith("runs");
-      card.startsAt = at(runs ? -0.1 : -0.2);
-      card.state = runs ? "live" : "join_open";
-    }
+    const [card] = body.data.items;
+    body.data.items = (["waits", "runs"] as const).map((name) => ({
+      ...card!,
+      title: `${label} ${name}`,
+      sessionId: crypto.randomUUID(),
+      startsAt: at(name === "runs" ? -0.1 : -0.2),
+      endsAt: at(1),
+      state: name === "runs" ? "live" : "join_open",
+    }));
     await route.fulfill({ response, json: body });
   });
   await page.goto("/workshops");
   const bar = page.getByRole("region", { name: "On now or next" });
   await expect(bar).toContainText(`${label} runs`);
-  await expect(bar).toContainText("Live now");
   await button(page, "Next one").click();
   await expect(bar).toContainText(`${label} waits`);
-  await expect(bar).toContainText("Starts now");
-  await expect(bar).not.toContainText("Live now");
 });

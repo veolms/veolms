@@ -37,8 +37,8 @@ const caretClasses =
 const buttonClasses =
   "inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-1.75 rounded-[11px] border-0 px-3.5 text-[0.84375rem]! font-semibold! whitespace-nowrap max-[780px]:h-10 max-[780px]:px-3";
 
-const stateOf = (card: WorkshopHomeCard, now: number): LiveState => {
-  const state = liveStateOf(
+const stateOf = (card: WorkshopHomeCard, now: number) =>
+  liveStateOf(
     {
       status: "published",
       session: {
@@ -50,11 +50,6 @@ const stateOf = (card: WorkshopHomeCard, now: number): LiveState => {
     },
     now,
   );
-  // Our own room runs when its host has opened it, not by the clock.
-  return state === "live" && card.delivery === "live" && card.state !== "live"
-    ? "soon"
-    : state;
-};
 
 /** "4:12", going on by the second. */
 function Spent({ since }: { since: number }) {
@@ -98,9 +93,7 @@ function Pill({
     const minutes = Math.round((Date.parse(card.startsAt) - now) / 60_000);
     return (
       <span className={`${box} ${green}`}>
-        {Date.parse(card.startsAt) <= now
-          ? "Starts now"
-          : `Starts in ${Math.max(1, minutes)} min`}
+        Starts in {Math.max(1, minutes)} min
       </span>
     );
   }
@@ -143,6 +136,8 @@ export function LiveBar({
     .sort(
       (a, b) =>
         Number(isCall(b.card)) - Number(isCall(a.card)) ||
+        // A room that runs, before one nobody has opened at its time.
+        Number(b.card.state === "live") - Number(a.card.state === "live") ||
         Number(b.state === "live") - Number(a.state === "live") ||
         Date.parse(a.card.startsAt) - Date.parse(b.card.startsAt),
     )
