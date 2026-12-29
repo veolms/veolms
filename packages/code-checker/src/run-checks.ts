@@ -181,17 +181,21 @@ export async function runChecks(
       }
       // The nonce is made and written only now: a waiting process and earlier checks never see it.
       const nonce = randomBytes(16).toString("hex");
-      await writeFile(jobFileOf(index), JSON.stringify({ ...job, nonce }));
+      const writeJob = () =>
+        writeFile(jobFileOf(index), JSON.stringify({ ...job, nonce }));
+      const runFresh = () =>
+        runCase(options, nonce, start(index, false), timeoutMs, deadline);
+      await writeJob();
       const waiting = early.get(index);
       early.delete(index);
-      const running = runCase(
-        options,
-        nonce,
-        // One that died while it waited is replaced.
-        waiting && alive(waiting) ? waiting : start(index, false),
-        timeoutMs,
-        deadline,
-      );
+      const running =
+        // One that died while it waited is replaced, also when it dies as its turn comes.
+        waiting && alive(waiting)
+          ? runCase(options, nonce, waiting, timeoutMs, deadline, async () => {
+              await writeJob();
+              return options.signal?.aborted ? "aborted" : runFresh();
+            })
+          : runFresh();
       const last = Math.min(jobs.length - 1, index + (options.ahead ?? 0));
       for (let next = index + 1; next <= last; next++)
         if (!early.has(next)) early.set(next, start(next, true));
@@ -253,17 +257,22 @@ function runCase(
   child: ChildProcess,
   timeoutMs: number,
   deadline: number,
+  /** Runs the check again when this process went away before any learner code. */
+  again?: () => Promise<Outcome | "aborted">,
 ): Promise<Outcome | "aborted"> {
   return new Promise((resolve) => {
     // A waiting process is told to go, and its stdin ends here; the others have none.
     child.stdin?.end("go");
     let timer: NodeJS.Timeout | undefined;
     let settled = false;
+    let began = false;
     let result: Partial<CheckResult> | undefined;
     let buffer = "";
     const marker = PREFIX + nonce + " ";
     let stderr = "";
-    const done = (value: Outcome | "aborted") => {
+    const done = (
+      value: Outcome | "aborted" | Promise<Outcome | "aborted">,
+    ) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
@@ -298,6 +307,7 @@ function runCase(
         } catch {
           continue; // a learner line that only looks like ours
         }
+        began = true;
         if (message.type === "loading") {
           arm(
             LOAD_LIMIT_MS,
@@ -333,14 +343,16 @@ function runCase(
     child.on("error", (error) =>
       done({ unavailable: `Could not start Node: ${error.message}` }),
     );
-    child.on("close", () =>
+    child.on("close", () => {
+      if (settled) return;
+      if (again && !began) return done(again());
       done(
         result ?? {
           passed: false,
           message: `The checker stopped unexpectedly.${stderr ? " " + stderr.trim() : ""}`,
         },
-      ),
-    );
+      );
+    });
   });
 }
 

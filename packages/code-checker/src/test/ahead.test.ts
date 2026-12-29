@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -158,6 +159,28 @@ test("a process that died while waiting is replaced", async () => {
   );
   assert.equal(report.error, undefined);
   assert.ok((await pids()).length > 3, "the dead ones were replaced");
+  assert.deepEqual(
+    report.results.map((r) => r.message),
+    [undefined, undefined, undefined],
+  );
+});
+
+test("a process that dies just as its turn comes is replaced too", async () => {
+  // Killed in the same moment its check starts: nothing has told us yet that it is gone.
+  const report = await run(
+    lab(
+      `exports.add = (n) => { if (n === 0) ${sleep(1500)} return "ok"; };`,
+      3,
+    ),
+    {
+      suiteTimeoutMs: 30_000,
+      onResult: ({ id }) => {
+        if (id !== "case-0") return;
+        for (const pid of readFileSync(log, "utf8").trim().split("\n"))
+          if (alive(pid)) process.kill(Number(pid), "SIGKILL");
+      },
+    },
+  );
   assert.deepEqual(
     report.results.map((r) => r.message),
     [undefined, undefined, undefined],
