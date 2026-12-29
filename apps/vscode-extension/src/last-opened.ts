@@ -1,9 +1,8 @@
 import type { EditorOutline } from "@veolms/contracts";
 
-import { labLocations } from "./lab-layout.ts";
+import { lecturesOf, nextInBar, type BarCourse } from "./labs-list.ts";
 import { sha256 } from "./local-fs.ts";
-import { nextLab } from "./next-item.ts";
-import type { LabArgs, OpenArgs } from "./tree-model.ts";
+import type { LabArgs } from "./tree-model.ts";
 
 export type LastOpened = {
   kind: "lab" | "quiz" | "notes";
@@ -14,49 +13,6 @@ export type LastOpened = {
   title: string;
   at: number;
 };
-
-/**
- * P4: the last opened item when it is unlocked and unfinished, else the next unfinished lab.
- * With nothing opened yet, the first unfinished lab.
- */
-export function continueTarget(
-  last: LastOpened | undefined,
-  outline: EditorOutline | undefined,
-  quizPassed?: boolean,
-): Omit<LastOpened, "at"> | undefined {
-  if (!outline) return undefined;
-  if (last) {
-    const { at: _at, ...item } = last;
-    const lesson = outline.sections
-      .flatMap((s) => s.lessons)
-      .find((l) => l.id === last.lessonId);
-    if (lesson && !lesson.locked && last.courseId === outline.course.id) {
-      const open =
-        last.kind === "lab"
-          ? labLocations(outline).get(last.assignmentId ?? "")?.lab.done ===
-            false
-          : last.kind === "quiz"
-            ? lesson.quizAssignmentId === last.assignmentId &&
-              quizPassed !== true
-            : !lesson.done;
-      if (open) return item;
-    }
-  }
-  // No lesson has the empty id, so with no `last` this starts from the beginning.
-  const next = nextLab(outline, {
-    lessonId: last?.lessonId ?? "",
-    assignmentId: last?.assignmentId,
-  });
-  return (
-    next && {
-      kind: "lab",
-      courseId: outline.course.id,
-      lessonId: next.lessonId,
-      assignmentId: next.assignmentId,
-      title: next.title,
-    }
-  );
-}
 
 export function createLastOpened(
   memento: {
@@ -71,41 +27,17 @@ export function createLastOpened(
     get: (site: string, account: string) =>
       memento.get<LastOpened>(key(site, account)),
     async set(site: string, account: string, item: Omit<LastOpened, "at">) {
+      // Only a lab: notes or a quiz must not take Continue and "You're here" off it.
+      if (item.kind !== "lab") return;
       await memento.update(key(site, account), { ...item, at: now() });
     },
   };
 }
 
-export type ContinueAction =
-  | { command: "openLab"; args: LabArgs }
-  | { command: "openQuiz"; args: OpenArgs }
-  | { command: "openNotes"; args: OpenArgs };
+export type ContinueAction = { command: "openLab"; args: LabArgs };
 
-/** What a click on Continue runs, from the outline read at click time (a lesson locked since then opens nothing). */
-export function continueAtClick(
-  last: LastOpened | undefined,
-  outline: EditorOutline | undefined,
-  quizPassed: boolean | undefined,
-  site: string,
-): ContinueAction | undefined {
-  const t = continueTarget(last, outline, quizPassed);
-  return t && actionOf(t, site);
-}
-
-function actionOf(t: Omit<LastOpened, "at">, site: string): ContinueAction {
-  const base = { site, courseId: t.courseId, lessonId: t.lessonId };
-  if (t.kind === "lab")
-    return {
-      command: "openLab",
-      args: { ...base, assignmentId: t.assignmentId ?? "" },
-    };
-  if (t.kind === "quiz")
-    return {
-      command: "openQuiz",
-      args: { ...base, kind: "quiz", quizAssignmentId: t.assignmentId },
-    };
-  return { command: "openNotes", args: { ...base, kind: "notes" } };
-}
+export const UNREAD_COURSE =
+  "Could not load the course you were on. Try again.";
 
 /** Stores the item only if the account that opened it is still the one signed in. */
 export function createRemember(deps: {
@@ -128,91 +60,102 @@ export function createRemember(deps: {
 export interface ContinueDeps {
   who(site: string): Promise<string | undefined>;
   last(site: string, account: string): LastOpened | undefined;
-  /** The course id when the learner has exactly one: where to start before anything was opened. */
-  onlyCourse(site: string): Promise<string | undefined>;
-  /** What is already known (memory or the saved copy): no network. The row of a `last` uses only this. */
-  cachedOutline(
-    site: string,
-    courseId: string,
-  ): Promise<EditorOutline | undefined>;
-  /** `fresh` skips the remembered copy: the click must see a lock that came after the row was drawn. */
-  outline(
-    site: string,
-    courseId: string,
-    fresh?: boolean,
-  ): Promise<EditorOutline>;
-  /** True when the learner passed the quiz; undefined when unknown (offline). */
-  quizPassed(
-    site: string,
-    assignmentId: string,
-    account: string,
-  ): Promise<boolean | undefined>;
+  /** The courses of the labs list on the left, with their labs. */
+  bar(): Promise<BarCourse[]>;
+  /** No course is missing from `bar()`. */
+  complete(): boolean;
+  /** The remembered outline when there is one. */
+  outline(site: string, courseId: string): Promise<EditorOutline>;
 }
 
-/** The Continue row and its click. Both drop their answer if the signed-in account changed while reading. */
+/** Continue offers labs that run in VS Code. A click drops its answer if the signed-in account changed while reading. */
 export function createContinue(deps: ContinueDeps) {
-  /** `only` is for the row: the one course of the list on screen. A click asks for it itself. */
-  async function read(
+  /** The list with the last lab's course in it: one the list could not load is read here. Undefined: it cannot be, so nothing is picked past it. */
+  async function withOwn(
     site: string,
-    fresh: boolean,
-    row = false,
-    only?: string,
-  ) {
+    courses: BarCourse[],
+  ): Promise<BarCourse[] | undefined> {
     const account = await deps.who(site);
-    if (account === undefined) return undefined;
-    const last = deps.last(site, account);
-    try {
-      const courseId =
-        last?.courseId ?? (row ? only : await deps.onlyCourse(site));
-      if (courseId === undefined) return undefined;
-      // Before anything was opened there is no saved copy, so that row may ask the server.
-      const outline =
-        row && last
-          ? await deps.cachedOutline(site, courseId)
-          : await deps.outline(site, courseId, fresh);
-      // The row never asks about a quiz: a passed one is found out at click time.
-      const passed =
-        !row && last?.kind === "quiz" && last.assignmentId
-          ? await deps
-              .quizPassed(site, last.assignmentId, account)
-              .catch(() => undefined)
-          : undefined;
-      if ((await deps.who(site)) !== account) return undefined;
-      const t = continueTarget(last, outline, passed);
-      return t && { title: t.title, start: !last, action: actionOf(t, site) };
-    } catch {
-      return undefined;
-    }
+    const last = account === undefined ? undefined : deps.last(site, account);
+    if (!last || deps.complete() || courses.some((c) => c.id === last.courseId))
+      return courses;
+    const outline = await deps
+      .outline(site, last.courseId)
+      .catch(() => undefined);
+    if (!outline) return undefined;
+    // Only the id and the labs are read when picking one.
+    const own: BarCourse = {
+      id: last.courseId,
+      title: outline.course.title,
+      open: false,
+      done: 0,
+      total: 0,
+      lectures: lecturesOf(outline, last.assignmentId),
+    };
+    return [own, ...courses];
   }
+
   return {
-    async row(
-      site: string,
-      only?: string,
-    ): Promise<{ title: string; start: boolean } | undefined> {
-      const found = await read(site, false, true, only);
-      return found && { title: found.title, start: found.start };
-    },
+    withOwn,
+    /** The last opened lab while it is unfinished, else the next one in the labs list. */
     async click(site: string): Promise<ContinueAction | undefined> {
-      return (await read(site, true))?.action;
+      const account = await deps.who(site);
+      if (account === undefined) return undefined;
+      const last = deps.last(site, account);
+      const lastLab = last?.kind === "lab" ? last.assignmentId : undefined;
+      try {
+        const courses = await withOwn(site, await deps.bar());
+        if (!courses) return undefined;
+        const open = (course: BarCourse | undefined, assignmentId?: string) =>
+          course?.lectures
+            .flatMap((l) => l.labs)
+            .find(
+              (l) => l.assignmentId === assignmentId && !l.done && !l.online,
+            );
+        const own = courses.find((c) => c.id === last?.courseId);
+        const kept = open(own, lastLab);
+        const target = kept
+          ? { courseId: own!.id, lab: kept }
+          : nextInBar(
+              courses,
+              last && { courseId: last.courseId, assignmentId: lastLab },
+            );
+        if (!target) return undefined;
+        const { courseId } = target;
+        const from = { courseId, assignmentId: target.lab.assignmentId };
+        // The outline as last read, which may be newer than the list; the site itself refuses a locked lab.
+        const now: BarCourse = {
+          ...courses.find((c) => c.id === courseId)!,
+          lectures: lecturesOf(await deps.outline(site, courseId)),
+        };
+        const lab = open(now, from.assignmentId) ?? nextInBar([now], from)?.lab;
+        if (!lab || (await deps.who(site)) !== account) return undefined;
+        return {
+          command: "openLab",
+          args: {
+            site,
+            courseId,
+            lessonId: lab.lessonId,
+            assignmentId: lab.assignmentId,
+          },
+        };
+      } catch {
+        return undefined;
+      }
     },
     /** What to say when a click found nothing to open. */
     async nothingWords(site: string | undefined): Promise<string> {
       const account = site && (await deps.who(site));
       if (!site || account === undefined) return "Sign in first.";
-      const done = "There is nothing left to continue.";
-      if (deps.last(site, account)) return done;
-      const choose = "Choose a lesson in the course list.";
-      try {
-        const courseId = await deps.onlyCourse(site);
-        if (courseId === undefined) return choose;
-        // Nothing opened here, but every lab may have been passed on the website.
-        const labs = [
-          ...labLocations(await deps.outline(site, courseId)).values(),
-        ];
-        return labs.length > 0 && labs.every((l) => l.lab.done) ? done : choose;
-      } catch {
-        return choose;
-      }
+      const choose = "Choose a lab in the list on the left.";
+      const courses = await withOwn(site, await deps.bar().catch(() => []));
+      if (!courses) return UNREAD_COURSE;
+      const labs = courses
+        .flatMap((c) => c.lectures.flatMap((l) => l.labs))
+        .filter((l) => !l.online);
+      return deps.complete() && labs.length > 0 && labs.every((l) => l.done)
+        ? "There is nothing left to continue."
+        : choose;
     },
   };
 }

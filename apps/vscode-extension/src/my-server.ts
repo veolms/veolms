@@ -8,6 +8,8 @@ export type MyServerState = {
   port?: number;
   listening?: boolean;
   note?: string;
+  /** It ended by itself: the last of what it printed. */
+  ended?: string;
 };
 
 type Deps = {
@@ -27,7 +29,7 @@ const tryConnect = (port: number) =>
     c.once("error", () => resolve(false));
   });
 
-/** Polls every 100 ms for up to 5 s, giving up early when `alive` says the program is gone. */
+/** Polls every 25 ms (a closed local port answers at once) for up to 5 s, giving up early when `alive` says the program is gone. */
 async function waitListening(
   probe: (port: number) => Promise<boolean>,
   port: number,
@@ -36,7 +38,7 @@ async function waitListening(
   const deadline = Date.now() + 5000;
   while (alive() && Date.now() < deadline) {
     if (await probe(port)) return true;
-    await new Promise((r) => setTimeout(r, 100));
+    await new Promise((r) => setTimeout(r, 25));
   }
   return false;
 }
@@ -69,7 +71,6 @@ export function createMyServer(deps: Deps) {
       ]);
       if (ac !== mine) return; // stopped or restarted while we waited
       set({ running: true, labKey: lab.labKey, port });
-      deps.terminal.show();
       deps.terminal.begin?.(lab.folder);
       void deps.terminal
         .runProgram({
@@ -80,23 +81,27 @@ export function createMyServer(deps: Deps) {
           waitMs: 86_400_000,
           signal: mine.signal,
         })
-        .then(() => {
+        .then((ended) => {
           if (ac !== mine) return;
           ac = undefined;
-          set({ ...st, running: false });
+          deps.terminal.show(); // it ended by itself: the reason is in there
+          set({ ...st, running: false, ended });
         });
       const listening = await waitListening(probe, port, () => ac === mine);
       if (ac !== mine) return;
+      if (!listening) deps.terminal.show();
       set({
         ...st,
         listening,
         ...(listening
           ? {}
-          : { note: "Your server must listen on process.env.PORT" }),
+          : {
+              note: "Your code is running, but not on the port it was given. Use listen(process.env.PORT).",
+            }),
       });
     },
     stop: () => stop(),
-    stopOn(event: "check" | "retarget" | "leaveFocus" | "terminalClosed") {
+    stopOn(event: "check" | "retarget" | "terminalClosed") {
       stop(
         event === "check" && st.running
           ? "Your server was stopped for the check."

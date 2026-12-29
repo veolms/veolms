@@ -71,6 +71,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@fastify/compress": "^9.2.0",
     "@types/fontkit": "^2.0.9",
     "@types/jsdom": "^30.0.0",
     "@types/nodemailer": "^8.0.1",

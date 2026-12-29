@@ -4,7 +4,7 @@ import type { LiveState } from "./live.ts";
 const LIVE_WORDS: Partial<Record<LiveState, string>> = {
   live: " Up to date.",
   reconnecting: " Connecting again. Your work is kept on this computer.",
-  unavailable: " Press Refresh in the course list to see new progress.",
+  unavailable: " Press Refresh in My labs to see new progress.",
 };
 
 /** The one status bar item and the plain-text lines of its hover card. */

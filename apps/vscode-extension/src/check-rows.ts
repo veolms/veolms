@@ -2,6 +2,7 @@ import type { CheckResult } from "@veolms/code-checker";
 
 import type { Attempt } from "./attempts.ts";
 import { jumpTarget } from "./jump-target.ts";
+import { pretty, readFailure } from "./pretty.ts";
 import type { RunState } from "./run-check.ts";
 
 /** One check as the Lab panel lists it. */
@@ -10,10 +11,19 @@ export interface CheckRow {
   passed: boolean;
   reason?: string;
   at?: { file: string; line: number };
+  /** What the check called or sent, what it wanted and what it got. */
+  sent?: string;
+  want?: string;
+  got?: string;
+  /** How the two were compared, when the check's own sentence said it: "Should be". */
+  word?: string;
 }
 
 const HIDDEN = "This check is hidden, so its details are not shown.";
 const REASON_MAX = 200;
+const VALUE_MAX = 2000;
+const cut = (text: string) =>
+  text.length > VALUE_MAX ? `${text.slice(0, VALUE_MAX)} (cut)` : text;
 
 /**
  * "Expected 5, got 0." says it all: the error's own name in front only scares a beginner.
@@ -56,7 +66,23 @@ function reason(r: CheckResult, showHiddenInputs: boolean): string | undefined {
 /** The row of one result, without a place to jump to. */
 export function checkRow(r: CheckResult, showHiddenInputs: boolean): CheckRow {
   const why = r.passed ? undefined : reason(r, showHiddenInputs);
-  return { name: r.name, passed: r.passed, ...(why && { reason: why }) };
+  const show = !r.hidden || showHiddenInputs;
+  // A script check has no values of its own: they are in its sentence.
+  const said =
+    show && !r.passed && r.expected === undefined
+      ? readFailure(r.message ?? "")
+      : undefined;
+  const want = r.expected ?? said?.want;
+  const got = r.actual ?? said?.got;
+  return {
+    name: r.name,
+    passed: r.passed,
+    ...(why && { reason: why }),
+    ...(show && r.call !== undefined && { sent: cut(r.call) }),
+    ...(show && want !== undefined && { want: cut(pretty(want)) }),
+    ...(show && got !== undefined && { got: cut(pretty(got)) }),
+    ...(said && { word: said.word }),
+  };
 }
 
 /** The results a run or an attempt shows: the learner's own, except where the server disagreed. */
@@ -68,6 +94,10 @@ export function resultsShown(
   // Only the learner's own carry expected, actual and line.
   return status === "different" ? (server?.results ?? []) : own;
 }
+
+/** The failing check that is open on the lab screen. */
+export const firstFailing = (s: Extract<RunState, { phase: "finished" }>) =>
+  resultsShown(s.status, s.report.results, s.server).find((r) => !r.passed);
 
 export function checkRows(
   s: Extract<RunState, { phase: "finished" }>,

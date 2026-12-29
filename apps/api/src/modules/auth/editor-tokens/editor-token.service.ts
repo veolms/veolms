@@ -20,6 +20,8 @@ export const EDITOR_TOKEN_PREFIX = "veo_ed_";
 export const EDITOR_EMBED_CODE_TTL_MS = 60_000;
 /** An editor signs in again after 90 days. */
 export const EDITOR_TOKEN_TTL_MS = 90 * 24 * 60 * 60 * 1000;
+/** As for browser sessions: "last used" only needs to be this exact. */
+const EDITOR_TOKEN_TOUCH_EVERY_MS = 15 * 60 * 1000;
 
 const randomBase64Url = () => crypto.randomBytes(32).toString("base64url");
 
@@ -128,7 +130,17 @@ export function createEditorTokenService(
       if (!raw.startsWith(EDITOR_TOKEN_PREFIX)) return null;
       const found = await store.findLiveToken(hashToken(raw), now());
       if (!found) return null;
-      await store.touchToken(found.id, now());
+      const at = now();
+      if (
+        !found.lastUsedAt ||
+        at.getTime() - found.lastUsedAt.getTime() >= EDITOR_TOKEN_TOUCH_EVERY_MS
+      ) {
+        // Not awaited: a request never waits for this write, or fails with it.
+        void store.touchToken(found.id, at).catch((error: unknown) => {
+          // eslint-disable-next-line no-console
+          console.warn("Editor token's last-used time was not saved:", error);
+        });
+      }
       return {
         userId: found.userId,
         tokenId: found.id,
