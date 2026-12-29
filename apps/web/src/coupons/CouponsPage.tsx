@@ -114,11 +114,7 @@ export function CouponsPage({
         id: coupon.id,
         payload: { isActive: !coupon.isActive },
       });
-      setNotice?.(
-        coupon.isActive
-          ? `${coupon.code} is now inactive.`
-          : `${coupon.code} is now active.`,
-      );
+      setNotice?.(`${coupon.code} is ${coupon.isActive ? "off" : "on"}`);
     } catch (err) {
       setNotice?.(getApiError(err).message);
     }

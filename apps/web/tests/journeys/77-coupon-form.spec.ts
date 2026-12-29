@@ -124,7 +124,7 @@ test("a slow save leaves the coupon opened meanwhile open", async ({
   await expect(codeField(page)).toHaveValue(second.code);
 
   answer();
-  await expect(page.getByText(`${first.code} updated.`)).toBeVisible();
+  await expect(page.getByText(`${first.code} saved`)).toBeVisible();
   // Closing it was the very next thing the page did.
   await page.waitForTimeout(500);
   await expect(page).toHaveURL(
@@ -318,7 +318,7 @@ test("a coupon pressed again in the moment it closes after its save can be used"
     };
   });
   await page.getByRole("button", { name: "Save changes" }).click();
-  await expect(page.getByText(`${code} updated.`)).toBeVisible();
+  await expect(page.getByText(`${code} saved`)).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`/coupons/${shortId(id)}$`, "u"));
   await expect(
     page.getByRole("button", { name: "Save changes" }),
