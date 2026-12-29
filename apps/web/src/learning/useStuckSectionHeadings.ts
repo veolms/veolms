@@ -27,12 +27,14 @@ const SLOW_ARRIVAL_PX_PER_MS = 0.8;
  */
 const USER_SCROLL_WINDOW_MS = 1_000;
 /**
- * How far ahead of a scroll up the frame under a held heading is uncovered.
- * The browser moves the list without waiting for this script: until the next
- * scroll event, lessons that come out from under the heading are still cut
- * off, and were seen as an empty band under it on a flick.
+ * Scrolling up faster than this (px per ms), the frame under a held heading
+ * is not cut at all. The browser moves the list without waiting for the page
+ * to be painted again: lessons that came out from under the heading were
+ * still cut off by the old measure, and a flick up showed an empty panel.
  */
-const UNCOVER_AHEAD_MS = 50;
+const UNCUT_PX_PER_MS = 0.3;
+/** How long after a scroll up the exact cut is put back. */
+const UP_SETTLE_MS = 120;
 /** Keys that scroll the list. */
 const SCROLL_KEYS = new Set([
   "ArrowUp",
@@ -153,6 +155,8 @@ export function useStuckSectionHeadings(
       scrollbarHeld ||
       performance.now() - lastUserInputAt < USER_SCROLL_WINDOW_MS;
 
+    let settleTimer = 0;
+
     // `fromScroll`: called from a scroll event, the only way the bar comes to
     // hold by the learner's hand. The first measure, a resize and a
     // transition's end measure too, and a bar found holding then (the page
@@ -171,6 +175,10 @@ export function useStuckSectionHeadings(
       }
       lastScrollTop = scrollTop;
       lastScrollAt = now;
+      window.clearTimeout(settleTimer);
+      if (scrollsUp && stickHeadings) {
+        settleTimer = window.setTimeout(update, UP_SETTLE_MS);
+      }
 
       const scrollportTop = scrollport.getBoundingClientRect().top;
       const bar = scrollport.querySelector<HTMLElement>(STICKY_BAR_SELECTOR);
@@ -288,15 +296,16 @@ export function useStuckSectionHeadings(
           const frameTop = frameMoves
             ? frame.getBoundingClientRect().top
             : stuck.frameTop;
-          // Behind the heading (opaque) the cut can be anywhere below its
-          // top corners, except where the frame's foot closes up with it.
-          const ahead =
-            scrollsUp && remaining === footDepth
-              ? Math.min(
-                  speed * UNCOVER_AHEAD_MS,
-                  Math.max(0, stuck.headingHeight - footDepth),
-                )
-              : 0;
+          // Slower, it is cut higher up behind the heading, which hides it
+          // (opaque) from its top corners down. Exact where the frame's foot
+          // closes up with the heading.
+          let ahead = 0;
+          if (scrollsUp && remaining === footDepth) {
+            ahead =
+              speed > UNCUT_PX_PER_MS
+                ? Infinity
+                : Math.max(0, stuck.headingHeight - footDepth);
+          }
           frame.style.setProperty(
             "--frame-clip-top",
             `${Math.max(0, stuck.headingBottom - ahead - frameTop)}px`,
@@ -357,6 +366,7 @@ export function useStuckSectionHeadings(
     }
     return () => {
       if (frame) window.cancelAnimationFrame(frame);
+      window.clearTimeout(settleTimer);
       scrollport.removeEventListener("scroll", onScroll);
       scrollport.removeEventListener(CURRICULUM_WINDOW_EVENT, onWindow);
       scrollport.removeEventListener("transitionend", schedule);
