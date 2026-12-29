@@ -1,6 +1,10 @@
 import { sql } from "kysely";
 import type { EnrollmentStatus, EnrollmentSource } from "@veolms/database";
 import type { Executor } from "../shared/repository.types.ts";
+import {
+  recordStartedAccess,
+  startedAccess,
+} from "../../outgoing-webhooks/index.ts";
 
 export interface EnrollmentAnalyticsFilters {
   courseId?: string | string[];
@@ -428,7 +432,7 @@ export async function insertEnrollment(
     updated_at?: Date;
   },
 ) {
-  return await database
+  const written = await database
     .insertInto("enrollments")
     .values(values)
     .onConflict((oc) =>
@@ -464,8 +468,9 @@ export async function insertEnrollment(
         updated_at: new Date(),
       }),
     )
-    .returningAll()
-    .executeTakeFirst();
+    .returning(startedAccess.as("started_access"))
+    .execute();
+  await recordStartedAccess(database, written);
 }
 
 /**

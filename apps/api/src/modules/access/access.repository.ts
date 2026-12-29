@@ -8,6 +8,10 @@ import type {
   AccessGrantTable,
   EnrollmentTable,
 } from "@veolms/database";
+import {
+  recordStartedAccess,
+  startedAccess,
+} from "../outgoing-webhooks/index.ts";
 export type { Executor };
 
 export async function findAccessGrantById(database: Executor, grantId: string) {
@@ -42,7 +46,7 @@ export async function upsertEnrollmentForGrant(
   },
 ) {
   const { enrollment } = input;
-  await database
+  const written = await database
     .insertInto("enrollments")
     .values({
       id: input.id,
@@ -59,7 +63,9 @@ export async function upsertEnrollmentForGrant(
           input.updateSource ? { ...withoutSource, source } : withoutSource,
         );
     })
-    .executeTakeFirst();
+    .returning(startedAccess.as("started_access"))
+    .execute();
+  await recordStartedAccess(database, written);
 }
 
 /** Marks the learner's enrolment in the course revoked. */
@@ -112,13 +118,15 @@ export async function restoreRevokedCourseAccess(
     .where("course_id", "=", courseId)
     .where("status", "=", "revoked")
     .execute();
-  await database
+  const restored = await database
     .updateTable("enrollments")
     .set({ status: "active", updated_at: now })
     .where("user_id", "=", userId)
     .where("course_id", "=", courseId)
     .where("status", "=", "revoked")
+    .returning(startedAccess.as("started_access"))
     .execute();
+  await recordStartedAccess(database, restored);
 }
 
 export async function findAccessGrant(
