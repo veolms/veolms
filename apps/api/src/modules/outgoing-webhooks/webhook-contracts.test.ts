@@ -34,7 +34,7 @@ test("the messages in the guide are real ones", () => {
     new URL("../../../../../docs/webhooks.md", import.meta.url),
     "utf8",
   );
-  const [message, parts] = [...guide.matchAll(/```json\n(.*?)```/gsu)].map(
+  const [message, parts] = [...guide.matchAll(/```json\r?\n(.*?)```/gsu)].map(
     ([, json]) => JSON.parse(json!),
   );
   webhookMessageSchema.parse(message);
