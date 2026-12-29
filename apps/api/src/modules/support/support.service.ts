@@ -45,6 +45,7 @@ import * as staffRepository from "./support-staff.repository.ts";
 import { markRepeatsRead, playerReportText } from "./support-repeats.ts";
 import { routeTicket } from "./support-routing.ts";
 import * as supportRepository from "./support.repository.ts";
+import { insertEvent } from "./support-staff.repository.ts";
 import {
   createSupportStaffService,
   isFinishedStatus,
@@ -649,6 +650,14 @@ export function createSupportService({
             ? { userUnread: true, lastMessageAt: now }
             : { staffUnread: true, lastMessageAt: now }),
       });
+      if (nextStatus && nextStatus !== currentStatus) {
+        await insertEvent(trx, {
+          ticketId,
+          actorId: viewerId,
+          type: "status_changed",
+          data: { from: currentStatus, to: nextStatus },
+        });
+      }
       if (isStaff && !internal) {
         await outbox.publish(trx, {
           type: "support.reply_posted",

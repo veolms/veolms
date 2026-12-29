@@ -69,6 +69,7 @@ interface Detail {
     canModerateNotes: boolean;
     events: {
       type: string;
+      actor: Person;
       from: string | null;
       to: string | null;
       assignee: Person | null;
@@ -247,6 +248,51 @@ test("status and category changes are logged with what they were", async () => {
   assert.equal(
     (await helper.client.patch(`/v1/support/tickets/${first.id}`, {})).status,
     400,
+  );
+});
+
+test("a status changed by a reply is in the History too, by whoever wrote it", async () => {
+  const { id } = await report("The answer closes this one");
+  const read = async () =>
+    ok<Detail>(await helper.client.get(`/v1/support/tickets/${id}?as=staff`));
+  const changes = async () =>
+    (await read()).staff?.events
+      .filter((event) => event.type === "status_changed")
+      .map(({ from, to, actor }) => [from, to, actor.id]);
+  const write = async (client: FlowClient, body: Record<string, unknown>) =>
+    ok(
+      await client.post(
+        `/v1/support/tickets/${id}/messages${client === helper.client ? "?as=staff" : ""}`,
+        body,
+      ),
+      201,
+    );
+
+  await write(helper.client, { content: "It is fixed", status: "resolved" });
+  assert.deepEqual(await changes(), [["open", "resolved", helper.userId]]);
+
+  await write(learner.client, { content: "It still happens" });
+  assert.equal((await read()).status, "open");
+  const both = [
+    ["open", "resolved", helper.userId],
+    ["resolved", "open", learner.userId],
+  ];
+  assert.deepEqual(await changes(), both);
+
+  // Words alone, or the status it already has, are no step.
+  await write(helper.client, { content: "Looking again", status: "open" });
+  await write(learner.client, { content: "Thank you" });
+  assert.deepEqual(await changes(), both);
+
+  // Only the team reads the steps.
+  const own = ok<Detail>(await learner.client.get(`/v1/support/tickets/${id}`));
+  assert.equal(own.staff, null);
+
+  // Nothing is left open for the tests that count.
+  ok(
+    await helper.client.patch(`/v1/support/tickets/${id}`, {
+      status: "resolved",
+    }),
   );
 });
 
