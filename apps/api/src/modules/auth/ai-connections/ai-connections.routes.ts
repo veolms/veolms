@@ -34,6 +34,7 @@ const aiConnectionsRoutes: RoutePlugin = async (app, options) => {
     createAuthContext(options);
   const { database } = options;
   const connections = createAiConnectionService({ database, sessionService });
+  const { issuer, resource } = mcpAddresses(config);
   const controller = createAiConnectionsController({
     connections,
     connect: createConnectService({
@@ -42,10 +43,11 @@ const aiConnectionsRoutes: RoutePlugin = async (app, options) => {
       oauth: createOAuthService({
         database,
         connections,
-        resource: mcpAddresses(config).resource,
+        resource,
       }),
       mfaService,
       platformSettings,
+      issuer,
     }),
   });
   const { requires } = createPermissionPreHandlers(database);

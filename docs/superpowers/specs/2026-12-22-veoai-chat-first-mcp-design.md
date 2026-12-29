@@ -169,11 +169,11 @@ New module `apps/api/src/modules/auth/oauth-server/`:
      fetch (3.4).
    - **DCR:** the app posts its name and return address and gets an id. Fallback for Gemini and
      older apps. Limited per address.
-4. **Return addresses we accept.** For CIMD: what the app's file lists, https or loopback. For
-   DCR (anyone can register): **loopback only** (`http://localhost:<any port>/callback`,
-   `http://127.0.0.1:<any port>/callback`; the port is ignored, as the standard says) plus a
-   short fixed list of known hosts (`https://claude.ai/api/mcp/auth_callback`, and `chatgpt.com`
-   once OpenAI documents its address). Any other DCR return address is refused.
+4. **Return addresses we accept.** (Changed 29 Dec 2026: the owner wants any agent to connect.)
+   For CIMD and DCR alike: any https address, loopback with any port, and a short written list of
+   app addresses (today Cursor's own). An address we do not allow is left out; the app is refused
+   only when none is left. What protects the person is the Allow page: it shows the return address
+   in large letters and "Unverified app". The answer names our server (`iss`, RFC 9207).
 5. **Look-alike names refused.** A DCR app whose name looks like Claude, Codex, ChatGPT, Gemini,
    Anthropic, OpenAI, Google or ProCodrr is refused. The real apps come through CIMD from their
    own web address.

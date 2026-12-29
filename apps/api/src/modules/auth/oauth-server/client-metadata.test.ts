@@ -196,11 +196,23 @@ await test("a site that does not answer is given up after 3 seconds", async () =
   assert.ok(took >= 2_500 && took < 6_000, `${took} ms`);
 });
 
-await test("a file about another app, or with a return address not allowed, is refused", async () => {
+await test("a return address that is not allowed is left out, and the app keeps its others", async () => {
+  const file = {
+    ...good,
+    redirect_uris: ["other://cb", "https://app.test/cb"],
+  };
+  const read = await fetchClientMetadata(
+    URL_,
+    network({ body: JSON.stringify(file) }).deps,
+  );
+  assert.deepEqual(read.redirectUris, ["https://app.test/cb"]);
+});
+
+await test("a file about another app, or with no return address allowed, is refused", async () => {
   for (const over of [
     { client_id: "https://other.test/mcp.json" },
     { redirect_uris: [] },
-    { redirect_uris: ["https://app.test/cb", "http://app.test/cb"] },
+    { redirect_uris: ["http://app.test/cb", "javascript:alert(1)"] },
     { redirect_uris: "https://app.test/cb" },
     { redirect_uris: Array(11).fill("https://app.test/cb") },
     { client_name: 3 },

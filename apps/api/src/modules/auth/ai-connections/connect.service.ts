@@ -50,12 +50,15 @@ export function createConnectService({
   oauth,
   mfaService,
   platformSettings,
+  issuer,
 }: {
   database: Kysely<Database>;
   connections: AiConnectionService;
   oauth: Pick<OAuthService, "checkAsk" | "createCode">;
   mfaService: Pick<MfaService, "verifyTotpCode" | "verifyPasskeyLogin">;
   platformSettings: Pick<PlatformSettingsService, "allowsAiApps">;
+  /** Our name as a sign-in server. */
+  issuer: string;
 }) {
   /** Whether the person may connect an app now, and if not, why. */
   async function eligibility(userId: string) {
@@ -116,6 +119,9 @@ export function createConnectService({
     await oauth.checkAsk(ask, ask.allow);
     const back = new URL(ask.redirectUri);
     if (ask.state !== undefined) back.searchParams.set("state", ask.state);
+    // RFC 9207: the app can tell which server answered. ChatGPT needs it for
+    // its one fixed return address.
+    back.searchParams.set("iss", issuer);
     if (!ask.allow || !ask.proof) {
       back.searchParams.set("error", "access_denied");
       return { redirectTo: back.href };

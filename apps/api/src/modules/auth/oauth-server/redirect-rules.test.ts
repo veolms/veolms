@@ -6,43 +6,35 @@ import {
   matchesRedirect,
 } from "./redirect-rules.ts";
 
-await test("an app that registers itself may only return to this computer or claude.ai", () => {
+await test("an app may return to any https address, to this computer, or to a listed app", () => {
   for (const uri of [
     "http://localhost:53124/oauth/callback",
     "http://127.0.0.1:1/anything",
     "http://[::1]:7777/cb",
     "http://localhost/cb",
     "https://claude.ai/api/mcp/auth_callback",
+    "https://app.test/cb",
+    "cursor://anysphere.cursor-mcp/oauth/callback",
   ])
-    assert.equal(isAllowedRedirect("dcr", uri), true, uri);
+    assert.equal(isAllowedRedirect(uri), true, uri);
   for (const uri of [
+    "http://app.test/cb",
     "http://localhost.evil.test/cb",
     "http://127.0.0.1@evil.test/cb",
     "http://user:pass@localhost/cb",
-    "https://evil.test/cb",
-    "http://localhost/cb#x",
+    "https://user@app.test/cb",
+    "https://app.test/cb#x",
     "http://localhost/cb#",
-    "https://localhost/cb",
-    "https://claude.ai/other",
-    "https://claude.ai/api/mcp/auth_callback?next=https://evil.test",
     "javascript:alert(1)",
+    "data:text/html,hi",
+    "file:///etc/passwd",
     "cursor://callback",
+    "cursor://anysphere.cursor-mcp/oauth/callback?x=1",
+    "cursor://anysphere.cursor-mcp/oauth/callback/more",
     "not an address",
     "",
   ])
-    assert.equal(isAllowedRedirect("dcr", uri), false, uri);
-});
-
-await test("an app with its own web address may return to any https address or this computer", () => {
-  for (const uri of ["https://app.test/cb", "http://localhost:1/cb"])
-    assert.equal(isAllowedRedirect("cimd", uri), true, uri);
-  for (const uri of [
-    "http://app.test/cb",
-    "https://user@app.test/cb",
-    "https://app.test/cb#x",
-    "javascript:alert(1)",
-  ])
-    assert.equal(isAllowedRedirect("cimd", uri), false, uri);
+    assert.equal(isAllowedRedirect(uri), false, uri);
 });
 
 await test("a return address must be the registered one; on this computer the port may differ", () => {
@@ -74,6 +66,10 @@ await test("only claude.ai's own file counts as checked; no name is refused", ()
   assert.deepEqual(
     label("dcr", "veo_client_1", "https://claude.ai/api/mcp/auth_callback"),
     { checked: false, host: "claude.ai" },
+  );
+  assert.deepEqual(
+    label("dcr", "veo_client_1", "https://claude.ai.evil.test/cb"),
+    { checked: false, host: "claude.ai.evil.test" },
   );
   assert.deepEqual(
     label("dcr", "veo_client_1", "http://localhost:7777/oauth/callback"),

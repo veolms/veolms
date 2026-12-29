@@ -22,7 +22,7 @@ import * as repository from "./oauth-server.repository.ts";
 import {
   appLabel,
   isAllowedRedirect,
-  isLoopback,
+  isOnThisComputer,
   matchesRedirect,
 } from "./redirect-rules.ts";
 
@@ -62,11 +62,13 @@ export function createOAuthService({
   /** An app that registers itself; its name is only its own claim. */
   // shortcut: rows of apps nobody ever allowed stay; remove old ones by a
   // background job if the table grows (10 an hour per address at most).
-  async function register(name: string, redirectUris: readonly string[]) {
-    if (!redirectUris.every((uri) => isAllowedRedirect("dcr", uri)))
+  async function register(name: string, asked: readonly string[]) {
+    // One address we do not allow must not cost the app its good ones.
+    const redirectUris = asked.filter(isAllowedRedirect);
+    if (redirectUris.length === 0)
       throw new OAuthError(
         "invalid_redirect_uri",
-        "Only an address on this computer, or a known app's, is allowed.",
+        "Send an https address, or one on this computer.",
       );
     return await repository.saveClient(database, {
       id: `veo_client_${crypto.randomBytes(16).toString("base64url")}`,
@@ -110,7 +112,7 @@ export function createOAuthService({
       throw invalidRequest("The app asks for another server.");
     const client = await findClient(ask.clientId, keep);
     if (
-      !isAllowedRedirect(client.kind, ask.redirectUri) ||
+      !isAllowedRedirect(ask.redirectUri) ||
       !matchesRedirect(client.redirect_uris, ask.redirectUri)
     )
       throw invalidRequest("The app did not register this return address.");
@@ -121,7 +123,7 @@ export function createOAuthService({
       returnHost: url.hostname,
       checked: label.checked,
       checkedFrom: label.checked ? label.host : null,
-      onThisComputer: isLoopback(url),
+      onThisComputer: isOnThisComputer(ask.redirectUri),
     };
   }
 

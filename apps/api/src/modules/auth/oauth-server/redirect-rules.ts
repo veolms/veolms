@@ -1,13 +1,15 @@
 /**
- * Where a sign-in may send its code back to (chat-first design 2.2, with the
- * design check). `cimd`: the app is known by its own web file; `dcr`: anyone
- * can register, so only this computer or a known address.
+ * Where a sign-in may send its code back to. Any AI app may connect (owner,
+ * 29 Dec 2026), so any website is allowed: the Allow page shows its address
+ * in large letters. `cimd`: the app is known by its own web file; `dcr`: it
+ * registered itself, so its name is only its own claim.
  */
 export type ClientKind = "cimd" | "dcr";
 
-/** Self-registered apps may return to these exact web addresses. */
-const KNOWN_RETURN_ADDRESSES: readonly string[] = [
-  "https://claude.ai/api/mcp/auth_callback",
+/** Apps on this computer that open by their own kind of address, letter for
+ * letter: any other one could be `javascript:` or a program we do not know. */
+const APP_ADDRESSES: readonly string[] = [
+  "cursor://anysphere.cursor-mcp/oauth/callback",
 ];
 /** Apps shown as "Checked", when their file is on this website. */
 export const KNOWN_APP_HOSTS: readonly string[] = ["claude.ai"];
@@ -22,16 +24,19 @@ function plainUrl(uri: string): URL | null {
   return url.username || url.password ? null : url;
 }
 
-export const isLoopback = (url: URL) =>
+const isLoopback = (url: URL) =>
   url.protocol === "http:" && LOOPBACK_HOSTS.includes(url.hostname);
 
-export function isAllowedRedirect(kind: ClientKind, uri: string): boolean {
+/** Whether an allowed address goes back to an app on this computer. */
+export const isOnThisComputer = (uri: string) =>
+  APP_ADDRESSES.includes(uri) || isLoopback(new URL(uri));
+
+export function isAllowedRedirect(uri: string): boolean {
   const url = plainUrl(uri);
   if (!url) return false;
-  if (isLoopback(url)) return true;
-  return kind === "cimd"
-    ? url.protocol === "https:"
-    : KNOWN_RETURN_ADDRESSES.includes(uri);
+  return (
+    url.protocol === "https:" || isLoopback(url) || APP_ADDRESSES.includes(uri)
+  );
 }
 
 /**

@@ -11,6 +11,7 @@ export type OAuthAnswer = {
   expires_in?: number;
   scope?: string;
   client_id?: string;
+  redirect_uris?: string[];
   error?: string;
 };
 
@@ -28,10 +29,13 @@ export async function oauth(
   return { ...answer, body: answer.body as OAuthAnswer };
 }
 
-export async function registerApp(flow: FlowApp, redirectUri = RETURN_ADDRESS) {
+export async function registerApp(
+  flow: FlowApp,
+  ...redirectUris: readonly string[]
+) {
   const answer = await flow.visitor().post("/oauth/register", {
     client_name: "Gemini CLI MCP Client",
-    redirect_uris: [redirectUri],
+    redirect_uris: redirectUris.length ? redirectUris : [RETURN_ADDRESS],
     token_endpoint_auth_method: "none",
   });
   return { ...answer, body: answer.body as OAuthAnswer };

@@ -161,10 +161,11 @@ export async function fetchClientMetadata(
   }
   if (file.client_id !== clientId)
     throw invalidClient("The app's file names another app.");
-  if (!file.redirect_uris.every((uri) => isAllowedRedirect("cimd", uri)))
-    throw invalidClient("The app's file has a return address we do not allow.");
+  const redirectUris = file.redirect_uris.filter(isAllowedRedirect);
+  if (redirectUris.length === 0)
+    throw invalidClient("The app's file has no return address we allow.");
   return {
     name: file.client_name.slice(0, NAME_LENGTH),
-    redirectUris: file.redirect_uris,
+    redirectUris,
   };
 }

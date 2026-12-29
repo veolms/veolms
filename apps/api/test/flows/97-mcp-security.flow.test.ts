@@ -472,6 +472,7 @@ await test("an app's own file is kept for a day, and only when staff may allow i
       verifyPasskeyLogin: () => assert.fail(),
     },
     platformSettings: { allowsAiApps: async () => true },
+    issuer: "https://api.flow.test",
   });
   const ask = { ...request, codeChallengeMethod: "S256" as const, clientId };
   const saved = () =>

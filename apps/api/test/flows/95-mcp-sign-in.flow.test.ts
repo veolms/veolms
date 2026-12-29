@@ -78,6 +78,7 @@ await test("the well-known files answer in the standard shape, with no wrapper o
     code_challenge_methods_supported: ["S256"],
     token_endpoint_auth_methods_supported: ["none"],
     client_id_metadata_document_supported: true,
+    authorization_response_iss_parameter_supported: true,
     scopes_supported: SCOPES,
   });
 });
@@ -226,15 +227,15 @@ await test("learners, and staff with no authenticator or passkey, cannot make a 
   assert.equal(noFactor.body.error?.code, "AI_APPS_NEEDS_MFA");
 });
 
-await test("an app registers itself, only to return to this computer or a known address", async () => {
+await test("an app registers itself, to return to this computer, a website or a listed app", async () => {
   const registered = await registerApp(flow);
   assert.equal(registered.status, 201, JSON.stringify(registered.body));
   assert.match(registered.body.client_id!, /^veo_client_/u);
-  assert.equal(
-    (await registerApp(flow, "https://claude.ai/api/mcp/auth_callback")).status,
-    201,
-  );
-  const elsewhere = await registerApp(flow, "https://evil.test/cb");
+  const kept = ["https://app.test/cb", "http://127.0.0.1:1456/cb"];
+  const some = await registerApp(flow, "javascript:alert(1)", ...kept);
+  assert.equal(some.status, 201);
+  assert.deepEqual(some.body.redirect_uris, kept);
+  const elsewhere = await registerApp(flow, "http://app.test/cb", "other://cb");
   assert.equal(elsewhere.status, 400);
   assert.equal(elsewhere.body.error, "invalid_redirect_uri");
 });
@@ -273,6 +274,10 @@ await test("signing in with the browser: allowed with a fresh code, tokens given
   const { redirectTo } = allowed.body.data!;
   assert.ok(redirectTo.startsWith(`${RETURN_ADDRESS}?`));
   assert.equal(new URL(redirectTo).searchParams.get("state"), "st&te=1");
+  assert.equal(
+    new URL(redirectTo).searchParams.get("iss"),
+    "https://api.flow.test",
+  );
 
   const tokens = await swapCode(flow, attempt, codeIn(redirectTo));
   assert.equal(tokens.status, 200, JSON.stringify(tokens.body));
@@ -346,6 +351,34 @@ await test("Cancel sends the person back without a code", async () => {
   assert.equal(back.get("error"), "access_denied");
   assert.equal(back.get("state"), "st&te=1");
   assert.equal(back.get("code"), null);
+  assert.equal(back.get("iss"), "https://api.flow.test");
+});
+
+await test("Cursor's own address is allowed and shown as an app on this computer", async () => {
+  const person = await instructor("oauthcursor");
+  const redirectUri = "cursor://anysphere.cursor-mcp/oauth/callback";
+  const attempt = await startSignIn(flow);
+  const request = {
+    ...attempt.request,
+    clientId: (await registerApp(flow, redirectUri)).body.client_id!,
+    redirectUri,
+  };
+  const shown = await person.client.post<{
+    returnHost: string;
+    checked: boolean;
+    onThisComputer: boolean;
+  }>("/v1/ai-connections/consent/preview", request);
+  assert.equal(shown.status, 200, JSON.stringify(shown.body));
+  assert.equal(shown.body.data!.returnHost, "anysphere.cursor-mcp");
+  assert.equal(shown.body.data!.checked, false);
+  assert.equal(shown.body.data!.onThisComputer, true);
+  const answer = await allow(
+    person.client,
+    { ...attempt, request },
+    undefined,
+    { allow: false },
+  );
+  assert.ok(answer.body.data!.redirectTo.startsWith(`${redirectUri}?`));
 });
 
 await test("an app that signs out ends its connection", async () => {
