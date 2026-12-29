@@ -14,13 +14,13 @@ import {
   type SetupStorage,
 } from "../auth/setup/SetupStorageStep";
 import { APP_HOME_PATH } from "../routing/routeAccess";
-import { getAuthRouteMeta, productName } from "../routing/routeDescriptors";
+import { getAuthRouteMeta } from "../routing/routeDescriptors";
 import { useSetupStatus, useVerifySetupToken } from "../services/auth";
 
 export function meta() {
   const { title, description } = getAuthRouteMeta(
     "Academy setup",
-    `Set up your ${productName} academy.`,
+    "Set up your academy.",
   );
   return [
     { title },
