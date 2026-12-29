@@ -98,6 +98,8 @@ export interface ThreadRowWithAuthor {
   authorAvatarUrl: string | null;
   authorRole: string | null;
   authorTitle: string | null;
+  /** The lab the post is about; read by `findThreadById` only. */
+  assignmentId?: string | null;
 }
 
 export interface ThreadMarksRow {
@@ -448,6 +450,7 @@ export interface ThreadsRepository {
       academyId: string;
       courseId: string;
       lessonId?: string | null;
+      assignmentId?: string | null;
       userId: string;
       kind: DiscussionEntryKind;
       title: string | null;
@@ -845,6 +848,10 @@ function applyThreadFilters<O>(
     q = q.where("t.lesson_id", "=", options.lessonId);
   }
 
+  if (options.assignmentId) {
+    q = q.where("t.coding_assignment_id", "=", options.assignmentId);
+  }
+
   if (options.ids) {
     q = q.where("t.id", "in", [...options.ids]);
   }
@@ -1116,6 +1123,7 @@ export function createThreadsRepository(): ThreadsRepository {
           academy_id: thread.academyId,
           course_id: thread.courseId,
           lesson_id: thread.lessonId || null,
+          coding_assignment_id: thread.assignmentId ?? null,
           user_id: thread.userId,
           kind: thread.kind === "qna" ? "question" : thread.kind,
           title: thread.title,
@@ -1165,6 +1173,7 @@ export function createThreadsRepository(): ThreadsRepository {
           "u.avatar_data_url as authorAvatarUrl",
           authorRoleSql("t.user_id"),
           "u.team_title as authorTitle",
+          "t.coding_assignment_id as assignmentId",
         ])
         .where("t.id", "=", threadId)
         .executeTakeFirst();

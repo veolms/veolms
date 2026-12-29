@@ -107,6 +107,23 @@ describe("SiteList", () => {
   });
 });
 
+describe("a switch to another site", () => {
+  it("is told once, and only when the active site really changes", async () => {
+    const sites = new SiteList(memento());
+    let switched = 0;
+    sites.onSwitch = () => switched++;
+    await sites.add("https://a.example.com");
+    await sites.setActive("https://a.example.com");
+    assert.equal(switched, 0);
+    await sites.add("https://b.example.com");
+    await sites.setActive("https://b.example.com");
+    await sites.setActive("https://b.example.com");
+    assert.equal(switched, 1);
+    await assert.rejects(sites.setActive("https://c.example.com"));
+    assert.equal(switched, 1);
+  });
+});
+
 describe("SiteList with a fixed site", () => {
   const PRO = "https://procodrr.com";
 
