@@ -176,7 +176,9 @@ export function useLessonDrawerControls({
   const openSheet = useCallback(
     (scrollTarget: "current" | "keep", forcedFloating: boolean) => {
       const { collapsed, bounds, box } = readSheetPlace();
-      previousFocusRef.current = document.activeElement as HTMLElement | null;
+      // A tap on iPhone leaves the focus on the page: nothing to go back to.
+      const focused = document.activeElement as HTMLElement | null;
+      previousFocusRef.current = focused === document.body ? null : focused;
       if (scrollTarget === "current") lessonListRef.current?.placeAtLesson();
       lessonSheet.open({
         snapPoints: collapsed === null ? undefined : [collapsed, 1],
