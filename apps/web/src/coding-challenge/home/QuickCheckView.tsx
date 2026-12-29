@@ -328,6 +328,7 @@ function TopicList({
   /** Where a row leads; without it a row is only read. */
   link?: (key: string) => string | undefined;
 }) {
+  const { state } = useLocation();
   const look =
     "grid min-h-14 grid-cols-[1.75rem_minmax(0,1fr)_auto] items-center gap-3 px-5 text-(--text) no-underline @max-[37.5rem]:px-4";
   return (
@@ -359,7 +360,7 @@ function TopicList({
                 <Link
                   to={to}
                   replace
-                  state={{ fromClimb: true }}
+                  state={state}
                   className={`${look} hover:bg-[color-mix(in_srgb,var(--text)_5%,transparent)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent)`}
                 >
                   {row}

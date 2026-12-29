@@ -1,18 +1,21 @@
-import type { ReactNode } from "react";
+import type { ReactNode, Ref } from "react";
 import { HAIRLINE } from "../../coding-practice/shared/ui";
 
 /** A quiet row: a label on the left, the answer on the right. */
 export function OverviewRow({
+  ref,
   title,
   caption,
   children,
 }: {
+  ref?: Ref<HTMLElement>;
   title: string;
   caption?: string;
   children: ReactNode;
 }) {
   return (
     <section
+      ref={ref}
       aria-label={title}
       className={`grid gap-x-11 gap-y-3.5 border-t py-8 first:border-t-0 first:pt-2 min-[700px]:grid-cols-[11rem_minmax(0,1fr)] ${HAIRLINE}`}
     >

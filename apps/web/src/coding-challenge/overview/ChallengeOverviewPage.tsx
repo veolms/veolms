@@ -1,5 +1,6 @@
 import type { ChallengeOverviewResponse } from "@veolms/contracts";
-import { Link, useParams } from "react-router";
+import { useEffect, useRef } from "react";
+import { Link, useLocation, useParams } from "react-router";
 import { ElevatedCard } from "../../components/ElevatedCard";
 import { PageBackButton } from "../../components/PageBackButton";
 import { PageHeading } from "../../components/PageHeading";
@@ -8,6 +9,7 @@ import { productName } from "../../routing/routeDescriptors";
 import { useDocumentTitle } from "../../routing/useDocumentTitle";
 import { useChallengeOverview } from "../../services/coding-challenge";
 import { useExtensionPageBack } from "../../shell/extensionPageOutlet";
+import { bringIntoView } from "../shared/bringIntoView";
 import { ChallengeState } from "../shared/ChallengeState";
 import { HowADay } from "./HowADay";
 import { OVERVIEW_PROSE, OverviewRow } from "./OverviewRow";
@@ -63,6 +65,17 @@ export function ChallengeOverviewPage() {
 
 function Overview({ overview }: { overview: ChallengeOverviewResponse }) {
   const { phases, prerequisite, parts } = overview;
+  // "Why these patterns" on the home leads here. The browser cannot find the
+  // part itself: it comes with the data.
+  const { hash } = useLocation();
+  const why = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (hash !== "#why-patterns") return undefined;
+    const frame = requestAnimationFrame(() => {
+      if (why.current) bringIntoView(why.current, "center");
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [hash]);
   // Numbered in the order they are taught, across the phases.
   const patterns = overview.patterns.map((pattern, index) => ({
     ...pattern,
@@ -95,7 +108,7 @@ function Overview({ overview }: { overview: ChallengeOverviewResponse }) {
       </ElevatedCard>
 
       <div className="min-[700px]:px-3">
-        <OverviewRow title={`Why these ${main.length}`}>
+        <OverviewRow ref={why} title={`Why these ${main.length}`}>
           <div className={OVERVIEW_PROSE}>
             <PracticeMarkdown text={overview.whyPatterns} label="Why" />
           </div>

@@ -209,6 +209,7 @@ function Home({
       {middle}
       <ListFrame
         sheetOpen={sheet}
+        asked={reveal?.nonce}
         onSheetClose={() => setSheet(false)}
         overRef={setChapters}
       >
@@ -413,6 +414,12 @@ function StageHome({
   const phase = me.phases.find((one) => one.key === stage.key);
   const isFirstPhase = phase === me.phases[0];
   const readyStage = model.stages.find((one) => one.ready);
+  const problem = me.prerequisite?.problem;
+  const staffReason = problem ? (
+    <p className="mt-1 font-semibold text-(--text)">
+      {STAFF_REASONS[problem]} Only staff see this line.
+    </p>
+  ) : null;
 
   // The day being worked on: the learner's own, or an earlier one left open.
   const upDay = me.upNext?.item.day;
@@ -439,6 +446,9 @@ function StageHome({
     const day = lesson && lessonDay(lesson, lessons);
     const left = lesson?.questions.filter((one) => !one.passed).length ?? 0;
     const working = isCurrent && lesson;
+    // Gone, not published, or nothing left in it to solve.
+    const unavailable = waiting && stage.total === 0;
+    const { course, open } = basics!;
     heading = working
       ? `${day} of ${basics!.days}`
       : stage.done
@@ -449,6 +459,11 @@ function StageHome({
         <ListChecks weight="fill" aria-hidden="true" />
         {plural(left, "question")} left in {day}
       </StagePill>
+    ) : unavailable ? (
+      <StagePill>
+        <Lock weight="fill" aria-hidden="true" />
+        Not available right now
+      </StagePill>
     ) : (
       <StagePill>
         <CheckCircle weight="fill" aria-hidden="true" />
@@ -457,13 +472,31 @@ function StageHome({
     );
     below = working ? (
       <>
-        <UpNextLesson
-          slug={me.slug}
-          basics={basics!}
-          lesson={lesson}
-          lessons={lessons}
-          facts={facts}
-        />
+        {open || !course ? (
+          <UpNextLesson
+            slug={me.slug}
+            basics={basics!}
+            lesson={lesson}
+            lessons={lessons}
+            facts={facts}
+          />
+        ) : (
+          <NoticeBox
+            icon={Lock}
+            title={`You need the course ${course.title}`}
+            action={
+              <Link
+                to={`/courses/${encodeURIComponent(course.slug)}/overview`}
+                className={buttonClassName()}
+              >
+                See the course
+              </Link>
+            }
+          >
+            Its videos and questions come before Day 1, and you do not have this
+            course yet.
+          </NoticeBox>
+        )}
         {quickCheck}
         <WeekCards
           me={me}
@@ -474,6 +507,11 @@ function StageHome({
           }}
         />
       </>
+    ) : unavailable ? (
+      <NoticeBox icon={Lock} title="This course is not available right now">
+        It comes before Day 1. Come back later: what you have solved is kept.
+        {staffReason}
+      </NoticeBox>
     ) : (
       <NoticeBox
         icon={CheckCircle}
@@ -504,7 +542,6 @@ function StageHome({
         {canStart ? "Ready to start" : isFirstPhase ? "Locked" : "Optional"}
       </StagePill>
     );
-    const problem = me.prerequisite?.problem;
     below = canStart ? (
       <StartPhaseBox me={me} stage={stage} />
     ) : (
@@ -523,11 +560,7 @@ function StageHome({
           {isFirstPhase
             ? `${me.prerequisite!.passed} of ${plural(me.prerequisite!.total, "question")} solved so far.`
             : `You have found ${me.patterns.found} of the ${me.patterns.total} patterns so far. ${phase?.intro ?? ""}`}
-          {isFirstPhase && problem ? (
-            <p className="mt-1 font-semibold text-(--text)">
-              {STAFF_REASONS[problem]} Only staff see this line.
-            </p>
-          ) : null}
+          {isFirstPhase ? staffReason : null}
         </NoticeBox>
         {isFirstPhase ? (
           <>
@@ -675,7 +708,7 @@ function QuickCheckBox({ slug, opens }: { slug: string; opens: string }) {
         ? `Solve them all and ${opens} open.`
         : data.status === "tomorrow"
           ? `Your last try missed some topics. A new one opens ${nextTryText(data.nextTryAt!)}.`
-          : `${countWord(data.topics.length)} questions, about ${data.minutes} min. Get them all right and ${opens} open now.`}
+          : `${countWord(data.topics.length)} ${data.topics.length === 1 ? "question" : "questions"}, about ${data.minutes} min. Get them all right and ${opens} open now.`}
     </NoticeBox>
   );
 }

@@ -1,4 +1,5 @@
 import type { ChallengeMeResponse } from "@veolms/contracts";
+import { useLocation } from "react-router";
 import { viewPath } from "../shared/challenge";
 import {
   challengeIcon,
@@ -31,6 +32,7 @@ export function PatternView({
   onClose: () => void;
   onList: () => void;
 }) {
+  const { state } = useLocation();
   const { tiles, solvesToFind } = me.patterns;
   const tile = tiles[index]!;
   const left = solvesToFind - tile.finds;
@@ -108,7 +110,7 @@ export function PatternView({
                 link={{
                   to: viewPath(me.slug, "problem", item.assignmentId),
                   replace: true,
-                  state: { fromClimb: true },
+                  state,
                 }}
               />
             ))}

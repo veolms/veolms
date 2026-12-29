@@ -1,4 +1,4 @@
-import { useRef, type ReactNode, type Ref } from "react";
+import { useEffect, useRef, type ReactNode, type Ref } from "react";
 import {
   SplitFrameGutter,
   SplitFramePane,
@@ -17,11 +17,14 @@ import { useSidePanelVariant } from "../../components/useSidePanelVariant";
  */
 export function ListFrame({
   sheetOpen,
+  asked,
   onSheetClose,
   overRef,
   children,
 }: {
   sheetOpen: boolean;
+  /** A new value opens a closed pane: one of its parts was asked for. */
+  asked: number | undefined;
   onSheetClose: () => void;
   /** An empty layer over the pane, for the video's chapters. */
   overRef: Ref<HTMLDivElement>;
@@ -30,7 +33,9 @@ export function ListFrame({
 }) {
   const beside = useSidePanelVariant() === "desktop";
   return beside ? (
-    <ListPane overRef={overRef}>{children(null)}</ListPane>
+    <ListPane asked={asked} overRef={overRef}>
+      {children(null)}
+    </ListPane>
   ) : (
     <ListSheet open={sheetOpen} onClose={onSheetClose}>
       {children}
@@ -39,17 +44,29 @@ export function ListFrame({
 }
 
 function ListPane({
+  asked,
   overRef,
   children,
 }: {
+  asked: number | undefined;
   overRef: Ref<HTMLDivElement>;
   children: ReactNode;
 }) {
-  const { paneRef, contentRef, paneWidth, collapsed, gutterProps } =
-    useSplitFrameWidth({
-      storageKey: "veolms:challenge-list-width",
-      closedLabel: "List of problems closed",
-    });
+  const {
+    paneRef,
+    contentRef,
+    paneWidth,
+    collapsed,
+    setCollapsed,
+    gutterProps,
+  } = useSplitFrameWidth({
+    storageKey: "veolms:challenge-list-width",
+    closedLabel: "List of problems closed",
+  });
+  useEffect(() => {
+    if (asked) setCollapsed(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- on a new request only
+  }, [asked]);
   return (
     <SplitFramePane
       aria-label="All problems"

@@ -142,13 +142,14 @@ function Step({
   label: string;
   icon: Icon;
 }) {
+  const { state } = useLocation();
   const look =
     "grid h-11 w-13 place-items-center text-(--text) focus-visible:outline-2 focus-visible:-outline-offset-3 focus-visible:outline-(--accent)";
   return to ? (
     <Link
       to={to}
       replace
-      state={{ fromClimb: true }}
+      state={state}
       aria-label={label}
       className={cn(
         look,

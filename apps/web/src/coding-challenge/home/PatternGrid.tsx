@@ -89,7 +89,7 @@ export function PatternGrid({
       </ul>
       <div className="flex flex-wrap items-center justify-between gap-x-4">
         <Link
-          to={`${challengePath(me.slug, "about")}#patterns`}
+          to={`${challengePath(me.slug, "about")}#why-patterns`}
           className={LINK}
         >
           Why these {total} patterns

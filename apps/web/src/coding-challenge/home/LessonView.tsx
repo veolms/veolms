@@ -40,12 +40,10 @@ export function LessonView({
   onClose: () => void;
   onList: () => void;
 }) {
-  const { pathname } = useLocation();
+  const { pathname, state } = useLocation();
   const navigate = useNavigate();
   const go = (to: string | null) =>
-    to
-      ? () => void navigate(to, { replace: true, state: { fromClimb: true } })
-      : undefined;
+    to ? () => void navigate(to, { replace: true, state }) : undefined;
   const after = lessons[lessons.indexOf(lesson) + 1];
   const day = lessonDay(lesson, lessons);
   const { questions } = lesson;

@@ -1,4 +1,5 @@
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { getApiError } from "../../lib/api-error";
 import { challengeKeys } from "./coding-challenge.keys";
 import { codingChallengeService } from "./coding-challenge.service";
@@ -8,6 +9,9 @@ function retryUnlessRefused(count: number, error: unknown) {
   const status = getApiError(error).status;
   return count < 2 && !(status >= 400 && status < 500);
 }
+
+/** While our server checks an answer; the learner may have left its page. */
+const ASK_AGAIN_MS = 5_000;
 
 const READ = { staleTime: 30_000, retry: retryUnlessRefused };
 
@@ -30,6 +34,12 @@ export function useChallengeMe(
     ...READ,
     queryKey: challengeKeys.me(slug ?? "none"),
     queryFn: () => codingChallengeService.getMe(slug!),
+    refetchInterval: ({ state }) =>
+      state.data?.dayPlan.some((day) =>
+        day.items.some((item) => item.state === "pending_check"),
+      )
+        ? ASK_AGAIN_MS
+        : false,
     enabled: Boolean(slug) && (options?.enabled ?? true),
   });
 }
@@ -51,12 +61,26 @@ export function useQuickCheck(
   slug: string | null | undefined,
   options?: { enabled?: boolean },
 ) {
-  return useQuery({
+  const queryClient = useQueryClient();
+  const check = useQuery({
     ...READ,
     queryKey: challengeKeys.quickCheck(slug ?? "none"),
     queryFn: () => codingChallengeService.getQuickCheck(slug!),
     enabled: Boolean(slug) && (options?.enabled ?? true),
+    refetchInterval: ({ state }) =>
+      state.data?.running?.questions.some(
+        (question) => question.state === "pending_check",
+      )
+        ? ASK_AGAIN_MS
+        : false,
   });
+  const passed = check.data?.status === "passed";
+  // The last pass opens Day 1: the home must not go on showing it closed.
+  useEffect(() => {
+    if (slug && passed)
+      void queryClient.invalidateQueries({ queryKey: challengeKeys.me(slug) });
+  }, [queryClient, slug, passed]);
+  return check;
 }
 
 export function useChallengePatterns(slug: string | null | undefined) {
