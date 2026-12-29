@@ -39,6 +39,28 @@ export function createSubmitKeymap(submit: () => void): Extension {
   );
 }
 
+/**
+ * Escape leaves the box. Below the mention list's own keys as well: with
+ * suggestions open, Escape only puts them away.
+ */
+export function createEscapeKeymap(leave: () => void): Extension {
+  return Prec.high(
+    keymap.of([
+      {
+        key: "Escape",
+        // The box may be gone by the time the key reaches what is around it,
+        // which would then close as well.
+        stopPropagation: true,
+        run: (view) => {
+          if (isComposingText(view)) return false;
+          leave();
+          return true;
+        },
+      },
+    ]),
+  );
+}
+
 function isComposingText(view: EditorView): boolean {
   return view.composing || view.compositionStarted;
 }
