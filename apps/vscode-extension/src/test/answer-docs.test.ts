@@ -28,14 +28,14 @@ function setup() {
 }
 
 describe("answer docs", () => {
-  it("opens the entry first, answer on the left and the learner's file on the right", async () => {
+  it("opens the entry first, with the answer and the learner's own file", async () => {
     const s = setup();
     assert.equal(await s.docs.compare(lab, answer, "u1"), true);
     const [left, right, title] = s.diffs[0]!;
     assert.equal(left.scheme, "procodrr-answer");
     assert.match(left.path, /\/server\.js$/);
     assert.equal(right, join("/lab", "server.js"));
-    assert.equal(title, "server.js (answer ↔ your code)");
+    assert.equal(title, "server.js (yours ↔ the answer)");
     assert.equal(s.docs.text(left.path), "S");
   });
 

@@ -53,7 +53,7 @@ describe("the one status bar item", () => {
     );
     assert.equal(
       line("unavailable"),
-      "Signed in as Adarsh. Press Refresh in the course list to see new progress.",
+      "Signed in as Adarsh. Press Refresh in My labs to see new progress.",
     );
     // Not asked yet: nothing is claimed.
     assert.equal(line("off"), "Signed in as Adarsh.");
