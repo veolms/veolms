@@ -31,6 +31,7 @@ import { NEW_TASK, TaskPanel } from "./TaskPanel";
 import { taskColumns, taskOpenColumns, TaskRow } from "./TaskRow";
 import { tasksPageClasses } from "./taskLayout";
 import { TasksFiltersBar } from "./TasksFiltersBar";
+import { useListKeyboard } from "./useListKeyboard";
 import { useStableOrder } from "./useStableOrder";
 import { useTaskChanges } from "./useTaskChanges";
 import { belongsInList, useTasksFilter } from "./useTasksFilter";
@@ -83,6 +84,7 @@ function Tasks({
   };
 
   const list = useTasks(filters);
+  const keepKeyboard = useListKeyboard();
   const changes = useTaskChanges((task) =>
     belongsInList(task, filter, viewerId),
   );
@@ -134,6 +136,7 @@ function Tasks({
   const notice = changes.notice ? (
     <div
       role="status"
+      data-task-undo={changes.notice.taskId}
       className="fixed bottom-[calc(1.5rem+var(--app-inset-bottom,0px))] left-1/2 z-1500 flex w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-3 rounded-xl bg-(--text) px-4 py-2.5 text-sm font-semibold text-(--canvas) shadow-lg max-[780px]:bottom-[calc(5rem+var(--app-inset-bottom,0px)+var(--side-panel-below-edge,0px))]"
     >
       {changes.notice.text}
@@ -153,6 +156,7 @@ function Tasks({
   return (
     <main
       ref={ref}
+      onFocus={keepKeyboard}
       className={`@container ${tasksPageClasses} gap-0!`}
       aria-labelledby="tasks-title"
     >

@@ -1,5 +1,5 @@
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
-import { useState, type ReactElement, type ReactNode } from "react";
+import { useRef, useState, type ReactElement, type ReactNode } from "react";
 
 import {
   DropdownMenu,
@@ -55,6 +55,7 @@ export function TaskMenu<Value extends string>({
     (trigger.props as { "aria-disabled"?: boolean })["aria-disabled"],
   );
   const [query, setQuery] = useState("");
+  const popup = useRef<HTMLDivElement>(null);
   // Typing a date changes it digit by digit: taken on Enter or on leaving.
   const [typedDay, setTypedDay] = useState<string | null>(null);
   const needle = query.trim().toLowerCase();
@@ -71,6 +72,16 @@ export function TaskMenu<Value extends string>({
   return (
     <DropdownMenu
       open={open}
+      // A press outside closes it and also does what it pressed.
+      modal={false}
+      // The keyboard starts on the value in use.
+      onOpenChangeComplete={(opened) => {
+        if (!opened) return;
+        (
+          popup.current?.querySelector<HTMLElement>("[aria-current]") ??
+          popup.current?.querySelector<HTMLElement>("[role=menuitem]")
+        )?.focus();
+      }}
       onOpenChange={(next) => {
         if (next && resting) return;
         if (next) setQuery("");
@@ -80,10 +91,20 @@ export function TaskMenu<Value extends string>({
     >
       <DropdownMenuTrigger render={trigger} />
       <DropdownMenuContent
+        ref={popup}
         align="start"
         className="min-w-52"
         // 1 to 9 take the choice at that place, 0 takes "Nobody".
         onKeyDown={(event) => {
+          // Tab closes a menu, but not the one with a date to reach.
+          if (event.key === "Tab" && !event.shiftKey && day) {
+            event.preventDefault();
+            event.stopPropagation();
+            popup.current
+              ?.querySelector<HTMLElement>("input[type=date]")
+              ?.focus();
+            return;
+          }
           if (!/^\d$/u.test(event.key)) return;
           if (event.ctrlKey || event.metaKey || event.altKey) return;
           event.preventDefault();

@@ -66,19 +66,22 @@ export function useTaskChanges(
     });
   };
 
-  const change = (before: { id: string }, body: TaskUpdateRequest) => {
+  /** `said` replaces the usual words, as the Mark done button's do. */
+  const change = (
+    before: { id: string },
+    body: TaskUpdateRequest,
+    said?: string,
+  ) => {
     const send = (next: TaskUpdateRequest) =>
       update.mutateAsync({ taskId: before.id, body: next });
     send(body).then(({ task, change: saved }) => {
       const text = body.status
-        ? body.status === "done"
-          ? "Done"
-          : `Moved to ${TASK_STATUSES[body.status].label}`
+        ? `Moved to ${TASK_STATUSES[body.status].label}`
         : body.priority
           ? `Priority: ${TASK_PRIORITIES[body.priority].label}`
           : body.dueOn !== undefined
             ? body.dueOn
-              ? `Due ${dueLabel(body.dueOn)}`
+              ? `Due ${dueLabel(body.dueOn).replace(/^(Today|Tomorrow|Yesterday)$/u, (word) => word.toLowerCase())}`
               : "No due day"
             : body.assigneeId !== undefined
               ? task.assignee
@@ -87,7 +90,7 @@ export function useTaskChanges(
               : "Saved";
       told(
         task,
-        text,
+        said ?? text,
         body.status === "done",
         saved && (() => send({ ...saved.before, undoes: saved.id })),
       );

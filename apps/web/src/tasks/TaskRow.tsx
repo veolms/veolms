@@ -1,3 +1,4 @@
+import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
 import { PauseCircleIcon as PauseCircle } from "@phosphor-icons/react/PauseCircle";
 import type { TaskListItem, TaskPerson } from "@veolms/contracts";
 import { useEffect, useRef, type ReactElement, type ReactNode } from "react";
@@ -64,6 +65,11 @@ export interface TaskRowProps {
 /** A field of a row: a button with its menu, or plain words. */
 const fieldClasses =
   "relative z-1 -mx-2 flex min-h-10 max-w-[calc(100%+1rem)] min-w-0 cursor-pointer items-center gap-2 rounded-lg border-0 bg-transparent px-2 text-left font-medium! text-(--text) hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent) data-popup-open:bg-(--hover)";
+/** Room for the small arrow beside a value, in a list 1000 wide or more. */
+const caretRoomClasses =
+  "@min-[1000px]:-mr-4 @min-[1000px]:max-w-[calc(100%+1.5rem)]! @min-[1000px]:pr-6!";
+const caretClasses =
+  "pointer-events-none absolute top-1/2 right-1.5 hidden -translate-y-1/2 text-(--muted) opacity-0 @min-[1000px]:block in-[button:hover]:opacity-100 in-[button:focus-visible]:opacity-100 in-[button[data-popup-open]]:opacity-100";
 const plainClasses =
   "-mx-2 flex min-h-10 min-w-0 items-center gap-2 px-2 font-medium text-(--text)";
 
@@ -97,6 +103,7 @@ export function TaskRow({
     content: ReactNode,
     menu: ((trigger: ReactElement) => ReactNode) | null,
     className = "",
+    caret = true,
   ) =>
     menu ? (
       menu(
@@ -104,9 +111,17 @@ export function TaskRow({
           type="button"
           aria-label={name}
           aria-disabled={resting}
-          className={`${fieldClasses} ${taskRestingClasses} ${size} ${className}`}
+          className={`${fieldClasses} ${taskRestingClasses} ${size} ${caret ? caretRoomClasses : ""} ${className}`}
         >
           {content}
+          {caret ? (
+            <CaretDown
+              size={11}
+              weight="bold"
+              aria-hidden="true"
+              className={caretClasses}
+            />
+          ) : null}
         </button>,
       )
     ) : (
@@ -198,20 +213,27 @@ export function TaskRow({
       )}
     </>
   );
+  // A face alone has no room for the small arrow.
   // A task manager chooses the person; others forward the task.
   const assigneeField =
     manages && editable ? (
-      field(`Assigned to: ${who}`, assigneeContent, (trigger) => (
-        <TaskMenu
-          {...personMenu(team, viewerId)}
-          searchable
-          value={task.assignee?.id ?? NOBODY}
-          trigger={trigger}
-          onPick={(id) =>
-            changes.change(task, { assigneeId: id === NOBODY ? null : id })
-          }
-        />
-      ))
+      field(
+        `Assigned to: ${who}`,
+        assigneeContent,
+        (trigger) => (
+          <TaskMenu
+            {...personMenu(team, viewerId)}
+            searchable
+            value={task.assignee?.id ?? NOBODY}
+            trigger={trigger}
+            onPick={(id) =>
+              changes.change(task, { assigneeId: id === NOBODY ? null : id })
+            }
+          />
+        ),
+        "",
+        !faceOnly,
+      )
     ) : editable ? (
       <ForwardWindow
         task={task}
@@ -319,6 +341,7 @@ export function TaskRow({
       onPointerEnter={onTeamWanted}
       onFocus={onTeamWanted}
       data-open={open ? "" : undefined}
+      data-task={task.id}
       className={`item-look relative border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] last:border-b-0 hover:bg-[color-mix(in_srgb,var(--text)_4%,transparent)] data-open:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] ${openRowLineClasses}`}
     >
       {compact ? (

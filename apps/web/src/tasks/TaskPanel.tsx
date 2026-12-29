@@ -491,9 +491,11 @@ function TaskView({
               aria-disabled={resting}
               onClick={() => {
                 if (resting) return;
-                changes.change(task, {
-                  status: task.status === "done" ? "todo" : "done",
-                });
+                changes.change(
+                  task,
+                  { status: task.status === "done" ? "todo" : "done" },
+                  task.status === "done" ? "Open again" : "Done",
+                );
               }}
               className={`${bigButtonClasses} ${taskRestingClasses} bg-(--accent) text-(--on-accent) hover:bg-(--accent-hover)`}
             >

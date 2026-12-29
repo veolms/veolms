@@ -36,7 +36,7 @@ export const TASK_STATUSES: Record<TaskStatus, TaskStatusInfo> = {
     icon: CheckCircle,
     weight: "fill",
     tone: "text-emerald-500 [:root[data-theme=dark]_&]:text-emerald-300",
-    description: "Finished; the people who gave it are told",
+    description: "Finished. The people who gave it are told",
   },
 };
 
