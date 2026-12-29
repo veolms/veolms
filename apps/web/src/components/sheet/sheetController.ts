@@ -129,14 +129,12 @@ function focusOn(target: unknown) {
 
 /** For a key: what gets the focus is also brought into view. */
 function focusInView(target: HTMLElement) {
-  focusOn(target);
-  const show = () => {
+  target.focus();
+  // Again once a list that draws only what is near has drawn what is there.
+  requestAnimationFrame(() => {
     if (document.activeElement === target)
       target.scrollIntoView({ block: "nearest" });
-  };
-  show();
-  // Again once a list that draws only what is near has drawn what is there.
-  requestAnimationFrame(show);
+  });
 }
 
 /** `false`: leave focus alone. `null`: the fallback. */
