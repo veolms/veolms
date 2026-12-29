@@ -352,6 +352,8 @@ function PanelBody({
     return () => {
       const active = document.activeElement;
       if (
+        // Still there: React only ran the effects again (development).
+        !body?.isConnected &&
         takesFocusRef.current &&
         opener instanceof HTMLElement &&
         opener.isConnected &&
