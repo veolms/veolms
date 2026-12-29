@@ -140,6 +140,9 @@ const useHydrated = () => React.useSyncExternalStore(never, yes, no);
  */
 const AT_ONCE_CLASS = "transition-none";
 
+/** A closed sheet may stay drawn: nothing in it goes on moving unseen. */
+const STILL_CLASS = "[&[inert]_*]:[animation-play-state:paused]";
+
 /** Only the controller changes these, so React must never write them again. */
 const CLOSED_LAYER: React.CSSProperties = { visibility: "hidden" };
 const CLOSED_OVERLAY: React.CSSProperties = { pointerEvents: "none" };
@@ -244,7 +247,7 @@ function SheetShell({
       ref={layerRef}
       data-slot="drawer-portal"
       data-sheet-layer=""
-      className={AT_ONCE_CLASS}
+      className={`${AT_ONCE_CLASS} ${STILL_CLASS}`}
       style={CLOSED_LAYER}
     >
       {modal && (
