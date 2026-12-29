@@ -3039,6 +3039,8 @@ export function useQuizAuthoring({
     rulesPending,
   ]);
 
+  // The quiz Save at the top went through for: its work is kept.
+  const [savedQuizId, setSavedQuizId] = useState<string | null>(null);
   useChangeGroup(
     isPageMode && quizId
       ? {
@@ -3048,7 +3050,11 @@ export function useQuizAuthoring({
           order: 30,
           unsaved: unsavedQuizPaths,
           problem: null,
-          save: saveQuizGroup,
+          save: async () => {
+            const outcome = await saveQuizGroup();
+            if (outcome.ok) setSavedQuizId(quizId);
+            return outcome;
+          },
         }
       : null,
   );
@@ -3540,7 +3546,7 @@ export function useQuizAuthoring({
       latestPublishedVersion &&
       assignment?.quizVersionId !== latestPublishedVersion.id,
     );
-  // On no lesson yet: a reload would not show it again.
+  // On no lesson yet and Save not pressed: only this browser finds it again.
   const quizNotKept =
     isPageMode &&
     !forNote &&
@@ -3550,6 +3556,7 @@ export function useQuizAuthoring({
     !queuedQuizDelete &&
     !queuedDetach &&
     !latestPublishedVersion &&
+    (!quizId || savedQuizId !== quizId) &&
     editableQuestions.length > 0;
   useChangeGroup(
     quizNotKept

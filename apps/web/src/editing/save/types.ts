@@ -28,8 +28,8 @@ export interface ChangeGroup {
    */
   problem: string | null;
   /**
-   * It holds work a reload would not show again, which this Save does not
-   * send (a quiz on no lesson yet): the header must not say "Saved".
+   * It holds work only this browser finds again (a quiz on no lesson yet,
+   * before the first Save): the header must not say "Saved".
    */
   notKept?: boolean;
   save(): Promise<SaveOutcome>;
