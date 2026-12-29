@@ -76,6 +76,7 @@
         "apps/web/tests/journeys/02-watching-lessons.spec.ts",
         "apps/web/tests/journeys/04-learning-progress.spec.ts",
         "apps/web/tests/journeys/13-lesson-content-types.spec.ts",
+        "apps/web/tests/journeys/97-picking-another-lesson.spec.ts",
         "apps/web/tests/journeys/18-lesson-card-menu.spec.ts",
         "apps/web/tests/journeys/28-edit-lesson-ways-in.spec.ts",
         "apps/web/tests/journeys/39-lesson-quiz-counts.spec.ts",
