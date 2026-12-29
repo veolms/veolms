@@ -306,6 +306,25 @@ export interface EnrollmentTable {
   updated_at: Generated<Date>;
 }
 
+/** Bought access as it was before a waiting refund held it. */
+export interface RefundHeldAccessTable {
+  order_id: string;
+  course_id: string;
+  user_id: string;
+  source: AccessGrantTable["source"];
+  valid_from: Date;
+  valid_until: Date | null;
+  /** The grant's own, to tell an extension made while the refund waits. */
+  extended_at: Date | null;
+  /** Null when the grant had no enrollment. */
+  enrollment_source: EnrollmentSource | null;
+  access_starts_at: Date | null;
+  access_expires_at: Date | null;
+  /** Staff took the course away while the refund waits: not given back. */
+  taken_away_at: Date | null;
+  created_at: Generated<Date>;
+}
+
 export interface CreatorPaymentConfigTable {
   id: string;
   creator_id: string;
