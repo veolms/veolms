@@ -70,8 +70,6 @@ export type SheetHandle = {
   cancelPrepare(): void;
   open(options?: SheetOpenOptions): void;
   close(): void;
-  /** Closes, and runs `after` once the Back entry is gone. */
-  closeThen(after: () => void): void;
 };
 
 export type SheetElements = {
@@ -230,9 +228,7 @@ export function createSheetController(flushNow: (run: () => void) => void) {
   let stopEarly: (() => void) | null = null;
   let blurAgain: (() => void) | null = null;
 
-  /** A `closeThen` is under way: the owner hears at once, as it closes. */
-  let tellAtOnce = false;
-  const backLayer = createBackLayer(() => close(0, tellAtOnce));
+  const backLayer = createBackLayer(() => close());
   const modal = () => root?.modal ?? true;
 
   /** In the page a modal sheet keeps the focus out of. */
@@ -701,7 +697,7 @@ export function createSheetController(flushNow: (run: () => void) => void) {
     if (target !== false) focusOn(target ?? previous);
   };
 
-  const close = (speed = 0, atOnce = false) => {
+  const close = (speed = 0) => {
     if (!isOpen) return;
     isOpen = false;
     pending = null;
@@ -720,8 +716,7 @@ export function createSheetController(flushNow: (run: () => void) => void) {
     backLayer.close();
     const { size } = geometry;
     motion.to(size, closeDuration(size - motion.y, speed), speed);
-    if (atOnce) tell(false);
-    else if (told)
+    if (told)
       afterFirstFrame(() => {
         if (!isOpen) tell(false);
       });
@@ -864,16 +859,6 @@ export function createSheetController(flushNow: (run: () => void) => void) {
     cancelPrepare,
     open: (next) => open(next),
     close: () => close(),
-    closeThen(after) {
-      if (!isOpen || state !== "open") {
-        if (isOpen) close();
-        after();
-        return;
-      }
-      tellAtOnce = true;
-      backLayer.dismissThen(after);
-      tellAtOnce = false;
-    },
   };
 
   return {

@@ -47,14 +47,13 @@ export function releaseSpeed(
  * open), or null to close. Thrown at 0.5px/ms or faster it goes one stop on
  * from the one it was dragged `from`, and closes when thrown past the last
  * one. Dragged beyond that next stop, or left slowly, it goes to the nearest
- * stop, or closes when past `closeShare` of the way out.
+ * stop, or closes when more than halfway out.
  */
 export function releaseTarget(
   y: number,
   speed: number,
   stops: readonly number[],
   height: number,
-  closeShare = 0.5,
   from = y,
 ): number | null {
   const nearest = (offsets: readonly number[], to: number) =>
@@ -70,7 +69,7 @@ export function releaseTarget(
     if (y > next) return stops.indexOf(next);
   }
   const lowest = Math.max(...stops);
-  if (y > lowest + (height - lowest) * closeShare) return null;
+  if (y > lowest + (height - lowest) / 2) return null;
   return stops.indexOf(nearest(stops, y));
 }
 
@@ -173,8 +172,6 @@ type SheetDragOptions = {
   height: () => number;
   /** Offsets from fully open at which the sheet rests. */
   stops: () => readonly number[];
-  /** Left this share of the way out, it closes. */
-  closeShare?: number;
   onStop: (index: number) => void;
   /** Thrown or dragged away: the sheet is to leave, at `speed`. */
   onClose: (speed: number) => void;
@@ -221,24 +218,9 @@ function holdSwipe(target: Element, sheet: HTMLElement, axis: SheetAxis) {
   return scrollers;
 }
 
-/**
- * A handle pulls the sheet whatever is scrolled under it. A bar that sticks to
- * the top of a list (`data-drawer-handle="stuck"`) is one only while stuck.
- */
-function isOnHandle(target: Element, sheet: HTMLElement, axis: SheetAxis) {
-  const handle = target.closest<HTMLElement>(
-    "[data-slot='drawer-swipe-handle'], [data-drawer-handle]",
-  );
-  if (!handle) return false;
-  if (handle.dataset.drawerHandle !== "stuck") return true;
-  if (axis !== "y") return false;
-  const scroller = findScrollers(handle, sheet, "y")[0];
-  if (!scroller || scroller.scrollTop <= 0) return false;
-  return (
-    handle.getBoundingClientRect().top - scroller.getBoundingClientRect().top <=
-    (Number.parseFloat(getComputedStyle(handle).top) || 0) + 1
-  );
-}
+/** The handle pulls the sheet whatever is scrolled under it. */
+const isOnHandle = (target: Element) =>
+  Boolean(target.closest("[data-slot='drawer-swipe-handle']"));
 
 /**
  * Text is selected in the sheet: a finger there is selecting or copying. The
@@ -280,15 +262,7 @@ export function isLeftAlone(target: Element, sheet: HTMLElement) {
  */
 export function attachSheetDrag(
   sheet: HTMLElement,
-  {
-    motion,
-    axis,
-    height,
-    stops,
-    closeShare,
-    onStop,
-    onClose,
-  }: SheetDragOptions,
+  { motion, axis, height, stops, onStop, onClose }: SheetDragOptions,
 ) {
   let state: "idle" | "pressed" | "dragging" = "idle";
   let startX = 0;
@@ -319,7 +293,7 @@ export function attachSheetDrag(
   const press = (x: number, y: number, target: Element) => {
     if (isZoomed() || isLeftAlone(target, sheet)) return;
     pressedOn = target;
-    onHandle = isOnHandle(target, sheet, axis);
+    onHandle = isOnHandle(target);
     scrollers = holdSwipe(target, sheet, axis);
     // The page behind scrolls downwards: a side drawer's lists hold that too.
     if (axis === "x") holdSwipe(target, sheet, "y");
@@ -405,7 +379,7 @@ export function attachSheetDrag(
     const all = stops();
     const target = cancelled
       ? all.indexOf(rest())
-      : releaseTarget(motion.y, speed, all, height(), closeShare, base);
+      : releaseTarget(motion.y, speed, all, height(), base);
     if (target === null) return onClose(speed);
     motion.to(all[target]!, SETTLE_MS, speed);
     onStop(target);
@@ -456,7 +430,7 @@ export function attachSheetDrag(
     if (event.pointerType === "touch" || event.button !== 0) return;
     const target = event.target as Element;
     if (
-      !isOnHandle(target, sheet, axis) ||
+      !isOnHandle(target) ||
       target.closest("button, a, input, textarea, select")
     )
       return;
