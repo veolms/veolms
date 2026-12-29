@@ -1,6 +1,6 @@
-import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { LinkSimpleIcon as LinkSimple } from "@phosphor-icons/react/LinkSimple";
-import { useEffect, useRef, useState } from "react";
+import type { SupportTicketDetail } from "@veolms/contracts/support";
+import { useContext, useEffect, useRef, useState } from "react";
 
 import { shortId } from "../../components/addressIds";
 import { LoadError } from "../../components/LoadError";
@@ -14,9 +14,11 @@ import { copyTextToClipboard } from "../../lib/clipboard";
 import { useSupportTicket } from "../../services/support";
 import { useAuthStore } from "../../store/auth.store";
 import { useRefreshAfterRead } from "../SupportTicketView";
+import { SaySupport } from "./ListNotice";
 import { StaffReplyBox } from "./StaffReplyBox";
 import { StaffTicketView } from "./StaffTicketView";
 import type { TicketField } from "./TicketProperties";
+import type { RowChange } from "./TicketRow";
 
 export interface StaffTicketPanelProps {
   /** The report or feedback shown; none while nothing is open. */
@@ -26,6 +28,9 @@ export interface StaffTicketPanelProps {
   /** The reports its row stands for, when the same error came several times. */
   repeats: readonly { id: string; number: number }[];
   canManage: boolean;
+  /** A change is being saved. */
+  busy: boolean;
+  onChange: (ticket: SupportTicketDetail, change: RowChange) => void;
   onClose: () => void;
   /** Shows this one again (the last one shown). */
   onReopen: (ticketId: string) => void;
@@ -38,6 +43,8 @@ export function StaffTicketPanel({
   ticketNumber,
   repeats,
   canManage,
+  busy,
+  onChange,
   onClose,
   onReopen,
   step,
@@ -57,6 +64,8 @@ export function StaffTicketPanel({
           ticketNumber={ticketNumber}
           repeats={repeats}
           canManage={canManage}
+          busy={busy}
+          onChange={onChange}
           onOpenRepeat={onReopen}
         />
       )}
@@ -70,8 +79,13 @@ function PanelContent({
   ticketNumber,
   repeats,
   canManage,
+  busy,
+  onChange,
   onOpenRepeat,
-}: Pick<StaffTicketPanelProps, "ticketNumber" | "repeats" | "canManage"> & {
+}: Pick<
+  StaffTicketPanelProps,
+  "ticketNumber" | "repeats" | "canManage" | "busy" | "onChange"
+> & {
   ticketId: string;
   onOpenRepeat: (ticketId: string) => void;
 }) {
@@ -80,7 +94,7 @@ function PanelContent({
   useRefreshAfterRead(ticket.data);
   const scrollRef = useRef<HTMLDivElement>(null);
   const [openField, setOpenField] = useState<TicketField | null>(null);
-  const [copied, setCopied] = useState(false);
+  const say = useContext(SaySupport);
   // The next one starts at its top, with no picker open.
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: 0 });
@@ -91,10 +105,7 @@ function PanelContent({
     const url = new URL(window.location.href);
     url.search = "";
     url.searchParams.set("ticket", shortId(ticketId));
-    if (await copyTextToClipboard(url.toString())) {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    }
+    if (await copyTextToClipboard(url.toString())) say("Link copied");
   };
 
   return (
@@ -116,20 +127,17 @@ function PanelContent({
             type="button"
             onClick={() => void copyLink()}
             aria-label="Copy link"
-            title={copied ? "Link copied" : "Copy link"}
+            title="Copy link"
             className={sidePanelIconButtonClasses}
           >
-            {copied ? (
-              <Check size={16} weight="bold" aria-hidden="true" />
-            ) : (
-              <LinkSimple size={16} aria-hidden="true" />
-            )}
+            <LinkSimple size={16} aria-hidden="true" />
           </button>
         }
       />
 
       <div
         ref={scrollRef}
+        data-open-report=""
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pt-4.5 pb-5 max-sm:px-4"
       >
         {ticket.isPending ? (
@@ -150,6 +158,8 @@ function PanelContent({
             ticket={ticket.data}
             repeats={repeats}
             canManage={canManage}
+            busy={busy}
+            onChange={(change) => onChange(ticket.data, change)}
             openField={openField}
             onOpenFieldChange={setOpenField}
             onOpenRepeat={onOpenRepeat}

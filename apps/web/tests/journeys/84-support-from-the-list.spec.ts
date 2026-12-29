@@ -296,6 +296,64 @@ test("one's own reports in a colleague's link stay chosen beside others", async 
   await expect(filter).toHaveAccessibleName(/2 assignees/u);
 });
 
+test("in the open report a change is said, Escape keeps a note, and an answer says where it went", async ({
+  page,
+  academy,
+}) => {
+  const { id, row } = await openListWith(page, academy, "Say what you did");
+  await page.goto(`/support-inbox?ticket=${id}`);
+  const panel = page.locator('[aria-label="Report details"]');
+  const value = (field: string) =>
+    panel.getByRole("button", { name: new RegExp(`^${field}`, "u") });
+
+  // Changed twice in a row: the second press waits for the first.
+  await value("Status").click();
+  await page.getByRole("option", { name: /In progress/u }).click();
+  await expect(page.getByText("Status: In progress").first()).toBeVisible();
+  await expect(value("Status")).toHaveAccessibleName("Status: In progress");
+  await expect(
+    row.getByRole("button", { name: "Status: In progress" }),
+  ).toBeVisible();
+  await value("Category").click();
+  await page.keyboard.press("1");
+  await expect(value("Category")).toHaveAccessibleName(/Video or playback/u);
+
+  await panel.getByRole("tab", { name: "Team note" }).click();
+  await page.keyboard.type("Keep this note");
+  await panel.getByRole("button", { name: "Add note" }).click();
+  await expect(page.getByText("Note added")).toBeVisible();
+  const note = panel.locator("li[id^=support-note-]").first();
+  await note.getByRole("button", { name: "More" }).click();
+  await page.getByRole("menuitem", { name: "Delete note" }).click();
+  await expect(note.getByRole("alertdialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(note.getByRole("alertdialog")).toHaveCount(0);
+  await expect(note).toContainText("Keep this note");
+
+  await panel.getByRole("tab", { name: "Reply" }).click();
+  await page.keyboard.type("It works again");
+  await panel.getByRole("button", { name: "Reply and resolve" }).click();
+  await expect(page.getByText(/^Sent to .+ and resolved$/u)).toBeVisible();
+  await expect(row).toHaveCount(0);
+  await page.reload();
+  await expect(value("Status")).toHaveAccessibleName("Status: Resolved");
+  await expect(panel.getByText("It works again")).toBeVisible();
+});
+
+test("Escape in the search leaves the box and keeps the words", async ({
+  page,
+  academy,
+}) => {
+  const { row } = await openListWith(page, academy, "Found by its words");
+  const search = page.getByRole("searchbox", { name: "Search reports" });
+  await search.fill("Found by its");
+  await expect(page).toHaveURL(/Found/u);
+  await search.press("Escape");
+  await expect(search).not.toBeFocused();
+  await expect(search).toHaveValue("Found by its");
+  await expect(row).toBeVisible();
+});
+
 test("a reply with ten files is sent from a phone", async ({
   page,
   academy,
@@ -306,7 +364,7 @@ test("a reply with ten files is sent from a phone", async ({
   await page.getByRole("button", { name: /^Reply to/u }).click();
   const answer = page.getByRole("region", { name: "Answer" });
   await expect(
-    answer.getByRole("button", { name: "Attach files" }),
+    answer.getByRole("button", { name: "Add a file" }),
   ).toBeEnabled();
   await answer.getByRole("textbox", { name: "Your reply" }).click();
   await page.keyboard.type("All ten are here");

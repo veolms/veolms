@@ -259,7 +259,7 @@ export function SupportReplyBox({
         minHeightClassName="min-h-24"
         acceptAudio
         className={note ? "ring-amber-400/40" : ""}
-        onSend={() => send(false)}
+        onSend={() => void send()}
         actions={
           <>
             {staff && !note && closingStatus ? (
@@ -267,7 +267,7 @@ export function SupportReplyBox({
                 type="button"
                 className={quietButtonClasses}
                 disabled={!canSend}
-                onClick={() => send(true)}
+                onClick={() => void send(true)}
               >
                 <CheckCircle size={17} weight="bold" aria-hidden="true" />
                 <span className="max-sm:sr-only">
@@ -281,7 +281,7 @@ export function SupportReplyBox({
               type="button"
               className={sendButtonClasses}
               disabled={!canSend}
-              onClick={() => send(false)}
+              onClick={() => void send()}
             >
               <PaperPlaneRight size={17} weight="fill" aria-hidden="true" />
               {sending ? "Sending…" : note ? "Add note" : "Send"}

@@ -1,11 +1,12 @@
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { LockSimpleIcon as LockSimple } from "@phosphor-icons/react/LockSimple";
 import type { SupportTicketDetail } from "@veolms/contracts/support";
-import { useState } from "react";
+import { useContext, useEffect, useState } from "react";
 
 import { useSidePanelVariant } from "../../components/useSidePanelVariant";
 import { SupportComposer } from "../SupportComposer";
 import { useSupportReply, type ReplyMode } from "../useSupportReply";
+import { SaySupport } from "./ListNotice";
 import { editorCursorClasses } from "./SupportMessageEditing";
 import { clearMutedClasses } from "./supportQueueCatalog";
 
@@ -25,6 +26,8 @@ export function StaffReplyBox({
   /** False for staff who may read reports but not answer them. */
   canReply: boolean;
 }) {
+  const say = useContext(SaySupport);
+  const firstName = ticket.requester.name.split(" ")[0] || "the student";
   const {
     draft,
     error,
@@ -36,10 +39,34 @@ export function StaffReplyBox({
     canSend,
     closingStatus,
     send,
-  } = useSupportReply(ticket);
+  } = useSupportReply(ticket, (sent) =>
+    say(
+      sent.note
+        ? "Note added"
+        : `Sent to ${firstName}${sent.status === "resolved" ? " and resolved" : sent.status ? ", marked reviewed" : ""}`,
+    ),
+  );
   const phone = useSidePanelVariant() === "phone";
   const [writing, setWriting] = useState(false);
-  const firstName = ticket.requester.name.split(" ")[0] || "the student";
+  const empty = !draft.hasText && draft.attachments.length === 0;
+  // A press on the report above gives it back its room, if nothing is typed.
+  useEffect(() => {
+    if (!phone || !writing || !empty) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if ((event.target as Element).closest("[data-open-report]"))
+        setWriting(false);
+    };
+    window.addEventListener("pointerdown", onPointerDown);
+    return () => window.removeEventListener("pointerdown", onPointerDown);
+  }, [phone, writing, empty]);
+  const submit = async (close = false) => {
+    if (await send(close)) setWriting(false);
+  };
+  /** A press on Reply or Team note goes on in its box. */
+  const write = (next: ReplyMode) => {
+    setMode(next);
+    setWriting(true);
+  };
 
   if (!canReply) {
     return (
@@ -52,17 +79,7 @@ export function StaffReplyBox({
     );
   }
 
-  if (
-    phone &&
-    !writing &&
-    !otherWaits &&
-    !draft.hasText &&
-    draft.attachments.length === 0
-  ) {
-    const write = (next: ReplyMode) => {
-      setMode(next);
-      setWriting(true);
-    };
+  if (phone && !writing && !otherWaits && empty) {
     return (
       <div className={`${footClasses} flex shrink-0 gap-2 pt-2.5`}>
         <button
@@ -107,7 +124,7 @@ export function StaffReplyBox({
               type="button"
               role="tab"
               aria-selected={mode === value}
-              onClick={() => setMode(value)}
+              onClick={() => write(value)}
               className={`inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-[0.84rem]! font-semibold! text-(--muted) transition-colors hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent) max-[780px]:h-10 ${
                 value === "note"
                   ? "aria-selected:bg-amber-400/16 aria-selected:text-amber-700 [:root[data-theme=dark]_&]:aria-selected:text-amber-300"
@@ -123,9 +140,9 @@ export function StaffReplyBox({
         </div>
         <span className="ml-auto text-right text-xs/4 text-(--muted)">
           {note
-            ? "Only the team sees it"
+            ? "Only the team sees this"
             : ticket.kind === "feedback" && !ticket.contactAllowed
-              ? `${firstName} sees it in the app, no email`
+              ? `${firstName} sees it in the app`
               : `${firstName} gets an email`}
         </span>
       </div>
@@ -134,12 +151,12 @@ export function StaffReplyBox({
         documentId={`support-reply-${ticket.id}-${mode}`}
         label={note ? "Team note" : "Your reply"}
         placeholder={
-          note ? "Only the team sees this note…" : `Write to ${firstName}…`
+          note ? "Write a note for the team…" : `Write to ${firstName}…`
         }
         autoFocus={writing}
         foldTools
         acceptAudio
-        onSend={() => send(false)}
+        onSend={() => void submit()}
         minHeightClassName="min-h-14"
         className={`${editorCursorClasses} ${
           note
@@ -152,7 +169,7 @@ export function StaffReplyBox({
               <button
                 type="button"
                 disabled={!canSend}
-                onClick={() => send(true)}
+                onClick={() => void submit(true)}
                 className="inline-flex h-9.5 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[0.84rem]! font-semibold! text-emerald-700 transition-colors hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-65 max-[780px]:h-11 [:root[data-theme=dark]_&]:text-emerald-400"
               >
                 <CheckCircle size={17} weight="fill" aria-hidden="true" />
@@ -164,7 +181,7 @@ export function StaffReplyBox({
             <button
               type="button"
               disabled={!canSend}
-              onClick={() => send(false)}
+              onClick={() => void submit()}
               className="inline-flex h-9.5 shrink-0 items-center rounded-lg bg-(--accent) px-4 text-sm! font-semibold! text-(--on-accent) transition-[background-color,opacity] hover:bg-(--accent-hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-60 max-[780px]:h-11"
             >
               {sending ? "Sending…" : note ? "Add note" : "Send"}

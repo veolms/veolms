@@ -1,4 +1,7 @@
-import type { SupportTicketDetail } from "@veolms/contracts/support";
+import type {
+  SupportTicketDetail,
+  SupportTicketStatus,
+} from "@veolms/contracts/support";
 import { useState } from "react";
 
 import { useAccountKey } from "../learning/keptWriting";
@@ -12,7 +15,14 @@ export type ReplyMode = "reply" | "note";
  * reply and a team note are two messages, each with its own words and files:
  * what is written for the team never stands in the box for the student.
  */
-export function useSupportReply(ticket: SupportTicketDetail) {
+export function useSupportReply(
+  ticket: SupportTicketDetail,
+  /** Told once the server has it, also when the box has gone meanwhile. */
+  onSent?: (what: {
+    note: boolean;
+    status: SupportTicketStatus | null;
+  }) => void,
+) {
   // Apart for the team: a note on a report of one's own must not wait in the
   // box where one answers as the student.
   const replyKey = useAccountKey(
@@ -50,17 +60,21 @@ export function useSupportReply(ticket: SupportTicketDetail) {
       : ticket.status === "new"
         ? ("reviewed" as const)
         : null;
-  const send = (close = false) => {
-    if (!canSend) return;
+  /** Answers whether it is sent and the box empty. */
+  const send = async (close = false) => {
+    if (!canSend) return false;
+    const status = close ? closingStatus : null;
     // A promise, not `onSuccess`: that is not called once the panel moved
     // on, and the sent message would wait here as if it were not sent.
-    void draft.clearOnceSent(
-      post.mutateAsync({
-        content: draft.draft.markdown,
-        attachmentIds: draft.attachmentIds,
-        internal: note,
-        ...(close && closingStatus ? { status: closingStatus } : {}),
-      }),
+    return draft.clearOnceSent(
+      post
+        .mutateAsync({
+          content: draft.draft.markdown,
+          attachmentIds: draft.attachmentIds,
+          internal: note,
+          ...(status ? { status } : {}),
+        })
+        .then(() => onSent?.({ note, status })),
     );
   };
   return {

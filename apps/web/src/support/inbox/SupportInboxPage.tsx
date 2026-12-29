@@ -3,10 +3,7 @@ import { ShieldWarningIcon as ShieldWarning } from "@phosphor-icons/react/Shield
 import { SmileyIcon as Smiley } from "@phosphor-icons/react/Smiley";
 import { TrayIcon as Tray } from "@phosphor-icons/react/Tray";
 import { UsersThreeIcon as UsersThree } from "@phosphor-icons/react/UsersThree";
-import type {
-  SupportAdminTicketSummary,
-  SupportTicketKind,
-} from "@veolms/contracts/support";
+import type { SupportTicketKind } from "@veolms/contracts/support";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 
@@ -24,15 +21,17 @@ import {
 import { useItemNavigate } from "../../navigation/useItemNavigate";
 import { getNavigationIconColor } from "../../shell/navigation";
 import { fullId, shortId } from "../../components/addressIds";
+import { useAuthStore } from "../../store/auth.store";
 import { useReturnAddress } from "../../routing/sectionReturn";
 import { SearchField } from "../../team/TeamBits";
+import { SUPPORT_STATUSES } from "../supportCatalog";
 import {
   useNarrowSupportList,
   supportInboxPageClasses,
 } from "../supportLayout";
 import { AutoAssignPanel } from "./AutoAssignPanel";
 import { FeedbackSummary } from "./FeedbackSummary";
-import { ListNotice, type ListNoticeMessage } from "./ListNotice";
+import { ListNotice, SaySupport, type ListNoticeMessage } from "./ListNotice";
 import { StaffTicketPanel } from "./StaffTicketPanel";
 import { SupportFiltersBar } from "./SupportFiltersBar";
 import { TicketRow, type RowChange } from "./TicketRow";
@@ -171,15 +170,54 @@ function SupportInbox({
   const [notice, setNotice] = useState<ListNoticeMessage | null>(null);
   const clearNotice = useCallback(() => setNotice(null), []);
   const { changeRow, changing, isListed } = useChangeSupportRow();
+  const [brief, setBrief] = useState<ListNoticeMessage | null>(null);
+  const clearBrief = useCallback(() => setBrief(null), []);
+  const say = useCallback((text: string) => setBrief({ text }), []);
+  const viewerId = useAuthStore((state) => state.user?.id);
+  const listRef = useRef<HTMLUListElement>(null);
+  /** Where the keyboard goes once the list has been drawn again. */
+  const focusRow = useRef<{ gone: string } | { index: number } | null>(null);
+  useEffect(() => {
+    const wanted = focusRow.current;
+    if (!wanted) return;
+    const row =
+      "index" in wanted
+        ? listRef.current?.children[wanted.index]
+        : tickets.some(({ id }) => id === wanted.gone)
+          ? null
+          : listRef.current?.children[0];
+    if (!row) return;
+    focusRow.current = null;
+    // Not taken from where the person has gone on meanwhile.
+    if (
+      document.activeElement === document.body ||
+      document.activeElement?.hasAttribute("data-show-more")
+    )
+      row.querySelector("button")?.focus({ preventScroll: true });
+  });
   const change = useCallback(
     async (
-      ticket: SupportAdminTicketSummary,
-      { body, undo, said }: RowChange,
+      ticket: {
+        id: string;
+        requester: { name: string };
+        repeats?: readonly { id: string }[];
+      },
+      { body, undo }: RowChange,
     ) => {
       const repeatIds = ticket.repeats
         ?.map((repeat) => repeat.id)
         .filter((id) => id !== ticket.id);
       const row = repeatIds?.length ? { repeatIds } : {};
+      const helper = members?.find(({ id }) => id === body.assigneeId);
+      const said = repeatIds?.length
+        ? `Changed on all ${repeatIds.length + 1} reports of this error`
+        : body.status
+          ? `Status: ${SUPPORT_STATUSES[body.status].staffLabel}`
+          : body.assigneeId && body.assigneeId === viewerId
+            ? "Assigned to you"
+            : helper
+              ? `${helper.name} gets an email`
+              : null;
       /** `seen`: what stood there, so that a colleague's change since wins. */
       const send = (values: typeof body, seen: typeof body, undoes = false) =>
         changeRow({
@@ -194,15 +232,21 @@ function SupportInbox({
           },
         });
       setNotice(null);
+      // One opened by its link may not be in the list at all.
+      const wasListed = isListed(latestView.current.query, ticket.id);
       try {
         const { senderTold } = await send(body, undo);
         const listed = isListed(latestView.current.query, ticket.id);
-        if (listed) return;
+        if (listed || wasListed === false) {
+          if (said) say(said);
+          return;
+        }
+        if (listed === false) focusRow.current = { gone: ticket.id };
         setNotice({
           text:
             listed === null
-              ? `${said}. The list could not be loaded again.`
-              : `${said}. It left this list.`,
+              ? `${said ?? "Changed"}. The list could not be loaded again.`
+              : `${said ?? "Changed"}. It left this list.`,
           onUndo: () => {
             setNotice(null);
             send(undo, body, true).then(
@@ -224,8 +268,13 @@ function SupportInbox({
         });
       }
     },
-    [changeRow, isListed],
+    [changeRow, isListed, members, say, viewerId],
   );
+  const total = list.data?.pages[0]?.totalCount;
+  /** Reports not shown yet; a row can stand for several. */
+  const left =
+    (total ?? 0) -
+    tickets.reduce((sum, ticket) => sum + (ticket.repeats?.length || 1), 0);
 
   const filterBar = (
     <SupportFiltersBar
@@ -236,7 +285,7 @@ function SupportInbox({
       onChange={setFilters}
       inUse={inUse}
       narrowed={narrowed}
-      total={list.data?.pages[0]?.totalCount}
+      total={total}
       onClear={clear}
     />
   );
@@ -258,6 +307,7 @@ function SupportInbox({
             label={page.search}
             placeholder={page.search}
             shortcut
+            keepOnEscape
             className="@max-[860px]/support:[&_kbd]:hidden"
           />
           {/* In a narrow list the filters are one button here. */}
@@ -276,7 +326,7 @@ function SupportInbox({
         ) : null}
       </div>
       {autoAssignOpen ? (
-        <AutoAssignPanel onClose={() => setAutoAssignOpen(false)} />
+        <AutoAssignPanel kind={kind} onClose={() => setAutoAssignOpen(false)} />
       ) : null}
 
       {kind === "feedback" ? (
@@ -318,7 +368,11 @@ function SupportInbox({
         />
       ) : (
         <div className={listClasses}>
-          <ul aria-label={page.list} className="m-0 list-none p-0">
+          <ul
+            ref={listRef}
+            aria-label={page.list}
+            className="m-0 list-none p-0"
+          >
             {tickets.map((ticket) => (
               <TicketRow
                 key={ticket.id}
@@ -343,61 +397,75 @@ function SupportInbox({
           ) : list.hasNextPage ? (
             <button
               type="button"
-              onClick={() => void list.fetchNextPage()}
-              disabled={list.isFetchingNextPage}
-              className="h-12 w-full border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] text-sm font-semibold text-(--text-secondary) hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent) disabled:opacity-60"
+              data-show-more=""
+              onClick={() => {
+                if (list.isFetchingNextPage) return;
+                focusRow.current = { index: tickets.length };
+                void list.fetchNextPage();
+              }}
+              aria-disabled={list.isFetchingNextPage || undefined}
+              className="h-12 w-full border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] text-sm font-semibold text-(--text-secondary) hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent) aria-disabled:opacity-60"
             >
-              {list.isFetchingNextPage ? "Loading…" : "Show more"}
+              {list.isFetchingNextPage
+                ? "Loading…"
+                : `Show ${Math.max(1, Math.min(20, left))} more`}
             </button>
           ) : null}
         </div>
       )}
 
       <ListNotice notice={notice} onDone={clearNotice} />
+      <ListNotice notice={brief} onDone={clearBrief} brief />
 
       {/* The open report or feedback, in the Discussions page's side panel. */}
-      <StaffTicketPanel
-        ticketId={selectedId}
-        ticketNumber={
-          selectedTicket?.repeats?.find((repeat) => repeat.id === selectedId)
-            ?.number ??
-          selectedTicket?.number ??
-          null
-        }
-        repeats={selectedTicket?.repeats ?? []}
-        canManage={canManage}
-        onClose={() => select(null)}
-        onReopen={select}
-        step={{
-          hasPrev: selectedIndex > 0,
-          hasNext:
-            selectedIndex >= 0 &&
-            (selectedIndex < tickets.length - 1 || Boolean(list.hasNextPage)),
-          onPrev: () => {
-            if (prevId) select(prevId);
-          },
-          onNext: () => {
-            if (nextId) {
-              select(nextId);
-              return;
-            }
-            // The last one loaded: bring the next page and open its first.
-            if (!list.hasNextPage || list.isFetchingNextPage) return;
-            const requested = { selectedId, query };
-            void list.fetchNextPage().then((result) => {
-              // Another one opened, or the filters changed, while it loaded.
-              const current = latestView.current;
-              if (
-                current.selectedId !== requested.selectedId ||
-                current.query !== requested.query
-              )
+      <SaySupport value={say}>
+        <StaffTicketPanel
+          ticketId={selectedId}
+          ticketNumber={
+            selectedTicket?.repeats?.find((repeat) => repeat.id === selectedId)
+              ?.number ??
+            selectedTicket?.number ??
+            null
+          }
+          repeats={selectedTicket?.repeats ?? []}
+          canManage={canManage}
+          busy={changing}
+          onChange={(ticket, values) =>
+            void change({ ...ticket, repeats: selectedTicket?.repeats }, values)
+          }
+          onClose={() => select(null)}
+          onReopen={select}
+          step={{
+            hasPrev: selectedIndex > 0,
+            hasNext:
+              selectedIndex >= 0 &&
+              (selectedIndex < tickets.length - 1 || Boolean(list.hasNextPage)),
+            onPrev: () => {
+              if (prevId) select(prevId);
+            },
+            onNext: () => {
+              if (nextId) {
+                select(nextId);
                 return;
-              const first = result.data?.pages.at(-1)?.tickets[0];
-              if (first) select(first.id);
-            });
-          },
-        }}
-      />
+              }
+              // The last one loaded: bring the next page and open its first.
+              if (!list.hasNextPage || list.isFetchingNextPage) return;
+              const requested = { selectedId, query };
+              void list.fetchNextPage().then((result) => {
+                // Another one opened, or the filters changed, while it loaded.
+                const current = latestView.current;
+                if (
+                  current.selectedId !== requested.selectedId ||
+                  current.query !== requested.query
+                )
+                  return;
+                const first = result.data?.pages.at(-1)?.tickets[0];
+                if (first) select(first.id);
+              });
+            },
+          }}
+        />
+      </SaySupport>
     </main>
   );
 }
@@ -435,22 +503,30 @@ function EmptyList({
     <div
       className={`${listClasses} flex flex-col items-center gap-1.5 px-5 py-12 text-center`}
     >
-      <Tray
-        size={36}
-        weight="duotone"
-        className="text-(--muted)"
-        aria-hidden="true"
-      />
+      {narrowed ? null : (
+        <Tray
+          size={36}
+          weight="duotone"
+          className="text-(--muted)"
+          aria-hidden="true"
+        />
+      )}
       <p className="m-0 font-semibold text-(--text)">
-        {kind === "problem" ? "No reports here" : "No feedback here"}
+        {resolvedCount > 0
+          ? `Nothing active matches, but ${resolvedCount} resolved ${resolvedCount === 1 ? "report does" : "reports do"}`
+          : narrowed
+            ? kind === "problem"
+              ? "No report matches"
+              : "No feedback matches"
+            : kind === "problem"
+              ? "No reports here"
+              : "No feedback here"}
       </p>
       <p className="m-0 text-sm text-(--muted)">
         {resolvedCount > 0
-          ? resolvedCount === 1
-            ? "1 resolved report matches."
-            : `${resolvedCount} resolved reports match.`
+          ? "The list shows only active reports now."
           : narrowed
-            ? "Nothing matches these filters."
+            ? "Try another word, or clear the filters."
             : kind === "problem"
               ? "Nice work: nothing is waiting."
               : "When learners send feedback, it shows up here."}

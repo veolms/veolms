@@ -90,8 +90,7 @@ async function choose(
     await window.getByRole("switch", { name: "Exclude selected" }).click();
   for (const option of options)
     await window.getByText(option, { exact: true }).click();
-  if (name !== "Sort by")
-    await window.getByRole("button", { name: "Done" }).click();
+  await window.getByRole("button", { name: "Done" }).click();
   // On a phone the window with all the filters is still there.
   await expect(page.getByRole("dialog")).toHaveCount(isPhone(page) ? 1 : 0);
   if (isPhone(page)) await closeFilters(page);
@@ -761,7 +760,7 @@ test("a reply and a team note each keep their own words and files, and the stude
     await box.click();
     await page.keyboard.type(words);
     await expect(
-      panel.getByRole("button", { name: "Attach files" }),
+      panel.getByRole("button", { name: "Add a file" }),
     ).toBeEnabled();
     await panel.locator('input[type="file"][multiple]').setInputFiles({
       name: fileName,
