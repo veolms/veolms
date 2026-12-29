@@ -826,6 +826,13 @@ describe("a press, in the page itself", () => {
     // Reached another way later, its row does come into view.
     p.on.message!({ data: { type: "draw", html: await html("a2") } });
     assert.equal(p.of("a2").scrolled, 1);
+
+    // The same when no lab was open before the press.
+    const q = page(await html("none"));
+    q.on.click!({ target: q.of("a2") });
+    q.on.message!({ data: { type: "draw", html: await html("none") } });
+    q.on.message!({ data: { type: "draw", html: await html("a2") } });
+    assert.equal(q.of("a2").scrolled, 1);
   });
 
   it("swaps only the list on a draw, keeping the scroll place and the keyboard", async () => {

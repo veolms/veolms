@@ -176,7 +176,7 @@ const all=()=>[...document.querySelectorAll("button[data-type]")];
 function place(){
 list.scrollTop=now.top||0;
 const here=document.querySelector("[aria-current]");
-if(!here)save({here:null});
+if(!here)save({here:null,pressed:null});
 else if(here.hasAttribute("aria-busy"))return;
 else if(here.dataset.id!==now.here){if(here.dataset.id!==now.pressed)here.scrollIntoView({block:"nearest"});save({here:here.dataset.id,pressed:null,top:list.scrollTop})}
 else if(now.pressed)save({pressed:null});

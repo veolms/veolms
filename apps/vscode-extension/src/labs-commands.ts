@@ -519,6 +519,11 @@ export function createLabs(deps: LabsDeps) {
     latest: () => boolean,
   ): Promise<void> {
     const state = await readLabState(lab.folder);
+    // Not opened after all: the panel goes back to the lab that is still on screen.
+    const turnBack = async () => {
+      const on = vscode.window.activeTextEditor?.document.uri;
+      if (on?.scheme === "file") await deps.turnTo(on.fsPath);
+    };
     // The panel is drawn first: its page takes as long as the editor does, so both change together.
     await Promise.race([
       deps
@@ -529,7 +534,7 @@ export function createLabs(deps: LabsDeps) {
       new Promise((late) => setTimeout(late, 250)),
     ]);
     // Another lab was pressed meanwhile, and may be open already.
-    if (!latest()) return;
+    if (!latest()) return turnBack();
     await showLab(
       {
         showFile: async (file) => {
@@ -538,9 +543,7 @@ export function createLabs(deps: LabsDeps) {
               viewColumn: vscode.ViewColumn.One,
             });
           } catch (error) {
-            // Its file is gone: the panel goes back to the lab that is still on screen.
-            const on = vscode.window.activeTextEditor?.document.uri;
-            if (on?.scheme === "file") await deps.turnTo(on.fsPath);
+            await turnBack();
             throw error;
           }
         },
