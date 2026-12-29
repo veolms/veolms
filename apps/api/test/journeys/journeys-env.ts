@@ -36,6 +36,9 @@ Object.assign(process.env, {
   // behind Cloudflare would. Without it every test would share 127.0.0.1
   // and the per-address limits (5 sign-in codes a minute) would trip.
   TRUST_PROXY: "true",
+  // Webhooks go out to a receiver on this machine (97-webhooks.spec.ts).
+  OUTGOING_WEBHOOKS_ALLOW_PRIVATE_NETWORK: "true",
+  OUTGOING_WEBHOOKS_INTERVAL_SECONDS: "1",
 });
 
 // Live classes run on a stand-in LiveKit (the flow tests' fake), so the

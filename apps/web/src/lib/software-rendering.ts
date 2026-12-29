@@ -20,12 +20,16 @@
  *
  * The browser has no direct answer to "is there a graphics card". Asking
  * for a WebGL context that must not be slow is the nearest: it is refused
- * exactly when WebGL would be drawn by the processor. Making that context
- * takes about 5 ms where it is refused and 45 ms where it is given, so it
- * is asked once per tab, when the browser is idle, and the answer is kept.
+ * exactly when WebGL would be drawn by the processor. Where it is given, the
+ * first one held the page for 0.2 to 2 s while the page was starting, and on
+ * a calm computer for under 10 ms once it had settled (Chrome 159, WebGL in
+ * software, 2026-12-27). So it is asked once per tab, a while after the page has
+ * loaded and when the browser is idle, and the answer is kept.
  */
 
 const STORAGE_KEY = "veolms-rendering";
+/** From the page's load to the check: the page's own start comes first. */
+const AFTER_LOAD_MS = 5000;
 
 type Rendering = "software" | "gpu";
 
@@ -75,10 +79,23 @@ export function markSoftwareRendering(root: HTMLElement): () => void {
     }
     apply(rendering);
   };
-  if (typeof window.requestIdleCallback === "function") {
-    const handle = window.requestIdleCallback(check, { timeout: 4000 });
-    return () => window.cancelIdleCallback(handle);
-  }
-  const handle = window.setTimeout(check, 1500);
-  return () => window.clearTimeout(handle);
+  let timer = 0;
+  let idle = 0;
+  const checkWhenIdle = () => {
+    if (typeof window.requestIdleCallback === "function") {
+      idle = window.requestIdleCallback(check, { timeout: 4000 });
+    } else {
+      check();
+    }
+  };
+  const startWaiting = () => {
+    timer = window.setTimeout(checkWhenIdle, AFTER_LOAD_MS);
+  };
+  if (document.readyState === "complete") startWaiting();
+  else window.addEventListener("load", startWaiting, { once: true });
+  return () => {
+    window.removeEventListener("load", startWaiting);
+    window.clearTimeout(timer);
+    if (idle) window.cancelIdleCallback(idle);
+  };
 }

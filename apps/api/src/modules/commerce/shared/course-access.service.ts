@@ -481,7 +481,9 @@ export function createCourseAccessService({
     order: OrderRefLike,
   ): Promise<void> {
     await unhold(database, order);
-    await syncLinkedCourseAccess(database, [order.user_id]);
+    await syncLinkedCourseAccess(database, [order.user_id], {
+      isHoldReleased: true,
+    });
   }
 
   async function revokeAccessForOrder(

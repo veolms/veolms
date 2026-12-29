@@ -535,6 +535,12 @@ export const permissionCatalogue: readonly PermissionCatalogueGroup[] = [
         "Send marketing emails",
         "Write and send emails to students, run automations and see their results.",
       ),
+      entry(
+        "webhook.manage",
+        "Manage webhooks",
+        "Send what happens in the academy, with students' names and contact details, to other tools such as Zapier.",
+        ["platform.settings.read"],
+      ),
     ],
   },
   {

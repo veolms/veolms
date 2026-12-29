@@ -87,17 +87,35 @@ test("the migration keeps every automation once per person and retires old pendi
   );
 
   // Down then up again: the old pending row is retired, the rest is back.
-  const raw = flow.database as unknown as Kysely<unknown>;
-  await down(raw);
-  await up(raw);
-  const rows = await sql<{
-    status: string;
-    skip_reason: string | null;
-    order_id: string | null;
-  }>`
-    select status, skip_reason, order_id
-    from marketing_email_recipients
-    where email_id = ${email.id}::uuid
+  // In a transaction that is rolled back: the files after this one use the
+  // same database, and need its tables as they were.
+  const migrated = await flow.database.startTransaction().execute();
+  const rows = await (async () => {
+    try {
+      // Later migrations allow a recipient without an account, which the
+      // table had no room for back then. Other files leave some behind.
+      await sql`
+        delete from marketing_email_recipients where user_id is null
+      `.execute(migrated);
+      const raw = migrated as unknown as Kysely<unknown>;
+      await down(raw);
+      await up(raw);
+      return await sql<{
+        status: string;
+        skip_reason: string | null;
+        order_id: string | null;
+      }>`
+        select status, skip_reason, order_id
+        from marketing_email_recipients
+        where email_id = ${email.id}::uuid and user_id = ${buyer.userId}::uuid
+      `.execute(migrated);
+    } finally {
+      await migrated.rollback().execute();
+    }
+  })();
+  // And no pending row stays, so nothing is sent to this buyer further down.
+  await sql`
+    delete from marketing_email_recipients where user_id = ${buyer.userId}::uuid
   `.execute(flow.database);
   assert.equal(rows.rows.length, 1, "down dropped the per-order rows");
   assert.equal(rows.rows[0]!.order_id, null);
