@@ -163,6 +163,14 @@ export const editorOutlineSchema = z.object({
       lessons: z.array(editorOutlineLessonSchema),
     }),
   ),
+  /**
+   * What a learner may post about a lab from the extension, as the course's
+   * settings allow. A site from before lab posts leaves it out, and the
+   * extension then never asks for them.
+   */
+  labPosts: z
+    .object({ comments: z.boolean(), questions: z.boolean() })
+    .optional(),
 });
 export type EditorOutline = z.infer<typeof editorOutlineSchema>;
 

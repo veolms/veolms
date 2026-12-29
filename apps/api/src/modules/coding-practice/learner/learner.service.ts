@@ -192,19 +192,20 @@ export interface LearnerServiceOptions extends CodingServiceOptions {
   logger?: Pick<FastifyBaseLogger, "error">;
 }
 
-export function createLearnerService(options: LearnerServiceOptions) {
-  const { database, courseService, accessService, activityCredit } = options;
-  const learningSignal =
-    options.learningSignal ?? createLearningSignalService({ database });
+/** The course and lesson a published lab is on, for a post about it. */
+export async function findLabPlace(db: DatabaseExecutor, assignmentId: string) {
+  return await repo.findAssignment(db, assignmentId);
+}
 
-  async function loadVersion(versionId: string) {
-    return await publishedVersions.fetch(versionId, async () => {
-      const row = await repo.findVersion(database, versionId);
-      if (!row) throw CodingErrors.assignmentNotFound();
-      return { row, content: readContent(row) };
-    });
-  }
-
+/** Who may open a lesson's practice: the learner routes and the lab's posts. */
+export function createPracticeAccess({
+  database,
+  courseService,
+  accessService,
+}: Pick<
+  LearnerServiceOptions,
+  "database" | "courseService" | "accessService"
+>) {
   /**
    * Who may practise a lesson: the rule lesson playback applies. Admins,
    * the course's creator and staff who manage it always; anyone on a
@@ -301,6 +302,31 @@ export function createLearnerService(options: LearnerServiceOptions) {
         "Get the course to practise.",
       );
     return { course, isManager: false };
+  }
+
+  /** Refuses a caller who may not open the lab, as its files are refused. */
+  async function requireLabAccess(actor: CodingActor, assignmentId: string) {
+    const assignment = await repo.findAssignment(database, assignmentId);
+    if (!assignment) throw CodingErrors.assignmentNotFound();
+    await requireLessonAccess(actor, assignment);
+  }
+
+  return { requireLessonAccess, requireCourseAccess, requireLabAccess };
+}
+
+export function createLearnerService(options: LearnerServiceOptions) {
+  const { database, courseService, accessService, activityCredit } = options;
+  const learningSignal =
+    options.learningSignal ?? createLearningSignalService({ database });
+  const { requireLessonAccess, requireCourseAccess } =
+    createPracticeAccess(options);
+
+  async function loadVersion(versionId: string) {
+    return await publishedVersions.fetch(versionId, async () => {
+      const row = await repo.findVersion(database, versionId);
+      if (!row) throw CodingErrors.assignmentNotFound();
+      return { row, content: readContent(row) };
+    });
   }
 
   /**

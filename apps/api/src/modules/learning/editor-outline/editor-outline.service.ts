@@ -192,6 +192,11 @@ export function createEditorOutlineService({
     return {
       course: { id: course.id, title: course.title, slug: course.slug },
       sections,
+      // No settings row means allowed, as posting decides it.
+      labPosts: {
+        comments: content.settings?.allow_comments !== false,
+        questions: content.settings?.allow_qa !== false,
+      },
     };
   }
 
