@@ -1356,6 +1356,13 @@ export default function AcademyLayout() {
     });
   }, [persistentPlayer, playerPresentation]);
 
+  const dropMiniPlayer = useCallback(() => {
+    persistentRegistrationTokenRef.current = null;
+    persistentPlayerRef.current = null;
+    setPersistentPlayer(null);
+    closeLearningMiniPlayerSession();
+  }, []);
+
   const closeLearningMiniPlayer = useCallback(() => {
     if (
       playerPresentationRef.current === "mini" &&
@@ -1365,17 +1372,14 @@ export default function AcademyLayout() {
       restoreLearningMiniPlayerRef.current();
       return;
     }
-    persistentRegistrationTokenRef.current = null;
-    persistentPlayerRef.current = null;
-    setPersistentPlayer(null);
-    closeLearningMiniPlayerSession();
+    dropMiniPlayer();
     // No lesson is open now: a build that was waiting for that is taken
     // here, once the player has left the page. Without this a learner who
     // goes from lesson to lesson keeps the old player for days.
     if (!isLearningRoutePath(renderedLocationPathRef.current)) {
       window.setTimeout(takeWaitingBuild, 0);
     }
-  }, []);
+  }, [dropMiniPlayer]);
 
   const openPersistentPlayerCourseOverview = useCallback(() => {
     const slug =
@@ -2125,6 +2129,7 @@ export default function AcademyLayout() {
             learningMotionStageRef={learningMotionStageRef}
             onNavigatePage={navigateTo}
             onNavigateBack={navigateBackToOrigin}
+            onCloseMiniPlayer={dropMiniPlayer}
             navigateBackPath={navigateBackPath}
             navigateBackSection={
               lessonReturnPath

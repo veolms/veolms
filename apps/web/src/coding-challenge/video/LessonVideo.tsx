@@ -10,7 +10,7 @@ import {
   useState,
   type SyntheticEvent,
 } from "react";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
 import {
@@ -43,6 +43,7 @@ import {
   VideoPlaybackBootstrapError,
 } from "../../learning/videoPlaybackBootstrap";
 import { useCourseAccess } from "../../services/courses";
+import { useExtensionPageMiniPlayerClose } from "../../shell/extensionPageOutlet";
 import { useAuthStore } from "../../store/auth.store";
 import { useLessonFacts } from "./useLessonFacts";
 
@@ -121,6 +122,16 @@ function LessonVideoFrame({
       setGoesOn(true);
       go();
     });
+  const closeSmallPlayer =
+    useExtensionPageMiniPlayerClose() ?? closeLearningMiniPlayerSession;
+  const { pathname } = useLocation();
+  // One video at a time: this one takes the small player's place. A small one
+  // of this same video goes on here, and is closed once it does.
+  useEffect(() => {
+    if (started && getLearningMiniPlayerSnapshot()?.lessonPath !== pathname)
+      closeSmallPlayer();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- when a video starts only
+  }, [started, lessonId]);
   const course = useLearningCourse(courseSlug);
   const curriculum = useMemo(
     () => course.data && adaptCourseOverviewToCurriculum(course.data),
@@ -260,12 +271,7 @@ function LessonVideoFrame({
           type="button"
           className="group absolute inset-0 grid size-full cursor-pointer place-items-center border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-[-4px] focus-visible:outline-(--accent)"
           aria-label={`Play ${title}`}
-          onClick={() => {
-            // One video at a time: this one takes the small player's place.
-            if (getLearningMiniPlayerSnapshot())
-              closeLearningMiniPlayerSession();
-            setAsked({ lessonId, play: true });
-          }}
+          onClick={() => setAsked({ lessonId, play: true })}
         >
           <Thumbnail src={thumbnail} />
           <span className="relative grid size-17.5 place-items-center rounded-full bg-[rgb(11_13_17/0.82)] text-white group-hover:bg-[#0b0d11]">
@@ -335,7 +341,7 @@ function LessonVideoFrame({
                   selectedLesson: lessonNumber,
                 }))
             }
-            onMiniPlayerRestoreReady={closeLearningMiniPlayerSession}
+            onMiniPlayerRestoreReady={closeSmallPlayer}
             theaterMode={false}
             onTheaterToggle={noop}
           />
