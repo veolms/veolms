@@ -85,6 +85,7 @@ test("a refund amount with a comma is refused, and a refunded student leaves the
     if (keys.length === 1)
       return route.fulfill({
         json: {
+          success: true,
           data: {
             id: crypto.randomUUID(),
             amount: 100,

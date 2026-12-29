@@ -359,8 +359,8 @@ function DrawerSwipeHandle({
         className,
       )}
       // Not `onClick`: the drag takes the mouse, so its click lands elsewhere.
-      onPointerDown={({ pointerId, screenY }) => {
-        if (!onTap) return;
+      onPointerDown={({ button, pointerId, screenY }) => {
+        if (!onTap || button !== 0) return;
         window.addEventListener(
           "pointerup",
           (up) => {

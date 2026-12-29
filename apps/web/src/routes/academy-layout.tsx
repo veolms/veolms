@@ -1107,9 +1107,13 @@ export default function AcademyLayout() {
       if (
         numberIndex !== null &&
         event.target instanceof Element &&
-        (event.target.closest("[role=menu], [role=listbox]") ||
-          // Typed in a side panel whose fields are locked during a save.
-          event.target.closest("[data-side-panel]")?.querySelector("[inert]"))
+        event.target.closest("[role=menu], [role=listbox]")
+      )
+        return;
+      // Typed for a side panel's form, whose fields are locked as it saves.
+      if (
+        numberIndex !== null &&
+        document.querySelector("[data-side-panel] form[aria-busy=true]")
       )
         return;
       if (isModalOpen("[data-coding-page]")) return;

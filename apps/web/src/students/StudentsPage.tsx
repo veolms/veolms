@@ -148,6 +148,11 @@ export function StudentsPage({
       },
     );
   };
+  // For a student whose adding ends after the filters have changed.
+  const latestShow = useRef(showStudent);
+  useEffect(() => {
+    latestShow.current = showStudent;
+  });
   const openIndex = students.findIndex(
     (student) => student.username === openUsername,
   );
@@ -344,7 +349,7 @@ export function StudentsPage({
           <Suspense fallback={null}>
             <AddStudentPanel
               canGrantCourses={can("student.access.manage")}
-              onOpen={(student) => showStudent(student.username)}
+              onOpen={(student) => latestShow.current(student.username)}
               onCreated={(student) =>
                 setNotice?.(
                   student.welcomeEmailSent

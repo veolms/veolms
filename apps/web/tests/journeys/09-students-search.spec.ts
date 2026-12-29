@@ -91,6 +91,12 @@ test("a student just added is open in the panel at once", async ({
   academy,
 }) => {
   await academy.signInAsAdmin();
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route(/\/v1\/students$/u, async (route) => {
+    if (route.request().method() === "POST") await held;
+    await route.continue();
+  });
   await page.goto("/students?student=new");
   const name = `Added ${Date.now().toString(36)}`;
   await page
@@ -100,7 +106,12 @@ test("a student just added is open in the panel at once", async ({
     .getByRole("textbox", { name: "Email" })
     .fill(`added-${Date.now()}@journey.test`);
   await page.getByRole("button", { name: "Add student" }).last().click();
-  await expect(page).toHaveURL(/\/students\/[^?/]+/u);
+  // A search made while it is being added stays.
+  const search = page.getByRole("textbox", { name: "Search students" });
+  await search.fill("journey");
+  await expect(page).toHaveURL(/q=journey/u);
+  answer();
+  await expect(page).toHaveURL(/\/students\/[^?/]+\?.*q=journey/u);
   await expect(
     page.getByRole("complementary", { name: "Student details" }),
   ).toContainText(name);
