@@ -91,6 +91,7 @@ import {
   hasDiscussionDraftContent,
   type DiscussionDraft,
 } from "./discussion-editor/types";
+import { editFilesToSend, type EditFiles } from "./editFiles";
 import { useKeptReplyEdit } from "./useKeptReplyEdit";
 import { SurfaceTopRightAccentGlow } from "./SurfaceTopRightAccentGlow";
 import { ThreadReplyComposer } from "./ThreadReplyComposer";
@@ -382,10 +383,21 @@ export function DiscussionThreadPanel({
     );
   }, [clampPanelHeight, isPhone]);
 
+  // The panel opens small. After that the small size follows the screen
+  // height, which the keyboard changes, but a panel the reader has dragged to
+  // full screen (1) stays there.
+  const phonePanelSizedRef = useRef(false);
   useEffect(() => {
-    if (!open || !isPhone) return;
+    if (!open || !isPhone) {
+      phonePanelSizedRef.current = false;
+      return;
+    }
+    const opening = !phonePanelSizedRef.current;
+    phonePanelSizedRef.current = true;
     setExpanded(false);
-    setMobileSnapPoint(mobileCollapsedSnapPoint);
+    setMobileSnapPoint((current) =>
+      !opening && current === 1 ? 1 : mobileCollapsedSnapPoint,
+    );
   }, [isPhone, mobileCollapsedSnapPoint, open]);
 
   const commitPanelHeight = useCallback(
@@ -1046,6 +1058,7 @@ function ThreadSlide({
   const handleEditReply = async (
     replyId: string | number,
     draft: DiscussionDraft,
+    addedFiles: EditFiles,
     onRefused?: () => void,
   ): Promise<boolean> => {
     if (isBackend) {
@@ -1054,6 +1067,10 @@ function ThreadSlide({
       );
       const serverReplyId = reply ? getServerEntityId(reply) : undefined;
       if (!reply || !serverReplyId) return false;
+      const files = editFilesToSend(addedFiles, reply.attachments, {
+        courseId: courseId ?? "",
+        lessonId: lessonId ?? "",
+      });
       try {
         const request = updateReplyMutation.mutateAsync({
           replyId: serverReplyId,
@@ -1066,12 +1083,15 @@ function ThreadSlide({
             baseline: {
               content: reply.content?.markdown ?? reply.text,
               plainText: reply.content?.plainText ?? reply.text,
+              ...files?.baseline,
             },
             optimistic: {
               content: draft.markdown || draft.plainText.trim(),
               plainText: draft.plainText,
+              ...files?.optimistic,
             },
           },
+          ...files?.upload,
         });
         void request.catch(() => {
           onRefused?.();
@@ -1743,6 +1763,7 @@ function ThreadReplyEntry({
   onEdit: (
     replyId: string | number,
     draft: DiscussionDraft,
+    addedFiles: EditFiles,
     onRefused?: () => void,
   ) => Promise<boolean>;
   onDelete: (replyId: string | number) => Promise<boolean>;
@@ -1808,8 +1829,13 @@ function ThreadReplyEntry({
     editUnsaved,
     editorRound,
     editorFocus,
+    editFiles,
+    addEditFile,
+    removeEditFile,
     setEditText,
     typeEdit,
+    closeSentEdit,
+    cancelEdit,
     putEditBack,
   } = useKeptReplyEdit(reply);
   const [whoReactedOpen, setWhoReactedOpen] = useState(false);
@@ -1829,12 +1855,12 @@ function ThreadReplyEntry({
     setUpdateError("");
     try {
       const submitted = editDraft.markdown || editDraft.plainText.trim();
-      const success = await onEdit(reply.id, editDraft, () => {
-        putEditBack(submitted);
+      const success = await onEdit(reply.id, editDraft, editFiles, () => {
+        putEditBack(submitted, editFiles);
         setUpdateError("Failed to update reply. Please try again.");
       });
       if (success) {
-        setEditText(null);
+        closeSentEdit(editFiles);
       } else {
         setUpdateError("Failed to update reply. Please try again.");
       }
@@ -1951,8 +1977,12 @@ function ThreadReplyEntry({
                     courseId={courseId}
                     mentionsEnabled={true}
                     onChange={(value) => typeEdit(value.markdown)}
+                    files={editFiles}
+                    onAddFile={addEditFile}
+                    onRemoveFile={removeEditFile}
+                    onFileError={(message) => setUpdateError(message ?? "")}
                     onCancel={() => {
-                      setEditText(null);
+                      cancelEdit();
                       setUpdateError("");
                     }}
                     onSave={saveEdit}

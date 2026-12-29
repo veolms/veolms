@@ -33,6 +33,7 @@ export const learningReplyEditResponseSchema = z.object({
   id: z.uuid(),
   content: z.string().min(1).max(20000),
   plainText: z.string().max(20000),
+  attachments: z.array(learningThreadAttachmentSummarySchema),
   updatedAt: z.string(),
 });
 export type LearningReplyEditResponse = z.infer<
@@ -53,6 +54,8 @@ export type CreateLearningReplyRequest = z.infer<
 export const updateLearningReplyRequestSchema = z.object({
   content: writtenContentSchema(20000).optional(),
   timestampSeconds: z.number().int().nonnegative().nullable().optional(),
+  /** Uploads to add; the files the reply already has stay. */
+  attachmentIds: z.array(z.uuid()).max(50).optional(),
 });
 export type UpdateLearningReplyRequest = z.infer<
   typeof updateLearningReplyRequestSchema

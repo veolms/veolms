@@ -5,6 +5,7 @@ import type {
   DiscussionVisibility,
   EngagementTargetType,
 } from "@veolms/contracts";
+import { findMentions } from "@veolms/contracts/username-rules";
 import type { Kysely, Transaction } from "kysely";
 import {
   createOutboxService,
@@ -26,7 +27,6 @@ import {
 
 export { isCourseParticipant } from "./discussion.repository.ts";
 
-const MENTION_PATTERN = /(^|[^A-Za-z0-9_])@([A-Za-z0-9_]{3,30})/g;
 const MAX_ACTOR_NAME = 255;
 const MAX_CONTEXT = 1000;
 const MAX_TITLE = 255;
@@ -44,29 +44,43 @@ export function createDiscussionOutbox(): OutboxService {
   return createOutboxService();
 }
 
-export function extractMentionUsernames(content: string): string[] {
-  const usernames = new Set<string>();
-  const text = extractPlainText(content);
-  for (const match of text.matchAll(MENTION_PATTERN)) {
-    const username = match[2]?.toLowerCase();
-    if (username) usernames.add(username);
+/**
+ * The different "@name"s of a post, each as the usernames it may be, the
+ * likeliest first (see `findMentions`).
+ */
+function extractMentions(content: string): string[][] {
+  const mentions = new Map<string, string[]>();
+  for (const { candidates } of findMentions(extractPlainText(content))) {
+    mentions.set(candidates[0]!, candidates);
   }
-  return [...usernames];
+  return [...mentions.values()];
 }
 
-export async function resolveMentionedUserIds(
+/**
+ * Who the mentions name: for each, the first of its usernames that is a
+ * member's (the one the web app links), if they take part in the course.
+ */
+async function resolveMentionedUserIds(
   db: DatabaseExecutor,
-  usernames: readonly string[],
+  mentions: readonly string[][],
   courseId: string,
 ): Promise<string[]> {
-  if (usernames.length === 0) return [];
+  if (mentions.length === 0) return [];
 
-  const users = await discussionRepo.listCourseParticipantIdsByUsername(
-    db,
-    usernames,
-    courseId,
+  const members = new Map(
+    (
+      await discussionRepo.listMembersByUsername(
+        db,
+        [...new Set(mentions.flat())],
+        courseId,
+      )
+    ).map((member) => [member.username, member]),
   );
-  return users.map((user) => user.id);
+  return mentions.flatMap((candidates) => {
+    const name = candidates.find((candidate) => members.has(candidate));
+    const member = name === undefined ? undefined : members.get(name);
+    return member?.inCourse ? [member.id] : [];
+  });
 }
 
 export async function withWriteTransaction<T>(
@@ -188,16 +202,16 @@ export async function syncMentionsAndNotify(
         becamePublic?: boolean;
       },
 ): Promise<void> {
-  const usernames = extractMentionUsernames(input.content).slice(
+  const mentions = extractMentions(input.content).slice(
     0,
     DISCUSSION_CONSTANTS.MAX_MENTIONS_PER_POST,
   );
   const mentionedIds = new Set<string>();
 
-  if (usernames.length > 0) {
+  if (mentions.length > 0) {
     const resolvedIds = await resolveMentionedUserIds(
       db,
-      usernames,
+      mentions,
       input.courseId,
     );
     for (const userId of resolvedIds) mentionedIds.add(userId);

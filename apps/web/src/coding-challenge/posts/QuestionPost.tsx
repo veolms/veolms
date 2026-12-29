@@ -12,6 +12,7 @@ import {
   discussionCommentPath,
   reportPostPath,
 } from "../../learning/discussionLinks";
+import { editFilesToSend, type EditFiles } from "../../learning/editFiles";
 import { watchVisitor } from "../../learning/discussion/keepEntryCentered";
 import { adaptLearningThreadToComment } from "../../learning/learning-threads.adapter";
 import { questionPostsKeys } from "../../services/coding-challenge";
@@ -19,6 +20,7 @@ import {
   desiredStateCoordinator,
   learningInteractionKeys,
   optimisticDeletionCoordinator,
+  revokeLocalAttachmentPreview,
   useDeleteThread,
   useUpdateThread,
   type LearningThreadEntity,
@@ -66,12 +68,23 @@ export function QuestionPost({
   };
 
   const [edit, setEdit] = useState<DiscussionDraft | null>(null);
+  // Pictures added to the edit.
+  const [files, setFiles] = useState<EditFiles>([]);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const editError =
+    fileError ??
+    (updateThread.error && getApiError(updateThread.error).message);
   const saveEdit = async () => {
     if (!edit || updateThread.isPending) return;
     try {
       await updateThread.mutateAsync({
         threadId,
         payload: { content: edit.markdown || edit.plainText.trim() },
+        ...editFilesToSend(files, thread.attachments, {
+          courseId: thread.courseId,
+          lessonId: thread.lessonId ?? "",
+          codingAssignmentId: assignmentId,
+        })?.upload,
       });
     } catch {
       return;
@@ -83,6 +96,7 @@ export function QuestionPost({
       ].map((queryKey) => queryClient.invalidateQueries({ queryKey })),
     );
     setEdit(null);
+    setFiles([]);
   };
 
   // A link brings its post into view once; a linked reply is brought into
@@ -115,15 +129,27 @@ export function QuestionPost({
             value={edit}
             courseId={thread.courseId}
             onChange={setEdit}
+            files={files}
+            onAddFile={(file) => setFiles((now) => [...now, file])}
+            onRemoveFile={(id) => {
+              files
+                .filter((file) => file.id === id)
+                .forEach(revokeLocalAttachmentPreview);
+              setFiles((now) => now.filter((file) => file.id !== id));
+            }}
+            onFileError={setFileError}
             onCancel={() => {
               updateThread.reset();
+              files.forEach(revokeLocalAttachmentPreview);
+              setFiles([]);
+              setFileError(null);
               setEdit(null);
             }}
             onSave={() => void saveEdit()}
           />
-          {updateThread.error && (
+          {editError && (
             <p role="alert" className="mt-1 mb-0 text-sm text-rose-500">
-              {getApiError(updateThread.error).message}
+              {editError}
             </p>
           )}
         </>

@@ -182,12 +182,15 @@ export interface DiscussionRepository {
     userId: string,
   ): Promise<{ display_name: string; username: string } | undefined>;
 
-  /** Active accounts among `usernames` that take part in the course. */
-  listCourseParticipantIdsByUsername(
+  /**
+   * Active accounts among `usernames` (lower-case), and whether each takes
+   * part in the course.
+   */
+  listMembersByUsername(
     db: DatabaseExecutor,
     usernames: readonly string[],
     courseId: string,
-  ): Promise<Array<{ id: string }>>;
+  ): Promise<Array<{ id: string; username: string; inCourse: boolean }>>;
 
   listMentionsBySource(
     db: DatabaseExecutor,
@@ -409,13 +412,16 @@ export function createDiscussionRepository(): DiscussionRepository {
         .executeTakeFirst();
     },
 
-    async listCourseParticipantIdsByUsername(db, usernames, courseId) {
+    async listMembersByUsername(db, usernames, courseId) {
       return db
         .selectFrom("users")
-        .select("id")
+        .select([
+          "id",
+          sql<string>`lower(username)`.as("username"),
+          isCourseParticipant(courseId).as("inCourse"),
+        ])
         .where("is_deleted", "=", false)
         .where(sql<string>`lower(username)`, "in", [...usernames])
-        .where(isCourseParticipant(courseId))
         .execute();
     },
 

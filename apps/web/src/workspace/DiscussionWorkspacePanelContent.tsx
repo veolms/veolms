@@ -20,6 +20,8 @@ import {
   useAccountKey,
   writeKept,
 } from "../learning/keptWriting";
+import { useEditFiles, type EditFiles } from "../learning/editFiles";
+import { keptReplyEdit } from "../learning/useKeptReplyEdit";
 import { accountScopedStorageKey } from "../store/accountScopedStorage";
 import { UndoDeleteButton } from "../learning/useUndoableDeletion";
 import { ProfileLink } from "../profiles/ProfileLink";
@@ -62,6 +64,7 @@ import { LoadError } from "../components/LoadError";
 import { SidePanelHeader, useSidePanel } from "../components/SidePanel";
 import { TimeAgo } from "../components/TimeAgo";
 import { DiscussionCourseThumbnail } from "./DiscussionCourseThumbnail";
+import { AttachmentComposerPreview } from "../learning/discussion-attachments/AttachmentComposerPreview";
 import { DiscussionAttachmentsList } from "../learning/discussion-attachments/DiscussionAttachmentsList";
 import { DiscussionStaffActions } from "./DiscussionStaffActions";
 import { CreatorHeartButton } from "../learning/CreatorHeartButton";
@@ -150,7 +153,7 @@ function PostBody({
 interface PanelEditHandlers {
   saving: boolean;
   onCancel: () => void;
-  onSave: (content: string) => void;
+  onSave: (content: string, files: EditFiles) => void;
   /** A note written in the notes editor: its document and its pictures. */
   onSaveDoc: (draft: DiscussionDraft) => void;
 }
@@ -194,8 +197,6 @@ function PanelEditFooter({
   );
 }
 
-/** The lesson page keeps an edited reply under the same name. */
-const keptReplyEdit = (replyId: string) => `veolms-reply-edit-${replyId}`;
 const keptPostEdit = (postId: string) => `veolms-post-edit-${postId}`;
 
 /**
@@ -227,18 +228,29 @@ function PanelEditForm({
   // Back to the first words is a change too once others were sent: the page
   // can go on showing the first ones for a moment after the save.
   const sent = useRef(false);
+  const { files, add, remove } = useEditFiles(keptName);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const keep = (next: string, fileCount: number) => {
+    const unchanged =
+      next === initialContent && fileCount === 0 && !sent.current && !saving;
+    writeKept(keptKey, unchanged ? null : next);
+  };
   const change = (next: string) => {
     setText(next);
-    const unchanged = next === initialContent && !sent.current && !saving;
-    writeKept(keptKey, unchanged ? null : next);
+    keep(next, files.length);
   };
   const save = () => {
     const content = draft.markdown.trim();
     if (!hasDiscussionDraftContent(draft) || saving) return;
-    if (content === initialContent.trim() && !sent.current) onCancel();
+    if (
+      content === initialContent.trim() &&
+      files.length === 0 &&
+      !sent.current
+    )
+      onCancel();
     else {
       sent.current = true;
-      onSave(content);
+      onSave(content, files);
     }
   };
   const onKeyDownCapture = (event: ReactKeyboardEvent) => {
@@ -265,7 +277,24 @@ function PanelEditForm({
         className="min-h-24"
         mentionsEnabled
         onChange={(next) => change(next.markdown)}
+        onAttachmentError={setFileError}
+        onAttachmentSelected={(file) => {
+          add(keptName, file);
+          keep(text, files.length + 1);
+        }}
       />
+      <AttachmentComposerPreview
+        attachments={files}
+        onRemove={(id) => {
+          remove(keptName, id);
+          keep(text, files.length - 1);
+        }}
+      />
+      {fileError && (
+        <p role="alert" className="m-0 px-3 pb-2 text-xs text-(--danger)">
+          {fileError}
+        </p>
+      )}
       <PanelEditFooter
         saving={saving}
         canSave={hasDiscussionDraftContent(draft)}
@@ -775,13 +804,15 @@ export function DiscussionPanelContent({
     // Only when another post, its replies or the end of an edit bring it up.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [card.id, currentUser?.id, hasPost, replyIds, editing, editingReplyId]);
-  const editKey = accountKey(
-    activeEditingReplyId
-      ? keptReplyEdit(activeEditingReplyId)
-      : keptPostEdit(card.id),
-  );
+  const editName = activeEditingReplyId
+    ? keptReplyEdit(activeEditingReplyId)
+    : keptPostEdit(card.id);
+  const editKey = accountKey(editName);
+  const { discard: discardEditFiles, takeOut: takeOutEditFiles } =
+    useEditFiles(null);
   const stopEditing = () => {
     writeKept(editKey, null);
+    discardEditFiles(editName);
     setEditingReplyId(null);
     if (editing) onEditingChange(false);
   };
@@ -795,12 +826,16 @@ export function DiscussionPanelContent({
   }, [editKey]);
   // Awaited, not given to `mutate` as callbacks: those are dropped when the
   // panel is closed before the answer.
-  const saveEdit = async (saving: Promise<unknown>) => {
+  const saveEdit = async (
+    saving: Promise<unknown>,
+    sentFiles: EditFiles = [],
+  ) => {
     const submitted = readKept(editKey, isKeptText);
     try {
       await saving;
-      // Words typed since then are not saved yet: they stay.
-      if (readKept(editKey, isKeptText) === submitted) {
+      // Words typed and files added since then are not saved yet: they stay.
+      const moreFiles = takeOutEditFiles(editName, sentFiles);
+      if (!moreFiles && readKept(editKey, isKeptText) === submitted) {
         if (openEditRef.current === editKey) stopEditing();
         else writeKept(editKey, null);
       }
@@ -824,18 +859,24 @@ export function DiscussionPanelContent({
     saving:
       updateThread.isPending || updateReply.isPending || updateNote.isPending,
     onCancel: stopEditing,
-    onSave: (content) => {
+    onSave: (content, files) => {
+      const edit = {
+        payload: { content },
+        __localAttachments: files,
+        __uploadContext: {
+          courseId: card.courseId ?? "",
+          lessonId: card.lessonId ?? "",
+        },
+      };
       if (activeEditingReplyId) {
         void saveEdit(
-          updateReply.mutateAsync({
-            replyId: activeEditingReplyId,
-            payload: { content },
-          }),
+          updateReply.mutateAsync({ replyId: activeEditingReplyId, ...edit }),
+          files,
         );
       } else if (isNote) {
-        void saveEdit(updateNote.mutateAsync({ content }));
+        void saveEdit(updateNote.mutateAsync(edit), files);
       } else {
-        void saveEdit(updateThread.mutateAsync({ content }));
+        void saveEdit(updateThread.mutateAsync(edit), files);
       }
     },
     // The note's pictures go with its document, so one pasted in the edit

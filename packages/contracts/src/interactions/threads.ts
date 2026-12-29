@@ -192,6 +192,7 @@ export const learningThreadEditResponseSchema = z.object({
   plainText: z.string().max(20000),
   timestampSeconds: z.number().int().nonnegative().nullable(),
   visibility: discussionVisibilitySchema,
+  attachments: z.array(learningThreadAttachmentSummarySchema),
   updatedAt: z.string(),
 });
 export type LearningThreadEditResponse = z.infer<
@@ -234,6 +235,8 @@ export const updateLearningThreadRequestSchema = z.object({
   content: writtenContentSchema(20000).optional(),
   timestampSeconds: z.number().int().nonnegative().nullable().optional(),
   visibility: discussionVisibilitySchema.optional(),
+  /** Uploads to add; the files the thread already has stay. */
+  attachmentIds: z.array(z.uuid()).max(50).optional(),
 });
 export type UpdateLearningThreadRequest = z.infer<
   typeof updateLearningThreadRequestSchema
