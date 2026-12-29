@@ -356,13 +356,21 @@ function lessonVideo(page: Page): Promise<VideoState | null> {
 export async function expectVideoToPlay(page: Page, seconds = 2) {
   const player = page.getByRole("region", { name: /^Lesson video player/u });
   await expect(player).toBeVisible();
-  // The player's own button: "Play" while paused, "Pause" while playing.
-  const playOrPause = page.getByRole("button", {
-    name: /^(Play|Pause)$/u,
-  });
-  await expect(playOrPause).toBeVisible();
-  const pause = page.getByRole("button", { name: "Pause", exact: true });
-  if ((await pause.count()) === 0) await playOrPause.click();
+  // A video that starts by itself hides the player's buttons about a second
+  // later, so a playing video is asked first and the button only when it waits.
+  const play = page.getByRole("button", { name: "Play", exact: true });
+  const isPlaying = async () => (await lessonVideo(page))?.playing === true;
+  await expect
+    .poll(async () => (await isPlaying()) || (await play.isVisible()), {
+      message: "the video plays, or its Play button shows",
+    })
+    .toBe(true);
+  if (!(await isPlaying())) {
+    await play.click({ timeout: 5_000 }).catch(async (error: unknown) => {
+      // It started by itself in that moment, and there is no Play to press.
+      if (!(await isPlaying())) throw error;
+    });
+  }
 
   await expect
     .poll(
