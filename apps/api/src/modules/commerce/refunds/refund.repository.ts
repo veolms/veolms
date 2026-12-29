@@ -98,6 +98,26 @@ export async function updateRefundStatus(
 }
 
 /**
+ * Records how a refund the gateway accepted ended, but only while it still
+ * waits. False when that is known already, so that what follows from it
+ * happens once.
+ */
+export async function settleWaitingRefund(
+  database: Executor,
+  refundId: string,
+  status: "processed" | "failed",
+): Promise<boolean> {
+  const settled = await database
+    .updateTable("refunds")
+    .set({ status, updated_at: new Date() })
+    .where("id", "=", refundId)
+    .where("status", "=", "pending")
+    .returning("id")
+    .executeTakeFirst();
+  return settled !== undefined;
+}
+
+/**
  * Records the gateway's answer on a reservation, but only while it is still
  * unconfirmed (`pending` with no gateway refund id). Returns nothing when
  * another request already finalized it, so a repeat can skip side effects

@@ -251,11 +251,18 @@ export function createRefundReconciliationWorker({
           );
           const orderTotalMinorUnits = payment?.amount ?? order.total_amount;
 
-          await database.transaction().execute(async (trx) => {
-            await refundRepo.updateRefundStatus(trx, refund.id, {
-              status: "processed",
-              updated_at: new Date(),
-            });
+          const settled = await database.transaction().execute(async (trx) => {
+            // The gateway's event, or another worker, may have settled it.
+            await orderRepo.findOrderByIdForUpdate(trx, order.id);
+            if (
+              !(await refundRepo.settleWaitingRefund(
+                trx,
+                refund.id,
+                "processed",
+              ))
+            ) {
+              return false;
+            }
 
             // Determine full vs partial based on the captured amount
             const isFullOrderRefund = totalProcessed >= orderTotalMinorUnits;
@@ -301,7 +308,12 @@ export function createRefundReconciliationWorker({
                 currency: refund.currency,
               },
             });
+            return true;
           });
+          if (!settled) {
+            skipped++;
+            continue;
+          }
 
           log?.info(
             { refundId: refund.id, orderId: order.id },
@@ -309,19 +321,19 @@ export function createRefundReconciliationWorker({
           );
           resolved++;
         } else if (gatewayRefund.status === "failed") {
-          await database.transaction().execute(async (trx) => {
+          const released = await database.transaction().execute(async (trx) => {
             const order = await orderRepo.findOrderByIdForUpdate(
               trx,
               refund.order_id,
             );
-            await refundRepo.updateRefundStatus(trx, refund.id, {
-              status: "failed",
-              updated_at: new Date(),
-            });
-            if (!order) return;
+            if (
+              !(await refundRepo.settleWaitingRefund(trx, refund.id, "failed"))
+            ) {
+              return null;
+            }
+            if (!order) return { orderId: refund.order_id, withoutCopy: [] };
             // The access this refund held comes back, unless another
             // refund still waiting at the gateway holds it too.
-            await courseAccessService.releaseRefundHold(trx, order);
             const payment = await paymentRepo.findPaymentById(
               trx,
               refund.payment_id,
@@ -334,32 +346,48 @@ export function createRefundReconciliationWorker({
                 other.gateway_refund_id &&
                 !other.preserve_access,
             );
-            if (waiting.length === 0 || !payment) return;
-            const counted = await refundRepo.sumOtherCountedRefunds(
-              trx,
-              order.id,
-            );
-            if (counted >= payment.amount) {
-              await courseAccessService.holdAccessForRefund(trx, order, null);
-              return;
-            }
-            for (const other of waiting) {
-              if (!other.order_item_id) continue;
-              const item = await orderRepo.findOrderItemById(
+            const waitingItems = [];
+            if (waiting.length > 0 && payment) {
+              const counted = await refundRepo.sumOtherCountedRefunds(
                 trx,
-                other.order_item_id,
+                order.id,
               );
-              if (item) {
-                await courseAccessService.holdAccessForRefund(trx, order, {
-                  id: item.id,
-                  item_type: item.item_type,
-                  course_id: item.course_id,
-                  bundle_id: item.bundle_id,
-                  quiz_pricing_id: item.quiz_pricing_id,
-                });
+              // Together they still take back the whole order.
+              if (counted >= payment.amount) {
+                return { orderId: order.id, withoutCopy: [] };
+              }
+              for (const other of waiting) {
+                if (!other.order_item_id) continue;
+                const item = await orderRepo.findOrderItemById(
+                  trx,
+                  other.order_item_id,
+                );
+                if (item) waitingItems.push(item);
               }
             }
+            return {
+              orderId: order.id,
+              withoutCopy: await courseAccessService.releaseRefundHold(
+                trx,
+                order,
+                waitingItems,
+              ),
+            };
           });
+          if (!released) {
+            skipped++;
+            continue;
+          }
+          if (released.withoutCopy.length > 0) {
+            log?.warn(
+              {
+                refundId: refund.id,
+                orderId: released.orderId,
+                courseIds: released.withoutCopy,
+              },
+              "A refund failed and no copy was kept of the access it held; check that the learner has what they paid for",
+            );
+          }
           log?.warn(
             { refundId: refund.id },
             "Stale refund reconciled to failed",

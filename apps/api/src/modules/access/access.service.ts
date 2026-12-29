@@ -15,6 +15,7 @@ import {
   type CourseAccessScope,
 } from "./course-openness.ts";
 import { syncLinkedCourseAccess } from "./linked-course-access.ts";
+import { noteHeldAccessTakenAway } from "./refund-held-access.ts";
 // access.repository.ts is the module's canonical source for this type — see
 // the comment there for the full history of it having been separately (and,
 // in auth's case, incorrectly) redefined in 4 places.
@@ -306,6 +307,12 @@ export function createAccessService(): AccessService {
         );
       }
 
+      await noteHeldAccessTakenAway(
+        database,
+        grant.user_id,
+        grant.course_id,
+        true,
+      );
       await accessRepo.updateAccessGrantStatus(database, grantId, "revoked");
 
       await accessRepo.revokeEnrollment(
@@ -339,6 +346,7 @@ export function createAccessService(): AccessService {
         );
       }
 
+      await noteHeldAccessTakenAway(database, userId, courseId, true);
       if (grant) {
         await accessRepo.updateAccessGrantStatus(database, grant.id, "revoked");
       }
@@ -373,6 +381,7 @@ export function createAccessService(): AccessService {
         );
       }
 
+      await noteHeldAccessTakenAway(database, userId, courseId, false);
       await accessRepo.restoreRevokedCourseAccess(database, userId, courseId);
       await syncLinkedCourseAccess(database, [userId]);
     });
