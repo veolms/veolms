@@ -31,7 +31,13 @@ import { NEW_TASK, TaskPanel } from "./TaskPanel";
 import { taskColumns, taskOpenColumns, TaskRow } from "./TaskRow";
 import { tasksPageClasses } from "./taskLayout";
 import { TasksFiltersBar } from "./TasksFiltersBar";
-import { useListKeyboard } from "./useListKeyboard";
+import { TaskProfileContext } from "./TaskProfile";
+import { TASK_OVERDUE_TONE } from "./taskCatalog";
+import {
+  focusNewTaskButton,
+  focusRowIfLost,
+  useListKeyboard,
+} from "./useListKeyboard";
 import { useStableOrder } from "./useStableOrder";
 import { useTaskChanges } from "./useTaskChanges";
 import { belongsInList, useTasksFilter } from "./useTasksFilter";
@@ -77,10 +83,19 @@ function Tasks({
   const stats = useTaskStats(view, roomId, true, filter.assignee);
   const teamStats = useTaskStats("team", undefined, canSeeTeam && teamWanted);
   const noteOf = (userId: string) => {
-    const counts = teamStats.data?.people?.find(
-      (row) => row.person?.id === userId,
+    const people = teamStats.data?.people;
+    if (!people) return undefined;
+    const counts = people.find((row) => row.person?.id === userId);
+    if (!counts || !(counts.todo + counts.doing + counts.overdue))
+      return "No open tasks";
+    return (
+      <>
+        {counts.todo} to do, {counts.doing} doing
+        {counts.overdue ? (
+          <span className={TASK_OVERDUE_TONE}>, {counts.overdue} overdue</span>
+        ) : null}
+      </>
     );
-    return counts ? `${counts.todo} to do, ${counts.doing} doing` : undefined;
   };
 
   const list = useTasks(filters);
@@ -154,207 +169,219 @@ function Tasks({
   ) : null;
 
   return (
-    <main
-      ref={ref}
-      onFocus={keepKeyboard}
-      className={`@container ${tasksPageClasses} gap-0!`}
-      aria-labelledby="tasks-title"
+    <TaskProfileContext
+      value={{
+        viewerId,
+        noteOf,
+        onMessage: openChat.openDirectByUserId,
+        onWanted: wantTeam,
+      }}
     >
-      <div className="mb-4 flex items-start justify-between gap-4">
-        <PageHeading
-          id="tasks-title"
-          copyClassName="min-w-0 flex-1 @max-[27rem]:[&>p]:hidden"
-          title="Tasks"
-          icon={
-            <ListChecks
-              size={28}
-              weight="fill"
-              aria-hidden="true"
-              style={{ color }}
-              className="shrink-0"
-            />
-          }
-          description="What is given to you, what you gave, and how it is going."
-        />
-        <Button
-          motion="static"
-          elevation="flat"
-          className="rounded-xl! text-sm! font-semibold!"
-          onClick={() => select(NEW_TASK)}
-        >
-          <Plus size={16} weight="bold" aria-hidden="true" />
-          New task
-        </Button>
-      </div>
-
-      <StatBoxes
-        stats={stat.map(([label, value, icon, tint, weight]) => ({
-          label,
-          value,
-          icon,
-          weight,
-          color: tint,
-        }))}
-      />
-
-      {roomId ? (
-        <p className="m-0 mb-3 flex flex-wrap items-center gap-2 text-sm text-(--muted)">
-          Only the tasks made in{" "}
-          <span className="font-semibold text-(--text)">
-            {loaded.find((task) => task.source.roomTitle)?.source.roomTitle ??
-              "one chat"}
-          </span>
-          <button
-            type="button"
-            onClick={filter.showAllChats}
-            className="cursor-pointer border-0 bg-transparent p-0 text-sm font-semibold text-(--accent-ink,var(--accent)) hover:underline"
-          >
-            Show all tasks
-          </button>
-        </p>
-      ) : null}
-
-      <TasksFiltersBar
-        ref={filterBarRef}
-        compact={compact}
-        total={total}
-        filter={filter}
-        canSeeTeam={canSeeTeam}
-        team={people ?? []}
-        viewerId={viewerId}
-        onTeamWanted={wantTeam}
-      />
-
-      {list.isPending ? (
-        <ListSkeleton />
-      ) : list.error && !list.data ? (
-        <ElevatedCard padded className="text-sm text-(--muted)">
-          {list.error.message}{" "}
-          <button
-            type="button"
-            onClick={() => void list.refetch()}
-            className="font-semibold text-(--accent-ink,var(--accent)) hover:underline"
-          >
-            Try again
-          </button>
-        </ElevatedCard>
-      ) : loaded.length === 0 ? (
-        <ElevatedCard
-          padded
-          className="flex flex-col items-center gap-2 py-12 text-center"
-        >
-          <Tray
-            size={36}
-            weight="duotone"
-            className="text-(--accent-ink,var(--accent))"
-            aria-hidden="true"
+      <main
+        ref={ref}
+        onFocus={keepKeyboard}
+        className={`@container ${tasksPageClasses} gap-0!`}
+        aria-labelledby="tasks-title"
+      >
+        <div className="mb-4 flex items-start justify-between gap-4">
+          <PageHeading
+            id="tasks-title"
+            copyClassName="min-w-0 flex-1 @max-[27rem]:[&>p]:hidden"
+            title="Tasks"
+            icon={
+              <ListChecks
+                size={28}
+                weight="fill"
+                aria-hidden="true"
+                style={{ color }}
+                className="shrink-0"
+              />
+            }
+            description="What is given to you, what you gave, and how it is going."
           />
-          <p className="m-0 font-semibold text-(--text)">No tasks here</p>
-          <p className="m-0 text-sm text-(--muted)">
-            {canClear
-              ? "Nothing matches these filters."
-              : view === "mine"
-                ? "Nothing is waiting for you."
-                : view === "given"
-                  ? "Tasks you give to someone show up here."
-                  : "Nobody on the team has a task yet."}
-          </p>
-          {canClear ? (
+          <Button
+            motion="static"
+            elevation="flat"
+            className="rounded-xl! text-sm! font-semibold!"
+            data-new-task=""
+            onClick={() => select(NEW_TASK)}
+          >
+            <Plus size={16} weight="bold" aria-hidden="true" />
+            New task
+          </Button>
+        </div>
+
+        <StatBoxes
+          stats={stat.map(([label, value, icon, tint, weight]) => ({
+            label,
+            value,
+            icon,
+            weight,
+            color: tint,
+          }))}
+        />
+
+        {roomId ? (
+          <p className="m-0 mb-3 flex flex-wrap items-center gap-2 text-sm text-(--muted)">
+            Only the tasks made in{" "}
+            <span className="font-semibold text-(--text)">
+              {loaded.find((task) => task.source.roomTitle)?.source.roomTitle ??
+                "one chat"}
+            </span>
             <button
               type="button"
-              onClick={filter.clear}
-              className="cursor-pointer border-0 bg-transparent text-sm font-semibold text-(--accent-ink,var(--accent)) hover:underline"
+              onClick={filter.showAllChats}
+              className="cursor-pointer border-0 bg-transparent p-0 text-sm font-semibold text-(--accent-ink,var(--accent)) hover:underline"
             >
-              Clear filters
+              Show all tasks
             </button>
-          ) : null}
-        </ElevatedCard>
-      ) : (
-        <div className="flex flex-col gap-3">
-          <ElevatedCard as="div" className="overflow-clip">
-            {compact ? null : (
-              <div
-                aria-hidden="true"
-                className={`h-10 border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] text-[0.6875rem] font-bold tracking-[0.06em] text-(--muted) uppercase ${beside ? taskOpenColumns : taskColumns}`}
-              >
-                <span className="col-span-2">Task</span>
-                <span>Status</span>
-                <span>Priority</span>
-                <span>{beside ? "" : "Assigned to"}</span>
-                <span>Due</span>
-              </div>
-            )}
-            <ul aria-label="Tasks list" className="m-0 list-none p-0">
-              {loaded.map((task) => (
-                <TaskRow
-                  key={task.id}
-                  task={task}
-                  viewerId={viewerId}
-                  manages={manages}
-                  team={people ?? []}
-                  noteOf={noteOf}
-                  onTeamWanted={wantTeam}
-                  open={task.id === taskId}
-                  beside={beside}
-                  compact={compact}
-                  changes={changes}
-                  onOpen={() => select(task.id)}
-                  onMessage={openChat.openDirectByUserId}
-                  onReveal={revealInList}
-                />
-              ))}
-            </ul>
+          </p>
+        ) : null}
+
+        <TasksFiltersBar
+          ref={filterBarRef}
+          compact={compact}
+          total={total}
+          filter={filter}
+          canSeeTeam={canSeeTeam}
+          team={people ?? []}
+          viewerId={viewerId}
+          onTeamWanted={wantTeam}
+        />
+
+        {list.isPending ? (
+          <ListSkeleton />
+        ) : list.error && !list.data ? (
+          <ElevatedCard padded className="text-sm text-(--muted)">
+            {list.error.message}{" "}
+            <button
+              type="button"
+              onClick={() => void list.refetch()}
+              className="font-semibold text-(--accent-ink,var(--accent)) hover:underline"
+            >
+              Try again
+            </button>
           </ElevatedCard>
-          <InfiniteListEnd
-            hasNextPage={Boolean(list.hasNextPage)}
-            isFetchingNextPage={list.isFetchingNextPage}
-            fetchNextPage={() => list.fetchNextPage()}
-            isFetchNextPageError={list.isFetchNextPageError}
-            label="tasks"
-          />
-        </div>
-      )}
+        ) : loaded.length === 0 ? (
+          <ElevatedCard
+            padded
+            className="flex flex-col items-center gap-2 py-12 text-center"
+          >
+            <Tray
+              size={36}
+              weight="duotone"
+              className="text-(--accent-ink,var(--accent))"
+              aria-hidden="true"
+            />
+            <p className="m-0 font-semibold text-(--text)">No tasks here</p>
+            <p className="m-0 text-sm text-(--muted)">
+              {canClear
+                ? "Nothing matches these filters."
+                : view === "mine"
+                  ? "Nothing is waiting for you."
+                  : view === "given"
+                    ? "Tasks you give to someone show up here."
+                    : "Nobody on the team has a task yet."}
+            </p>
+            {canClear ? (
+              <button
+                type="button"
+                onClick={filter.clear}
+                className="cursor-pointer border-0 bg-transparent text-sm font-semibold text-(--accent-ink,var(--accent)) hover:underline"
+              >
+                Clear filters
+              </button>
+            ) : null}
+          </ElevatedCard>
+        ) : (
+          <div className="flex flex-col gap-3">
+            <ElevatedCard as="div" className="overflow-clip">
+              {compact ? null : (
+                <div
+                  aria-hidden="true"
+                  className={`h-10 border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] text-[0.6875rem] font-bold tracking-[0.06em] text-(--muted) uppercase ${beside ? taskOpenColumns : taskColumns}`}
+                >
+                  <span className="col-span-2">Task</span>
+                  <span>Status</span>
+                  <span>Priority</span>
+                  <span>{beside ? "" : "Assigned to"}</span>
+                  <span>Due</span>
+                </div>
+              )}
+              <ul aria-label="Tasks list" className="m-0 list-none p-0">
+                {loaded.map((task) => (
+                  <TaskRow
+                    key={task.id}
+                    task={task}
+                    viewerId={viewerId}
+                    manages={manages}
+                    team={people ?? []}
+                    onTeamWanted={wantTeam}
+                    open={task.id === taskId}
+                    beside={beside}
+                    compact={compact}
+                    changes={changes}
+                    onOpen={() => select(task.id)}
+                    onReveal={revealInList}
+                  />
+                ))}
+              </ul>
+            </ElevatedCard>
+            <InfiniteListEnd
+              hasNextPage={Boolean(list.hasNextPage)}
+              isFetchingNextPage={list.isFetchingNextPage}
+              fetchNextPage={() => list.fetchNextPage()}
+              isFetchNextPageError={list.isFetchNextPageError}
+              label="tasks"
+            />
+          </div>
+        )}
 
-      {covered ? null : notice}
+        {covered ? null : notice}
 
-      <TaskPanel
-        taskId={taskId ?? null}
-        changes={changes}
-        notice={covered ? notice : null}
-        onClose={() => select(null)}
-        onCreated={select}
-        onReopen={select}
-        step={{
-          hasPrev: selectedIndex > 0,
-          hasNext:
-            selectedIndex >= 0 &&
-            (selectedIndex < loaded.length - 1 || Boolean(list.hasNextPage)),
-          onPrev: () => {
-            if (prevId) select(prevId);
-          },
-          onNext: () => {
-            if (nextId) {
-              select(nextId);
-              return;
-            }
-            // The last one loaded: bring the next page and open its first.
-            if (!list.hasNextPage || list.isFetchingNextPage) return;
-            const requestedView = { taskId, filters };
-            void list.fetchNextPage().then((result) => {
-              // Another one opened, or the filters changed, while it loaded.
-              const current = latestView.current;
-              if (
-                current.taskId !== requestedView.taskId ||
-                current.filters !== requestedView.filters
-              )
+        <TaskPanel
+          taskId={taskId ?? null}
+          changes={changes}
+          notice={covered ? notice : null}
+          onClose={() => {
+            select(null);
+            if (taskId && taskId !== NEW_TASK) focusRowIfLost(taskId);
+            else focusNewTaskButton();
+          }}
+          onCreated={select}
+          onReopen={select}
+          step={{
+            hasPrev: selectedIndex > 0,
+            hasNext:
+              selectedIndex >= 0 &&
+              (selectedIndex < loaded.length - 1 || Boolean(list.hasNextPage)),
+            onPrev: () => {
+              if (prevId) select(prevId);
+            },
+            onNext: () => {
+              if (nextId) {
+                select(nextId);
                 return;
-              const first = result.data?.pages.at(-1)?.items[0];
-              if (first) select(first.id);
-            });
-          },
-        }}
-      />
-    </main>
+              }
+              // The last one loaded: bring the next page and open its first.
+              if (!list.hasNextPage || list.isFetchingNextPage) return;
+              const requestedView = { taskId, filters };
+              void list.fetchNextPage().then((result) => {
+                // Another one opened, or the filters changed, while it loaded.
+                const current = latestView.current;
+                if (
+                  current.taskId !== requestedView.taskId ||
+                  current.filters !== requestedView.filters
+                )
+                  return;
+                const first = result.data?.pages.at(-1)?.items[0];
+                if (first) select(first.id);
+              });
+            },
+          }}
+        />
+      </main>
+    </TaskProfileContext>
   );
 }
 

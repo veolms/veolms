@@ -8,8 +8,9 @@ import type {
   TaskDetailResponse,
   TaskEvent,
 } from "@veolms/contracts";
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
+import { useSidePanel } from "../components/SidePanel";
 import { TimeAgo } from "../components/TimeAgo";
 import {
   DropdownMenu,
@@ -34,6 +35,7 @@ import { useAccountKey } from "../learning/keptWriting";
 import { useAuthStore } from "../store/auth.store";
 import { useSupportDraft } from "../support/useSupportDraft";
 import { describeTaskEvent } from "./taskCatalog";
+import { TaskProfile } from "./TaskProfile";
 import {
   taskFieldClasses,
   taskIconButtonClasses,
@@ -70,7 +72,13 @@ type Entry =
  * What has happened, oldest first: moves, forwards and changes as one line
  * each, comments as cards, then a box to write a new one (with files).
  */
-export function TaskActivity({ detail }: { detail: TaskDetailResponse }) {
+export function TaskActivity({
+  detail,
+  say,
+}: {
+  detail: TaskDetailResponse;
+  say: (text: string) => void;
+}) {
   const { task } = detail;
   const entries = useMemo<Entry[]>(() => {
     // Comments and files have their own card; their event would repeat them.
@@ -89,8 +97,20 @@ export function TaskActivity({ detail }: { detail: TaskDetailResponse }) {
     );
   }, [detail.events, detail.comments]);
 
+  const section = useRef<HTMLElement>(null);
+  const deleted = () => {
+    say("Comment deleted");
+    section.current?.focus({ preventScroll: true });
+  };
+
   return (
-    <section aria-label="Activity" className="flex flex-col gap-3">
+    // Takes the keyboard when a comment it was on is deleted.
+    <section
+      ref={section}
+      tabIndex={-1}
+      aria-label="Activity"
+      className="flex flex-col gap-3 outline-none"
+    >
       <h3 className="m-0 flex items-center gap-2 text-sm font-semibold text-(--text)">
         <ClockCounterClockwise
           size={16}
@@ -108,6 +128,7 @@ export function TaskActivity({ detail }: { detail: TaskDetailResponse }) {
               key={entry.comment.id}
               taskId={task.id}
               comment={entry.comment}
+              onDeleted={deleted}
             />
           ),
         )}
@@ -141,9 +162,11 @@ function EventLine({ event }: { event: TaskEvent }) {
 function CommentCard({
   taskId,
   comment,
+  onDeleted,
 }: {
   taskId: string;
   comment: TaskComment;
+  onDeleted: () => void;
 }) {
   const action = useTaskCommentAction(taskId);
   const [editing, setEditing] = useState(false);
@@ -151,20 +174,38 @@ function CommentCard({
   const [deleting, setDeleting] = useState(false);
   return (
     <li className="flex gap-3 rounded-2xl bg-(--surface-strong) p-4">
-      <DiscussionAvatar
-        src={comment.author?.avatarUrl ?? null}
-        className="size-9"
-        width={36}
-        height={36}
-      />
+      {comment.author ? (
+        <TaskProfile person={comment.author} className="shrink-0 self-start">
+          <DiscussionAvatar
+            src={comment.author.avatarUrl}
+            className="size-9"
+            width={36}
+            height={36}
+          />
+        </TaskProfile>
+      ) : (
+        <DiscussionAvatar
+          src={null}
+          className="size-9"
+          width={36}
+          height={36}
+        />
+      )}
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="text-sm font-semibold text-(--text)">
-            {comment.author?.name ?? "Someone"}
-          </span>
+          {comment.author ? (
+            <TaskProfile
+              person={comment.author}
+              className="text-sm! font-semibold! text-(--text) hover:underline"
+            >
+              {comment.author.name}
+            </TaskProfile>
+          ) : (
+            <span className="text-sm font-semibold text-(--text)">Someone</span>
+          )}
           <span className="text-xs text-(--muted)">
             <TimeAgo value={comment.createdAt} />
-            {comment.editedAt ? " (edited)" : ""}
+            {comment.editedAt ? ", edited" : ""}
           </span>
           {comment.canChange && !editing ? (
             <DropdownMenu>
@@ -172,7 +213,7 @@ function CommentCard({
                 render={
                   <button
                     type="button"
-                    aria-label="Comment actions"
+                    aria-label="More for this comment"
                     className={`${taskIconButtonClasses} -my-1.5 ml-auto`}
                   >
                     <DotsThree size={18} weight="bold" aria-hidden="true" />
@@ -187,11 +228,14 @@ function CommentCard({
                   }}
                 >
                   <PencilSimple aria-hidden="true" />
-                  Edit
+                  Edit comment
                 </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setDeleting(true)}>
+                <DropdownMenuItem
+                  className="text-rose-500! data-highlighted:text-rose-500!"
+                  onClick={() => setDeleting(true)}
+                >
                   <Trash aria-hidden="true" />
-                  Delete
+                  Delete comment
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
@@ -199,7 +243,9 @@ function CommentCard({
         </div>
         {deleting ? (
           <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-(--text)">
-            <span className="mr-auto">Delete this comment?</span>
+            <span className="mr-auto">
+              Delete this comment? This cannot be undone.
+            </span>
             <button
               type="button"
               className={taskQuietClasses}
@@ -212,10 +258,13 @@ function CommentCard({
               className={`${taskSendClasses} bg-rose-600! text-white!`}
               disabled={action.isPending}
               onClick={() =>
-                action.mutate({ type: "delete", commentId: comment.id })
+                action.mutate(
+                  { type: "delete", commentId: comment.id },
+                  { onSuccess: onDeleted },
+                )
               }
             >
-              Delete
+              Delete comment
             </button>
           </div>
         ) : null}
@@ -282,7 +331,13 @@ function CommentCard({
   );
 }
 
-export function CommentBox({ taskId }: { taskId: string }) {
+export function CommentBox({
+  taskId,
+  say,
+}: {
+  taskId: string;
+  say: (text: string) => void;
+}) {
   const draft = useSupportDraft(
     "",
     tasksService.uploadAttachment,
@@ -292,6 +347,7 @@ export function CommentBox({ taskId }: { taskId: string }) {
   const phone = useSidePanelVariant() === "phone";
   // On a phone the box waits as one line, unless something is written in it.
   const [opened, setOpened] = useState(false);
+  const { raise } = useSidePanel();
   const canSend =
     draft.hasText &&
     !draft.uploading &&
@@ -301,13 +357,17 @@ export function CommentBox({ taskId }: { taskId: string }) {
   const send = () => {
     if (!canSend) return;
     // A promise: `onSuccess` is not called once the panel moved on.
-    void draft.clearOnceSent(
-      add.mutateAsync({
-        content: draft.draft.markdown,
-        ...(draft.attachmentIds.length
-          ? { attachmentIds: draft.attachmentIds }
-          : {}),
-      }),
+    const sent = add.mutateAsync({
+      content: draft.draft.markdown,
+      ...(draft.attachmentIds.length
+        ? { attachmentIds: draft.attachmentIds }
+        : {}),
+    });
+    void draft.clearOnceSent(sent);
+    // A refusal shows under the box.
+    sent.then(
+      () => say("Comment added"),
+      () => {},
     );
   };
   if (phone && !opened && !draft.hasText && draft.attachments.length === 0)
@@ -315,7 +375,10 @@ export function CommentBox({ taskId }: { taskId: string }) {
       <div className="shrink-0 border-t border-(--border) px-4 py-3">
         <button
           type="button"
-          onClick={() => setOpened(true)}
+          onClick={() => {
+            setOpened(true);
+            raise();
+          }}
           className="h-11 w-full rounded-xl border-0 bg-(--surface-strong) px-4 text-left text-base text-(--muted)"
         >
           Write a comment…
@@ -323,8 +386,16 @@ export function CommentBox({ taskId }: { taskId: string }) {
       </div>
     );
   return (
-    <div className="flex shrink-0 flex-col gap-2 border-t border-(--border) p-3">
+    <div
+      className="flex shrink-0 flex-col gap-2 border-t border-(--border) p-3"
+      // Left with nothing written: one line again.
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget))
+          setOpened(false);
+      }}
+    >
       <SupportComposer
+        autoFocus={opened}
         state={draft}
         documentId={`task-comment-${taskId}`}
         label="Comment"

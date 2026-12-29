@@ -23,6 +23,7 @@ import {
 } from "../services/tasks";
 import { SupportComposer } from "../support/SupportComposer";
 import { dropKeptDraft, useSupportDraft } from "../support/useSupportDraft";
+import { focusNewTaskButton } from "./useListKeyboard";
 import { dueLabel, TASK_PRIORITIES, TaskPriorityIcon } from "./taskCatalog";
 import {
   dueMenu,
@@ -86,8 +87,8 @@ export function NewTaskForm({
   onMade,
 }: {
   onCreated: (taskId: string) => void;
-  /** Made with "Add another" on: the form stays. */
-  onMade: (taskId: string) => void;
+  /** What the page says about it: "Task created", "Task given to Rohan". */
+  onMade: (said: string) => void;
 }) {
   const { close } = useSidePanel();
   const phone = useSidePanelVariant() === "phone";
@@ -162,8 +163,12 @@ export function NewTaskForm({
       {
         // Not heard once the form has closed.
         onSuccess: ({ task }) => {
+          onMade(
+            chosen && assignee !== viewerId
+              ? `Task given to ${chosen.name.split(" ")[0]}`
+              : "Task created",
+          );
           if (another) {
-            onMade(task.id);
             titleRef.current?.focus();
             return;
           }
@@ -350,6 +355,7 @@ export function NewTaskForm({
               kept.delete(viewerId);
               draft.reset();
               close();
+              focusNewTaskButton();
             }}
           >
             Cancel

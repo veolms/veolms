@@ -99,6 +99,12 @@ function ForwardFields({
         type="text"
         value={search}
         onChange={(event) => setSearch(event.target.value)}
+        // Enter picks the first name shown; it does not send.
+        onKeyDown={(event) => {
+          if (event.key !== "Enter") return;
+          event.preventDefault();
+          if (people[0]) setPersonId(people[0].id);
+        }}
         placeholder="Find a person"
         aria-label="Find a person"
         className={`${taskFieldClasses} shrink-0`}

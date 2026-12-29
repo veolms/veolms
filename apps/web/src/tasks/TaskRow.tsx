@@ -8,7 +8,6 @@ import {
   PanelRowArrow,
   PanelRowButton,
 } from "../components/PanelRowButton";
-import { StudentProfilePopup } from "../students/StudentProfilePopup";
 import { StudentAvatar } from "../students/StudentAvatar";
 import { useTaskSaving } from "../services/tasks";
 import { taskRestingClasses } from "./taskStyles";
@@ -34,6 +33,7 @@ import {
   statusMenu,
 } from "./taskFields";
 import { TaskMenu } from "./TaskMenu";
+import { TaskProfile } from "./TaskProfile";
 import type { TaskChanges } from "./useTaskChanges";
 
 /** The wide list's columns, also the header's. */
@@ -49,8 +49,6 @@ export interface TaskRowProps {
   /** The viewer may give any task to anyone. */
   manages: boolean;
   team: readonly TaskPerson[];
-  /** What the team's numbers say about a person, for who may see them. */
-  noteOf: (userId: string) => string | undefined;
   onTeamWanted: () => void;
   open: boolean;
   /** A task is open beside the list. */
@@ -58,7 +56,6 @@ export interface TaskRowProps {
   compact: boolean;
   changes: TaskChanges;
   onOpen: () => void;
-  onMessage: (userId: string) => void;
   onReveal: (item: HTMLElement | null) => void;
 }
 
@@ -78,14 +75,12 @@ export function TaskRow({
   viewerId,
   manages,
   team,
-  noteOf,
   onTeamWanted,
   open,
   beside,
   compact,
   changes,
   onOpen,
-  onMessage,
   onReveal,
 }: TaskRowProps) {
   const itemRef = useRef<HTMLLIElement>(null);
@@ -292,26 +287,14 @@ export function TaskRow({
     compact ? "-my-2.5 justify-end" : "",
   );
 
-  const picture = from?.username ? (
-    <StudentProfilePopup
-      note={noteOf(from.id)}
-      student={{
-        id: from.id,
-        username: from.username,
-        displayName: from.name,
-        avatarUrl: from.avatarUrl,
-      }}
-      onMessage={onMessage}
-      trigger={
-        <button
-          type="button"
-          aria-label={`Profile of ${from.name}`}
-          className="relative z-1 size-11 cursor-pointer rounded-full border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
-        >
-          <StudentAvatar name={from.name} src={from.avatarUrl} size={44} />
-        </button>
-      }
-    />
+  const picture = from ? (
+    <TaskProfile
+      person={from}
+      label={`Profile of ${from.name}`}
+      className="relative z-1 flex size-11 rounded-full"
+    >
+      <StudentAvatar name={from.name} src={from.avatarUrl} size={44} />
+    </TaskProfile>
   ) : (
     <PersonFace person={from} size={44} />
   );

@@ -3,6 +3,25 @@ import { useEffect, useRef } from "react";
 const rowButton = (task: string) =>
   `${task ? `[data-task="${task}"]` : "[data-task]"} [data-opens-row]`;
 
+/** After a panel closed and took the keyboard with it: once it has gone. */
+const whenLost = (find: () => HTMLElement | null) =>
+  window.setTimeout(() => {
+    if (document.activeElement && document.activeElement !== document.body)
+      return;
+    find()?.focus({ preventScroll: true });
+  }, 400);
+
+/** To this task's row, or the first one when it is not in the list. */
+export const focusRowIfLost = (task = "") =>
+  whenLost(
+    () =>
+      document.querySelector<HTMLElement>(rowButton(task)) ??
+      document.querySelector<HTMLElement>(rowButton("")),
+  );
+
+export const focusNewTaskButton = () =>
+  whenLost(() => document.querySelector<HTMLElement>("[data-new-task]"));
+
 /**
  * Keeps the keyboard in the list when the thing it was on goes: a row that
  * left it or was deleted hands it to the first row, and an Undo to the row

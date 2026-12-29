@@ -2,6 +2,7 @@ import { CalendarBlankIcon as CalendarBlank } from "@phosphor-icons/react/Calend
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
 import { ChatsCircleIcon as ChatsCircle } from "@phosphor-icons/react/ChatsCircle";
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
+import { ClockIcon as Clock } from "@phosphor-icons/react/Clock";
 import { DotsThreeIcon as DotsThree } from "@phosphor-icons/react/DotsThree";
 import { LinkSimpleIcon as LinkSimple } from "@phosphor-icons/react/LinkSimple";
 import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
@@ -74,6 +75,8 @@ import {
   statusMenu,
 } from "./taskFields";
 import { TaskMenu } from "./TaskMenu";
+import { TaskProfile } from "./TaskProfile";
+import { focusRowIfLost } from "./useListKeyboard";
 import {
   taskFieldClasses,
   taskLabelClasses,
@@ -122,7 +125,7 @@ export function TaskPanel({
       {taskId === NEW_TASK ? (
         <NewTaskForm
           onCreated={(id) => beneathBackEntry(() => onCreated(id))}
-          onMade={(id) => changes.say(`Task #${id} made`)}
+          onMade={changes.say}
         />
       ) : (
         taskId && <PanelContent taskId={taskId} changes={changes} />
@@ -153,7 +156,7 @@ function PanelContent({
     url.pathname = `/tasks/${taskId}`;
     if (await copyTextToClipboard(url.toString())) {
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
+      window.setTimeout(() => setCopied(false), 2000);
     }
   };
 
@@ -178,7 +181,12 @@ function PanelContent({
             className={sidePanelIconButtonClasses}
           >
             {copied ? (
-              <Check size={16} weight="bold" aria-hidden="true" />
+              <Check
+                size={16}
+                weight="bold"
+                aria-hidden="true"
+                className="text-emerald-500"
+              />
             ) : (
               <LinkSimple size={16} aria-hidden="true" />
             )}
@@ -211,7 +219,11 @@ function PanelContent({
         )}
       </div>
       {task.data ? (
-        <CommentBox key={`${viewerId}:${taskId}`} taskId={taskId} />
+        <CommentBox
+          key={`${viewerId}:${taskId}`}
+          taskId={taskId}
+          say={changes.say}
+        />
       ) : null}
     </div>
   );
@@ -345,11 +357,20 @@ function TaskView({
   );
   const dueValue = (
     <>
-      <CalendarBlank
-        size={17}
-        aria-hidden="true"
-        className={task.overdue ? TASK_OVERDUE_TONE : "text-emerald-500"}
-      />
+      {task.overdue ? (
+        <Clock
+          size={17}
+          weight="fill"
+          aria-hidden="true"
+          className={TASK_OVERDUE_TONE}
+        />
+      ) : (
+        <CalendarBlank
+          size={17}
+          aria-hidden="true"
+          className="text-emerald-500"
+        />
+      )}
       <span className={task.overdue ? TASK_OVERDUE_TONE : ""}>{day}</span>
       {task.overdue && task.dueOn ? (
         <span className={`truncate text-xs font-normal ${TASK_OVERDUE_TONE}`}>
@@ -409,8 +430,12 @@ function TaskView({
                     onSubmit={(event) => {
                       event.preventDefault();
                       if (!edit.title.trim() || update.isPending) return;
-                      if (unchanged) stopEdit();
-                      else update.mutate(changed, { onSuccess: stopEdit });
+                      const saved = () => {
+                        stopEdit();
+                        changes.say("Saved");
+                      };
+                      if (unchanged) saved();
+                      else update.mutate(changed, { onSuccess: saved });
                     }}
                   >
                     <label className="flex flex-col gap-1.5">
@@ -465,11 +490,16 @@ function TaskView({
         </div>
         {from ? (
           <p className="m-0 flex min-w-0 items-center gap-2 text-[0.82rem] text-(--text-secondary)">
-            <PersonFace person={from} size={20} />
-            <span className="truncate">
-              {task.forwardedBy ? "Forwarded by" : "From"}{" "}
-              {from.id === viewerId ? "you" : from.name}
-            </span>
+            <TaskProfile
+              person={from}
+              className="flex min-w-0 items-center gap-2 text-left text-inherit! hover:underline"
+            >
+              <PersonFace person={from} size={20} />
+              <span className="truncate">
+                {task.forwardedBy ? "Forwarded by" : "From"}{" "}
+                {from.id === viewerId ? "you" : from.name}
+              </span>
+            </TaskProfile>
             <span className="shrink-0 text-(--muted)">
               <TimeAgo value={task.createdAt} />
             </span>
@@ -610,7 +640,13 @@ function TaskView({
                       className={`${taskSendClasses} bg-rose-600! text-white!`}
                       disabled={remove.isPending}
                       onClick={() =>
-                        remove.mutate(task.id, { onSuccess: done })
+                        remove.mutate(task.id, {
+                          onSuccess: () => {
+                            done();
+                            changes.say("Task deleted");
+                            focusRowIfLost();
+                          },
+                        })
                       }
                     >
                       Delete task
@@ -731,7 +767,7 @@ function TaskView({
         </section>
       ) : null}
 
-      <TaskActivity detail={detail} />
+      <TaskActivity detail={detail} say={changes.say} />
     </div>
   );
 }
