@@ -255,6 +255,27 @@ export async function sumOtherCountedRefunds(
 }
 
 /**
+ * Whether another refund of the same payment, one that takes access, has no
+ * result yet. Until it has, a completed refund takes only its own item, even
+ * when together they return everything: the other one may still fail.
+ */
+export async function isAnotherRefundWaiting(
+  database: Executor,
+  refund: { id: string; payment_id: string },
+): Promise<boolean> {
+  const other = await database
+    .selectFrom("refunds")
+    .select("id")
+    .where("payment_id", "=", refund.payment_id)
+    .where("id", "!=", refund.id)
+    .where("status", "=", "pending")
+    .where("preserve_access", "=", false)
+    .limit(1)
+    .executeTakeFirst();
+  return other !== undefined;
+}
+
+/**
  * Gives a gateway refund id to the admin's unconfirmed reservation for the
  * same refund, if there is one.
  *

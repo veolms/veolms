@@ -307,13 +307,13 @@ export function createAccessService(): AccessService {
         );
       }
 
+      await accessRepo.updateAccessGrantStatus(database, grantId, "revoked");
       await noteHeldAccessTakenAway(
         database,
         grant.user_id,
         grant.course_id,
         true,
       );
-      await accessRepo.updateAccessGrantStatus(database, grantId, "revoked");
 
       await accessRepo.revokeEnrollment(
         database,
@@ -346,10 +346,10 @@ export function createAccessService(): AccessService {
         );
       }
 
-      await noteHeldAccessTakenAway(database, userId, courseId, true);
       if (grant) {
         await accessRepo.updateAccessGrantStatus(database, grant.id, "revoked");
       }
+      await noteHeldAccessTakenAway(database, userId, courseId, true);
       await accessRepo.revokeEnrollment(database, userId, courseId);
       await syncLinkedCourseAccess(database, [userId]);
     });
@@ -381,8 +381,8 @@ export function createAccessService(): AccessService {
         );
       }
 
-      await noteHeldAccessTakenAway(database, userId, courseId, false);
       await accessRepo.restoreRevokedCourseAccess(database, userId, courseId);
+      await noteHeldAccessTakenAway(database, userId, courseId, false);
       await syncLinkedCourseAccess(database, [userId]);
     });
   }
