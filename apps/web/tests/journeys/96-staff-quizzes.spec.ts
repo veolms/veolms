@@ -125,11 +125,12 @@ test("staff find a quiz, change its status, open a student and start a new one",
   await page.keyboard.press("Escape");
   await expect(page).toHaveURL(/tab=students/u);
   await expect(page).not.toHaveURL(/student=/u);
-  await page.locator("[data-student]").first().click();
+  const studentButton = page.getByRole("button", { name: learner.displayName });
+  await studentButton.click();
   await expect(page).toHaveURL(/student=/u);
   await expect(studentName).toBeVisible();
   await page.goBack();
-  await expect(page.locator("[data-student]").first()).toBeVisible();
+  await expect(studentButton).toBeVisible();
   await expect(page).toHaveURL(/tab=students/u);
   await expect(page).not.toHaveURL(/student=/u);
   await page.goBack();

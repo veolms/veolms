@@ -125,7 +125,9 @@ export function CreateQuizPanel({
   )?.data;
   // Lessons that are already there stay in use when asking again fails.
   const failed = Boolean(
-    draft.courseId && !loaded && (editor.isError || assignments.isError),
+    draft.courseId &&
+    free.length === 0 &&
+    (editor.isError || assignments.isError),
   );
 
   const submit = (event: FormEvent) => {
