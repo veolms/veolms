@@ -531,6 +531,7 @@ async function start(
     nodeFor,
     fileTerminal,
     openRunTests: (args) => panel.open(args),
+    turnTo: (file) => strip.retarget(file),
     // A lab on screen ends a quiz: the strip is the lab's again.
     labShown: async () => {
       quiz.end();
@@ -539,7 +540,12 @@ async function start(
       await showStrip();
     },
     suiteReady: (labKey) => stripRef.refresh?.(labKey),
-    opened: (site, account, item) => void remember(site, account, item),
+    opening: bar.opening,
+    opened: (site, account, item) => {
+      // At once: the list as it was last read still has the lab before this one.
+      if (item.assignmentId) bar.moveTo(item.assignmentId);
+      void remember(site, account, item);
+    },
     who: (site) => tokens.account(site),
     saveNotes: (args) => notes.save(args),
     check: {

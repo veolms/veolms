@@ -46,16 +46,17 @@ export function parseBarMessage(
   return plain && { type: plain };
 }
 
-const labRow = (lab: BarLab) =>
-  `<button type="button" class="row" data-type="lab" data-id="${esc(lab.assignmentId)}"${lab.here ? ' aria-current="true"' : ""}>${svg(lab.done ? "pass" : "flask", 22, lab.done ? "done" : "flask")}<span>${esc(lab.title)}<span class="vh">${lab.done ? ", done" : ", to do"}</span>${lab.online ? '<small class="web">Opens on the website</small>' : ""}</span>${lab.here ? '<small class="now">You&#39;re here</small>' : ""}</button>`;
+/** Where the learner is, and what is on its way, never changes a row's size: nothing below it moves. */
+const labRow = (lab: BarLab, onItsWay?: string) =>
+  `<button type="button" class="row" data-type="lab" data-id="${esc(lab.assignmentId)}"${(onItsWay ? lab.assignmentId === onItsWay : lab.here) ? ' aria-current="true"' : ""}${lab.assignmentId === onItsWay ? ' aria-busy="true"' : ""}>${svg(lab.done ? "pass" : "flask", 22, lab.done ? "done" : "flask")}<span>${esc(lab.title)}<span class="vh">${lab.done ? ", done" : ", to do"}</span>${lab.online ? '<small class="web">Opens on the website</small>' : ""}</span></button>`;
 
-const courseBlock = (course: BarCourse) =>
+const courseBlock = (course: BarCourse, onItsWay?: string) =>
   `<section><button type="button" class="row course" data-type="course" data-id="${esc(course.id)}" aria-expanded="${course.open}">${svg("down", 16)}<span>${esc(course.title)}</span><small>${course.done} of ${course.total}<span class="vh"> done</span></small></button>${
     course.open
       ? course.lectures
           .map(
             (lecture) =>
-              `<div class="lec"><h3>${esc(lecture.title)}</h3>${lecture.labs.map(labRow).join("")}</div>`,
+              `<div class="lec"><h3>${esc(lecture.title)}</h3>${lecture.labs.map((lab) => labRow(lab, onItsWay)).join("")}</div>`,
           )
           .join("")
       : ""
@@ -68,7 +69,12 @@ const say = (words: string, ...buttons: string[]) =>
   `<div class="say"><p>${esc(words)}</p>${buttons.join("")}</div>`;
 
 /** What is inside the list: a later change sends only this. */
-export function barBody(model: BarModel, name: string): string {
+export function barBody(
+  model: BarModel,
+  name: string,
+  /** The lab that is being opened. */
+  onItsWay?: string,
+): string {
   switch (model.kind) {
     case "loading":
       return say("Loading your labs…");
@@ -95,7 +101,10 @@ export function barBody(model: BarModel, name: string): string {
         (c) =>
           `<section><div class="say"><h3>${esc(c.title)}</h3><p>Could not load this course.</p>${press("retry", "Try again")}</div></section>`,
       );
-      const shown = [...model.courses.map(courseBlock), ...failed];
+      const shown = [
+        ...model.courses.map((course) => courseBlock(course, onItsWay)),
+        ...failed,
+      ];
       return shown.length
         ? shown.join("")
         : say(
@@ -125,7 +134,13 @@ section,.lec{display:flex;flex-direction:column;gap:2px}
 .row{width:100%;min-height:48px;border-radius:10px;padding:8px 12px;background:none;color:var(--sec);font-weight:500;line-height:1.35;text-align:left;display:flex;align-items:center;gap:12px}
 .row>span{flex:1;min-width:0;overflow-wrap:anywhere}
 .row:hover,.row[aria-current]{background:var(--sel);color:#fff}
-.row[aria-current]{font-weight:700}
+/* Bold by its outline: a wider letter could push a name onto a second line. */
+.row[aria-current]>span{-webkit-text-stroke:.5px}
+.row[aria-busy]{position:relative;cursor:progress}
+.row[aria-busy]>svg{visibility:hidden}
+.row[aria-busy]::before{content:"";box-sizing:border-box;position:absolute;left:12px;top:calc(50% - 11px);width:22px;height:22px;border:3px solid #6b6b73;border-top-color:var(--now);border-radius:50%;animation:turn .8s linear infinite}
+@keyframes turn{to{transform:rotate(1turn)}}
+@media(prefers-reduced-motion:reduce){.row[aria-busy]::before{animation-duration:4s}}
 small{font-size:14px;font-weight:600;color:var(--now);white-space:nowrap}
 .web{display:block;font-weight:500;color:var(--muted);white-space:normal}
 .done{color:var(--pass)}
@@ -143,7 +158,7 @@ small{font-size:14px;font-weight:600;color:var(--now);white-space:nowrap}
 .btn.white:hover{background:#fff}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 /* A narrow list: the count goes under the name, so words stay whole. */
-@media(max-width:290px){header{padding-left:14px}.list{padding-inline:4px}.row{flex-wrap:wrap;gap:2px 8px;padding-inline:10px}.row>span{flex-basis:calc(100% - 34px)}.row>small{flex-basis:100%;padding-left:30px}.course>small{padding-left:24px}.lec h3{padding-inline:10px}}
+@media(max-width:290px){header{padding-left:14px}.list{padding-inline:4px}.row{flex-wrap:wrap;gap:2px 8px;padding-inline:10px}.row[aria-busy]::before{left:10px}.row>span{flex-basis:calc(100% - 34px)}.row>small{flex-basis:100%;padding-left:30px}.course>small{padding-left:24px}.lec h3{padding-inline:10px}}
 body.vscode-high-contrast button,body.vscode-high-contrast .say{border:1px solid #fff}
 `;
 
@@ -174,9 +189,11 @@ place();
 if(had&&document.hasFocus())back(had)});
 // A row answers at once; the host draws again when the lab is open, or could not be.
 function opening(b){
-all().forEach(x=>{if(x.dataset.type!=="lab")return;x.removeAttribute("aria-current");const s=x.querySelector(".now");if(s)s.remove()});
+all().forEach(x=>{if(x.dataset.type==="lab"){x.removeAttribute("aria-current");x.removeAttribute("aria-busy")}});
 b.setAttribute("aria-current","true");
-b.insertAdjacentHTML("beforeend",'<small class="now">Opening…</small>');
+b.setAttribute("aria-busy","true");
+// It was pressed, so it is in view: the list stays where it is.
+save({here:b.dataset.id});
 }
 document.addEventListener("click",e=>{const b=e.target.closest("button[data-type]");if(!b)return;const m={type:b.dataset.type};if(b.dataset.id)m.id=b.dataset.id;if(m.type==="lab")opening(b);vs.postMessage(m)});
 // A drawing would put the keyboard's frame on a row that was only clicked.
@@ -193,6 +210,7 @@ vs.postMessage({type:"ready"});`;
 export function barHtml(
   model: BarModel,
   page: { nonce: string; csp: string; font: string; name: string },
+  onItsWay?: string,
 ): string {
   const policy = `default-src 'none'; font-src ${page.csp}; style-src 'nonce-${page.nonce}'; script-src 'nonce-${page.nonce}'`;
   return `<!doctype html>
@@ -201,7 +219,7 @@ export function barHtml(
 <style nonce="${page.nonce}">@font-face{font-family:Manrope;src:url("${page.font}") format("woff2");font-weight:200 800;font-display:swap}${CSS}</style></head>
 <body>
 <header><h2>My labs</h2></header>
-<div class="list">${barBody(model, page.name)}</div>
+<div class="list">${barBody(model, page.name, onItsWay)}</div>
 <script nonce="${page.nonce}">${SCRIPT}</script>
 </body></html>`;
 }

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { barHtml, parseBarMessage } from "../labs-bar-html.ts";
+import { barBody, barHtml, parseBarMessage } from "../labs-bar-html.ts";
 import type { BarLab, BarModel } from "../labs-list.ts";
 
 const page = {
@@ -82,9 +82,21 @@ describe("the labs list's page", () => {
     const html = draw(model());
     const [, done, here] = buttons(html);
     assert.equal(done, "Echo server, done");
-    assert.equal(here, "Two pages, to doYou're here");
+    // Said by aria-current. Words on the row would make it taller, and the list would jump.
+    assert.equal(here, "Two pages, to do");
     assert.match(html, /data-id="a2" aria-current="true"/);
     assert.equal(html.match(/aria-current="true"/g)!.length, 1);
+  });
+
+  it("a lab on its way is the only one marked, in a row that holds the same as before", () => {
+    const at = model();
+    const plain = barBody(at, "ProCodrr");
+    const busy = barBody(at, "ProCodrr", "a1");
+    assert.match(busy, /data-id="a1" aria-current="true" aria-busy="true"/);
+    assert.equal(busy.match(/aria-current/g)!.length, 1);
+    const bare = (html: string) =>
+      html.replace(/ aria-(current|busy)="true"/g, "");
+    assert.equal(bare(busy), bare(plain));
   });
 
   it("has no Hide button, and says when a lab opens on the website", () => {

@@ -214,8 +214,7 @@ function page(
   const button = (m: RegExpMatchArray) => ({
     dataset: { type: m[1]!, id: m[2] } as { type: string; id?: string },
     current: m[3]!.includes("aria-current"),
-    /** The small words at the row's end. */
-    label: /<small class="now">([^<]*)</.exec(m[4]!)?.[1] ?? "",
+    busy: m[3]!.includes("aria-busy"),
     focused: 0,
     scrolled: 0,
     focus() {
@@ -227,17 +226,11 @@ function page(
     closest() {
       return this;
     },
-    setAttribute() {
-      this.current = true;
+    setAttribute(name: string) {
+      this[name === "aria-busy" ? "busy" : "current"] = true;
     },
-    removeAttribute() {
-      this.current = false;
-    },
-    querySelector() {
-      return this.label ? { remove: () => (this.label = "") } : null;
-    },
-    insertAdjacentHTML(_where: string, more: string) {
-      this.label = more.replace(/<[^>]+>/g, "");
+    removeAttribute(name: string) {
+      this[name === "aria-busy" ? "busy" : "current"] = false;
     },
   });
   const rows = (text: string) =>
@@ -502,6 +495,52 @@ describe("the labs list on screen", () => {
 });
 
 describe("opening a lab, as the list shows it", () => {
+  const marked = (html: string) =>
+    [...html.matchAll(/data-id="(\w+)" aria-current="true"/g)].map((m) => m[1]);
+
+  it("never goes back to the lab before it, whatever is drawn meanwhile", async () => {
+    const { list, at } = await listed();
+    const made = await bar();
+    const v = fakeView();
+    provider.resolveWebviewView(v.view);
+    made.use({ read: list.read, message: () => {} });
+    await settle();
+    const from = v.drawn.length;
+    const done = made.opening("a2");
+    // Still downloading: another change, and the redraw after a press.
+    made.redraw();
+    await settle();
+    made.repaint();
+    // A read that left before the lab was open comes in after it.
+    made.redraw();
+    made.moveTo("a2");
+    done();
+    await settle();
+    at.lab = "a2";
+    made.redraw();
+    await settle();
+    const after = v.drawn.slice(from);
+    assert.ok(after.length > 0);
+    for (const html of after) assert.deepEqual(marked(html), ["a2"]);
+    assert.doesNotMatch(after.at(-1)!, /aria-busy/);
+  });
+
+  it("goes back once when the lab could not be opened, and a later press keeps its own mark", async () => {
+    const { list } = await listed();
+    const made = await bar();
+    const v = fakeView();
+    provider.resolveWebviewView(v.view);
+    made.use({ read: list.read, message: () => {} });
+    await settle();
+    const first = made.opening("a2");
+    const second = made.opening("a1");
+    first();
+    assert.match(v.drawn.at(-1)!, /data-id="a1"[^>]*aria-busy/);
+    second();
+    assert.deepEqual(marked(v.drawn.at(-1)!), ["a1"]);
+    assert.doesNotMatch(v.drawn.at(-1)!, /aria-busy/);
+  });
+
   it("moves You're here", async () => {
     const { list, at } = await listed();
     const made = await bar();
@@ -766,15 +805,14 @@ describe("a press, in the page itself", () => {
     });
   };
 
-  it("marks the row and says Opening… at once, and takes the mark off the other", async () => {
+  it("marks the row as on its way at once, and takes the mark off the other", async () => {
     const p = page(await html());
-    assert.equal(p.of("a1").label, "You&#39;re here");
     p.on.click!({ target: p.of("a2") });
-    assert.deepEqual(
-      [p.of("a2").current, p.of("a2").label],
-      [true, "Opening…"],
-    );
-    assert.deepEqual([p.of("a1").current, p.of("a1").label], [false, ""]);
+    assert.deepEqual([p.of("a2").current, p.of("a2").busy], [true, true]);
+    assert.deepEqual([p.of("a1").current, p.of("a1").busy], [false, false]);
+    // Pressed, so in view already: the list is not scrolled for it.
+    p.on.message!({ data: { type: "draw", html: await html("a2") } });
+    assert.equal(p.of("a2").scrolled, 0);
   });
 
   it("swaps only the list on a draw, keeping the scroll place and the keyboard", async () => {

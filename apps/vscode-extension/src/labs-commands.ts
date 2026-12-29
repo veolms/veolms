@@ -7,6 +7,7 @@ import { ApiError, wayOut, WrongAccountError, type Api } from "./api.ts";
 import type { CheckTerminal } from "./check-terminal.ts";
 import { FLAVOUR, id } from "./flavour.ts";
 import { courseFolder, labLocations } from "./lab-layout.ts";
+import { createLabOpening } from "./lab-open.ts";
 import type { LastOpened } from "./last-opened.ts";
 import { reason, type createLabSetup } from "./lab-setup.ts";
 import { isFor, readLabState } from "./lab-state.ts";
@@ -72,10 +73,14 @@ export interface LabsDeps {
   fileTerminal: Pick<CheckTerminal, "show" | "clear" | "runProgram">;
   /** What Run needs from outside; the lab's own files come from here. */
   check: Omit<RunCheckDeps, "saveFiles" | "readFiles" | "sync">;
+  /** The Lab view turns to this file's lab, together with the editor. */
+  turnTo(file: string): Promise<void>;
   /** The lab's file is open: the Lab view comes up for it. */
   labShown(): Promise<void>;
   /** A lab's checks were downloaded on open: the strip can show its task now. */
   suiteReady?(labKey: string): void;
+  /** The list marks a lab that is on its way; what it returns takes the mark off. */
+  opening(assignmentId: string): () => void;
   /** A lab was opened: remembered so Continue can offer it. */
   opened?(site: string, account: string, item: Omit<LastOpened, "at">): void;
   /** The site added time spent coding to the learner's day. */
@@ -442,89 +447,119 @@ export function createLabs(deps: LabsDeps) {
     return { folder, entryFile };
   }
 
+  const opening = createLabOpening({ mark: deps.opening, waitMs: 3000 });
+
+  /** The lab's checks and past tries, asked for together with its files. */
+  function getRest(args: LabArgs): Promise<unknown> {
+    const labKey = `${args.site}|${args.assignmentId}`;
+    const suite = prefetchSuite(
+      { api: deps.check.api, store: deps.check.suites },
+      args.site,
+      args.assignmentId,
+    );
+    void suite.then((ok) => ok && deps.suiteReady?.(labKey));
+    const tries = refreshServerHistory({
+      api: deps.check.api,
+      attempts: deps.check.attempts,
+      site: args.site,
+      assignmentId: args.assignmentId,
+      log: deps.log,
+      tests: async (k) => {
+        await suite;
+        return (await deps.check.suites.read(k))?.tests;
+      },
+      // The merge can finish an attempt the strip still shows as checking.
+      changed: () => {
+        deps.suiteReady?.(labKey);
+        void runCheckNow
+          .resync(labKey)
+          .catch((error) =>
+            deps.log(`labs: could not refresh the attempt — ${reason(error)}`),
+          );
+      },
+    });
+    return Promise.all([suite, tries]);
+  }
+
   async function openLab(
     args: LabArgs,
     /** The account that asked, when the request outlived a window reload. */
     asked?: string,
   ): Promise<void> {
-    try {
-      const account = asked ?? (await deps.who?.(args.site));
-      const lab = await prepareLab(args, account);
-      if (!lab) return;
-      // Somebody else signed in meanwhile: the lab is not opened for them.
-      const now = await deps.who?.(args.site);
-      if (account !== undefined && now !== undefined && now !== account) return;
-      const state = await readLabState(lab.folder);
-      await showLab(
-        {
-          showFile: async (file) => {
-            await vscode.window.showTextDocument(vscode.Uri.file(file), {
-              viewColumn: vscode.ViewColumn.One,
-            });
-          },
-          openPage: () =>
-            deps.openRunTests({
-              site: args.site,
-              courseId: args.courseId,
-              lessonId: args.lessonId,
-              kind: "lab-run",
-              assignmentId: args.assignmentId,
-            }),
-        },
-        state?.kind ?? "function",
-        lab.entryFile,
-      );
-      if (state && (state.kind === "node" || state.kind === "function")) {
-        // Not waited for: the lab is open already; the strip fills in when the checks arrive.
-        void prefetchSuite(
-          { api: deps.check.api, store: deps.check.suites },
-          args.site,
-          args.assignmentId,
-        ).then(
-          (ok) => ok && deps.suiteReady?.(`${args.site}|${args.assignmentId}`),
+    const account = asked ?? (await deps.who?.(args.site));
+    await opening(args.assignmentId, {
+      files: () => prepareLab(args, account),
+      rest: async () => {
+        const known = await deps.check.suites.read(
+          `${args.site}|${args.assignmentId}`,
         );
-        void refreshServerHistory({
-          api: deps.check.api,
-          attempts: deps.check.attempts,
-          site: args.site,
-          assignmentId: args.assignmentId,
-          log: deps.log,
-          tests: async (k) => (await deps.check.suites.read(k))?.tests,
-          // The merge can finish an attempt the strip still shows as checking.
-          changed: () => {
-            const labKey = `${args.site}|${args.assignmentId}`;
-            deps.suiteReady?.(labKey);
-            void runCheckNow
-              .resync(labKey)
-              .catch((error) =>
-                deps.log(
-                  `labs: could not refresh the attempt — ${reason(error)}`,
-                ),
-              );
-          },
-        });
-        await deps.labShown();
-        // Remembering is quiet: the lab is open already, so a failure here is not the learner's problem.
-        try {
-          const title = labLocations(
-            await model.outline(args.site, args.courseId),
-          ).get(args.assignmentId)?.lab.title;
-          if (title && account)
-            deps.opened?.(args.site, account, {
-              kind: "lab",
-              courseId: args.courseId,
-              lessonId: args.lessonId,
-              assignmentId: args.assignmentId,
-              title,
-            });
-        } catch (error) {
-          deps.log(`labs: could not remember the lab — ${reason(error)}`);
-        }
+        const rest = getRest(args);
+        // With its task on this computer there is nothing to wait for.
+        if (!known) await rest;
+      },
+      show: async (lab) => {
+        // Somebody else signed in meanwhile: the lab is not opened for them.
+        const now = await deps.who?.(args.site);
+        if (account !== undefined && now !== undefined && now !== account)
+          return;
+        await show(args, lab, account);
+      },
+      failed: (error) => {
+        // A request that outlived a reload is dropped quietly for another account.
+        if (asked !== undefined && error instanceof WrongAccountError) return;
+        fail(error);
+      },
+    });
+  }
+
+  async function show(
+    args: LabArgs,
+    lab: { folder: string; entryFile: string },
+    account: string | undefined,
+  ): Promise<void> {
+    const state = await readLabState(lab.folder);
+    await showLab(
+      {
+        showFile: async (file) => {
+          // The panel is drawn first: its page takes as long as the editor does, so both change together.
+          await Promise.race([
+            deps.turnTo(file),
+            new Promise((late) => setTimeout(late, 250)),
+          ]);
+          await vscode.window.showTextDocument(vscode.Uri.file(file), {
+            viewColumn: vscode.ViewColumn.One,
+          });
+        },
+        openPage: () =>
+          deps.openRunTests({
+            site: args.site,
+            courseId: args.courseId,
+            lessonId: args.lessonId,
+            kind: "lab-run",
+            assignmentId: args.assignmentId,
+          }),
+      },
+      state?.kind ?? "function",
+      lab.entryFile,
+    );
+    if (state && (state.kind === "node" || state.kind === "function")) {
+      await deps.labShown();
+      // Remembering is quiet: the lab is open already, so a failure here is not the learner's problem.
+      try {
+        const title = labLocations(
+          await model.outline(args.site, args.courseId),
+        ).get(args.assignmentId)?.lab.title;
+        if (title && account)
+          deps.opened?.(args.site, account, {
+            kind: "lab",
+            courseId: args.courseId,
+            lessonId: args.lessonId,
+            assignmentId: args.assignmentId,
+            title,
+          });
+      } catch (error) {
+        deps.log(`labs: could not remember the lab — ${reason(error)}`);
       }
-    } catch (error) {
-      // A request that outlived a reload is dropped quietly for another account.
-      if (asked !== undefined && error instanceof WrongAccountError) return;
-      fail(error);
     }
   }
 

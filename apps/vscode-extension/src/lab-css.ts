@@ -172,13 +172,14 @@ body.vscode-high-contrast .tabs [aria-pressed=true]{border-bottom:3px solid #fff
 /* Short windows: less air around things, so the task and the results both stay readable. */
 @media(max-height:760px){.head{padding:7px 14px}.head h1{font-size:19px}.tabs button{min-height:44px}.big,.btn.tall,.alldone{min-height:50px}.box{min-height:92px}.scroll{padding:12px 16px}h2.t{font-size:21px}.sash{height:8px}.card{padding:10px 14px 12px;gap:8px}.diff{gap:5px 12px}.diff .out{padding:4px 0}.btn{min-height:44px}}
 /* A long name goes on a second line. */
-@media(max-width:519px){.head h1{font-size:19px;white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}}
+/* One line or two, the title takes the same room: nothing below it moves from lab to lab. */
+@media(max-width:519px){.head>div{min-height:69px;display:flex;flex-direction:column;justify-content:center}.head h1{font-size:19px;white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow-wrap:anywhere}}
 /* The way back takes the place of the answer's button: below it nothing may move. */
 @media(max-width:519px){.swap>.acts{flex-wrap:nowrap}.swap>.acts>.btn{flex:1;padding-inline:8px}}
 @media(max-width:460px){.swap{min-height:160px}}
 @media(max-width:310px){.swap{min-height:185px}.tabs button{padding-inline:2px}}
 /* A narrow panel: one column. */
-@media(max-width:419px){.head{gap:8px;padding:10px 8px}.head h1{font-size:17px}.tabs{padding:0 2px;gap:0}.tabs button{padding-inline:5px}#stack{padding:0 6px 6px}.tip{margin:0 6px 8px}.scroll{padding:12px}.checks.two{grid-template-columns:minmax(0,1fr)}.diff{grid-template-columns:minmax(0,1fr);gap:4px}.run{flex-wrap:wrap}.run>.big,.run>.alldone{flex-basis:100%}.run>.btn{flex:1}}
+@media(max-width:419px){.head>div{min-height:64px}.head{gap:8px;padding:10px 8px}.head h1{font-size:17px}.tabs{padding:0 2px;gap:0}.tabs button{padding-inline:5px}#stack{padding:0 6px 6px}.tip{margin:0 6px 8px}.scroll{padding:12px}.checks.two{grid-template-columns:minmax(0,1fr)}.diff{grid-template-columns:minmax(0,1fr);gap:4px}.run{flex-wrap:wrap}.run>.big,.run>.alldone{flex-basis:100%}.run>.btn{flex:1}}
 /* Down to 170px, where the editor itself stops the edge: smaller, the name on its own line, tabs two by two. */
 @media(max-width:300px){#app{zoom:.88}.head{flex-wrap:wrap;gap:6px 8px}.head>div{order:1;flex-basis:100%}.head nav{margin-left:auto}.tabs{display:grid;grid-template-columns:1fr 1fr;overflow:visible}.tabs button{min-height:40px;padding:3px 4px 0;white-space:normal;line-height:1.2}.big small{display:none}.box{min-height:150px}.scroll{padding:10px}.task p,.task li{font-size:16px;line-height:1.6}.task ul,.task ol{padding-left:18px}.cases,.cases tbody,.cases tr,.cases th,.cases td{display:block;border:0}.cases thead{display:none}.cases tr{padding:8px 0;border-top:1px solid var(--line)}.cases tbody tr>*,.cases th,.cases td{border:0;padding:2px 0;white-space:normal}.chk{gap:8px}.more{padding-left:0}.name{font-size:16px;gap:8px}.card{padding:10px}.ways{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:220px){#app{zoom:.8}.swap>.acts{flex-direction:column}.swap>.acts>.btn{flex:none}}

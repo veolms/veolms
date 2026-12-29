@@ -40,6 +40,8 @@ export function createLabsBar(page: {
   // What webview.html holds: VS Code makes a hidden view's page again from it.
   let kept = { html: "", list: false };
   let reads = 0;
+  // The lab that is on its way: every drawing marks it, whatever the model says.
+  let onItsWay: { id: string } | undefined;
   // The newest read, while it may still be on its way.
   let pending: Promise<unknown> | undefined;
   const listeners = new Set<() => void>();
@@ -47,20 +49,24 @@ export function createLabsBar(page: {
     for (const listener of listeners) listener();
   };
   const onScreen = (): BarModel => model ?? { kind: "loading" };
-  const inside = () => barBody(onScreen(), FLAVOUR.displayName);
+  const inside = () => barBody(onScreen(), FLAVOUR.displayName, onItsWay?.id);
 
   /** Sets the whole page, with the list already in it. */
   function write(v: vscode.WebviewView): void {
     kept = { html: inside(), list: onScreen().kind === "courses" };
     drawn = kept.html;
-    v.webview.html = barHtml(onScreen(), {
-      nonce: page.nonce(),
-      csp: v.webview.cspSource,
-      font: v.webview
-        .asWebviewUri(vscode.Uri.joinPath(media, "manrope-core.woff2"))
-        .toString(),
-      name: FLAVOUR.displayName,
-    });
+    v.webview.html = barHtml(
+      onScreen(),
+      {
+        nonce: page.nonce(),
+        csp: v.webview.cspSource,
+        font: v.webview
+          .asWebviewUri(vscode.Uri.joinPath(media, "manrope-core.woff2"))
+          .toString(),
+        name: FLAVOUR.displayName,
+      },
+      onItsWay?.id,
+    );
   }
 
   const send = (v: vscode.WebviewView, html: string) =>
@@ -202,7 +208,37 @@ export function createLabsBar(page: {
     complete: (): boolean =>
       !fromSaved && model?.kind === "courses" && model.failed.length === 0,
     redraw,
-    /** The page changed something by itself ("Opening…"): it is drawn again whatever the model says. */
+    /** Marks a lab as on its way, until what it returns is called. A later one takes the mark over. */
+    opening(id: string): () => void {
+      const mine = (onItsWay = { id });
+      draw();
+      return () => {
+        if (onItsWay !== mine) return;
+        onItsWay = undefined;
+        draw();
+      };
+    },
+    /** The learner is at this lab now: marked with no new read. */
+    moveTo(id: string): void {
+      if (model?.kind !== "courses") return;
+      // One still on its way was asked about the lab before; opening a lab reads the list again.
+      reads++;
+      model = {
+        ...model,
+        courses: model.courses.map((course) => ({
+          ...course,
+          lectures: course.lectures.map((lecture) => ({
+            ...lecture,
+            labs: lecture.labs.map((lab) => ({
+              ...lab,
+              here: lab.assignmentId === id,
+            })),
+          })),
+        })),
+      };
+      draw();
+    },
+    /** The page marked a row by itself: it is drawn again whatever the model says. */
     repaint(): void {
       drawn = "";
       draw();
@@ -270,7 +306,7 @@ export function barActions(deps: {
           })
         : vscode.commands.executeCommand(id("openLab"), args));
     } finally {
-      // The row says "Opening…": it is drawn right again, also after a failure or when nothing changed.
+      // The page has marked the row: it is drawn right again, also after a failure or when nothing changed.
       deps.redraw();
     }
   };
