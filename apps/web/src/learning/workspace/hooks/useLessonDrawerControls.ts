@@ -145,25 +145,37 @@ export function useLessonDrawerControls({
     setTheaterMode,
   ]);
 
+  /** Where the sheet would open now. Reads layout. */
+  const readSheetPlace = useCallback(() => {
+    const collapsed = phoneLessonDrawer
+      ? getLessonDrawerCollapsedSnapPoint()
+      : null;
+    const bounds = getLessonDrawerViewportBounds(floatingLessonDrawerWidth);
+    const box = lessonDrawerBoxStyle({
+      phone: phoneLessonDrawer,
+      collapsedSnapPoint: collapsed ?? 0,
+      bounds,
+      floatingWidth: floatingLessonDrawerWidth,
+    });
+    return { collapsed, bounds, box };
+  }, [
+    floatingLessonDrawerWidth,
+    getLessonDrawerCollapsedSnapPoint,
+    getLessonDrawerViewportBounds,
+    phoneLessonDrawer,
+  ]);
+
   // Opens the sheet in the tap; the page hears of it once the sheet has
   // come to rest (`tell`). Everything read is read before anything is written.
   const openSheet = useCallback(
     (scrollTarget: "current" | "keep", forcedFloating: boolean) => {
-      const collapsed = phoneLessonDrawer
-        ? getLessonDrawerCollapsedSnapPoint()
-        : null;
-      const bounds = getLessonDrawerViewportBounds(floatingLessonDrawerWidth);
+      const { collapsed, bounds, box } = readSheetPlace();
       previousFocusRef.current = document.activeElement as HTMLElement | null;
       if (scrollTarget === "current") lessonListRef.current?.placeAtLesson();
       lessonSheet.open({
         snapPoints: collapsed === null ? undefined : [collapsed, 1],
         snapPoint: collapsed ?? undefined,
-        box: lessonDrawerBoxStyle({
-          phone: phoneLessonDrawer,
-          collapsedSnapPoint: collapsed ?? 0,
-          bounds,
-          floatingWidth: floatingLessonDrawerWidth,
-        }),
+        box,
         tell: () => {
           setFullscreenLessonPanelOpen(false);
           setLessonDrawerForcedFloating(forcedFloating);
@@ -177,13 +189,10 @@ export function useLessonDrawerControls({
       });
     },
     [
-      floatingLessonDrawerWidth,
-      getLessonDrawerCollapsedSnapPoint,
-      getLessonDrawerViewportBounds,
       lessonListRef,
       lessonSheet,
-      phoneLessonDrawer,
       previousFocusRef,
+      readSheetPlace,
       setFullscreenLessonPanelOpen,
       setLessonDrawer,
       setLessonDrawerCollapsedSnapPoint,
@@ -327,7 +336,7 @@ export function useLessonDrawerControls({
         !mobileLandscapeFullscreenRef.current &&
         isCourseContentDrawerLayout()
       ) {
-        lessonSheet.prepare();
+        lessonSheet.prepare(readSheetPlace().box);
       }
     };
     const cancel = () => lessonSheet.cancelPrepare();
@@ -337,7 +346,7 @@ export function useLessonDrawerControls({
       document.removeEventListener("pointerdown", prepare, true);
       document.removeEventListener("pointercancel", cancel, true);
     };
-  }, [isCourseContentDrawerLayout, lessonSheet]);
+  }, [isCourseContentDrawerLayout, lessonSheet, readSheetPlace]);
 
   const lessonDrawerHeroControlProps = useLessonDrawerHeroControl({
     open: lessonDrawer,

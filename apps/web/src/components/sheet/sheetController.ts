@@ -53,8 +53,13 @@ export type SheetOpenOptions = {
 export type SheetHandle = {
   /** True from the tap on. */
   readonly isOpen: boolean;
-  /** A finger is down on the opener: the closed sheet gets ready. */
-  prepare(): void;
+  /**
+   * A finger is down on the opener: the closed sheet gets ready, in the
+   * `box` it is to open with. A custom property written in it is inherited, so
+   * the browser styles the whole sheet for it, as it does to show it: once for
+   * both, and not between the tap and the first frame.
+   */
+  prepare(box?: SheetOpenOptions["box"]): void;
   cancelPrepare(): void;
   open(options?: SheetOpenOptions): void;
   close(): void;
@@ -371,10 +376,16 @@ export function createSheetController(flushNow: (run: () => void) => void) {
     if (content && !content.keepMounted) content.unbuild();
   };
 
-  const prepare = () => {
+  const writeBox = (next: SheetOpenOptions["box"] = {}) => {
+    for (const [property, value] of Object.entries(next))
+      elements!.popup.style.setProperty(property, value);
+  };
+
+  const prepare = (next?: SheetOpenOptions["box"]) => {
     if (!elements || state !== "closed") return;
     build();
     content?.prepare?.();
+    writeBox(next);
     state = "prepared";
     reveal();
     window.clearTimeout(prepareTimer);
@@ -385,9 +396,7 @@ export function createSheetController(flushNow: (run: () => void) => void) {
   const apply = (next: SheetOpenOptions) => {
     if (next.snapPoints) points = next.snapPoints;
     if (next.snapPoint !== undefined) active = next.snapPoint;
-    const style = elements!.popup.style;
-    for (const [property, value] of Object.entries(next.box ?? {}))
-      style.setProperty(property, value);
+    writeBox(next.box);
     if (box) geometry = sheetGeometry(box, points);
   };
 
