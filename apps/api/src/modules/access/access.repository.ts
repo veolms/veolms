@@ -11,6 +11,7 @@ import type {
 import {
   recordStartedAccess,
   startedAccess,
+  upgradedAccess,
 } from "../outgoing-webhooks/index.ts";
 export type { Executor };
 
@@ -175,7 +176,7 @@ export async function insertAccessGrant(
          or access_grants.valid_until > now())
   )`;
 
-  return await database
+  const { upgraded, ...grant } = await database
     .insertInto("access_grants")
     .values(values)
     .onConflict((oc) =>
@@ -231,7 +232,10 @@ export async function insertAccessGrant(
       }),
     )
     .returningAll()
+    .returning(upgradedAccess.as("upgraded"))
     .executeTakeFirstOrThrow();
+  await recordStartedAccess(database, [{ started_access: upgraded }]);
+  return grant;
 }
 
 export async function updateAccessGrantStatus(
@@ -303,7 +307,12 @@ export async function listActiveGrantCourseIdsByOrderId(
  */
 export async function setOrderGrantsHeld(
   database: Executor,
-  input: { orderId: string; courseIds?: readonly string[]; held: boolean },
+  input: {
+    orderId: string;
+    courseIds?: readonly string[];
+    exceptCourseIds?: readonly string[];
+    held: boolean;
+  },
 ) {
   if (input.courseIds && input.courseIds.length === 0) return;
   let query = database
@@ -316,6 +325,9 @@ export async function setOrderGrantsHeld(
     .where("status", "=", input.held ? "active" : "suspended");
   if (input.courseIds) {
     query = query.where("course_id", "in", [...input.courseIds]);
+  }
+  if (input.exceptCourseIds?.length) {
+    query = query.where("course_id", "not in", [...input.exceptCourseIds]);
   }
   await query.execute();
 }

@@ -1,6 +1,7 @@
 export {
   recordStartedAccess,
   startedAccess,
+  upgradedAccess,
   type StartedAccess,
 } from "./webhook-access-events.ts";
 export {

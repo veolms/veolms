@@ -110,20 +110,19 @@ Every message is JSON with the same outside; `data` depends on the event.
 
 ### The events
 
-| Event           | `type`               | When                                                                                      | `data` besides `user`                       |
-| --------------- | -------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------------- |
-| New student     | `user.registered`    | Someone creates an account, or staff add a student                                        | `source`                                    |
-| Course access   | `enrollment.created` | A student gets a course they did not have: bought, given, joined, or again after it ended | `course`, `enrollment`, `order` (or `null`) |
-| Payment         | `payment.completed`  | An order is paid, also one that costs nothing                                             | `order`, `payment`                          |
-| Course finished | `course.completed`   | A student finishes every lesson of a course. Once ever for a student and a course         | `course`, `completedAt`                     |
-| Certificate     | `certificate.issued` | A student gets a certificate                                                              | `course`, `certificate`                     |
+| Event           | `type`               | When                                                                                                                                              | `data` besides `user`                       |
+| --------------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| New student     | `user.registered`    | Someone creates an account, or staff add a student                                                                                                | `source`                                    |
+| Course access   | `enrollment.created` | A student gets a course they did not have: bought, given, joined, or again after it ended. Also when they had some sections and now get all of it | `course`, `enrollment`, `order` (or `null`) |
+| Payment         | `payment.completed`  | An order is paid, also one that costs nothing                                                                                                     | `order`, `payment`                          |
+| Course finished | `course.completed`   | A student finishes every lesson of a course. Once ever for a student and a course                                                                 | `course`, `completedAt`                     |
+| Certificate     | `certificate.issued` | A student gets a certificate                                                                                                                      | `course`, `certificate`                     |
 
 **For a reward, use Certificate, not Course finished.** Progress is reported by the student's browser, so "finished" is
 their word; a certificate follows your own rules. A certificate may also come first, when it needs less than 100%.
 
-Extending access that still runs, or buying a course that is still open to them, sends no `enrollment.created`. That
-includes buying the whole course when only some sections were open: use `payment.completed` for buyers. Refunds
-and quizzes send nothing yet.
+Extending access that still runs, or buying a course they already have, sends no `enrollment.created`. Nor does opening
+other sections, as long as it is not the whole course. Refunds and quizzes send nothing yet.
 
 <details>
 <summary>The other parts of <code>data</code></summary>
@@ -158,7 +157,8 @@ and quizzes send nothing yet.
 ```
 
 - `source` of a new student: `self_signup`, `google`, `github` or `added_by_staff`.
-- `enrollment.kind`: `new`, or `reactivated` when they had the course before and it had ended.
+- `enrollment.kind`: `new`; `reactivated` when they had the course before and it had ended; `upgraded` when they had
+  some sections and now have the whole course.
 - `enrollment.endsAt`: `null` for life. `sections` has titles when only those are open to them.
 
 </details>

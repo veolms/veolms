@@ -51,8 +51,11 @@ export const webhookDataSchemas = {
     course: courseSchema,
     enrollment: z.strictObject({
       id: z.uuid(),
-      /** `reactivated`: they had the course before, and it had ended. */
-      kind: z.enum(["new", "reactivated"]),
+      /**
+       * `reactivated`: they had the course before, and it had ended.
+       * `upgraded`: they had some sections of it, and now have all of it.
+       */
+      kind: z.enum(["new", "reactivated", "upgraded"]),
       /** How they got it, such as `direct_purchase` or `admin_grant`. */
       source: z.string(),
       startsAt: z.iso.datetime(),
@@ -428,7 +431,7 @@ export const WEBHOOK_EVENT_LABELS: Readonly<
   },
   "enrollment.created": {
     name: "Course access",
-    description: "A student gets a course they did not have.",
+    description: "A student gets a course, or the rest of one.",
   },
   "payment.completed": {
     name: "Payment",

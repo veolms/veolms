@@ -28,7 +28,7 @@ List the automated checks and manual testing performed:
 - [ ] `pnpm format:check`
 - [ ] `pnpm lint`
 - [ ] `pnpm typecheck`
-- [ ] `pnpm test:all` (or relevant `test:api` / `test:flows` / `test:browser` suites)
+- [ ] `pnpm test:changed` (GitHub runs the same tests on this pull request, as "Tests")
 - [ ] Manually tested end-to-end (required for AI-assisted changes)
 
 ## Checklist
