@@ -70,6 +70,8 @@ export interface UseLessonDrawerControlsArgs {
 }
 
 export interface UseLessonDrawerControlsResult {
+  /** Puts the closed Lessons sheet where it would open now. */
+  placeLessonSheet: () => void;
   toggleTheaterMode: () => void;
   openLessonDrawer: () => void;
   openLessonDrawerInPlace: () => void;
@@ -164,6 +166,10 @@ export function useLessonDrawerControls({
     getLessonDrawerViewportBounds,
     phoneLessonDrawer,
   ]);
+
+  const placeLessonSheet = useCallback(() => {
+    if (isCourseContentDrawerLayout()) lessonSheet.place(readSheetPlace().box);
+  }, [isCourseContentDrawerLayout, lessonSheet, readSheetPlace]);
 
   // Opens the sheet in the tap; the page hears of it once the sheet has
   // come to rest (`tell`). Everything read is read before anything is written.
@@ -462,6 +468,7 @@ export function useLessonDrawerControls({
     setLessonDrawerViewportBounds,
   ]);
   return {
+    placeLessonSheet,
     toggleTheaterMode,
     openLessonDrawer,
     openLessonDrawerInPlace,

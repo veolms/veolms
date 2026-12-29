@@ -1,6 +1,6 @@
 import type { LessonPracticeMarks } from "../../coding-practice/learner/useLessonPractice";
 import type { LessonNotesMarks } from "../CurriculumLessonRows";
-import { useCallback } from "react";
+import { useCallback, useLayoutEffect } from "react";
 import type { RefObject, Dispatch, SetStateAction } from "react";
 import type {
   CSSProperties,
@@ -37,6 +37,8 @@ export interface CourseLessonsDrawerContentProps {
   /** A screen where the lessons open in a sheet. */
   courseContentDrawerViewport: boolean;
   lessonListRef: RefObject<CurriculumHandle | null>;
+  /** Puts the closed sheet where it would open now. */
+  placeLessonSheet: () => void;
   lessonDrawerCollapsedSnapPoint: number;
   lessonDrawerViewportBounds: LessonDrawerViewportBounds | null;
   floatingLessonDrawerWidth: number;
@@ -114,6 +116,7 @@ export function CourseLessonsDrawerContent({
   phoneLessonDrawer,
   courseContentDrawerViewport,
   lessonListRef,
+  placeLessonSheet,
   lessonDrawerCollapsedSnapPoint,
   lessonDrawerViewportBounds,
   floatingLessonDrawerWidth,
@@ -158,6 +161,12 @@ export function CourseLessonsDrawerContent({
   // 30-section course), the sheet stood still for 0.8 to 1 s at phone
   // speed before it moved, and 0.55 s on every later tap (9 Dec 2026).
   const keepBuilt = useMountWhenSettled(courseContentDrawerViewport);
+  // The list is given the height it opens with as it is built. Known only at
+  // the first tap, it took the list from 727px to 518px under the finger, and
+  // the list was drawn again in the middle of the slide.
+  useLayoutEffect(() => {
+    if (keepBuilt) placeLessonSheet();
+  }, [keepBuilt, placeLessonSheet]);
   // The same handler on every render, so the list (a memo) is not drawn
   // again whenever the page is.
   const expandOnSearch = useCallback(

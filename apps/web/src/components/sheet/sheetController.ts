@@ -54,6 +54,11 @@ export type SheetHandle = {
   /** True from the tap on. */
   readonly isOpen: boolean;
   /**
+   * Puts the closed sheet in the `box` it is to open with, ahead of any tap,
+   * so that the first one does not lay out what is in it anew.
+   */
+  place(box: SheetOpenOptions["box"]): void;
+  /**
    * A finger is down on the opener: the closed sheet gets ready, in the
    * `box` it is to open with. A custom property written in it is inherited, so
    * the browser styles the whole sheet for it, as it does to show it: once for
@@ -695,6 +700,9 @@ export function createSheetController(flushNow: (run: () => void) => void) {
   const handle: SheetHandle = {
     get isOpen() {
       return isOpen;
+    },
+    place(next) {
+      if (elements && state === "closed") writeBox(next);
     },
     prepare,
     cancelPrepare,

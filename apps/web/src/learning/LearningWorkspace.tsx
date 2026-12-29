@@ -530,6 +530,7 @@ export function LearningWorkspace({
   const lessonSheet = useSheet();
   const lessonListRef = useRef<CurriculumHandle>(null);
   const {
+    placeLessonSheet,
     toggleTheaterMode,
     openLessonDrawer,
     openLessonDrawerInPlace,
@@ -1066,6 +1067,7 @@ export function LearningWorkspace({
           phoneLessonDrawer={phoneLessonDrawer}
           courseContentDrawerViewport={courseContentDrawerViewport}
           lessonListRef={lessonListRef}
+          placeLessonSheet={placeLessonSheet}
           lessonDrawerCollapsedSnapPoint={lessonDrawerCollapsedSnapPoint}
           lessonDrawerViewportBounds={lessonDrawerViewportBounds}
           floatingLessonDrawerWidth={floatingLessonDrawerWidth}
