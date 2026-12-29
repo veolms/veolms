@@ -85,23 +85,24 @@ function Sheet({
       : (ownSnapPoint ?? numbers(snapPoints)?.[0]);
   const id = React.useId();
 
-  controller.setRoot({
-    modal,
-    axis,
-    openChange: (next) => onOpenChange?.(next),
-    openComplete: (next) => {
-      if (!next) setOwnSnapPoint(undefined);
-      onOpenChangeComplete?.(next);
-    },
-    selectSnapPoint: (next) => {
-      setOwnSnapPoint(next);
-      onSnapPointChange?.(next);
-    },
-    setAnswer,
-  });
-
-  // The content's own effects have run by now, so the shell is attached.
+  // The content's own effects have run by now, so the shell is attached. Never
+  // told while rendering: a render in a transition may be far from done, or
+  // never be.
   React.useLayoutEffect(() => {
+    controller.setRoot({
+      modal,
+      axis,
+      openChange: (next) => onOpenChange?.(next),
+      openComplete: (next) => {
+        if (!next) setOwnSnapPoint(undefined);
+        onOpenChangeComplete?.(next);
+      },
+      selectSnapPoint: (next) => {
+        setOwnSnapPoint(next);
+        onSnapPointChange?.(next);
+      },
+      setAnswer,
+    });
     controller.snapPoints(numbers(snapPoints), snapPoint);
     controller.command(open, answer);
   });
@@ -203,16 +204,20 @@ function SheetShell({
   if (wanted && !built) setBuilt(true);
   const shown = keepMounted || wanted || built;
 
-  controller.setContent({
-    shown,
-    keepMounted,
-    keepDrawn,
-    build: () => flushSync(() => setBuilt(true)),
-    unbuild: () => setBuilt(false),
-    prepare: onPrepare,
-    initialFocus,
-    finalFocus,
-  });
+  // Only what is in the page by now: a tap while React still builds the
+  // content in a transition would find an empty sheet and not build it.
+  React.useLayoutEffect(() =>
+    controller.setContent({
+      shown,
+      keepMounted,
+      keepDrawn,
+      build: () => flushSync(() => setBuilt(true)),
+      unbuild: () => setBuilt(false),
+      prepare: onPrepare,
+      initialFocus,
+      finalFocus,
+    }),
+  );
 
   React.useLayoutEffect(
     () =>

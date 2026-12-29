@@ -81,7 +81,7 @@ export type SheetElements = {
   popup: HTMLElement;
 };
 
-/** What `Sheet` knows, written on every render. */
+/** What `Sheet` knows, written on every commit. */
 export type SheetRoot = {
   modal: boolean;
   axis: SheetAxis;
@@ -98,7 +98,7 @@ export type SheetFocus =
   | (() => HTMLElement | boolean | null | undefined)
   | undefined;
 
-/** What `SheetContent` knows, written on every render. */
+/** What `SheetContent` knows, written on every commit. */
 export type SheetContentState = {
   /** The content is in the page. */
   shown: boolean;
