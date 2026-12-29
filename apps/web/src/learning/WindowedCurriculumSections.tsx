@@ -36,9 +36,15 @@ const SECTION_GAP = 10;
  * more are prepared on the side a scroll is heading to: a flick is moved by
  * the compositor, which does not wait for the page to draw what comes next.
  * At rest the list keeps the few, which is what it is first opened with.
+ *
+ * Rows prepared ahead are used up before more are: taking one row in and one
+ * out costs about what taking in all of them does (the browser styles and
+ * lays out for each change), and was done for every row scrolled by.
  */
 const OVERSCAN = 6;
 const AHEAD = 18;
+/** How long after the last scroll the list goes back to the few. */
+const REST_MS = 1000;
 /** A little over the time a section takes to close (learning.css). */
 const SECTION_CLOSE_MS = 260;
 /** Where the list starts in the scrollport, until it has been measured. */
@@ -194,6 +200,8 @@ export function WindowedCurriculumSections({
   }
 
   const topRef = useRef<HTMLDivElement>(null);
+  /** Counted up when a scroll has ended, to draw the list at rest. */
+  const [, setRests] = useState(0);
   const [scrollMargin, setScrollMargin] = useState(USUAL_SCROLL_MARGIN);
   // Where the lesson being played is expected to stand: the rows drawn
   // first are the ones around it, so the list is whole when it is put there.
@@ -238,18 +246,37 @@ export function WindowedCurriculumSections({
   const startOf = (index: number) =>
     index < rows.length ? sizes[index]!.start - scrollMargin : total;
 
-  const drawn = new Set<number>(near);
   // The learner's scroll alone: the list's own move to the current lesson,
   // made as it is built, must not have it build more.
   const scrolledRef = useRef(false);
-  const direction = scrolledRef.current ? virtualizer.scrollDirection : null;
-  if (direction && near.length > 0) {
-    const step = direction === "forward" ? 1 : -1;
-    const edge = near[step > 0 ? near.length - 1 : 0]!;
-    for (let ahead = 1; ahead <= AHEAD; ahead += 1) {
-      const index = edge + step * ahead;
-      if (index >= 0 && index < rows.length) drawn.add(index);
+  const windowRef = useRef({ keys, first: 0, last: -1 });
+  if (near.length > 0) {
+    const first = near[0]!;
+    const last = near[near.length - 1]!;
+    const seen = virtualizer.range;
+    const forward = virtualizer.scrollDirection !== "backward";
+    const held = windowRef.current;
+    if (!scrolledRef.current) {
+      windowRef.current = { keys, first, last };
+    } else if (
+      held.keys !== keys ||
+      held.first > (forward ? (seen?.startIndex ?? first) : first) ||
+      held.last < (forward ? last : (seen?.endIndex ?? last))
+    ) {
+      windowRef.current = {
+        keys,
+        first: forward ? first : Math.max(0, first - AHEAD),
+        last: forward ? Math.min(rows.length - 1, last + AHEAD) : last,
+      };
     }
+  }
+  const drawn = new Set<number>();
+  for (
+    let index = windowRef.current.first;
+    index <= windowRef.current.last;
+    index += 1
+  ) {
+    drawn.add(index);
   }
   for (const index of pinned) {
     if (index >= 0 && index < rows.length) drawn.add(index);
@@ -409,9 +436,20 @@ export function WindowedCurriculumSections({
       });
     };
     scrollport.addEventListener("keydown", jumpToEdge);
+    let restTimer = 0;
+    const noteRest = () => {
+      if (!scrolledRef.current) return;
+      window.clearTimeout(restTimer);
+      restTimer = window.setTimeout(() => {
+        scrolledRef.current = false;
+        setRests((count) => count + 1);
+      }, REST_MS);
+    };
     const noteScroll = () => {
       scrolledRef.current = true;
+      noteRest();
     };
+    scrollport.addEventListener("scroll", noteRest, { passive: true });
     const userScrolls = ["wheel", "touchmove", "keydown"] as const;
     for (const type of userScrolls) {
       scrollport.addEventListener(type, noteScroll, { passive: true });
@@ -423,6 +461,8 @@ export function WindowedCurriculumSections({
       for (const type of userScrolls) {
         scrollport.removeEventListener(type, noteScroll);
       }
+      scrollport.removeEventListener("scroll", noteRest);
+      window.clearTimeout(restTimer);
       window.cancelAnimationFrame(frame);
     };
   }, []);
