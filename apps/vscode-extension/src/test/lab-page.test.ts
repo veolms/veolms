@@ -755,6 +755,7 @@ describe("lab page: presses", () => {
       "http://localhost:3000/users",
       "localhost:3000/users",
     ]) {
+      p.draw();
       p.type("#path", path);
       p.click("#send");
       const sent = p.posted().at(-1);
@@ -782,6 +783,7 @@ describe("lab page: presses", () => {
     });
     p.draw({ request: call });
     p.click("#send");
+    p.draw({ request: call });
     p.type("#code", "f(2)");
     p.key(p.$("#code"), { key: "Enter" });
     p.key(p.$("#code"), { key: "Enter", ctrlKey: true });
@@ -1284,5 +1286,62 @@ describe("lab page: messages from the page", () => {
       undefined,
     ])
       assert.deepEqual(parsed({ type: "send", input }), { type: "refused" });
+  });
+});
+
+describe("lab page: a press that takes a moment", () => {
+  const presses: [string, Partial<LabModel>, string][] = [
+    [
+      '[data-type="answer"]',
+      { help: { hints: [], answer: { state: "ready" } } },
+      "Opening…",
+    ],
+    [
+      '[data-type="ask"]',
+      { ask: { canAsk: true, open: false, text: "" } },
+      "Opening…",
+    ],
+    ['[data-type="compare"]', { attempts: tries }, "Opening…"],
+    [
+      '[data-type="restore"]',
+      { attempts: tries, viewing: 1 },
+      "Putting it back…",
+    ],
+    ['[data-type="askSend"]', { ask: asking }, "Posting…"],
+    ["#send", { request }, ""],
+  ];
+  for (const [selector, model, words] of presses)
+    it(`${selector} shows at once, is sent once, and is free again after a draw`, () => {
+      const p = page();
+      p.draw(model);
+      p.click(selector);
+      p.click(selector);
+      assert.equal(p.posted().length, 1);
+      assert.equal(p.$(selector).getAttribute("aria-busy"), "true");
+      if (words) assert.ok(p.$(selector).textContent.includes(words));
+      p.draw(model);
+      assert.equal(p.$(selector).getAttribute("aria-busy"), null);
+      p.click(selector);
+      assert.equal(p.posted().length, 2);
+    });
+
+  it("Ctrl+Enter in the post box posts once", () => {
+    const p = page();
+    p.draw({ ask: asking });
+    p.key(p.$("#askText"), { key: "Enter", ctrlKey: true });
+    p.key(p.$("#askText"), { key: "Enter", ctrlKey: true });
+    assert.deepEqual(p.posted(), [{ type: "askSend" }]);
+  });
+
+  it("the site's answer to a local pass keeps the open row, the scroll and the focus", () => {
+    const p = page();
+    p.draw({ state: finished(1, 5, "checking") });
+    p.click('[data-open="2"]');
+    p.scroll('[data-pane="results"]', 40);
+    p.draw({ state: finished(1, 5, "confirmed") });
+    assert.equal(p.$('[data-open="2"]').getAttribute("aria-expanded"), "true");
+    assert.equal(p.$('[data-pane="results"]').scrollTop, 40);
+    assert.equal(p.doc.activeElement, p.$('[data-open="2"]'));
+    assert.equal(p.said(), "Lab passed");
   });
 });

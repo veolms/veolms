@@ -154,11 +154,25 @@ export function createLabs(deps: LabsDeps) {
       }
     },
     showError,
+    saveTyped: (folder) => saveTyped(folder),
   });
   const logSyncError = (error: unknown) =>
     deps.log(
       `[${new Date().toISOString()}] labs: sync failed — ${(error as Error).message}`,
     );
+
+  const LOOK_AGAIN_MS = 10 * 60_000;
+  /** When each folder was last brought in line with its online draft, in this window. */
+  const syncedAt = new Map<string, number>();
+  const syncNow = async (folder: string, account?: string) => {
+    syncedAt.set(folder, Date.now());
+    await sync.check(folder, { wait: true, account }).catch(logSyncError);
+  };
+  /** Code written on the website meanwhile is looked for when a lab comes into view, not on every press. */
+  const freshen = (folder: string) => {
+    if (Date.now() - (syncedAt.get(folder) ?? 0) > LOOK_AGAIN_MS)
+      void syncNow(folder);
+  };
 
   const timeTimer = setInterval(() => {
     for (const folder of active.waiting(60))
@@ -391,13 +405,20 @@ export function createLabs(deps: LabsDeps) {
     }
   }
 
-  /** Makes sure the lab is on disk and in line with its online draft; undefined when it cannot be had. */
+  /** Makes sure the lab is on disk; its online draft is looked at meanwhile. Undefined when it cannot be had. */
   async function prepareLab(
     args: LabArgs,
     /** The account it is for: with another one signed in, nothing is written or sent. */
     asked?: string,
   ): Promise<{ folder: string; entryFile: string } | undefined> {
     const account = asked ?? (await deps.who?.(args.site));
+    // Set up here before, for this account: it opens as it is, with nothing to wait for.
+    const here = await folderOfLab(args.site, args.assignmentId);
+    const state = here && (await readLabState(here));
+    if (here && state && state.account === account) {
+      void syncNow(here, account);
+      return { folder: here, entryFile: join(here, state.entry) };
+    }
     const outline = await model.outline(args.site, args.courseId);
     const location = labLocations(outline).get(args.assignmentId);
     if (!location) return void showInfo(NO_LAB);
@@ -415,8 +436,9 @@ export function createLabs(deps: LabsDeps) {
     const { entryFile, skipped } = made;
     updateRunnable();
     if (skipped.length) showInfo(`Skipped: ${skipped.join(", ")}`);
-    // Newer online code is pulled (or asked about) before anything runs or opens.
-    await sync.check(folder, { wait: true, account }).catch(logSyncError);
+    // Just downloaded: there is nothing newer to look for.
+    if (made.made) syncedAt.set(folder, Date.now());
+    else void syncNow(folder, account);
     return { folder, entryFile };
   }
 
@@ -592,15 +614,17 @@ export function createLabs(deps: LabsDeps) {
     void vscode.commands.executeCommand("setContext", id("runnable"), on);
     const mine = ++inLabCheck;
     void (
-      file?.scheme === "file" ? labOfFile(file.fsPath) : Promise.resolve()
-    ).then((state) => {
+      file?.scheme === "file" ? labForFile(file.fsPath) : Promise.resolve()
+    ).then(async (lab) => {
       // A newer editor change has already asked again.
-      if (mine === inLabCheck)
-        void vscode.commands.executeCommand(
-          "setContext",
-          id("inLab"),
-          state !== undefined,
-        );
+      if (mine !== inLabCheck) return;
+      void vscode.commands.executeCommand(
+        "setContext",
+        id("inLab"),
+        lab !== undefined,
+      );
+      if (lab && lab.state.site === (await deps.signedInSite()))
+        freshen(lab.folder);
     });
   }
   const editorListener = vscode.Disposable.from(
@@ -645,16 +669,7 @@ export function createLabs(deps: LabsDeps) {
   const runCheckNow = createRunCheck({
     ...deps.check,
     saveFiles: (folder) => saveDirty(folder),
-    // The site may be down: the files on disk run, and the attempt waits to be sent.
-    // The folder is the one being run: found without asking who is signed in.
-    readFiles: async (folder, state, here) =>
-      (
-        await readerFor(
-          async () => folder,
-          // What the site has is not asked for: as when it is down.
-          here ? async () => "offline" : undefined,
-        ).read(state.assignmentId, { allowOffline: true })
-      ).files,
+    readFiles: (folder, state) => readLabFilesHere(folder, state.assignmentId),
     nodePath: () => nodeAt(currentEntry),
   });
   let currentEntry = "";
@@ -669,36 +684,35 @@ export function createLabs(deps: LabsDeps) {
       const args = await labArgsFor(arg);
       if (!args) return;
       const some = Array.isArray(picked) ? (picked as string[]) : undefined;
-      // One check is run on what is here already: nothing to fetch, so it starts at once.
-      const here = some && (await folderOfLab(args.site, args.assignmentId));
-      const ready = here ? Promise.resolve({ folder: here }) : prepareLab(args);
-      const lab = await ready.catch(async (error) => {
-        // The course outline is not in memory and the site is down, or nobody is signed in (401):
-        // a lab already on disk still runs (it is never sent signed out). A 403 or 404 stays a stop.
-        const down =
-          error instanceof ApiError &&
-          (error.status === 0 || error.status === 401 || error.status >= 500);
-        const folder = down
-          ? await folderOfLab(args.site, args.assignmentId)
-          : undefined;
-        if (!folder) throw error;
-        return { folder };
-      });
-      if (!lab) return;
-      const state = await readLabState(lab.folder);
-      if (!state)
-        return showError("This lab's files are missing. Open it again.");
-      // The entry comes from the server: it must lie inside the lab folder.
-      currentEntry = join(lab.folder, state.entry);
-      if (!folderOf(currentEntry, [lab.folder]))
-        return showError("This lab's entry file is outside its folder.");
-      // The attempt counts for whoever is signed in, so the folder must be theirs.
-      if (!isFor(state, await deps.who?.(state.site)))
-        return showInfo("You switched accounts. Press the button again.");
-      // Stopped while the lab was made ready.
-      if (stop?.aborted) return;
-      if (some) await runCheckNow.runSome(state, lab.folder, some);
-      else await runCheckNow.run(state, lab.folder);
+      // What is on this computer runs, so it starts at once: the copy in view, else the one known.
+      const file = (arg && !("assignmentId" in arg) ? arg : fileInView())
+        ?.fsPath;
+      const inView = file ? await labForFile(file) : undefined;
+      const folder =
+        inView?.state.site === args.site &&
+        inView.state.assignmentId === args.assignmentId
+          ? inView.folder
+          : ((await folderOfLab(args.site, args.assignmentId)) ??
+            (await prepareLab(args))?.folder);
+      if (!folder) return;
+      for (const fresh of [false, true]) {
+        const state = await readLabState(folder);
+        if (!state)
+          return showError("This lab's files are missing. Open it again.");
+        // The entry comes from the server: it must lie inside the lab folder.
+        currentEntry = join(folder, state.entry);
+        if (!folderOf(currentEntry, [folder]))
+          return showError("This lab's entry file is outside its folder.");
+        // The attempt counts for whoever is signed in, so the folder must be theirs.
+        if (!isFor(state, await deps.who?.(state.site)))
+          return showInfo("You switched accounts. Press the button again.");
+        // Stopped while the lab was made ready.
+        if (stop?.aborted) return;
+        if (some) return await runCheckNow.runSome(state, folder, some);
+        // The author changed the lab since it was opened: its new files and checks are brought, and it runs once more.
+        if (!(await runCheckNow.run(state, folder, fresh))) return;
+        await syncNow(folder);
+      }
     } catch (error) {
       if (error instanceof LabFilesError) showError(error.message);
       else fail(error);
@@ -764,8 +778,9 @@ export function createLabs(deps: LabsDeps) {
     }
   }
 
-  async function saveDirty(folder: string): Promise<void> {
-    await Promise.all(
+  /** True when something was saved. */
+  async function saveTyped(folder: string): Promise<boolean> {
+    const saved = await Promise.all(
       vscode.workspace.textDocuments
         .filter((doc) => {
           const from = relative(folder, doc.uri.fsPath);
@@ -779,7 +794,9 @@ export function createLabs(deps: LabsDeps) {
         })
         .map((doc) => doc.save()),
     );
+    return saved.includes(true);
   }
+  const saveDirty = async (folder: string) => void (await saveTyped(folder));
 
   /** The folder of the lab this site's lab has on this computer, if any. */
   async function folderOfLab(site: string | undefined, assignmentId: string) {
@@ -805,8 +822,15 @@ export function createLabs(deps: LabsDeps) {
       folderOf,
       check,
       saveDirty,
-      flush: (folder) => sync.flush(folder),
     });
+  /** The lab's files as they are on this computer: the site is not asked, as when it is down. */
+  const readLabFilesHere = async (folder: string, assignmentId: string) =>
+    (
+      await readerFor(
+        async () => folder,
+        async () => "offline",
+      ).read(assignmentId, { allowOffline: true })
+    ).files;
   const reader = readerFor(async (assignmentId) =>
     folderOfLab(await deps.signedInSite(), assignmentId),
   );
@@ -848,6 +872,7 @@ export function createLabs(deps: LabsDeps) {
     /** Another account (or nobody) is signed in to the site: the old results leave the screen. */
     accountChanged: (site: string) => {
       active.clear();
+      syncedAt.clear();
       return runCheckNow.accountChanged(site);
     },
     /** Asks the server again for every lab of this site that has an attempt still checking. Never throws. */
@@ -876,8 +901,10 @@ export function createLabs(deps: LabsDeps) {
     /** The server's answer to an attempt, from the outbox or a fetch. */
     answer: runCheckNow.answer,
     /** The server refused an attempt: it is `not-checked`, here and on screen. */
-    refused: (labKey: string, attemptId: string, author?: string) =>
-      runCheckNow.setStatus(labKey, attemptId, "not-checked", author),
+    refused(labKey: string, attemptId: string, author?: string, code?: string) {
+      if (code === "CODING_VERSION_CHANGED") runCheckNow.outdated(attemptId);
+      return runCheckNow.setStatus(labKey, attemptId, "not-checked", author);
+    },
     /** A `coding.checked` event arrived. */
     checked: runCheckNow.checked,
     /** The lab (state and folder) a file belongs to, for the strip. */
@@ -889,6 +916,7 @@ export function createLabs(deps: LabsDeps) {
       args.kind === "quiz" ? makeExamples(args) : Promise.resolve(),
     /** The lab's local files for the Run tests page; `LabFilesError` says why not. */
     readLabFiles: reader.read,
+    readLabFilesHere,
     updateRunnable,
     /** A learner's progress can unlock lessons: give a set-up course the new labs. */
     async topUp(site: string, courseId: string): Promise<void> {
@@ -925,15 +953,16 @@ export function createLabs(deps: LabsDeps) {
       known.addExamples(folder);
       updateRunnable();
     },
-    /** Every known lab folder of the signed-in site, brought in line with its online draft. */
+    /** Every lab of the signed-in site that was changed here and not uploaded yet. The others are looked at when they come into view. */
     async syncAll(): Promise<void> {
       const site = await deps.signedInSite();
       if (!site) return;
       await scanned;
       for (const folder of known.list()) {
         if ((await readLabState(folder))?.site !== site) continue;
-        await sync.check(folder, { wait: true }).catch(logSyncError);
+        if (await sync.changedHere(folder)) await syncNow(folder);
       }
+      updateRunnable();
     },
     /** A file was saved: if it is in a lab folder, that folder uploads after a quiet moment. */
     saved(file: string): void {

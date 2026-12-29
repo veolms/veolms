@@ -41,7 +41,8 @@ interface Queued {
   nextAt: number;
 }
 
-type Outcome = { answer: SubmitCodingResponse } | { refused: true };
+type Outcome =
+  { answer: SubmitCodingResponse } | { refused: true; code?: string };
 
 export interface OutboxDeps {
   root: string;
@@ -64,6 +65,8 @@ export interface OutboxDeps {
     labKey: string,
     attemptId: string,
     author: string,
+    /** The site's own code for why, when it gave one. */
+    code?: string,
   ): boolean | void | Promise<boolean | void>;
 }
 
@@ -245,7 +248,7 @@ export function createOutbox(deps: OutboxDeps): Outbox {
       const recorded =
         "answer" in outcome
           ? await deps.onAnswer(item.labKey, id, outcome.answer, author)
-          : await deps.onRefused(item.labKey, id, author);
+          : await deps.onRefused(item.labKey, id, author, outcome.code);
       // No local record yet (or any more): the outcome stays, and is told again without another send.
       if (recorded !== false) await rm(fileOf(id), { force: true });
     } catch (error) {
@@ -295,7 +298,10 @@ export function createOutbox(deps: OutboxDeps): Outbox {
         error instanceof ApiError &&
         error.code === LAB_NOT_FOUND;
       if (status === 400 || labGone || status === 409) {
-        await settle(id, item, { refused: true });
+        await settle(id, item, {
+          refused: true,
+          code: (error as ApiError).code,
+        });
       } else if (status === 401) {
         // The token is gone, or it is another account's: the attempt waits, untouched, for its author to sign in.
         signedOut.add(waitKey);
@@ -310,6 +316,24 @@ export function createOutbox(deps: OutboxDeps): Outbox {
       return;
     }
     await settle(id, item, { answer: response });
+  }
+
+  /** One pass at a time in this window: a try queued while another is being sent goes right after it. */
+  let passes: Promise<void> = Promise.resolve();
+  async function pass(): Promise<void> {
+    await mkdir(dir, { recursive: true });
+    const owner = randomUUID();
+    if (!(await lock(owner))) return;
+    try {
+      const signedOut = new Set<string>();
+      for (const id of await ids()) {
+        if (!(await beat(owner))) return; // the lock was taken over: stop sending
+        await send(id, signedOut);
+      }
+    } finally {
+      if ((await readLock())?.owner === owner)
+        await rm(lockFile, { force: true });
+    }
   }
 
   return {
@@ -328,20 +352,10 @@ export function createOutbox(deps: OutboxDeps): Outbox {
       };
       await createOnly(fileOf(attemptId), JSON.stringify(item));
     },
-    async flush() {
-      await mkdir(dir, { recursive: true });
-      const owner = randomUUID();
-      if (!(await lock(owner))) return;
-      try {
-        const signedOut = new Set<string>();
-        for (const id of await ids()) {
-          if (!(await beat(owner))) return; // the lock was taken over: stop sending
-          await send(id, signedOut);
-        }
-      } finally {
-        if ((await readLock())?.owner === owner)
-          await rm(lockFile, { force: true });
-      }
+    flush() {
+      const mine = passes.then(pass);
+      passes = mine.catch(() => {});
+      return mine;
     },
     async pending() {
       return (await ids()).length;

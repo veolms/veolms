@@ -21,8 +21,6 @@ export interface LabReaderDeps {
   check(folder: string, opts: { wait: boolean }): Promise<string>;
   /** Save the folder's open, unsaved files. */
   saveDirty(folder: string): Promise<void>;
-  /** "blocked": a question about newer online code is open. */
-  flush(folder: string): Promise<"uploaded" | "nothing" | "failed" | "blocked">;
 }
 
 const isInside = (folder: string, path: string) => {
@@ -136,11 +134,8 @@ export function createLabReader(deps: LabReaderDeps) {
             ? "You are signed out of the site. Sign in, then press the button again."
             : "Could not reach the site to check your code. Try again.",
         );
+      // The check has uploaded what was changed here: nothing is left to send.
       if (checked === "blocked") throw differ();
-      // A failed upload does not stop the read: the submission carries its own files.
-      // A flush can open a new question (the online draft moved meanwhile).
-      // Offline there is nothing to upload: the site was just tried, and the check is not asked twice.
-      if (!offline && (await deps.flush(folder)) === "blocked") throw differ();
 
       const state = await readLabState(folder);
       if (!state || state.assignmentId !== assignmentId)

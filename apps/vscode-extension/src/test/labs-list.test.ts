@@ -39,20 +39,33 @@ function setup(
     last?: { courseId: string; assignmentId?: string };
     who?: () => Promise<string | undefined>;
     choices?: [string, boolean][];
+    /** The saved copy: these courses have an outline in it. */
+    copy?: string[];
+    /** Courses the site says have no labs. */
+    bare?: string[];
   } = {},
 ) {
+  const asked: string[] = [];
+  const info = (id: string) => ({
+    id,
+    title: `Course ${id}`,
+    slug: id,
+    ...(over.bare?.includes(id) ? { hasLabs: false } : {}),
+  });
   const choices = new Map(over.choices);
   const idOf = (o: (typeof outlines)[number]) =>
     "error" in o ? o.id : o.course.id;
   const list = createLabsList({
     model: {
-      courses: async () =>
-        outlines.map((o) => ({
-          id: idOf(o),
-          title: `Course ${idOf(o)}`,
-          slug: idOf(o),
-        })),
+      courses: async () => outlines.map((o) => info(idOf(o))),
+      cachedCourses: async () =>
+        over.copy && outlines.map((o) => info(idOf(o))),
+      cachedOutline: async (_site, courseId) =>
+        over.copy?.includes(courseId)
+          ? (outlines.find((o) => idOf(o) === courseId) as EditorOutline)
+          : undefined,
       outline: async (_site, courseId) => {
+        asked.push(courseId);
         const found = outlines.find((o) => idOf(o) === courseId)!;
         if ("error" in found) throw found.error;
         return found;
@@ -66,7 +79,7 @@ function setup(
       set: async (id, open) => void choices.set(id, open),
     },
   });
-  return { list, choices };
+  return { list, choices, asked };
 }
 
 async function coursesOf(list: { read(): Promise<BarModel | undefined> }) {
@@ -309,5 +322,52 @@ describe("the next lab to offer", () => {
   it("is nothing when only website labs are left", async () => {
     const site = outline("s", lesson("L", [lab("Site", "web")]));
     assert.equal(nextInBar(await bar(site)), undefined);
+  });
+});
+
+describe("a course the site says has no labs", () => {
+  it("is not asked for its outline", async () => {
+    const { list, asked } = setup([empty, node, js], { bare: ["empty"] });
+    const { courses, failed } = await coursesOf(list);
+    assert.deepEqual(asked, ["node", "js"]);
+    assert.deepEqual(failed, []);
+    assert.deepEqual(
+      courses.map((c) => c.id),
+      ["node", "js"],
+    );
+  });
+});
+
+describe("the saved copy of the list", () => {
+  it("is the list as last read, with no request to the site", async () => {
+    const { list, asked } = setup([node, empty], {
+      copy: ["node"],
+      bare: ["empty"],
+    });
+    const copy = await list.saved();
+    assert.equal(copy?.kind, "courses");
+    assert.deepEqual(asked, []);
+    assert.deepEqual(copy, await list.read());
+  });
+
+  it("is left out when part of it is missing, or when it would only say there are no labs", async () => {
+    assert.equal(await setup([node]).list.saved(), undefined);
+    assert.equal(
+      await setup([node, js], { copy: ["node"] }).list.saved(),
+      undefined,
+    );
+    assert.equal(
+      await setup([empty], { copy: ["empty"] }).list.saved(),
+      undefined,
+    );
+  });
+
+  it("is never given to an account that signed in while it was read", async () => {
+    let calls = 0;
+    const { list } = setup([node], {
+      copy: ["node"],
+      who: async () => (calls++ === 0 ? "a" : "b"),
+    });
+    assert.equal(await list.saved(), undefined);
   });
 });

@@ -329,15 +329,8 @@ describe("only the checks that were picked", () => {
     const rc = createRunCheck(t.deps);
     await rc.runSome(lab("function"), "/f", ["a"]); // the first one saves the checks
     const before = t.gets.length;
-    const here: unknown[] = [];
-    const { readFiles } = t.deps as any;
-    (t.deps as any).readFiles = (...args: unknown[]) => {
-      here.push(args[2]);
-      return readFiles(...args);
-    };
     await rc.runSome(lab("function"), "/f", ["a"]);
     assert.equal(t.gets.length, before);
-    assert.deepEqual(here, [true]);
   });
 
   it("tells which code the results are for: as it was when the files were read", async () => {
@@ -510,7 +503,7 @@ describe("run & check", () => {
     assert.equal(f.calls.includes("before"), false);
   });
 
-  it("node labs run the program for 1500 ms with PORT before the checks; function labs skip it", async () => {
+  it("node labs run the program for 1500 ms with PORT, beside the checks; function labs skip it", async () => {
     const n = setup({ kind: "node" });
     await createRunCheck(n.deps).run(lab("node"), "/f");
     assert.deepEqual(
@@ -523,6 +516,91 @@ describe("run & check", () => {
     const f = setup();
     await createRunCheck(f.deps).run(lab("function"), "/f");
     assert.equal(f.programs.length, 0);
+  });
+
+  it("with the checks saved here, nothing is fetched before they run", async () => {
+    const t = setup();
+    const asked: string[] = [];
+    const { get } = (t.deps as any).api;
+    (t.deps as any).api.get = async (s: string, path: string) => {
+      asked.push(path);
+      return get(s, path);
+    };
+    await createRunCheck(t.deps).run(lab("function"), "/f");
+    assert.deepEqual(asked, []);
+    // Checks saved for another version of the lab are not the ones to run.
+    await createRunCheck(t.deps).run(
+      { ...lab("function"), versionId: crypto.randomUUID() },
+      "/f",
+    );
+    assert.deepEqual(asked, [`/coding-assignments/${ID}`]);
+  });
+
+  it("the results show before the site has answered, and a pass is not called passed yet", async () => {
+    const t = setup();
+    const rc = createRunCheck(t.deps);
+    const seen: RunState[] = [];
+    rc.onState((e) => seen.push(e.state));
+    let release!: () => void;
+    (t.deps as any).outbox.flush = () =>
+      new Promise<void>((r) => (release = r));
+    const running = rc.run(lab("function"), "/f");
+    while (!release) await new Promise((r) => setTimeout(r, 5));
+    const early = seen.at(-1)!;
+    assert.ok(early.phase === "finished" && early.status === "checking");
+    assert.equal(early.report.results.length, 1);
+    assert.ok(!t.bar.text.includes("passed"));
+    release();
+    await running;
+  });
+
+  it("a slow program does not hold back the results or the sending", async () => {
+    const t = setup({ kind: "node" });
+    let end!: (printed: string) => void;
+    (t.deps as any).terminal.runProgram = () =>
+      new Promise<string>((r) => (end = r));
+    const rc = createRunCheck(t.deps);
+    let last: RunState | undefined;
+    rc.onState((e) => (last = e.state));
+    const running = rc.run(lab("node"), "/f");
+    while (!t.flushes()) await new Promise((r) => setTimeout(r, 5));
+    assert.equal(last?.phase, "finished");
+    assert.equal((last as any).printed, undefined);
+    // The list stands under what the program prints, so it is not written yet.
+    assert.ok(!t.written.some((l) => l.includes("1 of 1")));
+    end("Hello");
+    await running;
+    assert.equal((last as any).printed, "Hello");
+    assert.ok(t.written.some((l) => l.includes("1 of 1")));
+  });
+
+  it("tells when the site refused the try because the lab has newer checks", async () => {
+    const t = setup();
+    const rc = createRunCheck(t.deps);
+    assert.equal(await rc.run(lab("function"), "/f"), false);
+    (t.deps as any).outbox.flush = async () => {
+      const id = t.attemptsAdded.at(-1)!.attemptId!;
+      rc.outdated(id);
+      await rc.setStatus(keyOf(ID), id, "not-checked");
+    };
+    assert.equal(await rc.run(lab("function"), "/f"), true);
+  });
+
+  it("word of a verdict that comes while the try is being sent is not fetched: the send's answer has it", async () => {
+    for (const answered of [true, false]) {
+      const t = setup({
+        get: async () => confirmedOf(t.attemptsAdded[0]!.attemptId!),
+      });
+      const rc = createRunCheck(t.deps);
+      (t.deps as any).outbox.flush = async () => {
+        const id = t.attemptsAdded[0]!.attemptId!;
+        await rc.checked(SITE, ID, id);
+        if (answered) await rc.answer(keyOf(ID), id, confirmedOf(id));
+      };
+      await rc.run(lab("function"), "/f");
+      assert.equal(t.gets.length, answered ? 0 : 1);
+      assert.equal(t.attemptsAdded[0]!.status, "confirmed");
+    }
   });
 
   it("run-check no longer posts to /submissions", async () => {
@@ -1235,7 +1313,8 @@ describe("the server's verdict", () => {
     await rc.checked(SITE, ID, id);
     assert.deepEqual(t.gets, [`/coding-assignments/${ID}/attempts/${id}`]);
     assert.equal(t.attemptsAdded[0]!.status, "confirmed");
-    // An attempt this computer never made is not asked about.
+    // One whose verdict is in, or that this computer never made, is not asked about.
+    await rc.checked(SITE, ID, id);
     await rc.checked(SITE, ID, crypto.randomUUID());
     await rc.checked(SITE, ID, null);
     assert.equal(t.gets.length, 1);
@@ -2207,13 +2286,13 @@ describe("asking for a verdict again", () => {
     const t = setup({
       streamLive: true,
       get: async () => {
+        t.attemptsAdded[0]!.status = "not-checked"; // it ended while it was asked about
         throw new ApiError(0, "offline");
       },
     });
     const rc = createRunCheck(t.deps);
     await rc.run(lab("function"), "/f");
     const id = t.attemptsAdded[0]!.attemptId!;
-    t.attemptsAdded[0]!.status = "not-checked";
     await rc.checked(SITE, ID, id);
     assert.equal(t.gets.length, 1);
     t.attemptsAdded[0]!.status = "checking"; // reopened by hand

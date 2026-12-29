@@ -102,6 +102,11 @@ export const editorCourseSchema = z.object({
       total: z.number().int().nonnegative(),
     })
     .optional(),
+  /**
+   * False only when the course surely has no published lab. In the course
+   * list; absent in an outline and from an older server.
+   */
+  hasLabs: z.boolean().optional(),
 });
 export type EditorCourse = z.infer<typeof editorCourseSchema>;
 

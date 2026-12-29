@@ -20,13 +20,14 @@ import { createHelp, createNote, type fetchAnswer } from "./lab-answer.ts";
 import { labPassed } from "./lab-help.ts";
 import {
   attemptItem,
+  beingChecked,
   emptyHtml,
   labHtml,
   passedHere,
   type LabModel,
 } from "./lab-html.ts";
 import { labLocations, META_DIR } from "./lab-layout.ts";
-import { labShell, parseLabMessage } from "./lab-page.ts";
+import { labShell, parseLabMessage, WAITS } from "./lab-page.ts";
 import { LabFilesError } from "./lab-read.ts";
 import { codeStamp, folderOf, type NodeCheck } from "./lab-run.ts";
 import type { LabState } from "./lab-state.ts";
@@ -93,12 +94,8 @@ export interface StripDeps {
     site: string,
     assignmentId: string,
   ): ReturnType<typeof fetchAnswer>;
-  /** The course outline (the saved copy offline); `fresh` sees a lock that came since. */
-  outline(
-    site: string,
-    courseId: string,
-    fresh?: boolean,
-  ): Promise<EditorOutline | undefined>;
+  /** The course outline, asked for when none is known (the saved copy offline). */
+  outline(site: string, courseId: string): Promise<EditorOutline | undefined>;
   /** The paths of the lab's own files, saved copy allowed offline. */
   labFiles(lab: DocsLab): Promise<string[]>;
   /** For "Ask about this check": the account and the question post. */
@@ -170,6 +167,8 @@ export function createStripView(deps: StripDeps) {
     { labKey: string; courses: BarCourse[]; complete: boolean } | undefined;
   /** A try was picked from the title bar: the next draw goes to My tries. */
   let toTries = false;
+  /** The lab whose checks could not be downloaded. */
+  let unloaded: string | undefined;
   /** The lab whose outline was asked for because none was known: asked once. */
   let askedFor: string | undefined;
   /** The tip on the lab page as last drawn: what its × closes. */
@@ -268,8 +267,24 @@ export function createStripView(deps: StripDeps) {
     lessonId: cur.state.lessonId ?? "",
     assignmentId: cur.state.assignmentId,
   });
-  const outlineOf = (at: { site: string; courseId: string }, fresh?: boolean) =>
-    deps.outline(at.site, at.courseId, fresh).catch(() => undefined);
+  const outlineOf = (at: { site: string; courseId: string }) =>
+    deps.outline(at.site, at.courseId).catch(() => undefined);
+  const knownOutline = (at: { site: string; courseId: string }) =>
+    deps.cachedOutline(at.site, at.courseId).catch(() => undefined);
+  /**
+   * Looked up in the course as remembered, so a press opens with no request first (the site
+   * itself refuses a locked lab). Read only when none is remembered, or without that lab.
+   */
+  async function inCourse<T>(
+    at: { site: string; courseId: string },
+    find: (outline: EditorOutline) => T | undefined,
+  ): Promise<T | undefined> {
+    const known = await knownOutline(at);
+    const found = known && find(known);
+    if (found) return found;
+    const read = await outlineOf(at);
+    return read && find(read);
+  }
   const labArgs = (
     site: string,
     courseId: string,
@@ -283,7 +298,7 @@ export function createStripView(deps: StripDeps) {
   const run = (command: string, args: unknown) =>
     vscode.commands.executeCommand(command, args);
 
-  /** Previous or Next in the header, as the course stands at the click. */
+  /** Previous or Next in the header. */
   function openNeighbour(
     cur: { state: LabState; labKey: string },
     side: "prev" | "next",
@@ -292,9 +307,10 @@ export function createStripView(deps: StripDeps) {
     return openAtClick({
       account: () => deps.attempts.who(cur.labKey),
       target: async () => {
-        const outline = await outlineOf(at, true);
-        const place = outline && labPlace(outline, cur.state.assignmentId);
-        const lab = place?.[side];
+        const lab = await inCourse(
+          at,
+          (o) => labPlace(o, cur.state.assignmentId)?.[side],
+        );
         return lab && labArgs(at.site, at.courseId, lab);
       },
       still: () => current?.labKey === cur.labKey,
@@ -308,12 +324,12 @@ export function createStripView(deps: StripDeps) {
     return openAtClick({
       account: () =>
         labKey ? deps.attempts.who(labKey) : deps.api.account(site),
-      target: async () => {
-        const outline = await outlineOf({ site, courseId }, true);
-        return outline && labLocations(outline).has(lab.assignmentId)
+      target: async () =>
+        (await inCourse({ site, courseId }, (o) =>
+          labLocations(o).get(lab.assignmentId),
+        ))
           ? labArgs(site, courseId, lab)
-          : undefined;
-      },
+          : undefined,
       // A win is never another account's.
       still: (who) =>
         current?.labKey === labKey &&
@@ -335,15 +351,34 @@ export function createStripView(deps: StripDeps) {
       );
   }
 
-  // Each lab render takes a number: one that finds a newer render started (or another lab on screen) when its waits end draws nothing.
+  // Each lab render takes a number: one that finds a newer render asked for (or another lab on screen) when its waits end draws nothing.
   let renderGen = 0;
+  /** The draw being read now, and the one that waits for it. */
+  let reading: Promise<(() => Promise<void>) | undefined> | undefined;
+  let queued: Promise<void> | undefined;
 
-  /** Draws into the lab view's page. */
-  async function render(): Promise<void> {
+  /** One draw is read at a time and one waits, which reads what is newest then. */
+  function render(): Promise<void> {
+    const mine = ++renderGen;
+    if (reading)
+      return (queued ??= reading
+        .catch(() => {})
+        .then(() => {
+          queued = undefined;
+          return render();
+        }));
+    reading = paint(mine).finally(() => (reading = undefined));
+    // The list of courses may be long in coming: it holds up no other draw.
+    return reading.then((rest) => rest?.());
+  }
+
+  /** Draws into the lab view's page. What it returns is the slow part, where there is one. */
+  async function paint(
+    mine: number,
+  ): Promise<(() => Promise<void>) | undefined> {
     if (!view) return;
     const webview = view.webview;
     const cur = current;
-    const mine = ++renderGen;
     // `lab` tells the page whose place to keep: another lab, or account, starts it anew.
     const draw = (lab: string, html: string) => {
       const tab = toTries ? "tries" : undefined;
@@ -369,25 +404,31 @@ export function createStripView(deps: StripDeps) {
           ? offered
           : undefined,
       );
-      const who = site ? await deps.api.account(site) : undefined;
-      const courses = site ? await deps.withOwn(site, await deps.bar()) : [];
-      const next = courses && continueInBar(courses);
-      if (mine !== renderGen) return;
-      offered = site && next ? { site, who, ...next } : undefined;
-      empty(offered, courses ? undefined : UNREAD_COURSE);
-      return;
+      return async () => {
+        const who = site ? await deps.api.account(site) : undefined;
+        const courses = site ? await deps.withOwn(site, await deps.bar()) : [];
+        const next = courses && continueInBar(courses);
+        if (mine !== renderGen) return;
+        offered = site && next ? { site, who, ...next } : undefined;
+        empty(offered, courses ? undefined : UNREAD_COURSE);
+      };
     }
-    const suite: LabSuite | undefined = await deps.suites.read(cur.labKey);
-    const who = await deps.attempts.who(cur.labKey);
-    const attempts = await deps.attempts.list(cur.labKey, who);
-    const known = who
-      ? await deps.suites.readState(who, cur.labKey)
-      : undefined;
     const at = placeOf(cur);
-    const outline = await deps
-      .cachedOutline(at.site, at.courseId)
-      .catch(() => undefined);
-    const me = await deps.api.account(cur.state.site);
+    // The tries and the server's counts are one account's: read under the one looked up for them.
+    const ofAccount = async () => {
+      const who = await deps.attempts.who(cur.labKey);
+      const [attempts, known] = await Promise.all([
+        deps.attempts.list(cur.labKey, who),
+        who ? deps.suites.readState(who, cur.labKey) : undefined,
+      ]);
+      return { who, attempts, known };
+    };
+    const [suite, { who, attempts, known }, outline, me] = await Promise.all([
+      deps.suites.read(cur.labKey),
+      ofAccount(),
+      knownOutline(at),
+      deps.api.account(cur.state.site),
+    ]);
     // The last wait is over: everything below reads the newest state and draws, or is dropped for a newer render.
     if (mine !== renderGen || current !== cur) return;
     // Another account is signed in now: the selection (and its Restore) is not theirs.
@@ -417,7 +458,7 @@ export function createStripView(deps: StripDeps) {
         runState.phase === "finished" &&
         checkRows(runState).some((r) => !r.passed),
       // A lab passed earlier has no tips either.
-      win: win || labPassed(attempts, known),
+      win: win || beingChecked(runState) || labPassed(attempts, known),
       hintOpen: !!help?.hints.some((h) => h.body !== undefined),
     });
     tipShown = tip?.id;
@@ -444,8 +485,17 @@ export function createStripView(deps: StripDeps) {
       },
       request: suite && requests.view(cur.labKey, tryKind(suite)),
       kind: cur.state.kind,
-      title: suite?.title ?? "",
+      title:
+        suite?.title ??
+        (outline &&
+          labLocations(outline).get(cur.state.assignmentId)?.lab.title) ??
+        "",
       task: suite?.statement ?? "",
+      noSuite: suite
+        ? undefined
+        : unloaded === cur.labKey
+          ? "failed"
+          : "loading",
       place: outline && labPlace(outline, cur.state.assignmentId),
       barShown: deps.barShown(),
       state: runState,
@@ -486,10 +536,12 @@ export function createStripView(deps: StripDeps) {
     }
     // The list is only needed after a pass, and may be a while coming: the result is already up.
     if (!win || !ours()) return;
-    const courses = await deps.bar();
-    if (mine !== renderGen || current !== cur || !ours()) return;
-    listed = { labKey: cur.labKey, courses, complete: deps.barComplete() };
-    show(listed);
+    return async () => {
+      const courses = await deps.bar();
+      if (mine !== renderGen || current !== cur || !ours()) return;
+      listed = { labKey: cur.labKey, courses, complete: deps.barComplete() };
+      show(listed);
+    };
   }
 
   function handleQuiz(raw: unknown): void {
@@ -550,7 +602,30 @@ export function createStripView(deps: StripDeps) {
     await deps.docs.compare(lab, n, who);
   }
 
+  // Under way: a draw from elsewhere frees the button early, and a second press must still do nothing.
+  const doing = new Set<string>();
+  async function once(key: string, work: () => Promise<void>): Promise<void> {
+    if (doing.has(key)) return;
+    doing.add(key);
+    try {
+      await work();
+    } finally {
+      doing.delete(key);
+    }
+  }
+
   async function handle(raw: unknown): Promise<void> {
+    const type = (raw as { type?: unknown } | null)?.type;
+    try {
+      await act(raw, type);
+    } finally {
+      // The page shows these as taken until a draw, however they ended.
+      if (typeof type === "string" && Object.hasOwn(WAITS, type))
+        await render();
+    }
+  }
+
+  async function act(raw: unknown, type: unknown): Promise<void> {
     // Sent by every page, also one with no lab on it.
     const sent = parseLabMessage(raw, [], 0);
     if (sent?.type === "size") {
@@ -568,22 +643,20 @@ export function createStripView(deps: StripDeps) {
       return;
     }
     if (sent?.type === "continue") {
-      try {
-        if (offered) await openOffered(offered);
-      } finally {
-        await render(); // also when nothing opened: a press that waits is freed by a draw
-      }
+      if (offered) await openOffered(offered);
       return;
     }
     if (!current) return;
-    const known = (await deps.attempts.list(current.labKey)).map((a) => a.n);
+    // Only a press that names a try needs the tries read: typing reads nothing.
+    const known =
+      type === "compare" || type === "restore"
+        ? (await deps.attempts.list(current.labKey)).map((a) => a.n)
+        : [];
     const run = runStates.get(current.labKey);
     // The rows a press can name: the results box always shows the newest run, also beside an old try.
     const rows = run?.phase === "finished" ? checkRows(run) : undefined;
     const m = parseLabMessage(raw, known, rows?.length ?? 0);
     if (!m) return;
-    const lab = await labFor();
-    if (!lab) return render(); // a press that waits is freed by a draw
     if (m.type === "tipClose") {
       if (tipShown) await deps.tips.done(tipShown);
       await render();
@@ -597,6 +670,8 @@ export function createStripView(deps: StripDeps) {
       // The lab's files may not be readable: the post still opens, and says why its code is missing.
       let files: { path: string; content: string }[] = [];
       let unreadable: string | undefined;
+      const lab = await labFor(cur);
+      if (!lab) return;
       try {
         files = await deps.labFileContents(lab);
       } catch (error) {
@@ -668,8 +743,10 @@ export function createStripView(deps: StripDeps) {
       }
       if (kind.kind !== "server")
         return requests.tryIt(labKey, input, async (typed) => {
-          await deps.saveFiles(folder);
-          const node = await deps.nodeFor(join(folder, state.entry));
+          const [, node] = await Promise.all([
+            deps.saveFiles(folder),
+            deps.nodeFor(join(folder, state.entry)),
+          ]);
           return node.ok
             ? runTry(
                 {
@@ -692,15 +769,12 @@ export function createStripView(deps: StripDeps) {
       });
     } else if (m.type === "answer") {
       const cur = current;
-      note.clear();
-      await helpFor(cur, await deps.attempts.who(cur.labKey)).click();
-      await render();
+      await once(`${cur.labKey}\nanswer`, async () => {
+        note.clear();
+        await helpFor(cur, await deps.attempts.who(cur.labKey)).click();
+      });
     } else if (m.type === "prev" || m.type === "next") {
-      try {
-        await openNeighbour(current, m.type);
-      } finally {
-        await render();
-      }
+      await openNeighbour(current, m.type);
     } else if (m.type === "run") {
       viewing = undefined;
       note.clear();
@@ -712,7 +786,6 @@ export function createStripView(deps: StripDeps) {
         );
       } finally {
         pressed = false;
-        await render(); // also a run that ended with nothing to show frees the button
       }
     } else if (m.type === "task") {
       const suite = await deps.suites.read(current.labKey);
@@ -733,20 +806,26 @@ export function createStripView(deps: StripDeps) {
         selection: new vscode.Range(at.line - 1, 0, at.line - 1, 0),
       });
     } else if (m.type === "compare") {
-      await lookAt(lab, m.n);
+      const lab = await labFor();
+      if (lab) await lookAt(lab, m.n);
     } else if (m.type === "link") {
       // The address is the run's own, never one from the page.
       if (run?.phase === "stopped" && run.link) deps.openExternal(run.link.url);
     } else if (m.type === "restore") {
-      // Only what was chosen, for the account it was chosen under; a stale click writes nothing.
-      const chosen = viewing?.n === m.n ? viewing : undefined;
-      if (chosen)
-        await deps.docs.restore(lab, m.n, {
-          who: chosen.who,
-          attemptId: chosen.attemptId,
-        });
-      await toCode(lab.labKey, lab);
-    } else if (m.type === "back") await toCode(lab.labKey, lab);
+      const lab = await labFor();
+      if (!lab) return;
+      await once(`${lab.labKey}\nrestore`, async () => {
+        // Only what was chosen, for the account it was chosen under; a stale click writes nothing.
+        const chosen = viewing?.n === m.n ? viewing : undefined;
+        if (chosen)
+          await deps.docs.restore(lab, m.n, {
+            who: chosen.who,
+            attemptId: chosen.attemptId,
+          });
+        await toCode(lab.labKey, lab.folder, lab.entry);
+      });
+    } else if (m.type === "back")
+      await toCode(current.labKey, current.folder, current.state.entry);
     else if (m.type === "sides") {
       // The settings VS Code's own compare menu changes.
       const sides = !diffSettings().get("renderSideBySide", true);
@@ -762,7 +841,7 @@ export function createStripView(deps: StripDeps) {
         const { original, modified } = tab!.input as vscode.TabInputTextDiff;
         const viewColumn = tab!.group.viewColumn;
         // Saved first, as in toCode.
-        await deps.saveFiles(lab.folder);
+        await deps.saveFiles(current.folder);
         await tabGroups.close([tab!]);
         await vscode.commands.executeCommand(
           "vscode.diff",
@@ -801,13 +880,14 @@ export function createStripView(deps: StripDeps) {
   /** Out of the answer or an old try, to the learner's own file. */
   async function toCode(
     labKey: string,
-    lab: { folder: string; entry: string },
+    folder: string,
+    entry: string,
   ): Promise<void> {
     viewing = undefined;
     const { tabGroups } = vscode.window;
-    const file = comparing()?.file ?? join(lab.folder, lab.entry);
+    const file = comparing()?.file ?? join(folder, entry);
     // Saved first: closing a compare with unsaved code in it would ask what to do with it.
-    await deps.saveFiles(lab.folder);
+    await deps.saveFiles(folder);
     await tabGroups.close(
       tabGroups.all.flatMap((g) => g.tabs).filter((tab) => compareIn(tab)),
     );
@@ -831,8 +911,8 @@ export function createStripView(deps: StripDeps) {
     }
     current = { ...found, labKey };
     void list();
-    await render();
-    if (moved) await getSuite();
+    // Opening the lab again after a failed download tries once more.
+    await Promise.all([render(), (moved || unloaded === labKey) && getSuite()]);
   }
 
   /** A lab opened from the Explorer may not have its checks here yet. */
@@ -840,9 +920,14 @@ export function createStripView(deps: StripDeps) {
     const cur = current;
     if (!cur || (await deps.suites.read(cur.labKey))) return;
     const { site, assignmentId } = cur.state;
-    if (!(await deps.fetchSuite(site, assignmentId))) return;
+    if (unloaded === cur.labKey) {
+      unloaded = undefined;
+      void render(); // loading again
+    }
+    const got = await deps.fetchSuite(site, assignmentId);
     if (current?.labKey !== cur.labKey) return;
-    void list();
+    if (got) void list();
+    else unloaded = cur.labKey;
     await render();
   }
 
@@ -876,7 +961,11 @@ export function createStripView(deps: StripDeps) {
       enableScripts: true,
       localResourceRoots: [deps.media],
     };
-    v.webview.onDidReceiveMessage((m: unknown) => void handle(m));
+    v.webview.onDidReceiveMessage((m: unknown) =>
+      handle(m).catch((error) =>
+        deps.log(`The panel could not finish that: ${String(error)}`),
+      ),
+    );
     v.onDidDispose(() => (view = undefined));
     // Set once: from here on what is inside is drawn into it.
     v.webview.html = labShell({
@@ -1003,6 +1092,8 @@ export function createStripView(deps: StripDeps) {
       void retargetActive();
       const changed = deps.onCheckState(({ labKey, state }) => {
         runStates.set(labKey, state);
+        // A finished check moves only a count, which this page does not show: nothing to draw.
+        if (state.phase === "running" && state.done > 0) return;
         if (state.phase === "running") {
           asks.close(labKey); // the results come where the question was being written
           void deps.tips.done("run");

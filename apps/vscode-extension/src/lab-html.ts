@@ -31,6 +31,8 @@ export type LabModel = {
   title: string;
   /** The statement as written (see taskHtml). */
   task: string;
+  /** The lab's checks are not on this computer: on their way, or they could not come. */
+  noSuite?: "loading" | "failed";
   kind: "function" | "node";
   state: RunState;
   /** The suite's check names, listed while the lab has not been run. */
@@ -493,13 +495,25 @@ function serverPane(r: NonNullable<LabModel["request"]>): string {
   )}${r.note && reply[0] !== r.note ? `<p class="note">${esc(r.note)}</p>` : ""}${replyPart(reply)}</div>`;
 }
 
+const NO_TASK = {
+  loading: "Loading the task…",
+  failed:
+    "Could not load the task. Check your connection, then open the lab again.",
+};
+
 /** The task box: a tab for each pane, and the panes. */
 function tabs(m: LabModel): string {
   const r = m.request;
   // The tab with the way back is marked while the editor shows more than the learner's code.
   const marked = m.compare && (m.compare.with === "answer" ? "help" : "tries");
   const list: [string, string, string][] = [
-    ["task", "Task", taskHtml(m.task)],
+    [
+      "task",
+      "Task",
+      m.noSuite
+        ? `<div class="col task"><p>${NO_TASK[m.noSuite]}</p></div>`
+        : taskHtml(m.task),
+    ],
     ["help", "Help", helpPane(m)],
     ["tries", "My tries", triesPane(m)],
   ];
@@ -608,9 +622,14 @@ function said(
 const localPass = (s: Finished) =>
   s.report.results.length > 0 && s.report.results.every((r) => r.passed);
 
-/** Passed here, and nothing says otherwise. Signed out, nothing ever will. */
+/** Every check passed here and the site has not answered yet: not a pass until it has. */
+export const beingChecked = (state: RunState): boolean =>
+  state.phase === "finished" && state.status === "checking" && localPass(state);
+
+/** Passed here, and nothing says otherwise: offline or signed out, nothing will for now. */
 export const passedHere = (state: RunState, signedOut?: boolean): boolean =>
   state.phase === "finished" &&
+  state.status !== "checking" &&
   (isWin(state) ||
     (!!signedOut && state.status === "not-checked" && localPass(state)));
 
@@ -650,8 +669,10 @@ function finished(m: LabModel, s: Finished): string {
     rows.length
       ? `<div class="checks">${rows.map((r, i) => (i === skip ? "" : checkLine(r, i, m, s))).join("")}</div>`
       : "";
-  if (passed(m))
-    return `<div class="col"><div class="won">${svg("pass", 46, "pass")}<div>${title("Lab passed")}<p class="sec">${esc(savedLine(m, s, count.total))}</p></div></div>${bits(count.total, count.total)}${list()}${printedPart(s.printed)}</div>`;
+  const won = passed(m);
+  // The same shape before and after the site's answer: nothing below it moves.
+  if (won || beingChecked(s))
+    return `<div class="col"><div class="won">${won ? svg("pass", 46, "pass") : svg("dot", 46, "dot")}<div>${title(won ? "Lab passed" : `${count.total} of ${count.total} ${checksWord(count.total)} passed`)}<p class="sec">${esc(savedLine(m, s, count.total))}</p></div></div>${bits(count.total, count.total)}${list()}${printedPart(s.printed)}</div>`;
   const first = rows.findIndex((r) => !r.passed);
   const version =
     s.status === "different" &&
@@ -720,6 +741,8 @@ function runRow(m: LabModel): string {
       return `<p class="alldone">${svg("pass", 26, "pass")}You passed every lab${m.allDone === "here" ? " you can do in VS Code" : ""}</p>${again}`;
     return run("Run again");
   }
+  // Passed here, the site's word to come: no Hint to offer.
+  if (beingChecked(m.state)) return run("Run again");
   return (
     (m.state.phase === "running" ? run("Checking", " disabled") : run("Run")) +
     (m.help?.hints.length

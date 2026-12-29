@@ -56,20 +56,24 @@ export function createEditorOutlineService({
   >;
   learningProgressService: Pick<LearningProgressService, "getProgress">;
   quizzes: Pick<AttemptService, "listAssignments">;
-  coding: Pick<CodingLearnerService, "listCoursePractice" | "editorLabFiles">;
+  coding: Pick<
+    CodingLearnerService,
+    "listCoursePractice" | "coursesWithLabs" | "editorLabFiles"
+  >;
 }): EditorOutlineService {
   async function listCourses(userId: string): Promise<EditorCourses> {
     const scopes = await accessService.listAccessScopes(database, userId);
-    const rows = await repo.listCourseSummaries(
-      database,
-      userId,
-      [...scopes.keys()],
-      DONE_PERCENT,
-    );
+    const courseIds = [...scopes.keys()];
+    const [rows, withLabs] = await Promise.all([
+      repo.listCourseSummaries(database, userId, courseIds, DONE_PERCENT),
+      coding.coursesWithLabs(courseIds),
+    ]);
+    const labCourses = new Set(withLabs);
     return {
       courses: rows.map(({ done, total, ...course }) => ({
         ...course,
         progress: { done, total },
+        hasLabs: labCourses.has(course.id),
       })),
     };
   }
@@ -106,7 +110,7 @@ export function createEditorOutlineService({
           { ...user, learnerView: true },
           course.id,
         ),
-        quizzes.listAssignments(user.id),
+        quizzes.listAssignments(user.id, course.id),
         hasAcademyPermission(database, user.id, "course.preview"),
         coding.listCoursePractice(user, course.id),
       ]);
@@ -118,9 +122,10 @@ export function createEditorOutlineService({
       progress.lessons.map((row) => [row.lessonId, row.progressPercent]),
     );
     const quizByLesson = new Map(
-      quizList.assignments
-        .filter((assignment) => assignment.courseId === course.id)
-        .map((assignment) => [assignment.lessonId, assignment.id]),
+      quizList.assignments.map((assignment) => [
+        assignment.lessonId,
+        assignment.id,
+      ]),
     );
     const notedLessonIds = new Set(content.notedLessonIds);
     const lessonAccess = createLessonContentAccess({

@@ -117,6 +117,23 @@ export async function checkNode(
   };
 }
 
+/**
+ * checkNode for one window: their `node --version` is asked once, not before every Run.
+ * No Node, a failed ask or a version that could not run the file is asked again next time.
+ */
+export function createNodeCheck(
+  exec: (command: string, args: string[]) => Promise<string>,
+  inside?: { node: string; version: string },
+) {
+  let known: Promise<string> | undefined;
+  return async (file: string): Promise<NodeCheck> => {
+    const asked = (known ??= exec("node", ["--version"]));
+    const check = await checkNode({ exec: () => asked, inside }, file);
+    if (!check.ok || check.none) known = undefined;
+    return check;
+  };
+}
+
 /** A failed Node check as the reason a run stops. */
 export const nodeStopped = (check: Extract<NodeCheck, { ok: false }>) =>
   new RunStopped(check.message, check.link ? NODE_LINK : undefined);

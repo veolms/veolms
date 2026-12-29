@@ -13,6 +13,23 @@ import {
 } from "./request-box.ts";
 
 /**
+ * Presses that take a moment. The page shows each as taken until the next draw, so the
+ * extension owes every one a draw. The words stand in the button meanwhile; "" keeps its own.
+ */
+export const WAITS: Record<string, string> = {
+  run: "Checking",
+  continue: "Opening…",
+  prev: "",
+  next: "",
+  answer: "Opening…",
+  ask: "Opening…",
+  compare: "Opening…",
+  restore: "Putting it back…",
+  askSend: "Posting…",
+  send: "",
+};
+
+/**
  * What VS Code keeps for the page (`now`) is where the learner is on one lab;
  * only the divider's place goes on to the next.
  */
@@ -128,7 +145,7 @@ const i={method:way?way.dataset.method:"GET",path:q("path")?q("path").value:"/",
 return code?Object.assign(i,{text:code.value}):i;
 };
 const send=()=>{
-const b=q("send");if(!b||b.disabled)return;
+const b=q("send");if(!b||b.disabled||!busy(b))return;
 const i=input();i.path=i.path.trim();
 // A pasted full address stays as typed, so it is refused and not sent as a path.
 if(!i.path.startsWith("/")&&!/^[^/?]*:/.test(i.path))i.path="/"+i.path;
@@ -140,7 +157,7 @@ const sum=from[0]+from[1];if(!sum)return;
 save({share:Math.min(.8,Math.max(.2,(from[0]+by)/sum))});split();
 }
 // These take a moment: the press shows at once, until the next draw, which always comes. False: one is on its way.
-const WAIT={run:"Checking",continue:"Opening…"};
+const WAIT=${JSON.stringify(WAITS)};
 function busy(b){
 if(one("[aria-busy]"))return false;
 b.setAttribute("aria-busy","true");
@@ -166,7 +183,7 @@ show();save({});
 if(hint)one('[data-tab="'+d.tab+'"][aria-pressed]').focus({preventScroll:true});
 }else if(d.open)open(b,b.getAttribute("aria-expanded")!=="true");
 else if(d.type){
-if(["run","continue","prev","next"].includes(d.type)&&!busy(b))return;
+if(WAIT[d.type]!==undefined&&!busy(b))return;
 if(d.type==="run")toTask();
 const m={type:d.type};if(d.n)m.n=Number(d.n);post(m);
 }
@@ -183,7 +200,7 @@ if(t.dataset.sash&&(e.key==="ArrowUp"||e.key==="ArrowDown")){e.preventDefault();
 if(e.key!=="Enter")return;
 // Ctrl+Enter in a box must not reach VS Code, where it would run the check.
 const stop=()=>{e.preventDefault();e.stopPropagation()};
-if(t.id==="askText"){if(mod){stop();if(!t.readOnly)post({type:"askSend"})}return}
+if(t.id==="askText"){if(mod){stop();const b=one('[data-type="askSend"]');if(b&&!b.disabled&&busy(b))post({type:"askSend"})}return}
 if(t.id==="path"||(t.id==="code"&&t.tagName==="INPUT")||(mod&&(t.id==="body"||t.id==="code"||t.dataset.method))){stop();send();return}
 const r=q("run");
 if(!mod||!r||r.disabled)return;

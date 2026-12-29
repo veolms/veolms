@@ -7,6 +7,7 @@ import { describe, it } from "node:test";
 import {
   checkNode,
   codeStamp,
+  createNodeCheck,
   folderOf,
   isRunnable,
   nodeSupportsTs,
@@ -165,4 +166,47 @@ describe("checkNode", () => {
       node: "node",
       version: "v24.1.0",
     }));
+});
+
+describe("createNodeCheck", () => {
+  const OLD = { node: "/vs/code", version: "v20.16.0" };
+  /** Answers each `node --version` with the next of these; the last one repeats. */
+  const asks = (...answers: (string | Error)[]) => {
+    let asked = 0;
+    const exec = async () => {
+      const a = answers[Math.min(asked++, answers.length - 1)]!;
+      if (a instanceof Error) throw a;
+      return a;
+    };
+    return { check: createNodeCheck(exec, OLD), asked: () => asked };
+  };
+
+  it("asks once, then remembers their version for every file", async () => {
+    const { check, asked } = asks("v24.1.0\n");
+    for (const file of ["a.js", "a.ts", "a.js"])
+      assert.deepEqual(await check(file), {
+        ok: true,
+        node: "node",
+        version: "v24.1.0",
+      });
+    assert.equal(asked(), 1);
+  });
+  it("does not remember that there is no Node", async () => {
+    const { check, asked } = asks(new Error("ENOENT"), "v24.1.0");
+    assert.deepEqual(await check("a.js"), { ok: true, ...OLD, none: true });
+    assert.equal((await check("a.js")).ok, true);
+    assert.equal((await check("a.js")).ok, true);
+    assert.equal(asked(), 2);
+  });
+  it("asks again after their version could not run the file", async () => {
+    const { check, asked } = asks("v20.0.0", "v24.1.0");
+    assert.equal((await check("a.js")).ok, true);
+    assert.equal((await check("a.ts")).ok, false);
+    assert.deepEqual(await check("a.ts"), {
+      ok: true,
+      node: "node",
+      version: "v24.1.0",
+    });
+    assert.equal(asked(), 2);
+  });
 });

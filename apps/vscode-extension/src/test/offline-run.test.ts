@@ -97,7 +97,6 @@ async function wire(down: ApiError, as: string | null = "u1") {
     folderOf: async () => folder,
     check: (f, opts) => sync.check(f, opts),
     saveDirty: async () => {},
-    flush: (f) => sync.flush(f),
   });
   // As extension.ts wires it: each account has its own log.
   const attempts = createAttempts(join(root, "store"), async () => signedInAs);
@@ -196,7 +195,6 @@ describe("Run with the site unreachable", () => {
       folderOf: async () => folder,
       check: async () => "blocked",
       saveDirty: async () => {},
-      flush: async () => "nothing",
     });
     await assert.rejects(
       blocked.read(state.assignmentId, { allowOffline: true }),

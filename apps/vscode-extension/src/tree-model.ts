@@ -152,8 +152,12 @@ export function createTreeModel({
       );
       // A reply for an account that has since signed out is not for the one signed in now.
       if ((await who?.(site)) !== account) throw new WrongAccountError(site);
+      // Made old by a refresh: the read already on its way since then answers this one too.
       if (asked < refreshedAt)
-        return readOutline(site, courseId, reread, needOnline);
+        return (
+          (!needOnline && outlineReads.get(key)) ||
+          outline(site, courseId, reread, needOnline)
+        );
     } catch (error) {
       // The account may have changed while the request was out: A's copy is not for B.
       if ((await who?.(site)) !== account) throw new WrongAccountError(site);
@@ -187,8 +191,13 @@ export function createTreeModel({
       if (before && JSON.stringify(before) !== JSON.stringify(fresh)) changed();
     }
     // After memory is set: a switch during this write clears the memory, and A's outline is not put back.
-    if (online && account !== undefined)
-      await saved?.writeOutline(account, site, courseId, fresh).catch(() => {});
+    if (online && account !== undefined) {
+      const written = saved
+        ?.writeOutline(account, site, courseId, fresh)
+        .catch(() => {});
+      // Only a download must have it on disk; a click does not wait for the disk.
+      if (needOnline) await written;
+    }
     return fresh;
   }
 
@@ -206,10 +215,10 @@ export function createTreeModel({
         await api.get(site, "/editor/courses", editorCoursesSchema, account)
       ).courses;
       if ((await who?.(site)) !== account) throw new WrongAccountError(site);
-      if (asked < refreshedAt) return readCourseList(site);
+      if (asked < refreshedAt) return courseList(site);
       courses.set(site, list);
       if (account !== undefined)
-        await saved?.writeCourses(account, site, list).catch(() => {});
+        void saved?.writeCourses(account, site, list).catch(() => {});
     } catch (error) {
       if ((await who?.(site)) !== account) throw new WrongAccountError(site);
       list =
@@ -233,9 +242,22 @@ export function createTreeModel({
     return saved?.readOutline(account, site, courseId).catch(() => undefined);
   }
 
+  /** The course list if already known (memory or the saved copy); never asks the server. */
+  async function cachedCourses(
+    site: string,
+  ): Promise<EditorCourse[] | undefined> {
+    const account = await who?.(site);
+    if (account === undefined) return undefined;
+    return (
+      courses.get(site) ??
+      saved?.readCourses(account, site).catch(() => undefined)
+    );
+  }
+
   return {
     outline,
     cachedOutline,
+    cachedCourses,
     /** The signed-in account's courses. */
     courses: courseList,
     /** Shown beside the view's title: who is signed in, and on which site when the build opens any site. */
@@ -251,13 +273,11 @@ export function createTreeModel({
     refresh(courseId?: string): void {
       refreshedAt = ++asks;
       if (courseId) {
-        for (const reads of [outlines, outlineReads])
-          for (const key of reads.keys())
-            if (key.endsWith(`|${courseId}`)) reads.delete(key);
-      } else {
-        outlines.clear();
-        outlineReads.clear();
-      }
+        for (const key of outlines.keys())
+          if (key.endsWith(`|${courseId}`)) outlines.delete(key);
+      } else outlines.clear();
+      // Every read on its way is old now: nothing may join it.
+      outlineReads.clear();
       // The list is read again too: a course may be new, or gone.
       courses.clear();
       listReads.clear();

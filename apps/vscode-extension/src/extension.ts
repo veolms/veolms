@@ -32,6 +32,8 @@ import {
   runStatusBar,
 } from "./lab-results.ts";
 import { createLabSetup } from "./lab-setup.ts";
+import { LabFilesError } from "./lab-read.ts";
+import { isFor } from "./lab-state.ts";
 import {
   createSuiteStore,
   loadSealingKey,
@@ -58,9 +60,9 @@ import { createPendingSetup } from "./pending-setup.ts";
 import { createWebviewView } from "./panel-view.ts";
 import { createNotes } from "./notes.ts";
 import { runAsNode } from "@veolms/code-checker";
-import { checkNode, type NodeCheck } from "./lab-run.ts";
+import { createNodeCheck, type NodeCheck } from "./lab-run.ts";
 import { HEADS_UP, NODE_LINK, nodeWords } from "./node-ready.ts";
-import { createToday } from "./practice-today.ts";
+import { cameBack, createToday } from "./practice-today.ts";
 import { createNotesView } from "./notes-view.ts";
 import { createQuizView } from "./quiz-view.ts";
 import { createStripView, writeInsideLab } from "./strip-view.ts";
@@ -230,8 +232,9 @@ async function start(
     if (await vscode.window.showInformationMessage(text, NODE_LINK.label))
       await vscode.env.openExternal(vscode.Uri.parse(NODE_LINK.url));
   };
+  const askNode = createNodeCheck(execNode);
   const nodeFor = async (file: string): Promise<NodeCheck> => {
-    const node = await checkNode({ exec: execNode }, file);
+    const node = await askNode(file);
     // Said once on this computer; Get started keeps saying it.
     if (node.ok && node.none && !context.globalState.get(id("nodeHeadsUp"))) {
       void context.globalState.update(id("nodeHeadsUp"), true);
@@ -302,15 +305,17 @@ async function start(
   /** Asks for the active account's numbers; with nobody signed in the item hides. */
   const refreshToday = () => {
     const site = sites.active();
-    if (site) void today.refresh(site);
+    if (site) today.ask(site);
     else today.clear();
     void drawHome(); // who is shown may have changed, whatever the read brings
   };
+  const back = cameBack(vscode.window.state.focused);
   context.subscriptions.push(
     homeStatus,
-    // A window left open overnight asks again when the learner comes back to it.
+    // A window left open overnight asks again when the learner comes back to it, not on every focus.
     vscode.window.onDidChangeWindowState((state) => {
-      if (state.focused) refreshToday();
+      const site = sites.active();
+      if (back(state.focused) && site && today.stale(site)) refreshToday();
     }),
   );
   const model = createTreeModel({
@@ -336,7 +341,7 @@ async function start(
     last: lastOpened.get,
     bar: bar.courses,
     complete: bar.complete,
-    outline: (site, courseId, fresh) => model.outline(site, courseId, fresh),
+    outline: (site, courseId) => model.outline(site, courseId),
   });
   const describe = () =>
     void syncDescription(() => model.viewDescription(), bar.describe);
@@ -463,8 +468,8 @@ async function start(
       (await labsRef.labs?.answer(labKey, attemptId, response, author)) ??
       false,
     // Through the run-check, so what the strip shows follows the stored status.
-    onRefused: async (labKey, attemptId, author) =>
-      (await labsRef.labs?.refused(labKey, attemptId, author)) ?? false,
+    onRefused: async (labKey, attemptId, author, code) =>
+      (await labsRef.labs?.refused(labKey, attemptId, author, code)) ?? false,
   });
   const run = (command: string, ...args: unknown[]) =>
     vscode.commands.executeCommand(command, ...args);
@@ -605,8 +610,9 @@ async function start(
           ),
         );
     },
-    onReady: () => {
-      model.refresh();
+    onReady: (gap) => {
+      // The first stream after a start missed nothing: what was just read stays.
+      if (gap) model.refresh();
       void labs.flushAttempts();
       // A verdict sent while the stream was down is asked for now.
       void labs.reaskChecking();
@@ -825,13 +831,14 @@ async function start(
 
   const readLabFiles = async (lab: DocsLab) => {
     const found = await labs.labForFile(join(lab.folder, lab.entry));
-    return found
-      ? (
-          await labs.readLabFiles(found.state.assignmentId, {
-            allowOffline: true,
-          })
-        ).files
-      : [];
+    if (!found) return [];
+    const { site, assignmentId } = found.state;
+    // Read from this computer with no website call, so the account is checked here: another's code is never shown or posted.
+    if (!isFor(found.state, await api.account(site)))
+      throw new LabFilesError(
+        "This folder holds the work of another account. Open the lab from My labs to get your own.",
+      );
+    return labs.readLabFilesHere(found.folder, assignmentId);
   };
   const attemptDocs = createAttemptDocs({
     attempts,
@@ -880,7 +887,7 @@ async function start(
     fetchSuite: (site, assignmentId) =>
       prefetchSuite({ api, store: suites }, site, assignmentId),
     tips,
-    outline: (site, courseId, fresh) => model.outline(site, courseId, fresh),
+    outline: (site, courseId) => model.outline(site, courseId),
     log: (line) => output.appendLine(line),
   });
   stripRef.refresh = strip.refresh;
@@ -1153,10 +1160,11 @@ async function start(
     // Handed over last: a press in the list runs a command registered above.
     bar.use({
       read: labsList.read,
+      saved: labsList.saved,
       message: barActions({
         site: () => sites.active(),
         toggle: labsList.toggle,
-        redraw: bar.redraw,
+        redraw: bar.repaint,
         clear: bar.clear,
       }),
     }),

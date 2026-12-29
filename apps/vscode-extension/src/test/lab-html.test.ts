@@ -492,10 +492,6 @@ describe("lab html: passed", () => {
       "All 5 checks passed. It is saved to your course.",
     );
     assert.equal(
-      line("checking"),
-      "Passed on your computer. ProCodrr is checking it now.",
-    );
-    assert.equal(
       line("waiting"),
       "Passed on your computer. It goes up when you are back online.",
     );
@@ -1166,6 +1162,37 @@ describe("lab html: a hint's plain text", () => {
         Infinity,
       ),
       "Return a * b with sum_all(arr[0]), not MAX_SIZE or __dirname.\nif (a * b) {\n  _x(`hi`);\n}\nSee the docs.",
+    );
+  });
+});
+
+describe("lab html: before the site has answered", () => {
+  it("a local pass says so, with no pass, next lab or hint yet", () => {
+    const out = html({
+      state: passedRun("checking"),
+      displayName: "ProCodrr",
+      help: hints,
+      next: { courseId: "c", lab: lab("a4") },
+    });
+    assert.match(
+      out,
+      /<h2 class="t">5 of 5 checks passed<\/h2><p class="sec">Passed on your computer\. ProCodrr is checking it now\.<\/p>/,
+    );
+    assert.doesNotMatch(out, /Lab passed|data-type="continue"|>Hint</);
+    // No green mark over the score until the site has answered.
+    assert.match(out, /<div class="won"><svg class="dot"/);
+    assert.equal(textOf(button(out, 'data-type="run"')).includes("Run"), true);
+    assert.equal(low(out).match(/class="sr">Passed: /g)?.length, 5);
+  });
+
+  it("a task whose checks are on the way, or could not come, says which", () => {
+    assert.match(
+      html({ task: "", noSuite: "loading" }),
+      /data-pane="task"><div class="col task"><p>Loading the task…<\/p>/,
+    );
+    assert.match(
+      html({ task: "", noSuite: "failed" }),
+      /<p>Could not load the task\. Check your connection, then open the lab again\.<\/p>/,
     );
   });
 });

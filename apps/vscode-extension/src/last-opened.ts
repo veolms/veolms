@@ -64,12 +64,8 @@ export interface ContinueDeps {
   bar(): Promise<BarCourse[]>;
   /** No course is missing from `bar()`. */
   complete(): boolean;
-  /** `fresh` skips the remembered copy: the click must see a lock that came after the list was drawn. */
-  outline(
-    site: string,
-    courseId: string,
-    fresh?: boolean,
-  ): Promise<EditorOutline>;
+  /** The remembered outline when there is one. */
+  outline(site: string, courseId: string): Promise<EditorOutline>;
 }
 
 /** Continue offers labs that run in VS Code. A click drops its answer if the signed-in account changed while reading. */
@@ -127,10 +123,10 @@ export function createContinue(deps: ContinueDeps) {
         if (!target) return undefined;
         const { courseId } = target;
         const from = { courseId, assignmentId: target.lab.assignmentId };
-        // Read again: a lab locked or passed since the list was drawn does not open.
+        // The outline as last read, which may be newer than the list; the site itself refuses a locked lab.
         const now: BarCourse = {
           ...courses.find((c) => c.id === courseId)!,
-          lectures: lecturesOf(await deps.outline(site, courseId, true)),
+          lectures: lecturesOf(await deps.outline(site, courseId)),
         };
         const lab = open(now, from.assignmentId) ?? nextInBar([now], from)?.lab;
         if (!lab || (await deps.who(site)) !== account) return undefined;

@@ -521,16 +521,16 @@ describe("Previous and Next in the header", () => {
 
   const at = { site: SITE, courseId: "c", lessonId: "l", assignmentId: "b" };
 
-  it("open the neighbour through the same command as a click in the list, from a fresh outline", async () => {
-    const fresh: unknown[] = [];
+  it("open the neighbour through the same command as a click in the list, from the remembered outline", async () => {
+    let reads = 0;
     const t = await panel([], "node", {
-      outline: async (...x: unknown[]) => (fresh.push(x.at(2)), two),
+      outline: async () => (reads++, two),
     });
     const draws = t.posted.length;
     t.press({ type: "next" });
     await settle();
     assert.deepEqual(t.opened(), [at]);
-    assert.deepEqual(fresh, [true]);
+    assert.equal(reads, 0);
     // Drawn again, so the button is free also when the lab did not open.
     assert.ok(t.posted.length > draws);
     // There is nothing before the first lab.
@@ -543,15 +543,16 @@ describe("Previous and Next in the header", () => {
     let known = two;
     const t = await panel([], "node", {
       cachedOutline: async () => known,
-      outline: async () =>
-        (known = {
-          ...two,
-          sections: [
-            ...outlineOf([outlineLab("a")]).sections,
-            ...outlineOf([outlineLab("b")], true).sections,
-          ],
-        }),
+      outline: async () => known,
     });
+    // The course was read again since the page was drawn.
+    known = {
+      ...two,
+      sections: [
+        ...outlineOf([outlineLab("a")]).sections,
+        ...outlineOf([outlineLab("b")], true).sections,
+      ],
+    };
     t.press({ type: "next" });
     await settle();
     assert.deepEqual(t.opened(), []);
@@ -563,7 +564,7 @@ describe("Previous and Next in the header", () => {
   it("open nothing when another account signed in while it looked", async () => {
     let change = () => {};
     const t = await panel([], "node", {
-      outline: async () => (change(), two),
+      cachedOutline: async () => (change(), two),
     });
     change = () => (t.on.who = "bela");
     t.press({ type: "next" });
@@ -1169,5 +1170,252 @@ describe("the panel's height for a quiz", () => {
     t.strip.endQuiz();
     await settle();
     assert.deepEqual(resized, [taller, taller]);
+  });
+});
+
+const suiteOf = {
+  title: "Sum",
+  statement: "Add them.",
+  entry: { file: "index.js", name: "add" },
+  tests: { format: "cases", cases: [] },
+  settings: { showHiddenInputs: false },
+  hints: [],
+};
+
+/** Waits until `ok`, a second at most. */
+async function until(ok: () => boolean) {
+  for (let i = 0; i < 40 && !ok(); i++) await settle();
+}
+
+describe("a press on the panel", () => {
+  it("is answered by a draw, also when there is nothing to do", async () => {
+    const t = await panel([], "function", {
+      fetchAnswer: async () => undefined,
+      attempts: { who: async () => undefined, list: async () => [] },
+      api: { account: async () => undefined },
+    });
+    for (const press of [
+      { type: "answer" },
+      { type: "ask" },
+      { type: "askSend" },
+      { type: "compare", n: 9 },
+      { type: "restore", n: 9 },
+    ]) {
+      const draws = t.posted.length;
+      t.press(press);
+      await settle();
+      assert.ok(t.posted.length > draws, press.type);
+    }
+  });
+
+  it("is answered by a draw when it fails, and the failure is logged", async () => {
+    const t = await panel([], "function", {
+      fetchAnswer: async () => {
+        throw new Error("boom");
+      },
+    });
+    const draws = t.posted.length;
+    t.press({ type: "answer" });
+    await settle();
+    assert.ok(t.posted.length > draws);
+    assert.ok(
+      t.logged.some((l) => l.includes("boom")),
+      t.logged.join(),
+    );
+  });
+
+  it("See the answer pressed again while it is under way asks the site once", async () => {
+    let asked = 0;
+    let arrive = () => {};
+    const t = await panel([], "function", {
+      fetchAnswer: () => (
+        asked++,
+        new Promise<undefined>((done) => (arrive = () => done(undefined)))
+      ),
+    });
+    t.press({ type: "answer" });
+    await settle();
+    // A draw from elsewhere frees the button in the page.
+    t.strip.redraw();
+    await settle();
+    t.press({ type: "answer" });
+    await settle();
+    assert.equal(asked, 1);
+    arrive();
+    await settle();
+    t.press({ type: "answer" });
+    await settle();
+    assert.equal(asked, 2);
+  });
+
+  it("typing reads neither the tries nor the checks", async () => {
+    let reads = 0;
+    const t = await panel([], "function", {
+      suites: {
+        read: async () => (reads++, suiteOf),
+        readState: async () => (reads++, undefined),
+      },
+      attempts: {
+        who: async () => "asha",
+        list: async () => (reads++, []),
+      },
+    });
+    await settle();
+    reads = 0;
+    t.press({
+      type: "draft",
+      input: { method: "GET", path: "/a", body: "" },
+    });
+    t.press({ type: "askText", text: "why" });
+    t.press({ type: "askCode", on: false });
+    await settle();
+    assert.equal(reads, 0);
+  });
+});
+
+describe("drawing", () => {
+  it("reads one draw at a time, and the newest is what is drawn", async () => {
+    let reads = 0;
+    let slow = false;
+    let title = "Sum";
+    const t = await panel([], "function", {
+      suites: {
+        read: async () => {
+          reads++;
+          const read = { ...suiteOf, title };
+          if (slow) await settle();
+          return read;
+        },
+        readState: async () => undefined,
+      },
+    });
+    await settle();
+    reads = 0;
+    slow = true;
+    t.posted.length = 0;
+    for (const next of ["one", "two", "three", "four", "five"]) {
+      title = next;
+      t.strip.redraw();
+    }
+    await until(() => /<h1 title="five">/.test(t.drawn()));
+    await settle();
+    assert.match(t.drawn(), /<h1 title="five">/);
+    assert.equal(reads, 2);
+    assert.equal(t.posted.length, 1);
+  });
+
+  it("a check that finished draws nothing: the page shows no count", async () => {
+    const t = await panel();
+    t.finish({ phase: "running", done: 0, total: 3 });
+    await settle();
+    const draws = t.posted.length;
+    for (const done of [1, 2, 3])
+      t.finish({ phase: "running", done, total: 3 });
+    await settle();
+    assert.equal(t.posted.length, draws);
+  });
+
+  it("a pass the site has not answered offers no next lab until it does", async () => {
+    const t = await panel();
+    t.finish({ phase: "running", done: 0, total: 1 });
+    await settle();
+    t.finish({ ...run(true), status: "checking" });
+    await settle();
+    assert.match(t.drawn(), /1 of 1 check passed/);
+    assert.doesNotMatch(t.drawn(), /Lab passed|data-type="continue"/);
+    t.finish({
+      ...run(true),
+      status: "confirmed",
+      server: { passed: 1, total: 1, results: run(true).report.results },
+    });
+    await settle();
+    assert.match(t.drawn(), /Next: Lab b[^]*Lab passed/);
+  });
+});
+
+describe("a lab whose checks are not here yet", () => {
+  it("has its name from the course, says it is loading, then why it could not", async () => {
+    let arrive = () => {};
+    const t = await panel([], "node", {
+      suites: {
+        read: async () => undefined,
+        readState: async () => undefined,
+      },
+      fetchSuite: () =>
+        new Promise<boolean>((done) => (arrive = () => done(false))),
+    });
+    await settle();
+    assert.match(t.drawn(), /<h1 title="Lab a">/);
+    assert.match(t.drawn(), /Loading the task…/);
+    arrive();
+    await settle();
+    assert.match(
+      t.drawn(),
+      /Could not load the task\. Check your connection, then open the lab again\./,
+    );
+    assert.doesNotMatch(t.drawn(), /Loading the task/);
+  });
+});
+
+describe("Next from the course as remembered", () => {
+  it("after a pass opens with no request for the course", async () => {
+    let reads = 0;
+    const t = await panel([], "function", {
+      outline: async () => (reads++, two),
+    });
+    await t.pass();
+    t.press({ type: "continue" });
+    await settle();
+    assert.equal(t.opened().length, 1);
+    assert.equal(reads, 0);
+  });
+
+  it("reads the course when none is remembered", async () => {
+    let reads = 0;
+    const t = await panel([], "function", {
+      cachedOutline: async () => undefined,
+      outline: async () => (reads++, two),
+    });
+    await t.pass();
+    const before = reads;
+    t.press({ type: "continue" });
+    await settle();
+    assert.equal(t.opened().length, 1);
+    assert.equal(reads, before + 1);
+  });
+});
+
+describe("a try", () => {
+  it("saves the files and finds Node.js at the same time", async () => {
+    const order: string[] = [];
+    let saved = () => {};
+    const t = await panel([], "function", {
+      suites: {
+        read: async () => ({
+          ...suiteOf,
+          tests: {
+            format: "script",
+            source: `const { twice } = require("./index.js");
+test("a", () => { expect(twice(2)).toBe(4); });`,
+            tests: [],
+          },
+        }),
+        readState: async () => undefined,
+      } as never,
+      saveFiles: () => new Promise<void>((done) => (saved = () => done())),
+      nodeFor: async () => {
+        order.push("node");
+        return { ok: false, message: "No Node.js." } as never;
+      },
+    });
+    t.press({
+      type: "send",
+      input: { method: "GET", path: "/", body: "", text: "twice(1)" },
+    });
+    await settle();
+    assert.deepEqual(order, ["node"]);
+    saved();
+    await settle();
+    assert.match(t.drawn(), /No Node\.js\./);
   });
 });

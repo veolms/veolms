@@ -117,8 +117,8 @@ describe("createContinue", () => {
       last: (_s, acc) => (acc === "A" ? last : undefined),
       bar: async () => barOf(drawn),
       complete: () => complete,
-      outline: async (_s, courseId, fresh) => {
-        asked.push(`${fresh ? "fresh" : "read"} ${courseId}`);
+      outline: async (_s, courseId) => {
+        asked.push(courseId);
         if (switchTo) account = switchTo;
         const found = now.find((o) => o.course.id === courseId);
         if (!found) throw new Error("could not load");
@@ -152,7 +152,7 @@ describe("createContinue", () => {
     at: 1,
   });
 
-  it("keeps the last opened lab while it is unfinished, after a fresh read", async () => {
+  it("keeps the last opened lab while it is unfinished, over the remembered outline", async () => {
     const a = lab("A");
     const b = lab("B");
     const one = lesson("1", [a, b]);
@@ -167,7 +167,7 @@ describe("createContinue", () => {
         assignmentId: b.assignmentId,
       },
     });
-    assert.deepEqual(t.asked, ["fresh c1"]);
+    assert.deepEqual(t.asked, ["c1"]);
   });
 
   it("after a passed last lab in a finished course, goes to the next course", async () => {
@@ -179,7 +179,7 @@ describe("createContinue", () => {
       opened("c1", one.id, a),
     );
     assert.equal(await titleOf(t), z.assignmentId);
-    assert.deepEqual(t.asked, ["fresh c2"]);
+    assert.deepEqual(t.asked, ["c2"]);
   });
 
   it("never offers a lab that runs on the website, last opened or next", async () => {

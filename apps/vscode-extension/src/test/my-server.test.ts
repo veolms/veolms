@@ -75,6 +75,21 @@ describe("my server", () => {
       await cleanup();
     }
   });
+  it("sees the server soon after it starts listening", async () => {
+    let probes = 0;
+    const ms = createMyServer({
+      terminal: { show() {}, runProgram: () => new Promise<string>(() => {}) },
+      freePort: async () => 1,
+      nodePath: async () => "node",
+      probe: async () => ++probes === 8, // listening at the eighth look
+    });
+    const began = Date.now();
+    await ms.start({ labKey: "a", folder: "f", entry: "server.js" });
+    assert.equal(ms.state().listening, true);
+    // Seven waits: 0.7 s at 100 ms each, about 0.2 s at 25 ms.
+    assert.ok(Date.now() - began < 500, `took ${Date.now() - began} ms`);
+    ms.stop();
+  });
   it("a second start stops the first", async () => {
     const { ms, lab, cleanup } = await setup();
     try {

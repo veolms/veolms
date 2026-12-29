@@ -1498,6 +1498,9 @@ export function createLearnerService(options: LearnerServiceOptions) {
     stats,
     practiceCourses,
     listCoursePractice,
+    /** Of these courses, the ones that have any published lab. */
+    coursesWithLabs: (courseIds: readonly string[]) =>
+      repo.listCoursesWithAnyLab(database, courseIds),
     listLecturePractice,
     getPractice,
     editorLabFiles,

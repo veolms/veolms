@@ -1,18 +1,25 @@
 /**
  * The editor's side of the left bar: one webview view, drawn from whatever it
- * was last handed (the paused page, then the labs list). The page itself is in
- * labs-bar-html.ts.
+ * was last handed (the paused page, then the labs list). The page is set once
+ * and later drawings are sent into it; the page itself is in labs-bar-html.ts.
  */
 
 import * as vscode from "vscode";
 
 import { wayOut } from "./api.ts";
 import { FLAVOUR, id } from "./flavour.ts";
-import { barHtml, parseBarMessage, type BarMessage } from "./labs-bar-html.ts";
+import {
+  barBody,
+  barHtml,
+  parseBarMessage,
+  type BarMessage,
+} from "./labs-bar-html.ts";
 import type { BarCourse, BarModel } from "./labs-list.ts";
 
 export interface BarSource {
   read(): Promise<BarModel | undefined>;
+  /** The saved copy, shown while the first read is out. */
+  saved?(): Promise<BarModel | undefined>;
   message(m: BarMessage): void;
 }
 
@@ -26,8 +33,12 @@ export function createLabsBar(page: {
   let description: string | undefined;
   // The last read; undefined when there is none, or something changed with no view to draw it on.
   let model: BarModel | undefined;
-  // The model on screen, as text.
+  // The model is the saved copy: the site has not answered yet, so nothing is claimed from it.
+  let fromSaved = false;
+  // What the page was last given.
   let drawn = "";
+  // What webview.html holds: VS Code makes a hidden view's page again from it.
+  let kept = { html: "", list: false };
   let reads = 0;
   // The newest read, while it may still be on its way.
   let pending: Promise<unknown> | undefined;
@@ -36,21 +47,34 @@ export function createLabsBar(page: {
     for (const listener of listeners) listener();
   };
   const onScreen = (): BarModel => model ?? { kind: "loading" };
+  const inside = () => barBody(onScreen(), FLAVOUR.displayName);
 
-  function draw(): void {
-    if (!view) return;
-    const next = JSON.stringify(onScreen());
-    // The same page again would only flicker.
-    if (next === drawn) return;
-    drawn = next;
-    view.webview.html = barHtml(onScreen(), {
+  /** Sets the whole page, with the list already in it. */
+  function write(v: vscode.WebviewView): void {
+    kept = { html: inside(), list: onScreen().kind === "courses" };
+    drawn = kept.html;
+    v.webview.html = barHtml(onScreen(), {
       nonce: page.nonce(),
-      csp: view.webview.cspSource,
-      font: view.webview
+      csp: v.webview.cspSource,
+      font: v.webview
         .asWebviewUri(vscode.Uri.joinPath(media, "manrope-core.woff2"))
         .toString(),
       name: FLAVOUR.displayName,
     });
+  }
+
+  const send = (v: vscode.WebviewView, html: string) =>
+    void v.webview.postMessage({ type: "draw", html });
+
+  function draw(): void {
+    if (!view) return;
+    const html = inside();
+    // A hidden view gets the newest in its page. A list that must not stay (another account or site)
+    // is taken out of the page's source at once, so that no page made again can show it.
+    if (!view.visible || (kept.list && onScreen().kind !== "courses")) {
+      if (html !== kept.html) write(view);
+    } else if (html !== drawn) send(view, html);
+    drawn = html;
   }
 
   function read(): Promise<BarModel | undefined> {
@@ -62,25 +86,64 @@ export function createLabsBar(page: {
   async function readNow(): Promise<BarModel | undefined> {
     const mine = ++reads;
     if (!source) return undefined;
+    let answered = false;
+    // Nothing to show yet: the saved copy goes up while the site is asked.
+    if (view && !model)
+      void source.saved?.().then(
+        (copy) => {
+          if (!copy || answered || mine !== reads || model) return;
+          model = copy;
+          fromSaved = true;
+          draw();
+        },
+        () => {},
+      );
     let next: BarModel | undefined;
     try {
       next = await source.read();
     } catch (error) {
       next = { kind: "error", text: `Could not load. ${wayOut(error)}` };
     }
+    answered = true;
     // A slower read never draws over a newer one.
     if (mine === reads) {
       model = next;
+      fromSaved = false;
       draw();
     }
     return next;
   }
 
-  /** Forgets the list and any read on its way, for when it must not stay on screen. */
-  function clear(): void {
+  /** Drops what is known, and any read on its way. */
+  function forget(): void {
     reads++;
     model = undefined;
+    fromSaved = false;
+    pending = undefined;
+  }
+
+  /** Forgets the list and any read on its way, for when it must not stay on screen. */
+  function clear(): void {
+    forget();
     draw();
+  }
+
+  /** A course folds or unfolds at once: nothing is asked of the site for it. */
+  function fold(courseId: string): void {
+    if (model?.kind !== "courses") return;
+    model = {
+      ...model,
+      courses: model.courses.map((c) =>
+        c.id === courseId ? { ...c, open: !c.open } : c,
+      ),
+    };
+    draw();
+  }
+
+  /** Something changed: reads again, or with no view only forgets. */
+  function redraw(): void {
+    if (view) void read();
+    else forget();
   }
 
   return {
@@ -89,23 +152,29 @@ export function createLabsBar(page: {
       vscode.window.registerWebviewViewProvider(id("courses"), {
         resolveWebviewView(v) {
           view = v;
-          drawn = "";
           v.description = description;
           v.webview.options = {
             enableScripts: true,
             localResourceRoots: [media],
           };
           v.webview.onDidReceiveMessage((raw: unknown) => {
+            // A page just made, maybe from an older source: what was sent before it loaded is lost.
+            if ((raw as { type?: unknown } | null)?.type === "ready")
+              return send(v, inside());
             const message = parseBarMessage(raw, onScreen());
+            if (message?.type === "course") fold(message.id);
             if (message) source?.message(message);
           });
-          v.onDidChangeVisibility(visibilityChanged);
+          v.onDidChangeVisibility(() => {
+            draw();
+            visibilityChanged();
+          });
           v.onDidDispose(() => {
             if (view !== v) return;
             view = undefined;
             visibilityChanged();
           });
-          draw();
+          write(v);
           void read();
           visibilityChanged();
         },
@@ -113,8 +182,9 @@ export function createLabsBar(page: {
     /** Hands the view what to show and what a press does; disposing takes both back. */
     use(next: BarSource): vscode.Disposable {
       source = next;
-      model = undefined;
-      void read();
+      forget();
+      // With no view nothing is read yet: it is read when the view appears, or when the courses are asked for.
+      if (view) void read();
       return new vscode.Disposable(() => {
         if (source !== next) return;
         source = undefined;
@@ -124,17 +194,18 @@ export function createLabsBar(page: {
     /** The courses on the list; reads them when the list was never shown or has changed since. */
     async courses(): Promise<BarCourse[]> {
       await pending;
-      const now = model?.kind === "courses" ? model : await read();
+      const now =
+        model?.kind === "courses" && !fromSaved ? model : await read();
       return now?.kind === "courses" ? now.courses : [];
     },
     /** Every course on the list could be read; a course that could not is not in `courses()`. */
     complete: (): boolean =>
-      model?.kind === "courses" && model.failed.length === 0,
-    /** Something changed: reads again, or with no view only forgets. */
-    redraw(): void {
-      if (view) return void read();
-      reads++;
-      model = undefined;
+      !fromSaved && model?.kind === "courses" && model.failed.length === 0,
+    redraw,
+    /** The page changed something by itself ("Opening…"): it is drawn again whatever the model says. */
+    repaint(): void {
+      drawn = "";
+      draw();
     },
     clear,
     describe(text: string | undefined): void {
@@ -160,6 +231,7 @@ export type LabsBar = ReturnType<typeof createLabsBar>;
 export function barActions(deps: {
   site(): string | undefined;
   toggle(courseId: string): Promise<void>;
+  /** Draws the list over what a press changed in the page. */
   redraw(): void;
   clear(): void;
 }): (m: BarMessage) => void {
@@ -171,10 +243,8 @@ export function barActions(deps: {
     trust: "workbench.trust.manage",
   };
   const run = async (m: BarMessage) => {
-    if (m.type === "course") {
-      await deps.toggle(m.id);
-      return deps.redraw();
-    }
+    // The view has folded it already; only the choice is kept.
+    if (m.type === "course") return deps.toggle(m.id);
     const site = deps.site();
     if (m.type === "website") {
       if (site) await vscode.env.openExternal(vscode.Uri.parse(site));
@@ -185,21 +255,26 @@ export function barActions(deps: {
       if (m.type === "retry") deps.clear();
       return void (await vscode.commands.executeCommand(commands[m.type]));
     }
-    if (!site) return;
     const args = {
       site,
       courseId: m.courseId,
       lessonId: m.lab.lessonId,
       assignmentId: m.lab.assignmentId,
     };
-    await (m.lab.online
-      ? vscode.commands.executeCommand(id("open"), {
-          ...args,
-          kind: "online-lab",
-        })
-      : vscode.commands.executeCommand(id("openLab"), args));
+    try {
+      if (!site) return;
+      await (m.lab.online
+        ? vscode.commands.executeCommand(id("open"), {
+            ...args,
+            kind: "online-lab",
+          })
+        : vscode.commands.executeCommand(id("openLab"), args));
+    } finally {
+      // The row says "Opening…": it is drawn right again, also after a failure or when nothing changed.
+      deps.redraw();
+    }
   };
-  return (m) => void run(m);
+  return (m) => void run(m).catch((error) => console.error(error));
 }
 
 /** A lab was opened: its course unfolds (the learner may fold it again) and the list is drawn again. */

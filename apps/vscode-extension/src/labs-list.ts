@@ -63,7 +63,10 @@ const words = (error: unknown, forbidden: string) =>
     : `Could not load. ${wayOut(error)}`;
 
 export function createLabsList(deps: {
-  model: Pick<TreeModel, "courses" | "outline">;
+  model: Pick<
+    TreeModel,
+    "courses" | "outline" | "cachedCourses" | "cachedOutline"
+  >;
   site(): string | undefined;
   who(site: string): Promise<string | undefined>;
   last(
@@ -75,10 +78,26 @@ export function createLabsList(deps: {
   };
 }): {
   read(): Promise<BarModel | undefined>;
+  /** The list from the saved copy, with no request to the site; undefined when it cannot be told whole. */
+  saved(): Promise<BarModel | undefined>;
   toggle(courseId: string): Promise<void>;
 } {
   // What the last read drew open, so a first click on a course turns over what is on screen.
   const drawn = new Map<string, boolean>();
+
+  /** A course the site says has no labs is not asked about; an older site never says. */
+  const outlineFor = async <T>(
+    course: { hasLabs?: boolean },
+    read: () => Promise<T>,
+  ): Promise<T | null> => (course.hasLabs === false ? null : read());
+
+  type Last = { courseId: string; assignmentId?: string } | undefined;
+  type Found = {
+    course: { id: string; title: string };
+    lectures: BarCourse["lectures"];
+  };
+  const lectures = (outline: EditorOutline | null, last: Last) =>
+    outline ? lecturesOf(outline, last?.assignmentId) : [];
 
   async function readFor(site: string): Promise<BarModel> {
     let courses;
@@ -93,39 +112,46 @@ export function createLabsList(deps: {
           };
     }
     const last = await deps.last(site).catch(() => undefined);
-    // shortcut: reads every enrolled course's outline, ask the server for a labs flag if learners have dozens of courses
+    // shortcut: reads the outline of every course that has labs, ask the server for one labs list if learners have dozens
     const read = await Promise.all(
       courses.map((course) =>
-        deps.model.outline(site, course.id).then(
+        outlineFor(course, () => deps.model.outline(site, course.id)).then(
           (outline) => ({
             course,
-            lectures: lecturesOf(outline, last?.assignmentId),
+            lectures: lectures(outline, last),
           }),
           (error: unknown) => ({ course, error }),
         ),
       ),
     );
-    const shown: BarCourse[] = [];
     const failed: { id: string; title: string; text: string }[] = [];
+    const found: Found[] = [];
     for (const entry of read) {
       const { id, title } = entry.course;
-      if ("error" in entry) {
+      if ("error" in entry)
         failed.push({
           id,
           title,
           text: words(entry.error, "You are not enrolled in this course."),
         });
-        continue;
-      }
-      const labs = labsIn(entry.lectures);
+      else found.push(entry);
+    }
+    return { kind: "courses", courses: listed(found, last), failed };
+  }
+
+  /** The courses that have labs, each open or folded. */
+  function listed(found: Found[], last: Last): BarCourse[] {
+    const shown: BarCourse[] = [];
+    for (const { course, lectures } of found) {
+      const labs = labsIn(lectures);
       if (labs.length === 0) continue;
       shown.push({
-        id,
-        title,
+        id: course.id,
+        title: course.title,
         open: false,
         done: labs.filter((lab) => lab.done).length,
         total: labs.length,
-        lectures: entry.lectures,
+        lectures,
       });
     }
     const current = shown.find((c) => c.id === last?.courseId) ?? shown[0];
@@ -136,20 +162,52 @@ export function createLabsList(deps: {
         (drawn.get(course.id) || course === current);
       drawn.set(course.id, course.open);
     }
-    return { kind: "courses", courses: shown, failed };
+    return shown;
+  }
+
+  /** What was read for one account, or site, is never drawn for the next. */
+  async function forNow<T>(
+    read: (site: string) => Promise<T>,
+  ): Promise<T | BarModel | undefined> {
+    const site = deps.site();
+    if (!site) return { kind: "noSite" };
+    const account = await deps.who(site);
+    if (account === undefined) return { kind: "signedOut" };
+    const model = await read(site);
+    return deps.site() === site && (await deps.who(site)) === account
+      ? model
+      : undefined;
+  }
+
+  async function savedFor(site: string): Promise<BarModel | undefined> {
+    const courses = await deps.model.cachedCourses(site);
+    if (!courses) return undefined;
+    const last = await deps.last(site).catch(() => undefined);
+    const outlines = await Promise.all(
+      courses.map((course) =>
+        outlineFor(course, () => deps.model.cachedOutline(site, course.id)),
+      ),
+    );
+    // A course with no copy would be left off the list as if it had no labs.
+    if (outlines.includes(undefined)) return undefined;
+    const shown = listed(
+      courses.map((course, at) => ({
+        course,
+        lectures: lectures(outlines[at]!, last),
+      })),
+      last,
+    );
+    // "No labs" is only the site's to say.
+    return shown.length
+      ? { kind: "courses", courses: shown, failed: [] }
+      : undefined;
   }
 
   return {
-    async read() {
-      const site = deps.site();
-      if (!site) return { kind: "noSite" };
-      const account = await deps.who(site);
-      if (account === undefined) return { kind: "signedOut" };
-      const model = await readFor(site);
-      // What was read for one account, or site, is never drawn for the next.
-      return deps.site() === site && (await deps.who(site)) === account
-        ? model
-        : undefined;
+    read: () => forNow(readFor),
+    async saved() {
+      const model = await forNow(savedFor);
+      return model?.kind === "courses" ? model : undefined;
     },
     async toggle(courseId) {
       const open = !(deps.opened.get(courseId) ?? drawn.get(courseId));

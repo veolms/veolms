@@ -29,7 +29,7 @@ const tryConnect = (port: number) =>
     c.once("error", () => resolve(false));
   });
 
-/** Polls every 100 ms for up to 5 s, giving up early when `alive` says the program is gone. */
+/** Polls every 25 ms (a closed local port answers at once) for up to 5 s, giving up early when `alive` says the program is gone. */
 async function waitListening(
   probe: (port: number) => Promise<boolean>,
   port: number,
@@ -38,7 +38,7 @@ async function waitListening(
   const deadline = Date.now() + 5000;
   while (alive() && Date.now() < deadline) {
     if (await probe(port)) return true;
-    await new Promise((r) => setTimeout(r, 100));
+    await new Promise((r) => setTimeout(r, 25));
   }
   return false;
 }

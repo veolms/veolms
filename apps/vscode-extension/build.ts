@@ -7,8 +7,9 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
+import { dirname } from "node:path";
 
-import { build } from "esbuild";
+import { build, type BuildOptions, type Plugin } from "esbuild";
 
 import { makeManifest, walkthroughArt } from "./src/manifest.ts";
 
@@ -22,10 +23,23 @@ const production = process.argv.includes("--production");
 // The store's package has a folder of its own, made fresh: nothing left from an earlier build ships.
 const out = production ? `dist/store/${name}` : `dist/${name}`;
 if (production) rmSync(out, { recursive: true, force: true });
+// zod's `z` carries its error words in some sixty languages, a third of extension.js; only English is used.
+const englishOnly: Plugin = {
+  name: "zod-english-only",
+  setup({ onLoad }) {
+    onLoad(
+      { filter: /[\\/]zod[\\/]v4[\\/]locales[\\/]index\.js$/ },
+      (args) => ({
+        contents: 'export { default as en } from "./en.js";',
+        resolveDir: dirname(args.path),
+      }),
+    );
+  },
+};
 // Everything except the editor's own `vscode` module goes in one file,
 // including @veolms/contracts (and zod), so the extension has no node_modules.
 // Both bundles are cjs, where `import.meta.url` does not exist: it becomes the bundle's own address.
-const common = {
+const common: BuildOptions & { metafile: true } = {
   bundle: true,
   platform: "node",
   format: "cjs",
@@ -33,10 +47,11 @@ const common = {
   sourcemap: !production,
   minify: production,
   metafile: true,
+  plugins: [englishOnly],
   banner: {
     js: 'const __importMetaUrl=require("url").pathToFileURL(__filename).href;',
   },
-} as const;
+};
 Promise.all([
   build({
     ...common,
@@ -64,6 +79,10 @@ Promise.all([
   }),
 ])
   .then((builds) => {
+    const inputs = builds.flatMap((b) => Object.keys(b.metafile.inputs));
+    // Says so if a new zod moves them and the line above stops matching.
+    if (inputs.some((p) => /zod\/v4\/locales\/(?!(en|index)\.js)/.test(p)))
+      throw new Error("zod's other languages are back in the bundle");
     writeFileSync(
       `${out}/package.json`,
       JSON.stringify(makeManifest(readJson("package.json"), flavour), null, 2) +
@@ -81,12 +100,10 @@ Promise.all([
       cpSync("../../LICENSE", `${out}/LICENSE`);
       // The libraries inside the two bundles ask for their licence to go with every copy.
       const packages = new Set(
-        builds
-          .flatMap((b) => Object.keys(b.metafile.inputs))
-          .flatMap(
-            (path) =>
-              /^.*node_modules\/(?:@[^/]+\/)?[^/]+(?=\/)/.exec(path)?.[0] ?? [],
-          ),
+        inputs.flatMap(
+          (path) =>
+            /^.*node_modules\/(?:@[^/]+\/)?[^/]+(?=\/)/.exec(path)?.[0] ?? [],
+        ),
       );
       writeFileSync(
         `${out}/ThirdPartyNotices.txt`,

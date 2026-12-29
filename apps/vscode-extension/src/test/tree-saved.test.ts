@@ -396,3 +396,89 @@ describe("an outline the site answered with", () => {
     assert.equal(told.length, 1);
   });
 });
+
+describe("reading less and waiting less", () => {
+  /** A site whose replies the test sends by hand. */
+  function held(saved: SavedOutlines) {
+    const replies: ((v: unknown) => void)[] = [];
+    const model = createTreeModel({
+      sites: { active: () => SITE },
+      tokens: {
+        get: async () => ({ token: "t", tokenId: "i", userName: "A" }),
+      },
+      saved,
+      who: async () => "a",
+      api: {
+        get: (_s: string, _p: string, schema: z.ZodType) =>
+          new Promise((done) => replies.push((v) => done(schema.parse(v)))),
+      },
+    } as never);
+    const settle = () => new Promise((r) => setImmediate(r));
+    return { model, replies, settle };
+  }
+
+  it("a read made old by a refresh joins the one already on its way, list and outline", async () => {
+    const t = held(memory());
+    for (const [read, answer] of [
+      [() => t.model.outline(SITE, course.id), outlineOf([lesson()])],
+      [() => t.model.courses(SITE), { courses: [course] }],
+    ] as const) {
+      t.replies.length = 0;
+      const first = read();
+      await t.settle();
+      t.model.refresh(course.id);
+      const second = read();
+      await t.settle();
+      t.replies[0]!(answer);
+      await t.settle();
+      assert.equal(t.replies.length, 2);
+      t.replies[1]!(answer);
+      assert.deepEqual(await first, await second);
+    }
+  });
+
+  it("another course's refresh never leaves a read waiting on itself", async () => {
+    const t = held(memory());
+    const first = t.model.outline(SITE, course.id);
+    await t.settle();
+    t.model.refresh(id());
+    t.replies[0]!(outlineOf([lesson()]));
+    await t.settle();
+    assert.equal(t.replies.length, 2);
+    t.replies[1]!(outlineOf([lesson()]));
+    await first;
+  });
+
+  it("gives the list and outlines without waiting for the disk, but a download waits", async () => {
+    const saved = memory();
+    let written = () => {};
+    const slow = () => new Promise<void>((done) => (written = done));
+    saved.writeCourses = slow;
+    saved.writeOutline = slow;
+    const model = setup({ saved, outline: () => outlineOf([lesson()]) });
+    await model.courses(SITE);
+    await model.outline(SITE, course.id);
+    let done = false;
+    const download = model
+      .outline(SITE, course.id, true, true)
+      .then(() => (done = true));
+    await new Promise((r) => setTimeout(r, 5));
+    assert.equal(done, false);
+    written();
+    await download;
+  });
+
+  it("knows the list from memory or its saved copy, and only for who is signed in", async () => {
+    const saved = memory();
+    saved.kept.set(`c|a|${SITE}`, [course]);
+    const offline = () => new Error("must not be asked");
+    const of = (who: string | undefined) =>
+      setup({ saved, error: offline, who: () => who }).cachedCourses(SITE);
+    assert.deepEqual(await of("a"), [course]);
+    assert.equal(await of("b"), undefined);
+    assert.equal(await of(undefined), undefined);
+    const online = setup({ saved: memory() });
+    await online.courses(SITE);
+    assert.deepEqual(await online.cachedCourses(SITE), [course]);
+  });
+});

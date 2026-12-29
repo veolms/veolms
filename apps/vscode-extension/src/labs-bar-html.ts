@@ -1,6 +1,6 @@
 /**
- * The left bar's page: the learner's labs, by course and lesson. Pure: data in,
- * HTML text out. Every text is escaped. Sizes and colours are those of the
+ * The left bar's page: the learner's labs, by course and lesson, and the script
+ * that swaps in each later drawing. Pure: data in, HTML text out. Every text is escaped. Sizes and colours are those of the
  * approved drawing, in every VS Code theme.
  */
 
@@ -47,7 +47,7 @@ export function parseBarMessage(
 }
 
 const labRow = (lab: BarLab) =>
-  `<button type="button" class="row" data-type="lab" data-id="${esc(lab.assignmentId)}"${lab.here ? ' aria-current="true"' : ""}>${svg(lab.done ? "pass" : "flask", 22, lab.done ? "done" : "flask")}<span>${esc(lab.title)}<span class="vh">${lab.done ? ", done" : ", to do"}</span>${lab.online ? '<small class="web">Opens on the website</small>' : ""}</span>${lab.here ? "<small>You&#39;re here</small>" : ""}</button>`;
+  `<button type="button" class="row" data-type="lab" data-id="${esc(lab.assignmentId)}"${lab.here ? ' aria-current="true"' : ""}>${svg(lab.done ? "pass" : "flask", 22, lab.done ? "done" : "flask")}<span>${esc(lab.title)}<span class="vh">${lab.done ? ", done" : ", to do"}</span>${lab.online ? '<small class="web">Opens on the website</small>' : ""}</span>${lab.here ? '<small class="now">You&#39;re here</small>' : ""}</button>`;
 
 const courseBlock = (course: BarCourse) =>
   `<section><button type="button" class="row course" data-type="course" data-id="${esc(course.id)}" aria-expanded="${course.open}">${svg("down", 16)}<span>${esc(course.title)}</span><small>${course.done} of ${course.total}<span class="vh"> done</span></small></button>${
@@ -67,7 +67,8 @@ const press = (type: BarMessage["type"], words: string, main = false) =>
 const say = (words: string, ...buttons: string[]) =>
   `<div class="say"><p>${esc(words)}</p>${buttons.join("")}</div>`;
 
-function body(model: BarModel, name: string): string {
+/** What is inside the list: a later change sends only this. */
+export function barBody(model: BarModel, name: string): string {
   switch (model.kind) {
     case "loading":
       return say("Loading your labs…");
@@ -146,29 +147,48 @@ small{font-size:14px;font-weight:600;color:var(--now);white-space:nowrap}
 body.vscode-high-contrast button,body.vscode-high-contrast .say{border:1px solid #fff}
 `;
 
-// Every change is a new page, so it keeps its own place: scroll, keyboard, and which lab was "here".
+// One page: a draw swaps the list's inside. VS Code may make the page again, so its place is kept too:
+// scroll, keyboard, and which lab was "here".
 const SCRIPT = `const vs=acquireVsCodeApi();
-const kept=vs.getState()||{};
-const now=Object.assign({},kept);
+const now=Object.assign({},vs.getState()||{});
 const save=o=>vs.setState(Object.assign(now,o));
 const list=document.querySelector(".list");
 const key=b=>b.dataset.type+" "+(b.dataset.id||"");
-list.scrollTop=kept.top||0;
-// Another lab than on the page before: its row comes into view, once.
+const all=()=>[...document.querySelectorAll("button[data-type]")];
+// The scroll place is kept. Another lab than before: its row comes into view, once.
+function place(){
+list.scrollTop=now.top||0;
 const here=document.querySelector("[aria-current]");
 if(!here)save({here:null});
-else if(here.dataset.id!==kept.here){here.scrollIntoView({block:"nearest"});save({here:here.dataset.id,top:list.scrollTop})}
-list.addEventListener("scroll",()=>save({top:list.scrollTop}));
-document.addEventListener("click",e=>{const b=e.target.closest("button[data-type]");if(!b)return;const m={type:b.dataset.type};if(b.dataset.id)m.id=b.dataset.id;vs.postMessage(m)});
-// A new page would draw the keyboard's frame on a row that was only clicked.
+else if(here.dataset.id!==now.here){here.scrollIntoView({block:"nearest"});save({here:here.dataset.id,top:list.scrollTop})}
+}
+const back=k=>{const b=all().find(x=>key(x)===k);if(b)b.focus({preventScroll:true})};
+place();
+// A list with nothing to press (loading) scrolls to its top by itself: that is not the learner's place.
+list.addEventListener("scroll",()=>{if(all().length)save({top:list.scrollTop})});
+addEventListener("message",e=>{const m=e.data;if(!m||m.type!=="draw")return;
+const had=now.focus;
+list.innerHTML=m.html;
+place();
+// The same row keeps the keyboard, only in a page that has it: never taken from the editor.
+if(had&&document.hasFocus())back(had)});
+// A row answers at once; the host draws again when the lab is open, or could not be.
+function opening(b){
+all().forEach(x=>{if(x.dataset.type!=="lab")return;x.removeAttribute("aria-current");const s=x.querySelector(".now");if(s)s.remove()});
+b.setAttribute("aria-current","true");
+b.insertAdjacentHTML("beforeend",'<small class="now">Opening…</small>');
+}
+document.addEventListener("click",e=>{const b=e.target.closest("button[data-type]");if(!b)return;const m={type:b.dataset.type};if(b.dataset.id)m.id=b.dataset.id;if(m.type==="lab")opening(b);vs.postMessage(m)});
+// A drawing would put the keyboard's frame on a row that was only clicked.
 const mouse=on=>{document.body.classList.toggle("mouse",on);save({mouse:on})};
-if(kept.mouse)mouse(true);
+if(now.mouse)mouse(true);
 document.addEventListener("pointerdown",()=>mouse(true));
 document.addEventListener("keydown",()=>mouse(false));
 document.addEventListener("focusin",e=>{const b=e.target.closest("button[data-type]");save({focus:b?key(b):null})});
 addEventListener("blur",()=>save({focus:null}));
-// The button that had the keyboard gets it back, once this page has the keyboard: never taken from the editor.
-if(kept.focus){const back=()=>{const b=[...document.querySelectorAll("button[data-type]")].find(x=>key(x)===kept.focus);if(b)b.focus({preventScroll:true})};if(document.hasFocus())back();else addEventListener("focus",back,{once:true})}`;
+// A page made again gives the button that had the keyboard it back, once the page has the keyboard.
+if(now.focus){if(document.hasFocus())back(now.focus);else addEventListener("focus",()=>back(now.focus),{once:true})}
+vs.postMessage({type:"ready"});`;
 
 export function barHtml(
   model: BarModel,
@@ -181,7 +201,7 @@ export function barHtml(
 <style nonce="${page.nonce}">@font-face{font-family:Manrope;src:url("${page.font}") format("woff2");font-weight:200 800;font-display:swap}${CSS}</style></head>
 <body>
 <header><h2>My labs</h2></header>
-<div class="list">${body(model, page.name)}</div>
+<div class="list">${barBody(model, page.name)}</div>
 <script nonce="${page.nonce}">${SCRIPT}</script>
 </body></html>`;
 }

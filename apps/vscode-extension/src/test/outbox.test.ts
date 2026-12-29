@@ -57,6 +57,7 @@ describe("outbox", () => {
     // Whose record each callback was told to write to.
     const answeredBy: Array<string | undefined> = [];
     const refusedBy: Array<string | undefined> = [];
+    const codes: Array<string | undefined> = [];
     const outbox = createOutbox({
       root,
       now: () => clock.t,
@@ -80,9 +81,10 @@ describe("outbox", () => {
         answers.push(id);
         answeredBy.push(author);
       },
-      onRefused: (_k, id, author) => {
+      onRefused: (_k, id, author, code) => {
         refused.push(id);
         refusedBy.push(author);
+        codes.push(code);
       },
     });
     const add = (id: string, author?: string) =>
@@ -102,6 +104,7 @@ describe("outbox", () => {
       refused,
       answeredBy,
       refusedBy,
+      codes,
       add,
       root,
       clock,
@@ -140,6 +143,24 @@ describe("outbox", () => {
     assert.equal(one.posts.length + two.posts.length, 3);
     assert.equal(await one.outbox.pending(), 0);
     await assert.rejects(readFile(join(root, "outbox", ".lock")));
+  });
+
+  it("a try queued while another is being sent goes right after it", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const t = setup(async (_id, n) => {
+      if (n === 1) await gate;
+      return ANSWER;
+    });
+    await t.add("a1");
+    const first = t.outbox.flush();
+    while (!t.posts.length) await new Promise((r) => setTimeout(r, 5));
+    await t.add("a2");
+    const second = t.outbox.flush();
+    release();
+    await Promise.all([first, second]);
+    assert.deepEqual(t.answers, ["a1", "a2"]);
+    assert.equal(t.posts.length, 2);
   });
 
   it("a lock left by a crashed window is taken over after 60 seconds", async () => {
@@ -418,6 +439,7 @@ describe("outbox", () => {
       await t.add("a1");
       await t.outbox.flush();
       assert.deepEqual(t.refused, ["a1"]);
+      assert.deepEqual(t.codes, ["CODING_ASSIGNMENT_NOT_FOUND"]); // the run is told why
       assert.deepEqual(t.answers, []);
       assert.equal(await t.outbox.pending(), 0);
     });

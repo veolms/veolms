@@ -1,4 +1,5 @@
 import { createServer } from "node:net";
+import { availableParallelism } from "node:os";
 import { join } from "node:path";
 
 import {
@@ -63,7 +64,7 @@ export type RunState =
       showHiddenInputs: boolean;
       /** The learner's `node -v`, when known. */
       localNode?: string;
-      /** What the learner's program printed when it was started before the checks. */
+      /** What the learner's program printed when it was started beside the checks. */
       printed?: string;
     };
 
@@ -99,12 +100,8 @@ export interface RunCheckDeps {
   /** The lab a run is for comes into view. */
   reveal(entryFile: string): Promise<void>;
   saveFiles(folder: string): Promise<void>;
-  /** `here`: as they are on this computer, without asking the site for newer ones. */
-  readFiles(
-    folder: string,
-    lab: LabState,
-    here?: boolean,
-  ): Promise<CodingFile[]>;
+  /** As they are on this computer: the site is not asked for newer ones. */
+  readFiles(folder: string, lab: LabState): Promise<CodingFile[]>;
   statusBar: {
     text: string;
     show(): void;
@@ -127,6 +124,8 @@ export interface RunCheckDeps {
 }
 
 export const PROGRAM_MS = 1500;
+/** How many checks may have their Node.js started early: one processor stays free for the check that runs. */
+const AHEAD = Math.min(3, availableParallelism() - 1);
 const POLL_MS = 10_000;
 const POLL_FOR_MS = 120_000;
 
@@ -246,6 +245,12 @@ export function createRunCheck(deps: RunCheckDeps) {
     author === undefined ||
     (await deps.api.account(labKey.slice(0, labKey.indexOf("|")))) === author;
 
+  // Attempts on their way to the site now, and whether word of their verdict came meanwhile:
+  // the send's own answer has it, so it is not fetched a second time.
+  const sending = new Map<string, boolean>();
+  // Attempts the site refused because the lab has newer checks.
+  const outdated = new Set<string>();
+
   /** Seals what has a key now and queues it, then sends what is due. */
   async function flush(): Promise<void> {
     const queued: Array<[string, string, string]> = [];
@@ -292,7 +297,16 @@ export function createRunCheck(deps: RunCheckDeps) {
         sealing.delete(id);
       }
     }
-    await deps.outbox.flush();
+    const heard = new Set<string>();
+    for (const [, id] of queued) sending.set(id, false);
+    try {
+      await deps.outbox.flush();
+    } finally {
+      for (const [, id] of queued) {
+        if (sending.get(id)) heard.add(id);
+        sending.delete(id);
+      }
+    }
     // Gone from the outbox: it was sent. Still there: nothing was delivered, so it waits.
     // The store refuses this if a verdict got in meanwhile.
     for (const [labKey, id, author] of queued)
@@ -310,6 +324,10 @@ export function createRunCheck(deps: RunCheckDeps) {
           if (unanswered.has(id)) poll(labKey, id);
         }
       }
+    // Told of a verdict while sending, but the send's answer did not bring it: asked for now.
+    for (const [labKey, id, author] of queued)
+      if (heard.has(id) && (await isOpen(labKey, id, author)))
+        await refreshAttempt(labKey, id, author);
     if (failed) throw failed;
   }
 
@@ -446,6 +464,14 @@ export function createRunCheck(deps: RunCheckDeps) {
       (a) => a.attemptId === attemptId,
     )?.status === "checking";
 
+  /** Whether the site's verdict on this attempt is still to come. */
+  const isOpen = async (labKey: string, attemptId: string, owner?: string) =>
+    (await deps.attempts.list(labKey, owner)).some(
+      (a) =>
+        a.attemptId === attemptId &&
+        (a.status === "waiting" || a.status === "checking"),
+    );
+
   // Attempts whose last ask failed: a live stream does not excuse them from being asked again.
   const unanswered = new Set<string>();
   /** Asks the server how an attempt did. A failed ask changes nothing, and the attempt is asked about again by polling. */
@@ -562,7 +588,7 @@ export function createRunCheck(deps: RunCheckDeps) {
           "The checks of this lab have changed. Press Run to see the new ones.",
         );
       const edits = deps.edits?.(folder);
-      const files = await deps.readFiles(folder, lab, true);
+      const files = await deps.readFiles(folder, lab);
       let node;
       try {
         node = await deps.nodePath();
@@ -622,7 +648,12 @@ export function createRunCheck(deps: RunCheckDeps) {
     }
   }
 
-  async function run(lab: LabState, folder: string): Promise<void> {
+  /** `fresh`: with the site's checks, not the saved ones. True: the site has newer checks than the ones that ran. */
+  async function run(
+    lab: LabState,
+    folder: string,
+    fresh = false,
+  ): Promise<boolean> {
     current?.abort();
     some?.abort();
     const mine = (busy = current = new AbortController());
@@ -638,7 +669,7 @@ export function createRunCheck(deps: RunCheckDeps) {
       // only ever sent with this account's token, whoever signs in while the run goes on.
       const author = await deps.api.account(lab.site);
       // Another account's folder is never run: its code would count as this one's attempt.
-      if (!isFor(lab, author)) return;
+      if (!isFor(lab, author)) return false;
       // The run's own baseline, so a sign-in during the site's first run is noticed too.
       if (viewers.has(lab.site) && viewers.get(lab.site) !== author)
         forget(lab.site, author, labKey); // an earlier account's results are still on show
@@ -652,18 +683,18 @@ export function createRunCheck(deps: RunCheckDeps) {
         update();
         return true;
       };
-      // A lab that cannot be brought into view is still checked.
-      await deps.reveal(join(folder, lab.entry)).catch(() => {});
-      await deps.saveFiles(folder);
-      if (signal.aborted) return;
-      // Said before the checks are fetched, so the press shows at once.
+      // Not waited for, and a lab that cannot be brought into view is still checked.
+      void deps.reveal(join(folder, lab.entry)).catch(() => {});
+      // Said before anything is saved or fetched, so the press shows at once.
       await display(() => {
         deps.statusBar.text = "Checking…";
         deps.statusBar.show();
         barLab = labKey;
         emit(labKey, { phase: "running", done: 0, total: 0 });
       });
-      if (signal.aborted) return;
+      if (signal.aborted) return false;
+      await deps.saveFiles(folder);
+      if (signal.aborted) return false;
       // Stop does not wait for a slow site.
       const halted = new Promise<never>((_, no) =>
         signal.addEventListener("abort", () => no(new Error("Stopped"))),
@@ -671,43 +702,49 @@ export function createRunCheck(deps: RunCheckDeps) {
       let suite;
       try {
         suite = await Promise.race([
-          loadSuite(
-            { api: deps.api, store: deps.suites },
-            lab.site,
-            lab.assignmentId,
-          ),
+          (async () => {
+            // The checks were brought here when the lab was opened: nothing is fetched to start.
+            const saved = fresh ? undefined : await deps.suites.read(labKey);
+            return saved?.versionId === lab.versionId
+              ? saved
+              : loadSuite(
+                  { api: deps.api, store: deps.suites },
+                  lab.site,
+                  lab.assignmentId,
+                );
+          })(),
           halted,
         ]);
       } catch (error) {
-        if (signal.aborted) return;
+        if (signal.aborted) return false;
         const { message } = error as Error;
         await display(() => {
           deps.terminal.clear();
           say(message);
           stop(labKey, message);
         });
-        return;
+        return false;
       }
       const edits = deps.edits?.(folder);
       const files = await Promise.race([
         deps.readFiles(folder, lab),
         halted.catch(() => []),
       ]);
-      if (signal.aborted) return;
+      if (signal.aborted) return false;
       let node;
       try {
         node = await deps.nodePath();
       } catch (error) {
-        if (signal.aborted) return;
+        if (signal.aborted) return false;
         const { message, link } = error as RunStopped;
         await display(() => {
           deps.terminal.clear();
           say(message);
           stop(labKey, message, link);
         });
-        return;
+        return false;
       }
-      if (signal.aborted) return;
+      if (signal.aborted) return false;
       const total =
         suite.tests.format === "cases"
           ? suite.tests.cases.length
@@ -717,20 +754,23 @@ export function createRunCheck(deps: RunCheckDeps) {
         deps.terminal.begin?.(folder);
         deps.terminal.clear();
       });
-      if (signal.aborted) return;
-      let printed = "";
+      if (signal.aborted) return false;
+      // Beside the checks, not before them: they use a copy of the files and a port of their own.
+      let program = Promise.resolve("");
       if (suite.kind === "node") {
         deps.beforeProgram?.();
-        printed = await deps.terminal.runProgram({
+        const port = await (deps.freePort ?? freePort)();
+        if (signal.aborted) return false;
+        program = deps.terminal.runProgram({
           node,
           folder,
           entry: lab.entry,
-          port: await (deps.freePort ?? freePort)(),
+          port,
           waitMs: PROGRAM_MS,
           signal,
         });
+        program.catch(() => {}); // it is awaited below, where a failure is told
       }
-      if (signal.aborted) return;
       let done = 0;
       const report = await check(
         {
@@ -743,6 +783,7 @@ export function createRunCheck(deps: RunCheckDeps) {
           node,
           harness: deps.harness,
           signal,
+          ahead: AHEAD,
           onResult: () => {
             done++;
             if (owners.get(labKey) !== mine) return; // revoked: another account is signed in
@@ -753,8 +794,9 @@ export function createRunCheck(deps: RunCheckDeps) {
       );
       if (busy === mine) busy = undefined;
       // A newer run took over: this one leaves no attempt and no text.
-      if (signal.aborted) return;
+      if (signal.aborted) return false;
       if (report.error && report.results.length === 0) {
+        await program;
         await display(() => {
           deps.statusBar.text = "$(error) Could not run the checks";
           keepBar = true;
@@ -762,7 +804,7 @@ export function createRunCheck(deps: RunCheckDeps) {
           stop(labKey, report.error!);
           finished = true; // the reason stays: it is not replaced by "idle"
         });
-        return;
+        return false;
       }
       const attemptId = madeId;
       // Not yet in `unsealed`: a rebuild after a reload must not mistake it for a lost one.
@@ -779,8 +821,23 @@ export function createRunCheck(deps: RunCheckDeps) {
       // history and is still sent, but the bar and the terminal are the newer run's.
       const listed = [...files, ...suite.readOnlyFiles].map((f) => f.path);
       const entryLine = entryLineOf(suite, files, lab.entry);
+      const localNode = await learnersNode(node);
+      const state: Finished = {
+        phase: "finished",
+        attempt,
+        report,
+        status: "checking",
+        folder,
+        entry: lab.entry,
+        files: listed,
+        entryLine,
+        showHiddenInputs: suite.settings.showHiddenInputs,
+        localNode,
+      };
       if (current === mine)
         await display(() => {
+          // The results are here: the panel does not wait for the site's word on them.
+          if (author) emit(labKey, state);
           // Until the server has answered, the bar says so; present() replaces it.
           setBar(`$(sync~spin) Checking on ${name}`);
           deps.showing?.({ folder, files: listed });
@@ -797,17 +854,7 @@ export function createRunCheck(deps: RunCheckDeps) {
             },
             false,
           );
-          say(
-            ...formatChecklist({
-              attempt: attempt.n,
-              report,
-              files: listed,
-              showHiddenInputs: suite.settings.showHiddenInputs,
-              jump: { entry: lab.entry, entryLine },
-            }),
-          );
         });
-      const localNode = await learnersNode(node);
       if (author)
         unsealed.set(attemptId, {
           labKey,
@@ -834,17 +881,28 @@ export function createRunCheck(deps: RunCheckDeps) {
           undefined,
           null,
         );
-        if (current === mine)
-          await display(() =>
-            say(`Sign in to ${name} to have this checked there.`),
-          );
       }
       making.delete(attemptId);
-      try {
-        await flush();
-      } catch {
-        // Still unsent: the status below says it is waiting.
-      }
+      // Still unsent after a failure: the status below says it is waiting.
+      const sent = flush().catch(() => {});
+      // What the program printed stands above the list, so the list waits for it; the sending does not.
+      const printed = await program;
+      if (current === mine)
+        await display(() =>
+          say(
+            ...formatChecklist({
+              attempt: attempt.n,
+              report,
+              files: listed,
+              showHiddenInputs: suite.settings.showHiddenInputs,
+              jump: { entry: lab.entry, entryLine },
+            }),
+            ...(author
+              ? []
+              : [`Sign in to ${name} to have this checked there.`]),
+          ),
+        );
+      await sent;
       const stored = (await deps.attempts.list(labKey, author ?? null)).find(
         (a) => a.attemptId === attemptId,
       );
@@ -856,23 +914,16 @@ export function createRunCheck(deps: RunCheckDeps) {
           lab,
           node: localNode,
           state: {
-            phase: "finished",
-            attempt,
-            report,
+            ...state,
             status,
             server: stored?.server,
-            folder,
-            entry: lab.entry,
-            files: listed,
-            entryLine,
-            showHiddenInputs: suite.settings.showHiddenInputs,
-            localNode,
             ...(printed && { printed }),
           },
         });
         present(labKey, true);
         finished = true;
       });
+      return outdated.delete(attemptId) && !signal.aborted;
     } finally {
       making.delete(madeId);
       if (busy === mine) busy = undefined;
@@ -1112,13 +1163,12 @@ export function createRunCheck(deps: RunCheckDeps) {
     ): Promise<void> {
       if (!attemptId) return;
       const labKey = `${site}|${assignmentId}`;
-      if (
-        (await deps.attempts.list(labKey)).some(
-          (a) => a.attemptId === attemptId,
-        )
-      )
+      if (sending.has(attemptId)) return void sending.set(attemptId, true);
+      if (await isOpen(labKey, attemptId))
         await refreshAttempt(labKey, attemptId);
     },
+    /** The site refused this attempt because the lab has newer checks. */
+    outdated: (attemptId: string) => void outdated.add(attemptId),
     onState: ((listener) => {
       listeners.add(listener);
       return { dispose: () => void listeners.delete(listener) };
