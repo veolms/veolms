@@ -122,6 +122,17 @@ const DRAW_MS = 700;
 const TABBABLE =
   "a[href], button, input:not([type=hidden]), select, textarea, summary, audio[controls], video[controls], [tabindex], [contenteditable]:not([contenteditable=false])";
 
+/**
+ * Keeping a sheet drawn takes graphics memory (15 to 30 MB for the lessons on
+ * a phone with a 1080 x 2400 screen). Without a graphics card the processor
+ * would draw it, see lib/software-rendering.ts.
+ */
+const canKeepDrawn = () =>
+  "inert" in HTMLElement.prototype &&
+  document.documentElement.dataset.rendering !== "software" &&
+  // In GB, and Chrome only.
+  ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) > 2;
+
 const tabbable = (sheet: HTMLElement) =>
   [...sheet.querySelectorAll<HTMLElement>(TABBABLE)].filter(
     (node) =>
@@ -401,7 +412,7 @@ export function createSheetController(flushNow: (run: () => void) => void) {
       !content.shown ||
       !box?.length ||
       root!.axis !== "y" ||
-      !("inert" in HTMLElement.prototype)
+      !canKeepDrawn()
     )
       return false;
     Object.assign(
