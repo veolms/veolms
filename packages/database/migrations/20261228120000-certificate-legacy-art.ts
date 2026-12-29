@@ -1,12 +1,10 @@
 import { sql, type Kysely } from "kysely";
 
 /**
- * An academy that is already set up keeps looking as it did: `legacy_brand`
- * for its pages, and on its certificates the signature and badge the built-in certificate used to print for
- * everyone. An academy that is already set up keeps them where it uploaded
- * none, so its certificates do not change: true prints it, false is turned
- * off, null (every new academy, whose setup comes after the migrations) has
- * none.
+ * An academy that is already set up keeps looking as it did where it set
+ * nothing itself: `legacy_brand` for its pages, the other two for the
+ * signature and badge on its certificates. True shows the old ones, false is
+ * turned off, null has none: every new academy, set up after the migrations.
  */
 export async function up(database: Kysely<unknown>): Promise<void> {
   await sql`

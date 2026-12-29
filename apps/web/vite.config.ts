@@ -1037,9 +1037,23 @@ function academyStaticFilesPlugin(brand: PublicAcademyBrand | null): Plugin {
  * The academy's name, logo and default look (Platform > Appearance) as the
  * build API has them, written into every page's head so that a first visit opens in it.
  * Later changes reach visitors through the API; when the API cannot answer
- * in time the build keeps the built-in default rather than failing.
+ * the build keeps the built-in default rather than failing. It asks more than
+ * once: an API that is just restarting must not cost a site its name and logo.
  */
-async function fetchPublicSettings(apiUrl: string): Promise<{
+async function fetchPublicSettings(apiUrl: string, attempts: number) {
+  for (let attempt = 1; ; attempt += 1) {
+    const settings = await requestPublicSettings(apiUrl);
+    if (settings) return settings;
+    if (attempt >= attempts) break;
+    await new Promise((resolve) => setTimeout(resolve, 3_000));
+  }
+  console.warn(
+    "The public settings were not available: the pages are built without the academy's name, logo and look. Build again once the API answers.",
+  );
+  return null;
+}
+
+async function requestPublicSettings(apiUrl: string): Promise<{
   appearance?: unknown;
   academy?: PublicAcademyBrand | null;
 } | null> {
@@ -1075,7 +1089,10 @@ export default defineConfig(async ({ command, mode }): Promise<UserConfig> => {
     );
   }
 
-  const publicSettings = await fetchPublicSettings(config.STATIC_BUILD_API_URL);
+  const publicSettings = await fetchPublicSettings(
+    config.STATIC_BUILD_API_URL,
+    command === "build" ? 5 : 1,
+  );
   // An API that does not know `academy` yet serves a site from before.
   const academyBrand =
     publicSettings && publicSettings.academy === undefined
