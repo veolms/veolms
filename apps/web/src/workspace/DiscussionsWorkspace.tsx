@@ -490,16 +490,17 @@ function getDiscussionThreadDestination(
     | DiscussionWorkspaceCard
     | Pick<PublicPopularDiscussion, "id" | "courseId" | "lessonId">,
 ): string {
-  const threadId =
-    "itemType" in thread && thread.itemType === "reply" && thread.parentThreadId
+  const parentThreadId =
+    "itemType" in thread && thread.itemType === "reply"
       ? thread.parentThreadId
-      : thread.id;
+      : null;
   // The lesson shows the comment at the top of its discussion and highlights
-  // it, rather than opening it as a thread.
+  // it, rather than opening it as a thread; a reply is highlighted within it.
   return discussionCommentPath({
     courseId: thread.courseId,
     lessonId: thread.lessonId,
-    threadId,
+    threadId: parentThreadId ?? thread.id,
+    ...(parentThreadId ? { replyId: thread.id } : {}),
   });
 }
 
