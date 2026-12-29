@@ -40,12 +40,6 @@
     will-change: transform;
   }
 
-  /* See `holdBlur` in components/sheet/sheetController.ts. */
-  [data-sheet-over-bars] .mobile-bottom-nav {
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
-  }
-
   .mobile-bottom-nav.is-scroll-hidden {
     pointer-events: none;
     visibility: hidden;

@@ -5,6 +5,7 @@ import { cn } from "../../lib/utils";
 import type { SheetFocus, SheetHandle } from "./sheetController";
 import type { SheetAxis } from "./sheetMotion";
 import { controllerOf, useSheet } from "./useSheet";
+import "./sheet.css";
 
 /*
  * The app's own bottom sheet and side drawer, with no library under them. A
