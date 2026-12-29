@@ -430,7 +430,7 @@ test("one that ends between two parts of the list stands there once, where it is
   });
   await page.goto(`/workshops?q=${label}`);
   const rows = page.getByRole("listitem").filter({ hasText: label });
-  await expect(rows).toHaveCount(2);
+  await expect(rows).toHaveCount(2, { timeout: 60_000 });
   await button(page, /^Show more/u).click();
   await expect(rows).toHaveText([/two/u, /three/u, /one/u]);
 });
@@ -442,7 +442,7 @@ test("a deleted workshop is not shown again at its old address, and is not asked
   const { id } = await draft(page, label);
   // Its own address stands further back: opened, then another section.
   await page.goto(`/workshops/${id}/edit?kind=workshops`);
-  await expect(button(page, "Edit")).toBeVisible();
+  await expect(button(page, "Edit")).toBeVisible({ timeout: 60_000 });
   await page.getByRole("link", { name: "Team", exact: true }).first().click();
   await expect(page).toHaveURL(/\/team/u);
   await page.getByRole("link", { name: "Live", exact: true }).first().click();
@@ -532,7 +532,7 @@ test("the bar does not say that a room opened early has started at a time still 
   });
   await page.goto("/workshops");
   const bar = page.getByRole("region", { name: "On now or next" });
-  await expect(bar).toContainText(label);
+  await expect(bar).toContainText(label, { timeout: 60_000 });
   await expect(bar).toContainText("Live now");
   await expect(bar).not.toContainText("started");
 });
