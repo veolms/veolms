@@ -347,7 +347,6 @@ function DrawerSwipeHandle({
   onTap,
   ...props
 }: React.ComponentProps<"div"> & { onTap?: () => void }) {
-  const pressedAt = React.useRef(0);
   return (
     <div
       data-slot="drawer-swipe-handle"
@@ -359,9 +358,21 @@ function DrawerSwipeHandle({
           "before:absolute before:top-0 before:left-1/2 before:h-8 before:w-32 before:-translate-x-1/2 peer-focus-visible:after:outline-2 peer-focus-visible:after:outline-offset-2 peer-focus-visible:after:outline-(--accent)",
         className,
       )}
-      onPointerDown={(event) => (pressedAt.current = event.screenY)}
-      onClick={(event) => {
-        if (Math.abs(event.screenY - pressedAt.current) < 6) onTap?.();
+      // Not `onClick`: the drag takes the mouse, so its click lands elsewhere.
+      onPointerDown={({ pointerId, screenY }) => {
+        if (!onTap) return;
+        window.addEventListener(
+          "pointerup",
+          (up) => {
+            // After the drag has let go of the sheet.
+            if (
+              up.pointerId === pointerId &&
+              Math.abs(up.screenY - screenY) < 6
+            )
+              window.setTimeout(onTap, 0);
+          },
+          { once: true },
+        );
       }}
       {...props}
     />
