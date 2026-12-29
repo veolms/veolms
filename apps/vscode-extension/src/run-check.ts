@@ -670,7 +670,7 @@ export function createRunCheck(deps: RunCheckDeps) {
     let keepBar = false; // the bar already says how this run ended
     const say = (...lines: string[]) => deps.terminal.write(lines);
     const madeId = uuidv7();
-    let sent: Promise<Pick<Finished, "status" | "server">> | undefined;
+    let sent: Promise<void> | undefined;
     try {
       // Who made it, fixed now: every write below goes to this account's log, and it is
       // only ever sent with this account's token, whoever signs in while the run goes on.
@@ -867,6 +867,15 @@ export function createRunCheck(deps: RunCheckDeps) {
           );
         });
       let held: "again" | "blocked" | "error" | undefined;
+      const verdict = async (): Promise<
+        Pick<Finished, "status" | "server">
+      > => {
+        const stored = (await deps.attempts.list(labKey, author ?? null)).find(
+          (a) => a.attemptId === attemptId,
+        );
+        return { status: stored?.status ?? "waiting", server: stored?.server };
+      };
+      // shortcut: a window reloaded before the site has answered here rebuilds this try and sends it uncompared; store it as held first if that is ever seen.
       sent = (async () => {
         const online = await compared;
         if (deps.sync.pulls(folder) !== pulls) held = "again";
@@ -900,17 +909,11 @@ export function createRunCheck(deps: RunCheckDeps) {
         making.delete(attemptId);
         // Still unsent after a failure: the status says it is waiting.
         await flush().catch(() => {});
-        const stored = (await deps.attempts.list(labKey, author ?? null)).find(
-          (a) => a.attemptId === attemptId,
-        );
-        const verdict = {
-          status: stored?.status ?? "waiting",
-          server: stored?.server,
-        };
         // The site has answered: the panel does not wait for the learner's program to end.
-        if (suite.kind === "node")
-          await display(() => emit(labKey, { ...state, ...verdict }));
-        return verdict;
+        if (suite.kind === "node") {
+          const now = await verdict();
+          await display(() => emit(labKey, { ...state, ...now }));
+        }
       })();
       sent.catch(() => {}); // it is awaited below
       // What the program printed stands above the list, so the list waits for it; the sending does not.
@@ -930,7 +933,9 @@ export function createRunCheck(deps: RunCheckDeps) {
               : [`Sign in to ${name} to have this checked there.`]),
           ),
         );
-      const { status, server } = await sent;
+      await sent;
+      // Read now: the site's verdict may have come while the program was still running.
+      const { status, server } = await verdict();
       if (status === "checking") poll(labKey, attemptId);
       // A newer run of this lab has the screen now, or the account changed: this result is in the history only.
       await display(() => {

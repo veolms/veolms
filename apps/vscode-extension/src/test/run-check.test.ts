@@ -586,6 +586,26 @@ describe("run & check", () => {
     assert.ok(t.written.some((l) => l.includes("1 of 1")));
   });
 
+  it("a verdict that comes while the program still runs is what stays on show", async () => {
+    const t = setup({ kind: "node" });
+    let end!: (printed: string) => void;
+    (t.deps as any).terminal.runProgram = () =>
+      new Promise<string>((r) => (end = r));
+    const rc = createRunCheck(t.deps);
+    const seen: RunState[] = [];
+    rc.onState((e) => seen.push(e.state));
+    const running = rc.run(lab("node"), "/f");
+    while (t.attemptsAdded[0]?.status !== "checking")
+      await new Promise((r) => setTimeout(r, 5));
+    await new Promise((r) => setTimeout(r, 20));
+    const id = t.attemptsAdded[0]!.attemptId!;
+    await rc.answer(keyOf(ID), id, confirmedOf(id) as never);
+    end("Hello");
+    await running;
+    assert.equal((seen.at(-1) as any).status, "confirmed");
+    assert.ok(!t.bar.text.includes("Checking"));
+  });
+
   it("shows the results at once, but sends nothing before it knows the site has no newer code", async () => {
     let tell!: (found: string) => void;
     const found = new Promise<string>((r) => (tell = r));
