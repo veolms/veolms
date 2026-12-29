@@ -307,7 +307,12 @@ export async function listActiveGrantCourseIdsByOrderId(
  */
 export async function setOrderGrantsHeld(
   database: Executor,
-  input: { orderId: string; courseIds?: readonly string[]; held: boolean },
+  input: {
+    orderId: string;
+    courseIds?: readonly string[];
+    exceptCourseIds?: readonly string[];
+    held: boolean;
+  },
 ) {
   if (input.courseIds && input.courseIds.length === 0) return;
   let query = database
@@ -320,6 +325,9 @@ export async function setOrderGrantsHeld(
     .where("status", "=", input.held ? "active" : "suspended");
   if (input.courseIds) {
     query = query.where("course_id", "in", [...input.courseIds]);
+  }
+  if (input.exceptCourseIds?.length) {
+    query = query.where("course_id", "not in", [...input.exceptCourseIds]);
   }
   await query.execute();
 }
