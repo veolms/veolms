@@ -198,6 +198,8 @@ export function createSheetController(flushNow: (run: () => void) => void) {
   let releasePresence: (() => void) | null = null;
   /** What goes as soon as closing starts. */
   let whileOpen: (() => void)[] = [];
+  /** The focus has gone to this opening's sheet. */
+  let entered = false;
   let pageHidden = false;
   let stopEarly: (() => void) | null = null;
 
@@ -322,26 +324,28 @@ export function createSheetController(flushNow: (run: () => void) => void) {
   /**
    * The page behind is hidden from screen readers. Each mark restyles what
    * it is set on, and the player fades its controls out for theirs, styling
-   * itself anew every frame: never while the sheet slides.
+   * itself anew every frame: never while the sheet slides. And never before
+   * the focus is in the sheet: it must not be left in what is hidden.
    */
   const hideRest = () => {
-    if (pageHidden || !modal()) return;
+    if (pageHidden || !entered || !modal()) return;
     pageHidden = true;
     whileOpen.push(hidePage(elements!.layer));
   };
 
-  /** The slide in has ended and no finger is on the sheet. */
+  /** The slide in may have ended, or a finger may have left the sheet. */
   const checkRest = () => {
     if (
       state !== "open" ||
       !elements ||
       motion?.moving ||
-      fingerDown ||
       elements.popup.hasAttribute("data-swiping")
     )
       return;
-    tellNow();
+    // A finger holding the sheet still holds up the owner's work only.
     hideRest();
+    if (fingerDown) return;
+    tellNow();
     if (!completed && told) {
       completed = true;
       root?.openComplete(true);
@@ -528,6 +532,7 @@ export function createSheetController(flushNow: (run: () => void) => void) {
         });
       }
       attachWhileOpen();
+      entered = true;
       // A slide of no length has settled already.
       checkRest();
     });
@@ -555,6 +560,7 @@ export function createSheetController(flushNow: (run: () => void) => void) {
     stopEarly?.();
     for (const release of whileOpen) release();
     whileOpen = [];
+    entered = false;
     pageHidden = false;
     leavePage(pageSheet);
     fingerDown = false;
