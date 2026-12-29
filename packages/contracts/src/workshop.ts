@@ -383,6 +383,27 @@ export const createWorkshopRequestSchema = z.strictObject({
 });
 export type CreateWorkshopRequest = z.infer<typeof createWorkshopRequestSchema>;
 
+/** What staff set of each session; whatever else was read is left out. */
+export const workshopSessionsReadSchema = z
+  .array(
+    z.object(
+      workshopSessionAdminSchema.pick({
+        id: true,
+        title: true,
+        startsAt: true,
+        endsAt: true,
+        timeZone: true,
+        joinUrl: true,
+        passcode: true,
+        delivery: true,
+        liveSeatCap: true,
+        liveStreamMode: true,
+        liveRecord: true,
+      }).shape,
+    ),
+  )
+  .max(30);
+
 export const updateWorkshopRequestSchema = z.strictObject({
   title: z.string().trim().min(3).max(160).optional(),
   slug: workshopSlugSchema.optional(),
@@ -401,6 +422,11 @@ export const updateWorkshopRequestSchema = z.strictObject({
    * are added, and sessions missing from the list are removed.
    */
   sessions: z.array(workshopSessionInputSchema).max(30).optional(),
+  /**
+   * The sessions as the form read them. No longer the same: someone else
+   * changed them, and nothing is saved.
+   */
+  sessionsBefore: workshopSessionsReadSchema.optional(),
 });
 export type UpdateWorkshopRequest = z.infer<typeof updateWorkshopRequestSchema>;
 

@@ -1,9 +1,11 @@
 import crypto from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 
 import {
   WORKSHOP_DEFAULT_CURRENCY,
   WORKSHOP_REGISTRANTS_PAGE_SIZE,
   workshopSessionState,
+  workshopSessionsReadSchema,
   workshopSlugSchema,
   type CreateWorkshopRequest,
   type UpdateWorkshopRequest,
@@ -545,6 +547,20 @@ export function createWorkshopsService({
       }
       if (input.sessions) {
         const before = await repository.listSessions(trx, workshopId);
+        if (input.sessionsBefore) {
+          const read = workshopSessionsReadSchema.parse(
+            before.map((session) =>
+              presentSession(session, joinUrlOf(session), now),
+            ),
+          );
+          if (!isDeepStrictEqual(read, input.sessionsBefore)) {
+            throw new AppError(
+              409,
+              "WORKSHOP_DAYS_CHANGED",
+              "Someone else changed the days meanwhile. Check them, then save again.",
+            );
+          }
+        }
         const known = new Set(before.map((session) => session.id));
         const writes = toSessionWrites(input.sessions, known);
         await repository.replaceSessions(trx, workshopId, writes, now);

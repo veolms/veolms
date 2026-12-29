@@ -219,7 +219,9 @@ const workshopsRoutes: RoutePlugin = async (app, options) => {
           400: errorResponse("Invalid request"),
           ...common,
           404: errorResponse("Workshop or course not found"),
-          409: errorResponse("Address in use, or locked once published"),
+          409: errorResponse(
+            "Address in use or locked once published, or the sessions changed meanwhile",
+          ),
         },
       },
     },

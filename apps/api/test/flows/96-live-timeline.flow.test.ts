@@ -508,4 +508,46 @@ await test("a room its host opened early is what the workshop stands at, and onl
   assert.equal((await timeline(`${query}&status=upcoming`)).total, 1);
 });
 
+await test("a save of the days is refused when they are no longer what its form read", async () => {
+  const id = await draft("days Two editors", [48]);
+  const path = `/v1/workshops/admin/${id}`;
+  const read = async () =>
+    (await admin.get<WorkshopAdmin>(path)).body.data!.sessions;
+  const save = (title: string, sessionsBefore?: unknown) =>
+    read().then(([day]) =>
+      admin.patch<WorkshopAdmin>(path, {
+        summary: title,
+        sessions: [
+          {
+            id: day!.id,
+            startsAt: day!.startsAt,
+            endsAt: day!.endsAt,
+            timeZone: day!.timeZone,
+            delivery: "external",
+            joinUrl: "https://meet.example.com/days",
+            title,
+          },
+        ],
+        ...(sessionsBefore ? { sessionsBefore } : {}),
+      }),
+    );
+  const both = await read();
+  const first = await save("First", both);
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  // The second editor read the days before that; nothing of theirs is saved.
+  const second = await save("Second", both);
+  assert.equal(second.status, 409, JSON.stringify(second.body));
+  assert.equal(second.body.error?.code, "WORKSHOP_DAYS_CHANGED");
+  const after = (await admin.get<WorkshopAdmin>(path)).body.data!;
+  assert.equal(after.summary, "First");
+  assert.deepEqual(
+    after.sessions.map((day) => day.title),
+    ["First"],
+  );
+  // Read again it goes through, a meeting link included.
+  assert.equal((await save("Second", after.sessions)).status, 200);
+  // Without what was read, a save replaces the days as before.
+  assert.equal((await save("Third")).status, 200);
+});
+
 await flow.close();
