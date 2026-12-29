@@ -1,0 +1,85 @@
+name: Webhooks speed (trial)
+
+# Temporary: dev against feat/webhooks on one free machine, in turns. Reads the
+# code and nothing else, and gets no secrets. Only from its own branch.
+on:
+  push:
+    branches: [trial/webhooks-speed]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: webhooks-speed-trial
+  cancel-in-progress: true
+
+env:
+  HUSKY: 0
+  TZ: Asia/Kolkata
+
+jobs:
+  speed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: veolms
+          POSTGRES_PASSWORD: veolms
+          POSTGRES_DB: veolms
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U veolms -d veolms"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: The load scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: trial
+      - name: Before (dev)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: dev
+          path: before
+      - name: After (feat/webhooks)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: feat/webhooks
+          path: after
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+        with:
+          run_install: false
+          package_json_file: after/package.json
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: after/package.json
+      - run: pnpm install --frozen-lockfile
+        working-directory: before
+      - run: pnpm install --frozen-lockfile
+        working-directory: after
+      - name: Three runs of each, in turns
+        env:
+          FULL: ${{ contains(github.event.head_commit.message, '[full]') }}
+        run: |
+          nproc; uptime
+          export RESULTS="$PWD/results.jsonl"
+          if [ "$FULL" = true ]; then order="before after after before before after"; warm=20; secs=90; else order="before after"; warm=5; secs=15; fi
+          for kind in $order; do
+            root="$PWD/$kind"
+            url="postgresql://veolms:veolms@localhost:5433/veolms_flow_${kind}_test"
+            (cd "$root/apps/api" && FLOW_TEST_DATABASE_URL="$url" node test/flows/setup/prepare-database.ts)
+            sleep 10
+            COMMIT=$(git -C "$root" rev-parse --short HEAD) node trial/speed-trial/run.mjs "$kind" "$root" "$url" "$warm" "$secs" "${RATE:-3}"
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ !cancelled() }}
+        with:
+          name: speed
+          path: results.jsonl
+          retention-days: 14
