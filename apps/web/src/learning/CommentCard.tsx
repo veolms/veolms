@@ -29,6 +29,7 @@ import type {
   DiscussionEntryKind,
   DiscussionVisibility,
 } from "./discussion-editor/types";
+import { editFilesToSend, type EditFiles } from "./editFiles";
 import { useKeptReplyEdit } from "./useKeptReplyEdit";
 import {
   isKeepingEntryCentered,
@@ -43,6 +44,7 @@ import {
 import { DiscussionMarkdown } from "./discussion-editor/DiscussionMarkdown";
 import { DiscussionEditor } from "./discussion-editor/DiscussionEditor";
 import { NoteDocBodyLazy } from "./note-doc/NoteDocBodyLazy";
+import { AttachmentComposerPreview } from "./discussion-attachments/AttachmentComposerPreview";
 import { attachmentsBesidesPictures } from "./note-doc/notePictures";
 import { copyTextToClipboard } from "../lib/clipboard";
 import { canOpenShareSheet } from "../lib/share";
@@ -626,6 +628,7 @@ export const CommentCard = React.memo(function CommentCard({
   const handleEditReply = async (
     replyId: string | number,
     draft: DiscussionDraft,
+    addedFiles: EditFiles,
     onRefused?: () => void,
   ): Promise<boolean> => {
     if (isBackendEntity) {
@@ -634,6 +637,10 @@ export const CommentCard = React.memo(function CommentCard({
       );
       const serverReplyId = reply ? getServerEntityId(reply) : undefined;
       if (!reply || !serverReplyId) return false;
+      const files = editFilesToSend(addedFiles, reply.attachments, {
+        courseId: courseId ?? "",
+        lessonId: comment.lessonId ?? "",
+      });
       try {
         const request = updateReplyMutation.mutateAsync({
           replyId: serverReplyId,
@@ -646,12 +653,15 @@ export const CommentCard = React.memo(function CommentCard({
             baseline: {
               content: reply.content?.markdown ?? reply.text,
               plainText: reply.content?.plainText ?? reply.text,
+              ...files?.baseline,
             },
             optimistic: {
               content: draft.markdown || draft.plainText.trim(),
               plainText: draft.plainText,
+              ...files?.optimistic,
             },
           },
+          ...files?.upload,
         });
         void request.catch(() => {
           onRefused?.();
@@ -1429,6 +1439,7 @@ interface ReplyCardProps {
   onEdit: (
     replyId: string | number,
     draft: DiscussionDraft,
+    addedFiles: EditFiles,
     onRefused?: () => void,
   ) => Promise<boolean> | void;
   onDelete: (replyId: string | number) => Promise<boolean> | void;
@@ -1491,8 +1502,13 @@ function ReplyCard({
     editUnsaved,
     editorRound,
     editorFocus,
+    editFiles,
+    addEditFile,
+    removeEditFile,
     setEditText,
     typeEdit,
+    closeSentEdit,
+    cancelEdit,
     putEditBack,
   } = useKeptReplyEdit(reply);
   const [editError, setEditError] = useState("");
@@ -1539,12 +1555,12 @@ function ReplyCard({
     if (!hasDiscussionDraftContent(editDraft)) return;
     setEditError("");
     const submitted = editDraft.markdown || editDraft.plainText.trim();
-    const result = await onEdit(reply.id, editDraft, () => {
-      putEditBack(submitted);
+    const result = await onEdit(reply.id, editDraft, editFiles, () => {
+      putEditBack(submitted, editFiles);
       setEditError("Failed to update reply. Please try again.");
     });
     if (result !== false) {
-      setEditText(null);
+      closeSentEdit(editFiles);
     } else {
       setEditError("Failed to update reply. Please try again.");
     }
@@ -1676,8 +1692,12 @@ function ReplyCard({
                     courseId={courseId}
                     mentionsEnabled={true}
                     onChange={(value) => typeEdit(value.markdown)}
+                    files={editFiles}
+                    onAddFile={addEditFile}
+                    onRemoveFile={removeEditFile}
+                    onFileError={(message) => setEditError(message ?? "")}
                     onCancel={() => {
-                      setEditText(null);
+                      cancelEdit();
                       setEditError("");
                     }}
                     onSave={saveEdit}
@@ -1811,6 +1831,11 @@ interface InlineEditFormProps {
   mentionsEnabled?: boolean;
   autoFocus?: boolean;
   onChange: (value: DiscussionDraft) => void;
+  /** Files added to the edit, by pasting or dropping them in. */
+  files: EditFiles;
+  onAddFile: (file: EditFiles[number]) => void;
+  onRemoveFile: (id: string) => void;
+  onFileError: (message: string | null) => void;
   onCancel: () => void;
   onSave: () => void;
 }
@@ -1823,6 +1848,10 @@ export function InlineEditForm({
   mentionsEnabled = true,
   autoFocus = true,
   onChange,
+  files,
+  onAddFile,
+  onRemoveFile,
+  onFileError,
   onCancel,
   onSave,
 }: InlineEditFormProps) {
@@ -1853,6 +1882,12 @@ export function InlineEditForm({
           courseId={courseId}
           mentionsEnabled={mentionsEnabled}
           onChange={onChange}
+          onAttachmentError={onFileError}
+          onAttachmentSelected={onAddFile}
+        />
+        <AttachmentComposerPreview
+          attachments={files}
+          onRemove={onRemoveFile}
         />
       </div>
       <div className="mt-2 flex justify-end gap-2">

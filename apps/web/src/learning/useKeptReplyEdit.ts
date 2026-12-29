@@ -2,16 +2,22 @@ import { useEffect, useRef, useState } from "react";
 import { getServerEntityId } from "../services/learning-interactions/interaction-entities";
 import type { CommentReply } from "./CommentCard";
 import { createDiscussionDraft } from "./discussion-editor/types";
+import { useEditFiles, type EditFiles } from "./editFiles";
 import { isKeptText, useKeptWriting } from "./keptWriting";
 
 const OTHER_FORM_REST_MS = 400;
 
+/** The name a reply's edit is kept under, its words and its files. */
+export const keptReplyEdit = (replyId: string | number) =>
+  `veolms-reply-edit-${replyId}`;
+
 /** The edit of one reply: open while there is kept text for it. */
 export function useKeptReplyEdit(reply: CommentReply) {
-  const [text, setText, putEditBack] = useKeptWriting(
-    `veolms-reply-edit-${getServerEntityId(reply) ?? reply.clientId ?? reply.id}`,
-    isKeptText,
+  const name = keptReplyEdit(
+    getServerEntityId(reply) ?? reply.clientId ?? reply.id,
   );
+  const [text, setText, putTextBack] = useKeptWriting(name, isKeptText);
+  const editFiles = useEditFiles(name);
   // The reply can be open in the list and in its thread at once, and an
   // editor reads its text only as it mounts: words written in the other form
   // give this one's editor a new identity, once the typing there has rested.
@@ -53,9 +59,26 @@ export function useKeptReplyEdit(reply: CommentReply) {
     editing: text !== null,
     editDraft: createDiscussionDraft(text ?? ""),
     editUnsaved:
-      text !== null && text !== (reply.content?.markdown ?? reply.text),
+      text !== null &&
+      (editFiles.files.length > 0 ||
+        text !== (reply.content?.markdown ?? reply.text)),
+    editFiles: editFiles.files,
+    addEditFile: (file: EditFiles[number]) => editFiles.add(name, file),
+    removeEditFile: (id: string) => editFiles.remove(name, id),
     setEditText,
     typeEdit,
-    putEditBack,
+    /** Closes the form of an edit that was sent. */
+    closeSentEdit: (sent: EditFiles) => {
+      setEditText(null);
+      editFiles.takeOut(name, sent);
+    },
+    cancelEdit: () => {
+      setEditText(null);
+      editFiles.discard(name);
+    },
+    putEditBack: (refused: string, files: EditFiles) => {
+      putTextBack(refused);
+      editFiles.putBack(name, files);
+    },
   };
 }

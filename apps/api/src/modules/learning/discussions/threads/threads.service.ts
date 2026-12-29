@@ -41,6 +41,7 @@ import {
   toIsoString,
 } from "../shared/discussion.presenters.ts";
 import {
+  listAttachmentsAfterEdit,
   listReadyAttachments,
   presentDiscussionAttachment,
   type DiscussionAttachmentRow,
@@ -752,6 +753,20 @@ export function createThreadsService(
           });
         }
 
+        if (updates.attachmentIds?.length) {
+          await threadsRepo.attachOwnedUploads(trx, {
+            attachmentIds: updates.attachmentIds,
+            ownerId: actor.userId,
+            threadId,
+          });
+        }
+        const attachments = await listAttachmentsAfterEdit(
+          trx,
+          "thread",
+          threadId,
+          updates.attachmentIds,
+        );
+
         const updated = await threadsRepo.findThreadById(trx, threadId);
         if (!updated) {
           throw httpError(
@@ -767,6 +782,9 @@ export function createThreadsService(
           plainText: updated.plainText,
           timestampSeconds: updated.timestampSeconds ?? null,
           visibility: updated.visibility,
+          attachments: attachments.map((it) =>
+            presentDiscussionAttachment(it, storage),
+          ),
           updatedAt: toIsoString(updated.updatedAt),
         };
       });
