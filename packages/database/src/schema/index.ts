@@ -113,6 +113,7 @@ import type {
   OrderTable,
   InvoiceNumberCounterTable,
   OrderItemTable,
+  RefundHeldAccessTable,
   OrderItemCourseTable,
   PaymentTable,
   PaymentAttemptTable,
@@ -372,6 +373,7 @@ export interface Database {
   invoice_number_counters: InvoiceNumberCounterTable;
   order_items: OrderItemTable;
   order_item_courses: OrderItemCourseTable;
+  refund_held_access: RefundHeldAccessTable;
   payments: PaymentTable;
   payment_attempts: PaymentAttemptTable;
   refunds: RefundTable;
