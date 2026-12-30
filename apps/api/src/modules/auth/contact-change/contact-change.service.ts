@@ -11,6 +11,7 @@ import { z } from "zod";
 
 import { config } from "../../../config.ts";
 import { AppError } from "../../../lib/errors.ts";
+import { takeConnectionTurn } from "../ai-connections/connection-turns.ts";
 import type { OtpRequester, OtpService } from "../otp/otp.service.ts";
 import { deleteUserOauthAccounts } from "../oauth/oauth.repository.ts";
 import { revokeOtherUserSessions } from "../session/session.repository.ts";
@@ -425,6 +426,8 @@ export function createContactChangeService({
     let previous: AccountRow;
     try {
       previous = await database.transaction().execute(async (trx) => {
+        // Before the account's row, as everything that takes both does.
+        await takeConnectionTurn(trx, userId);
         const account = await repo.findAccountContact(trx, userId, {
           forUpdate: true,
         });

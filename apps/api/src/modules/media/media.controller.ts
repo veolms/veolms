@@ -13,11 +13,19 @@ import type {
 } from "@veolms/contracts";
 import { AppError } from "../../lib/errors.ts";
 import { isLearnerViewRequest } from "../../lib/learner-view.ts";
+import type { WatchSignIn } from "../auth/shared/sign-in-watch.ts";
 import type { MediaService } from "./media.service.ts";
 import type { MediaConvertWebhookPayload } from "./webhooks/mediaconvert-webhook.schema.ts";
 import type { VeoMediaWebhookPayload } from "./webhooks/veo-media-webhook.schema.ts";
 
-export function createMediaController({ service }: { service: MediaService }) {
+export function createMediaController({
+  service,
+  watchSignIn,
+}: {
+  service: MediaService;
+  /** Ends the progress stream when its sign-in ends. */
+  watchSignIn?: WatchSignIn;
+}) {
   async function presignMediaUpload(
     request: FastifyRequest<{ Body: PresignMediaRequest }>,
     reply: FastifyReply,
@@ -283,6 +291,10 @@ export function createMediaController({ service }: { service: MediaService }) {
     request.raw.on("close", () => {
       closed = true;
     });
+    // Signed out: the loop below ends at its next turn, 1.5 s at most.
+    const stopWatching = watchSignIn?.(request, () => {
+      closed = true;
+    });
     // Hard upper bound: each open stream polls the database every 1.5s and
     // previously ran until a terminal status or client disconnect — a
     // browser tab left open on a stuck job held a connection and its DB
@@ -303,6 +315,7 @@ export function createMediaController({ service }: { service: MediaService }) {
           request.user!.id,
           request.user?.roles,
         );
+        if (closed) break;
         response.write(
           `event: progress\ndata: ${JSON.stringify(progress)}\n\n`,
         );
@@ -325,6 +338,7 @@ export function createMediaController({ service }: { service: MediaService }) {
       }
       await new Promise((resolve) => setTimeout(resolve, 1500));
     }
+    stopWatching?.();
     response.end();
   }
   async function streamHlsResource(

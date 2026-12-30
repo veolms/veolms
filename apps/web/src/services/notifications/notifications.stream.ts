@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import {
   CODING_CHECKED_EVENT,
+  SESSION_ENDED_EVENT,
   codingCheckedEventSchema,
 } from "@veolms/contracts";
 
@@ -8,6 +9,7 @@ import {
   chatStreamCarriesNotifications,
   onChatStreamCarriesChange,
 } from "../../lib/tabLiveStream";
+import { leaveEndedSession } from "../auth/session-ended";
 import { codingKeys } from "../coding-practice/coding-practice.keys";
 import { notificationKeys } from "./notifications.keys";
 import { whatsAppChatKeys } from "../whatsapp-chats/whatsapp-chats.keys";
@@ -102,6 +104,9 @@ function open() {
     readyBefore = true;
   });
   next.addEventListener("changed", refetchNotifications);
+  next.addEventListener(SESSION_ENDED_EVENT, () => {
+    if (queryClient) void leaveEndedSession(queryClient);
+  });
   next.addEventListener(CODING_CHECKED_EVENT, refetchCodingCheck);
   next.onerror = () => {
     setLive(false);
@@ -109,6 +114,8 @@ function open() {
     // CLOSED: the server refused (signed out, too many tabs, turned off);
     // the browser gives up, so try again later, polling meanwhile.
     if (next.readyState === EventSource.CLOSED && source === next) {
+      // Signed out while this tab was hidden, perhaps.
+      if (queryClient) void leaveEndedSession(queryClient);
       source = null;
       clearTimeout(retryTimer);
       retryTimer = setTimeout(() => {
