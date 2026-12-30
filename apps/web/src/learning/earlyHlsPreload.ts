@@ -212,7 +212,10 @@ export async function startEarlyHlsPreload(
     void warmOpenedLesson(playbackBootstrap);
     const refreshSegmentToken = playbackBootstrap.segmentToken
       ? async () => {
-          const token = await refreshVideoPlaybackToken(requestMetadata);
+          const token = await refreshVideoPlaybackToken({
+            ...requestMetadata,
+            lessonId: playbackBootstrap.lessonId,
+          });
           return {
             token: token.token,
             expiresAt: token.expiresAt,
@@ -308,7 +311,10 @@ export async function preloadLessonPlayback(
 
   const refreshSegmentToken = playbackBootstrap.segmentToken
     ? async () => {
-        const token = await refreshVideoPlaybackToken(requestMetadata);
+        const token = await refreshVideoPlaybackToken({
+          ...requestMetadata,
+          lessonId: playbackBootstrap.lessonId,
+        });
         return {
           token: token.token,
           expiresAt: token.expiresAt,

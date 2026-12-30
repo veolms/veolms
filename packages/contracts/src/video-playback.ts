@@ -118,6 +118,15 @@ export const videoPlaybackTokenSchema = z.strictObject({
   pathToken: z.literal(true).optional(),
 });
 
+/** Query of the playback token request. */
+export const videoPlaybackTokenQuerySchema = z.object({
+  /**
+   * The lesson the page plays (the bootstrap's `lessonId`), which the token
+   * is then for. Its number can become another lesson's while it plays.
+   */
+  lessonId: z.uuid().optional(),
+});
+
 export type VideoPlaybackBootstrap = z.infer<
   typeof videoPlaybackBootstrapSchema
 >;

@@ -126,6 +126,10 @@ export interface ShakaNetworkingEngineLike {
 
 export interface ShakaPreloadManagerLike {
   destroy(): Promise<unknown>;
+  addEventListener?(
+    type: string,
+    listener: (event: ShakaEventLike) => void,
+  ): void;
 }
 
 /** The parts of a Shaka manifest read for segment times. */
@@ -1191,12 +1195,46 @@ export interface ShakaNetworkingFilters {
   responseFilter: ShakaResponseFilterLike | null;
 }
 
+/** Shaka's BAD_HTTP_STATUS, and HTTP_ERROR (the fetch itself failed). */
+const SHAKA_BAD_HTTP_STATUS = 1001;
+const SHAKA_HTTP_ERROR = 1002;
+
+/**
+ * Whom to tell when a request fails, by Shaka's own request object: the
+ * source it was made for, also after the player went on to another one.
+ */
+const failureReports = new WeakMap<
+  object,
+  (uris: readonly string[], status: number | null) => void
+>();
+
+/**
+ * A "downloadfailed" listener: passes the failure on to the source the
+ * request was made for. A preload tells of its own on its manager until a
+ * player takes it over, and then on the player.
+ */
+export function reportDownloadFailure(event: ShakaEventLike): void {
+  const { request, error } = event as {
+    request?: ShakaNetworkRequestLike;
+    error?: { code?: number; data?: readonly unknown[] } | null;
+  };
+  const report = request && failureReports.get(request);
+  if (!report) return;
+  if (error?.code === SHAKA_BAD_HTTP_STATUS) {
+    const status = error.data?.[1];
+    report(request.uris, typeof status === "number" ? status : null);
+  } else if (error?.code === SHAKA_HTTP_ERROR) {
+    report(request.uris, null);
+  }
+}
+
 export function createShakaNetworkingFilters(
   source: VideoSource,
   runtime: ShakaRuntimeLike,
 ): ShakaNetworkingFilters {
   const userRequestFilter = source.networking?.requestFilter;
   const userResponseFilter = source.networking?.responseFilter;
+  const onRequestFailed = source.networking?.onRequestFailed;
   const requestTypes = runtime.net?.NetworkingEngine?.RequestType;
   const answerFromInlinedManifest = createInlinedManifestRequestRewrite(source);
   const filters: ShakaNetworkingFilters = {
@@ -1204,7 +1242,7 @@ export function createShakaNetworkingFilters(
     responseFilter: null,
   };
 
-  if (userRequestFilter || answerFromInlinedManifest) {
+  if (userRequestFilter || onRequestFailed || answerFromInlinedManifest) {
     filters.requestFilter = async (
       type: number,
       request: ShakaNetworkRequestLike,
@@ -1212,6 +1250,11 @@ export function createShakaNetworkingFilters(
       const kind = mapRequestKind(type, requestTypes);
       // Served from memory: no token, cache query or refresh applies.
       if (kind === "manifest" && answerFromInlinedManifest?.(request)) return;
+      if (onRequestFailed) {
+        failureReports.set(request, (uris, status) =>
+          onRequestFailed({ type: kind, uris, status }),
+        );
+      }
       if (!userRequestFilter) return;
       const normalized = toVideoNetworkRequest(kind, request);
       await userRequestFilter(normalized);
@@ -1285,6 +1328,10 @@ export function registerShakaNetworkingFilters(
   }
   if (filters.requestFilter) {
     networkingEngine.registerRequestFilter(filters.requestFilter);
+    // Stays on the player like the filters of a source it left; Shaka would
+    // call a listener added twice twice.
+    player.removeEventListener("downloadfailed", reportDownloadFailure);
+    player.addEventListener("downloadfailed", reportDownloadFailure);
   }
   // Every player now has a response filter (segment repair), so an engine
   // without response filters must not stop the request filter or the load.
