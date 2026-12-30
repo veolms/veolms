@@ -14,6 +14,7 @@ import * as cartRepo from "../cart/cart.repository.ts";
 import { createCourseAccessService } from "../shared/course-access.service.ts";
 import { createOutboxService } from "../../../events/outbox.service.ts";
 import { skipCheckoutRemindersForPaidOrder } from "../../marketing/marketing.repository.ts";
+import { AppError } from "../../../lib/errors.ts";
 import { config } from "../../../config.ts";
 import * as refundRepo from "../refunds/refund.repository.ts";
 import { listHeldItemTitles } from "../shared/order-holdings.ts";
@@ -300,6 +301,7 @@ export function createPaymentReconciliationService({
         !isOrderAlreadyPaid(order.status)
           ? await listHeldItemTitles(trx, order, now)
           : [];
+      const buyerClosed = !(await isAccountOpen(trx, order.user_id));
       const decision = decideCapturedPayment({
         orderStatus: order.status,
         payment: claimed,
@@ -309,8 +311,16 @@ export function createPaymentReconciliationService({
           order.expires_at,
           capturedAt,
         ),
-        buyerClosed: !(await isAccountOpen(trx, order.user_id)),
+        buyerClosed,
       });
+      if (buyerClosed && decision.kind === "not_fulfillable") {
+        // A no-cost order: no money to keep for staff, and nothing is given.
+        throw new AppError(
+          403,
+          "ACCOUNT_DEACTIVATED",
+          "This account has been deactivated.",
+        );
+      }
       if (decision.kind === "extra" && decision.why === "account_closed") {
         await recordExtraPayment(
           claimed,

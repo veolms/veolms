@@ -140,7 +140,11 @@ export function createEditorSignInService({
         })
         .catch((error: unknown) => {
           // The account or the token ended while this ran.
-          if (error instanceof AppError && error.code === "ACCOUNT_CHANGED")
+          if (
+            error instanceof AppError &&
+            (error.code === "ACCOUNT_CHANGED" ||
+              error.code === "ACCOUNT_DEACTIVATED")
+          )
             return null;
           throw error;
         });

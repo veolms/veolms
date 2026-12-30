@@ -111,6 +111,19 @@ export function createTeamInvitationsService({
     return sent;
   }
 
+  async function assertNotClosed(
+    trx: Transaction<Database>,
+    email: string,
+  ): Promise<void> {
+    if (await repository.isClosedAccountsEmail(trx, email)) {
+      throw new AppError(
+        409,
+        "ACCOUNT_DEACTIVATED",
+        "The account with this email is deactivated. Restore it first.",
+      );
+    }
+  }
+
   /** One email: promote, update the open row, or write a new one. */
   async function inviteOne(
     actorUserId: string,
@@ -132,13 +145,7 @@ export function createTeamInvitationsService({
       // An address that already belongs to a verified account is a plain
       // promote: nothing to wait for. Without role.assign it stays an
       // invitation the person accepts (or claims at their next sign-in).
-      if (await repository.isClosedAccountsEmail(trx, email)) {
-        throw new AppError(
-          409,
-          "ACCOUNT_DEACTIVATED",
-          "The account with this email is deactivated. Restore it first.",
-        );
-      }
+      await assertNotClosed(trx, email);
       const user = assignsDirectly
         ? await repository.findVerifiedUserByEmail(trx, email)
         : undefined;
@@ -403,6 +410,7 @@ export function createTeamInvitationsService({
       .transaction()
       .execute(async (trx) => {
         const row = await lockOpenInvitation(trx, invitationId);
+        await assertNotClosed(trx, row.email);
         if (
           row.last_sent_at &&
           Date.now() - row.last_sent_at.getTime() < RESEND_COOLDOWN_MS

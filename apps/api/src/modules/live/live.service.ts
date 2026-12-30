@@ -1,3 +1,5 @@
+import { setTimeout as wait } from "node:timers/promises";
+
 import type {
   LiveClientEvent,
   LiveJoinResponse,
@@ -1456,15 +1458,18 @@ export function createLiveService(dependencies: {
         live.map(async ({ live_node, live_room }) => {
           const node = nodes.get(live_node);
           if (!node || !live_room) return;
-          const identities = await identitiesOf(node, live_room, userId).catch(
-            () => [],
-          );
-          for (const identity of identities) {
-            await node.rooms
-              .removeParticipant(live_room, identity)
-              .catch((error: unknown) =>
-                log.warn({ err: error, room: live_room }, "live: not removed"),
-              );
+          // A server that is slow for a moment must not leave them inside.
+          for (let attempt = 1; attempt <= 3; attempt += 1) {
+            try {
+              const inside = await identitiesOf(node, live_room, userId);
+              for (const identity of inside) {
+                await node.rooms.removeParticipant(live_room, identity);
+              }
+              return;
+            } catch (error) {
+              log.warn({ err: error, room: live_room }, "live: not removed");
+              if (attempt < 3) await wait(attempt * 500);
+            }
           }
         }),
       );

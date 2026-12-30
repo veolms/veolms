@@ -73,6 +73,7 @@ function withJoins(database: DatabaseExecutor) {
       )`.as("joined_count"),
       sql<number>`(
         select count(*)::int from workshop_registrations r
+        join users u on u.id = r.user_id and not u.is_deleted
         where r.workshop_id = workshops.id and r.cancelled_at is null
           and r.declined_at is not null
       )`.as("declined_count"),
