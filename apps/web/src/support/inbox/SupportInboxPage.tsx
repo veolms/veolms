@@ -17,6 +17,7 @@ import {
   useStaffSupportStats,
   useStaffSupportTickets,
   useSupportTeam,
+  isRepeatsRefusal,
 } from "../../services/support";
 import { isItemClosing } from "../../navigation/useBackDismiss";
 import { useItemNavigate } from "../../navigation/useItemNavigate";
@@ -216,6 +217,8 @@ function SupportInbox({
         repeats?: readonly { id: string }[];
       },
       { body, undo }: RowChange,
+      /** Told when these reports turn out to be no longer one row. */
+      onRepeatsRefused?: () => void,
     ) => {
       const repeatIds = ticket.repeats
         ?.map((repeat) => repeat.id)
@@ -275,6 +278,7 @@ function SupportInbox({
           },
         });
       } catch (error) {
+        if (isRepeatsRefusal(error)) onRepeatsRefused?.();
         setNotice({
           text: (error as { message: string }).message,
           tone: "error",
@@ -284,10 +288,7 @@ function SupportInbox({
     [changeRow, isListed, members, say, viewerId],
   );
   const total = list.data?.pages[0]?.totalCount;
-  /** Reports not shown yet; a row can stand for several. */
-  const left =
-    (total ?? 0) -
-    tickets.reduce((sum, ticket) => sum + (ticket.repeats?.length || 1), 0);
+  const moreRows = list.data?.pages.at(-1)?.moreRows;
 
   const filterBar = (
     <SupportFiltersBar
@@ -421,7 +422,9 @@ function SupportInbox({
             >
               {list.isFetchingNextPage
                 ? "Loading…"
-                : `Show ${Math.max(1, Math.min(20, left))} more`}
+                : moreRows
+                  ? `Show ${Math.min(20, moreRows)} more`
+                  : "Show more"}
             </button>
           ) : null}
         </div>
@@ -440,12 +443,10 @@ function SupportInbox({
             selectedTicket?.number ??
             null
           }
-          repeats={selectedTicket?.repeats ?? []}
+          repeats={selectedTicket?.repeats}
           canManage={canManage}
           busy={changing}
-          onChange={(ticket, values) =>
-            void change({ ...ticket, repeats: selectedTicket?.repeats }, values)
-          }
+          onChange={change}
           onClose={() => select(null)}
           onReopen={select}
           step={{

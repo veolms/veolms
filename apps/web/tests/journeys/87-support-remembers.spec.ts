@@ -642,6 +642,24 @@ test("on a phone a half-written reply is still in reach after a team note is sen
   await expect(unwritten).toBeVisible();
 });
 
+test("on a phone a team note begun while a reply is on its way stays open", async ({
+  page,
+  academy,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { panel, reply, note, tab, write, send, accept } =
+    await openWithHeldMessages(page, academy);
+  await write(reply, "Dear learner");
+  await send("Send");
+  await tab("Team note");
+  await expect(note).toBeVisible();
+  await accept();
+  await expect(
+    panel.getByRole("listitem").filter({ hasText: "Dear learner" }),
+  ).toBeVisible();
+  await write(note, "Only for the team");
+});
+
 test("a report pressed right after it was closed opens again", async ({
   page,
   academy,
@@ -764,6 +782,8 @@ async function openWithHeldMessages(page: Page, academy: Academy) {
   };
   const reply = panel.getByRole("textbox", { name: "Your reply" });
   const note = panel.getByRole("textbox", { name: "Team note" });
+  if (isPhone(page))
+    await panel.getByRole("button", { name: /^Reply to/u }).click();
   await expect(reply).toBeVisible();
   return {
     panel,

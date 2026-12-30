@@ -360,7 +360,7 @@ function FilterWindow({
 }: FiltersProps & { inUse: number; total: number | undefined }) {
   const [open, setOpen] = useState(false);
   const count = props.kind === "problem" ? 4 : 5;
-  const stats = useStaffSupportStats(open).data;
+  const { data: stats, isError } = useStaffSupportStats(open);
   const all =
     props.kind === "feedback"
       ? stats?.feedback.total
@@ -396,11 +396,13 @@ function FilterWindow({
       }
     >
       <p className="m-0 px-4 py-3 text-xs/5 text-(--muted)">
-        {total === undefined || all === undefined
+        {total === undefined || (all === undefined && !isError)
           ? "Loading…"
-          : total === all
-            ? named(all)
-            : `Showing ${total} of ${named(all)}`}
+          : all === undefined
+            ? `${total} found`
+            : total === all
+              ? named(all)
+              : `Showing ${total} of ${named(all)}`}
       </p>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)]">
         <FilterControls {...props} asLines />

@@ -5,7 +5,7 @@ import type {
 import { useState } from "react";
 
 import { useAccountKey } from "../learning/keptWriting";
-import { usePostSupportMessage } from "../services/support";
+import { isRepeatsRefusal, usePostSupportMessage } from "../services/support";
 import { isWaiting, moveKeptNotes, useSupportDraft } from "./useSupportDraft";
 
 export type ReplyMode = "reply" | "note";
@@ -24,6 +24,8 @@ export function useSupportReply(
   }) => void,
   /** All reports of its row, closed together with this one. */
   repeats: readonly { id: string }[] = [],
+  /** Told when they turn out to be no longer one row. */
+  onRepeatsRefused?: () => void,
 ) {
   // Apart for the team: a note on a report of one's own must not wait in the
   // box where one answers as the student.
@@ -81,7 +83,13 @@ export function useSupportReply(
           ...(status ? { status } : {}),
           ...(status && repeatIds.length ? { repeatIds } : {}),
         })
-        .then(() => onSent?.({ note, status })),
+        .then(
+          () => onSent?.({ note, status }),
+          (error: unknown) => {
+            if (isRepeatsRefusal(error)) onRepeatsRefused?.();
+            throw error;
+          },
+        ),
     );
   };
   return {

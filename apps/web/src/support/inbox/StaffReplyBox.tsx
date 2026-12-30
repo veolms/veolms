@@ -1,7 +1,7 @@
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { LockSimpleIcon as LockSimple } from "@phosphor-icons/react/LockSimple";
 import type { SupportTicketDetail } from "@veolms/contracts/support";
-import { useContext, useEffect, useState } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
 
 import { useSidePanelVariant } from "../../components/useSidePanelVariant";
 import { SupportComposer } from "../SupportComposer";
@@ -21,11 +21,14 @@ const footClasses =
 export function StaffReplyBox({
   ticket,
   repeats,
+  onRepeatsRefused,
   canReply,
 }: {
   ticket: SupportTicketDetail;
-  /** All reports of its row; empty when it stands alone. */
-  repeats: readonly { id: string }[];
+  /** All reports of its row; none when it stands alone. */
+  repeats: readonly { id: string }[] | undefined;
+  /** They turned out to be no longer one row. */
+  onRepeatsRefused: () => void;
   /** False for staff who may read reports but not answer them. */
   canReply: boolean;
 }) {
@@ -52,6 +55,7 @@ export function StaffReplyBox({
           : `Sent to ${firstName}${sent.status === "resolved" ? " and resolved" : sent.status ? ", marked reviewed" : ""}`,
       ),
     repeats,
+    onRepeatsRefused,
   );
   const phone = useSidePanelVariant() === "phone";
   const [writing, setWriting] = useState(false);
@@ -66,8 +70,11 @@ export function StaffReplyBox({
     window.addEventListener("pointerdown", onPointerDown);
     return () => window.removeEventListener("pointerdown", onPointerDown);
   }, [phone, writing, empty]);
+  const shownMode = useRef(mode);
+  shownMode.current = mode;
   const submit = async (close = false) => {
-    if (await send(close)) setWriting(false);
+    // The other kind, begun while this one was on its way, stays open.
+    if ((await send(close)) && shownMode.current === mode) setWriting(false);
   };
   /** A press on Reply or Team note goes on in its box. */
   const write = (next: ReplyMode) => {

@@ -847,6 +847,7 @@ export function createSupportService({
       })),
       nextCursor: rows.length > limit && last ? encodeCursor(last) : null,
       totalCount,
+      moreRows: Number(rows[0]?.rows_left ?? 0) - page.length,
     };
   }
 

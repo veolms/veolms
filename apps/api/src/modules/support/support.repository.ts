@@ -559,6 +559,8 @@ export async function listAdminTickets(
     "t.last_message_at",
     "listed.unread",
     "listed.members",
+    // This page's rows and all after them.
+    sql<string>`count(*) over ()`.as("rows_left"),
     "t.priority",
     "t.assignee_id",
     "assignee.display_name as assignee_name",

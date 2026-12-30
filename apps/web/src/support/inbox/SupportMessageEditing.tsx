@@ -129,6 +129,7 @@ export function SupportDeleteConfirm({
 }) {
   const keep = useRef(onCancel);
   keep.current = onCancel;
+  const box = useRef<HTMLDivElement>(null);
   // Escape keeps it, wherever the keyboard is; not in a box or a menu, and
   // before the panel would close the report.
   useEffect(() => {
@@ -141,6 +142,9 @@ export function SupportDeleteConfirm({
         )
       )
         return;
+      // A picture opened over it closes first.
+      const over = [...document.querySelectorAll("dialog[open]")];
+      if (over.some((dialog) => !dialog.contains(box.current))) return;
       event.preventDefault();
       event.stopPropagation();
       keep.current();
@@ -150,6 +154,7 @@ export function SupportDeleteConfirm({
   }, []);
   return (
     <div
+      ref={box}
       role="alertdialog"
       aria-label={title}
       className="mt-3 flex flex-wrap items-center justify-end gap-2 rounded-lg bg-rose-500/10 px-3 py-2.5"

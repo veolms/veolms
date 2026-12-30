@@ -281,6 +281,80 @@ test("the page works with a server that does not know repeats yet", async ({
   await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
+/** What the video player's "Report" button writes (videoProblemReport.ts). */
+const playerReport = (second: number) =>
+  [
+    "Video error reported by the learner from the player.",
+    "",
+    "Lesson: Event loop",
+    "Page: https://procodrr.test/learn/node/event-loop",
+    "Error: 3016 (media): The picture froze.",
+    `Reported at: 2026-12-30T10:00:0${second}.000Z`,
+    "",
+    "The screenshot and the full request list are attached (video-report.json).",
+  ].join("\n");
+
+test("an error sent three times changes as one, also after its row left the list", async ({
+  page,
+  academy,
+}) => {
+  await academy.signedInLearner("same_error");
+  const ids: string[] = [];
+  for (const second of [1, 2, 3]) {
+    const sent = await page.request.post(`${API_URL}/support/tickets`, {
+      data: {
+        kind: "problem",
+        category: "video",
+        content: playerReport(second),
+      },
+    });
+    expect(sent.status()).toBe(201);
+    ids.push((await sent.json()).data.id as string);
+  }
+  await page.context().clearCookies();
+  await academy.signInAsAdmin();
+  // Auto-assign shares them out; here nobody has them.
+  for (const id of ids)
+    await page.request.patch(`${API_URL}/support/tickets/${id}`, {
+      data: { assigneeId: null },
+    });
+  const statuses = () =>
+    Promise.all(
+      ids.map(async (id) => {
+        const now = await page.request.get(
+          `${API_URL}/support/tickets/${id}?as=staff`,
+        );
+        return (await now.json()).data.status as string;
+      }),
+    );
+  await page.goto("/support-inbox");
+  const row = page
+    .getByRole("listitem")
+    .filter({ hasText: "The picture froze, sent 3 times" });
+  await row.getByRole("button", { name: /The picture froze/u }).click();
+  const panel = page.locator('[aria-label="Report details"]');
+  const choose = async (now: RegExp, next: RegExp) => {
+    await panel.getByRole("button", { name: now }).click();
+    await page.getByRole("option", { name: next }).click();
+  };
+
+  await choose(/^Status: Open/u, /Resolved/u);
+  await expect(page.getByText(/It left this list/u)).toBeVisible();
+  await expect(row).toBeHidden();
+  expect(await statuses()).toEqual(["resolved", "resolved", "resolved"]);
+  await choose(/^Status: Resolved/u, /^Waiting/u);
+  await expect.poll(statuses).toEqual(["waiting", "waiting", "waiting"]);
+
+  // Answered, the open one is a row of its own: the others stay as they are.
+  await panel.getByRole("textbox", { name: "Your reply" }).click();
+  await page.keyboard.type("It plays again");
+  await panel.getByRole("button", { name: "Reply and resolve" }).click();
+  await expect.poll(statuses).toEqual(["resolved", "resolved", "resolved"]);
+  await expect(row).toBeHidden();
+  await choose(/^Status: Resolved/u, /^Waiting/u);
+  await expect.poll(statuses).toEqual(["resolved", "resolved", "waiting"]);
+});
+
 test("one's own reports in a colleague's link stay chosen beside others", async ({
   page,
   academy,

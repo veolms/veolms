@@ -504,7 +504,12 @@ test("the player's repeated error is one row; what a person wrote never is", asy
     ...[nextLesson, written, writtenAgain],
   ];
   const page = async (query: string) =>
-    ok<{ tickets: Row[]; totalCount: number; nextCursor: string | null }>(
+    ok<{
+      tickets: Row[];
+      totalCount: number;
+      moreRows: number;
+      nextCursor: string | null;
+    }>(
       await admin.get(
         `/v1/support/admin/tickets?kind=problem&search=got%20stuck&${query}`,
       ),
@@ -529,13 +534,15 @@ test("the player's repeated error is one row; what a person wrote never is", asy
   assert.equal(folded.snippet, "Video player: The video got stuck.");
   assert.deepEqual((await rows())[0]?.repeats, []);
 
-  // Pages hold rows; the total counts every report.
+  // Pages hold rows, and say how many follow; the total counts every report.
+  const rowCount = (await rows()).length;
   const seen: string[] = [];
   let cursor: string | null = "";
   while (cursor !== null) {
     const next = await page(`limit=2${cursor ? `&cursor=${cursor}` : ""}`);
     assert.equal(next.totalCount, mine.length);
     seen.push(...next.tickets.map((row) => row.id));
+    assert.equal(next.moreRows, rowCount - seen.length);
     cursor = next.nextCursor;
   }
   assert.deepEqual(

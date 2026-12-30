@@ -464,6 +464,8 @@ export const supportAdminListResponseSchema = z.strictObject({
   nextCursor: z.string().nullable(),
   /** Reports that match, each repeat counted. */
   totalCount: z.number().int().nonnegative(),
+  /** Rows after this page; only a server older than the page leaves it out. */
+  moreRows: z.number().int().nonnegative().optional(),
 });
 export type SupportAdminListResponse = z.infer<
   typeof supportAdminListResponseSchema
