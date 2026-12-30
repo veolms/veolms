@@ -1543,7 +1543,11 @@ export default function AcademyLayout() {
             playbackUnavailableMessage: null,
             playbackSuspended: false,
             refreshPlaybackToken: () =>
-              refreshVideoPlaybackToken({ courseSlug, lessonNumber }),
+              refreshVideoPlaybackToken({
+                courseSlug,
+                lessonNumber,
+                lessonId: bootstrap.lessonId,
+              }),
           },
         };
         persistentPlayerRef.current = withBootstrap;

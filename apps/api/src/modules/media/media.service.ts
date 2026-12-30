@@ -2446,12 +2446,14 @@ export function createMediaService({
   /**
    * Resolves a lesson by its public number and applies the access rules of
    * watching it. A lesson's resources go through this too, and then through
-   * assertResourceDownloadAccess, which asks for more.
+   * assertResourceDownloadAccess, which asks for more. With `lessonId`, that
+   * lesson of the course is resolved and checked, not the numbered one.
    */
   async function resolveAuthorizedLesson(
     courseIdOrSlug: string,
     lessonNumber: number,
     user?: PlaybackUser,
+    lessonId?: string,
   ) {
     if (!Number.isInteger(lessonNumber) || lessonNumber < 1) {
       throw new AppError(404, "LESSON_NOT_FOUND", "Lesson not found.");
@@ -2488,18 +2490,16 @@ export function createMediaService({
       // Lesson numbers count the lessons the viewer is shown, so a manager
       // in their Student view is counted through published lessons only,
       // as the course overview and the resume context count them.
-      { includeUnpublished: canManageCourse && !user?.learnerView },
+      {
+        includeUnpublished: canManageCourse && !user?.learnerView,
+        lessonId,
+      },
     );
     if (!context) {
       throw new AppError(404, "LESSON_NOT_FOUND", "Lesson not found.");
     }
 
-    // Lesson numbers count the published lessons in order, so number one is
-    // the course's first lesson for everyone this rule applies to.
-    await assertPlaybackAccess(
-      { ...context, is_first_lesson: lessonNumber === 1 },
-      user,
-    );
+    await assertPlaybackAccess(context, user);
     return context;
   }
 
@@ -2507,11 +2507,13 @@ export function createMediaService({
     courseIdOrSlug: string,
     lessonNumber: number,
     user?: PlaybackUser,
+    lessonId?: string,
   ) {
     const context = await resolveAuthorizedLesson(
       courseIdOrSlug,
       lessonNumber,
       user,
+      lessonId,
     );
     // A reading lesson has no video to play, even with media still attached
     // (a video lesson switched to a reading keeps its old video's id).
@@ -2967,11 +2969,14 @@ export function createMediaService({
     lessonNumber: number,
     user?: PlaybackUser,
     logger?: FastifyBaseLogger,
+    /** The lesson being played: its number may be another lesson's by now. */
+    lessonId?: string,
   ): Promise<VideoPlaybackToken> {
     const context = await resolveAuthorizedPlaybackLesson(
       courseIdOrSlug,
       lessonNumber,
       user,
+      lessonId,
     );
     const { manifestKey } = await getReadyPlaybackOutput(
       context.content_media_id!,

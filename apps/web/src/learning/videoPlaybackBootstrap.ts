@@ -469,13 +469,18 @@ function playbackTokenSignal(signal: AbortSignal | undefined): AbortSignal {
 }
 
 async function requestPlaybackToken(
-  options: VideoPlaybackBootstrapRequest,
+  options: VideoPlaybackTokenRequest,
 ): Promise<VideoPlaybackToken> {
+  const forLesson = options.lessonId
+    ? `?lessonId=${encodeURIComponent(options.lessonId)}`
+    : "";
   const askedBy = keptViewer();
   const learnerView = isLearnerView();
   const isSameViewer = rememberViewer();
   const response = await fetch(
-    resolveVideoPlaybackApiUrl(playbackPath(options, "playback-token")),
+    resolveVideoPlaybackApiUrl(
+      `${playbackPath(options, "playback-token")}${forLesson}`,
+    ),
     {
       method: "GET",
       credentials: "include",
@@ -518,14 +523,22 @@ async function requestPlaybackToken(
   return parsed.data;
 }
 
+export interface VideoPlaybackTokenRequest extends VideoPlaybackBootstrapRequest {
+  /**
+   * The bootstrap's `lessonId`: the lesson whose video is playing. Its
+   * number can be another lesson's by now, whose token would not fit.
+   */
+  lessonId: VideoPlaybackBootstrap["lessonId"] | undefined;
+}
+
 /**
  * Fetches only a fresh protected HLS token. Playback metadata and the
  * manifest URL remain in the mounted player's existing bootstrap state.
  */
 export function refreshVideoPlaybackToken(
-  options: VideoPlaybackBootstrapRequest,
+  options: VideoPlaybackTokenRequest,
 ): Promise<VideoPlaybackToken> {
-  const key = requestKey(options);
+  const key = `${requestKey(options)}\u0000${options.lessonId ?? ""}`;
   const existing = playbackTokenRequests.get(key);
   if (existing) return existing;
 

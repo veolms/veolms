@@ -703,6 +703,7 @@ export function LearningMiniPlayer({
             refreshVideoPlaybackToken({
               courseSlug: playbackCourseSlug,
               lessonNumber: playbackLessonNumber,
+              lessonId: playbackBootstrap.lessonId,
             })
         : undefined,
     });

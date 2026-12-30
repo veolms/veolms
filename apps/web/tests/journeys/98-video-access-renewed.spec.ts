@@ -192,13 +192,26 @@ test("a visitor whose video arrives damaged once sees it recover, without a new 
   expect(renewals.count).toBe(0);
 });
 
-/** Every video part from the fourth on is refused, once `until` has come. */
+/**
+ * The fourth part on waits for `until`. The CDN then refuses it to every token
+ * the video was asked for with before; a new one is the CDN's own to judge.
+ */
 async function refuseFromFourthPart(page: Page, until: Promise<void>) {
+  const old = new Set<string | null>();
+  let ended = false;
+  void until.then(() => {
+    ended = true;
+  });
   await page.route(/\/segment_00\d\.m4s/u, async (route) => {
+    if (!ended) old.add(tokenOf(route));
     const file = /segment_00(\d)/u.exec(route.request().url())!;
     if (Number(file[1]) < 3) return route.continue();
     await until;
-    await route.fulfill({ status: 403 }).catch(() => undefined);
+    await (
+      old.has(tokenOf(route))
+        ? route.fulfill({ status: 403 })
+        : route.continue()
+    ).catch(() => undefined);
   });
 }
 
@@ -306,25 +319,19 @@ test("a lesson unpublished while it plays says it can't be loaded and offers to 
   const course = await academy.createCourse();
   const learner = await academy.signedInLearner("unpublished");
   await academy.giveCourse(learner, course);
-  let unpublish = () => {};
+  let tokenEnds = () => {};
   await refuseFromFourthPart(
     page,
     new Promise((resolve) => {
-      unpublish = resolve;
-    }),
-  );
-  // What the API answers for a lesson that is not published.
-  await page.route(/\/playback-token(?:\?|$)/u, (route) =>
-    route.fulfill({
-      status: 404,
-      json: {
-        error: { code: "LESSON_NOT_FOUND", message: "Lesson not found." },
-      },
+      tokenEnds = resolve;
     }),
   );
   await openLesson(page, course, 2);
   await expectVideoToPlay(page);
-  unpublish();
+  // The third lesson is number 2 from here on: a token for "lesson 2" would
+  // be for its video, and the CDN would refuse the one playing with it.
+  await academy.unpublishLesson(course, 2);
+  tokenEnds();
 
   await expect(
     page.getByRole("alert").getByRole("button", { name: "Try again" }),

@@ -90,15 +90,30 @@ export function usePlaybackBootstrapState({
         : null;
   const [playbackBootstrapAttempt, setPlaybackBootstrapAttempt] = useState(0);
   const playbackRequestKeyRef = useRef<string | null>(null);
+  // Read when a new token is asked for, so that the callback stays the same
+  // one: with another, the player would be given a new source.
+  const playingLessonRef = useRef<
+    { key: string; id: VideoPlaybackBootstrap["lessonId"] } | undefined
+  >(undefined);
+  useEffect(() => {
+    if (playbackBootstrap) {
+      playingLessonRef.current = {
+        key: lessonKey,
+        id: playbackBootstrap.lessonId,
+      };
+    }
+  }, [lessonKey, playbackBootstrap]);
   const refreshPlaybackToken = useCallback(async () => {
     if (!courseSlug) {
       throw new Error("A course is required to refresh playback access.");
     }
+    const playing = playingLessonRef.current;
     return refreshVideoPlaybackToken({
       courseSlug,
       lessonNumber: selectedLesson,
+      lessonId: playing?.key === lessonKey ? playing.id : undefined,
     });
-  }, [courseSlug, selectedLesson]);
+  }, [courseSlug, lessonKey, selectedLesson]);
 
   const retryPlaybackBootstrap = useCallback(() => {
     playbackRequestKeyRef.current = null;
