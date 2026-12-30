@@ -21,6 +21,10 @@ import {
 import { repairDuplicateCompositionTimes } from "./fmp4-composition-repair";
 import { PREFERRED_AUDIO_CODECS, preferredVideoCodecs } from "./codec-choice";
 import { notifyShakaRuntimeLoaded } from "./shaka-runtime-hooks";
+import {
+  measureLineAtStart,
+  type QualityChooserLike,
+} from "./start-line-speed";
 
 export interface ShakaEventLike {
   detail?: unknown;
@@ -264,7 +268,9 @@ export interface ShakaRuntimeLike {
     };
   };
   abr?: {
-    SimpleAbrManager?: new () => { playbackRateChanged(rate: number): void };
+    SimpleAbrManager?: new () => QualityChooserLike & {
+      playbackRateChanged(rate: number): void;
+    };
   };
 }
 
@@ -279,7 +285,8 @@ const speedBlindAbrFactories = new WeakMap<ShakaRuntimeLike, () => unknown>();
  * on a 200 Mbps line (whose measured speed, waits included, read 4.5 Mbps:
  * 2026-11-21). YouTube keeps the quality when the speed goes up, and so do
  * we: quality follows the connection, and fetching several segments at once
- * (`parallel-segment-fetch.ts`) is what keeps a fast video fed. One factory
+ * (`parallel-segment-fetch.ts`) is what keeps a fast video fed. It also
+ * measures the line at a lesson's start (`start-line-speed.ts`). One factory
  * per runtime: Shaka makes a new chooser only when the factory changes.
  */
 export function speedBlindAbrFactory(
@@ -293,6 +300,7 @@ export function speedBlindAbrFactory(
       const manager = new Manager();
       const original = manager.playbackRateChanged.bind(manager);
       manager.playbackRateChanged = () => original(1);
+      measureLineAtStart(manager);
       return manager;
     };
     speedBlindAbrFactories.set(runtime, factory);
