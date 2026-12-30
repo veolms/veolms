@@ -88,7 +88,9 @@ import {
   getShakaMeasuredBandwidth,
   getShakaStartupBandwidthEstimate,
   isShakaAutoQuality,
+  keepsAllQualities,
   isShakaStreamingChunks,
+  measuredShakaBandwidth,
   noteAssumedShakaBandwidthEstimate,
   normalizeShakaAudioTrack,
   PREFERRED_QUALITY_START_BANDWIDTH,
@@ -3562,29 +3564,20 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   }
 
   /**
-   * The better variant Auto takes at once when it comes back from a quality
-   * picked by hand, or null: the best one the line carries by Shaka's own
-   * measure and rule (`SimpleAbrManager.chooseVariant`), so Auto does not
-   * leave it again right after. Null as well while Shaka has measured nothing,
-   * and where every height has one codec string (most H.264 lessons).
+   * The better variant Auto moves to when it comes back from a quality
+   * picked by hand, or null: the best one Shaka's own measure of the line
+   * carries with room to spare at the speed played, so neither Auto nor the
+   * next slow minute takes it away again. Null as well while Shaka has
+   * measured nothing, with the line down, and where Shaka's list held that
+   * variant before too (heights of one codec string, most H.264 lessons).
    */
   private variantAutoStepsUpTo(
     player: ShakaPlayerLike,
     abr: Record<string, unknown>,
   ): ShakaVariantTrackLike | null {
-    let estimate: unknown;
-    try {
-      estimate = player.getStats?.()?.estimatedBandwidth;
-    } catch {
-      return null;
-    }
-    if (
-      typeof estimate !== "number" ||
-      !(estimate > 0) ||
-      estimate >= PREFERRED_QUALITY_START_BANDWIDTH
-    ) {
-      return null;
-    }
+    if (browserOffline() || this.#networkTrouble !== null) return null;
+    const estimate = measuredShakaBandwidth(player);
+    if (estimate === null) return null;
     const candidates = variantsForSelectedAudio(
       player.getVariantTracks(),
       player.getAudioTracks(),
@@ -3596,9 +3589,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
         Infinity,
     );
     const carried =
-      estimate *
-      (Number(abr.bandwidthDowngradeTarget) ||
-        SHAKA_ABR_DEFAULTS.bandwidthDowngradeTarget);
+      estimate /
+      (CHOSEN_QUALITY_LINK_HEADROOM * Math.max(1, this.desiredPlaybackRate));
     let best = active;
     for (const track of candidates) {
       if (
@@ -3609,8 +3601,6 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
         best = track;
       }
     }
-    // Only what Shaka's exact codec match kept from Auto before: a variant
-    // with the picked one's codec string was reachable, and comes as it did.
     return best.videoCodec === active.videoCodec ? null : best;
   }
 
@@ -3618,7 +3608,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     const player = this.requirePlayer();
     const runtime = this.#runtime;
     const source = this.getSnapshot().source;
-    const wasPicked = !this.#autoQuality && this.#heldHeight === null;
+    const wasPicked = this.#qualityChoice === "manual";
     this.#qualityChoice = "auto";
     this.#recoveryState.setQualityChoice("auto", null);
     this.#heldHeight = null;
@@ -3634,15 +3624,17 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
         ? this.abrConfiguration(source, runtime)
         : { enabled: true };
     // Auto fetches the better picture only after what is buffered (up to a
-    // minute of the lower one), so that is replaced as a hand pick does it.
-    // Not when the picked quality was given up for waiting too often.
+    // minute of the lower one). Not when the picked quality was given up
+    // for waiting, nor while Shaka's list is still the picked height alone.
     const better =
       wasPicked &&
       !options.fallback &&
-      source?.streaming?.autoKeepsAllQualities !== false
+      runtime &&
+      source &&
+      keepsAllQualities(source, runtime)
         ? this.variantAutoStepsUpTo(player, abr)
         : null;
-    if (better) this.switchQualitySmoothly(player, better, { upAtOnce: true });
+    if (better) this.switchQualitySmoothly(player, better);
     player.configure({ abr });
     this.#autoQuality = true;
     this.refreshTracks(false);

@@ -312,15 +312,40 @@ export function speedBlindAbrFactory(
   return factory;
 }
 
+/** Of a manifest variant, what the list keeper below reads. */
+interface ListedVariantLike {
+  video?: { codecs?: string } | null;
+}
+
 /** Of Shaka's keeper of the list Auto chooses from, what is used here. */
 interface AutoListLike {
   configure(config: { preferredVideo?: readonly { codec?: string }[] }): void;
+  create(variants: ListedVariantLike[]): unknown;
 }
 
-const autoListFactories = new WeakMap<
-  ShakaRuntimeLike,
-  { plain: () => AutoListLike; allHeights: () => AutoListLike }
->();
+type AutoListRuntime = ShakaRuntimeLike & {
+  util: {
+    PlayerConfiguration: {
+      createDefault(): { adaptationSetCriteriaFactory(): AutoListLike };
+    };
+  };
+};
+
+/**
+ * Whether automatic quality is given all of a lesson's heights back after a
+ * track was selected (see `allHeightsAutoList`): not with the switch off,
+ * and not on a Shaka build that does not hand out its list keeper.
+ */
+export function keepsAllQualities(
+  source: VideoSource,
+  runtime: ShakaRuntimeLike,
+): runtime is AutoListRuntime {
+  return (
+    source.streaming?.autoKeepsAllQualities !== false &&
+    typeof (runtime as Partial<AutoListRuntime>).util?.PlayerConfiguration
+      ?.createDefault === "function"
+  );
+}
 
 /**
  * Shaka's list of what Auto may choose from, kept whole after a track was
@@ -328,47 +353,36 @@ const autoListFactories = new WeakMap<
  * exact codec string and widens it again only when `preferredVideo` changes
  * (which also drops everything buffered, sound included). AV1 has one
  * string per height, so a quality picked by hand or a step-down above normal
- * speed left Auto at that one height for the rest of the lesson. The list is
- * then what it was at the start of the lesson: the manifest holds one codec
- * only (`preferredVideo`, below). `plain` is Shaka's own, for
- * `autoKeepsAllQualities: false`.
+ * speed left Auto at that one height for the rest of the lesson. Here the
+ * selected track holds the list to its kind of codec ("av01") instead.
  */
-function autoListFactory(
-  runtime: ShakaRuntimeLike,
-): { plain: () => AutoListLike; allHeights: () => AutoListLike } | undefined {
-  let factories = autoListFactories.get(runtime);
-  if (factories) return factories;
-  const plain = (
-    runtime.util as
-      | {
-          PlayerConfiguration?: {
-            createDefault(): {
-              adaptationSetCriteriaFactory?: () => AutoListLike;
-            };
-          };
-        }
-      | undefined
-  )?.PlayerConfiguration?.createDefault().adaptationSetCriteriaFactory;
-  if (!plain) return undefined;
-  factories = {
-    plain,
-    allHeights: () => {
-      const list = plain();
-      const configure = list.configure.bind(list);
-      list.configure = (config) =>
-        configure({
-          ...config,
-          // A whole codec string comes from a selected track; the lesson's
-          // own preferences are only the start of one ("av01").
-          preferredVideo: config.preferredVideo?.map((entry) =>
-            entry.codec?.includes(".") ? { ...entry, codec: "" } : entry,
-          ),
-        });
-      return list;
-    },
+function allHeightsAutoList(runtime: AutoListRuntime): AutoListLike {
+  const list =
+    runtime.util.PlayerConfiguration.createDefault().adaptationSetCriteriaFactory();
+  const configure = list.configure.bind(list);
+  const create = list.create.bind(list);
+  let selectedKind = "";
+  list.configure = (config) => {
+    // A whole codec string comes from a selected track; the lesson's own
+    // preferences are only the start of one.
+    const selected = config.preferredVideo?.find((entry) =>
+      entry.codec?.includes("."),
+    )?.codec;
+    selectedKind = selected ? selected.slice(0, selected.indexOf(".") + 1) : "";
+    configure({
+      ...config,
+      preferredVideo: config.preferredVideo?.map((entry) =>
+        entry.codec?.includes(".") ? { ...entry, codec: "" } : entry,
+      ),
+    });
   };
-  autoListFactories.set(runtime, factories);
-  return factories;
+  list.create = (variants) => {
+    const ofKind = variants.filter(
+      (variant) => variant.video?.codecs?.startsWith(selectedKind) ?? true,
+    );
+    return create(ofKind.length ? ofKind : variants);
+  };
+  return list;
 }
 
 /**
@@ -542,6 +556,26 @@ export function noteAssumedShakaBandwidthEstimate(
   estimate: number,
 ): void {
   assumedBandwidthEstimates.set(player, estimate);
+}
+
+/**
+ * The line's speed as Shaka measured it (bits per second), or null while its
+ * estimate is still a value it was given: the start value of a picked
+ * quality, or one the engine assumed for it.
+ */
+export function measuredShakaBandwidth(
+  player: Pick<ShakaPlayerLike, "getStats">,
+): number | null {
+  let estimate: number | undefined;
+  try {
+    estimate = player.getStats?.().estimatedBandwidth;
+  } catch {
+    return null;
+  }
+  if (typeof estimate !== "number" || !(estimate > 0)) return null;
+  if (estimate >= PREFERRED_QUALITY_START_BANDWIDTH) return null;
+  if (assumedBandwidthEstimates.get(player) === estimate) return null;
+  return estimate;
 }
 
 /**
@@ -990,12 +1024,8 @@ export function createShakaConfiguration(
   };
   const abrFactory = speedBlindAbrFactory(runtime);
   if (abrFactory) result.abrFactory = abrFactory;
-  const autoList = autoListFactory(runtime);
-  if (autoList) {
-    result.adaptationSetCriteriaFactory =
-      streaming?.autoKeepsAllQualities === false
-        ? autoList.plain
-        : autoList.allHeights;
+  if (keepsAllQualities(source, runtime)) {
+    result.adaptationSetCriteriaFactory = () => allHeightsAutoList(runtime);
   }
 
   // One video codec and one sound codec for the whole lesson, chosen per

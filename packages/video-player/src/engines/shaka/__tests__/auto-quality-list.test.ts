@@ -7,6 +7,7 @@ import {
   createShakaConfiguration,
   type ShakaRuntimeLike,
 } from "../shaka-internal";
+import { selectStepDownVariant } from "../ShakaVideoEngine";
 
 // Shaka's own build, as the player runs it (patched, minified). It only
 // needs these two names to load outside a browser.
@@ -176,8 +177,46 @@ describe("the qualities Shaka lets Auto choose from, after one was picked by han
 
   it("are all of them after the player's own step-down too", () => {
     const criteria = listKeeper(lesson());
-    pick(criteria, AV1[1]!);
+    // The engine's own step-down, on a player that tells the list keeper
+    // what Shaka's tells it.
+    const tracks = AV1.map((item) => ({
+      id: item.id,
+      height: item.video.height,
+      bandwidth: item.bandwidth,
+      active: item.video.height === 1080,
+    }));
+    selectStepDownVariant(
+      {
+        getVariantTracks: () => tracks,
+        getAudioTracks: () => [],
+        getManifest: () => null,
+        selectVariantTrack: (track: { id: number }) =>
+          pick(
+            criteria,
+            AV1.find((item) => item.id === track.id)!,
+          ),
+      } as unknown as Parameters<typeof selectStepDownVariant>[0],
+      720,
+      0,
+    );
     assert.deepEqual(heights(criteria, AV1), [360, 720, 1080]);
+  });
+
+  it("never hold H.264 beside AV1, whichever the manifest lists first", () => {
+    for (const manifest of [
+      [...AV1, ...H264],
+      [...H264, ...AV1],
+    ]) {
+      const criteria = listKeeper(lesson());
+      pick(criteria, AV1[0]!);
+      assert.deepEqual(
+        Array.from(
+          criteria.create(manifest).values(),
+          (item) => item.video.codecs,
+        ),
+        AV1.map((item) => item.video.codecs),
+      );
+    }
   });
 
   it("are the same as before for an H.264 lesson", () => {
