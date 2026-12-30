@@ -752,6 +752,8 @@ export async function findPlaybackLessonContext(
       "course_lessons.content_type as content_type",
       "course_lessons.is_preview as is_preview",
       "course_lessons.is_published as is_published",
+      "course_lessons.created_at as lesson_created_at",
+      "media_assets.created_at as media_created_at",
       // The lesson's media travels with it so playback does not read the
       // asset a second time.
       "media_assets.type as media_type",
