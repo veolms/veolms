@@ -294,6 +294,8 @@ export function WorkshopForm({
       };
       return picking ? askFirst(stopPicture, leave) : leave();
     }
+    // As Cancel, which rests meanwhile.
+    if (saving) return;
     if (picking) return askFirst(stopPicture, onCancel);
     if (!dirty) return onCancel();
     askFirst(
@@ -306,6 +308,42 @@ export function WorkshopForm({
       onCancel,
     );
   };
+
+  // Escape in a change goes back to the workshop, as X and Cancel do; only the
+  // next one closes the panel.
+  useEffect(() => {
+    if (!workshop) return undefined;
+    const onKey = (event: KeyboardEvent) => {
+      const body = formRef.current;
+      const target = event.target instanceof Element ? event.target : null;
+      const popup = target?.closest(
+        "[role=menu], [role=listbox], [role=dialog], [role=combobox][aria-expanded=true]",
+      );
+      if (
+        event.key !== "Escape" ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        !body ||
+        // Theirs first: an open menu, a list, a small window, a question. Not
+        // any dialog: a phone keeps its closed ones on the page.
+        (popup && !popup.contains(body)) ||
+        [
+          ...document.querySelectorAll(
+            "dialog[open], [aria-modal=true], [role=alertdialog]",
+          ),
+        ].some((open) => !open.contains(body)) ||
+        // The page's own search beside the panel.
+        (target?.closest("input, textarea, [contenteditable=true]") &&
+          !body.contains(target))
+      )
+        return;
+      event.preventDefault();
+      event.stopPropagation();
+      cancel();
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  });
 
   const errorOf = (field: WorkshopProblem["field"]) =>
     problem?.field === field ? problem.message : null;
@@ -323,6 +361,7 @@ export function WorkshopForm({
   return (
     <>
       <SidePanelHeader
+        onClose={workshop ? cancel : undefined}
         title={
           <span className="text-base font-semibold text-(--text)">
             {workshop ? "Edit workshop" : "Create workshop"}

@@ -738,17 +738,20 @@ export const sidePanelIconButtonClasses =
 export function SidePanelHeader({
   title,
   actions,
+  onClose,
 }: {
   title?: ReactNode;
   actions?: ReactNode;
+  /** What X does instead of closing the panel (a form goes back). */
+  onClose?: () => void;
 }) {
   const { close, step, noun } = useSidePanel();
   return (
     <div className="flex h-14 shrink-0 items-center gap-1 border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-2.5">
       <button
         type="button"
-        onClick={close}
-        aria-label="Close panel"
+        onClick={onClose ?? close}
+        aria-label={onClose ? "Close" : "Close panel"}
         title="Close (Esc)"
         className={sidePanelIconButtonClasses}
       >

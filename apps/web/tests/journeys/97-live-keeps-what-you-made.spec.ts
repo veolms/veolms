@@ -447,8 +447,8 @@ test("a deleted workshop is not shown again at its old address, and is not asked
   await page.getByRole("link", { name: "Team", exact: true }).first().click();
   await expect(page).toHaveURL(/\/team/u);
   await page.getByRole("link", { name: "Live", exact: true }).first().click();
-  await kind(page, "Workshops").click();
-  await button(page, label).click();
+  // The menu leads back to the workshop that was open.
+  await expect(page).toHaveURL(new RegExp(id, "u"));
   await expect(button(page, "Edit")).toBeVisible();
   const asked: string[] = [];
   page.on("request", (request) => {
@@ -1064,3 +1064,59 @@ test("the list of people is downloaded from its menu", async ({ page }) => {
   expect((await file).suggestedFilename()).toMatch(/-registrants\.csv$/u);
   await expect(button(page, "More for this list")).toBeVisible();
 });
+
+for (const width of [1440, 800, 390])
+  test(`at ${width}, X, Escape and Cancel go back from a workshop's form, and ask first when something was typed`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const label = `back${Date.now().toString(36)}`;
+    const { id } = await draft(page, label, [48]);
+    await openWorkshop(page, id);
+    const question = page.getByRole("dialog", {
+      name: "Leave without saving?",
+    });
+    const ways = {
+      // The bar above the page has a "Close" too.
+      X: () => button(page, "Close").last().click(),
+      Escape: () => page.keyboard.press("Escape"),
+      Cancel: () => button(page, "Cancel").click(),
+    };
+    const isBack = async () => {
+      await expect(titleField(page)).toHaveCount(0);
+      await expect(
+        page.getByRole("heading", { name: label, level: 2 }),
+      ).toBeVisible();
+      await expect(button(page, "Edit")).toBeFocused();
+    };
+    for (const leave of Object.values(ways)) {
+      await button(page, "Edit").click();
+      await expect(titleField(page)).toBeVisible();
+      await leave();
+      await isBack();
+
+      await button(page, "Edit").click();
+      await titleField(page).fill("Not saved");
+      await leave();
+      await question.getByRole("button", { name: "Cancel" }).click();
+      await expect(question).toHaveCount(0);
+      await expect(titleField(page)).toHaveValue("Not saved");
+      await leave();
+      await question.getByRole("button", { name: "Leave" }).click();
+      await isBack();
+    }
+
+    // A menu of the form takes Escape first.
+    await button(page, "Edit").click();
+    await button(page, /^Length/u).click();
+    const hours = page.getByRole("menuitem", { name: "2 hours", exact: true });
+    await expect(hours).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(hours).toHaveCount(0);
+    await expect(titleField(page)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await isBack();
+    // The next one closes the panel.
+    await page.keyboard.press("Escape");
+    await expect(button(page, "Edit")).toHaveCount(0);
+  });

@@ -312,6 +312,15 @@ function WorkshopView({
   const [open, setOpen] = useState<Window | null>(null);
   const buttonsRef = useRef<HTMLDivElement>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
+  // Back from the form, the keyboard is on "Edit".
+  const wasHidden = useRef(hidden);
+  useEffect(() => {
+    if (wasHidden.current && !hidden)
+      buttonsRef.current
+        ?.querySelector<HTMLElement>("[data-panel-button=Edit]")
+        ?.focus({ preventScroll: true });
+    wasHidden.current = hidden;
+  }, [hidden]);
   const shut = () => {
     setOpen(null);
     moreRef.current?.focus();
@@ -358,6 +367,7 @@ function WorkshopView({
   ) => (
     <Button
       key={name}
+      data-panel-button={name}
       motion="static"
       elevation="flat"
       variant={main ? "primary" : "quiet"}
