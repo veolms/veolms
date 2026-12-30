@@ -4,7 +4,8 @@ const NOTHING_TO_TEST = [
   /^((course|section) )?(introduction|intro|overview)( (to|of) (the|this) (course|section))?$/u,
   /^what (you|we)( will|'ll|’ll) (learn|build|cover|make)\b.*$/u,
   /^installation$/u,
-  /^install(ing)? (?!.*\b(packages?|modules?|dependenc(y|ies))\b)\S+( \S+)?$/u,
+  // Only what is a tool for certain: "Installing middleware" is a lesson.
+  /^install(ing)? (node(\.?js)?|npm|nvm|yarn|pnpm|bun|git|docker|vs ?code|visual studio code|postman|mongodb|redis|mysql|postgres(ql)?|python|java)( (on|for|and|in) .*)?$/u,
   /^thank(s| you)( (for|so|everyone|all|and)\b.*)?$/u,
   /^good ?bye( .*)?$/u,
   /^announcements?(\s*[:–-].*)?$/u,

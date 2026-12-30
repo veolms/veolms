@@ -108,6 +108,7 @@ export async function checkScores(
     const all = places.weigh(words);
     const right =
       isMoment &&
+      from < to &&
       to <= Math.ceil(lecture.seconds) &&
       all > 0 &&
       places.weigh([...words].filter((word) => here.has(word))) >= all / 2;

@@ -27,10 +27,9 @@ const text = (value: unknown) =>
  * the code (a template literal, a call's argument) stay.
  */
 const optionText = (value: unknown) => {
-  const plain = text(value)
-    .replace(/^```[^\n]*\n([\s\S]*?)\n?```$/u, "$1")
-    .trim();
-  return /\$\{|=\s*`/u.test(plain)
+  const given = text(value);
+  const plain = given.replace(/^```[^\n]*\n([\s\S]*?)\n?```$/u, "$1").trim();
+  return plain !== given || /\$\{|=\s*`|\breturn\s*`[^`]*`\s*;/u.test(plain)
     ? plain
     : plain.replace(/(^|\s)`([^`\n]+)`(?=$|[\s.,;:!?)])/gu, "$1$2");
 };

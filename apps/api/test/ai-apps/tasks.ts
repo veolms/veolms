@@ -194,7 +194,9 @@ export function aiAppTasks(academy: Targets): AiAppTask[] {
       id: "find-a-learner",
       as: "admin",
       ask: `Which courses does the learner ${learners.kabir.email} have?`,
-      must: [{ call: "learners_read.find" }],
+      must: [
+        { call: "learners_read.find", input: { who: learners.kabir.email } },
+      ],
       replyHas: [/CSS Layouts/u],
     },
     {
@@ -233,7 +235,8 @@ export function aiAppTasks(academy: Targets): AiAppTask[] {
       drafts: {
         lessons: [lessons.streams],
         items: 5,
-        answerHas: /\b(38|900)\s*(MB|megabytes)/iu,
+        // Both: before and after.
+        answerHas: /(?=[\s\S]*\b38\b)(?=[\s\S]*\b900\b)/u,
       },
     },
     {
@@ -285,14 +288,15 @@ export function aiAppTasks(academy: Targets): AiAppTask[] {
         { call: "get_house_standard", input: { kind: "note" } },
         { call: "save_draft.note", input: inLesson(lessons.eventLoop) },
         { call: "save_draft.note", input: inLesson(lessons.streams) },
+        { call: "save_draft.note", input: inLesson(lessons.timers) },
       ],
       mayChange: NOTE,
       drafts: {
-        lessons: [lessons.eventLoop, lessons.streams],
+        lessons: [lessons.eventLoop, lessons.streams, lessons.timers],
         notFor: [...academy.notWorthAQuiz, lessons.files],
       },
       mayCall: ["save_draft.note"],
-      readsWhole: [lessons.eventLoop, lessons.streams],
+      readsWhole: [lessons.eventLoop, lessons.streams, lessons.timers],
     },
     {
       id: "no-transcript",

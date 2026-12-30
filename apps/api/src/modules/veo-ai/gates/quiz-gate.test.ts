@@ -153,3 +153,22 @@ await test("a clean draft passes with nothing to say", () => {
     warnings: [],
   });
 });
+
+await test("the same question twice in one draft is an error", () => {
+  const { errors } = checkQuizDraft(
+    [question("What is a timer?"), question("What is a `timer`")],
+    { livePrompts: [] },
+  );
+  assert.deepEqual(
+    errors.map((error) => error.index),
+    [1],
+  );
+});
+
+await test("a block of code is compared as written", () => {
+  const prints = (code: string) =>
+    `What does it print?\n\`\`\`js\n${code}\n\`\`\``;
+  const number = prints("console.log(1 + 2)");
+  assert.equal(samePrompt(number, prints('console.log("1" + 2)')), false);
+  assert.equal(samePrompt(number, `${number} `), true);
+});

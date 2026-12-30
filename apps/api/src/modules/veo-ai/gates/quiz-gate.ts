@@ -24,10 +24,18 @@ export const LONGER_BY_CHARS = 20;
 /**
  * Lower case, without backticks and quotes, without the punctuation that
  * ends a sentence or clause, spaces collapsed. Operators stay: "2 + 2" and
- * "2 - 2", or "==" and "===", are different questions.
+ * "2 - 2", or "==" and "===", are different questions. A block of code stays
+ * as it is: 1 + 2 and "1" + 2 print different things.
  */
 function normalise(prompt: string) {
   return prompt
+    .split(/(```[\s\S]*?```)/u)
+    .map((part, index) => (index % 2 ? part : prose(part)))
+    .join(" ")
+    .trim();
+}
+function prose(text: string) {
+  return text
     .toLowerCase()
     .replace(/[`'"‘’“”]/gu, "")
     .replace(/[.,;:!?]+(?=\s|$)/gu, "")
@@ -70,13 +78,21 @@ export function checkQuizDraft(
   const places = new Map<number, number>();
   let singleChoice = 0;
 
+  const asked = new Set<string>();
   questions.forEach((question, index) => {
     const at = `Question ${index + 1}`;
-    if (live.has(normalise(question.prompt)))
+    const same = normalise(question.prompt);
+    if (live.has(same))
       errors.push({
         index,
         message: `${at} repeats a question this lecture already has.`,
       });
+    else if (asked.has(same))
+      errors.push({
+        index,
+        message: `${at} repeats a question of this draft.`,
+      });
+    asked.add(same);
 
     if (hidesModuleType(question.prompt))
       warnings.push({

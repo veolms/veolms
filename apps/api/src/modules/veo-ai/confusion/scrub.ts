@@ -8,19 +8,22 @@
  * second pass over the AI's answer cover that case.
  */
 
-const EMAIL = /[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu;
+// Both start only where a run of such characters starts: tried again from
+// every letter, one long comment would hold the server up for seconds.
+const EMAIL =
+  /(?<![\p{L}\p{N}._%+-])[\p{L}\p{N}._%+-]+@[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)+/gu;
 /**
  * With http:// or www., or a bare domain followed by a path
  * ("github.com/name"). The path keeps code such as fs.readFile out.
  */
 const LINK =
-  /(?:https?:\/\/|www\.|(?<![\p{L}\p{N}-])[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.(?:com|in|io|dev|me|org|net|co|app|ai|so|gg|xyz)\/)[^\s<>"']*/giu;
+  /(?:https?:\/\/|www\.|(?<![\p{L}\p{N}.-])[\p{L}\p{N}.-]*\.(?:com|in|io|dev|me|org|net|co|app|ai|so|gg|xyz)\/)[^\s<>"']*/giu;
 const MENTION = /@[\p{L}\p{N}_-]+(?:\.[\p{L}\p{N}_-]+)*/gu;
 /**
  * An optional +, then 9 digits or more with spaces, dashes, dots or
  * brackets between: "+91 98765 43210", "(555) 123-4567", "555.123.4567".
  */
-const PHONE = /\+?\(?\d(?:[ .()-]{0,2}\d){8,}/gu;
+const PHONE = /\+?\(?\d(?:[ .()-]{0,3}\d){8,}/gu;
 
 /** Part of a word in any script: a name is replaced only as a whole word. */
 const WORD = "[\\p{L}\\p{N}\\p{M}_]";
@@ -30,9 +33,18 @@ function escapeForRegex(text: string) {
   return text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
 }
 
-/** A two-letter name part ("Li", "Om") that is not written all in small letters. */
+/** Scripts written without spaces, or with endings joined to a name: no word
+ * edge tells where a name stops. */
+const JOINED_SCRIPT =
+  /^[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]{2,}$/u;
+
+/** A two-letter name part ("Li", "Om") that is not written all in small
+ * letters, or is of a script that has none. */
 function isShortName(token: string) {
-  return token.length === 2 && token !== token.toLowerCase();
+  return (
+    token.length === 2 &&
+    (token !== token.toLowerCase() || /^\p{Lo}[\p{Lo}\p{M}]$/u.test(token))
+  );
 }
 
 /**
@@ -43,16 +55,21 @@ function isShortName(token: string) {
 function nameTokens(names: readonly string[]) {
   const tokens = new Set<string>();
   const short = new Set<string>();
+  const joined = new Set<string>();
   for (const name of names) {
     const whole = name.trim().replace(/\s+/gu, " ");
     for (const token of [whole, ...whole.split(" ")]) {
-      if (token.length >= MIN_NAME_CHARS) tokens.add(token.toLowerCase());
+      if (JOINED_SCRIPT.test(token)) joined.add(token);
+      else if (token.length >= MIN_NAME_CHARS) tokens.add(token.toLowerCase());
       else if (isShortName(token)) short.add(token);
     }
   }
+  const longestFirst = (some: Set<string>) =>
+    [...some].sort((left, right) => right.length - left.length);
   return {
-    tokens: [...tokens].sort((left, right) => right.length - left.length),
+    tokens: longestFirst(tokens),
     short: [...short],
+    joined: longestFirst(joined),
   };
 }
 
@@ -73,9 +90,10 @@ export function scrubLearnerText(
     .replace(MENTION, "[name]")
     .replace(PHONE, "[phone]");
 
-  const { tokens, short } = nameTokens(names);
+  const { tokens, short, joined } = nameTokens(names);
   if (tokens.length > 0)
     clean = clean.replace(wholeWord(tokens, "giu"), "[name]");
   if (short.length > 0) clean = clean.replace(wholeWord(short, "gu"), "[name]");
+  for (const name of joined) clean = clean.replaceAll(name, "[name]");
   return clean;
 }

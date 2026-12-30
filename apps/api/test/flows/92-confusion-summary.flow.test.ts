@@ -728,6 +728,14 @@ await test("a comment hidden after the summary was made no longer counts", async
   // Two comments are left: too few for a summary, so the old one goes too.
   assert.equal((await draftBySecond(lesson(8))).type, "done");
   assert.doesNotMatch(quizCalls().at(-1)!.user, /find confusing/);
+  assert.equal(
+    await flow.database
+      .selectFrom("lesson_confusion_summaries")
+      .select("lesson_id")
+      .where("lesson_id", "=", lesson(8))
+      .executeTakeFirst(),
+    undefined,
+  );
 });
 
 // Last: it fills the teacher's allowance for the next ten minutes.

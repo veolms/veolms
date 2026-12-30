@@ -136,7 +136,7 @@ export function goodScripts(academy: Academy): Record<string, Script> {
       questions: quizOf([
         {
           prompt: "How much memory did the import need after the move?",
-          right: "38 MB of memory",
+          right: "From 900 MB to 38 MB of memory",
           at: ["13:50", "14:20"],
         },
         ...more(4),

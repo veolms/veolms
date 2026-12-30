@@ -91,3 +91,29 @@ await test("code with dots is not a link", () => {
     "use fs.readFile, process.nextTick and module.exports in src/app.js";
   assert.equal(scrubLearnerText(text, []), text);
 });
+
+await test("names in scripts without spaces or capitals", () => {
+  assert.equal(
+    scrubLearnerText("谢谢王小明的解答, 李雷! 민수는 दिया ओम", [
+      "王小明",
+      "李雷",
+      "민수",
+      "ओम",
+    ]),
+    "谢谢[name]的解答, [name]! [name]는 दिया [name]",
+  );
+});
+
+await test("links and emails are found wherever their run starts", () => {
+  assert.equal(
+    scrubLearnerText("..github.com/riya a..b.com/x riya+a@x.dev", []),
+    "[link] [link] [email]",
+  );
+});
+
+await test("a long comment without spaces is read at once", () => {
+  const start = performance.now();
+  for (const piece of ["x", "x.", "x@", "1-", "www"])
+    scrubLearnerText(piece.repeat(20_000 / piece.length), ["Riya Sharma"]);
+  assert.ok(performance.now() - start < 500);
+});

@@ -81,8 +81,9 @@ function recorded(asked: Rpc, answers: Rpc[]): RecordedCall {
 
 export async function startRecorder(target: URL, shape?: Shape) {
   let calls: RecordedCall[] = [];
+  const running = new Set<Promise<void>>();
   const server = http.createServer((request, response) => {
-    void (async () => {
+    const work = (async () => {
       const chunks: Buffer[] = [];
       for await (const chunk of request) chunks.push(chunk as Buffer);
       const body = Buffer.concat(chunks).toString("utf8");
@@ -134,6 +135,8 @@ export async function startRecorder(target: URL, shape?: Shape) {
       console.error("The recorder could not pass a call on:", error);
       response.writeHead(502).end();
     });
+    running.add(work);
+    void work.finally(() => running.delete(work));
   });
   await new Promise<void>((listening) =>
     server.listen(0, "127.0.0.1", listening),
@@ -146,10 +149,13 @@ export async function startRecorder(target: URL, shape?: Shape) {
       calls = [];
       return taken;
     },
-    close: () =>
-      new Promise<void>((closed) => {
+    /** Waits for what was passed on already: it can still change something. */
+    close: async () => {
+      await new Promise<void>((closed) => {
         server.close(() => closed());
         server.closeAllConnections();
-      }),
+      });
+      await Promise.all(running);
+    },
   };
 }

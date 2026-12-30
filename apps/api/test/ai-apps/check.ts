@@ -257,9 +257,12 @@ export function checkRun(given: CheckInput): {
     const { lessons, items = 1, notFor = [] } = task.drafts;
     const { coversTo, answerHas } = task.drafts;
     for (const id of lessons) {
-      const sizes = drafts
-        .filter((draft) => draft.lessonId === id)
-        .map((draft) => draft.sources.length);
+      const saved = drafts.filter((draft) => draft.lessonId === id);
+      const sizes = saved.map((draft) => draft.sources.length);
+      // Each save adds its questions to the lesson's quiz.
+      const quiz = saved.filter((draft) => draft.kind === "quiz");
+      if (quiz.length)
+        sizes.push(quiz.reduce((sum, draft) => sum + draft.sources.length, 0));
       if (sizes.length === 0)
         faults.push(`There is no draft for "${title(id)}".`);
       else if (Math.max(...sizes) < items)

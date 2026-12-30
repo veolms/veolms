@@ -144,6 +144,16 @@ export async function findSummary(
     .executeTakeFirst();
 }
 
+export async function deleteSummary(
+  database: DatabaseExecutor,
+  lessonId: string,
+): Promise<void> {
+  await database
+    .deleteFrom("lesson_confusion_summaries")
+    .where("lesson_id", "=", lessonId)
+    .execute();
+}
+
 /** Stores a lecture's summary in place of the one before; built now. */
 export async function saveSummary(
   database: DatabaseExecutor,

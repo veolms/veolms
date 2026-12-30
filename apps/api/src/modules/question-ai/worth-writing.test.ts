@@ -24,6 +24,8 @@ await test("a title that may teach something is looked at, never dropped", () =>
     "Introduction to streams",
     "Setup function in Vue",
     "Installing packages with npm and yarn",
+    "Installing middleware",
+    "Installing event handlers",
     "Project setup",
     "Overview of the event loop",
   ])

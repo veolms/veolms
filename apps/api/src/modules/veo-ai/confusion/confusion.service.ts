@@ -126,7 +126,14 @@ export function createConfusionService(options: ConfusionServiceOptions) {
     ]);
 
     const input = shapeSignals(comments, questions, names);
-    if (!enoughSignal(input)) return EMPTY_CONFUSION;
+    if (!enoughSignal(input)) {
+      // Too little is left of what it was made from: it goes too.
+      if (row) await repo.deleteSummary(database, lessonId);
+      return EMPTY_CONFUSION;
+    }
+    // One that came since the count was read is in the text all the same: a
+    // summary made from comments is never kept as one made without.
+    const commentCount = Math.max(commentsNow, comments.length ? 1 : 0);
 
     const answerCount = questions.reduce(
       (sum, question) => sum + question.answered,
@@ -139,7 +146,7 @@ export function createConfusionService(options: ConfusionServiceOptions) {
         lesson_id: lessonId,
         course_id: courseId,
         summary: JSON.stringify(row.summary),
-        comment_count: commentsNow,
+        comment_count: commentCount,
         answer_count: answerCount,
         input_hash: inputHash,
         model: row.model,
@@ -179,7 +186,7 @@ export function createConfusionService(options: ConfusionServiceOptions) {
       lesson_id: lessonId,
       course_id: courseId,
       summary: JSON.stringify({ concepts }),
-      comment_count: commentsNow,
+      comment_count: commentCount,
       answer_count: answerCount,
       input_hash: inputHash,
       model: result.model,
