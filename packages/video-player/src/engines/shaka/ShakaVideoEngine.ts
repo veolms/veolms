@@ -3268,6 +3268,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     this.#loadGeneration = generation;
     this.#streamingRetries = 0;
     this.#sourceOnPlayer = false;
+    this.#keyFailure = null;
     this.stopWaitingForLine();
     this.hideOutgoingVideo(media);
     this.startLoading(source);
@@ -4929,13 +4930,6 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   }
 
   private readonly handleWaitingForKey = (): void => {
-    // The picture played on after its key was refused (an opening that
-    // needs none) and now stops for it: the same error, nothing asked again.
-    const refused = this.#keyFailure;
-    if (refused && !this.#keyWait?.answered && !this.getSnapshot().error) {
-      this.emitError(refused);
-      return;
-    }
     if (this.#waitingForKeySince === 0) {
       this.#waitingForKeySince = Date.now();
       // Where it stopped: only a move from here ends the wait, not the way
@@ -4993,6 +4987,21 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     // picture waits with it: nothing here is frozen, starved or too much
     // for the device.
     const keyComing = this.keyRequestUnderWay(now);
+    // Played on after its key was refused (an opening that needs none) and
+    // stands now: the same error, nothing asked again. Not at the browser's
+    // word that it waits, which can come while the last pictures still run.
+    // Shown, it ends these looks, so it is told once for the stop.
+    const refused = this.#keyFailure;
+    if (
+      refused &&
+      playRequested &&
+      !starvedMoved &&
+      !keyComing &&
+      !this.#keyWait?.answered
+    ) {
+      this.emitError(refused);
+      return;
+    }
     if (
       playRequested &&
       !starvedMoved &&
@@ -6228,7 +6237,6 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
           this.getSnapshot().lifecycle === "loading" &&
           !this.#sourceOnPlayer
         ) {
-          this.emit("error", { error });
           return;
         }
         this.#keyFailure = error;

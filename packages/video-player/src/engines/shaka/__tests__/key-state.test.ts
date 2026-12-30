@@ -519,6 +519,8 @@ describe("a key that is refused or failed", () => {
         { error, lifecycle, source: source?.id },
         { error: null, lifecycle: "ready", source: "lesson-2" },
       );
+      // Nor told as a failure, which would count as the next lesson's.
+      assert.deepEqual(test.errors, []);
     });
   }
 
@@ -545,7 +547,7 @@ describe("a key that is refused or failed", () => {
       );
     });
 
-    it("is back at once when the picture stops for the key that never came", async () => {
+    it("is back within a second when the picture stops for the key that never came", async () => {
       const test = await opened(() => refused);
       await pass(700);
       // The opening needs no key.
@@ -553,9 +555,46 @@ describe("a key that is refused or failed", () => {
       await pass(2_000);
       assert.equal(test.engine.getSnapshot().error, null);
       test.freeze();
+      await pass(1_000);
       await test.keepsKeyCard();
       assert.equal(test.requests.length, 1);
     });
+  });
+
+  it("is back when the browser said it waits for the key before the picture stopped", async () => {
+    const test = await opened(() => refused, { av1: true });
+    await pass(700);
+    test.go();
+    await pass(3_000);
+    // Decoded ahead: the last pictures of the opening still run.
+    test.media.dispatchEvent(new Event("waitingforkey"));
+    await pass(300);
+    test.hold();
+    await pass(2_000);
+    await test.keepsKeyCard();
+    // Told once for the refusal and once for the stop, not at every look.
+    assert.equal(test.errors.length, 2);
+    assert.equal(test.requests.length, 1);
+    assert.equal(test.stored.get("veolms.av1FailedLessons"), undefined);
+  });
+
+  it("is not shown on the next lesson while that one is made ready", async () => {
+    const test = await opened(() => refused);
+    await pass(700);
+    test.go();
+    await pass(2_000);
+    test.hold();
+    assert.equal(test.engine.getSnapshot().error, null);
+    const opening = test.openPrepared(3_000);
+    for (let i = 0; i < 5; i += 1) {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+    assert.equal(test.engine.getSnapshot().lifecycle, "loading");
+    test.media.dispatchEvent(new Event("waitingforkey"));
+    assert.equal(test.engine.getSnapshot().error, null);
+    await opening;
+    assert.equal(test.engine.getSnapshot().error, null);
+    assert.equal(test.engine.getSnapshot().lifecycle, "ready");
   });
 
   it("is not blamed when it came and the picture never starts", async () => {
