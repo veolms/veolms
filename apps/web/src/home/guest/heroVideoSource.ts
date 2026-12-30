@@ -35,7 +35,6 @@ export function createHeroVideoSource(
     protectedPlayback: true,
     segmentToken: playback.segmentToken,
     segmentTokenExpiresAt: playback.segmentTokenExpiresAt,
-    playerSwitchesOff: playback.playerSwitchesOff,
     refreshSegmentToken: () => homeService.getHeroVideoPlaybackToken(),
   });
   return {

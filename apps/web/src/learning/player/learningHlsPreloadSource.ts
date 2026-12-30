@@ -36,8 +36,6 @@ export function createLearningHlsPreloadSource(options: {
   pathToken?: boolean;
   /** The master playlist from the bootstrap, served in place of fetching it. */
   inlinedMasterManifest?: string;
-  /** Player changes the start answer turned off. */
-  playerSwitchesOff?: readonly string[];
   refreshSegmentToken?: () => Promise<{
     token: string;
     expiresAt?: number;
@@ -61,7 +59,7 @@ export function createLearningHlsPreloadSource(options: {
     kind: isDash ? ("dash" as const) : ("hls" as const),
     startTime,
     streaming: {
-      ...learningHlsStreaming(options.manifestUrl, options.playerSwitchesOff),
+      ...learningHlsStreaming(options.manifestUrl),
       segmentPrefetchLimit:
         options.segmentPrefetchLimit ?? PRELOAD_SEGMENT_PREFETCH_LIMIT,
     },

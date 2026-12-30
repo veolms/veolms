@@ -88,18 +88,19 @@ const MIN_KEPT_PIECES = 10;
 /**
  * The height to start a lesson at because the device keeps it: the one with
  * the most pieces, in the codec the lesson plays, that Auto's lowered limit
- * allows.
+ * allows (`limited`: not with `stepDownReachesScreen` off).
  */
 export function keptStartHeight(
   kept: readonly KeptQuality[],
   codecs: readonly string[],
   manifest?: string,
+  limited = true,
 ): number | undefined {
   // Pieces kept in AV1 say as much as the manifest: the lesson has it.
   const plays =
     lessonCodec(codecs, manifest) ??
     codecs.find((codec) => kept.some((quality) => quality.codec === codec));
-  const maxHeight = limitFor(plays) ?? Infinity;
+  const maxHeight = (limited ? limitFor(plays) : null) ?? Infinity;
   return (
     kept
       .filter(

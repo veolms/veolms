@@ -133,8 +133,6 @@ export interface LearningHlsBootstrap {
   pathToken?: boolean;
   /** The master playlist, when the playback bootstrap carried it. */
   inlinedMasterManifest?: string;
-  /** Player changes the start answer turned off. */
-  playerSwitchesOff?: readonly string[];
 }
 
 export interface LearningPlaybackRequestMetadata {

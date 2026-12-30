@@ -20,7 +20,6 @@ import { authStore } from "../store/auth.store";
 import { afterSignOut } from "../store/signOutInFlight";
 import {
   forgetKeptPlaybackBootstrap,
-  KEPT_ANSWER_MAX_MS,
   keepPlaybackBootstrap,
   readKeptPlaybackBootstrap,
   takeHeadStartedPlaybackBootstrap,
@@ -36,16 +35,14 @@ import {
   adoptAccountResumePosition,
   claimResumePosition,
 } from "./player/lessonPlayerPersistence";
+import { notePlayerSwitchesOff } from "./player/playerSwitches";
 import { prepareCachedStartHeight } from "./player/segmentCacheStart";
 
 const API_BASE_URL = getApiBaseUrl();
 const CDN_URL = import.meta.env.VITE_CDN_URL || "/cdn";
 
 const bootstrapRequests = new Map<string, Promise<VideoPlaybackBootstrap>>();
-const bootstrapCache = new Map<
-  string,
-  { bootstrap: VideoPlaybackBootstrap; keptAt: number }
->();
+const bootstrapCache = new Map<string, VideoPlaybackBootstrap>();
 const playbackTokenRequests = new Map<string, Promise<VideoPlaybackToken>>();
 
 /**
@@ -193,22 +190,16 @@ export function getVideoPlaybackCdnOrigin(): string | null {
  * A kept bootstrap is reused (a hover then a click, the preload then the
  * player) until its segment token has less than this left. The player
  * renews a token while it plays, but a lesson opened with a nearly expired
- * one would start by waiting on that renewal. None is reused past
- * `KEPT_ANSWER_MAX_MS`.
+ * one would start by waiting on that renewal.
  */
 const BOOTSTRAP_TOKEN_REUSE_MARGIN_SECONDS = 60;
 
 function dropExpiringBootstrap(key: string): void {
   const kept = bootstrapCache.get(key);
-  if (!kept) return;
-  const expiresAt = kept.bootstrap.segmentTokenExpiresAt ?? Infinity;
+  const expiresAt = kept?.segmentTokenExpiresAt;
+  if (expiresAt === undefined) return;
   const now = Math.floor(Date.now() / 1000);
-  if (
-    expiresAt - now > BOOTSTRAP_TOKEN_REUSE_MARGIN_SECONDS &&
-    Date.now() - kept.keptAt < KEPT_ANSWER_MAX_MS
-  ) {
-    return;
-  }
+  if (expiresAt - now > BOOTSTRAP_TOKEN_REUSE_MARGIN_SECONDS) return;
   bootstrapCache.delete(key);
   bootstrapRequests.delete(key);
 }
@@ -402,6 +393,7 @@ async function requestBootstrap(
   // ended the session, or it is answered for the account (signOutInFlight.ts).
   await firstAnswerInTime(afterSignOut(), afterSignOut, onOverdue);
   const { bootstrap, fresh } = await answerBootstrap(options, onOverdue);
+  if (fresh) notePlayerSwitchesOff(bootstrap.playerSwitchesOff);
   // The quality kept on this device, for the player to start at (a few ms).
   await prepareCachedStartHeight(bootstrap);
   // Where the learner left this lesson on any device, taken when it is
@@ -843,7 +835,7 @@ export function getVideoPlaybackBootstrap(
           if (!wanted) return;
           if (bootstrapRequests.has(key)) return;
           bootstrapRequests.set(key, late);
-          bootstrapCache.set(key, { bootstrap, keptAt: Date.now() });
+          bootstrapCache.set(key, bootstrap);
         },
         (failure: unknown) => {
           const wanted = overdueRequests.get(key) === late;
@@ -877,7 +869,7 @@ export function getVideoPlaybackBootstrap(
     .then((bootstrap) => {
       // Asked for by a session that has since ended: not kept.
       if (generation === playbackAnswersGeneration) {
-        bootstrapCache.set(key, { bootstrap, keptAt: Date.now() });
+        bootstrapCache.set(key, bootstrap);
       }
     })
     .catch((error: unknown) => {
@@ -895,7 +887,7 @@ export function getCachedVideoPlaybackBootstrap(
 ): VideoPlaybackBootstrap | null {
   const key = requestKey(options);
   dropExpiringBootstrap(key);
-  return bootstrapCache.get(key)?.bootstrap ?? null;
+  return bootstrapCache.get(key) ?? null;
 }
 
 /** The server's refusal of this lesson, while it is still being kept. */

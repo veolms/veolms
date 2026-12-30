@@ -127,7 +127,6 @@ export async function planFiles(
     createLearningHlsPreloadSource({
       manifestUrl: bootstrap.manifestUrl,
       mediaKey: bootstrap.mediaKey,
-      playerSwitchesOff: bootstrap.playerSwitchesOff,
     });
   const settings = streaming as {
     stepDownReachesScreen?: boolean;

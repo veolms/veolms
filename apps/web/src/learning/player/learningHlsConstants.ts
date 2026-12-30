@@ -2,14 +2,10 @@ import type {
   VideoNetworkFailure,
   VideoNetworkingConfiguration,
   VideoNetworkRequest,
-  VideoStreamingConfiguration,
 } from "@veolms/video-player";
-import {
-  playerSwitchSettings,
-  type PlayerSwitch,
-} from "@veolms/contracts/player-switches";
 import { withPathToken } from "@veolms/video-player/hls-inline-manifest";
 import { isLowMemoryDevice } from "./deviceTier";
+import { currentPlayerSwitches } from "./playerSwitches";
 import { installSegmentCache } from "./segmentCache";
 import { cachedStartHeight } from "./segmentCacheStart";
 
@@ -578,11 +574,7 @@ export function readPreferredVideoHeight(): number | undefined {
  * segments come from the device (segmentCacheStart.ts): a replay fetches
  * nothing. The first video segment from the network hands over to ABR.
  */
-export function learningHlsStreaming(
-  manifestUrl?: string,
-  /** The start answer's `playerSwitchesOff`. */
-  playerSwitchesOff?: readonly string[],
-) {
+export function learningHlsStreaming(manifestUrl?: string) {
   const chosenVideoHeight = readPreferredVideoHeight();
   const cachedVideoHeight = manifestUrl
     ? cachedStartHeight(manifestUrl)
@@ -599,11 +591,8 @@ export function learningHlsStreaming(
       ? cachedVideoHeight
       : chosenVideoHeight;
   const holdVideoHeight = chosenVideoHeight ? undefined : cachedVideoHeight;
-  // Typed so that a switch the player has no setting for does not compile.
-  const switches: Pick<VideoStreamingConfiguration, PlayerSwitch> =
-    playerSwitchSettings(playerSwitchesOff);
   return {
-    ...switches,
+    ...currentPlayerSwitches(),
     abrEnabled: true,
     ...(preferredVideoHeight ? { preferredVideoHeight } : {}),
     ...(holdVideoHeight ? { holdVideoHeight } : {}),
