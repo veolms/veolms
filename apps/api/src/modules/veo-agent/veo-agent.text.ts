@@ -40,6 +40,16 @@ const LEADING: RegExp[] = [
   /^(?:create|make|add|raise|open|log|file|new|set\s*up)\s+(?:(?:this|that|it)\s+(?:as\s+)?)?(?:a|an|the|one)?\s*(?:new\s+)?(?:support\s+)?(?:task|ticket|todo|to-do|issue|request|reminder)\b[\s,:-]*(?:for|to|about|regarding|on|that)?\s*/i,
 ];
 
+/** An order that stands by itself: "Task for Ann: ...", "Tell Rahul ...". */
+export function isCommand(text: string): boolean {
+  const cleaned = text.trim().replace(LEADING[0]!, "").replace(LEADING[1]!, "");
+  return (
+    /^tasks?\b/i.test(cleaned) ||
+    LEADING.at(-1)!.test(cleaned) ||
+    messageRequest(cleaned) !== null
+  );
+}
+
 /** The message without its "please create a task for …" opening. */
 export function withoutCommand(text: string): string {
   let result = text.trim();

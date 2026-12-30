@@ -1792,6 +1792,8 @@ export function createChatRepository() {
         | { kind: "recount_reactions" }
         /** Nothing changes but the change number (a task was set or done). */
         | { kind: "touch" },
+      /** Saved with the change, in its transaction. */
+      within?: (trx: Executor) => Promise<void>,
     ) {
       const set = (() => {
         switch (change.kind) {
@@ -1830,6 +1832,7 @@ export function createChatRepository() {
           where room_id = ${roomId}::uuid and seq = ${seq}::bigint
           returning version_seq
         `.execute(trx);
+        await within?.(trx);
         return result.rows[0] ? Number(result.rows[0].version_seq) : null;
       });
     },

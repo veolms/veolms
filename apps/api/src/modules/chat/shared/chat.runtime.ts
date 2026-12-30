@@ -54,7 +54,11 @@ export interface ChatRuntime {
    * another module must keep with it is saved with it, or neither is.
    */
   directMessageSaving: Array<
-    (database: DatabaseExecutor, event: ChatMessageSent) => Promise<void>
+    (database: DatabaseExecutor, message: ChatMessageSaving) => Promise<void>
+  >;
+  /** The same for a private chat's message that is edited or deleted. */
+  directMessageChanging: Array<
+    (database: DatabaseExecutor, message: ChatMessageSent) => Promise<void>
   >;
   logger: FastifyBaseLogger;
 }
@@ -64,6 +68,13 @@ export interface ChatMessageSent {
   roomId: string;
   seq: number;
   senderId: string;
+}
+
+/** A private chat's message while it is saved. */
+export interface ChatMessageSaving extends ChatMessageSent {
+  body: string;
+  hasFiles: boolean;
+  isReply: boolean;
 }
 
 const runtimes = new WeakMap<Kysely<Database>, ChatRuntime>();
@@ -111,6 +122,7 @@ export function getChatRuntime(
     actionTokens,
     messageSentListeners: [],
     directMessageSaving: [],
+    directMessageChanging: [],
     logger: app.log,
   };
   // A new message pushed to someone's open app counts as delivered.

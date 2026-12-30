@@ -126,7 +126,8 @@ test("two servers answer every message once, each chat's in order", async () => 
           index % 2 ? flow : other,
           client,
           room,
-          `The video in lesson ${lesson} keeps buffering for me`,
+          // Long enough not to be read together with the next one.
+          `The video in lesson ${lesson} keeps buffering. ${"It stops and starts again. ".repeat(12)}`,
         );
       }
     }),

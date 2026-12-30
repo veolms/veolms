@@ -6,6 +6,9 @@ import { sql, type Kysely } from "kysely";
  *
  * `answered_at`: the whole answer (cards, `replies`) is saved; what is left
  * is to write it into the chat, which can be done again without repeating.
+ * `quick`: a short message, read together with those sent right after it
+ * (`with_seqs`). `changes`: how often a message it was read from was edited
+ * or deleted; above 0 the job reads it again for the drafts it made.
  */
 export async function up(database: Kysely<unknown>): Promise<void> {
   await sql`
@@ -15,6 +18,9 @@ export async function up(database: Kysely<unknown>): Promise<void> {
         references veo_agent_conversations (room_id) on delete cascade,
       user_id uuid not null references users (id) on delete cascade,
       source_seq bigint not null,
+      quick boolean not null default false,
+      with_seqs bigint[] not null default '{}',
+      changes integer not null default 0,
       status text not null default 'queued',
       attempts integer not null default 0,
       available_at timestamptz not null default now(),

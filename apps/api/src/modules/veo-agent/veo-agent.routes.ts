@@ -35,6 +35,7 @@ import { createTasksService } from "../tasks/tasks.service.ts";
 import { createVeoAgentController } from "./veo-agent.controller.ts";
 import { createVeoAgentProfileService } from "./veo-agent.profile.ts";
 import { createVeoAgentService } from "./veo-agent.service.ts";
+import { QUIET_MS } from "./veo-agent.jobs.repository.ts";
 import { startVeoAgentWorker } from "./veo-agent.worker.ts";
 
 const perUser = (max: number, timeWindow: string) =>
@@ -96,14 +97,25 @@ const veoAgentRoutes: RoutePlugin = async (app, options) => {
   });
   // A person's message in their own chat with the agent is saved together
   // with the job to read it; any server then reads it, in the chat's order.
-  chatRuntime.directMessageSaving.push(service.saveJob);
   const worker = startVeoAgentWorker({
     database: options.database,
     read: service.readJob,
     giveUp: service.giveUpOnJob,
     logger: app.log,
   });
-  chatRuntime.messageSentListeners.push(worker.wake);
+  const toRead = new Set<string>();
+  chatRuntime.directMessageSaving.push(async (trx, message) => {
+    const saved = await service.saveJob(trx, message);
+    if (saved === "quick") worker.wake(QUIET_MS);
+    else if (saved) toRead.add(message.roomId);
+  });
+  chatRuntime.messageSentListeners.push(({ roomId }) => {
+    if (toRead.delete(roomId)) worker.wake();
+  });
+  // An edited or deleted message: the drafts made from it are read again.
+  chatRuntime.directMessageChanging.push(async (trx, message) => {
+    if (await service.messageChanged(trx, message)) worker.wake(100);
+  });
   app.addHook("onClose", () => worker.stop());
 
   const controller = createVeoAgentController({

@@ -90,6 +90,7 @@ import {
   type Listener,
   type Topic,
 } from "./veo-agent.replies.ts";
+import type { ChatMessageSaving } from "../chat/shared/chat.runtime.ts";
 import * as jobs from "./veo-agent.jobs.repository.ts";
 import {
   newAnswer,
@@ -101,16 +102,20 @@ import * as repo from "./veo-agent.repository.ts";
 import {
   findDueDate,
   makeTitle,
+  isCommand,
   messageRequest,
   splitItems,
   withoutCommand,
   withoutIntro,
   withoutSpan,
+  type MessageItems,
 } from "./veo-agent.text.ts";
 
 const MB = 1024 * 1024;
 /** How long a file sent without words waits for them. */
 const FILE_WAITS_MS = 30 * 60_000;
+/** A message up to this long may be part of a thought sent in pieces. */
+const QUICK_CHARS = 300;
 /** The largest voice message listened to, and how many of one message. */
 const VOICE_BYTES = 10 * MB;
 const VOICE_FILES = 5;
@@ -1160,6 +1165,10 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     }
     const turn = await turnOf(userId, message, body, out);
     if (!turn.canMessage) return false;
+    turn.wordSeqs = [
+      ...(ask.wordSeqs ?? [Number(open.source_seq)]),
+      message.seq,
+    ];
     out.closes = open;
     const outcome = await resolveMessage(
       turn,
@@ -1212,18 +1221,70 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     return found;
   }
 
-  /** A person wrote to the agent: read it and put the answer in `out`. */
-  async function readTurn(job: HeldJob, out: Answer) {
+  const itemsOf = (turn: Turn, from: string): MessageItems =>
+    // A message to send stays whole, lists and all.
+    turn.canMessage && messageRequest(from)
+      ? { preamble: "", items: [from.trim()], truncated: false }
+      : splitItems(from, VEO_AGENT_LIMITS.itemsPerMessage);
+
+  /**
+   * Every item of a message, each to its card, or one short reply when it is
+   * only conversation. False when the words are about something else than the
+   * question they follow: nothing is planned then.
+   */
+  async function planAll(
+    turn: Turn,
+    split: MessageItems,
+    follow: Follow | undefined,
+    replyId: string,
+  ): Promise<boolean> {
+    const { userId, roomId, wordsSeq } = turn;
+    let made = 0;
+    let topic: Topic | null = null;
+    for (const [index, itemText] of split.items.entries()) {
+      const outcome = await planItem(
+        turn,
+        { text: itemText, preamble: split.preamble, index, first: index === 0 },
+        follow,
+      );
+      if (outcome.type === "new_subject") return false;
+      if ("topic" in outcome && outcome.topic) topic ??= outcome.topic;
+      else made += 1;
+    }
+    if (topic && made === 0) {
+      await audit({
+        userId,
+        roomId,
+        sourceSeq: wordsSeq,
+        action: "no_action",
+        detail: { topic },
+      });
+      turn.out.replies.push(
+        replyOf(
+          replyId,
+          wordsSeq,
+          await answerFor(topic, userId, await listenerOf(userId)),
+        ),
+      );
+    } else if (split.truncated) {
+      turn.out.replies.push(
+        replyOf(
+          `more-${replyId}`,
+          wordsSeq,
+          `I took the first ${VEO_AGENT_LIMITS.itemsPerMessage} items. Send the rest in another message.`,
+        ),
+      );
+    }
+    return true;
+  }
+
+  /** Counts the message; false, and they are told, at their limit. */
+  async function mayRead(
+    job: HeldJob,
+    say: (body: string, id: string) => void,
+  ): Promise<boolean> {
     const { user_id: userId, room_id: roomId } = job;
     const seq = Number(job.source_seq);
-    const say = (body: string, id: string) =>
-      void out.replies.push(replyOf(id, seq, body));
-    if (await repo.hasProposalsFor(database, roomId, seq)) return;
-    const message = await readMessage(roomId, seq);
-    if (!message || message.sender?.id !== userId) return;
-    const body = message.body.trim().slice(0, VEO_AGENT_LIMITS.textMax);
-    if (!body && message.attachments.length === 0) return;
-
     const hourAgo = new Date(now().getTime() - 3_600_000);
     const dayAgo = new Date(now().getTime() - 86_400_000);
     const [hour, day] = await Promise.all([
@@ -1251,11 +1312,134 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
           : "That's the most I can read for you today. Please try again tomorrow.",
         `limit-${roomId}-${seq}`,
       );
-      return;
+      return false;
     }
     if (!counted) {
       await audit({ userId, roomId, sourceSeq: seq, action: "turn" });
     }
+    return true;
+  }
+
+  /** What was written and what was said in a message, as far as is known. */
+  const wordsOf = (message: ChatMessage) =>
+    [message.body.trim(), ...message.attachments.map((file) => file.transcript)]
+      .filter(Boolean)
+      .join("\n");
+
+  /**
+   * A message was edited or deleted: the drafts it made, not confirmed yet,
+   * are made again from the words as they are now, in the same cards. What
+   * is confirmed stays as it is.
+   */
+  async function readChanged(job: HeldJob, out: Answer) {
+    const { user_id: userId, room_id: roomId } = job;
+    const old = await jobs.openCardsOf(database, job.id);
+    const [first] = old;
+    if (!first) return;
+    out.rewrites = old;
+    const say = (body: string, id: string) =>
+      void out.replies.push(
+        replyOf(`${id}-${job.changes}`, Number(job.source_seq), body),
+      );
+    const drafts = old.map(storedDraftOf).filter((one) => one !== null);
+    const seqs = [
+      ...new Set(
+        drafts.flatMap((one) => one.wordSeqs ?? [Number(first.source_seq)]),
+      ),
+    ].sort((a, b) => a - b);
+    const messages: ChatMessage[] = [];
+    for (const seq of seqs) {
+      const message = await readMessage(roomId, seq);
+      if (message?.sender?.id === userId) messages.push(message);
+    }
+    const parts = messages.map(wordsOf).filter(Boolean);
+    const text = (meaningfulText(parts) || parts.join("\n")).slice(
+      0,
+      VEO_AGENT_LIMITS.textMax,
+    );
+    // Nothing is left of it: the cards are dropped.
+    if (!messages[0] || !text) return;
+    // Written over several messages, a name and a text cannot be told apart.
+    const toLearner = drafts.some(
+      (one) => one.kind === "message" || (one.kind === "ask" && one.message),
+    );
+    if (toLearner && seqs.length > 1) {
+      say(
+        "You changed your message, so I dropped that draft. Send it to me again.",
+        `changed-${roomId}-${first.source_seq}`,
+      );
+      return;
+    }
+    if (!(await mayRead(job, say))) return;
+
+    const draft = drafts[0]!;
+    const source = await readMessage(roomId, Number(first.source_seq));
+    const turn = await withFilesOf(
+      {
+        ...(await turnOf(userId, source ?? messages[0], text, out)),
+        // The new cards take the place of the old ones.
+        seq: Number(first.source_seq),
+        wordsSeq: messages.at(-1)!.seq,
+        wordSeqs: messages.map((message) => message.seq),
+        attachments: source?.attachments ?? [],
+      },
+      first.item === 0 ? extraSeqsOf(draft) : [],
+    );
+    const kinds = new Set(old.map((row) => row.kind));
+    const follow: Follow = {
+      asked:
+        draft.kind === "ask"
+          ? Math.max(0, (draft.questionsAsked ?? 1) - 1)
+          : Math.min(MAX_QUESTIONS, seqs.length - 1 - job.with_seqs.length),
+      // It stays what it was: they may have said so with a button.
+      intent:
+        kinds.size > 1
+          ? undefined
+          : draft.kind === "task"
+            ? "task"
+            : draft.kind === "ticket"
+              ? "support"
+              : draft.kind === "ask"
+                ? draft.answering
+                : undefined,
+    };
+    follow.asked = Math.max(0, follow.asked);
+    // Answers to a question belong to one request, whatever their form.
+    const oneRequest = seqs.length > 1 + job.with_seqs.length;
+    await planAll(
+      turn,
+      oneRequest
+        ? { preamble: "", items: [text], truncated: false }
+        : itemsOf(turn, text),
+      follow,
+      `chat-${roomId}-${first.source_seq}-${job.changes}`,
+    );
+  }
+
+  /** A person wrote to the agent: read it and put the answer in `out`. */
+  async function readTurn(job: HeldJob, out: Answer) {
+    const { user_id: userId, room_id: roomId } = job;
+    const seq = Number(job.source_seq);
+    const say = (body: string, id: string) =>
+      void out.replies.push(replyOf(id, seq, body));
+    if (await repo.hasProposalsFor(database, roomId, seq)) return;
+    // Quick messages sent one after the other are read as one.
+    const messages: ChatMessage[] = [];
+    for (const one of [seq, ...job.with_seqs.map(Number)]) {
+      const read = await readMessage(roomId, one);
+      if (read?.sender?.id === userId) messages.push(read);
+    }
+    const [message] = messages;
+    if (!message) return;
+    const seqs = messages.map((one) => one.seq);
+    const body = messages
+      .map((one) => one.body.trim())
+      .filter(Boolean)
+      .join("\n")
+      .slice(0, VEO_AGENT_LIMITS.textMax);
+    if (!body && message.attachments.length === 0) return;
+
+    if (!(await mayRead(job, say))) return;
 
     const heard = await hearVoice(userId, message);
     if (!heard) return;
@@ -1376,8 +1560,8 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       wordsSeq: seq,
       wordSeqs:
         follow && openDraft?.kind === "ask"
-          ? [...(openDraft.wordSeqs ?? [Number(open!.source_seq)]), seq]
-          : [seq],
+          ? [...(openDraft.wordSeqs ?? [Number(open!.source_seq)]), ...seqs]
+          : seqs,
     };
     if (source) {
       turn = await withFilesOf(turn, [
@@ -1409,75 +1593,60 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       );
       return;
     }
-    const itemsOf = (from: string) =>
-      // A message to send stays whole, lists and all.
-      turn.canMessage && messageRequest(from)
-        ? { preamble: "", items: [from.trim()], truncated: false }
-        : splitItems(from, VEO_AGENT_LIMITS.itemsPerMessage);
+    const chatId = `chat-${roomId}-${seq}`;
     // A reply is one request, even when it lists the steps.
-    let split = follow?.reply
-      ? { preamble: "", items: [text.trim()], truncated: false }
-      : itemsOf(text);
-    let made = 0;
-    let topic: Topic | null = null;
-    const planAll = async (from: Follow | undefined) => {
-      for (const [index, itemText] of split.items.entries()) {
-        const outcome = await planItem(
-          turn,
-          {
-            text: itemText,
-            preamble: split.preamble,
-            index,
-            first: index === 0,
-          },
-          from,
-        );
-        if (outcome.type === "new_subject") return false;
-        if ("topic" in outcome && outcome.topic) topic ??= outcome.topic;
-        else made += 1;
-      }
-      return true;
-    };
-    if (!(await planAll(follow))) {
+    const read = await planAll(
+      turn,
+      follow?.reply
+        ? { preamble: "", items: [text.trim()], truncated: false }
+        : itemsOf(turn, text),
+      follow,
+      chatId,
+    );
+    if (!read) {
       // About something else: the old question is closed with nothing made,
       // and these words are read on their own.
       turn = {
         ...(await turnOf(userId, message, words, out)),
         wordsSeq: seq,
+        wordSeqs: seqs,
       };
-      split = itemsOf(words);
-      await planAll(undefined);
-    }
-    if (topic && made === 0) {
-      await audit({
-        userId,
-        roomId,
-        sourceSeq: seq,
-        action: "no_action",
-        detail: { topic },
-      });
-      say(
-        await answerFor(topic, userId, await listenerOf(userId)),
-        `chat-${roomId}-${seq}`,
-      );
-    } else if (split.truncated) {
-      say(
-        `I took the first ${VEO_AGENT_LIMITS.itemsPerMessage} items. Send the rest in another message.`,
-        `more-${roomId}-${seq}`,
-      );
+      await planAll(turn, itemsOf(turn, words), undefined, chatId);
     }
   }
 
-  /** The chat's hook: only a person's message in their own agent chat. */
+  /**
+   * The chat's hook: only a person's message in their own agent chat. A
+   * "quick" one, short and part of no list or order, waits a moment for more.
+   */
   async function saveJob(
     trx: DatabaseExecutor,
-    event: { roomId: string; seq: number; senderId: string },
-  ) {
-    if (!config.VEO_AGENT_ENABLED || event.senderId === VEO_AGENT_USER_ID) {
-      return;
+    message: ChatMessageSaving,
+  ): Promise<"quick" | "now" | false> {
+    if (!config.VEO_AGENT_ENABLED || message.senderId === VEO_AGENT_USER_ID) {
+      return false;
     }
-    await jobs.enqueue(trx, event);
+    const { body } = message;
+    const quick =
+      !message.hasFiles &&
+      !message.isReply &&
+      body.length <= QUICK_CHARS &&
+      !simpleTopic(body) &&
+      !isOnlyEmoji(body) &&
+      !isCommand(body) &&
+      splitItems(body, 2).items.length === 1;
+    if (!(await jobs.enqueue(trx, { ...message, quick }))) return false;
+    return quick ? "quick" : "now";
   }
+
+  /** The chat's hook for a message that was edited or deleted. */
+  const messageChanged = async (
+    trx: DatabaseExecutor,
+    message: { roomId: string; seq: number; senderId: string },
+  ) =>
+    // The agent changes its own messages as their cards change.
+    message.senderId !== VEO_AGENT_USER_ID &&
+    (await jobs.readAgain(trx, message));
 
   /**
    * Reads one message and answers it. A server may stop at any point: until
@@ -1488,7 +1657,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     if (!job.answered_at) {
       for (let tries = 1; ; tries += 1) {
         const out = newAnswer();
-        await readTurn(job, out);
+        await (job.changes > 0 ? readChanged : readTurn)(job, out);
         const saved = await jobs.saveAnswer(database, out, job);
         if (saved === "lost") return;
         if (saved !== "changed") break;
@@ -1500,6 +1669,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     if (answer.closed) await showCard(answer.closed);
     for (const card of answer.cards) {
       if (card.message_seq === null) await writeCard(card);
+      else if (job.changes > 0) await showCard(card);
     }
     for (const reply of answer.replies) await writeReply(job.room_id, reply);
   }
@@ -2085,6 +2255,9 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         if (row.state !== "pending" || !draft || draft.kind === "ask") {
           throw conflict("This can no longer be confirmed.");
         }
+        if (row.job_id && (await jobs.isReadingAgain(trx, row.job_id))) {
+          throw conflict("You changed that message. Look at this again.");
+        }
         making = true;
         const result =
           draft.kind === "task"
@@ -2305,6 +2478,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
 
   return {
     saveJob,
+    messageChanged,
     readJob,
     giveUpOnJob,
     info,

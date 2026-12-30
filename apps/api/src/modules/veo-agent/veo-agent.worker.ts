@@ -188,8 +188,8 @@ export function startVeoAgentWorker(deps: VeoAgentWorkerDeps) {
   checks.unref?.();
 
   return {
-    /** A message was just saved: do not wait for the next look. */
-    wake: () => void pump(),
+    /** A message is there to read, now or in a moment: do not wait long. */
+    wake: (inMs = 0) => (inMs > 0 ? later(inMs) : void pump()),
     /** Takes nothing new and waits for what is being read. */
     async stop() {
       stopping = true;

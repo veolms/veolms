@@ -14,6 +14,7 @@ import {
 import { cacheTags, createCache } from "@veolms/api-core";
 
 import {
+  type DatabaseExecutor,
   isAssistantUserId,
   isSystemNoticesUserId,
   type ChatAttachmentRef,
@@ -38,7 +39,7 @@ import {
   preview,
 } from "../shared/chat.presenters.ts";
 import { createRoomViews, type RoomAccess } from "../shared/chat.room-views.ts";
-import type { ChatRuntime } from "../shared/chat.runtime.ts";
+import type { ChatMessageSent, ChatRuntime } from "../shared/chat.runtime.ts";
 
 const HOUR_MS = 60 * 60 * 1000;
 /** One emoji (with skin tones / joiners), like WhatsApp reactions. */
@@ -106,6 +107,16 @@ export function createMessagesService(runtime: ChatRuntime) {
       // Best effort: clients catch up by number (CHAT_ROOM_PLAN.md §5.4).
     }
   }
+
+  /** What other modules keep with a private chat's message as it changes. */
+  const changing =
+    (kind: string, message: ChatMessageSent) =>
+    async (trx: DatabaseExecutor) => {
+      if (kind !== "direct") return;
+      for (const change of runtime.directMessageChanging) {
+        await change(trx, message);
+      }
+    };
 
   async function loadMessage(roomId: string, seq: number) {
     const row = await repository.findMessage(database, roomId, seq);
@@ -804,7 +815,14 @@ export function createMessagesService(runtime: ChatRuntime) {
           }
           if (room.kind === "direct") {
             for (const save of runtime.directMessageSaving) {
-              await save(trx, { roomId, seq, senderId: userId });
+              await save(trx, {
+                roomId,
+                seq,
+                senderId: userId,
+                body: input.body,
+                hasFiles: attachments.length > 0,
+                isReply: Boolean(input.replyToSeq),
+              });
             }
           }
         },
@@ -895,10 +913,13 @@ export function createMessagesService(runtime: ChatRuntime) {
       }
       await assertCanPost(userId, ctx);
       if (row.body === body) return { message: presentMessage(row) };
-      await repository.changeMessage(database, roomId, seq, {
-        kind: "edit",
-        body,
-      });
+      await repository.changeMessage(
+        database,
+        roomId,
+        seq,
+        { kind: "edit", body },
+        changing(ctx.room.kind, { roomId, seq, senderId: row.sender_id ?? "" }),
+      );
       return { message: await reloadAndPublish(roomId, seq) };
     },
 
@@ -927,11 +948,13 @@ export function createMessagesService(runtime: ChatRuntime) {
       } else {
         await assertCanActOnSender(userId, ctx, row.sender_id, row.sender_role);
       }
-      await repository.changeMessage(database, roomId, seq, {
-        kind: "delete",
-        by: userId,
-        reason: own ? "self" : "admin",
-      });
+      await repository.changeMessage(
+        database,
+        roomId,
+        seq,
+        { kind: "delete", by: userId, reason: own ? "self" : "admin" },
+        changing(ctx.room.kind, { roomId, seq, senderId: row.sender_id ?? "" }),
+      );
       if (!own) {
         await repository.log(database, {
           actorId: userId,

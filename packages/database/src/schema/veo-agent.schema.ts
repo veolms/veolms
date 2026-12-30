@@ -60,6 +60,11 @@ export interface VeoAgentJobTable {
   room_id: string;
   user_id: string;
   source_seq: BigintColumn;
+  /** A short message: those sent right after it are read with it. */
+  quick: Generated<boolean>;
+  with_seqs: Generated<string[]>;
+  /** How often a message it was read from was edited or deleted. */
+  changes: Generated<number>;
   status: Generated<VeoAgentJobStatus>;
   attempts: Generated<number>;
   /** Not taken before this moment (a wait before the next try). */

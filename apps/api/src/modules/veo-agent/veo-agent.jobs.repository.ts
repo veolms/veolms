@@ -27,6 +27,11 @@ export interface Answer {
   closes: ProposalRow | null;
   /** A failed card this one replaces (Try again). */
   replaces: ProposalRow | null;
+  /**
+   * The cards its messages made before they were edited or deleted: a new
+   * card takes the place of the old one, and one with none is dropped.
+   */
+  rewrites: ProposalRow[];
   cards: Array<{ card: repo.NewProposal; audit: repo.AuditEntry | null }>;
   replies: Reply[];
   /** Why the AI could not read it, however it was answered then. */
@@ -36,19 +41,34 @@ export interface Answer {
 export const newAnswer = (): Answer => ({
   closes: null,
   replaces: null,
+  rewrites: [],
   cards: [],
   replies: [],
   failure: null,
 });
 
-/** A message is saved: so is the job to read it, or neither. */
+/** Quick messages wait this long for the next one... */
+export const QUIET_MS = 1_200;
+/** ...but no longer than this after the first of them. */
+const QUIET_MOST_MS = 2_500;
+/** Quick messages read together, at most. */
+const TOGETHER_MOST = 5;
+
+const inMs = (ms: number) =>
+  sql<Date>`clock_timestamp() + ${ms} * interval '1 millisecond'`;
+
+/**
+ * A message is saved: so is the job to read it, or neither. False when the
+ * chat is not the sender's own chat with the agent.
+ */
 export async function enqueue(
   database: DatabaseExecutor,
-  message: { roomId: string; seq: number; senderId: string },
-) {
-  await database
+  message: { roomId: string; seq: number; senderId: string; quick: boolean },
+): Promise<boolean> {
+  const wait = message.quick ? QUIET_MS : 0;
+  const added = await database
     .insertInto("veo_agent_jobs")
-    .columns(["room_id", "user_id", "source_seq"])
+    .columns(["room_id", "user_id", "source_seq", "quick", "available_at"])
     .expression((eb) =>
       eb
         .selectFrom("veo_agent_conversations")
@@ -56,6 +76,8 @@ export async function enqueue(
           "room_id",
           "user_id",
           sql<string>`${message.seq}::bigint`.as("source_seq"),
+          sql<boolean>`${message.quick}::boolean`.as("quick"),
+          inMs(wait).as("available_at"),
         ])
         .where("room_id", "=", message.roomId)
         .where("user_id", "=", message.senderId),
@@ -63,6 +85,95 @@ export async function enqueue(
     .onConflict((conflict) =>
       conflict.columns(["room_id", "source_seq"]).doNothing(),
     )
+    .returning("id")
+    .executeTakeFirst();
+  if (added && message.quick) {
+    // They are still writing: the ones before wait a little more too.
+    await database
+      .updateTable("veo_agent_jobs")
+      .set({
+        available_at: sql<Date>`least(
+          created_at + ${QUIET_MOST_MS} * interval '1 millisecond',
+          ${inMs(wait)}
+        )`,
+      })
+      .where("room_id", "=", message.roomId)
+      .where("status", "=", "queued")
+      .where("quick", "=", true)
+      .where("attempts", "=", 0)
+      .where("changes", "=", 0)
+      .execute();
+  }
+  return Boolean(added);
+}
+
+/**
+ * A message was edited or deleted: the cards it is in, and what is being
+ * read right now, are read again. False when there is nothing to do.
+ */
+export async function readAgain(
+  database: DatabaseExecutor,
+  message: { roomId: string; seq: number },
+): Promise<boolean> {
+  const seq = JSON.stringify([message.seq]);
+  const result = await sql`
+    update veo_agent_jobs j
+    set changes = changes + 1,
+        status = case when status = 'running' then status else 'queued' end,
+        available_at = now(),
+        attempts = case when status = 'running' then attempts else 0 end,
+        answered_at = null,
+        replies = case when status = 'running' then replies else '[]' end,
+        finished_at = null,
+        error_code = null
+    where room_id = ${message.roomId}::uuid
+      and (
+        status = 'running'
+        or (
+          status in ('done', 'failed')
+          and exists (
+            select 1 from veo_agent_proposals p
+            where p.job_id = j.id
+              and p.state in ('pending', 'needs_input', 'failed')
+              and (
+                p.source_seq = ${message.seq}::bigint
+                or p.draft -> 'wordSeqs' @> ${seq}::jsonb
+                or p.draft -> 'extraSeqs' @> ${seq}::jsonb
+              )
+          )
+        )
+      )
+  `.execute(database);
+  return Number(result.numAffectedRows ?? 0) > 0;
+}
+
+/** A message this card was made from has changed, and is not read yet. */
+export async function isReadingAgain(
+  database: DatabaseExecutor,
+  jobId: string,
+) {
+  const row = await database
+    .selectFrom("veo_agent_jobs")
+    .select("id")
+    .where("id", "=", jobId)
+    .where("changes", ">", 0)
+    .where("status", "in", ["queued", "running"])
+    .where("answered_at", "is", null)
+    .executeTakeFirst();
+  return Boolean(row);
+}
+
+/** The cards of a job that nothing was made from yet. */
+export async function openCardsOf(
+  database: DatabaseExecutor,
+  jobId: string,
+): Promise<ProposalRow[]> {
+  return await database
+    .selectFrom("veo_agent_proposals")
+    .selectAll()
+    .where("job_id", "=", jobId)
+    .where("state", "in", ["pending", "needs_input", "failed"])
+    .orderBy("item")
     .execute();
 }
 
@@ -110,7 +221,44 @@ export async function claim(
       )
       returning *
     `.execute(trx);
-    return result.rows[0] ?? null;
+    const job = result.rows[0];
+    if (!job) return null;
+    if (!job.quick || job.attempts > 1 || job.changes > 0) return job;
+    // The quick messages right after it, with nothing in between, are read
+    // with it. Kept on the job: whoever reads it again reads the same ones.
+    const next = await trx
+      .selectFrom("veo_agent_jobs")
+      .select(["id", "source_seq"])
+      .where("room_id", "=", job.room_id)
+      .where("status", "=", "queued")
+      .where("quick", "=", true)
+      .where("attempts", "=", 0)
+      .where("source_seq", ">", job.source_seq)
+      .orderBy("source_seq")
+      .limit(TOGETHER_MOST - 1)
+      .forUpdate()
+      .execute();
+    const first = Number(job.source_seq);
+    const more = next.filter(
+      (one, index) => Number(one.source_seq) === first + index + 1,
+    );
+    if (more.length === 0) return job;
+    await trx
+      .updateTable("veo_agent_jobs")
+      .set({ status: "done", finished_at: sql<Date>`clock_timestamp()` })
+      .where(
+        "id",
+        "in",
+        more.map((one) => one.id),
+      )
+      .execute();
+    const withSeqs = more.map((one) => one.source_seq);
+    await trx
+      .updateTable("veo_agent_jobs")
+      .set({ with_seqs: withSeqs })
+      .where("id", "=", job.id)
+      .execute();
+    return { ...job, with_seqs: withSeqs };
   });
 }
 
@@ -132,7 +280,11 @@ export async function renew(
   return Boolean(row);
 }
 
-/** Lets go of the job: finished, or to be tried again after `retryInMs`. */
+/**
+ * Lets go of the job: finished, or to be tried again after `retryInMs`. One
+ * whose message changed while it was read is not finished: it goes back in
+ * the line, and true is returned.
+ */
 export async function release(
   database: DatabaseExecutor,
   job: HeldJob,
@@ -140,7 +292,26 @@ export async function release(
     | { status: "done" }
     | { status: "failed"; errorCode: string }
     | { status: "queued"; errorCode: string; retryInMs: number },
-) {
+): Promise<boolean> {
+  if (outcome.status !== "queued") {
+    const again = await database
+      .updateTable("veo_agent_jobs")
+      .set({
+        status: "queued",
+        attempts: 0,
+        available_at: sql<Date>`clock_timestamp()`,
+        lease_token: null,
+        lease_until: null,
+        answered_at: null,
+        replies: "[]",
+      })
+      .where("id", "=", job.id)
+      .where("lease_token", "=", job.lease_token)
+      .where("changes", ">", job.changes)
+      .returning("id")
+      .executeTakeFirst();
+    if (again) return true;
+  }
   await database
     .updateTable("veo_agent_jobs")
     .set({
@@ -157,6 +328,7 @@ export async function release(
     .where("id", "=", job.id)
     .where("lease_token", "=", job.lease_token)
     .execute();
+  return false;
 }
 
 /** Something the answer was worked out from has changed since. */
@@ -179,7 +351,10 @@ export async function saveAnswer(
         const held = await trx
           .updateTable("veo_agent_jobs")
           .set({
-            answered_at: sql<Date>`clock_timestamp()`,
+            // Changed while it was read: it is read again right after.
+            answered_at: sql<Date | null>`case
+              when changes = ${job.changes} then clock_timestamp()
+            end`,
             replies: JSON.stringify(answer.replies),
             closed_proposal_id: answer.closes?.id ?? null,
             error_code: answer.failure,
@@ -206,7 +381,30 @@ export async function saveAnswer(
         throw new Changed();
       }
       const rows: ProposalRow[] = [];
+      const old = new Map(answer.rewrites.map((row) => [row.item, row]));
       for (const { card, audit } of answer.cards) {
+        const before = old.get(card.item);
+        if (before) {
+          old.delete(card.item);
+          const row = await repo.updateProposal(
+            trx,
+            before.id,
+            {
+              kind: card.kind,
+              state: card.state,
+              draft: card.draft,
+              question: card.question,
+              failureCode: card.failureCode ?? null,
+            },
+            before.version,
+          );
+          if (!row) throw new Changed();
+          rows.push(row);
+          if (audit) {
+            await repo.insertAudit(trx, { ...audit, proposalId: row.id });
+          }
+          continue;
+        }
         const row = await repo.insertProposal(trx, {
           ...card,
           jobId: job?.id ?? replaces?.job_id ?? null,
@@ -214,6 +412,15 @@ export async function saveAnswer(
         if (!row) continue;
         rows.push(row);
         if (audit) await repo.insertAudit(trx, audit);
+      }
+      for (const row of old.values()) {
+        const dropped = await repo.updateProposal(
+          trx,
+          row.id,
+          { state: "cancelled", question: null },
+          row.version,
+        );
+        if (!dropped) throw new Changed();
       }
       return rows;
     });
