@@ -104,7 +104,7 @@ import { useThreadStaffActions } from "./useThreadStaffActions";
 import { useCommentTapGestures } from "./useCommentTapGestures";
 import { useReplyHeartMutation } from "../services/learning-interactions/thread-marks";
 import type { LessonParticipationState } from "./Discussion";
-import { TimeAgo } from "../components/TimeAgo";
+import { WaitingTime } from "../components/WaitingTime";
 import { cheerLike } from "../components/likeFeedback";
 import { XIcon as X } from "@phosphor-icons/react/X";
 
@@ -1544,7 +1544,8 @@ function ThreadRootEntry({
               <span aria-hidden="true" className="text-(--muted)">
                 ·
               </span>
-              <TimeAgo
+              <WaitingTime
+                clientId={entry.clientId}
                 value={entry.createdAt}
                 label={entry.time}
                 className="text-xs text-(--muted) sm:text-sm"
@@ -1902,7 +1903,8 @@ function ThreadReplyEntry({
                   <span aria-hidden="true" className="text-(--muted)">
                     ·
                   </span>
-                  <TimeAgo
+                  <WaitingTime
+                    clientId={reply.clientId}
                     value={reply.createdAt}
                     label={reply.time}
                     className="text-xs text-(--muted) sm:text-sm"

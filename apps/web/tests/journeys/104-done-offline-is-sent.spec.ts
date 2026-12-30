@@ -106,8 +106,13 @@ test("comments and a reply written offline survive closing the tab, and go once 
   await expect(replyBox).toBeFocused();
   await page.keyboard.type("My own answer");
   await page.keyboard.press("Enter");
-  await expect(page.getByText("My own answer").first()).toBeVisible();
-  await expect(page.getByText(WAITING)).not.toHaveCount(0);
+  await expect(
+    page
+      .getByRole("article")
+      .filter({ hasText: "My own answer" })
+      .last()
+      .getByText(WAITING),
+  ).toBeVisible();
   expect(await onServer(page, course)).toEqual([]);
 
   await page.close();

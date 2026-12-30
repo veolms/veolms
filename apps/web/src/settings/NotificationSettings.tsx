@@ -8,6 +8,7 @@ import { BellIcon as Bell } from "@phosphor-icons/react/Bell";
 import { BellRingingIcon as BellRinging } from "@phosphor-icons/react/BellRinging";
 import { BookOpenIcon as BookOpen } from "@phosphor-icons/react/BookOpen";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
+import { ClockIcon as Clock } from "@phosphor-icons/react/Clock";
 import { ChatCircleDotsIcon as ChatCircleDots } from "@phosphor-icons/react/ChatCircleDots";
 import { MegaphoneIcon as Megaphone } from "@phosphor-icons/react/Megaphone";
 import { MoonStarsIcon as MoonStars } from "@phosphor-icons/react/MoonStars";
@@ -119,6 +120,8 @@ export function NotificationSettings({
               aria-hidden="true"
               data-status-icon="error"
             />
+          ) : isSaving && !isOnline ? (
+            <Clock size={17} weight="bold" aria-hidden="true" />
           ) : (
             <CheckCircle
               size={17}
