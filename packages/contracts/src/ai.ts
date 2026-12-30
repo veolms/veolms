@@ -21,6 +21,7 @@ export const aiProviderSchema = z.enum([
   "gemini",
   "xai",
   "typesafe",
+  "fireworks",
 ]);
 export type AiProvider = z.infer<typeof aiProviderSchema>;
 
@@ -65,6 +66,14 @@ export const AI_PROVIDERS = [
     company: "TypeSafe",
     keyPlaceholder: "ts-…",
     keyHelp: "console.typesafe.ai → API keys",
+    hasWorkspace: false,
+  },
+  {
+    id: "fireworks",
+    label: "DeepSeek",
+    company: "Fireworks",
+    keyPlaceholder: "fw_…",
+    keyHelp: "app.fireworks.ai → API keys",
     hasWorkspace: false,
   },
 ] as const satisfies readonly {
@@ -298,6 +307,17 @@ export const AI_MODELS = [
     effort: false,
     kind: "score",
   },
+  {
+    id: "accounts/fireworks/models/deepseek-v4p1-flash-1214",
+    provider: "fireworks",
+    label: "DeepSeek V4.1 Flash",
+    note: "Writes the Veo Agent's short texts. Very cheap.",
+    inputUsdPerMillion: 0.15,
+    outputUsdPerMillion: 0.6,
+    // Fireworks names no lower price for it: counted as fresh input.
+    cacheReadUsdPerMillion: 0.15,
+    effort: false,
+  },
 ] as const satisfies readonly AiModelInfo[];
 
 export const DEFAULT_AI_MODEL = "claude-opus-5-5";
@@ -319,6 +339,9 @@ export const DEFAULT_GRADING_MODEL = "jev-1.14.0";
  * the same TypeSafe key as Written answers.
  */
 export const DEFAULT_DECISION_MODEL = DEFAULT_GRADING_MODEL;
+/** The model that words the Veo Agent's titles, summaries and questions. */
+export const DEFAULT_WRITING_MODEL =
+  "accounts/fireworks/models/deepseek-v4p1-flash-1214";
 
 /** A model an admin added (a newer model, or another price). */
 export const aiCustomModelRequestSchema = z.strictObject({
@@ -391,6 +414,10 @@ export const aiFeatureSchema = z.enum([
   "course.questions",
   "quiz.grade",
   "agent.decide",
+  /** A ticket's title and summary, or the agent's question. */
+  "agent.write",
+  /** A reply to a ticket, for a team member to check and send. */
+  "agent.draft",
   /** What a part of the agent that is tried out would have decided. */
   "agent.trial",
   /** What confuses a lecture's learners, summarised from their comments. */

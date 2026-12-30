@@ -62,6 +62,8 @@ const FEATURE_NAMES: Record<string, string> = {
   "quiz.grade": "Written answers scored",
   "confusion.summary": "Learner confusion summarised",
   "agent.decide": "Veo Agent messages read",
+  "agent.write": "Veo Agent texts written",
+  "agent.draft": "Veo Agent replies drafted",
   "agent.trial": "Veo Agent parts tried out",
 };
 

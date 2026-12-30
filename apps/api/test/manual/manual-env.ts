@@ -27,6 +27,7 @@ for (const name of [
   "GEMINI_API_KEY",
   "XAI_API_KEY",
   "TYPESAFE_API_KEY",
+  "FIREWORKS_API_KEY",
   "AI_API_KEY",
 ])
   delete process.env[name];

@@ -4,6 +4,7 @@ import {
   DEFAULT_AI_MODEL,
   DEFAULT_DECISION_MODEL,
   DEFAULT_GRADING_MODEL,
+  DEFAULT_WRITING_MODEL,
   DEFAULT_AI_TIER_MODELS,
   aiEffortSettingSchema,
   aiTierSchema,
@@ -24,6 +25,7 @@ import {
   type UpdateAiSettingsRequest,
 } from "@veolms/contracts";
 import type { Database } from "@veolms/database";
+import { captureBackgroundScope } from "@veolms/api-core";
 import type { Kysely } from "kysely";
 import { config } from "../../config.ts";
 import { AppError } from "../../lib/errors.ts";
@@ -32,6 +34,7 @@ import type { AuthService } from "../auth/index.ts";
 import { guarded } from "./ai.guard.ts";
 import * as repo from "./ai.repository.ts";
 import { createAnthropicProvider } from "./providers/anthropic.provider.ts";
+import { createFireworksProvider } from "./providers/fireworks.provider.ts";
 import { createGeminiProvider } from "./providers/gemini.provider.ts";
 import { createTypesafeProvider } from "./providers/typesafe.provider.ts";
 import {
@@ -127,6 +130,29 @@ export interface AiDecideRunRequest extends Pick<
   signal?: AbortSignal;
 }
 
+/** The Veo Agent's calls: they share one allowance, apart from other AI. */
+const VEO_FEATURES: readonly AiFeature[] = [
+  "agent.decide",
+  "agent.write",
+  "agent.draft",
+];
+/** Texts stop this much earlier: reading a message matters more. */
+const KEPT_FOR_READING = 5;
+
+/** One text somebody waits for in a chat (see `write`). */
+export interface AiWriteRunRequest extends Pick<
+  AiJsonRequest,
+  "system" | "user" | "schema" | "maxTokens"
+> {
+  feature: "agent.write" | "agent.draft" | "agent.trial";
+  userId: string;
+  subjectId?: string | null;
+  /** How long they wait at most, both tries together. */
+  totalMs: number;
+  /** Which version of the feature's instructions is asking. */
+  recipeVersion?: string | null;
+}
+
 type SettingsRow = Awaited<ReturnType<typeof repo.findSettings>>;
 type KeyRow = Awaited<ReturnType<typeof repo.listProviderKeys>>[number];
 type CustomRow = Awaited<ReturnType<typeof repo.listCustomModels>>[number];
@@ -162,7 +188,9 @@ export function setAiProviderForTests(factory: ProviderFactory | null) {
     factory;
 }
 
-let cached: { state: AiState; at: number } | null = null;
+/** By scope (see `BackgroundScope`): one academy's keys are never another's. */
+const cached = new Map<string, { state: AiState; at: number }>();
+const scopeKey = () => captureBackgroundScope().key;
 
 /** "wrkspc_016hBr…R7dQ" → "wrkspc_••••R7dQ": enough to recognise it. */
 export function maskId(value: string): string {
@@ -189,6 +217,8 @@ function environmentKey(provider: string): string | null {
       return config.XAI_API_KEY ?? null;
     case "typesafe":
       return config.TYPESAFE_API_KEY ?? null;
+    case "fireworks":
+      return config.FIREWORKS_API_KEY ?? null;
     default:
       return null;
   }
@@ -210,6 +240,8 @@ function realProvider(
       return createXaiProvider(credentials);
     case "typesafe":
       return createTypesafeProvider(credentials);
+    case "fireworks":
+      return createFireworksProvider(credentials);
     default:
       throw new AppError(
         503,
@@ -290,8 +322,10 @@ export function createAiService(options: AiServiceOptions) {
     });
 
   async function readState(fresh = false): Promise<AiState> {
-    if (!fresh && cached && Date.now() - cached.at < SETTINGS_TTL_MS)
-      return cached.state;
+    const scope = scopeKey();
+    const known = cached.get(scope);
+    if (!fresh && known && Date.now() - known.at < SETTINGS_TTL_MS)
+      return known.state;
     const [row, keys, custom] = await Promise.all([
       repo.findSettings(database),
       repo.listProviderKeys(database),
@@ -302,7 +336,7 @@ export function createAiService(options: AiServiceOptions) {
       keys: new Map(keys.map((key) => [key.provider, key])),
       custom,
     };
-    cached = { state, at: Date.now() };
+    cached.set(scope, { state, at: Date.now() });
     return state;
   }
 
@@ -366,6 +400,15 @@ export function createAiService(options: AiServiceOptions) {
     return (
       (chosen && catalogue.find((entry) => entry.id === chosen)) ||
       findModel(catalogue, DEFAULT_DECISION_MODEL)!
+    );
+  }
+
+  /** The model that writes the agent's texts (DeepSeek unless changed). */
+  function writingSlotModel(state: AiState, catalogue: AiModelInfo[]) {
+    const chosen = state.row?.tier_models?.["writing"];
+    return (
+      (chosen && catalogue.find((entry) => entry.id === chosen)) ||
+      findModel(catalogue, DEFAULT_WRITING_MODEL)!
     );
   }
 
@@ -552,7 +595,7 @@ export function createAiService(options: AiServiceOptions) {
         apiKey: request.apiKey,
         workspaceId: request.workspaceId,
       });
-    cached = null;
+    cached.delete(scopeKey());
     return await getSettings();
   }
 
@@ -600,7 +643,7 @@ export function createAiService(options: AiServiceOptions) {
         );
     }
     if (provider === "anthropic") await mirrorAnthropic(actorId, workspace);
-    cached = null;
+    cached.delete(scopeKey());
     return await getSettings();
   }
 
@@ -687,7 +730,7 @@ export function createAiService(options: AiServiceOptions) {
       effort: request.effort ?? true,
       created_by: actorId,
     });
-    cached = null;
+    cached.delete(scopeKey());
     return await getSettings();
   }
 
@@ -700,7 +743,7 @@ export function createAiService(options: AiServiceOptions) {
         "AI_MODEL_NOT_FOUND",
         "That model is not one you added.",
       );
-    cached = null;
+    cached.delete(scopeKey());
     return await getSettings();
   }
 
@@ -1042,13 +1085,70 @@ export function createAiService(options: AiServiceOptions) {
   }
 
   /**
+   * One short text (JSON) somebody waits for in a chat: guarded like
+   * `decide`, with a time of its own. The caller has a fixed text for when
+   * it fails, and checks what was written.
+   */
+  async function write(request: AiWriteRunRequest) {
+    const state = await readState();
+    const model = requireTextModel(
+      writingSlotModel(state, catalogueOf(state.custom)),
+    );
+    const problem = blocker(state, model);
+    if (problem) throw problem;
+    const provider = makeProvider(
+      model.provider,
+      credentialsFor(state, model.provider)!,
+    );
+    return await guarded(
+      {
+        database,
+        provider: model.provider,
+        totalMs: request.totalMs,
+        admit: () => admit(state, model, request),
+        failed: (error, started) => failed(request, model, started, error),
+      },
+      async (signal) => {
+        const started = Date.now();
+        const result = await provider.generateJson({
+          model: model.id,
+          system: request.system,
+          user: request.user,
+          schema: request.schema,
+          maxTokens: request.maxTokens,
+          effort: model.effort ? "low" : null,
+          signal,
+        });
+        const { ending } = result;
+        await record(
+          request,
+          model,
+          result.model,
+          ending === "complete"
+            ? "ok"
+            : ending === "refused"
+              ? ending
+              : "error",
+          started,
+          result.usage,
+          ending === "complete" ? null : ending,
+        );
+        if (ending !== "complete") {
+          throw new AppError(422, "AI_NO_TEXT", "The AI wrote nothing usable.");
+        }
+        return { text: result.text, model: result.model };
+      },
+    );
+  }
+
+  /**
    * Features that have a cap of their own: their calls do not use up the
    * person's allowance for what else they ask. A summary is a step of other
    * work; a message to Veo must be read however much AI was used elsewhere.
    */
   const OWN_CAP_FEATURES: readonly AiFeature[] = [
     "confusion.summary",
-    "agent.decide",
+    ...VEO_FEATURES,
     "agent.trial",
   ];
 
@@ -1062,28 +1162,35 @@ export function createAiService(options: AiServiceOptions) {
     if (problem) throw problem;
 
     const since = new Date(Date.now() - WINDOW_MS);
-    const recent = request.background
-      ? 0
-      : request.feature === "agent.decide"
-        ? await repo.countFeatureCallsSince(
-            database,
-            request.userId,
-            request.feature,
-            since,
-          )
+    const { feature } = request;
+    // What is tried out never takes a call from the person, and stops when
+    // they used theirs.
+    const trial = feature === "agent.trial";
+    const veo = trial || VEO_FEATURES.includes(feature);
+    const recent = veo
+      ? await repo.countFeatureCallsSince(
+          database,
+          request.userId,
+          trial ? [...VEO_FEATURES, feature] : VEO_FEATURES,
+          since,
+        )
+      : request.background
+        ? 0
         : await repo.countCallsSince(
             database,
             request.userId,
             since,
             OWN_CAP_FEATURES,
           );
-    if (recent >= CALLS_PER_WINDOW)
+    const most =
+      veo && feature !== "agent.decide"
+        ? CALLS_PER_WINDOW - KEPT_FOR_READING
+        : CALLS_PER_WINDOW;
+    if (recent >= most)
       throw new AppError(
         429,
         // Not the provider's "slow down": this one is about the person.
-        request.feature === "agent.decide"
-          ? "AI_PERSON_LIMIT"
-          : "AI_RATE_LIMITED",
+        veo ? "AI_PERSON_LIMIT" : "AI_RATE_LIMITED",
         "You have used AI a lot in the last few minutes. Try again in about ten minutes.",
       );
     const budget = present(state).monthlyBudgetUsd;
@@ -1236,7 +1343,12 @@ export function createAiService(options: AiServiceOptions) {
     feature: AiFeature,
     since: Date,
   ): Promise<number> {
-    return await repo.countFeatureCallsSince(database, userId, feature, since);
+    return await repo.countFeatureCallsSince(
+      database,
+      userId,
+      [feature],
+      since,
+    );
   }
 
   return {
@@ -1255,6 +1367,7 @@ export function createAiService(options: AiServiceOptions) {
     runScore,
     gradingPlan,
     decide,
+    write,
     decisionsReady,
   };
 }

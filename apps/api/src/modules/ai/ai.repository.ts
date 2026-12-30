@@ -71,18 +71,18 @@ export async function countCallsSince(
   return Number(row?.calls ?? 0);
 }
 
-/** One person's calls of one feature since `since` (a feature's own cap). */
+/** One person's calls of these features since `since` (a cap of their own). */
 export async function countFeatureCallsSince(
   database: DatabaseExecutor,
   userId: string,
-  feature: string,
+  features: readonly string[],
   since: Date,
 ) {
   const row = await database
     .selectFrom("ai_usage")
     .select(sql<string>`count(*)`.as("calls"))
     .where("user_id", "=", userId)
-    .where("feature", "=", feature)
+    .where("feature", "in", [...features])
     .where("created_at", ">=", since)
     .executeTakeFirst();
   return Number(row?.calls ?? 0);

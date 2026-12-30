@@ -12,6 +12,9 @@ const PAUSE_MS = 60_000;
 /** The first call after a pause goes alone; others wait for how it went. */
 const PROBE_MS = DEADLINE_MS + 2_000;
 
+/** With less time than this left, a second try would not finish. */
+const WORTH_A_TRY_MS = 1_000;
+
 /** Another try may work: not a wrong key or a request it cannot read. */
 const TEMPORARY = new Set(["network", "overloaded", "rate_limited", "unknown"]);
 
@@ -109,6 +112,8 @@ export async function guarded<T>(
     provider: string;
     signal?: AbortSignal | undefined;
     deadlineMs?: number | undefined;
+    /** For both tries together, when somebody waits less than that. */
+    totalMs?: number | undefined;
     /** Checked before the second call too (the person's limit, the budget). */
     admit: () => Promise<void>;
     /** Writes a failed call to the ledger; what the caller is told of it. */
@@ -117,6 +122,7 @@ export async function guarded<T>(
   run: (signal: AbortSignal) => Promise<T>,
 ): Promise<T> {
   const { database, provider, signal } = options;
+  const until = Date.now() + (options.totalMs ?? Infinity);
   for (let attempt = 1; ; attempt += 1) {
     await options.admit();
     await assertNotPaused(database, provider);
@@ -124,7 +130,7 @@ export async function guarded<T>(
     try {
       const result = await inTime(
         run,
-        options.deadlineMs ?? DEADLINE_MS,
+        Math.min(options.deadlineMs ?? DEADLINE_MS, until - Date.now()),
         signal,
       );
       await noteSuccess(database, provider);
@@ -133,7 +139,7 @@ export async function guarded<T>(
       const told = await options.failed(error, started);
       if (signal?.aborted || !isTemporary(error)) throw told;
       await noteFailure(database, provider);
-      if (attempt === 2) throw told;
+      if (attempt === 2 || until - Date.now() < WORTH_A_TRY_MS) throw told;
       await new Promise((resolve) =>
         setTimeout(resolve, 150 + Math.random() * 200),
       );
