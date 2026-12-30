@@ -46,9 +46,11 @@ export function useRefundForm(
   // carries the same key, so the server resumes the first refund instead of
   // issuing a second one. Reopening the dialog starts a new refund.
   const openOrderId = order?.id;
+  // So does one after a refusal: the old key would only bring the refusal again.
+  const [refusals, setRefusals] = useState(0);
   const idempotencyKey = useMemo(
-    () => (openOrderId ? crypto.randomUUID() : undefined),
-    [openOrderId],
+    () => (openOrderId && refusals >= 0 ? crypto.randomUUID() : undefined),
+    [openOrderId, refusals],
   );
 
   // Nothing is shown without an order, so these are never read without one.
@@ -103,7 +105,7 @@ export function useRefundForm(
     }
 
     try {
-      await refundMutation.mutateAsync({
+      const refund = await refundMutation.mutateAsync({
         orderId: order.id,
         payload: {
           amount: amountPaise,
@@ -115,10 +117,17 @@ export function useRefundForm(
         },
       });
 
+      if (refund.status === "failed") {
+        setRefusals((count) => count + 1);
+        setErrorMessage("The payment provider refused this refund.");
+        return;
+      }
       setNotice?.(
         paidByManualTransfer
           ? `Refund recorded successfully for order ${order.orderNumber}.`
-          : `Refund processed successfully for order ${order.orderNumber}.`,
+          : refund.status === "pending"
+            ? `Refund started for order ${order.orderNumber}. The payment provider still has to finish it.`
+            : `Refund processed successfully for order ${order.orderNumber}.`,
       );
       onDone();
     } catch (err) {

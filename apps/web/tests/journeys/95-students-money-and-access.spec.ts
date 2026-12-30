@@ -77,9 +77,35 @@ test("a refund amount with a comma is refused, and a refunded student leaves the
   await expect(box.getByRole("alert")).toContainText("digits only");
   expect((await readOrder()).status).toBe("paid");
 
+  // As when the payment provider has taken it on but not finished it.
+  // Before that it refuses once: the next try must be a new refund.
+  const keys: string[] = [];
+  await staff.page.route(/\/v1\/orders\/[^/]+\/refund$/u, async (route) => {
+    keys.push(route.request().postDataJSON().idempotencyKey);
+    if (keys.length === 1)
+      return route.fulfill({
+        json: {
+          success: true,
+          data: {
+            id: crypto.randomUUID(),
+            amount: 100,
+            currency: "INR",
+            status: "failed",
+          },
+        },
+      });
+    const response = await route.fetch();
+    const body = await response.json();
+    body.data.status = "pending";
+    await route.fulfill({ response, json: body });
+  });
   await box.getByRole("radio", { name: /^Full refund/u }).check();
   await box.getByRole("button", { name: /^Refund/u }).click();
+  await expect(box.getByRole("alert")).toContainText("refused this refund");
+  await box.getByRole("button", { name: /^Refund/u }).click();
   await expect(box).toBeHidden();
+  await expect(staff.page.getByText(/still has to finish it/u)).toBeVisible();
+  expect(new Set(keys).size).toBe(2);
   // Without a reload.
   await expect(row).toHaveCount(0);
   await staff.context.close();
@@ -122,7 +148,6 @@ test("Lifetime access switched off with no date gives no access", async ({
     await expect(page.getByRole("alert")).toContainText("last day of access");
     await expect(page).toHaveURL(/student=new/u);
     await page.getByRole("button", { name: "Cancel" }).click();
-    await page.getByRole("button", { name: "Leave" }).click();
   });
 
   await test.step("Grant course access", async () => {

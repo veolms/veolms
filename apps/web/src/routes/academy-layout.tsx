@@ -1085,6 +1085,12 @@ export default function AcademyLayout() {
           ? getNumberShortcutIndex(event)
           : null;
       if (cycleDirection === null && numberIndex === null) return;
+      // Typed for a side panel's form, whose fields are locked as it saves.
+      if (
+        numberIndex !== null &&
+        document.querySelector("[data-side-panel] form[aria-busy=true]")
+      )
+        return;
       if (isModalOpen("[data-coding-page]")) return;
 
       const storedWorkspaceRole = localStorage.getItem(

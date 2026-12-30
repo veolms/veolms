@@ -293,7 +293,8 @@ function Tasks({
                   beside={beside}
                   compact={compact}
                   changes={changes}
-                  onOpen={() => select(task.id)}
+                  // Pressed again, the open one closes.
+                  onOpen={() => select(task.id === taskId ? null : task.id)}
                   onMessage={openChat.openDirectByUserId}
                   onReveal={revealInList}
                 />

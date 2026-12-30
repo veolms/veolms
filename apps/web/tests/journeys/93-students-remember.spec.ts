@@ -228,7 +228,7 @@ test("a course card's Manage Students opens the list of that course", async ({
   ).toBeVisible();
 });
 
-test("filtering the list beside Add student does not ask to leave or lose what was typed", async ({
+test("filtering the list beside Add student, or leaving for another page, does not lose what was typed", async ({
   page,
   academy,
 }) => {
@@ -243,11 +243,11 @@ test("filtering the list beside Add student does not ask to leave or lose what w
     .poll(() => addressOf(page))
     .toBe("/students?student=new&type=paid&sort=name");
   await expect(email).toHaveValue("half@typed.test");
-  // Leaving still asks.
   await menu(page, "Team").click();
-  await expect(
-    page.getByRole("alertdialog").or(page.getByRole("dialog")),
-  ).toContainText("Leave without saving?");
+  await expect(page).toHaveURL(/\/team/u);
+  await menu(page, "Students").click();
+  await page.getByRole("button", { name: "Add student" }).first().click();
+  await expect(email).toHaveValue("half@typed.test");
 });
 
 test.describe("on a phone", () => {

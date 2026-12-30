@@ -184,7 +184,15 @@ export function useCouponsFilter({
     },
     clearAll: () => {
       searchBox.empty();
-      setAddress({ q: "", ...writeFilters(DEFAULT_COUPON_FILTERS) });
+      // The order hides nothing, so it stays.
+      setAddress({
+        q: "",
+        ...writeFilters({
+          ...DEFAULT_COUPON_FILTERS,
+          sortBy: filters.sortBy,
+          reverse: filters.reverse,
+        }),
+      });
     },
     isError: isError && !data,
     refetch,
