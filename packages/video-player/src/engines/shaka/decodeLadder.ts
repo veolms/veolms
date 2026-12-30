@@ -125,7 +125,11 @@ function readStore(): StayLowerStore {
 
 function rememberedLower(lessonKey: string) {
   const entry = readStore()[lessonKey];
-  if (!entry || Date.now() - entry.at > STAY_LOWER_KEEP_MS) return null;
+  // Without its list (saved by an earlier version) the menu could not offer
+  // the way back: the lesson starts over.
+  if (!entry?.limited || Date.now() - entry.at > STAY_LOWER_KEEP_MS) {
+    return null;
+  }
   return entry;
 }
 
