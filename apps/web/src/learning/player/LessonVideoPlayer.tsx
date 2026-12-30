@@ -2600,7 +2600,7 @@ export function LessonVideoPlayer({
                 prominent: true,
                 onSelect: () => {
                   setStreamConflict(null);
-                  void playerRef.current?.play();
+                  void playerRef.current?.play().catch(() => undefined);
                 },
               }}
             />
