@@ -759,6 +759,10 @@ export function LearningWorkspace({
       courseThumbnail,
       coverArtUrl: getCourseCoverArtUrl(courseOverview?.course),
       nextLessonInfo,
+      previousLessonTitle:
+        previousLessonId === undefined
+          ? undefined
+          : curriculumLessonsById.get(previousLessonId)?.[1],
       shortPlayer,
       seekTimeOnly,
       selectedLessonRecord,
