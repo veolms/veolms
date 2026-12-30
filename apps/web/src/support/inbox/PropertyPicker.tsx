@@ -30,6 +30,9 @@ export interface PickerOption<Value extends string> {
   group?: string;
 }
 
+/** Longer lists keep their search box even with a heading. */
+const SHORT_LIST = 9;
+
 /**
  * A field's value as a button that opens a searchable list, as in the
  * report panel's Properties: Status, Assignee, Priority, Category. Arrow
@@ -45,8 +48,11 @@ export function PropertyPicker<Value extends string>({
   trigger,
   searchPlaceholder,
   shortcutKey,
+  heading,
+  triggerClassName,
+  align = "start",
   footer,
-  disabled = false,
+  busy = false,
 }: {
   /** The field's name, for assistive technology. */
   label: string;
@@ -58,10 +64,16 @@ export function PropertyPicker<Value extends string>({
   /** What the button shows: the current value. */
   trigger: ReactNode;
   searchPlaceholder: string;
+  /** What is asked, in place of the search box when the list is short. */
+  heading?: string;
+  /** The button's own look, without the caret. */
+  triggerClassName?: string;
+  align?: "start" | "end";
   /** The key that opens it from the panel, shown in the search box. */
   shortcutKey?: string;
   footer?: ReactNode;
-  disabled?: boolean;
+  /** A change is being saved: it does not open, but keeps the keyboard. */
+  busy?: boolean;
 }) {
   const listId = useId();
   const [query, setQuery] = useState("");
@@ -77,6 +89,7 @@ export function PropertyPicker<Value extends string>({
   }, [options, query]);
 
   const setOpen = (next: boolean) => {
+    if (next && busy) return;
     if (next) {
       setQuery("");
       const current = options.findIndex((option) => option.value === value);
@@ -91,17 +104,26 @@ export function PropertyPicker<Value extends string>({
     if (option.value !== value) onSelect(option.value);
   };
 
-  const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+  const searchable = !heading || options.length > SHORT_LIST;
+  const activeId = shown[active]
+    ? `${listId}-${shown[active].value}`
+    : undefined;
+
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      setActive((index) => Math.min(shown.length - 1, index + 1));
+      setActive((index) => (index + 1) % Math.max(1, shown.length));
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
-      setActive((index) => Math.max(0, index - 1));
+      setActive(
+        (index) => (index - 1 + shown.length) % Math.max(1, shown.length),
+      );
     } else if (event.key === "Enter") {
       event.preventDefault();
       pick(shown[active]);
-    } else if (!query && /^[0-9]$/u.test(event.key)) {
+    } else if (event.key === "Tab") {
+      onOpenChange(false);
+    } else if (!query && /^[1-9]$/u.test(event.key)) {
       const option = options.find((item) => item.shortcut === event.key);
       if (option) {
         event.preventDefault();
@@ -111,60 +133,79 @@ export function PropertyPicker<Value extends string>({
   };
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open && !busy} onOpenChange={setOpen}>
       <PopoverTrigger
-        disabled={disabled}
+        aria-disabled={busy || undefined}
         aria-label={label}
-        className="inline-flex h-8 max-w-full min-w-0 items-center gap-2 rounded-lg px-2 text-[0.82rem] font-semibold text-(--text) transition-colors hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-60 data-popup-open:bg-(--hover) data-popup-open:ring-1 data-popup-open:ring-(--accent)/50"
+        className={
+          triggerClassName ??
+          "inline-flex h-8 max-w-full min-w-0 items-center gap-2 rounded-lg px-2 text-[0.82rem] font-semibold text-(--text) transition-colors hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent) data-popup-open:bg-(--hover) data-popup-open:ring-1 data-popup-open:ring-(--accent)/50"
+        }
       >
         {trigger}
-        <CaretDown
-          size={12}
-          weight="bold"
-          aria-hidden="true"
-          className="shrink-0 text-(--muted)"
-        />
-      </PopoverTrigger>
-      <PopoverContent
-        align="start"
-        sideOffset={6}
-        className="flex w-[19rem] max-w-[calc(100vw-1rem)] flex-col overflow-hidden p-0"
-      >
-        <div className="flex items-center gap-2 border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-3">
-          <MagnifyingGlass
-            size={15}
+        {triggerClassName ? null : (
+          <CaretDown
+            size={12}
+            weight="bold"
             aria-hidden="true"
             className="shrink-0 text-(--muted)"
           />
-          <input
-            autoFocus
-            value={query}
-            onChange={(event) => {
-              setQuery(event.target.value);
-              setActive(0);
-            }}
-            onKeyDown={onKeyDown}
-            placeholder={searchPlaceholder}
-            aria-label={searchPlaceholder}
-            role="combobox"
-            aria-expanded="true"
-            aria-controls={listId}
-            aria-activedescendant={
-              shown[active] ? `${listId}-${shown[active].value}` : undefined
-            }
-            className="h-10 min-w-0 flex-1 bg-transparent text-sm text-(--text) outline-none placeholder:text-(--muted)"
-          />
-          {shortcutKey ? (
-            <kbd className="rounded border border-[color-mix(in_srgb,var(--text)_14%,transparent)] px-1.5 font-sans text-[0.68rem] font-semibold text-(--muted)">
-              {shortcutKey}
-            </kbd>
-          ) : null}
-        </div>
+        )}
+      </PopoverTrigger>
+      <PopoverContent
+        align={align}
+        sideOffset={6}
+        className="flex w-[19rem] max-w-[calc(100vw-1rem)] flex-col overflow-hidden p-0"
+      >
+        {heading ? (
+          <p className="m-0 border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-4 py-3 text-xs text-(--muted)">
+            {heading}
+          </p>
+        ) : null}
+        {searchable ? (
+          <div className="flex items-center gap-2 border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-3">
+            <MagnifyingGlass
+              size={15}
+              aria-hidden="true"
+              className="shrink-0 text-(--muted)"
+            />
+            <input
+              autoFocus
+              value={query}
+              onChange={(event) => {
+                setQuery(event.target.value);
+                setActive(0);
+              }}
+              onKeyDown={onKeyDown}
+              placeholder={searchPlaceholder}
+              aria-label={searchPlaceholder}
+              role="combobox"
+              aria-expanded="true"
+              aria-controls={listId}
+              aria-activedescendant={activeId}
+              className="h-10 min-w-0 flex-1 bg-transparent text-sm text-(--text) outline-none placeholder:text-(--muted)"
+            />
+            {shortcutKey ? (
+              <kbd className="rounded border border-[color-mix(in_srgb,var(--text)_14%,transparent)] px-1.5 [font-family:inherit] text-[0.68rem] font-semibold text-(--muted)">
+                {shortcutKey}
+              </kbd>
+            ) : null}
+          </div>
+        ) : null}
         <ul
           id={listId}
           role="listbox"
           aria-label={label}
-          className="m-0 max-h-72 list-none overflow-y-auto p-1"
+          // Without the search box the list itself takes the keys.
+          {...(searchable
+            ? {}
+            : {
+                tabIndex: 0,
+                autoFocus: true,
+                onKeyDown,
+                "aria-activedescendant": activeId,
+              })}
+          className="m-0 max-h-72 list-none overflow-y-auto p-1 outline-none"
         >
           {shown.length === 0 ? (
             <li className="px-3 py-4 text-center text-sm text-(--muted)">
@@ -200,13 +241,13 @@ export function PropertyPicker<Value extends string>({
                     <span className="block truncate text-[0.84rem] font-semibold text-(--text)">
                       {option.label}
                       {option.note ? (
-                        <span className="ml-1 font-normal text-(--muted)">
+                        <span className="ml-1 font-normal text-(--muted) in-data-active:text-(--text-secondary)">
                           {option.note}
                         </span>
                       ) : null}
                     </span>
                     {option.description ? (
-                      <span className="block truncate text-xs text-(--muted)">
+                      <span className="block text-xs wrap-break-word text-(--muted) in-data-active:text-(--text-secondary)">
                         {option.description}
                       </span>
                     ) : null}
@@ -219,7 +260,7 @@ export function PropertyPicker<Value extends string>({
                       className="shrink-0 text-(--accent-ink,var(--accent))"
                     />
                   ) : option.shortcut ? (
-                    <kbd className="rounded border border-[color-mix(in_srgb,var(--text)_14%,transparent)] px-1.5 font-sans text-[0.68rem] font-semibold text-(--muted)">
+                    <kbd className="rounded border border-[color-mix(in_srgb,var(--text)_14%,transparent)] px-1.5 [font-family:inherit] text-[0.68rem] font-semibold text-(--muted)">
                       {option.shortcut}
                     </kbd>
                   ) : null}
