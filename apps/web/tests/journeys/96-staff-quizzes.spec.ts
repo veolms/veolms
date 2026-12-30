@@ -727,3 +727,35 @@ test("turning a phone with a quiz's student open keeps Back and Escape going to 
       await expect(page).toHaveURL(/\/courses/u);
     }
 });
+
+test("a status change pressed twice on a slow connection is sent once", async ({
+  page,
+  academy,
+}) => {
+  const label = `twice${Date.now().toString(36)}`;
+  const course = await academy.createCourse({ title: `Course ${label}` });
+  await academy.createQuiz(course, 1, {
+    title: `Slow ${label}`,
+    questions: oneQuestion,
+  });
+  await academy.signInAsAdmin();
+  await page.goto(`/quizzes?q=${label}`);
+  let sent = 0;
+  await page.route("**/quizzes/*/status", async (route) => {
+    sent += 1;
+    await new Promise((done) => setTimeout(done, 3000));
+    await route.continue();
+  });
+  const pick = async () => {
+    await page
+      .getByRole("button", { name: "Status: Published. Change" })
+      .click({ timeout: 90_000 });
+    await page.getByText("Only the team sees it", { exact: true }).click();
+  };
+  await pick();
+  await pick();
+  await expect(
+    page.getByRole("button", { name: "Status: Draft. Change" }),
+  ).toBeVisible({ timeout: 90_000 });
+  expect(sent).toBe(1);
+});

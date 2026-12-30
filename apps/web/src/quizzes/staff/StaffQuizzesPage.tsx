@@ -234,35 +234,38 @@ export function StaffQuizzesPage({
   const sayError = (error: unknown) => say(getApiError(error).message);
 
   const setStatus = useSetQuizStatus();
+  // Quizzes with a change on its way: a second press is not sent again.
+  const sending = useRef(new Set<string>());
   const changeStatus = (quiz: Quiz, status: "draft" | "published") => {
     if (status === "published" && quiz.questionCount === 0)
       return say("Add a question first");
     const before = quiz.status === "published" ? "published" : "draft";
-    setStatus.mutate(
-      { id: quiz.id, status },
-      {
-        onSuccess: () => {
-          const { selected, mode } = filter.status;
-          // The Status filter no longer shows it.
-          const gone =
-            selected.length > 0 &&
-            selected.includes(status) === (mode === "exclude");
-          const done =
-            status === "published"
-              ? quiz.lessons.some((lesson) => lesson.live)
-                ? "Published. Learners can take it now."
-                : "Published."
-              : "Now a draft. Learners do not see it.";
-          say(gone ? `${done} It left this list.` : done, () =>
-            setStatus.mutate(
-              { id: quiz.id, status: before },
-              { onError: sayError },
-            ),
-          );
-        },
-        onError: sayError,
-      },
-    );
+    if (sending.current.has(quiz.id)) return;
+    sending.current.add(quiz.id);
+    // The promise, not mutate's callbacks: those are dropped for all but the
+    // latest call, and this quiz must always be freed again.
+    void setStatus
+      .mutateAsync({ id: quiz.id, status })
+      .then(() => {
+        const { selected, mode } = filter.status;
+        // The Status filter no longer shows it.
+        const gone =
+          selected.length > 0 &&
+          selected.includes(status) === (mode === "exclude");
+        const done =
+          status === "published"
+            ? quiz.lessons.some((lesson) => lesson.live)
+              ? "Published. Learners can take it now."
+              : "Published."
+            : "Now a draft. Learners do not see it.";
+        say(gone ? `${done} It left this list.` : done, () =>
+          setStatus.mutate(
+            { id: quiz.id, status: before },
+            { onError: sayError },
+          ),
+        );
+      }, sayError)
+      .finally(() => sending.current.delete(quiz.id));
   };
 
   const deleteQuiz = useDeleteQuiz();
@@ -280,6 +283,8 @@ export function StaffQuizzesPage({
     }
   };
   const remove = async (quiz: Quiz) => {
+    if (sending.current.has(quiz.id)) return;
+    sending.current.add(quiz.id);
     try {
       // The next row, or the first one: the keyboard goes there.
       const at = rows.findIndex((row) => row.id === quiz.id);
@@ -303,6 +308,8 @@ export function StaffQuizzesPage({
       say("Quiz deleted.", undo);
     } catch (error) {
       sayError(error);
+    } finally {
+      sending.current.delete(quiz.id);
     }
   };
 
