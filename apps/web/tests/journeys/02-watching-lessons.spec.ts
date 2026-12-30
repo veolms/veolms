@@ -926,6 +926,91 @@ test("a lesson plays on when the page is given another answer for it on the way 
   );
 });
 
+test("a course started with a press plays by itself, also when its page has to be drawn a second time", async ({
+  page,
+  academy,
+}) => {
+  const course = await startableCourse(academy);
+  // React may throw away a page it has begun to draw and begin again. That
+  // happens by chance, so here the first drawing is made to wait once.
+  await page.route(/\/useLessonSelectionState\.ts/u, async (route) => {
+    const response = await route.fetch();
+    const code = await response.text();
+    await route.fulfill({
+      response,
+      body: code.replace(
+        "export function useLessonSelectionState(",
+        `export function useLessonSelectionState(args) {
+          const state = drawnState(args);
+          if (!window.drawnAgain) {
+            window.drawnAgain = true;
+            throw new Promise((resolve) => setTimeout(resolve, 50));
+          }
+          return state;
+        }
+        function drawnState(`,
+      ),
+    });
+  });
+
+  await page.goto("/courses");
+  await page.getByRole("button", { name: `Start ${course.title}` }).click();
+  await expect
+    .poll(() => videoSeconds(page), {
+      message: "the video plays with no other press",
+      timeout: 25_000,
+    })
+    .toBeGreaterThan(1);
+  expect(
+    await page.evaluate(() => "drawnAgain" in window),
+    "the page was drawn a second time",
+  ).toBe(true);
+});
+
+test("a lesson come back to stays paused, right after a press had started it", async ({
+  page,
+  academy,
+}) => {
+  const course = await startableCourse(academy);
+  await page.goto("/courses");
+  // The page's clock stands still: a press still remembered would not have
+  // grown too old to count, however long the way back takes here.
+  await page.clock.setFixedTime(new Date());
+  await page.getByRole("button", { name: `Start ${course.title}` }).click();
+  await expect.poll(() => videoSeconds(page)).toBeGreaterThan(0);
+
+  await page.getByRole("button", { name: "Minimize" }).click();
+  const small = page.getByRole("complementary", { name: /^Mini player/u });
+  await small.hover();
+  await small.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(small).toHaveCount(0);
+  await expect(page).toHaveURL(/\/courses$/u);
+
+  await page.evaluate(() => {
+    const seen = window as unknown as { startedByItself: boolean };
+    seen.startedByItself = false;
+    document.addEventListener(
+      "play",
+      () => {
+        seen.startedByItself = true;
+      },
+      true,
+    );
+  });
+  await page.goForward();
+  await expect(
+    page.getByRole("button", { name: /elapsed of 0:12/u }),
+  ).toBeVisible();
+  // Long enough for a video starting by itself to have started.
+  await page.waitForTimeout(4_000);
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { startedByItself: boolean }).startedByItself,
+    ),
+    "the video started by itself",
+  ).toBe(false);
+});
+
 /** What the lesson's video did in the next `seconds`, looked at all along. */
 function watchPlaybackFor(page: Page, seconds: number) {
   return page.evaluate(async (duration) => {
@@ -947,6 +1032,14 @@ function watchPlaybackFor(page: Page, seconds: number) {
     }
     return { interrupted };
   }, seconds);
+}
+
+/** A course the learner has, with a title of its own to press Start on. */
+async function startableCourse(academy: Academy) {
+  const title = `Started Course ${Date.now()}`;
+  const course = await academy.createCourse({ title });
+  await academy.giveCourse(await academy.signedInLearner(), course);
+  return { ...course, title };
 }
 
 /** How far the lesson's video has played, in seconds. */
