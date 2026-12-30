@@ -291,6 +291,8 @@ export function useLessonDrawerHeroControl({
       };
     };
 
+    let endSettling = () => {};
+
     const moveDrawerWithGesture = (
       gesture: LessonDrawerGesture,
       deltaY: number,
@@ -308,6 +310,8 @@ export function useLessonDrawerHeroControl({
         Math.min(maximumOffset, deltaY),
       );
 
+      // The last drag may still be settling: this one follows the finger.
+      endSettling();
       popupElement.setAttribute("data-swiping", "");
       popupElement.style.setProperty(
         DRAWER_SWIPE_MOVEMENT_Y,
@@ -324,12 +328,11 @@ export function useLessonDrawerHeroControl({
       if (!gesture.popupHadSwipingAttribute) {
         popupElement.removeAttribute("data-swiping");
       }
-      window.requestAnimationFrame(() => {
+      let timer = 0;
+      const frame = window.requestAnimationFrame(() => {
         if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
           popupElement.style.transition = SETTLE_TRANSITION;
-          window.setTimeout(() => {
-            popupElement.style.transition = "";
-          }, OPEN_MS + 60);
+          timer = window.setTimeout(endSettling, OPEN_MS + 60);
         }
         if (gesture.popupPreviousMovementY) {
           popupElement.style.setProperty(
@@ -340,6 +343,12 @@ export function useLessonDrawerHeroControl({
           popupElement.style.removeProperty(DRAWER_SWIPE_MOVEMENT_Y);
         }
       });
+      endSettling = () => {
+        endSettling = () => {};
+        window.cancelAnimationFrame(frame);
+        window.clearTimeout(timer);
+        popupElement.style.transition = "";
+      };
     };
 
     const updateGesture = (
