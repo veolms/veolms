@@ -2,6 +2,15 @@ import type { CourseSummary } from "@veolms/contracts";
 import { useEffect } from "react";
 import { scheduleWarmUp } from "../../lib/scheduleWarmUp";
 
+let heroVideoPressed = false;
+let stopPreparing: (() => void) | undefined;
+
+/** The visitor plays the hero's video instead: the line is that video's. */
+export function endFirstFreeLessonPreparation(): void {
+  heroVideoPressed = true;
+  stopPreparing?.();
+}
+
 /**
  * Prepares the first lesson of the first free course a visitor has on screen,
  * once the page is idle and nothing is being touched (`scheduleWarmUp`): the
@@ -23,7 +32,7 @@ export function useFirstFreeLessonPrepared(
     .join("\n");
 
   useEffect(() => {
-    if (!visitor || !free) return undefined;
+    if (!visitor || !free || heroVideoPressed) return undefined;
     const slugs = new Map(
       free.split("\n").map((line) => line.split(" ") as [string, string]),
     );
@@ -56,11 +65,13 @@ export function useFirstFreeLessonPrepared(
       cancelWait = onScreen.size ? scheduleWarmUp(prepare, 4_000) : undefined;
     });
     for (const card of cards) observer.observe(card);
-    return () => {
+    const stop = () => {
       left = true;
       observer.disconnect();
       cancelWait?.();
       drop?.();
     };
+    stopPreparing = stop;
+    return stop;
   }, [free, visitor]);
 }

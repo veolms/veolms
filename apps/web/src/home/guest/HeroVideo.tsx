@@ -19,6 +19,7 @@ import {
   markHeroVideoStarted,
   subscribeToHeroVideoStarted,
 } from "./heroVideoSync";
+import { endFirstFreeLessonPreparation } from "./useFirstFreeLessonPrepared";
 
 const loadHeroVideoPlayer = () => import("./HeroVideoPlayer");
 const HeroVideoPlayer = lazy(loadHeroVideoPlayer);
@@ -101,6 +102,7 @@ export function HeroVideo({
   }, [ownPress, posterElement, startedElsewhere]);
 
   const start = () => {
+    endFirstFreeLessonPreparation();
     setPressed(true);
     if (loading) return;
     setLoading(true);
