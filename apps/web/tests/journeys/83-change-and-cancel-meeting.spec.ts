@@ -46,9 +46,11 @@ const starts = (page: Page) => page.getByLabel("Starts", { exact: true });
 async function menu(page: Page, entry: string) {
   // A window that just closed first takes back its step for the browser's
   // Back; pressed within that moment, the menu would go with it.
-  await page.waitForFunction(
-    () => !window.history.state?.__veolmsOverlayHistoryEntry,
-  );
+  // Over the page the panel has such a step itself.
+  if ((page.viewportSize()?.width ?? 0) >= 1100)
+    await page.waitForFunction(
+      () => !window.history.state?.__veolmsOverlayHistoryEntry,
+    );
   await page.getByRole("button", { name: "More for this meeting" }).click();
   await page.getByRole("menuitem", { name: entry }).click();
 }
@@ -129,8 +131,13 @@ test("a moved and then cancelled meeting tells its guest once each time", async 
 });
 
 /** Plans a meeting and opens it in the panel. */
-async function openMeeting(page: Page, title: string, startsAt: Date) {
-  await page.setViewportSize({ width: 1440, height: 900 });
+async function openMeeting(
+  page: Page,
+  title: string,
+  startsAt: Date,
+  width = 1440,
+) {
+  await page.setViewportSize({ width, height: 900 });
   const made = await page.request.post(
     `http://127.0.0.1:${PORTS.api}/v1/meetings`,
     {
@@ -152,8 +159,13 @@ async function openMeeting(page: Page, title: string, startsAt: Date) {
 }
 
 /** Plans a meeting and opens it in the panel, on its change form. */
-async function openChangeForm(page: Page, title: string, startsAt: Date) {
-  await openMeeting(page, title, startsAt);
+async function openChangeForm(
+  page: Page,
+  title: string,
+  startsAt: Date,
+  width?: number,
+) {
+  await openMeeting(page, title, startsAt, width);
   await openChange(page);
 }
 
@@ -210,6 +222,51 @@ test("Cancel asks before changes to a meeting are lost, and a save locks the for
     page.getByRole("heading", { name: "Saved name", level: 2 }),
   ).toBeVisible();
 });
+
+for (const width of [390, 800, 1100, 1440])
+  test(`at ${width}, the question about a change that is not saved can be answered`, async ({
+    page,
+    academy,
+  }) => {
+    await academy.signInAsAdmin();
+    await openChangeForm(
+      page,
+      `Asked at ${width}`,
+      new Date(Date.now() + 2 * 24 * 60 * 60_000),
+      width,
+    );
+    const name = page.getByRole("textbox", { name: "Name", exact: true });
+    const cancel = page.getByRole("button", { name: "Cancel", exact: true });
+    const question = page.getByRole("dialog", {
+      name: "Leave without saving?",
+    });
+    const stay = question.getByRole("button", { name: "Stay" });
+    const kept = async () => {
+      await expect(question).toBeHidden();
+      await expect(changeWindow(page)).toBeVisible();
+      await expect(name).toHaveValue("Not saved");
+    };
+    await name.fill("Not saved");
+
+    // A click fails when something lies over the button.
+    await cancel.click();
+    await stay.click();
+    await kept();
+    await cancel.click();
+    await expect(stay).toBeFocused();
+    await page.keyboard.press("Escape");
+    await kept();
+    // The panel's own question comes over the open window too.
+    await page.getByRole("button", { name: "Close panel" }).click();
+    await stay.click();
+    await kept();
+
+    await cancel.click();
+    await question.getByRole("button", { name: "Leave" }).click();
+    await expect(changeWindow(page)).toBeHidden();
+    await openChange(page);
+    await expect(name).toHaveValue(`Asked at ${width}`);
+  });
 
 test("a meeting that starts while its form is open has no time to change", async ({
   page,

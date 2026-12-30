@@ -117,7 +117,7 @@ export function NewMeetingForm({
   const [picking, setPicking] = useState(false);
   const [creating, setCreating] = useState(false);
   const create = useCreateMeeting();
-  const staysOpen = useStaysOpen();
+  const { staysOpen, leaveCounts } = useStaysOpen();
   /** Chosen, or answered already: no question. */
   const leavesRef = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
@@ -226,17 +226,19 @@ export function NewMeetingForm({
         if (!creating && !picking) void submit();
       }}
     >
-      <UnsavedPanelGuard
-        unsaved={creating || picking}
-        allows={() => leavesRef.current}
-        {...(creating
-          ? {
-              title: "Still saving",
-              description:
-                "Leaving does not stop it: the meeting may still be made and the people told.",
-            }
-          : stopPicture)}
-      />
+      <div {...leaveCounts}>
+        <UnsavedPanelGuard
+          unsaved={creating || picking}
+          allows={() => leavesRef.current}
+          {...(creating
+            ? {
+                title: "Still saving",
+                description:
+                  "Leaving does not stop it: the meeting may still be made and the people told.",
+              }
+            : stopPicture)}
+        />
+      </div>
       <div
         // What is typed while it is sent would be lost.
         inert={creating}

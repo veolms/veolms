@@ -18,6 +18,19 @@ import { useSidePanelVariant } from "../components/useSidePanelVariant";
 import { taskCircleClasses } from "./taskStyles";
 
 /**
+ * Where a window that stays open is drawn: over the phone's sheet (z-180),
+ * under the questions that can come over it (z-250). Menus are above both.
+ */
+function stayingLayer(): HTMLElement {
+  const there = document.getElementById("staying-windows");
+  if (there) return there;
+  const layer = document.createElement("div");
+  layer.id = "staying-windows";
+  layer.className = "relative z-240";
+  return document.body.appendChild(layer);
+}
+
+/**
  * A small window (Forward, Edit, Delete): a round icon, a title and one line,
  * then the rest. With an `anchor` it stands under that, as wide, inside the
  * open task on every screen; without, it sits at its button, and on a phone is
@@ -159,7 +172,8 @@ export function SmallWindow({
           (reason === "outside-press" || reason === "focus-out")
         )
           return details.cancel();
-        // Pressed in a window that opened over this one (a date's calendar).
+        // Pressed in a window that opened over this one (a date's calendar, a
+        // question): that one takes the press, and Escape.
         const at =
           event instanceof FocusEvent ? event.relatedTarget : event.target;
         const over = at instanceof Element ? at.closest("[role=dialog]") : null;
@@ -169,8 +183,10 @@ export function SmallWindow({
           over &&
           !over.contains(anchor.current) &&
           !over.contains(bodyRef.current)
-        )
-          return;
+        ) {
+          details.allowPropagation();
+          return details.cancel();
+        }
         setOpen(next);
       }}
     >
@@ -179,6 +195,11 @@ export function SmallWindow({
         onClick={(event) => event.stopPropagation()}
       />
       <PopoverContent
+        portalContainer={
+          staysOpen && typeof document !== "undefined"
+            ? stayingLayer()
+            : undefined
+        }
         anchor={anchor}
         align={anchor ? "start" : "end"}
         collisionAvoidance={anchor ? { side: "none" } : undefined}

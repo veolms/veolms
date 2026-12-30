@@ -47,6 +47,76 @@ test("leaving a new workshop while it is being saved does not bring you back", a
   await expect(page.getByText("Nothing found in Workshops")).toBeVisible();
 });
 
+for (const [what, address, label, make, post] of [
+  [
+    "workshop",
+    "/workshops/new",
+    /^Title/u,
+    "Create draft",
+    /\/v1\/workshops\/admin$/u,
+  ],
+  [
+    "meeting",
+    "/workshops?meeting=new",
+    "Name (optional)",
+    "Create and get link",
+    /\/v1\/meetings$/u,
+  ],
+] as const)
+  for (const width of [1440, 390])
+    test(`at ${width}, a new ${what} made in the moment after "Leave" does not open`, async ({
+      page,
+      academy,
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await academy.signInAsAdmin();
+      // The page gets the answer when it is told "let-go".
+      await page.addInitScript((source) => {
+        const send = window.fetch;
+        window.fetch = async (url, init) => {
+          const response = await send(url, init);
+          if (
+            init?.method === "POST" &&
+            new RegExp(source, "u").test(String(url))
+          )
+            await new Promise((resolve) => {
+              document.addEventListener("let-go", resolve, { once: true });
+              document.documentElement.dataset.held = "";
+            });
+          return response;
+        };
+      }, post.source);
+      await page.goto(address);
+      await page.getByLabel(label).fill("Made as it was left");
+      await page.getByRole("button", { name: make }).click();
+      await expect(page.locator("[data-held]")).toBeAttached();
+      await page.getByRole("button", { name: "Close panel" }).click();
+      const question = page.getByRole("dialog", { name: "Still saving" });
+      await expect(question).toBeVisible();
+      // It comes just after the question's own step back.
+      await page.evaluate(() =>
+        window.addEventListener(
+          "popstate",
+          () =>
+            window.setTimeout(
+              () => document.dispatchEvent(new Event("let-go")),
+              10,
+            ),
+          { once: true, capture: true },
+        ),
+      );
+      await question.getByRole("button", { name: "Leave" }).click();
+      // Being brought back would come just after.
+      await page.waitForTimeout(3_000);
+      await expect(
+        page.getByRole("button", { name: "Close panel" }),
+      ).toHaveCount(0);
+      await expect(page).toHaveURL(
+        (url) =>
+          url.pathname === "/workshops" && !url.searchParams.has("meeting"),
+      );
+    });
+
 test("a title typed for a new workshop is there after a reload, and nothing is made of it before Create draft", async ({
   page,
   academy,

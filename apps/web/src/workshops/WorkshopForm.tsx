@@ -145,7 +145,7 @@ export function WorkshopForm({
   const [picking, setPicking] = useState(false);
   const leavesRef = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
-  const staysOpen = useStaysOpen();
+  const { staysOpen, leaveCounts } = useStaysOpen();
   const change = (next: Partial<WorkshopValues>) => {
     setProblem(null);
     setError(null);
@@ -369,25 +369,29 @@ export function WorkshopForm({
           </span>
         }
       />
-      <UnsavedPanelGuard
-        unsaved={saving || uploading || picking || (Boolean(workshop) && dirty)}
-        allows={() => leavesRef.current}
-        {...(uploading
-          ? {
-              title: "Stop the upload?",
-              description:
-                "A recording is still uploading. If you leave, it stops, and what you changed here is lost.",
-            }
-          : saving
+      <div {...leaveCounts}>
+        <UnsavedPanelGuard
+          unsaved={
+            saving || uploading || picking || (Boolean(workshop) && dirty)
+          }
+          allows={() => leavesRef.current}
+          {...(uploading
             ? {
-                title: "Still saving",
+                title: "Stop the upload?",
                 description:
-                  "Leaving does not stop it: the workshop may still be saved.",
+                  "A recording is still uploading. If you leave, it stops, and what you changed here is lost.",
               }
-            : picking
-              ? stopPicture
-              : {})}
-      />
+            : saving
+              ? {
+                  title: "Still saving",
+                  description:
+                    "Leaving does not stop it: the workshop may still be saved.",
+                }
+              : picking
+                ? stopPicture
+                : {})}
+        />
+      </div>
       <form
         {...escapeCloses}
         aria-busy={saving}
