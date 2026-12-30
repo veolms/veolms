@@ -10,7 +10,7 @@ export const TASK_STATUSES: ReadonlyArray<{
 ];
 
 export const taskStatusLabel = (status: ChatTaskStatus) =>
-  TASK_STATUSES.find((s) => s.id === status)?.label ?? "To do";
+  TASK_STATUSES.find((s) => s.id === status)?.label ?? "Open";
 
 /** Today (plus `offset` days) in India, as `yyyy-mm-dd`: the team's due days. */
 export function taskDay(offset = 0, now = new Date()): string {
