@@ -115,13 +115,15 @@ describe("whether the newest downloads carry a picked quality", () => {
   const NEEDED = 1_500_000;
   /** 1,000 kB in half a second: 13 Mbps, the wait included. */
   const fast = (end: number) => fetched(1_000, 500, end);
+  const PICTURE = "https://cdn.test/v/h264/e01/1080/seg-00001.m4s?t=abc";
+  const SOUND = "https://cdn.test/v/audio/opus/e01/seg-00001.m4s?t=abc";
   const carries = (entries: ReturnType<typeof fetched>[], now: number) =>
-    recentDownloadsCarry(entries, now, NEEDED);
+    recentDownloadsCarry(entries, now, NEEDED, new Set([PICTURE]));
 
   it("follows a line that falls: what came before it fell is forgotten", () => {
     const before = [1_000, 2_000, 3_000, 4_000, 5_000, 6_000].map(fast);
     assert.equal(carries(before, 10_000), true);
-    // 130 kbps: 100 kB of sound took over 6 s, the picture is still coming.
+    // 130 kbps: 100 kB took over 6 s, the next one is still coming.
     assert.equal(
       carries([...before, fetched(100, 6_150, 40_000)], 41_000),
       false,
@@ -155,25 +157,28 @@ describe("whether the newest downloads carry a picked quality", () => {
     assert.equal(carries([fast(4_000), waited, waited], 10_000), false);
   });
 
-  it("leaves out what the network did not carry, and what is no segment", () => {
+  it("goes by the picture's pieces: sound is mostly waiting", () => {
+    // 200 Mbps with half a second of waiting for each: sound at 1 Mbps.
+    const sound = (end: number) =>
+      fetched(72, 3, end, { name: SOUND, requestStart: end - 503 });
+    const picture = (end: number) =>
+      fetched(2_250, 90, end, { requestStart: end - 590 });
+    const mixed = [
+      sound(1_000),
+      picture(1_100),
+      sound(2_000),
+      sound(3_000),
+      picture(3_100),
+      sound(4_000),
+    ];
+    assert.equal(carries(mixed, 5_000), true);
+    assert.equal(carries([sound(1_000)], 5_000), false);
+  });
+
+  it("leaves out what the network did not carry", () => {
     assert.equal(
       carries([fetched(1_000, 5, 3_000, { transferSize: 0 })], 5_000),
       false,
-    );
-    assert.equal(
-      carries(
-        [fetched(1_000, 5, 3_000, { name: "https://cdn.test/app/a.js" })],
-        5_000,
-      ),
-      false,
-    );
-    // An HLS lesson's.
-    assert.equal(
-      carries(
-        [fetched(1_000, 500, 3_000, { name: "https://cdn.test/v/seg-1.ts" })],
-        5_000,
-      ),
-      true,
     );
   });
 });

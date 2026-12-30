@@ -374,6 +374,8 @@ const CHOSEN_QUALITY_WAIT_SECONDS_PER_MINUTE = 12;
  * read 4.5 Mbps against a 1.1 Mbps video.
  */
 const CHOSEN_QUALITY_LINK_HEADROOM = 1.5;
+/** More than the few the line is judged by: some come from the cache. */
+const PICTURE_ADDRESSES_KEPT = 50;
 /**
  * How long after a learner's seek, and how many times, a forward gap jump
  * past the place they sought to is undone (see `keepLearnerSeekTarget`).
@@ -1270,6 +1272,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
    */
   #segmentsAsked = { audio: 0, video: 0 };
   #segmentsAnswered = { audio: 0, video: 0 };
+  /** Addresses of the newest pieces of picture that arrived. */
+  readonly #pictureAddresses = new Set<string>();
   /** The newest segment request asked for, and the newest answered. */
   #lastSegmentRequestAt = 0;
   #lastSegmentResponseAt = 0;
@@ -4753,12 +4757,20 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
         this.#segmentsAsked[kind] += 1;
       }
     };
-    const response: ShakaResponseFilterLike = (type, _response, context) => {
+    const response: ShakaResponseFilterLike = (type, answer, context) => {
       if (type !== segmentType) return;
       this.#lastSegmentResponseAt = Date.now();
       const kind = context?.stream?.type;
       if (kind === "audio" || kind === "video") {
         this.#segmentsAnswered[kind] += 1;
+      }
+      if (kind === "video") {
+        // The address asked for, which the browser lists it by.
+        this.#pictureAddresses.add(answer.originalUri ?? answer.uri);
+        if (this.#pictureAddresses.size > PICTURE_ADDRESSES_KEPT) {
+          const [oldest] = this.#pictureAddresses;
+          this.#pictureAddresses.delete(oldest!);
+        }
       }
     };
     networking.registerRequestFilter(request);
@@ -5639,7 +5651,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   }
 
   /**
-   * Whether the connection, as the segments that arrived lately show it,
+   * Whether the connection, as the picture pieces that arrived lately show it,
    * carries the playing quality at normal speed with room to spare. Waits
    * on such a link come from somewhere else (segments the CDN did not hold,
    * a video played at 16x), and a lower quality would not end them: the
@@ -5654,6 +5666,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       performance.getEntriesByType("resource") as PerformanceResourceTiming[],
       performance.now(),
       bitrate * CHOSEN_QUALITY_LINK_HEADROOM,
+      this.#pictureAddresses,
     );
   }
 
