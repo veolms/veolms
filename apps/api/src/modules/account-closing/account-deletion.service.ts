@@ -74,6 +74,7 @@ export function createAccountDeletionService({
         "This person made courses, questions, files or workshops. Deleting the account would delete those too. Deactivate it instead.",
       );
     }
+    await repository.lockOrders(trx, userId);
     const now = new Date();
     const window = CHECKOUT_WINDOW_SECONDS + CHECKOUT_WINDOW_GRACE_SECONDS;
     const paying = await listOrdersAwaitingPayment(trx, {

@@ -348,3 +348,46 @@ export function readPreferences(payload: unknown): WebhookPreference[] {
         });
     });
 }
+
+/** Where a delivery names a person, and the field with their number. */
+const NAMED_IN = {
+  contacts: "wa_id",
+  messages: "from",
+  statuses: "recipient_id",
+  user_preferences: "wa_id",
+} as const;
+
+/**
+ * A delivery without one person's messages, statuses and choices; null when
+ * nothing else was in it. Others' entries stay as they are.
+ */
+export function withoutWhatsAppNumber(
+  payload: unknown,
+  phoneNo: string,
+): Record<string, unknown> | null {
+  if (!isRecord(payload)) return null;
+  const entries = asArray(payload.entry).flatMap((entry) => {
+    if (!isRecord(entry)) return [];
+    const changes = asArray(entry.changes).flatMap((change) => {
+      if (!isRecord(change) || !isRecord(change.value)) return [change];
+      const value = { ...change.value };
+      let removed = false;
+      let left = false;
+      for (const [list, field] of Object.entries(NAMED_IN)) {
+        if (!Array.isArray(value[list])) continue;
+        const all: unknown[] = value[list];
+        const others = all.filter(
+          (item) =>
+            !isRecord(item) ||
+            fromWhatsAppNumber(asString(item[field]) ?? "") !== phoneNo,
+        );
+        removed ||= others.length < all.length;
+        left ||= others.length > 0;
+        value[list] = others;
+      }
+      return removed && !left ? [] : [{ ...change, value }];
+    });
+    return changes.length > 0 ? [{ ...entry, changes }] : [];
+  });
+  return entries.length > 0 ? { ...payload, entry: entries } : null;
+}
