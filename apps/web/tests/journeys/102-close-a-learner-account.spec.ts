@@ -5,7 +5,32 @@
  * the student is gone from every list.
  */
 import { API } from "./support/chatFiles";
+import type { Page } from "@playwright/test";
+
 import { expect, openSecondBrowser, test } from "./support/test";
+
+type Person = { username: string; displayName: string };
+
+const rowOf = (page: Page, person: Person) =>
+  page.getByRole("row", {
+    name: `View profile of ${person.displayName}`,
+    exact: true,
+  });
+
+/** The search finds similar names too, so the list need not be empty. */
+async function expectNotListed(page: Page, person: Person) {
+  const answered = page.waitForResponse((response) =>
+    /\/v1\/students\?/u.test(response.url()),
+  );
+  await page.goto(`/students?q=${person.username}`);
+  expect((await answered).status()).toBe(200);
+  await expect(
+    page
+      .getByText("No students found")
+      .or(page.getByRole("table", { name: "Students list" })),
+  ).toBeVisible();
+  await expect(rowOf(page, person)).toHaveCount(0);
+}
 
 test("a learner is deactivated, found again and restored with the same course", async ({
   page,
@@ -32,12 +57,12 @@ test("a learner is deactivated, found again and restored with the same course", 
   expect(((await me.json()) as { data: unknown }).data).toBeNull();
 
   // Gone from the usual list, and in the list of deactivated students.
-  await admin.page.goto(`/students?q=${learner.username}`);
-  await expect(admin.page.getByText("No students found")).toBeVisible();
+  await expectNotListed(admin.page, learner);
   await admin.page.getByRole("button", { name: /Student type/u }).click();
   await admin.page.getByText("Deactivated", { exact: true }).click();
   await admin.page.getByRole("button", { name: "Done" }).click();
-  await admin.page.getByRole("row", { name: /^View profile of/u }).click();
+  // At its corner: the middle holds the button that copies the email.
+  await rowOf(admin.page, learner).click({ position: { x: 8, y: 8 } });
   await admin.page.getByRole("button", { name: "Restore account" }).click();
   await expect(
     admin.page.getByRole("button", { name: "Restore account" }),
@@ -68,8 +93,7 @@ test("a learner is deleted only after their username is typed, and is gone", asy
   await expect(box).toBeHidden();
   await expect(admin.page).toHaveURL(/\/students(\?|$)/u);
 
-  await admin.page.goto(`/students?q=${learner.username}`);
-  await expect(admin.page.getByText("No students found")).toBeVisible();
+  await expectNotListed(admin.page, learner);
   await admin.page.goto(`/students/${learner.username}`);
   await expect(
     admin.page.getByText("This student could not be loaded."),
