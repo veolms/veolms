@@ -363,8 +363,13 @@ test("a lesson plays on when the page is given another answer for it on the way 
   await page.getByRole("button", { name: "Minimize" }).click();
   const small = page.getByRole("complementary", { name: /^Mini player/u });
   await expect(small).toBeVisible();
+  // The address changes a moment before the lesson's page is gone; back
+  // before that, it was never left and asks for nothing.
+  await expect(
+    page.getByRole("complementary", { name: "Course curriculum" }),
+  ).toHaveCount(0);
   const asked = answers;
-  const watched = watchPlaybackFor(page, 12);
+  const watched = watchPlaybackFor(page, 20);
   await page.keyboard.press("i");
   await expect(small).toHaveCount(0);
 
