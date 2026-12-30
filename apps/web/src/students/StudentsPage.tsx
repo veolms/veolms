@@ -57,7 +57,7 @@ export function StudentsPage({
   const [searchParams, setSearchParams] = useSearchParams();
   const { can, isFetched: rightsKnown } = useCapabilities();
   const canSeePayments = can("billing.read");
-  const canSeeDeactivated = can("student.deactivate");
+  const canSeeDeactivated = can("student.deactivate") || can("student.delete");
   const canAddStudents = can("student.create");
   // In the query, as any word after /students/ can be a username.
   const addingStudent =

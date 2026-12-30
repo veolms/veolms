@@ -77,6 +77,11 @@ export function useDeleteStudent(username: string) {
     mutationFn: (input) => studentsService.deleteStudent(username, input),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: studentKeys.lists() });
+      // Asked again only if someone goes back to it.
+      void queryClient.invalidateQueries({
+        queryKey: studentKeys.detail(username),
+        refetchType: "none",
+      });
     },
   });
 }
