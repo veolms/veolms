@@ -1,7 +1,10 @@
 import type { Icon } from "@phosphor-icons/react";
 import { ChatsCircleIcon as ChatsCircle } from "@phosphor-icons/react/ChatsCircle";
+import { ChatTextIcon as ChatText } from "@phosphor-icons/react/ChatText";
 import { LifebuoyIcon as Lifebuoy } from "@phosphor-icons/react/Lifebuoy";
+import { QuestionIcon as Question } from "@phosphor-icons/react/Question";
 import { RobotIcon as Robot } from "@phosphor-icons/react/Robot";
+import { TextTIcon as TextT } from "@phosphor-icons/react/TextT";
 import { TicketIcon as Ticket } from "@phosphor-icons/react/Ticket";
 import type { VeoAgentFeatureId, VeoAgentFeatureMode } from "@veolms/contracts";
 
@@ -37,6 +40,21 @@ const PARTS: Record<
     note: "Veo answers how-to questions with the approved answers below. While this is off, it uses its six built-in ones.",
     icon: Lifebuoy,
   },
+  written_tickets: {
+    label: "Write ticket titles and summaries",
+    note: "DeepSeek writes a short title, and a summary of a long report. The learner's own words stay below it. Needs a DeepSeek key.",
+    icon: TextT,
+  },
+  written_questions: {
+    label: "Write follow-up questions",
+    note: "When something is missing, DeepSeek words Veo's question in the learner's language. Needs a DeepSeek key.",
+    icon: Question,
+  },
+  draft_replies: {
+    label: "Draft replies for the team",
+    note: "A button on a support ticket fills the reply box with a draft, from the approved answers and similar solved tickets. Someone on the team checks and sends it. Needs a DeepSeek key.",
+    icon: ChatText,
+  },
 };
 
 const MODES: readonly ThemedSelectOption<VeoAgentFeatureMode>[] = [
@@ -49,6 +67,12 @@ const MODES: readonly ThemedSelectOption<VeoAgentFeatureMode>[] = [
   ["team", "On for the team", { subtitle: "Learners don't have it yet" }],
   ["all", "On for everyone"],
 ];
+
+/** Drafts are asked for by the team: there is nobody else to have them. */
+const modesOf = (id: VeoAgentFeatureId) =>
+  id === "draft_replies"
+    ? MODES.filter(([mode]) => mode === "off" || mode === "team")
+    : MODES;
 
 /** Platform → AI: the Veo Agent's AI parts, each with its own switch. */
 export function VeoAgentAiSection({
@@ -93,7 +117,7 @@ export function VeoAgentAiSection({
                   id={`veo-agent-${id}`}
                   ariaLabel={label}
                   value={mode}
-                  options={MODES}
+                  options={modesOf(id)}
                   onValueChange={(next) =>
                     set.mutate(
                       { feature: id, mode: next },

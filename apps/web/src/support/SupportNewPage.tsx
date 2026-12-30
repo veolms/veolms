@@ -269,7 +269,12 @@ function SupportForm({
     const request: Promise<
       CreateSupportTicketResponse & { leftOutFiles?: string[] }
     > = veo
-      ? sendForVeo.mutateAsync({ cardId: veo.cardId, ticket, withFiles })
+      ? sendForVeo.mutateAsync({
+          cardId: veo.cardId,
+          ticket,
+          withFiles,
+          fileNames: veo.files,
+        })
       : createTicket.mutateAsync(ticket);
     void draft.clearOnceSent(request);
     const forget = forgetLater();

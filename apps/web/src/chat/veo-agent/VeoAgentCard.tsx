@@ -134,6 +134,7 @@ function Fields({ card, draft }: { card: Card; draft: Card["draft"] }) {
   }
   return (
     <dl className="m-0 flex flex-col gap-1">
+      {draft.summary ? <Row label="Summary">{draft.summary}</Row> : null}
       <Row label="Type" check={draft.unsure.includes("category")}>
         {SUPPORT_CATEGORIES[draft.category].label}
       </Row>
@@ -644,7 +645,7 @@ export function VeoAgentCard({
           <Button
             type="button"
             disabled={busy}
-            onClick={() => confirm.mutate(card.id, { onError: fail })}
+            onClick={() => confirm.mutate(card, { onError: fail })}
           >
             <CheckCircle size={16} weight="bold" aria-hidden="true" />
             {isMessage

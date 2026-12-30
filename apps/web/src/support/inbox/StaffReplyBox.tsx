@@ -1,9 +1,12 @@
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { LockSimpleIcon as LockSimple } from "@phosphor-icons/react/LockSimple";
+import { SparkleIcon as Sparkle } from "@phosphor-icons/react/Sparkle";
 import type { SupportTicketDetail } from "@veolms/contracts/support";
 import { useState } from "react";
 
 import { useSidePanelVariant } from "../../components/useSidePanelVariant";
+import { getApiError } from "../../lib/api-error";
+import { useDraftVeoReply, useVeoAgentInfo } from "../../services/veo-agent";
 import { SupportComposer } from "../SupportComposer";
 import { useSupportReply, type ReplyMode } from "../useSupportReply";
 import { editorCursorClasses } from "./SupportMessageEditing";
@@ -38,6 +41,18 @@ export function StaffReplyBox({
   } = useSupportReply(ticket);
   const phone = useSidePanelVariant() === "phone";
   const [writing, setWriting] = useState(false);
+  const veo = useVeoAgentInfo(canReply);
+  const drafting = useDraftVeoReply();
+  /** What is in the box began as Veo's draft. */
+  const [drafted, setDrafted] = useState(false);
+  if (drafted && !draft.hasText) setDrafted(false);
+  const askVeo = () =>
+    // Its own callbacks: they are not called once another ticket is open.
+    drafting.mutate(ticket.id, {
+      onSuccess: ({ reply }) => {
+        if (draft.fillIfEmpty(reply)) setDrafted(true);
+      },
+    });
   const firstName = ticket.requester.name.split(" ")[0] || "the student";
 
   if (!canReply) {
@@ -165,6 +180,29 @@ export function StaffReplyBox({
           </>
         }
       />
+      {note ? null : drafted ? (
+        <p role="status" className="m-0 mt-2 text-xs text-(--muted)">
+          Veo wrote this draft. Check it and change what is wrong before you
+          send it.
+        </p>
+      ) : veo.data?.canDraftReplies &&
+        !draft.hasText &&
+        draft.attachments.length === 0 ? (
+        <button
+          type="button"
+          disabled={drafting.isPending || sending}
+          onClick={askVeo}
+          className="mt-2 inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-[0.84rem]! font-semibold! text-(--accent-ink,var(--accent)) transition-colors hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent) disabled:cursor-default disabled:opacity-65 max-[780px]:h-11"
+        >
+          <Sparkle size={16} aria-hidden="true" />
+          {drafting.isPending ? "Veo is writing…" : "Draft a reply with Veo"}
+        </button>
+      ) : null}
+      {drafting.error && !note && !draft.hasText ? (
+        <p role="alert" className="m-0 mt-2 text-xs font-medium text-rose-500">
+          {getApiError(drafting.error).message}
+        </p>
+      ) : null}
       {post.error ? (
         <p role="alert" className="m-0 mt-2 text-xs font-medium text-rose-500">
           {post.error.message}

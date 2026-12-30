@@ -452,6 +452,16 @@ export function useSupportDraft(
     [saveWords],
   );
 
+  /** A reply nobody typed: only into a box that still waits for a reply. */
+  const fillIfEmpty = useCallback(
+    (markdown: string) => {
+      if (!isEmpty() || latestMode.current === "note") return false;
+      replaceWords(markdown);
+      return true;
+    },
+    [isEmpty, replaceWords],
+  );
+
   const dropFiles = useCallback((files: SupportDraftAttachment[]) => {
     const stays = ({ id }: SupportDraftAttachment) =>
       !files.some((file) => file.id === id);
@@ -694,6 +704,7 @@ export function useSupportDraft(
     retryAttachment,
     removeAttachment,
     reset,
+    fillIfEmpty,
     clearOnceSent,
     uploading,
     failed: failedFiles.length > 0,

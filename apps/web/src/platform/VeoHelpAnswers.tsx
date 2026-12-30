@@ -118,7 +118,8 @@ function AnswerRow({
   answer: VeoHelpAnswer;
   setNotice: Notify;
 }) {
-  const [editing, setEditing] = useState(false);
+  // The version whose text is in the form: a newer one is not written over.
+  const [editing, setEditing] = useState<number | null>(null);
   const save = useSaveVeoHelpAnswer();
   const approve = useApproveVeoHelpAnswer();
   const withdraw = useWithdrawVeoHelpAnswer();
@@ -136,19 +137,19 @@ function AnswerRow({
   const waits = !answer.approved || answer.changed;
   return (
     <li className="grid gap-2 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] py-4 first:border-t-0">
-      {editing ? (
+      {editing !== null ? (
         <AnswerForm
           id={`help-${id}`}
           start={draft}
           saving={save.isPending}
-          onCancel={() => setEditing(false)}
+          onCancel={() => setEditing(null)}
           onSave={(next) =>
             save.mutate(
-              { id, version, draft: next },
+              { id, version: editing, draft: next },
               {
                 onError: (error) => setNotice?.(getApiError(error).message),
                 onSuccess: () => {
-                  setEditing(false);
+                  setEditing(null);
                   setNotice?.(
                     "Draft saved. Approve it when it is ready to send.",
                   );
@@ -204,7 +205,7 @@ function AnswerRow({
               type="button"
               variant="quiet"
               disabled={busy}
-              onClick={() => setEditing(true)}
+              onClick={() => setEditing(version)}
             >
               Edit
             </Button>

@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type {
   CreateSupportTicketResponse,
   VeoAgentCardResponse,
+  VeoAgentReplyDraftResponse,
   VeoAgentEditRequest,
   VeoAgentSupportTicketRequest,
   VeoHelpAnswersResponse,
@@ -47,7 +48,9 @@ function useCardAction<Input>(
 }
 
 export const useConfirmVeoAgentCard = (roomId: string) =>
-  useCardAction(roomId, (cardId: string) => veoAgentService.confirm(cardId));
+  useCardAction(roomId, (card: { id: string; version: number }) =>
+    veoAgentService.confirm(card.id, card.version),
+  );
 export const useCancelVeoAgentCard = (roomId: string) =>
   useCardAction(roomId, (cardId: string) => veoAgentService.cancel(cardId));
 export const useUndoVeoAgentCard = (roomId: string) =>
@@ -67,21 +70,25 @@ export const useEditVeoAgentCard = (roomId: string) =>
 
 /**
  * Sends the support form in place of a card. A card that was read again
- * meanwhile is another one now: the report goes on its own.
+ * meanwhile is another one now: the report goes on its own, and
+ * `fileNames`, the chat's files, are said to be missing from it.
  */
 export function useSendVeoSupportForm() {
   const client = useQueryClient();
   return useMutation<
     CreateSupportTicketResponse & { leftOutFiles?: string[] },
     ApiError,
-    VeoAgentSupportTicketRequest & { cardId: string }
+    VeoAgentSupportTicketRequest & { cardId: string; fileNames: string[] }
   >({
-    mutationFn: async ({ cardId, ...form }) => {
+    mutationFn: async ({ cardId, fileNames, ...form }) => {
       try {
         return await veoAgentService.sendSupportForm(cardId, form);
       } catch (error) {
         if (getApiError(error).status !== 404) throw error;
-        return await supportService.createTicket(form.ticket);
+        const created = await supportService.createTicket(form.ticket);
+        return form.withFiles
+          ? { ...created, leftOutFiles: fileNames }
+          : created;
       }
     },
     onSuccess: () => {
@@ -92,6 +99,12 @@ export function useSendVeoSupportForm() {
     },
   });
 }
+
+/** Fills nothing by itself: the reply box decides what to do with it. */
+export const useDraftVeoReply = () =>
+  useMutation<VeoAgentReplyDraftResponse, ApiError, string>({
+    mutationFn: veoAgentService.draftReply,
+  });
 
 export function useSetVeoAgentFeature() {
   const client = useQueryClient();

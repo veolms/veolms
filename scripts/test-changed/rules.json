@@ -164,7 +164,8 @@
         "apps/web/tests/journeys/84-support-from-the-list.spec.ts",
         "apps/web/tests/journeys/87-support-remembers.spec.ts",
         "apps/web/tests/journeys/101-support-files.spec.ts",
-        "apps/web/tests/journeys/103-veo-support-form.spec.ts"
+        "apps/web/tests/journeys/103-veo-support-form.spec.ts",
+        "apps/web/tests/journeys/105-veo-draft-reply.spec.ts"
       ]
     },
     {

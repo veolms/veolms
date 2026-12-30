@@ -6,6 +6,7 @@ import type {
   VeoAgentFeatureMode,
   VeoAgentFeaturesResponse,
   VeoAgentInfoResponse,
+  VeoAgentReplyDraftResponse,
   VeoAgentSupportPrefill,
   VeoAgentSupportTicketRequest,
   VeoAgentSupportTicketResponse,
@@ -65,8 +66,10 @@ export const veoAgentService = {
       `/veo-agent/cards?roomId=${encodeURIComponent(roomId)}`,
     ),
 
-  confirm: (cardId: string) =>
-    api.post<VeoAgentCardResponse>(`/veo-agent/cards/${cardId}/confirm`, {}),
+  confirm: (cardId: string, version: number) =>
+    api.post<VeoAgentCardResponse>(`/veo-agent/cards/${cardId}/confirm`, {
+      version,
+    }),
 
   cancel: (cardId: string) =>
     api.post<VeoAgentCardResponse>(`/veo-agent/cards/${cardId}/cancel`, {}),
@@ -76,6 +79,12 @@ export const veoAgentService = {
 
   retry: (cardId: string) =>
     api.post<VeoAgentCardResponse>(`/veo-agent/cards/${cardId}/retry`, {}),
+
+  draftReply: (ticketId: string) =>
+    api.post<VeoAgentReplyDraftResponse>(
+      `/veo-agent/tickets/${ticketId}/draft-reply`,
+      {},
+    ),
 
   getSupportPrefill: (cardId: string) =>
     api.get<VeoAgentSupportPrefill>(
