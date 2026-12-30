@@ -790,7 +790,7 @@ export function LearningMiniPlayer({
                   label: "Play here",
                   onSelect: () => {
                     setStreamConflict(null);
-                    void playerRef.current?.play();
+                    void playerRef.current?.play().catch(() => undefined);
                   },
                 }}
               />

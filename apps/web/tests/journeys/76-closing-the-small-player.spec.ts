@@ -4,7 +4,13 @@
  * bring the lesson back instead, and it showed again later on other pages.
  * Closed stays closed.
  */
-import { expect, openCoursePage, test } from "./support/test";
+import {
+  expect,
+  expectVideoToPlay,
+  openCoursePage,
+  pauseVideo,
+  test,
+} from "./support/test";
 
 test("the small player closed right after minimizing stays closed", async ({
   page,
@@ -47,4 +53,41 @@ test("the small player closed right after minimizing stays closed", async ({
   await expect(page.locator("[data-learning-persistent-player]")).toHaveCount(
     0,
   );
+});
+
+test("a small player the browser does not start answers the next press", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse();
+  const learner = await academy.signedInLearner("presser");
+  await academy.giveCourse(learner, course);
+  await openCoursePage(page, course);
+  await page.getByRole("button", { name: "Start Learning" }).first().click();
+  await expectVideoToPlay(page);
+  await pauseVideo(page);
+  await page.getByRole("button", { name: "Minimize" }).click();
+  const small = page.locator("[data-learning-mini-player]");
+  await expect(small).toBeVisible();
+
+  // The browser refuses the first press, as it does when a start is cut
+  // short. An error nobody caught fails the test by itself.
+  await page.evaluate(() => {
+    const play = HTMLMediaElement.prototype.play;
+    HTMLMediaElement.prototype.play = function () {
+      HTMLMediaElement.prototype.play = play;
+      document.documentElement.dataset.playRefused = "true";
+      return Promise.reject(new DOMException("Cut short", "AbortError"));
+    };
+  });
+  const playLesson = small.getByRole("button", { name: "Play lesson" }).first();
+  await playLesson.press("Enter");
+  await expect(page.locator("html")).toHaveAttribute(
+    "data-play-refused",
+    "true",
+  );
+  await playLesson.press("Enter");
+  await expect(
+    small.getByRole("button", { name: "Pause lesson" }).first(),
+  ).toBeVisible();
 });
