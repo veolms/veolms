@@ -4,7 +4,16 @@ import type { Kysely } from "kysely";
 import { AppError } from "../../../lib/errors.ts";
 import * as userRepository from "../authentication/authentication.repository.ts";
 import type { SessionLocation } from "../shared/request-location.ts";
-import type { SessionService } from "../session/session.service.ts";
+import {
+  isSessionLive,
+  lockUserForSignIn,
+} from "../session/session.repository.ts";
+import {
+  assertSameAccount,
+  type SessionService,
+} from "../session/session.service.ts";
+import { hashToken } from "../shared/auth.utils.ts";
+import { embedCodeExists } from "./editor-token.repository.ts";
 import {
   createEditorTokenService,
   databaseEditorTokenStore,
@@ -39,8 +48,21 @@ export function createEditorSignInService({
      * A one-time code for the website's signed-in user to hand to the
      * editor. `mfaVerified`: this login actually passed a second factor.
      */
-    issueHandoffCode: (userId: string, mfaVerified: boolean) =>
-      tokens.createHandoffCode(userId, mfaVerified),
+    issueHandoffCode: (
+      userId: string,
+      sessionId: string,
+      mfaVerified: boolean,
+    ) =>
+      database.transaction().execute(async (trx) => {
+        await lockUserForSignIn(trx, userId);
+        // Signed out since the request was let in: no code either.
+        if (!(await isSessionLive(trx, userId, sessionId))) {
+          throw new AppError(401, "UNAUTHORIZED", "Authentication required");
+        }
+        return createEditorTokenService(
+          databaseEditorTokenStore(trx),
+        ).createHandoffCode(userId, mfaVerified);
+      }),
 
     /** A one-time code from an editor token, for one embedded page. */
     issueEmbedCode: (userId: string, tokenId: string) =>
@@ -62,6 +84,11 @@ export function createEditorSignInService({
       const { token, id } = await database
         .transaction()
         .execute(async (trx) => {
+          assertSameAccount(user, await lockUserForSignIn(trx, user.id));
+          // Signed out everywhere since the code was taken: it is gone.
+          if (!(await embedCodeExists(trx, hashToken(code)))) {
+            throw invalidCode();
+          }
           await sessionService.makeRoomForEditorDevice(user, trx);
           return createEditorTokenService(
             databaseEditorTokenStore(trx),
@@ -106,10 +133,22 @@ export function createEditorSignInService({
 
       // One embedded page's login per token: a new one ends the earlier.
       await tokens.endEmbedSessions(editorToken.userId, editorToken.id);
-      const session = await sessionService.establishSession(user, {
-        ...request,
-        editor: { tokenId: editorToken.id, expiresAt: editorToken.expiresAt },
-      });
+      const session = await sessionService
+        .establishSession(user, {
+          ...request,
+          editor: { tokenId: editorToken.id, expiresAt: editorToken.expiresAt },
+        })
+        .catch((error: unknown) => {
+          // The account or the token ended while this ran.
+          if (
+            error instanceof AppError &&
+            (error.code === "ACCOUNT_CHANGED" ||
+              error.code === "ACCOUNT_DEACTIVATED")
+          )
+            return null;
+          throw error;
+        });
+      if (!session) return null;
       // Only for a token whose login had really passed the second factor
       // the account needs now (editorUserFor refused the others above).
       if (editorToken.mfaVerified) {

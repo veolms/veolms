@@ -1,11 +1,13 @@
 import {
   CODING_CHECKED_EVENT,
+  SESSION_ENDED_EVENT,
   type CodingCheckedEvent,
 } from "@veolms/contracts";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import pg from "pg";
 
 import { AppError } from "../../lib/errors.ts";
+import type { WatchSignIn } from "../auth/shared/sign-in-watch.ts";
 import {
   CODING_SIGNAL_CHANNEL,
   decodeCodingSignal,
@@ -35,6 +37,9 @@ import {
  *
  *   event: coding.checked  the server finished checking this learner's lab
  *   data: {assignmentId,…}  attempt (the extension and website show the verdict)
+ *
+ *   event: session.ended   this sign-in is over (the stream then ends)
+ *   data: {}
  *
  *   : ping                 a comment every 25 s, so proxies (Cloudflare
  *                          closes idle connections after ~100 s) and phone
@@ -339,6 +344,7 @@ export function createNotificationStreamHandler({
   enabled,
   maxStreamsPerUser,
   editorStillSignedIn,
+  watchSignIn,
 }: {
   hub: NotificationStreamHub;
   enabled: boolean;
@@ -349,6 +355,8 @@ export function createNotificationStreamHandler({
    * cookie streams are never asked.
    */
   editorStillSignedIn?: (request: FastifyRequest) => Promise<boolean>;
+  /** Ends the stream the moment its sign-in, a cookie's or a token's, does. */
+  watchSignIn?: WatchSignIn;
 }) {
   return async function streamNotifications(
     request: FastifyRequest,
@@ -435,8 +443,11 @@ export function createNotificationStreamHandler({
       MAX_STREAM_MS + Math.floor(Math.random() * MAX_STREAM_JITTER_MS),
     );
 
-    // Only for the extension's token: it carries no session whose end would
-    // close the stream, so a revoked token is found here instead.
+    const stopWatching = watchSignIn?.(request, () => {
+      write(formatServerSentEvent(SESSION_ENDED_EVENT, {}));
+      end();
+    });
+    // The extension's token is also asked about now and then.
     const tokenCheck =
       request.editorBearer && editorStillSignedIn
         ? setInterval(() => {
@@ -455,6 +466,7 @@ export function createNotificationStreamHandler({
       ended = true;
       clearInterval(heartbeat);
       clearInterval(tokenCheck);
+      stopWatching?.();
       clearTimeout(lifetime);
       clearTimeout(throttleTimer);
       unsubscribe();

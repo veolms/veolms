@@ -285,6 +285,19 @@ export async function findVerifiedUserByEmail(
     .executeTakeFirst();
 }
 
+export async function isClosedAccountsEmail(
+  database: Executor,
+  email: string,
+): Promise<boolean> {
+  const row = await database
+    .selectFrom("users")
+    .select("id")
+    .where("email", "=", email)
+    .where("is_deleted", "=", true)
+    .executeTakeFirst();
+  return row !== undefined;
+}
+
 export async function findUserEmail(database: Executor, userId: string) {
   return await database
     .selectFrom("users")

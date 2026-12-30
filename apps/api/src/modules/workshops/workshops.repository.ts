@@ -23,6 +23,8 @@ export interface WorkshopDetailRow extends WorkshopRow {
   course_title: string | null;
   course_slug: string | null;
   registration_count: number;
+  /** Without those whose account is closed. */
+  open_registration_count: number;
   /** Registrants who pressed Join at least once. */
   joined_count: number;
   declined_count: number;
@@ -63,6 +65,11 @@ function withJoins(database: DatabaseExecutor) {
       )`.as("registration_count"),
       sql<number>`(
         select count(*)::int from workshop_registrations r
+        join users u on u.id = r.user_id and not u.is_deleted
+        where r.workshop_id = workshops.id and r.cancelled_at is null
+      )`.as("open_registration_count"),
+      sql<number>`(
+        select count(*)::int from workshop_registrations r
         where r.workshop_id = workshops.id and r.cancelled_at is null
           and r.source in ('free', 'order')
       )`.as("seats_taken"),
@@ -73,6 +80,7 @@ function withJoins(database: DatabaseExecutor) {
       )`.as("joined_count"),
       sql<number>`(
         select count(*)::int from workshop_registrations r
+        join users u on u.id = r.user_id and not u.is_deleted
         where r.workshop_id = workshops.id and r.cancelled_at is null
           and r.declined_at is not null
       )`.as("declined_count"),
@@ -870,6 +878,7 @@ export async function listRegistrants(
     ])
     .where("r.workshop_id", "=", workshopId)
     .where("r.cancelled_at", "is", null)
+    .where("users.is_deleted", "=", false)
     .orderBy("r.registered_at", "desc")
     .execute()) as WorkshopRegistrantRow[];
 }
@@ -1077,6 +1086,8 @@ export async function countCourseLearners(
   if (courseIds.length === 0) return new Map();
   const rows = await database
     .selectFrom("enrollments")
+    .innerJoin("users", "users.id", "enrollments.user_id")
+    .where("users.is_deleted", "=", false)
     .select(["course_id", (eb) => eb.fn.countAll<number>().as("total")])
     .where("course_id", "in", [...courseIds])
     .where("status", "=", "active")
@@ -1101,6 +1112,8 @@ export async function countGuestsOutsideCourse(
   const rows = await database
     .selectFrom("workshop_registrations as r")
     .innerJoin("workshops as w", "w.id", "r.workshop_id")
+    .innerJoin("users as u", "u.id", "r.user_id")
+    .where("u.is_deleted", "=", false)
     .select(["r.workshop_id", (eb) => eb.fn.countAll<number>().as("total")])
     .where("r.workshop_id", "in", [...workshopIds])
     .where("r.cancelled_at", "is", null)
@@ -1137,7 +1150,8 @@ export async function listRegistrantsPage(
     .selectFrom("workshop_registrations as r")
     .innerJoin("users", "users.id", "r.user_id")
     .where("r.workshop_id", "=", workshopId)
-    .where("r.cancelled_at", "is", null);
+    .where("r.cancelled_at", "is", null)
+    .where("users.is_deleted", "=", false);
   if (options.search) {
     // %, _ and the escape character itself are matched literally.
     const escape = String.fromCharCode(92);
@@ -1252,6 +1266,7 @@ export async function listMeetingInvitees(
     ])
     .where("r.workshop_id", "=", workshopId)
     .where("r.cancelled_at", "is", null)
+    .where("u.is_deleted", "=", false)
     .orderBy("r.registered_at", "asc")
     // Guests invited together share the time: keep them in one order.
     .orderBy("u.display_name", "asc")

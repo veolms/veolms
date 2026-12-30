@@ -266,11 +266,17 @@ export function createInvoiceService({
    * API instances, or the job and a download at once) writes the same file
    * to the same place, so it needs no lock.
    */
-  async function storePdf(store: S3StorageService, order: OrderRow) {
+  async function storePdf(
+    store: S3StorageService,
+    order: OrderRow,
+  ): Promise<{ invoiceNumber: string; key: string; pdf: Buffer }> {
     const { invoiceNumber, pdf } = await renderPdf(order, "required");
     const key = invoicePdfKey(order.id);
     await store.putObject(key, pdf, "application/pdf", pdf.length);
-    await saveInvoicePdfKey(database, order.id, key);
+    if (!(await saveInvoicePdfKey(database, order, key))) {
+      // Written over by one without the deleted buyer's name.
+      return await storePdf(store, await findPaidOrder(null, order.id));
+    }
     return { invoiceNumber, key, pdf };
   }
 

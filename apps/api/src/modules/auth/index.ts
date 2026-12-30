@@ -7,6 +7,7 @@ export {
   type AuthService,
   type AuthServiceOptions,
 } from "./authentication/authentication.service.ts";
+export { endEverySignIn, lockAccount } from "./shared/account-lock.ts";
 export {
   createSessionService,
   type SessionService,
