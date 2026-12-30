@@ -874,3 +874,67 @@ test("Back leaves a chat whose recording has stopped, and keeps it as the draft"
   await row.first().click();
   await expect(send).toBeVisible();
 });
+
+test("a press on the microphone is answered at once, and a recording cancelled before it opens lets it go", async ({
+  page,
+  context,
+  academy,
+}) => {
+  await noteMicrophones(context, { handOverMs: 3_000 });
+  await openGroupChat(page, academy);
+  await page.getByRole("button", { name: "Record voice message" }).click();
+  await expect(page.getByText("Starting the microphone…")).toBeVisible();
+  // Nothing says "speak" yet.
+  const send = page.getByRole("button", { name: "Send voice message" });
+  await expect(send).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Cancel recording" }).click();
+  await expect(
+    page.getByRole("textbox", { name: "Type a message" }),
+  ).toBeVisible();
+  // The browser hands the microphone over now: it is given straight back.
+  await page.waitForFunction(
+    () =>
+      (window as unknown as { __microphones: MediaStream[] }).__microphones
+        .length === 1,
+  );
+  await expect.poll(() => microphonesOn(page)).toBe(0);
+  await expect(send).toHaveCount(0);
+});
+
+test("a recording starts though the phone's audio system never answers", async ({
+  page,
+  context,
+  academy,
+}) => {
+  await context.addInitScript(() => {
+    Object.defineProperty(AudioContext.prototype, "state", {
+      get: () => "suspended",
+    });
+    AudioContext.prototype.resume = () => new Promise(() => {});
+  });
+  await openGroupChat(page, academy);
+  await page.getByRole("button", { name: "Record voice message" }).click();
+  await expect(
+    page.getByRole("button", { name: "Send voice message" }),
+  ).toBeVisible();
+});
+
+test("a recording in a very quiet room does not wait for a louder sound", async ({
+  page,
+  context,
+  academy,
+}) => {
+  await context.addInitScript(() => {
+    AnalyserNode.prototype.getFloatTimeDomainData = (data) =>
+      void data.fill(0.00003);
+  });
+  await page.clock.install();
+  await openGroupChat(page, academy);
+  // No time goes by, so a wait of any length would never end.
+  await page.clock.pauseAt(Date.now() + 3_600_000);
+  await page.getByRole("button", { name: "Record voice message" }).click();
+  await expect(
+    page.getByRole("button", { name: "Send voice message" }),
+  ).toBeVisible();
+});
