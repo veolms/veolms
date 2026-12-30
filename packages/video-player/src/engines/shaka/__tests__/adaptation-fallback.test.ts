@@ -770,6 +770,23 @@ describe("readings after a step down that cut the buffer", () => {
     assert.equal(nextStepDown(lesson), 20);
   });
 
+  it("keep the notice about a struggling device waiting", () => {
+    const controller = new AutoQualityPressureController();
+    controller.reset(0);
+    const waits = () =>
+      controller.shouldSuppressStrainNotice({
+        now: 60_000,
+        autoQuality: true,
+        currentHeight: 360,
+        availableHeights: [360],
+        isAv1Active: false,
+        canSwitchToH264: false,
+      });
+    assert.equal(waits(), false);
+    controller.holdReadings(10, 18);
+    assert.equal(waits(), true);
+  });
+
   it("end with a seek away from what was kept", () => {
     const lesson = cut();
     lesson.seek(500);

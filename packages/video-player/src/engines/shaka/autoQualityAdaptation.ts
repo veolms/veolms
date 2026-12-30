@@ -397,6 +397,8 @@ export class AutoQualityPressureController {
     canSwitchToH264: boolean;
   }): boolean {
     if (params.now < this.#cooldownUntil) return true;
+    // The picture stepped down to is not on screen yet.
+    if (this.#hold !== null) return true;
     if (
       params.autoQuality &&
       nextLowerAutoHeight(

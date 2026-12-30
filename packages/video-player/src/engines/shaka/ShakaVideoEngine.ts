@@ -5267,7 +5267,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
    *
    * With `stepDownReachesScreen` off, or where the cut would leave Auto at
    * one height (see `keepsAllQualities`): above normal speed only, with no
-   * readings held, as before.
+   * readings held, as before but for the cut's place at a segment start.
    */
   private stepDownCut(
     player: ShakaPlayerLike,
@@ -5321,7 +5321,10 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     if (arrivesIn > QUALITY_SWITCH_MAX_LEAD_SECONDS) return kept("line-poor");
     const margin = stepDownCutAhead(player, now, arrivesIn * Math.max(1, rate));
     const media = this.mediaElement;
-    if (media && margin >= bufferedAheadSeconds(media)) {
+    const ahead = media ? bufferedAheadSeconds(media) : Infinity;
+    if (margin >= ahead) {
+      // What is loaded plays out in the taller picture: not judged again.
+      this.#pressureController.holdReadings(now, now + ahead);
       return kept("little-loaded");
     }
     return { margin, hold: true };

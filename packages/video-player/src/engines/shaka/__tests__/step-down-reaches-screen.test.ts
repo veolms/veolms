@@ -285,7 +285,9 @@ describe("a step down of automatic quality", () => {
     t.after(() => hold.mock.restore());
     strain();
     assert.deepEqual(calls, ["limit 720", "Shaka takes 720"]);
-    assert.equal(hold.mock.callCount(), 0);
+    // The taller picture plays to the end of what is loaded, unjudged.
+    const [from, to] = hold.mock.calls[0]?.arguments ?? [];
+    assert.equal((to ?? 0) - (from ?? 0), 2);
   });
 
   for (const [what, transferSize, cut] of [
