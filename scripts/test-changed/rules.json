@@ -46,7 +46,8 @@
         "apps/web/tests/journeys/44-fullscreen-swipe.spec.ts",
         "apps/web/tests/journeys/69-editor-video-cannot-open.spec.ts",
         "apps/web/tests/journeys/72-release-while-lesson-plays.spec.ts",
-        "apps/web/tests/journeys/75-course-lock-screen-picture.spec.ts"
+        "apps/web/tests/journeys/75-course-lock-screen-picture.spec.ts",
+        "apps/web/tests/journeys/98-video-access-renewed.spec.ts"
       ]
     },
     {

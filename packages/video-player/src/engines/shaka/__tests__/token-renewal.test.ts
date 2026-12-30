@@ -269,6 +269,48 @@ describe("a lesson's playback token", () => {
     );
     assert.equal(lesson.renewals(), 1);
   });
+
+  it("is renewed once each time it ends in a long lesson, and once more when the CDN refuses it before", async () => {
+    const lesson = openLesson();
+    const revokedAt = nowSeconds() + 1000;
+    let refusals = 0;
+    lesson.cdnAnswers((token) => {
+      // The second token, taken away 1000 s into the lesson.
+      if (token !== queryToken(1) || nowSeconds() < revokedAt) return 200;
+      refusals += 1;
+      return 401;
+    });
+    for (let piece = 0; piece < 1350; piece += 1) {
+      if ((await lesson.ask(piece)).result === 401) {
+        await wait(1);
+        assert.equal((await lesson.ask(piece)).result, 200);
+      }
+      await wait(2);
+    }
+    // 45 minutes: at 780 s, at 1000 s (refused), at 1780 s and at 2560 s.
+    assert.equal(refusals, 1);
+    assert.equal(lesson.renewals(), 4);
+  });
+
+  it("comes after a long pause also when the line is not back at once", async () => {
+    let online = false;
+    const lesson = openLesson({
+      renew: (n) => {
+        if (!online) throw new TypeError("Failed to fetch");
+        return queryToken(n);
+      },
+    });
+    await lesson.ask(1);
+    await wait(2 * 3600);
+    await assert.rejects(lesson.ask(2), /expired/u);
+    online = true;
+    await wait(3);
+    assert.deepEqual(await lesson.ask(2), {
+      token: queryToken(2),
+      result: 200,
+    });
+    assert.equal(lesson.renewals(), 2);
+  });
 });
 
 describe("a preload no player has taken over", () => {
