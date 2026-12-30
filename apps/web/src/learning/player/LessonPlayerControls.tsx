@@ -1535,7 +1535,7 @@ export function LessonPlayerControls({
   // the row is tight (Lessons has had to move up), it opens 30px less far.
   const volumeOpenWidthClass =
     desktopLayout && desktopEndControlsStage >= 2
-      ? "hover:!w-24 focus-within:!w-24 [&:hover_.player-volume-slider]:!w-10.5 [&:focus-within_.player-volume-slider]:!w-10.5"
+      ? "hover:!w-24 focus-within:!w-24 [&:hover_.player-volume-slider]:!w-13.5 [&:focus-within_.player-volume-slider]:!w-13.5"
       : "hover:!w-31.5 focus-within:!w-31.5";
   // Fullscreen shows only the video shell, so the column host is off screen.
   const chaptersSideHost =
@@ -1723,8 +1723,8 @@ export function LessonPlayerControls({
         {volumeKeyShown ? (
           <VolumeControl
             collapsible
-            className={`[@media(pointer:coarse)]:!hidden ${PLAYER_SURFACE_CLASS} relative isolate h-10.5 !w-10.5 shrink-0 rounded-full p-1 before:pointer-events-none before:absolute before:inset-0 before:z-0 before:rounded-full before:bg-transparent before:transition-colors before:duration-150 before:ease-out before:content-[''] ${volumeOpenWidthClass} hover:before:bg-(--video-player-control-surface-hover) focus-within:before:bg-(--video-player-control-surface-hover) [&>*]:relative [&>*]:z-10 [&_.player-volume-slider]:!h-8.5`}
-            muteButtonClassName={`${PLAYER_INNER_CONTROL_CLASS} ${MOBILE_INVISIBLE_HIT_SURFACE_CLASS} !size-8.5`}
+            className={`[@media(pointer:coarse)]:!hidden ${PLAYER_SURFACE_CLASS} relative isolate h-10.5 !w-10.5 shrink-0 rounded-full p-1 before:pointer-events-none before:absolute before:inset-0 before:z-0 before:rounded-full before:bg-transparent before:transition-colors before:duration-150 before:ease-out before:content-[''] ${volumeOpenWidthClass} hover:before:bg-(--video-player-control-surface-hover) focus-within:before:bg-(--video-player-control-surface-hover) [&>*]:relative [&>*]:z-10 [&_.player-volume-slider]:!-my-1 [&_.player-volume-slider]:!h-10.5`}
+            muteButtonClassName={`${PLAYER_INNER_CONTROL_CLASS} ${MOBILE_INVISIBLE_HIT_SURFACE_CLASS} !size-8.5 before:absolute before:-inset-1 before:content-['']`}
           />
         ) : null}
         {volumeKeyShown ? (
@@ -1732,11 +1732,11 @@ export function LessonPlayerControls({
           // where the desktop one does, but a tap opens the slider, as on a
           // phone, instead of muting.
           <span
-            className={`${PLAYER_SURFACE_CLASS} relative isolate hidden h-10.5 w-10.5 shrink-0 items-center overflow-hidden rounded-full p-1 transition-[width] duration-200 ease-out [@media(pointer:coarse)]:inline-flex [&:has([data-volume-pill=open])]:!w-31.5 [&_[data-volume-pill=open]]:!bg-transparent [&_[data-volume-pill=open]]:!shadow-none`}
+            className={`${PLAYER_SURFACE_CLASS} relative isolate hidden h-10.5 w-10.5 shrink-0 items-center rounded-full p-1 transition-[width] duration-200 ease-out [@media(pointer:coarse)]:inline-flex [&:has([data-volume-pill=open])]:!w-31.5 [&_[data-volume-pill=open]]:!bg-transparent [&_[data-volume-pill=open]]:!shadow-none`}
             data-tablet-volume-control=""
           >
             <LessonVolumePill
-              buttonClassName={`${PLAYER_INNER_CONTROL_CLASS} ${MOBILE_INVISIBLE_HIT_SURFACE_CLASS} !size-8.5`}
+              buttonClassName={`${PLAYER_INNER_CONTROL_CLASS} ${MOBILE_INVISIBLE_HIT_SURFACE_CLASS} !size-8.5 before:-inset-y-1.25 before:-right-0.5 before:-left-2`}
             />
           </span>
         ) : null}
@@ -1849,7 +1849,7 @@ export function LessonPlayerControls({
           data-mobile-volume-control=""
         >
           <LessonVolumePill
-            buttonClassName={getPlayerIconPillClass(mobileInteraction)}
+            buttonClassName={`${getPlayerIconPillClass(mobileInteraction)} before:-inset-y-1.5 before:-right-0.5 before:-left-1`}
           />
         </span>
       ) : null}

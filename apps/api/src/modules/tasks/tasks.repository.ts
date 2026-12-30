@@ -226,6 +226,9 @@ export async function countTasks(
       sql<number>`count(*) filter (where tasks.status = 'doing')::int`.as(
         "doing",
       ),
+      sql<number>`count(*) filter (where tasks.status = 'review')::int`.as(
+        "review",
+      ),
       sql<number>`count(*) filter (where tasks.status = 'done')::int`.as(
         "done",
       ),
@@ -258,6 +261,9 @@ export async function countOpenTasksByPerson(
       ),
       sql<number>`count(*) filter (where tasks.status = 'doing')::int`.as(
         "doing",
+      ),
+      sql<number>`count(*) filter (where tasks.status = 'review')::int`.as(
+        "review",
       ),
       sql<number>`count(*) filter (where tasks.due_on < ${today}::date)::int`.as(
         "overdue",

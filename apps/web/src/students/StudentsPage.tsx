@@ -1,6 +1,9 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
-import { useItemNavigate } from "../navigation/useItemNavigate";
+import {
+  isItemStillOpen,
+  useItemNavigate,
+} from "../navigation/useItemNavigate";
 import { ArrowCounterClockwiseIcon as ArrowCounterClockwise } from "@phosphor-icons/react/ArrowCounterClockwise";
 import { UsersIcon as Users } from "@phosphor-icons/react/Users";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
@@ -278,7 +281,11 @@ export function StudentsPage({
               openUsername={openUsername}
               // Pressed again, the open one closes.
               onOpenStudent={(username) =>
-                showStudent(username === openUsername ? null : username)
+                showStudent(
+                  username === openUsername && isItemStillOpen("/students")
+                    ? null
+                    : username,
+                )
               }
               compact={compact}
               sortBy={filters.sortBy}

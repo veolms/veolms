@@ -6,9 +6,13 @@ import { ClockIcon as Clock } from "@phosphor-icons/react/Clock";
 import { PauseCircleIcon as PauseCircle } from "@phosphor-icons/react/PauseCircle";
 import { CircleHalfIcon as CircleHalf } from "@phosphor-icons/react/CircleHalf";
 import { CircleIcon as Circle } from "@phosphor-icons/react/Circle";
+import { EyeIcon as Eye } from "@phosphor-icons/react/Eye";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "react-router";
-import { useItemNavigate } from "../navigation/useItemNavigate";
+import {
+  isItemStillOpen,
+  useItemNavigate,
+} from "../navigation/useItemNavigate";
 
 import { Button } from "../components/Button";
 import { ElevatedCard } from "../components/ElevatedCard";
@@ -86,11 +90,14 @@ function Tasks({
     const people = teamStats.data?.people;
     if (!people) return undefined;
     const counts = people.find((row) => row.person?.id === userId);
-    if (!counts || !(counts.todo + counts.doing + counts.overdue))
+    if (
+      !counts ||
+      !(counts.todo + counts.doing + counts.review + counts.overdue)
+    )
       return "No open tasks";
     return (
       <>
-        {counts.todo} to do, {counts.doing} doing
+        {counts.todo} to do, {counts.doing} doing, {counts.review} in review
         {counts.overdue ? (
           <span className={TASK_OVERDUE_TONE}>, {counts.overdue} overdue</span>
         ) : null}
@@ -141,6 +148,7 @@ function Tasks({
   const stat = [
     ["To do", stats.data?.todo, Circle, "var(--text)", "bold"],
     ["Doing", stats.data?.doing, CircleHalf, "#f5b83d", "fill"],
+    ["Manual review", stats.data?.review, Eye, "#a78bfa", "fill"],
     ["Overdue", stats.data?.overdue, Clock, "#fb7185", "fill"],
     ["Stuck", stats.data?.stuck, PauseCircle, "#fb923c", "fill"],
   ] as const;
@@ -322,7 +330,13 @@ function Tasks({
                     compact={compact}
                     changes={changes}
                     // Pressed again, the open one closes.
-                    onOpen={() => select(task.id === taskId ? null : task.id)}
+                    onOpen={() =>
+                      select(
+                        task.id === taskId && isItemStillOpen("/tasks")
+                          ? null
+                          : task.id,
+                      )
+                    }
                     onReveal={revealInList}
                   />
                 ))}

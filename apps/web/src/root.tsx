@@ -112,6 +112,8 @@ import { getOauthPopupHandoffScript } from "./auth/oauthPopup";
 import { AppLoadingScreen } from "./bootstrap/AppLoadingScreen";
 import { getAppearanceBootstrapScript } from "./store/appearanceDefaults";
 import { getCustomThemeBootstrapScript } from "./custom-themes/customThemeBootstrap";
+import { getAppFontBootstrapScript } from "./settings/appFont";
+import { APP_FONT_FILES } from "./settings/appFontFiles";
 import {
   ACADEMY_THEME_VERSION,
   DEFAULT_ACADEMY_THEME,
@@ -381,6 +383,11 @@ export function Layout({ children }: LayoutProps) {
         />
         <script
           dangerouslySetInnerHTML={{ __html: customThemeBootstrapScript }}
+        />
+        <script
+          dangerouslySetInnerHTML={{
+            __html: getAppFontBootstrapScript(APP_FONT_FILES),
+          }}
         />
         <script
           dangerouslySetInnerHTML={{ __html: getReadingModeBootstrapScript() }}

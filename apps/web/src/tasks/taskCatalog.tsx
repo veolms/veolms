@@ -1,6 +1,7 @@
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { CircleIcon as Circle } from "@phosphor-icons/react/Circle";
 import { CircleHalfIcon as CircleHalf } from "@phosphor-icons/react/CircleHalf";
+import { EyeIcon as Eye } from "@phosphor-icons/react/Eye";
 import { WarningIcon as Warning } from "@phosphor-icons/react/Warning";
 import type { Icon } from "@phosphor-icons/react";
 import type { TaskEvent, TaskPriority, TaskStatus } from "@veolms/contracts";
@@ -14,7 +15,7 @@ export interface TaskStatusInfo {
   description: string;
 }
 
-export const TASK_STATUS_ORDER = ["todo", "doing", "done"] as const;
+export const TASK_STATUS_ORDER = ["todo", "doing", "review", "done"] as const;
 
 export const TASK_STATUSES: Record<TaskStatus, TaskStatusInfo> = {
   todo: {
@@ -31,6 +32,13 @@ export const TASK_STATUSES: Record<TaskStatus, TaskStatusInfo> = {
     tone: "text-amber-500 [:root[data-theme=dark]_&]:text-amber-300",
     description: "Someone is working on it",
   },
+  review: {
+    label: "Manual review",
+    icon: Eye,
+    weight: "fill",
+    tone: "text-violet-500 [:root[data-theme=dark]_&]:text-violet-300",
+    description: "Finished; waiting to be tested by hand",
+  },
   done: {
     label: "Done",
     icon: CheckCircle,
@@ -40,6 +48,18 @@ export const TASK_STATUSES: Record<TaskStatus, TaskStatusInfo> = {
   },
 };
 
+const UNKNOWN_STATUS: TaskStatusInfo = {
+  label: "Open",
+  icon: Circle,
+  weight: "bold",
+  tone: "text-(--muted)",
+  description: "",
+};
+
+/** A newer server may send a state this build does not know: drawn as open. */
+export const taskStatusInfo = (status: TaskStatus): TaskStatusInfo =>
+  (TASK_STATUSES as Partial<typeof TASK_STATUSES>)[status] ?? UNKNOWN_STATUS;
+
 export function TaskStatusIcon({
   status,
   size = 16,
@@ -47,7 +67,7 @@ export function TaskStatusIcon({
   status: TaskStatus;
   size?: number;
 }) {
-  const info = TASK_STATUSES[status];
+  const info = taskStatusInfo(status);
   const Glyph = info.icon;
   return (
     <Glyph

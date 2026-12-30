@@ -18,10 +18,10 @@ import {
   stuckFor,
   TASK_OVERDUE_TONE,
   TASK_PRIORITIES,
-  TASK_STATUSES,
   TASK_STUCK_TONE,
   TaskPriorityIcon,
   TaskStatusIcon,
+  taskStatusInfo,
 } from "./taskCatalog";
 import {
   called,
@@ -123,7 +123,7 @@ export function TaskRow({
       <span className={`${plainClasses} ${size} ${className}`}>{content}</span>
     );
 
-  const status = TASK_STATUSES[task.status].label;
+  const status = taskStatusInfo(task.status).label;
   const stuck = task.stuck ? stuckFor(task.statusChangedAt) : null;
   // A narrow row has one line for it: being stuck takes the status's place.
   const short = compact && stuck;
