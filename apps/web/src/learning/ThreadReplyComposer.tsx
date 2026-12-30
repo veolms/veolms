@@ -138,8 +138,8 @@ export function ThreadReplyComposer({
   // The editor is the heaviest part of the panel. Its place is held by a
   // look-alike until the panel has stopped sliding in, or until the reader
   // goes to write, whichever comes first. The look-alike takes the typing
-  // until the editor stands there; this is the look-alike once it was used.
-  const usedLookAlikeRef = useRef<HTMLTextAreaElement | null>(null);
+  // until the editor stands there; this is its cursor once it was used.
+  const lookAlikeCursorRef = useRef<number | null>(null);
   const [editorMounted, setEditorMounted] = useState(
     editorReady && !onGuestIntent,
   );
@@ -216,16 +216,15 @@ export function ThreadReplyComposer({
   // takes the look-alike away: left without a focused field for a moment, the
   // sheet around it takes the focus for itself, and the next keys are lost.
   useLayoutEffect(() => {
-    const lookAlike = usedLookAlikeRef.current;
-    if (!editorController || !lookAlike) return;
-    usedLookAlikeRef.current = null;
+    const cursor = lookAlikeCursorRef.current;
+    if (!editorController || cursor === null) return;
+    lookAlikeCursorRef.current = null;
     // Letters typed after the editor had read its text.
     if (editorController.getMarkdown() !== draft.markdown)
       editorController.insertMarkdown(draft.markdown, {
         from: 0,
         to: Infinity,
       });
-    const cursor = lookAlike.selectionEnd;
     editorController.insertMarkdown("", { from: cursor, to: cursor });
   }, [editorController, draft.markdown]);
   useLayoutEffect(() => {
@@ -337,6 +336,12 @@ export function ThreadReplyComposer({
   // or tabbed into.
   const editorPlaceholder = (
     <textarea
+      // Read as it goes, while still on the page: once taken off, it can give
+      // the cursor from before the last letter.
+      ref={(lookAlike) => () => {
+        if (lookAlike && lookAlikeCursorRef.current !== null)
+          lookAlikeCursorRef.current = lookAlike.selectionEnd;
+      }}
       rows={1}
       readOnly={Boolean(onGuestIntent)}
       data-thread-reply-editor-placeholder
@@ -347,7 +352,7 @@ export function ThreadReplyComposer({
       onClick={openEditor}
       onFocus={(event) => {
         if (onGuestIntent) return;
-        usedLookAlikeRef.current = event.currentTarget;
+        lookAlikeCursorRef.current = event.currentTarget.selectionEnd;
         openEditor();
       }}
       className="block max-h-53 min-h-11 w-full resize-none border-0 bg-transparent px-4 py-2.5 font-(family-name:--app-font-family) text-[0.9375rem] leading-[1.6] text-(--text) outline-none [scrollbar-width:none] field-sizing-content placeholder:text-(--muted) placeholder:opacity-100"
