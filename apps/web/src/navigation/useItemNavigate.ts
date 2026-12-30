@@ -6,8 +6,16 @@ import {
   afterItemClosed,
   closeItemStep,
   getHistoryIndex,
+  isItemClosing,
   itemStepState,
 } from "./useBackDismiss";
+
+/**
+ * For the row that is drawn as open, where a second press closes the item:
+ * just after closing the page still draws it so, and the press opens it.
+ */
+export const isItemStillOpen = (listPath: string) =>
+  !isItemClosing() && window.location.pathname !== listPath;
 
 /**
  * Goes to a list's item or, closing it, to the list, for a page that keeps
