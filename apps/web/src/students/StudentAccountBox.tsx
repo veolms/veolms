@@ -160,12 +160,13 @@ export function DeleteStudentBox({
   const remove = useDeleteStudent(username);
   const matches =
     typed.trim().replace(/^@/u, "").toLowerCase() === username.toLowerCase();
-  // It stays until the answer is there, to say so and close the page.
-  const close = () => {
-    if (!remove.isPending) onClose();
-  };
   return (
-    <StudentBox title="Delete permanently" anchor={anchor} onClose={close}>
+    <StudentBox
+      title="Delete permanently"
+      anchor={anchor}
+      onClose={onClose}
+      busy={remove.isPending}
+    >
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -228,7 +229,7 @@ export function DeleteStudentBox({
             type="button"
             className={boxQuietClasses}
             disabled={remove.isPending}
-            onClick={close}
+            onClick={onClose}
           >
             Cancel
           </button>
