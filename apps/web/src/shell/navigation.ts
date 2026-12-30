@@ -11,6 +11,7 @@ import { UsersIcon as Users } from "@phosphor-icons/react/Users";
 import { UsersThreeIcon as UsersThree } from "@phosphor-icons/react/UsersThree";
 import { ChatCircleDotsIcon as ChatCircleDots } from "@phosphor-icons/react/ChatCircleDots";
 import { ChatsCircleIcon as ChatsCircle } from "@phosphor-icons/react/ChatsCircle";
+import { SmileyIcon as Smiley } from "@phosphor-icons/react/Smiley";
 import { SlidersHorizontalIcon as SlidersHorizontal } from "@phosphor-icons/react/SlidersHorizontal";
 import { SquaresFourIcon as SquaresFour } from "@phosphor-icons/react/SquaresFour";
 import { TagIcon as Tag } from "@phosphor-icons/react/Tag";
@@ -127,8 +128,14 @@ const adminNavigation: readonly NavigationItem[] = [
   createNavigationItem("admin-workshops", "Live", VideoCamera, "/workshops"),
   // Emails to students: broadcasts, automations, their results.
   createNavigationItem("admin-marketing", "Marketing", Megaphone, "/marketing"),
-  // Problems learners report and the feedback they send.
+  // Problems learners report, and the feedback they send.
   createNavigationItem("admin-support", "Support", Lifebuoy, "/support-inbox"),
+  createNavigationItem(
+    "admin-feedback",
+    "Feedback",
+    Smiley,
+    "/support-inbox/feedback",
+  ),
   // Academy-wide settings, the home page among them.
   createNavigationItem(
     "admin-platform",
@@ -230,6 +237,7 @@ const navigationTones: Record<string, string> = {
   Platform: "#38bdf8",
   Team: "#818cf8",
   Support: "#fb7185",
+  Feedback: paleTone("#a3e635"),
   Students: paleTone("#2dd4bf"),
   Reviews: paleTone("#f1be4b"),
   "My Quiz": "#f87171",

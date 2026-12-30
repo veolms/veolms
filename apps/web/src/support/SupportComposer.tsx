@@ -1,6 +1,7 @@
 import { ArrowClockwiseIcon as ArrowClockwise } from "@phosphor-icons/react/ArrowClockwise";
 import { CHAT_UPLOAD_MIME_TYPES } from "@veolms/contracts/chat";
 import { FileTextIcon as FileText } from "@phosphor-icons/react/FileText";
+import { HighlighterIcon as Highlighter } from "@phosphor-icons/react/Highlighter";
 import { PaperclipIcon as Paperclip } from "@phosphor-icons/react/Paperclip";
 import { VideoCameraIcon as VideoCamera } from "@phosphor-icons/react/VideoCamera";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
@@ -57,6 +58,7 @@ export function SupportComposer({
   minHeightClassName = "min-h-36",
   actions,
   allowAttach = true,
+  foldTools = false,
   allowFormatting = true,
   acceptAudio = false,
   className = "",
@@ -73,6 +75,8 @@ export function SupportComposer({
   actions?: ReactNode;
   /** False when only the text can change (editing a sent message). */
   allowAttach?: boolean;
+  /** The writing tools behind one button, on a line of their own. */
+  foldTools?: boolean;
   /** False for a box with the paperclip alone (New task's details). */
   allowFormatting?: boolean;
   /** Audio files too (support messages). */
@@ -90,6 +94,19 @@ export function SupportComposer({
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const notice = attachmentError ?? state.notice;
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const toolbar = !allowFormatting ? null : editor ? (
+    <CommentFormattingToolbar
+      editor={editor}
+      formattingState={formatting}
+      leadingDivider={false}
+      toolsAlwaysOpen
+      // The paperclip beside it takes several files at once.
+      attachmentsEnabled={false}
+    />
+  ) : (
+    <span aria-hidden="true" className="min-w-0 flex-1" />
+  );
 
   return (
     <div
@@ -98,6 +115,8 @@ export function SupportComposer({
     >
       <div className="px-1 pt-1">
         <DiscussionEditor
+          // A file still being read goes to the message it was picked for.
+          key={documentId}
           documentId={
             state.restoreToken === 0
               ? documentId
@@ -138,29 +157,36 @@ export function SupportComposer({
         </p>
       ) : null}
       {/* Formatting, files and the send button, all in the box. */}
+      {foldTools && allowFormatting && toolsOpen ? (
+        <div className="flex min-h-11 items-center border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-2">
+          {toolbar}
+        </div>
+      ) : null}
       <div
-        className={`flex items-center gap-1 px-2 ${allowFormatting ? "min-h-14 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] py-2" : "pb-1"}`}
+        className={`flex items-center gap-1 ${foldTools ? "flex-wrap justify-end p-1.5" : allowFormatting ? "min-h-14 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-2 py-2" : "px-2 pb-1"}`}
       >
-        {editor && allowFormatting ? (
-          <CommentFormattingToolbar
-            editor={editor}
-            formattingState={formatting}
-            leadingDivider={false}
-            toolsAlwaysOpen
-            // The paperclip beside it takes several files at once.
-            attachmentsEnabled={false}
-          />
-        ) : allowFormatting ? (
-          <span aria-hidden="true" className="min-w-0 flex-1" />
-        ) : null}
+        {foldTools && allowFormatting ? (
+          <button
+            type="button"
+            onClick={() => setToolsOpen(!toolsOpen)}
+            aria-expanded={toolsOpen}
+            aria-label="Text tools"
+            title="Text tools"
+            className="grid size-9 shrink-0 place-items-center rounded-lg text-(--text-secondary) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent) aria-expanded:bg-(--hover) aria-expanded:text-(--text)"
+          >
+            <Highlighter size={19} aria-hidden="true" />
+          </button>
+        ) : (
+          toolbar
+        )}
         {allowAttach ? (
           <>
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
               disabled={!editor}
-              aria-label="Attach files"
-              title={`Attach files: images, videos${acceptAudio ? ", audio" : ""} or documents, up to 10 files of 50 MB. You can also paste or drop them in.`}
+              aria-label={foldTools ? "Add a file" : "Attach files"}
+              title={`${foldTools ? "Add a file" : "Attach files"}: images, videos${acceptAudio ? ", audio" : ""} or documents, up to 10 files of 50 MB. You can also paste or drop them in.`}
               className="grid size-9 shrink-0 place-items-center rounded-lg text-(--text-secondary) transition-colors hover:bg-(--hover) hover:text-(--text) disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-(--accent)"
             >
               <Paperclip size={19} weight="bold" aria-hidden="true" />
@@ -189,7 +215,11 @@ export function SupportComposer({
           <>
             <span
               aria-hidden="true"
-              className="mx-1 h-6 w-px shrink-0 bg-[color-mix(in_srgb,var(--text)_10%,transparent)]"
+              className={
+                foldTools
+                  ? "flex-1"
+                  : "mx-1 h-6 w-px shrink-0 bg-[color-mix(in_srgb,var(--text)_10%,transparent)]"
+              }
             />
             {actions}
           </>

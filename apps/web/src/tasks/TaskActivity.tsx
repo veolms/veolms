@@ -30,6 +30,7 @@ import {
   useTaskCommentAction,
 } from "../services/tasks";
 import { SupportComposer } from "../support/SupportComposer";
+import { useAccountKey } from "../learning/keptWriting";
 import { useAuthStore } from "../store/auth.store";
 import { useSupportDraft } from "../support/useSupportDraft";
 import { describeTaskEvent } from "./taskCatalog";
@@ -282,22 +283,25 @@ function CommentCard({
 }
 
 export function CommentBox({ taskId }: { taskId: string }) {
-  const viewerId = useAuthStore((state) => state.user?.id);
   const draft = useSupportDraft(
     "",
     tasksService.uploadAttachment,
-    `${viewerId}:task:${taskId}`,
+    useAccountKey(`veolms-task-comment-${taskId}`),
   );
   const add = useAddTaskComment(taskId);
   const phone = useSidePanelVariant() === "phone";
   // On a phone the box waits as one line, unless something is written in it.
   const [opened, setOpened] = useState(false);
   const canSend =
-    draft.hasText && !draft.uploading && !draft.failed && !add.isPending;
+    draft.hasText &&
+    !draft.uploading &&
+    !draft.failed &&
+    !add.isPending &&
+    !draft.sending;
   const send = () => {
     if (!canSend) return;
     // A promise: `onSuccess` is not called once the panel moved on.
-    draft.clearOnceSent(
+    void draft.clearOnceSent(
       add.mutateAsync({
         content: draft.draft.markdown,
         ...(draft.attachmentIds.length
