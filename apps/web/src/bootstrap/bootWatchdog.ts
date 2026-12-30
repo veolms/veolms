@@ -18,7 +18,7 @@
  * being shown (longer on a slow line, or where the browser does not tell how
  * fast the line is), it:
  * 1. sends a report of what was still on its way (the start files with no
- *    timing, the slowest ones, the worker) to the API's
+ *    timing or answered with an error, the slowest ones, the worker) to the API's
  *    `/diagnostics/boot-stalls`, logged there;
  * 2. the first time in the tab, removes the site's service worker (its
  *    stored files and stored pages are no longer used, nor its routes) and
@@ -70,7 +70,8 @@ const SCRIPT = `(function (c) {
         var timed = {}, slow = [], entries = performance.getEntriesByType("resource");
         for (var i = 0; i < entries.length; i++) {
           var e = entries[i];
-          timed[e.name] = 1;
+          // Chrome also times files that were answered with an error.
+          if (!(e.responseStatus >= 400)) timed[e.name] = 1;
           if (/\\/assets\\//.test(e.name)) slow.push(e);
         }
         slow.sort(function (a, b) { return b.responseEnd - a.responseEnd; });
