@@ -8,6 +8,11 @@ import type {
   AccessGrantTable,
   EnrollmentTable,
 } from "@veolms/database";
+import {
+  recordStartedAccess,
+  startedAccess,
+  upgradedAccess,
+} from "../outgoing-webhooks/index.ts";
 export type { Executor };
 
 export async function findAccessGrantById(database: Executor, grantId: string) {
@@ -42,7 +47,7 @@ export async function upsertEnrollmentForGrant(
   },
 ) {
   const { enrollment } = input;
-  await database
+  const written = await database
     .insertInto("enrollments")
     .values({
       id: input.id,
@@ -59,7 +64,9 @@ export async function upsertEnrollmentForGrant(
           input.updateSource ? { ...withoutSource, source } : withoutSource,
         );
     })
-    .executeTakeFirst();
+    .returning(startedAccess.as("started_access"))
+    .execute();
+  await recordStartedAccess(database, written);
 }
 
 /** Marks the learner's enrolment in the course revoked. */
@@ -112,13 +119,15 @@ export async function restoreRevokedCourseAccess(
     .where("course_id", "=", courseId)
     .where("status", "=", "revoked")
     .execute();
-  await database
+  const restored = await database
     .updateTable("enrollments")
     .set({ status: "active", updated_at: now })
     .where("user_id", "=", userId)
     .where("course_id", "=", courseId)
     .where("status", "=", "revoked")
+    .returning(startedAccess.as("started_access"))
     .execute();
+  await recordStartedAccess(database, restored);
 }
 
 export async function findAccessGrant(
@@ -167,7 +176,7 @@ export async function insertAccessGrant(
          or access_grants.valid_until > now())
   )`;
 
-  return await database
+  const { upgraded, ...grant } = await database
     .insertInto("access_grants")
     .values(values)
     .onConflict((oc) =>
@@ -223,7 +232,10 @@ export async function insertAccessGrant(
       }),
     )
     .returningAll()
+    .returning(upgradedAccess.as("upgraded"))
     .executeTakeFirstOrThrow();
+  await recordStartedAccess(database, [{ started_access: upgraded }]);
+  return grant;
 }
 
 export async function updateAccessGrantStatus(
@@ -295,7 +307,12 @@ export async function listActiveGrantCourseIdsByOrderId(
  */
 export async function setOrderGrantsHeld(
   database: Executor,
-  input: { orderId: string; courseIds?: readonly string[]; held: boolean },
+  input: {
+    orderId: string;
+    courseIds?: readonly string[];
+    exceptCourseIds?: readonly string[];
+    held: boolean;
+  },
 ) {
   if (input.courseIds && input.courseIds.length === 0) return;
   let query = database
@@ -308,6 +325,9 @@ export async function setOrderGrantsHeld(
     .where("status", "=", input.held ? "active" : "suspended");
   if (input.courseIds) {
     query = query.where("course_id", "in", [...input.courseIds]);
+  }
+  if (input.exceptCourseIds?.length) {
+    query = query.where("course_id", "not in", [...input.exceptCourseIds]);
   }
   await query.execute();
 }

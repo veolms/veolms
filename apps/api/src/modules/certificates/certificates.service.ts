@@ -28,6 +28,7 @@ import {
 } from "../authorization/index.ts";
 import { createCourseService } from "../courses/index.ts";
 import { createCourseCompletionReader } from "../learning-progress/index.ts";
+import { recordWebhookEvents } from "../outgoing-webhooks/index.ts";
 import { calendarDateIn, generateCertificateCode } from "./certificate-code.ts";
 import {
   certificateWatchHold,
@@ -480,6 +481,22 @@ export function createCertificatesService({
           certificateCode: row!.public_code,
         },
       });
+      await recordWebhookEvents(trx, "certificate.issued", [
+        {
+          dedupeKey: `certificate.issued:${id}`,
+          userId: learner.id,
+          courseId: course.id,
+          facts: {
+            certificate: {
+              id,
+              code: row!.public_code,
+              verifyUrl: verifyUrlFor(row!),
+              issuedOn: row!.issued_on,
+              nameOnCertificate: row!.recipient_name,
+            },
+          },
+        },
+      ]);
       return { id, created: true };
     });
 
