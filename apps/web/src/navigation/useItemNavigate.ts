@@ -6,6 +6,7 @@ import {
   afterItemClosed,
   closeItemStep,
   getHistoryIndex,
+  getItemStep,
   isItemClosing,
   itemStepState,
 } from "./useBackDismiss";
@@ -27,8 +28,16 @@ export function useItemNavigate() {
   const location = useLocation();
   /** The history entry of the page now on the screen. */
   const drawn = useRef({ key: "", index: -1 });
+  /** Opens the next item once the list is drawn without the last one. */
+  const openNext = useRef<(() => void) | null>(null);
   useLayoutEffect(() => {
-    drawn.current = { key: location.key, index: getHistoryIndex() };
+    // The page can be drawn before the entry is made: the item knows its own.
+    const step = getItemStep({ usr: location.state });
+    const index = step?.index ?? getHistoryIndex();
+    drawn.current = { key: location.key, index };
+    const open = openNext.current;
+    openNext.current = null;
+    if (open) window.setTimeout(open, 0);
   }, [location]);
   return useCallback(
     (
@@ -58,9 +67,14 @@ export function useItemNavigate() {
       const wentBack =
         window.history.state?.key !== drawn.current.key &&
         getHistoryIndex() < drawn.current.index;
-      afterItemClosed((waited) =>
-        (move.open && !waited && !wentBack ? replace : push)(),
-      );
+      const drawnThen = drawn.current.key;
+      afterItemClosed((waited) => {
+        if (!move.open) push();
+        else if (!waited && !wentBack) replace();
+        else if (drawn.current.key !== drawnThen) push();
+        // Closed and opened in one go, a phone's sheet would stay away.
+        else openNext.current = push;
+      });
     },
     [navigate],
   );
