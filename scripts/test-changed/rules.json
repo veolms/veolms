@@ -570,6 +570,7 @@
     {
       "name": "reload after a release",
       "paths": [
+        "apps/web/src/bootstrap/bootWatchdog.ts",
         "apps/web/src/lib/chunk-reload.ts",
         "apps/web/src/lib/lazy-part.tsx",
         "apps/web/src/lib/lesson-playing.ts",
@@ -580,7 +581,8 @@
         "apps/web/tests/journeys/72-release-while-lesson-plays.spec.ts",
         "apps/web/tests/journeys/73-release-during-live-class.spec.ts",
         "apps/web/tests/journeys/74-release-while-recording-plays.spec.ts",
-        "apps/web/tests/journeys/75-answers-stay-with-their-learner.spec.ts"
+        "apps/web/tests/journeys/75-answers-stay-with-their-learner.spec.ts",
+        "apps/web/tests/journeys/97-page-start-recovers.spec.ts"
       ]
     },
     {
