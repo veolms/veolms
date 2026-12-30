@@ -25,6 +25,7 @@ export async function loadCourseTrailerSource(
     protectedPlayback: true,
     segmentToken: playback.segmentToken,
     segmentTokenExpiresAt: playback.segmentTokenExpiresAt,
+    playerSwitchesOff: playback.playerSwitchesOff,
     refreshSegmentToken: () =>
       coursesService.getCourseTrailerPlaybackToken(courseId),
   });

@@ -118,6 +118,7 @@ function startPreloadForBootstrap(
       segmentTokenExpiresAt: bootstrap.segmentTokenExpiresAt,
       pathToken: bootstrap.pathToken,
       inlinedMasterManifest: bootstrap.inlinedMasterManifest,
+      playerSwitchesOff: bootstrap.playerSwitchesOff,
       refreshSegmentToken,
       segmentPrefetchLimit,
     }),

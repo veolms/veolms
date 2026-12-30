@@ -32,8 +32,12 @@ import {
 
 /** A token with less than this left is not used again: it is asked for. */
 const KEPT_TOKEN_MARGIN_SECONDS = 120;
-/** How long an answer without a token (an open lesson) is kept. */
-const KEPT_WITHOUT_TOKEN_MS = 10 * 60 * 1000;
+/**
+ * How long an answer is kept at most, however long its token lasts (Veo
+ * Media's: two hours), so that a player change turned off in the start
+ * answer (`playerSwitchesOff`) reaches a lesson opened again.
+ */
+export const KEPT_ANSWER_MAX_MS = 10 * 60 * 1000;
 /** Where the head leaves its request for the page's code. */
 const HEAD_START_GLOBAL = "__VEO_PLAYBACK_BOOTSTRAP_HEAD__";
 
@@ -66,12 +70,13 @@ function keptAnswerUsable(
   savedAt: number,
 ): boolean {
   if (!data) return false;
-  const expiresAt = data.segmentTokenExpiresAt;
-  if (typeof expiresAt === "number") {
-    return expiresAt - Date.now() / 1000 > KEPT_TOKEN_MARGIN_SECONDS;
-  }
   const age = Date.now() - savedAt;
-  return age >= 0 && age < KEPT_WITHOUT_TOKEN_MS;
+  if (age < 0 || age >= KEPT_ANSWER_MAX_MS) return false;
+  const expiresAt = data.segmentTokenExpiresAt;
+  return (
+    typeof expiresAt !== "number" ||
+    expiresAt - Date.now() / 1000 > KEPT_TOKEN_MARGIN_SECONDS
+  );
 }
 
 /**
@@ -206,7 +211,7 @@ function startFromHead(config: {
   prefix: string;
   global: string;
   marginSeconds: number;
-  keptWithoutTokenMs: number;
+  keptMaxMs: number;
   courseMeta: string;
   lessonMeta: string;
   noVideoMeta: string;
@@ -276,10 +281,12 @@ function startFromHead(config: {
       const data = saved && saved.data;
       if (data && typeof saved.savedAt === "number") {
         const expiresAt = data.segmentTokenExpiresAt;
+        const age = Date.now() - saved.savedAt;
         const usable =
-          typeof expiresAt === "number"
-            ? expiresAt - Date.now() / 1000 > config.marginSeconds
-            : Date.now() - saved.savedAt < config.keptWithoutTokenMs;
+          age >= 0 &&
+          age < config.keptMaxMs &&
+          (typeof expiresAt !== "number" ||
+            expiresAt - Date.now() / 1000 > config.marginSeconds);
         if (usable) kept = data;
       }
     }
@@ -291,7 +298,7 @@ function startFromHead(config: {
             encodeURIComponent(courseSlug) +
             "/lessons/" +
             lessonNumber +
-            "/playback-bootstrap?inlineManifest=1&storyboard=1&resume=1&subtitles=1&pathToken=1",
+            "/playback-bootstrap?inlineManifest=1&storyboard=1&resume=1&subtitles=1&pathToken=1&playerSwitches=1",
           {
             credentials: "include",
             headers: learnerView
@@ -338,7 +345,7 @@ export const getPlaybackBootstrapHeadStartScript = (apiBase: string) =>
     prefix: PLAYBACK_BOOTSTRAP_SESSION_KEY_PREFIX,
     global: HEAD_START_GLOBAL,
     marginSeconds: KEPT_TOKEN_MARGIN_SECONDS,
-    keptWithoutTokenMs: KEPT_WITHOUT_TOKEN_MS,
+    keptMaxMs: KEPT_ANSWER_MAX_MS,
     courseMeta: LEARNING_COURSE_SLUG_META_NAME,
     lessonMeta: LEARNING_LESSON_NUMBER_META_NAME,
     noVideoMeta: LEARNING_LESSON_NO_VIDEO_META_NAME,

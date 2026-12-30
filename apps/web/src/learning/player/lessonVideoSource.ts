@@ -46,6 +46,8 @@ export function createLearningLessonVideoSource(options: {
   pathToken?: boolean;
   /** The master playlist from the bootstrap, served in place of fetching it. */
   inlinedMasterManifest?: string;
+  /** Player changes the start answer turned off. */
+  playerSwitchesOff?: readonly string[];
   /** The video's subtitle tracks from the bootstrap (WebVTT). */
   subtitles?: readonly VideoPlaybackSubtitle[];
   refreshSegmentToken?: () => Promise<{
@@ -76,7 +78,9 @@ export function createLearningLessonVideoSource(options: {
       duration: options.media.duration,
       // Editable lesson titles belong to the UI, not the media load request.
     },
-    streaming: streaming ? learningHlsStreaming(options.media.src) : undefined,
+    streaming: streaming
+      ? learningHlsStreaming(options.media.src, options.playerSwitchesOff)
+      : undefined,
     inlinedManifest: streaming ? options.inlinedMasterManifest : undefined,
     networking: streaming
       ? createLearningHlsNetworking({

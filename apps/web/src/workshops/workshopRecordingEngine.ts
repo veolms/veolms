@@ -38,6 +38,7 @@ export async function loadWorkshopRecording(
         protectedPlayback: true,
         segmentToken: playback.segmentToken,
         segmentTokenExpiresAt: playback.segmentTokenExpiresAt,
+        playerSwitchesOff: playback.playerSwitchesOff,
         refreshSegmentToken: () =>
           workshopsPublicService.recordingPlaybackToken(workshopId, sessionId),
       }),

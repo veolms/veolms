@@ -127,8 +127,10 @@ export async function planFiles(
     createLearningHlsPreloadSource({
       manifestUrl: bootstrap.manifestUrl,
       mediaKey: bootstrap.mediaKey,
+      playerSwitchesOff: bootstrap.playerSwitchesOff,
     });
   const settings = streaming as {
+    stepDownReachesScreen?: boolean;
     preferredVideoHeight?: number;
     holdVideoHeight?: number;
     abrRestrictions?: { maxHeight?: number };
@@ -159,7 +161,9 @@ export async function planFiles(
       decodeMaxHeight,
       settings.abrRestrictions?.maxHeight ?? Infinity,
       openingMaxHeight ?? Infinity,
-      startAutoLimit(videoCodecs, bootstrap.inlinedMasterManifest) ?? Infinity,
+      (settings.stepDownReachesScreen !== false
+        ? startAutoLimit(videoCodecs, bootstrap.inlinedMasterManifest)
+        : null) ?? Infinity,
     ),
     canPlayAudio,
     videoCodecs,

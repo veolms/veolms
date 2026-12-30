@@ -698,6 +698,7 @@ export function LearningMiniPlayer({
       segmentTokenExpiresAt: playbackBootstrap.segmentTokenExpiresAt,
       pathToken: playbackBootstrap.pathToken,
       inlinedMasterManifest: playbackBootstrap.inlinedMasterManifest,
+      playerSwitchesOff: playbackBootstrap.playerSwitchesOff,
       subtitles: playbackBootstrap.subtitles,
       refreshSegmentToken: playbackBootstrap.segmentToken
         ? () =>
