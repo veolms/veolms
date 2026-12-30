@@ -89,7 +89,9 @@ export class PlaybackStrainDetector {
    */
   reset(now: number, graceMs = STRAIN_GRACE_MS): void {
     this.#last = null;
-    this.#graceUntil = now + graceMs;
+    // Never shorter than a wait already under way: a play or a seek right
+    // after a full-screen change cut its 5 s to 2 s.
+    this.#graceUntil = Math.max(this.#graceUntil, now + graceMs);
     this.#stillSince = null;
     this.#counted = false;
     this.#stops = [];

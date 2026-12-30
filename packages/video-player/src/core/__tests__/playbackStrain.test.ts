@@ -243,4 +243,18 @@ describe("starting over", () => {
     });
     assert.deepEqual(said, []);
   });
+
+  it("a play or a seek right after a size change does not shorten that wait", () => {
+    const detector = new PlaybackStrainDetector();
+    detector.reset(0, STRAIN_LAYOUT_GRACE_MS);
+    detector.reset(100);
+    const said = play(detector, {
+      seconds: 8,
+      stills: [
+        [2_200, 700],
+        [3_800, 700],
+      ],
+    });
+    assert.deepEqual(said, []);
+  });
 });
