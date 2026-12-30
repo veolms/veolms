@@ -1,6 +1,11 @@
 import type { DatabaseExecutor, Json } from "@veolms/database";
 import { sql, type RawBuilder } from "kysely";
 
+import {
+  methodWithoutPerson,
+  withoutPerson,
+} from "../commerce/webhooks/webhook-person.ts";
+import { markdownToPlainText } from "../support/support.text.ts";
 import { assistantAndNoticesIds } from "./account-closing.repository.ts";
 
 /**
@@ -139,31 +144,6 @@ export async function createDeletedUser(
   return row!.id;
 }
 
-/**
- * The fields of a payment company's message that say nothing about a person.
- * A list of what stays, so a field we have never seen is removed.
- */
-const PAYMENT_FIELDS = new Set(
-  `id entity event event_type type status method provider amount amount_paid
-  amount_due amount_refunded base_amount base_currency currency fee tax
-  captured international refund_status order_id orderId payment_id paymentId
-  refund_id refundId invoice_id gatewayOrderId gatewayPaymentId gatewayRefundId
-  gateway_order_id gateway_payment_id error_code error_reason error_source
-  error_step created_at createdAt occurred_at paid_at attempts receipt
-  refunded_by account_id contains payload payment order refund speed_processed
-  speed_requested settlement_id amountMinor eventId`.split(/\s+/u),
-);
-
-export function withoutPerson(value: unknown): Json {
-  if (Array.isArray(value)) return value.map(withoutPerson);
-  if (value === null || typeof value !== "object") return value as Json;
-  return Object.fromEntries(
-    Object.entries(value)
-      .filter(([key]) => PAYMENT_FIELDS.has(key))
-      .map(([key, item]) => [key, withoutPerson(item)]),
-  ) as Json;
-}
-
 /** Moves what the law needs to the nameless account, without the person. */
 export async function keepPaymentsNameless(
   trx: DatabaseExecutor,
@@ -209,13 +189,8 @@ export async function keepPaymentsNameless(
     `.execute(trx);
   }
 
-  // How they paid ("upi") stays; their UPI address or card does not.
   await sql`
-    update payments set payment_method = case
-      when jsonb_typeof(payment_method) = 'object' and payment_method ? 'method'
-        then jsonb_build_object('method', payment_method -> 'method')
-      when jsonb_typeof(payment_method) = 'string' then payment_method
-      else null end
+    update payments set payment_method = ${methodWithoutPerson}
     where order_id = any(${uuids(orderIds)}) and payment_method is not null
   `.execute(trx);
   await sql`
@@ -413,8 +388,9 @@ export async function erasePosts(
   return { postIds, fileKeys };
 }
 
-/** `@name` as a pattern, not followed by more of another name. */
-const mentionOf = (name: string) => `@${escaped(name)}(?![[:alnum:]_.-])`;
+/** `@name` as a pattern: "@maya." ends a sentence, "@maya.k" is another. */
+const mentionOf = (name: string) =>
+  `@${escaped(name)}(?![[:alnum:]_]|[.-][[:alnum:]_])`;
 
 /** "@maya" in someone else's words would lead to whoever is @maya next. */
 async function removeMentionsInPosts(
@@ -466,6 +442,7 @@ export async function eraseChat(
   trx: DatabaseExecutor,
   userId: string,
   names: { username: string; displayName: string },
+  keeper: () => Promise<string>,
 ): Promise<string[]> {
   const ownRooms = await ids(
     trx,
@@ -476,12 +453,20 @@ export async function eraseChat(
       where r.kind = 'direct'`,
   );
   // A group's own picture is the group's, whoever gave it.
-  await sql`
-    update chat_uploads u set owner_id = r.created_by
-    from chat_rooms r
-    where r.icon_upload_id = u.id and u.owner_id = ${userId}
-      and r.created_by is not null and r.created_by <> ${userId}
-  `.execute(trx);
+  const pictures = await ids(
+    trx,
+    sql`select u.id from chat_uploads u
+      join chat_rooms r on r.icon_upload_id = u.id
+      where u.owner_id = ${userId}`,
+  );
+  if (pictures.length > 0) {
+    await sql`
+      update chat_uploads u set
+        owner_id = coalesce(nullif(r.created_by, ${userId}), ${await keeper()})
+      from chat_rooms r
+      where r.icon_upload_id = u.id and u.id = any(${uuids(pictures)})
+    `.execute(trx);
+  }
 
   // What others reported or said about them, and their words quoted there.
   await sql`delete from chat_reports where reported_user_id = ${userId}`.execute(
@@ -618,6 +603,81 @@ export async function eraseSupport(
   return { ticketIds, fileKeys };
 }
 
+const REMOVED_TITLE = "From a removed message";
+
+/**
+ * A task made from the learner's chat message starts as a copy of it. What
+ * is still the copy goes; a title or text the team wrote itself stays.
+ * Returns the links to those tasks: notices about them carry the title.
+ */
+export async function eraseWordsInTasks(
+  trx: DatabaseExecutor,
+  userId: string,
+): Promise<string[]> {
+  const copies = await sql<{
+    id: string;
+    title: string;
+    description: string;
+    body: string;
+    changed: boolean;
+  }>`
+    select t.id::text, t.title, t.description, m.body,
+      (m.edited_at is not null or m.deleted_at is not null) as changed
+    from chat_messages m
+    join tasks t on t.source_room_id = m.room_id
+      and t.source_message_seq = m.seq
+    where m.sender_id = ${userId}
+  `.execute(trx);
+  const links: string[] = [];
+  for (const task of copies.rows) {
+    const body = task.body.trim();
+    const plain = markdownToPlainText(body).replace(/\s+/gu, " ");
+    // The message changed since: what the task was made from is not known.
+    const isCopy = (words: string) =>
+      task.changed || plain.includes(words.replace(/…$/u, "").trim());
+    const description = task.changed
+      ? ""
+      : task.description.trim() === body
+        ? ""
+        : // A few letters could be anywhere in the team's own words.
+          body.length >= 20
+          ? task.description.replaceAll(body, "").trim()
+          : task.description;
+    const title = isCopy(task.title) ? REMOVED_TITLE : task.title;
+    await sql`
+      update tasks set title = ${title}, description = ${description},
+        plain_text = ${markdownToPlainText(description)}
+      where id = ${task.id}::bigint
+    `.execute(trx);
+    const events = await sql<{
+      id: string;
+      from_value: string | null;
+      to_value: string | null;
+    }>`
+      select id::text, from_value, to_value from task_events
+      where task_id = ${task.id}::bigint and kind in ('created', 'title')
+    `.execute(trx);
+    for (const event of events.rows) {
+      const kept = (words: string | null) =>
+        words && isCopy(words) ? REMOVED_TITLE : words;
+      await sql`
+        update task_events set from_value = ${kept(event.from_value)},
+          to_value = ${kept(event.to_value)}
+        where id = ${event.id}::bigint
+      `.execute(trx);
+    }
+    links.push(`/tasks/${task.id}`);
+  }
+  // The tasks kept in chats, from before they had a page of their own.
+  await sql`
+    update chat_tasks t set title = ${REMOVED_TITLE}
+    from chat_messages m
+    where m.room_id = t.room_id and m.seq = t.message_seq
+      and m.sender_id = ${userId}
+  `.execute(trx);
+  return links;
+}
+
 /** A task is the team's; a file of the learner's on it is not. */
 export async function eraseTaskFiles(
   trx: DatabaseExecutor,
@@ -655,6 +715,27 @@ export interface PersonToErase {
   phone: string | null;
 }
 
+/**
+ * Whether an AI action is about this person: `@name`, or the name alone in a
+ * field for a person. A name can be a common word ("title", "active").
+ */
+function namesPerson(value: unknown, username: string, field = ""): boolean {
+  if (typeof value === "string") {
+    const text = value.trim().toLowerCase();
+    return (
+      text === `@${username}` ||
+      (text === username &&
+        /user|student|learner|person|people|member|recipient/iu.test(field))
+    );
+  }
+  if (Array.isArray(value))
+    return value.some((item) => namesPerson(item, username, field));
+  if (value === null || typeof value !== "object") return false;
+  return Object.entries(value).some(([key, item]) =>
+    namesPerson(item, username, key),
+  );
+}
+
 /** Messages, lists and logs outside the account that name the person. */
 export async function eraseContactRecords(
   trx: DatabaseExecutor,
@@ -679,27 +760,25 @@ export async function eraseContactRecords(
   await sql`delete from marketing_list_people
     where lower(email) = ${email} or phone_no = ${phone}`.execute(trx);
 
-  // A WhatsApp chat is its number: it goes as a whole, our side too.
-  const chats = await sql<{ id: string; phone_no: string }>`
-    delete from whatsapp_contacts where user_id = ${id} or phone_no = ${phone}
-    returning id, phone_no
+  // A WhatsApp chat is its number: it goes as a whole, our side too. Only by
+  // the confirmed number: a contact can still point at this account after the
+  // number went to someone else, whose chat and "no offers" must stay.
+  const chats = await sql<{ id: string }>`
+    delete from whatsapp_contacts where phone_no = ${phone}
+    returning id
   `.execute(trx);
-  const numbers = [
-    ...new Set([
-      ...chats.rows.map((row) => row.phone_no),
-      ...(phone ? [phone] : []),
-    ]),
-  ];
+  await sql`update whatsapp_contacts set user_id = null, profile_name = null
+    where user_id = ${id}`.execute(trx);
   await sql`delete from whatsapp_messages
-    where user_id = ${id} or phone_no = any(${texts(numbers)})`.execute(trx);
+    where user_id = ${id} or phone_no = ${phone}`.execute(trx);
   await sql`delete from whatsapp_campaign_recipients
-    where user_id = ${id} or phone_no = any(${texts(numbers)})`.execute(trx);
-  if (numbers.length > 0) {
+    where user_id = ${id} or phone_no = ${phone}`.execute(trx);
+  if (phone) {
     // Meta writes a number without the plus.
     await sql`delete from whatsapp_webhook_events
-      where payload::text like any(${texts(
-        numbers.map((number) => `%${number.replace(/\D/gu, "")}%`),
-      )})`.execute(trx);
+      where payload::text like ${`%${phone.replace(/\D/gu, "")}%`}`.execute(
+      trx,
+    );
   }
 
   // Tables that hold an id without a foreign key.
@@ -711,9 +790,16 @@ export async function eraseContactRecords(
   );
   await sql`delete from veo_ai_drafts where user_id = ${id}`.execute(trx);
   // Theirs, and what an AI was about to do to them for staff.
+  const asked = await sql<{ id: string; input: unknown }>`
+    select id, input from pending_actions
+    where user_id <> ${id} and position(${person.username.toLowerCase()} in lower(input::text)) > 0
+  `.execute(trx);
+  const about = asked.rows
+    .filter((row) => namesPerson(row.input, person.username.toLowerCase()))
+    .map((row) => row.id);
   await sql`delete from pending_actions
     where user_id = ${id} or position(${id}::text in input::text) > 0
-      or input::text ~* ${`"${escaped(person.username)}"`}`.execute(trx);
+      or id = any(${uuids(about)})`.execute(trx);
   await sql`update ai_usage set subject_id = null where subject_id::text = ${id}`.execute(
     trx,
   );
@@ -735,9 +821,9 @@ export async function eraseContactRecords(
 export async function eraseNotices(
   trx: DatabaseExecutor,
   person: PersonToErase,
-  pointsAt: { ids: string[]; chatLinks: string[] },
+  pointsAt: { ids: string[]; links: string[] },
 ): Promise<void> {
-  const { ids: sources, chatLinks } = pointsAt;
+  const { ids: sources, links } = pointsAt;
   // Each way of finding them by itself: one condition for all of them would
   // be tried on every row, and take minutes for someone who wrote a lot.
   const pointing = async (field: string, words: readonly string[]) =>
@@ -759,7 +845,7 @@ export async function eraseNotices(
     )),
     ...(await pointing("ticketId", sources)),
     ...(await pointing("chatId", sources)),
-    ...(await pointing("deepLink", chatLinks)),
+    ...(await pointing("deepLink", links)),
     ...(await ids(
       trx,
       sql`select o.id from outbox_events o
@@ -780,7 +866,7 @@ export async function eraseNotices(
     ...(await ids(
       trx,
       sql`select n.id from notifications n
-        join unnest(${texts(chatLinks)}) as link(path)
+        join unnest(${texts(links)}) as link(path)
           on link.path = n.deep_link`,
     )),
     ...(await ids(
@@ -798,6 +884,20 @@ export async function eraseNotices(
     delete from push_deliveries p using unnest(${texts(sources)}) as wanted(id)
     where p.dedupe_key like 'chat:%'
       and split_part(p.dedupe_key, ':', 2) = wanted.id
+  `.execute(trx);
+  // "Maya (maya@…) unsubscribed", to the team. The event it came from is gone
+  // after a month, the notice is not.
+  await sql`
+    delete from notifications
+    where deep_link = ${`/students/${encodeURIComponent(person.username)}`}
+      or (type = 'email.unsubscribed'
+        and position(${`(${person.email ?? ""})`} in body) > 0)
+  `.execute(trx);
+  await sql`
+    update outbox_events
+    set payload = jsonb_set(payload, '{targetName}', '"Deleted user"')
+    where event_type = 'chat.platform_restriction'
+      and payload ->> 'targetName' = ${person.displayName.slice(0, 255)}
   `.execute(trx);
   // "A learner was muted": the notice stays, their name does not.
   const name = `(?<![[:alnum:]])${escaped(person.displayName)}(?![[:alnum:]])`;
