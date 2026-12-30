@@ -27,6 +27,14 @@
  * 3. if it is stuck again within `retryWindowMs`, shows a short message with
  *    a Reload button instead of placeholders for good, and reports again.
  *
+ * When a start file fails to load, the start script runs again in the same
+ * page: at once, then once more after 1 s. The files that did arrive are kept
+ * and run only once, so the app cannot start twice. Only recent browsers ask
+ * for the failed file again (Chrome from 156, Firefox from 155; Safari
+ * perhaps not when a file of a file failed): older ones keep the failure for
+ * as long as the page lives, and the script fails again at once. So after the
+ * last try the page recovers as above without waiting for `limitMs`.
+ *
  * A page that is only slow is left to start: each file that arrives begins
  * the wait again, and a processor busy with the start is not counted, as the
  * wait is added up from checks that such a page is late to run. The wait also
@@ -119,7 +127,10 @@ const SCRIPT = `(function (c) {
       (d.body || d.documentElement).appendChild(box);
     };
 
+    var recovering = false;
+    var over = function () { return recovering || started() || d.querySelector("main.ob"); };
     var recover = function () {
+      recovering = true;
       var retry = false;
       try {
         var at = Number(w.sessionStorage.getItem(c.retryKey)) || 0;
@@ -143,9 +154,41 @@ const SCRIPT = `(function (c) {
       } else reload();
     };
 
+    var fails = 0;
+    var startFailed = function (script) {
+      if (over()) return;
+      fails++;
+      if (fails > 2) { if (navigator.onLine !== false) recover(); return; }
+      setTimeout(function () {
+        if (over() || !script.parentNode) return;
+        var again = d.createElement("script");
+        again.type = "module";
+        again.async = true;
+        again.textContent = script.textContent;
+        script.parentNode.replaceChild(again, script);
+      }, fails === 1 ? 0 : 1000);
+    };
+    // A file the start script names in an import statement: the script element fails.
+    w.addEventListener("error", function (e) {
+      var script = e.target;
+      if (script && script.tagName === "SCRIPT" && script.type === "module" && /\\/assets\\//.test(script.textContent)) startFailed(script);
+    }, true);
+    // A file its import() needs: the promise is refused, naming the file asked for (Safari names none).
+    w.addEventListener("unhandledrejection", function (e) {
+      var words = String((e.reason && e.reason.message) || "");
+      if (over() || !/dynamically imported module|Importing a module script failed/i.test(words)) return;
+      var file = /\\/assets\\/[^\\s"']+\\.js/.exec(words), scripts = d.querySelectorAll('script[type="module"]');
+      for (var i = 0; i < scripts.length; i++) {
+        if (scripts[i].textContent.indexOf(file ? file[0] : 'import("/assets/') < 0) continue;
+        e.preventDefault();
+        startFailed(scripts[i]);
+        return;
+      }
+    });
+
     var arrived = 0, quiet = 0;
     var check = function () {
-      if (started() || d.querySelector("main.ob")) return;
+      if (over()) return;
       // The files that are in, and how much of the document is.
       var now = performance.getEntriesByType("resource").filter(function (e) { return /\\/assets\\//.test(e.name); }).length + d.getElementsByTagName("*").length;
       if (now !== arrived || d.visibilityState !== "visible" || navigator.onLine === false) { arrived = now; quiet = 0; }

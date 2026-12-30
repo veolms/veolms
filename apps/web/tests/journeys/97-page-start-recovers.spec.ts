@@ -31,9 +31,14 @@ async function asBuiltPage(page: Page) {
           (head) =>
             `${head}<script>${getBootWatchdogScript(`http://127.0.0.1:${PORTS.api}/v1`)}</script>`,
         )
-        .replace(ENTRY_IMPORT, 'import("/assets/entry.js")'),
+        .replace(
+          ENTRY_IMPORT,
+          'import "/assets/manifest.js"; import("/assets/entry.js")',
+        ),
     });
   });
+  // Asked for by an import statement, like the first file of a build's page.
+  await startFile(page, "manifest", "");
   await startFile(
     page,
     "entry",
@@ -142,5 +147,52 @@ test("a page whose line drops waits for it, then is loaded again", async ({
     timeout: 45_000,
   });
   await expectAppToWork(page);
+  expect(loads()).toBe(2);
+});
+
+/** The page's file is lost on the way the first `times` it is asked for. */
+async function loseFile(page: Page, name: string, times: number) {
+  let asked = 0;
+  await page.route(`${WEB_URL}/assets/${name}.js`, async (route) => {
+    asked += 1;
+    if (asked <= times) await route.abort("connectionreset");
+    else await route.fallback();
+  });
+  return () => asked;
+}
+
+for (const { name, times } of [
+  // Named by the page itself, by the page's import(), and by a file of it.
+  { name: "manifest", times: 2 },
+  { name: "entry", times: 2 },
+  { name: "part-1", times: 1 },
+]) {
+  test(`a page that loses its ${name} file starts without being loaded again`, async ({
+    page,
+  }) => {
+    const loads = await asBuiltPage(page);
+    await startFile(page, "part-1", "");
+    const asked = await loseFile(page, name, times);
+
+    await page.goto("/", { waitUntil: "commit" });
+
+    await page.waitForFunction(() => "__veoAppStarted" in window);
+    await expectAppToWork(page);
+    expect(asked()).toBe(times + 1);
+    expect(loads()).toBe(1);
+  });
+}
+
+test("a page whose file keeps failing is loaded again without a wait, once", async ({
+  page,
+}) => {
+  const loads = await asBuiltPage(page);
+  const asked = await loseFile(page, "part-1", Infinity);
+
+  await page.goto("/", { waitUntil: "commit" });
+
+  await expect.poll(asked, { timeout: 60_000 }).toBeGreaterThanOrEqual(3);
+  await expect.poll(loads, { timeout: 4_000 }).toBe(2);
+  await expect(notice(page)).toBeVisible({ timeout: 60_000 });
   expect(loads()).toBe(2);
 });
