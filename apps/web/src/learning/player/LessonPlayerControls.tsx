@@ -1,6 +1,7 @@
 import {
   isLoaderUp,
   useLoaderVisible,
+  useTapToPlay,
   usePlayerController,
   isPlaybackStalled,
   FullscreenButton,
@@ -2318,15 +2319,18 @@ export function LessonCentralControls({
       left.scrubbing === right.scrubbing,
   );
   const loading = mediaLoading || loaderVisible;
+  const tapToPlay = useTapToPlay();
   const mobileInteraction = usePlayerMobileInteraction();
   const { hiddenPlayerControls } = usePlayerLayoutPreferences();
   const lessonNavigationShown =
     showLessonNavigation && !hiddenPlayerControls.includes("lesson-navigation");
   // A drag on the timeline shows the moment over the whole picture; the
-  // play and lesson buttons in its middle step aside for it.
+  // play and lesson buttons in its middle step aside for it, and for "Tap
+  // to play", which stands in the same place.
   const visible =
     !controlsSuppressed &&
     !loading &&
+    !tapToPlay &&
     (controlsVisible || endScreenOpen) &&
     !scrubbing;
 

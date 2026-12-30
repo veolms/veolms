@@ -1515,7 +1515,8 @@ export class PlayerController {
   }
 
   focus(): void {
-    this.#focusTarget?.focus();
+    // A half visible player must not move the page under the press.
+    this.#focusTarget?.focus({ preventScroll: true });
   }
 
   /**
