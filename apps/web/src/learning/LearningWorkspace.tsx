@@ -696,6 +696,7 @@ export function LearningWorkspace({
     courseThumbnailSrcSet,
     selectLesson,
     handleOpenLessonQuiz,
+    curriculumShortcutLabel,
     closeFullscreenLessonPanel,
     curriculumToggleGesture,
   });
@@ -801,6 +802,11 @@ export function LearningWorkspace({
       };
     };
   }, [getLessonUuid, lessonEditHrefOf, onOpenEditor]);
+
+  const hideCurriculum = useCallback(
+    () => setCurriculumCollapsed(true),
+    [setCurriculumCollapsed],
+  );
 
   // Opened inside the app, the page draws the video first and the parts
   // below and beside it a frame later.
@@ -986,6 +992,7 @@ export function LearningWorkspace({
           curriculumWidth={curriculumWidth}
           handleCurriculumResizeKeyDown={handleCurriculumResizeKeyDown}
           toggleCurriculumFromResizeRail={toggleCurriculumFromResizeRail}
+          hideCurriculum={hideCurriculum}
           startCurriculumResize={startCurriculumResize}
           moveCurriculumResize={moveCurriculumResize}
           endCurriculumResize={endCurriculumResize}
