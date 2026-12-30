@@ -601,7 +601,8 @@ export function learningHlsStreaming(manifestUrl?: string) {
       : {}),
     // Static VOD courses carry availabilityTimeOffset in manifest-ll.mpd for legacy
     // chunked startup, but whole-segment appends avoid partial-chunk buffer gaps
-    // during ABR switches, rate changes, and parallel prefetches.
+    // during ABR switches, rate changes, and parallel prefetches, and old bytes
+    // joined to new ones when a segment is cut off and asked again.
     lowLatencyMode: false,
     rebufferingGoal: 1.5,
     bufferingGoal: learningBufferAheadSeconds(),
