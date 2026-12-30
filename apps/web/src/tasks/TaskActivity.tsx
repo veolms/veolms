@@ -31,7 +31,13 @@ import {
   useTaskCommentAction,
 } from "../services/tasks";
 import { SupportComposer } from "../support/SupportComposer";
-import { useAccountKey } from "../learning/keptWriting";
+import {
+  isKeptText,
+  useAccountKey,
+  useKeptWriting,
+  writeKept,
+} from "../learning/keptWriting";
+import { accountScopedStorageKey } from "../store/accountScopedStorage";
 import { useAuthStore } from "../store/auth.store";
 import { useSupportDraft } from "../support/useSupportDraft";
 import { describeTaskEvent } from "./taskCatalog";
@@ -68,6 +74,10 @@ type Entry =
   | { kind: "event"; at: string; event: TaskEvent }
   | { kind: "comment"; at: string; comment: TaskComment };
 
+/** Where the tab keeps a half-made edit of a comment. */
+const editName = (taskId: string, commentId: string) =>
+  `veolms-task-comment-edit-${taskId}:${commentId}`;
+
 /**
  * What has happened, oldest first: moves, forwards and changes as one line
  * each, comments as cards, then a box to write a new one (with files).
@@ -96,6 +106,16 @@ export function TaskActivity({
       (a, b) => new Date(a.at).getTime() - new Date(b.at).getTime(),
     );
   }, [detail.events, detail.comments]);
+
+  // A comment deleted meanwhile leaves no half-made edit behind.
+  const viewerId = useAuthStore((state) => state.user?.id);
+  useEffect(() => {
+    if (!viewerId) return;
+    const mine = accountScopedStorageKey(viewerId, editName(task.id, ""));
+    const there = new Set(detail.comments.map((comment) => mine + comment.id));
+    for (const key of Object.keys(window.sessionStorage))
+      if (key.startsWith(mine) && !there.has(key)) writeKept(key, null);
+  }, [viewerId, task.id, detail.comments]);
 
   const section = useRef<HTMLElement>(null);
   const deleted = () => {
@@ -169,8 +189,12 @@ function CommentCard({
   onDeleted: () => void;
 }) {
   const action = useTaskCommentAction(taskId);
-  const [editing, setEditing] = useState(false);
-  const [text, setText] = useState(comment.content);
+  // Half made it waits, also through a reload, until saved or cancelled.
+  const [text, setText] = useKeptWriting(
+    editName(taskId, comment.id),
+    isKeptText,
+  );
+  const editing = comment.canChange && text !== null;
   const [deleting, setDeleting] = useState(false);
   return (
     <li className="flex gap-3 rounded-2xl bg-(--surface-strong) p-4">
@@ -221,12 +245,7 @@ function CommentCard({
                 }
               />
               <DropdownMenuContent>
-                <DropdownMenuItem
-                  onClick={() => {
-                    setText(comment.content);
-                    setEditing(true);
-                  }}
-                >
+                <DropdownMenuItem onClick={() => setText(comment.content)}>
                   <PencilSimple aria-hidden="true" />
                   Edit comment
                 </DropdownMenuItem>
@@ -275,10 +294,15 @@ function CommentCard({
               event.preventDefault();
               const content = text.trim();
               if (!content || action.isPending) return;
-              action.mutate(
-                { type: "edit", commentId: comment.id, content },
-                { onSuccess: () => setEditing(false) },
-              );
+              // Also heard when the task was closed while it saved. Words
+              // typed since stay.
+              action
+                .mutateAsync({ type: "edit", commentId: comment.id, content })
+                .then(
+                  () =>
+                    setText((now) => (now?.trim() === content ? null : now)),
+                  () => {},
+                );
             }}
           >
             <textarea
@@ -292,7 +316,7 @@ function CommentCard({
               <button
                 type="button"
                 className={taskQuietClasses}
-                onClick={() => setEditing(false)}
+                onClick={() => setText(null)}
               >
                 Cancel
               </button>
