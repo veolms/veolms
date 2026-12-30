@@ -22,6 +22,7 @@ import {
   syncMentionsAndNotify,
   withWriteTransaction,
 } from "../shared/discussion.mentions.ts";
+import { createOnce } from "../shared/create-once.ts";
 import { createDiscussionRepository } from "../shared/discussion.repository.ts";
 import {
   decodeDiscussionCursor,
@@ -118,6 +119,7 @@ export interface ThreadsService {
   createThread(
     db: DatabaseExecutor,
     input: {
+      id?: string;
       userId: string;
       roles: readonly string[];
       courseId: string;
@@ -369,146 +371,156 @@ export function createThreadsService(
     };
   }
 
-  const service: ThreadsService = {
-    async createThread(db, input) {
-      const academyId = await resolveAcademyId(db);
+  async function createNewThread(
+    db: DatabaseExecutor,
+    id: string,
+    input: Parameters<ThreadsService["createThread"]>[1],
+  ): Promise<LearningThread> {
+    const academyId = await resolveAcademyId(db);
 
-      // Validate course exists
-      const course = await discussionRepo.findCourseId(db, input.courseId);
+    // Validate course exists
+    const course = await discussionRepo.findCourseId(db, input.courseId);
 
-      if (!course) {
-        throw httpError(404, "COURSE_NOT_FOUND", "Course not found");
-      }
+    if (!course) {
+      throw httpError(404, "COURSE_NOT_FOUND", "Course not found");
+    }
 
-      await courseAccess.assertCanParticipateInCourse(
+    await courseAccess.assertCanParticipateInCourse(
+      db,
+      {
+        userId: input.userId,
+        roles: input.roles,
+      },
+      input.courseId,
+    );
+
+    const threadKind =
+      input.kind === "qna" ? "question" : input.kind || "comment";
+
+    // Notes have their own endpoint and their own list. One created here
+    // was stored as a thread of kind "note", which no feed shows: the
+    // request succeeded and the note was never seen again.
+    if (threadKind === "note") {
+      throw httpError(
+        400,
+        "INVALID_THREAD_KIND",
+        "Notes are created through the notes endpoint.",
+      );
+    }
+
+    await courseAccess.assertThreadKindEnabled(db, input.courseId, threadKind);
+
+    // Validate lesson hierarchy
+    if (input.lessonId) {
+      // A lesson that has been removed is not one to post under: the
+      // post would be attached to something nobody can open.
+      const lesson = await discussionRepo.findActiveLessonCourseId(
         db,
-        {
-          userId: input.userId,
-          roles: input.roles,
-        },
-        input.courseId,
+        input.lessonId,
       );
 
-      const threadKind =
-        input.kind === "qna" ? "question" : input.kind || "comment";
-
-      // Notes have their own endpoint and their own list. One created here
-      // was stored as a thread of kind "note", which no feed shows: the
-      // request succeeded and the note was never seen again.
-      if (threadKind === "note") {
+      if (!lesson || lesson.course_id !== input.courseId) {
         throw httpError(
           400,
-          "INVALID_THREAD_KIND",
-          "Notes are created through the notes endpoint.",
+          "INVALID_LESSON",
+          "Lesson does not belong to this course",
         );
       }
+    }
 
-      await courseAccess.assertThreadKindEnabled(
-        db,
-        input.courseId,
-        threadKind,
-      );
-
-      // Validate lesson hierarchy
-      if (input.lessonId) {
-        // A lesson that has been removed is not one to post under: the
-        // post would be attached to something nobody can open.
-        const lesson = await discussionRepo.findActiveLessonCourseId(
-          db,
-          input.lessonId,
+    if (input.assignmentId) {
+      const lab = await findLabPlace(db, input.assignmentId);
+      if (
+        !lab ||
+        lab.course_id !== input.courseId ||
+        lab.lesson_id !== input.lessonId
+      ) {
+        throw httpError(
+          400,
+          "INVALID_LAB",
+          "This lab is not part of this lesson.",
         );
-
-        if (!lesson || lesson.course_id !== input.courseId) {
-          throw httpError(
-            400,
-            "INVALID_LESSON",
-            "Lesson does not belong to this course",
-          );
-        }
       }
+    }
 
-      if (input.assignmentId) {
-        const lab = await findLabPlace(db, input.assignmentId);
-        if (
-          !lab ||
-          lab.course_id !== input.courseId ||
-          lab.lesson_id !== input.lessonId
-        ) {
-          throw httpError(
-            400,
-            "INVALID_LAB",
-            "This lab is not part of this lesson.",
-          );
-        }
-      }
+    await courseAccess.assertNotSuspended(
+      db,
+      input.userId,
+      input.courseId,
+      threadKind,
+    );
 
-      await courseAccess.assertNotSuspended(
-        db,
-        input.userId,
-        input.courseId,
-        threadKind,
-      );
+    const visibility = input.visibility || "public";
+    assertVisibilityAllowed(threadKind, visibility);
 
-      const visibility = input.visibility || "public";
-      assertVisibilityAllowed(threadKind, visibility);
+    const plainText = extractPlainText(input.content);
 
-      const id = crypto.randomUUID();
-      const plainText = extractPlainText(input.content);
+    return withWriteTransaction(db, async (trx) => {
+      await threadsRepo.createThread(trx, {
+        id,
+        academyId,
+        courseId: input.courseId,
+        lessonId: input.lessonId || null,
+        assignmentId: input.assignmentId,
+        userId: input.userId,
+        kind: threadKind,
+        title: input.title || null,
+        content: input.content,
+        plainText,
+        timestampSeconds: input.timestampSeconds ?? null,
+        visibility,
+      });
 
-      return withWriteTransaction(db, async (trx) => {
-        await threadsRepo.createThread(trx, {
-          id,
-          academyId,
-          courseId: input.courseId,
-          lessonId: input.lessonId || null,
-          assignmentId: input.assignmentId,
-          userId: input.userId,
-          kind: threadKind,
-          title: input.title || null,
+      // A private post is visible to its author only, so mentioning
+      // someone in it must not notify them (notes already work this way).
+      // Without the guard a private thread was an invisible, unmoderated
+      // way to send email to other users.
+      if (visibility !== "private") {
+        await syncMentionsAndNotify(trx, outbox, {
+          sourceType: "thread",
+          sourceId: id,
+          actorUserId: input.userId,
           content: input.content,
+          courseId: input.courseId,
+          threadId: id,
           plainText,
-          timestampSeconds: input.timestampSeconds ?? null,
-          visibility,
         });
+      }
 
-        // A private post is visible to its author only, so mentioning
-        // someone in it must not notify them (notes already work this way).
-        // Without the guard a private thread was an invisible, unmoderated
-        // way to send email to other users.
-        if (visibility !== "private") {
-          await syncMentionsAndNotify(trx, outbox, {
-            sourceType: "thread",
-            sourceId: id,
-            actorUserId: input.userId,
-            content: input.content,
-            courseId: input.courseId,
-            threadId: id,
-            plainText,
-          });
-        }
+      // Attach the caller's own ready, still-unattached uploads in one
+      // statement. An id that does not qualify is left as it is.
+      if (input.attachmentIds && input.attachmentIds.length > 0) {
+        await threadsRepo.attachOwnedUploads(trx, {
+          attachmentIds: input.attachmentIds,
+          ownerId: input.userId,
+          threadId: id,
+        });
+      }
 
-        // Attach the caller's own ready, still-unattached uploads in one
-        // statement. An id that does not qualify is left as it is.
-        if (input.attachmentIds && input.attachmentIds.length > 0) {
-          await threadsRepo.attachOwnedUploads(trx, {
-            attachmentIds: input.attachmentIds,
-            ownerId: input.userId,
-            threadId: id,
-          });
-        }
+      const created = await threadsRepo.findThreadById(trx, id);
+      if (!created) {
+        throw httpError(500, "CREATE_FAILED", "Failed to load created thread");
+      }
 
-        const created = await threadsRepo.findThreadById(trx, id);
-        if (!created) {
-          throw httpError(
-            500,
-            "CREATE_FAILED",
-            "Failed to load created thread",
-          );
-        }
+      const attachments = await listReadyAttachments(trx, "thread", [id]);
 
-        const attachments = await listReadyAttachments(trx, "thread", [id]);
+      return mapThreadRow(created, input.userId, attachments.get(id));
+    });
+  }
 
-        return mapThreadRow(created, input.userId, attachments.get(id));
+  const service: ThreadsService = {
+    createThread(db, input) {
+      return createOnce({
+        id: input.id,
+        userId: input.userId,
+        find: (id) => threadsRepo.findThreadById(db, id),
+        present: async (row) =>
+          mapThreadRow(
+            row,
+            input.userId,
+            (await listReadyAttachments(db, "thread", [row.id])).get(row.id),
+          ),
+        create: (id) => createNewThread(db, id, input),
       });
     },
 

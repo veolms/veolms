@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { createOnce } from "../shared/create-once.ts";
 import { Readable } from "node:stream";
 import type { Database, DatabaseExecutor } from "@veolms/database";
 import type { Transaction } from "kysely";
@@ -60,6 +61,7 @@ type NoteAttachmentItem = NoteAttachmentRow;
  * the service checks it.
  */
 export interface CreateNoteInput {
+  id?: string;
   userId: string;
   roles: readonly string[];
   courseId: string;
@@ -410,105 +412,124 @@ export function createNotesService(
     }
   }
 
-  return {
-    async createNote(db, input) {
-      const academyId = await resolveAcademyId(db);
+  async function createNewNote(
+    db: DatabaseExecutor,
+    id: string,
+    input: CreateNoteInput,
+  ): Promise<LearningNote> {
+    const academyId = await resolveAcademyId(db);
 
-      // Validate course and lesson hierarchy
-      await assertCanWriteNoteIn(
+    // Validate course and lesson hierarchy
+    await assertCanWriteNoteIn(
+      db,
+      { userId: input.userId, roles: input.roles },
+      input.courseId,
+      input.lessonId,
+    );
+
+    const visibility = input.visibility ?? "private";
+    // A shared note is posted to the course like a comment, so a learner
+    // suspended from commenting cannot share one. Private notes are their
+    // own study material and stay available.
+    if (visibility !== "private") {
+      await courseAccess.assertNotSuspended(
         db,
-        { userId: input.userId, roles: input.roles },
+        input.userId,
         input.courseId,
-        input.lessonId,
+        "comment",
       );
+    }
 
-      const id = crypto.randomUUID();
-      const visibility = input.visibility ?? "private";
-      // A shared note is posted to the course like a comment, so a learner
-      // suspended from commenting cannot share one. Private notes are their
-      // own study material and stay available.
+    // A document is checked only once the caller may write here. Its
+    // Markdown digest is the note's content, so mentions are read from it.
+    const written =
+      input.doc !== undefined
+        ? writtenDoc(input.doc)
+        : writtenMarkdown(input.content);
+    const pictureIds = "pictureIds" in written ? written.pictureIds : [];
+    if (
+      new Set([...pictureIds, ...(input.attachmentIds ?? [])]).size >
+      LEARNING_NOTE_MAX_ATTACHMENTS
+    ) {
+      throw tooManyPicturesError();
+    }
+
+    return withWriteTransaction(db, async (trx) => {
+      await notesRepo.createNote(trx, {
+        id,
+        academyId,
+        userId: input.userId,
+        courseId: input.courseId,
+        lessonId: input.lessonId,
+        timestampSeconds: input.timestampSeconds ?? null,
+        title: input.title || null,
+        content: written.content,
+        plainText: written.plainText,
+        doc: written.doc,
+        tags: input.tags || [],
+        visibility,
+      });
+
+      await linkNotePictures(notesRepo, trx, {
+        pictureIds,
+        keepIds: new Set(),
+        ownerId: input.userId,
+        noteId: id,
+      });
+
       if (visibility !== "private") {
-        await courseAccess.assertNotSuspended(
-          db,
+        await syncMentionsAndNotify(trx, outbox, {
+          sourceType: "note",
+          sourceId: id,
+          actorUserId: input.userId,
+          content: written.content,
+          courseId: input.courseId,
+          lessonId: input.lessonId,
+          plainText: written.plainText,
+          visibility,
+        });
+      }
+
+      // Link verified attachments owned by the caller
+      if (input.attachmentIds && input.attachmentIds.length > 0) {
+        await linkOwnedAttachments(
+          notesRepo,
+          trx,
+          input.attachmentIds,
           input.userId,
-          input.courseId,
-          "comment",
+          id,
         );
       }
 
-      // A document is checked only once the caller may write here. Its
-      // Markdown digest is the note's content, so mentions are read from it.
-      const written =
-        input.doc !== undefined
-          ? writtenDoc(input.doc)
-          : writtenMarkdown(input.content);
-      const pictureIds = "pictureIds" in written ? written.pictureIds : [];
-      if (
-        new Set([...pictureIds, ...(input.attachmentIds ?? [])]).size >
-        LEARNING_NOTE_MAX_ATTACHMENTS
-      ) {
-        throw tooManyPicturesError();
+      const created = await notesRepo.findNoteById(trx, id);
+      if (!created) {
+        throw httpError(
+          500,
+          "CREATE_FAILED",
+          "Failed to retrieve created note",
+        );
       }
 
-      return withWriteTransaction(db, async (trx) => {
-        await notesRepo.createNote(trx, {
-          id,
-          academyId,
-          userId: input.userId,
-          courseId: input.courseId,
-          lessonId: input.lessonId,
-          timestampSeconds: input.timestampSeconds ?? null,
-          title: input.title || null,
-          content: written.content,
-          plainText: written.plainText,
-          doc: written.doc,
-          tags: input.tags || [],
-          visibility,
-        });
+      const attachments = await notesRepo.listReadyNoteAttachments(trx, id);
 
-        await linkNotePictures(notesRepo, trx, {
-          pictureIds,
-          keepIds: new Set(),
-          ownerId: input.userId,
-          noteId: id,
-        });
+      return mapNoteRow(created, input.userId, attachments, false);
+    });
+  }
 
-        if (visibility !== "private") {
-          await syncMentionsAndNotify(trx, outbox, {
-            sourceType: "note",
-            sourceId: id,
-            actorUserId: input.userId,
-            content: written.content,
-            courseId: input.courseId,
-            lessonId: input.lessonId,
-            plainText: written.plainText,
-            visibility,
-          });
-        }
-
-        // Link verified attachments owned by the caller
-        if (input.attachmentIds && input.attachmentIds.length > 0) {
-          await linkOwnedAttachments(
-            notesRepo,
-            trx,
-            input.attachmentIds,
+  return {
+    createNote(db, input) {
+      return createOnce({
+        id: input.id,
+        userId: input.userId,
+        find: (id) => notesRepo.findNoteById(db, id),
+        present: async (row) =>
+          mapNoteRow(
+            row,
             input.userId,
-            id,
-          );
-        }
-
-        const created = await notesRepo.findNoteById(trx, id);
-        if (!created) {
-          throw httpError(
-            500,
-            "CREATE_FAILED",
-            "Failed to retrieve created note",
-          );
-        }
-
-        const attachments = await notesRepo.listReadyNoteAttachments(trx, id);
-
-        return mapNoteRow(created, input.userId, attachments, false);
+            await notesRepo.listReadyNoteAttachments(db, row.id),
+            false,
+          ),
+        create: (id) => createNewNote(db, id, input),
       });
     },
 

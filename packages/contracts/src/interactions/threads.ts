@@ -199,6 +199,12 @@ export type LearningThreadEditResponse = z.infer<
 
 export const createLearningThreadRequestSchema = z
   .object({
+    /**
+     * The new entry's own id, chosen by the app, so that sending it again (no
+     * answer came, or it waited on the device for a connection) gives back
+     * the first one instead of a second.
+     */
+    id: z.uuid().optional(),
     courseId: z.uuid(),
     lessonId: z.uuid().optional(),
     /** The lab this post is about; it must be in the same lesson. */

@@ -40,6 +40,7 @@ import {
   createDiscussionAccess,
   type DiscussionActor,
 } from "../shared/discussion.access.ts";
+import { createOnce } from "../shared/create-once.ts";
 import {
   createLessonDiscussionAccess,
   type LessonDiscussionAccess,
@@ -54,6 +55,7 @@ export interface RepliesService {
   createReply(
     db: DatabaseExecutor,
     input: {
+      id?: string;
       threadId: string;
       userId: string;
       roles: readonly string[];
@@ -149,140 +151,148 @@ export function createRepliesService({
     };
   }
 
-  return {
-    async createReply(db, input) {
-      return withWriteTransaction(db, async (trx) => {
-        // 1. Check thread existence & lock status
-        const thread = await threadsRepo.findThreadById(trx, input.threadId);
-        if (!thread) {
-          throw httpError(
-            404,
-            "THREAD_NOT_FOUND",
-            "Discussion thread not found",
-          );
-        }
+  async function createNewReply(
+    db: DatabaseExecutor,
+    id: string,
+    input: Parameters<RepliesService["createReply"]>[1],
+  ): Promise<LearningReply> {
+    return withWriteTransaction(db, async (trx) => {
+      // 1. Check thread existence & lock status
+      const thread = await threadsRepo.findThreadById(trx, input.threadId);
+      if (!thread) {
+        throw httpError(404, "THREAD_NOT_FOUND", "Discussion thread not found");
+      }
 
-        await courseAccess.assertCanParticipateInCourse(
-          trx,
-          {
-            userId: input.userId,
-            roles: input.roles,
-          },
-          thread.courseId,
-        );
-        await courseAccess.assertCanAccessThread(
-          trx,
-          {
-            userId: input.userId,
-            roles: input.roles,
-          },
-          thread,
-        );
-        courseAccess.assertThreadIsActive(thread);
-        courseAccess.assertThreadNotLocked(thread);
-        await courseAccess.assertNotSuspended(
-          trx,
-          input.userId,
-          thread.courseId,
-          thread.kind,
-        );
-
-        // Resolve reply-to from the parent reply only — never from client user ids
-        let targetReplyId = input.replyToReplyId || input.parentReplyId || null;
-        let parentReplyId = input.parentReplyId || null;
-        let targetUserId: string | null = null;
-
-        if (targetReplyId) {
-          const targetReply = await repliesRepo.findReplyById(
-            trx,
-            targetReplyId,
-          );
-          if (!targetReply || targetReply.threadId !== input.threadId) {
-            throw DiscussionErrors.invalidReply();
-          }
-          courseAccess.assertReplyIsActive(targetReply);
-
-          // If the referenced reply is already a child reply (has parentReplyId), nesting further is disallowed
-          if (targetReply.parentReplyId !== null) {
-            throw DiscussionErrors.maxNestingExceeded();
-          }
-
-          targetUserId = targetReply.userId;
-        }
-
-        if (parentReplyId && parentReplyId !== targetReplyId) {
-          const parentReply = await repliesRepo.findReplyById(
-            trx,
-            parentReplyId,
-          );
-          if (!parentReply || parentReply.threadId !== input.threadId) {
-            throw DiscussionErrors.invalidReply();
-          }
-          courseAccess.assertReplyIsActive(parentReply);
-          if (parentReply.parentReplyId !== null) {
-            throw DiscussionErrors.maxNestingExceeded();
-          }
-        }
-
-        const id = crypto.randomUUID();
-        const plainText = extractPlainText(input.content);
-
-        await repliesRepo.createReply(trx, {
-          id,
-          threadId: input.threadId,
-          parentReplyId: input.parentReplyId || null,
-          replyToReplyId: targetReplyId,
-          replyToUserId: targetUserId,
+      await courseAccess.assertCanParticipateInCourse(
+        trx,
+        {
           userId: input.userId,
-          content: input.content,
-          plainText,
-          timestampSeconds: input.timestampSeconds ?? null,
-        });
+          roles: input.roles,
+        },
+        thread.courseId,
+      );
+      await courseAccess.assertCanAccessThread(
+        trx,
+        {
+          userId: input.userId,
+          roles: input.roles,
+        },
+        thread,
+      );
+      courseAccess.assertThreadIsActive(thread);
+      courseAccess.assertThreadNotLocked(thread);
+      await courseAccess.assertNotSuspended(
+        trx,
+        input.userId,
+        thread.courseId,
+        thread.kind,
+      );
 
-        await threadsRepo.incrementRepliesCount(trx, input.threadId);
+      // Resolve reply-to from the parent reply only — never from client user ids
+      let targetReplyId = input.replyToReplyId || input.parentReplyId || null;
+      let parentReplyId = input.parentReplyId || null;
+      let targetUserId: string | null = null;
 
-        await syncMentionsAndNotify(trx, outbox, {
-          sourceType: "reply",
-          sourceId: id,
-          actorUserId: input.userId,
-          content: input.content,
-          extraUserIds: targetUserId ? [targetUserId] : [],
-          courseId: thread.courseId,
-          threadId: input.threadId,
-          plainText,
-          replyToReplyId: targetReplyId,
-        });
+      if (targetReplyId) {
+        const targetReply = await repliesRepo.findReplyById(trx, targetReplyId);
+        if (!targetReply || targetReply.threadId !== input.threadId) {
+          throw DiscussionErrors.invalidReply();
+        }
+        courseAccess.assertReplyIsActive(targetReply);
 
-        // Attach any verified, still-unattached attachments owned by the caller
-        if (input.attachmentIds && input.attachmentIds.length > 0) {
-          // One statement for all of them, not one per attachment. The rule
-          // is unchanged: every id named must be attached, or the reply is
-          // refused.
-          const attachmentIds = [...new Set(input.attachmentIds)];
-          const attached = await repliesRepo.attachOwnedUploads(trx, {
-            attachmentIds,
-            ownerId: input.userId,
-            replyId: id,
-          });
-
-          const attachedIds = new Set(attached.map((row) => row.id));
-          const missing = attachmentIds.find((it) => !attachedIds.has(it));
-          if (missing) {
-            throw httpError(
-              400,
-              "INVALID_ATTACHMENT",
-              `Attachment ${missing} is unavailable or already attached elsewhere`,
-            );
-          }
+        // If the referenced reply is already a child reply (has parentReplyId), nesting further is disallowed
+        if (targetReply.parentReplyId !== null) {
+          throw DiscussionErrors.maxNestingExceeded();
         }
 
-        const created = await repliesRepo.findReplyById(trx, id);
-        if (!created) {
-          throw httpError(500, "CREATE_FAILED", "Failed to load created reply");
-        }
-        const attachments = await listReadyAttachments(trx, "reply", [id]);
+        targetUserId = targetReply.userId;
+      }
 
-        return mapReplyRow(created, input.userId, attachments.get(id));
+      if (parentReplyId && parentReplyId !== targetReplyId) {
+        const parentReply = await repliesRepo.findReplyById(trx, parentReplyId);
+        if (!parentReply || parentReply.threadId !== input.threadId) {
+          throw DiscussionErrors.invalidReply();
+        }
+        courseAccess.assertReplyIsActive(parentReply);
+        if (parentReply.parentReplyId !== null) {
+          throw DiscussionErrors.maxNestingExceeded();
+        }
+      }
+
+      const plainText = extractPlainText(input.content);
+
+      await repliesRepo.createReply(trx, {
+        id,
+        threadId: input.threadId,
+        parentReplyId: input.parentReplyId || null,
+        replyToReplyId: targetReplyId,
+        replyToUserId: targetUserId,
+        userId: input.userId,
+        content: input.content,
+        plainText,
+        timestampSeconds: input.timestampSeconds ?? null,
+      });
+
+      await threadsRepo.incrementRepliesCount(trx, input.threadId);
+
+      await syncMentionsAndNotify(trx, outbox, {
+        sourceType: "reply",
+        sourceId: id,
+        actorUserId: input.userId,
+        content: input.content,
+        extraUserIds: targetUserId ? [targetUserId] : [],
+        courseId: thread.courseId,
+        threadId: input.threadId,
+        plainText,
+        replyToReplyId: targetReplyId,
+      });
+
+      // Attach any verified, still-unattached attachments owned by the caller
+      if (input.attachmentIds && input.attachmentIds.length > 0) {
+        // One statement for all of them, not one per attachment. The rule
+        // is unchanged: every id named must be attached, or the reply is
+        // refused.
+        const attachmentIds = [...new Set(input.attachmentIds)];
+        const attached = await repliesRepo.attachOwnedUploads(trx, {
+          attachmentIds,
+          ownerId: input.userId,
+          replyId: id,
+        });
+
+        const attachedIds = new Set(attached.map((row) => row.id));
+        const missing = attachmentIds.find((it) => !attachedIds.has(it));
+        if (missing) {
+          throw httpError(
+            400,
+            "INVALID_ATTACHMENT",
+            `Attachment ${missing} is unavailable or already attached elsewhere`,
+          );
+        }
+      }
+
+      const created = await repliesRepo.findReplyById(trx, id);
+      if (!created) {
+        throw httpError(500, "CREATE_FAILED", "Failed to load created reply");
+      }
+      const attachments = await listReadyAttachments(trx, "reply", [id]);
+
+      return mapReplyRow(created, input.userId, attachments.get(id));
+    });
+  }
+
+  return {
+    createReply(db, input) {
+      return createOnce({
+        id: input.id,
+        userId: input.userId,
+        find: (id) => repliesRepo.findReplyById(db, id),
+        present: async (row) =>
+          mapReplyRow(
+            row,
+            input.userId,
+            (await listReadyAttachments(db, "reply", [row.id])).get(row.id),
+          ),
+        create: (id) => createNewReply(db, id, input),
       });
     },
 
