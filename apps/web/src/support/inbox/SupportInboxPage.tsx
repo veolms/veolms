@@ -18,6 +18,7 @@ import {
   useStaffSupportTickets,
   useSupportTeam,
 } from "../../services/support";
+import { isItemClosing } from "../../navigation/useBackDismiss";
 import { useItemNavigate } from "../../navigation/useItemNavigate";
 import { getNavigationIconColor } from "../../shell/navigation";
 import { fullId, shortId } from "../../components/addressIds";
@@ -157,11 +158,13 @@ function SupportInbox({
     [navigateItem],
   );
   // Pressed again, the open one closes. Just closed, its row is still drawn as
-  // open for a moment, but the bar knows: that press opens it.
+  // open for a moment: that press opens it.
   const pressRow = useCallback(
     (ticketId: string, open: boolean) => {
       const isOpen =
-        open && new URLSearchParams(window.location.search).has("ticket");
+        open &&
+        !isItemClosing() &&
+        new URLSearchParams(window.location.search).has("ticket");
       select(isOpen ? null : ticketId);
     },
     [select],
