@@ -101,7 +101,8 @@
  * pointed at, or open in the side panel, that colour fills it softly. Drawn
  * as background layers, so the item keeps its own ground, shadow and
  * corners. The open item is marked with aria-current, aria-selected or
- * data-open.
+ * data-open. Where rows touch and run to the page's edge, the resting lines
+ * join into one: such a list sets `--item-rest-line` to 0px.
  */
 @utility item-look {
   --item-line: var(--item-tone, var(--accent));
@@ -113,7 +114,7 @@
     );
   background-repeat: no-repeat;
   background-size:
-    3px 100%,
+    var(--item-rest-line, 3px) 100%,
     0 100%;
   transition: background-size 180ms cubic-bezier(0.16, 1, 0.3, 1);
 
@@ -151,6 +152,81 @@
       content: "";
     }
   }
+}
+
+/* The other app fonts (Settings > Appearance > Font), fetched only when
+   chosen. Sized towards Manrope's width and given its line height, so rows
+   do not grow. Hindi and the joining marks (U+200B-200F) are left to the
+   device font. */
+@font-face {
+  font-family: "App Inter";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 100 900;
+  src: url("./assets/fonts/inter-latin.woff2") format("woff2-variations");
+  size-adjust: 97%;
+  ascent-override: 109.9%;
+  descent-override: 30.9%;
+  line-gap-override: 0%;
+  unicode-range:
+    U+0020-007E, U+00A0-00FF, U+0131, U+0152-0153, U+2010-2015, U+2018-201E,
+    U+2020-2022, U+2026, U+2030, U+2039-203A, U+20AC, U+2122;
+}
+@font-face {
+  font-family: "App Poppins";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 400;
+  src: url("./assets/fonts/poppins-latin-400.woff2") format("woff2");
+  size-adjust: 93.5%;
+  ascent-override: 114%;
+  descent-override: 32.1%;
+  line-gap-override: 0%;
+  unicode-range:
+    U+0020-007E, U+00A0-00FF, U+0131, U+0152-0153, U+2010-2015, U+2018-201E,
+    U+2020-2022, U+2026, U+2030, U+2039-203A, U+20AC, U+2122;
+}
+@font-face {
+  font-family: "App Poppins";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 500;
+  src: url("./assets/fonts/poppins-latin-500.woff2") format("woff2");
+  size-adjust: 93.5%;
+  ascent-override: 114%;
+  descent-override: 32.1%;
+  line-gap-override: 0%;
+  unicode-range:
+    U+0020-007E, U+00A0-00FF, U+0131, U+0152-0153, U+2010-2015, U+2018-201E,
+    U+2020-2022, U+2026, U+2030, U+2039-203A, U+20AC, U+2122;
+}
+@font-face {
+  font-family: "App Poppins";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 600;
+  src: url("./assets/fonts/poppins-latin-600.woff2") format("woff2");
+  size-adjust: 93.5%;
+  ascent-override: 114%;
+  descent-override: 32.1%;
+  line-gap-override: 0%;
+  unicode-range:
+    U+0020-007E, U+00A0-00FF, U+0131, U+0152-0153, U+2010-2015, U+2018-201E,
+    U+2020-2022, U+2026, U+2030, U+2039-203A, U+20AC, U+2122;
+}
+@font-face {
+  font-family: "App Poppins";
+  font-style: normal;
+  font-display: swap;
+  font-weight: 700;
+  src: url("./assets/fonts/poppins-latin-700.woff2") format("woff2");
+  size-adjust: 93.5%;
+  ascent-override: 114%;
+  descent-override: 32.1%;
+  line-gap-override: 0%;
+  unicode-range:
+    U+0020-007E, U+00A0-00FF, U+0131, U+0152-0153, U+2010-2015, U+2018-201E,
+    U+2020-2022, U+2026, U+2030, U+2039-203A, U+20AC, U+2122;
 }
 
 /* Lora italic, for a line set as a quote (the home hero's supporting text).

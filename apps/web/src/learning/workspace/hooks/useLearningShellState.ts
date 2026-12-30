@@ -75,14 +75,6 @@ export interface UseLearningShellStateResult {
   lessonDrawerSnapPoints: number[];
   curriculumFocusRequest: number;
   setCurriculumFocusRequest: Dispatch<SetStateAction<number>>;
-  lessonDrawerFocusRequest: number;
-  setLessonDrawerFocusRequest: Dispatch<SetStateAction<number>>;
-  lessonDrawerTopRequest: number;
-  setLessonDrawerTopRequest: Dispatch<SetStateAction<number>>;
-  lessonDrawerScrollTarget: "current" | "keep" | "top";
-  setLessonDrawerScrollTarget: Dispatch<
-    SetStateAction<"current" | "keep" | "top">
-  >;
   curriculumWidth: number;
   setCurriculumWidth: Dispatch<SetStateAction<number>>;
   curriculumCollapsed: boolean;
@@ -147,11 +139,6 @@ export function useLearningShellState({
     [lessonDrawerCollapsedSnapPoint],
   );
   const [curriculumFocusRequest, setCurriculumFocusRequest] = useState(0);
-  const [lessonDrawerFocusRequest, setLessonDrawerFocusRequest] = useState(0);
-  const [lessonDrawerTopRequest, setLessonDrawerTopRequest] = useState(0);
-  const [lessonDrawerScrollTarget, setLessonDrawerScrollTarget] = useState<
-    "current" | "keep" | "top"
-  >("current");
   const [curriculumWidth, setCurriculumWidth] = useState(
     () => getInitialLearningShellState().curriculumWidth,
   );
@@ -249,12 +236,6 @@ export function useLearningShellState({
     lessonDrawerSnapPoints,
     curriculumFocusRequest,
     setCurriculumFocusRequest,
-    lessonDrawerFocusRequest,
-    setLessonDrawerFocusRequest,
-    lessonDrawerTopRequest,
-    setLessonDrawerTopRequest,
-    lessonDrawerScrollTarget,
-    setLessonDrawerScrollTarget,
     curriculumWidth,
     setCurriculumWidth,
     curriculumCollapsed,

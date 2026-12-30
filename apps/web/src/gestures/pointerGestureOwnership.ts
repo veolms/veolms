@@ -75,7 +75,7 @@ export const isVideoTimelineSwipeZone = (
 export const getLearningPlayerSwipeSplitX = (playerAnchor: Element) => {
   const playerBounds = playerAnchor.getBoundingClientRect();
   const courseDrawer = document.querySelector(
-    '[data-slot="drawer-popup"][aria-label="Course lessons"]',
+    '[data-slot="drawer-popup"][data-open][aria-label="Course lessons"]',
   );
   const drawerBounds = courseDrawer?.getBoundingClientRect();
   const visibleRight =
