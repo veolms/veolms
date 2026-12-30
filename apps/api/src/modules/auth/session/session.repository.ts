@@ -1,9 +1,11 @@
+import { cacheTags, publishCacheInvalidation } from "@veolms/api-core";
 import type { SessionLocation } from "../shared/request-location.ts";
 import type { Executor } from "../shared/repository.types.ts";
 import {
   revokeAllEditorTokensForUser,
   revokeEditorTokenRow,
 } from "../editor-tokens/editor-token.repository.ts";
+import { deleteSignedOutDevices } from "../../notifications/push/push-devices.repository.ts";
 import {
   evictCachedSession,
   evictCachedUserSessions,
@@ -98,6 +100,19 @@ export async function listRevokedSessionIds(
 }
 
 /**
+ * Clears the account's cached sessions now, and once more in every process
+ * when the caller's transaction commits: a session read again in between is
+ * still live, and would be cached (and its live streams kept) as such.
+ */
+async function forgetSessionsOnCommit(
+  database: Executor,
+  userId: string,
+): Promise<void> {
+  evictCachedUserSessions(userId);
+  await publishCacheInvalidation(database, [cacheTags.user(userId)]);
+}
+
+/**
  * Signed out everywhere includes the VS Code editor: its tokens go first, so
  * none can start an embedded page's login after the sessions are gone.
  */
@@ -106,8 +121,9 @@ export async function deleteAllUserSessions(
   userId: string,
 ): Promise<void> {
   await revokeAllEditorTokensForUser(database, userId, new Date());
+  await deleteSignedOutDevices(database, userId, null);
   await database.deleteFrom("sessions").where("user_id", "=", userId).execute();
-  evictCachedUserSessions(userId);
+  await forgetSessionsOnCommit(database, userId);
 }
 
 /** Scoped by `user_id` so one user can never revoke another user's session. */
@@ -131,6 +147,7 @@ export async function revokeUserSession(
 /**
  * Every session of the user but `keepSessionId`; all of them without one.
  * The user's editor tokens end too: a token is a device that cannot be kept.
+ * The signed-out devices get no more pushes.
  */
 export async function revokeOtherUserSessions(
   database: Executor,
@@ -148,7 +165,8 @@ export async function revokeOtherUserSessions(
     )
     .where("revoked_at", "is", null)
     .execute();
-  evictCachedUserSessions(userId);
+  await deleteSignedOutDevices(database, userId, keepSessionId);
+  await forgetSessionsOnCommit(database, userId);
 }
 
 export function listUserSessions(
@@ -391,6 +409,7 @@ export async function revokeLeastRecentlyUsedSessions(
   );
 
   const leaving = devices.slice(keep);
+  if (leaving.length > 0) await forgetSessionsOnCommit(database, userId);
   for (const device of leaving) {
     if (device.kind === "session") {
       await revokeSession(database, device.id, now);
@@ -406,18 +425,34 @@ export async function revokeLeastRecentlyUsedSessions(
 
 /**
  * Holds the user's row until the transaction ends, so two sign-ins of the
- * same person at once count their sessions one after the other.
+ * same person at once count their sessions one after the other, and a
+ * sign-in and a change to the account do too. Returns the account as it is
+ * under the lock.
  */
-export async function lockUserForSignIn(
-  database: Executor,
-  userId: string,
-): Promise<void> {
-  await database
+export async function lockUserForSignIn(database: Executor, userId: string) {
+  return await database
     .selectFrom("users")
-    .select("id")
+    .select(["id", "email", "phone_no", "is_deleted"])
     .where("id", "=", userId)
     .forUpdate()
     .executeTakeFirst();
+}
+
+/** Whether this login of the user is still signed in. */
+export async function isSessionLive(
+  database: Executor,
+  userId: string,
+  sessionId: string,
+): Promise<boolean> {
+  const row = await database
+    .selectFrom("sessions")
+    .select("id")
+    .where("id", "=", sessionId)
+    .where("user_id", "=", userId)
+    .where("revoked_at", "is", null)
+    .where("expires_at", ">", new Date())
+    .executeTakeFirst();
+  return row !== undefined;
 }
 
 /** Shape returned by listLivePlaybackClaims. */
