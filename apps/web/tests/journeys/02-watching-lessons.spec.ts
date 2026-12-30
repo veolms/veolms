@@ -337,6 +337,72 @@ test("a visitor whose video stops arriving mid-lesson sees it buffering at once,
   await expect(buffering).toHaveCount(0);
 });
 
+test("a lesson plays on when the page is given another answer for it on the way back from the small player", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse();
+  // Each answer's token is about to run out, so the page asks again when it
+  // comes back, and each notes another length.
+  let answers = 0;
+  await page.route(/\/lessons\/1\/playback-bootstrap/u, async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    answers += 1;
+    body.data.duration = 12 + answers;
+    body.data.segmentTokenExpiresAt = Math.floor(Date.now() / 1000) + 50;
+    await route.fulfill({ response, json: body });
+  });
+
+  await openLesson(page, course, 1);
+  await expectVideoToPlay(page, 1);
+  // The slowest speed: the short test video is to outlast the way back.
+  for (let step = 0; step < 3; step += 1) {
+    await page.keyboard.press("Shift+Comma");
+  }
+  await page.getByRole("button", { name: "Minimize" }).click();
+  const small = page.getByRole("complementary", { name: /^Mini player/u });
+  await expect(small).toBeVisible();
+  // The address changes a moment before the lesson's page is gone; back
+  // before that, it was never left and asks for nothing.
+  await expect(
+    page.getByRole("complementary", { name: "Course curriculum" }),
+  ).toHaveCount(0);
+  const asked = answers;
+  const watched = watchPlaybackFor(page, 20);
+  await page.keyboard.press("i");
+  await expect(small).toHaveCount(0);
+
+  const { interrupted } = await watched;
+  expect(answers, "the lesson was asked for again").toBeGreaterThan(asked);
+  expect(interrupted, "moments the video stopped or was back at 0:00").toEqual(
+    [],
+  );
+});
+
+/** What the lesson's video did in the next `seconds`, looked at all along. */
+function watchPlaybackFor(page: Page, seconds: number) {
+  return page.evaluate(async (duration) => {
+    const interrupted: string[] = [];
+    let last = 0;
+    const end = performance.now() + duration * 1000;
+    while (performance.now() < end) {
+      const video = [...document.querySelectorAll("video")].find(
+        (element) => element.currentSrc !== "",
+      );
+      const now = video?.currentTime ?? 0;
+      if (!video || video.paused || now < last) {
+        interrupted.push(
+          `${now.toFixed(1)} s${video?.paused ? ", paused" : ""}`,
+        );
+      }
+      last = Math.max(last, now);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return { interrupted };
+  }, seconds);
+}
+
 /** How far the lesson's video has played, in seconds. */
 function videoSeconds(page: Page) {
   return page.evaluate(
