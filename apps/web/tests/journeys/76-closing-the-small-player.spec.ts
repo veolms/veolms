@@ -80,6 +80,8 @@ test("a small player the browser does not start answers the next press", async (
       return Promise.reject(new DOMException("Cut short", "AbortError"));
     };
   });
+  // Its buttons show while the pointer is on it.
+  await small.hover();
   const playLesson = small.getByRole("button", { name: "Play lesson" }).first();
   await playLesson.press("Enter");
   await expect(page.locator("html")).toHaveAttribute(
