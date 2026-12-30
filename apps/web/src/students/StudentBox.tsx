@@ -14,6 +14,8 @@ export function StudentBox(props: {
   /** What the box sits at. */
   anchor: Element | null;
   onClose: () => void;
+  /** Something is under way whose answer shows here: it can't be put away. */
+  busy?: boolean;
   children: ReactNode;
 }) {
   return useSidePanelVariant() === "phone" ? (
@@ -25,12 +27,15 @@ export function StudentBox(props: {
 
 type BoxProps = Parameters<typeof StudentBox>[0];
 
-function PhoneBox({ title, onClose, children }: BoxProps) {
+function PhoneBox({ title, onClose, busy, children }: BoxProps) {
   return (
     <Drawer
       open
-      onOpenChange={(open) => {
-        if (!open) onClose();
+      onOpenChange={(open, details) => {
+        if (open) return;
+        // Told so, a sheet that was swiped down comes back up.
+        if (busy) details.cancel();
+        else onClose();
       }}
       showSwipeHandle
     >
@@ -46,14 +51,17 @@ function PhoneBox({ title, onClose, children }: BoxProps) {
   );
 }
 
-function PopBox({ title, anchor, onClose, children }: BoxProps) {
+function PopBox({ title, anchor, onClose, busy, children }: BoxProps) {
   const titleId = useId();
-  useBackDismiss({ open: true, onDismiss: onClose });
+  const close = () => {
+    if (!busy) onClose();
+  };
+  useBackDismiss({ open: true, onDismiss: close });
   return (
     <PopoverPrimitive.Root
       open
       onOpenChange={(open) => {
-        if (!open) onClose();
+        if (!open) close();
       }}
     >
       <PopoverPrimitive.Portal>
