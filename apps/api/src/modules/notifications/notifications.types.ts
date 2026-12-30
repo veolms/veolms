@@ -28,6 +28,7 @@ export type NotificationTemplateKey =
   | "moderation.report_resolved"
   | "support.reply_posted"
   | "support.ticket_created"
+  | "support.learner_replied"
   | "whatsapp.message_received"
   | "webhook.held"
   | "veo_agent.failing"

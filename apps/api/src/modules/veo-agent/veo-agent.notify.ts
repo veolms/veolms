@@ -54,13 +54,20 @@ export function createVeoAgentNotifier({
           roomId,
           userId: ticket.userId,
         });
-        await chat.send(VEO_AGENT_USER_ID, roomId, {
+        const sent = await chat.send(VEO_AGENT_USER_ID, roomId, {
           clientId: clientId(ticket),
           body: ticketFinishedText(
             ticket,
             sender.display_name,
             `${new URL(config.WEB_URL).origin}/support/${ticket.id}`,
           ),
+        });
+        // A reply to it goes to the ticket.
+        await repo.insertTeamMessage(database, {
+          roomId,
+          seq: sent.message.seq,
+          ticketId: ticket.id,
+          senderId: null,
         });
         return true;
       } catch (error) {

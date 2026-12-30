@@ -211,6 +211,7 @@ import type {
   VeoAgentConversationTable,
   VeoAgentJobTable,
   VeoAgentProposalTable,
+  VeoAgentTeamMessageTable,
 } from "./veo-agent.schema.ts";
 import type {
   AssistantCardTable,
@@ -504,6 +505,7 @@ export interface Database {
   veo_agent_conversations: VeoAgentConversationTable;
   veo_agent_proposals: VeoAgentProposalTable;
   veo_agent_jobs: VeoAgentJobTable;
+  veo_agent_team_messages: VeoAgentTeamMessageTable;
   veo_agent_audit: VeoAgentAuditTable;
   support_routes: SupportRouteTable;
 

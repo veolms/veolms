@@ -3,6 +3,7 @@ import type {
   VeoAgentProposalKind,
   VeoAgentProposalState,
 } from "@veolms/database";
+import { sql } from "kysely";
 
 /** Everything the Veo Agent keeps: its chats, cards and audit trail. */
 
@@ -220,6 +221,81 @@ export async function findOpenQuestion(
     .orderBy("item", "desc")
     .limit(1)
     .executeTakeFirst();
+}
+
+/** The card shown in this message of the chat. */
+export async function findProposalByMessage(
+  database: DatabaseExecutor,
+  roomId: string,
+  messageSeq: number,
+) {
+  return await database
+    .selectFrom("veo_agent_proposals")
+    .selectAll()
+    .where("room_id", "=", roomId)
+    .where("message_seq", "=", String(messageSeq))
+    .executeTakeFirst();
+}
+
+/** Notes what a message the agent wrote for the team is about, once. */
+export async function insertTeamMessage(
+  database: DatabaseExecutor,
+  values: {
+    roomId: string;
+    seq: number;
+    ticketId: string | null;
+    senderId: string | null;
+  },
+) {
+  await database
+    .insertInto("veo_agent_team_messages")
+    .values({
+      room_id: values.roomId,
+      seq: values.seq,
+      ticket_id: values.ticketId,
+      sender_id: values.senderId,
+    })
+    .onConflict((conflict) => conflict.columns(["room_id", "seq"]).doNothing())
+    .execute();
+}
+
+export async function findTeamMessage(
+  database: DatabaseExecutor,
+  roomId: string,
+  seq: number,
+) {
+  return await database
+    .selectFrom("veo_agent_team_messages")
+    .select(["ticket_id", "sender_id"])
+    .where("room_id", "=", roomId)
+    .where("seq", "=", String(seq))
+    .executeTakeFirst();
+}
+
+/** The tickets this chat was about since a moment. */
+export async function ticketsInChat(
+  database: DatabaseExecutor,
+  roomId: string,
+  since: Date,
+): Promise<Set<string>> {
+  const [made, written] = await Promise.all([
+    database
+      .selectFrom("veo_agent_proposals")
+      .select(sql<string>`result ->> 'id'`.as("id"))
+      .where("room_id", "=", roomId)
+      .where("state", "=", "confirmed")
+      .where("kind", "=", "ticket")
+      .where("confirmed_at", ">", since)
+      .execute(),
+    database
+      .selectFrom("veo_agent_team_messages")
+      .select("ticket_id as id")
+      .where("room_id", "=", roomId)
+      .where("ticket_id", "is not", null)
+      .where("created_at", ">", since)
+      .execute(),
+  ]);
+  return new Set([...made, ...written].map((row) => row.id!));
 }
 
 export interface AuditEntry {

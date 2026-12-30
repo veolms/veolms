@@ -87,6 +87,15 @@ export const veoAgentTicketDraftSchema = z.object({
    */
   priority: taskPrioritySchema.nullable(),
   routing: z.object({ name: z.string(), reason: z.string() }).nullable(),
+  /** The ticket the words are added to; absent when a new one is made. */
+  target: z
+    .object({
+      number: z.number().int(),
+      path: z.string(),
+      /** It was resolved, and is open again once this is sent. */
+      reopens: z.boolean(),
+    })
+    .optional(),
 });
 export type VeoAgentTicketDraft = z.infer<typeof veoAgentTicketDraftSchema>;
 
@@ -95,6 +104,14 @@ export const veoAgentMessageDraftSchema = z.object({
   kind: z.literal("message"),
   to: taskPersonSchema,
   text: z.string(),
+  /** The learner's ticket it is about: their reply goes there. */
+  ticketId: z.uuid().nullable().optional(),
+  /** Their open tickets to pick from; absent for who may not see them. */
+  tickets: z
+    .array(
+      z.object({ id: z.uuid(), number: z.number().int(), title: z.string() }),
+    )
+    .optional(),
 });
 export type VeoAgentMessageDraft = z.infer<typeof veoAgentMessageDraftSchema>;
 
@@ -216,6 +233,10 @@ export const veoAgentEditRequestSchema = z
       .regex(/^\d{4}-\d{2}-\d{2}$/)
       .nullable()
       .optional(),
+    /** A message to a learner: the ticket it is about, or none. */
+    ticketId: z.uuid().nullable().optional(),
+    /** Not about the ticket it would be added to: something new. */
+    newTicket: z.literal(true).optional(),
   })
   .refine((body) => Object.keys(body).length > 0, "Nothing to change");
 export type VeoAgentEditRequest = z.infer<typeof veoAgentEditRequestSchema>;

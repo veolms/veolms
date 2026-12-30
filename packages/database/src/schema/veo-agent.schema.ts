@@ -81,6 +81,16 @@ export interface VeoAgentJobTable {
   finished_at: Date | null;
 }
 
+/** What the agent wrote to a person for the team, to know what replies mean. */
+export interface VeoAgentTeamMessageTable {
+  room_id: string;
+  seq: BigintColumn;
+  ticket_id: string | null;
+  /** The team member it came from; null for "your ticket is resolved". */
+  sender_id: string | null;
+  created_at: Generated<Date>;
+}
+
 /** Everything the agent decided or did, oldest first. Never changed. */
 export interface VeoAgentAuditTable {
   id: Generated<string>;

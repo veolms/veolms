@@ -46,6 +46,7 @@ import type { TasksService } from "../tasks/tasks.service.ts";
 import {
   extraSeqsOf,
   failureText,
+  isAdded,
   isTeamOnly,
   presentCard,
   renderBody,
@@ -58,6 +59,7 @@ import {
   type StoredResult,
   type StoredTask,
   type StoredTicket,
+  type TicketTarget,
 } from "./veo-agent.cards.ts";
 import {
   MAX_QUESTIONS,
@@ -77,6 +79,12 @@ import {
   type Intent,
   type Understanding,
 } from "./veo-agent.decisions.ts";
+import {
+  createFollowUps,
+  targetOf,
+  saysStill,
+  type FollowUp,
+} from "./veo-agent.followups.ts";
 import { MEANS_SELF, searchNames } from "./veo-agent.people.ts";
 import { canEditVeoAgent, veoAgentName } from "./veo-agent.profile.ts";
 import {
@@ -163,6 +171,8 @@ interface Turn {
   text: string;
   attachments: ChatAttachment[];
   directory: TaskPerson[];
+  /** They reply to this message of a team member, about no ticket. */
+  answers?: { senderId: string; quote: string };
   /** What comes of it, saved in one go once all of it is known. */
   out: Answer;
 }
@@ -241,6 +251,8 @@ const conflict = (message: string) =>
 export function createVeoAgentService(deps: VeoAgentDeps) {
   const { database, chat, ai, tasks, support, logger } = deps;
   const now = deps.now ?? (() => new Date());
+
+  const followUps = createFollowUps({ database, support, now });
 
   const audit = (entry: repo.AuditEntry) =>
     repo.insertAudit(database, entry).catch((error) => {
@@ -636,7 +648,19 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         },
       };
     }
-    return { type: "draft", draft: { kind: "message", to, text } };
+    // A ticket they name by its number; else they may pick one.
+    const open = await support.openTicketsOf(turn.userId, to.id);
+    const named = /(?:^|\s)#(\d{1,9})\b/.exec(text)?.[1];
+    return {
+      type: "draft",
+      draft: {
+        kind: "message",
+        to,
+        text,
+        ...(open.length > 0 ? { tickets: open } : {}),
+        ticketId: open.find((one) => one.number === Number(named))?.id ?? null,
+      },
+    };
   }
 
   // ------------------------------------------------------------ planning
@@ -801,7 +825,15 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     }
 
     // Support: everyone, for themselves.
-    const content = withoutIntro(full).slice(0, VEO_AGENT_LIMITS.textMax);
+    const content = [
+      withoutIntro(full),
+      ...(turn.answers?.quote
+        ? [`In reply to this message:\n${turn.answers.quote}`]
+        : []),
+    ]
+      .filter(Boolean)
+      .join("\n\n")
+      .slice(0, VEO_AGENT_LIMITS.textMax);
     const title =
       makeTitle(withoutCommand(withoutIntro(item.text))) || fallbackTitle(turn);
     const duplicate = content
@@ -831,9 +863,84 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         duplicate,
         attachmentCount: item.first ? turn.attachments.length : 0,
         routing: null,
+        ...(turn.answers ? { tell: turn.answers.senderId } : {}),
       },
     };
   }
+
+  /** The card that adds these words to a ticket, once they confirm. */
+  const toTicket = (
+    target: TicketTarget,
+    text: string,
+    attachmentCount: number,
+  ): Outcome => ({
+    type: "draft",
+    draft: {
+      kind: "ticket",
+      ticketKind: target.kind,
+      category: target.category,
+      title: target.title,
+      content: text.trim() || "(see the attached files)",
+      priority: "medium",
+      unsure: [],
+      duplicate: null,
+      attachmentCount,
+      routing: null,
+      target,
+    },
+  });
+
+  /** Asks which of their tickets "still not fixed" is about. */
+  const whichTicket = (tickets: TicketTarget[], text: string): Outcome => ({
+    type: "ask",
+    ask: {
+      kind: "ask",
+      awaiting: "ticket",
+      understanding: null,
+      itemText: text,
+      preamble: "",
+      itemIndex: 0,
+      people: [],
+      tickets,
+      questionsAsked: 1,
+    },
+    question: {
+      text: "Which one do you mean?",
+      options: [
+        ...tickets.map((one) => ({
+          id: one.id,
+          label: `#${one.number} ${one.title}`,
+          hint: null,
+        })),
+        { id: "new", label: "Something else", hint: null },
+      ],
+    },
+  });
+
+  /** Words about no ticket of theirs, that do not say what is wrong. */
+  const askWhatIsWrong = (
+    text: string,
+    asked: number,
+  ): Extract<Outcome, { type: "ask" }> => ({
+    type: "ask",
+    ask: {
+      kind: "ask",
+      awaiting: "details",
+      understanding: {
+        ...understand({}, { canMakeTasks: false }),
+        intent: "support",
+      },
+      itemText: text,
+      preamble: "",
+      itemIndex: 0,
+      people: [],
+      questionsAsked: asked,
+    },
+    question: {
+      text: "What happens, and where do you see it?",
+      options: [],
+    },
+  });
 
   /** Adds the outcome to the turn's answer as a card. */
   function place(
@@ -1225,6 +1332,28 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     return found;
   }
 
+  /** Words about a ticket that is already there: no AI is asked. */
+  async function planFollowUp(
+    turn: Turn,
+    about: Exclude<FollowUp, { type: "team_message" }>,
+  ) {
+    await audit({
+      userId: turn.userId,
+      roomId: turn.roomId,
+      sourceSeq: turn.seq,
+      action: "decide",
+      detail: { intent: "follow_up", exact: true, choices: about.type },
+    });
+    place(
+      turn,
+      0,
+      about.type === "ticket"
+        ? toTicket(about.target, turn.text, turn.attachments.length)
+        : whichTicket(about.targets, turn.text),
+      { model: null },
+    );
+  }
+
   const itemsOf = (turn: Turn, from: string): MessageItems =>
     // A message to send stays whole, lists and all.
     turn.canMessage && messageRequest(from)
@@ -1377,6 +1506,13 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     if (!(await mayRead(job, say))) return;
 
     const draft = drafts[0]!;
+    const about = await followUps.find({
+      userId,
+      message: messages[0],
+      words: text,
+      answering: false,
+      readMessage: (one) => readMessage(roomId, one),
+    });
     const source = await readMessage(roomId, Number(first.source_seq));
     const turn = await withFilesOf(
       {
@@ -1389,6 +1525,11 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       },
       first.item === 0 ? extraSeqsOf(draft) : [],
     );
+    if (about && about.type !== "team_message") {
+      await planFollowUp(turn, about);
+      return;
+    }
+    if (about) turn.answers = about;
     const kinds = new Set(old.map((row) => row.kind));
     const follow: Follow = {
       asked:
@@ -1488,10 +1629,35 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       );
       return;
     }
+    const hasFiles = message.attachments.some((file) => file.kind !== "audio");
+    const about = await followUps.find({
+      userId,
+      message,
+      words,
+      answering:
+        openDraft?.kind === "ask" &&
+        (openDraft.awaiting === "details" ||
+          openDraft.awaiting === "assignee_name"),
+      readMessage: (one) => readMessage(roomId, one),
+    });
+    if (
+      about &&
+      about.type !== "team_message" &&
+      (hasFiles || !isNoise(words))
+    ) {
+      out.closes = open ?? null;
+      await planFollowUp(
+        {
+          ...(await turnOf(userId, message, words, out)),
+          wordSeqs: seqs,
+        },
+        about,
+      );
+      return;
+    }
     let text = words;
     let follow: Follow | undefined;
     let earlierSeqs: number[] = [];
-    const hasFiles = message.attachments.some((file) => file.kind !== "audio");
     if (
       open &&
       openDraft?.kind === "ask" &&
@@ -1576,6 +1742,11 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       follow = { asked: 1 };
     }
     turn = await withFilesOf(turn, earlierSeqs);
+    if (about?.type === "team_message" && !follow) {
+      // An answer to the team is never asked "do you want to send this?".
+      turn.answers = about;
+      follow = { asked: MAX_QUESTIONS, intent: "support" };
+    }
     // Files are not sent to the AI: one without words needs a caption.
     if (!text.trim()) {
       await audit({
@@ -1850,6 +2021,41 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     return respond(userId, done);
   }
 
+  /** "Different problem": the words become a new ticket, once they say it. */
+  async function asNewTicket(row: ProposalRow, body: VeoAgentEditRequest) {
+    const draft = storedDraftOf(row);
+    if (
+      draft?.kind !== "ticket" ||
+      !draft.target ||
+      Object.keys(body).length !== 1
+    ) {
+      throw conflict("This is a new ticket already.");
+    }
+    const { target: _dropped, ...rest } = draft;
+    const seqs = {
+      ...(draft.extraSeqs ? { extraSeqs: draft.extraSeqs } : {}),
+      ...(draft.wordSeqs ? { wordSeqs: draft.wordSeqs } : {}),
+    };
+    if (saysStill(draft.content)) {
+      const { ask, question } = askWhatIsWrong(draft.content, 1);
+      return await change(row, {
+        kind: "ask",
+        state: "needs_input",
+        draft: { ...ask, ...seqs },
+        question,
+      });
+    }
+    return await change(row, {
+      draft: {
+        ...rest,
+        ticketKind: "problem",
+        category: "other",
+        title: makeTitle(draft.content) || "Request",
+        unsure: ["category"],
+      } satisfies StoredTicket,
+    });
+  }
+
   async function edit(
     userId: string,
     cardId: string,
@@ -1862,7 +2068,19 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     if (!draft || draft.kind === "ask") throw conflict("Nothing to edit yet.");
     const next: StoredTask | StoredTicket | StoredMessage =
       structuredClone(draft);
-    if (next.kind === "message") {
+    if (body.newTicket) {
+      return await respond(userId, await asNewTicket(row, body));
+    }
+    if (next.kind === "message" && body.ticketId !== undefined) {
+      if (
+        Object.keys(body).length !== 1 ||
+        (body.ticketId !== null &&
+          !next.tickets?.some((one) => one.id === body.ticketId))
+      ) {
+        throw httpError(400, "VEO_AGENT_EDIT_INVALID", "Pick one of these.");
+      }
+      next.ticketId = body.ticketId;
+    } else if (next.kind === "message") {
       const text = body.description?.trim();
       if (
         Object.keys(body).length !== 1 ||
@@ -1928,7 +2146,10 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       if (
         body.title !== undefined ||
         body.assigneeId !== undefined ||
-        body.dueOn !== undefined
+        body.dueOn !== undefined ||
+        body.ticketId !== undefined ||
+        // A ticket that is there keeps its type.
+        (next.target && Object.keys(body).some((key) => key !== "description"))
       ) {
         throw httpError(
           400,
@@ -1945,7 +2166,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
           );
         }
         next.content = body.description.trim() || next.content;
-        next.title = makeTitle(next.content) || next.title;
+        if (!next.target) next.title = makeTitle(next.content) || next.title;
       }
       if (body.category !== undefined) {
         // The type says which it is: a report or feedback.
@@ -2025,6 +2246,26 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       ...(extraSeqs.length > 0 ? { extraSeqs } : {}),
       ...(ask.wordSeqs ? { wordSeqs: ask.wordSeqs } : {}),
     };
+    if (ask.awaiting === "ticket") {
+      const target = ask.tickets?.find((one) => one.id === optionId);
+      const next = target
+        ? toTicket(target, ask.itemText, turn.attachments.length)
+        : askWhatIsWrong(ask.itemText, (ask.questionsAsked ?? 1) + 1);
+      const done = await change(
+        row,
+        next.type === "draft"
+          ? {
+              kind: next.draft.kind,
+              state: "pending",
+              draft: { ...next.draft, ...extra },
+              question: null,
+            }
+          : next.type === "ask"
+            ? { draft: { ...next.ask, ...extra }, question: next.question }
+            : {},
+      );
+      return respond(userId, done);
+    }
     const item = {
       text: ask.itemText,
       preamble: ask.preamble,
@@ -2281,6 +2522,9 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       });
     } catch (error) {
       await discardCopies(userId, files);
+      if (errorCode(error) === "SUPPORT_TICKET_CHANGED") {
+        await showTicketAsItIs(userId, card);
+      }
       if (making) {
         await audit({
           userId,
@@ -2315,6 +2559,19 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       });
     }
     return respond(userId, await showCard(done));
+  }
+
+  /** The ticket was resolved or opened meanwhile: they are asked again. */
+  async function showTicketAsItIs(userId: string, row: ProposalRow) {
+    const draft = storedDraftOf(row);
+    if (draft?.kind !== "ticket" || !draft.target) return;
+    const { target } = draft;
+    const now = (await support.listMine(userId)).tickets.find(
+      (one) => one.id === target.id,
+    );
+    if (!now) return;
+    const next = { ...target, reopens: targetOf(now).reopens };
+    await tryChange(row, { draft: { ...draft, target: next } });
   }
 
   async function makeTask(
@@ -2355,6 +2612,31 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     draft: StoredTicket,
     files: TicketFiles,
   ): Promise<StoredResult & { routing: StoredTicket["routing"] }> {
+    const { target } = draft;
+    if (target) {
+      const added = await support.addLearnerMessageIn(trx, userId, target.id, {
+        content: draft.content,
+        attachmentIds: files.stored.map((file) => file.id),
+        reopens: target.reopens,
+        tell: target.tell,
+      });
+      const leftOut = [
+        ...files.leftOut,
+        ...files.stored
+          .filter((file) => !added.attachmentIds.includes(file.id))
+          .map((file) => file.name),
+      ];
+      return {
+        kind: "ticket",
+        id: target.id,
+        number: target.number,
+        title: target.title,
+        path: `/support/${target.id}`,
+        ref: target.id,
+        ...(leftOut.length > 0 ? { leftOutFiles: leftOut } : {}),
+        routing: null,
+      };
+    }
     const created = await support.createTicketIn(
       trx,
       userId,
@@ -2368,6 +2650,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       {
         priority: draft.ticketKind === "problem" ? draft.priority : null,
         withoutMissingFiles: true,
+        tell: draft.tell,
       },
     );
     let routing: StoredTicket["routing"] = null;
@@ -2426,9 +2709,16 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       chat.openConversation(draft.to.id, VEO_AGENT_USER_ID),
     ]);
     await repo.insertConversation(database, { roomId, userId: draft.to.id });
-    await chat.send(VEO_AGENT_USER_ID, roomId, {
+    const sent = await chat.send(VEO_AGENT_USER_ID, roomId, {
       clientId: stableId(`message-${row.id}`),
       body: `Message from ${who.display_name}, ${brand.name} team:\n\n${draft.text}`,
+    });
+    // What a reply to it is about, and who hears of it.
+    await repo.insertTeamMessage(database, {
+      roomId,
+      seq: sent.message.seq,
+      ticketId: draft.ticketId ?? null,
+      senderId: userId,
     });
     return null;
   }
@@ -2439,7 +2729,12 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     if (row.state === "undone") return respond(userId, row);
     const result = resultOf(row.result);
     const confirmedAt = row.confirmed_at;
-    if (row.state !== "confirmed" || !result || !confirmedAt) {
+    if (
+      row.state !== "confirmed" ||
+      !result ||
+      !confirmedAt ||
+      isAdded(storedDraftOf(row))
+    ) {
       throw conflict("There is nothing to undo.");
     }
     if (

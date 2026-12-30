@@ -42,6 +42,19 @@ export interface StoredTask {
   wordSeqs?: number[];
 }
 
+/** A ticket of the person's that their words are added to. */
+export interface TicketTarget {
+  id: string;
+  number: number;
+  title: string;
+  kind: SupportTicketKind;
+  category: SupportTicketCategory;
+  /** Shown before Confirm: it is resolved, and opens again. */
+  reopens: boolean;
+  /** The team member they reply to, who hears of it. */
+  tell?: string;
+}
+
 export interface StoredTicket {
   kind: "ticket";
   ticketKind: SupportTicketKind;
@@ -58,6 +71,10 @@ export interface StoredTicket {
   voiceSeq?: number;
   /** The messages these words were written in. */
   wordSeqs?: number[];
+  /** Added to this ticket; absent when a new one is made. */
+  target?: TicketTarget;
+  /** A new ticket that answers this team member's message. */
+  tell?: string;
   /** Set after it is made: who took it and why (team members see it). */
   routing: { name: string; reason: string } | null;
 }
@@ -66,6 +83,9 @@ export interface StoredMessage {
   kind: "message";
   to: TaskPerson;
   text: string;
+  /** The learner's ticket it is about, and those to pick from. */
+  ticketId?: string | null;
+  tickets?: Array<{ id: string; number: number; title: string }>;
   /** The messages these words were written in. */
   wordSeqs?: number[];
 }
@@ -78,6 +98,7 @@ export interface StoredAsk {
     | "assignee"
     | "assignee_name"
     | "details"
+    | "ticket"
     | "recipient"
     | "recipient_name"
     | "message_text";
@@ -99,6 +120,8 @@ export interface StoredAsk {
   questionsAsked?: number;
   /** What was being made, on a card that failed while reading a reply. */
   answering?: Intent;
+  /** Option id -> the ticket, for a "ticket" question. */
+  tickets?: TicketTarget[];
   /** Option id -> the person, for an "assignee" question. */
   people: TaskPerson[];
 }
@@ -122,6 +145,10 @@ export const extraSeqsOf = (draft: StoredDraft): number[] =>
   draft.kind === "message"
     ? []
     : (draft.extraSeqs ?? (draft.voiceSeq ? [draft.voiceSeq] : []));
+
+/** Words added to a ticket: there is no ticket to take back. */
+export const isAdded = (draft: StoredDraft | null) =>
+  draft?.kind === "ticket" && draft.target !== undefined;
 
 /**
  * A card about something only the team may do. Someone who is not (or no
@@ -163,7 +190,14 @@ export function presentCard(
       duplicate: draft.duplicate,
     };
   } else if (draft?.kind === "message") {
-    shown = { kind: "message", to: draft.to, text: draft.text };
+    shown = {
+      kind: "message",
+      to: draft.to,
+      text: draft.text,
+      ...(draft.tickets?.length
+        ? { tickets: draft.tickets, ticketId: draft.ticketId ?? null }
+        : {}),
+    };
   } else if (draft?.kind === "ticket") {
     shown = {
       kind: "ticket",
@@ -180,8 +214,19 @@ export function presentCard(
       duplicate: draft.duplicate,
       // Feedback has no priority.
       priority:
-        viewer.isTeam && draft.ticketKind === "problem" ? draft.priority : null,
+        viewer.isTeam && draft.ticketKind === "problem" && !draft.target
+          ? draft.priority
+          : null,
       routing: viewer.isTeam ? draft.routing : null,
+      ...(draft.target
+        ? {
+            target: {
+              number: draft.target.number,
+              path: `/support/${draft.target.id}`,
+              reopens: draft.target.reopens,
+            },
+          }
+        : {}),
     };
   }
   const question = row.question as VeoAgentQuestion | null;
@@ -211,7 +256,7 @@ export function presentCard(
         ? failureText(row.failure_code, viewer.isTeam)
         : null,
     undoUntil:
-      row.state === "confirmed" && confirmedAt && result
+      row.state === "confirmed" && confirmedAt && result && !isAdded(draft)
         ? new Date(
             confirmedAt.getTime() + VEO_AGENT_LIMITS.undoMinutes * 60_000,
           ).toISOString()
@@ -270,6 +315,16 @@ export function renderBody(row: ProposalRow): string {
       default:
         return `Message ready to send to ${draft.to.name}: ${draft.text}`;
     }
+  }
+  if (draft?.kind === "ticket" && draft.target) {
+    const { number, reopens } = draft.target;
+    if (row.state === "confirmed") {
+      const result = row.result as StoredResult | null;
+      return `Done: I added that to your support ticket #${number}${reopens ? ", and it is open again" : ""}.${leftOutText(result?.leftOutFiles)}`;
+    }
+    return row.state === "pending"
+      ? `Ready to ${reopens ? "reopen" : "add to"} your support ticket #${number} "${draft.title}"${reopens ? " and send this" : ""}: ${draft.content}`
+      : `Cancelled: nothing was added to ticket #${number}.`;
   }
   const title =
     draft?.kind === "task" || draft?.kind === "ticket" ? draft.title : "";

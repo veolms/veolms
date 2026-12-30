@@ -666,6 +666,12 @@ export function renderNotificationTemplate(
         body: stringValue(data, "replySnippet"),
       };
       break;
+    case "support.learner_replied":
+      inApp = {
+        title: `${stringValue(data, "learnerName")} replied on ${stringValue(data, "ticketKind") === "feedback" ? "feedback" : "report"} #${stringValue(data, "ticketNumber")}`,
+        body: stringValue(data, "replySnippet"),
+      };
+      break;
     case "access.validity_extended": {
       const until = stringValue(data, "validUntil");
       inApp = {

@@ -24,6 +24,7 @@ import {
   moderationContentModeratedEventSchema,
   moderationReportResolvedEventSchema,
   supportAssignedEventSchema,
+  supportLearnerRepliedEventSchema,
   supportReplyPostedEventSchema,
   supportTicketCreatedEventSchema,
   whatsAppMessageReceivedEventSchema,
@@ -702,6 +703,28 @@ const notificationHandlers: Record<string, NotificationHandler> = {
         event.ticketKind === "feedback"
           ? "/support-inbox/feedback?ticket=" + event.ticketId
           : "/support-inbox?ticket=" + event.ticketId,
+    }));
+  },
+  "support.learner_replied": async (payload) => {
+    const event = supportLearnerRepliedEventSchema.parse(payload);
+    return event.recipientUserIds.map((recipientUserId) => ({
+      recipientUserId,
+      type: "support.learner_replied",
+      category: "transactional",
+      templateKey: "support.learner_replied",
+      templateData: {
+        learnerName: event.learnerName,
+        ticketNumber: String(event.ticketNumber),
+        ticketKind: event.ticketKind,
+        replySnippet: event.replySnippet,
+      },
+      channels: ["in_app"] as const,
+      // Work of theirs that waits for them; not a preference.
+      mandatory: true,
+      deepLink:
+        event.ticketKind === "feedback"
+          ? `/support-inbox/feedback?ticket=${event.ticketId}`
+          : `/support-inbox?ticket=${event.ticketId}`,
     }));
   },
   "whatsapp.message_received": async (payload, dependencies) => {

@@ -14,6 +14,7 @@ import {
   type SupportAdminStatsResponse,
   type SupportAttachment,
   type SupportTicketDetail,
+  type SupportTicketKind,
   type SupportTicketListResponse,
   type SupportTicketStatus,
   type UpdateSupportTicketRequest,
@@ -282,6 +283,8 @@ export function createSupportService({
     priority?: SupportTicketPriority | null;
     /** Make the ticket without a file that is no longer there. */
     withoutMissingFiles?: boolean;
+    /** The team member whose message it answers, who hears of it. */
+    tell?: string | undefined;
   }
 
   async function createTicket(
@@ -417,6 +420,18 @@ export function createSupportService({
           ticketTitle: title,
         },
       });
+    }
+    if (options.tell && options.tell !== routed?.id) {
+      await tellLearnerReplied(
+        trx,
+        { id, number: Number(ticket.number), kind },
+        {
+          id,
+          from: userId,
+          text: plainText,
+          to: await readersOf([options.tell], userId),
+        },
+      );
     }
     return {
       id: ticket.id,
@@ -744,6 +759,137 @@ export function createSupportService({
     }
 
     return await getTicket(viewerId, ticketId, asStaff);
+  }
+
+  /** Tells the team that a learner answered, each of them once. */
+  async function tellLearnerReplied(
+    trx: Transaction<Database>,
+    ticket: { id: string; number: number; kind: SupportTicketKind },
+    reply: { id: string; from: string; text: string; to: readonly string[] },
+  ) {
+    if (reply.to.length === 0) return;
+    const learner = await trx
+      .selectFrom("users")
+      .select("display_name")
+      .where("id", "=", reply.from)
+      .executeTakeFirst();
+    await outbox.publish(trx, {
+      type: "support.learner_replied",
+      version: 1,
+      dedupeKey: `support.learner_replied:${reply.id}`,
+      occurredAt: new Date(),
+      payload: {
+        recipientUserIds: [...reply.to],
+        ticketId: ticket.id,
+        ticketNumber: ticket.number,
+        ticketKind: ticket.kind,
+        learnerName: learner?.display_name?.trim() || "A learner",
+        replySnippet: snippetFrom(reply.text, 280) || "New reply",
+      },
+    });
+  }
+
+  /** Those of `ids` who may read support tickets, without `except`. */
+  async function readersOf(
+    ids: ReadonlyArray<string | null | undefined>,
+    except: string,
+  ) {
+    const readers: string[] = [];
+    for (const id of new Set(ids)) {
+      if (id && id !== except && (await canRead(id))) readers.push(id);
+    }
+    return readers;
+  }
+
+  /**
+   * The sender's words added to their own ticket, in the caller's
+   * transaction (the agent's cards). A resolved or waiting report opens
+   * again; `reopens` is what they were shown, and it must still be so. Who
+   * has the ticket hears of it, with `tell`; else everyone who may answer.
+   */
+  async function addLearnerMessageIn(
+    trx: Transaction<Database>,
+    userId: string,
+    ticketId: string,
+    message: {
+      content: string;
+      attachmentIds: readonly string[];
+      reopens: boolean;
+      tell?: string | undefined;
+    },
+  ): Promise<{ attachmentIds: string[] }> {
+    const status = await supportRepository.lockTicketStatus(trx, ticketId);
+    const ticket = await supportRepository.findTicket(trx, ticketId);
+    if (!ticket || ticket.user_id !== userId) {
+      throw httpError(
+        404,
+        "SUPPORT_TICKET_NOT_FOUND",
+        "We couldn't find this.",
+      );
+    }
+    const isProblem = ticket.kind === "problem";
+    if (message.reopens !== (isProblem && status === "resolved")) {
+      throw httpError(
+        409,
+        "SUPPORT_TICKET_CHANGED",
+        "This ticket has just changed. Look at it again.",
+      );
+    }
+    const id = crypto.randomUUID();
+    const now = new Date();
+    const plainText = markdownToPlainText(message.content);
+    await supportRepository.insertMessage(trx, {
+      id,
+      ticketId,
+      authorId: userId,
+      authorRole: "user",
+      internal: false,
+      content: message.content,
+      plainText,
+    });
+    const attachmentIds = await supportRepository.claimAttachments(trx, {
+      attachmentIds: [...message.attachmentIds],
+      ownerId: userId,
+      ticketId,
+      messageId: id,
+    });
+    const opens = isProblem && (status === "resolved" || status === "waiting");
+    await supportRepository.updateTicket(trx, ticketId, {
+      ...(opens ? { status: "open", resolvedAt: null } : {}),
+      staffUnread: true,
+      lastMessageAt: now,
+    });
+    if (message.reopens) {
+      await staffRepository.insertEvent(trx, {
+        ticketId,
+        actorId: userId,
+        type: "status_changed",
+        data: { from: "resolved", to: "open" },
+      });
+    }
+    const told = await readersOf([ticket.assignee_id, message.tell], userId);
+    const to =
+      told.length > 0
+        ? told
+        : (
+            await listPlatformPermissionHolders(trx, "support.manage", 200)
+          ).filter((holder) => holder !== userId);
+    await tellLearnerReplied(
+      trx,
+      { id: ticketId, number: Number(ticket.number), kind: ticket.kind },
+      { id, from: userId, text: plainText, to },
+    );
+    return { attachmentIds };
+  }
+
+  /** The learner's open tickets, for a team member who may answer them. */
+  async function openTicketsOf(staffId: string, learnerId: string) {
+    if (!(await canManage(staffId))) return [];
+    const { tickets } = await listMine(learnerId);
+    return tickets
+      .filter(({ status }) => status !== "resolved" && status !== "planned")
+      .slice(0, 10)
+      .map(({ id, number, title }) => ({ id, number, title }));
   }
 
   /**
@@ -1115,6 +1261,8 @@ export function createSupportService({
     unreadCount,
     getTicket,
     postMessage,
+    addLearnerMessageIn,
+    openTicketsOf,
     updateTicket,
     editMessage,
     pinNote,

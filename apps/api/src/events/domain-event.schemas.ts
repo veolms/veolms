@@ -312,6 +312,16 @@ export const supportTicketCreatedEventSchema = z.strictObject({
   ticketTitle: z.string().max(200),
 });
 
+/** A learner answered on a ticket through the Veo Agent. */
+export const supportLearnerRepliedEventSchema = z.strictObject({
+  recipientUserIds: z.array(z.uuid()).min(1).max(200),
+  ticketId: z.uuid(),
+  ticketNumber: z.number().int(),
+  ticketKind: z.enum(["problem", "feedback"]),
+  learnerName: z.string().min(1).max(255),
+  replySnippet: z.string().max(300),
+});
+
 /** Someone wrote to our WhatsApp number in a chat that was read. */
 export const whatsAppMessageReceivedEventSchema = z.strictObject({
   recipientUserIds: z.array(z.uuid()).min(1).max(200),

@@ -82,15 +82,17 @@ const SIMPLE_TOPIC = new Map(
   ),
 );
 
+/** Words alone, in small letters: no punctuation, no emoji. */
+export const plainWords = (text: string) =>
+  text
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
+    .trim();
+
 /** The topic of a message that is exactly one of `SIMPLE`, else null. */
 export const simpleTopic = (text: string): Topic | null =>
-  SIMPLE_TOPIC.get(
-    text
-      .normalize("NFKC")
-      .toLowerCase()
-      .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
-      .trim(),
-  ) ?? null;
+  SIMPLE_TOPIC.get(plainWords(text)) ?? null;
 
 /** Who is being answered. */
 export interface Listener {
