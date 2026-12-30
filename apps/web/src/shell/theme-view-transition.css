@@ -107,6 +107,14 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
+  /* No reveal runs here, so its mark above is never set. Without this, all
+   * those colour transitions started together and froze the page. */
+  :root[data-theme-instant] *,
+  :root[data-theme-instant] *::before,
+  :root[data-theme-instant] *::after {
+    transition: none !important;
+  }
+
   ::view-transition-group(root),
   ::view-transition-new(root),
   ::view-transition-old(root) {
