@@ -115,9 +115,7 @@
       "name": "small player",
       "paths": ["apps/web/src/routes/academy-layout.tsx"],
       "flows": [],
-      "journeys": [
-        "apps/web/tests/journeys/98-video-access-renewed.spec.ts"
-      ]
+      "journeys": ["apps/web/tests/journeys/98-video-access-renewed.spec.ts"]
     },
     {
       "name": "buying",
