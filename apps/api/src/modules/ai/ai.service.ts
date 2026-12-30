@@ -48,6 +48,7 @@ import {
   type AiDecisionPart,
   type AiDecisionQuestion,
   type AiJsonRequest,
+  type AiJsonResult,
   type AiProvider,
   type AiScoreChoice,
   type AiUsageCounts,
@@ -138,6 +139,8 @@ const VEO_FEATURES: readonly AiFeature[] = [
 ];
 /** Texts stop this much earlier: reading a message matters more. */
 const KEPT_FOR_READING = 5;
+/** Calls to Veo this server is making now, by person (see `inTurn`). */
+const underWay = new Map<string, number>();
 
 /** One text somebody waits for in a chat (see `write`). */
 export interface AiWriteRunRequest extends Pick<
@@ -1061,26 +1064,26 @@ export function createAiService(options: AiServiceOptions) {
         "AI_MODEL_CANNOT_DECIDE",
         `${model.label} does not answer decision questions.`,
       );
-    return await guarded(
-      {
-        database,
-        provider: model.provider,
-        signal: request.signal,
-        deadlineMs: options.decisionDeadlineMs,
-        admit: () => admit(state, model, request),
-        failed: (error, started) => failed(request, model, started, error),
-      },
-      async (signal) => {
-        const started = Date.now();
-        const result = await ask({
-          model: model.id,
-          input: request.input,
-          questions: request.questions,
-          signal,
-        });
-        await record(request, model, result.model, "ok", started, result.usage);
-        return result;
-      },
+    return await inTurn(request, async (ahead) =>
+      guarded(
+        {
+          database,
+          provider: model.provider,
+          signal: request.signal,
+          deadlineMs: options.decisionDeadlineMs,
+          admit: () => admit(state, model, request, ahead),
+          done: (result, started) =>
+            record(request, model, result.model, "ok", started, result.usage),
+          failed: (error, started) => failed(request, model, started, error),
+        },
+        (signal) =>
+          ask({
+            model: model.id,
+            input: request.input,
+            questions: request.questions,
+            signal,
+          }),
+      ),
     );
   }
 
@@ -1100,45 +1103,69 @@ export function createAiService(options: AiServiceOptions) {
       model.provider,
       credentialsFor(state, model.provider)!,
     );
-    return await guarded(
-      {
-        database,
-        provider: model.provider,
-        totalMs: request.totalMs,
-        admit: () => admit(state, model, request),
-        failed: (error, started) => failed(request, model, started, error),
-      },
-      async (signal) => {
-        const started = Date.now();
-        const result = await provider.generateJson({
-          model: model.id,
-          system: request.system,
-          user: request.user,
-          schema: request.schema,
-          maxTokens: request.maxTokens,
-          effort: model.effort ? "low" : null,
-          signal,
-        });
-        const { ending } = result;
-        await record(
-          request,
-          model,
-          result.model,
-          ending === "complete"
-            ? "ok"
-            : ending === "refused"
-              ? ending
-              : "error",
-          started,
-          result.usage,
-          ending === "complete" ? null : ending,
-        );
-        if (ending !== "complete") {
-          throw new AppError(422, "AI_NO_TEXT", "The AI wrote nothing usable.");
-        }
-        return { text: result.text, model: result.model };
-      },
-    );
+    return await inTurn(request, async (ahead) => {
+      const {
+        ending,
+        text,
+        model: answeredBy,
+      } = await guarded<AiJsonResult>(
+        {
+          database,
+          provider: model.provider,
+          totalMs: request.totalMs,
+          admit: () => admit(state, model, request, ahead),
+          done: (result, started) =>
+            record(
+              request,
+              model,
+              result.model,
+              result.ending === "complete"
+                ? "ok"
+                : result.ending === "refused"
+                  ? result.ending
+                  : "error",
+              started,
+              result.usage,
+              result.ending === "complete" ? null : result.ending,
+            ),
+          failed: (error, started) => failed(request, model, started, error),
+        },
+        (signal) =>
+          provider.generateJson({
+            model: model.id,
+            system: request.system,
+            user: request.user,
+            schema: request.schema,
+            maxTokens: request.maxTokens,
+            effort: model.effort ? "low" : null,
+            signal,
+          }),
+      );
+      if (ending !== "complete") {
+        throw new AppError(422, "AI_NO_TEXT", "The AI wrote nothing usable.");
+      }
+      return { text, model: answeredBy };
+    });
+  }
+
+  /**
+   * Calls to Veo made side by side for one person: each counts those begun
+   * before it, which the ledger does not have yet.
+   */
+  async function inTurn<T>(
+    { feature, userId }: Pick<AiRunRequest, "feature" | "userId">,
+    run: (ahead: number) => Promise<T>,
+  ): Promise<T> {
+    if (!VEO_FEATURES.includes(feature)) return await run(0);
+    const ahead = underWay.get(userId) ?? 0;
+    underWay.set(userId, ahead + 1);
+    try {
+      return await run(ahead);
+    } finally {
+      const left = underWay.get(userId)! - 1;
+      if (left > 0) underWay.set(userId, left);
+      else underWay.delete(userId);
+    }
   }
 
   /**
@@ -1157,6 +1184,7 @@ export function createAiService(options: AiServiceOptions) {
     state: AiState,
     model: AiModelInfo,
     request: Pick<AiRunRequest, "background" | "feature" | "userId">,
+    ahead = 0,
   ) {
     const problem = blocker(state, model);
     if (problem) throw problem;
@@ -1186,7 +1214,7 @@ export function createAiService(options: AiServiceOptions) {
       veo && feature !== "agent.decide"
         ? CALLS_PER_WINDOW - KEPT_FOR_READING
         : CALLS_PER_WINDOW;
-    if (recent >= most)
+    if (recent + ahead >= most)
       throw new AppError(
         429,
         // Not the provider's "slow down": this one is about the person.

@@ -108,7 +108,8 @@ test("switched off it drafts nothing, and it is for the team only", async () => 
 test("it is written from public words, without names or private details", async () => {
   ok(
     await say(admin, solved, {
-      content: "Hello Farhan, choose 480p in the player's settings.",
+      content:
+        "Hello Farhan, choose 480p in the player's settings. Ramesh has the same.",
       status: "resolved",
     }),
     201,
@@ -136,6 +137,7 @@ test("what a solved ticket says is no source for a claim", async () => {
     "We have fixed it for you.",
     "You will get a refund.",
     "Please send your password.",
+    "Please ask Ramesh about it.",
   ]) {
     reply = wrong;
     assert.equal((await ask(admin, ticket)).status, 422, wrong);

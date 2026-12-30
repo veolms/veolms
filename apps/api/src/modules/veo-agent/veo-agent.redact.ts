@@ -35,7 +35,8 @@ const CODE_BEFORE = new RegExp(
   "giu",
 );
 /** A line that is only a number: the answer to "what is the code?". */
-const CODE_ALONE = /^[ \t]*\d(?:[ -]?\d){3,7}[ \t]*$/gm;
+const CODE_ALONE =
+  /^((?:[ \t]*(?:it['’]?s|it is|this is|this|yes|ok|okay|sir|here|the|my|code|number|is|ye|yeh|haan|ji|यह|ये|हाँ|जी)[ \t,:-]*){0,4})\d(?:[ -]?\d){3,7}(?=[ \t]*(?:hai|है|sir|please|ji|जी)?[ \t.!]*$)/gimu;
 
 export function redact(text: string): string {
   return (
@@ -66,6 +67,6 @@ export function redact(text: string): string {
       .replace(MIXED_ID, "[PAYMENT]")
       .replace(CODE_AFTER, "$1[CODE]")
       .replace(CODE_BEFORE, "[CODE]")
-      .replace(CODE_ALONE, "[CODE]")
+      .replace(CODE_ALONE, "$1[CODE]")
   );
 }

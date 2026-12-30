@@ -120,6 +120,7 @@ import {
 import type { ChatMessageSaving } from "../chat/shared/chat.runtime.ts";
 import { pageOf, type FromPage } from "./veo-agent.pages.ts";
 import { createReplyDrafts } from "./veo-agent.reply-drafts.ts";
+import { isStillApproved } from "./veo-agent.help.repository.ts";
 import * as jobs from "./veo-agent.jobs.repository.ts";
 import {
   newAnswer,
@@ -2226,6 +2227,17 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     }
     const answer = await jobs.readAnswer(database, job.id);
     if (!answer) return;
+    // Saved before a restart: an admin may have taken the answer back since.
+    if (job.answered_at) {
+      for (const reply of answer.replies) {
+        if (
+          reply.help &&
+          !(await isStillApproved(database, reply.help, reply.body))
+        ) {
+          reply.body = `I had an answer for this, but the team is changing it. If it is urgent, write to them here: ${supportForm()}`;
+        }
+      }
+    }
     if (answer.closed) await showCard(answer.closed);
     for (const reply of answer.replies) {
       if (reply.first) await writeReply(job.room_id, reply);

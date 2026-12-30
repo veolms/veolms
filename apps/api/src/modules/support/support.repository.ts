@@ -676,10 +676,7 @@ export async function findSimilarOpenTicket(
   return result.rows[0] ?? null;
 }
 
-/**
- * Solved reports most like this one, each with the team's last public reply.
- * Reads the titles of a year's solved reports: they are thousands at most.
- */
+/** Solved reports most like this one, each with the team's last public reply. */
 export async function findSolvedLike(
   database: DatabaseExecutor,
   ticketId: string,
@@ -711,7 +708,8 @@ export async function findSolvedLike(
       and t.status = 'resolved'
       and t.id <> ${ticketId}::uuid
       and t.created_at > now() - interval '1 year'
-      and similarity(lower(t.title), lower(${title})) >= 0.3
+      -- As alike as 0.3, by the index.
+      and lower(t.title) % lower(${title})
     order by similarity(lower(t.title), lower(${title})) desc, t.created_at desc
     limit ${limit}
   `.execute(database);

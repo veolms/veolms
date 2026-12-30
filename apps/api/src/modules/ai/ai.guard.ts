@@ -116,6 +116,8 @@ export async function guarded<T>(
     totalMs?: number | undefined;
     /** Checked before the second call too (the person's limit, the budget). */
     admit: () => Promise<void>;
+    /** Writes a call that was answered in time to the ledger, once. */
+    done: (result: T, started: number) => Promise<void>;
     /** Writes a failed call to the ledger; what the caller is told of it. */
     failed: (error: unknown, started: number) => Promise<Error>;
   },
@@ -133,6 +135,7 @@ export async function guarded<T>(
         Math.min(options.deadlineMs ?? DEADLINE_MS, until - Date.now()),
         signal,
       );
+      await options.done(result, started);
       await noteSuccess(database, provider);
       return result;
     } catch (error) {

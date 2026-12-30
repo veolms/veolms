@@ -82,6 +82,28 @@ const REPLY_SCHEMA = {
   properties: { reply: { type: "string" } },
 };
 
+const NAME = /(?<![\p{L}\p{M}])\p{Lu}[\p{L}\p{M}]{2,}/gu;
+
+/**
+ * A name (a word with a capital) that only other learners' tickets have: a
+ * parent, a friend, a place. Those we know are taken out before.
+ */
+export function namesFrom(
+  others: readonly string[],
+  known: string,
+  text: string,
+) {
+  const ours = known.toLowerCase();
+  const theirs = new Set(others.join("\n").match(NAME) ?? []);
+  return (text.match(NAME) ?? []).some(
+    (word, at) =>
+      // Its first word has a capital anyway.
+      !(at === 0 && text.startsWith(word)) &&
+      theirs.has(word) &&
+      !ours.includes(word.toLowerCase()),
+  );
+}
+
 /** What a reply is written from; names are taken out before. */
 export interface ReplyMaterial {
   report: string;
@@ -208,7 +230,10 @@ export function createVeoWriter(ai: Pick<AiService, "write">) {
     },
 
     /** A reply for the team to check. */
-    async reply(who: WriteFor, material: ReplyMaterial) {
+    async reply(
+      who: WriteFor,
+      material: ReplyMaterial,
+    ): Promise<{ text?: string; note: WriteNote }> {
       const cut = (text: string, most: number) => shortened(redact(text), most);
       const input: ReplyMaterial = {
         report: cut(material.report, 3_000),
@@ -248,6 +273,12 @@ export function createVeoWriter(ai: Pick<AiService, "write">) {
         known,
         learner.at(-1),
       );
+      const others = input.solvedBefore.map(
+        (one) => `${one.report}\n${one.reply}`,
+      );
+      if ("text" in written && namesFrom(others, known, written.text)) {
+        return { note: "private" };
+      }
       return {
         ...("text" in written ? { text: written.text } : {}),
         note: noteOf(written),

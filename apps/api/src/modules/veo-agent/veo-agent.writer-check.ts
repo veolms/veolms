@@ -24,6 +24,7 @@ export type WrittenProblem =
   | "day"
   | "refund"
   | "promise"
+  | "claim"
   | "secret"
   | "language"
   | "not_a_question";
@@ -51,10 +52,26 @@ const REFUND =
   /refund|reimburse|compensat|money\s?back|pais[ea]\s(?:wapa?s|vapa?s)|रिफ़?ंड|पैस[ेा]\sवापस/u;
 const PROMISE =
   /(?<![\p{L}])(?:i(?:['’]ll|\swill)|(?:we|veo|support|(?:the|our)\steam)(?:['’]ll|\s(?:will|shall|can|have|has|are|is\sgoing)))(?![\p{L}])|guarantee|(?:has|have)\sbeen\s(?:fixed|resolved|solved|refunded|credited)|will\sbe\s(?:fixed|resolved|solved|refunded|credited)|kar\sd(?:enge|iya\sjayega)|ho\sja(?:y|)eg[ai]|mil\sja(?:y|)eg[ai]|कर\sदेंगे|कर\sदिया\sजाएगा|हो\sजाए?गा|हो\sजाए?गी|मिल\sजाए?गा/u;
-const SECRET =
-  /(?<![\p{L}])(?:otp|password|passcode|pin|cvv|upi|card|bank|account\snumber|e-?mail|phone|mobile|whatsapp|aadhaa?r)(?![\p{L}])|ओटीपी|पासवर्ड|पिन(?![\p{L}])|कार्ड|बैंक|फ़?ोन\sनंबर|मोबाइल|ईमेल/u;
-const HAND_OVER =
-  /(?<![\p{L}])(?:send|share|tell|give|reply\swith|provide|bhej\p{L}*|bata\p{L}*|dijiye)(?![\p{L}])|भेज|बता|दीजिए/u;
+/** What came of something: only the learner can have said so. */
+const CLAIM =
+  /(?<![\p{L}])(?:is|was|are|were|been|got|has|have|(?:ha|we|i|it|they)['’](?:s|ve|re|d))\s(?:now\s|already\s|just\s|successfully\s)?(?:success\p{L}*|approved|accepted|rejected|refunded|fixed|resolved|solved|credited|completed?|confirmed|processed|verified|working\snow|done|sent|unlocked|activated)(?![\p{L}])|(?:laut|lauta|wapa?s|vapa?s)\s(?:aa|mil|kar|diy)\p{L}*|(?:hal|solve|fix|theek|thik|approve|resolve|confirm)\sho\s(?:gay|chuk)\p{L}*|(?:kar|bhej)\s(?:diy|chuk)\p{L}*|(?:लौट|वापस)\s?(?:आ|मिल|कर|दि)[\p{L}\p{M}]*|(?:हल|ठीक|स्वीकृत|मंज़?ूर|सफल|पूरा|पूरी)\sहो\s(?:ग|चुक)[\p{L}\p{M}]*|(?:कर|भेज)\s(?:दिय|दी|चुक)[\p{L}\p{M}]*/gu;
+/** "We have received your report" promises nothing. */
+const RECEIVED =
+  /(?<![\p{L}])we(?:['’]ve|\shave)\s(?:received|got|noted)(?![\p{L}])/gu;
+
+const SECRET_NAME =
+  "(?:otp|password|passcode|pin|cvv|upi|(?:verification|log-?in|sign-?in|security|confirmation|access|one[- ]time)\\s(?:code|pin|password)|(?:card|account|bank|phone|mobile|whatsapp|contact|aadhaa?r)\\s(?:number|no|details?)|e-?mail(?:\\s(?:address|id))?|phone|whatsapp|ओटीपी|पासवर्ड|पिन|कोड|(?:कार्ड|खाता|बैंक|फ़?ोन|मोबाइल)\\s(?:नंबर|संख्या)|ईमेल)";
+/** Asked for: "What is your password?", "Login code kya hai?". */
+const ASKS_SECRET = new RegExp(
+  [
+    `(?<![\\p{L}])(?:what|which|share|send|tell|give|enter|provide|type|reply\\swith|have)(?:['’]s)?(?:\\s(?:is|was|are|us|me|the|your|a|an|with|full|registered|current)){0,4}\\s${SECRET_NAME}(?![\\p{L}\\p{M}])`,
+    `(?<![\\p{L}\\p{M}])${SECRET_NAME}\\s(?:kya|kaun|kitna|bata|bhej|de\\s|do(?![\\p{L}])|dijiye|likh|क्या|कौन|बता|भेज|दें|दीजिए|दो|लिख)`,
+    `(?<![\\p{L}\\p{M}])(?:kaun\\s?s[aei]|kya|कौन\\s?स[ाीे]|क्या)\\s(?:\\S+\\s)?${SECRET_NAME}(?![\\p{L}\\p{M}])`,
+    // A code that arrived is one to sign in with.
+    `(?<![\\p{L}\\p{M}])(?:code|कोड)(?![\\p{L}\\p{M}]).{0,30}(?:receive|get\\b|got|arrive|aaya|aya|mila|आया|मिला)`,
+  ].join("|"),
+  "u",
+);
 const HINDI = /\p{Script=Devanagari}/u;
 
 const numbersIn = (text: string) => text.match(/\d+(?:[.,]\d+)*/g) ?? [];
@@ -95,12 +112,16 @@ export function checkWritten(
     return { problem: "day" };
   }
   if (REFUND.test(mine) && !REFUND.test(said)) return { problem: "refund" };
-  if (PROMISE.test(mine)) return { problem: "promise" };
-  if (SECRET.test(mine) && (kind === "question" || HAND_OVER.test(mine))) {
-    return { problem: "secret" };
+  if (PROMISE.test(mine.replace(RECEIVED, " "))) return { problem: "promise" };
+  // A reply speaks for the team: it says nothing of the kind at all.
+  const claims = mine.match(CLAIM) ?? [];
+  if (claims.some((one) => kind === "reply" || !said.includes(one))) {
+    return { problem: "claim" };
   }
+  if (ASKS_SECRET.test(mine)) return { problem: "secret" };
   if (HINDI.test(text) !== HINDI.test(language)) return { problem: "language" };
-  if (kind === "question" && !/^[^?]+\?$/.test(text)) {
+  // One question, with nothing said before it.
+  if (kind === "question" && !/^(?:[^?.!।]|\.(?=\S))+\?$/.test(text)) {
     return { problem: "not_a_question" };
   }
   return { text };

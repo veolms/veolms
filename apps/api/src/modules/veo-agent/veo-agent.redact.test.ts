@@ -34,6 +34,13 @@ cases("payment numbers", [
   ["account number is 12345678", "account number is [PAYMENT]"],
 ]);
 
+cases("a number that is all of the answer", [
+  ["It is 123456", "It is [CODE]"],
+  ["ye 4821 hai", "ye [CODE] hai"],
+  ["yes, 482 913.", "yes, [CODE]."],
+  ["I saw it in 2026", "I saw it in 2026"],
+]);
+
 cases("sign-in codes and passwords", [
   ["my OTP is 482913", "my OTP is [CODE]"],
   ["otp 4 8 2 9 1 3 nahi chal raha", "otp [CODE] nahi chal raha"],

@@ -287,7 +287,7 @@ const veoAgentRoutes: RoutePlugin = async (app, options) => {
     "/veo-agent/tickets/:ticketId/draft-reply",
     {
       config: { rateLimit: perUser(10, "1 minute") },
-      preHandler,
+      preHandler: [...preHandler, requireVeoAgentEnabled],
       schema: {
         operationId: "draftVeoAgentReply",
         tags,
