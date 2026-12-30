@@ -555,6 +555,17 @@ export async function eraseChat(
     where m.room_id = changes.room_id and m.seq = changes.seq
   `.execute(trx);
 
+  // What others are still to send (`/schedule`) names them no more either.
+  await sql`
+    update chat_scheduled_messages set
+      body = regexp_replace(
+        regexp_replace(body, ${mentionOf(names.displayName)}, '@Deleted user', 'gi'),
+        ${mentionOf(names.username)}, '@Deleted user', 'gi'),
+      mentions = array_remove(mentions, ${userId}::uuid),
+      updated_at = now()
+    where mentions @> array[${userId}::uuid] and sender_id <> ${userId}
+  `.execute(trx);
+
   // The key of a private chat is both people's ids.
   await sql`
     update chat_rooms set direct_key = 'deleted:' || gen_random_uuid()

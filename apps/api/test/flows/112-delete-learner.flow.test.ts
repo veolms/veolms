@@ -276,6 +276,14 @@ test("everything of the learner goes, their payment stays without a name, and ot
     `Hello @${name} and @${learner.username}`,
     { mentions: [userId] },
   );
+  // One Ravi has not sent yet: it is to go out later.
+  const waiting = await sql<{ id: string }>`
+    insert into chat_scheduled_messages
+      (sender_id, room_id, client_id, body, mentions, send_at, next_try_at)
+    values (${ravi.userId}, ${room}, gen_random_uuid(),
+      ${`Tomorrow @${name} and @${learner.username}`}, ${[userId]}::uuid[],
+      now() + interval '1 day', now() + interval '1 day')
+    returning id`.execute(db);
   const ownFile = `protected/chat/${crypto.randomUUID()}/secret.png`;
   const sharedFile = `protected/chat/${crypto.randomUUID()}/shared.png`;
   for (const [owner, key] of [
@@ -492,6 +500,15 @@ test("everything of the learner goes, their payment stays without a name, and ot
   assert.ok(line(secret.seq).deleted_at);
   assert.equal(line(spoken.seq).body, "Hello @Deleted user and @Deleted user");
   assert.equal(line(spoken.seq).sender_id, ravi.userId);
+  const later = await db
+    .selectFrom("chat_scheduled_messages")
+    .select(["body", "mentions"])
+    .where("id", "=", waiting.rows[0]!.id)
+    .executeTakeFirstOrThrow();
+  assert.deepEqual(later, {
+    body: "Tomorrow @Deleted user and @Deleted user",
+    mentions: [],
+  });
   const support = await sql<{ ticket_id: string; content: string }>`
     select ticket_id, content from support_messages
     where ticket_id = any(${tickets}::uuid[]) order by content
