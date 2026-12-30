@@ -196,14 +196,17 @@ export function createTasksService({
     options: { forUpdate?: boolean } = {},
   ) {
     const task = await repository.findTask(db, taskId, options);
-    if (!task) throw notFound();
-    if (
-      !access.isInvolved(viewerId, task) &&
-      !(await access.canReadAll(viewerId))
-    ) {
-      throw notFound();
-    }
+    if (!task || !(await access.canSee(viewerId, task))) throw notFound();
     return task;
+  }
+
+  /** Only these hear about a task: somebody who left the team does not. */
+  async function onTeam(userIds: readonly (string | null)[]) {
+    return await Promise.all(
+      userIds.map(async (id) =>
+        id && (await access.isTeamMember(id)) ? id : null,
+      ),
+    );
   }
 
   /** The assignee must be on the team (or nobody). */
@@ -339,6 +342,10 @@ export function createTasksService({
     if (query.scope === "team" && !(await access.canReadAll(userId))) {
       throw forbidden();
     }
+    // Off the team: the empty list a stranger gets.
+    if (!(await access.isTeamMember(userId))) {
+      return { items: [], total: 0, nextCursor: null };
+    }
     const now = new Date();
     const offset = decodeOffset(query.cursor);
     const limit = query.limit ?? TASKS_PAGE_SIZE;
@@ -396,6 +403,9 @@ export function createTasksService({
   ): Promise<TaskStatsResponse> {
     if (scope === "team" && !(await access.canReadAll(userId))) {
       throw forbidden();
+    }
+    if (!(await access.isTeamMember(userId))) {
+      return { todo: 0, doing: 0, done: 0, overdue: 0, stuck: 0 };
     }
     const now = new Date();
     const today = indiaClock(now).date;
@@ -643,7 +653,11 @@ export function createTasksService({
           title: task.title,
           actorId: userId,
           actorName,
-          recipientIds: [task.created_by, task.assigned_by, task.forwarded_by],
+          recipientIds: await onTeam([
+            task.created_by,
+            task.assigned_by,
+            task.forwarded_by,
+          ]),
         });
       }
       if (patch.assignee) {
@@ -772,12 +786,12 @@ export function createTasksService({
         actorId: userId,
         actorName: (await peopleFor(trx, [userId])).get(userId)?.name ?? "",
         snippet: snippetFrom(plainText, 120),
-        recipientIds: [
+        recipientIds: await onTeam([
           task.assignee_id,
           task.created_by,
           task.assigned_by,
           task.forwarded_by,
-        ],
+        ]),
       });
     });
     return await detail(userId, taskId);
@@ -1074,8 +1088,8 @@ export function createTasksService({
     const file = await repository.findAttachment(database, attachmentId);
     if (!file) throw notFound404();
     const allowed = file.task_id
-      ? access.isInvolved(viewerId, file) || (await access.canReadAll(viewerId))
-      : file.owner_id === viewerId;
+      ? await access.canSee(viewerId, file)
+      : file.owner_id === viewerId && (await access.isTeamMember(viewerId));
     if (!allowed) throw notFound404();
     const disposition = getDiscussionAttachmentDisposition(
       file.mime_type,
