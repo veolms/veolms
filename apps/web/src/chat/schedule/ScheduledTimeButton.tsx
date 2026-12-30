@@ -32,7 +32,9 @@ export function ScheduledTimeButton({
   unseen?: boolean;
 }) {
   return (
-    <Popover open={open} onOpenChange={onOpenChange}>
+    // In the edit view a press outside only closes it: the same press on the
+    // back arrow would leave with the time that was just picked.
+    <Popover open={open} onOpenChange={onOpenChange} modal={boxed}>
       <PopoverTrigger
         aria-label={`Change the time: ${whenText(at)}`}
         aria-hidden={unseen || undefined}

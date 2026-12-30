@@ -1,6 +1,6 @@
 import { ClockCountdownIcon as ClockCountdown } from "@phosphor-icons/react/ClockCountdown";
 import { XIcon as X } from "@phosphor-icons/react/X";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 
 import { getApiError } from "../../lib/api-error";
 import { useBackDismiss } from "../../navigation/useBackDismiss";
@@ -9,6 +9,7 @@ import { ScheduledEdit } from "./ScheduledEdit";
 import { ScheduledRow } from "./ScheduledRow";
 import { ScheduleNote } from "./ScheduleNote";
 import { hideScheduleNote, setScheduleListOpen } from "./scheduleNote.store";
+import type { AskBeforeLeaving } from "./UnsavedEditGuard";
 import { useScheduledChanges, useScheduledItems } from "./useScheduled";
 
 /**
@@ -18,21 +19,34 @@ import { useScheduledChanges, useScheduledItems } from "./useScheduled";
 export function ScheduledPanel({
   viewerId,
   editing,
+  askRef,
   onEdit,
+  onLeaveEdit,
   onClose,
   onOpenChat,
 }: {
   viewerId: string | null;
   /** The message that is open; null shows the list. */
   editing: string | null;
+  /** Set while the open message has changes that are not saved. */
+  askRef: RefObject<AskBeforeLeaving>;
   onEdit: (id: string | null) => void;
+  /** Back to the list, asking first when something is not saved. */
+  onLeaveEdit: () => void;
   onClose: () => void;
   onOpenChat: (roomId: string) => void;
 }) {
   const { items, limit, loading, error, retry } = useScheduledItems();
   const changes = useScheduledChanges(viewerId);
   const open = items.find((item) => item.id === editing);
-  useBackDismiss({ open: Boolean(open), onDismiss: () => onEdit(null) });
+  useBackDismiss({
+    open: Boolean(open),
+    onDismiss: () => {
+      const asks = askRef.current !== null;
+      onLeaveEdit();
+      return !asks;
+    },
+  });
 
   const closeRef = useRef<HTMLButtonElement>(null);
   // Opened by a command, not a press: the keyboard goes on from here.
@@ -63,7 +77,9 @@ export function ScheduledPanel({
           key={open.id}
           item={open}
           changes={changes}
+          askRef={askRef}
           onDone={() => onEdit(null)}
+          onBack={onLeaveEdit}
         />
       ) : (
         <aside

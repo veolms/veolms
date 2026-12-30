@@ -60,6 +60,16 @@ test("a team member schedules a message, finds it in the list, changes it, and i
   await page
     .getByRole("textbox", { name: "Message", exact: true })
     .fill("The class starts at ten");
+  // Going back before Save asks first, and Stay keeps the new words.
+  await page
+    .getByRole("button", { name: "Back to all scheduled messages" })
+    .click();
+  const question = page.getByRole("dialog", { name: "Leave without saving?" });
+  await question.getByRole("button", { name: "Stay" }).click();
+  await expect(question).toHaveCount(0);
+  await expect(
+    page.getByRole("textbox", { name: "Message", exact: true }),
+  ).toHaveValue("The class starts at ten");
   await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(list.getByText("The class starts at ten")).toBeVisible();
 

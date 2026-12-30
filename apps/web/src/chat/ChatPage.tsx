@@ -35,6 +35,7 @@ import { CourseGroupsPanel } from "./CourseGroupsPanel";
 import { MessageInfoPanel } from "./MessageInfoPanel";
 import { MessageSearchPanel } from "./MessageSearchPanel";
 import { ScheduledPanel } from "./schedule/ScheduledPanel";
+import type { AskBeforeLeaving } from "./schedule/UnsavedEditGuard";
 import { RoomInfoPanel } from "./RoomInfoPanel";
 import { useChatShortcuts } from "./useChatShortcuts";
 import { isSlowOrMeteredConnection } from "../lib/scheduleWarmUp";
@@ -106,6 +107,14 @@ export function ChatPage() {
   const myState = useUpdateMyChatState();
   const [panel, setPanel] = useState<ListPanel>("chats");
   const [drawer, setDrawer] = useState<Drawer | null>(null);
+  // A message that waits is open with changes that are not saved: whatever
+  // takes its place asks first.
+  const askRef = useRef<AskBeforeLeaving>(null);
+  const showDrawer = (next: Drawer | null) => {
+    const show = () => setDrawer(next);
+    if (askRef.current) askRef.current(show);
+    else show();
+  };
   const [toast, setToast] = useState<ToastMessage | null>(null);
   // A file, photo or video saved from a chat: the browser often shows
   // nothing for a moment (a phone none at all), so say it has started.
@@ -265,7 +274,7 @@ export function ChatPage() {
         roomId &&
         open?.kind === "scheduled" &&
         drawerIsDocked(drawerRef.current)
-          ? open
+          ? { kind: "scheduled", editing: null }
           : null,
       );
     }
@@ -310,8 +319,7 @@ export function ChatPage() {
     previousChat: () => step(-1),
     nextChat: () => step(1),
     info: () =>
-      current &&
-      setDrawer((d) => (d?.kind === "info" ? null : { kind: "info" })),
+      current && showDrawer(drawer?.kind === "info" ? null : { kind: "info" }),
     archive: () =>
       current &&
       myState.mutate({
@@ -334,7 +342,7 @@ export function ChatPage() {
       }),
     escape: () => {
       if (drawer?.kind === "scheduled") {
-        if (drawer.editing) setDrawer({ kind: "scheduled", editing: null });
+        if (drawer.editing) showDrawer({ kind: "scheduled", editing: null });
         else closeScheduled();
         return true;
       }
@@ -442,7 +450,7 @@ export function ChatPage() {
         onSelect={(id) => open(id)}
         onOpenInfo={(id) => {
           if (id === roomId) {
-            setDrawer({ kind: "info" });
+            showDrawer({ kind: "info" });
             return;
           }
           infoForRef.current = id;
@@ -499,13 +507,13 @@ export function ChatPage() {
               room={current}
               viewerId={viewerId}
               onBack={backToList}
-              onOpenInfo={() => setDrawer({ kind: "info" })}
+              onOpenInfo={() => showDrawer({ kind: "info" })}
               onOpenMessageInfo={(message) =>
-                setDrawer({ kind: "message", message })
+                showDrawer({ kind: "message", message })
               }
-              onOpenSearch={() => setDrawer({ kind: "search" })}
+              onOpenSearch={() => showDrawer({ kind: "search" })}
               onOpenScheduled={() =>
-                setDrawer({ kind: "scheduled", editing: null })
+                showDrawer({ kind: "scheduled", editing: null })
               }
               onOpenTasks={() =>
                 void navigate(
@@ -609,7 +617,11 @@ export function ChatPage() {
             <ScheduledPanel
               viewerId={viewerId}
               editing={drawer.editing}
+              askRef={askRef}
               onEdit={(editing) => setDrawer({ kind: "scheduled", editing })}
+              onLeaveEdit={() =>
+                showDrawer({ kind: "scheduled", editing: null })
+              }
               onClose={closeScheduled}
               onOpenChat={(id) => {
                 if (!drawerIsDocked(drawerRef.current)) setDrawer(null);

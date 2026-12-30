@@ -7,7 +7,7 @@ import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import { PaperPlaneRightIcon as PaperPlaneRight } from "@phosphor-icons/react/PaperPlaneRight";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState, type RefObject } from "react";
 
 import { cn } from "../../lib/utils";
 import { useChatRoom } from "../../services/chat";
@@ -23,27 +23,40 @@ import { ScheduledTimeButton } from "./ScheduledTimeButton";
 import { ScheduledVoice } from "./ScheduledVoice";
 import { showScheduleNote } from "./scheduleNote.store";
 import { DANGER, MAIN_BUTTON, PLAIN_BUTTON } from "./scheduleStyles";
+import { UnsavedEditGuard, type AskBeforeLeaving } from "./UnsavedEditGuard";
 import type { ScheduledChanges, ScheduledItem } from "./useScheduled";
 
 const ANY_FILE = Object.values(CHAT_UPLOAD_MIME_TYPES).flat().join(",");
 const label = "block text-[0.84rem] text-(--muted)";
+const idsOf = (files: { id: string }[]) =>
+  files
+    .map((file) => file.id)
+    .sort()
+    .join();
 
 /** One message that waits, open: its files, its text and its time. */
 export function ScheduledEdit({
   item,
   changes,
+  askRef,
   onDone,
+  onBack,
 }: {
   item: ScheduledItem;
   changes: ScheduledChanges;
-  /** Back to the list. */
+  askRef: RefObject<AskBeforeLeaving>;
+  /** Saved, sent or deleted: to the list. */
   onDone: () => void;
+  /** To the list, asking first when something is not saved. */
+  onBack: () => void;
 }) {
   const textId = useId();
   const textRef = useRef<HTMLTextAreaElement>(null);
   const pickRef = useRef<HTMLInputElement>(null);
   const [body, setBody] = useState(item.body);
   const [sendAt, setSendAt] = useState(item.sendAt);
+  // As it was opened: a change made in another window is not one of yours.
+  const [opened] = useState(item);
   const [timeOpen, setTimeOpen] = useState(false);
   const [saved, setSaved] = useState(item.saved);
   const [going, setGoing] = useState(item.going);
@@ -77,6 +90,10 @@ export function ScheduledEdit({
   }, [item]);
 
   const files = [...saved, ...going.map((file) => asAttachment(file))];
+  const unsaved =
+    body.trim() !== opened.body.trim() ||
+    +sendAt !== +opened.sendAt ||
+    idsOf(files) !== idsOf(item.attachments);
   const viewable = viewableMediaOf(files);
   const voice = files.find(isVoice);
 
@@ -136,7 +153,7 @@ export function ScheduledEdit({
           type="button"
           className={chatIconButton}
           aria-label="Back to all scheduled messages"
-          onClick={onDone}
+          onClick={onBack}
         >
           <ArrowLeft size={22} weight="regular" />
         </button>
@@ -298,6 +315,7 @@ export function ScheduledEdit({
           onClose={() => setViewing(null)}
         />
       ) : null}
+      <UnsavedEditGuard unsaved={unsaved} askRef={askRef} />
     </aside>
   );
 }
