@@ -1,0 +1,117 @@
+/**
+ * A page whose app does not start is loaded again by itself, and says so if
+ * that does not help. A page that is only slow is left to start.
+ *
+ * Only built pages carry the script that watches the start
+ * (src/bootstrap/bootWatchdog.ts), and these tests run the development
+ * server. So the home page is given that script here, and starts through
+ * files named like a build's, which the tests slow down or hold back.
+ */
+import type { Page } from "@playwright/test";
+
+import { getBootWatchdogScript } from "../../src/bootstrap/bootWatchdog";
+import { PORTS, WEB_URL } from "./support/ports";
+import { expect, test } from "./support/test";
+
+const ENTRY_IMPORT = 'import("/src/entry.client.tsx")';
+
+/** The home page as a build starts it. Returns how often it was loaded. */
+async function asBuiltPage(page: Page) {
+  let loads = 0;
+  await page.route(`${WEB_URL}/`, async (route) => {
+    loads += 1;
+    const response = await route.fetch();
+    const html = await response.text();
+    expect(html).toContain(ENTRY_IMPORT);
+    await route.fulfill({
+      response,
+      body: html
+        .replace(
+          /<head[^>]*>/u,
+          (head) =>
+            `${head}<script>${getBootWatchdogScript(`http://127.0.0.1:${PORTS.api}/v1`)}</script>`,
+        )
+        .replace(ENTRY_IMPORT, 'import("/assets/entry.js")'),
+    });
+  });
+  await startFile(
+    page,
+    "entry",
+    'import "/assets/part-1.js"; import "/src/entry.client.tsx";',
+  );
+  return () => loads;
+}
+
+/** One of the page's start files, sent once `ready` is done. */
+function startFile(
+  page: Page,
+  name: string,
+  body: string,
+  ready: () => Promise<unknown> = async () => {},
+) {
+  return page.route(`${WEB_URL}/assets/${name}.js`, async (route) => {
+    await ready();
+    // The page may have been left while its file was held back.
+    await route
+      .fulfill({ contentType: "text/javascript", body })
+      .catch(() => undefined);
+  });
+}
+
+const notice = (page: Page) =>
+  page.getByRole("alert").filter({ hasText: "taking longer than usual" });
+
+/** The app runs: its buttons answer. */
+async function expectAppToWork(page: Page) {
+  await page
+    .getByRole("complementary", { name: "Student navigation" })
+    .getByRole("button", { name: /^Login/u })
+    .click();
+  await expect(
+    page.getByRole("dialog").getByRole("textbox", { name: "Email" }),
+  ).toBeVisible();
+}
+
+test("a page whose files arrive slowly starts without being loaded again", async ({
+  page,
+}) => {
+  const loads = await asBuiltPage(page);
+  // One after the other, 12 s in all.
+  for (const part of [1, 2, 3, 4]) {
+    await startFile(
+      page,
+      `part-${part}`,
+      part < 4 ? `import "/assets/part-${part + 1}.js";` : "",
+      () => new Promise((resolve) => setTimeout(resolve, 3_000)),
+    );
+  }
+
+  await page.goto("/", { waitUntil: "commit" });
+
+  await page.waitForFunction(() => "__veoAppStarted" in window);
+  await expectAppToWork(page);
+  expect(loads()).toBe(1);
+  await expect(notice(page)).toHaveCount(0);
+});
+
+test("a page whose file never arrives is loaded again, then says so until it starts", async ({
+  page,
+}) => {
+  const loads = await asBuiltPage(page);
+  let send = () => {};
+  const sent = new Promise<void>((resolve) => (send = resolve));
+  await startFile(page, "part-1", "", () => sent);
+  const reported = page.waitForRequest(/\/diagnostics\/boot-stalls$/u);
+
+  await page.goto("/", { waitUntil: "commit" });
+
+  await reported;
+  await expect(notice(page)).toBeVisible({ timeout: 40_000 });
+  expect(loads()).toBe(2);
+
+  // The file comes after all: the app starts and the message goes.
+  send();
+  await expect(notice(page)).toHaveCount(0);
+  await expectAppToWork(page);
+  expect(loads()).toBe(2);
+});

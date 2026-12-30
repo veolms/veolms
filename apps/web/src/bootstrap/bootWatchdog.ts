@@ -14,8 +14,8 @@
  *
  * This runs first in the head, as plain old JavaScript like the outdated
  * browser check (it is source text for the same reason). When the app has
- * not started after `limitMs` of the tab being shown (longer on a slow line),
- * it:
+ * not started and none of its files has arrived for `limitMs` of the tab
+ * being shown (longer on a slow line), it:
  * 1. sends a report of what was still on its way (the start files with no
  *    timing, the slowest ones, the worker) to the API's
  *    `/diagnostics/boot-stalls`, logged there;
@@ -26,8 +26,11 @@
  * 3. if it is stuck again within `retryWindowMs`, shows a short message with
  *    a Reload button instead of placeholders for good, and reports again.
  *
- * A tab in the background is not counted: Chrome may freeze it, and its page
- * is not being waited on. A page shown the "please update your browser" page
+ * A page that is only slow is left to start: each file that arrives begins
+ * the wait again, and a processor busy with the start is not counted, as the
+ * wait is added up from checks that such a page is late to run. A tab in the
+ * background is not counted either: Chrome may freeze it, and its page is not
+ * being waited on. A page shown the "please update your browser" page
  * is left alone. The app marks that it started (`markAppStarted`, the first
  * thing entry.client does once its files are in).
  */
@@ -49,6 +52,8 @@ const SCRIPT = `(function (c) {
     });
     var waited = function () { return shown + (since ? Date.now() - since : 0); };
     var started = function () { return !!w[c.flag]; };
+    // The browser keeps 250 timings unless told otherwise; the home page alone starts with more files.
+    if (performance.setResourceTimingBufferSize) performance.setResourceTimingBufferSize(2000);
 
     var report = function (retry) {
       try {
@@ -125,7 +130,7 @@ const SCRIPT = `(function (c) {
       report(retry);
       if (retry) { notice(); return; }
       var gone = false;
-      var reload = function () { if (!gone) { gone = true; location.reload(); } };
+      var reload = function () { if (!gone && !started()) { gone = true; location.reload(); } };
       var workers = navigator.serviceWorker;
       if (workers && workers.getRegistrations) {
         workers.getRegistrations().then(function (all) {
@@ -135,9 +140,13 @@ const SCRIPT = `(function (c) {
       } else reload();
     };
 
+    var arrived = 0, quiet = 0;
     var check = function () {
       if (started() || d.querySelector("main.ob")) return;
-      if (waited() < limit) { setTimeout(check, 500); return; }
+      var files = performance.getEntriesByType("resource").filter(function (e) { return /\\/assets\\/.*\\.js/.test(e.name); }).length;
+      if (files !== arrived) { arrived = files; quiet = 0; }
+      else if (d.visibilityState === "visible") quiet += 500;
+      if (quiet < limit) { setTimeout(check, 500); return; }
       recover();
     };
     setTimeout(check, 500);
@@ -161,4 +170,5 @@ export function getBootWatchdogScript(apiBaseUrl: string): string {
 /** The app's files are in and it is starting: the watchdog stands down. */
 export function markAppStarted(): void {
   (window as unknown as Record<string, unknown>)[APP_STARTED_FLAG] = true;
+  document.getElementById("veo-boot-stall")?.remove();
 }
