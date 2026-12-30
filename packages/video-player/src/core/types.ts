@@ -119,6 +119,18 @@ export type VideoResponseFilter = (
   response: VideoNetworkResponse,
 ) => MaybePromise<void>;
 
+/** A request that went out (past `requestFilter`) and brought no file. */
+export interface VideoNetworkFailure {
+  type: VideoRequestKind;
+  /** The addresses it went out with, as `requestFilter` left them. */
+  uris: readonly string[];
+  /**
+   * The HTTP status it was refused with. Null when the browser gave none: the
+   * line dropped, or an answer without CORS headers, which look the same.
+   */
+  status: number | null;
+}
+
 export interface RetryParameters {
   maxAttempts?: number;
   baseDelayMs?: number;
@@ -132,6 +144,11 @@ export interface RetryParameters {
 export interface VideoNetworkingConfiguration {
   requestFilter?: VideoRequestFilter;
   responseFilter?: VideoResponseFilter;
+  /**
+   * Told of each try that failed, before it is asked for again. Not told of
+   * one given up by the player itself (a timeout, a seek).
+   */
+  onRequestFailed?: (failure: VideoNetworkFailure) => void;
   manifestRetry?: RetryParameters;
   segmentRetry?: RetryParameters;
   licenseRetry?: RetryParameters;

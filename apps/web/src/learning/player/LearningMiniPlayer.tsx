@@ -29,8 +29,11 @@ import {
   getCachedVideoPlaybackBootstrap,
   getVideoPlaybackBootstrap,
   refreshVideoPlaybackToken,
-  VideoPlaybackBootstrapError,
 } from "../videoPlaybackBootstrap";
+import {
+  isPlaybackAccessRefusal,
+  onPlaybackAccessRefused,
+} from "../playbackAccessRefused";
 import {
   recordDetachedLearningProgress,
   syncDetachedLearningProgress,
@@ -99,21 +102,6 @@ export interface LearningMiniPlayerProps {
   onRestore: () => void;
   onOpenCourseOverview?: () => void;
   preparing?: boolean;
-}
-
-/**
- * Whether the server said this viewer may not watch the lesson: no access, or
- * it or its course is no longer published. Not any 404: an audio lesson has
- * no video to be found, and plays from its stored file.
- */
-function isPlaybackRefused(error: unknown): boolean {
-  return (
-    error instanceof VideoPlaybackBootstrapError &&
-    (error.status === 401 ||
-      error.status === 403 ||
-      error.code === "COURSE_NOT_FOUND" ||
-      error.code === "LESSON_NOT_FOUND")
-  );
 }
 
 export function LearningMiniPlayer({
@@ -638,7 +626,7 @@ export function LearningMiniPlayer({
           setFetchedBootstrap({
             mediaKey: sessionMediaKey,
             bootstrap: null,
-            refused: isPlaybackRefused(error),
+            refused: isPlaybackAccessRefusal(error),
           });
         }
       },
@@ -652,6 +640,23 @@ export function LearningMiniPlayer({
     playbackLessonNumber,
     sessionMediaKey,
   ]);
+  // Access ended while the lesson plays here.
+  useEffect(
+    () =>
+      onPlaybackAccessRefused((lesson) => {
+        if (
+          lesson.courseSlug === playbackCourseSlug &&
+          lesson.lessonNumber === playbackLessonNumber
+        ) {
+          setFetchedBootstrap({
+            mediaKey: sessionMediaKey,
+            bootstrap: null,
+            refused: true,
+          });
+        }
+      }),
+    [playbackCourseSlug, playbackLessonNumber, sessionMediaKey],
+  );
   const settledBootstrap =
     fetchedBootstrap?.mediaKey === sessionMediaKey ? fetchedBootstrap : null;
   const awaitingPlaybackBootstrap =
@@ -698,6 +703,7 @@ export function LearningMiniPlayer({
             refreshVideoPlaybackToken({
               courseSlug: playbackCourseSlug,
               lessonNumber: playbackLessonNumber,
+              lessonId: playbackBootstrap.lessonId,
             })
         : undefined,
     });
@@ -756,6 +762,22 @@ export function LearningMiniPlayer({
             className="h-full w-full"
             size={22}
           />
+        </div>
+      ) : settledBootstrap?.refused ? (
+        // The stored source would only be refused again. The lesson's own
+        // page says why, and what opens it.
+        <div className="relative aspect-video w-full bg-black" role="alert">
+          <VideoPlayerNotice
+            className="z-20"
+            title="You can't watch this lesson right now"
+            action={{ label: "Open lesson", onSelect: handleRestore }}
+          />
+          <PlayerThemeProvider theme={MINI_PLAYER_THEME}>
+            <MiniPlayerWindowControls
+              onClose={handleClose}
+              onRestore={handleRestore}
+            />
+          </PlayerThemeProvider>
         </div>
       ) : (
         <VideoPlayer
