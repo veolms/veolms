@@ -57,6 +57,7 @@ export function StudentsPage({
   const [searchParams, setSearchParams] = useSearchParams();
   const { can, isFetched: rightsKnown } = useCapabilities();
   const canSeePayments = can("billing.read");
+  const canSeeDeactivated = can("student.deactivate") || can("student.delete");
   const canAddStudents = can("student.create");
   // In the query, as any word after /students/ can be a username.
   const addingStudent =
@@ -101,6 +102,7 @@ export function StudentsPage({
     courseIds,
     // Until the rights are here the address is believed.
     showsType: !rightsKnown || canSeePayments,
+    showsDeactivated: !rightsKnown || canSeeDeactivated,
   });
   const { ref: listRef, filterBarRef, compact } = useCompactList();
 
@@ -239,6 +241,7 @@ export function StudentsPage({
           coursesLoading={coursesLoading}
           onCoursesWanted={() => setCoursesWanted(true)}
           showsType={canSeePayments}
+          showsDeactivated={canSeeDeactivated}
           matchingCount={matchingCount}
           totalCount={totals?.learnersCount}
           narrowed={narrowed}
@@ -373,6 +376,7 @@ export function StudentsPage({
             outsideList={!isLoading && !hasNextPage && openIndex < 0}
             onNavigatePage={onNavigatePage}
             setNotice={setNotice}
+            onDeleted={() => latestShow.current(null)}
           />
         ) : null}
       </SidePanel>

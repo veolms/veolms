@@ -115,6 +115,8 @@ export function SupportComposer({
     >
       <div className="px-1 pt-1">
         <DiscussionEditor
+          // A file still being read goes to the message it was picked for.
+          key={documentId}
           documentId={
             state.restoreToken === 0
               ? documentId
@@ -168,8 +170,8 @@ export function SupportComposer({
             type="button"
             onClick={() => setToolsOpen(!toolsOpen)}
             aria-expanded={toolsOpen}
-            aria-label="Writing tools"
-            title="Writing tools"
+            aria-label="Text tools"
+            title="Text tools"
             className="grid size-9 shrink-0 place-items-center rounded-lg text-(--text-secondary) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent) aria-expanded:bg-(--hover) aria-expanded:text-(--text)"
           >
             <Highlighter size={19} aria-hidden="true" />
@@ -183,8 +185,8 @@ export function SupportComposer({
               type="button"
               onClick={() => fileInputRef.current?.click()}
               disabled={!editor}
-              aria-label="Attach files"
-              title={`Attach files: images, videos${acceptAudio ? ", audio" : ""} or documents, up to 10 files of 50 MB. You can also paste or drop them in.`}
+              aria-label={foldTools ? "Add a file" : "Attach files"}
+              title={`${foldTools ? "Add a file" : "Attach files"}: images, videos${acceptAudio ? ", audio" : ""} or documents, up to 10 files of 50 MB. You can also paste or drop them in.`}
               className="grid size-9 shrink-0 place-items-center rounded-lg text-(--text-secondary) transition-colors hover:bg-(--hover) hover:text-(--text) disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-(--accent)"
             >
               <Paperclip size={19} weight="bold" aria-hidden="true" />

@@ -11,12 +11,14 @@
 import type { Page } from "@playwright/test";
 
 import {
+  type Academy,
   expect,
   expectNoVideo,
   expectVideoToPlay,
   lessonInList,
   openLesson,
   test,
+  type TestCourse,
 } from "./support/test";
 
 test("a visitor watches the free preview lesson, and the other lessons show as locked", async ({
@@ -336,6 +338,534 @@ test("a visitor whose video stops arriving mid-lesson sees it buffering at once,
     .toBeGreaterThan(5);
   await expect(buffering).toHaveCount(0);
 });
+
+test("a lesson whose start answer is slow is asked for once more by itself, and opens with no failure shown", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse();
+  const answers = await holdStartAnswers(page);
+
+  await openLesson(page, course, 1);
+  await expect
+    .poll(() => answers.asked(), { timeout: 30_000 })
+    .toBeGreaterThan(0);
+  // After two seconds of silence, not after ten.
+  await expect
+    .poll(() => answers.asked(), {
+      message: "the lesson is asked for a second time",
+      timeout: 6_000,
+      intervals: [100],
+    })
+    .toBe(2);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+
+  // The first answer is the one that comes; the second never does.
+  answers.release(1);
+  await expectVideoToPlay(page);
+});
+
+test("a lesson whose start answer comes after the page said it is taking a while opens without a click", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse();
+  const answers = await holdStartAnswers(page);
+
+  await openLesson(page, course, 1);
+  const notice = page
+    .getByRole("alert")
+    .getByRole("heading", { name: "This is taking a while" });
+  await expect(notice).toBeVisible({ timeout: 40_000 });
+
+  answers.release(1);
+  await expect(notice).toHaveCount(0);
+  await expectVideoToPlay(page);
+});
+
+test("a lesson opened while the connection is gone starts by itself when it returns", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const course = await academy.createCourse({
+    lessons: [
+      { preview: true },
+      { preview: true },
+      { preview: true },
+      { preview: true },
+    ],
+  });
+  await openLesson(page, course, 1);
+  await expectVideoToPlay(page);
+
+  await context.setOffline(true);
+  // Not the next lesson: its answer was asked for ahead.
+  await lessonInList(page, 4).click();
+  const notice = page
+    .getByRole("alert")
+    .getByRole("button", { name: "Try again" });
+  await expect(notice).toBeVisible();
+
+  await context.setOffline(false);
+  await expect(notice).toHaveCount(0);
+  // Not expectVideoToPlay: it presses Play while the lesson still loads.
+  await expectToPlayByItself(page, academy, course, 4);
+});
+
+test("a lesson picked in the small player while the connection is gone starts by itself when it returns", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const course = await academy.createCourse({
+    lessons: [{ preview: true }, { preview: true }, { preview: true }],
+  });
+  await openLesson(page, course, 1);
+  await expectVideoToPlay(page);
+  const small = await minimizeLesson(page);
+
+  await context.setOffline(true);
+  // The next lesson's answer was asked for ahead; the one after's was not.
+  await small.hover();
+  const next = small.getByRole("button", { name: "Next lesson" });
+  await next.click();
+  await next.click();
+  const retry = small.getByRole("button", { name: "Try again" });
+  await expect(retry).toBeVisible();
+
+  await context.setOffline(false);
+  await expect(retry).toHaveCount(0);
+  await expect(small).toHaveAccessibleName("Mini player for Lesson 3");
+  await expectToPlayByItself(page, academy, course, 3);
+});
+
+test("a lesson that failed on its page starts in the small player when the connection returns", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const course = await academy.createCourse({
+    lessons: [
+      { preview: true },
+      { preview: true },
+      { preview: true },
+      { preview: true },
+    ],
+  });
+  await openLesson(page, course, 1);
+  await expectVideoToPlay(page);
+
+  // Only this lesson's answer is cut off: the page behind the small player
+  // still has to load.
+  const ask = /\/lessons\/4\/playback-bootstrap/u;
+  await page.route(ask, (route) => route.abort("internetdisconnected"));
+  await lessonInList(page, 4).click();
+  await expect(
+    page.getByRole("alert").getByRole("button", { name: "Try again" }),
+  ).toBeVisible();
+  const small = await minimizeLesson(page);
+  const retry = small.getByRole("button", { name: "Try again" });
+  await expect(retry).toBeVisible();
+  // Not while the lesson's page is still there: it would ask by itself.
+  await expect(
+    page.getByRole("complementary", { name: "Course curriculum" }),
+  ).toHaveCount(0);
+
+  await context.setOffline(true);
+  await page.unroute(ask);
+  await context.setOffline(false);
+  await expect(retry).toHaveCount(0);
+  await expectToPlayByItself(page, academy, course, 4);
+});
+
+test("a lesson made small before its start answer came opens in the small player", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse({
+    lessons: [{ preview: true }, { preview: true }],
+  });
+  const answers = await holdStartAnswers(page);
+
+  await openLesson(page, course, 2);
+  await expectVideoToPlay(page);
+  await lessonInList(page, 1).click();
+  await minimizeLesson(page);
+  // The lesson's page is gone, and its own ask with it.
+  await expect(
+    page.getByRole("complementary", { name: "Course curriculum" }),
+  ).toHaveCount(0);
+  for (let ask = 1; ask <= answers.asked(); ask += 1) answers.release(ask);
+  await expectToPlayByItself(page, academy, course, 1);
+});
+
+test("a slow lesson picked in the small player does not take the place of another course opened since", async ({
+  page,
+  academy,
+}) => {
+  const lessons = [{ preview: true }, { preview: true }];
+  const title = `Opened Course ${Date.now()}`;
+  const first = await academy.createCourse({ lessons });
+  const second = await academy.createCourse({ title, lessons });
+  await academy.giveCourse(await academy.signedInLearner(), second);
+  const answers = await holdStartAnswers(page, first.slug);
+
+  await openLesson(page, first, 2);
+  await expectVideoToPlay(page);
+  let small = await minimizeLesson(page);
+  await small.hover();
+  await small.getByRole("button", { name: "Previous lesson" }).click();
+  await expect(small).toHaveAccessibleName("Mini player for Lesson 1");
+
+  // Another course's lesson of the same number, opened and made small too.
+  await page.getByPlaceholder("Search courses...").fill(title);
+  await page.getByRole("button", { name: `Start ${title}` }).click();
+  await expect(small).toHaveCount(0);
+  // "Start" plays it: no press of its own.
+  await expect
+    .poll(() => videoSeconds(page), { timeout: 25_000 })
+    .toBeGreaterThan(1);
+  small = await minimizeLesson(page);
+
+  for (let ask = 1; ask <= answers.asked(); ask += 1) answers.release(ask);
+  // Long enough for the late answer to have been taken.
+  await page.waitForTimeout(4_000);
+  expect(await academy.videoFilesRequested(first, 1)).toEqual([]);
+  await expect(small).toBeVisible();
+  await expect(small.getByRole("button", { name: "Try again" })).toHaveCount(0);
+  expect(await academy.videoFilesRequested(second, 1)).not.toEqual([]);
+});
+
+test("tapping the lesson that is already loading in the small player does not stop it from opening", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse({
+    lessons: [{ preview: true }, { preview: true }],
+  });
+  const answers = await holdStartAnswers(page);
+
+  await openLesson(page, course, 2);
+  await expectVideoToPlay(page);
+  const small = await minimizeLesson(page);
+  await expect(
+    page.getByRole("complementary", { name: "Course curriculum" }),
+  ).toHaveCount(0);
+
+  await small.getByRole("button", { name: "Expand curriculum menu" }).click();
+  const slow = small.getByRole("button", { name: /\b1\. Lesson 1\b/u });
+  await slow.click();
+  await expect(small).toHaveAccessibleName("Mini player for Lesson 1");
+  await slow.click();
+
+  for (let ask = 1; ask <= answers.asked(); ask += 1) answers.release(ask);
+  await expectToPlayByItself(page, academy, course, 1);
+});
+
+test("a lesson still loading in the small player asks for a login once the learner has signed out", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse();
+  const learner = await academy.signedInLearner("signing_out_mid_wait");
+  await academy.giveCourse(learner, course);
+
+  // Lesson 3's answer is given to the learner, and arrives after the sign-out.
+  let arrives = () => {};
+  const signedOut = new Promise<void>((resolve) => (arrives = resolve));
+  let given = 0;
+  await page.route(/\/lessons\/3\/playback-bootstrap/u, async (route) => {
+    const response = await route.fetch();
+    if (response.ok()) given += 1;
+    await signedOut;
+    // The page may be gone by then.
+    await route.fulfill({ response }).catch(() => undefined);
+  });
+
+  await openLesson(page, course, 2);
+  await expectVideoToPlay(page);
+  const small = await minimizeLesson(page);
+  await expect(
+    page.getByRole("complementary", { name: "Course curriculum" }),
+  ).toHaveCount(0);
+  await small.hover();
+  await small.getByRole("button", { name: "Next lesson" }).click();
+  await expect(small).toHaveAccessibleName("Mini player for Lesson 3");
+  await expect.poll(() => given).toBeGreaterThan(0);
+
+  await page
+    .getByRole("button", {
+      name: new RegExp(`^${learner.displayName}, .*Open profile menu$`, "u"),
+    })
+    .click();
+  await page.getByRole("menuitem", { name: "Logout" }).click();
+  const ended = page.waitForResponse((response) =>
+    response.url().endsWith("/auth/logout"),
+  );
+  await page
+    .getByRole("dialog", { name: "Sign out?" })
+    .getByRole("button", { name: "Sign out" })
+    .click();
+  await ended;
+
+  arrives();
+  await expect(
+    small.getByRole("heading", { name: "Log in to dive in" }),
+  ).toBeVisible();
+  await expectNoVideo(page);
+});
+
+test("a lesson whose second ask is turned away still opens with the answer to the first", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse();
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let asked = 0;
+  let turnedAway = 0;
+  await page.route(/\/lessons\/1\/playback-bootstrap/u, async (route) => {
+    asked += 1;
+    if (asked === 1) {
+      await held;
+      await route.continue().catch(() => undefined);
+      return;
+    }
+    turnedAway += 1;
+    await route.fulfill({
+      status: 429,
+      headers: {
+        "Access-Control-Allow-Origin": new URL(page.url()).origin,
+        "Access-Control-Allow-Credentials": "true",
+      },
+      contentType: "application/json",
+      body: JSON.stringify({
+        success: false,
+        statusCode: 429,
+        error: { code: "RATE_LIMITED", message: "Too many requests." },
+      }),
+    });
+  });
+  await openLesson(page, course, 1);
+  await expect.poll(() => turnedAway, { timeout: 30_000 }).toBeGreaterThan(0);
+  // Long enough for the refusal to have been shown.
+  await page.waitForTimeout(1_000);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+
+  release();
+  await expectVideoToPlay(page);
+});
+
+test("a video still being prepared says so in the small player also after the connection was gone", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const course = await academy.createCourse({
+    lessons: [{ preview: true, video: "processing" }],
+  });
+  await openLesson(page, course, 1);
+  const words = { name: "Getting this video ready" };
+  await expect(page.getByRole("heading", words)).toBeVisible();
+  const small = await minimizeLesson(page);
+  await expect(
+    page.getByRole("complementary", { name: "Course curriculum" }),
+  ).toHaveCount(0);
+  await expect(small.getByRole("heading", words)).toBeVisible();
+
+  await context.setOffline(true);
+  await context.setOffline(false);
+  // Long enough for the lesson to have been asked for again.
+  await page.waitForTimeout(4_000);
+  await expect(small.getByRole("heading", words)).toBeVisible();
+});
+
+test("a lesson made small after its page said it is taking a while plays when its answer comes", async ({
+  page,
+  academy,
+}) => {
+  // The page says so only after two waits, of two and of ten seconds.
+  test.setTimeout(150_000);
+  const course = await academy.createCourse({
+    lessons: [{ preview: true }, { preview: true }],
+  });
+  const answers = await holdStartAnswers(page);
+
+  await openLesson(page, course, 2);
+  await expectVideoToPlay(page);
+  await lessonInList(page, 1).click();
+  await expect(
+    page
+      .getByRole("alert")
+      .getByRole("heading", { name: "This is taking a while" }),
+  ).toBeVisible({ timeout: 40_000 });
+  await minimizeLesson(page);
+  await expect(
+    page.getByRole("complementary", { name: "Course curriculum" }),
+  ).toHaveCount(0);
+
+  for (let ask = 1; ask <= answers.asked(); ask += 1) answers.release(ask);
+  await expectToPlayByItself(page, academy, course, 1);
+});
+
+test("a lesson whose own code hangs on the way says so, and opens by itself when it arrives", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse();
+  // The code that checks the start answer is asked for by the lesson's code;
+  // here that one request hangs, as on a connection gone quiet.
+  await page.addInitScript(() => {
+    const held = window as unknown as {
+      codeArrives: Promise<void>;
+      releaseCode: () => void;
+    };
+    held.codeArrives = new Promise((resolve) => {
+      held.releaseCode = resolve;
+    });
+  });
+  let codeHeld = false;
+  await page.route(/\/videoPlaybackBootstrap\.ts/u, async (route) => {
+    const response = await route.fetch();
+    const code = await response.text();
+    const holding = code.replace(
+      /import\((["'][^"']*video-playback[^"']*["'])\)/u,
+      "window.codeArrives.then(() => import($1))",
+    );
+    codeHeld = holding !== code;
+    await route.fulfill({ response, body: holding });
+  });
+
+  await openLesson(page, course, 1);
+  const notice = page.getByRole("alert");
+  await expect(
+    notice.getByRole("heading", { name: "This is taking a while" }),
+  ).toBeVisible({ timeout: 50_000 });
+  await expect(notice.getByRole("button", { name: "Try again" })).toBeVisible();
+  expect(codeHeld, "the code was held back").toBe(true);
+
+  await page.evaluate(() =>
+    (window as unknown as { releaseCode: () => void }).releaseCode(),
+  );
+  await expect(notice).toHaveCount(0);
+  await expectVideoToPlay(page);
+});
+
+/** Makes the open lesson small, and gives its small player. */
+async function minimizeLesson(page: Page) {
+  await page.getByRole("button", { name: "Minimize" }).click();
+  const small = page.getByRole("complementary", { name: /^Mini player/u });
+  await expect(small).toBeVisible();
+  return small;
+}
+
+/** The small player plays that lesson: its own video came, and moves. */
+async function expectToPlayByItself(
+  page: Page,
+  academy: Academy,
+  course: TestCourse,
+  lessonNumber: number,
+) {
+  await expect
+    .poll(
+      async () =>
+        (await academy.videoFilesRequested(course, lessonNumber)).filter(
+          ({ file, status }) => file.endsWith(".m4s") && status === 200,
+        ).length,
+      { message: `lesson ${lessonNumber}'s video is sent` },
+    )
+    .toBeGreaterThan(0);
+  await expect
+    .poll(() => videoSeconds(page), { message: "it plays" })
+    .toBeGreaterThan(1);
+}
+
+/**
+ * Holds every start answer of lesson 1 (of one course, when given) until it is released, by the order it
+ * was asked for in (1 is the first).
+ */
+async function holdStartAnswers(page: Page, courseSlug = "[^/]+") {
+  const releases: (() => void)[] = [];
+  const ask = new RegExp(`/${courseSlug}/lessons/1/playback-bootstrap`, "u");
+  await page.route(ask, async (route) => {
+    await new Promise<void>((resolve) => releases.push(resolve));
+    // The page may be gone by then.
+    await route.continue().catch(() => undefined);
+  });
+  return {
+    asked: () => releases.length,
+    release: (ask: number) => releases[ask - 1]?.(),
+  };
+}
+
+test("a lesson plays on when the page is given another answer for it on the way back from the small player", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse();
+  // Each answer's token is about to run out, so the page asks again when it
+  // comes back, and each notes another length.
+  let answers = 0;
+  await page.route(/\/lessons\/1\/playback-bootstrap/u, async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    answers += 1;
+    body.data.duration = 12 + answers;
+    body.data.segmentTokenExpiresAt = Math.floor(Date.now() / 1000) + 50;
+    await route.fulfill({ response, json: body });
+  });
+
+  await openLesson(page, course, 1);
+  await expectVideoToPlay(page, 1);
+  // The slowest speed: the short test video is to outlast the way back.
+  for (let step = 0; step < 3; step += 1) {
+    await page.keyboard.press("Shift+Comma");
+  }
+  await page.getByRole("button", { name: "Minimize" }).click();
+  const small = page.getByRole("complementary", { name: /^Mini player/u });
+  await expect(small).toBeVisible();
+  // The address changes a moment before the lesson's page is gone; back
+  // before that, it was never left and asks for nothing.
+  await expect(
+    page.getByRole("complementary", { name: "Course curriculum" }),
+  ).toHaveCount(0);
+  const asked = answers;
+  const watched = watchPlaybackFor(page, 20);
+  await page.keyboard.press("i");
+  await expect(small).toHaveCount(0);
+
+  const { interrupted } = await watched;
+  expect(answers, "the lesson was asked for again").toBeGreaterThan(asked);
+  expect(interrupted, "moments the video stopped or was back at 0:00").toEqual(
+    [],
+  );
+});
+
+/** What the lesson's video did in the next `seconds`, looked at all along. */
+function watchPlaybackFor(page: Page, seconds: number) {
+  return page.evaluate(async (duration) => {
+    const interrupted: string[] = [];
+    let last = 0;
+    const end = performance.now() + duration * 1000;
+    while (performance.now() < end) {
+      const video = [...document.querySelectorAll("video")].find(
+        (element) => element.currentSrc !== "",
+      );
+      const now = video?.currentTime ?? 0;
+      if (!video || video.paused || now < last) {
+        interrupted.push(
+          `${now.toFixed(1)} s${video?.paused ? ", paused" : ""}`,
+        );
+      }
+      last = Math.max(last, now);
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return { interrupted };
+  }, seconds);
+}
 
 /** How far the lesson's video has played, in seconds. */
 function videoSeconds(page: Page) {

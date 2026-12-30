@@ -56,6 +56,11 @@ export const withReach = (
     select coalesce(u.${sql.ref(channel.contact)}, p.address) as contact
   ) c
   ${channel.facts}
+  -- A closed account is written to on no list either.
+  where not exists (
+    select 1 from users closed
+    where closed.${sql.ref(channel.contact)} = c.contact and closed.is_deleted
+  )
 `;
 
 /** Rows about to be sent to, looked at again: a queue may be days old. */

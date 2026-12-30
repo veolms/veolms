@@ -2,6 +2,7 @@ import type { FastifyReply, FastifyRequest } from "fastify";
 
 import { config } from "../../../config.ts";
 import type { SessionService } from "../../auth/index.ts";
+import { createSignInWatch } from "../../auth/shared/sign-in-watch.ts";
 import type { ChatHub } from "../realtime/chat-hub.ts";
 import { createChatStreamHandler } from "../realtime/chat-stream.ts";
 import type { RoomsService } from "../rooms/rooms.service.ts";
@@ -30,6 +31,7 @@ export function createStreamController({
       const context = await sessionService.authenticate(cookie);
       return context?.user.id === request.user?.id;
     },
+    watchSignIn: createSignInWatch(sessionService),
   });
 
   return {

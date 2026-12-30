@@ -12,6 +12,7 @@ export {
   getCacheStats,
   invalidateCache,
   isCachingEnabled,
+  onCacheInvalidation,
 } from "./registry.ts";
 export { ALL_CACHE_TAG, cacheTags } from "./tags.ts";
 export {

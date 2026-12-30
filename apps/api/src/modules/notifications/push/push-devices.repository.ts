@@ -98,6 +98,25 @@ export async function deleteUserDevice(
   return Number(result.numDeletedRows) > 0;
 }
 
+/**
+ * Deletes the user's installs, but the one `keepSessionId` signed in: the
+ * others were signed out. With a login kept, an install without a known
+ * login stays: it may be that one's.
+ */
+export async function deleteSignedOutDevices(
+  database: DatabaseExecutor,
+  userId: string,
+  keepSessionId: string | null,
+): Promise<void> {
+  await database
+    .deleteFrom("push_devices")
+    .where("user_id", "=", userId)
+    .$if(keepSessionId !== null, (query) =>
+      query.where("session_id", "!=", keepSessionId!),
+    )
+    .execute();
+}
+
 /** Keeps a user's `max` most recently seen installs; returns how many went. */
 export async function trimUserDevices(
   database: DatabaseExecutor,

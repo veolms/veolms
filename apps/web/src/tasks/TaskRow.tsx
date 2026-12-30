@@ -1,7 +1,13 @@
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
 import { PauseCircleIcon as PauseCircle } from "@phosphor-icons/react/PauseCircle";
 import type { TaskListItem, TaskPerson } from "@veolms/contracts";
-import { useEffect, useRef, type ReactElement, type ReactNode } from "react";
+import {
+  memo,
+  useEffect,
+  useRef,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 
 import {
   openRowLineClasses,
@@ -51,11 +57,14 @@ export interface TaskRowProps {
   team: readonly TaskPerson[];
   onTeamWanted: () => void;
   open: boolean;
+  /** Only so that "Today" and "Stuck for 3 days" are said anew as time passes. */
+  quarterHour: number;
   /** A task is open beside the list. */
   beside: boolean;
   compact: boolean;
-  changes: TaskChanges;
-  onOpen: () => void;
+  change: TaskChanges["change"];
+  forward: TaskChanges["forward"];
+  onOpen: (taskId: string) => void;
   onReveal: (item: HTMLElement | null) => void;
 }
 
@@ -70,7 +79,8 @@ const caretClasses =
 const plainClasses =
   "-mx-2 flex min-h-10 min-w-0 items-center gap-2 px-2 font-medium text-(--text)";
 
-export function TaskRow({
+/** Drawn again only when something of its own changes: each holds several menus. */
+export const TaskRow = memo(function TaskRow({
   task,
   viewerId,
   manages,
@@ -79,7 +89,8 @@ export function TaskRow({
   open,
   beside,
   compact,
-  changes,
+  change,
+  forward,
   onOpen,
   onReveal,
 }: TaskRowProps) {
@@ -163,7 +174,7 @@ export function TaskRow({
             {...statusMenu}
             value={task.status}
             trigger={trigger}
-            onPick={(status) => changes.change(task, { status })}
+            onPick={(status) => change(task, { status })}
           />
         )
       : null,
@@ -190,7 +201,7 @@ export function TaskRow({
             {...priorityMenu}
             value={task.priority}
             trigger={trigger}
-            onPick={(next) => changes.change(task, { priority: next })}
+            onPick={(next) => change(task, { priority: next })}
           />
         )
       : null,
@@ -222,7 +233,7 @@ export function TaskRow({
             value={task.assignee?.id ?? NOBODY}
             trigger={trigger}
             onPick={(id) =>
-              changes.change(task, { assigneeId: id === NOBODY ? null : id })
+              change(task, { assigneeId: id === NOBODY ? null : id })
             }
           />
         ),
@@ -232,7 +243,7 @@ export function TaskRow({
     ) : editable ? (
       <ForwardWindow
         task={task}
-        onForward={(id, note) => changes.forward(task, id, note)}
+        onForward={(id, note) => forward(task, id, note)}
         trigger={
           <button
             type="button"
@@ -275,11 +286,11 @@ export function TaskRow({
             {...due}
             trigger={trigger}
             onPick={(next) =>
-              changes.change(task, { dueOn: next === NOBODY ? null : next })
+              change(task, { dueOn: next === NOBODY ? null : next })
             }
             day={{
               value: task.dueOn ?? "",
-              onPick: (next) => changes.change(task, { dueOn: next }),
+              onPick: (next) => change(task, { dueOn: next }),
             }}
           />
         )
@@ -301,7 +312,7 @@ export function TaskRow({
 
   const title = (
     <span className="flex min-w-0 text-[0.9375rem]/6 font-semibold text-(--text)">
-      <PanelRowButton open={open} onOpen={onOpen}>
+      <PanelRowButton open={open} onOpen={() => onOpen(task.id)}>
         <span className="line-clamp-2 text-left whitespace-normal [overflow-wrap:anywhere]">
           {task.title}
         </span>
@@ -367,4 +378,4 @@ export function TaskRow({
       )}
     </li>
   );
-}
+});

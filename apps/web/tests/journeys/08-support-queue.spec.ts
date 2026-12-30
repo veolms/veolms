@@ -105,7 +105,7 @@ test("staff assign a report, change its status and work its notes", async ({
   await noteEditor.fill("Reproduced at 1.5x speed on 1080p");
   await page.keyboard.press("Control+Enter");
   await expect(note).toContainText("on 1080p");
-  await expect(note).toContainText("(edited)");
+  await expect(note).toContainText(", edited");
 
   await note.hover();
   await note.getByRole("button", { name: "Pin to top" }).click();
@@ -115,7 +115,7 @@ test("staff assign a report, change its status and work its notes", async ({
   await note.hover();
   await note.getByRole("button", { name: "More" }).click();
   await page.getByRole("menuitem", { name: "Delete note" }).click();
-  await expect(note.getByRole("alertdialog")).toContainText("can't be undone");
+  await expect(note.getByRole("alertdialog")).toContainText("cannot be undone");
   await snap(page, "delete-confirm");
   await note.getByRole("button", { name: "Delete note" }).click();
   await expect(panel.getByText("on 1080p")).toHaveCount(0);
@@ -150,7 +150,7 @@ test("an inbox with nothing to show says when its refresh failed", async ({
   await page
     .getByRole("searchbox", { name: "Search reports" })
     .fill("nothing-is-called-this");
-  const nothing = page.getByText("Nothing matches these filters.");
+  const nothing = page.getByText("No report matches");
   await expect(nothing).toBeVisible({ timeout: 60_000 });
 
   const list = /\/v1\/support\/admin\/tickets\?/u;

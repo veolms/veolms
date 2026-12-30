@@ -4,6 +4,8 @@ import type {
   StudentContactUpdateResponse,
   StudentCreateRequest,
   StudentCreateResponse,
+  StudentDeactivateRequest,
+  StudentDeleteRequest,
 } from "@veolms/contracts";
 import type { ApiError } from "../../lib/api-error";
 import { enrollmentKeys } from "../enrollments/enrollments.keys";
@@ -43,5 +45,43 @@ export function useUpdateStudentContact(username: string) {
       studentsService.updateStudentContact(username, input),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: studentKeys.all }),
+  });
+}
+
+/** Closes a student's account. The student screens are fresh when it settles. */
+export function useDeactivateStudent(username: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation<void, ApiError, StudentDeactivateRequest>({
+    mutationFn: (input) => studentsService.deactivateStudent(username, input),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: studentKeys.all }),
+  });
+}
+
+export function useRestoreStudent(username: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation<void, ApiError, void>({
+    mutationFn: () => studentsService.restoreStudent(username),
+    onSuccess: () =>
+      queryClient.invalidateQueries({ queryKey: studentKeys.all }),
+  });
+}
+
+/** Deletes a student for good. Their own page is never asked for again. */
+export function useDeleteStudent(username: string) {
+  const queryClient = useQueryClient();
+
+  return useMutation<void, ApiError, StudentDeleteRequest>({
+    mutationFn: (input) => studentsService.deleteStudent(username, input),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: studentKeys.lists() });
+      // Asked again only if someone goes back to it.
+      void queryClient.invalidateQueries({
+        queryKey: studentKeys.detail(username),
+        refetchType: "none",
+      });
+    },
   });
 }

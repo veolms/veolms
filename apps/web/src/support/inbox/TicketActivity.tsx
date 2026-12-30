@@ -14,7 +14,7 @@ import type {
   SupportTicketDetail,
   SupportTicketStatus,
 } from "@veolms/contracts/support";
-import { useEffect, useState, type ReactNode } from "react";
+import { useContext, useEffect, useState, type ReactNode } from "react";
 import { useSearchParams } from "react-router";
 
 import { fullId } from "../../components/addressIds";
@@ -37,6 +37,7 @@ import {
 } from "./SupportMessageEditing";
 import { SupportNoteCard } from "./SupportNoteCard";
 import { Fold } from "./Fold";
+import { SaySupport } from "./ListNotice";
 import {
   AssigneeAvatar,
   PriorityIcon,
@@ -162,6 +163,7 @@ export function TicketActivity({
             Boolean(staff?.canModerateNotes))
         }
         studentName={ticket.requester.name}
+        emailed={ticket.kind === "problem" || ticket.contactAllowed}
       />
     );
   };
@@ -187,7 +189,8 @@ export function TicketActivity({
         title="History"
         summary={
           <>
-            {steps.length} {steps.length === 1 ? "step" : "steps"},{" "}
+            {steps.length}{" "}
+            {steps.length === 1 ? "step," : "steps, the last one"}{" "}
             <TimeAgo value={steps.at(-1)!.at} />
           </>
         }
@@ -334,16 +337,20 @@ function ReplyBubble({
   ticketId,
   message,
   studentName,
+  emailed,
   canEdit,
   canDelete,
 }: {
   ticketId: string;
   message: SupportMessage;
   studentName: string;
+  /** Replies go to the student by email too, not only in the app. */
+  emailed: boolean;
   canEdit: boolean;
   canDelete: boolean;
 }) {
   const action = useSupportMessageAction(ticketId);
+  const say = useContext(SaySupport);
   const editWaiting = useEditWaiting(message.id);
   const [mode, setMode] = useState<"view" | "edit" | "delete">(
     canEdit && !message.deletedAt && editWaiting ? "edit" : "view",
@@ -393,7 +400,7 @@ function ReplyBubble({
         </span>
         <span className="shrink-0">
           <TimeAgo value={message.createdAt} />
-          {message.editedAt && !deleted ? " (edited)" : ""}
+          {message.editedAt && !deleted ? ", edited" : ""}
         </span>
       </div>
       <div
@@ -439,15 +446,20 @@ function ReplyBubble({
         {mode === "delete" ? (
           <SupportDeleteConfirm
             title="Delete this reply?"
-            text={`Delete this reply? ${firstName} already got this by email — that can’t be recalled. Here it will show as “Message deleted”.`}
+            text={`Delete this reply? ${firstName} ${emailed ? "already has it by email" : "may have read it in the app"}. Here it shows as “Message deleted”.`}
             confirmLabel="Delete reply"
             pending={action.isPending}
             onCancel={() => setMode("view")}
             onConfirm={() =>
-              action.mutate(
-                { type: "delete", messageId: message.id },
-                { onSuccess: () => setMode("view") },
-              )
+              void action
+                .mutateAsync({ type: "delete", messageId: message.id })
+                .then(
+                  () => {
+                    setMode("view");
+                    say("Deleted");
+                  },
+                  () => undefined,
+                )
             }
           />
         ) : null}

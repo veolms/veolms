@@ -7,7 +7,15 @@ import { PauseCircleIcon as PauseCircle } from "@phosphor-icons/react/PauseCircl
 import { CircleHalfIcon as CircleHalf } from "@phosphor-icons/react/CircleHalf";
 import { CircleIcon as Circle } from "@phosphor-icons/react/Circle";
 import { EyeIcon as Eye } from "@phosphor-icons/react/Eye";
-import { useCallback, useEffect, useRef, useState } from "react";
+import type { TaskPerson } from "@veolms/contracts";
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useParams } from "react-router";
 import {
   isItemStillOpen,
@@ -21,6 +29,7 @@ import { PageHeading } from "../components/PageHeading";
 import { StatBoxes } from "../components/StatBoxes";
 import { useStartDirectChat } from "../chat/useStartDirectChat";
 import { useCompactList } from "../coupons/useCompactList";
+import { useStableHandlers } from "../learning/discussion/useStableHandlers";
 import { useCapabilities } from "../services/authorization";
 import { useTasks, useTaskStats, useTaskTeam } from "../services/tasks";
 import {
@@ -57,6 +66,9 @@ export function TasksPage() {
   );
 }
 
+/** One list, so that rows waiting for the team are not drawn again. */
+const NO_PEOPLE: readonly TaskPerson[] = [];
+
 function Tasks({
   canSeeTeam,
   manages,
@@ -86,24 +98,29 @@ function Tasks({
   // The numbers are of the list's person, whatever else is filtered.
   const stats = useTaskStats(view, roomId, true, filter.assignee);
   const teamStats = useTaskStats("team", undefined, canSeeTeam && teamWanted);
-  const noteOf = (userId: string) => {
-    const people = teamStats.data?.people;
-    if (!people) return undefined;
-    const counts = people.find((row) => row.person?.id === userId);
-    if (
-      !counts ||
-      !(counts.todo + counts.doing + counts.review + counts.overdue)
-    )
-      return "No open tasks";
-    return (
-      <>
-        {counts.todo} to do, {counts.doing} doing, {counts.review} in review
-        {counts.overdue ? (
-          <span className={TASK_OVERDUE_TONE}>, {counts.overdue} overdue</span>
-        ) : null}
-      </>
-    );
-  };
+  const teamCounts = useDeferredValue(teamStats.data?.people);
+  const noteOf = useCallback(
+    (userId: string) => {
+      if (!teamCounts) return undefined;
+      const counts = teamCounts.find((row) => row.person?.id === userId);
+      if (
+        !counts ||
+        !(counts.todo + counts.doing + counts.review + counts.overdue)
+      )
+        return "No open tasks";
+      return (
+        <>
+          {counts.todo} to do, {counts.doing} doing, {counts.review} in review
+          {counts.overdue ? (
+            <span className={TASK_OVERDUE_TONE}>
+              , {counts.overdue} overdue
+            </span>
+          ) : null}
+        </>
+      );
+    },
+    [teamCounts],
+  );
 
   const list = useTasks(filters);
   const keepKeyboard = useListKeyboard();
@@ -116,7 +133,12 @@ function Tasks({
     JSON.stringify(filters),
     list.isFetching,
   );
+  // The team is asked for at the first touch, and every row's menu holds it:
+  // the rows take it a few at a time, or it held a phone still in the middle
+  // of the scroll that the touch began.
+  const rowTeam = useDeferredValue(people ?? NO_PEOPLE);
   const total = list.data?.pages.at(-1)?.total;
+  const quarterHour = Math.floor(Date.now() / 900_000);
 
   const latestView = useRef({ taskId, filters });
   useEffect(() => {
@@ -136,6 +158,19 @@ function Tasks({
   const { ref, filterBarRef, compact } = useCompactList();
   const beside = Boolean(taskId) && !compact;
   const openChat = useStartDirectChat({ onError: changes.say });
+  const { onMessage, ...rowHandlers } = useStableHandlers({
+    change: changes.change,
+    forward: changes.forward,
+    onMessage: openChat.openDirectByUserId,
+    // Pressed again, the open one closes.
+    onOpen: (id: string) =>
+      select(id === taskId && isItemStillOpen("/tasks") ? null : id),
+  });
+  // The same until the counts change: a new one would draw every row's faces.
+  const profiles = useMemo(
+    () => ({ viewerId, noteOf, onMessage, onWanted: wantTeam }),
+    [viewerId, noteOf, onMessage, wantTeam],
+  );
 
   // Beyond which of the three lists it is: something to take off.
   const canClear = Boolean(
@@ -177,14 +212,7 @@ function Tasks({
   ) : null;
 
   return (
-    <TaskProfileContext
-      value={{
-        viewerId,
-        noteOf,
-        onMessage: openChat.openDirectByUserId,
-        onWanted: wantTeam,
-      }}
-    >
+    <TaskProfileContext value={profiles}>
       <main
         ref={ref}
         onFocus={keepKeyboard}
@@ -323,20 +351,13 @@ function Tasks({
                     task={task}
                     viewerId={viewerId}
                     manages={manages}
-                    team={people ?? []}
+                    team={rowTeam}
                     onTeamWanted={wantTeam}
                     open={task.id === taskId}
+                    quarterHour={quarterHour}
                     beside={beside}
                     compact={compact}
-                    changes={changes}
-                    // Pressed again, the open one closes.
-                    onOpen={() =>
-                      select(
-                        task.id === taskId && isItemStillOpen("/tasks")
-                          ? null
-                          : task.id,
-                      )
-                    }
+                    {...rowHandlers}
                     onReveal={revealInList}
                   />
                 ))}
