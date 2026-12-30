@@ -268,3 +268,50 @@ test.describe("on a phone", () => {
     await expect(box).toHaveCount(0);
   });
 });
+
+test("a person kept in the Forward window cannot be sent to once they have the task", async ({
+  page,
+  academy,
+}) => {
+  const label = `fwd${Date.now().toString(36)}`;
+  const member = await academy.createLearner(label);
+  await academy.signInAsAdmin();
+  const role = await page.request.post(`${API}/team/roles`, {
+    data: { name: `Role of ${label}`, permissions: ["tasks.read"] },
+  });
+  await page.request.put(`${API}/team/members/${member.userId}/roles`, {
+    data: { roleIds: [(await role.json()).data.id] },
+  });
+  const made = await page.request.post(`${API}/tasks`, {
+    data: { title: label },
+  });
+  await page.goto(`/tasks/${(await made.json()).data.task.id}`);
+  const forward = page.getByRole("button", { name: "Forward", exact: true });
+  const window = page.getByRole("dialog", { name: "Forward this task" });
+  const send = window.locator("button[type=submit]");
+
+  await forward.click({ timeout: 60_000 });
+  await window.getByText(member.displayName).click();
+  await expect(send).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await expect(window).toHaveCount(0);
+
+  // Meanwhile it is given to that person from the panel.
+  await page
+    .getByRole("complementary")
+    .getByRole("button", { name: /^Assigned to: /u })
+    .click();
+  await page
+    .getByRole("menuitem", { name: member.displayName })
+    .or(page.getByRole("menuitemradio", { name: member.displayName }))
+    .click();
+  await expect(
+    page
+      .getByRole("complementary")
+      .getByRole("button", { name: /^Assigned to: /u }),
+  ).toContainText(member.displayName);
+
+  await forward.click();
+  await expect(window).toBeVisible();
+  await expect(send).toBeDisabled();
+});

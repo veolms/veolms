@@ -502,3 +502,14 @@ test("a person of the overview who is not in the list to choose from still filte
   await expect(card(page, `${label} theirs`)).toBeVisible({ timeout: 60_000 });
   await expect(card(page, `${label} mine`)).toHaveCount(0);
 });
+
+test("a saved link to yourself in the team view reads as My tasks", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const me = (await (await page.request.get(`${API}/auth/me`)).json()).data;
+  await page.goto(`/tasks?view=team&assignee=${shortId(me.user?.id ?? me.id)}`);
+  await whose(page).hover({ timeout: 60_000 });
+  await expect(whose(page)).toHaveAccessibleName("Whose tasks: My tasks");
+});

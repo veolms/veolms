@@ -97,10 +97,11 @@ function ForwardFields({
       className="flex min-h-0 flex-col gap-3"
       onSubmit={(event) => {
         event.preventDefault();
-        if (!personId || sending) return;
+        // A kept person may have the task by now, or have left the team.
+        if (!chosen || sending) return;
         setSending(true);
         setError(null);
-        onForward(personId, note.trim()).then(
+        onForward(chosen.id, note.trim()).then(
           drop,
           (failed: { message?: string }) => {
             setSending(false);
@@ -191,7 +192,7 @@ function ForwardFields({
         <button
           type="submit"
           className={`${taskSendClasses} min-w-40 justify-center`}
-          disabled={!personId || sending}
+          disabled={!chosen || sending}
         >
           {chosen ? `Forward to ${chosen.name.split(" ")[0]}` : "Forward"}
         </button>

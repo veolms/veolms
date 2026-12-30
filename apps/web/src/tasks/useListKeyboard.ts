@@ -21,10 +21,13 @@ export function focusOnceLost(find: () => HTMLElement | null, tries = 30) {
 /** To this task's row, or the first one when it is not in the list. */
 export const focusRowIfLost = (task = "") =>
   focusOnceLost(
-    () =>
-      document.querySelector<HTMLElement>(rowButton(task)) ??
-      document.querySelector<HTMLElement>(rowButton("")),
+    () => document.querySelector<HTMLElement>(rowButton(task)) ?? firstPlace(),
   );
+
+/** The first row, or "New task" when no row is left. */
+const firstPlace = () =>
+  document.querySelector<HTMLElement>(rowButton("")) ??
+  document.querySelector<HTMLElement>("[data-new-task]");
 
 export const focusNewTaskButton = () =>
   focusOnceLost(() => document.querySelector<HTMLElement>("[data-new-task]"));
@@ -45,7 +48,7 @@ export function useListKeyboard() {
       return;
     const next =
       document.querySelector<HTMLElement>(rowButton(was.task)) ??
-      (was.wait ? null : document.querySelector<HTMLElement>(rowButton("")));
+      (was.wait ? null : firstPlace());
     next?.focus({ preventScroll: true });
   });
   return (event: { target: Element }) => {
