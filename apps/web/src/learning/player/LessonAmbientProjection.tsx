@@ -8,6 +8,8 @@ import {
 import { createPortal } from "react-dom";
 import { usePlayerState } from "@veolms/video-player";
 
+import { ambientPicture } from "./ambientPicture";
+
 /**
  * How often the glow takes a new picture of the video while it plays. Each
  * one copies a decoded frame off the graphics card and repaints a large
@@ -215,6 +217,12 @@ function paintSoftened(
   return true;
 }
 
+/** The picture the shell glow shows: which one it is, and its address. */
+interface ShownPicture {
+  paint: number;
+  url: string;
+}
+
 /**
  * Shows what was drawn in `buffer` as the background picture of `element`.
  *
@@ -232,20 +240,28 @@ function paintSoftened(
  * The picture is decoded before it is shown, and the one before it stays
  * underneath until then, so the glow never blinks between two pictures.
  */
-function showAsBackground(
+async function showAsBackground(
   element: HTMLElement,
   buffer: HTMLCanvasElement,
-  isCurrent: () => boolean,
-): void {
-  const url = buffer.toDataURL("image/png");
+  paint: number,
+  shown: ShownPicture,
+): Promise<void> {
+  const blob = await ambientPicture(buffer);
+  if (!blob) return;
+  const url = URL.createObjectURL(blob);
   const image = new Image();
-  const show = () => {
-    if (!isCurrent() || !element.isConnected) return;
-    element.style.backgroundImage = `url("${url}")`;
-  };
   image.src = url;
   // A picture that cannot be decoded is shown anyway: nothing is lost.
-  image.decode().then(show, show);
+  await image.decode().catch(() => undefined);
+  // Late is fine, but never after a newer one.
+  if (paint < shown.paint || !element.isConnected) {
+    URL.revokeObjectURL(url);
+    return;
+  }
+  element.style.backgroundImage = `url("${url}")`;
+  URL.revokeObjectURL(shown.url);
+  shown.paint = paint;
+  shown.url = url;
 }
 
 const SHELL_GLOW_GEOMETRY = ["top", "left", "width", "height"] as const;
@@ -370,6 +386,7 @@ export function LessonAmbientProjection({
   /** Where the shell glow is drawn before it is shown as a background. */
   const shellBufferRef = useRef<HTMLCanvasElement | null>(null);
   const shellPaintRef = useRef(0);
+  const shellShownRef = useRef<ShownPicture>({ paint: 0, url: "" });
   const [shellHost, setShellHost] = useState<HTMLElement | null>(null);
   const [shellOverlayHost, setShellOverlayHost] = useState<HTMLElement | null>(
     null,
@@ -423,12 +440,14 @@ export function LessonAmbientProjection({
           // with nothing here hearing of it (a banner opening above it).
           const videoShell = getShell();
           if (videoShell) placeShellGlow(shellGlow, videoShell);
-          const paint = ++shellPaintRef.current;
           showAsBackground(
             shellGlow,
             buffer,
-            () => shellPaintRef.current === paint,
-          );
+            ++shellPaintRef.current,
+            shellShownRef.current,
+          ).catch(() => {
+            // A picture the page may not read: no glow, the video plays on.
+          });
         }
       }
     } catch {
@@ -520,6 +539,11 @@ export function LessonAmbientProjection({
       video?.removeEventListener("seeked", paintFrame);
     };
   }, [enabled, fullscreen, getShell, paintFrame, playing, shellHost]);
+
+  useEffect(() => {
+    const shown = shellShownRef.current;
+    return () => URL.revokeObjectURL(shown.url);
+  }, []);
 
   const visible = enabled && !error;
   return (
