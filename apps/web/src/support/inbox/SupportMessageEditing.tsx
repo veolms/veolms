@@ -1,4 +1,4 @@
-import type { KeyboardEvent } from "react";
+import { useEffect, useRef, type KeyboardEvent } from "react";
 
 import { SupportComposer } from "../SupportComposer";
 import { useAccountKey } from "../../learning/keptWriting";
@@ -56,6 +56,8 @@ export function SupportMessageEditor({
   };
   // Capture, so the editor's own Ctrl+Enter (a blank line) never runs.
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    // A letter still being composed (Hindi typing) keeps its own Escape.
+    if (event.nativeEvent.isComposing) return;
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
@@ -125,8 +127,39 @@ export function SupportDeleteConfirm({
   onCancel: () => void;
   onConfirm: () => void;
 }) {
+  const keep = useRef(onCancel);
+  keep.current = onCancel;
+  const box = useRef<HTMLDivElement>(null);
+  // Escape keeps it, wherever the keyboard is; not in a box or a menu, and
+  // before the panel would close the report.
+  useEffect(() => {
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      const target = event.target instanceof Element ? event.target : null;
+      if (
+        target?.closest(
+          "input, textarea, [contenteditable=true], [role=menu], [role=listbox]",
+        )
+      )
+        return;
+      // A window opened over it closes first, or another such question that
+      // has the keyboard.
+      const others = [
+        ...document.querySelectorAll("dialog[open], [aria-modal=true]"),
+        target?.closest("[role=dialog], [role=alertdialog]"),
+      ];
+      if (others.some((other) => other && !other.contains(box.current))) return;
+      event.preventDefault();
+      // Also not to a second question's own listener.
+      event.stopImmediatePropagation();
+      keep.current();
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  }, []);
   return (
     <div
+      ref={box}
       role="alertdialog"
       aria-label={title}
       className="mt-3 flex flex-wrap items-center justify-end gap-2 rounded-lg bg-rose-500/10 px-3 py-2.5"
@@ -140,7 +173,7 @@ export function SupportDeleteConfirm({
         onClick={onCancel}
         className="h-8 rounded-lg px-3 text-[0.8rem] font-semibold text-(--text-secondary) hover:bg-(--hover)"
       >
-        Cancel
+        Keep it
       </button>
       <button
         type="button"
