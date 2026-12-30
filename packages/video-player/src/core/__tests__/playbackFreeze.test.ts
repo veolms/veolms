@@ -103,19 +103,31 @@ describe("a playhead that stands still", () => {
     assert.equal(video.step(0), true);
   });
 
+  // A computer too busy to play is too busy for a look every 250 ms.
+  it("stays frozen when the looks come seconds apart on a busy computer", () => {
+    const busy = new PlaybackFreezeDetector();
+    busy.reset(0);
+    const look = (now: number) =>
+      busy.sample({ now, currentTime: 5, wanted: true });
+    look(250);
+    look(500);
+    assert.equal(look(750), true);
+    for (const now of [2_100, 4_300, 8_000]) assert.equal(look(now), true);
+  });
+
   // The computer slept, or the page was held: nothing is known of the gap.
-  it("starts over when two looks are more than a second apart", () => {
+  it("starts over when two looks are more than 5 s apart", () => {
     const again = new PlaybackFreezeDetector();
     again.reset(0);
     const look = (now: number) =>
       again.sample({ now, currentTime: 5, wanted: true });
     look(250);
     look(500);
-    // Three seconds are missing: the count begins at the look after.
-    assert.equal(look(3_500), false);
-    assert.equal(look(3_750), false);
-    assert.equal(look(4_000), false);
-    assert.equal(look(4_250), true);
+    // Ten seconds are missing: the count begins at the look after.
+    assert.equal(look(10_500), false);
+    assert.equal(look(10_750), false);
+    assert.equal(look(11_000), false);
+    assert.equal(look(11_250), true);
   });
 });
 

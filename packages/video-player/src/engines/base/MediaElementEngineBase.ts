@@ -160,7 +160,7 @@ const PLAYHEAD_STEP_SECONDS = 0.1;
  * do not. Shorter, and a clock that starts before the first frame (a slow
  * decoder) left the picture black without a loader.
  */
-const PICTURE_WAIT_MOVING_MS = 2_000;
+const PICTURE_WAIT_MOVING_MS = 6_000;
 /** This close to the end a standing playhead is the video ending. */
 const FREEZE_END_SECONDS = 0.5;
 /** HTMLMediaElement.HAVE_CURRENT_DATA: the frame at the playhead is there. */

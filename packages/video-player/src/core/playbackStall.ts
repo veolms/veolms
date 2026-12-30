@@ -138,7 +138,7 @@ export function isLoaderUp(
 
 /** A playhead standing this long while it should move is a freeze. */
 export const PLAYBACK_FREEZE_MS = 500;
-const FREEZE_LOOK_GAP_MS = 1_000;
+const FREEZE_LOOK_GAP_MS = 5_000;
 
 /**
  * Notices a video that should be playing and stands still, whatever the

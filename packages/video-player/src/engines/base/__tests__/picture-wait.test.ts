@@ -212,19 +212,20 @@ describe("a video whose frames are never reported", () => {
     video.fire("playing");
     video.advance();
     assert.equal(awaiting(), true);
-    video.run(1.5);
+    // Black for 3 to 5 s was measured on a two-core computer.
+    video.run(5);
     assert.equal(awaiting(), true);
   });
 
-  it("has its picture after 2 s of a moving playhead, so the loader never stays for good", () => {
+  it("has its picture after 6 s of a moving playhead, so the loader never stays for good", () => {
     load();
     video.startPlay();
     video.fire("playing");
-    video.run(2.25);
+    video.run(6.25);
     assert.equal(awaiting(), false);
   });
 
-  it("counts those 2 s from the load, not from a video played before", () => {
+  it("counts those 6 s from the load, not from a video played before", () => {
     load();
     video.startPlay();
     video.fire("playing");
