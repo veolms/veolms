@@ -27,6 +27,7 @@ import type {
   TaskUpdateRequest,
 } from "@veolms/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { LoadError } from "../components/LoadError";
 import {
@@ -97,6 +98,7 @@ import { teamBadge } from "../team/teamBadge";
 import { copiedMessagesText, lastSeenLabel } from "./chatFormat";
 import { copyTextToClipboard } from "../lib/clipboard";
 import { Composer, type ComposerHandle } from "./Composer";
+import { CHAT_THEME } from "./chatTheme";
 import { EmojiPanel } from "./EmojiPanel";
 import { MediaViewer } from "./MediaViewer";
 import type { ViewerAction } from "./MediaViewerBar";
@@ -1665,23 +1667,26 @@ export function Conversation({
       <span hidden>
         <ThumbsUp ref={likeIconRef} weight="fill" />
       </span>
-      {dialog?.kind === "react" ? (
-        <ModalOverlay
-          role="dialog"
-          aria-modal="true"
-          aria-label="React"
-          className="bg-black/40"
-          onClose={() => setDialog(null)}
-        >
-          <EmojiPanel
-            className="w-[min(22rem,90vw)]"
-            onPick={(emoji) => {
-              onAction(`react:${emoji}`, dialog.message);
-              setDialog(null);
-            }}
-          />
-        </ModalOverlay>
-      ) : null}
+      {dialog?.kind === "react"
+        ? createPortal(
+            <ModalOverlay
+              role="dialog"
+              aria-modal="true"
+              aria-label="React"
+              className={cn("bg-black/40", CHAT_THEME)}
+              onClose={() => setDialog(null)}
+            >
+              <EmojiPanel
+                className="w-[min(22rem,90vw)]"
+                onPick={(emoji) => {
+                  onAction(`react:${emoji}`, dialog.message);
+                  setDialog(null);
+                }}
+              />
+            </ModalOverlay>,
+            document.body,
+          )
+        : null}
       {forwarding ? (
         <ForwardDialog
           fromRoomId={room.id}
