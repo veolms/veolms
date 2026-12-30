@@ -62,6 +62,8 @@ export function TapToPlayPrompt({ compact = false }: TapToPlayPromptProps) {
       ) : (
         <button
           type="button"
+          // The picture's button while it is up: swipes and zoom start on it.
+          data-player-zoom-surface=""
           className="grid size-full cursor-pointer place-items-center rounded-[inherit] border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white"
           onClick={play}
         >
