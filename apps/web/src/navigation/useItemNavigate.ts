@@ -38,10 +38,12 @@ export function useItemNavigate() {
     const index = step?.index ?? getHistoryIndex();
     drawn.current = { key: location.key, index };
     const open = openNext.current;
-    openNext.current = null;
     if (open)
       window.setTimeout(() => {
-        if (!left.current) open();
+        // The page was left, or another item was pressed since.
+        if (openNext.current !== open) return;
+        openNext.current = null;
+        open();
       }, 0);
   }, [location]);
   useEffect(() => {
@@ -63,6 +65,8 @@ export function useItemNavigate() {
         own?: readonly string[];
       },
     ) => {
+      // The newest press counts.
+      openNext.current = null;
       const replace = () =>
         void navigate(to, { replace: true, state: withKeepScroll(null) });
       if (move.closes) {

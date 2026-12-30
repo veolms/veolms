@@ -270,7 +270,7 @@ export function CouponForm({
   const codeRefused = codeError !== null && !saving;
   const changeCode = (next: string) => {
     setCode(next);
-    if (codeError) setErrorMessage(null);
+    if (codeError && next !== code) setErrorMessage(null);
   };
   useEffect(() => {
     if (codeRefused) showCodeField();
