@@ -80,6 +80,9 @@ export type SupportTechnicalDetails = z.infer<
   typeof supportTechnicalDetailsSchema
 >;
 
+/** An id somebody asks for: capitals are the same id, as the database reads it. */
+const requestedIdSchema = z.uuid().toLowerCase();
+
 const attachmentIdsSchema = z
   .array(z.uuid())
   .max(SUPPORT_ATTACHMENTS_PER_MESSAGE)
@@ -161,7 +164,12 @@ export const createSupportMessageRequestSchema = z.strictObject({
    * With `status`: the other reports of the same row (`repeats`), which get
    * that status too. The message stands in this one alone.
    */
-  repeatIds: z.array(z.uuid()).max(SUPPORT_MAX_REPEATS).optional(),
+  repeatIds: z.array(requestedIdSchema).max(SUPPORT_MAX_REPEATS).optional(),
+  /**
+   * With `status`: what the writer saw. When it is no longer so, nothing is
+   * sent or changed (409).
+   */
+  seen: z.strictObject({ status: supportTicketStatusSchema }).optional(),
 });
 export type CreateSupportMessageRequest = z.input<
   typeof createSupportMessageRequestSchema
@@ -180,11 +188,11 @@ export const updateSupportTicketRequestSchema = z
   .strictObject({
     status: supportTicketStatusSchema.optional(),
     /** A member of the support team, or null to unassign. */
-    assigneeId: z.uuid().nullable().optional(),
+    assigneeId: requestedIdSchema.nullable().optional(),
     priority: supportPrioritySchema.nullable().optional(),
     category: supportTicketCategorySchema.optional(),
     /** The other reports of the same row (`repeats`), changed with this one. */
-    repeatIds: z.array(z.uuid()).max(SUPPORT_MAX_REPEATS).optional(),
+    repeatIds: z.array(requestedIdSchema).max(SUPPORT_MAX_REPEATS).optional(),
     /**
      * What the list showed before this change. When one of these is no longer
      * so, nothing changes (409): an old list never undoes newer work.
@@ -192,7 +200,7 @@ export const updateSupportTicketRequestSchema = z
     seen: z
       .strictObject({
         status: supportTicketStatusSchema.optional(),
-        assigneeId: z.uuid().nullable().optional(),
+        assigneeId: requestedIdSchema.nullable().optional(),
         priority: supportPrioritySchema.nullable().optional(),
         category: supportTicketCategorySchema.optional(),
       })
@@ -229,10 +237,12 @@ export const pinSupportNoteRequestSchema = z.strictObject({
 });
 export type PinSupportNoteRequest = z.infer<typeof pinSupportNoteRequestSchema>;
 
-export const supportTicketParamsSchema = z.object({ ticketId: z.uuid() });
+export const supportTicketParamsSchema = z.object({
+  ticketId: requestedIdSchema,
+});
 export const supportMessageParamsSchema = z.object({
-  ticketId: z.uuid(),
-  messageId: z.uuid(),
+  ticketId: requestedIdSchema,
+  messageId: requestedIdSchema,
 });
 export const supportNoteParamsSchema = supportMessageParamsSchema;
 

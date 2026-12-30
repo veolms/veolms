@@ -21,6 +21,11 @@ import {
   type TestCourse,
 } from "./support/test";
 
+const NAMED_LESSONS = [
+  { title: "Variables and types", preview: true },
+  { title: "Arrays in depth", preview: true },
+];
+
 test("a visitor watches the free preview lesson, and the other lessons show as locked", async ({
   page,
   academy,
@@ -198,6 +203,29 @@ test("one learner's course does not open it for another learner", async ({
   await expectNoVideo(page);
 });
 
+test("the next and previous buttons say which lesson they open, and open it", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse({ lessons: NAMED_LESSONS });
+  await openLesson(page, course, 1);
+
+  const next = page.getByRole("button", {
+    name: "Next lesson: Arrays in depth",
+  });
+  await next.hover();
+  await expect(next.getByText("Arrays in depth")).toBeVisible();
+  await next.click();
+
+  await expect(page).toHaveURL(/lecture-2/u);
+  await expect(
+    page.getByRole("button", { name: "Previous lesson: Variables and types" }),
+  ).toBeEnabled();
+  await expect(
+    page.getByRole("button", { name: "Next lesson", exact: true }),
+  ).toBeDisabled();
+});
+
 test("a lesson whose video is still being prepared says so, instead of a broken player", async ({
   page,
   academy,
@@ -241,8 +269,49 @@ test("a draft course is not found by learners, neither its page nor its lessons"
   expect(await academy.videoFilesRequested(course, 1)).toEqual([]);
 });
 
+test("a learner hides the lesson list from the list itself, and brings it back from the video", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse();
+  await openLesson(page, course, 1);
+  const hide = page.getByRole("button", { name: "Hide lessons" });
+
+  await expect(lessonInList(page, 2)).toBeVisible();
+  await hide.press("Enter");
+  await expect(lessonInList(page, 2)).not.toBeInViewport();
+  await expect(hide).not.toBeInViewport();
+  // The keyboard goes on to the page, not into the hidden list.
+  await page.keyboard.press("Tab");
+  await expect(
+    page
+      .getByRole("complementary", { name: "Course curriculum" })
+      .locator(":focus"),
+  ).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Open lessons" }).click();
+  await expect(lessonInList(page, 2)).toBeInViewport();
+  await expect(hide).toBeInViewport();
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test("a learner closes the lesson list with its own button", async ({
+    page,
+    academy,
+  }) => {
+    const course = await academy.createCourse();
+    await openLesson(page, course, 1);
+    await page.getByRole("button", { name: "Open lessons" }).click();
+    await expect(lessonInList(page, 1)).toBeInViewport();
+
+    // In reach as the list opens, which it does at the lesson being played.
+    const hide = page.getByRole("button", { name: "Hide lessons" });
+    await expect(hide).toBeInViewport();
+    await hide.click();
+    await expect(lessonInList(page, 1)).not.toBeInViewport();
+  });
 
   test("a learner who taps their course on the home page sees the lesson opening at once, then watches it", async ({
     page,
@@ -293,6 +362,19 @@ test.describe("on a phone", () => {
       page.getByRole("button", { name: "Pause", exact: true }),
     ).toBeVisible();
     await expectVideoToPlay(page);
+  });
+
+  test("the next button shows the name of the lesson it opens, without pointing at it", async ({
+    page,
+    academy,
+  }) => {
+    const course = await academy.createCourse({ lessons: NAMED_LESSONS });
+    await openLesson(page, course, 1);
+    await expect(
+      page
+        .getByRole("button", { name: "Next lesson: Arrays in depth" })
+        .getByText("Arrays in depth"),
+    ).toBeVisible();
   });
 });
 

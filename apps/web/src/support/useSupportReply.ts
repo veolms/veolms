@@ -77,7 +77,7 @@ export function useSupportReply(
           content: draft.draft.markdown,
           attachmentIds: draft.attachmentIds,
           internal: note,
-          ...(status ? { status } : {}),
+          ...(status ? { status, seen: { status: ticket.status } } : {}),
           ...(status && repeatIds.length ? { repeatIds } : {}),
         })
         .then(() => onSent?.({ note, status })),

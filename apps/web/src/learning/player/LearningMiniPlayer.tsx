@@ -826,6 +826,16 @@ export function LearningMiniPlayer({
               totalLessons={session.totalLessons}
               canGoNext={nextLessonId !== undefined}
               canGoPrevious={previousLessonId !== undefined}
+              nextLessonTitle={
+                nextLessonId === undefined
+                  ? undefined
+                  : curriculumLessonsById.get(nextLessonId)?.[1]
+              }
+              previousLessonTitle={
+                previousLessonId === undefined
+                  ? undefined
+                  : curriculumLessonsById.get(previousLessonId)?.[1]
+              }
               onGoNext={handleGoNext}
               onGoPrevious={handleGoPrevious}
               onClose={handleClose}
