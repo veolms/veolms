@@ -61,6 +61,7 @@ import {
 } from "./parallel-segment-fetch";
 import {
   measureLinkBandwidth,
+  recentDownloadsCarry,
   readDashStartNeeds,
   startNeedEnd,
   startNeedMaxHeight,
@@ -5558,19 +5559,22 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   }
 
   /**
-   * Whether the connection, as the last segment downloads measured it,
+   * Whether the connection, as the segments that arrived lately show it,
    * carries the playing quality at normal speed with room to spare. Waits
    * on such a link come from somewhere else (segments the CDN did not hold,
    * a video played at 16x), and a lower quality would not end them: the
-   * learner's choice is kept. False when nothing has been measured yet.
+   * learner's choice is kept. False when nothing arrived lately.
    */
   private linkCarriesChosenQuality(): boolean {
-    const bandwidth = measuredSegmentBandwidth();
     const bitrate = this.#player
       ?.getVariantTracks()
       .find((track) => track.active)?.bandwidth;
-    if (!bandwidth || !bitrate || !(bitrate > 0)) return false;
-    return bandwidth >= bitrate * CHOSEN_QUALITY_LINK_HEADROOM;
+    if (!bitrate || typeof performance === "undefined") return false;
+    return recentDownloadsCarry(
+      performance.getEntriesByType("resource") as PerformanceResourceTiming[],
+      performance.now(),
+      bitrate * CHOSEN_QUALITY_LINK_HEADROOM,
+    );
   }
 
   /**

@@ -179,3 +179,42 @@ export function measureLinkBandwidth(
   }
   return fastest > 0 ? Math.round(fastest) : null;
 }
+
+const DOWNLOADED_SEGMENT_ADDRESS = /\.(?:m4s|ts|mp4)(?:[?#]|$)/u;
+/** A 1080p AV1 piece of a still screen can be this small; less is a burst. */
+const RECENT_DOWNLOAD_MIN_BYTES = 20_000;
+const RECENT_DOWNLOADS = 6;
+const RECENT_DOWNLOAD_MAX_AGE_MS = 30_000;
+
+/**
+ * Whether the line, as the segments that just arrived show it, carries
+ * `needed` bits per second: the middle one of the newest few, waits
+ * included. False when none arrived lately: a line that fell may bring
+ * nothing for a long time, and how fast it was before says nothing.
+ */
+export function recentDownloadsCarry(
+  entries: ReadonlyArray<StartNeedFetchTiming>,
+  now: number,
+  needed: number,
+): boolean {
+  const speeds = entries
+    .filter(
+      (entry) =>
+        now - entry.responseEnd <= RECENT_DOWNLOAD_MAX_AGE_MS &&
+        entry.encodedBodySize > RECENT_DOWNLOAD_MIN_BYTES &&
+        entry.transferSize > 0 &&
+        entry.requestStart > 0 &&
+        entry.responseEnd > entry.requestStart &&
+        DOWNLOADED_SEGMENT_ADDRESS.test(entry.name),
+    )
+    .sort((left, right) => right.responseEnd - left.responseEnd)
+    .slice(0, RECENT_DOWNLOADS)
+    .map(
+      (entry) =>
+        (entry.encodedBodySize * 8_000) /
+        (entry.responseEnd - entry.requestStart),
+    )
+    .sort((left, right) => left - right);
+  const middle = speeds[Math.floor(speeds.length / 2)];
+  return middle !== undefined && middle >= needed;
+}

@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import assert from "node:assert/strict";
-import { describe, it, type TestContext } from "node:test";
+import { describe, it, mock, type TestContext } from "node:test";
 
 import { PlayerController } from "../../../react/PlayerController";
 import {
@@ -261,5 +261,70 @@ describe("what Shaka measured of the line", () => {
       measuredShakaBandwidth(player(PREFERRED_QUALITY_START_BANDWIDTH)),
       null,
     );
+  });
+});
+
+describe("a quality picked by hand while the video waits for data", () => {
+  /** Whether 1080p (3 Mbit/s) is still picked after `seconds` of waiting. */
+  async function pickedAfterWaiting(
+    t: TestContext,
+    seconds: number,
+    pieces: { endedAgoMs: number; tookMs: number }[],
+    speed = 1,
+  ) {
+    const { engine } = await playing(t, { line: 20_000_000, height: 1080 });
+    engine.setPlaybackRate(speed);
+    const now = performance.now();
+    const listed = mock.method(performance, "getEntriesByType", () =>
+      pieces.map(({ endedAgoMs, tookMs }) => {
+        const end = now + 100_000 - endedAgoMs;
+        return {
+          name: "https://x.test/v/1080/seg-7.m4s",
+          requestStart: end - tookMs,
+          responseStart: end - tookMs,
+          responseEnd: end,
+          encodedBodySize: 1_000_000,
+          transferSize: 1_000_300,
+        };
+      }),
+    );
+    const clock = mock.method(performance, "now", () => now + 100_000);
+    t.after(() => {
+      listed.mock.restore();
+      clock.mock.restore();
+    });
+    const inside = engine as unknown as {
+      chosenQualityCannotKeepUp(
+        media: { seeking: boolean; readyState: number },
+        playRequested: boolean,
+        ahead: number,
+        now: number,
+      ): boolean;
+    };
+    for (let second = 1; second <= seconds; second += 1) {
+      inside.chosenQualityCannotKeepUp(
+        { seeking: false, readyState: 2 },
+        true,
+        0,
+        second * 1_000,
+      );
+    }
+    return !engine.getSnapshot().autoQuality;
+  }
+
+  it("is given up when the line fell: fast pieces from before do not count", async (t) => {
+    const before = [70_000, 60_000, 50_000, 40_000].map((endedAgoMs) => ({
+      endedAgoMs,
+      tookMs: 200,
+    }));
+    assert.equal(await pickedAfterWaiting(t, 12, before), false);
+  });
+
+  it("stays at 16x on a fast line", async (t) => {
+    const pieces = [9_000, 6_000, 3_000].map((endedAgoMs) => ({
+      endedAgoMs,
+      tookMs: 400,
+    }));
+    assert.equal(await pickedAfterWaiting(t, 60, pieces, 16), true);
   });
 });
