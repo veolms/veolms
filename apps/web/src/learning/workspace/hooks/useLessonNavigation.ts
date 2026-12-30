@@ -46,6 +46,7 @@ function writeNotesViewToUrl() {
 }
 
 export interface UseLessonNavigationArgs {
+  awaitedLessonUuid: string | null;
   lessonId: number;
   courseSlug: string | undefined;
   onSelectLesson: (lessonId: number, view?: CoursePlayerView) => void;
@@ -112,6 +113,7 @@ function leavePlayerFullscreen() {
 }
 
 export function useLessonNavigation({
+  awaitedLessonUuid,
   lessonId,
   onSelectLesson,
   selectedLesson,
@@ -395,11 +397,16 @@ export function useLessonNavigation({
   // accepts.
   const selectedLessonCompletesWhenOpened = lessonStagePlan.completesWhenOpened;
   useEffect(() => {
-    if (!selectedLessonCompletesWhenOpened || lessonId !== selectedLesson) {
+    if (
+      !selectedLessonCompletesWhenOpened ||
+      awaitedLessonUuid ||
+      lessonId !== selectedLesson
+    ) {
       return;
     }
     updateSelectedLessonProgress(100);
   }, [
+    awaitedLessonUuid,
     lessonId,
     selectedLesson,
     selectedLessonCompletesWhenOpened,
@@ -418,7 +425,6 @@ export function useLessonNavigation({
       ? requestedLessonId
       : firstCurriculumLessonId;
     if (nextLessonId === undefined || nextLessonId === selectedLesson) return;
-    setAutoPlayOnLessonChange(true);
     setSelectedLesson(nextLessonId);
     if (nextLessonId !== lessonId) onSelectLesson(nextLessonId);
   }, [
@@ -428,7 +434,6 @@ export function useLessonNavigation({
     onSelectLesson,
     selectedLesson,
     pendingLessonSelectionRef,
-    setAutoPlayOnLessonChange,
     setSelectedLesson,
   ]);
   return {

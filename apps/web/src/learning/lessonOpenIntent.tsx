@@ -23,7 +23,7 @@ import {
 } from "../services/learning-progress";
 import type { LearningProgressResumeContextResponse } from "@veolms/contracts";
 import {
-  getCoursePlayerPath,
+  getCourseOpeningPath,
   getStoredCourseLesson,
   getStoredCourseLessonId,
 } from "./coursePlayerNavigation";
@@ -92,9 +92,6 @@ function readLesson(
   target: LessonOpenTarget,
 ): number | null {
   if (typeof target.lesson === "number") return target.lesson;
-  if (opensAsCourseAddress(target)) {
-    return getStoredCourseLessonId(target.courseKey);
-  }
   // Played in this tab since the server was last told: newer than it.
   const playedHere = peekLastPlayedLesson(target.courseKey);
   if (playedHere) return playedHere;
@@ -124,7 +121,10 @@ function readLesson(
 async function resolveLesson(
   queryClient: QueryClient,
   target: LessonOpenTarget,
-): Promise<number> {
+): Promise<number | undefined> {
+  if (opensAsCourseAddress(target)) {
+    return getCourseAddressLesson(target.courseKey);
+  }
   const known = readLesson(queryClient, target);
   if (known) return known;
   const asked = await fetchCourseAccess(queryClient, target.courseKey)
@@ -134,7 +134,7 @@ async function resolveLesson(
         .then(resumeOf)
         .catch(() => null),
     );
-  return asked ?? getStoredCourseLessonId(target.courseKey);
+  return asked ?? getCourseAddressLesson(target.courseKey);
 }
 
 /**
@@ -149,6 +149,7 @@ export function readyLessonToOpen(
   queryClient: QueryClient,
   courseKey: string,
   lessonNumber: number,
+  lessonId?: string,
 ): void {
   void prefetchCoursePage(queryClient, courseKey);
   void prefetchLearningProgressSnapshot(queryClient, courseKey);
@@ -156,6 +157,7 @@ export function readyLessonToOpen(
   void import("./earlyHlsPreload").then(({ preloadLessonPlayback }) =>
     preloadLessonPlayback(courseKey, lessonNumber, {
       segments: READY_SEGMENTS,
+      lessonId,
     }),
   );
 }
@@ -199,8 +201,16 @@ function useIntentCore(
   const readyTarget = useCallback(
     (target: LessonOpenTarget) => {
       void resolveLesson(queryClient, target).then((lessonNumber) => {
-        setReadiedPath(getCoursePlayerPath(target.courseKey, lessonNumber));
-        readyLessonToOpen(queryClient, target.courseKey, lessonNumber);
+        const { courseKey } = target;
+        setReadiedPath(getCourseOpeningPath(courseKey, lessonNumber));
+        readyLessonToOpen(
+          queryClient,
+          courseKey,
+          lessonNumber ?? getStoredCourseLessonId(courseKey),
+          lessonNumber === undefined
+            ? (getStoredCourseLesson(courseKey).uuid ?? undefined)
+            : undefined,
+        );
       });
     },
     [queryClient],
