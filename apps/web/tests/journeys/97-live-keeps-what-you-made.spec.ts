@@ -944,6 +944,63 @@ test("the open row pressed again closes its panel, and a press beside a small wi
 });
 
 for (const width of [1440, 390])
+  test(`at ${width}, a row, or New meeting, pressed right after closing opens again`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const title = `again${Date.now().toString(36)}`;
+    await meet(page, title, { startsAt: at(48) });
+    await draft(page, title, [48]);
+    // Both in one go, before the page can draw the closed item.
+    const pressBoth = (closeName: string, next: string) =>
+      page.evaluate(
+        ([first, second]) => {
+          const named = (name: string) =>
+            [...document.querySelectorAll<HTMLElement>("button")].filter(
+              (one) =>
+                (one.getAttribute("aria-label") ?? one.textContent?.trim()) ===
+                name,
+            );
+          const [close] = named(first!).slice(-1);
+          const [opener] = named(second!);
+          if (!close || !opener) throw new Error(`${first} or ${second}?`);
+          close.click();
+          opener.click();
+        },
+        [closeName, next],
+      );
+    for (const [list, item] of [
+      [`/workshops?q=${title}`, /[?&]meeting=/u],
+      [`/workshops?kind=workshops&q=${title}`, /\/workshops\/[^?]+\/edit/u],
+    ] as const) {
+      await page.goto(list);
+      await button(page, title).click({ timeout: 60_000 });
+      await expect(button(page, "Close panel")).toBeVisible();
+      await page.waitForTimeout(700);
+      await pressBoth("Close panel", title);
+      // It would slide away, or stay away, within this time.
+      await page.waitForTimeout(1_000);
+      await expect(button(page, "Close panel")).toBeVisible();
+      await expect(
+        page.getByRole("heading", { name: title, level: 2 }),
+      ).toBeVisible();
+      await expect(page).toHaveURL(item);
+      await page.waitForTimeout(700);
+      await button(page, "Close panel").click();
+      await expect(button(page, "Close panel")).toBeHidden();
+    }
+    await page.goto("/workshops");
+    await button(page, "New meeting").click({ timeout: 60_000 });
+    const name = page.getByLabel("Name (optional)");
+    await expect(name).toBeVisible();
+    await page.waitForTimeout(700);
+    await pressBoth("Cancel", "New meeting");
+    await page.waitForTimeout(1_000);
+    await expect(name).toBeVisible();
+    await expect(page).toHaveURL(/[?&]meeting=new/u);
+  });
+
+for (const width of [1440, 390])
   test(`at ${width}, Escape after a press beside a small window closes only that window`, async ({
     page,
   }) => {

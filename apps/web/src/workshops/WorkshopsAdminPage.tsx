@@ -22,7 +22,7 @@ import {
   useSearchBox,
   writeSelection,
 } from "../components/useAddressFilters";
-import { beneathBackEntry } from "../navigation/useBackDismiss";
+import { beneathBackEntry, isItemClosing } from "../navigation/useBackDismiss";
 import { useCurrentUser } from "../services/auth";
 import { useCapabilities } from "../services/authorization";
 import { useWorkshopTimeline } from "../services/workshops";
@@ -278,6 +278,13 @@ export function WorkshopsAdminPage({
       ? showMeeting(item.id, tab)
       : showWorkshop(item.id, tab);
 
+  // Just after closing, the page still draws the item: the press opens it.
+  const stillOpen = () =>
+    !isItemClosing() &&
+    (meeting
+      ? new URLSearchParams(window.location.search).has("meeting")
+      : window.location.pathname !== "/workshops");
+
   const { say, notice } = useLiveNotice();
   const newMeetingRef = useRef<HTMLButtonElement>(null);
   // A sheet or slide-over shuts the page off, to a screen reader too: the
@@ -435,7 +442,7 @@ export function WorkshopsAdminPage({
             openId={openId}
             onOpen={(item) =>
               // Pressed again it closes; its form goes back to the workshop.
-              item.id === openId && address.tab !== "edit"
+              item.id === openId && address.tab !== "edit" && stillOpen()
                 ? close()
                 : openItem(item)
             }
