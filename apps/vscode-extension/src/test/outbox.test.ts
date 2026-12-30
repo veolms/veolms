@@ -142,6 +142,24 @@ describe("outbox", () => {
     await assert.rejects(readFile(join(root, "outbox", ".lock")));
   });
 
+  it("a try queued while another is being sent goes right after it", async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const t = setup(async (_id, n) => {
+      if (n === 1) await gate;
+      return ANSWER;
+    });
+    await t.add("a1");
+    const first = t.outbox.flush();
+    while (!t.posts.length) await new Promise((r) => setTimeout(r, 5));
+    await t.add("a2");
+    const second = t.outbox.flush();
+    release();
+    await Promise.all([first, second]);
+    assert.deepEqual(t.answers, ["a1", "a2"]);
+    assert.equal(t.posts.length, 2);
+  });
+
   it("a lock left by a crashed window is taken over after 60 seconds", async () => {
     const t = setup();
     await t.add("a1");

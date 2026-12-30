@@ -3,6 +3,7 @@ import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircl
 import { CircleIcon as Circle } from "@phosphor-icons/react/Circle";
 import { CircleHalfIcon as CircleHalf } from "@phosphor-icons/react/CircleHalf";
 import { ArrowSquareOutIcon as ArrowSquareOut } from "@phosphor-icons/react/ArrowSquareOut";
+import { EyeIcon as Eye } from "@phosphor-icons/react/Eye";
 import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
 import { UserMinusIcon as UserMinus } from "@phosphor-icons/react/UserMinus";
 import type { ChatTask, ChatTaskStatus } from "@veolms/contracts";
@@ -27,6 +28,7 @@ import {
 export const STATUS_ICON = {
   todo: Circle,
   doing: CircleHalf,
+  review: Eye,
   done: CheckCircle,
 } as const;
 
@@ -52,7 +54,9 @@ export function TaskChip({
   onUnassign: () => void;
   className?: string | undefined;
 }) {
-  const Icon = STATUS_ICON[task.status];
+  // A newer server may send a state this build does not know: drawn as open.
+  const known = task.status in STATUS_ICON;
+  const Icon = known ? STATUS_ICON[task.status] : Circle;
   const late = taskOverdue(task);
   return (
     <DropdownMenu>
@@ -70,7 +74,7 @@ export function TaskChip({
       >
         <Icon
           size={13}
-          weight={task.status === "todo" ? "regular" : "fill"}
+          weight={known && task.status !== "todo" ? "fill" : "regular"}
           aria-hidden="true"
         />
         {taskStatusLabel(task.status)}

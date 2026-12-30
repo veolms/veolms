@@ -5,7 +5,11 @@ import {
   creatorRegisterRequestSchema,
   loginResponseSchema,
   setupGoogleCallbackQuerySchema,
+  setupGoogleStartRequestSchema,
   setupGoogleStartResponseSchema,
+  setupStatusResponseSchema,
+  setupStorageRequestSchema,
+  setupStorageResponseSchema,
   setupTokenRequestSchema,
 } from "@veolms/contracts";
 
@@ -19,6 +23,53 @@ import { perAddress } from "../../../lib/rate-limits.ts";
 const setupRoutes: RoutePlugin = async (app, options) => {
   const context = createAuthContext(options);
   const controller = createSetupController(context);
+
+  app.get(
+    "/auth/setup/status",
+    {
+      config: { rateLimit: perAddress(60, "1 minute") },
+      schema: {
+        operationId: "getSetupStatus",
+        tags: ["Auth"],
+        summary: "Read platform setup status",
+        description:
+          "Returns how far setup has got, the academy name, whether this browser is unlocked, and whether storage and VeoLMS Google sign-in are ready.",
+        response: {
+          200: jsonResponse(
+            "Platform setup status.",
+            setupStatusResponseSchema,
+          ),
+        },
+      },
+    },
+    controller.getStatus,
+  );
+
+  app.post(
+    "/auth/setup/storage",
+    {
+      config: { rateLimit: perAddress(10, "1 minute") },
+      schema: {
+        operationId: "setupStorage",
+        tags: ["Auth"],
+        summary: "Test and save object storage during setup",
+        description:
+          "Verifies bucket write access and saves VeoLMS Media or S3-compatible storage credentials.",
+        body: setupStorageRequestSchema,
+        response: {
+          200: jsonResponse(
+            "Storage connected and verified.",
+            setupStorageResponseSchema,
+          ),
+          400: errorResponse("Could not connect to the storage bucket."),
+          401: errorResponse("Setup session missing or expired."),
+          403: errorResponse("Setup already completed."),
+          409: errorResponse("Storage is set in the server's settings file."),
+        },
+      },
+    },
+    controller.configureStorage,
+  );
 
   app.post(
     "/auth/verify-token",
@@ -136,8 +187,8 @@ const setupRoutes: RoutePlugin = async (app, options) => {
         tags: ["Auth"],
         summary: "Start the first administrator's Google sign-in",
         description:
-          "With the setup token, returns the link to sign in with Google through the VeoLMS sign-in service.",
-        body: setupTokenRequestSchema,
+          "With the setup token or a setup session, returns the link to sign in with Google through the VeoLMS sign-in service.",
+        body: setupGoogleStartRequestSchema,
         response: {
           200: jsonResponse(
             "The sign-in link.",
@@ -161,7 +212,7 @@ const setupRoutes: RoutePlugin = async (app, options) => {
         tags: ["Auth"],
         summary: "Finish the first administrator's Google sign-in",
         description:
-          "The browser returns here from the VeoLMS sign-in service. Creates the owner, signs them in, locks setup and redirects (302) to the academy.",
+          "The browser returns here from the VeoLMS sign-in service. Creates the owner, signs them in and redirects (302): to the academy with setup locked, or back to /setup when the setup page started the sign-in. A browser is sent to /setup?google=failed on failure.",
         querystring: setupGoogleCallbackQuerySchema,
         response: {
           401: errorResponse("The link expired or Google sign-in was refused."),

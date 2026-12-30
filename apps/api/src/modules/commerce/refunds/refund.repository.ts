@@ -98,6 +98,26 @@ export async function updateRefundStatus(
 }
 
 /**
+ * Records how a refund the gateway accepted ended, but only while it still
+ * waits. False when that is known already, so that what follows from it
+ * happens once.
+ */
+export async function settleWaitingRefund(
+  database: Executor,
+  refundId: string,
+  status: "processed" | "failed",
+): Promise<boolean> {
+  const settled = await database
+    .updateTable("refunds")
+    .set({ status, updated_at: new Date() })
+    .where("id", "=", refundId)
+    .where("status", "=", "pending")
+    .returning("id")
+    .executeTakeFirst();
+  return settled !== undefined;
+}
+
+/**
  * Records the gateway's answer on a reservation, but only while it is still
  * unconfirmed (`pending` with no gateway refund id). Returns nothing when
  * another request already finalized it, so a repeat can skip side effects
@@ -232,6 +252,27 @@ export async function sumOtherCountedRefunds(
       return r.status === "processed" || r.status === "pending";
     })
     .reduce((sum, r) => sum + r.amount, 0);
+}
+
+/**
+ * Whether another refund of the same payment, one that takes access, has no
+ * result yet. Until it has, a completed refund takes only its own item, even
+ * when together they return everything: the other one may still fail.
+ */
+export async function isAnotherRefundWaiting(
+  database: Executor,
+  refund: { id: string; payment_id: string },
+): Promise<boolean> {
+  const other = await database
+    .selectFrom("refunds")
+    .select("id")
+    .where("payment_id", "=", refund.payment_id)
+    .where("id", "!=", refund.id)
+    .where("status", "=", "pending")
+    .where("preserve_access", "=", false)
+    .limit(1)
+    .executeTakeFirst();
+  return other !== undefined;
 }
 
 /**

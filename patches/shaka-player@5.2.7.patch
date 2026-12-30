@@ -1,5 +1,5 @@
 diff --git a/dist/shaka-player.compiled.js b/dist/shaka-player.compiled.js
-index edf24582c5740f5a0eb7fcd91537f5a164280f59..e99155293c7e5fcb2c79a30bd8a94baa6a58cc3f 100644
+index edf24582c5740f5a0eb7fcd91537f5a164280f59..811383fdea33f2987d101979ff07b7f53563900f 100644
 --- a/dist/shaka-player.compiled.js
 +++ b/dist/shaka-player.compiled.js
 @@ -479,7 +479,7 @@ function pm(a,b,c,d,e,f,g,h,k,l,m){g=g===void 0?!1:g;h=h===void 0?!1:h;k=k===voi
@@ -20,6 +20,15 @@ index edf24582c5740f5a0eb7fcd91537f5a164280f59..e99155293c7e5fcb2c79a30bd8a94baa
  function yo(a,b,c){var d=b.type;if(d!=Cc||a.h.has(d))b.pb=(new rf(function(){var e;return H(function(f){if(f.h==1)return f.m(2),f.g(Po(a,b),4);if(f.h!=2)return f.o(0);e=f.l();if(a.g)a.g.onError(e);f.j()})})).ba(c)}function qo(a){a.pb!=null&&(a.pb.stop(),a.pb=null)}function ro(a){return H(function(b){return a.ab?b.g(a.ab.abort(),0):b.A(0)})}
  function Qo(a,b,c){var d,e,f,g,h,k,l,m,n,p;return H(function(t){switch(t.h){case 1:return c.code==3024?(b.Ma=!1,qo(b),yo(a,b,0),t.return()):t.g(a.Y.attempt(),2);case 2:mh(a.l);if(c.code!=3015&&c.code!=3014&&(c.category!==1||c.code==1003)){t.A(3);break}if(b.Uc)return Ao(a,!1),t.return();d=!1;if(c.code!=3015&&c.code!=3014){t.A(4);break}return t.g(To(a,!0),5);case 5:d=t.i;e=u(a.h.values());for(f=e.next();!f.done;f=e.next())g=f.value,qo(g);mh(a.l);case 4:h=bp(a,c),k=a.g.disableStream(b.stream,h),c.handled=
  k||d,k&&(c.severity=1);case 3:if(c.handled||c.code!=1011){t.A(6);break}l=a.g.Zb();m=jm(a.g.W,b.type);for(n=Uo(a,b,l,m);((p=n)==null?void 0:p.tc())===2;)b.Sa=n,n=Uo(a,b,l,m);if(!n){t.A(6);break}return t.g(Dm(a.g.W,b.type,n.startTime),8);case 8:return b.Ma=!1,b.Ed=!1,qo(b),yo(a,b,0),t.return();case 6:if(!c.handled||c.code!=1011)a.g.onError(c);c.handled||a.i.failureCallback(c);t.j()}})}
+@@ -691,7 +691,7 @@ function Bq(a){var b;return H(function(c){a.m||(a.m=a.i.adaptationSetCriteriaFac
+ function yq(a){var b,c,d,e,f;return H(function(g){!a.h&&(b=Eq(a))&&(a.h=b);if(!a.h)return g.A(0);c=a.g.presentationTimeline.isLive();d=[];e=a.h;e.video&&d.push(Hq(a,e.video,c));e.audio&&d.push(Hq(a,e.audio,c));if(f=Iq(a,e))d.push(Hq(a,f,c)),a.u=f;return g.g(Promise.all(d),0)})}
+ function Eq(a){if(!a.C){var b=a.i.abrFactory;a.C=b();a.C.configure(a.i.abr)}b=a.g.isLowLatency&&a.i.streaming.lowLatencyMode;var c=$f(a.g.variants);c=a.m.create(c);a.C.setVariants(Array.from(c.values()),b);return a.C.chooseVariant(!0)}
+ function Iq(a,b){for(var c=null,d=u(a.i.preferredText),e=d.next();!e.done;e=d.next())if(e=e.value,e.language&&(e=ag(a.g.textStreams,e.language,e.role,e.forced),e.length)){c=e[0];break}!c&&(b==null?0:b.audio)&&a.i.accessibility.handleForcedSubtitlesAutomatically&&(a=ag(a.g.textStreams,b.audio.language,"",!0),a.length&&(c=a[0]));return c}
+-function Hq(a,b,c){var d,e,f,g,h;return H(function(k){if(k.h==1)return d=a.i.streaming.segmentPrefetchLimit||2,e=new Mn(d,b,function(l,m,n){return Oo(l,m,n||null,a.i.streaming.retryParameters,a.Aa,a.H)},!1),a.D.set(b.id,e),b.segmentIndex?k.A(2):k.g(b.createSegmentIndex(),2);f=typeof a.B==="number"?a.B:0;g=b.segmentIndex.Yb(f);h=null;g&&(h=g.current(),h||(h=g.next().value));h||(h=b.segmentIndex.Ib());return h?c?h.ia?k.g(Pn(e,h.ia),0):k.A(0):k.g(On(e,h.startTime),0):k.A(0)})}
++function Hq(a,b,c){var d,e,f,g,h;return H(function(k){if(k.h==1)return d=a.i.streaming.segmentPrefetchLimit||2,e=new Mn(d,b,function(l,m,n){return Oo(l,m,n||null,a.i.streaming.retryParameters,a.Aa,a.H)},!1),a.D.set(b.id,e),b.segmentIndex?k.A(2):k.g(b.createSegmentIndex(),2);f=typeof a.B==="number"?a.B:0;g=b.segmentIndex.Yb(f);h=null;g&&(h=g.next().value);h||(h=b.segmentIndex.Ib());return h?c?h.ia?k.g(Pn(e,h.ia),0):k.A(0):k.g(On(e,h.startTime),0):k.A(0)})}
+ function Dq(a){var b,c,d,e,f,g,h,k,l,m,n,p,t;H(function(r){if(r.h==1){if(!a.h)return r.return();b=a.g.presentationTimeline.isLive();c=[];d=function(v){v&&(a.D.has(v.id)&&(Vn(a.D.get(v.id)),a.D.delete(v.id)),v.segmentIndex&&v.closeSegmentIndex&&c.push(v.closeSegmentIndex()))};e=function(){var v=a.h;v=u([v.video,v.audio]);for(var w=v.next();!w.done;w=v.next())d(w.value);a.u=null};f=function(){d(a.u);a.u=null};g=a.m.getConfiguration();h={preferredAudio:a.i.preferredAudio,preferredVideo:a.i.preferredVideo,
+ language:"",role:"",videoRole:"",channelCount:0,hdrLevel:"",spatialAudio:!1,videoLayout:"",audioLabel:"",videoLabel:"",preferredAudioCodecs:[],preferredAudioChannelCount:0,codecSwitchingStrategy:a.i.mediaSource.codecSwitchingStrategy,audioCodec:"",activeAudioCodec:"",activeAudioChannelCount:0,keySystem:Cq(a)};Zp(h);sd(g)!=sd(h)&&(a.m.configure(h),e(),a.h=Eq(a));a.h?(k=Iq(a,a.h))?k!=a.u&&(f(),a.u=k):f():f();return r.g(Promise.all(c),2)}l=[];if(a.h){m=a.h;n=u([m.video,m.audio]);for(p=n.next();!p.done;p=
+ n.next())t=p.value,l.push(Hq(a,t,b));a.u&&l.push(Hq(a,a.u,b))}return r.g(Promise.all(l),0)})}function Fq(a){var b,c,d,e;return H(function(f){b=[];c=u([a.video,a.audio]);for(d=c.next();!d.done;d=c.next())(e=d.value)&&!e.segmentIndex&&b.push(e.createSegmentIndex());return b.length>0?f.g(Promise.all(b),0):f.A(0)})}
 diff --git a/lib/media/media_source_engine.js b/lib/media/media_source_engine.js
 index 52820dcfd5491e056e7f7f171d96c5aab1f4e7cf..db916a76fb322d016b7255387a9823b11f5b96a2 100644
 --- a/lib/media/media_source_engine.js
@@ -49,6 +58,24 @@ index 52820dcfd5491e056e7f7f171d96c5aab1f4e7cf..db916a76fb322d016b7255387a9823b1
          // Audio and video may not be aligned, so we will compensate for audio
          // if necessary.
          if (this.manifestType_ == shaka.media.ManifestParser.HLS &&
+diff --git a/lib/media/preload_manager.js b/lib/media/preload_manager.js
+index b7703c8ad3850c9fde6498fe52740a5131861dbf..96cc3a085d25b50cae4e4ae32c65d853505f7600 100644
+--- a/lib/media/preload_manager.js
++++ b/lib/media/preload_manager.js
+@@ -877,10 +877,9 @@ shaka.media.PreloadManager = class extends shaka.util.FakeEventTarget {
+         stream.segmentIndex.getIteratorForTime(startTime);
+     let prefetchSegment = null;
+     if (prefetchSegmentIterator) {
+-      prefetchSegment = prefetchSegmentIterator.current();
+-      if (!prefetchSegment) {
+-        prefetchSegment = prefetchSegmentIterator.next().value;
+-      }
++      // veolms patch (as in newer Shaka): the iterator stands just before the
++      // reference that holds startTime, so next() returns that reference.
++      prefetchSegment = prefetchSegmentIterator.next().value;
+     }
+     if (!prefetchSegment) {
+       // If we can't get a segment at the desired spot, at least get a segment,
 diff --git a/lib/media/streaming_engine.js b/lib/media/streaming_engine.js
 index 0d7939e01612537e4575e48576de02b48c0044b8..8bca5003e202cd537d57d9b9fdf55d8faae429fa 100644
 --- a/lib/media/streaming_engine.js

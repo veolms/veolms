@@ -572,7 +572,10 @@ export function createRefundService({
           .execute();
 
         if (!request.preserveAccess) {
-          if (isFullRefund) {
+          if (
+            isFullRefund &&
+            !(await refundRepo.isAnotherRefundWaiting(trx, record))
+          ) {
             // Full refund: revoke all access and enrollments for this order
             await courseAccessService.revokeAccessForOrder(trx, order);
           } else if (targetItem) {

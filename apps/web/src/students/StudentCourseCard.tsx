@@ -164,11 +164,6 @@ export function StudentCourseCard({
             </>
           ) : null}
           <MenuAction
-            Icon={ArrowSquareOut}
-            label="View course"
-            onClick={() => onOpenCourse(course)}
-          />
-          <MenuAction
             Icon={Copy}
             label="Copy course link"
             onClick={copyCourseLink}

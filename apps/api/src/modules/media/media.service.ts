@@ -529,7 +529,8 @@ type VeoMediaEventVideo = Pick<
 /**
  * The job status a Veo Media event moves a job in `current` to; null for no
  * change. Events are retried and may come twice or out of order, so a job
- * only moves forward: never from ready back to processing.
+ * only moves forward: never from ready back to processing. Only video.ready
+ * moves a failed job on, as Veo Media can encode the video again.
  */
 export function veoMediaJobStatus(
   current: string,
@@ -543,7 +544,9 @@ export function veoMediaJobStatus(
     case "video.partially_ready":
       return encoding ? "ready" : null;
     case "video.ready":
-      return encoding || current === "ready" ? "completed" : null;
+      return encoding || current === "ready" || current === "failed"
+        ? "completed"
+        : null;
     // Veo Media plays an errored or deleted video no more, at any size.
     case "video.errored":
       return encoding || current === "ready" ? "failed" : null;
@@ -3661,7 +3664,9 @@ export function createMediaService({
       await mediaRepo.updateVideoJobStatus(trx, locked.id, {
         status: next,
         error_message: null,
-        ...(next === "completed" ? { progress_percent: 100 } : {}),
+        ...(next === "completed"
+          ? { progress_percent: 100, failed_at: null }
+          : {}),
         ...(next === "failed"
           ? {
               error_message: video.error?.code

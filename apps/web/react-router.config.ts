@@ -18,6 +18,7 @@ const staticApplicationPages = [
   // build, an unprerendered auth URL falls back to `/` and therefore omits the
   // route-critical auth stylesheet from the document head.
   "/login",
+  "/setup",
   "/mfa-setup",
   "/register",
   "/auth/callback",

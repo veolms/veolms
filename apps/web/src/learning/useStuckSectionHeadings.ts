@@ -5,6 +5,12 @@ import {
   CURRICULUM_HELD_EVENT,
 } from "./curriculumEarlyScroll";
 
+/**
+ * Sent to the scrollport by a list that draws only the rows near the screen,
+ * when the sections in the page have changed.
+ */
+export const CURRICULUM_WINDOW_EVENT = "veolms:curriculum-window";
+
 const STICKY_BAR_SELECTOR = "[data-curriculum-sticky-bar]";
 const OPEN_SECTION_HEADING_SELECTOR =
   '.learning-curriculum__section[data-expanded="true"] > .learning-curriculum__section-toggle';
@@ -20,6 +26,15 @@ const SLOW_ARRIVAL_PX_PER_MS = 0.8;
  * counts as theirs (a finger's glide goes on after it lifts).
  */
 const USER_SCROLL_WINDOW_MS = 1_000;
+/**
+ * Scrolling up faster than this (px per ms), the frame under a held heading
+ * is not cut at all. The browser moves the list without waiting for the page
+ * to be painted again: lessons that came out from under the heading were
+ * still cut off by the old measure, and a flick up showed an empty panel.
+ */
+const UNCUT_PX_PER_MS = 0.3;
+/** How long after a scroll up the exact cut is put back. */
+const UP_SETTLE_MS = 120;
 /** Keys that scroll the list. */
 const SCROLL_KEYS = new Set([
   "ArrowUp",
@@ -140,6 +155,8 @@ export function useStuckSectionHeadings(
       scrollbarHeld ||
       performance.now() - lastUserInputAt < USER_SCROLL_WINDOW_MS;
 
+    let settleTimer = 0;
+
     // `fromScroll`: called from a scroll event, the only way the bar comes to
     // hold by the learner's hand. The first measure, a resize and a
     // transition's end measure too, and a bar found holding then (the page
@@ -149,6 +166,7 @@ export function useStuckSectionHeadings(
     const update = (fromScroll = false) => {
       const now = performance.now();
       const scrollTop = scrollport.scrollTop;
+      const scrollsUp = fromScroll && scrollTop < lastScrollTop;
       if (lastScrollAt) {
         const elapsed = now - lastScrollAt;
         if (elapsed > 0) {
@@ -157,6 +175,10 @@ export function useStuckSectionHeadings(
       }
       lastScrollTop = scrollTop;
       lastScrollAt = now;
+      window.clearTimeout(settleTimer);
+      if (scrollsUp && stickHeadings) {
+        settleTimer = window.setTimeout(update, UP_SETTLE_MS);
+      }
 
       const scrollportTop = scrollport.getBoundingClientRect().top;
       const bar = scrollport.querySelector<HTMLElement>(STICKY_BAR_SELECTOR);
@@ -238,6 +260,7 @@ export function useStuckSectionHeadings(
             stuck: {
               sectionBottom: sectionBounds.bottom,
               headingBottom: headingBounds.bottom,
+              headingHeight: headingBounds.height,
               frameTop: frame?.getBoundingClientRect().top ?? 0,
             },
           };
@@ -273,9 +296,19 @@ export function useStuckSectionHeadings(
           const frameTop = frameMoves
             ? frame.getBoundingClientRect().top
             : stuck.frameTop;
+          // Slower, it is cut higher up behind the heading, which hides it
+          // (opaque) from its top corners down. Exact where the frame's foot
+          // closes up with the heading.
+          let ahead = 0;
+          if (scrollsUp && remaining === footDepth) {
+            ahead =
+              speed > UNCUT_PX_PER_MS
+                ? Infinity
+                : Math.max(0, stuck.headingHeight - footDepth);
+          }
           frame.style.setProperty(
             "--frame-clip-top",
-            `${Math.max(0, stuck.headingBottom - frameTop)}px`,
+            `${Math.max(0, stuck.headingBottom - ahead - frameTop)}px`,
           );
         }
       }
@@ -300,6 +333,11 @@ export function useStuckSectionHeadings(
     // the scroll already has the new values; transitions can wait a frame.
     const onScroll = () => update(true);
     scrollport.addEventListener("scroll", onScroll, { passive: true });
+    const onWindow = () => {
+      places = null;
+      update();
+    };
+    scrollport.addEventListener(CURRICULUM_WINDOW_EVENT, onWindow);
     scrollport.addEventListener("transitionend", schedule);
     scrollport.addEventListener("wheel", noteUserInput, { passive: true });
     scrollport.addEventListener("touchstart", noteUserInput, { passive: true });
@@ -328,7 +366,9 @@ export function useStuckSectionHeadings(
     }
     return () => {
       if (frame) window.cancelAnimationFrame(frame);
+      window.clearTimeout(settleTimer);
       scrollport.removeEventListener("scroll", onScroll);
+      scrollport.removeEventListener(CURRICULUM_WINDOW_EVENT, onWindow);
       scrollport.removeEventListener("transitionend", schedule);
       scrollport.removeEventListener("wheel", noteUserInput);
       scrollport.removeEventListener("touchstart", noteUserInput);

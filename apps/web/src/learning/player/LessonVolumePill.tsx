@@ -168,8 +168,15 @@ export function LessonVolumePill({
       window.removeEventListener("pointerdown", closeOnOutsidePress, true);
   }, [close, open]);
 
+  // An invisible 44px touch target around the speaker; the caller says how far
+  // it reaches past the button on each side.
+  const speakerClassName = cn(
+    buttonClassName,
+    "relative before:absolute before:content-['']",
+  );
+
   if (!systemVolume && !canAdjustVolume()) {
-    return <MuteButton className={buttonClassName} iconSize={22} />;
+    return <MuteButton className={speakerClassName} iconSize={22} />;
   }
 
   return (
@@ -185,7 +192,7 @@ export function LessonVolumePill({
       data-player-control=""
     >
       <MuteButton
-        className={buttonClassName}
+        className={speakerClassName}
         iconSize={22}
         label={open ? undefined : "Volume"}
         onPress={

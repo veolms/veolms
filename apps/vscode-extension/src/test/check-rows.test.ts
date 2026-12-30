@@ -70,15 +70,38 @@ describe("check rows", () => {
         name: "Adds 2 and 3",
         passed: false,
         reason: "Expected 5, got 0",
+        want: "5",
+        got: "0",
         at: { file: "index.js", line: 2 },
       },
     ]);
   });
 
-  it("a passed check is its name alone", () => {
+  it("a passed check has no reason and no place", () => {
     assert.deepEqual(checkRows(finished([check({ passed: true })])), [
-      { name: "Adds 2 and 3", passed: true },
+      { name: "Adds 2 and 3", passed: true, want: "5", got: "0" },
     ]);
+  });
+
+  it("carries what was sent, wanted and given, each cut when very long", () => {
+    const [row] = checkRows(
+      finished([check({ call: "add(2, 3)", actual: "y".repeat(5000) })]),
+    );
+    assert.equal(row!.sent, "add(2, 3)");
+    assert.equal(row!.want, "5");
+    assert.equal(row!.got, `${"y".repeat(2000)} (cut)`);
+  });
+
+  it("a hidden check carries none of them unless its details may show", () => {
+    const hidden = check({ hidden: true, call: "add(2, 3)" });
+    for (const passed of [true, false]) {
+      const [off] = checkRows(finished([{ ...hidden, passed }]));
+      assert.ok(!("sent" in off!) && !("want" in off!) && !("got" in off!));
+      const [on] = checkRows(
+        finished([{ ...hidden, passed }], { showHiddenInputs: true }),
+      );
+      assert.equal(on!.sent, "add(2, 3)");
+    }
   });
 
   it("points at the check's own file and line, else nowhere for a node lab", () => {

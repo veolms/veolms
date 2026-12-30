@@ -452,6 +452,7 @@ html[data-phone-video-leaving]
   transition:
     width 180ms cubic-bezier(0.16, 1, 0.3, 1),
     opacity 140ms ease,
+    margin 180ms ease,
     padding 180ms ease;
 }
 

@@ -107,8 +107,8 @@ test("a tab, a search, filters, an order and an open task survive a reload, Back
 
   await search(page).pressSequentially(label, { delay: 40 });
   await expect.poll(() => addressOf(page)).toBe(`/tasks?q=${label}`);
-  // The list opens on what is open: To do and Doing.
-  await tick(page, status, "Doing");
+  // The list opens on what is open: To do, Doing and Manual review.
+  await tick(page, status, "Doing", "Manual review");
   await tick(page, priority, "High");
   await choose(page, sort, "Oldest activity");
   const filters = `?q=${label}&status=todo&priority=high&sort=oldest`;
@@ -226,6 +226,51 @@ test("a tab, a search, filters, an order and an open task survive a reload, Back
   });
 });
 
+test("going back to an order takes the server's places, not the ones it had before", async ({
+  page,
+  academy,
+}) => {
+  const label = `order${Date.now().toString(36)}`;
+  await academy.signInAsAdmin();
+  // The newer of two equal ones comes first by priority, too.
+  const first = await createTask(page, {
+    title: `First ${label}`,
+    priority: "low",
+  });
+  const second = await createTask(page, {
+    title: `Second ${label}`,
+    priority: "medium",
+  });
+  await page.goto(`/tasks?q=${label}`);
+  const titles = page.getByRole("button", { name: new RegExp(label, "u") });
+  await choose(page, sort, "Highest priority");
+  await expect(titles.first()).toHaveAccessibleName(`Second ${label}`);
+  await choose(page, sort, "Latest activity");
+
+  // Changed from somewhere else while another order is on the screen.
+  const changed = await page.request.patch(`${API}/tasks/${first}`, {
+    data: { priority: "urgent" },
+  });
+  expect(changed.ok(), await changed.text()).toBe(true);
+  await choose(page, sort, "Highest priority");
+  await expect(titles.first()).toHaveAccessibleName(`First ${label}`);
+
+  // Changed while the page itself is left: coming back shows the new places.
+  await menu(page, "Quizzes").click();
+  await expect(page).toHaveURL(/\/quizzes/u);
+  for (const [id, priority] of [
+    [first, "low"],
+    [second, "urgent"],
+  ] as const) {
+    const response = await page.request.patch(`${API}/tasks/${id}`, {
+      data: { priority },
+    });
+    expect(response.ok(), await response.text()).toBe(true);
+  }
+  await menu(page, "Tasks").click();
+  await expect(titles.first()).toHaveAccessibleName(`Second ${label}`);
+});
+
 test("Back and, at once, another task: the next Back still stays in the app", async ({
   page,
   academy,
@@ -320,7 +365,7 @@ test.describe("on a phone", () => {
       );
     };
     await inWindow(async () => {
-      await tick(page, status, "Doing");
+      await tick(page, status, "Doing", "Manual review");
       await tick(page, priority, "High");
       await choose(page, sort, "Oldest activity");
     });

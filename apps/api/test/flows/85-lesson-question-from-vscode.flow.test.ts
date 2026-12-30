@@ -2,7 +2,8 @@
  * A lesson question can be posted with the VS Code extension's token as well
  * as the website's session: it lands on the lesson like the website's, a
  * course with Q&A turned off and a suspended learner are refused the same,
- * the token reaches no other discussion route, and no sign-in is refused.
+ * beside a lab's posts (flow 95) the token reaches no other discussion route,
+ * and no sign-in is refused.
  */
 
 import assert from "node:assert/strict";

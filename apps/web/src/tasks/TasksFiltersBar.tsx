@@ -138,8 +138,8 @@ function WhoseFilter({
   if (unlisted && !others.some((person) => person.id === unlisted))
     others.push({ id: unlisted, name: "One person", avatarUrl: null });
   const names = [...team, ...others];
-  const open = (counts?: { todo: number; doing: number }) =>
-    counts ? counts.todo + counts.doing : undefined;
+  const open = (counts?: { todo: number; doing: number; review: number }) =>
+    counts ? counts.todo + counts.doing + counts.review : undefined;
   const openOf = new Map(
     everyone.data?.people?.map((row) => [row.person?.id, open(row)]),
   );

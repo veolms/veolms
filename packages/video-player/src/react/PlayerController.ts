@@ -557,9 +557,11 @@ export class PlayerController {
     const earlier = this.#stopping;
     const stopping = (async () => {
       try {
-        engine.pause();
+        // Without its element the engine has nothing to pause, and refuses:
+        // a lesson can be left before its player has one.
+        if (this.#media) engine.pause();
       } catch {
-        // Nothing loaded to pause.
+        // The element is there, but not attached yet.
       }
       // One stop at a time: the first one's late clean-up emptied the element
       // the second had already given to the next video.

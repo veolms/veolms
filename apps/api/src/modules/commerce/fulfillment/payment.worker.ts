@@ -405,7 +405,10 @@ export function createPaymentWorker({
       if (refund.preserve_access) {
         // Admin-created refunds can opt to keep the learner's access; the
         // upsert above adopts such a row by gateway_refund_id, so honor it.
-      } else if (isFullRefund) {
+      } else if (
+        isFullRefund &&
+        !(await refundRepository.isAnotherRefundWaiting(transaction, refund))
+      ) {
         await courseAccessService.revokeAccessForOrder(transaction, order);
       } else if (refund.order_item_id) {
         const targetItem = await orderRepository.findOrderItemById(

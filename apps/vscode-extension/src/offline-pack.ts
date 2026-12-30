@@ -94,30 +94,8 @@ export function downloadLine(result: PackResult): string {
   if (result.stopped)
     return "Download stopped. Press Download for offline again to finish.";
   if (result.failed.length)
-    return `Could not download ${count(result.failed.length, "item")}`;
+    return `Could not download: ${result.failed.join(", ")}.`;
   return `Saved for offline · ${count(result.labs, "lab")}, ${count(result.notes, "note")}`;
-}
-
-/** Results of the last downloads, shown on the section rows: only the signed-in account's. */
-export function createDownloadNotes() {
-  const bySite = new Map<
-    string,
-    { account: string; results: Map<string, PackResult> }
-  >();
-  return {
-    set(site: string, account: string, sectionId: string, result: PackResult) {
-      let entry = bySite.get(site);
-      if (entry?.account !== account) {
-        entry = { account, results: new Map() };
-        bySite.set(site, entry);
-      }
-      entry.results.set(sectionId, result);
-    },
-    get: (site: string, sectionId: string) =>
-      bySite.get(site)?.results.get(sectionId),
-    /** Another account (or nobody) is signed in to the site: the old results go. */
-    accountChanged: (site: string) => void bySite.delete(site),
-  };
 }
 
 /** After a reload: a download or a lab goes on only for the account that asked. */

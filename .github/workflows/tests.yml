@@ -1,0 +1,175 @@
+name: Tests
+
+# The browser, API flow and unit tests on GitHub's machines, so nobody runs
+# them for hours on their own computer.
+# - On a pull request: only the tests its change can break, chosen by
+#   scripts/test-changed (its README says how).
+# - Every night at 02:00 in India, and when started by hand: all of them, for
+#   what that choice missed.
+#
+# Forks send pull requests here and their code runs in these jobs, so the
+# rules at the top of checks.yml hold here too: `pull_request` only, no
+# secrets, GitHub's own (free) machines only, no token kept on disk.
+on:
+  pull_request:
+    branches: [dev, main]
+  schedule:
+    # In UTC. GitHub reads this only from the default branch, `main`.
+    - cron: "30 20 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push makes the older run's answer useless, so it is cancelled.
+concurrency:
+  group: tests-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # There are no commits to guard here, so the git hooks are not installed.
+  HUSKY: 0
+  # Some tests expect the day to change when it does in India.
+  TZ: Asia/Kolkata
+
+# Named, bash also fails a step when a command before a `|` fails. Without it
+# a failed test run piped into `tee` would count as passed.
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    name: Choose the tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      machines: ${{ steps.plan.outputs.machines }}
+      commit: ${{ steps.plan.outputs.commit }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The night's run starts on `main` and tests `dev`.
+          ref: ${{ github.event_name == 'schedule' && 'dev' || '' }}
+          # A pull request is checked out merged into its base: the commit
+          # before that is the base, and what differs is the change.
+          fetch-depth: 2
+          persist-credentials: false
+
+      - &pnpm
+        name: Set up pnpm
+        uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+        with:
+          run_install: false
+
+      - &node
+        name: Set up Node.js
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: package.json
+          cache: pnpm
+          cache-dependency-path: pnpm-lock.yaml
+
+      - &install
+        name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Test the tool that chooses
+        run: node --test --test-concurrency=1 "scripts/test-changed/*.test.mjs"
+
+      - name: Choose the tests
+        id: plan
+        env:
+          CHANGE_ONLY: ${{ github.event_name == 'pull_request' }}
+        run: |
+          if [ "${CHANGE_ONLY}" = "true" ]; then what=(--base "HEAD^1"); else what=(--all); fi
+          node scripts/test-changed/index.mjs "${what[@]}" --plan --machines machines.json | sed "s/^/    /" | tee -a "${GITHUB_STEP_SUMMARY}"
+          {
+            echo "machines=$(cat machines.json)"
+            echo "commit=$(git rev-parse HEAD)"
+          } >> "${GITHUB_OUTPUT}"
+
+      - name: Keep the plan, with the reason for each test
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: plan
+          path: .tmp/test-changed/*/plan.md
+          include-hidden-files: true
+          retention-days: 7
+
+  run:
+    name: ${{ matrix.machine.name }}
+    needs: plan
+    if: needs.plan.outputs.machines != '[]'
+    strategy:
+      fail-fast: false
+      matrix:
+        machine: ${{ fromJSON(needs.plan.outputs.machines) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: veolms
+          POSTGRES_PASSWORD: veolms
+          POSTGRES_DB: veolms
+        ports: ["5433:5432"]
+        options: >-
+          --health-cmd "pg_isready -U veolms -d veolms"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The commit the tests were chosen for, also when `dev` has moved on.
+          ref: ${{ github.event_name == 'schedule' && needs.plan.outputs.commit || '' }}
+          persist-credentials: false
+
+      - *pnpm
+      - *node
+      - *install
+
+      # Chrome itself is on the machine; Playwright films failing tests with this.
+      - name: Install the video recorder
+        if: matrix.machine.browser
+        working-directory: apps/web
+        run: pnpm exec playwright install ffmpeg
+
+      - name: Run the tests
+        env:
+          # Through a setting, never written into the command: a pull request
+          # chooses its own file names.
+          TEST_FILES: ${{ toJSON(matrix.machine.files) }}
+        run: node scripts/test-changed/run-files.mjs | sed "s/^/    /" | tee -a "${GITHUB_STEP_SUMMARY}"
+
+      - name: Keep the logs, and the recordings of failed tests
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ matrix.machine.name }}
+          path: |
+            .tmp/test-changed/
+            apps/web/test-results/
+          include-hidden-files: true
+          retention-days: 7
+
+  # One answer for the whole run, whatever number of machines it took: the
+  # check to require before a merge.
+  result:
+    name: Tests
+    needs: [plan, run]
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Every machine passed, or the change needed no tests
+        env:
+          PLAN: ${{ needs.plan.result }}
+          RUN: ${{ needs.run.result }}
+        run: |
+          echo "chosen: ${PLAN}, run: ${RUN}"
+          [ "${PLAN}" = "success" ] && { [ "${RUN}" = "success" ] || [ "${RUN}" = "skipped" ]; }

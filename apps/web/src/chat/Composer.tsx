@@ -1139,26 +1139,22 @@ export const Composer = forwardRef<
         <FormatBar onFormat={applyFormat} />
       ) : null}
 
-      {emojiOpen ? (
-        <EmojiPanel
-          ref={emojiPanelRef}
-          // WhatsApp: the panel spans the chat above the message box.
-          className="absolute inset-x-2 bottom-full z-40 mb-2"
-          onPick={(emoji) => {
-            const area = textareaRef.current;
-            const start = area?.selectionStart ?? text.length;
-            const end = area?.selectionEnd ?? text.length;
-            updateText(text.slice(0, start) + emoji + text.slice(end));
-            requestAnimationFrame(() => {
-              area?.focus({ preventScroll: true });
-              area?.setSelectionRange(
-                start + emoji.length,
-                start + emoji.length,
-              );
-            });
-          }}
-        />
-      ) : null}
+      <EmojiPanel
+        open={emojiOpen}
+        ref={emojiPanelRef}
+        // WhatsApp: the panel spans the chat above the message box.
+        className="absolute inset-x-2 bottom-full z-40 mb-2"
+        onPick={(emoji) => {
+          const area = textareaRef.current;
+          const start = area?.selectionStart ?? text.length;
+          const end = area?.selectionEnd ?? text.length;
+          updateText(text.slice(0, start) + emoji + text.slice(end));
+          requestAnimationFrame(() => {
+            area?.focus({ preventScroll: true });
+            area?.setSelectionRange(start + emoji.length, start + emoji.length);
+          });
+        }}
+      />
     </>
   );
   const emojiButton = (
@@ -1390,7 +1386,7 @@ export const Composer = forwardRef<
   const micButton = (
     <button
       type="button"
-      // Until the microphone delivers sound; the bar then takes its place.
+      // Until the microphone delivers sound; Send then takes its place.
       className={cn(
         iconButton,
         recorder.starting && "animate-pulse text-(--accent-ink)",
@@ -1406,6 +1402,16 @@ export const Composer = forwardRef<
       }}
     >
       <Microphone size={24} />
+    </button>
+  );
+  const cancelRecordingButton = (
+    <button
+      type="button"
+      className={iconButton}
+      aria-label="Cancel recording"
+      onClick={recorder.cancel}
+    >
+      <Trash size={22} />
     </button>
   );
   // Speak to text takes the message box's place, wherever that box is: under
@@ -1554,16 +1560,22 @@ export const Composer = forwardRef<
 
       {speechBar && !staged ? (
         speechBar
+      ) : recorder.starting ? (
+        // The press is answered at once; the red dot and the clock, which
+        // tell the person to speak, wait for the microphone.
+        <div className="flex items-center gap-3 py-1">
+          {cancelRecordingButton}
+          <p
+            role="status"
+            className="m-0 min-w-0 flex-1 text-[0.9rem] text-(--muted)"
+          >
+            Starting the microphone…
+          </p>
+          {micButton}
+        </div>
       ) : recorder.state === "recording" ? (
         <div className="flex items-center gap-3 py-1">
-          <button
-            type="button"
-            className={iconButton}
-            aria-label="Cancel recording"
-            onClick={recorder.cancel}
-          >
-            <Trash size={22} />
-          </button>
+          {cancelRecordingButton}
           <span
             className={cn(
               "size-2.5 rounded-full bg-red-500",

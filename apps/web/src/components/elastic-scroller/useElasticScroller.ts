@@ -231,92 +231,105 @@ export function useElasticScroller({
 
   useEffect(() => {
     if (disabled) return undefined;
-    const scrollport = scrollportRef.current;
-    if (!scrollport) return undefined;
+    let stop: (() => void) | undefined;
+    // From the next frame, as in LongScrollElasticScroller.
+    const frame = window.requestAnimationFrame(() => {
+      stop = watchScroll();
+    });
+    return () => {
+      window.cancelAnimationFrame(frame);
+      stop?.();
+    };
 
-    lastScrollTopRef.current = scrollport.scrollTop;
-    syncProgress(scrollport);
+    function watchScroll() {
+      const scrollport = scrollportRef.current;
+      if (!scrollport) return undefined;
 
-    const updateControl = () => {
-      const nextScrollTop = scrollport.scrollTop;
-      const delta = nextScrollTop - lastScrollTopRef.current;
-      lastScrollTopRef.current = nextScrollTop;
+      lastScrollTopRef.current = scrollport.scrollTop;
       syncProgress(scrollport);
-      const fallbackDirection = delta > 0 ? "down" : "up";
-      const edgeDirection = getScrollDirectionAtEdge(
-        nextScrollTop,
-        scrollport.scrollHeight,
-        scrollport.clientHeight,
-        fallbackDirection,
-      );
 
-      if (
-        edgeDirection !== fallbackDirection &&
-        dragPointerIdRef.current === null
-      ) {
-        directionRef.current = edgeDirection;
-        setDirection(edgeDirection);
-      }
-      if (Math.abs(delta) < 0.5) return;
-      if (
-        edgeScrollFrameRef.current !== null ||
-        dragScrollFrameRef.current !== null ||
-        preserveDirectionRef.current
-      ) {
-        return;
-      }
-      reveal(edgeDirection);
-    };
-    const interruptAutomatedScroll = () => {
-      if (dragPointerIdRef.current !== null) return;
-      preserveDirectionRef.current = false;
-      cancelAutomatedScroll();
-    };
-    const beginScrollbarScroll = (event: PointerEvent) => {
-      if (event.target === scrollport) preserveDirectionRef.current = false;
-    };
-    const interruptFromKeyboard = (event: KeyboardEvent) => {
-      if (
-        [
-          "ArrowUp",
-          "ArrowDown",
-          "PageUp",
-          "PageDown",
-          "Home",
-          "End",
-          " ",
-          "Escape",
-        ].includes(event.key)
-      ) {
+      const updateControl = () => {
+        const nextScrollTop = scrollport.scrollTop;
+        const delta = nextScrollTop - lastScrollTopRef.current;
+        lastScrollTopRef.current = nextScrollTop;
+        syncProgress(scrollport);
+        const fallbackDirection = delta > 0 ? "down" : "up";
+        const edgeDirection = getScrollDirectionAtEdge(
+          nextScrollTop,
+          scrollport.scrollHeight,
+          scrollport.clientHeight,
+          fallbackDirection,
+        );
+
+        if (
+          edgeDirection !== fallbackDirection &&
+          dragPointerIdRef.current === null
+        ) {
+          directionRef.current = edgeDirection;
+          setDirection(edgeDirection);
+        }
+        if (Math.abs(delta) < 0.5) return;
+        if (
+          edgeScrollFrameRef.current !== null ||
+          dragScrollFrameRef.current !== null ||
+          preserveDirectionRef.current
+        ) {
+          return;
+        }
+        reveal(edgeDirection);
+      };
+      const interruptAutomatedScroll = () => {
+        if (dragPointerIdRef.current !== null) return;
         preserveDirectionRef.current = false;
         cancelAutomatedScroll();
-      }
-    };
+      };
+      const beginScrollbarScroll = (event: PointerEvent) => {
+        if (event.target === scrollport) preserveDirectionRef.current = false;
+      };
+      const interruptFromKeyboard = (event: KeyboardEvent) => {
+        if (
+          [
+            "ArrowUp",
+            "ArrowDown",
+            "PageUp",
+            "PageDown",
+            "Home",
+            "End",
+            " ",
+            "Escape",
+          ].includes(event.key)
+        ) {
+          preserveDirectionRef.current = false;
+          cancelAutomatedScroll();
+        }
+      };
 
-    const scrollEvents = scrollEventTarget(scrollport);
-    scrollEvents.addEventListener("scroll", updateControl, { passive: true });
-    scrollport.addEventListener("wheel", interruptAutomatedScroll, {
-      passive: true,
-    });
-    scrollport.addEventListener("touchmove", interruptAutomatedScroll, {
-      passive: true,
-    });
-    scrollport.addEventListener("pointerdown", beginScrollbarScroll);
-    scrollport.addEventListener("keydown", interruptFromKeyboard);
-    return () => {
-      scrollEvents.removeEventListener("scroll", updateControl);
-      scrollport.removeEventListener("wheel", interruptAutomatedScroll);
-      scrollport.removeEventListener("touchmove", interruptAutomatedScroll);
-      scrollport.removeEventListener("pointerdown", beginScrollbarScroll);
-      scrollport.removeEventListener("keydown", interruptFromKeyboard);
-    };
+      const scrollEvents = scrollEventTarget(scrollport);
+      scrollEvents.addEventListener("scroll", updateControl, { passive: true });
+      scrollport.addEventListener("wheel", interruptAutomatedScroll, {
+        passive: true,
+      });
+      scrollport.addEventListener("touchmove", interruptAutomatedScroll, {
+        passive: true,
+      });
+      scrollport.addEventListener("pointerdown", beginScrollbarScroll);
+      scrollport.addEventListener("keydown", interruptFromKeyboard);
+      return () => {
+        scrollEvents.removeEventListener("scroll", updateControl);
+        scrollport.removeEventListener("wheel", interruptAutomatedScroll);
+        scrollport.removeEventListener("touchmove", interruptAutomatedScroll);
+        scrollport.removeEventListener("pointerdown", beginScrollbarScroll);
+        scrollport.removeEventListener("keydown", interruptFromKeyboard);
+      };
+    }
   }, [cancelAutomatedScroll, disabled, reveal, scrollportRef, syncProgress]);
 
   useEffect(() => {
     if (disabled) return undefined;
-    const scrollport = scrollportRef.current;
-    if (!scrollport) return undefined;
-    const frame = window.requestAnimationFrame(() => syncProgress(scrollport));
+    const frame = window.requestAnimationFrame(() => {
+      const scrollport = scrollportRef.current;
+      if (scrollport) syncProgress(scrollport);
+    });
     return () => window.cancelAnimationFrame(frame);
   }, [contentRevision, disabled, scrollportRef, syncProgress]);
 
