@@ -69,6 +69,8 @@ interface LearningWorkspaceProps {
    * nothing of another lesson plays or counts as opened meanwhile.
    */
   awaitedLessonUuid?: string | null;
+  /** A link's lesson, while its number is being found: only its video is used. */
+  linkedLessonUuid?: string | null;
   deepLinkLessonUuid?: string | null;
   isDiscussionDeepLink?: boolean;
   deepLinkRouteSettled?: boolean;
@@ -104,6 +106,7 @@ export function LearningWorkspace({
   userId,
   lessonId,
   awaitedLessonUuid = null,
+  linkedLessonUuid = null,
   deepLinkLessonUuid = null,
   isDiscussionDeepLink = false,
   deepLinkRouteSettled = true,
@@ -307,7 +310,7 @@ export function LearningWorkspace({
     refreshPlaybackToken,
     retryPlaybackBootstrap,
   } = usePlaybackBootstrapState({
-    awaitedLessonUuid,
+    awaitedLessonUuid: awaitedLessonUuid ?? linkedLessonUuid,
     courseSlug,
     isAuthenticated,
     selectedLesson,

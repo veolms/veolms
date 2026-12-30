@@ -276,14 +276,16 @@ export default function LearningRoute() {
   const [givenUpLessonUuid, setGivenUpLessonUuid] = useState<string | null>(
     null,
   );
+  // A link's lesson is waited for as long: its player is held back meanwhile.
+  const namedLessonUuid = targetLessonUuid ?? arrivalLessonUuid;
   useEffect(() => {
-    if (!arrivalLessonUuid) return undefined;
+    if (!namedLessonUuid) return undefined;
     const timer = window.setTimeout(
-      () => setGivenUpLessonUuid(arrivalLessonUuid),
+      () => setGivenUpLessonUuid(namedLessonUuid),
       STORED_LESSON_WAIT_MS,
     );
     return () => window.clearTimeout(timer);
-  }, [arrivalLessonUuid]);
+  }, [namedLessonUuid]);
   const storedLessonUuid =
     arrivalLessonUuid === givenUpLessonUuid ? null : arrivalLessonUuid;
   const wantedLessonUuid = targetLessonUuid ?? storedLessonUuid;
@@ -371,6 +373,12 @@ export default function LearningRoute() {
   // Until the address has the lesson's number, only this lesson may play.
   const awaitedLessonUuid =
     isLessonUuidResolutionPending || resolvedFromUuid ? storedLessonUuid : null;
+  // A link's lesson likewise: its player started on another and changed.
+  const linkedLessonUuid =
+    (isLessonUuidResolutionPending || resolvedFromUuid) &&
+    targetLessonUuid !== givenUpLessonUuid
+      ? targetLessonUuid
+      : null;
   const isDeepLinkRouteSettled =
     !hasDiscussionDeepLink ||
     Boolean(
@@ -611,6 +619,7 @@ export default function LearningRoute() {
           userId={learnerId}
           lessonId={lessonId}
           awaitedLessonUuid={awaitedLessonUuid}
+          linkedLessonUuid={linkedLessonUuid}
           initialLessonView={requestedLessonView ?? "video"}
           mobileBottomNavigation={mobileBottomNavigation}
           onSelectLesson={selectLesson}

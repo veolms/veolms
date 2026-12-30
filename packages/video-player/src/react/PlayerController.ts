@@ -43,6 +43,8 @@ import {
 
 type SnapshotListener = () => void;
 
+/** See `watchMediaWait`. */
+const MEDIA_WAIT_SECONDS = 10;
 /**
  * How far before the end of a buffered range a drag may still seek without
  * the player having to fetch: the last fraction of a range is often a
@@ -190,6 +192,10 @@ export class PlayerController {
   #mediaRequestGeneration = 0;
   #settledMediaGeneration = 0;
   #mediaTransition: Promise<void> = Promise.resolve();
+  /** The element whose attach failed or never ended (see `reattachLostMedia`). */
+  #lostMedia: HTMLVideoElement | null = null;
+  #mediaWaitError: VideoEngineError | null = null;
+  #mediaWaitTimer: ReturnType<typeof setInterval> | null = null;
   #pendingMediaProperties: PendingMediaProperties = {};
   #activated = false;
   #destroyed = false;
@@ -274,10 +280,11 @@ export class PlayerController {
         // A speed chosen before the media could take it is shown as chosen
         // until it is applied (see setPlaybackRate).
         const pendingRate = this.#pendingMediaProperties.playbackRate;
-        const media =
-          pendingRate === undefined
-            ? engineMedia
-            : { ...engineMedia, playbackRate: pendingRate };
+        const media = {
+          ...engineMedia,
+          error: engineMedia.error ?? this.#mediaWaitError,
+          playbackRate: pendingRate ?? engineMedia.playbackRate,
+        };
         // Slowed down below the speed the strain notice is about: said.
         const strain = this.#snapshot.ui.strainNotice;
         const ui =
@@ -451,6 +458,7 @@ export class PlayerController {
       return this.waitForMedia();
     }
 
+    this.forgetLostMedia();
     this.#requestedMedia = media;
     const generation = ++this.#mediaRequestGeneration;
     this.syncCapabilities();
@@ -508,6 +516,7 @@ export class PlayerController {
     }
     if (this.#requestedMedia === null) return this.#mediaTransition;
 
+    this.forgetLostMedia();
     this.#requestedMedia = null;
     const generation = ++this.#mediaRequestGeneration;
     this.syncCapabilities();
@@ -1579,6 +1588,7 @@ export class PlayerController {
       fatal: false,
       recoverable: false,
     });
+    this.stopMediaWait();
     for (const waiter of this.#mediaWaiters.splice(0)) waiter.reject(error);
     // A page full screen is the page's own: it does not end with the player.
     if (this.#pageFullscreenShell)
@@ -1795,6 +1805,7 @@ export class PlayerController {
     } catch (error) {
       if (generation === this.#mediaRequestGeneration) {
         this.#requestedMedia = null;
+        this.#lostMedia = media;
         this.#settledMediaGeneration = 0;
         this.syncCapabilities();
         this.rejectMediaWaiters(error);
@@ -1823,6 +1834,7 @@ export class PlayerController {
     }
     this.unlistenMedia(media);
     this.listenToMedia(media);
+    this.forgetLostMedia();
     this.#settledMediaGeneration = generation;
     this.flushPendingMediaProperties();
     this.syncCapabilities();
@@ -1864,9 +1876,88 @@ export class PlayerController {
 
   private waitForMedia(): Promise<void> {
     if (this.isMediaReady()) return Promise.resolve();
+    this.reattachLostMedia();
+    this.watchMediaWait();
     return new Promise((resolve, reject) => {
       this.#mediaWaiters.push({ resolve, reject });
     });
+  }
+
+  /**
+   * Attaches once more the element whose attach failed or never ended. Left
+   * as it was, every later load waited for it for good: the loader turned,
+   * or "Try again" on the error did nothing.
+   */
+  private reattachLostMedia(): void {
+    const media = this.#lostMedia;
+    if (!media) return;
+    this.forgetLostMedia();
+    if (!media.isConnected) return;
+    // An attach that never ended still holds the queue and the engine's
+    // element: both are let go of before the new one.
+    this.#requestedMedia = null;
+    this.#mediaTransition = this.engine.detach().catch(() => undefined);
+    void this.attachMedia(media).catch(() => undefined);
+  }
+
+  private forgetLostMedia(): void {
+    this.#lostMedia = null;
+    this.showMediaWaitError(null);
+  }
+
+  private showMediaWaitError(error: VideoEngineError | null): void {
+    if (this.#mediaWaitError === error) return;
+    this.#mediaWaitError = error;
+    this.#snapshot = {
+      ...this.#snapshot,
+      media: {
+        ...this.#snapshot.media,
+        error: this.engine.getSnapshot().error ?? error,
+      },
+    };
+    this.notify();
+  }
+
+  /**
+   * A load that has waited `MEDIA_WAIT_SECONDS` for an element that is in
+   * the page shows the error with "Try again" in place of a loader for
+   * good. The wait itself goes on: an attach that was only slow still plays.
+   */
+  private watchMediaWait(): void {
+    if (this.#mediaWaitTimer !== null) return;
+    let seconds = 0;
+    this.#mediaWaitTimer = setInterval(() => {
+      if (this.#destroyed || this.#mediaWaiters.length === 0) {
+        this.stopMediaWait();
+        return;
+      }
+      const media = this.#requestedMedia;
+      // A hidden page's timers are held back, and nobody is kept waiting.
+      if (
+        !media?.isConnected ||
+        (typeof document !== "undefined" &&
+          document.visibilityState === "hidden")
+      ) {
+        return;
+      }
+      seconds += 1;
+      if (seconds < MEDIA_WAIT_SECONDS) return;
+      this.stopMediaWait();
+      this.#lostMedia = media;
+      this.showMediaWaitError(
+        new VideoEngineError({
+          category: "PLAYER",
+          code: "MEDIA_ATTACH_TIMEOUT",
+          message: "The video element was not attached in time.",
+        }),
+      );
+    }, 1000);
+  }
+
+  private stopMediaWait(): void {
+    if (this.#mediaWaitTimer === null) return;
+    clearInterval(this.#mediaWaitTimer);
+    this.#mediaWaitTimer = null;
   }
 
   /** Settles once no source is loading (it loaded, or failed). */
@@ -1884,10 +1975,12 @@ export class PlayerController {
   }
 
   private resolveMediaWaiters(): void {
+    this.stopMediaWait();
     for (const waiter of this.#mediaWaiters.splice(0)) waiter.resolve();
   }
 
   private rejectMediaWaiters(reason: unknown): void {
+    this.stopMediaWait();
     for (const waiter of this.#mediaWaiters.splice(0)) waiter.reject(reason);
   }
 
