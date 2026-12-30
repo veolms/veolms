@@ -449,22 +449,23 @@ function configurePreload(
 ): boolean {
   if (!configureShakaPlayer(player, source, runtime)) return false;
   const { streaming, inlinedManifest } = source;
-  const limit =
+  const height =
     shakaPreferredVideoHeight(source) ??
     shakaHeldVideoHeight(source) ??
-    shakaStartVideoHeight(source) ??
-    (isShakaAutoQuality(source) && streaming?.stepDownReachesScreen !== false
+    shakaStartVideoHeight(source);
+  const limit =
+    isShakaAutoQuality(source) && streaming?.stepDownReachesScreen !== false
       ? startAutoLimit(
           streaming?.videoCodecs ??
             preferredVideoCodecs(shakaLessonKey(source)),
           inlinedManifest,
         )
-      : null);
-  if (limit === null) return true;
+      : null;
+  if (height === null && limit === null) return true;
+  // The page's own limit is Auto's: a picked or kept height goes over it.
   const own = streaming?.abrRestrictions?.maxHeight ?? Infinity;
-  return player.configure({
-    abr: { restrictions: { maxHeight: Math.min(own, limit) } },
-  });
+  const maxHeight = height ?? Math.min(own, limit ?? Infinity);
+  return player.configure({ abr: { restrictions: { maxHeight } } });
 }
 
 /** A `veo:` performance mark; diagnostic only. */

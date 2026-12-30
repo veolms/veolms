@@ -151,6 +151,18 @@ describe("the quality a lesson is prepared ahead in", () => {
     assert.equal(await preparedHeight({ holdVideoHeight: 720 }), 720);
   });
 
+  it("is the one kept or picked, also above the page's own limit for Auto", async () => {
+    const abrRestrictions = { maxHeight: 720 };
+    assert.equal(
+      await preparedHeight({ holdVideoHeight: 1080, abrRestrictions }),
+      1080,
+    );
+    assert.equal(
+      await preparedHeight({ preferredVideoHeight: 1080, abrRestrictions }),
+      1080,
+    );
+  });
+
   it("is the one picked by hand, whatever Auto was lowered to", async () => {
     keepAutoLimit({ codec: "av01", height: 360, rate: 1 });
     assert.equal(await preparedHeight({ preferredVideoHeight: 480 }), 480);
