@@ -348,9 +348,14 @@ test("a lesson whose start answer is slow is asked for once more by itself, and 
 
   await openLesson(page, course, 1);
   await expect
+    .poll(() => answers.asked(), { timeout: 30_000 })
+    .toBeGreaterThan(0);
+  // After two seconds of silence, not after ten.
+  await expect
     .poll(() => answers.asked(), {
       message: "the lesson is asked for a second time",
-      timeout: 30_000,
+      timeout: 6_000,
+      intervals: [100],
     })
     .toBe(2);
   await expect(page.getByRole("alert")).toHaveCount(0);

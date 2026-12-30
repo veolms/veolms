@@ -656,9 +656,15 @@ function keepRefusal(
 }
 
 /**
- * How long the server may take to answer before it is asked once more, and
- * then before the player is told it is taking too long. Only the wait for
- * the server counts, not the time a slow computer needs for its own work.
+ * How long the server may stay silent before it is asked once more. An
+ * answer takes well under a second; one lost on its way took ten.
+ */
+const PLAYBACK_BOOTSTRAP_ASK_AGAIN_MS = 2_000;
+
+/**
+ * How long it may take after that before the player is told it is taking too
+ * long. Only the wait for the server counts, not the time a slow computer
+ * needs for its own work.
  */
 const PLAYBACK_BOOTSTRAP_LIMIT_MS = 10_000;
 
@@ -699,7 +705,7 @@ function firstAnswerInTime<T>(
     let timer = setTimeout(() => {
       timer = setTimeout(onOverdue, PLAYBACK_BOOTSTRAP_LIMIT_MS);
       listen(askAgain());
-    }, PLAYBACK_BOOTSTRAP_LIMIT_MS);
+    }, PLAYBACK_BOOTSTRAP_ASK_AGAIN_MS);
     listen(asked);
   });
 }
