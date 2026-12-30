@@ -3,6 +3,7 @@ import { captureBackgroundScope, runBackgroundScopes } from "@veolms/api-core";
 import type { FastifyBaseLogger } from "fastify";
 import { sql, type Kysely } from "kysely";
 
+import { createOutboxService } from "../../events/outbox.service.ts";
 import { AppError } from "../../lib/errors.ts";
 import * as jobs from "./veo-agent.jobs.repository.ts";
 
@@ -17,6 +18,32 @@ const TOGETHER = 12;
 /** Waits before the next try, by how many there were. */
 const RETRY_IN_MS = [1_000, 5_000];
 const MAX_ATTEMPTS = RETRY_IN_MS.length + 1;
+/** Admins hear of it when more than this part of the messages fail. */
+const ALERT_ABOVE = 0.05;
+const ALERT_MINUTES = 15;
+const CHECK_MS = 60_000;
+
+/**
+ * Tells the admins when too many messages could not be read lately: once for
+ * each quarter of an hour it goes on, however many servers look.
+ */
+export async function checkVeoAgentHealth(
+  database: Kysely<Database>,
+  now = new Date(),
+) {
+  const { total, failed } = await jobs.countRecent(database, ALERT_MINUTES);
+  if (failed <= total * ALERT_ABOVE) return false;
+  const quarter = Math.floor(now.getTime() / (ALERT_MINUTES * 60_000));
+  return await database.transaction().execute((trx) =>
+    createOutboxService().publish(trx, {
+      type: "veo_agent.failing",
+      version: 1,
+      dedupeKey: `veo_agent.failing:${quarter}`,
+      occurredAt: now,
+      payload: { failed, total, minutes: ALERT_MINUTES },
+    }),
+  );
+}
 
 export interface VeoAgentWorkerDeps {
   database: Kysely<Database>;
@@ -144,6 +171,22 @@ export function startVeoAgentWorker(deps: VeoAgentWorkerDeps) {
   }, deps.pollMs ?? POLL_MS);
   timer.unref?.();
 
+  let checking: Promise<unknown> | null = null;
+  const checks = setInterval(() => {
+    if (checking || stopping) return;
+    checking = runBackgroundScopes("veo-agent-health", async () => {
+      await checkVeoAgentHealth(database);
+      await jobs.deleteOld(database);
+    })
+      .catch((error) => {
+        logger.error({ err: error }, "veo-agent health check failed");
+      })
+      .finally(() => {
+        checking = null;
+      });
+  }, CHECK_MS);
+  checks.unref?.();
+
   return {
     /** A message was just saved: do not wait for the next look. */
     wake: () => void pump(),
@@ -151,8 +194,9 @@ export function startVeoAgentWorker(deps: VeoAgentWorkerDeps) {
     async stop() {
       stopping = true;
       clearInterval(timer);
+      clearInterval(checks);
       for (const one of again) clearTimeout(one);
-      await polling;
+      await Promise.all([polling, checking]);
       await Promise.all(running);
     },
   };

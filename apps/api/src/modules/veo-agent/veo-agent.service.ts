@@ -115,12 +115,6 @@ const TEXT_MIMES = /^(text\/|application\/(json|csv|x-ndjson))/;
 /** The largest voice message listened to, and how many of one message. */
 const VOICE_BYTES = 10 * MB;
 const VOICE_FILES = 5;
-const INFRA_CODES = new Set([
-  "AI_DISABLED",
-  "AI_NOT_CONFIGURED",
-  "AI_RATE_LIMITED",
-  "AI_BUDGET_REACHED",
-]);
 
 export interface VeoAgentDeps {
   database: Kysely<Database>;
@@ -1136,6 +1130,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       return outcome;
     } catch (error) {
       const code = errorCode(error);
+      turn.out.failure ??= code;
       await audit({
         userId: turn.userId,
         roomId: turn.roomId,

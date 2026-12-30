@@ -29,6 +29,7 @@ import { config } from "../../config.ts";
 import { AppError } from "../../lib/errors.ts";
 import { decryptSecret, encryptSecret } from "../../lib/secret-crypto.ts";
 import type { AuthService } from "../auth/index.ts";
+import { guarded } from "./ai.guard.ts";
 import * as repo from "./ai.repository.ts";
 import { createAnthropicProvider } from "./providers/anthropic.provider.ts";
 import { createGeminiProvider } from "./providers/gemini.provider.ts";
@@ -60,6 +61,8 @@ export interface AiServiceOptions {
   authService: Pick<AuthService, "listUserDisplayNamesByIds">;
   /** Tests pass a fake provider. */
   makeProvider?: (provider: string, credentials: AiCredentials) => AiProvider;
+  /** Tests do not wait eight seconds for a call that hangs. */
+  decisionDeadlineMs?: number;
 }
 
 export interface AiRunRequest extends Omit<
@@ -996,35 +999,46 @@ export function createAiService(options: AiServiceOptions) {
   /**
    * One Decisions call: closed-set questions about the same input (text and
    * files), answered with probabilities and no text. Same checks and
-   * ledger as `runJson`; priced on input tokens only.
+   * ledger as `runJson`; priced on input tokens only. Somebody waits for it
+   * in a chat, so it is guarded (see `guarded`).
    */
   async function decide(request: AiDecideRunRequest): Promise<AiDecideResult> {
     const state = await readState();
     const model = decisionSlotModel(state, catalogueOf(state.custom));
-    await admit(state, model, request);
+    const problem = blocker(state, model);
+    if (problem) throw problem;
     const provider = makeProvider(
       model.provider,
       credentialsFor(state, model.provider)!,
     );
-    if (!provider.decide)
+    const ask = provider.decide?.bind(provider);
+    if (!ask)
       throw new AppError(
         400,
         "AI_MODEL_CANNOT_DECIDE",
         `${model.label} does not answer decision questions.`,
       );
-    const started = Date.now();
-    try {
-      const result = await provider.decide({
-        model: model.id,
-        input: request.input,
-        questions: request.questions,
+    return await guarded(
+      {
+        database,
+        provider: model.provider,
         signal: request.signal,
-      });
-      await record(request, model, result.model, "ok", started, result.usage);
-      return result;
-    } catch (error) {
-      throw await failed(request, model, started, error);
-    }
+        deadlineMs: options.decisionDeadlineMs,
+        admit: () => admit(state, model, request),
+        failed: (error, started) => failed(request, model, started, error),
+      },
+      async (signal) => {
+        const started = Date.now();
+        const result = await ask({
+          model: model.id,
+          input: request.input,
+          questions: request.questions,
+          signal,
+        });
+        await record(request, model, result.model, "ok", started, result.usage);
+        return result;
+      },
+    );
   }
 
   /**
@@ -1065,7 +1079,10 @@ export function createAiService(options: AiServiceOptions) {
     if (recent >= CALLS_PER_WINDOW)
       throw new AppError(
         429,
-        "AI_RATE_LIMITED",
+        // Not the provider's "slow down": this one is about the person.
+        request.feature === "agent.decide"
+          ? "AI_PERSON_LIMIT"
+          : "AI_RATE_LIMITED",
         "You have used AI a lot in the last few minutes. Try again in about ten minutes.",
       );
     const budget = present(state).monthlyBudgetUsd;

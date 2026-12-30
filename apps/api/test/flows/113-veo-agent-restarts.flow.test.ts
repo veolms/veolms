@@ -11,6 +11,7 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { test } from "node:test";
 
+import { checkVeoAgentHealth } from "../../src/modules/veo-agent/veo-agent.worker.ts";
 import { getChatRuntime } from "../../src/modules/chat/shared/chat.runtime.ts";
 import {
   signedInAdmin,
@@ -209,6 +210,47 @@ test("a message that fails every time is not tried for ever, and they are told",
   // The chat goes on.
   const seq = await write(flow, client, room, "Lesson 4 is buffering as well");
   await cardFor(client, room, seq);
+});
+
+test("admins hear of it once when more than 5% of the messages fail", async () => {
+  const { client, userId } = await signedUpLearner(flow, "vr_alert");
+  const room = await openChat(client);
+  await flow.database.deleteFrom("veo_agent_jobs").execute();
+  const read = async (from: number, count: number, errorCode: string | null) =>
+    await flow.database
+      .insertInto("veo_agent_jobs")
+      .values(
+        Array.from({ length: count }, (_, index) => ({
+          room_id: room,
+          user_id: userId,
+          source_seq: from + index,
+          status: "done" as const,
+          error_code: errorCode,
+          finished_at: new Date(),
+        })),
+      )
+      .execute();
+  await read(1000, 19, null);
+  await read(1100, 1, "AI_NETWORK");
+  // Their own limit is no fault of the AI.
+  await read(1200, 5, "AI_PERSON_LIMIT");
+  await flow.database
+    .deleteFrom("veo_agent_jobs")
+    .where("source_seq", "in", ["1000", "1001", "1002", "1003", "1004"])
+    .execute();
+  assert.equal(await checkVeoAgentHealth(flow.database), false);
+
+  await read(1300, 1, "AI_NETWORK");
+  const now = new Date();
+  assert.deepEqual(
+    (
+      await Promise.all([
+        checkVeoAgentHealth(flow.database, now),
+        checkVeoAgentHealth(other.database, now),
+      ])
+    ).sort(),
+    [false, true],
+  );
 });
 
 test.after(async () => {

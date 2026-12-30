@@ -228,6 +228,8 @@ export function failureText(code: string | null, isTeam = false): string {
       return `The AI that reads your messages is switched off. Nothing was created.${isTeam ? " An admin can turn it on in Platform → AI." : ""}`;
     case "AI_NOT_CONFIGURED":
       return "The AI that reads your messages has no key set up yet. Nothing was created.";
+    case "AI_PERSON_LIMIT":
+      return "That's the most I can read for you in ten minutes. Nothing was created. Try again a little later.";
     case "AI_RATE_LIMITED":
     case "AI_BUDGET_REACHED":
       return "The AI is busy or its limit is reached. Nothing was created. Try again in a few minutes.";

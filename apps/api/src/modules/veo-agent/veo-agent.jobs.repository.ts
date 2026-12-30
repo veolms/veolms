@@ -29,6 +29,8 @@ export interface Answer {
   replaces: ProposalRow | null;
   cards: Array<{ card: repo.NewProposal; audit: repo.AuditEntry | null }>;
   replies: Reply[];
+  /** Why the AI could not read it, however it was answered then. */
+  failure: string | null;
 }
 
 export const newAnswer = (): Answer => ({
@@ -36,6 +38,7 @@ export const newAnswer = (): Answer => ({
   replaces: null,
   cards: [],
   replies: [],
+  failure: null,
 });
 
 /** A message is saved: so is the job to read it, or neither. */
@@ -179,6 +182,7 @@ export async function saveAnswer(
             answered_at: sql<Date>`clock_timestamp()`,
             replies: JSON.stringify(answer.replies),
             closed_proposal_id: answer.closes?.id ?? null,
+            error_code: answer.failure,
           })
           .where("id", "=", job.id)
           .where("lease_token", "=", job.lease_token)
@@ -217,6 +221,48 @@ export async function saveAnswer(
     if (error instanceof Changed) return "changed";
     throw error;
   }
+}
+
+/**
+ * Failures that are no fault: the person's own limit, or an AI that an
+ * admin has switched off or not set up.
+ */
+const EXPECTED = ["AI_PERSON_LIMIT", "AI_DISABLED", "AI_NOT_CONFIGURED"];
+
+/** Messages read since `minutes` ago, and those that could not be. */
+export async function countRecent(database: DatabaseExecutor, minutes: number) {
+  const row = await database
+    .selectFrom("veo_agent_jobs")
+    .select([
+      sql<string>`count(*)`.as("total"),
+      sql<string>`count(*) filter (
+        where status = 'failed' or (
+          error_code is not null
+          and error_code not in (${sql.join(EXPECTED)})
+        )
+      )`.as("failed"),
+    ])
+    .where(
+      "finished_at",
+      ">",
+      sql<Date>`clock_timestamp() - ${minutes} * interval '1 minute'`,
+    )
+    .executeTakeFirstOrThrow();
+  return { total: Number(row.total), failed: Number(row.failed) };
+}
+
+/** Forgets finished jobs after a month; the cards and the trail stay. */
+export async function deleteOld(database: Kysely<Database>, limit = 500) {
+  await database
+    .deleteFrom("veo_agent_jobs")
+    .where("id", "in", (eb) =>
+      eb
+        .selectFrom("veo_agent_jobs")
+        .select("id")
+        .where("finished_at", "<", sql<Date>`now() - interval '30 days'`)
+        .limit(limit),
+    )
+    .execute();
 }
 
 /** The saved answer of a job, to write into the chat. */

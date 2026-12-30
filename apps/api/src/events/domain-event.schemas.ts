@@ -468,6 +468,13 @@ export const webhookHeldEventSchema = z.strictObject({
   reason: z.enum(["failing", "gone", "secret_unreadable"]),
 });
 
+/** Veo could not read too many of the messages it was sent lately. */
+export const veoAgentFailingEventSchema = z.strictObject({
+  failed: z.number().int().positive(),
+  total: z.number().int().positive(),
+  minutes: z.number().int().positive(),
+});
+
 /** Someone turned off a group of emails from an email's unsubscribe link. */
 export const emailUnsubscribedEventSchema = z.strictObject({
   userId: z.uuid(),

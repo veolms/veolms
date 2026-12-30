@@ -304,6 +304,7 @@ import type {
   AiCustomModelTable,
   AiProviderKeyTable,
   AiSettingsTable,
+  AiProviderHealthTable,
   AiUsageMonthlyTable,
   AiUsageTable,
 } from "./ai.schema.ts";
@@ -573,6 +574,7 @@ export interface Database {
   ai_settings: AiSettingsTable;
   ai_usage: AiUsageTable;
   ai_usage_monthly: AiUsageMonthlyTable;
+  ai_provider_health: AiProviderHealthTable;
   ai_provider_keys: AiProviderKeyTable;
   ai_custom_models: AiCustomModelTable;
   // VeoAI: what confuses each lecture's learners

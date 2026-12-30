@@ -45,6 +45,7 @@ import {
   workshopUpdatedEventSchema,
   workshopAnnouncedEventSchema,
   emailUnsubscribedEventSchema,
+  veoAgentFailingEventSchema,
   webhookHeldEventSchema,
 } from "../../events/domain-event.schemas.ts";
 import type { Json } from "@veolms/database";
@@ -1084,6 +1085,28 @@ const notificationHandlers: Record<string, NotificationHandler> = {
       // Messages wait until somebody acts; not a preference.
       mandatory: true,
       deepLink: "/platform/webhooks",
+    }));
+  },
+  "veo_agent.failing": async (payload, dependencies) => {
+    const event = veoAgentFailingEventSchema.parse(payload);
+    const recipientUserIds =
+      (await dependencies.listPermissionHolderUserIds?.(
+        "platform.settings.update",
+      )) ?? [];
+    return recipientUserIds.map((recipientUserId) => ({
+      recipientUserId,
+      type: "veo_agent.failing",
+      category: "system" as const,
+      templateKey: "veo_agent.failing" as const,
+      templateData: {
+        failed: event.failed,
+        total: event.total,
+        minutes: event.minutes,
+      },
+      channels: commonChannels,
+      // Learners wait until somebody acts; not a preference.
+      mandatory: true,
+      deepLink: "/platform/ai",
     }));
   },
   "learning.reminder": async (payload) => {

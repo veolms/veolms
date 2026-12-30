@@ -30,6 +30,7 @@ export type NotificationTemplateKey =
   | "support.ticket_created"
   | "whatsapp.message_received"
   | "webhook.held"
+  | "veo_agent.failing"
   | "access.validity_extended"
   | "support.assigned"
   | "chat.mentioned"

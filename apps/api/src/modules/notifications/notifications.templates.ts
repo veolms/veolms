@@ -828,6 +828,12 @@ export function renderNotificationTemplate(
       };
       break;
     }
+    case "veo_agent.failing":
+      inApp = {
+        title: "Veo can't read some messages",
+        body: `${numberValue(data, "failed")} of ${numberValue(data, "total")} messages failed in the last ${numberValue(data, "minutes")} minutes. People can still use the support form. Check the AI settings.`,
+      };
+      break;
     case "webhook.held": {
       const why = {
         failing: "it has not accepted a message for 5 days",

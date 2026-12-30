@@ -51,6 +51,15 @@ export interface AiCustomModelTable {
 
 export type AiUsageStatus = "ok" | "error" | "refused" | "cancelled";
 
+/** Whether a provider is left alone for now (20261231120000). */
+export interface AiProviderHealthTable {
+  provider: string;
+  /** In a row, over all servers. */
+  failures: Generated<number>;
+  paused_until: Date | null;
+  updated_at: Generated<Date>;
+}
+
 /** What a month's calls cost (UTC); a trigger on `ai_usage` keeps it. */
 export interface AiUsageMonthlyTable {
   /** The month's first day. */
