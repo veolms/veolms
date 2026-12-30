@@ -379,7 +379,10 @@ export function createNotesRepository(): NotesRepository {
     async findNoteById(db, noteId) {
       const row = await db
         .selectFrom("learning_notes as n")
-        .innerJoin("users as u", "u.id", "n.user_id")
+        // A note of a closed account keeps its place, without an author.
+        .leftJoin("users as u", (join) =>
+          join.onRef("u.id", "=", "n.user_id").on("u.is_deleted", "=", false),
+        )
         .select([...noteSelect])
         .where("n.id", "=", noteId)
         .executeTakeFirst();
@@ -435,7 +438,9 @@ export function createNotesRepository(): NotesRepository {
       }
 
       const rows = await filtered
-        .innerJoin("users as u", "u.id", "n.user_id")
+        .leftJoin("users as u", (join) =>
+          join.onRef("u.id", "=", "n.user_id").on("u.is_deleted", "=", false),
+        )
         .select([...noteSelect])
         .orderBy("n.created_at", "desc")
         .orderBy("n.id", "desc")
@@ -461,7 +466,9 @@ export function createNotesRepository(): NotesRepository {
       );
 
       const rows = await filtered
-        .innerJoin("users as u", "u.id", "n.user_id")
+        .leftJoin("users as u", (join) =>
+          join.onRef("u.id", "=", "n.user_id").on("u.is_deleted", "=", false),
+        )
         .select([...noteSelect])
         .execute();
 
@@ -539,7 +546,9 @@ export function createNotesRepository(): NotesRepository {
           .execute(),
         db
           .selectFrom("learning_notes as n")
-          .innerJoin("users as u", "u.id", "n.user_id")
+          .leftJoin("users as u", (join) =>
+            join.onRef("u.id", "=", "n.user_id").on("u.is_deleted", "=", false),
+          )
           .select([...noteSelect])
           .where("n.course_id", "=", courseId)
           .where("n.user_id", "=", userId)
