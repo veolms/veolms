@@ -1,5 +1,6 @@
 import type { Icon } from "@phosphor-icons/react";
 import {
+  useEffect,
   useRef,
   useState,
   type ReactElement,
@@ -63,6 +64,30 @@ export function SmallWindow({
     setOwn(next);
     onOpenChange?.(next);
   };
+  // After a press beside it the keyboard is in the panel behind: Escape still
+  // puts away this window first, not the panel.
+  useEffect(() => {
+    if (!open || !staysOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      const popup = target?.closest(
+        "[role=menu], [role=listbox], [role=dialog], [role=alertdialog], dialog",
+      );
+      if (
+        event.key !== "Escape" ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        // In this window, or in one over it: theirs.
+        (popup && !popup.querySelector("[data-side-panel]"))
+      )
+        return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!busy) setOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  });
   const body = (
     // A press or a key in here is not one on the row behind.
     <div

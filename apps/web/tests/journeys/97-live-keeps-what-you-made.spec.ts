@@ -943,6 +943,29 @@ test("the open row pressed again closes its panel, and a press beside a small wi
   ).toBe(workshop.id);
 });
 
+for (const width of [1440, 390])
+  test(`at ${width}, Escape after a press beside a small window closes only that window`, async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    const title = `beside${Date.now().toString(36)}`;
+    const { workshop } = await meet(page, title, { startsAt: at(48) });
+    await page.goto(`/workshops?meeting=${workshop.id}`);
+    await button(page, "More for this meeting").click({ timeout: 60_000 });
+    await page.getByRole("menuitem", { name: "Cancel meeting" }).click();
+    const asked = page.getByRole("dialog", { name: /^Cancel/u });
+    await expect(asked).toBeVisible();
+    await page.getByRole("heading", { name: title, level: 2 }).click();
+    await expect(asked).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(asked).toBeHidden();
+    // The panel would slide away within this time.
+    await page.waitForTimeout(700);
+    await expect(button(page, "Close panel")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(button(page, "Close panel")).toBeHidden();
+  });
+
 test("a meeting goes to a calendar from a second menu", async ({ page }) => {
   const title = `cal${Date.now().toString(36)}`;
   const { workshop } = await meet(page, title, { startsAt: at(48) });
