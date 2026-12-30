@@ -491,6 +491,22 @@ export async function claimEmailDeliveries(
         .selectAll()
         .where("channel", "=", "email")
         .where("lane", "=", lane)
+        // Queued before the account was closed.
+        .where(
+          sql<boolean>`not exists (
+            select 1
+            from notifications n
+            join users u on u.id = n.recipient_user_id
+            where n.id = notification_deliveries.notification_id
+              and u.is_deleted and n.type <> 'auth.account_deactivated'
+          ) and not exists (
+            select 1
+            from notification_digests d
+            join notification_quiet_hours_occurrences o on o.id = d.occurrence_id
+            join users u on u.id = o.user_id
+            where d.id = notification_deliveries.digest_id and u.is_deleted
+          )`,
+        )
         // Held original notification deliveries wait out the user's quiet
         // hours and are skipped when the window ends; digest emails are not
         // held. Notifications created while a temporary override was active

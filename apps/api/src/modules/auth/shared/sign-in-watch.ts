@@ -56,19 +56,18 @@ export function createSignInWatch(sessionService: SessionService): WatchSignIn {
       again = true;
       if (running) return;
       running = true;
-      try {
-        while (again && !stopped) {
-          again = false;
-          if (!(await stillSignedIn(sessionService, request))) {
-            stop();
-            close();
-          }
-        }
-      } catch {
+      while (again && !stopped) {
+        again = false;
         // Can't tell right now (database busy): the next check will.
-      } finally {
-        running = false;
+        const good = await stillSignedIn(sessionService, request).catch(
+          () => true,
+        );
+        if (!good) {
+          stop();
+          close();
+        }
       }
+      running = false;
     }
     const onChange = () => void check();
 

@@ -244,6 +244,18 @@ export const permissionCatalogue: readonly PermissionCatalogueGroup[] = [
         ["student.read"],
       ),
       entry(
+        "student.deactivate",
+        "Deactivate student accounts",
+        "Close a student's account and restore it later. While closed they can't sign in.",
+        ["student.read"],
+      ),
+      entry(
+        "student.delete",
+        "Delete students permanently",
+        "Erase a student and their data for good. Payment records stay without their name.",
+        ["student.read"],
+      ),
+      entry(
         "student.access.manage",
         "Manage course access",
         "Grant or remove a student's access to courses.",

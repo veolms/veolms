@@ -133,10 +133,22 @@ export function createEditorSignInService({
 
       // One embedded page's login per token: a new one ends the earlier.
       await tokens.endEmbedSessions(editorToken.userId, editorToken.id);
-      const session = await sessionService.establishSession(user, {
-        ...request,
-        editor: { tokenId: editorToken.id, expiresAt: editorToken.expiresAt },
-      });
+      const session = await sessionService
+        .establishSession(user, {
+          ...request,
+          editor: { tokenId: editorToken.id, expiresAt: editorToken.expiresAt },
+        })
+        .catch((error: unknown) => {
+          // The account or the token ended while this ran.
+          if (
+            error instanceof AppError &&
+            (error.code === "ACCOUNT_CHANGED" ||
+              error.code === "ACCOUNT_DEACTIVATED")
+          )
+            return null;
+          throw error;
+        });
+      if (!session) return null;
       // Only for a token whose login had really passed the second factor
       // the account needs now (editorUserFor refused the others above).
       if (editorToken.mfaVerified) {

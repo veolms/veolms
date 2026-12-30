@@ -6,5 +6,7 @@ export const studentKeys = {
   list: (filters?: StudentListParams) =>
     [...studentKeys.lists(), filters ?? {}] as const,
   details: () => [...studentKeys.all, "detail"] as const,
+  deletion: (username: string) =>
+    [...studentKeys.detail(username), "deletion"] as const,
   detail: (username: string) => [...studentKeys.details(), username] as const,
 };
