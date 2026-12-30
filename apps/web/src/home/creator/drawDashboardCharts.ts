@@ -104,7 +104,8 @@ export function drawRevenueChart({
   devicePixelRatio: number;
 }) {
   context.clearRect(0, 0, width, height);
-  context.font = "10px Manrope, sans-serif";
+  const { fontFamily } = getComputedStyle(context.canvas);
+  context.font = `10px ${fontFamily}`;
 
   const { left, right, top, bottom } = getRevenuePlotBounds(width, height);
 
@@ -162,7 +163,7 @@ export function drawRevenueChart({
     );
     context.globalAlpha = 0.72;
     context.fillStyle = muted;
-    context.font = "9px Manrope, sans-serif";
+    context.font = `9px ${fontFamily}`;
     context.fillText(
       revenueStatus === "error"
         ? "Revenue could not be displayed right now."
@@ -360,7 +361,8 @@ export function drawActivityChart({
   devicePixelRatio: number;
 }) {
   context.clearRect(0, 0, width, height);
-  context.font = "11px Manrope, sans-serif";
+  const { fontFamily } = getComputedStyle(context.canvas);
+  context.font = `11px ${fontFamily}`;
 
   if (activityBuckets.length === 0) {
     context.fillStyle = muted;
