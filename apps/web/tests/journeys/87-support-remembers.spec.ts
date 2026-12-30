@@ -611,6 +611,39 @@ test("a half-written comment on a task waits through a reload", async ({
   await expect(box).not.toContainText("Half a thought");
 });
 
+test("on a phone a half-written reply is still in reach after a team note is sent", async ({
+  page,
+  academy,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { lag } = await openTheQueue(page, academy, "Remember on the phone");
+  await page.goto(`/support-inbox?ticket=${lag}`);
+  const panel = page.locator('[aria-label="Report details"]');
+  const reply = panel.getByRole("textbox", { name: "Your reply" });
+  const note = panel.getByRole("textbox", { name: "Team note" });
+  const unwritten = panel.getByRole("button", { name: /^Reply to/u });
+
+  await unwritten.click();
+  await reply.click();
+  await page.keyboard.type("Dear learner");
+  await panel.getByRole("tab", { name: "Team note" }).click();
+  await note.click();
+  await page.keyboard.type("Only for the team");
+  await panel.getByRole("button", { name: "Add note" }).click();
+  await expect(
+    panel.getByRole("listitem").filter({ hasText: "Only for the team" }),
+  ).toBeVisible();
+
+  await panel.getByRole("tab", { name: "Reply" }).click();
+  await expect(reply).toContainText("Dear learner");
+  await panel.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(
+    panel.getByRole("listitem").filter({ hasText: "Dear learner" }),
+  ).toBeVisible();
+  // Nothing is left to send: the box makes room for the report again.
+  await expect(unwritten).toBeVisible();
+});
+
 test("a half-written team note waits as a team note until it is sent", async ({
   page,
   academy,

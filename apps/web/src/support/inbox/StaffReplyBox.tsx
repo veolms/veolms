@@ -34,6 +34,7 @@ export function StaffReplyBox({
   const {
     draft,
     error,
+    otherHolds,
     otherWaits,
     mode,
     setMode,
@@ -85,7 +86,8 @@ export function StaffReplyBox({
     );
   }
 
-  if (phone && !writing && !otherWaits && empty) {
+  // Folded away only with nothing begun: words of the other kind stay in reach.
+  if (phone && !writing && !otherHolds && empty) {
     return (
       <div className={`${footClasses} flex shrink-0 gap-2 pt-2.5`}>
         <button

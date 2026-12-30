@@ -45,9 +45,10 @@ export function useSupportReply(
   const post = usePostSupportMessage(ticket.id, ticket.viewerIsStaff);
   const failedAsNote = Boolean(post.variables?.internal);
   const error = post.error && failedAsNote === note ? post.error : null;
+  const otherHolds = other.hasText || other.attachments.length > 0;
   /** The kind not shown now came back unsent, and waits under its own name. */
   const otherWaits =
-    (other.hasText || other.attachments.length > 0) &&
+    otherHolds &&
     (other.restoreToken > 0 || Boolean(post.error && failedAsNote !== note));
   const sending = post.isPending || reply.sending || teamNote.sending;
   const canSend =
@@ -86,6 +87,7 @@ export function useSupportReply(
   return {
     draft,
     error,
+    otherHolds,
     otherWaits,
     mode,
     setMode,
