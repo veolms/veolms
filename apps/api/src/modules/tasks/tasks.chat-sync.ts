@@ -145,8 +145,8 @@ export function createTaskChatSync(runtime: ChatRuntime) {
       }),
     ]);
     // A chat between two team members that was still a request is now open for
-    // both, whoever had asked. Someone who left the team can still forward a
-    // task they own; their request keeps waiting for an answer.
+    // both, whoever had asked. Someone who has just left the team keeps their
+    // request waiting for an answer.
     if (opened.room.directStatus === "requested") {
       const { actorId, assigneeId } = change;
       const accepted = await database.transaction().execute(async (trx) => {

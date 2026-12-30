@@ -727,6 +727,9 @@ export async function findAttachment(
   return await database
     .selectFrom("task_attachments as a")
     .leftJoin("tasks as t", "t.id", "a.task_id")
+    .leftJoin("task_comments as c", "c.id", "a.comment_id")
+    // A deleted comment's files are gone with it.
+    .where("c.deleted_at", "is", null)
     .select([
       "a.id",
       "a.owner_id",
