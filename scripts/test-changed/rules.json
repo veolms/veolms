@@ -522,6 +522,18 @@
       "journeys": ["apps/web/tests/journeys/97-webhooks.spec.ts"]
     },
     {
+      "name": "letting an AI app in",
+      "paths": [
+        "apps/web/src/ai-connections/**",
+        "apps/web/src/services/ai-connections/**",
+        "apps/web/src/routes/connect.tsx",
+        "apps/api/src/modules/auth/ai-connections/**",
+        "apps/api/src/modules/auth/oauth-server/**"
+      ],
+      "flows": [],
+      "journeys": ["apps/web/tests/journeys/77-allow-ai-app.spec.ts"]
+    },
+    {
       "name": "course page banner",
       "paths": [
         "apps/web/src/courses/overview/CourseOverviewHero.tsx",

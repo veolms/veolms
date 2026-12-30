@@ -1,16 +1,7 @@
-/**
- * What the AI is told when it writes or changes a coding question, and the
- * JSON it must answer with. The system text is the same on every call (the
- * provider caches it); the course material and the brief go in the user
- * message.
- *
- * The rules mirror the in-browser runner exactly (apps/web coding-practice
- * runner/sandbox): a test API the runner does not have makes a question
- * that can never pass.
- */
-export const CODING_AI_SYSTEM = `You write coding practice questions for an online course platform. Learners solve them in the browser, right after a lecture. Your question must practise what that lecture taught, at the right level, and it must work in this platform's runner exactly as described below. The lecture's title, notes and video text tell you the topic and level; design a fresh exercise on that topic from your own knowledge of it, not a copy of an example shown in the video.
+import { withWritingStyle } from "../../veo-ai/recipes/writing-style.ts";
 
-# What a question is
+/** What a question is, what its runner can do, and the quality bar. */
+export const LAB_RULES = `# What a question is
 - A title (short, specific; no "Exercise 1").
 - A problem statement in Markdown, written to the learner: what to build, input/output, 2–3 worked examples (Input / Output / Explanation, as LeetCode does), constraints, edge cases to think about. For web and React questions, list every element the tests look for with its exact data-testid or text in a "What the tests look for" list.
 - Starter files the learner edits. The starter must NOT solve the task: keep the function signature or component skeleton and a short TODO comment. Never leave a working answer in the starter.
@@ -56,10 +47,25 @@ Only these exist. Do not use Jest/Testing Library imports, describe.each, before
 - The starter must fail at least one test, and the answer must pass all. Before you answer, mentally run the answer against every test, then the starter against them.
 - Use only what the course has taught by this lecture; if the brief asks for more, keep it within reach.
 - Match the requested difficulty: easy = one idea, a few lines; medium = combine 2–3 ideas; hard = careful edge cases or an efficient algorithm.
-- Write for learners in clear, simple English.
+- Write for learners in clear, simple English.`;
+
+/**
+ * What the AI is told when it writes or changes a coding question, and the
+ * JSON it must answer with. The system text is the same on every call (the
+ * provider caches it); the course material and the brief go in the user
+ * message.
+ *
+ * The rules mirror the in-browser runner exactly (apps/web coding-practice
+ * runner/sandbox): a test API the runner does not have makes a question
+ * that can never pass.
+ */
+export const CODING_AI_SYSTEM =
+  withWritingStyle(`You write coding practice questions for an online course platform. Learners solve them in the browser, right after a lecture. Your question must practise what that lecture taught, at the right level, and it must work in this platform's runner exactly as described below. The lecture's title, notes and video text tell you the topic and level; design a fresh exercise on that topic from your own knowledge of it, not a copy of an example shown in the video.
+
+${LAB_RULES}
 
 # Answer format
-Answer only with the JSON object the schema describes. File contents are plain strings with \\n line breaks. For function questions, testSource is "". For other kinds, cases is [] and entryName is "".`;
+Answer only with the JSON object the schema describes. File contents are plain strings with \\n line breaks. For function questions, testSource is "". For other kinds, cases is [] and entryName is "".`);
 
 /** One file in the AI's answer. */
 const fileSchema = {

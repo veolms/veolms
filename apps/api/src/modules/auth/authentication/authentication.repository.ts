@@ -53,6 +53,26 @@ export function findUserCardByUsername(database: Executor, username: string) {
 }
 
 /**
+ * Username and display name of each id, deleted accounts included: used to
+ * take people's names out of text before it leaves the platform.
+ */
+export function listUserNamesByIds(
+  database: Executor,
+  userIds: readonly string[],
+) {
+  if (userIds.length === 0) {
+    return Promise.resolve(
+      [] as { id: string; username: string; display_name: string }[],
+    );
+  }
+  return database
+    .selectFrom("users")
+    .select(["id", "username", "display_name"])
+    .where("id", "in", [...userIds])
+    .execute();
+}
+
+/**
  * Bulk display-name lookup for fan-out callers (quiz analytics, lists).
  * Narrow select on purpose: callers that loop findUserById per row pull the
  * full selectAll row — including avatar_data_url — once per user.

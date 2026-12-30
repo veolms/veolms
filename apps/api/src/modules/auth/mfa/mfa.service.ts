@@ -38,6 +38,7 @@ import {
   verifyTotp,
 } from "../shared/auth.utils.ts";
 import type { AuthLogger } from "../shared/auth.types.ts";
+import { endAiConnections } from "../ai-connections/connection-turns.ts";
 import type { SessionService } from "../session/session.service.ts";
 import { createOutboxService } from "../../../events/outbox.service.ts";
 
@@ -156,6 +157,7 @@ export function createMfaService({
       if (passkeyCount === 0) {
         await mfaRepository.deleteBackupCodes(trx, user.id);
       }
+      await endAiConnections(trx, user.id, new Date());
     });
     // The cached auth context still says the factor is enrolled. Without
     // this, the settings page's next read of the account showed the removed
@@ -190,6 +192,7 @@ export function createMfaService({
       if (!totpActive) {
         await mfaRepository.deleteBackupCodes(trx, user.id);
       }
+      await endAiConnections(trx, user.id, new Date());
     });
     // See disableTotp: drop the cached "passkey enrolled" state.
     evictCachedUserSessions(user.id);
