@@ -1444,6 +1444,32 @@ export function createLiveService(dependencies: {
       return await status(session);
     },
 
+    /** Takes a closed account out of every class it is in, as far as it can. */
+    async removeEverywhere(userId: string): Promise<void> {
+      const live = await database
+        .selectFrom("workshop_sessions")
+        .select(["live_node", "live_room"])
+        .where("live_state", "=", "live")
+        .where("live_room", "is not", null)
+        .execute();
+      await Promise.all(
+        live.map(async ({ live_node, live_room }) => {
+          const node = nodes.get(live_node);
+          if (!node || !live_room) return;
+          const identities = await identitiesOf(node, live_room, userId).catch(
+            () => [],
+          );
+          for (const identity of identities) {
+            await node.rooms
+              .removeParticipant(live_room, identity)
+              .catch((error: unknown) =>
+                log.warn({ err: error, room: live_room }, "live: not removed"),
+              );
+          }
+        }),
+      );
+    },
+
     /** Host: remove someone from the class (they may join again unless banned later). */
     async remove(
       workshopId: string,
