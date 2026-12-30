@@ -4,9 +4,10 @@
  * 10, ArrowRight adds 1) to 85. The dial saves on its own once it rests, the
  * top bar says "All saved", and after a reload the dial shows 85 again.
  *
- * Also here, for certificates: the panel that issues one by hand closes on
- * Escape from its empty search, and reopened it still knows what is on its
- * way; and a saved layout of a design closes without asking to discard it.
+ * Also here, for certificates: Escape in the empty search of the panel that
+ * issues one by hand leaves the field, and once more closes the panel;
+ * reopened, it still knows what is on its way; and a saved layout of a
+ * design closes without asking to discard it.
  */
 import type { Page } from "@playwright/test";
 
@@ -129,7 +130,7 @@ for (const { screen, size } of [
   { screen: "a laptop", size: { width: 1440, height: 900 } },
   { screen: "a tablet", size: { width: 1000, height: 800 } },
 ]) {
-  test(`on ${screen}, Escape closes the issue panel from its search once nothing is typed there`, async ({
+  test(`on ${screen}, Escape leaves the issue panel's empty search first, then closes the panel`, async ({
     page,
     academy,
   }) => {
@@ -145,6 +146,11 @@ for (const { screen, size } of [
 
     await search.fill("");
     await search.press("Escape");
+    await expect(search).not.toBeFocused();
+    await expect(search).toBeVisible();
+
+    // Not `search.press`, which would put the focus back in the field.
+    await page.keyboard.press("Escape");
     await expect(search).toBeHidden();
   });
 }

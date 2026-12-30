@@ -60,7 +60,7 @@ test("with a filter menu open, a row only closes it, but the row's switch works"
     await filter.click();
     await expect(menu).toBeVisible();
     await page.getByRole("switch", { name: `${code} active` }).click();
-    await expect(page.getByText(`${code} is now inactive.`)).toBeVisible();
+    await expect(page.getByText(`${code} is off`)).toBeVisible();
     const saved = await page.request.get(`${API}/coupons/${id}`);
     expect((await saved.json()).data.isActive).toBe(false);
   });

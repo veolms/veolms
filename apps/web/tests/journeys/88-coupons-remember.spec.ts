@@ -112,7 +112,7 @@ test("a search, filters, an order and an open coupon survive a reload, Back and 
     expect(addressOf(page)).toBe(`/coupons${filters}`);
   });
 
-  await test.step("Back changes the search box too, and clearing leaves a clean address", async () => {
+  await test.step("Back changes the search box too, and clearing the filters keeps only the order", async () => {
     await page.evaluate(() => history.pushState(history.state, "", "/coupons"));
     await page.reload();
     await expect(search(page)).toHaveValue("", { timeout: 60_000 });
@@ -127,7 +127,9 @@ test("a search, filters, an order and an open coupon survive a reload, Back and 
     await search(page).fill("no such coupon");
     await page.getByRole("button", { name: "Clear filters" }).click();
     await expect(search(page)).toHaveValue("");
-    await expect.poll(() => addressOf(page)).toBe("/coupons");
+    await expect
+      .poll(() => addressOf(page))
+      .toBe("/coupons?sort=-discount_high");
   });
 });
 
