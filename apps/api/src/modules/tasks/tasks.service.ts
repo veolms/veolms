@@ -181,17 +181,24 @@ export function createTasksService({
     options: { forUpdate?: boolean } = {},
   ) {
     const task = await repository.findTask(db, taskId, options);
-    if (!task || !(await access.canSee(viewerId, task))) throw notFound();
+    // On `db`: inside a transaction a second connection could be waited for.
+    if (!task || !(await createTasksAccess(db).canSee(viewerId, task))) {
+      throw notFound();
+    }
     return task;
   }
 
   /** Only these hear about a task: somebody who left the team does not. */
-  async function onTeam(userIds: readonly (string | null)[]) {
-    return await Promise.all(
-      userIds.map(async (id) =>
-        id && (await access.isTeamMember(id)) ? id : null,
-      ),
-    );
+  async function onTeam(
+    db: DatabaseExecutor,
+    userIds: readonly (string | null)[],
+  ) {
+    const { isTeamMember } = createTasksAccess(db);
+    const members: string[] = [];
+    for (const id of new Set(userIds)) {
+      if (id && (await isTeamMember(id))) members.push(id);
+    }
+    return members;
   }
 
   /** The assignee must be on the team (or nobody). */
@@ -638,7 +645,7 @@ export function createTasksService({
           title: task.title,
           actorId: userId,
           actorName,
-          recipientIds: await onTeam([
+          recipientIds: await onTeam(trx, [
             task.created_by,
             task.assigned_by,
             task.forwarded_by,
@@ -771,7 +778,7 @@ export function createTasksService({
         actorId: userId,
         actorName: (await peopleFor(trx, [userId])).get(userId)?.name ?? "",
         snippet: snippetFrom(plainText, 120),
-        recipientIds: await onTeam([
+        recipientIds: await onTeam(trx, [
           task.assignee_id,
           task.created_by,
           task.assigned_by,
