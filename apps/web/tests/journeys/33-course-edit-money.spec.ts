@@ -2,7 +2,7 @@
  * Money on the Edit Course page. On a published course a new price waits
  * for "Save price": leaving the part, Preview and Unpublish never send it.
  */
-import type { Locator, Page } from "@playwright/test";
+import type { ElementHandle, Locator, Page } from "@playwright/test";
 
 import {
   expect,
@@ -98,6 +98,54 @@ test("a new price on a published course waits for Save price", async ({
     page.getByRole("textbox", { name: "Selling price" }),
   ).toHaveValue("3999");
   await learner.context.close();
+});
+
+test("a price typed again right after Undo is not called saved", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse({
+    title: "Priced again course",
+    status: "published",
+    pricing: "paid",
+    price: 4999,
+  });
+  await academy.signInAsAdmin();
+  await page.goto(`/courses/${course.id}/edit/pricing`);
+  const selling = page.getByRole("textbox", { name: "Selling price" });
+  await selling.fill("3999");
+  await expect(saveState(page, "1 change waiting for you")).toBeVisible();
+
+  // Types again in the frame the old words are gone from sight, where
+  // "All saved" used to come in and stay.
+  await page.evaluate(
+    async ({ box, words, undo }) => {
+      undo!.click();
+      const oldWordsShown = () => {
+        const shown = words!.firstElementChild!;
+        return (
+          shown.textContent!.startsWith("1 change") &&
+          getComputedStyle(shown).opacity !== "0"
+        );
+      };
+      while (oldWordsShown()) await new Promise(requestAnimationFrame);
+      box!.focus();
+      box!.select();
+      document.execCommand("insertText", false, "2999");
+    },
+    {
+      box: (await selling.elementHandle()) as ElementHandle<HTMLInputElement>,
+      words: await page
+        .getByRole("status", { name: "Save state" })
+        .elementHandle(),
+      undo: (await page
+        .getByRole("button", { name: "Undo" })
+        .elementHandle()) as ElementHandle<HTMLElement>,
+    },
+  );
+  await expect(selling).toHaveValue("2999");
+  await expect(saveState(page, "1 change waiting for you")).toBeVisible();
+  await expect(saveState(page, "All saved")).toHaveCount(0);
 });
 
 /**

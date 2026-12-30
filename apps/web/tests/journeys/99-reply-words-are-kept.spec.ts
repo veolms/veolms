@@ -88,8 +88,15 @@ for (const place of ["the list", "its thread"] as const) {
     }
     const box = page.getByRole("textbox", { name: /^Edit reply by/u });
     const edit = async () => {
-      await reply.getByRole("button", { name: /^More actions for/u }).click();
-      await page.getByRole("menuitem", { name: "Edit" }).click();
+      // The menu closes when the page moves under it: then it is opened again.
+      await expect(async () => {
+        await reply
+          .getByRole("button", { name: /^More actions for/u })
+          .click({ timeout: 3_000 });
+        await page
+          .getByRole("menuitem", { name: "Edit" })
+          .click({ timeout: 3_000 });
+      }).toPass({ timeout: 30_000 });
       await expect(box).toBeFocused();
     };
 
