@@ -24,6 +24,7 @@ import type { VideoEngine } from "../core/VideoEngine";
 import type { VideoSource } from "../core/types";
 import { NativeVideoEngine } from "../engines/native/NativeVideoEngine";
 import { ShakaVideoEngine } from "../engines/shaka/ShakaVideoEngine";
+import { withoutPathToken } from "../engines/shaka/hls-inline-manifest";
 import { isEarlyShakaStandbyReady } from "../engines/shaka/shaka-early-preload";
 import type { PlayerShortcutOverrides } from "../keyboard";
 import type {
@@ -251,7 +252,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(
     const presentationContainerRef = useRef<HTMLDivElement | null>(null);
     const orientationLockGenerationRef = useRef(0);
     const orientationLockOwnedRef = useRef(false);
-    const sourceIdentity = `${source.id ?? ""}\u0000${source.src}`;
+    const sourceIdentity = `${source.id ?? ""}\u0000${withoutPathToken(source.src)}`;
     const [playedSourceIdentity, setPlayedSourceIdentity] = useState<
       string | null
     >(null);
