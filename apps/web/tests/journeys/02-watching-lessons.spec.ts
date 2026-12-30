@@ -409,7 +409,8 @@ test("a lesson opened while the connection is gone starts by itself when it retu
 
   await context.setOffline(false);
   await expect(notice).toHaveCount(0);
-  await expectVideoToPlay(page);
+  // Not expectVideoToPlay: it presses Play while the lesson still loads.
+  await expectToPlayByItself(page, academy, course, 4);
 });
 
 test("a lesson picked in the small player while the connection is gone starts by itself when it returns", async ({
@@ -436,7 +437,7 @@ test("a lesson picked in the small player while the connection is gone starts by
   await context.setOffline(false);
   await expect(retry).toHaveCount(0);
   await expect(small).toHaveAccessibleName("Mini player for Lesson 3");
-  await expectSmallPlayerToPlay(page, academy, course, 3);
+  await expectToPlayByItself(page, academy, course, 3);
 });
 
 test("a lesson that failed on its page starts in the small player when the connection returns", async ({
@@ -475,7 +476,7 @@ test("a lesson that failed on its page starts in the small player when the conne
   await page.unroute(ask);
   await context.setOffline(false);
   await expect(retry).toHaveCount(0);
-  await expectSmallPlayerToPlay(page, academy, course, 4);
+  await expectToPlayByItself(page, academy, course, 4);
 });
 
 test("a lesson made small before its start answer came opens in the small player", async ({
@@ -496,7 +497,7 @@ test("a lesson made small before its start answer came opens in the small player
     page.getByRole("complementary", { name: "Course curriculum" }),
   ).toHaveCount(0);
   for (let ask = 1; ask <= answers.asked(); ask += 1) answers.release(ask);
-  await expectSmallPlayerToPlay(page, academy, course, 1);
+  await expectToPlayByItself(page, academy, course, 1);
 });
 
 test("a slow lesson picked in the small player does not take the place of another course opened since", async ({
@@ -559,7 +560,7 @@ test("tapping the lesson that is already loading in the small player does not st
   await slow.click();
 
   for (let ask = 1; ask <= answers.asked(); ask += 1) answers.release(ask);
-  await expectSmallPlayerToPlay(page, academy, course, 1);
+  await expectToPlayByItself(page, academy, course, 1);
 });
 
 test("a lesson still loading in the small player asks for a login once the learner has signed out", async ({
@@ -707,7 +708,7 @@ test("a lesson made small after its page said it is taking a while plays when it
   ).toHaveCount(0);
 
   for (let ask = 1; ask <= answers.asked(); ask += 1) answers.release(ask);
-  await expectSmallPlayerToPlay(page, academy, course, 1);
+  await expectToPlayByItself(page, academy, course, 1);
 });
 
 test("a lesson whose own code hangs on the way says so, and opens by itself when it arrives", async ({
@@ -762,7 +763,7 @@ async function minimizeLesson(page: Page) {
 }
 
 /** The small player plays that lesson: its own video came, and moves. */
-async function expectSmallPlayerToPlay(
+async function expectToPlayByItself(
   page: Page,
   academy: Academy,
   course: TestCourse,
