@@ -8,7 +8,10 @@ import { CircleHalfIcon as CircleHalf } from "@phosphor-icons/react/CircleHalf";
 import { CircleIcon as Circle } from "@phosphor-icons/react/Circle";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "react-router";
-import { useItemNavigate } from "../navigation/useItemNavigate";
+import {
+  isItemStillOpen,
+  useItemNavigate,
+} from "../navigation/useItemNavigate";
 
 import { Button } from "../components/Button";
 import { ElevatedCard } from "../components/ElevatedCard";
@@ -294,7 +297,13 @@ function Tasks({
                   compact={compact}
                   changes={changes}
                   // Pressed again, the open one closes.
-                  onOpen={() => select(task.id === taskId ? null : task.id)}
+                  onOpen={() =>
+                    select(
+                      task.id === taskId && isItemStillOpen("/tasks")
+                        ? null
+                        : task.id,
+                    )
+                  }
                   onMessage={openChat.openDirectByUserId}
                   onReveal={revealInList}
                 />

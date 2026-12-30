@@ -1,6 +1,8 @@
 import {
   afterItemClosed,
   beneathBackEntry,
+  itemSlidAway,
+  itemSlidesAway,
   scheduleActiveLayerRestoration,
 } from "../navigation/useBackDismiss";
 import {
@@ -180,7 +182,13 @@ export function SidePanel(props: SidePanelProps) {
   // Over the page the panel has a Back entry of its own: the address changes
   // beneath it.
   const overPage = variant !== "desktop";
-  const close = overPage ? () => beneathBackEntry(onClose) : onClose;
+  const close = overPage
+    ? () =>
+        beneathBackEntry(() => {
+          onClose();
+          itemSlidAway();
+        })
+    : onClose;
   const steps =
     overPage && step
       ? {
@@ -620,6 +628,7 @@ function PhonePanel({
     if (unsavedRef.current) onClose();
     else {
       closingAt.current = window.location.href;
+      itemSlidesAway();
       setOpen(false);
     }
   }, [onClose, unsavedRef]);

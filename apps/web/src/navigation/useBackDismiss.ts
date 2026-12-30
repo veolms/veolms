@@ -357,6 +357,34 @@ export const itemStepState = (own: readonly string[]) => ({
 /** What waits for the step back of a closing item; none under way: `null`. */
 let afterClosing: ((waited: boolean) => void)[] | null = null;
 
+/** The same list, while the item's sheet still slides away over its entry. */
+let slidingAway: ((waited: boolean) => void)[] | null = null;
+
+/**
+ * The item's sheet starts to slide away; its step back comes after that. What
+ * is pressed meanwhile waits for it, or the closing would take that as well.
+ */
+export function itemSlidesAway(): void {
+  if (afterClosing) return;
+  const waiting: ((waited: boolean) => void)[] = [];
+  afterClosing = slidingAway = waiting;
+  // A closing that never comes must not hold back the next press for good.
+  window.setTimeout(() => {
+    if (slidingAway === waiting) itemSlidAway();
+  }, 2000);
+}
+
+/** It has slid away, and the page has closed the item in its own way. */
+export function itemSlidAway(): void {
+  const waiting = slidingAway;
+  if (!waiting) return;
+  afterClosing = slidingAway = null;
+  for (const then of waiting) then(true);
+}
+
+/** Closing: whatever the page still shows, the item is as good as gone. */
+export const isItemClosing = () => afterClosing !== null;
+
 /** Runs at once, or when the item that is closing has gone. */
 export function afterItemClosed(then: (waited: boolean) => void): void {
   if (afterClosing) afterClosing.push(then);
@@ -382,12 +410,13 @@ const stepBack = (then: () => void) => {
  * it: `showList` puts the list in its place.
  */
 export function closeItemStep(showList: () => void): void {
-  if (afterClosing) return;
+  if (afterClosing && !slidingAway) return;
   if (!getItemStep(window.history.state)) {
     showList();
     return;
   }
-  const waiting: ((waited: boolean) => void)[] = [];
+  const waiting = slidingAway ?? [];
+  slidingAway = null;
   afterClosing = waiting;
   const finish = () => {
     afterClosing = null;
