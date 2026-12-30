@@ -11,6 +11,8 @@ export const PLAYER_SWITCHES = [
   "autoKeepsAllQualities",
   /** The loader stays until a picture of the video is drawn and moves. */
   "loaderUntilPicture",
+  /** A playlist request without an answer for 2 s is sent once more. */
+  "silentPlaylistAskedAgain",
 ] as const;
 
 export type PlayerSwitch = (typeof PLAYER_SWITCHES)[number];
