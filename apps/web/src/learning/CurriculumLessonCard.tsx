@@ -16,6 +16,7 @@ import {
   LESSON_CARD_ACTION_CLASS,
   LESSON_CARD_PLUGIN_ROW_ICON_CLASS,
 } from "./lessonCardAction";
+import { useShownLessonEditorTarget } from "./lessonEditorTarget";
 import { NON_VIDEO_LESSON_LABELS } from "./lessonWithoutVideo";
 import { endsTextSelection, notePress } from "./textSelectionClick";
 import { useLessonHoverPreload } from "./useLessonHoverPreload";
@@ -43,6 +44,8 @@ const NOW_PLAYING_BARS = [
  * The mark of the lesson that is open right now: an animated equalizer for
  * a video, since one is playing; for any other lesson, the icon every
  * lesson list shows for its type (an unknown type shows as a document).
+ * The bars stand still in a closed Lessons sheet (`inert`), which stays in
+ * the page: moving out of sight, they had the page drawn again every frame.
  */
 function NowPlayingGlyph({
   contentType,
@@ -70,7 +73,7 @@ function NowPlayingGlyph({
       {NOW_PLAYING_BARS.map((bar) => (
         <span
           key={bar.delay}
-          className="w-[3px] origin-bottom rounded-full bg-current animate-[learning-lesson-now-playing_1.05s_ease-in-out_infinite] motion-reduce:animate-none [:root[data-rendering=software]_&]:animate-none"
+          className="w-[3px] origin-bottom rounded-full bg-current animate-[learning-lesson-now-playing_1.05s_ease-in-out_infinite] motion-reduce:animate-none [:root[data-rendering=software]_&]:animate-none [[inert]_&]:[animation-play-state:paused]"
           style={{ height: bar.height, animationDelay: bar.delay }}
         />
       ))}
@@ -126,6 +129,13 @@ export interface CurriculumLessonCardProps {
   hoverPreloadCourseKey?: string;
   /** Extra classes for the card itself (how it behaves off screen). */
   className?: string;
+  /**
+   * The lesson's place in its section and the section's lessons, for a list
+   * that does not keep every card in the page: the card is then a list item
+   * that says both to a screen reader.
+   */
+  posInSet?: number;
+  setSize?: number;
 }
 
 /** Shown only while the card is marked so (see the card's attributes). */
@@ -162,16 +172,30 @@ const FOOT_UNDER_QUICK_ACTIONS_NARROW_CLASS =
   "@max-[330px]/lessons:pb-[calc(0.375rem+2rem+0.25rem)] @max-[330px]/lessons:[[data-unavailable]_&]:pb-1.5 @max-[330px]/lessons:[[data-locked]_&]:pb-1.5";
 
 // The meta line's right end is under the card's buttons: room for each.
-const CLEAR_OF_BUTTONS = ["", "mr-9", "mr-19", "mr-28"];
-// With "Open in VS Code" drawn beside the notes and quiz, one more each.
-// Not `group-has-[…]`: that rule makes Chrome restyle the whole page whenever
-// anything is added anywhere (see MiniPlayerControls).
-const CLEAR_OF_BUTTONS_AND_EDITOR = [
-  "",
-  "[:where([data-curriculum-lesson-card]):has([data-open-in-editor])_&]:mr-19",
-  "[:where([data-curriculum-lesson-card]):has([data-open-in-editor])_&]:mr-28",
-  "[:where([data-curriculum-lesson-card]):has([data-open-in-editor])_&]:mr-38",
-];
+const CLEAR_OF_BUTTONS = ["", "mr-9", "mr-19", "mr-28", "mr-38"];
+
+/**
+ * The open lesson's mark, clear of its buttons: "Open in VS Code" is one more
+ * while it is drawn beside the notes and quiz. Asked here and not with
+ * `:has()` on the card: a rule of that kind had the browser restyle the
+ * whole page (1,450 elements) for every lesson added to a list or taken away.
+ */
+function OpenLessonDeviceMark({
+  label,
+  buttonsBesideFacts,
+}: {
+  label: string;
+  buttonsBesideFacts: number;
+}) {
+  const editor = useShownLessonEditorTarget() ? 1 : 0;
+  return (
+    <LessonDeviceMark
+      label={label}
+      // On a narrow card its buttons have a row of their own.
+      className={`${CLEAR_OF_BUTTONS[buttonsBesideFacts + editor]} @max-[330px]/lessons:mr-0!`}
+    />
+  );
+}
 
 /**
  * One lesson in the course content list. Watch progress is the percentage
@@ -216,6 +240,8 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
   portalContainer,
   hoverPreloadCourseKey,
   className = "",
+  posInSet,
+  setSize,
 }: CurriculumLessonCardProps) {
   const [number, title, duration, status, , contentType, lessonId] = lesson;
   const device = useLessonDeviceState(resourceCourseKey, lessonId, number);
@@ -312,6 +338,9 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
 
   return (
     <div
+      role={posInSet === undefined ? undefined : "listitem"}
+      aria-posinset={posInSet}
+      aria-setsize={setSize}
       data-learning-radius-surface=""
       data-curriculum-lesson-card=""
       data-lesson-number={number}
@@ -409,19 +438,20 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
             <span className={WHEN_IN_PROGRESS} data-lesson-watched="">
               {`${Math.round(watched)}% complete`}
             </span>
-            {device.label && isAvailable ? (
+            {!device.label || !isAvailable ? null : hasQuickActions &&
+              !showLock ? (
+              <OpenLessonDeviceMark
+                label={device.label}
+                buttonsBesideFacts={buttonsBesideFacts}
+              />
+            ) : (
               <LessonDeviceMark
                 label={device.label}
                 className={`${CLEAR_OF_BUTTONS[buttonsBesideFacts]} ${
-                  hasQuickActions && !showLock
-                    ? CLEAR_OF_BUTTONS_AND_EDITOR[buttonsBesideFacts]
-                    : ""
-                } ${
-                  // There the open lesson's buttons have a row of their own.
                   hasQuickActions ? "@max-[330px]/lessons:mr-0!" : ""
                 }`}
               />
-            ) : null}
+            )}
             {/* Said after the lesson's length to a screen reader, each part
               only while the card is in that state. */}
             <span className={`sr-only ${WHEN_UNAVAILABLE}`}>

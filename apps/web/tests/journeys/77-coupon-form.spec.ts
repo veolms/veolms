@@ -568,5 +568,8 @@ test("a missing or used code brings the cursor back to its field", async ({
     await create.click();
     await expect(page.getByRole("alert")).toContainText(message);
     await expect(codeField(page)).toBeFocused();
+    // Another code: what was wrong with the last one goes.
+    await codeField(page).pressSequentially("X");
+    await expect(page.getByRole("alert")).toHaveCount(0);
   }
 });

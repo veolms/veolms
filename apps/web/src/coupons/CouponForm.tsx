@@ -268,6 +268,10 @@ export function CouponForm({
   // The code can be scrolled out of sight, and its message with it.
   const showCodeField = () => document.getElementById("coupon-code")?.focus();
   const codeRefused = codeError !== null && !saving;
+  const changeCode = (next: string) => {
+    setCode(next);
+    if (codeError && next !== code) setErrorMessage(null);
+  };
   useEffect(() => {
     if (codeRefused) showCodeField();
   }, [codeRefused]);
@@ -758,7 +762,7 @@ export function CouponForm({
                   aria-invalid={codeError ? true : undefined}
                   aria-describedby={codeError ? "coupon-code-error" : undefined}
                   onChange={(event) =>
-                    setCode(
+                    changeCode(
                       event.target.value
                         .toUpperCase()
                         .replace(/[^A-Z0-9_-]/g, ""),
@@ -772,7 +776,7 @@ export function CouponForm({
                 {isEditMode ? null : (
                   <button
                     type="button"
-                    onClick={() => setCode(generateRandomCode())}
+                    onClick={() => changeCode(generateRandomCode())}
                     title="Generate code"
                     className="shrink-0 text-(--muted) hover:text-(--text) cursor-pointer"
                   >

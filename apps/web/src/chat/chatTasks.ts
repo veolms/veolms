@@ -6,11 +6,12 @@ export const TASK_STATUSES: ReadonlyArray<{
 }> = [
   { id: "todo", label: "To do" },
   { id: "doing", label: "Doing" },
+  { id: "review", label: "Manual review" },
   { id: "done", label: "Done" },
 ];
 
 export const taskStatusLabel = (status: ChatTaskStatus) =>
-  TASK_STATUSES.find((s) => s.id === status)?.label ?? "To do";
+  TASK_STATUSES.find((s) => s.id === status)?.label ?? "Open";
 
 /** Today (plus `offset` days) in India, as `yyyy-mm-dd`: the team's due days. */
 export function taskDay(offset = 0, now = new Date()): string {
