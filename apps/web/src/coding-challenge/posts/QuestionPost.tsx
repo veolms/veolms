@@ -139,6 +139,7 @@ export function QuestionPost({
               setFiles((now) => now.filter((file) => file.id !== id));
             }}
             onFileError={setFileError}
+            unsaved={files.length > 0 || edit.markdown !== thread.content}
             onCancel={() => {
               updateThread.reset();
               files.forEach(revokeLocalAttachmentPreview);
