@@ -155,6 +155,8 @@ for (const [device, width, height] of [
     await expect(students).toHaveCount(2);
     await studentSearch(page).fill("ana");
     await expect(students).toHaveCount(1);
+    // The typed name reaches the address a moment later: before the next pick.
+    await expect.poll(() => addressOf(page)).toMatch(/find=ana/u);
     await tick(page, result, "Not attempted");
     await expect.poll(() => addressOf(page)).toMatch(/find=ana&result=/u);
     const left = addressOf(page);
@@ -287,6 +289,7 @@ for (const [device, width, height] of [
 
     await test.step("Cancel empties it", async () => {
       await cancel.click();
+      await expect(title).toHaveCount(0);
       await elsewhereAndBack();
       await expect(title).toHaveValue("");
     });
