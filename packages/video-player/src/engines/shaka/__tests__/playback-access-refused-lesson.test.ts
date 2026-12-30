@@ -293,12 +293,15 @@ describe("a lesson whose start answer is slow", () => {
   };
 
   beforeEach(() => {
+    const kept = new Map<string, string>();
     page.sessionStorage = {
-      length: 0,
-      key: () => null,
-      getItem: () => null,
-      setItem: () => {},
-      removeItem: () => {},
+      get length() {
+        return kept.size;
+      },
+      key: (index: number) => [...kept.keys()][index] ?? null,
+      getItem: (key: string) => kept.get(key) ?? null,
+      setItem: (key: string, value: string) => kept.set(key, value),
+      removeItem: (key: string) => kept.delete(key),
     };
     asks = [];
     page.fetch = () =>
@@ -307,7 +310,7 @@ describe("a lesson whose start answer is slow", () => {
       });
     authStore.setUser(null);
     authStore.setUser(account("learner"));
-    mock.timers.enable({ apis: ["setTimeout"] });
+    mock.timers.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
   });
   afterEach(() => {
     mock.timers.reset();
@@ -362,26 +365,54 @@ describe("a lesson whose start answer is slow", () => {
     await late;
     await pass(0);
     assert.equal(getCachedVideoPlaybackBootstrap(lesson), null);
+    assert.equal(readKeptPlaybackBootstrap("learner", inTab), null);
     assert.equal(getRefusedVideoPlaybackBootstrap(lesson)?.status, 403);
   });
 
-  it("does not open with an answer asked for before a new token was refused", async () => {
+  /** A renewal refused with `status` while the lesson is asked for. */
+  const refuseRenewalMeanwhile = async (status: number) => {
     const renewal = assert.rejects(refreshVideoPlaybackToken(lesson));
     const opening = open();
     await pass(0);
-    asks[0]?.(403, refused);
+    asks[0]?.(status, refused);
     await renewal;
-    await pass(30_000);
-    const told = await opening.catch(
-      (error: { late?: Promise<unknown> }) => error,
-    );
-    assert.ok("late" in told && told.late);
-    const late = assert.rejects(told.late, { status: 403 });
-    asks[1]?.(200, good);
-    await late;
+    return opening;
+  };
+
+  it("does not open with an answer asked for before a new token was refused", async () => {
+    const renewal = refuseRenewalMeanwhile(403);
     await pass(0);
+    asks[1]?.(200, good);
+    await assert.rejects(renewal, { status: 403 });
     assert.equal(getCachedVideoPlaybackBootstrap(lesson), null);
+    assert.equal(readKeptPlaybackBootstrap("learner", inTab), null);
     assert.equal(getRefusedVideoPlaybackBootstrap(lesson)?.status, 403);
+  });
+
+  it("asks afresh once that refusal is over, and does not make it last longer", async () => {
+    const opening = refuseRenewalMeanwhile(403);
+    await pass(0);
+    assert.equal(getRefusedVideoPlaybackBootstrap(lesson)?.status, 403);
+    await pass(5_500);
+    const before = asks.length;
+    asks[1]?.(200, good);
+    await pass(0);
+    assert.equal(asks.length, before + 1);
+    assert.equal(getRefusedVideoPlaybackBootstrap(lesson), null);
+    asks[before]?.(200, good);
+    assert.equal((await opening).lessonId, "lesson-id");
+  });
+
+  it("does not hold a visitor's refusal against the account that logged in since", async () => {
+    authStore.setUser(null);
+    const opening = refuseRenewalMeanwhile(401);
+    await pass(0);
+    authStore.setUser(account("learner"));
+    asks[1]?.(200, good);
+    await pass(0);
+    assert.equal(getRefusedVideoPlaybackBootstrap(lesson), null);
+    asks[2]?.(200, good);
+    assert.equal((await opening).lessonId, "lesson-id");
   });
 
   it('still opens with the first answer after "Try again" failed', async () => {

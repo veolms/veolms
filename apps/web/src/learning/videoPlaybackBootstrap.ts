@@ -636,7 +636,7 @@ function refuseOpenLesson(
   bootstrapRequests.delete(key);
   const refusal = Promise.reject<VideoPlaybackBootstrap>(error);
   refusal.catch(() => undefined);
-  keepRefusal(key, refusal, error);
+  keepRefusal(options, refusal, error);
   tellPlaybackAccessRefused(options);
 }
 
@@ -648,12 +648,48 @@ const isBootstrapRefusal = (
   !error.forEarlierViewer &&
   (error.status === 401 || error.status === 403);
 
+/** How often each lesson was refused; tells an ask it is older than one. */
+const refusalCounts = new Map<string, number>();
+
+function forgetTabCopy(options: VideoPlaybackBootstrapRequest): void {
+  const viewer = keptViewer();
+  if (!viewer || options.mediaId) return;
+  forgetKeptPlaybackBootstrap(viewer, {
+    ...options,
+    learnerView: isLearnerView(),
+  });
+}
+
+/**
+ * The lesson's answer, but never one asked for before a refusal: that stands,
+ * and once it is over, or was another viewer's, the server is asked afresh.
+ */
+async function requestUnrefusedBootstrap(
+  options: VideoPlaybackBootstrapRequest,
+  onOverdue: () => void,
+): Promise<VideoPlaybackBootstrap> {
+  const key = requestKey(options);
+  for (;;) {
+    const refusals = refusalCounts.get(key);
+    const bootstrap = await requestBootstrap(options, onOverdue);
+    if (refusalCounts.get(key) === refusals) return bootstrap;
+    forgetTabCopy(options);
+    const refused = refusedBootstraps.get(key);
+    if (refused && refusalStillStands(refused)) throw refused.error;
+  }
+}
+
 /** Keeps the server's refusal of a lesson, for `PLAYBACK_REFUSAL_MEMORY_MS`. */
 function keepRefusal(
-  key: string,
+  options: VideoPlaybackBootstrapRequest,
   promise: Promise<VideoPlaybackBootstrap>,
   error: VideoPlaybackBootstrapError,
 ): void {
+  const key = requestKey(options);
+  // Handed on to an older ask: kept already, and not for longer.
+  if (refusedBootstraps.get(key)?.error === error) return;
+  refusalCounts.set(key, (refusalCounts.get(key) ?? 0) + 1);
+  forgetTabCopy(options);
   bootstrapCache.delete(key);
   // An older ask's answer no longer counts.
   overdueRequests.delete(key);
@@ -803,23 +839,19 @@ export function getVideoPlaybackBootstrap(
           const wanted = overdueRequests.get(key) === late;
           forget();
           if (!wanted || bootstrapRequests.has(key)) return;
-          if (isBootstrapRefusal(failure)) keepRefusal(key, late, failure);
+          if (isBootstrapRefusal(failure)) keepRefusal(options, late, failure);
         },
       );
     };
     const backstop = setTimeout(onOverdue, PLAYBACK_BOOTSTRAP_BACKSTOP_MS);
-    const request = requestBootstrap(options, onOverdue).then((bootstrap) => {
-      // Refused since it was asked for (a new token was): that stands.
-      const since = refusedBootstraps.get(key);
-      if (since) throw since.error;
-      return bootstrap;
-    });
+    const request = requestUnrefusedBootstrap(options, onOverdue);
     request
       .finally(() => clearTimeout(backstop))
       .then(resolve, (failure: unknown) => {
         // The ask failed without an answer: the earlier one may still bring it.
         if (
           earlier &&
+          overdueRequests.get(key) === earlier &&
           failure instanceof VideoPlaybackBootstrapError &&
           isFailedAsk(failure.status)
         ) {
@@ -843,7 +875,7 @@ export function getVideoPlaybackBootstrap(
         bootstrapRequests.delete(key);
       }
       bootstrapCache.delete(key);
-      if (isBootstrapRefusal(error)) keepRefusal(key, promise, error);
+      if (isBootstrapRefusal(error)) keepRefusal(options, promise, error);
     });
   return promise;
 }
