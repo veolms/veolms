@@ -106,6 +106,7 @@ import {
   shakaPreferredVideoHeight,
   shakaStartVideoHeight,
   unregisterShakaNetworkingFilters,
+  type ShakaNetworkingFilters,
   withoutPreferredVideoHeight,
   withoutStartVideoHeight,
 } from "./shaka-internal";
@@ -3083,8 +3084,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     this.#stopParallelFetch?.();
     this.#stopStartNeed?.();
     this.#learnerSeek = null;
-    this.stopWatchingForHoldRelease();
-    this.clearNetworkingFilters();
+    this.takeNetworkingFilters();
     if (previous) this.unbindShakaEvents(previous);
     const adoptedSession = this.#adoptedPreloadSession;
     this.#adoptedPreloadSession = null;
@@ -3348,7 +3348,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     this.#stopStartNeed?.();
     this.#learnerSeek = null;
     rememberShakaBandwidthEstimate(previous);
-    this.clearNetworkingFilters();
+    // The old player's last requests still go out until it is gone.
+    this.takeNetworkingFilters();
     this.unbindShakaEvents(previous);
     const adoptedSession = this.#adoptedPreloadSession;
     this.#adoptedPreloadSession = null;
@@ -3387,7 +3388,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     forgetAdoptedShakaPreload(this);
     this.updateSnapshot({ lifecycle: "unloading" });
     rememberShakaBandwidthEstimate(player);
-    this.clearNetworkingFilters();
+    const filters = this.takeNetworkingFilters();
 
     try {
       await this.#teardown;
@@ -3409,6 +3410,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       );
       this.emitError(normalized);
       throw normalized;
+    } finally {
+      unregisterShakaNetworkingFilters(player, filters);
     }
   }
 
@@ -3657,7 +3660,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
           .code,
       });
       const previous = this.#player;
-      this.clearNetworkingFilters();
+      this.takeNetworkingFilters();
       this.unbindShakaEvents(previous);
       this.#adoptedPreloadSession = null;
       if (!adopted.consumed) {
@@ -3685,10 +3688,15 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     this.#learnerSeek = null;
     this.revealVideo();
     rememberShakaBandwidthEstimate(this.#player);
-    this.clearNetworkingFilters();
+    const filters = this.takeNetworkingFilters();
     this.clearTrackMaps();
     await this.#teardown;
-    await this.#player?.detach();
+    const player = this.#player;
+    try {
+      await player?.detach();
+    } finally {
+      unregisterShakaNetworkingFilters(player, filters);
+    }
   }
 
   protected override async onDestroying(
@@ -3706,7 +3714,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     this.#stopStartNeed?.();
     this.#learnerSeek = null;
     rememberShakaBandwidthEstimate(this.#player);
-    this.clearNetworkingFilters();
+    this.takeNetworkingFilters();
     this.#stopWatchingSpeculativePreloads?.();
     this.#stopWatchingSpeculativePreloads = null;
     if (this.#standbyMedia)
@@ -5435,7 +5443,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     this.#adoptedPreloadSession = null;
 
     const previous = this.#player;
-    this.clearNetworkingFilters();
+    this.takeNetworkingFilters();
     if (previous) this.unbindShakaEvents(previous);
     this.#player = player;
     if (session.networkingFilters) {
@@ -5549,7 +5557,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     consumeEarlyShakaPreloadSession(session);
     this.#adoptedPreloadSession = null;
     const previous = this.#player;
-    this.clearNetworkingFilters();
+    this.takeNetworkingFilters();
     if (previous) {
       this.unbindShakaEvents(previous);
       this.#teardown = previous.destroy().catch(() => undefined);
@@ -5910,13 +5918,28 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   }
 
   private clearNetworkingFilters(): void {
+    unregisterShakaNetworkingFilters(
+      this.#player,
+      this.takeNetworkingFilters(),
+    );
+  }
+
+  /**
+   * Lets go of the current source's filters but leaves them on the player:
+   * it (and a preload it adopted) goes on asking for segments until it is
+   * destroyed, detached or unloaded, and a request without its filter
+   * leaves without the playback token and is refused. Shaka drops a
+   * player's filters at the end of its `destroy`.
+   */
+  private takeNetworkingFilters(): ShakaNetworkingFilters {
     this.stopWatchingForHoldRelease();
-    unregisterShakaNetworkingFilters(this.#player, {
+    const filters = {
       requestFilter: this.#requestFilter,
       responseFilter: this.#responseFilter,
-    });
+    };
     this.#requestFilter = null;
     this.#responseFilter = null;
+    return filters;
   }
 
   private normalizeShakaError(

@@ -311,7 +311,6 @@ export async function abandonEarlyShakaPreloadSession(
     requestFilter: null,
     responseFilter: null,
   };
-  unregisterShakaNetworkingFilters(player, filters);
   await destroyPreloadManager(session.preloadPromise);
 
   if (options.destroyPlayer !== false && player) {
@@ -321,6 +320,8 @@ export async function abandonEarlyShakaPreloadSession(
       // The unused early player should not block the fallback load path.
     }
   }
+  // Only now: its last requests need the playback token too.
+  unregisterShakaNetworkingFilters(player, filters);
 
   const store = preloadGlobal();
   if (store[EARLY_SHAKA_PRELOAD_GLOBAL_KEY] === session) {

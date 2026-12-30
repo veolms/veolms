@@ -5,6 +5,7 @@ import { setEarlyShakaPreloadSessionForTests } from "../shaka-early-preload";
 import type {
   ShakaPlayerLike,
   ShakaPreloadManagerLike,
+  ShakaRequestFilterLike,
 } from "../shaka-internal";
 
 export const sleep = (ms: number) =>
@@ -76,6 +77,29 @@ export class FakeMedia extends EventTarget {
   }
 }
 
+/** A player's requests, as Shaka sends them: through the filters it has. */
+class FakeNetworking {
+  readonly requestFilters = new Set<ShakaRequestFilterLike>();
+  registerRequestFilter(filter: ShakaRequestFilterLike): void {
+    this.requestFilters.add(filter);
+  }
+  unregisterRequestFilter(filter: ShakaRequestFilterLike): void {
+    this.requestFilters.delete(filter);
+  }
+  registerResponseFilter(): void {}
+  unregisterResponseFilter(): void {}
+  /** The headers a segment request leaves with now. */
+  async requestHeaders(): Promise<Record<string, string>> {
+    const request = {
+      uris: ["https://x.test/seg.m4s"],
+      method: "GET",
+      headers: {},
+    };
+    for (const filter of this.requestFilters) await filter(1, request);
+    return request.headers;
+  }
+}
+
 /** Every method the engine calls that a test does not care about. */
 function lenient<T extends object>(target: T): T {
   return new Proxy(target, {
@@ -102,6 +126,7 @@ export function createFakeShaka() {
   const log: string[] = [];
   const configs: Record<string, unknown>[] = [];
   const tracks: { id: number; height: number; active: boolean }[] = [];
+  const players: Player[] = [];
   let count = 0;
 
   class Player {
@@ -112,7 +137,11 @@ export function createFakeShaka() {
     media: FakeMedia | null = null;
     dead = false;
     loaded: unknown = null;
+    readonly networking = new FakeNetworking();
 
+    constructor() {
+      players.push(this);
+    }
     async attach(media: FakeMedia): Promise<void> {
       if (this.dead) throw new Error("destroyed");
       this.media = media;
@@ -126,8 +155,10 @@ export function createFakeShaka() {
       if (this.dead) return;
       this.dead = true;
       const media = this.media;
+      if (media) await sleep(timing.destroyMs);
+      // Shaka's own order: the filters go last.
+      this.networking.requestFilters.clear();
       if (!media) return;
-      await sleep(timing.destroyMs);
       media.src = "";
       log.push(`destroyed ${this.id}`);
     }
@@ -136,9 +167,14 @@ export function createFakeShaka() {
       if (this.media) this.media.readyState = 4;
       log.push(`load ${this.id} ${String(asset)}`);
     }
-    async detach(): Promise<void> {}
+    async detach(): Promise<void> {
+      await sleep(timing.destroyMs);
+    }
+    async unload(): Promise<void> {
+      await sleep(timing.destroyMs);
+    }
     async preload(src: string): Promise<unknown> {
-      return { src, destroy: async () => {} };
+      return { src, destroy: () => sleep(timing.destroyMs) };
     }
     configure(config: Record<string, unknown>): boolean {
       configs.push(config);
@@ -153,8 +189,8 @@ export function createFakeShaka() {
     getTextTracks(): never[] {
       return [];
     }
-    getNetworkingEngine(): null {
-      return null;
+    getNetworkingEngine(): FakeNetworking {
+      return this.networking;
     }
     getManifest(): null {
       return null;
@@ -173,6 +209,8 @@ export function createFakeShaka() {
   return {
     timing,
     log,
+    /** Every player made, in order. */
+    players,
     /** The qualities every player offers. */
     tracks,
     /** Every configuration given to any player, in order. */
