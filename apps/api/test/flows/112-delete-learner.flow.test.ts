@@ -346,9 +346,6 @@ test("everything of the learner goes, their payment stays without a name, and ot
     values ('user.registered', ${crypto.randomUUID()}, '{}', ${userId}, '{}', ${name})`.execute(
     db,
   );
-  await sql`insert into learner_codes (staff_id, learner_id, code) values (${adminId}, ${userId}, 'L1')`.execute(
-    db,
-  );
   await sql`insert into site_visits (visitor_id, user_id, channel, landing_path)
     values (gen_random_uuid(), ${userId}, 'direct', '/')`.execute(db);
   await sql`
@@ -713,18 +710,6 @@ test("a number that went to someone else, a name that is a common word, and a gr
     values ('incoming', ${phone}, ${now.userId}, 'service', 'received', 'Mine')`.execute(
     db,
   );
-  const actions = [
-    { [word]: "Rename my course" },
-    { status: word },
-    { username: word },
-    { text: [`@${word}`] },
-  ].map((input) => ({ id: crypto.randomUUID(), input }));
-  for (const { id, input } of actions) {
-    await sql`insert into pending_actions (id, user_id, door, action, input, chat_summary, page_summary, expires_at)
-      values (${id}, ${adminId}, 'assistant', 'x', ${JSON.stringify(input)}::jsonb, 'x', 'x', now() + interval '1 hour')`.execute(
-      db,
-    );
-  }
   // A group the learner made, with the picture they gave it.
   const [group] = (
     await sql<{
@@ -759,12 +744,6 @@ test("a number that went to someone else, a name that is a common word, and a gr
       db,
     );
   assert.equal(mine.rows.length, 1);
-  const left = await sql<{ id: string }>`select id from pending_actions
-    where id = any(${actions.map((action) => action.id)}::uuid[])`.execute(db);
-  assert.deepEqual(
-    left.rows.map((row) => row.id).sort(),
-    [actions[0]!.id, actions[1]!.id].sort(),
-  );
   const icon = await sql<{ icon_upload_id: string | null }>`
     select icon_upload_id from chat_rooms where id = ${group!.id}`.execute(db);
   assert.equal(icon.rows[0]?.icon_upload_id, picture);

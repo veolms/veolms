@@ -715,27 +715,6 @@ export interface PersonToErase {
   phone: string | null;
 }
 
-/**
- * Whether an AI action is about this person: `@name`, or the name alone in a
- * field for a person. A name can be a common word ("title", "active").
- */
-function namesPerson(value: unknown, username: string, field = ""): boolean {
-  if (typeof value === "string") {
-    const text = value.trim().toLowerCase();
-    return (
-      text === `@${username}` ||
-      (text === username &&
-        /user|student|learner|person|people|member|recipient/iu.test(field))
-    );
-  }
-  if (Array.isArray(value))
-    return value.some((item) => namesPerson(item, username, field));
-  if (value === null || typeof value !== "object") return false;
-  return Object.entries(value).some(([key, item]) =>
-    namesPerson(item, username, key),
-  );
-}
-
 /** Messages, lists and logs outside the account that name the person. */
 export async function eraseContactRecords(
   trx: DatabaseExecutor,
@@ -785,21 +764,6 @@ export async function eraseContactRecords(
   await sql`delete from outgoing_webhook_events where user_id = ${id}`.execute(
     trx,
   );
-  await sql`delete from learner_codes where learner_id = ${id} or staff_id = ${id}`.execute(
-    trx,
-  );
-  await sql`delete from veo_ai_drafts where user_id = ${id}`.execute(trx);
-  // Theirs, and what an AI was about to do to them for staff.
-  const asked = await sql<{ id: string; input: unknown }>`
-    select id, input from pending_actions
-    where user_id <> ${id} and position(${person.username.toLowerCase()} in lower(input::text)) > 0
-  `.execute(trx);
-  const about = asked.rows
-    .filter((row) => namesPerson(row.input, person.username.toLowerCase()))
-    .map((row) => row.id);
-  await sql`delete from pending_actions
-    where user_id = ${id} or position(${id}::text in input::text) > 0
-      or id = any(${uuids(about)})`.execute(trx);
   await sql`update ai_usage set subject_id = null where subject_id::text = ${id}`.execute(
     trx,
   );

@@ -6,22 +6,14 @@ import {
 } from "@veolms/contracts";
 import { z } from "zod";
 
-import { AppError, errorResponse } from "../../lib/errors.ts";
+import { errorResponse } from "../../lib/errors.ts";
 import { jsonResponse } from "../../lib/responses.ts";
 import type { RoutePlugin } from "../../lib/route-plugin.ts";
-import { inProcessCaller } from "../../middlewares/in-process-caller.ts";
 import { createPermissionPreHandlers } from "../authorization/index.ts";
 import { liveServiceFor } from "../live/live.factory.ts";
 import { createAccountClosingController } from "./account-closing.controller.ts";
 import { createAccountClosingService } from "./account-closing.service.ts";
 import { createAccountDeletionService } from "./account-deletion.service.ts";
-
-/** A person at the website does this, never an AI acting for them. */
-async function refuseAi(): Promise<void> {
-  if (inProcessCaller()) {
-    throw new AppError(403, "FORBIDDEN", "Do this on the website.");
-  }
-}
 
 const accountClosingRoutes: RoutePlugin = async (app, options) => {
   const live = liveServiceFor(app, options);
@@ -39,13 +31,8 @@ const accountClosingRoutes: RoutePlugin = async (app, options) => {
   const mayDeactivate = [
     ...requires("student.deactivate"),
     middleware.requireSession,
-    refuseAi,
   ];
-  const mayDelete = [
-    ...requires("student.delete"),
-    middleware.requireSession,
-    refuseAi,
-  ];
+  const mayDelete = [...requires("student.delete"), middleware.requireSession];
   const refusals = {
     401: errorResponse("Authentication required"),
     403: errorResponse("Forbidden, or their own account"),

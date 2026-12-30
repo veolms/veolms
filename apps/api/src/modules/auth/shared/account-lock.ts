@@ -1,4 +1,3 @@
-import { takeConnectionTurn } from "../ai-connections/connection-turns.ts";
 import { closeContactChanges } from "../contact-change/contact-change.repository.ts";
 import { retireCodesOfAccount } from "../otp/otp.repository.ts";
 import {
@@ -12,8 +11,6 @@ import type { Executor } from "./repository.types.ts";
  * moment either finishes first or finds the account as it was left.
  */
 export async function lockAccount(transaction: Executor, userId: string) {
-  // Before the account's row, as everything that takes both does.
-  await takeConnectionTurn(transaction, userId);
   return await lockUserForSignIn(transaction, userId);
 }
 
