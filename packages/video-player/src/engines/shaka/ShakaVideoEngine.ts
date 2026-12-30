@@ -54,6 +54,7 @@ import {
   isDecodeError,
   probeDecodes,
   rememberedLowerHeight,
+  rememberedLimitedHeights,
   rememberLowerHeight,
 } from "./decodeLadder";
 import {
@@ -1181,6 +1182,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     rate: number;
   } | null = null;
   #decodeCap: number | null = null;
+  /** The heights above the cap, which Shaka leaves out of its tracks. */
+  #decodeLimited: number[] = [];
   #decodeCapFrom: number | null = null;
   #decodeCapUntil: number | null = null;
   #decodeTempCap = false;
@@ -1464,6 +1467,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       // stays at the lower one (step 3), from its first segment.
       const lower = rememberedLowerHeight(lessonKeyOf(source));
       this.#decodeCap = lower;
+      this.#decodeLimited = rememberedLimitedHeights(lessonKeyOf(source));
       this.#decodeCapFrom = null;
       this.#decodeStayLower = lower !== null;
       this.#lastGoodTime = null;
@@ -2313,6 +2317,16 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     });
   }
 
+  private limitDecodeHeight(player: ShakaPlayerLike, height: number): void {
+    this.#decodeCap = height;
+    this.#decodeLimited = [
+      ...new Set([
+        ...this.#decodeLimited,
+        ...player.getVariantTracks().map((track) => track.height ?? 0),
+      ]),
+    ].filter((candidate) => candidate > height);
+  }
+
   private decodeNotice(title: string, detail?: string): void {
     this.emit("playbacknotice", { title, detail });
   }
@@ -2450,7 +2464,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       const from = failedHeight ?? 0;
       // Dealt with here, so met again later it is a known spot.
       spot.announce = false;
-      this.#decodeCap = lower;
+      this.limitDecodeHeight(player, lower);
       this.#decodeTempCap = false;
       this.#decodeCapUntil = spot.end;
       this.#decodeProbe = "idle";
@@ -2625,38 +2639,59 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     this.#decodeProbe = "running";
     const target = this.#decodeCapFrom;
     void this.testHigherQuality(source, this.#decodeTestPlan).then((result) => {
+      // Another lesson, or another bad spot, since the test began.
+      if (
+        this.#decodeProbe !== "running" ||
+        this.#lastLoad?.src !== source.src
+      ) {
+        return;
+      }
       this.#decodeProbe = "done";
-      if (this.#player !== player || this.#decodeCap === null) return;
+      const current = this.#player;
+      if (!current || this.#decodeCap === null) return;
       markPlayback("decode-recovery", {
         step: result === "ok" ? "test-passed" : "test-failed",
         result,
         height: target,
       });
-      // Where nothing can be tested out of sight (a phone), playing it is
-      // the test: once, since a second failure stays lower.
-      if (result === "ok" || result === "untestable") {
-        this.liftDecodeCap(player, true);
-      } else if (result === "failed") {
+      if (result === "failed") {
         const lower = this.#decodeCap;
         this.stayLowerForLesson(source, lower);
         markPlayback("decode-recovery", {
           step: "stay-lower",
           toHeight: lower,
         });
+      } else {
+        // Without an answer (a phone, a locked lesson, a poor link), playing
+        // it is the test: once, since a second failure stays lower.
+        this.liftDecodeCap(current, true);
       }
-      // "unknown" (a poor link, data saver, protected video on a computer):
-      // stays lower for now, without a word.
     });
   }
 
   /** Step 3: no way back up in this lesson, and the learner is told. */
   private stayLowerForLesson(source: VideoSource, height: number): void {
     this.#decodeStayLower = true;
-    rememberLowerHeight(lessonKeyOf(source), height);
+    rememberLowerHeight(lessonKeyOf(source), height, this.#decodeLimited);
     this.decodeNotice(
       `Staying at ${height}p for this lesson`,
-      "Because of a playback problem.",
+      `Pick ${Math.min(...this.#decodeLimited)}p in Quality to try it again.`,
     );
+  }
+
+  /** The learner picked a quality held back here: it is tried again. */
+  private takeLimitedQuality(
+    player: ShakaPlayerLike,
+    source: VideoSource,
+    height: number,
+  ): void {
+    rememberLowerHeight(lessonKeyOf(source), null);
+    this.#decodeStayLower = false;
+    this.#decodeErrorTimes = [];
+    this.#decodeCapFrom = height;
+    this.#decodeManualHeight = height;
+    this.#recoveryState.setQualityChoice("manual", height);
+    this.liftDecodeCap(player, false);
   }
 
   private liftDecodeCap(player: ShakaPlayerLike, announce: boolean): void {
@@ -2749,7 +2784,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       // Step 3: a new bad spot after the way back up.
       const staysLower = first && this.#decodeCameBackUp;
       spot.announce = false;
-      this.#decodeCap = lower;
+      this.limitDecodeHeight(player, lower);
       this.#decodeCapFrom = height;
       this.#decodeCapUntil = spot.end;
       this.#decodeTempCap = !first;
@@ -2954,19 +2989,13 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   private async testHigherQuality(
     source: VideoSource,
     plan: DecodeTestPlan | string | null,
-  ): Promise<"ok" | "failed" | "unknown" | "untestable"> {
+  ): Promise<"ok" | "failed" | "unknown"> {
     const unknown = (reason: string) => {
       markPlayback("decode-recovery", { step: "test-unknown", reason });
       return "unknown" as const;
     };
     const refusal = backgroundTestRefusal();
-    if (refusal === "device") {
-      markPlayback("decode-recovery", {
-        step: "test-unknown",
-        reason: "not possible here",
-      });
-      return "untestable";
-    }
+    if (refusal === "device") return unknown("not possible here");
     if (plan === null) return unknown("no plan");
     if (typeof plan === "string") return unknown(plan);
     if (source.drm) return unknown("protected");
@@ -3593,6 +3622,14 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     const player = this.requirePlayer();
     const track = this.#qualityTracks.get(id);
     if (!track) {
+      const limited = this.getQualities().find(
+        (quality) => quality.id === id && quality.limited,
+      );
+      const source = this.getSnapshot().source;
+      if (limited?.height && source) {
+        this.takeLimitedQuality(player, source, limited.height);
+        return;
+      }
       throw new VideoEngineError({
         category: "PLAYER",
         code: "QUALITY_NOT_FOUND",
@@ -6440,6 +6477,15 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       const normalized = normalizeShakaQuality(track);
       qualities.push(normalized);
       this.#qualityTracks.set(normalized.id, track);
+    }
+    if (this.#decodeCap !== null) {
+      for (const height of this.#decodeLimited) {
+        if (qualities.some((quality) => quality.height === height)) continue;
+        qualities.push({
+          ...normalizeShakaQuality({ id: `limited:${height}`, height }),
+          limited: true,
+        });
+      }
     }
 
     const audioTracks: VideoAudioTrack[] = [];

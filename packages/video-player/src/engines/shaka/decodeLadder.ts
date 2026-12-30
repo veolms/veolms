@@ -11,10 +11,11 @@ import type { VideoEngineError } from "../../core/errors";
  * The ladder, stopping at the first step that works:
  * 1. step down one quality at that spot (even a quality chosen by hand);
  * 2. once past it, test the higher quality in a hidden player, and come
- *    back up when it decodes (on a phone, where no hidden test can run, just go back
- *    up once);
+ *    back up when it decodes (where the test cannot run or ends without an
+ *    answer, as for a locked lesson or on a phone, just go back up once);
  * 3. if the higher quality fails again in this lesson, stay lower for the
- *    lesson (remembered on this device for a week);
+ *    lesson (remembered on this device for a week), until the learner picks
+ *    a quality that is held back;
  * 4. if the lower quality fails at the same spot too, skip to the next
  *    segment (at most about 6 s);
  * 5. after DECODE_ERRORS_BEFORE_STOP errors within DECODE_ERROR_WINDOW_MS,
@@ -90,7 +91,10 @@ export function bufferedEndAt(
   return null;
 }
 
-type StayLowerStore = Record<string, { height: number; at: number }>;
+type StayLowerStore = Record<
+  string,
+  { height: number; at: number; limited?: number[] }
+>;
 
 function readStore(): StayLowerStore {
   try {
@@ -105,14 +109,28 @@ function readStore(): StayLowerStore {
   }
 }
 
-/** The quality a lesson stays at on this device, if one was remembered. */
-export function rememberedLowerHeight(lessonKey: string): number | null {
+function rememberedLower(lessonKey: string) {
   const entry = readStore()[lessonKey];
   if (!entry || Date.now() - entry.at > STAY_LOWER_KEEP_MS) return null;
-  return entry.height;
+  return entry;
 }
 
-export function rememberLowerHeight(lessonKey: string, height: number): void {
+/** The quality a lesson stays at on this device, if one was remembered. */
+export function rememberedLowerHeight(lessonKey: string): number | null {
+  return rememberedLower(lessonKey)?.height ?? null;
+}
+
+/** The heights held back in that lesson. */
+export function rememberedLimitedHeights(lessonKey: string): number[] {
+  return rememberedLower(lessonKey)?.limited ?? [];
+}
+
+/** `height` null: the lesson is not held lower any more. */
+export function rememberLowerHeight(
+  lessonKey: string,
+  height: number | null,
+  limited: readonly number[] = [],
+): void {
   try {
     const now = Date.now();
     const kept = Object.fromEntries(
@@ -120,7 +138,8 @@ export function rememberLowerHeight(lessonKey: string, height: number): void {
         ([, entry]) => now - entry.at < STAY_LOWER_KEEP_MS,
       ),
     );
-    kept[lessonKey] = { height, at: now };
+    if (height === null) delete kept[lessonKey];
+    else kept[lessonKey] = { height, at: now, limited: [...limited] };
     localStorage.setItem(STAY_LOWER_KEY, JSON.stringify(kept));
   } catch {
     // Storage refused: the lesson stays lower for this visit only.
