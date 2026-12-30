@@ -78,7 +78,7 @@ const subscribeToNothing = () => () => {};
 
 /**
  * Not one that is linked but switched off (see routeStylesheetPrimer.ts), nor
- * one that has not loaded, or failed to: those have no `sheet`.
+ * one still loading, which has no `sheet` yet.
  */
 function appliedFromHead(href: string): boolean {
   return [
