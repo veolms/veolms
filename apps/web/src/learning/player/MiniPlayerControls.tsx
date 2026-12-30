@@ -399,7 +399,7 @@ export function MiniPlayerControls({
             aria-label={paused ? "Play lesson" : "Pause lesson"}
             onClick={(event) => {
               event.stopPropagation();
-              void controller.togglePlayback();
+              void controller.togglePlayback().catch(() => undefined);
             }}
             className={`pointer-events-auto flex size-14 cursor-pointer items-center justify-center rounded-full text-white drop-shadow-md transition-colors ${MINI_CONTROL_CIRCLE_CLASS}`}
           >
@@ -478,7 +478,7 @@ export function MiniPlayerControls({
           event.stopPropagation();
           // The second click of a double-click on Expand lands here.
           if (event.detail > 1) return;
-          void controller.togglePlayback();
+          void controller.togglePlayback().catch(() => undefined);
         }}
         className="pointer-events-auto absolute inset-0 z-60 hidden cursor-pointer border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white [[data-learning-player-expand-wait]_&]:visible! [[data-learning-player-expand-wait]_&]:block"
       />
