@@ -23,6 +23,8 @@ export interface WorkshopDetailRow extends WorkshopRow {
   course_title: string | null;
   course_slug: string | null;
   registration_count: number;
+  /** Without those whose account is closed. */
+  open_registration_count: number;
   /** Registrants who pressed Join at least once. */
   joined_count: number;
   declined_count: number;
@@ -61,6 +63,11 @@ function withJoins(database: DatabaseExecutor) {
         select count(*)::int from workshop_registrations r
         where r.workshop_id = workshops.id and r.cancelled_at is null
       )`.as("registration_count"),
+      sql<number>`(
+        select count(*)::int from workshop_registrations r
+        join users u on u.id = r.user_id and not u.is_deleted
+        where r.workshop_id = workshops.id and r.cancelled_at is null
+      )`.as("open_registration_count"),
       sql<number>`(
         select count(*)::int from workshop_registrations r
         where r.workshop_id = workshops.id and r.cancelled_at is null

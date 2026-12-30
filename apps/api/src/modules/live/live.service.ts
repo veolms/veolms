@@ -1462,10 +1462,15 @@ export function createLiveService(dependencies: {
           for (let attempt = 1; attempt <= 3; attempt += 1) {
             try {
               const inside = await identitiesOf(node, live_room, userId);
-              for (const identity of inside) {
-                await node.rooms.removeParticipant(live_room, identity);
-              }
-              return;
+              // Every device is tried: one that fails must not keep others in.
+              const results = await Promise.allSettled(
+                inside.map((identity) =>
+                  node.rooms.removeParticipant(live_room, identity),
+                ),
+              );
+              const failed = results.find((r) => r.status === "rejected");
+              if (!failed) return;
+              throw failed.reason;
             } catch (error) {
               log.warn({ err: error, room: live_room }, "live: not removed");
               if (attempt < 3) await wait(attempt * 500);
