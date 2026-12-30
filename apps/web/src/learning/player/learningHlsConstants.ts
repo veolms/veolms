@@ -228,8 +228,8 @@ function learnClockFromFreshToken(
 const TOKEN_REFRESH_TIMEOUT_MS = 10_000;
 /** After a failed renewal, the next try waits this long, then twice as long... */
 const TOKEN_REFRESH_RETRY_MIN_MS = 2_000;
-/** ...up to this. */
-const TOKEN_REFRESH_RETRY_MAX_MS = 30_000;
+/** ...up to this: a learner waits no longer once the API is back. */
+const TOKEN_REFRESH_RETRY_MAX_MS = 10_000;
 /**
  * A token refused this soon after it came is not renewed again: another new
  * one would be refused too (access is gone, or the CDN limits this learner).

@@ -311,6 +311,33 @@ describe("a lesson's playback token", () => {
     });
     assert.equal(lesson.renewals(), 2);
   });
+
+  it("comes within 10 s of the API's return after an outage of 40 s", async () => {
+    let apiBack = false;
+    const lesson = openLesson({
+      renew: (n) => {
+        if (!apiBack) throw Object.assign(new Error("502"), { status: 502 });
+        return queryToken(n);
+      },
+    });
+    await wait(2 * 3600);
+    const attempt = () =>
+      lesson.ask(1).then(
+        ({ result }) => result === 200,
+        () => false,
+      );
+    for (let second = 0; second < 40; second += 1) {
+      assert.equal(await attempt(), false);
+      await wait(1);
+    }
+    apiBack = true;
+    let waited = 0;
+    while (!(await attempt())) {
+      await wait(1);
+      waited += 1;
+      assert.ok(waited <= 10, "still waiting 10 s after the API was back");
+    }
+  });
 });
 
 describe("a preload no player has taken over", () => {
