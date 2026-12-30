@@ -140,7 +140,6 @@ export function LearningWorkspace({
     isInteractionCapabilitiesLoading,
     interactionCapabilities,
     isLessonAvailable,
-    lessonStorageKey,
   } = useLearningCourseData({
     courseSlug,
   });
@@ -627,8 +626,9 @@ export function LearningWorkspace({
     toggleCurriculumFromResizeRail,
     curriculumToggleGesture,
   } = useCurriculumResize({
-    lessonStorageKey,
+    courseSlug,
     selectedLesson,
+    currentLessonUuid,
     lessonDrawer,
     courseContentDrawerViewport,
     curriculumWidth,

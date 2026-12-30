@@ -43,6 +43,7 @@ import {
   getCoursePlayerThread,
   getCoursePlayerThreadLink,
   getCoursePlayerView,
+  getStoredCourseLesson,
   getStoredCourseLessonId,
   migrateCoursePlayerSessionKey,
   upsertCoursePlayerSessionFromRoute,
@@ -194,6 +195,7 @@ export default function LearningRoute() {
     data: courseOverview,
     isComplete: isCourseOverviewComplete,
     isLoading: isCourseOverviewLoading,
+    isFetching: isCourseOverviewFetching,
   } = useLearningCourse(courseSlug, {
     enabled: Boolean(courseSlug),
   });
@@ -256,13 +258,24 @@ export default function LearningRoute() {
     }
   }, [courseSlug, allApiLessons]);
 
+  // The course's own address opens the lesson this browser had open last, at
+  // the number it has now. Read on arrival: the page notes the lesson it
+  // shows meanwhile over it.
+  const storedLessonUuid = useMemo(
+    () =>
+      courseSlug && !hasExplicitLectureSlug && !targetLessonUuid
+        ? getStoredCourseLesson(courseSlug).uuid
+        : null,
+    [courseSlug, hasExplicitLectureSlug, targetLessonUuid],
+  );
+  const wantedLessonUuid = targetLessonUuid ?? storedLessonUuid;
   const resolvedFromUuid = useMemo(() => {
-    if (!targetLessonUuid || allApiLessons.length === 0) return null;
+    if (!wantedLessonUuid || allApiLessons.length === 0) return null;
     const idx = allApiLessons.findIndex(
-      (l: CourseLesson) => l.id === targetLessonUuid,
+      (l: CourseLesson) => l.id === wantedLessonUuid,
     );
     return idx >= 0 ? idx + 1 : null;
-  }, [targetLessonUuid, allApiLessons]);
+  }, [wantedLessonUuid, allApiLessons]);
 
   const lessonId = resolvedFromUuid ?? routeLessonId;
 
@@ -329,9 +342,12 @@ export default function LearningRoute() {
   // A page built for one lesson lists the others only once the course's
   // curriculum is in, so a lesson it does not list yet is still to come.
   const isLessonUuidResolutionPending = Boolean(
-    targetLessonUuid &&
+    wantedLessonUuid &&
     ((isCourseOverviewLoading && !courseOverview) ||
-      (courseOverview && !isCourseOverviewComplete && !resolvedFromUuid)),
+      (courseOverview && !isCourseOverviewComplete && !resolvedFromUuid) ||
+      // The list the site was built with can be older than the course: the
+      // address keeps no number from it until the server has answered.
+      (storedLessonUuid && isCourseOverviewFetching)),
   );
   const isDeepLinkRouteSettled =
     !hasDiscussionDeepLink ||
