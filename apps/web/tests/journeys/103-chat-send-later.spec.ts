@@ -165,11 +165,19 @@ test("a team member schedules a message, finds it in the list, changes it, and i
   ]);
 });
 
+async function deleteInList(page: Page, title: string) {
+  await inList(page)
+    .getByRole("button", { name: `More for ${title}` })
+    .click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await expect.poll(() => waiting(page)).toEqual([]);
+}
+
 test("words with /schedule after them never go out at once", async ({
   page,
   academy,
 }) => {
-  const { roomId } = await openCourseChat(page, academy);
+  const { roomId, title } = await openCourseChat(page, academy);
   const time = page.getByRole("dialog", { name: "When should it go out?" });
   await messageBox(page).fill("The exam is cancelled /schedule");
   await page.getByRole("button", { name: "Send", exact: true }).click();
@@ -193,6 +201,45 @@ test("words with /schedule after them never go out at once", async ({
   answer();
   await expect.poll(() => waiting(page)).toEqual([]);
   expect(await serverMessages(page, roomId)).toEqual([]);
+
+  // The answer is lost, and the words are changed on another device: this
+  // one asks again later and leaves them as they are now.
+  await page.unrouteAll();
+  await page.route(`${API}/chat/scheduled`, async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    await route.fetch();
+    await route.abort();
+  });
+  await messageBox(page).press("Enter");
+  await expect.poll(() => waiting(page)).toEqual(["The exam is cancelled"]);
+  await page.evaluate(async (api) => {
+    const ask = async (path: string, init: RequestInit = {}) =>
+      (await (
+        await fetch(`${api}${path}`, { credentials: "include", ...init })
+      ).json()) as { data: { messages: { id: string }[] } };
+    const { data } = await ask("/chat/scheduled");
+    await ask(`/chat/scheduled/${data.messages[0]!.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ body: "The exam is on Friday" }),
+    });
+  }, API);
+  await expect.poll(() => waiting(page)).toEqual(["The exam is on Friday"]);
+  await page.unrouteAll();
+  const again = page.waitForResponse(
+    (response) =>
+      response.url() === `${API}/chat/scheduled` &&
+      response.request().method() === "POST",
+  );
+  await page.reload();
+  expect((await again).status()).toBe(201);
+  await messageBox(page).fill("/scheduled");
+  await messageBox(page).press("Enter");
+  await expect(inList(page).getByText("The exam is on Friday")).toBeVisible();
+  await page.waitForTimeout(1_000);
+  expect(await waiting(page)).toEqual(["The exam is on Friday"]);
+  expect(await serverMessages(page, roomId)).toEqual([]);
+  await deleteInList(page, title);
 });
 
 test("a message whose file still goes up can be changed, undone and sent now, and stays one message", async ({
@@ -219,10 +266,7 @@ test("a message whose file still goes up can be changed, undone and sent now, an
 
   // Another file in its place while it goes up, then Undo once it is there:
   // the first one again, and not both.
-  await inList(page)
-    .getByRole("button", { name: `More for ${title}` })
-    .click();
-  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await deleteInList(page, title);
   await inList(page).getByRole("button", { name: "Close" }).click();
   uploads.stop();
   await scheduleFile(page, "first.txt", "Swap");

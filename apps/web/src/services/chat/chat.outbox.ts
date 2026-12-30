@@ -134,6 +134,8 @@ export interface OutgoingMessage {
    */
   schedule?: {
     sendAt: string;
+    /** Changed here since the server was last asked to save it. */
+    changed?: boolean;
     /**
      * New files for a message that already waits there, and the files of it
      * that stay. `thenSend`: Send now was pressed with them.
@@ -681,9 +683,11 @@ async function sendOne(
         const ids = attachments.map((a) => a.id);
         const done = await saveForLater(client, roomId, next, ids, quoted);
         if (done === "saved") return;
-        // From here on it is a message like any other (a retry too).
+        // From here on it is a message like any other (a retry too), with
+        // the words it has by now.
         update(roomId, next.clientId, { schedule: null });
-        save(find(roomId, next.clientId));
+        next = find(roomId, next.clientId) ?? next;
+        save(next);
       }
       const { message } = await chatService.send(roomId, {
         clientId: next.clientId,
@@ -769,13 +773,14 @@ async function leftBehind(
   const wanted = Boolean(find(roomId, clientId));
   remove(roomId, clientId);
   void client.invalidateQueries({ queryKey: chatKeys.scheduled() });
-  if (!wanted) return;
+  // Not "without them": the answer that they were added may have been lost.
+  if (wanted) await tell("It no longer waits, check the chat for its files");
+}
+
+async function tell(text: string) {
   const { showScheduleNote } =
     await import("../../chat/schedule/scheduleNote.store");
-  showScheduleNote({
-    icon: "file",
-    text: "It no longer waits, the new files were not added",
-  });
+  showScheduleNote({ icon: "clock", text });
 }
 
 /** The same for new files that did not go up, once the list is here. */
@@ -830,6 +835,8 @@ async function saveForLater(
   }
 
   let one: ChatScheduledMessage;
+  update(roomId, next.clientId, { schedule: { sendAt } });
+  save(wanted());
   try {
     ({ scheduled: one } = await chatService.schedule({
       clientId: next.clientId,
@@ -846,7 +853,15 @@ async function saveForLater(
     }));
   } catch (error) {
     const { code } = getApiError(error);
-    if (code === "CHAT_SCHEDULE_TIME_OVER") return wanted() ? "send" : "saved";
+    if (code === "CHAT_SCHEDULE_TIME_OVER") {
+      const now = wanted();
+      // Moved to a later time meanwhile: that one counts.
+      return now?.schedule?.changed
+        ? saveForLater(client, roomId, now, attachmentIds, quoted)
+        : now
+          ? "send"
+          : "saved";
+    }
     // Sent, or deleted on another device.
     if (code === "CHAT_SCHEDULED_GONE") return done();
     throw error;
@@ -860,6 +875,9 @@ async function saveForLater(
         return done();
       }
       const { body, schedule } = now;
+      // Not changed here: the server's copy counts. It can be newer, when an
+      // answer was lost and it was changed on another device since.
+      if (schedule && !schedule.changed) return done(one);
       const at = schedule && +new Date(schedule.sendAt);
       if (body === one.body && at === +new Date(one.sendAt)) return done(one);
       if (!at || at <= Date.now()) {
@@ -876,8 +894,18 @@ async function saveForLater(
       one = { ...changed.scheduled, body };
     }
   } catch (error) {
-    if (getApiError(error).code !== "CHAT_SCHEDULED_GONE") throw error;
-    return done();
+    if (getApiError(error).code === "CHAT_SCHEDULED_GONE") return done();
+    if (isConnectionError(error)) {
+      // Send now was pressed: still that, when the connection is back.
+      if (wanted()?.schedule === null) {
+        const sendAt = new Date().toISOString();
+        update(roomId, next.clientId, { schedule: { sendAt, changed: true } });
+      }
+      throw error;
+    }
+    // Refused: it waits there as it was, and its sender hears why.
+    await tell(sendErrorText(error));
+    return done(one);
   }
 }
 
@@ -1164,6 +1192,7 @@ export function changeScheduledUpload(
         ? null
         : {
             sendAt: change.sendAt ?? now.schedule.sendAt,
+            changed: true,
             ...(now.schedule.edit
               ? {
                   edit: {
