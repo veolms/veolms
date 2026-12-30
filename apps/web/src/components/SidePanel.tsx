@@ -649,6 +649,7 @@ function PhonePanel({
   useEffect(
     () => () => {
       if (closingAt.current === window.location.href) onCloseRef.current();
+      else itemSlidAway();
     },
     [],
   );
@@ -725,7 +726,11 @@ function useLeave(
   return useCallback(
     (then) => {
       if (ref.current && !unsavedRef.current)
-        ref.current(() => afterItemClosed(() => then()));
+        ref.current(() => {
+          // Left while the sheet slides away: Back brings its item back.
+          itemSlidAway();
+          afterItemClosed(() => then());
+        });
       else then();
     },
     [ref, unsavedRef],
