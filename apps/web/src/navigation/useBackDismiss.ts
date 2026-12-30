@@ -4,7 +4,7 @@ import { withKeepScroll } from "../shell/applicationScroll";
 
 const OVERLAY_HISTORY_STATE_KEY = "__veolmsOverlayHistoryEntry";
 /** In the state of an item's entry: its list is the entry right under it. */
-const ITEM_STEP_KEY = "veolmsItemStep";
+export const ITEM_STEP_KEY = "veolmsItemStep";
 
 interface BackDismissLayer {
   /** `false`: it stays open (it asks first), and keeps its Back entry. */
@@ -46,6 +46,10 @@ export const getHistoryIndex = () => {
   const { idx } = (window.history.state ?? {}) as { idx?: unknown };
   return typeof idx === "number" ? idx : -1;
 };
+
+/** The entry is an item opened from its list, so the list is the one before. */
+export const onItemStep = () =>
+  getItemStep(window.history.state)?.index === getHistoryIndex();
 
 interface ItemStep {
   /** The item's position; a mark copied to another entry does not count. */
@@ -411,10 +415,6 @@ const stepBack = (then: () => void) => {
  */
 export function closeItemStep(showList: () => void): void {
   if (afterClosing && !slidingAway) return;
-  if (!getItemStep(window.history.state)) {
-    showList();
-    return;
-  }
   const waiting = slidingAway ?? [];
   slidingAway = null;
   afterClosing = waiting;

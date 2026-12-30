@@ -127,6 +127,7 @@ import {
   scrollApplicationTo,
   type ApplicationScrollPosition,
 } from "../shell/applicationScroll";
+import { ITEM_STEP_KEY } from "../navigation/useBackDismiss";
 import { getInitialSidebarPreferences } from "../shell/sidebarPreferences";
 import { normalizeSidebarDockItems } from "../settings/settingsPreferences";
 // Not the autosync barrel: that would pull the autosave UI and TanStack
@@ -362,6 +363,10 @@ const SWIPE_BACKGROUND_REVEAL_START_PROGRESS = 0.1;
 /** ...and is fully showing by this one. */
 const SWIPE_BACKGROUND_REVEAL_END_PROGRESS = 0.45;
 
+/** The router's own key of the browser's entry, as `location.key` has it. */
+const historyLocationKey = () =>
+  (window.history.state as { key?: string } | null)?.key ?? "default";
+
 export default function AcademyLayout() {
   const matches = useMatches();
   const location = useLocation();
@@ -387,6 +392,8 @@ export default function AcademyLayout() {
   const locationPathRef = useRef(
     `${location.pathname}${location.search}${location.hash}`,
   );
+  // The history entry being left since `locationPathRef` was set ahead.
+  const leavingLocationKeyRef = useRef<string | null>(null);
   const renderedLocationPathRef = useRef(locationPathRef.current);
   const returnHistoryEntryRef = useRef<{ path: string; index: number } | null>(
     null,
@@ -541,14 +548,20 @@ export default function AcademyLayout() {
   ]);
 
   useLayoutEffect(() => {
-    locationPathRef.current = currentLocationPath;
+    // The page being left can still draw a change made just before (a filter).
+    // Taken as the address, it made the next press on its menu entry look
+    // like "already there", and the press did nothing.
+    if (location.key !== leavingLocationKeyRef.current) {
+      leavingLocationKeyRef.current = null;
+      locationPathRef.current = currentLocationPath;
+    }
     if (
       !isSettingsPath(currentLocationPath) &&
       !isLessonOpenedFromSettings(currentLocationPath)
     ) {
       settingsReturnLocationRef.current.path = currentLocationPath;
     }
-  }, [currentLocationPath]);
+  }, [currentLocationPath, location.key]);
 
   // Every page that is not a lesson is where the player would go back to, so
   // it is recorded on arrival together with its highlighted section. Its
@@ -788,6 +801,9 @@ export default function AcademyLayout() {
         const navigationState = {
           ...readAcademyNavigationState(location.state),
         };
+        // Of the item left. On the next page, Back would take the list's
+        // search and filters away.
+        delete navigationState[ITEM_STEP_KEY];
         // Read the menu afresh: the role may have been switched since the
         // last navigation, which is the only time the list above is rebuilt.
         const workspaceNavigationItems = getWorkspaceNavigationItems(
@@ -980,6 +996,7 @@ export default function AcademyLayout() {
         };
         // Update synchronously so a second shortcut pressed before React's
         // route render still compares against the destination just requested.
+        leavingLocationKeyRef.current = historyLocationKey();
         locationPathRef.current = path;
         followNavigation(
           path,
@@ -1052,6 +1069,7 @@ export default function AcademyLayout() {
         top: destination.top,
       },
     };
+    leavingLocationKeyRef.current = historyLocationKey();
     locationPathRef.current = destination.path;
     void autosyncManager
       .flushAll()
@@ -1085,6 +1103,13 @@ export default function AcademyLayout() {
           ? getNumberShortcutIndex(event)
           : null;
       if (cycleDirection === null && numberIndex === null) return;
+      // In an open menu the number is the menu's.
+      if (
+        numberIndex !== null &&
+        event.target instanceof Element &&
+        event.target.closest("[role=menu], [role=listbox]")
+      )
+        return;
       // Typed for a side panel's form, whose fields are locked as it saves.
       if (
         numberIndex !== null &&

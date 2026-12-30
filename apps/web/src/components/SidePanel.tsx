@@ -624,8 +624,20 @@ function PhonePanel({
   // A deleted item can leave the list, and take the sheet with it, before
   // the sheet has slid away: the address still has to let go of the item.
   const closingAt = useRef<string | null>(null);
+  // Left for another page: the item closes at once. After the slide it would
+  // put the list's address over the page that has opened meanwhile.
+  const leaving = useRef(false);
+  const drawerDismissThen = useRef<DrawerDismissThen | null>(null);
+  useImperativeHandle(
+    dismissThenRef,
+    () => (then) => {
+      leaving.current = true;
+      drawerDismissThen.current?.(then);
+    },
+    [],
+  );
   const close = useCallback(() => {
-    if (unsavedRef.current) onClose();
+    if (unsavedRef.current || leaving.current) onClose();
     else {
       closingAt.current = window.location.href;
       itemSlidesAway();
@@ -656,7 +668,7 @@ function PhonePanel({
         close();
       }}
       onOpenChangeComplete={(nextOpen) => {
-        if (nextOpen) return;
+        if (nextOpen || leaving.current) return;
         closingAt.current = null;
         onClose();
       }}
@@ -667,7 +679,7 @@ function PhonePanel({
       }}
       showSwipeHandle
       onSwipeHandleTap={() => setStop((now) => (now === 1 ? PHONE_REST : 1))}
-      dismissThenRef={dismissThenRef}
+      dismissThenRef={drawerDismissThen}
     >
       <DrawerContent
         aria-label={`${capitalize(noun)} details`}
@@ -714,11 +726,7 @@ function useLeave(
   return useCallback(
     (then) => {
       if (ref.current && !unsavedRef.current)
-        ref.current(() => {
-          // Left while the sheet slides away: Back brings its item back.
-          itemSlidAway();
-          afterItemClosed(() => then());
-        });
+        ref.current(() => afterItemClosed(() => then()));
       else then();
     },
     [ref, unsavedRef],
