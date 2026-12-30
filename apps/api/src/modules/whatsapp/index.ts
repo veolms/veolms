@@ -16,6 +16,7 @@ export {
   type MarketingConsent,
   type OutgoingMessageRecord,
 } from "./whatsapp.repository.ts";
+export { withoutWhatsAppNumber } from "./whatsapp.webhook-payload.ts";
 export type {
   WebhookStatus,
   WebhookTemplateEvent,

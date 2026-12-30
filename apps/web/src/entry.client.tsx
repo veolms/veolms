@@ -13,6 +13,7 @@ import {
   preloadPrerenderedBodies,
 } from "./routing/prerenderedBodies";
 import { warmPageOpenedByAddress } from "./routing/staffPageBodies";
+import { holdShortcutsWhileTyping } from "./typingQuietTime";
 
 // Every file the app starts with is in: the head's watchdog stands down
 // (bootstrap/bootWatchdog.ts).
@@ -21,6 +22,9 @@ markAppStarted();
 // Before the first API call: an overgrown cookie jar made every call fail
 // (see bootstrap/oversizedCookies.ts).
 clearOversizedCookies();
+
+// Before anything listens for shortcuts (see typingQuietTime.ts).
+holdShortcutsWhileTyping();
 
 // Before the router listens to Back (see navigation/useBackDismiss.ts).
 handAddressDownFromLayers();

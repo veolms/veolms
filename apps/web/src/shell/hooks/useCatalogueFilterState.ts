@@ -56,6 +56,24 @@ export function useCatalogueFilterState({
     // mismatch. Route props become authoritative in the effect below.
     return "Courses";
   });
+  // Another page: its section in the same draw. Told by the effect in
+  // `useShellEffects` alone (which still settles Home or Dashboard by role),
+  // the shell drew each new page with the last one's section, then drew
+  // itself and restyled the page again with its own.
+  const [sectionOwner, setSectionOwner] = useState({ page, requestedSection });
+  if (
+    sectionOwner.page !== page ||
+    sectionOwner.requestedSection !== requestedSection
+  ) {
+    setSectionOwner({ page, requestedSection });
+    setActiveSection(
+      page === "home"
+        ? "Home"
+        : !requestedSection || requestedSection === "Wishlist"
+          ? "Courses"
+          : requestedSection,
+    );
+  }
   const [creatorEnrollmentFilter, setCreatorEnrollmentFilter] =
     useState<CourseEnrollmentFilter>("all");
   const [search, setSearch] = useSessionStorageState(

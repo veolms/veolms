@@ -7,18 +7,6 @@
    light is decoration only and is off on touch pointers and for reduced
    motion. */
 
-@property --mouse-x {
-  syntax: "<length-percentage>";
-  inherits: false;
-  initial-value: 50%;
-}
-
-@property --mouse-y {
-  syntax: "<length-percentage>";
-  inherits: false;
-  initial-value: 50%;
-}
-
 .card-spotlight,
 .card-spotlight-border {
   position: absolute;
