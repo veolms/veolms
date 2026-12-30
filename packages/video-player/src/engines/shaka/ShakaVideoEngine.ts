@@ -824,6 +824,8 @@ function nextSegmentStart(
  * by the pipeline the reload is replacing).
  */
 const DECODE_DUPLICATE_MS = 2_500;
+/** A lesson is loaded again for a failed sound output this often at most. */
+const SOUND_RELOAD_LIMIT = 3;
 
 /** The playing video's segment holding `time` (seconds), from the manifest. */
 function segmentAt(
@@ -1178,6 +1180,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   #decodeCap: number | null = null;
   /** The heights above the cap, which Shaka leaves out of its tracks. */
   #decodeLimited: number[] = [];
+  /** What each height needs of the line, also once it has left the tracks. */
+  #decodeBandwidths = new Map<number, number>();
   #decodeCapFrom: number | null = null;
   #decodeCapUntil: number | null = null;
   #decodeTempCap = false;
@@ -1219,6 +1223,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   /** When the lesson was loaded again for a failed sound output, if it was. */
   #soundFailedAt: number | null = null;
   #soundReloadRepeated = false;
+  /** Loads for it in this lesson, at most SOUND_RELOAD_LIMIT. */
+  #soundReloads = 0;
   /** The video element's error then: met again, it is the same failure. */
   #soundMediaError: MediaError | null = null;
   /** Good playback since, for forgetting it. */
@@ -1457,6 +1463,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       this.#skippedPast = false;
       this.#networkTrouble = null;
       this.#soundFailedAt = null;
+      this.#soundReloads = 0;
       this.#decodeErrorTimes = [];
       this.#decodeSpots = [];
       this.#decodeFence = null;
@@ -1473,6 +1480,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       const lower = rememberedLowerHeight(lessonKeyOf(source));
       this.#decodeCap = lower;
       this.#decodeLimited = rememberedLimitedHeights(lessonKeyOf(source));
+      this.#decodeBandwidths.clear();
       this.#decodeCapFrom = null;
       this.#decodeStayLower = lower !== null;
       this.#lastGoodTime = null;
@@ -2115,8 +2123,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
    * The computer's sound output failed, which says nothing about the video,
    * its codec or this place: the lesson is loaded once more as it was, and
    * a second failure shows the card about the sound device. Trying again
-   * from there, another lesson or DECODE_ERROR_WINDOW_MS of good playback
-   * starts over.
+   * from there or another lesson starts over; so does
+   * DECODE_ERROR_WINDOW_MS of good playback, up to SOUND_RELOAD_LIMIT loads.
    */
   private recoverFromSoundFailure(
     error: VideoEngineError,
@@ -2136,16 +2144,23 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
           Date.now() - failedAt < DECODE_DUPLICATE_MS))
     ) {
       const last = this.#decodeLastReload;
-      if (!busy && last && !this.#soundReloadRepeated) {
+      if (
+        !busy &&
+        last &&
+        !this.#soundReloadRepeated &&
+        this.#soundReloads < SOUND_RELOAD_LIMIT
+      ) {
         // As in the ladder: its own reset can leave the new load frozen.
         this.#soundReloadRepeated = true;
+        this.#soundReloads += 1;
         this.reloadAfterDecodeFailure(source, last);
       }
       return true;
     }
-    if (failedAt !== null || busy) {
+    if (failedAt !== null || busy || this.#soundReloads >= SOUND_RELOAD_LIMIT) {
       markPlayback("sound-recovery", { step: "card" });
       this.#soundFailedAt = null;
+      this.#soundReloads = 0;
       this.emitError(
         new VideoEngineError({
           category: "PLAYER",
@@ -2159,6 +2174,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       return true;
     }
     this.#soundFailedAt = Date.now();
+    this.#soundReloads += 1;
     this.#soundReloadRepeated = false;
     this.#soundMediaError = media.error;
     this.#soundGoodMs = 0;
@@ -2401,6 +2417,11 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
 
   private limitDecodeHeight(player: ShakaPlayerLike, height: number): void {
     this.#decodeCap = height;
+    for (const track of player.getVariantTracks()) {
+      if (track.height && track.bandwidth) {
+        this.#decodeBandwidths.set(track.height, track.bandwidth);
+      }
+    }
     this.#decodeLimited = [
       ...new Set([
         ...this.#decodeLimited,
@@ -2729,14 +2750,19 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       ) {
         return;
       }
+      const again = result === "cut off" && !this.#decodeTestCutOff;
+      if (result === "cut off") {
+        // Cut off twice, the test is not made a third time: no answer.
+        if (this.#decodeTestCutOff) this.#decodeTestPlan = "cut off twice";
+        this.#decodeTestCutOff = true;
+      }
       const current = this.#player;
       const element = this.mediaElement;
       if (!current || !element || !this.mayGoBackUp(current, element)) {
         this.#decodeProbe = "idle";
         return;
       }
-      if (result === "cut off" && !this.#decodeTestCutOff) {
-        this.#decodeTestCutOff = true;
+      if (again) {
         this.#decodeProbe = "waiting";
         return;
       }
@@ -2798,9 +2824,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     };
     if ((restrictions?.maxHeight ?? Infinity) < height) return false;
     const estimate = measuredShakaBandwidth(player);
-    const needed = player
-      .getVariantTracks()
-      .find((track) => track.height === height)?.bandwidth;
+    const needed = this.#decodeBandwidths.get(height);
     return (
       estimate === null ||
       !needed ||

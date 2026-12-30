@@ -480,6 +480,49 @@ describe("the way back up waits for a quiet moment", () => {
     assert.ok(notices.includes(BACK));
   });
 
+  it("tests twice at most on a line that keeps dropping, and still goes back up", async (t) => {
+    const lesson = await lessonOnComputer(t, "line-3");
+    const { notices, failAt, playOn } = lesson;
+    t.after(() => delete (navigator as { onLine?: unknown }).onLine);
+    const test = heldFetch(t);
+    await failAt(10);
+    await playOn(30);
+    const oneTest = test.asked();
+    assert.ok(oneTest > 0);
+    for (let drop = 0; drop < 3; drop += 1) {
+      online(false);
+      const told = notices.length;
+      await test.answer(true);
+      await playOn(30.5 + drop);
+      assert.equal(notices.length, told);
+      online(true);
+      await playOn(31 + drop);
+    }
+    assert.equal(test.asked(), oneTest * 2);
+    assert.equal(notices.filter((one) => one === BACK).length, 1);
+  });
+
+  it("a test that ended by itself while the line was down was not cut off", async (t) => {
+    const lesson = await lessonOnComputer(t, "line-4");
+    const { shaka, notices, failAt, playOn } = lesson;
+    t.after(() => delete (navigator as { onLine?: unknown }).onLine);
+    const test = heldFetch(t);
+    await failAt(10);
+    await playOn(30);
+    online(false);
+    await test.answer();
+    online(true);
+    await playOn(31);
+    // The first cut: waits for the video's own parts, as ever.
+    await test.answer(true);
+    await playOn(32);
+    assert.ok(!notices.includes(BACK));
+    shaka.players[0]!.listeners.get("segmentappended")!({});
+    await playOn(33);
+    await test.answer(true);
+    assert.ok(notices.includes(BACK));
+  });
+
   it("goes back up offline in a lesson kept on the device", async (t) => {
     const lesson = await lessonOnComputer(t, "device-1", locked);
     const { segments, notices, failAt, playOn } = lesson;
@@ -535,6 +578,20 @@ describe("the way back up waits for a quiet moment", () => {
     Object.assign(slow.shaka.players[0]!, {
       getStats: () => ({ estimatedBandwidth: 1_000_000 }),
     });
+    await slow.failAt(10);
+    await slow.playOn(30);
+    assert.ok(!slow.notices.includes(BACK));
+    const limits = slow.shaka.configs.filter((one) => "restrictions" in one);
+    assert.deepEqual(limits.at(-1), { restrictions: { maxHeight: Infinity } });
+  });
+
+  it("nor when that quality has left the list meanwhile", async (t) => {
+    const slow = await lessonOnComputer(t, "auto-2", locked);
+    Object.assign(slow.high, { bandwidth: 3_000_000 });
+    Object.assign(slow.shaka.players[0]!, {
+      getStats: () => ({ estimatedBandwidth: 1_000_000 }),
+    });
+    slow.shaka.hooks.load = () => slow.heldAt(720);
     await slow.failAt(10);
     await slow.playOn(30);
     assert.ok(!slow.notices.includes(BACK));
@@ -788,6 +845,39 @@ describe("a sound output that fails", () => {
     await lesson.soundFails(240);
     assert.deepEqual(lesson.starts, [40, 200]);
     assert.equal(lesson.error(), "SOUND_OUTPUT_FAILED");
+  });
+
+  it("is loaded again three times in a lesson at most, however long it played between", async (t) => {
+    const realInterval = window.setInterval;
+    t.mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() });
+    Object.assign(window, { setInterval: globalThis.setInterval });
+    t.after(() => Object.assign(window, { setInterval: realInterval }));
+    const lesson = await lessonWithSound(t, "sound-8");
+    const { media } = lesson;
+    media.requestVideoFrameCallback = () => 0;
+    const failsAfterAMinute = async (time: number) => {
+      media.paused = false;
+      for (let second = 0; second < 61; second += 1) {
+        media.currentTime += 1;
+        t.mock.timers.tick(1_000);
+      }
+      await lesson.soundFails(time);
+    };
+    for (const time of [100, 200, 300]) await failsAfterAMinute(time);
+    assert.deepEqual(lesson.starts, [100, 200, 300]);
+    assert.equal(lesson.error(), null);
+    await failsAfterAMinute(400);
+    assert.deepEqual(lesson.starts, [100, 200, 300]);
+    assert.equal(lesson.error(), "SOUND_OUTPUT_FAILED");
+
+    // Try again starts over.
+    await lesson.controller.engine.load(
+      { id: "sound-8", src: "https://x.test/sound-8.mpd" },
+      { startTime: 400 },
+    );
+    await failsAfterAMinute(500);
+    assert.deepEqual(lesson.starts, [100, 200, 300, 400, 500]);
+    assert.equal(lesson.error(), null);
   });
 
   it("keeps the quality picked by hand", async (t) => {
