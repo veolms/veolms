@@ -126,9 +126,9 @@ export function StudentsPage({
   const totalCount = matchingCount ?? students.length;
 
   // The search stays in the address throughout: taken from what was typed, as
-  // a press right after typing comes before `searchParams` has the new one.
+  // a press right after typing comes before the address has the new one.
   const showStudent = (username: string | null) => {
-    const query = new URLSearchParams(searchParams);
+    const query = new URLSearchParams(window.location.search);
     // "Add student" gives way to the student opened.
     query.delete("student");
     const typed = searchText.trim();
@@ -148,6 +148,11 @@ export function StudentsPage({
       },
     );
   };
+  // For a student whose adding ends after the filters have changed.
+  const latestShow = useRef(showStudent);
+  useEffect(() => {
+    latestShow.current = showStudent;
+  });
   const openIndex = students.findIndex(
     (student) => student.username === openUsername,
   );
@@ -271,7 +276,10 @@ export function StudentsPage({
             <StudentsTable
               students={students}
               openUsername={openUsername}
-              onOpenStudent={showStudent}
+              // Pressed again, the open one closes.
+              onOpenStudent={(username) =>
+                showStudent(username === openUsername ? null : username)
+              }
               compact={compact}
               sortBy={filters.sortBy}
               search={queryFilter.search ?? ""}
@@ -323,7 +331,7 @@ export function StudentsPage({
         onReopen={(id) =>
           id === NEW_STUDENT_ID ? showAdding(true) : showStudent(id)
         }
-        wideList
+        onTablet="narrow"
         step={
           addingStudent
             ? undefined
@@ -341,6 +349,7 @@ export function StudentsPage({
           <Suspense fallback={null}>
             <AddStudentPanel
               canGrantCourses={can("student.access.manage")}
+              onOpen={(student) => latestShow.current(student.username)}
               onCreated={(student) =>
                 setNotice?.(
                   student.welcomeEmailSent
