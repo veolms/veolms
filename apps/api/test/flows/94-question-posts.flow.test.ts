@@ -35,6 +35,8 @@ const { inProcessRunner } =
   await import("../../src/modules/coding-practice/check/in-process-runner.ts");
 const { discussionUploadStorageKey } =
   await import("../../src/modules/discussion-uploads/discussion-upload.storage.ts");
+const { listLessonComments } =
+  await import("../../src/modules/veo-ai/confusion/confusion.repository.ts");
 
 setCodeCheckRunnerForTests(inProcessRunner);
 
@@ -337,6 +339,13 @@ await test("these posts turn up only with their question, never in the lesson's 
   assert.equal(counts.total, 1);
   const feed = await reader.client.get(`${lesson}/discussions`);
   assert.ok(JSON.stringify(feed.body).includes(lessonPost.id));
+
+  // Nor in what the AI reads of a lesson to write its quiz and notes.
+  const readByAi = await listLessonComments(flow.database, course.id, day1, 50);
+  assert.deepEqual(
+    readByAi.map((one) => one.id),
+    [lessonPost.id],
+  );
 
   // The writer's own list keeps it; a search there finds nobody's code.
   const own = await solver.client.get("/v1/discussions/workspace?tab=all");
