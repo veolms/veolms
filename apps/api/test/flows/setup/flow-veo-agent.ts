@@ -31,6 +31,7 @@ export type Card = {
     leftOutFiles?: string[];
   } | null;
   failure: string | null;
+  version: number;
 };
 
 /** Question id to the option Jev picks; the first option when not said. */
@@ -55,11 +56,31 @@ export const pause = (ms: number) =>
  * Jev as the test needs it. `read` gets the words it was sent and says what
  * it picks; throwing is Jev being down. `asked` keeps every request.
  */
-export function standInForJev(read: (words: string) => Picks | Promise<Picks>) {
+export function standInForJev(
+  read: (words: string) => Picks | Promise<Picks>,
+  /** DeepSeek, for the tests that have texts written: it answers in JSON. */
+  writeText?: (request: {
+    system: string;
+    user: string;
+    signal?: AbortSignal;
+  }) => object | Promise<object>,
+) {
   const asked: Array<{ words: string; questions: string[] }> = [];
   setAiProviderForTests(() => ({
-    generateJson() {
-      return Promise.reject(new Error("no text is asked for here"));
+    async generateJson(request) {
+      if (!writeText) throw new Error("no text is asked for here");
+      const answer = await writeText(request);
+      return {
+        text: JSON.stringify(answer),
+        model: request.model,
+        ending: "complete" as const,
+        usage: {
+          inputTokens: 200,
+          outputTokens: 40,
+          cacheReadTokens: 0,
+          cacheWriteTokens: 0,
+        },
+      };
     },
     async decide(request) {
       const words = request.input
@@ -114,6 +135,15 @@ export async function switchAiOn(admin: FlowClient) {
     }),
   );
   ok(await admin.patch("/v1/platform/ai-settings", { enabled: true }));
+}
+
+/** DeepSeek's key too: it writes texts once its switches are on. */
+export async function connectWriter(admin: FlowClient) {
+  ok(
+    await admin.put("/v1/platform/ai-providers/fireworks", {
+      apiKey: "fw_flow-test-key-0000000000000122",
+    }),
+  );
 }
 
 export async function openChat(client: FlowClient) {

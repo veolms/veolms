@@ -56,6 +56,7 @@ import {
   renderBody,
   resultOf,
   storedDraftOf,
+  ticketContent,
   type ProposalRow,
   type StoredAsk,
   type StoredDraft,
@@ -65,6 +66,7 @@ import {
   type StoredTicket,
   type TicketTarget,
 } from "./veo-agent.cards.ts";
+import { createCardTexts } from "./veo-agent.card-texts.ts";
 import {
   MAX_QUESTIONS,
   isNoise,
@@ -117,6 +119,7 @@ import {
 } from "./veo-agent.replies.ts";
 import type { ChatMessageSaving } from "../chat/shared/chat.runtime.ts";
 import { pageOf, type FromPage } from "./veo-agent.pages.ts";
+import { createReplyDrafts } from "./veo-agent.reply-drafts.ts";
 import * as jobs from "./veo-agent.jobs.repository.ts";
 import {
   newAnswer,
@@ -136,6 +139,7 @@ import {
   withoutSpan,
   type MessageItems,
 } from "./veo-agent.text.ts";
+import { createVeoWriter } from "./veo-agent.writer.ts";
 
 const MB = 1024 * 1024;
 /** How long a file sent without words waits for them. */
@@ -149,7 +153,7 @@ const VOICE_FILES = 5;
 export interface VeoAgentDeps {
   database: Kysely<Database>;
   chat: ChatAssistantBridge;
-  ai: Pick<AiService, "decide" | "decisionsReady">;
+  ai: Pick<AiService, "decide" | "decisionsReady" | "write">;
   tasks: TasksService;
   support: SupportService;
   logger: { warn: (...args: unknown[]) => void };
@@ -295,6 +299,16 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     repo.insertAudit(database, entry).catch((error) => {
       logger.warn({ err: error }, "veo-agent audit write failed");
     });
+
+  const writer = createVeoWriter(ai);
+  const writeTexts = createCardTexts({ writer, features, audit });
+  const replyDrafts = createReplyDrafts({
+    writer,
+    features,
+    help,
+    support,
+    audit,
+  });
 
   // ---------------------------------------------------------------- chat
 
@@ -1199,6 +1213,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         body,
       ),
       first: true,
+      help: option.id,
     });
     place(
       turn,
@@ -1754,7 +1769,8 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     const { user_id: userId, room_id: roomId } = job;
     const old = await jobs.openCardsOf(database, job.id);
     const [first] = old;
-    if (!first) return;
+    // It was not answered yet when another message of the chat changed.
+    if (!first) return await readTurn(job, out);
     out.rewrites = old;
     const say = (body: string, id: string) =>
       void out.replies.push(
@@ -1917,8 +1933,13 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       return;
     }
     const hasFiles = message.attachments.some((file) => file.kind !== "audio");
+    // A reply to one message is about that one, not the last question.
+    const repliesElsewhere =
+      message.replyTo && message.replyTo.seq !== Number(open?.message_seq);
     const helped =
-      openDraft?.kind === "ask" && openDraft.awaiting === "help"
+      openDraft?.kind === "ask" &&
+      openDraft.awaiting === "help" &&
+      !repliesElsewhere
         ? openDraft
         : null;
     const solved =
@@ -2159,6 +2180,23 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     message.senderId !== VEO_AGENT_USER_ID &&
     (await jobs.readAgain(trx, message));
 
+  /** The written texts of an answer that is complete but not saved yet. */
+  async function addTexts(
+    userId: string,
+    roomId: string,
+    seq: number,
+    since: number,
+    out: Answer,
+  ) {
+    if (out.cards.length === 0) return;
+    const isTeam = await tasks.isTeamMember(userId);
+    const trial = await writeTexts(
+      { userId, roomId, seq, since, isTeam },
+      out.cards.map((one) => one.card),
+    );
+    if (trial) out.trials.push(trial);
+  }
+
   /**
    * Reads one message and answers it. A server may stop at any point: until
    * the answer is saved nothing of it is seen, and after that it is only
@@ -2169,9 +2207,18 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     if (!job.answered_at) {
       for (let tries = 1; ; tries += 1) {
         const out = newAnswer();
+        const since = Date.now();
         await (job.changes > 0 ? readChanged : readTurn)(job, out);
+        await addTexts(
+          job.user_id,
+          job.room_id,
+          Number(job.source_seq),
+          since,
+          out,
+        );
         const saved = await jobs.saveAnswer(database, out, job);
-        if (saved === "lost") return;
+        // "stale": the worker puts it back in the line.
+        if (saved === "lost" || saved === "stale") return;
         trials = out.trials;
         if (saved !== "changed") break;
         if (tries >= 3) throw conflict("This keeps changing.");
@@ -2264,6 +2311,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
           }
         : null,
       canEditProfile: available && (await canEditVeoAgent(database, userId)),
+      canDraftReplies: available && (await replyDrafts.isOnFor(userId)),
       roomId: conversation?.room_id ?? null,
       canMakeTasks,
       ready: available && (await ai.decisionsReady()),
@@ -2321,7 +2369,11 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     await assertMine(userId, await repo.findProposal(database, cardId));
 
   async function viewer(userId: string) {
-    return { isTeam: await tasks.isTeamMember(userId) };
+    const [isTeam, isSupport] = await Promise.all([
+      tasks.isTeamMember(userId),
+      support.canManage(userId),
+    ]);
+    return { isTeam, isSupport };
   }
 
   async function listCards(userId: string, roomId: string) {
@@ -2517,7 +2569,12 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
           );
         }
         next.content = body.description.trim() || next.content;
-        if (!next.target) next.title = makeTitle(next.content) || next.title;
+        if (!next.target) {
+          // The written texts were about other words.
+          next.title = makeTitle(next.content) || next.title;
+          delete next.titleWritten;
+          delete next.summary;
+        }
       }
       if (body.category !== undefined) {
         // The type says which it is: a report or feedback.
@@ -2554,6 +2611,36 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       detail: { fields: Object.keys(body) },
     });
     return respond(userId, done);
+  }
+
+  /** The card becomes what came of a button. */
+  async function changeTo(
+    turn: Turn,
+    row: ProposalRow,
+    outcome: Outcome,
+    extra: object,
+  ) {
+    if (outcome.type === "chat") {
+      return await change(row, { state: "cancelled", question: null });
+    }
+    const card: { draft: StoredDraft; question: VeoAgentQuestion | null } =
+      outcome.type === "draft"
+        ? { draft: { ...outcome.draft, ...extra }, question: null }
+        : { draft: { ...outcome.ask, ...extra }, question: outcome.question };
+    const { userId, roomId, seq, isTeam } = turn;
+    const trial = await writeTexts(
+      { userId, roomId, seq, since: Date.now(), isTeam },
+      [card],
+    );
+    const done = await change(row, {
+      kind: card.draft.kind,
+      state: outcome.type === "draft" ? "pending" : "needs_input",
+      ...card,
+    });
+    void trial?.().catch((error) => {
+      logger.warn({ err: error }, "veo-agent trial failed");
+    });
+    return done;
   }
 
   /** The person pressed one of a question's buttons. */
@@ -2618,20 +2705,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         : target
           ? toTicket(target, ask.itemText, turn.attachments.length)
           : askWhatIsWrong(ask.itemText, (ask.questionsAsked ?? 1) + 1);
-      const done = await change(
-        row,
-        next.type === "draft"
-          ? {
-              kind: next.draft.kind,
-              state: "pending",
-              draft: { ...next.draft, ...extra },
-              question: null,
-            }
-          : next.type === "ask"
-            ? { draft: { ...next.ask, ...extra }, question: next.question }
-            : {},
-      );
-      return respond(userId, done);
+      return respond(userId, await changeTo(turn, row, next, extra));
     }
     const item = {
       text: ask.itemText,
@@ -2698,24 +2772,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
             text: ask.message?.text ?? "",
           })
         : await resolve(turn, item, u, picked);
-    if (outcome.type === "chat") {
-      return respond(
-        userId,
-        await change(row, { state: "cancelled", question: null }),
-      );
-    }
-    const done = await change(
-      row,
-      outcome.type === "draft"
-        ? {
-            kind: outcome.draft.kind,
-            state: "pending",
-            draft: { ...outcome.draft, ...extra },
-            question: null,
-          }
-        : { draft: { ...outcome.ask, ...extra }, question: outcome.question },
-    );
-    return respond(userId, done);
+    return respond(userId, await changeTo(turn, row, outcome, extra));
   }
 
   /** Reads the message again after the AI could not be used. */
@@ -2724,6 +2781,9 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     const failed = storedDraftOf(row);
     if (row.state !== "failed" || failed?.kind !== "ask") {
       throw conflict("Only a failed request can be tried again.");
+    }
+    if (row.job_id && (await jobs.isReadingAgain(database, row.job_id))) {
+      throw conflict("You changed that message. I'm reading it again.");
     }
     const message = await readMessage(row.room_id, Number(row.source_seq));
     if (!message || (await wordsDeleted(row))) {
@@ -2745,7 +2805,8 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       sourceSeq: Number(row.source_seq),
       action: "retry",
     });
-    await planItem(
+    const since = Date.now();
+    const outcome = await planItem(
       turn,
       {
         text: failed.itemText,
@@ -2755,6 +2816,23 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       },
       { asked: failed.questionsAsked ?? 0, intent: failed.answering },
     );
+    await addTexts(userId, row.room_id, Number(row.source_seq), since, out);
+    if ("topic" in outcome && outcome.topic) {
+      const { topic } = outcome;
+      const seq = Number(row.source_seq);
+      out.replies.push(
+        replyOf(
+          `chat-${row.room_id}-${seq}-${failed.itemIndex}`,
+          seq,
+          await answerFor(topic, userId, await listenerOf(userId)),
+        ),
+      );
+    }
+    // Answered in words: nothing takes the card's place, so it ends.
+    if (out.cards.length === 0) {
+      out.replaces = null;
+      out.closes = row;
+    }
     const saved = await jobs.saveAnswer(database, out, null);
     if (typeof saved === "string") {
       throw conflict("This is already being tried again.");
@@ -2763,7 +2841,8 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       await writeReply(row.room_id, reply).catch(unwritten);
     }
     const [again] = saved;
-    if (!again) throw conflict("I could not read that again.");
+    if (!again)
+      return respond(userId, await showCard(await ownCard(userId, cardId)));
     return respond(userId, await showCard(again));
   }
 
@@ -2854,7 +2933,8 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
    * What is made and its card are saved in one transaction, so pressing
    * twice, two devices, or trying again after a crash or an error make one.
    */
-  async function confirm(userId: string, cardId: string) {
+  /** `seen`: the version of the card they pressed the button on. */
+  async function confirm(userId: string, cardId: string, seen?: number) {
     const card = await ownCard(userId, cardId);
     const waiting = storedDraftOf(card);
     if (card.state === "pending" && (await wordsDeleted(card))) {
@@ -2882,6 +2962,13 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         }
         if (row.job_id && (await jobs.isReadingAgain(trx, row.job_id))) {
           throw conflict("You changed that message. Look at this again.");
+        }
+        // Not what they saw, or not what its files were copied for.
+        if (
+          row.version !== (seen ?? card.version) ||
+          row.version !== card.version
+        ) {
+          throw conflict("This has just changed. Look at it again.");
         }
         making = true;
         const result =
@@ -3177,7 +3264,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       {
         kind: draft.ticketKind,
         category: draft.category,
-        content: draft.content,
+        content: ticketContent(draft),
         contactAllowed: true,
         attachmentIds: files.stored.map((file) => file.id),
         pagePath: draft.page?.path ?? null,
@@ -3187,6 +3274,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         priority: draft.ticketKind === "problem" ? draft.priority : null,
         withoutMissingFiles: true,
         tell: draft.tell,
+        ...(draft.titleWritten ? { title: draft.title } : {}),
       },
     );
     const routing = await routingOf(trx, created.assignment);
@@ -3219,6 +3307,14 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         "You can't send this person a message.",
       );
     }
+    // They may have lost the right to answer the learner's tickets since.
+    const ticketId =
+      draft.ticketId &&
+      (await support.openTicketsOf(userId, draft.to.id)).some(
+        (one) => one.id === draft.ticketId,
+      )
+        ? draft.ticketId
+        : null;
     const [who, brand, { roomId }] = await Promise.all([
       database
         .selectFrom("users")
@@ -3237,7 +3333,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     await repo.insertTeamMessage(database, {
       roomId,
       seq: sent.message.seq,
-      ticketId: draft.ticketId ?? null,
+      ticketId,
       senderId: userId,
     });
     return null;
@@ -3309,6 +3405,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     retry,
     supportPrefill,
     sendSupportForm,
+    draftReply: replyDrafts.draft,
     failureText,
   };
 }

@@ -201,7 +201,7 @@ export function buildQuestions(options: {
               ...Object.fromEntries(
                 options.help.map(({ live }, index) => [
                   `H${index + 1}`,
-                  live.question,
+                  redact(live.question),
                 ]),
               ),
             },

@@ -61,6 +61,10 @@ export interface StoredTicket {
   ticketKind: SupportTicketKind;
   category: SupportTicketCategory;
   title: string;
+  /** The AI wrote the title: the ticket gets this one, not its first line. */
+  titleWritten?: boolean;
+  /** Written by the AI, above the words themselves. */
+  summary?: string;
   content: string;
   priority: TaskPriority;
   unsure: Array<"category" | "priority">;
@@ -156,6 +160,14 @@ export const extraSeqsOf = (draft: StoredDraft): number[] =>
     ? []
     : (draft.extraSeqs ?? (draft.voiceSeq ? [draft.voiceSeq] : []));
 
+/** What the ticket says: the summary, if it fits, then all their own words. */
+export function ticketContent(draft: StoredTicket): string {
+  const full = `${draft.summary}\n\nFull message:\n\n${draft.content}`;
+  return draft.summary && full.length <= VEO_AGENT_LIMITS.textMax
+    ? full
+    : draft.content;
+}
+
 /** Words added to a ticket: there is no ticket to take back. */
 export const isAdded = (draft: StoredDraft | null) =>
   draft?.kind === "ticket" && draft.target !== undefined;
@@ -190,7 +202,7 @@ export function isTeamOnly(row: ProposalRow): boolean {
  */
 export function presentCard(
   row: ProposalRow,
-  viewer: { isTeam: boolean },
+  viewer: { isTeam: boolean; isSupport: boolean },
 ): VeoAgentCard {
   const draft = storedDraftOf(row);
   let shown: VeoAgentCard["draft"] = null;
@@ -212,7 +224,8 @@ export function presentCard(
       kind: "message",
       to: draft.to,
       text: draft.text,
-      ...(draft.tickets?.length
+      // A learner's tickets are for those who answer them, now too.
+      ...(viewer.isSupport && draft.tickets?.length
         ? { tickets: draft.tickets, ticketId: draft.ticketId ?? null }
         : {}),
     };
@@ -222,6 +235,7 @@ export function presentCard(
       ticketKind: draft.ticketKind,
       category: draft.category,
       title: draft.title,
+      ...(draft.summary ? { summary: draft.summary } : {}),
       content: draft.content,
       attachmentCount: draft.attachmentCount,
       ...(draft.page && !draft.target ? { pageLabel: draft.page.label } : {}),
@@ -375,6 +389,8 @@ export function renderBody(row: ProposalRow): string {
     }
     case "cancelled":
       if (draft?.kind === "ask") {
+        // Read at last, and answered in words.
+        if (row.failure_code) return "I could read it this time.";
         if (!draft.help) return "OK, I dropped that.";
         return draft.help.solved ? "Good to hear that's solved." : "OK.";
       }

@@ -79,6 +79,8 @@ export const veoAgentTicketDraftSchema = z.object({
   ticketKind: supportTicketKindSchema,
   category: supportTicketCategorySchema,
   title: z.string(),
+  /** Written by the AI for long words; goes above them on the ticket. */
+  summary: z.string().optional(),
   content: z.string(),
   attachmentCount: z.number().int(),
   /** The page they were on before, sent along. */
@@ -201,6 +203,8 @@ export const veoAgentInfoResponseSchema = z.object({
     .optional(),
   /** Whether the signed-in person may change its name and photo. */
   canEditProfile: z.boolean().optional(),
+  /** Whether it drafts replies to support tickets for them. */
+  canDraftReplies: z.boolean().optional(),
 });
 export type VeoAgentInfoResponse = z.infer<typeof veoAgentInfoResponseSchema>;
 
@@ -245,6 +249,23 @@ export const veoAgentEditRequestSchema = z
   .refine((body) => Object.keys(body).length > 0, "Nothing to change");
 export type VeoAgentEditRequest = z.infer<typeof veoAgentEditRequestSchema>;
 
+/** `version`: the card they saw. One that changed since is not made. */
+export const veoAgentConfirmRequestSchema = z
+  .object({ version: z.number().int().optional() })
+  .nullish();
+export type VeoAgentConfirmRequest = z.infer<
+  typeof veoAgentConfirmRequestSchema
+>;
+
+/** A reply to a ticket for the team member to check, change and send. */
+export const veoAgentTicketParamsSchema = z.strictObject({
+  ticketId: z.uuid(),
+});
+export const veoAgentReplyDraftResponseSchema = z.object({ reply: z.string() });
+export type VeoAgentReplyDraftResponse = z.infer<
+  typeof veoAgentReplyDraftResponseSchema
+>;
+
 /** Who the person may give a task to, for the Edit card's picker. */
 export const veoAgentPeopleQuerySchema = z.strictObject({
   search: z.string().trim().max(100).optional(),
@@ -255,6 +276,9 @@ export const VEO_AGENT_FEATURES = [
   "history",
   "ticket_matching",
   "help_answers",
+  "written_tickets",
+  "written_questions",
+  "draft_replies",
 ] as const;
 export const veoAgentFeatureIdSchema = z.enum(VEO_AGENT_FEATURES);
 export type VeoAgentFeatureId = z.infer<typeof veoAgentFeatureIdSchema>;

@@ -83,6 +83,9 @@ function titleFrom(plainText: string, fallback: string): string {
     : firstLine;
 }
 
+const ticketNotFound = () =>
+  httpError(404, "SUPPORT_TICKET_NOT_FOUND", "We couldn't find this.");
+
 function attachmentUrl(id: string): string {
   return `/support/attachments/${id}`;
 }
@@ -285,6 +288,8 @@ export function createSupportService({
     withoutMissingFiles?: boolean;
     /** The team member whose message it answers, who hears of it. */
     tell?: string | undefined;
+    /** A title of its own; without one it is the first line. */
+    title?: string;
   }
 
   async function createTicket(
@@ -318,7 +323,7 @@ export function createSupportService({
     const plainText = markdownToPlainText(content);
     const kind = body.kind;
     const fallbackTitle = kind === "problem" ? "Problem report" : "Feedback";
-    const title = titleFrom(plainText, fallbackTitle);
+    const title = options.title ?? titleFrom(plainText, fallbackTitle);
     const courseId =
       body.courseId &&
       (await supportRepository.courseExists(trx, body.courseId))
@@ -882,6 +887,46 @@ export function createSupportService({
     return { attachmentIds };
   }
 
+  /**
+   * What a reply to a ticket can be written from, for a team member who may
+   * answer it: what was said in public (never a team note), and how reports
+   * like it were solved, with the names in each to take out.
+   */
+  async function replyContext(staffId: string, ticketId: string) {
+    if (!(await canManage(staffId))) throw ticketNotFound();
+    const ticket = await supportRepository.findTicket(database, ticketId);
+    if (!ticket) throw ticketNotFound();
+    const [messages, similar] = await Promise.all([
+      supportRepository.listMessages(database, ticketId, false),
+      ticket.kind === "problem"
+        ? supportRepository.findSolvedLike(database, ticketId, ticket.title)
+        : [],
+    ]);
+    const said = messages.filter((message) => !message.deleted_at);
+    return {
+      title: ticket.title,
+      content: ticket.content,
+      names: [
+        ticket.requester_name,
+        ...said.map((message) => message.author_name),
+      ].filter((name) => name !== null),
+      messages: said.map((message) => ({
+        from:
+          message.author_role === "staff"
+            ? ("team" as const)
+            : ("learner" as const),
+        text: markdownToPlainText(message.content),
+      })),
+      similar: similar.map((one) => ({
+        title: one.title,
+        reply: markdownToPlainText(one.reply),
+        names: [one.requester_name, one.author_name].filter(
+          (name) => name !== null,
+        ),
+      })),
+    };
+  }
+
   /** The learner's open tickets, for a team member who may answer them. */
   async function openTicketsOf(staffId: string, learnerId: string) {
     if (!(await canManage(staffId))) return [];
@@ -1262,6 +1307,8 @@ export function createSupportService({
     getTicket,
     postMessage,
     addLearnerMessageIn,
+    canManage,
+    replyContext,
     openTicketsOf,
     updateTicket,
     editMessage,

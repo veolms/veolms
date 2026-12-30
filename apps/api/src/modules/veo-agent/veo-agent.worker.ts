@@ -51,6 +51,8 @@ export interface VeoAgentWorkerDeps {
   read: (job: jobs.HeldJob) => Promise<void>;
   /** Every try failed: the person is told. */
   giveUp: (job: jobs.HeldJob) => Promise<void>;
+  /** Whether the agent is on: while it is off nothing is read. */
+  isOn: () => boolean;
   logger: Pick<FastifyBaseLogger, "error" | "warn">;
   leaseMs?: number;
   pollMs?: number;
@@ -116,6 +118,8 @@ export function startVeoAgentWorker(deps: VeoAgentWorkerDeps) {
 
   /** Looks for messages, one look at a time: many may be saved at once. */
   async function pump(): Promise<void> {
+    // Switched off: what waits is read once it is on again.
+    if (!deps.isOn()) return;
     const { key } = captureBackgroundScope();
     if (taking.has(key)) {
       taking.set(key, true);

@@ -25,6 +25,10 @@ export function shorten(text: string, most = TEXT_CHARS): string {
   return `${text.slice(0, start)}\n[...]\n${text.slice(start - most)}`;
 }
 
+/** The agent's "I couldn't attach marks.pdf": files are not named to the AI. */
+const withoutFileNames = (body: string) =>
+  body.replace(/^I couldn't attach .*$/gm, "");
+
 const oneLine = (text: string, most: number) =>
   shorten(redact(text).replace(/\s+/g, " ").trim(), most).replace(/\n/g, " ");
 
@@ -44,7 +48,10 @@ export function recentMessages(
     .map((one) => ({
       who: one.sender?.id === VEO_AGENT_USER_ID ? "Agent" : "Person",
       said: oneLine(
-        [one.body, ...one.attachments.map((file) => file.transcript)]
+        [
+          withoutFileNames(one.body),
+          ...one.attachments.map((file) => file.transcript),
+        ]
           .filter(Boolean)
           .join(" "),
         MESSAGE_CHARS,
@@ -57,4 +64,5 @@ export function recentMessages(
 
 /** How Jev reads one of the person's tickets. */
 export const ticketLine = (ticket: TicketTarget) =>
-  `Their earlier request about "${oneLine(ticket.title, TITLE_CHARS)}" (${ticket.category}, ${ticket.reopens ? "marked as solved" : "still open"}).`;
+  // Quoted: the title is the learner's words, and must not end the quote.
+  `Their earlier request about "${oneLine(ticket.title, TITLE_CHARS).replace(/["“”]/g, "'")}" (${ticket.category}, ${ticket.reopens ? "marked as solved" : "still open"}).`;

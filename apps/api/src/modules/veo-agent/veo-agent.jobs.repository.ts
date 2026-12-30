@@ -6,6 +6,7 @@ import type {
 import { sql, type Kysely, type Selectable } from "kysely";
 
 import type { ProposalRow } from "./veo-agent.cards.ts";
+import { isStillApproved } from "./veo-agent.help.repository.ts";
 import * as repo from "./veo-agent.repository.ts";
 
 export type JobRow = Selectable<VeoAgentJobTable>;
@@ -21,6 +22,8 @@ export interface Reply {
   body: string;
   /** Said before the cards, not after them. */
   first?: true;
+  /** The help answer it is: said only while it is approved. */
+  help?: string;
 }
 
 /** All that comes of one message, saved together. */
@@ -313,36 +316,40 @@ export async function release(
     | { status: "queued"; errorCode: string; retryInMs: number },
 ): Promise<boolean> {
   if (outcome.status !== "queued") {
-    const again = await database
+    // One statement decides: a change can come at any moment.
+    const changed = sql<boolean>`changes > ${job.changes}`;
+    const now = sql<Date>`clock_timestamp()`;
+    const row = await database
       .updateTable("veo_agent_jobs")
       .set({
-        status: "queued",
-        attempts: 0,
-        available_at: sql<Date>`clock_timestamp()`,
+        status: sql`case when ${changed} then 'queued' else ${outcome.status} end`,
+        attempts: sql`case when ${changed} then 0 else attempts end`,
+        available_at: sql`case when ${changed} then ${now} else available_at end`,
         lease_token: null,
         lease_until: null,
-        answered_at: null,
-        replies: "[]",
+        answered_at: sql`case when ${changed} then null else answered_at end`,
+        replies: sql`case when ${changed} then '[]'::jsonb else replies end`,
+        finished_at: sql`case when ${changed} then null else ${now} end`,
+        ...(outcome.status === "failed"
+          ? {
+              error_code: sql`case when ${changed} then null else ${outcome.errorCode} end`,
+            }
+          : {}),
       })
       .where("id", "=", job.id)
       .where("lease_token", "=", job.lease_token)
-      .where("changes", ">", job.changes)
-      .returning("id")
+      .returning("status")
       .executeTakeFirst();
-    if (again) return true;
+    return row?.status === "queued";
   }
   await database
     .updateTable("veo_agent_jobs")
     .set({
-      status: outcome.status,
+      status: "queued",
       lease_token: null,
       lease_until: null,
-      ...(outcome.status === "queued"
-        ? {
-            available_at: sql<Date>`clock_timestamp() + ${outcome.retryInMs} * interval '1 millisecond'`,
-          }
-        : { finished_at: sql<Date>`clock_timestamp()` }),
-      ...(outcome.status === "done" ? {} : { error_code: outcome.errorCode }),
+      available_at: inMs(outcome.retryInMs),
+      error_code: outcome.errorCode,
     })
     .where("id", "=", job.id)
     .where("lease_token", "=", job.lease_token)
@@ -352,37 +359,43 @@ export async function release(
 
 /** Something the answer was worked out from has changed since. */
 class Changed extends Error {}
+/** A message it was read from has: it is read again right after. */
+class Stale extends Error {}
 
 /**
  * Saves all that came of a message at once, with its job: after this it is
  * only written into the chat. "changed": the question it answers or the card
- * it replaces was used meanwhile, so nothing is saved. "lost": another
- * server reads this message now.
+ * it replaces was used meanwhile, or a help answer was withdrawn, so nothing
+ * is saved. "stale": the message itself was edited meanwhile, and nothing is
+ * saved either. "lost": another server reads this message now.
  */
 export async function saveAnswer(
   database: Kysely<Database>,
   answer: Answer,
   job: HeldJob | null,
-): Promise<ProposalRow[] | "changed" | "lost"> {
+): Promise<ProposalRow[] | "changed" | "stale" | "lost"> {
   try {
     return await database.transaction().execute(async (trx) => {
       if (job) {
         const held = await trx
           .updateTable("veo_agent_jobs")
           .set({
-            // Changed while it was read: it is read again right after.
-            answered_at: sql<Date | null>`case
-              when changes = ${job.changes} then clock_timestamp()
-            end`,
+            answered_at: sql<Date>`clock_timestamp()`,
             replies: JSON.stringify(answer.replies),
             closed_proposal_id: answer.closes?.id ?? null,
             error_code: answer.failure,
           })
           .where("id", "=", job.id)
           .where("lease_token", "=", job.lease_token)
-          .returning("id")
+          .returning("changes")
           .executeTakeFirst();
         if (!held) return "lost";
+        if (held.changes !== job.changes) throw new Stale();
+      }
+      for (const { help, body } of answer.replies) {
+        if (help && !(await isStillApproved(trx, help, body))) {
+          throw new Changed();
+        }
       }
       const { closes, replaces } = answer;
       if (
@@ -396,7 +409,10 @@ export async function saveAnswer(
       ) {
         throw new Changed();
       }
-      if (replaces && !(await repo.deleteFailedProposal(trx, replaces.id))) {
+      if (
+        replaces &&
+        !(await repo.deleteFailedProposal(trx, replaces.id, replaces.version))
+      ) {
         throw new Changed();
       }
       const rows: ProposalRow[] = [];
@@ -445,6 +461,7 @@ export async function saveAnswer(
     });
   } catch (error) {
     if (error instanceof Changed) return "changed";
+    if (error instanceof Stale) return "stale";
     throw error;
   }
 }

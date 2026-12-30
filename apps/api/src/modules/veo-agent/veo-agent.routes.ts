@@ -9,6 +9,7 @@ import {
   veoAgentAnswerRequestSchema,
   veoAgentCardListResponseSchema,
   veoAgentCardParamsSchema,
+  veoAgentConfirmRequestSchema,
   veoAgentCardResponseSchema,
   veoAgentConversationResponseSchema,
   veoAgentEditRequestSchema,
@@ -16,10 +17,12 @@ import {
   veoAgentFeatureRequestSchema,
   veoAgentFeaturesResponseSchema,
   veoAgentInfoResponseSchema,
+  veoAgentReplyDraftResponseSchema,
   veoAgentRoomQuerySchema,
   veoAgentSupportPrefillSchema,
   veoAgentSupportTicketRequestSchema,
   veoAgentSupportTicketResponseSchema,
+  veoAgentTicketParamsSchema,
   veoHelpAnswerApproveRequestSchema,
   veoHelpAnswerParamsSchema,
   veoHelpAnswerSaveRequestSchema,
@@ -114,6 +117,7 @@ const veoAgentRoutes: RoutePlugin = async (app, options) => {
     database: options.database,
     read: service.readJob,
     giveUp: service.giveUpOnJob,
+    isOn: () => config.VEO_AGENT_ENABLED,
     logger: app.log,
   });
   const toRead = new Set<string>();
@@ -225,6 +229,7 @@ const veoAgentRoutes: RoutePlugin = async (app, options) => {
     summary: string,
     handler: (typeof controller)["confirm" | "cancel" | "undo" | "retry"],
     max: number,
+    body?: typeof veoAgentConfirmRequestSchema,
   ) =>
     app.post(
       `/veo-agent/cards/:cardId/${path}`,
@@ -236,6 +241,7 @@ const veoAgentRoutes: RoutePlugin = async (app, options) => {
           tags,
           summary,
           params,
+          ...(body ? { body } : {}),
           response: {
             200: card("The card now"),
             400: errorResponse("Not allowed"),
@@ -253,6 +259,7 @@ const veoAgentRoutes: RoutePlugin = async (app, options) => {
     "Make what the card shows",
     controller.confirm,
     20,
+    veoAgentConfirmRequestSchema,
   );
   action(
     "cancel",
@@ -274,6 +281,30 @@ const veoAgentRoutes: RoutePlugin = async (app, options) => {
     "Read the message again",
     controller.retry,
     10,
+  );
+
+  app.post(
+    "/veo-agent/tickets/:ticketId/draft-reply",
+    {
+      config: { rateLimit: perUser(10, "1 minute") },
+      preHandler,
+      schema: {
+        operationId: "draftVeoAgentReply",
+        tags,
+        summary: "Draft a reply to a ticket, for a team member to check",
+        params: veoAgentTicketParamsSchema,
+        response: {
+          200: jsonResponse(
+            "The draft; nothing is sent",
+            veoAgentReplyDraftResponseSchema,
+          ),
+          403: errorResponse("Not switched on, or not theirs to answer"),
+          422: errorResponse("Nothing usable was written"),
+          ...common,
+        },
+      },
+    },
+    controller.draftReply,
   );
 
   app.get(

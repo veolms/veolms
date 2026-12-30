@@ -135,7 +135,8 @@ export interface ProposalPatch {
 }
 
 /**
- * Applies a change, bumps the version and the time. With `version`, only to
+ * Applies a change, bumps the version and the time; where its chat message
+ * is changes nothing a person saw. With `version`, only to
  * the card as it was read then: null when it has changed since.
  */
 export async function updateProposal(
@@ -165,7 +166,9 @@ export async function updateProposal(
       ...(patch.confirmedAt !== undefined
         ? { confirmed_at: patch.confirmedAt }
         : {}),
-      version: eb("version", "+", 1),
+      ...(Object.keys(patch).some((key) => key !== "messageSeq")
+        ? { version: eb("version", "+", 1) }
+        : {}),
       updated_at: new Date(),
     }))
     .where("id", "=", id)
@@ -176,15 +179,17 @@ export async function updateProposal(
     .executeTakeFirst();
 }
 
-/** Deletes a card that failed; false when it is gone or no longer failed. */
+/** Deletes a failed card; false when it is gone or changed since. */
 export async function deleteFailedProposal(
   database: DatabaseExecutor,
   id: string,
+  version: ProposalVersion,
 ) {
   const deleted = await database
     .deleteFrom("veo_agent_proposals")
     .where("id", "=", id)
     .where("state", "=", "failed")
+    .where("version", "=", version)
     .executeTakeFirst();
   return deleted.numDeletedRows > 0n;
 }

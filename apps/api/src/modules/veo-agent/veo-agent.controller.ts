@@ -3,6 +3,7 @@ import type {
   AvatarUploadCompleteRequest,
   AvatarUploadPresignRequest,
   VeoAgentAnswerRequest,
+  VeoAgentConfirmRequest,
   VeoAgentEditRequest,
   VeoAgentFeatureId,
   VeoAgentFeatureRequest,
@@ -145,8 +146,13 @@ export function createVeoAgentController({
       );
     },
     async confirm(request: FastifyRequest<CardParams>, reply: FastifyReply) {
+      const body = request.body as VeoAgentConfirmRequest;
       await reply.send(
-        await service.confirm(request.user!.id, request.params.cardId),
+        await service.confirm(
+          request.user!.id,
+          request.params.cardId,
+          body?.version,
+        ),
       );
     },
     async cancel(request: FastifyRequest<CardParams>, reply: FastifyReply) {
@@ -177,6 +183,9 @@ export function createVeoAgentController({
           ),
         );
     },
+    draftReply: async (
+      request: FastifyRequest<{ Params: { ticketId: string } }>,
+    ) => await service.draftReply(request.user!.id, request.params.ticketId),
     async retry(request: FastifyRequest<CardParams>, reply: FastifyReply) {
       await reply.send(
         await service.retry(request.user!.id, request.params.cardId),

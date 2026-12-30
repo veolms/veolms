@@ -97,6 +97,22 @@ export async function remove(database: DatabaseExecutor, id: string) {
   await database.deleteFrom("veo_help_answers").where("id", "=", id).execute();
 }
 
+/** The answer is approved with this text; it stays so until `trx` ends. */
+export async function isStillApproved(
+  trx: DatabaseExecutor,
+  id: string,
+  body: string,
+) {
+  const row = await trx
+    .selectFrom("veo_help_answers")
+    .select("live")
+    .where("id", "=", id)
+    .forShare()
+    .executeTakeFirst();
+  const live = row?.live as VeoHelpAnswerText | null | undefined;
+  return Boolean(live && [live.en, live.hi, live.hinglish].includes(body));
+}
+
 /** Approved answers, those most like the words first. */
 export async function findLive(
   database: DatabaseExecutor,
