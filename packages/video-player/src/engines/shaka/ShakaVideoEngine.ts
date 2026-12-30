@@ -3564,18 +3564,22 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   }
 
   /**
-   * The better variant Auto moves to when it comes back from a quality
-   * picked by hand, or null: the best one Shaka's own measure of the line
-   * carries with room to spare at the speed played, so neither Auto nor the
-   * next slow minute takes it away again. Null as well while Shaka has
-   * measured nothing, with the line down, and where Shaka's list held that
-   * variant before too (heights of one codec string, most H.264 lessons).
+   * The better variant Auto is switched to early when it comes back from a
+   * quality picked by hand, or null. It is the one Shaka takes by itself as
+   * soon as Auto is on (the best within `bandwidthDowngradeTarget` of its
+   * own measure of the line, under the height cap), so the two agree; and
+   * only when the line carries it with room to spare at the speed played.
+   * Without that room Auto is only turned on and what is loaded is kept.
+   * Null as well while Shaka has measured nothing, with the line down, and
+   * where Shaka's list held that variant before too (heights of one codec
+   * string, most H.264 lessons).
    */
   private variantAutoStepsUpTo(
     player: ShakaPlayerLike,
     abr: Record<string, unknown>,
   ): ShakaVariantTrackLike | null {
     if (browserOffline() || this.#networkTrouble !== null) return null;
+    // Pieces read from the browser's cache can make a poor line look fast.
     const estimate = measuredShakaBandwidth(player);
     if (estimate === null) return null;
     const candidates = variantsForSelectedAudio(
@@ -3588,20 +3592,26 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       (abr.restrictions as { maxHeight?: unknown } | undefined)?.maxHeight ??
         Infinity,
     );
-    const carried =
-      estimate /
-      (CHOSEN_QUALITY_LINK_HEADROOM * Math.max(1, this.desiredPlaybackRate));
-    let best = active;
+    const kept =
+      estimate *
+      (Number(abr.bandwidthDowngradeTarget) ||
+        SHAKA_ABR_DEFAULTS.bandwidthDowngradeTarget);
+    let taken = active;
     for (const track of candidates) {
       if (
         (track.height ?? 0) <= maxHeight &&
-        (track.bandwidth ?? Infinity) <= carried &&
-        isLowerQuality(best, track)
+        (track.bandwidth ?? Infinity) <= kept &&
+        isLowerQuality(taken, track)
       ) {
-        best = track;
+        taken = track;
       }
     }
-    return best.videoCodec === active.videoCodec ? null : best;
+    if (taken.videoCodec === active.videoCodec) return null;
+    const needed =
+      (taken.bandwidth ?? Infinity) *
+      CHOSEN_QUALITY_LINK_HEADROOM *
+      Math.max(1, this.desiredPlaybackRate);
+    return estimate >= needed ? taken : null;
   }
 
   override enableAutoQuality(options: { fallback?: boolean } = {}): void {

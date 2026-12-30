@@ -209,13 +209,18 @@ describe("the qualities Shaka lets Auto choose from, after one was picked by han
     ]) {
       const criteria = listKeeper(lesson());
       pick(criteria, AV1[0]!);
-      assert.deepEqual(
+      const codecs = () =>
         Array.from(
           criteria.create(manifest).values(),
           (item) => item.video.codecs,
-        ),
-        AV1.map((item) => item.video.codecs),
-      );
+        );
+      const av1 = AV1.map((item) => item.video.codecs);
+      assert.deepEqual(codecs(), av1);
+      // `Player.selectAudioTrack`: read, change, give back.
+      const config = criteria.getConfiguration();
+      Object.assign(config, { audioCodec: "mp4a.40.2" });
+      criteria.configure(config);
+      assert.deepEqual(codecs(), av1);
     }
   });
 
@@ -239,7 +244,7 @@ describe("the qualities Shaka lets Auto choose from, after one was picked by han
     assert.deepEqual(heights(criteria, levels), [360, 720, 1080]);
   });
 
-  it("keep what else the pick says, and the lesson's own codec order", () => {
+  it("leave what the pick told Shaka, and the lesson's own codec order, as they are", () => {
     const source = lesson({ videoCodecs: ["av01", "avc1"] });
     const criteria = listKeeper(source);
     const atStart = structuredClone(criteria.getConfiguration().preferredVideo);
@@ -253,7 +258,7 @@ describe("the qualities Shaka lets Auto choose from, after one was picked by han
         label: "",
         role: "",
         language: "und",
-        codec: "",
+        codec: "av01.0.01M.08",
         hdrLevel: "SDR",
         layout: "",
       },

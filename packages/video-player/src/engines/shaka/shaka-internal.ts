@@ -319,8 +319,13 @@ interface ListedVariantLike {
 
 /** Of Shaka's keeper of the list Auto chooses from, what is used here. */
 interface AutoListLike {
-  configure(config: { preferredVideo?: readonly { codec?: string }[] }): void;
+  configure(config: AutoListConfiguration): void;
+  getConfiguration(): AutoListConfiguration | null;
   create(variants: ListedVariantLike[]): unknown;
+}
+
+interface AutoListConfiguration {
+  preferredVideo?: readonly { codec?: string }[];
 }
 
 type AutoListRuntime = ShakaRuntimeLike & {
@@ -359,28 +364,32 @@ export function keepsAllQualities(
 function allHeightsAutoList(runtime: AutoListRuntime): AutoListLike {
   const list =
     runtime.util.PlayerConfiguration.createDefault().adaptationSetCriteriaFactory();
-  const configure = list.configure.bind(list);
   const create = list.create.bind(list);
-  let selectedKind = "";
-  list.configure = (config) => {
+  list.create = (variants) => {
+    const config = list.getConfiguration();
     // A whole codec string comes from a selected track; the lesson's own
     // preferences are only the start of one.
-    const selected = config.preferredVideo?.find((entry) =>
+    const selected = config?.preferredVideo?.find((entry) =>
       entry.codec?.includes("."),
     )?.codec;
-    selectedKind = selected ? selected.slice(0, selected.indexOf(".") + 1) : "";
-    configure({
+    if (!config || !selected) return create(variants);
+    const kind = selected.slice(0, selected.indexOf(".") + 1);
+    const ofKind = variants.filter(
+      (variant) => variant.video?.codecs?.startsWith(kind) ?? true,
+    );
+    // Only while the list is made: Shaka reads this configuration, changes
+    // it and gives it back (`selectAudioTrack`), so it stays whole.
+    list.configure({
       ...config,
       preferredVideo: config.preferredVideo?.map((entry) =>
         entry.codec?.includes(".") ? { ...entry, codec: "" } : entry,
       ),
     });
-  };
-  list.create = (variants) => {
-    const ofKind = variants.filter(
-      (variant) => variant.video?.codecs?.startsWith(selectedKind) ?? true,
-    );
-    return create(ofKind.length ? ofKind : variants);
+    try {
+      return create(ofKind.length ? ofKind : variants);
+    } finally {
+      list.configure(config);
+    }
   };
   return list;
 }

@@ -108,18 +108,25 @@ describe("Auto chosen again after a quality picked by hand", () => {
     assert.deepEqual(calls, ["pick 1080 kept", "auto on"]);
   });
 
-  it("goes only as high as the line carries with room to spare", async (t) => {
-    // 1080p is 3 Mbit/s: carried, but not with half as much again.
-    const { engine, calls } = await playing(t, { line: 4_000_000 });
+  it("moves to a lower height when that is what Shaka takes on this line", async (t) => {
+    // Shaka keeps a quality up to 0.95 of the line: 720p (1.5 Mbit/s) here.
+    const { engine, calls } = await playing(t, { line: 3_000_000 });
     engine.enableAutoQuality();
     assert.deepEqual(calls, ["pick 720 kept", "auto on"]);
   });
 
-  it("asks for that room at the speed the lesson plays at", async (t) => {
+  it("only turns Auto on when what Shaka takes has no room to spare", async (t) => {
+    // Shaka takes 1080p (3 Mbit/s) at once; cutting for 720p would be undone.
+    const { engine, calls } = await playing(t, { line: 4_000_000 });
+    engine.enableAutoQuality();
+    assert.deepEqual(calls, ["auto on"]);
+  });
+
+  it("only turns Auto on when that room is missing at the speed played", async (t) => {
     const { engine, calls } = await playing(t, { line: 8_000_000 });
     engine.setPlaybackRate(2);
     engine.enableAutoQuality();
-    assert.deepEqual(calls, ["pick 720 kept", "auto on"]);
+    assert.deepEqual(calls, ["auto on"]);
   });
 
   it("stays under a height the lesson is held to", async (t) => {
