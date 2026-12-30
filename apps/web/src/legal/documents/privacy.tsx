@@ -522,9 +522,9 @@ export const privacyDocument: LegalDocument = {
                 <td>
                   While the course exists. If your account is deleted, the text
                   and attachments of your posts are deleted. Where someone else
-                  has answered a post, an empty note saying “This comment was
-                  removed.” stays in its place, without your name, username,
-                  photo, or account link
+                  has replied to a question or comment of yours, an empty note
+                  saying “This comment was removed.” stays in its place, without
+                  your name, username, photo, or account link
                 </td>
               </tr>
               <tr>
@@ -572,14 +572,14 @@ export const privacyDocument: LegalDocument = {
           including for courses you paid for.
         </p>
         <p>
-          The text and attachments of the comments you posted are deleted too.
-          If someone else has answered one, an empty note saying “This comment
-          was removed.” stays in its place, without your name, username, or
-          photo, so that their answers stay readable. We also keep order and
-          invoice records (for tax purposes, without your account link) and
-          records of fraud or abuse investigations. Section 7 lists how long
-          each is kept. Deletion from backups completes within the backup
-          retention period.
+          The text and attachments of the questions, comments, and replies you
+          posted are deleted too. If someone else has replied to a question or
+          comment of yours, an empty note saying “This comment was removed.”
+          stays in its place, without your name, username, or photo, so that
+          their replies stay readable. We also keep order and invoice records
+          (for tax purposes, without your account link) and records of fraud or
+          abuse investigations. Section 7 lists how long each is kept. Deletion
+          from backups completes within the backup retention period.
         </p>
       </section>
       <section id="rights">
