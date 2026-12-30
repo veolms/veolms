@@ -33,6 +33,7 @@ import {
   PlaybackRecoveryStateManager,
   StarvedNudgeTracker,
 } from "./playbackRecovery";
+import { keepsPictureOnReload, ReloadStill } from "./reload-still";
 import {
   AV1_CODEC_PREFIX,
   H264_CODEC_PREFIX,
@@ -1338,6 +1339,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   #holdReleaseFilter: ShakaResponseFilterLike | null = null;
   /** The element whose picture `hideOutgoingVideo` hid, until revealed. */
   #hiddenMedia: HTMLMediaElement | null = null;
+  readonly #still = new ReloadStill();
   #selectedTextTrackId: string | null = null;
   #browserSupported: boolean | null = null;
 
@@ -3351,11 +3353,21 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     error: VideoEngineError,
     setErrorState = true,
   ): void {
+    this.#still.drop();
     if (this.#stuckShown && error.code !== "MEDIA_STUCK") return;
     // The key is what is missing: whatever the waiting picture brings on
     // after that is not the video's fault, and does not take its place.
     if (isKeyFailure(this.getSnapshot().error) && !isKeyFailure(error)) return;
     super.emitError(error, setErrorState);
+  }
+
+  /** No kept picture under a failure or a wait for the line. */
+  protected override emit<Type extends keyof VideoEngineEventMap>(
+    type: Type,
+    event: VideoEngineEventMap[Type],
+  ): void {
+    if (type === "error" || type === "streamingretry") this.#still.drop();
+    super.emit(type, event);
   }
 
   /** Whether `position` is where the last recovery reloaded the video. */
@@ -3512,7 +3524,12 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     this.#sourceOnPlayer = false;
     this.#keyFailure = null;
     this.stopWaitingForLine();
-    this.hideOutgoingVideo(media);
+    this.hideOutgoingVideo(
+      media,
+      // Not on a later try: a message about the wait may be up by then.
+      attempt + interruptions === 0 &&
+        keepsPictureOnReload(source, this.getSnapshot()),
+    );
     this.startLoading(source);
     this.#selectedTextTrackId = null;
     this.#autoQuality = isShakaAutoQuality(source);
@@ -3686,7 +3703,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
         return;
       }
 
-      this.revealVideo();
+      this.revealVideo(true);
       await this.finishLoad(player, source, generation);
     } catch (error) {
       if (!this.isCurrentOperation(generation)) {
@@ -3786,6 +3803,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     this.requireMedia();
     const player = this.requirePlayer();
     const generation = this.beginOperation();
+    this.#still.drop();
     this.stopWaitingForLine();
     forgetAdoptedShakaPreload(this);
     this.updateSnapshot({ lifecycle: "unloading" });
@@ -4184,6 +4202,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   protected override async onDestroying(
     _media: HTMLMediaElement | null,
   ): Promise<void> {
+    this.#still.drop();
     forgetAdoptedShakaPreload(this);
     if (typeof window !== "undefined") {
       window.removeEventListener("online", this.handleOnline);
@@ -4924,16 +4943,26 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
    * that switches to a ready standby swaps the elements in the same moment,
    * so nothing is seen of this.
    */
-  private hideOutgoingVideo(media: HTMLMediaElement): void {
+  private hideOutgoingVideo(
+    media: HTMLMediaElement,
+    keepPicture = false,
+  ): void {
+    this.#still.drop();
     if (media.readyState === 0 && !media.currentSrc) return;
     media.pause();
     if (this.#hiddenMedia !== media) this.revealVideo();
+    if (keepPicture) this.#still.take(media);
     this.#hiddenMedia = media;
     media.style.visibility = "hidden";
   }
 
-  /** Shows the element `hideOutgoingVideo` hid, if any. */
-  private revealVideo(): void {
+  /**
+   * Shows the element `hideOutgoingVideo` hid, if any. A picture kept over
+   * it goes too, at once; with `loaded`, at the new video's first frame.
+   */
+  private revealVideo(loaded = false): void {
+    if (loaded) this.#still.release();
+    else this.#still.drop();
     const media = this.#hiddenMedia;
     if (!media) return;
     this.#hiddenMedia = null;

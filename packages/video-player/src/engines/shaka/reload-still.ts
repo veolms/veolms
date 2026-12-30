@@ -1,0 +1,157 @@
+/**
+ * The last picture of a video, kept over it while the same lesson is loaded
+ * again (a repair after a damaged piece, the load back up in quality, a
+ * codec switch): without it the screen is black until the new first frame.
+ *
+ * It is a canvas beside the video element, in the video's box and fit.
+ * Nothing reads the canvas back, so a video from another origin can be
+ * drawn. To leave it out: `streaming.keepPictureOnReload: false`, or take
+ * the `ReloadStill` calls out of the engine.
+ */
+import type { VideoEngineSnapshot } from "../../core/snapshot";
+import type { VideoSource } from "../../core/types";
+
+const HAVE_CURRENT_DATA = 2;
+/** Once the new first frame is decoded, it has this long to be drawn. */
+const DRAWN_WAIT_MS = 250;
+/** A still goes this long after the load at the latest, frame or not. */
+const STILL_LIMIT_MS = 10_000;
+
+/**
+ * Whether a load of `source` is a reload of the lesson on screen, whose
+ * picture may stay: the same id (not the address, which can carry a token
+ * that changed), still loaded and without an error. A protected video is
+ * left out: its frames draw as black, and that cannot be seen without
+ * reading the canvas back.
+ */
+export function keepsPictureOnReload(
+  source: VideoSource,
+  shown: Pick<VideoEngineSnapshot, "source" | "error">,
+): boolean {
+  return (
+    source.id !== undefined &&
+    source.id === shown.source?.id &&
+    !shown.error &&
+    !source.drm &&
+    (source.streaming?.keepPictureOnReload ?? true)
+  );
+}
+
+/** What `media` shows now, drawn over it, or null when it shows nothing. */
+function drawStill(media: HTMLMediaElement): HTMLCanvasElement | null {
+  if (
+    typeof document === "undefined" ||
+    typeof HTMLVideoElement === "undefined" ||
+    !(media instanceof HTMLVideoElement) ||
+    !media.isConnected ||
+    media.readyState < HAVE_CURRENT_DATA ||
+    !media.videoWidth ||
+    media.mediaKeys ||
+    // In those the picture is not in the page, where the canvas would be.
+    document.pictureInPictureElement === media ||
+    document.fullscreenElement === media ||
+    (media as { webkitDisplayingFullscreen?: boolean })
+      .webkitDisplayingFullscreen
+  ) {
+    return null;
+  }
+  const style = getComputedStyle(media);
+  // Behind a poster, or a video still loading: no picture to keep.
+  if (style.visibility === "hidden") return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = media.videoWidth;
+  canvas.height = media.videoHeight;
+  try {
+    const context = canvas.getContext("2d");
+    if (!context) throw new Error("no 2d context");
+    context.drawImage(media, 0, 0);
+  } catch {
+    canvas.width = canvas.height = 0;
+    return null;
+  }
+  canvas.setAttribute("aria-hidden", "true");
+  canvas.setAttribute("data-video-player-reload-still", "");
+  Object.assign(canvas.style, {
+    position: "absolute",
+    left: `${media.offsetLeft}px`,
+    top: `${media.offsetTop}px`,
+    width: `${media.offsetWidth}px`,
+    height: `${media.offsetHeight}px`,
+    objectFit: style.objectFit,
+    objectPosition: style.objectPosition,
+    pointerEvents: "none",
+  });
+  media.after(canvas);
+  return canvas;
+}
+
+export class ReloadStill {
+  #drop: (() => void) | null = null;
+  #release: (() => void) | null = null;
+
+  /** Keeps the picture `media` shows now; an earlier one goes. */
+  take(media: HTMLMediaElement): void {
+    this.drop();
+    const canvas = drawStill(media);
+    if (!canvas) return;
+    const video = media as HTMLVideoElement;
+    const { offsetWidth, offsetHeight } = video;
+    let decoded = false;
+    let shown = false;
+    let timer: number | undefined;
+    const drop = (): void => {
+      if (this.#drop !== drop) return;
+      this.#drop = null;
+      this.#release = null;
+      window.clearTimeout(timer);
+      video.removeEventListener("loadeddata", onData);
+      resized?.disconnect();
+      canvas.remove();
+      // Its pixels are given back now, not at the next garbage collection.
+      canvas.width = canvas.height = 0;
+    };
+    const whenDrawn = (): void => {
+      if (!decoded || !shown) return;
+      window.clearTimeout(timer);
+      if (typeof video.requestVideoFrameCallback !== "function") return drop();
+      // A paused video whose frame is drawn already never calls back.
+      timer = window.setTimeout(drop, DRAWN_WAIT_MS);
+      video.requestVideoFrameCallback(drop);
+    };
+    // The old video sent this long ago: this one is the new video's.
+    const onData = (): void => {
+      decoded = true;
+      whenDrawn();
+    };
+    video.addEventListener("loadeddata", onData);
+    // Full screen, the small player, a turned phone: it no longer fits.
+    const resized =
+      typeof ResizeObserver === "undefined"
+        ? null
+        : new ResizeObserver(() => {
+            if (
+              video.offsetWidth !== offsetWidth ||
+              video.offsetHeight !== offsetHeight
+            ) {
+              drop();
+            }
+          });
+    resized?.observe(video);
+    this.#drop = drop;
+    this.#release = (): void => {
+      shown = true;
+      timer = window.setTimeout(drop, STILL_LIMIT_MS);
+      whenDrawn();
+    };
+  }
+
+  /** The reloaded video is shown again: the still goes at its first frame. */
+  release(): void {
+    this.#release?.();
+  }
+
+  /** Takes the still away at once. */
+  drop(): void {
+    this.#drop?.();
+  }
+}
