@@ -184,7 +184,7 @@ export const ScheduleWindow = forwardRef<
                 type="button"
                 aria-pressed={+at === +value}
                 onClick={() => choose(at)}
-                className="flex h-11 w-full cursor-pointer items-center gap-3 border-0 bg-transparent px-4 text-left text-[0.9rem]! text-(--text) hover:bg-(--chat-hover) focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-(--accent)"
+                className="flex h-11 w-full cursor-pointer items-center gap-3 border-0 bg-transparent px-4 text-left text-[0.9rem]! text-(--text) hover:bg-(--chat-selected) focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-(--accent)"
               >
                 <Icon size={18} className="shrink-0 text-(--muted)" />
                 <span className="flex-1">{label}</span>

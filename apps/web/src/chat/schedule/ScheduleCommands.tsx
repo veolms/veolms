@@ -82,8 +82,8 @@ export function ScheduleCommands({
           onMouseDown={(event) => event.preventDefault()}
           onClick={() => onPick(command)}
           className={cn(
-            "grid h-11.5 w-full cursor-pointer grid-cols-[20px_6.6rem_minmax(0,1fr)] items-center gap-3 rounded-lg border-0 bg-transparent px-3 text-left text-[0.9rem]! text-(--text) hover:bg-(--chat-hover) max-[640px]:grid-cols-[20px_6.2rem_minmax(0,1fr)] max-[640px]:gap-2.25 max-[640px]:px-2.25 max-[640px]:text-[0.88rem]!",
-            command === active && "bg-(--chat-hover)",
+            "grid h-11.5 w-full cursor-pointer grid-cols-[20px_6.6rem_minmax(0,1fr)] items-center gap-3 rounded-lg border-0 bg-transparent px-3 text-left text-[0.9rem]! text-(--text) hover:bg-(--chat-selected) max-[640px]:grid-cols-[20px_6.2rem_minmax(0,1fr)] max-[640px]:gap-2.25 max-[640px]:px-2.25 max-[640px]:text-[0.88rem]!",
+            command === active && "bg-(--chat-selected)",
           )}
         >
           <command.Icon
