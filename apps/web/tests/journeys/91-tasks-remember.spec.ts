@@ -107,8 +107,8 @@ test("a tab, a search, filters, an order and an open task survive a reload, Back
 
   await search(page).pressSequentially(label, { delay: 40 });
   await expect.poll(() => addressOf(page)).toBe(`/tasks?q=${label}`);
-  // The list opens on what is open: To do and Doing.
-  await tick(page, status, "Doing");
+  // The list opens on what is open: To do, Doing and Manual review.
+  await tick(page, status, "Doing", "Manual review");
   await tick(page, priority, "High");
   await choose(page, sort, "Oldest activity");
   const filters = `?q=${label}&status=todo&priority=high&sort=oldest`;
@@ -365,7 +365,7 @@ test.describe("on a phone", () => {
       );
     };
     await inWindow(async () => {
-      await tick(page, status, "Doing");
+      await tick(page, status, "Doing", "Manual review");
       await tick(page, priority, "High");
       await choose(page, sort, "Oldest activity");
     });

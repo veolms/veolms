@@ -13,6 +13,7 @@ import type {
   ChatAttachment,
   ChatMessage,
   ChatRoomDetail,
+  ChatTaskStatus,
 } from "@veolms/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
@@ -791,12 +792,13 @@ export function Conversation({
         return;
       case "task-todo":
       case "task-doing":
+      case "task-review":
       case "task-done":
         if (!message.task?.id) return;
         updateTask.mutate(
           {
             taskId: message.task.id,
-            body: { status: action.slice(5) as "todo" | "doing" | "done" },
+            body: { status: action.slice(5) as ChatTaskStatus },
           },
           { onError: fail },
         );

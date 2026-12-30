@@ -397,7 +397,7 @@ export function createTasksService({
       throw forbidden();
     }
     if (!(await access.isTeamMember(userId))) {
-      return { todo: 0, doing: 0, done: 0, overdue: 0, stuck: 0 };
+      return { todo: 0, doing: 0, review: 0, done: 0, overdue: 0, stuck: 0 };
     }
     const now = new Date();
     const today = indiaClock(now).date;
@@ -427,7 +427,8 @@ export function createTasksService({
     const unowned = perPerson.find((row) => !row.assignee_id);
     return {
       ...counts,
-      nobody: (unowned?.todo ?? 0) + (unowned?.doing ?? 0),
+      nobody:
+        (unowned?.todo ?? 0) + (unowned?.doing ?? 0) + (unowned?.review ?? 0),
       people: perPerson.flatMap((row) => {
         const person = row.assignee_id
           ? people.get(row.assignee_id)
@@ -438,6 +439,7 @@ export function createTasksService({
                 person,
                 todo: row.todo,
                 doing: row.doing,
+                review: row.review,
                 overdue: row.overdue,
                 stuck: row.stuck,
               },

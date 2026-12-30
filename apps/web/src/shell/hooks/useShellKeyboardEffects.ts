@@ -95,9 +95,17 @@ export function useShellKeyboardEffects({
         ? Math.max(0, source.scrollTop)
         : rootScrollTop();
 
-    const scrollPositions = new Map<ScrollSource, number>([
-      [document, rootScrollTop()],
-    ]);
+    const scrollPositions = new Map<ScrollSource, number>();
+    // Where the page is before the visitor scrolls it. In the next frame:
+    // read while the page is still being built, it had the whole page styled
+    // an extra time. A visitor who is quicker than that frame has it read as
+    // they touch the page, or their first scroll would count as no movement.
+    // `scrolled`: how far a wheel has already moved it by then.
+    const readStart = (scrolled = 0) => {
+      if (scrollPositions.has(document)) return;
+      scrollPositions.set(document, Math.max(0, rootScrollTop() - scrolled));
+    };
+    const startFrame = window.requestAnimationFrame(() => readStart());
     let pendingScrollSource: ScrollSource = document;
     let direction: -1 | 0 | 1 = 0;
     let directionalTravel = 0;
@@ -121,6 +129,7 @@ export function useShellKeyboardEffects({
       ) {
         return;
       }
+      readStart();
       fingerDown = true;
     };
     const endUserScroll = () => {
@@ -128,8 +137,10 @@ export function useShellKeyboardEffects({
       fingerDown = false;
       holdUserScroll(MOBILE_NAV_USER_SCROLL_GLIDE_MS);
     };
-    const markWheelScroll = () =>
+    const markWheelScroll = (event: WheelEvent) => {
+      readStart(event.deltaY);
       holdUserScroll(MOBILE_NAV_USER_SCROLL_STEP_MS);
+    };
     const isUserScroll = () => {
       if (fingerDown) return true;
       if (performance.now() >= userScrollUntil) return false;
@@ -213,6 +224,7 @@ export function useShellKeyboardEffects({
         event.key === "End" ||
         event.key === "Home"
       ) {
+        readStart();
         holdUserScroll(MOBILE_NAV_USER_SCROLL_GLIDE_MS);
       }
     };
@@ -249,6 +261,7 @@ export function useShellKeyboardEffects({
     window.addEventListener("scroll", handleScroll, { passive: true });
     window.addEventListener("keydown", handleKeyboardNavigation);
     return () => {
+      window.cancelAnimationFrame(startFrame);
       if (frame !== null) window.cancelAnimationFrame(frame);
       document.removeEventListener("scroll", handleScroll, true);
       document.removeEventListener("touchstart", startUserScroll, true);

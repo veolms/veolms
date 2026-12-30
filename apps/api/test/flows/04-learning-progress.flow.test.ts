@@ -6,6 +6,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { sql } from "kysely";
+
 import { signedUpLearner, startFlowApp } from "./setup/flow-app.ts";
 import type { FlowClient } from "./setup/flow-app.ts";
 import {
@@ -287,6 +289,89 @@ await test("each save tells the page how long to wait before the next one", asyn
   assert.equal(empty.body.data?.nextSyncSeconds, 60);
 });
 
+/** All the watch time the learner has been credited with, in seconds. */
+async function creditedSeconds(client: FlowClient) {
+  const summary = await client.get<{ totalSeconds: number }>(
+    "/v1/learning/summary",
+  );
+  assert.equal(summary.status, 200);
+  return summary.body.data!.totalSeconds;
+}
+
+/**
+ * The most that may count since `startedAt`: three times the time that
+ * passed (the fastest speed offered as a button), on top of `before`.
+ */
+const mostSince = (startedAt: number, before: number) =>
+  before + Math.ceil((Date.now() - startedAt) / 1000) * 3;
+/** What a learner's first saves may count, once: five minutes. */
+const FIRST_ALLOWANCE = 5 * 60;
+
+await test("saves sent quickly one after another count no more than the time that passed", async () => {
+  const course = await createCourse(flow, { pricing: "free" });
+  const { client } = await enrolledLearner(course);
+  const watching = [{ lessonId: course.lessons[0]!.id, progressPercent: 10 }];
+
+  const startedAt = Date.now();
+  assert.equal((await report(client, course, watching, 60)).status, 200);
+  for (let save = 0; save < 20; save += 1) {
+    assert.equal((await report(client, course, watching, 60)).status, 200);
+  }
+
+  const credited = await creditedSeconds(client);
+  const most = mostSince(startedAt, FIRST_ALLOWANCE);
+  assert.ok(credited >= 60, `only ${credited} seconds counted`);
+  assert.ok(credited <= most, `${credited} seconds counted, at most ${most}`);
+});
+
+await test("saves sent at the same moment do not each count the same time", async () => {
+  const course = await createCourse(flow, { pricing: "free" });
+  const { client } = await enrolledLearner(course);
+  const watching = [{ lessonId: course.lessons[0]!.id, progressPercent: 10 }];
+
+  const startedAt = Date.now();
+  assert.equal((await report(client, course, watching, 60)).status, 200);
+  const saves = await Promise.all(
+    Array.from({ length: 20 }, () => report(client, course, watching, 60)),
+  );
+  for (const save of saves) assert.equal(save.status, 200);
+
+  const credited = await creditedSeconds(client);
+  const most = mostSince(startedAt, FIRST_ALLOWANCE);
+  assert.ok(credited >= 60, `only ${credited} seconds counted`);
+  assert.ok(credited <= most, `${credited} seconds counted, at most ${most}`);
+});
+
+await test("watch time sent without progress counts a break only once", async () => {
+  const course = await createCourse(flow, { pricing: "free" });
+  const { client, userId } = await enrolledLearner(course);
+  await report(
+    client,
+    course,
+    [{ lessonId: course.lessons[0]!.id, progressPercent: 100 }],
+    0,
+  );
+  // As if that save had been two hours ago.
+  await flow.database
+    .updateTable("learning_progress")
+    .set({ updated_at: new Date(Date.now() - 2 * 60 * 60 * 1000) })
+    .where("user_id", "=", userId)
+    .execute();
+
+  // The finished lesson is played again: no progress to report.
+  const startedAt = Date.now();
+  const twoHoursAtTopSpeed = 6 * 60 * 60;
+  for (let save = 0; save < 3; save += 1) {
+    const saved = await report(client, course, [], twoHoursAtTopSpeed);
+    assert.equal(saved.status, 200);
+  }
+
+  const credited = await creditedSeconds(client);
+  const most = mostSince(startedAt, twoHoursAtTopSpeed + 30);
+  assert.ok(credited >= twoHoursAtTopSpeed, `only ${credited} seconds counted`);
+  assert.ok(credited <= most, `${credited} seconds counted, at most ${most}`);
+});
+
 await test("one learner's progress is never shown to another", async () => {
   const course = await createCourse(flow, { pricing: "free" });
   const { client: first } = await enrolledLearner(course);
@@ -329,6 +414,45 @@ await test("a visitor who is not signed in cannot save progress", async () => {
     { lessonId: course.lessons[0]!.id, progressPercent: 100 },
   ]);
   assert.equal(saved.status, 401);
+});
+
+await test("a progress save does not wait for the second database, whether or not it earns watch time", async () => {
+  const course = await createCourse(flow, { pricing: "free" });
+  const { client } = await enrolledLearner(course);
+  // Runs as the save commits, and notes how that commit is made.
+  await sql`create table commit_seen (setting text)`.execute(flow.database);
+  await sql`create function note_commit() returns trigger language plpgsql as
+    'begin insert into commit_seen values (current_setting(''synchronous_commit'')); return null; end'`.execute(
+    flow.database,
+  );
+  await sql`create constraint trigger note_commit after insert or update on learning_progress
+    deferrable initially deferred for each row execute function note_commit()`.execute(
+    flow.database,
+  );
+  try {
+    const lessonId = course.lessons[0]!.id;
+    for (const watchedSeconds of [30, 0]) {
+      const saved = await report(
+        client,
+        course,
+        [{ lessonId, progressPercent: 40, positionSeconds: 50 }],
+        watchedSeconds,
+      );
+      assert.equal(saved.status, 200);
+    }
+    const seen = await sql<{ setting: string }>`
+      select setting from commit_seen`.execute(flow.database);
+    assert.deepEqual(
+      seen.rows.map((row) => row.setting),
+      ["local", "local"],
+    );
+  } finally {
+    await sql`drop trigger note_commit on learning_progress`.execute(
+      flow.database,
+    );
+    await sql`drop function note_commit()`.execute(flow.database);
+    await sql`drop table commit_seen`.execute(flow.database);
+  }
 });
 
 await flow.close();

@@ -124,7 +124,7 @@ export async function firstWatch(
 /**
  * Sends a batch that the server's playback allowance can cover in full, after
  * moving the learning clock forward by the gap that allowance needs (three
- * seconds of playback for each second that passed, plus a little slack).
+ * seconds of playback for each second that passed).
  */
 export async function watch(
   client: FlowClient,
@@ -133,7 +133,7 @@ export async function watch(
   watchedSeconds: number,
   options: WatchOptions = {},
 ) {
-  const gap = Math.max(0, Math.ceil((watchedSeconds - 30) / 3) + 1);
+  const gap = Math.ceil(watchedSeconds / 3);
   clock.advance(gap);
   await sendWatch(client, course, watchedSeconds, options);
 }

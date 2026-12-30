@@ -413,6 +413,9 @@ export const chatService = {
   typing: (roomId: string, activity?: ChatTypingActivity) =>
     api.post<{ ok: true }>(
       `/chat/rooms/${roomId}/typing${activity ? `?activity=${activity}` : ""}`,
+      undefined,
+      // Recording calls wait for each other: one that hangs is let go.
+      { timeout: 15_000 },
     ),
   updateMyState: (
     roomId: string,

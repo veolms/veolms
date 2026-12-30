@@ -7,7 +7,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import type { TaskDetailResponse, TaskListResponse } from "@veolms/contracts";
+import type {
+  TaskDetailResponse,
+  TaskListResponse,
+  TaskStatsResponse,
+} from "@veolms/contracts";
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { cacheTags, invalidateCache } from "@veolms/api-core";
 
@@ -1078,6 +1082,89 @@ await test("a deleted comment's words and files are not sent or opened any more"
   assert.doesNotMatch(JSON.stringify(seen), /pineapple/);
   assert.equal((await ann.client.get(`/v1${file.url}`)).status, 404);
   assert.equal((await admin.get(`/v1${file.url}`)).status, 404);
+});
+
+await test("Manual review is open, never stuck, and only Done tells the giver", async () => {
+  const title = "Test me by hand";
+  const made = await makeTask(ann.client, {
+    title,
+    assigneeId: bob.userId,
+    dueOn: "2020-01-01",
+  });
+  const move = async (status: string) =>
+    ok<TaskDetailResponse>(
+      await bob.client.patch(`/v1/tasks/${made.task.id}`, { status }),
+    );
+  const listed = async (query: string) =>
+    ok<TaskListResponse>(
+      await bob.client.get(`/v1/tasks?search=%23${made.task.id}&${query}`),
+    ).items.some((task) => task.id === made.task.id);
+  const stats = async () =>
+    ok<TaskStatsResponse>(await bob.client.get("/v1/tasks/stats"));
+  const team = async () =>
+    ok<TaskStatsResponse>(await admin.get("/v1/tasks/stats?scope=team"));
+  const bobRow = async () =>
+    (await team()).people!.find((row) => row.person.id === bob.userId)!;
+
+  await move("doing");
+  const before = await stats();
+  const rowBefore = await bobRow();
+  const review = await move("review");
+  assert.equal(review.task.status, "review");
+  assert.ok(review.events.some((event) => event.to === "Manual review"));
+  assert.equal(review.change?.before.status, "doing", "Undo can take it back");
+  const after = await stats();
+  assert.equal(after.review, before.review + 1);
+  assert.equal(after.doing, before.doing - 1);
+  assert.equal(after.done, before.done);
+  assert.equal(after.overdue, before.overdue, "still overdue");
+  const rowAfter = await bobRow();
+  assert.equal(rowAfter.review, rowBefore.review + 1);
+  assert.equal(rowAfter.doing, rowBefore.doing - 1);
+  assert.equal(rowAfter.overdue, rowBefore.overdue);
+
+  // Sat there for long: only Doing gets stuck.
+  await flow.database
+    .updateTable("tasks")
+    .set({ status_changed_at: new Date("2020-01-01T00:00:00Z") })
+    .where("id", "=", made.task.id)
+    .execute();
+  assert.equal(await listed("status=open"), true);
+  assert.equal(await listed("status=review"), true);
+  assert.equal(await listed("status=todo,review"), true);
+  assert.equal(await listed("status=todo,doing"), false);
+  assert.equal(await listed("status=review&exceptStatus=1"), false);
+  assert.equal(await listed("overdue=1"), true);
+  assert.equal(await listed("stuck=1"), false);
+  assert.equal(await listed("status=stuck"), false);
+  assert.equal((await stats()).stuck, after.stuck);
+  assert.equal(
+    ok<TaskDetailResponse>(await bob.client.get(`/v1/tasks/${made.task.id}`))
+      .task.stuck,
+    false,
+  );
+  assert.equal((await notes("task.done", ann.userId, title)).length, 0);
+
+  // Not right yet: back to Doing, then tested and closed.
+  assert.equal((await move("doing")).task.status, "doing");
+  await move("review");
+  assert.equal((await notes("task.done", ann.userId, title)).length, 0);
+  assert.equal((await move("done")).task.status, "done");
+  assert.equal((await notes("task.done", ann.userId, title)).length, 1);
+  assert.equal(await listed("status=open"), false);
+
+  // Open tasks nobody has count the ones in Manual review too.
+  const nobody = (await team()).nobody!;
+  const unowned = await makeTask(ann.client, {
+    title: "Review me, nobody",
+    assigneeId: null,
+  });
+  ok(
+    await ann.client.patch(`/v1/tasks/${unowned.task.id}`, {
+      status: "review",
+    }),
+  );
+  assert.equal((await team()).nobody, nobody + 1);
 });
 
 await flow.close();

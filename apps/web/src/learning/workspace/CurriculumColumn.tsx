@@ -169,12 +169,10 @@ export function CurriculumColumn({
           aria-label="Resize course curriculum"
           aria-keyshortcuts={COURSE_CONTENT_SHORTCUT_ARIA}
           title={`Resize course content | ${curriculumShortcutLabel}`}
-          aria-valuemin={CURRICULUM_MIN_WIDTH}
+          aria-valuemin={curriculumCollapsed ? 0 : CURRICULUM_MIN_WIDTH}
           aria-valuemax={CURRICULUM_MAX_WIDTH}
           aria-valuenow={
-            curriculumCollapsed
-              ? undefined
-              : Math.round(curriculumAccessibleWidth)
+            curriculumCollapsed ? 0 : Math.round(curriculumAccessibleWidth)
           }
           aria-valuetext={
             curriculumCollapsed

@@ -120,6 +120,19 @@ const updateSwiperAutoHeight = (swiper: SwiperInstance | null) => {
   swiper.updateAutoHeight();
 };
 
+/**
+ * Swiper measures itself again when a picture in any slide has loaded or the
+ * open slide has grown, and then jumps back to the open slide, also under a
+ * finger. The first sideways move builds the neighbouring sections, whose
+ * pictures load during that very swipe: lifted right after such a jump, the
+ * finger had moved nothing. So the page goes back to where the finger holds it.
+ */
+const keepUnderFinger = (swiper: SwiperInstance) => {
+  const { isTouched, isMoved, currentTranslate } = swiper.touchEventsData;
+  if (isTouched && isMoved && currentTranslate !== undefined)
+    swiper.setTranslate(currentTranslate);
+};
+
 interface SwipeableTabPanelProps<T extends string> {
   tabs: readonly T[];
   activeTab: T;
@@ -569,6 +582,8 @@ export function SwipeableTabPanel<T extends string>({
             syncAdjacentSlideSpacing(swiper, spaceBetween, spaceBetweenOffset)
           }
           onSwiper={handleSwiperReady}
+          onUpdate={keepUnderFinger}
+          onResize={keepUnderFinger}
           onTouchStart={handleTouchStart}
           onSliderFirstMove={onSwipeStart}
           onTouchEnd={handleTouchEnd}
