@@ -343,6 +343,64 @@ describe("a lesson whose start answer is slow", () => {
     assert.equal(getRefusedVideoPlaybackBootstrap(lesson)?.status, 403);
   });
 
+  it("does not open with an old answer after a refusal that came late itself", async () => {
+    const opening = open();
+    await pass(30_000);
+    await assert.rejects(opening, { code: "PLAYBACK_BOOTSTRAP_TIMEOUT" });
+    // "Try again" takes too long as well, and is refused only then.
+    const again = open();
+    await pass(30_000);
+    const told = await again.catch(
+      (error: { late?: Promise<unknown> }) => error,
+    );
+    assert.ok("late" in told && told.late);
+    const late = assert.rejects(told.late, { status: 403 });
+    asks[2]?.(403, refused);
+    asks[3]?.(403, refused);
+    await pass(0);
+    asks[0]?.(200, good);
+    await late;
+    await pass(0);
+    assert.equal(getCachedVideoPlaybackBootstrap(lesson), null);
+    assert.equal(getRefusedVideoPlaybackBootstrap(lesson)?.status, 403);
+  });
+
+  it("does not open with an answer asked for before a new token was refused", async () => {
+    const renewal = assert.rejects(refreshVideoPlaybackToken(lesson));
+    const opening = open();
+    await pass(0);
+    asks[0]?.(403, refused);
+    await renewal;
+    await pass(30_000);
+    const told = await opening.catch(
+      (error: { late?: Promise<unknown> }) => error,
+    );
+    assert.ok("late" in told && told.late);
+    const late = assert.rejects(told.late, { status: 403 });
+    asks[1]?.(200, good);
+    await late;
+    await pass(0);
+    assert.equal(getCachedVideoPlaybackBootstrap(lesson), null);
+    assert.equal(getRefusedVideoPlaybackBootstrap(lesson)?.status, 403);
+  });
+
+  it('still opens with the first answer after "Try again" failed', async () => {
+    const opening = open();
+    await pass(30_000);
+    await assert.rejects(opening, { code: "PLAYBACK_BOOTSTRAP_TIMEOUT" });
+    const again = open();
+    await pass(0);
+    asks[2]?.(503, refused);
+    const failed = await again.catch(
+      (error: { status: number; late?: Promise<{ lessonId: string }> }) =>
+        error,
+    );
+    assert.ok("status" in failed && failed.status === 503);
+    assert.ok(failed.late);
+    asks[0]?.(200, good);
+    assert.equal((await failed.late).lessonId, "lesson-id");
+  });
+
   it("does not take the refusal of a visitor for the account that logged in", async () => {
     authStore.setUser(null);
     const opening = open();

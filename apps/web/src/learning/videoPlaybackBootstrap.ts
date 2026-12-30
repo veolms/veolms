@@ -112,7 +112,7 @@ export class VideoPlaybackBootstrapError extends Error {
   readonly details?: unknown;
   /** The answer was meant for the account before this one. */
   forEarlierViewer = false;
-  /** On PLAYBACK_BOOTSTRAP_TIMEOUT: the answer, if it comes after all. */
+  /** Too slow, or "Try again" failed: the answer, if one comes after all. */
   late?: Promise<VideoPlaybackBootstrap>;
 
   constructor(
@@ -640,6 +640,14 @@ function refuseOpenLesson(
   tellPlaybackAccessRefused(options);
 }
 
+/** Whether the server said no to the viewer who is still here. */
+const isBootstrapRefusal = (
+  error: unknown,
+): error is VideoPlaybackBootstrapError =>
+  error instanceof VideoPlaybackBootstrapError &&
+  !error.forEarlierViewer &&
+  (error.status === 401 || error.status === 403);
+
 /** Keeps the server's refusal of a lesson, for `PLAYBACK_REFUSAL_MEMORY_MS`. */
 function keepRefusal(
   key: string,
@@ -760,8 +768,16 @@ export function getVideoPlaybackBootstrap(
         "PLAYBACK_BOOTSTRAP_TIMEOUT",
         "The video took too long to prepare.",
       );
+      // Whichever comes first, but this ask's refusal is the last word.
       const late = earlier
-        ? Promise.any([request, earlier]).catch(() => request)
+        ? Promise.race([
+            earlier.catch(() => request),
+            request.catch((failure: unknown) =>
+              isBootstrapRefusal(failure)
+                ? Promise.reject(failure)
+                : earlier.catch(() => request),
+            ),
+          ])
         : request;
       error.late = late;
       reject(error);
@@ -773,19 +789,44 @@ export function getVideoPlaybackBootstrap(
         if (overdueRequests.get(key) === late) overdueRequests.delete(key);
       };
       // Kept when it comes, as any answer is, unless "Try again" has its own.
-      void late.then((bootstrap) => {
-        // Dropped meanwhile, or the lesson was refused since.
-        const wanted = overdueRequests.get(key) === late;
-        forget();
-        if (!wanted) return;
-        if (bootstrapRequests.has(key)) return;
-        bootstrapRequests.set(key, late);
-        bootstrapCache.set(key, bootstrap);
-      }, forget);
+      void late.then(
+        (bootstrap) => {
+          // Dropped meanwhile, or the lesson was refused since.
+          const wanted = overdueRequests.get(key) === late;
+          forget();
+          if (!wanted) return;
+          if (bootstrapRequests.has(key)) return;
+          bootstrapRequests.set(key, late);
+          bootstrapCache.set(key, bootstrap);
+        },
+        (failure: unknown) => {
+          const wanted = overdueRequests.get(key) === late;
+          forget();
+          if (!wanted || bootstrapRequests.has(key)) return;
+          if (isBootstrapRefusal(failure)) keepRefusal(key, late, failure);
+        },
+      );
     };
     const backstop = setTimeout(onOverdue, PLAYBACK_BOOTSTRAP_BACKSTOP_MS);
-    const request = requestBootstrap(options, onOverdue);
-    request.finally(() => clearTimeout(backstop)).then(resolve, reject);
+    const request = requestBootstrap(options, onOverdue).then((bootstrap) => {
+      // Refused since it was asked for (a new token was): that stands.
+      const since = refusedBootstraps.get(key);
+      if (since) throw since.error;
+      return bootstrap;
+    });
+    request
+      .finally(() => clearTimeout(backstop))
+      .then(resolve, (failure: unknown) => {
+        // The ask failed without an answer: the earlier one may still bring it.
+        if (
+          earlier &&
+          failure instanceof VideoPlaybackBootstrapError &&
+          isFailedAsk(failure.status)
+        ) {
+          failure.late = earlier;
+        }
+        reject(failure);
+      });
     // "Try again" is answered by whichever comes first.
     earlier?.then(resolve, () => undefined);
   });
@@ -802,13 +843,7 @@ export function getVideoPlaybackBootstrap(
         bootstrapRequests.delete(key);
       }
       bootstrapCache.delete(key);
-      if (
-        error instanceof VideoPlaybackBootstrapError &&
-        !error.forEarlierViewer &&
-        (error.status === 401 || error.status === 403)
-      ) {
-        keepRefusal(key, promise, error);
-      }
+      if (isBootstrapRefusal(error)) keepRefusal(key, promise, error);
     });
   return promise;
 }
