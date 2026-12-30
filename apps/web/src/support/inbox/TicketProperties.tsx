@@ -4,10 +4,11 @@ import type { SupportTicketDetail } from "@veolms/contracts/support";
 import { useEffect, type ComponentProps, type ReactNode } from "react";
 import { Link } from "react-router";
 
-import { useSupportTeam, useUpdateSupportTicket } from "../../services/support";
+import { useSupportTeam } from "../../services/support";
 import { useAuthStore } from "../../store/auth.store";
 import { SUPPORT_CATEGORIES, SUPPORT_STATUSES } from "../supportCatalog";
 import { PropertyPicker } from "./PropertyPicker";
+import type { RowChange } from "./TicketRow";
 import {
   AssigneeAvatar,
   NO_PRIORITY,
@@ -42,14 +43,18 @@ export function TicketProperties({
   canManage,
   openField,
   onOpenFieldChange: setOpenField,
+  busy,
+  onChange,
 }: {
   ticket: SupportTicketDetail;
   canManage: boolean;
   /** The picker open now; kept by the panel so a note's "Hand off to…" can open Assignee. */
   openField: TicketField | null;
   onOpenFieldChange: (field: TicketField | null) => void;
+  /** A change is being saved. */
+  busy: boolean;
+  onChange: (change: RowChange) => void;
 }) {
-  const update = useUpdateSupportTicket(ticket.id);
   const team = useSupportTeam(canManage);
   const viewerId = useAuthStore((state) => state.user?.id);
   const staff = ticket.staff;
@@ -87,7 +92,7 @@ export function TicketProperties({
     canManage,
     open: openField === field,
     onOpenChange: (next: boolean) => setOpenField(next ? field : null),
-    disabled: update.isPending,
+    busy,
   });
 
   return (
@@ -100,7 +105,10 @@ export function TicketProperties({
           label={`Status: ${SUPPORT_STATUSES[ticket.status].staffLabel}`}
           value={ticket.status}
           options={options.status}
-          onSelect={(status) => update.mutate({ status })}
+          onSelect={(status) =>
+            onChange({ body: { status }, undo: { status: ticket.status } })
+          }
+          heading="Where is this now?"
           searchPlaceholder="Change status…"
           shortcutKey="S"
           trigger={
@@ -116,7 +124,15 @@ export function TicketProperties({
           value={assignee?.id ?? UNASSIGNED}
           options={options.assignee}
           onSelect={(id) =>
-            update.mutate({ assigneeId: id === UNASSIGNED ? null : id })
+            onChange({
+              body: { assigneeId: id === UNASSIGNED ? null : id },
+              undo: { assigneeId: assignee?.id ?? null },
+            })
+          }
+          heading={
+            isProblem
+              ? "Who handles this report?"
+              : "Who handles this feedback?"
           }
           searchPlaceholder="Assign to…"
           shortcutKey="A"
@@ -126,14 +142,14 @@ export function TicketProperties({
                 ? "Not assigned"
                 : assignee.id === viewerId
                   ? "Assigned to you"
-                  : assignee.name}
+                  : `Assigned to ${assignee.name.split(" ")[0]}`}
             </Chip>
           }
           footer={
             <>
               <EnvelopeSimple size={13} aria-hidden="true" />
               <span className="flex-1">
-                The assignee is notified by email and in the app.
+                The person you pick gets an email and a note in the app.
               </span>
               <Link
                 to="/team"
@@ -149,11 +165,13 @@ export function TicketProperties({
           label={`Priority: ${QUEUE_PRIORITIES[priority ?? NO_PRIORITY].label}`}
           value={staff?.priority ?? NO_PRIORITY}
           options={options.priority}
-          onSelect={(priority) =>
-            update.mutate({
-              priority: priority === NO_PRIORITY ? null : priority,
+          onSelect={(next) =>
+            onChange({
+              body: { priority: next === NO_PRIORITY ? null : next },
+              undo: { priority },
             })
           }
+          heading="How urgent is it?"
           searchPlaceholder="Set priority…"
           shortcutKey="P"
           trigger={
@@ -169,7 +187,13 @@ export function TicketProperties({
           label={`${isProblem ? "Category" : "Type"}: ${category.label}`}
           value={ticket.category}
           options={options.category}
-          onSelect={(next) => update.mutate({ category: next })}
+          onSelect={(next) =>
+            onChange({
+              body: { category: next },
+              undo: { category: ticket.category },
+            })
+          }
+          heading="What is it about?"
           searchPlaceholder="Change category…"
           shortcutKey="C"
           trigger={
@@ -180,17 +204,12 @@ export function TicketProperties({
           {...pickerProps("category")}
         />
       </div>
-      {update.error ? (
-        <p role="alert" className="m-0 px-2 pb-1.5 text-xs text-rose-500">
-          {update.error.message}
-        </p>
-      ) : null}
     </section>
   );
 }
 
 const chipClasses =
-  "flex h-10 w-full min-w-0 items-center gap-2 rounded-xl bg-(--surface-strong) px-2.5 text-left text-[0.8125rem]! font-semibold! text-(--text) transition-colors hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent) disabled:opacity-60 disabled:hover:bg-(--surface-strong) data-popup-open:bg-(--hover) max-[780px]:h-11";
+  "flex h-10 w-full min-w-0 items-center gap-2 rounded-xl bg-(--surface-strong) px-2.5 text-left text-[0.8125rem]! font-semibold! text-(--text) transition-colors hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent) aria-disabled:opacity-60 data-popup-open:bg-(--hover) max-[780px]:h-11";
 
 /** One value: a button that opens its picker, or plain words for who may only read. */
 function Property<Value extends string>({

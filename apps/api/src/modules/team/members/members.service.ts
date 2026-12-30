@@ -18,6 +18,7 @@ import {
   endAiConnections,
   evictCachedUserSessions,
   STUDENT_ROLE,
+  takeConnectionTurn,
 } from "../../auth/index.ts";
 import type { TeamMailer } from "../shared/team.mailer.ts";
 import { publishTeamEvent } from "../shared/team.events.ts";
@@ -200,6 +201,9 @@ export function createTeamMembersService({
     const nextRoleIds = [...new Set(roleIds)];
 
     const outcome = await database.transaction().execute(async (trx) => {
+      // Before the account's row (a role given refers to it), as everything
+      // that takes both does.
+      await takeConnectionTurn(trx, userId);
       const user = await repository.findActiveUser(trx, userId);
       if (!user) {
         throw new AppError(404, "USER_NOT_FOUND", "User not found.");

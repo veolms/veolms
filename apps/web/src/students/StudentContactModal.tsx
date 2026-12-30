@@ -97,7 +97,8 @@ export function StudentContactModal({
       >
         <div className="grid gap-3 px-4 py-3">
           <p className="m-0 text-xs text-(--muted)">
-            {studentName} confirms a new email or number with a code.
+            Changing the email or number signs {studentName} out on every device
+            at once. They sign in again and confirm the new one with a code.
           </p>
           <label className="flex flex-col gap-1.5">
             <span className="text-xs font-semibold text-(--text-secondary)">

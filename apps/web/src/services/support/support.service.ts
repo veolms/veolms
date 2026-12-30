@@ -111,7 +111,7 @@ export const supportService = {
     cursor?: string,
   ): Promise<SupportAdminListResponse> =>
     api.get<SupportAdminListResponse>("/support/admin/tickets", {
-      params: { ...filters, ...(cursor ? { cursor } : {}) },
+      params: { ...filters, limit: 20, ...(cursor ? { cursor } : {}) },
     }),
 
   statsForStaff: (): Promise<SupportAdminStatsResponse> =>
