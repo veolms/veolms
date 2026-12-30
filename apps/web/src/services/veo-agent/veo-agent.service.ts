@@ -6,6 +6,9 @@ import type {
   VeoAgentFeatureMode,
   VeoAgentFeaturesResponse,
   VeoAgentInfoResponse,
+  VeoAgentSupportPrefill,
+  VeoAgentSupportTicketRequest,
+  VeoAgentSupportTicketResponse,
   VeoHelpAnswersResponse,
   VeoHelpAnswerText,
 } from "@veolms/contracts";
@@ -73,6 +76,17 @@ export const veoAgentService = {
 
   retry: (cardId: string) =>
     api.post<VeoAgentCardResponse>(`/veo-agent/cards/${cardId}/retry`, {}),
+
+  getSupportPrefill: (cardId: string) =>
+    api.get<VeoAgentSupportPrefill>(
+      `/veo-agent/cards/${cardId}/support-prefill`,
+    ),
+
+  sendSupportForm: (cardId: string, body: VeoAgentSupportTicketRequest) =>
+    api.post<VeoAgentSupportTicketResponse>(
+      `/veo-agent/cards/${cardId}/support-ticket`,
+      body,
+    ),
 
   answer: (cardId: string, optionId: string) =>
     api.post<VeoAgentCardResponse>(`/veo-agent/cards/${cardId}/answer`, {

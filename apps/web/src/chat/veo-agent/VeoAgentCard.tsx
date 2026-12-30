@@ -532,7 +532,7 @@ export function VeoAgentCard({
       {card.state === "failed" ? (
         <>
           <p className="m-0 text-[0.88rem] text-(--text)">{card.failure}</p>
-          <div>
+          <div className="flex flex-wrap gap-2">
             <Button
               type="button"
               variant="quiet"
@@ -542,6 +542,13 @@ export function VeoAgentCard({
               <ArrowCounterClockwise size={15} aria-hidden="true" />
               Try again
             </Button>
+            <Link
+              to={`/support/new?type=problem&veoDraft=${card.id}`}
+              className={buttonClassName({ variant: "quiet" })}
+            >
+              <Lifebuoy size={15} aria-hidden="true" />
+              Open support form
+            </Link>
           </div>
         </>
       ) : null}

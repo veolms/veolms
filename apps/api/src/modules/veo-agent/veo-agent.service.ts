@@ -15,6 +15,9 @@ import {
   type VeoAgentEditRequest,
   type VeoAgentInfoResponse,
   type VeoAgentQuestion,
+  type VeoAgentSupportPrefill,
+  type VeoAgentSupportTicketRequest,
+  type VeoAgentSupportTicketResponse,
 } from "@veolms/contracts";
 import {
   VEO_AGENT_USER_ID,
@@ -2764,6 +2767,22 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     return respond(userId, await showCard(again));
   }
 
+  /** The files on the messages of a card that become a ticket. */
+  async function cardFiles(row: ProposalRow): Promise<ChatAttachment[]> {
+    const draft = storedDraftOf(row);
+    const none =
+      draft?.kind === "ticket"
+        ? draft.attachmentCount === 0
+        : draft?.kind !== "ask" || draft.itemIndex !== 0;
+    if (!draft || none) return [];
+    const sent: ChatAttachment[] = [];
+    for (const seq of [Number(row.source_seq), ...extraSeqsOf(draft)]) {
+      const message = await readMessage(row.room_id, seq);
+      sent.push(...(message?.attachments ?? []));
+    }
+    return sent;
+  }
+
   /**
    * Copies a card's files to support (its own storage), each on its own: one
    * that cannot be read or is refused is named in `leftOut`, and never keeps
@@ -2772,19 +2791,15 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
   async function ticketFiles(
     userId: string,
     row: ProposalRow,
-    draft: StoredTicket,
+    most = SUPPORT_ATTACHMENTS_PER_MESSAGE,
   ): Promise<TicketFiles> {
     const files: TicketFiles = { stored: [], leftOut: [] };
-    if (draft.attachmentCount === 0) return files;
-    const sent: ChatAttachment[] = [];
-    for (const seq of [Number(row.source_seq), ...extraSeqsOf(draft)]) {
-      const message = await readMessage(row.room_id, seq);
-      sent.push(...(message?.attachments ?? []));
-    }
+    const sent = await cardFiles(row);
+    if (sent.length === 0) return files;
     // Their roles: a team member's files are never held back.
     const roles = await listUserRoleNames(database, userId);
     for (const [index, file] of sent.entries()) {
-      if (index >= SUPPORT_ATTACHMENTS_PER_MESSAGE) {
+      if (index >= most) {
         files.leftOut.push(file.name);
         continue;
       }
@@ -2850,7 +2865,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     // Copied before the transaction: a slow file must not hold it open.
     const files: TicketFiles =
       card.state === "pending" && waiting?.kind === "ticket"
-        ? await ticketFiles(userId, card, waiting)
+        ? await ticketFiles(userId, card)
         : { stored: [], leftOut: [] };
     let making = false;
     let done: ProposalRow;
@@ -2926,6 +2941,142 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     return respond(userId, await showCard(done));
   }
 
+  const sentTicketOf = (row: ProposalRow) => {
+    const result = resultOf(row.result);
+    return row.state === "confirmed" && result?.kind === "ticket"
+      ? { id: result.id, number: result.number! }
+      : null;
+  };
+
+  /** The support form for words that could not be read: their own words. */
+  async function supportPrefill(
+    userId: string,
+    cardId: string,
+  ): Promise<VeoAgentSupportPrefill> {
+    const row = await ownCard(userId, cardId);
+    const draft = storedDraftOf(row);
+    const sent = sentTicketOf(row);
+    if (sent) return { content: "", page: null, files: [], sent };
+    if (row.state !== "failed" || draft?.kind !== "ask") {
+      throw conflict(
+        "Veo has an answer for this now. Open your chat with Veo.",
+      );
+    }
+    if (await wordsDeleted(row)) throw conflict("You deleted that message.");
+    return {
+      content: [draft.preamble, draft.itemText]
+        .filter((part) => part.trim())
+        .join("\n\n"),
+      page: draft.page ?? null,
+      files: (await cardFiles(row)).map((file) => file.name),
+      sent: null,
+    };
+  }
+
+  /**
+   * The support form is sent in place of a card: the ticket and the card's
+   * end are saved together, so neither Try again nor sending twice makes
+   * another one.
+   */
+  async function sendSupportForm(
+    userId: string,
+    cardId: string,
+    { ticket, withFiles }: VeoAgentSupportTicketRequest,
+  ): Promise<VeoAgentSupportTicketResponse> {
+    const card = await ownCard(userId, cardId);
+    const own = ticket.attachmentIds ?? [];
+    const files: TicketFiles =
+      withFiles && !sentTicketOf(card)
+        ? await ticketFiles(
+            userId,
+            card,
+            SUPPORT_ATTACHMENTS_PER_MESSAGE - own.length,
+          )
+        : { stored: [], leftOut: [] };
+    let made: { row: ProposalRow; leftOutIds: string[] } | null;
+    try {
+      made = await database.transaction().execute(async (trx) => {
+        const row = await assertMine(
+          userId,
+          await repo.lockProposal(trx, cardId),
+        );
+        if (sentTicketOf(row)) return null;
+        if (!["failed", "pending", "needs_input"].includes(row.state)) {
+          throw conflict("This was already dealt with in your chat with Veo.");
+        }
+        const attachmentIds = [...own, ...files.stored.map((file) => file.id)];
+        const created = await support.createTicketIn(
+          trx,
+          userId,
+          { ...ticket, attachmentIds },
+          { withoutMissingFiles: true },
+        );
+        const leftOutFiles = leftOutOf(files, created.attachmentIds);
+        const title = makeTitle(ticket.content) || "Request";
+        const { page } = storedDraftOf(row) as StoredAsk | StoredTicket;
+        const saved = await repo.updateProposal(trx, row.id, {
+          kind: "ticket",
+          state: "confirmed",
+          question: null,
+          failureCode: null,
+          draft: {
+            kind: "ticket",
+            ticketKind: ticket.kind,
+            category: ticket.category,
+            title,
+            content: ticket.content,
+            priority: "medium",
+            unsure: [],
+            duplicate: null,
+            attachmentCount: created.attachmentIds.length,
+            ...(page && ticket.pagePath ? { page } : {}),
+            routing: await routingOf(trx, created.assignment),
+          } satisfies StoredTicket,
+          result: {
+            kind: "ticket",
+            id: created.id,
+            number: created.number,
+            title,
+            path: `/support/${created.id}`,
+            ref: created.id,
+            ...(leftOutFiles.length > 0 ? { leftOutFiles } : {}),
+          } satisfies StoredResult,
+          confirmedAt: now(),
+        });
+        return {
+          row: saved!,
+          leftOutIds: own.filter((id) => !created.attachmentIds.includes(id)),
+        };
+      });
+    } catch (error) {
+      await discardCopies(userId, files);
+      throw error;
+    }
+    if (!made) {
+      await discardCopies(userId, files);
+      const sent = sentTicketOf(await ownCard(userId, cardId));
+      if (!sent) throw conflict("This has just changed. Look at it again.");
+      return { ...sent, leftOutFiles: [] };
+    }
+    const { row, leftOutIds } = made;
+    const result = resultOf(row.result)!;
+    await audit({
+      userId,
+      roomId: row.room_id,
+      proposalId: row.id,
+      action: "support_form",
+      detail: { id: result.id, leftOutFiles: result.leftOutFiles?.length },
+    });
+    // The ticket is there: a chat that is told late shows it on its next load.
+    await showCard(row).catch(unwritten);
+    return {
+      id: result.id,
+      number: result.number!,
+      ...(leftOutIds.length > 0 ? { leftOutAttachmentIds: leftOutIds } : {}),
+      leftOutFiles: result.leftOutFiles ?? [],
+    };
+  }
+
   /** The ticket was resolved or opened meanwhile: they are asked again. */
   async function showTicketAsItIs(userId: string, row: ProposalRow) {
     const draft = storedDraftOf(row);
@@ -2971,6 +3122,29 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     };
   }
 
+  const leftOutOf = (files: TicketFiles, taken: readonly string[]) => [
+    ...files.leftOut,
+    ...files.stored
+      .filter((file) => !taken.includes(file.id))
+      .map((file) => file.name),
+  ];
+
+  async function routingOf(
+    trx: Transaction<Database>,
+    assignment: { assigneeId: string; reason: string } | null,
+  ): Promise<StoredTicket["routing"]> {
+    if (!assignment) return null;
+    const person = await trx
+      .selectFrom("users")
+      .select("display_name")
+      .where("id", "=", assignment.assigneeId)
+      .executeTakeFirst();
+    return {
+      name: person?.display_name ?? "Support",
+      reason: assignment.reason,
+    };
+  }
+
   async function makeTicket(
     trx: Transaction<Database>,
     userId: string,
@@ -2985,12 +3159,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         reopens: target.reopens,
         tell: target.tell,
       });
-      const leftOut = [
-        ...files.leftOut,
-        ...files.stored
-          .filter((file) => !added.attachmentIds.includes(file.id))
-          .map((file) => file.name),
-      ];
+      const leftOut = leftOutOf(files, added.attachmentIds);
       return {
         kind: "ticket",
         id: target.id,
@@ -3020,24 +3189,8 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         tell: draft.tell,
       },
     );
-    let routing: StoredTicket["routing"] = null;
-    if (created.assignment) {
-      const person = await trx
-        .selectFrom("users")
-        .select("display_name")
-        .where("id", "=", created.assignment.assigneeId)
-        .executeTakeFirst();
-      routing = {
-        name: person?.display_name ?? "Support",
-        reason: created.assignment.reason,
-      };
-    }
-    const leftOutFiles = [
-      ...files.leftOut,
-      ...files.stored
-        .filter((file) => !created.attachmentIds.includes(file.id))
-        .map((file) => file.name),
-    ];
+    const routing = await routingOf(trx, created.assignment);
+    const leftOutFiles = leftOutOf(files, created.attachmentIds);
     return {
       kind: "ticket",
       id: created.id,
@@ -3154,6 +3307,8 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     confirm,
     undo,
     retry,
+    supportPrefill,
+    sendSupportForm,
     failureText,
   };
 }

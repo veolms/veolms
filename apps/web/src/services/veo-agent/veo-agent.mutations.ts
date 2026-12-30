@@ -1,13 +1,17 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type {
+  CreateSupportTicketResponse,
   VeoAgentCardResponse,
   VeoAgentEditRequest,
+  VeoAgentSupportTicketRequest,
   VeoHelpAnswersResponse,
 } from "@veolms/contracts";
 
-import type { ApiError } from "../../lib/api-error";
+import { getApiError, type ApiError } from "../../lib/api-error";
 import { syncBotProfile } from "../chat/bot-profile";
 import { chatKeys } from "../chat/chat.keys";
+import { supportKeys } from "../support/support.keys";
+import { supportService } from "../support/support.service";
 import { taskKeys } from "../tasks/tasks.keys";
 import { veoAgentKeys } from "./veo-agent.keys";
 import { veoAgentService } from "./veo-agent.service";
@@ -60,6 +64,34 @@ export const useEditVeoAgentCard = (roomId: string) =>
     (input: { cardId: string; body: VeoAgentEditRequest }) =>
       veoAgentService.edit(input.cardId, input.body),
   );
+
+/**
+ * Sends the support form in place of a card. A card that was read again
+ * meanwhile is another one now: the report goes on its own.
+ */
+export function useSendVeoSupportForm() {
+  const client = useQueryClient();
+  return useMutation<
+    CreateSupportTicketResponse & { leftOutFiles?: string[] },
+    ApiError,
+    VeoAgentSupportTicketRequest & { cardId: string }
+  >({
+    mutationFn: async ({ cardId, ...form }) => {
+      try {
+        return await veoAgentService.sendSupportForm(cardId, form);
+      } catch (error) {
+        if (getApiError(error).status !== 404) throw error;
+        return await supportService.createTicket(form.ticket);
+      }
+    },
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: supportKeys.all });
+      void client.invalidateQueries({
+        queryKey: [...veoAgentKeys.all, "cards"],
+      });
+    },
+  });
+}
 
 export function useSetVeoAgentFeature() {
   const client = useQueryClient();

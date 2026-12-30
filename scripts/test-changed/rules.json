@@ -150,7 +150,8 @@
       "flows": [],
       "journeys": [
         "apps/web/tests/journeys/05-staff-area.spec.ts",
-        "apps/web/tests/journeys/09-students-search.spec.ts"
+        "apps/web/tests/journeys/09-students-search.spec.ts",
+        "apps/web/tests/journeys/104-veo-help-answers.spec.ts"
       ]
     },
     {
@@ -162,7 +163,8 @@
         "apps/web/tests/journeys/74-typed-work-is-kept.spec.ts",
         "apps/web/tests/journeys/84-support-from-the-list.spec.ts",
         "apps/web/tests/journeys/87-support-remembers.spec.ts",
-        "apps/web/tests/journeys/101-support-files.spec.ts"
+        "apps/web/tests/journeys/101-support-files.spec.ts",
+        "apps/web/tests/journeys/103-veo-support-form.spec.ts"
       ]
     },
     {
@@ -171,6 +173,7 @@
       "flows": [],
       "journeys": [
         "apps/web/tests/journeys/102-veo-ticket-follow-up.spec.ts",
+        "apps/web/tests/journeys/103-veo-support-form.spec.ts",
         "apps/web/tests/journeys/15-assistant.spec.ts",
         "apps/web/tests/journeys/16-chat-mentions.spec.ts",
         "apps/web/tests/journeys/21-chat-emoji-shortcodes.spec.ts",

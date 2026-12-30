@@ -17,6 +17,9 @@ import {
   veoAgentFeaturesResponseSchema,
   veoAgentInfoResponseSchema,
   veoAgentRoomQuerySchema,
+  veoAgentSupportPrefillSchema,
+  veoAgentSupportTicketRequestSchema,
+  veoAgentSupportTicketResponseSchema,
   veoHelpAnswerApproveRequestSchema,
   veoHelpAnswerParamsSchema,
   veoHelpAnswerSaveRequestSchema,
@@ -271,6 +274,47 @@ const veoAgentRoutes: RoutePlugin = async (app, options) => {
     "Read the message again",
     controller.retry,
     10,
+  );
+
+  app.get(
+    "/veo-agent/cards/:cardId/support-prefill",
+    {
+      preHandler,
+      schema: {
+        operationId: "getVeoAgentSupportPrefill",
+        tags,
+        summary: "What the support form is filled with for a card",
+        description: "Only for a message the agent could not read.",
+        params,
+        response: {
+          200: jsonResponse("Your words", veoAgentSupportPrefillSchema),
+          409: errorResponse("The card is not in a state for this"),
+          ...common,
+        },
+      },
+    },
+    controller.supportPrefill,
+  );
+  app.post(
+    "/veo-agent/cards/:cardId/support-ticket",
+    {
+      config: { rateLimit: perUser(10, "1 hour") },
+      preHandler,
+      schema: {
+        operationId: "sendVeoAgentSupportForm",
+        tags,
+        summary: "Send the support form in place of a card",
+        params,
+        body: veoAgentSupportTicketRequestSchema,
+        response: {
+          201: jsonResponse("The ticket", veoAgentSupportTicketResponseSchema),
+          400: errorResponse("Invalid message or files"),
+          409: errorResponse("The card is not in a state for this"),
+          ...common,
+        },
+      },
+    },
+    controller.sendSupportForm,
   );
 
   app.patch(

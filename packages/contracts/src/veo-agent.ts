@@ -1,6 +1,8 @@
 import { z } from "zod";
 
 import {
+  createSupportTicketRequestSchema,
+  createSupportTicketResponseSchema,
   supportTicketCategorySchema,
   supportTicketKindSchema,
 } from "./support.ts";
@@ -328,6 +330,37 @@ export type VeoHelpAnswerSaveRequest = z.infer<
 export const veoHelpAnswerApproveRequestSchema = z.strictObject({
   version: z.number().int(),
 });
+
+/**
+ * The support form for words the agent could not read: what it is filled
+ * with, or the ticket that was sent from it already.
+ */
+export const veoAgentSupportPrefillSchema = z.object({
+  content: z.string(),
+  page: z.object({ path: z.string(), label: z.string() }).nullable(),
+  /** The names of the files on the message: they go with the report. */
+  files: z.array(z.string()),
+  sent: z.object({ id: z.uuid(), number: z.number().int() }).nullable(),
+});
+export type VeoAgentSupportPrefill = z.infer<
+  typeof veoAgentSupportPrefillSchema
+>;
+export const veoAgentSupportTicketRequestSchema = z.strictObject({
+  ticket: createSupportTicketRequestSchema,
+  /** Send the message's own files too. */
+  withFiles: z.boolean(),
+});
+export type VeoAgentSupportTicketRequest = z.input<
+  typeof veoAgentSupportTicketRequestSchema
+>;
+export const veoAgentSupportTicketResponseSchema =
+  createSupportTicketResponseSchema.extend({
+    /** The message's files that could not go with it, by name. */
+    leftOutFiles: z.array(z.string()),
+  });
+export type VeoAgentSupportTicketResponse = z.infer<
+  typeof veoAgentSupportTicketResponseSchema
+>;
 
 export type VeoAgentCardListResponse = z.infer<
   typeof veoAgentCardListResponseSchema

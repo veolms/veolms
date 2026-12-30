@@ -54,6 +54,21 @@ export function useVeoHelpAnswers() {
   });
 }
 
+/** The support form for a message the agent could not read. */
+export function useVeoSupportPrefill(cardId: string | null) {
+  return useQuery({
+    queryKey: veoAgentKeys.prefill(cardId ?? "none"),
+    queryFn: () => veoAgentService.getSupportPrefill(cardId!),
+    enabled: Boolean(cardId),
+    // The form is filled once: words being changed must not be replaced.
+    staleTime: Infinity,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    retry: false,
+  });
+}
+
 /** The cards of your agent chat, by the number of the message that shows each. */
 export function useVeoAgentCards(roomId: string | null) {
   const query = useQuery({

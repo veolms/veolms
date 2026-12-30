@@ -6,6 +6,7 @@ import type {
   VeoAgentEditRequest,
   VeoAgentFeatureId,
   VeoAgentFeatureRequest,
+  VeoAgentSupportTicketRequest,
   VeoHelpAnswerSaveRequest,
   VeoHelpAnswerText,
 } from "@veolms/contracts";
@@ -157,6 +158,24 @@ export function createVeoAgentController({
       await reply.send(
         await service.undo(request.user!.id, request.params.cardId),
       );
+    },
+    supportPrefill: async (request: FastifyRequest<CardParams>) =>
+      await service.supportPrefill(request.user!.id, request.params.cardId),
+    async sendSupportForm(
+      request: FastifyRequest<
+        CardParams & { Body: VeoAgentSupportTicketRequest }
+      >,
+      reply: FastifyReply,
+    ) {
+      await reply
+        .status(201)
+        .send(
+          await service.sendSupportForm(
+            request.user!.id,
+            request.params.cardId,
+            request.body,
+          ),
+        );
     },
     async retry(request: FastifyRequest<CardParams>, reply: FastifyReply) {
       await reply.send(

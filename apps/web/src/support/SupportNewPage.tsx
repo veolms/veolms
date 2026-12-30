@@ -3,20 +3,30 @@ import { MapPinIcon as MapPin } from "@phosphor-icons/react/MapPin";
 import { PaperPlaneRightIcon as PaperPlaneRight } from "@phosphor-icons/react/PaperPlaneRight";
 import { SealCheckIcon as SealCheck } from "@phosphor-icons/react/SealCheck";
 import type {
+  CreateSupportTicketRequest,
+  CreateSupportTicketResponse,
   SupportTicketCategory,
   SupportTicketKind,
 } from "@veolms/contracts/support";
+import type { VeoAgentSupportPrefill } from "@veolms/contracts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 
+import { buttonClassName } from "../components/Button";
 import { Checkbox } from "../components/Checkbox";
 import { ElevatedCard } from "../components/ElevatedCard";
+import { LoadError } from "../components/LoadError";
+import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
 import { ToggleSwitch } from "../components/ToggleSwitch";
 import { useAccountKey } from "../learning/keptWriting";
 import { addressWithoutSearchText } from "../lib/currentAddress";
 import { useCurrentUser } from "../services/auth";
 import { useEnrolledCourses } from "../services/enrollments";
 import { useCreateSupportTicket } from "../services/support";
+import {
+  useSendVeoSupportForm,
+  useVeoSupportPrefill,
+} from "../services/veo-agent";
 import { SupportComposer } from "./SupportComposer";
 import { SupportPageHeader } from "./SupportTabs";
 import { SupportSelect } from "./SupportSelect";
@@ -63,19 +73,96 @@ const UUID_PATTERN =
 export function SupportNewPage() {
   const [params] = useSearchParams();
   const post = params.get("category") === "post" ? params.get("from") : null;
-  const keepAs = useAccountKey(`veolms-support-new${post ? `-${post}` : ""}`);
-  return <SupportForm key={keepAs} keepAs={keepAs} />;
+  const veoCard = params.get("veoDraft");
+  const cardId = veoCard && UUID_PATTERN.test(veoCard) ? veoCard : null;
+  const about = cardId ? `-veo-${cardId}` : post ? `-${post}` : "";
+  const keepAs = useAccountKey(`veolms-support-new${about}`);
+  return cardId ? (
+    <VeoSupportForm key={keepAs} keepAs={keepAs} cardId={cardId} />
+  ) : (
+    <SupportForm key={keepAs} keepAs={keepAs} />
+  );
 }
 
-function SupportForm({ keepAs }: { keepAs: string }) {
+/**
+ * Opened from a message Veo could not read: filled with the learner's own
+ * words, apart from a report they had begun here themselves.
+ */
+function VeoSupportForm({
+  keepAs,
+  cardId,
+}: {
+  keepAs: string;
+  cardId: string;
+}) {
+  const prefill = useVeoSupportPrefill(cardId);
+  if (prefill.data && !prefill.data.sent) {
+    return <SupportForm keepAs={keepAs} veo={{ cardId, ...prefill.data }} />;
+  }
+  return (
+    <main className={supportPageClasses} aria-labelledby="support-title">
+      <SupportPageHeader active="problem" />
+      <ElevatedCard padded className="flex flex-col items-center gap-4">
+        {prefill.data?.sent ? (
+          <>
+            <p className="m-0 text-center text-(--text)">
+              You sent this already. It is report #{prefill.data.sent.number}.
+            </p>
+            <Link
+              to={`/support/${prefill.data.sent.id}`}
+              className={buttonClassName({ elevation: "flat" })}
+            >
+              View my report
+            </Link>
+          </>
+        ) : prefill.isError ? (
+          <>
+            <LoadError
+              subject="your message"
+              error={prefill.error}
+              onRetry={() => void prefill.refetch()}
+              retrying={prefill.isFetching}
+            />
+            <Link
+              to="/support/new?type=problem"
+              className="text-sm font-semibold text-(--accent-ink,var(--accent)) hover:underline"
+            >
+              Write a new report
+            </Link>
+          </>
+        ) : (
+          <CenteredLoadingSpinner label="Loading your message" />
+        )}
+      </ElevatedCard>
+    </main>
+  );
+}
+
+function SupportForm({
+  keepAs,
+  veo,
+}: {
+  keepAs: string;
+  veo?: VeoAgentSupportPrefill & { cardId: string };
+}) {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const kind: SupportTicketKind =
     params.get("type") === "feedback" ? "feedback" : "problem";
-  const origin = useMemo(() => readOrigin(params), [params]);
+  const page = veo?.page ?? null;
+  const origin = useMemo(
+    () =>
+      page
+        ? { ...page, reported: page.path, courseId: null }
+        : readOrigin(params),
+    [page, params],
+  );
   const { data: user } = useCurrentUser();
-  const create = useCreateSupportTicket();
-  const draft = useSupportDraft("", undefined, keepAs);
+  const createTicket = useCreateSupportTicket();
+  const sendForVeo = useSendVeoSupportForm();
+  const create = veo ? sendForVeo : createTicket;
+  const [withFiles, setWithFiles] = useState(true);
+  const draft = useSupportDraft(veo?.content ?? "", undefined, keepAs);
 
   // Reported from a comment, reply or question: the post is what the
   // report is about, so its category is set and its link always goes.
@@ -157,7 +244,7 @@ function SupportForm({ keepAs }: { keepAs: string }) {
       files
         .filter((file) => file.uploaded && ids.includes(file.uploaded.id))
         .map((file) => file.fileName);
-    const request = create.mutateAsync({
+    const ticket: CreateSupportTicketRequest = {
       kind,
       category,
       rating: kind === "feedback" ? rating : null,
@@ -178,7 +265,12 @@ function SupportForm({ keepAs }: { keepAs: string }) {
           : null,
       contactAllowed: kind === "feedback" ? contactAllowed : true,
       attachmentIds: draft.attachmentIds,
-    });
+    };
+    const request: Promise<
+      CreateSupportTicketResponse & { leftOutFiles?: string[] }
+    > = veo
+      ? sendForVeo.mutateAsync({ cardId: veo.cardId, ticket, withFiles })
+      : createTicket.mutateAsync(ticket);
     void draft.clearOnceSent(request);
     const forget = forgetLater();
     request
@@ -192,6 +284,7 @@ function SupportForm({ keepAs }: { keepAs: string }) {
             leftOutFiles: [
               ...leftOutFiles,
               ...namesOf(created.leftOutAttachmentIds ?? []),
+              ...(created.leftOutFiles ?? []),
             ],
           });
         },
@@ -527,6 +620,24 @@ function SupportForm({ keepAs }: { keepAs: string }) {
               </button>
             }
           />
+          {veo?.files.length ? (
+            <Checkbox
+              checked={withFiles}
+              onCheckedChange={setWithFiles}
+              className="mt-2 -ml-2.5 w-fit max-w-full"
+              label={
+                <span>
+                  <span className="block text-sm text-(--text)">
+                    Send the {veo.files.length === 1 ? "file" : "files"} from
+                    your message too
+                  </span>
+                  <span className="block text-xs font-normal break-words text-(--muted)">
+                    {veo.files.join(", ")}
+                  </span>
+                </span>
+              }
+            />
+          ) : null}
           {triedSubmit && missingText ? (
             <p
               role="alert"
