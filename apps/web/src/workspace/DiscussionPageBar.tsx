@@ -13,6 +13,7 @@ import { CaretUpIcon as CaretUp } from "@phosphor-icons/react/CaretUp";
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { FilterDropdown } from "../components/FilterDropdown";
 import { useMobileBottomNavHidden } from "../shell/mobileBottomNavHidden";
+import { setPageScrollButtonClearance } from "../shell/pageScrollButtonClearance";
 import {
   DISCUSSION_MAX_PER_PAGE,
   discussionPageNumbers,
@@ -203,12 +204,10 @@ function useRaisePageScrollButton(
   useEffect(() => {
     const bar = barRef.current;
     if (!showing || !bar) return undefined;
-    const root = document.documentElement;
     const phone = window.matchMedia("(max-width: 640px)");
     const place = () => {
       const below = bar.offsetHeight + (phone.matches ? 58 : 0) + 52;
-      root.style.setProperty(
-        PAGE_SCROLL_BUTTON_CLEARANCE,
+      setPageScrollButtonClearance(
         `max(clamp(96px, 28dvh, 200px), ${below}px)`,
       );
     };
@@ -219,7 +218,7 @@ function useRaisePageScrollButton(
     return () => {
       sizes.disconnect();
       phone.removeEventListener("change", place);
-      root.style.removeProperty(PAGE_SCROLL_BUTTON_CLEARANCE);
+      setPageScrollButtonClearance(null);
     };
   }, [barRef, showing]);
 }
@@ -304,9 +303,6 @@ function useTuckAwayWhileReading(showing: boolean) {
   const showAgain = () => setTuckedAway(false);
   return [tuckedAway, showAgain] as const;
 }
-
-/** Read by the shell's page scroll button (`ShellMainFrame`). */
-const PAGE_SCROLL_BUTTON_CLEARANCE = "--page-elastic-scroller-clearance";
 
 export interface DiscussionPageBarProps {
   page: number;
