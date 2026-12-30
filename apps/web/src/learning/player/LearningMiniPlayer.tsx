@@ -29,8 +29,8 @@ import {
   getCachedVideoPlaybackBootstrap,
   getVideoPlaybackBootstrap,
   refreshVideoPlaybackToken,
-  VideoPlaybackBootstrapError,
 } from "../videoPlaybackBootstrap";
+import { isPlaybackAccessRefusal } from "../playbackAccessRefused";
 import {
   recordDetachedLearningProgress,
   syncDetachedLearningProgress,
@@ -99,21 +99,6 @@ export interface LearningMiniPlayerProps {
   onRestore: () => void;
   onOpenCourseOverview?: () => void;
   preparing?: boolean;
-}
-
-/**
- * Whether the server said this viewer may not watch the lesson: no access, or
- * it or its course is no longer published. Not any 404: an audio lesson has
- * no video to be found, and plays from its stored file.
- */
-function isPlaybackRefused(error: unknown): boolean {
-  return (
-    error instanceof VideoPlaybackBootstrapError &&
-    (error.status === 401 ||
-      error.status === 403 ||
-      error.code === "COURSE_NOT_FOUND" ||
-      error.code === "LESSON_NOT_FOUND")
-  );
 }
 
 export function LearningMiniPlayer({
@@ -638,7 +623,7 @@ export function LearningMiniPlayer({
           setFetchedBootstrap({
             mediaKey: sessionMediaKey,
             bootstrap: null,
-            refused: isPlaybackRefused(error),
+            refused: isPlaybackAccessRefusal(error),
           });
         }
       },

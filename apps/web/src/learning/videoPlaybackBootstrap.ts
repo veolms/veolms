@@ -26,6 +26,7 @@ import {
 import { isKnownWithoutVideo } from "./learningHlsBootstrap";
 import {
   isPlaybackAccessRefusal,
+  PLAYBACK_BOOTSTRAP_FAILED,
   PLAYBACK_TOKEN_FAILED,
   tellPlaybackAccessRefused,
 } from "./playbackAccessRefused";
@@ -299,7 +300,7 @@ async function takeEarlyAnswer(
       throw createPlaybackResponseError(
         new Response(null, { status: answer.status }),
         answer.payload,
-        "PLAYBACK_BOOTSTRAP_FAILED",
+        PLAYBACK_BOOTSTRAP_FAILED,
         "Unable to prepare this video.",
       );
     }
@@ -395,7 +396,7 @@ async function answerBootstrap(
     throw createPlaybackResponseError(
       response,
       payload,
-      "PLAYBACK_BOOTSTRAP_FAILED",
+      PLAYBACK_BOOTSTRAP_FAILED,
       "Unable to prepare this video.",
     );
   }

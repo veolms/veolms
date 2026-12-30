@@ -24,6 +24,14 @@ describe("a renewal the API refused", () => {
     assert.ok(isPlaybackAccessRefusal(answer(401, "UNAUTHORIZED")));
   });
 
+  it("is also a lesson or course that is not published any more", () => {
+    assert.ok(isPlaybackAccessRefusal(answer(404, "COURSE_NOT_FOUND")));
+    assert.ok(isPlaybackAccessRefusal(answer(404, "LESSON_NOT_FOUND")));
+    // An address nobody knows, or a lesson without a video, says neither.
+    assert.ok(!isPlaybackAccessRefusal(answer(404, PLAYBACK_TOKEN_FAILED)));
+    assert.ok(!isPlaybackAccessRefusal(answer(404, "MEDIA_NOT_FOUND")));
+  });
+
   it("is not a slow or missing line, or a server in trouble", () => {
     for (const error of [
       new TypeError("Failed to fetch"),
