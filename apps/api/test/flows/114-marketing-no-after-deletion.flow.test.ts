@@ -240,6 +240,7 @@ for (const [way, sayNo] of Object.entries(waysToSayNo)) {
     ]);
     assert.equal(back.toList, 0);
     assert.equal(back.toAccount, 0, "no campaign and no checkout reminder");
+    assert.deepEqual(await outcomeOf(reminders, email), [], "nor one queued");
 
     // Again, without a word about it this time: the no still counts.
     await deleteForGood(back.person);
