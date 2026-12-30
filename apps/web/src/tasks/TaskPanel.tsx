@@ -648,15 +648,18 @@ function TaskView({
                       type="button"
                       className={`${taskSendClasses} bg-rose-600! text-white!`}
                       disabled={remove.isPending}
-                      onClick={() =>
+                      onClick={(event) => {
+                        // A double press sends once: a second send would
+                        // drop what follows the first.
+                        if (event.detail > 1) return;
                         remove.mutate(task.id, {
                           onSuccess: () => {
                             done();
                             changes.say("Task deleted");
                             focusRowIfLost();
                           },
-                        })
-                      }
+                        });
+                      }}
                     >
                       Delete task
                     </button>
