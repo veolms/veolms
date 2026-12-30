@@ -17,6 +17,7 @@ import type {
 } from "react";
 import { createPortal } from "react-dom";
 import { isModifiedLinkClick } from "../components/PageBackButton";
+import { movedSince } from "../lib/movedSince";
 import { useBackDismiss } from "../navigation/useBackDismiss";
 import { readAppInsets } from "../shell/readAppInsets";
 
@@ -360,7 +361,10 @@ export function CourseActionMenu({
         updateMenuPlacement();
       });
     };
-    const dismissFromScroll = () => dismissMenuThen(() => {});
+    const buttonMoved = movedSince(menuButtonRef.current);
+    const dismissFromScroll = () => {
+      if (buttonMoved()) dismissMenuThen(() => {});
+    };
     const handleScroll = dismissOnScroll ? dismissFromScroll : reposition;
 
     document.addEventListener("pointerdown", closeFromOutside);
