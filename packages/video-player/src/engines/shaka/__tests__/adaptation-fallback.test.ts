@@ -236,6 +236,23 @@ describe("AutoQualityPressureController", () => {
     );
   });
 
+  it("holds the strain notice back while a picture above the lowest limit is on screen", () => {
+    const controller = new AutoQualityPressureController();
+    controller.reset(0);
+    controller.recordStepDownCap(360, 0);
+    const suppressed = (currentHeight: number) =>
+      controller.shouldSuppressStrainNotice({
+        now: 60_000,
+        autoQuality: true,
+        currentHeight,
+        availableHeights: [1080, 720, 360],
+        isAv1Active: false,
+        canSwitchToH264: false,
+      });
+    assert.equal(suppressed(1080), true);
+    assert.equal(suppressed(360), false);
+  });
+
   it("does not switch codecs in Auto while resolution step-downs remain, and switches directly in manual quality mode", () => {
     const controller = new AutoQualityPressureController();
     controller.reset(0);

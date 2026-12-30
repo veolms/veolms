@@ -65,6 +65,8 @@ async function watching(
     /** The playhead, and how long the lesson's segments are. */
     at?: number;
     segmentSeconds?: number;
+    /** One codec string for every height, as most H.264 lessons have. */
+    codec?: string;
   },
 ) {
   installFakeElementClasses();
@@ -74,7 +76,9 @@ async function watching(
     id: index + 1,
     height,
     bandwidth: BITRATES[index]!,
-    videoCodec: ["av01.0.01M.08", "av01.0.05M.08", "av01.0.08M.08"][index]!,
+    videoCodec:
+      options.codec ??
+      ["av01.0.01M.08", "av01.0.05M.08", "av01.0.08M.08"][index]!,
     active: height === 1080,
   }));
   fake.tracks.push(...tracks);
@@ -203,6 +207,7 @@ async function watching(
   let frames = 0;
   return {
     engine,
+    media,
     calls,
     /** The computer cannot keep up; true when the learner is to be told. */
     strain: () => inside.shouldEmitPlaybackStrain({}),
@@ -227,15 +232,17 @@ async function watching(
   };
 }
 
-function offline(t: TestContext): void {
+function offline(t: TestContext): () => void {
   const real = Object.getOwnPropertyDescriptor(globalThis, "navigator");
   Object.defineProperty(globalThis, "navigator", {
     value: { onLine: false },
     configurable: true,
   });
-  t.after(() => {
+  const online = () => {
     if (real) Object.defineProperty(globalThis, "navigator", real);
-  });
+  };
+  t.after(online);
+  return online;
 }
 
 describe("a step down of automatic quality", () => {
@@ -453,5 +460,134 @@ describe("the limit of automatic quality after two clean minutes", () => {
     calls.length = 0;
     watchCleanly(2 * STEP_UP_CLEAN_TICKS);
     assert.deepEqual(calls, []);
+  });
+});
+
+describe("the limit of automatic quality when the speed goes up", () => {
+  /** Lowered to 720p offline: the minute of 1080p loaded was left. */
+  async function lowered(
+    t: TestContext,
+    options: Partial<Parameters<typeof watching>[1]> = {},
+  ) {
+    const lesson = await watching(t, { line: 20_000_000, ...options });
+    const online = offline(t);
+    lesson.strain();
+    online();
+    assert.deepEqual(lesson.calls, ["limit 720", "Shaka takes 720"]);
+    lesson.calls.length = 0;
+    return lesson;
+  }
+
+  it("cuts the taller picture still loaded, with what the new speed needs kept", async (t) => {
+    const { engine, calls } = await lowered(t);
+    engine.setPlaybackRate(2);
+    assert.deepEqual(calls, ["limit 720", "cut for 720, 4.50s kept"]);
+  });
+
+  it("cuts a taller picture on screen that no step down left there", async (t) => {
+    const { engine, media, calls } = await lowered(t);
+    // Past all that was loaded then.
+    media.currentTime = 100;
+    Object.assign(media, {
+      videoHeight: 1080,
+      buffered: { length: 1, start: () => 90, end: () => 160 },
+    });
+    engine.setPlaybackRate(2);
+    assert.deepEqual(calls, ["limit 720", "cut for 720, 4.50s kept"]);
+  });
+
+  it("does not cut again when the lower picture already follows", async (t) => {
+    const { engine, media, calls, strain } = await watching(t, {
+      line: 20_000_000,
+    });
+    strain();
+    assert.equal(calls.at(-1), "cut for 720, 2.25s kept");
+    calls.length = 0;
+    // The last of the taller picture is on screen.
+    Object.assign(media, { videoHeight: 1080, currentTime: 1 });
+    engine.setPlaybackRate(2);
+    assert.deepEqual(
+      calls.filter((call) => call.startsWith("cut")),
+      [],
+    );
+    // And nothing at all once it is gone.
+    calls.length = 0;
+    Object.assign(media, { videoHeight: 720, currentTime: 10 });
+    engine.setPlaybackRate(3);
+    assert.deepEqual(calls, []);
+  });
+
+  it("knows nothing of what is loaded after a seek to a place not loaded", async (t) => {
+    const { engine, media, calls } = await lowered(t);
+    Object.assign(media, { videoHeight: 720, currentTime: 50 });
+    media.buffered = { length: 0 };
+    media.dispatchEvent(new Event("seeking"));
+    Object.assign(media, {
+      buffered: { length: 1, start: () => 50, end: () => 110 },
+    });
+    engine.setPlaybackRate(2);
+    assert.deepEqual(calls, []);
+  });
+
+  for (const [what, streaming] of [
+    ["with the switch off", { stepDownReachesScreen: false }],
+    [
+      "where Auto would be left at one height",
+      { autoKeepsAllQualities: false },
+    ],
+  ] as const) {
+    it(`leaves the buffer, as before, ${what}`, async (t) => {
+      const { engine, calls } = await lowered(t, { streaming });
+      engine.setPlaybackRate(2);
+      assert.deepEqual(calls, []);
+    });
+  }
+
+  it("leaves the buffer when the speed goes down, or no limit was lowered", async (t) => {
+    const down = await lowered(t);
+    down.engine.setPlaybackRate(0.9);
+    // The limit goes, as before.
+    assert.deepEqual(down.calls, ["limit none", "Shaka takes 1080"]);
+
+    const free = await watching(t, { line: 20_000_000 });
+    free.engine.setPlaybackRate(2);
+    assert.deepEqual(free.calls, []);
+  });
+
+  it("leaves a quality picked by hand alone", async (t) => {
+    const { engine, media, calls } = await lowered(t);
+    const picked = engine.getQualities().find((item) => item.height === 1080);
+    engine.selectQuality(picked!.id);
+    Object.assign(media, { videoHeight: 1080 });
+    calls.length = 0;
+    engine.setPlaybackRate(2);
+    assert.deepEqual(calls, []);
+  });
+});
+
+describe("the notice about a struggling device", () => {
+  it("waits while a taller picture than the lowest is on screen, and brings that down", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: Date.now() });
+    const { media, calls, strain, watchCleanly } = await watching(t, {
+      line: 20_000_000,
+      codec: "avc1.640029",
+    });
+    const online = offline(t);
+    strain();
+    strain();
+    online();
+    assert.deepEqual(calls.slice(-2), ["limit 360", "Shaka takes 360"]);
+    calls.length = 0;
+    t.mock.timers.tick(60_000);
+
+    // The minute of 1080p loaded before still plays.
+    Object.assign(media, { videoHeight: 1080 });
+    assert.equal(strain(), false);
+    assert.deepEqual(calls, ["limit 360", "cut for 360, 1.70s kept"]);
+
+    watchCleanly(5);
+    t.mock.timers.tick(60_000);
+    Object.assign(media, { videoHeight: 360 });
+    assert.equal(strain(), true);
   });
 });

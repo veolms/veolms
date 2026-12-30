@@ -22,6 +22,7 @@ import {
 import { MediaElementEngineBase } from "../base/MediaElementEngineBase";
 import {
   AutoQualityPressureController,
+  nextAutoLimit,
   nextLowerAutoHeight,
 } from "./autoQualityAdaptation";
 import {
@@ -1234,6 +1235,11 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   #rvfcPending = false;
   #lastMeasuredVideoLagSec: number | null = null;
   #lastMeasuredVideoLagAt = 0;
+  /**
+   * Up to where (seconds of video) a picture taller than Auto's limit was
+   * loaded at the last step down.
+   */
+  #tallerLoadedTo = 0;
   readonly #streamCapabilityChecks = new Map<string, Promise<boolean>>();
   /** Seconds a chosen quality waited for data (see CHOSEN_QUALITY_WAIT_MS). */
   #chosenQualityWaits: number[] = [];
@@ -1403,6 +1409,9 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     if (clearCap && this.#autoQuality && player && runtime && source) {
       player.configure({ abr: this.abrConfiguration(source, runtime) });
     }
+    if (rate > previousRate && player && runtime && source) {
+      this.cutLoadedAboveLimit(player, source, runtime);
+    }
     if (player && rate > 1 && this.isAv1CurrentlyActive(player)) {
       const active = player.getVariantTracks().find((track) => track.active);
       if (active) this.warmStreamCodecCapability(active, rate);
@@ -1444,6 +1453,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       );
       this.#streamCapabilityChecks.clear();
     }
+    this.#tallerLoadedTo = 0;
     this.#lastLoad = { src: source.src, options };
     this.#stuckShown = false;
     // A hovered lesson's preload asks for its licence as a warm-up (counted at
@@ -4721,6 +4731,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
    */
   private readonly handleDecodeSeek = (): void => {
     const media = this.#watchdogMedia;
+    // Not loaded there: Shaka fetches it anew, under the limit.
+    if (media && bufferedAheadSeconds(media) === 0) this.#tallerLoadedTo = 0;
     this.#lastMeasuredVideoLagSec = null;
     this.#lastMeasuredVideoLagAt = 0;
     this.#pressureController.notePlaybackTransition(Date.now(), {
@@ -5104,10 +5116,11 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     const canSwitchToH264 =
       isAv1Active && !videoCodecOverride() && this.hasH264Variant(player);
 
+    const currentHeight = this.tallestShownOrFetched(player);
     const suppress = this.#pressureController.shouldSuppressStrainNotice({
       now: Date.now(),
       autoQuality: this.#autoQuality,
-      currentHeight: active?.height ?? null,
+      currentHeight,
       availableHeights,
       isAv1Active,
       canSwitchToH264,
@@ -5115,12 +5128,13 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     if (!suppress) return true;
 
     if (this.#autoQuality) {
-      const nextHeight = nextLowerAutoHeight(
-        availableHeights,
-        active?.height ?? null,
-        this.#pressureController.adaptationCapHeight,
-      );
+      const limit = this.#pressureController.adaptationCapHeight;
+      const nextHeight = nextAutoLimit(availableHeights, currentHeight, limit);
       if (nextHeight !== null) {
+        const ahead =
+          nextHeight === limit
+            ? this.loadedAboveLimitSeconds(player, limit)
+            : undefined;
         this.#pressureController.recordStepDownCap(nextHeight, Date.now());
         this.stepDownAutoQuality(
           player,
@@ -5128,6 +5142,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
           runtime,
           nextHeight,
           "playback-strain",
+          ahead,
         );
         this.resetStrainDetector();
         return false;
@@ -5219,6 +5234,9 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     runtime: ShakaRuntimeLike,
     toHeight: number,
     reason: string,
+    ahead = this.mediaElement
+      ? bufferedAheadSeconds(this.mediaElement)
+      : Infinity,
   ): void {
     this.#heldHeight = null;
     this.stopWatchingForHoldRelease();
@@ -5229,9 +5247,11 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     const now = this.mediaElement?.currentTime ?? 0;
     // Before the limit: with it Shaka leaves the playing variant, whose
     // segment starts say where to cut.
-    const cut = this.stepDownCut(player, source, runtime, toHeight, now);
+    const cut = this.stepDownCut(player, source, runtime, toHeight, now, ahead);
     player.configure({ abr: this.abrConfiguration(source, runtime) });
+    this.#tallerLoadedTo = now + ahead;
     if (cut && selectStepDownVariant(player, toHeight, now, cut.margin)) {
+      this.#tallerLoadedTo = now + Math.min(ahead, cut.margin);
       if (cut.hold) {
         this.#pressureController.holdReadings(now, now + cut.margin);
       }
@@ -5254,6 +5274,81 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     });
   }
 
+  /** The taller of the picture on screen and the one being fetched. */
+  private tallestShownOrFetched(player: ShakaPlayerLike): number | null {
+    const fetched =
+      player.getVariantTracks().find((track) => track.active)?.height ?? null;
+    const media = this.mediaElement as Partial<HTMLVideoElement> | null;
+    const shown = media?.videoHeight;
+    if (!shown) return fetched;
+    // A file's size can differ by a few lines from what its lesson states.
+    const nearest = player
+      .getVariantTracks()
+      .reduce<number | null>(
+        (best, { height }) =>
+          height &&
+          (best === null || Math.abs(height - shown) < Math.abs(best - shown))
+            ? height
+            : best,
+        null,
+      );
+    return Math.max(nearest ?? shown, fetched ?? 0);
+  }
+
+  /** For how long from the playhead on a picture above `limit` is loaded. */
+  private loadedAboveLimitSeconds(
+    player: ShakaPlayerLike,
+    limit: number,
+  ): number {
+    const media = this.mediaElement;
+    if (!media) return 0;
+    const ahead = bufferedAheadSeconds(media);
+    if (this.#tallerLoadedTo > media.currentTime) {
+      return Math.min(ahead, this.#tallerLoadedTo - media.currentTime);
+    }
+    return (this.tallestShownOrFetched(player) ?? 0) > limit ? ahead : 0;
+  }
+
+  /**
+   * A higher speed asks more of the computer: what is loaded above the limit
+   * Auto was already lowered to is given up now, not after it has strained.
+   */
+  private cutLoadedAboveLimit(
+    player: ShakaPlayerLike,
+    source: VideoSource,
+    runtime: ShakaRuntimeLike,
+  ): void {
+    const limit = this.#pressureController.adaptationCapHeight;
+    if (!this.#autoQuality || limit === null) return;
+    if (!this.stepDownCutsAtEverySpeed(source, runtime)) return;
+    const ahead = this.loadedAboveLimitSeconds(player, limit);
+    const now = this.mediaElement?.currentTime ?? 0;
+    if (
+      !(ahead > 0) ||
+      !this.stepDownCut(player, source, runtime, limit, now, ahead)
+    ) {
+      return;
+    }
+    this.stepDownAutoQuality(
+      player,
+      source,
+      runtime,
+      limit,
+      "speed-raised",
+      ahead,
+    );
+  }
+
+  private stepDownCutsAtEverySpeed(
+    source: VideoSource,
+    runtime: ShakaRuntimeLike,
+  ): boolean {
+    return (
+      source.streaming?.stepDownReachesScreen !== false &&
+      keepsAllQualities(source, runtime)
+    );
+  }
+
   /**
    * Where a step down to `toHeight` cuts the buffer (seconds past `now`),
    * or null to keep it. The new limit alone only changes what is fetched
@@ -5263,7 +5358,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
    * speed played, on the better of Shaka's measure of the line and the
    * speed of the pieces just fetched from the network. The buffer stays
    * when that is not known or too long (offline, a line in trouble, nothing
-   * measured, a poor line), and when less than that is loaded.
+   * measured, a poor line), and when no more than that is loaded of the
+   * taller picture (`ahead`, in seconds).
    *
    * With `stepDownReachesScreen` off, or where the cut would leave Auto at
    * one height (see `keepsAllQualities`): above normal speed only, with no
@@ -5275,12 +5371,10 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     runtime: ShakaRuntimeLike,
     toHeight: number,
     now: number,
+    ahead: number,
   ): { margin: number; hold: boolean } | null {
     const rate = this.desiredPlaybackRate;
-    if (
-      source.streaming?.stepDownReachesScreen === false ||
-      !keepsAllQualities(source, runtime)
-    ) {
+    if (!this.stepDownCutsAtEverySpeed(source, runtime)) {
       if (!(rate > 1)) return null;
       const lead = AUTO_ADAPT_SAFE_MARGIN_SECONDS;
       return { margin: stepDownCutAhead(player, now, lead), hold: false };
@@ -5320,8 +5414,6 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       ((bitrate * segmentSeconds) / line) * QUALITY_SWITCH_DOWNLOAD_SAFETY;
     if (arrivesIn > QUALITY_SWITCH_MAX_LEAD_SECONDS) return kept("line-poor");
     const margin = stepDownCutAhead(player, now, arrivesIn * Math.max(1, rate));
-    const media = this.mediaElement;
-    const ahead = media ? bufferedAheadSeconds(media) : Infinity;
     if (margin >= ahead) {
       // What is loaded plays out in the taller picture: not judged again.
       this.#pressureController.holdReadings(now, now + ahead);

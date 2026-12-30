@@ -206,6 +206,22 @@ export function nextLowerAutoHeight(
 }
 
 /**
+ * The limit to hold Auto to when the picture strains: the one it already
+ * has while a taller picture is still there, else the next lower height.
+ * Null at the lowest.
+ */
+export function nextAutoLimit(
+  availableHeights: readonly number[],
+  currentHeight: number | null,
+  limit: number | null,
+): number | null {
+  if (limit !== null && currentHeight !== null && currentHeight > limit) {
+    return limit;
+  }
+  return nextLowerAutoHeight(availableHeights, currentHeight, limit);
+}
+
+/**
  * Tracks sustained decode/playback pressure once per second to coordinate:
  * 1) Auto quality step-downs (`abr.restrictions.maxHeight`) and the step
  *    back up after clean minutes,
@@ -387,6 +403,7 @@ export class AutoQualityPressureController {
   /**
    * Whether `PlaybackStrainNotice` should still wait because Auto adaptation
    * or AV1->H.264 fallback can still run or just ran within cooldown.
+   * `currentHeight`: the taller of the picture on screen and the one fetched.
    */
   shouldSuppressStrainNotice(params: {
     now: number;
@@ -401,7 +418,7 @@ export class AutoQualityPressureController {
     if (this.#hold !== null) return true;
     if (
       params.autoQuality &&
-      nextLowerAutoHeight(
+      nextAutoLimit(
         params.availableHeights,
         params.currentHeight,
         this.#adaptationCapHeight,
