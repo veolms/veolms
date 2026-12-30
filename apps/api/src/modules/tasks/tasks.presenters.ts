@@ -106,7 +106,8 @@ export function presentEvent(row: EventRow, people: PeopleById): TaskEvent {
     kind: row.kind,
     actor: personOf(people, row.actor_id),
     from: row.from_value,
-    to: row.to_value,
+    // A comment's words come with the comment, and go when it is deleted.
+    to: row.kind === "comment" ? null : row.to_value,
     at: row.created_at.toISOString(),
   };
 }
