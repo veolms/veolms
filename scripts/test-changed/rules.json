@@ -125,7 +125,9 @@
       "flows": [],
       "journeys": [
         "apps/web/tests/journeys/08-support-queue.spec.ts",
-        "apps/web/tests/journeys/74-typed-work-is-kept.spec.ts"
+        "apps/web/tests/journeys/74-typed-work-is-kept.spec.ts",
+        "apps/web/tests/journeys/84-support-from-the-list.spec.ts",
+        "apps/web/tests/journeys/87-support-remembers.spec.ts"
       ]
     },
     {
@@ -520,6 +522,7 @@
       "flows": [],
       "journeys": [
         "apps/web/tests/journeys/86-menu-returns-as-left.spec.ts",
+        "apps/web/tests/journeys/87-support-remembers.spec.ts",
         "apps/web/tests/journeys/88-coupons-remember.spec.ts",
         "apps/web/tests/journeys/89-one-back-after-filters.spec.ts",
         "apps/web/tests/journeys/91-tasks-remember.spec.ts",
