@@ -104,6 +104,8 @@ async function openPage(t: TestContext) {
   let clock = Date.now() + 15_000;
   let frames = 0;
   const inside = engine as unknown as {
+    requirePlayer(): object;
+    tryAdaptFromDecoderFreeze(...args: unknown[]): boolean;
     shouldEmitPlaybackStrain(report: object): boolean;
     evaluateAutoPressureAndAdapt(...args: unknown[]): boolean;
   };
@@ -114,6 +116,14 @@ async function openPage(t: TestContext) {
     picks,
     limit: () => limit,
     strain: () => inside.shouldEmitPlaybackStrain({}),
+    /** The picture froze; true when a lower quality is the answer. */
+    freeze: () =>
+      inside.tryAdaptFromDecoderFreeze(
+        inside.requirePlayer(),
+        engine.getSnapshot().source,
+        {},
+        "PLAYHEAD_FROZEN",
+      ),
     watchCleanly(seconds: number) {
       for (let second = 0; second < seconds; second += 1) {
         clock += 1_000;
@@ -300,6 +310,61 @@ describe("the lowered limit of automatic quality in a browser session", () => {
     assert.equal(await reloaded.open("lesson-1"), 720);
   });
 
+  it("outlasts a press for double speed", async (t) => {
+    const lesson = await openPage(t);
+    await lesson.open("lesson-1");
+    lesson.strain();
+    lesson.engine.setPlaybackRate(2);
+    lesson.engine.setPlaybackRate(1);
+    assert.equal(lesson.limit(), 720);
+    assert.equal(await lesson.open("lesson-2"), 720);
+    // Slower than it was lowered at: less to do for the computer.
+    lesson.engine.setPlaybackRate(0.75);
+    assert.equal(await lesson.open("lesson-3"), null);
+  });
+
+  it("stays when a player sets the learner's slow speed after its lesson has loaded", async (t) => {
+    const first = await openPage(t);
+    await first.open("lesson-1");
+    first.engine.setPlaybackRate(0.75);
+    first.strain();
+
+    const small = await openPage(t);
+    assert.equal(await small.open("lesson-1"), 720);
+    small.engine.setPlaybackRate(0.75);
+    assert.equal(small.limit(), 720);
+    assert.equal(await small.open("lesson-2"), 720);
+  });
+
+  it("is gone at normal speed when it was lowered at double, a raise and a reload in between", async (t) => {
+    const first = await openPage(t);
+    await first.open("lesson-1");
+    first.engine.setPlaybackRate(2);
+    first.strain();
+    first.strain();
+    first.engine.setPlaybackRate(1.5);
+    first.watchCleanly(STEP_UP_CLEAN_TICKS + 5);
+    assert.equal(first.limit(), 720);
+
+    const second = await openPage(t);
+    second.engine.setPlaybackRate(1.5);
+    assert.equal(await second.open("lesson-2"), 720);
+    second.engine.setPlaybackRate(1);
+    assert.equal(second.limit(), null);
+    assert.equal(await second.open("lesson-3"), null);
+  });
+
+  it("goes with any speed lowered to 1.25x or less with the switch off, as before", async (t) => {
+    const lesson = await openPage(t);
+    await lesson.open("lesson-1", {
+      streaming: { stepDownReachesScreen: false },
+    });
+    lesson.strain();
+    lesson.engine.setPlaybackRate(2);
+    lesson.engine.setPlaybackRate(1);
+    assert.equal(lesson.limit(), null);
+  });
+
   it("leaves a quality chosen for the lesson, and a height held from the device", async (t) => {
     const lesson = await openPage(t);
     await lesson.open("lesson-1");
@@ -333,6 +398,21 @@ describe("the lowered limit of automatic quality in a browser session", () => {
     assert.deepEqual(lesson.picks, []);
     assert.equal(lesson.limit(), null);
   });
+
+  for (const [strains, kept] of [
+    [1, 720],
+    [2, 360],
+  ] as const) {
+    it(`is what a height held from the device comes down to when it freezes (${kept}p)`, async (t) => {
+      const lesson = await openPage(t);
+      await lesson.open("lesson-1");
+      for (let time = 0; time < strains; time += 1) lesson.strain();
+      await lesson.open("lesson-2", { streaming: { holdVideoHeight: 1080 } });
+      // False: the lesson would be loaded again, or go to H.264.
+      assert.equal(lesson.freeze(), true);
+      assert.equal(lesson.limit(), kept);
+    });
+  }
 
   it("is above a start height, which goes on below it", async (t) => {
     const lesson = await openPage(t);

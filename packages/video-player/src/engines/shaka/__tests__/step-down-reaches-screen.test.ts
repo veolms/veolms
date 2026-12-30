@@ -205,12 +205,31 @@ async function watching(
   // Past the wait every step down asks for.
   let clock = Date.now() + 15_000;
   let frames = 0;
+  let dropped = 0;
   return {
     engine,
     media,
     calls,
     /** The computer cannot keep up; true when the learner is to be told. */
     strain: () => inside.shouldEmitPlaybackStrain({}),
+    /** Watches `seconds` with the picture behind the sound; the limits set. */
+    watchLagging(seconds: number): string[] {
+      const before = calls.length;
+      for (let second = 1; second <= seconds; second += 1) {
+        clock += 1_000;
+        frames += 30;
+        dropped += 15;
+        media.currentTime += 1;
+        inside.evaluateAutoPressureAndAdapt(
+          media.asVideo(),
+          { totalVideoFrames: frames, droppedVideoFrames: dropped },
+          true,
+          LOADED_WHILE_WATCHING,
+          clock,
+        );
+      }
+      return calls.slice(before).filter((call) => call.startsWith("limit"));
+    },
     /** Seconds watched without strain, until the player does something. */
     watchCleanly(seconds: number): number {
       const before = calls.length;
@@ -220,7 +239,7 @@ async function watching(
         media.currentTime += 1;
         inside.evaluateAutoPressureAndAdapt(
           media.asVideo(),
-          { totalVideoFrames: frames, droppedVideoFrames: 0 },
+          { totalVideoFrames: frames, droppedVideoFrames: dropped },
           true,
           LOADED_WHILE_WATCHING,
           clock,
@@ -589,5 +608,55 @@ describe("the notice about a struggling device", () => {
     t.mock.timers.tick(60_000);
     Object.assign(media, { videoHeight: 360 });
     assert.equal(strain(), true);
+  });
+});
+
+describe("the taller picture left where the buffer could not be cut", () => {
+  for (const [what, line, down] of [
+    ["with the line down", 20_000_000, true],
+    ["on a poor line", 1_600_000, false],
+  ] as const) {
+    it(`does not lower the limit again while it plays, ${what}`, async (t) => {
+      const { calls, strain, watchLagging } = await watching(t, { line });
+      const online = down ? offline(t) : null;
+      strain();
+      online?.();
+      assert.equal(calls[0], "limit 720");
+      assert.ok(!calls.some((call) => call.startsWith("cut")));
+      // A minute of it was loaded.
+      assert.deepEqual(watchLagging(59), []);
+      // A computer that lags on the lower picture too still comes down.
+      assert.deepEqual(watchLagging(5), ["limit 360"]);
+    });
+  }
+
+  it("is waited for with nothing measured of the line", async (t) => {
+    const { strain } = await watching(t, { line: null });
+    const hold = mock.method(
+      AutoQualityPressureController.prototype,
+      "holdReadings",
+    );
+    t.after(() => hold.mock.restore());
+    strain();
+    assert.deepEqual(hold.mock.calls[0]?.arguments, [0, 60]);
+  });
+
+  it("is no longer waited for after a seek to a place not loaded", async (t) => {
+    const { media, strain, watchLagging } = await watching(t, {
+      line: 1_600_000,
+    });
+    strain();
+    Object.assign(media, { currentTime: 30, buffered: { length: 0 } });
+    media.dispatchEvent(new Event("seeking"));
+    assert.deepEqual(watchLagging(5), ["limit 360"]);
+  });
+
+  it("is no longer waited for once Auto was chosen again", async (t) => {
+    const { engine, strain, watchLagging } = await watching(t, {
+      line: 1_600_000,
+    });
+    strain();
+    engine.enableAutoQuality();
+    assert.deepEqual(watchLagging(5), ["limit 360"]);
   });
 });

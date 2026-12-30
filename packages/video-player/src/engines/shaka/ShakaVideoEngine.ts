@@ -25,7 +25,6 @@ import {
   keepAutoLimit,
   keptAutoLimit,
   nextAutoLimit,
-  nextLowerAutoHeight,
 } from "./autoQualityAdaptation";
 import {
   canSeekToRecover,
@@ -1415,10 +1414,11 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     super.setPlaybackRate(rate);
     this.#lastMeasuredVideoLagSec = null;
     this.#lastMeasuredVideoLagAt = 0;
-    // Before the page's first lesson it is the speed kept from last time that
-    // is set, not one the learner lowers.
+    // Back at the speed the limit was lowered at (a press for 2x let go, the
+    // learner's own speed set as a page opens), it is as needed as it was.
+    const loweredAt = this.keepsLoweredLimit() ? keptAutoLimit()?.rate : null;
     const clearCap =
-      rate < previousRate && rate <= 1.25 && this.#lastLoad !== null;
+      rate < previousRate && rate <= 1.25 && rate < (loweredAt ?? Infinity);
     this.#pressureController.notePlaybackTransition(Date.now(), { clearCap });
     const player = this.#player;
     const runtime = this.#runtime;
@@ -1470,7 +1470,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       );
       this.#streamCapabilityChecks.clear();
     }
-    this.#tallerLoadedTo = 0;
+    this.forgetTallerLoaded();
     this.#lastLoad = { src: source.src, options };
     this.#stuckShown = false;
     // A hovered lesson's preload asks for its licence as a warm-up (counted at
@@ -4239,19 +4239,27 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     player.configure({ abr: { restrictions } });
   }
 
+  /** Not with the switch off, where nothing raises the limit again. */
+  private keepsLoweredLimit(
+    source: VideoSource | null = this.getSnapshot().source,
+  ): boolean {
+    return source?.streaming?.stepDownReachesScreen !== false;
+  }
+
   /** Keeps the limit Auto was lowered (or raised) to for the session. */
   private keepLoweredLimit(height: number | null): void {
-    // With the switch off nothing raises it again: it ends with the lesson.
-    if (
-      height !== null &&
-      this.getSnapshot().source?.streaming?.stepDownReachesScreen === false
-    ) {
-      return;
-    }
-    const active = this.#player
-      ?.getVariantTracks()
-      .find((track) => track.active);
-    keepAutoLimit(codecKind(active), height);
+    if (height === null) return keepAutoLimit(null);
+    if (!this.keepsLoweredLimit()) return;
+    const codec = codecKind(
+      this.#player?.getVariantTracks().find((track) => track.active),
+    );
+    const before = keptAutoLimit();
+    // A raise, or the same limit applied again, was not found at this speed.
+    const rate =
+      before?.codec === codec && height >= before.height
+        ? before.rate
+        : this.desiredPlaybackRate;
+    keepAutoLimit({ codec, height, rate });
   }
 
   /**
@@ -4263,18 +4271,18 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     player: ShakaPlayerLike,
     source: VideoSource,
   ): boolean {
-    if (source.streaming?.stepDownReachesScreen === false) return false;
+    if (!this.keepsLoweredLimit(source)) return false;
     const tracks = player.getVariantTracks();
     const codec = codecKind(tracks[0]);
     if (!codec || tracks.some((track) => codecKind(track) !== codec)) {
       return false;
     }
-    const limit = keptAutoLimit(codec);
-    if (limit === null) return false;
+    const kept = keptAutoLimit();
+    if (kept?.codec !== codec) return false;
     // A lesson loaded again (a recovery) still has its own.
     if (this.#pressureController.adaptationCapHeight === null) {
       this.#pressureController.restoreCap(
-        limit,
+        kept.height,
         tracks.flatMap((track) => (track.height ? [track.height] : [])),
       );
     }
@@ -4825,7 +4833,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   private readonly handleDecodeSeek = (): void => {
     const media = this.#watchdogMedia;
     // Not loaded there: Shaka fetches it anew, under the limit.
-    if (media && bufferedAheadSeconds(media) === 0) this.#tallerLoadedTo = 0;
+    if (media && bufferedAheadSeconds(media) === 0) this.forgetTallerLoaded();
     this.#lastMeasuredVideoLagSec = null;
     this.#lastMeasuredVideoLagAt = 0;
     this.#pressureController.notePlaybackTransition(Date.now(), {
@@ -5388,6 +5396,11 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     return Math.max(nearest ?? shown, fetched ?? 0);
   }
 
+  private forgetTallerLoaded(): void {
+    this.#tallerLoadedTo = 0;
+    this.#pressureController.endHold();
+  }
+
   /** For how long from the playhead on a picture above `limit` is loaded. */
   private loadedAboveLimitSeconds(
     player: ShakaPlayerLike,
@@ -5476,6 +5489,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     }
     const kept = (why: string): null => {
       markPlayback("auto-quality-step-down-buffer-kept", { toHeight, why });
+      // What is loaded plays out in the taller picture: not judged again.
+      this.#pressureController.holdReadings(now, now + ahead);
       return null;
     };
     if (browserOffline() || this.#networkTrouble !== null) {
@@ -5509,11 +5524,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       ((bitrate * segmentSeconds) / line) * QUALITY_SWITCH_DOWNLOAD_SAFETY;
     if (arrivesIn > QUALITY_SWITCH_MAX_LEAD_SECONDS) return kept("line-poor");
     const margin = stepDownCutAhead(player, now, arrivesIn * Math.max(1, rate));
-    if (margin >= ahead) {
-      // What is loaded plays out in the taller picture: not judged again.
-      this.#pressureController.holdReadings(now, now + ahead);
-      return kept("little-loaded");
-    }
+    if (margin >= ahead) return kept("little-loaded");
     return { margin, hold: true };
   }
 
@@ -5534,7 +5545,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
         (height): height is number => typeof height === "number" && height > 0,
       );
     if (this.#autoQuality) {
-      const nextHeight = nextLowerAutoHeight(
+      const nextHeight = nextAutoLimit(
         heights,
         active?.height ?? null,
         this.#pressureController.adaptationCapHeight,

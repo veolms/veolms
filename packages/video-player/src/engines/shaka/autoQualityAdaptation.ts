@@ -207,35 +207,41 @@ export function nextLowerAutoHeight(
 
 const KEPT_LIMIT_KEY = "veolms.autoQualityLimit";
 
+export interface KeptAutoLimit {
+  codec: string;
+  height: number;
+  /** The speed it was lowered at. */
+  rate: number;
+}
+
 /**
  * Keeps Auto's lowered limit for this browser session, so the next lesson
  * and a reloaded page do not strain the computer down to it again. For one
  * codec: what is too much in AV1 may play well in H.264. Null forgets it.
  */
-export function keepAutoLimit(codec: string, height: number | null): void {
+export function keepAutoLimit(limit: KeptAutoLimit | null): void {
   try {
-    if (height === null) globalThis.sessionStorage?.removeItem(KEPT_LIMIT_KEY);
+    if (limit === null) globalThis.sessionStorage?.removeItem(KEPT_LIMIT_KEY);
     else {
-      globalThis.sessionStorage?.setItem(
-        KEPT_LIMIT_KEY,
-        JSON.stringify({ codec, height }),
-      );
+      globalThis.sessionStorage?.setItem(KEPT_LIMIT_KEY, JSON.stringify(limit));
     }
   } catch {
     // Storage is blocked or full: kept for this lesson only.
   }
 }
 
-/** The limit kept for `codec` in this browser session, if any. */
-export function keptAutoLimit(codec: string): number | null {
+/** The limit kept in this browser session, if any. */
+export function keptAutoLimit(): KeptAutoLimit | null {
   try {
     const kept = JSON.parse(
       globalThis.sessionStorage?.getItem(KEPT_LIMIT_KEY) ?? "null",
-    ) as { codec?: unknown; height?: unknown } | null;
-    return kept?.codec === codec &&
+    ) as Partial<KeptAutoLimit> | null;
+    return typeof kept?.codec === "string" &&
       typeof kept.height === "number" &&
-      kept.height > 0
-      ? kept.height
+      kept.height > 0 &&
+      typeof kept.rate === "number" &&
+      kept.rate > 0
+      ? { codec: kept.codec, height: kept.height, rate: kept.rate }
       : null;
   } catch {
     return null;
@@ -367,6 +373,7 @@ export class AutoQualityPressureController {
     this.#consecutiveSevere = 0;
     this.#graceUntil = now + ADAPTATION_GRACE_MS;
     if (options.clearCap) {
+      this.#hold = null;
       this.#setCap(null);
       this.#stepDownCount = 0;
     }
@@ -374,6 +381,7 @@ export class AutoQualityPressureController {
 
   markCodecFallbackApplied(now: number, resetHeightCap = true): void {
     this.#codecFallbackTried = true;
+    this.#hold = null;
     this.#previous = null;
     this.#window = [];
     this.#consecutiveSevere = 0;
@@ -417,12 +425,17 @@ export class AutoQualityPressureController {
 
   /**
    * No readings while the playhead is between `from` and `to` (seconds of
-   * video): a step down cut the buffer at `to`, and what plays up to it is
-   * still the picture given up. By the playhead, so a pause does not use it
+   * video): a step down cut the buffer at `to`, or could not cut it, and
+   * what plays up to it is still the picture given up. By the playhead, so a pause does not use it
    * up and a seek away ends it.
    */
   holdReadings(from: number, to: number): void {
     this.#hold = { from, to };
+  }
+
+  /** What `holdReadings` waited for is no longer loaded. */
+  endHold(): void {
+    this.#hold = null;
   }
 
   /**
