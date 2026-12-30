@@ -23,6 +23,7 @@ import { colorMixFallbackPlugin } from "./scripts/colorMixFallbackPlugin.ts";
 import { containerUnitFallbackPlugin } from "./scripts/containerUnitFallbackPlugin.ts";
 import { unusedIconWeightPlugin } from "./scripts/unusedIconWeightPlugin.ts";
 import { fasterPreloadHelperPlugin } from "./scripts/fasterPreloadHelperPlugin.ts";
+import { unusedContractsPlugin } from "./scripts/unusedContractsPlugin.ts";
 import { playerBuildMarkPlugin } from "./scripts/playerBuildMarkPlugin.ts";
 import { editorSiteInfoPlugin } from "./scripts/editorSiteInfoPlugin.ts";
 import { legacyStylesheetsDevPlugin } from "./scripts/legacyStylesheetsDevPlugin.ts";
@@ -209,6 +210,7 @@ const ROUTE_CHUNK_PRELOADS = [
   },
   {
     placeholder: "__VEO_LEARNING_PLAYER_HOST_CHUNK_URL__",
+    // Not used by the page: the lesson route links these stylesheets itself.
     cssPlaceholder: "__VEO_LEARNING_PLAYER_HOST_CSS_URLS__",
     jsPlaceholder: "__VEO_LEARNING_PLAYER_HOST_JS_URLS__",
     moduleSuffix: "/src/learning/player/PersistentLearningPlayerHost.tsx",
@@ -1116,6 +1118,7 @@ export default defineConfig(async ({ command, mode }): Promise<UserConfig> => {
       colorMixFallbackPlugin(),
       containerUnitFallbackPlugin(),
       unusedIconWeightPlugin(),
+      unusedContractsPlugin(),
       fasterPreloadHelperPlugin(),
       playerBuildMarkPlugin(),
       legacyStylesheetsDevPlugin(),
