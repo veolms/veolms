@@ -101,7 +101,7 @@
 /* Settings rows keep their fields and buttons on the right: there the message
    stands at the left, over the rows' words, so that it covers no button. */
 @media (min-width: 769px) {
-  body:has(.settings-row-list form) .toast-notification {
+  body:has([data-settings-row-form]) .toast-notification {
     right: auto;
     left: calc(var(--sidebar-width) + 48px);
   }

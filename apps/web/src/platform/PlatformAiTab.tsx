@@ -399,6 +399,7 @@ export function PlatformAiTab({
             note="All providers together. AI stops for everyone this month once it is spent. Empty: no limit."
           >
             <form
+              data-settings-row-form
               className="flex items-center gap-2"
               onSubmit={(event) => {
                 event.preventDefault();
@@ -546,6 +547,7 @@ function ProviderRows({
         note={status}
       >
         <form
+          data-settings-row-form
           className="flex w-full flex-wrap items-center gap-2"
           onSubmit={(event) => {
             event.preventDefault();
@@ -623,6 +625,7 @@ function ProviderRows({
           }
         >
           <form
+            data-settings-row-form
             className="flex w-full flex-wrap items-center gap-2"
             onSubmit={(event) => {
               event.preventDefault();
