@@ -103,6 +103,10 @@ await test("a message made a task shows its chip; the Tasks module's changes rea
   assert.equal((await chipOf(said.seq))?.status, "doing");
   assert.equal(await openCount(), 1);
 
+  ok(await bob.client.patch(`/v1/tasks/${made.task.id}`, { status: "review" }));
+  assert.equal((await chipOf(said.seq))?.status, "review");
+  assert.equal(await openCount(), 1, "a task to test is still open");
+
   ok(await bob.client.patch(`/v1/tasks/${made.task.id}`, { status: "done" }));
   assert.equal((await chipOf(said.seq))?.status, "done");
   assert.equal(await openCount(), 0, "a finished task is not counted");
