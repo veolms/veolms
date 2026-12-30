@@ -221,3 +221,50 @@ test("Create task pressed twice in one instant makes one task", async ({
   ).toHaveCount(1);
   expect(sent).toBe(1);
 });
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test("the comment box stays while a smiley or a file is picked, and folds on a press on the task", async ({
+    page,
+    academy,
+  }) => {
+    await academy.signInAsAdmin();
+    const title = `phone ${Date.now().toString(36)}`;
+    const made = await page.request.post(`${API}/tasks`, { data: { title } });
+    const id = (await made.json()).data.task.id as string;
+    await page.goto(`/tasks/${id}`);
+    const line = page.getByRole("button", { name: "Write a comment…" });
+    const box = page.getByRole("textbox", { name: "Comment" });
+    const heading = page.getByRole("heading", { name: title });
+
+    await line.click({ timeout: 60_000 });
+    await page.getByRole("button", { name: "Insert emoji" }).click();
+    // The smiley window stands outside the box: the box waits for it.
+    await page.waitForTimeout(1_000);
+    await expect(box).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(box).toBeVisible();
+
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: /attach/iu }).click();
+    const picking = await chooser;
+    // A phone takes the focus away while its file or camera window is up.
+    await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+    await page.waitForTimeout(500);
+    await picking.setFiles({
+      name: "from-phone.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("kept"),
+    });
+    await expect(page.getByText("from-phone.txt")).toBeVisible();
+
+    // With something in it, a press on the task leaves it open.
+    await heading.click();
+    await expect(box).toBeVisible();
+    await page.getByRole("button", { name: /^Remove/u }).click();
+    await heading.click();
+    await expect(line).toBeVisible();
+    await expect(box).toHaveCount(0);
+  });
+});

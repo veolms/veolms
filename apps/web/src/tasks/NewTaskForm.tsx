@@ -204,7 +204,9 @@ export function NewTaskForm({
 
   return (
     <>
-      <SidePanelHeader title="New task" />
+      <SidePanelHeader
+        title={<b className="text-sm font-bold text-(--text)">New task</b>}
+      />
       <form
         {...escapeCloses}
         aria-busy={sending}

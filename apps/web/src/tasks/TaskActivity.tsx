@@ -8,7 +8,7 @@ import type {
   TaskDetailResponse,
   TaskEvent,
 } from "@veolms/contracts";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { useSidePanel } from "../components/SidePanel";
 import { TimeAgo } from "../components/TimeAgo";
@@ -346,8 +346,28 @@ export function CommentBox({
   const add = useAddTaskComment(taskId);
   const phone = useSidePanelVariant() === "phone";
   // On a phone the box waits as one line, unless something is written in it.
-  const [opened, setOpened] = useState(false);
+  // "pressed": the line was pressed, so the cursor goes in. "used": a kept
+  // draft was touched.
+  const [opened, setOpened] = useState<"pressed" | "used" | null>(null);
   const { raise, lower } = useSidePanel();
+  const box = useRef<HTMLDivElement>(null);
+  const empty =
+    !draft.hasText && !draft.uploading && draft.attachments.length === 0;
+  // Opened and left empty, a press on the task puts the one line back. Not on
+  // losing focus: the box's smiley, link, file and camera windows take that.
+  useEffect(() => {
+    if (!opened || !empty) return;
+    const fold = ({ target }: MouseEvent) => {
+      const own = box.current;
+      if (own?.contains(target as Node)) return;
+      if (!own?.parentElement?.contains(target as Node)) return;
+      setOpened(null);
+      lower();
+    };
+    // Before the press does its own thing, which may raise the sheet again.
+    document.addEventListener("click", fold, true);
+    return () => document.removeEventListener("click", fold, true);
+  }, [opened, empty, lower]);
   const canSend =
     draft.hasText &&
     !draft.uploading &&
@@ -376,7 +396,7 @@ export function CommentBox({
         <button
           type="button"
           onClick={() => {
-            setOpened(true);
+            setOpened("pressed");
             raise();
           }}
           className="h-11 w-full rounded-xl border-0 bg-(--surface-strong) px-4 text-left text-base text-(--muted)"
@@ -387,16 +407,12 @@ export function CommentBox({
     );
   return (
     <div
+      ref={box}
       className="flex shrink-0 flex-col gap-2 border-t border-(--border) p-3"
-      // Left with nothing written: one line again.
-      onBlur={(event) => {
-        if (event.currentTarget.contains(event.relatedTarget)) return;
-        setOpened(false);
-        if (opened && !draft.hasText && !draft.attachments.length) lower();
-      }}
+      onFocus={() => setOpened((now) => now ?? "used")}
     >
       <SupportComposer
-        autoFocus={opened}
+        autoFocus={opened === "pressed"}
         state={draft}
         documentId={`task-comment-${taskId}`}
         label="Comment"
