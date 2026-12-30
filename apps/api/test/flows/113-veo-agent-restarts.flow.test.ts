@@ -11,6 +11,8 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { test } from "node:test";
 
+import { sql } from "kysely";
+
 import { checkVeoAgentHealth } from "../../src/modules/veo-agent/veo-agent.worker.ts";
 import { getChatRuntime } from "../../src/modules/chat/shared/chat.runtime.ts";
 import {
@@ -23,8 +25,11 @@ import {
   cardFor,
   cardsOf,
   hears,
+  ok,
+  onCard,
   openChat,
   pause,
+  screenshot,
   standInForJev,
   switchAiOn,
   write,
@@ -32,10 +37,11 @@ import {
 
 const other = await startFlowApp();
 const flow = await startFlowApp();
-await switchAiOn(await signedInAdmin(flow));
+const admin = await signedInAdmin(flow);
+await switchAiOn(admin);
 
-const jev = standInForJev(() => ({
-  intent: "support",
+const jev = standInForJev((words) => ({
+  intent: /^task/i.test(words) ? "task" : "support",
   complete: "clear",
   meaning: "real",
   blocked: "none",
@@ -211,6 +217,47 @@ test("a message that fails every time is not tried for ever, and they are told",
   // The chat goes on.
   const seq = await write(flow, client, room, "Lesson 4 is buffering as well");
   await cardFor(client, room, seq);
+});
+
+test("a failure right after a task is made leaves none; trying again makes one", async () => {
+  const room = await openChat(admin);
+  const title = "Rewrite the restart guide";
+  for (const files of [[], [screenshot()]]) {
+    const card = await cardFor(
+      admin,
+      room,
+      await write(flow, admin, room, `Task for me: ${title}`, files),
+    );
+    assert.equal(card.kind, "task");
+    const tasks = async () =>
+      await flow.database
+        .selectFrom("tasks")
+        .select(["id", "title"])
+        .where("title", "ilike", `%${title}%`)
+        .execute();
+    const before = (await tasks()).length;
+    await sql`
+      create function flow_refuse_confirm() returns trigger language plpgsql as
+      $fn$ begin raise exception 'the card cannot be saved'; end $fn$
+    `.execute(flow.database);
+    await sql`
+      create trigger flow_refuse_confirm before update on veo_agent_proposals
+      for each row when (new.state = 'confirmed')
+      execute function flow_refuse_confirm()
+    `.execute(flow.database);
+    try {
+      const failed = await onCard(admin, `${card.id}/confirm`);
+      assert.equal(failed.status, 500);
+      assert.equal((await tasks()).length, before);
+    } finally {
+      await sql`drop function flow_refuse_confirm() cascade`.execute(
+        flow.database,
+      );
+    }
+    ok(await onCard(admin, `${card.id}/confirm`));
+    ok(await onCard(admin, `${card.id}/confirm`));
+    assert.equal((await tasks()).length, before + 1);
+  }
 });
 
 test("admins hear of it once when more than 5% of the messages fail", async () => {

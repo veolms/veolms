@@ -20,7 +20,7 @@ import {
   type TaskUpdateRequest,
 } from "@veolms/contracts";
 import type { Database, DatabaseExecutor, TaskGiving } from "@veolms/database";
-import type { Kysely } from "kysely";
+import type { Kysely, Transaction } from "kysely";
 
 import { config } from "../../config.ts";
 import { httpError } from "../../lib/errors.ts";
@@ -110,6 +110,18 @@ const PRIORITY_WORDS: Record<TaskPriority, string> = {
   high: "High",
   urgent: "Urgent",
 };
+
+/** A task as it is first saved. */
+export interface NewTask {
+  title: string;
+  description: string;
+  priority?: TaskCreateRequest["priority"];
+  category?: TaskCreateRequest["category"];
+  dueOn?: string | null | undefined;
+  assigneeId: string | null;
+  /** The chat messages it comes from, the one it belongs to first. */
+  from?: { roomId: string; seqs: readonly number[] };
+}
 
 /**
  * Tasks (TASK_MODULE_PLAN.md): make, list, change, forward and discuss a
@@ -290,6 +302,93 @@ export function createTasksService({
     };
   }
 
+  /** Saves a new task, its history and the note to whoever gets it. */
+  async function insertNew(
+    trx: Transaction<Database>,
+    userId: string,
+    task: NewTask,
+  ): Promise<string> {
+    const { assigneeId, title, from } = task;
+    const created = await repository.insertTask(trx, {
+      title,
+      description: task.description,
+      plainText: markdownToPlainText(task.description),
+      priority: task.priority ?? "medium",
+      category: task.category ?? null,
+      dueOn: task.dueOn ?? null,
+      assigneeId,
+      createdBy: userId,
+      ...(from
+        ? {
+            sourceKind: "chat",
+            sourceRoomId: from.roomId,
+            sourceMessageSeq: from.seqs[0]!,
+          }
+        : { sourceKind: "manual" }),
+    });
+    const id = String(created.id);
+    await repository.addEvent(trx, {
+      taskId: id,
+      actorId: userId,
+      kind: "created",
+      to: title,
+    });
+    if (assigneeId && assigneeId !== userId) {
+      const people = await peopleFor(trx, [assigneeId]);
+      await repository.addEvent(trx, {
+        taskId: id,
+        actorId: userId,
+        kind: "assigned",
+        to: people.get(assigneeId)?.name ?? null,
+      });
+    }
+    for (const seq of from?.seqs ?? []) {
+      await repository.copyChatFilesToTask(trx, id, from!.roomId, seq);
+    }
+    await taskNotes.assigned(trx, {
+      taskId: id,
+      title,
+      actorId: userId,
+      actorName: (await peopleFor(trx, [userId])).get(userId)?.name ?? "",
+      recipientId: assigneeId,
+      forwarded: false,
+    });
+    return id;
+  }
+
+  /**
+   * Makes a task in the caller's transaction, so what the caller saves with
+   * it is there exactly when the task is. `from`: the chat messages whose
+   * files come along; the first has one task, which is answered if it is
+   * there. Tell the chat with `announceCreated` once it is saved.
+   */
+  async function createIn(
+    trx: Transaction<Database>,
+    userId: string,
+    task: NewTask,
+  ): Promise<string> {
+    if (!(await access.isTeamMember(userId))) throw forbidden();
+    assertRealDay(task.dueOn);
+    await assertAssignable(task.assigneeId);
+    if (task.from) {
+      const { roomId, seqs } = task.from;
+      const seq = seqs[0]!;
+      if (!(await repository.findChatMessageFor(trx, userId, roomId, seq))) {
+        throw httpError(
+          404,
+          "TASK_MESSAGE_NOT_FOUND",
+          "We couldn't find that message.",
+        );
+      }
+      const existing = await repository.findTaskBySource(trx, roomId, seq);
+      if (existing) return String(existing.id);
+    }
+    return await insertNew(trx, userId, task);
+  }
+
+  const announceCreated = async (userId: string, taskId: string) =>
+    void (await announce("created", await detail(userId, taskId), userId));
+
   async function create(
     userId: string,
     body: TaskCreateRequest,
@@ -301,42 +400,15 @@ export function createTasksService({
     await assertAssignable(assigneeId);
     const description = body.description?.trim() ?? "";
     const taskId = await database.transaction().execute(async (trx) => {
-      const created = await repository.insertTask(trx, {
+      const id = await insertNew(trx, userId, {
         title: body.title,
         description,
-        plainText: markdownToPlainText(description),
-        priority: body.priority ?? "medium",
-        category: body.category ?? null,
-        dueOn: body.dueOn ?? null,
+        priority: body.priority,
+        category: body.category,
+        dueOn: body.dueOn,
         assigneeId,
-        createdBy: userId,
-        sourceKind: "manual",
       });
-      const id = String(created.id);
-      await repository.addEvent(trx, {
-        taskId: id,
-        actorId: userId,
-        kind: "created",
-        to: body.title,
-      });
-      if (assigneeId && assigneeId !== userId) {
-        const people = await peopleFor(trx, [assigneeId]);
-        await repository.addEvent(trx, {
-          taskId: id,
-          actorId: userId,
-          kind: "assigned",
-          to: people.get(assigneeId)?.name ?? null,
-        });
-      }
       await claimFiles(trx, userId, body.attachmentIds, { taskId: id });
-      await taskNotes.assigned(trx, {
-        taskId: id,
-        title: body.title,
-        actorId: userId,
-        actorName: (await peopleFor(trx, [userId])).get(userId)?.name ?? "",
-        recipientId: assigneeId,
-        forwarded: false,
-      });
       return id;
     });
     return await detail(userId, taskId);
@@ -854,14 +926,11 @@ export function createTasksService({
   /**
    * Makes a task from a chat message the person is in: its text becomes the
    * description, its files come along by reference. A message has one task:
-   * asking again answers the existing one. `alsoSeqs`: other messages of
-   * that chat whose files come along too (the agent's: a voice message
-   * saying what a photo sent before it is about).
+   * asking again answers the existing one.
    */
   async function createFromMessage(
     userId: string,
     body: TaskFromMessageRequest,
-    alsoSeqs: readonly number[] = [],
   ): Promise<{ detail: TaskDetailResponse; created: boolean }> {
     if (!(await access.isTeamMember(userId))) throw forbidden();
     assertRealDay(body.dueOn);
@@ -907,49 +976,17 @@ export function createTasksService({
           : userId
         : body.assigneeId;
     await assertAssignable(assigneeId);
-    const taskId = await database.transaction().execute(async (trx) => {
-      const created = await repository.insertTask(trx, {
+    const taskId = await database.transaction().execute((trx) =>
+      insertNew(trx, userId, {
         title,
         description,
-        plainText: markdownToPlainText(description),
-        priority: body.priority ?? "medium",
-        category: body.category ?? null,
-        dueOn: body.dueOn ?? null,
+        priority: body.priority,
+        category: body.category,
+        dueOn: body.dueOn,
         assigneeId,
-        createdBy: userId,
-        sourceKind: "chat",
-        sourceRoomId: body.roomId,
-        sourceMessageSeq: body.seq,
-      });
-      const id = String(created.id);
-      await repository.addEvent(trx, {
-        taskId: id,
-        actorId: userId,
-        kind: "created",
-        to: title,
-      });
-      if (assigneeId && assigneeId !== userId) {
-        const people = await peopleFor(trx, [assigneeId]);
-        await repository.addEvent(trx, {
-          taskId: id,
-          actorId: userId,
-          kind: "assigned",
-          to: people.get(assigneeId)?.name ?? null,
-        });
-      }
-      for (const seq of [body.seq, ...alsoSeqs]) {
-        await repository.copyChatFilesToTask(trx, id, body.roomId, seq);
-      }
-      await taskNotes.assigned(trx, {
-        taskId: id,
-        title,
-        actorId: userId,
-        actorName: (await peopleFor(trx, [userId])).get(userId)?.name ?? "",
-        recipientId: assigneeId,
-        forwarded: false,
-      });
-      return id;
-    });
+        from: { roomId: body.roomId, seqs: [body.seq] },
+      }),
+    );
     return {
       detail: await announce("created", await detail(userId, taskId), userId),
       created: true,
@@ -1170,6 +1207,8 @@ export function createTasksService({
 
   return {
     create,
+    createIn,
+    announceCreated,
     createFromMessage,
     similarOpen,
     isTeamMember,

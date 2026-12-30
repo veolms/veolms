@@ -210,6 +210,10 @@ const isReachProblem = (u: Understanding) =>
   u.ticketKind === "problem" &&
   ["payment", "access", "account"].includes(u.ticketCategory);
 
+/** A task that belongs to a chat message, whose files come along. */
+const bringsFiles = (draft: StoredTask) =>
+  draft.withFiles && draft.attachmentCount > 0;
+
 /** The same text always gives the same uuid, so a retry sends nothing twice. */
 const stableId = (key: string) => {
   const hex = createHash("sha1").update(key).digest("hex");
@@ -2226,8 +2230,8 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
 
   /**
    * The confirm button: makes it, as the person, through their own service.
-   * A ticket and its card are saved in one transaction, so pressing twice,
-   * two devices, or trying again after a crash or an error make one ticket.
+   * What is made and its card are saved in one transaction, so pressing
+   * twice, two devices, or trying again after a crash or an error make one.
    */
   async function confirm(userId: string, cardId: string) {
     const card = await ownCard(userId, cardId);
@@ -2261,7 +2265,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         making = true;
         const result =
           draft.kind === "task"
-            ? await makeTask(userId, row, draft)
+            ? await makeTask(trx, userId, row, draft)
             : draft.kind === "ticket"
               ? await makeTicket(trx, userId, draft, files)
               : await sendMessage(userId, row, draft);
@@ -2293,6 +2297,11 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     if (!making) await discardCopies(userId, files);
     if (making) {
       const result = resultOf(done.result);
+      const made = storedDraftOf(done);
+      if (result && made?.kind === "task" && bringsFiles(made)) {
+        // The task is there: a chat that is told late shows it on its next load.
+        await tasks.announceCreated(userId, result.ref).catch(unwritten);
+      }
       await audit({
         userId,
         roomId: done.room_id,
@@ -2309,35 +2318,27 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
   }
 
   async function makeTask(
+    trx: Transaction<Database>,
     userId: string,
     row: ProposalRow,
     draft: StoredTask,
   ): Promise<StoredResult & { routing?: undefined }> {
-    const common = {
+    const id = await tasks.createIn(trx, userId, {
       title: draft.title,
+      description: draft.description,
       assigneeId: draft.assignee?.id ?? null,
       dueOn: draft.dueOn,
       priority: draft.priority,
       category: draft.category,
-    };
-    let id: string;
-    if (draft.withFiles && draft.attachmentCount > 0) {
-      const made = await tasks.createFromMessage(
-        userId,
-        { roomId: row.room_id, seq: Number(row.source_seq), ...common },
-        extraSeqsOf(draft),
-      );
-      id = made.detail.task.id;
-      if (made.detail.description !== draft.description) {
-        await tasks.update(userId, id, { description: draft.description });
-      }
-    } else {
-      const made = await tasks.create(userId, {
-        ...common,
-        description: draft.description,
-      });
-      id = made.task.id;
-    }
+      ...(bringsFiles(draft)
+        ? {
+            from: {
+              roomId: row.room_id,
+              seqs: [Number(row.source_seq), ...extraSeqsOf(draft)],
+            },
+          }
+        : {}),
+    });
     return {
       kind: "task",
       id,
