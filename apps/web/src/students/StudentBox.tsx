@@ -54,7 +54,9 @@ function PhoneBox({ title, onClose, busy, children }: BoxProps) {
 function PopBox({ title, anchor, onClose, busy, children }: BoxProps) {
   const titleId = useId();
   const close = () => {
-    if (!busy) onClose();
+    // Refused, so the next Back is still this box's.
+    if (busy) return false;
+    onClose();
   };
   useBackDismiss({ open: true, onDismiss: close });
   return (
