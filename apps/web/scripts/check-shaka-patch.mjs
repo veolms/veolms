@@ -33,6 +33,13 @@ export const PATCH_MARKERS = [
     name: "next append re-anchored after a buffer cut (streaming_engine.js)",
     pattern: /\?\([\w$]+\.kd=!0,/u,
   },
+  {
+    // if (iterator) { ref = iterator.next().value; } if (!ref) { ref = …
+    // Plain Shaka asks `iterator.current()` first, one piece too early.
+    name: "prepared lesson fetches the piece it starts with (preload_manager.js)",
+    pattern:
+      /&&\([\w$]+=[\w$]+\.next\(\)\.value\)[;,][\w$]+\|\|(?:\([\w$]+)?=[\w$]+\.segmentIndex\.Ib\(\)/u,
+  },
 ];
 
 async function findShakaChunks(assetsDirectory) {

@@ -10,9 +10,12 @@ import { checkShakaPatch } from "./check-shaka-patch.mjs";
 const AUDIO_FIX =
   "$.length&&$[0].pts!=null&&Math.abs($[0].pts/9e4-h)<1&&(y-=$[0].pts/9e4-h);";
 const APPEND_FIX = "r?($t.kd=!0,i=e.g.Zb(),a=e.g.W.getDuration()):o.g(1);";
+const PREPARED_FIX = "o&&(s=o.next().value),s||=t.segmentIndex.Ib(),s?n:0;";
+const EVERY_FIX = AUDIO_FIX + APPEND_FIX + PREPARED_FIX;
 // Near misses that plain Shaka holds.
 const PLAIN =
-  "var n=e.pts?e.pts/9e4:null;n.kd=!0;r?(i=e.g.Zb(),a=e.g.W.getDuration()):o.g(1);";
+  "var n=e.pts?e.pts/9e4:null;n.kd=!0;r?(i=e.g.Zb(),a=e.g.W.getDuration()):o.g(1);" +
+  "o&&(s=o.current(),s||=o.next().value),s||=t.segmentIndex.Ib(),s?n:0;";
 
 describe("Shaka patch check", () => {
   let client;
@@ -27,28 +30,33 @@ describe("Shaka patch check", () => {
   afterEach(() => rm(client, { recursive: true, force: true }));
 
   it("passes when the built library holds every fix", async () => {
-    await writeChunk("shaka-player-a1_B-2.js", PLAIN + AUDIO_FIX + APPEND_FIX);
+    await writeChunk("shaka-player-a1_B-2.js", PLAIN + EVERY_FIX);
     assert.match(await checkShakaPatch(client), /shaka-player-a1_B-2\.js/u);
   });
 
   it("names the one fix that is missing", async () => {
-    await writeChunk("shaka-player-a1.js", PLAIN + AUDIO_FIX);
-    await assert.rejects(checkShakaPatch(client), (error) => {
-      assert.match(error.message, /streaming_engine\.js/u);
-      assert.doesNotMatch(error.message, /media_source_engine\.js/u);
-      return true;
-    });
-
-    await writeChunk("shaka-player-a1.js", PLAIN + APPEND_FIX);
-    await assert.rejects(checkShakaPatch(client), (error) => {
-      assert.match(error.message, /media_source_engine\.js/u);
-      assert.doesNotMatch(error.message, /streaming_engine\.js/u);
-      return true;
-    });
+    const fixes = {
+      "media_source_engine.js": AUDIO_FIX,
+      "streaming_engine.js": APPEND_FIX,
+      "preload_manager.js": PREPARED_FIX,
+    };
+    for (const missing of Object.keys(fixes)) {
+      const others = Object.keys(fixes).filter((file) => file !== missing);
+      await writeChunk(
+        "shaka-player-a1.js",
+        PLAIN + others.map((file) => fixes[file]).join(""),
+      );
+      await assert.rejects(checkShakaPatch(client), (error) => {
+        assert.ok(error.message.includes(missing), error.message);
+        for (const file of others)
+          assert.ok(!error.message.includes(file), error.message);
+        return true;
+      });
+    }
   });
 
   it("fails on a plain library beside a patched one", async () => {
-    await writeChunk("shaka-player-new.js", AUDIO_FIX + APPEND_FIX);
+    await writeChunk("shaka-player-new.js", EVERY_FIX);
     await writeChunk("shaka-player-old.js", PLAIN);
     await assert.rejects(
       checkShakaPatch(client),
@@ -57,7 +65,7 @@ describe("Shaka patch check", () => {
   });
 
   it("fails when the build has no player library file", async () => {
-    await writeChunk("index-a1.js", AUDIO_FIX + APPEND_FIX);
+    await writeChunk("index-a1.js", EVERY_FIX);
     await assert.rejects(checkShakaPatch(client), /no shaka-player-\*\.js/u);
     await assert.rejects(
       checkShakaPatch(path.join(client, "missing")),
