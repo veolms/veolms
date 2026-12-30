@@ -200,6 +200,11 @@ export async function listOutgoing(account: string): Promise<
   });
 }
 
+/** How many of the account's messages the server does not have. */
+export async function countOutgoing(account: string): Promise<number> {
+  return (await listOutgoing(account)).length;
+}
+
 /** Deletes everything kept (the session ended). */
 export function forgetChatOutbox() {
   // Messages on their way in this tab go too (chat.outbox.ts listens).

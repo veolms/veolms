@@ -1,3 +1,4 @@
+import { useOnlineStatus } from "../lib/useOnlineStatus";
 import { useState } from "react";
 import type {
   NotificationChannel,
@@ -63,6 +64,7 @@ export function NotificationSettings({
 }) {
   const query = useNotificationPreferences({ enabled: isAuthenticated });
   const update = useUpdateNotificationPreferences();
+  const isOnline = useOnlineStatus();
   const quietHours = useQuietHoursSettings({ enabled: isAuthenticated });
   const [quietHoursInvalid, setQuietHoursInvalid] = useState(false);
   const preferenceMap = buildPreferenceMap(query.data?.preferences ?? []);
@@ -134,7 +136,9 @@ export function NotificationSettings({
                 : update.isError || quietHours.saveStatus === "error"
                   ? "Save failed"
                   : isSaving
-                    ? "Saving…"
+                    ? isOnline
+                      ? "Saving…"
+                      : "Waiting for internet"
                     : "Saved automatically"}
         </span>
       </header>

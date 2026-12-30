@@ -55,6 +55,7 @@ import { getCurrentUserHeadStartScript } from "./services/auth/currentUserHeadSt
 import { ReadingModeEffects } from "./reading-mode/ReadingModeEffects";
 import { ConnectionBar } from "./shell/ConnectionBar";
 import { EditorTheme } from "./shell/EditorTheme";
+import { WaitingActions } from "./shell/WaitingActions";
 import { getSessionPresenceBootstrapScript } from "./store/sessionPresence";
 import { getProfileHintBootstrapScript } from "./shell/profileHintEarlyState";
 import { getOutdatedBrowserScript } from "./shell/outdatedBrowser";
@@ -681,6 +682,7 @@ export default function Root() {
         <SystemBarsSync />
         <EditorTheme />
         <ConnectionBar />
+        <WaitingActions />
         <Outlet />
       </SessionInitializer>
     </QueryProvider>

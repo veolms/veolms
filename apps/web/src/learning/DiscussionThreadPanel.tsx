@@ -1,3 +1,7 @@
+import {
+  sendReply,
+  useWaitingReplies,
+} from "../services/learning-interactions/waiting-entries";
 import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import { ArrowBendUpLeftIcon as ArrowBendUpLeft } from "@phosphor-icons/react/ArrowBendUpLeft";
 import { BellSimpleIcon as BellSimple } from "@phosphor-icons/react/BellSimple";
@@ -992,6 +996,7 @@ function ThreadSlide({
     threadId,
     courseId && lessonId ? { courseId, lessonId } : undefined,
   );
+  useWaitingReplies(isBackendMode ? clientId : undefined, serverId);
   const updateReplyMutation = useUpdateReply(threadId);
   const deleteReplyMutation = useDeleteReply(threadId);
 
@@ -1010,34 +1015,14 @@ function ThreadSlide({
     onCreateFailure?: (postId: string) => void,
   ): Promise<boolean> => {
     if (isBackendMode) {
-      const localAttachments = [...(attachments ?? [])];
-      const replyClientId = createClientEntityId("reply");
-      const payload = {
-        content: draft.markdown || draft.plainText.trim(),
-      };
-      interactionCreationCoordinator.beginReplyCreation({
+      sendReply({
         queryClient,
+        send: createReplyMutation.mutateAsync,
         parentClientId: clientId,
         parentServerId: serverId,
-        payload,
-        clientId: replyClientId,
-        attachments: localAttachments.map(toInteractionAttachment),
-        localAttachments,
-        dispatch: async (parentServerId, replyPayload) => {
-          try {
-            return await createReplyMutation.mutateAsync({
-              ...replyPayload,
-              __serverThreadId: parentServerId,
-              __clientId: replyClientId,
-              __localAttachments: localAttachments,
-            });
-          } catch (error) {
-            // Here, not in `onFailure`: that is not called once the session
-            // has ended, which is one of the ways a reply is refused.
-            onCreateFailure?.(parentServerId);
-            throw error;
-          }
-        },
+        content: draft.markdown || draft.plainText.trim(),
+        attachments: [...(attachments ?? [])],
+        onCreateFailure,
         onFailure: onReplyCreateError,
       });
       return true;

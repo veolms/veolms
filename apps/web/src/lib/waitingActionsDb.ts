@@ -1,0 +1,163 @@
+/**
+ * What a learner did (a comment, a like, a read mark, a setting), kept on
+ * this device (IndexedDB) from the moment they did it until the server has
+ * it: services/waitingActions.ts sends it. Like Chat's own list
+ * (lib/chatOutboxDb.ts), and kept apart from the sending for the same
+ * reason: signing out asks about it and deletes it without loading that.
+ *
+ * Every action carries its account and is only ever sent for that account.
+ * All of them go when the learner signs out or another account signs in. A
+ * session that only ran out keeps them, for when the same learner is back:
+ * nobody asked them about unsent work.
+ */
+
+import type { LocalComposerAttachment } from "../services/learning-interactions/attachment-model";
+
+const DB = "veolms-waiting-actions";
+const ACTIONS = "actions";
+
+export interface WaitingAction {
+  /** Also the new entry's id on the server: sent again, it is the same one. */
+  id: string;
+  account: string;
+  /** Its place in the order. */
+  at: number;
+  /** Actions of one lane go one after another, in order. */
+  lane: string;
+  /** The newest action with this key takes the place of an earlier one. */
+  key?: string;
+  method: "POST" | "PUT" | "PATCH" | "DELETE";
+  path: string;
+  body?: Record<string, unknown>;
+  headers?: Record<string, string>;
+  /** Uploaded first; their ids go into the body as `attachmentIds`. */
+  files?: readonly LocalComposerAttachment[];
+  /** The body says how long ago it was done (`ageMs`). */
+  tellsAge?: boolean;
+  /** Something the learner wrote: never dropped without telling them. */
+  written?: {
+    kind: "comment" | "question" | "note" | "reply";
+    text: string;
+    clientId: string;
+    courseId?: string;
+    lessonId?: string;
+    /** A reply's comment. */
+    threadId?: string;
+  };
+  /** Why the server would not take it. */
+  refused?: string;
+}
+
+let opening: Promise<IDBDatabase | null> | null = null;
+
+function openDb(): Promise<IDBDatabase | null> {
+  if (typeof indexedDB === "undefined") return Promise.resolve(null);
+  opening ??= new Promise((resolve) => {
+    try {
+      const request = indexedDB.open(DB, 1);
+      request.onupgradeneeded = () => {
+        request.result.createObjectStore(ACTIONS, { keyPath: "id" });
+      };
+      request.onsuccess = () => {
+        const db = request.result;
+        // Another tab deleting the database (sign-out) closes ours.
+        db.onversionchange = () => {
+          db.close();
+          opening = null;
+        };
+        resolve(db);
+      };
+      request.onerror = () => resolve(null);
+      request.onblocked = () => resolve(null);
+    } catch {
+      resolve(null);
+    }
+  });
+  return opening;
+}
+
+/** What `work` asked for; `failed` when this browser keeps nothing. */
+async function inStore<T>(
+  mode: IDBTransactionMode,
+  failed: T,
+  work: (store: IDBObjectStore) => IDBRequest<T> | null,
+): Promise<T> {
+  const db = await openDb();
+  if (!db) return failed;
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(ACTIONS, mode);
+      const request = work(tx.objectStore(ACTIONS));
+      tx.oncomplete = () => resolve(request ? request.result : failed);
+      tx.onerror = () => resolve(failed);
+      tx.onabort = () => resolve(failed);
+    } catch {
+      resolve(failed);
+    }
+  });
+}
+
+/**
+ * Keeps an action in place of an earlier one with its key, also one another
+ * tab put there. True once it is on disk.
+ */
+export async function keepAction(action: WaitingAction): Promise<boolean> {
+  const key = await inStore<IDBValidKey | null>("readwrite", null, (store) => {
+    if (action.key !== undefined) {
+      const all = store.getAll() as IDBRequest<WaitingAction[]>;
+      all.onsuccess = () => {
+        for (const other of all.result) {
+          if (
+            other.key === action.key &&
+            other.account === action.account &&
+            other.id !== action.id
+          )
+            store.delete(other.id);
+        }
+      };
+    }
+    return store.put(action) as IDBRequest<IDBValidKey | null>;
+  });
+  return key !== null;
+}
+
+export const dropAction = (id: string) =>
+  inStore<undefined>("readwrite", undefined, (store) => store.delete(id));
+
+/** Whether it is still kept: not sent by another tab, nor deleted, meanwhile. */
+export const isActionKept = async (id: string) =>
+  (await inStore<number>("readonly", 0, (store) => store.count(id))) > 0;
+
+/** The account's actions in order. Those of any other account are deleted. */
+export async function listActions(account: string): Promise<WaitingAction[]> {
+  const all = await inStore<WaitingAction[]>("readonly", [], (store) =>
+    store.getAll(),
+  );
+  for (const action of all) {
+    if (action.account !== account) void dropAction(action.id);
+  }
+  return all
+    .filter((action) => action.account === account)
+    .sort((a, b) => a.at - b.at);
+}
+
+/** How many of the account's actions the server does not have. */
+export async function countActions(account: string): Promise<number> {
+  const all = await inStore<WaitingAction[]>("readonly", [], (store) =>
+    store.getAll(),
+  );
+  return all.filter((action) => action.account === account).length;
+}
+
+/** Signed out: everything kept is deleted. */
+export function forgetWaitingActions(): void {
+  if (typeof indexedDB === "undefined") return;
+  const pending = opening;
+  opening = null;
+  void pending?.then((db) => db?.close());
+  try {
+    indexedDB.deleteDatabase(DB);
+  } catch {
+    // Nothing kept, or the browser refuses: nothing to do.
+  }
+}

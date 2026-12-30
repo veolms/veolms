@@ -45,6 +45,7 @@ import {
   notePendingMfaLogin,
 } from "../../store/pendingMfaLogin";
 import { clearCoursePlayerSessions } from "../../learning/coursePlayerNavigation";
+import { forgetWaitingActions } from "../../lib/waitingActionsDb";
 import { forgetAccountBrowserState } from "../../store/accountBrowserState";
 import { tellNativeSignedOut } from "../../native-bridge";
 import { unregisterThisPushDevice } from "../notifications";
@@ -553,6 +554,7 @@ export function useLogout() {
 
   return useMutation<AuthMessageResponse, ApiError, void>({
     mutationFn: () => authService.logout(),
+    onSuccess: forgetWaitingActions,
     onSettled: (_data, error) => clearSignedOutState(queryClient, !error),
   });
 }
@@ -675,6 +677,8 @@ export function useSignOut() {
       }
     }
 
+    // The learner was asked about these (LogoutConfirmModal).
+    forgetWaitingActions();
     queryClient.removeQueries({
       predicate: (query) => !isVisitorQuery(query.queryKey),
     });

@@ -21,6 +21,9 @@ import {
   learningInteractionsService,
   type DiscussionAttachmentUploadContext,
 } from "./learning-interactions.service";
+import { notePlainText } from "@veolms/lesson-notes";
+import { runAction } from "../waitingActions";
+import { requireServerEntityId } from "./interaction-entities";
 import { interactionCreationCoordinator } from "./interaction-creation-coordinator";
 import {
   getOptimisticEditFields,
@@ -107,6 +110,9 @@ function rollbackOptimisticEdit(
   }
 }
 
+/** What is written in one lesson is sent in the order it was written. */
+const lessonLane = (lessonId: string) => `lesson:${lessonId}`;
+
 type LocalAttachmentCreateMeta = {
   /** Stable optimistic identity, used only by the frontend creation coordinator. */
   __clientId?: string;
@@ -163,31 +169,33 @@ export function useCreateLessonThread(courseId: string, lessonId: string) {
       countsChange: LessonInteractionCountChange | undefined;
     }
   >({
-    mutationFn: async (input) => {
-      const { __clientId, __localAttachments = [], ...payload } = input;
-      const uploadedAttachments = await uploadInteractionAttachments(
-        __localAttachments,
-        (attachmentClientId, patch) => {
-          if (__clientId) {
-            interactionCreationCoordinator.updateThreadAttachment(
-              queryClient,
-              __clientId,
-              attachmentClientId,
-              patch,
-            );
-          }
+    // Offline too: it is kept on the device, and sent when that is possible.
+    networkMode: "always",
+    mutationFn: ({ __clientId = "", __localAttachments, ...payload }) =>
+      runAction<LearningThread>(
+        {
+          id: payload.id,
+          lane: lessonLane(lessonId),
+          method: "POST",
+          path: `/courses/${courseId}/lessons/${lessonId}/threads`,
+          body: payload,
+          files: __localAttachments,
+          written: {
+            kind: payload.kind === "comment" ? "comment" : "question",
+            text: payload.content,
+            clientId: __clientId,
+            courseId,
+            lessonId,
+          },
         },
-        { courseId, lessonId },
-      );
-      const attachmentIds = [
-        ...(payload.attachmentIds ?? []),
-        ...uploadedAttachments.map((attachment) => attachment.id),
-      ];
-      return learningInteractionsService.createThread(courseId, lessonId, {
-        ...payload,
-        ...(attachmentIds.length > 0 ? { attachmentIds } : {}),
-      });
-    },
+        (fileId, patch) =>
+          interactionCreationCoordinator.updateThreadAttachment(
+            queryClient,
+            __clientId,
+            fileId,
+            patch,
+          ),
+      ),
     onMutate: (payload) => {
       const { __clientId, __localAttachments = [], ...threadPayload } = payload;
       const record = interactionCreationCoordinator.beginThreadCreation({
@@ -314,38 +322,42 @@ export function useCreateReply(
 ) {
   const queryClient = useQueryClient();
   return useMutation<LearningReply, ApiError, CreateReplyMutationInput>({
-    mutationFn: async (input) => {
-      const {
-        __serverThreadId,
-        __clientId,
-        __localAttachments = [],
-        ...payload
-      } = input;
-      const transportThreadId = __serverThreadId ?? threadId;
-      if (!transportThreadId)
-        throw new Error("A confirmed server thread ID is required.");
-      const uploadedAttachments = await uploadInteractionAttachments(
-        __localAttachments,
-        (attachmentClientId, patch) => {
-          if (__clientId) {
-            interactionCreationCoordinator.updateReplyAttachment(
-              queryClient,
-              __clientId,
-              attachmentClientId,
-              patch,
-            );
-          }
-        },
-        uploadContext,
+    networkMode: "always",
+    mutationFn: async ({
+      __serverThreadId,
+      __clientId = "",
+      __localAttachments,
+      ...payload
+    }) => {
+      const transportThreadId = requireServerEntityId(
+        __serverThreadId ?? threadId,
       );
-      const attachmentIds = [
-        ...(payload.attachmentIds ?? []),
-        ...uploadedAttachments.map((attachment) => attachment.id),
-      ];
-      return learningInteractionsService.createReply(transportThreadId, {
-        ...payload,
-        ...(attachmentIds.length > 0 ? { attachmentIds } : {}),
-      });
+      return runAction<LearningReply>(
+        {
+          id: payload.id,
+          lane: uploadContext
+            ? lessonLane(uploadContext.lessonId)
+            : `thread:${transportThreadId}`,
+          method: "POST",
+          path: `/threads/${transportThreadId}/replies`,
+          body: payload,
+          files: __localAttachments,
+          written: {
+            kind: "reply",
+            text: payload.content,
+            clientId: __clientId,
+            threadId: transportThreadId,
+            ...uploadContext,
+          },
+        },
+        (fileId, patch) =>
+          interactionCreationCoordinator.updateReplyAttachment(
+            queryClient,
+            __clientId,
+            fileId,
+            patch,
+          ),
+      );
     },
   });
 }
@@ -390,27 +402,6 @@ export function useDeleteReply(threadId?: string) {
 export function useToggleLike() {
   return useMutation<any, ApiError, ToggleLikeRequest>({
     mutationFn: (payload) => learningInteractionsService.toggleLike(payload),
-  });
-}
-
-export function useToggleBookmark() {
-  return useMutation<any, ApiError, string>({
-    mutationFn: (threadId) =>
-      learningInteractionsService.toggleBookmark(threadId),
-  });
-}
-
-export function useToggleNoteBookmark() {
-  return useMutation<any, ApiError, string>({
-    mutationFn: (noteId) =>
-      learningInteractionsService.toggleNoteBookmark(noteId),
-  });
-}
-
-export function useToggleFollow() {
-  return useMutation<any, ApiError, string>({
-    mutationFn: (threadId) =>
-      learningInteractionsService.toggleFollow(threadId),
   });
 }
 
@@ -480,36 +471,39 @@ export function useCreateNote() {
       countsChange: LessonInteractionCountChange | undefined;
     }
   >({
-    mutationFn: async (input) => {
-      const {
-        __attachments: _attachments,
-        __clientId,
-        __localAttachments = [],
-        ...payload
-      } = input;
-      const uploadedAttachments = await uploadInteractionAttachments(
-        __localAttachments,
-        (attachmentClientId, patch) => {
-          if (__clientId) {
-            interactionCreationCoordinator.updateNoteAttachment(
-              queryClient,
-              __clientId,
-              attachmentClientId,
-              patch,
-            );
-          }
+    networkMode: "always",
+    mutationFn: ({
+      __attachments: _attachments,
+      __clientId = "",
+      __localAttachments,
+      ...payload
+    }) =>
+      runAction<LearningNote>(
+        {
+          id: payload.id,
+          lane: lessonLane(payload.lessonId),
+          method: "POST",
+          path: "/notes",
+          body: payload,
+          files: __localAttachments,
+          written: {
+            kind: "note",
+            text:
+              payload.content ??
+              (payload.doc ? notePlainText(payload.doc) : ""),
+            clientId: __clientId,
+            courseId: payload.courseId,
+            lessonId: payload.lessonId,
+          },
         },
-        { courseId: payload.courseId, lessonId: payload.lessonId },
-      );
-      const attachmentIds = [
-        ...(payload.attachmentIds ?? []),
-        ...uploadedAttachments.map((attachment) => attachment.id),
-      ];
-      return learningInteractionsService.createNote({
-        ...payload,
-        ...(attachmentIds.length > 0 ? { attachmentIds } : {}),
-      });
-    },
+        (fileId, patch) =>
+          interactionCreationCoordinator.updateNoteAttachment(
+            queryClient,
+            __clientId,
+            fileId,
+            patch,
+          ),
+      ),
     onMutate: (payload) => {
       const {
         __attachments,

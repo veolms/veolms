@@ -14,6 +14,9 @@ import type {
   LearningNotesListResponse,
   LearningThreadsListResponse,
 } from "@veolms/contracts";
+import { useWaitingInLesson } from "../services/learning-interactions/waiting-entries";
+import { discardAction } from "../services/waitingActions";
+import { authStore } from "../store/auth.store";
 import { QueryClientContext } from "@tanstack/react-query";
 import {
   openingLessonDiscussionsQuery,
@@ -854,6 +857,51 @@ function DiscussionInner({
     visibleUnifiedDiscussionItems,
   ]);
 
+  // The list could not be loaded: what is written now, and what still waits
+  // to be sent, needs a list of its own to be shown in.
+  const listNeverLoaded = listFailed && !unifiedDiscussions.data;
+  useEffect(() => {
+    if (!queryClient || !courseId || !lessonId || !listNeverLoaded) return;
+    queryClient.setQueryData(
+      learningInteractionKeys.lessonThreads(courseId, lessonId, threadQuery),
+      (old: unknown) =>
+        old ?? {
+          pages: [
+            mergeThreadsWithCreationRecords(
+              { threads: [], nextCursor: null },
+              threadQuery,
+              interactionCreationCoordinator.getActiveThreadRecords({
+                courseId,
+                lessonId,
+              }),
+            ),
+          ],
+          pageParams: [null],
+        },
+    );
+    queryClient.setQueryData(
+      learningInteractionKeys.notes(notesQuery),
+      (old: unknown) =>
+        old ?? {
+          pages: [
+            mergeNotesWithCreationRecords(
+              { notes: [], nextCursor: null },
+              notesQuery,
+              interactionCreationCoordinator.getActiveNoteRecords(notesQuery),
+            ),
+          ],
+          pageParams: [null],
+        },
+    );
+  }, [
+    courseId,
+    lessonId,
+    listNeverLoaded,
+    notesQuery,
+    queryClient,
+    threadQuery,
+  ]);
+
   const backendNotes = useMemo<Comment[]>(() => {
     if (
       !courseId ||
@@ -946,6 +994,10 @@ function DiscussionInner({
 
   const isBackendMode = Boolean(
     courseId || courseSlug || isInteractionCapabilitiesLoading,
+  );
+  useWaitingInLesson(
+    isBackendMode ? courseId : undefined,
+    lessonId || undefined,
   );
 
   const rawThreadId = noteDeepLinkId ? null : searchParams.get("thread");
@@ -1178,14 +1230,15 @@ function DiscussionInner({
 
   // A failed post used to leave only a toast: the composer had already been
   // emptied, so the text was gone. Put the submitted snapshot back, but only
-  // while nothing newer is written, so it never replaces newer input.
+  // while nothing newer is written, so it never replaces newer input. False
+  // when it was not: it then stays on the device (services/waitingActions).
   const restoreSubmittedDraft = (
     submittedDraft: DiscussionDraft,
     submittedAttachments: readonly LocalComposerAttachment[],
-  ) => {
+  ): boolean => {
     if (submittedDraft.noteDoc) {
       newNote.putBack(submittedDraft);
-      return;
+      return true;
     }
     if (
       isMountedRef.current &&
@@ -1195,7 +1248,7 @@ function DiscussionInner({
         hasDiscussionDraftContent(newPost.draftRef.current) ||
         composerAttachmentsRef.current.length > 0
       ) {
-        return;
+        return false;
       }
       // The failed creation already released these previews, so a restored
       // image or video needs a new one.
@@ -1209,8 +1262,17 @@ function DiscussionInner({
       );
       composerAttachmentsRef.current = restoredAttachments;
       setComposerAttachments(restoredAttachments);
+    } else if (
+      submittedAttachments.length > 0 &&
+      authStore.getState().user?.id === currentUser?.id
+    ) {
+      // This page was left: only the words would come back, not the files.
+      // With another learner signed in the device keeps neither: then the
+      // words are put back for the one who wrote them.
+      return false;
     }
     newPost.putBack(submittedDraft);
+    return true;
   };
 
   const sanitizeStoredEntries = (items: Comment[]): Comment[] =>
@@ -2103,8 +2165,13 @@ function DiscussionInner({
       // attachments. Files attached by hand belong to Markdown notes.
       const noteDoc = activeDraft.noteDoc;
       const localAttachments = noteDoc ? [] : [...composerAttachments];
+      const sentId = {
+        id: crypto.randomUUID(),
+        __clientId: createClientEntityId("note"),
+      };
       const notePayload = noteDoc
         ? {
+            ...sentId,
             courseId,
             lessonId,
             doc: noteDoc,
@@ -2112,16 +2179,12 @@ function DiscussionInner({
             __attachments: [...(activeDraft.noteAttachments ?? [])],
           }
         : ({
+            ...sentId,
             courseId,
             lessonId,
             content: activeDraft.markdown,
             visibility: activeVisibility,
-            ...(localAttachments.length > 0
-              ? {
-                  __clientId: createClientEntityId("note"),
-                  __localAttachments: localAttachments,
-                }
-              : {}),
+            __localAttachments: localAttachments,
           } as const);
 
       const submittedDraft = activeDraft;
@@ -2140,7 +2203,9 @@ function DiscussionInner({
         setStorageRefusal(null);
         return true;
       } catch (error) {
-        restoreSubmittedDraft(submittedDraft, localAttachments);
+        if (restoreSubmittedDraft(submittedDraft, localAttachments)) {
+          void discardAction(notePayload.id);
+        }
         const refusal = storageRefusalOf(error);
         if (refusal) {
           setStorageRefusal(refusal);
@@ -2244,17 +2309,14 @@ function DiscussionInner({
 
       const localAttachments = [...composerAttachments];
       const createPayload = {
+        id: crypto.randomUUID(),
         courseId,
         lessonId: lessonId || undefined,
         kind: activeEntryKind === "question" ? "question" : "comment",
         content: activeDraft.markdown,
         visibility: threadVisibility,
-        ...(localAttachments.length > 0
-          ? {
-              __clientId: createClientEntityId("thread"),
-              __localAttachments: localAttachments,
-            }
-          : {}),
+        __clientId: createClientEntityId("thread"),
+        __localAttachments: localAttachments,
       } as const;
 
       // Capture and clear the submitted snapshot before dispatch. The
@@ -2272,7 +2334,9 @@ function DiscussionInner({
         setStorageRefusal(null);
         return true;
       } catch (error) {
-        restoreSubmittedDraft(submittedDraft, localAttachments);
+        if (restoreSubmittedDraft(submittedDraft, localAttachments)) {
+          void discardAction(createPayload.id);
+        }
         const refusal = storageRefusalOf(error);
         if (refusal) {
           setStorageRefusal(refusal);
@@ -2762,7 +2826,10 @@ function DiscussionInner({
           );
         }
         try {
-          await learningInteractionsService.toggleNoteBookmark(threadIdStr);
+          await learningInteractionsService.toggleNoteBookmark(
+            threadIdStr,
+            bookmarked,
+          );
           return bookmarked;
         } catch (err: any) {
           if (queryClient) {

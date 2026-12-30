@@ -1,0 +1,446 @@
+/**
+ * What a learner does without internet is kept on the device and sent when
+ * it is back: once, in order, also when the browser was closed meanwhile.
+ * It says "Waiting for internet" until the server has it, another account
+ * never sees or sends it, and signing out asks first.
+ */
+import type { BrowserContext, Page } from "@playwright/test";
+import type { LearningThread } from "@veolms/contracts";
+
+import { API } from "./support/chatFiles";
+import { PORTS } from "./support/ports";
+import {
+  expect,
+  openLesson,
+  test,
+  type Academy,
+  type TestCourse,
+} from "./support/test";
+
+const INTERNET = new RegExp(
+  `^http://127\\.0\\.0\\.1:${PORTS.api}/|/robots\\.txt\\?connection`,
+);
+const WAITING = "Waiting for internet";
+const LIST = /\/v1\/courses\/[^/]+\/lessons\/[^/]+\/discussions/u;
+const POSTS = /\/v1\/courses\/[^/]+\/lessons\/[^/]+\/threads$/u;
+
+/** The internet behind the Wi-Fi goes: the browser still says online. */
+async function cutTheLine(context: BrowserContext) {
+  await context.route(INTERNET, (route) => route.abort("connectionfailed"));
+  return () => context.unroute(INTERNET);
+}
+
+async function learnerInLesson(page: Page, academy: Academy) {
+  const course = await academy.createCourse({ title: "Train journey" });
+  const learner = await academy.signedInLearner("traveller");
+  await academy.giveCourse(learner, course);
+  await openLesson(page, course, 1);
+  await expect(
+    page.getByRole("button", { name: /^1\. Lesson 1/u }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Open discussion composer" }),
+  ).toBeVisible();
+  return { course, learner };
+}
+
+async function writeComment(page: Page, text: string) {
+  await page.getByRole("button", { name: "Open discussion composer" }).click();
+  await page.getByRole("textbox", { name: "Write a comment" }).click();
+  await page.keyboard.type(text);
+  await page.keyboard.press("Enter");
+}
+
+const commentWith = (page: Page, text: string) =>
+  page.locator("article[data-tap-gesture]", { hasText: text }).first();
+
+/** Asked beside the page, so also while the page has no internet. */
+async function onServer(page: Page, course: TestCourse) {
+  const answer = await page.request.get(
+    `${API}/courses/${course.id}/lessons/${course.lessons[0]!.id}/threads`,
+  );
+  expect(answer.ok(), await answer.text()).toBe(true);
+  const { data } = (await answer.json()) as {
+    data: { threads: LearningThread[] };
+  };
+  return data.threads;
+}
+const wordsOnServer = async (page: Page, course: TestCourse) =>
+  (await onServer(page, course))
+    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+    .map((thread) => thread.plainText);
+
+async function openAppAgain(context: BrowserContext) {
+  const page = await context.newPage();
+  await page.goto("/");
+  return page;
+}
+
+async function postComment(page: Page, course: TestCourse, content: string) {
+  const lessonId = course.lessons[0]!.id;
+  const answer = await page.request.post(
+    `${API}/courses/${course.id}/lessons/${lessonId}/threads`,
+    { data: { courseId: course.id, lessonId, kind: "comment", content } },
+  );
+  expect(answer.ok(), await answer.text()).toBe(true);
+  return ((await answer.json()) as { data: LearningThread }).data;
+}
+
+test("comments and a reply written offline survive closing the tab, and go once and in order", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const { course } = await learnerInLesson(page, academy);
+  const reconnect = await cutTheLine(context);
+  await writeComment(page, "Written in the tunnel");
+  await expect(
+    commentWith(page, "Written in the tunnel").getByText(WAITING),
+  ).toBeVisible();
+  await writeComment(page, "And one more");
+  await commentWith(page, "Written in the tunnel")
+    .getByRole("button", { name: "Reply", exact: true })
+    .first()
+    .click();
+  const replyBox = page.getByRole("textbox", { name: /^Reply to/u });
+  await expect(replyBox).toBeFocused();
+  await page.keyboard.type("My own answer");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("My own answer").first()).toBeVisible();
+  await expect(page.getByText(WAITING)).not.toHaveCount(0);
+  expect(await onServer(page, course)).toEqual([]);
+
+  await page.close();
+  await reconnect();
+  const again = await openAppAgain(context);
+  await expect
+    .poll(() => wordsOnServer(again, course), { timeout: 45_000 })
+    .toEqual(["Written in the tunnel", "And one more"]);
+  await expect
+    .poll(
+      async () =>
+        (await onServer(again, course)).find(
+          (thread) => thread.plainText === "Written in the tunnel",
+        )?.repliesCount,
+    )
+    .toBe(1);
+
+  await openLesson(again, course, 1);
+  await expect(commentWith(again, "And one more")).toBeVisible();
+  await expect(again.getByText(WAITING)).toHaveCount(0);
+  expect(await onServer(again, course)).toHaveLength(2);
+});
+
+test("a comment that waits is shown where the comments never loaded, and after a reload", async ({
+  page,
+  context,
+  academy,
+}) => {
+  await context.route(LIST, (route) => route.abort("connectionfailed"));
+  const { course } = await learnerInLesson(page, academy);
+  const reconnect = await cutTheLine(context);
+  await writeComment(page, "Still here");
+  await expect(
+    commentWith(page, "Still here").getByText(WAITING),
+  ).toBeVisible();
+  await reconnect();
+  // Only this one request does not get through.
+  await context.route(POSTS, (route) =>
+    route.request().method() === "POST"
+      ? route.abort("connectionfailed")
+      : route.fallback(),
+  );
+  await openLesson(page, course, 1);
+  await expect(commentWith(page, "Still here")).toBeVisible();
+  await context.unroute(POSTS);
+  await expect
+    .poll(() => wordsOnServer(page, course), { timeout: 45_000 })
+    .toEqual(["Still here"]);
+});
+
+test("a comment the server saved, its answer lost, is not posted twice", async ({
+  page,
+  academy,
+}) => {
+  const { course } = await learnerInLesson(page, academy);
+  let lost = 0;
+  await page.route(POSTS, async (route) => {
+    if (route.request().method() !== "POST" || lost > 0) {
+      return route.fallback();
+    }
+    lost += 1;
+    await route.fetch();
+    return route.abort("connectionreset");
+  });
+  const answered = page.waitForResponse(
+    (response) => POSTS.test(response.url()) && response.status() === 201,
+  );
+  await writeComment(page, "Only once");
+  await answered;
+  await expect(commentWith(page, "Only once")).toBeVisible();
+  expect(lost).toBe(1);
+  expect(await wordsOnServer(page, course)).toEqual(["Only once"]);
+});
+
+test("online but no answer: the comment waits, and goes when answers come again", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const { course } = await learnerInLesson(page, academy);
+  await context.route(INTERNET, () => undefined);
+  await writeComment(page, "Into the void");
+  await expect(
+    commentWith(page, "Into the void").getByText(WAITING),
+  ).toBeVisible({ timeout: 20_000 });
+  await context.unroute(INTERNET);
+  await expect
+    .poll(() => wordsOnServer(page, course), { timeout: 45_000 })
+    .toEqual(["Into the void"]);
+  await expect(page.getByText(WAITING)).toHaveCount(0);
+});
+
+test("a very slow connection posts a comment once", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const { course } = await learnerInLesson(page, academy);
+  await context.route(INTERNET, async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 4_000));
+    await route.fallback();
+  });
+  const answered = page.waitForResponse(
+    (response) => POSTS.test(response.url()) && response.status() === 201,
+  );
+  await writeComment(page, "Slow but sure");
+  await answered;
+  await page.waitForTimeout(5_000);
+  expect(await wordsOnServer(page, course)).toEqual(["Slow but sure"]);
+});
+
+test("several taps on Like offline: the last choice is what the server gets", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const { course } = await learnerInLesson(page, academy);
+  await postComment(page, course, "Like me");
+  await openLesson(page, course, 1);
+  const like = commentWith(page, "Like me").getByRole("button", {
+    name: /^(?:React|Remove Like reaction)/u,
+  });
+  await expect(like).toBeVisible();
+  const reconnect = await cutTheLine(context);
+  for (let tap = 0; tap < 3; tap += 1) {
+    await like.click();
+    await page.waitForTimeout(700);
+  }
+  expect((await onServer(page, course))[0]!.likesCount).toBe(0);
+
+  await page.close();
+  await reconnect();
+  const again = await openAppAgain(context);
+  await expect
+    .poll(async () => (await onServer(again, course))[0]!.likesCount, {
+      timeout: 45_000,
+    })
+    .toBe(1);
+});
+
+test("a like that waits in one tab does not undo a later choice made in another", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const { course } = await learnerInLesson(page, academy);
+  await postComment(page, course, "Two minds");
+  await openLesson(page, course, 1);
+  const likeIn = (tab: Page) =>
+    commentWith(tab, "Two minds").getByRole("button", {
+      name: /^(?:React|Remove Like reaction)/u,
+    });
+  await expect(likeIn(page)).toBeVisible();
+  const second = await context.newPage();
+  await openLesson(second, course, 1);
+  await expect(likeIn(second)).toBeVisible();
+  const likes = async () => (await onServer(page, course))[0]!.likesCount;
+
+  // Only the first tab has no internet.
+  await page.route(INTERNET, (route) => route.abort("connectionfailed"));
+  await likeIn(page).click();
+  await page.waitForTimeout(2_000);
+  expect(await likes()).toBe(0);
+
+  await likeIn(second).click();
+  await expect.poll(likes).toBe(1);
+  await likeIn(second).click();
+  await expect.poll(likes).toBe(0);
+
+  // Neither the tab that stayed open sends it, nor the one loaded again.
+  await page.unroute(INTERNET);
+  await page.waitForTimeout(15_000);
+  expect(await likes()).toBe(0);
+  await page.reload();
+  await expect(likeIn(page)).toBeVisible();
+  await page.waitForTimeout(6_000);
+  expect(await likes()).toBe(0);
+});
+
+test("a reply to a comment that is gone meanwhile comes back with its words", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const { course } = await learnerInLesson(page, academy);
+  const thread = await postComment(page, course, "Soon gone");
+  await openLesson(page, course, 1);
+  await expect(commentWith(page, "Soon gone")).toBeVisible();
+  const reconnect = await cutTheLine(context);
+  await commentWith(page, "Soon gone")
+    .getByRole("button", { name: "Reply", exact: true })
+    .first()
+    .click();
+  await expect(page.getByRole("textbox", { name: /^Reply to/u })).toBeFocused();
+  await page.keyboard.type("Words worth keeping");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Words worth keeping").first()).toBeVisible();
+  const gone = await page.request.delete(`${API}/threads/${thread.id}`);
+  expect(gone.ok(), await gone.text()).toBe(true);
+
+  await page.close();
+  await reconnect();
+  const again = await openAppAgain(context);
+  await expect(again.getByText("Your reply could not be sent.")).toBeVisible({
+    timeout: 45_000,
+  });
+  await again.getByRole("button", { name: "Show" }).click();
+  const notice = again.getByRole("dialog", {
+    name: "Your reply could not be sent",
+  });
+  await expect(notice.getByText("Words worth keeping")).toBeVisible();
+  await notice.getByRole("button", { name: "Delete it" }).click();
+  await expect(notice).toBeHidden();
+});
+
+test("another account on this device neither sees nor sends what the first one wrote", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const { course } = await learnerInLesson(page, academy);
+  const reconnect = await cutTheLine(context);
+  await writeComment(page, "Not for others");
+  await expect(
+    commentWith(page, "Not for others").getByText(WAITING),
+  ).toBeVisible();
+  await page.close();
+  await reconnect();
+
+  // The first session ran out; somebody else signs in.
+  const other = await academy.signedInLearner("next_person");
+  await academy.giveCourse(other, course);
+  const again = await context.newPage();
+  await openLesson(again, course, 1);
+  await expect(
+    again.getByRole("button", { name: "Open discussion composer" }),
+  ).toBeVisible();
+  await expect
+    .poll(
+      () =>
+        again.evaluate(
+          () =>
+            new Promise<number>((resolve) => {
+              const open = indexedDB.open("veolms-waiting-actions");
+              open.onsuccess = () => {
+                const db = open.result;
+                if (!db.objectStoreNames.contains("actions"))
+                  return resolve(-1);
+                const count = db
+                  .transaction("actions")
+                  .objectStore("actions")
+                  .count();
+                count.onsuccess = () => {
+                  db.close();
+                  resolve(count.result);
+                };
+              };
+            }),
+        ),
+      { timeout: 30_000 },
+    )
+    .toBe(0);
+  await expect(again.getByText("Not for others")).toHaveCount(0);
+  expect(await onServer(again, course)).toEqual([]);
+});
+
+test("signing out asks first while something is not sent, and then deletes it", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const { course, learner } = await learnerInLesson(page, academy);
+  const reconnect = await cutTheLine(context);
+  await writeComment(page, "Never sent");
+  await expect(
+    commentWith(page, "Never sent").getByText(WAITING),
+  ).toBeVisible();
+  await page.close();
+  await reconnect();
+  await context.route(POSTS, (route) =>
+    route.fulfill({ status: 503, json: { success: false } }),
+  );
+
+  const again = await openAppAgain(context);
+  const menu = again.getByRole("complementary", { name: "Student navigation" });
+  await menu
+    .getByRole("button", {
+      name: new RegExp(`^${learner.displayName}, .*Open profile menu$`, "u"),
+    })
+    .click();
+  await again.getByRole("menuitem", { name: "Logout" }).click();
+  const confirm = again.getByRole("dialog", { name: "Sign out?" });
+  await expect(
+    confirm.getByText("1 thing you did here is not sent yet"),
+  ).toBeVisible();
+  await confirm.getByRole("button", { name: "Sign out and delete" }).click();
+  await expect(menu.getByRole("button", { name: /^Login/u })).toBeVisible();
+
+  await context.unroute(POSTS);
+  await academy.signInAs(await academy.onAnotherDevice(learner));
+  await openLesson(again, course, 1);
+  await again.waitForTimeout(6_000);
+  expect(await onServer(again, course)).toEqual([]);
+});
+
+test("a notification setting changed offline is kept and saved later", async ({
+  page,
+  context,
+  academy,
+}) => {
+  await academy.signedInLearner("settings");
+  await page.goto("/settings/notifications");
+  const setting = page.getByRole("switch").first();
+  await expect(setting).toBeEnabled();
+  const before = await setting.getAttribute("aria-checked");
+  const reconnect = await cutTheLine(context);
+  await setting.click();
+  await expect(setting).not.toHaveAttribute("aria-checked", before!);
+  await expect(page.getByText(WAITING)).toBeVisible();
+
+  await page.close();
+  await reconnect();
+  const saved = context.waitForEvent("response", {
+    predicate: (response) =>
+      response.url().endsWith("/v1/notification-preferences") &&
+      response.request().method() === "PUT",
+    timeout: 45_000,
+  });
+  const again = await openAppAgain(context);
+  expect((await saved).ok()).toBe(true);
+  await again.goto("/settings/notifications");
+  await expect(again.getByRole("switch").first()).not.toHaveAttribute(
+    "aria-checked",
+    before!,
+  );
+});
