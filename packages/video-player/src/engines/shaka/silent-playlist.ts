@@ -17,12 +17,14 @@ import type { ShakaRuntimeLike } from "./shaka-internal";
 /** Playlists are answered in well under a second; a wait this long is rare. */
 export const SILENT_PLAYLIST_MS = 2000;
 /**
- * After this many second requests in a row that brought nothing, the line or
- * the server is slow, not one request lost: asking twice only adds load.
- * shortcut: stays off until the page is loaded again, add a way back if slow
- * lines turn out to lose requests too.
+ * After this many loads in a row with a second request that brought nothing,
+ * the line or the server is slow, not one request lost: asking twice only
+ * adds load, so it rests for `REST_MS`. A load counts once, however many of
+ * its playlists were slow, and not when it was ended from outside (the
+ * learner left, or Shaka's time limit: neither says the line is slow).
  */
 const NO_GAIN_LIMIT = 2;
+const REST_MS = 5 * 60_000;
 
 export interface ShakaAbortableLike {
   promise: Promise<unknown>;
@@ -38,17 +40,24 @@ export type ShakaSchemePluginLike = (
   config?: unknown,
 ) => ShakaAbortableLike;
 
-/** The requests to send again if silent; each is taken out when it is sent. */
-const marked = new WeakSet<object>();
+/** The requests to send again if silent, each with the load it belongs to. */
+const marked = new WeakMap<object, object>();
 
-/** Has `request` (as Shaka hands it to its filters) sent again if silent. */
-export function askAgainIfSilent(request: object): void {
-  marked.add(request);
+/**
+ * Has `request` (as Shaka hands it to its filters) sent again if silent.
+ * `load`: any object that is the same for all requests of one video load.
+ */
+export function askAgainIfSilent(request: object, load: object): void {
+  marked.set(request, load);
 }
 
 const INSTALLED = Symbol.for("veolms.video-player.silent-playlist");
 
-/** Puts the second request into `runtime`'s fetch plugin, once. */
+/**
+ * Puts the second request into `runtime`'s fetch plugin, once. Called when
+ * the runtime is loaded, before any extension sees it: one that keeps a copy
+ * of the fetch plugin for a scheme plugin of its own then has this in it.
+ */
 export function installSilentPlaylistAsk(runtime: ShakaRuntimeLike): void {
   const fetchPlugin = runtime.net?.HttpFetchPlugin as
     | (NonNullable<NonNullable<ShakaRuntimeLike["net"]>["HttpFetchPlugin"]> &
@@ -60,6 +69,8 @@ export function installSilentPlaylistAsk(runtime: ShakaRuntimeLike): void {
   fetchPlugin[INSTALLED] = true;
 
   let noGain = 0;
+  let restUntil = 0;
+  const counted = new WeakSet<object>();
   const plugin: ShakaSchemePluginLike = (
     uri,
     request,
@@ -69,16 +80,25 @@ export function installSilentPlaylistAsk(runtime: ShakaRuntimeLike): void {
     config,
   ) => {
     const first = base(uri, request, type, progress, headers, config);
-    if (!marked.delete(request) || noGain >= NO_GAIN_LIMIT) return first;
+    const load = marked.get(request);
+    marked.delete(request);
+    if (!load || Date.now() < restUntil) return first;
     let second: ShakaAbortableLike | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let secondTaken = false;
+    let endedFromOutside = false;
     const promise = new Promise((resolve, reject) => {
       const firstEnded = () => {
         clearTimeout(timer);
         if (!second || secondTaken) return;
-        noGain += 1;
         void second.abort();
+        if (endedFromOutside || counted.has(load)) return;
+        counted.add(load);
+        noGain += 1;
+        if (noGain >= NO_GAIN_LIMIT) {
+          noGain = 0;
+          restUntil = Date.now() + REST_MS;
+        }
       };
       first.promise.then(
         (response) => {
@@ -106,6 +126,7 @@ export function installSilentPlaylistAsk(runtime: ShakaRuntimeLike): void {
       }, SILENT_PLAYLIST_MS);
     });
     return new Operation(promise, async () => {
+      endedFromOutside = true;
       clearTimeout(timer);
       await Promise.all([first.abort(), second?.abort()]);
     });

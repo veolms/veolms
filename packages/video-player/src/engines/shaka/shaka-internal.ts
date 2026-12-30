@@ -836,12 +836,26 @@ export async function importAgainOnFailure<T>(
   }
 }
 
+/**
+ * What the default loader does with the runtime it loaded: the player's own
+ * change to Shaka's requests first, then the extensions' (they get the
+ * runtime before the caller creates a player from it).
+ */
+export function prepareShakaRuntime(runtimeModule: unknown): void {
+  try {
+    const record = runtimeModule as { default?: unknown } | null;
+    installSilentPlaylistAsk((record?.default ?? record) as ShakaRuntimeLike);
+  } catch {
+    // Playback does not depend on it.
+  }
+  notifyShakaRuntimeLoaded(runtimeModule);
+}
+
 export async function defaultShakaRuntimeLoader(): Promise<unknown> {
   const runtimeModule = await importAgainOnFailure(
     () => import("shaka-player"),
   );
-  // Extensions get the runtime before the caller creates a player from it.
-  notifyShakaRuntimeLoaded(runtimeModule);
+  prepareShakaRuntime(runtimeModule);
   return runtimeModule;
 }
 
@@ -1547,7 +1561,6 @@ export function createShakaNetworkingFilters(
   const playlistsAsked = new Set<string>();
   const askSilentPlaylistAgain =
     source.streaming?.silentPlaylistAskedAgain !== false;
-  if (askSilentPlaylistAgain) installSilentPlaylistAsk(runtime);
   const filters: ShakaNetworkingFilters = {
     requestFilter: null,
     responseFilter: null,
@@ -1588,7 +1601,7 @@ export function createShakaNetworkingFilters(
         const playlist = manifestIdentity(request.uris[0] ?? "");
         if (playlist && !playlistsAsked.has(playlist)) {
           playlistsAsked.add(playlist);
-          askAgainIfSilent(request);
+          askAgainIfSilent(request, playlistsAsked);
         }
       }
       if (onRequestFailed) {

@@ -3,8 +3,9 @@
  * A playlist request that gets no answer is sent once more after 2 s, and the
  * first good answer is taken (`streaming.silentPlaylistAskedAgain`). The
  * network is a stand-in on a fake clock; requests go the way Shaka sends
- * them: through the source's filters, 10 s for an answer, two tries with 1 s
- * between, a 401 or 403 final.
+ * them: to the plugin its scheme table holds, through the source's filters,
+ * 10 s for an answer, two tries with 1 s between, whatever the status (Shaka
+ * 5.2.7 tries a refused playlist again too).
  */
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
@@ -12,14 +13,17 @@ import { afterEach, beforeEach, describe, it, mock } from "node:test";
 import type { VideoSource } from "../../../core/types";
 import {
   createShakaNetworkingFilters,
+  prepareShakaRuntime,
   type ShakaRuntimeLike,
 } from "../shaka-internal";
+import { onShakaRuntimeLoaded } from "../shaka-runtime-hooks";
 
 const MANIFEST = 0;
 const SEGMENT = 1;
 const LICENSE = 2;
 const RECOVERABLE = 1;
-const CRITICAL = 2;
+const PREFERRED = 2;
+const APPLICATION = 3;
 const MASTER = "https://cdn.test/v/master.m3u8";
 const MEDIA = "https://cdn.test/v/720/index.m3u8";
 
@@ -59,10 +63,42 @@ interface Sent {
   headersTold: boolean;
 }
 
-/** A page's Shaka: its fetch plugin, and where a scheme plugin is put. */
-function createPage(answer: (nth: number, uri: string) => Answer) {
+type Plugin = (
+  uri: string,
+  request: unknown,
+  type: number,
+  progress: unknown,
+  headersReceived: (headers: Record<string, string>) => void,
+) => Operation;
+
+/**
+ * What else changes Shaka's requests on the page: an add-on that keeps a copy
+ * of the fetch plugin and registers a plugin of its own (at Shaka's default
+ * priority, or the fetch plugin's), and the lesson page's segment cache,
+ * which puts itself in the fetch plugin's place before any add-on.
+ */
+type Extension = "add-on" | "add-on, preferred" | "segment cache";
+
+/** A page's Shaka, loaded as the default loader loads it. */
+function createPage(
+  answer: (nth: number, uri: string) => Answer,
+  extensions: readonly Extension[] = [],
+) {
   const sent: Sent[] = [];
   const registered: string[] = [];
+  const through: Extension[] = [];
+  const schemes = new Map<string, { priority: number; plugin: Plugin }>();
+  const registerScheme = (
+    scheme: string,
+    plugin: Plugin,
+    priority = APPLICATION,
+  ) => {
+    registered.push(scheme);
+    const existing = schemes.get(scheme);
+    if (!existing || priority >= existing.priority) {
+      schemes.set(scheme, { priority, plugin });
+    }
+  };
   const fetchPlugin = {
     parse: (
       uri: string,
@@ -92,8 +128,7 @@ function createPage(answer: (nth: number, uri: string) => Answer) {
           } else {
             reject({
               code: 1001,
-              severity:
-                status === 401 || status === 403 ? CRITICAL : RECOVERABLE,
+              severity: RECOVERABLE,
               data: [uri, status],
             });
           }
@@ -110,11 +145,38 @@ function createPage(answer: (nth: number, uri: string) => Answer) {
       HttpFetchPlugin: fetchPlugin,
       NetworkingEngine: {
         RequestType: { MANIFEST, SEGMENT, LICENSE },
-        registerScheme: (scheme: string) => registered.push(scheme),
+        registerScheme,
+        PluginPriority: { PREFERRED },
       },
     },
     util: { AbortableOperation: Operation },
   } as unknown as ShakaRuntimeLike;
+  // Shaka registers its fetch plugin when it is loaded.
+  for (const scheme of ["http", "https"]) {
+    schemes.set(scheme, { priority: PREFERRED, plugin: fetchPlugin.parse });
+  }
+  const hooks = extensions.map((extension) =>
+    onShakaRuntimeLoaded(
+      () => {
+        const copy: Plugin = fetchPlugin.parse;
+        const plugin: Plugin = (...args) => {
+          through.push(extension);
+          return copy(...args);
+        };
+        if (extension === "segment cache") fetchPlugin.parse = plugin;
+        for (const scheme of ["http", "https"]) {
+          registerScheme(
+            scheme,
+            plugin,
+            extension === "add-on" ? undefined : PREFERRED,
+          );
+        }
+      },
+      { first: extension === "segment cache" },
+    ),
+  );
+  prepareShakaRuntime(runtime);
+  for (const remove of hooks) remove();
 
   /** One request as Shaka's networking engine makes it. */
   const request = (
@@ -143,7 +205,7 @@ function createPage(answer: (nth: number, uri: string) => Answer) {
         await filters.requestFilter?.(type, shakaRequest);
         if (stopped) return;
         let timedOut = false;
-        running = fetchPlugin.parse(
+        running = schemes.get("https")!.plugin(
           shakaRequest.uris[0]!,
           shakaRequest,
           type,
@@ -183,7 +245,7 @@ function createPage(answer: (nth: number, uri: string) => Answer) {
       },
     };
   };
-  return { sent, registered, runtime, fetchPlugin, request };
+  return { sent, registered, through, runtime, fetchPlugin, request };
 }
 
 const silentThenQuick = (nth: number): Answer =>
@@ -262,25 +324,39 @@ describe("a playlist request that gets no answer", () => {
     }
   });
 
-  it("refused: final at once, and never asked again", async () => {
-    const page = createPage(() => ({ after: 100, status: 403 }));
-    const filters = createShakaNetworkingFilters(ON, page.runtime);
-    const { result } = page.request(filters, MANIFEST, MEDIA);
-    await wait(30);
-    assert.deepEqual(result, { status: 403, seconds: 0.1 });
-    assert.equal(page.sent.length, 1);
+  it("refused: tried again as today, and not asked beside it", async () => {
+    for (const source of [OFF, ON]) {
+      mock.timers.reset();
+      mock.timers.enable({ apis: ["setTimeout", "Date"] });
+      const page = createPage(() => ({ after: 100, status: 403 }));
+      const filters = createShakaNetworkingFilters(source, page.runtime);
+      const { result } = page.request(filters, MANIFEST, MEDIA);
+      await wait(30);
+      assert.deepEqual(result, { status: 403, seconds: 1.2 });
+      assert.deepEqual(
+        page.sent.map((call) => call.at),
+        [0, 1100],
+      );
+    }
   });
 
-  it("refused late: final then, and the request beside it is dropped", async () => {
-    const page = createPage(() => ({ after: 3000, status: 403 }));
-    const filters = createShakaNetworkingFilters(ON, page.runtime);
-    const { result } = page.request(filters, MANIFEST, MEDIA);
-    await wait(30);
-    assert.deepEqual(result, { status: 403, seconds: 3 });
-    assert.deepEqual(
-      page.sent.map((call) => call.aborted),
-      [false, true],
-    );
+  it("refused late: the request beside it is dropped, the rest is as today", async () => {
+    for (const [source, requests] of [
+      [OFF, [0, 4000]],
+      [ON, [0, 2000, 4000]],
+    ] as const) {
+      mock.timers.reset();
+      mock.timers.enable({ apis: ["setTimeout", "Date"] });
+      const page = createPage(() => ({ after: 3000, status: 403 }));
+      const filters = createShakaNetworkingFilters(source, page.runtime);
+      const { result } = page.request(filters, MANIFEST, MEDIA);
+      await wait(30);
+      assert.deepEqual(result, { status: 403, seconds: 7 });
+      assert.deepEqual(
+        page.sent.map((call) => call.at),
+        requests,
+      );
+    }
   });
 
   it("a failure of the second request does not fail the first", async () => {
@@ -345,15 +421,75 @@ describe("a playlist request that gets no answer", () => {
     assert.equal(page.sent.length, 4);
   });
 
-  it("a slow line is left alone after two requests that brought nothing", async () => {
-    const page = createPage(() => ({ after: 3000 }));
+  /** A lesson's start: the master and the two playlists it names. */
+  const startLesson = async (page: ReturnType<typeof createPage>) => {
     const filters = createShakaNetworkingFilters(ON, page.runtime);
-    for (const name of ["a", "b", "c", "d"]) {
+    const before = page.sent.length;
+    for (const name of ["master", "video", "audio"]) {
       page.request(filters, MANIFEST, `https://cdn.test/v/${name}.m3u8`);
       await wait(4);
     }
-    assert.equal(page.sent.length, 6);
+    return page.sent.length - before;
+  };
+
+  it("a slow line: after two lessons with a slow playlist, none for 5 minutes", async () => {
+    const page = createPage(() => ({ after: 3000 }));
+    assert.equal(await startLesson(page), 6);
+    // Its first slow playlist is the second lesson in a row: rest from here.
+    assert.equal(await startLesson(page), 4);
+    assert.equal(await startLesson(page), 3);
+    await wait(5 * 60);
+    assert.equal(await startLesson(page), 6);
   });
+
+  it("a lesson the learner left says nothing about the line", async () => {
+    const page = createPage((nth) => ({ after: nth === 6 ? 200 : null }));
+    for (const name of ["a", "b"]) {
+      const filters = createShakaNetworkingFilters(ON, page.runtime);
+      const load = page.request(
+        filters,
+        MANIFEST,
+        `https://cdn.test/v/${name}.m3u8`,
+      );
+      await wait(2.3);
+      load.stop();
+      await wait(1);
+    }
+    assert.equal(page.sent.length, 4);
+    const filters = createShakaNetworkingFilters(ON, page.runtime);
+    const { result } = page.request(filters, MANIFEST, MEDIA);
+    await wait(4);
+    assert.deepEqual(result, { status: "ok", seconds: 2.2 });
+  });
+
+  for (const extensions of [
+    ["add-on"],
+    ["add-on, preferred"],
+    ["segment cache"],
+    ["segment cache", "add-on"],
+    ["add-on", "segment cache"],
+  ] as const) {
+    it(`beside ${extensions.join(" and ")}: both still see every request`, async () => {
+      for (const source of [OFF, ON]) {
+        mock.timers.reset();
+        mock.timers.enable({ apis: ["setTimeout", "Date"] });
+        const page = createPage(silentThenQuick, extensions);
+        const filters = createShakaNetworkingFilters(source, page.runtime);
+        const { result } = page.request(filters, MANIFEST, MEDIA);
+        await wait(30);
+        page.request(filters, SEGMENT, "https://cdn.test/v/720/1.m4s");
+        await wait(1);
+        assert.equal(result.seconds, source === ON ? 2.2 : 11.2);
+        for (const extension of extensions) {
+          assert.ok(
+            // Not the request sent beside the first: that one is beneath it.
+            page.through.filter((seen) => seen === extension).length >= 2,
+            `${extension} saw the playlist and the piece`,
+          );
+        }
+      }
+    });
+  }
 
   it("is not sent while the browser says it is offline", async () => {
     Object.defineProperty(globalThis, "navigator", {
@@ -382,14 +518,12 @@ describe("a playlist request that gets no answer", () => {
     assert.match(page.sent[0]!.uri, /^data:/);
   });
 
-  it("is put into Shaka once, however many videos a page loads", () => {
+  it("is put into Shaka once, when it is loaded, whatever the switch says", () => {
     const page = createPage(() => ({ after: null }));
-    const before = page.fetchPlugin.parse;
+    const loaded = page.fetchPlugin.parse;
+    createShakaNetworkingFilters(OFF, page.runtime);
     createShakaNetworkingFilters(ON, page.runtime);
-    const after = page.fetchPlugin.parse;
-    createShakaNetworkingFilters(ON, page.runtime);
-    assert.notEqual(after, before);
-    assert.equal(page.fetchPlugin.parse, after);
+    assert.equal(page.fetchPlugin.parse, loaded);
     assert.deepEqual(page.registered, ["http", "https"]);
   });
 });
