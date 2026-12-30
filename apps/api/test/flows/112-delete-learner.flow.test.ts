@@ -23,6 +23,7 @@ import {
   type FlowCourse,
 } from "./setup/flow-courses.ts";
 import { FLOW_ADMIN } from "./setup/flow-fixtures.ts";
+import { SURPLUS_CAPTURE_ERROR_CODE } from "../../src/modules/commerce/payments/surplus-payment.ts";
 import { removeFilesOfDeletedAccounts } from "../../src/modules/account-closing/account-deletion-files.ts";
 
 const flow = await startFlowApp();
@@ -638,6 +639,195 @@ test("an open payment or refund is settled first", async () => {
     db,
   );
   assert.equal((await remove(refunded)).status, 204);
+});
+
+test("money that still has to be returned is returned first", async () => {
+  const course = await createCourse(flow, { pricing: "paid", price: 1_000 });
+  const person = await signedUpLearner(flow, "owed");
+  const { orderId } = await buy(person.client, course);
+  await sql`update payments set error_code = ${SURPLUS_CAPTURE_ERROR_CODE}
+    where order_id = ${orderId}`.execute(db);
+  assert.equal(refusal(await remove(person)), "ACCOUNT_HAS_OPEN_PAYMENT");
+  await sql`update payments set error_code = null where order_id = ${orderId}`.execute(
+    db,
+  );
+  assert.equal((await remove(person)).status, 204);
+});
+
+test("a payment message that comes after the deletion does not bring the person back", async () => {
+  const course = await createCourse(flow, { pricing: "paid", price: 1_000 });
+  const person = await signedUpLearner(flow, "latemail");
+  const { gatewayPaymentId } = await buy(person.client, course);
+  assert.equal((await remove(person)).status, 204);
+  const email = person.learner.email.toLowerCase();
+  const eventId = `evt_${crypto.randomUUID()}`;
+  const body = JSON.stringify({
+    event: "payment.captured",
+    gatewayPaymentId,
+    email,
+    contact: "+919800000001",
+  });
+  const sent = await flow
+    .visitor()
+    .request("POST", "/v1/webhooks/razorpay", body, {
+      "x-razorpay-signature": flow.gateway.webhookSignatureFor(body),
+      "x-razorpay-event-id": eventId,
+    });
+  assert.equal(sent.status, 200);
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    const row = await db
+      .selectFrom("webhook_events")
+      .select(["payload", "processed_at"])
+      .where("event_id", "=", eventId)
+      .executeTakeFirstOrThrow();
+    const text = JSON.stringify(row.payload);
+    if (row.processed_at && !text.includes(email)) {
+      assert.ok(text.includes(gatewayPaymentId), "the payment stays findable");
+      assert.equal(text.includes("9800000001"), false);
+      break;
+    }
+    assert.ok(Date.now() < deadline, `still there: ${text}`);
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+});
+
+test("a number that went to someone else, a name that is a common word, and a group's picture take nothing from others", async () => {
+  const before = await signedUpLearner(flow, "hadnumber");
+  const now = await signedUpLearner(flow, "hasnumber");
+  const phone = `+9197${String(Date.now()).slice(-8)}`;
+  const word = `title${Date.now().toString(36)}`;
+  await db
+    .updateTable("users")
+    .set({ phone_no: phone, phone_verified_at: new Date() })
+    .where("id", "=", now.userId)
+    .execute();
+  await db
+    .updateTable("users")
+    .set({ username: word })
+    .where("id", "=", before.userId)
+    .execute();
+  await sql`insert into whatsapp_contacts (phone_no, user_id, profile_name, marketing_opted_out_at)
+    values (${phone}, ${before.userId}, 'Old', now())`.execute(db);
+  await sql`insert into whatsapp_messages (direction, phone_no, user_id, kind, status, body)
+    values ('incoming', ${phone}, ${now.userId}, 'service', 'received', 'Mine')`.execute(
+    db,
+  );
+  const actions = [
+    { [word]: "Rename my course" },
+    { status: word },
+    { username: word },
+    { text: [`@${word}`] },
+  ].map((input) => ({ id: crypto.randomUUID(), input }));
+  for (const { id, input } of actions) {
+    await sql`insert into pending_actions (id, user_id, door, action, input, chat_summary, page_summary, expires_at)
+      values (${id}, ${adminId}, 'assistant', 'x', ${JSON.stringify(input)}::jsonb, 'x', 'x', now() + interval '1 hour')`.execute(
+      db,
+    );
+  }
+  // A group the learner made, with the picture they gave it.
+  const [group] = (
+    await sql<{
+      id: string;
+    }>`insert into chat_rooms (id, kind, title, created_by)
+      values (gen_random_uuid(), 'team', 'Group', ${before.userId}) returning id`.execute(
+      db,
+    )
+  ).rows;
+  const picture = crypto.randomUUID();
+  await sql`insert into chat_uploads (id, owner_id, room_id, kind, mime_type, file_name, size_bytes, storage_key, status)
+    values (${picture}, ${before.userId}, ${group!.id}, 'image', 'image/png', 'a.png', 10,
+      ${`protected/chat/${picture}/icon.png`}, 'attached')`.execute(db);
+  await sql`update chat_rooms set icon_upload_id = ${picture} where id = ${group!.id}`.execute(
+    db,
+  );
+
+  const gone = await remove({
+    learner: { username: word },
+    userId: before.userId,
+  });
+  assert.equal(gone.status, 204, JSON.stringify(gone.body));
+
+  const contact = await sql<{
+    user_id: string | null;
+    out: boolean;
+  }>`select user_id, marketing_opted_out_at is not null as out
+    from whatsapp_contacts where phone_no = ${phone}`.execute(db);
+  assert.deepEqual(contact.rows, [{ user_id: null, out: true }]);
+  const mine =
+    await sql`select 1 from whatsapp_messages where phone_no = ${phone}`.execute(
+      db,
+    );
+  assert.equal(mine.rows.length, 1);
+  const left = await sql<{ id: string }>`select id from pending_actions
+    where id = any(${actions.map((action) => action.id)}::uuid[])`.execute(db);
+  assert.deepEqual(
+    left.rows.map((row) => row.id).sort(),
+    [actions[0]!.id, actions[1]!.id].sort(),
+  );
+  const icon = await sql<{ icon_upload_id: string | null }>`
+    select icon_upload_id from chat_rooms where id = ${group!.id}`.execute(db);
+  assert.equal(icon.rows[0]?.icon_upload_id, picture);
+});
+
+test("their words leave the team's tasks, old notices and the ends of others' sentences", async () => {
+  const course = await createCourse(flow, { pricing: "free" });
+  const person = await signedUpLearner(flow, "quoted");
+  const friend = await signedUpLearner(flow, "quoting");
+  const { username } = person.learner;
+  const email = person.learner.email.toLowerCase();
+  const thread = await insertThread(
+    course,
+    friend.userId,
+    `Thanks @${username}. Not @${username}.b though, @${username}.`,
+  );
+  await sql`insert into learning_mentions (id, source_type, source_id, mentioned_user_id)
+    values (gen_random_uuid(), 'thread', ${thread}, ${person.userId})`.execute(
+    db,
+  );
+  await sql`insert into notifications (id, source_event_id, recipient_user_id, type, category, title, body, deep_link)
+    values (gen_random_uuid(), gen_random_uuid(), ${adminId}, 'email.unsubscribed', 'system',
+      'A learner unsubscribed', ${`Someone (${email}) unsubscribed`}, ${`/students/${username}`})`.execute(
+    db,
+  );
+  const room = await openDirect(admin, person.userId);
+  const words = "My number is 5550001234 and my mother is ill";
+  const message = await insertMessage(room, person.userId, words);
+  const second = await insertMessage(room, person.userId, `${words} today`);
+  const make = async (seq: string, title?: string) => {
+    const made = await admin.post<{ task: { id: string | number } }>(
+      "/v1/tasks/from-message",
+      {
+        roomId: room,
+        seq: Number(seq),
+        assigneeId: adminId,
+        ...(title ? { title } : {}),
+      },
+    );
+    assert.ok(made.status < 300, JSON.stringify(made.body));
+    return String(made.body.data!.task.id);
+  };
+  const copied = await make(message.seq);
+  const titled = await make(second.seq, "Call back on Monday");
+
+  assert.equal((await remove(person)).status, 204);
+  assert.deepEqual(await tablesHolding(["5550001234", email]), []);
+  const kept = await db
+    .selectFrom("learning_threads")
+    .select("content")
+    .where("id", "=", thread)
+    .executeTakeFirstOrThrow();
+  assert.equal(
+    kept.content,
+    `Thanks @deleted-user. Not @${username}.b though, @deleted-user.`,
+  );
+  const tasks = await sql<{ id: string; title: string }>`
+    select id::text, title from tasks
+    where id = any(${[copied, titled]}::bigint[]) order by id`.execute(db);
+  assert.deepEqual(tasks.rows, [
+    { id: copied, title: "From a removed message" },
+    { id: titled, title: "Call back on Monday" },
+  ]);
 });
 
 test("two admins at once, a sign-in and messages under way: gone once, and nothing comes back", async () => {

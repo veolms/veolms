@@ -21,7 +21,7 @@ The audit entry `student.deleted` says which admin did it, when, and the numbers
 
 - Yourself, the assistant's account, and anyone on the team or with a TA account.
 - Anyone who made a course, coding question, quiz, uploaded media, or workshop.
-- While a payment can still arrive, or a refund or refund request is open.
+- While a payment can still arrive, a refund or refund request is open, or something of theirs is on "Needs refund".
 
 ## Every place that holds a person
 
@@ -33,7 +33,7 @@ Moved to a new nameless account (see below). Amounts, dates, tax, currency, refu
 
 ### Emptied on what is kept
 
-The payment stays; these fields lose what names or finds the person. Payment messages keep only fields on a list of harmless ones, so an unknown field is removed. `payments.payment_method` keeps only the kind ("upi"). Also emptied, though no name gives them away: the refund reasons and notes, the bank transfer's reference and proof, the order's `idempotency_key`, and the stored invoice (its next copy says "Deleted user").
+The payment stays; these fields lose what names or finds the person. Payment messages keep only fields on a list of harmless ones, so an unknown field is removed. One that arrives after the deletion (a later refund) is treated the same once it is worked off. `payments.payment_method` keeps only the kind ("upi"). Also emptied, though no name gives them away: the refund reasons and notes, the bank transfer's reference and proof, the order's `idempotency_key`, and the stored invoice (its next copy says "Deleted user").
 
 `orders.gstin`, `payment_attempts.raw_payload`, `payments.payment_method`, `webhook_events.payload`
 
@@ -57,13 +57,13 @@ A ticket the team answered stays with the team's words only, under the nameless 
 
 ### Tasks
 
-Tasks are the team's and stay. The person's files on them are deleted. A chat task they made moves to the nameless account.
+Tasks are the team's and stay. One made from the person's chat message starts as a copy of it: what is still the copy goes (the title becomes "From a removed message"), what the team wrote itself stays, and notices about that task go. The person's files on tasks are deleted. A chat task they made moves to the nameless account.
 
 `task_attachments.owner_id`, `chat_tasks.assigned_by`, `chat_tasks.assignee_id`, `chat_tasks.created_by`, `chat_tasks.done_by`, `chat_tasks.forwarded_by`, `chat_tasks.status_changed_by`
 
 ### Deleted by email, number or id
 
-These have no link the database would follow, so each is deleted by hand: by account id, by email, or by confirmed number. An unconfirmed number may be a stranger's, so rows found only by it are left.
+These have no link the database would follow, so each is deleted by hand: by account id, by email, or by confirmed number. An unconfirmed number may be a stranger's, so rows found only by it are left. A WhatsApp contact whose number is not, or no longer, the person's confirmed one is only unlinked: that chat may be someone else's by now.
 
 `otp_codes.identifier`, `otp_codes.identifier_type`, `otp_codes.requester_ip`, `otp_codes.requester_user_id`, `team_invitations.email`, `team_invitations.accepted_user_id`, `email_suppressions.email`, `marketing_email_optouts.email`, `marketing_email_recipients.email`, `marketing_email_recipients.email_id`, `marketing_email_recipients.person_id`, `marketing_email_recipients.person_name`, `marketing_email_recipients.user_id`, `marketing_list_people.email`, `marketing_list_people.phone_no`, `whatsapp_contacts.phone_no`, `whatsapp_contacts.profile_name`, `whatsapp_contacts.user_id`, `whatsapp_messages.phone_no`, `whatsapp_messages.user_id`, `whatsapp_messages.media`, `whatsapp_campaign_recipients.person_id`, `whatsapp_campaign_recipients.person_name`, `whatsapp_campaign_recipients.phone_no`, `whatsapp_campaign_recipients.user_id`, `whatsapp_webhook_events.payload`, `outgoing_webhook_events.facts`, `outgoing_webhook_events.user_id`, `learner_codes.learner_id`, `learner_codes.staff_id`, `veo_ai_drafts.previous`, `veo_ai_drafts.sources`, `veo_ai_drafts.user_id`, `pending_actions.input`, `pending_actions.result`, `pending_actions.user_id`, `site_visits.marketing_email_id`, `site_visits.user_id`, `site_visits.visitor_id`, `certificates.user_id`, `certificates.recipient_name`, `certificates.rule_snapshot`, `certificate_events.data`, `enrollments.user_id`
 

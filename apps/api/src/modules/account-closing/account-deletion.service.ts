@@ -11,6 +11,11 @@ import { evictCachedUserSessions } from "../auth/index.ts";
 import { avatarStoragePrefix } from "../avatars/index.ts";
 import { listOrdersAwaitingPayment } from "../commerce/orders/order.repository.ts";
 import { CHECKOUT_WINDOW_GRACE_SECONDS } from "../commerce/shared/open-orders.ts";
+import {
+  listDuplicatePurchases,
+  listStuckManualTransfers,
+  listSurplusPaymentsToReturn,
+} from "../commerce/orders/needs-refund.repository.ts";
 import { findStudentByUsername } from "../students/students.repository.ts";
 import {
   holdAccountToClose,
@@ -39,6 +44,18 @@ async function afterDeadlock<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
+/** On "Needs refund": without a name, nobody knows whom to pay back. */
+async function isOwedMoney(
+  trx: Transaction<Database>,
+  userId: string,
+): Promise<boolean> {
+  const theirs = { userId, limit: 1 };
+  if ((await listSurplusPaymentsToReturn(trx, theirs)).length > 0) return true;
+  if ((await listStuckManualTransfers(trx, theirs)).length > 0) return true;
+  const twice = await listDuplicatePurchases(trx, { userId });
+  return twice.courses.length > 0 || twice.bundles.length > 0;
+}
+
 export function createAccountDeletionService({
   database,
   leaveLiveClasses,
@@ -65,7 +82,11 @@ export function createAccountDeletionService({
       handedOutSince: new Date(now.getTime() - window * 1000),
       manualPaymentSince: new Date(0),
     });
-    if (paying.length > 0 || (await repository.hasOpenMoney(trx, userId))) {
+    if (
+      paying.length > 0 ||
+      (await repository.hasOpenMoney(trx, userId)) ||
+      (await isOwedMoney(trx, userId))
+    ) {
       throw new AppError(
         409,
         "ACCOUNT_HAS_OPEN_PAYMENT",
@@ -135,6 +156,7 @@ export function createAccountDeletionService({
       keeper,
     );
     const support = await repository.eraseSupport(trx, userId, keeper);
+    const taskLinks = await repository.eraseWordsInTasks(trx, userId);
     const taskFiles = await repository.eraseTaskFiles(trx, userId, keeper);
     const messages = await repository.findMessages(trx, userId);
     await repository.eraseNotices(trx, erased, {
@@ -144,9 +166,9 @@ export function createAccountDeletionService({
         ...whatsAppChats,
         ...messages.map((message) => message.id),
       ],
-      chatLinks: messages.map((message) => message.link),
+      links: [...messages.map((message) => message.link), ...taskLinks],
     });
-    const chatFiles = await repository.eraseChat(trx, userId, erased);
+    const chatFiles = await repository.eraseChat(trx, userId, erased, keeper);
     await repository.saveFilesToDelete(trx, [
       ...files,
       ...posts.fileKeys,
