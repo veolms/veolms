@@ -78,5 +78,7 @@ function appliedFromHead(href: string): boolean {
     ...document.head.querySelectorAll<HTMLLinkElement>(
       'link[rel="stylesheet"]',
     ),
-  ].some((link) => link.getAttribute("href") === href && !link.media);
+  ].some(
+    (link) => link.getAttribute("href") === href && link.media !== "not all",
+  );
 }
