@@ -4,6 +4,7 @@
  * may not see their results.
  */
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 
 import { clearAllCaches } from "@veolms/api-core";
@@ -623,6 +624,48 @@ await test("a student's other quizzes are only ones that open with them on it", 
   // Their history stays, but there is no quiz page to open.
   assert.equal(rows.has(lostOn), true);
   assert.equal(rows.get(lostOn), undefined);
+});
+
+await test("a lesson is out only when a learner can start its quiz now", async () => {
+  const shut = await createCourse(flow, {
+    pricing: "free",
+    title: "Shut quizzes course",
+    lessons: [{}, {}, {}],
+  });
+  const later = await newQuiz("Nu opens later");
+  const laterOn = await attach(shut, 0, later);
+  const ended = await newQuiz("Xi has ended");
+  const endedOn = await attach(shut, 1, ended);
+  const usual = await newQuiz("Omicron usual");
+  await attach(shut, 2, usual);
+  const dated = (id: string, set: Record<string, Date>) =>
+    flow.database
+      .updateTable("quiz_assignments")
+      .set(set)
+      .where("id", "=", id)
+      .execute();
+  await dated(laterOn, { available_from: new Date(Date.now() + 86_400_000) });
+  await dated(endedOn, { available_until: new Date(Date.now() - 86_400_000) });
+  const live = async (id: string) =>
+    (await list(admin, `?quizId=${id}`)).quizzes[0]!.lessons[0]!.live;
+  assert.deepEqual(
+    [await live(later), await live(ended), await live(usual)],
+    [false, false, true],
+  );
+  // The course's own switch for its quizzes.
+  await flow.database
+    .insertInto("course_settings")
+    .values({
+      id: randomUUID(),
+      course_id: shut.id,
+      quizzes_published: false,
+    })
+    .onConflict((conflict) =>
+      conflict.column("course_id").doUpdateSet({ quizzes_published: false }),
+    )
+    .execute();
+  clearAllCaches();
+  assert.equal(await live(usual), false);
 });
 
 await flow.close();

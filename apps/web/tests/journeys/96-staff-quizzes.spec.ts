@@ -308,6 +308,37 @@ test("a quiz is deleted and brought back also when its course links cannot be re
   await expect.poll(links).toEqual([1]);
 });
 
+test("Undo says so when the quiz's lesson has another quiz by then", async ({
+  page,
+  academy,
+}) => {
+  const label = `taken${Date.now().toString(36)}`;
+  const course = await academy.createCourse({ title: `Course ${label}` });
+  const quiz = await academy.createQuiz(course, 1, {
+    title: `Leaving ${label}`,
+    questions: oneQuestion,
+  });
+  await academy.signInAsAdmin();
+  await page.goto(`/quizzes/${quiz.quizId}`);
+  await page
+    .getByRole("button", { name: "More for this quiz" })
+    .click({ timeout: 90_000 });
+  await page.getByRole("menuitem", { name: "Delete quiz" }).click();
+  await page.getByRole("button", { name: "Delete quiz" }).click();
+  // Someone else puts a quiz on that lesson before the Undo arrives.
+  await page.route(`**/quizzes/${quiz.quizId}/restore`, async (route) => {
+    await academy.createQuiz(course, 1, {
+      title: `Newcomer ${label}`,
+      questions: oneQuestion,
+    });
+    await route.continue();
+  });
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(
+    page.getByText("The quiz is back, but not on its old lesson."),
+  ).toBeVisible({ timeout: 90_000 });
+});
+
 test("on a phone, Back from the editor of a new quiz does not open the form again", async ({
   page,
   academy,

@@ -24,6 +24,7 @@ import { useItemNavigate } from "../../navigation/useItemNavigate";
 import { useCapabilities } from "../../services/authorization/authorization.queries";
 import {
   quizKeys,
+  quizzesService,
   useDeleteQuiz,
   useRestoreQuiz,
   useSetQuizStatus,
@@ -244,6 +245,18 @@ export function StaffQuizzesPage({
 
   const deleteQuiz = useDeleteQuiz();
   const restoreQuiz = useRestoreQuiz();
+  // The server leaves out a lesson that has another quiz by now.
+  const sayWhatCameBack = async (quiz: Quiz) => {
+    try {
+      const after = await quizzesService.listStaff({ quizId: quiz.id });
+      if ((after.quizzes[0]?.lessons.length ?? 0) < quiz.lessons.length)
+        say(
+          "The quiz is back, but not on its old lesson. That lesson may have another quiz now.",
+        );
+    } catch {
+      // It is back; the list shows where it stands.
+    }
+  };
   const remove = async (quiz: Quiz) => {
     try {
       await deleteQuiz.mutateAsync(quiz.id);
@@ -253,7 +266,10 @@ export function StaffQuizzesPage({
       const undo = () =>
         restoreQuiz.mutate(
           { id: quiz.id, payload: { assignments: [] } },
-          { onError: (error) => say(getApiError(error).message, undo) },
+          {
+            onSuccess: () => void sayWhatCameBack(quiz),
+            onError: (error) => say(getApiError(error).message, undo),
+          },
         );
       say("Quiz deleted.", undo);
     } catch (error) {
