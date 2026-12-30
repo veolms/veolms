@@ -15,7 +15,10 @@ import { playerErrorWords } from "../../../controls/ErrorOverlay";
 import type { VideoSource } from "../../../core/types";
 import { PlayerController } from "../../../react/PlayerController";
 import { resetVideoCodecChoiceForTests } from "../codec-choice";
-import { setEarlyShakaPreloadSessionForTests } from "../shaka-early-preload";
+import {
+  getEarlyShakaPreloadSession,
+  setEarlyShakaPreloadSessionForTests,
+} from "../shaka-early-preload";
 import {
   createShakaNetworkingFilters,
   registerShakaNetworkingFilters,
@@ -73,7 +76,12 @@ describe("a key that is refused or failed", () => {
    */
   async function opened(
     answers: (attempt: number) => Answer,
-    options: { loadMs?: number; prepared?: number; av1?: boolean } = {},
+    options: {
+      loadMs?: number;
+      prepared?: number;
+      av1?: boolean;
+      autoPlay?: boolean;
+    } = {},
   ) {
     const shaka = createFakeShaka();
     const runtime = (await shaka.runtimeLoader()()) as unknown as {
@@ -120,9 +128,12 @@ describe("a key that is refused or failed", () => {
     }
 
     const media = new FakeMedia();
+    /** How often the element was told to play. */
+    let plays = 0;
     Object.assign(media, {
       paused: false,
       buffered: { length: 1, start: () => 0, end: () => 600 },
+      play: async () => void (plays += 1),
     });
     type Player = Parameters<NonNullable<typeof shaka.hooks.load>>[0];
     /** When each try for the key left. */
@@ -260,7 +271,9 @@ describe("a key that is refused or failed", () => {
     });
     void controller.attachMedia(media.asVideo());
     const started = Date.now();
-    void controller.load(lesson(1)).catch(() => undefined);
+    void controller
+      .load({ ...lesson(1), autoPlay: options.autoPlay })
+      .catch(() => undefined);
     await pass(300);
     close = async () => {
       shaka.hooks.load = undefined;
@@ -315,6 +328,44 @@ describe("a key that is refused or failed", () => {
           media.currentTime = stand;
         };
         media.dispatchEvent(new Event("waitingforkey"));
+      },
+      plays: () => plays,
+      /** The picture stands, whatever key there is. */
+      hold() {
+        tick = () => {};
+      },
+      /** The picture moves, whatever was refused. */
+      go() {
+        tick = () => {
+          media.currentTime += 0.1;
+          media.dispatchEvent(new Event("timeupdate"));
+        };
+      },
+      /**
+       * The next lesson, made ready out of sight, is opened; it is ready
+       * `ms` later, and this lesson's player is the engine's until then.
+       */
+      async openPrepared(ms: number) {
+        shaka.preload(lesson(2).source);
+        const standby = new FakeMedia();
+        let ready: (ok: boolean) => void = () => {};
+        const session = getEarlyShakaPreloadSession() as unknown as Record<
+          string,
+          unknown
+        >;
+        engine.setStandbyMedia(standby.asVideo());
+        await pass(100);
+        session.standby = {
+          media: standby,
+          isReady: false,
+          ready: new Promise<boolean>((resolve) => (ready = resolve)),
+        };
+        session.consumed = false;
+        void controller.load(lesson(2)).catch(() => undefined);
+        await pass(ms);
+        ready(true);
+        hasKey = true;
+        await pass(3_000);
       },
       /** The browser could not decode the picture. */
       decodeError() {
@@ -454,6 +505,66 @@ describe("a key that is refused or failed", () => {
     assert.deepEqual(test.errors, []);
     assert.equal(test.loads(), 1);
     assert.ok(test.playing());
+  });
+
+  for (const [what, answer, ms] of [
+    ["refused", { afterMs: 3_000, status: 403 }, 3_000],
+    ["given up", { afterMs: 500, status: 502 }, 4_000],
+  ] as const) {
+    it(`is not the next lesson's error when it is ${what} while that one is opened`, async () => {
+      const test = await opened(() => answer);
+      await test.openPrepared(ms);
+      const { error, lifecycle, source } = test.engine.getSnapshot();
+      assert.deepEqual(
+        { error, lifecycle, source: source?.id },
+        { error: null, lifecycle: "ready", source: "lesson-2" },
+      );
+    });
+  }
+
+  it("leaves the element told to play when it is refused during the load, so Try again plays", async () => {
+    const test = await opened(() => refused, { loadMs: 1_000, autoPlay: true });
+    await pass(2_000);
+    assert.equal(test.engine.getSnapshot().error?.code, "SHAKA_6007");
+    assert.equal(test.plays(), 1, "the element was not told to play");
+    assert.equal(test.loads(), 1);
+    assert.equal(test.requests.length, 1);
+  });
+
+  describe("under a picture that moves after all", () => {
+    it("gives way, the key having come late", async () => {
+      const test = await opened(() => refused);
+      await pass(700);
+      assert.equal(test.engine.getSnapshot().error?.code, "SHAKA_6007");
+      test.go();
+      await pass(300);
+      const { error, lifecycle } = test.engine.getSnapshot();
+      assert.deepEqual(
+        { error, lifecycle },
+        { error: null, lifecycle: "ready" },
+      );
+    });
+
+    it("is back at once when the picture stops for the key that never came", async () => {
+      const test = await opened(() => refused);
+      await pass(700);
+      // The opening needs no key.
+      test.go();
+      await pass(2_000);
+      assert.equal(test.engine.getSnapshot().error, null);
+      test.freeze();
+      await test.keepsKeyCard();
+      assert.equal(test.requests.length, 1);
+    });
+  });
+
+  it("is not blamed when it came and the picture never starts", async () => {
+    const test = await opened(() => ({ afterMs: 3_000 }), { av1: true });
+    test.hold();
+    await pass(60_000);
+    assert.ok(!test.errors.includes("WAITING_FOR_KEY"), "blamed on the key");
+    // The usual repair: the lesson is tried in H.264.
+    assert.ok(test.stored.get("veolms.av1FailedLessons"));
   });
 
   describe("when the key does come", () => {

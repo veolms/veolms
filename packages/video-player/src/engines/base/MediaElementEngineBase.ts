@@ -810,10 +810,18 @@ export abstract class MediaElementEngineBase implements VideoEngine {
     }
   }
 
-  protected finishLoading(source: VideoSource): void {
+  /** `keyFailure`: the load is over, and its key was given up meanwhile. */
+  protected finishLoading(
+    source: VideoSource,
+    keyFailure: VideoEngineError | null = null,
+  ): void {
     this.applyDesiredPlaybackRate(this.#media);
     this.syncMediaState();
-    this.updateSnapshot({ lifecycle: "ready", source, error: null });
+    this.updateSnapshot({
+      lifecycle: keyFailure ? "error" : "ready",
+      source,
+      error: keyFailure,
+    });
     this.#events.emit("loaded", {
       source,
       duration: this.#snapshot.duration,
@@ -1114,6 +1122,10 @@ export abstract class MediaElementEngineBase implements VideoEngine {
       // no frames (sound only, another screen) has no other sign.
       const run = this.#run;
       if (run && media.currentTime - run.from >= PLAYHEAD_STEP_SECONDS) {
+        // The picture moves under the key's error: a key came after all.
+        if (this.keptError()) {
+          this.updateSnapshot({ lifecycle: "ready", error: null });
+        }
         if (!this.#snapshot.playing) nowPlaying();
         if (
           this.#snapshot.awaitingPicture &&

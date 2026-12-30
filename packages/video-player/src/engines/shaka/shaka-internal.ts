@@ -1526,6 +1526,8 @@ export function createShakaNetworkingFilters(
     if (kind === "license" && filters.licenceWait) {
       setShakaLicenceAskedAt(filters.licenceWait, 0);
       filters.licenceWait.answered = true;
+      // Told of every key that comes, also one after the first.
+      filters.licenceWait.changed?.();
     }
     if (userResponseFilter) {
       const normalized = toVideoNetworkResponse(kind, response);

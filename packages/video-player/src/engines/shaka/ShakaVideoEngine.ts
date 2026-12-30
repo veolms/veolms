@@ -1236,8 +1236,10 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   /** The licence request of the player the lesson is loaded on. */
   #keyWait: ShakaLicenceWait | null = null;
   #keyNoticeTimer: ReturnType<typeof setTimeout> | null = null;
-  /** The key given up while the lesson loads (see `finishLoad`). */
-  #keyFailedInLoad: VideoEngineError | null = null;
+  /** The key failure of the lesson on the player, since it was loaded. */
+  #keyFailure: VideoEngineError | null = null;
+  /** The lesson being loaded has the player (see `installNetworkingFilters`). */
+  #sourceOnPlayer = false;
   /** Starved with nothing ahead since (see WATCHDOG_STARVED_MS); 0 if not. */
   #starvedSince = 0;
   /** When the starved stream was nudged in the current episode; 0 if not. */
@@ -3265,7 +3267,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     const generation = this.beginOperation();
     this.#loadGeneration = generation;
     this.#streamingRetries = 0;
-    this.#keyFailedInLoad = null;
+    this.#sourceOnPlayer = false;
     this.stopWaitingForLine();
     this.hideOutgoingVideo(media);
     this.startLoading(source);
@@ -4730,15 +4732,13 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     generation: number,
   ): Promise<void> {
     // A load does not wait for the key. Given up meanwhile, the lesson is
-    // not ready: it fails as a load does, with the key's error, and stays
-    // so until it is loaded again.
-    const keyFailure = this.#keyFailedInLoad;
-    if (keyFailure) {
-      if (!this.getSnapshot().error) this.emitError(keyFailure);
-      throw keyFailure;
-    }
+    // loaded and not ready: the key's error is its state until it is
+    // loaded again, or plays after all.
+    const keyFailure = this.#keyFailure;
+    const told = this.getSnapshot().error === keyFailure;
     this.refreshTracks(true);
-    this.finishLoading(source);
+    this.finishLoading(source, keyFailure);
+    if (keyFailure && !told) this.emit("error", { error: keyFailure });
     this.startWatchdog();
     void this.addSourceTextTracks(player, source, generation);
   }
@@ -4884,7 +4884,10 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     if (Date.now() - wait.askedAt >= KEY_REQUEST_ALIVE_MS) wait.askedAt = 0;
     this.#keyWait = wait;
     wait.changed = () => {
-      if (this.#keyWait === wait) this.showKeyWait();
+      if (this.#keyWait !== wait) return;
+      // A key came: what stands still now does not wait for it.
+      if (wait.answered) this.#waitingForKeySince = 0;
+      this.showKeyWait();
     };
     this.showKeyWait();
   }
@@ -4926,6 +4929,13 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   }
 
   private readonly handleWaitingForKey = (): void => {
+    // The picture played on after its key was refused (an opening that
+    // needs none) and now stops for it: the same error, nothing asked again.
+    const refused = this.#keyFailure;
+    if (refused && !this.#keyWait?.answered && !this.getSnapshot().error) {
+      this.emitError(refused);
+      return;
+    }
     if (this.#waitingForKeySince === 0) {
       this.#waitingForKeySince = Date.now();
       // Where it stopped: only a move from here ends the wait, not the way
@@ -6211,12 +6221,17 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       if (error.code === "SHAKA_6007") {
         setShakaLicenceAskedAt(shakaLicenceWait(player), 0);
       }
-      if (
-        isKeyFailure(error) &&
-        this.#player === player &&
-        this.getSnapshot().lifecycle === "loading"
-      ) {
-        this.#keyFailedInLoad = error;
+      if (isKeyFailure(error) && this.#player === player) {
+        // The lesson being left, its player still here while the next one
+        // is made ready: its key is nobody's error any more.
+        if (
+          this.getSnapshot().lifecycle === "loading" &&
+          !this.#sourceOnPlayer
+        ) {
+          this.emit("error", { error });
+          return;
+        }
+        this.#keyFailure = error;
       }
       if (this.retryFailedStreaming(player, error)) return;
       if (
@@ -6485,6 +6500,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     const filters = createShakaNetworkingFilters(source, runtime);
     registerShakaNetworkingFilters(player, filters);
     this.watchKeyWait(player);
+    this.#keyFailure = null;
+    this.#sourceOnPlayer = true;
     this.#requestFilter = filters.requestFilter;
     this.#responseFilter = filters.responseFilter;
     if (this.#heldHeight !== null && this.#qualityChoice === null) {
