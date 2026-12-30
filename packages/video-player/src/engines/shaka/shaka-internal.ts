@@ -391,9 +391,13 @@ export const SHAKA_SEGMENT_RETRY_DEFAULTS = {
 } as const;
 
 /**
- * A licence is a few hundred bytes from the API: one that has not answered
- * in 8s is not coming, and a video cannot start without it. Three tries,
- * then the error (a licence refused outright, 401/403, is never retried).
+ * A licence is a few hundred bytes from the API, and a video cannot start
+ * without it. A busy server can take 12 to 20s over one: cut at 8s, every
+ * try was dropped just before its answer and asked again, so the key never
+ * came and the server had three requests to answer in place of one. A try
+ * now has 24s for its first byte. Three tries, then the error (a licence
+ * refused outright, 401/403, is never retried; a line that fails answers
+ * at once and is tried again as before).
  */
 export const SHAKA_LICENSE_RETRY_DEFAULTS = {
   maxAttempts: 3,
@@ -401,7 +405,7 @@ export const SHAKA_LICENSE_RETRY_DEFAULTS = {
   backoffFactor: 1.5,
   fuzzFactor: 0.3,
   timeout: 0,
-  connectionTimeout: 8_000,
+  connectionTimeout: 24_000,
   stallTimeout: 8_000,
 } as const;
 
@@ -1201,6 +1205,39 @@ export function configureShakaPlayer(
 export interface ShakaNetworkingFilters {
   requestFilter: ShakaRequestFilterLike | null;
   responseFilter: ShakaResponseFilterLike | null;
+  /** Their player's, from the moment they are registered on it. */
+  licenceWait?: ShakaLicenceWait;
+}
+
+/**
+ * A player's licence request: when it was asked for, 0 once it is answered
+ * (a request that failed is not: Shaka then reports 6007). Kept by player,
+ * so a preload's request is known to the engine that takes the player over.
+ * With two requests at once the first answer ends the wait.
+ */
+export interface ShakaLicenceWait {
+  askedAt: number;
+  changed?: () => void;
+}
+
+const licenceWaits = new WeakMap<object, ShakaLicenceWait>();
+
+export function shakaLicenceWait(player: ShakaPlayerLike): ShakaLicenceWait {
+  let wait = licenceWaits.get(player);
+  if (!wait) {
+    wait = { askedAt: 0 };
+    licenceWaits.set(player, wait);
+  }
+  return wait;
+}
+
+export function setShakaLicenceAskedAt(
+  wait: ShakaLicenceWait | undefined,
+  askedAt: number,
+): void {
+  if (!wait) return;
+  wait.askedAt = askedAt;
+  wait.changed?.();
 }
 
 /** Shaka's BAD_HTTP_STATUS, and HTTP_ERROR (the fetch itself failed). */
@@ -1250,12 +1287,20 @@ export function createShakaNetworkingFilters(
     responseFilter: null,
   };
 
-  if (userRequestFilter || onRequestFailed || answerFromInlinedManifest) {
+  if (
+    userRequestFilter ||
+    onRequestFailed ||
+    answerFromInlinedManifest ||
+    typeof requestTypes?.LICENSE === "number"
+  ) {
     filters.requestFilter = async (
       type: number,
       request: ShakaNetworkRequestLike,
     ): Promise<void> => {
       const kind = mapRequestKind(type, requestTypes);
+      if (kind === "license") {
+        setShakaLicenceAskedAt(filters.licenceWait, Date.now());
+      }
       // Served from memory: no token, cache query or refresh applies.
       if (kind === "manifest" && answerFromInlinedManifest?.(request)) return;
       if (onRequestFailed) {
@@ -1275,6 +1320,7 @@ export function createShakaNetworkingFilters(
     response: ShakaNetworkResponseLike,
   ): Promise<void> => {
     const kind = mapRequestKind(type, requestTypes);
+    if (kind === "license") setShakaLicenceAskedAt(filters.licenceWait, 0);
     if (userResponseFilter) {
       const normalized = toVideoNetworkResponse(kind, response);
       await userResponseFilter(normalized);
@@ -1334,6 +1380,7 @@ export function registerShakaNetworkingFilters(
   if (!networkingEngine) {
     return;
   }
+  filters.licenceWait = shakaLicenceWait(player);
   if (filters.requestFilter) {
     networkingEngine.registerRequestFilter(filters.requestFilter);
     // Stays on the player like the filters of a source it left; Shaka would

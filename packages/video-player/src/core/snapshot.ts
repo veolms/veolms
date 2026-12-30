@@ -26,6 +26,11 @@ export interface VideoEngineSnapshot {
    * engine that holds like this sets it; a native player leaves it false.
    */
   bufferingHold: boolean;
+  /**
+   * The key of a protected video was asked for a moment ago and has not
+   * been answered yet. Only an engine that fetches keys itself sets it.
+   */
+  awaitingKey: boolean;
   seeking: boolean;
   ended: boolean;
   currentTime: number;
@@ -54,6 +59,7 @@ export function createInitialVideoEngineSnapshot(): VideoEngineSnapshot {
     playBlocked: false,
     buffering: false,
     bufferingHold: false,
+    awaitingKey: false,
     seeking: false,
     ended: false,
     currentTime: 0,

@@ -73,6 +73,7 @@ export function BufferingIndicator({
   const controller = usePlayerController();
   const awaitingFirstFrame = useAwaitingFirstFrame(controller);
   const {
+    awaitingKey,
     initialLoading,
     playInFlight,
     playbackHasBegun,
@@ -97,6 +98,7 @@ export function BufferingIndicator({
         !snapshot.media.ended &&
         !currentPositionBuffered;
       return {
+        awaitingKey: snapshot.media.awaitingKey,
         initialLoading,
         playInFlight,
         playbackHasBegun,
@@ -118,6 +120,7 @@ export function BufferingIndicator({
       };
     },
     (left, right) =>
+      left.awaitingKey === right.awaitingKey &&
       left.initialLoading === right.initialLoading &&
       left.playInFlight === right.playInFlight &&
       left.playbackHasBegun === right.playbackHasBegun &&
@@ -207,7 +210,11 @@ export function BufferingIndicator({
     [controller],
   );
 
-  const label = initialLoading ? "Loading video" : "Buffering video";
+  const label = awaitingKey
+    ? "Unlocking the video"
+    : initialLoading
+      ? "Loading video"
+      : "Buffering video";
 
   return (
     <div
@@ -219,6 +226,12 @@ export function BufferingIndicator({
       data-video-player-buffering-visible={visible ? "true" : "false"}
     >
       <VideoLoadingSpinner />
+      {awaitingKey ? (
+        // Hung under the spinner, which stays in the middle.
+        <span className="absolute inset-x-0 top-1/2 mt-9 px-3 text-center text-xs font-medium text-(--video-player-control-text)">
+          {label}
+        </span>
+      ) : null}
     </div>
   );
 }

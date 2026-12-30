@@ -95,8 +95,11 @@ import {
   normalizeShakaQuality,
   normalizeShakaTextTrack,
   registerShakaNetworkingFilters,
+  setShakaLicenceAskedAt,
+  shakaLicenceWait,
   rememberShakaBandwidthEstimate,
   SHAKA_ABR_DEFAULTS,
+  SHAKA_LICENSE_RETRY_DEFAULTS,
   resolveShakaLoadMimeType,
   resolveShakaRuntime,
   shakaDrmServers,
@@ -106,6 +109,7 @@ import {
   shakaPreferredVideoHeight,
   shakaStartVideoHeight,
   unregisterShakaNetworkingFilters,
+  type ShakaLicenceWait,
   type ShakaNetworkingFilters,
   withoutPreferredVideoHeight,
   withoutStartVideoHeight,
@@ -311,6 +315,19 @@ const WATCHDOG_INTERVAL_MS = 1_000;
 const WATCHDOG_BUFFERED_AHEAD_SECONDS = 2;
 const WATCHDOG_FROZEN_PLAYHEAD_MS = 8_000;
 const WATCHDOG_WAITING_FOR_KEY_MS = 8_000;
+/**
+ * While the key is being fetched, a picture that stands still is waiting
+ * for it: reloaded as a freeze after 8 s, the lesson asked for its key
+ * again and dropped the answer that was on its way. A request counts as
+ * under way for as long as Shaka's tries can last; it tells of a failure
+ * itself (6007).
+ */
+const KEY_REQUEST_ALIVE_MS =
+  SHAKA_LICENSE_RETRY_DEFAULTS.maxAttempts *
+    SHAKA_LICENSE_RETRY_DEFAULTS.connectionTimeout +
+  5_000;
+/** A key awaited for this long is told to the page (`awaitingKey`). */
+const KEY_WAIT_NOTICE_MS = 3_000;
 const WATCHDOG_NO_FRAMES_MS = 6_000;
 /** Safe forward buffer kept when Auto quality steps down cleanly mid-playback. */
 const AUTO_ADAPT_SAFE_MARGIN_SECONDS = 1.5;
@@ -1178,6 +1195,9 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   #lastFrameCount = -1;
   #framesStillSince = 0;
   #waitingForKeySince = 0;
+  /** The licence request of the player the lesson is loaded on. */
+  #keyWait: ShakaLicenceWait | null = null;
+  #keyNoticeTimer: ReturnType<typeof setTimeout> | null = null;
   /** Starved with nothing ahead since (see WATCHDOG_STARVED_MS); 0 if not. */
   #starvedSince = 0;
   /** When the starved stream was nudged in the current episode; 0 if not. */
@@ -4614,6 +4634,47 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     });
   };
 
+  /** Follows the licence request of `player` (see `shakaLicenceWait`). */
+  private watchKeyWait(player: ShakaPlayerLike): void {
+    const wait = shakaLicenceWait(player);
+    // A prepared lesson's request that failed before it was opened.
+    if (Date.now() - wait.askedAt >= KEY_REQUEST_ALIVE_MS) wait.askedAt = 0;
+    this.#keyWait = wait;
+    wait.changed = () => {
+      if (this.#keyWait === wait) this.showKeyWait();
+    };
+    this.showKeyWait();
+  }
+
+  /** The lesson is over: its request goes with it, unanswered. */
+  private forgetKeyWait(): void {
+    if (this.#keyWait) this.#keyWait.askedAt = 0;
+    this.#keyWait = null;
+    this.showKeyWait();
+  }
+
+  private showKeyWait(): void {
+    if (this.#keyNoticeTimer !== null) clearTimeout(this.#keyNoticeTimer);
+    this.#keyNoticeTimer = null;
+    const askedAt = this.#keyWait?.askedAt ?? 0;
+    if (askedAt === 0) {
+      this.setAwaitingKey(false);
+      return;
+    }
+    this.#keyNoticeTimer = setTimeout(
+      () => {
+        this.#keyNoticeTimer = null;
+        this.setAwaitingKey(true);
+      },
+      Math.max(0, KEY_WAIT_NOTICE_MS - (Date.now() - askedAt)),
+    );
+  }
+
+  private keyRequestUnderWay(now: number): boolean {
+    const askedAt = this.#keyWait?.askedAt ?? 0;
+    return askedAt !== 0 && now - askedAt < KEY_REQUEST_ALIVE_MS;
+  }
+
   private readonly handleWaitingForKey = (): void => {
     if (this.#waitingForKeySince === 0) {
       this.#waitingForKeySince = Date.now();
@@ -4662,6 +4723,19 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       this.#recoveryState.lastRecoveryPosition === null
     ) {
       this.#skippedPast = false;
+    }
+    // The key is on its way and the picture waits for it: nothing here is
+    // frozen, starved or too much for the device.
+    if (playRequested && !starvedMoved && this.keyRequestUnderWay(now)) {
+      if (this.#waitingForKeySince !== 0) this.#waitingForKeySince = now;
+      this.#playheadStillSince = 0;
+      this.#framesStillSince = 0;
+      this.#starvedSince = 0;
+      this.#starvedNudgedAt = 0;
+      this.#tracksApartSince = 0;
+      this.#tracksApartLagging = null;
+      this.#chosenQualityWaitSince = 0;
+      return;
     }
     // A seek into such a place never ends (no sound to land on), so a
     // seeking video is looked at too; a slow link is told apart below.
@@ -5695,6 +5769,9 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
         "SHAKA_ERROR",
         "UNKNOWN",
       );
+      if (error.code === "SHAKA_6007") {
+        setShakaLicenceAskedAt(shakaLicenceWait(player), 0);
+      }
       if (this.retryFailedStreaming(player, error)) return;
       if (
         error.fatal &&
@@ -5960,6 +6037,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     const runtime = this.requireRuntime();
     const filters = createShakaNetworkingFilters(source, runtime);
     registerShakaNetworkingFilters(player, filters);
+    this.watchKeyWait(player);
     this.#requestFilter = filters.requestFilter;
     this.#responseFilter = filters.responseFilter;
     if (this.#heldHeight !== null && this.#qualityChoice === null) {
@@ -5983,6 +6061,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
    */
   private takeNetworkingFilters(): ShakaNetworkingFilters {
     this.stopWatchingForHoldRelease();
+    this.forgetKeyWait();
     const filters = {
       requestFilter: this.#requestFilter,
       responseFilter: this.#responseFilter,

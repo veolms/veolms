@@ -779,6 +779,12 @@ export abstract class MediaElementEngineBase implements VideoEngine {
     }
   }
 
+  /** See `VideoEngineSnapshot.awaitingKey`. */
+  protected setAwaitingKey(awaitingKey: boolean): void {
+    if (this.#snapshot.awaitingKey === awaitingKey) return;
+    this.updateSnapshot({ awaitingKey });
+  }
+
   protected setTrackState(options: {
     qualities?: readonly VideoQuality[];
     audioTracks?: readonly VideoAudioTrack[];
