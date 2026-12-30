@@ -81,7 +81,18 @@ export const ScheduleWindow = forwardRef<
   }, []);
 
   const over = +value <= Date.now();
-  const wrong = unreadable ? "Like 9:30 PM" : over ? "Already over" : null;
+  // The clocks go forward that day: this time is left out.
+  const asked = typed === null ? null : parseTime(typed);
+  const skipped =
+    asked !== null &&
+    (value.getHours() !== asked[0] || value.getMinutes() !== asked[1]);
+  const wrong = unreadable
+    ? "Like 9:30 PM"
+    : skipped
+      ? "No such time that day"
+      : over
+        ? "Already over"
+        : null;
 
   function show(next: "quick" | "day" | "time") {
     // The pressed button goes with its page: the focus stays in the window.
@@ -102,8 +113,8 @@ export const ScheduleWindow = forwardRef<
     onChange(next);
   }
   function save() {
-    if (typed !== null && !parseTime(typed)) setUnreadable(true);
-    else if (+value > Date.now()) return onSave(value);
+    if (typed !== null && !asked) setUnreadable(true);
+    else if (+value > Date.now() && !skipped) return onSave(value);
     else lookAgain();
     timeRef.current?.focus({ preventScroll: true });
   }
@@ -270,7 +281,7 @@ export const ScheduleWindow = forwardRef<
                 onChange(next);
               }}
               onBlur={() => {
-                if (typed !== null && parseTime(typed)) setTyped(null);
+                if (asked && !skipped) setTyped(null);
               }}
               onKeyDown={(event) => {
                 if (event.key !== "Enter") return;

@@ -20,6 +20,7 @@ import type {
 
 import {
   applyScheduled,
+  chatAccount,
   applyMessages,
   applyStartedDirect,
   type ChatThread,
@@ -573,6 +574,8 @@ export function useConvertSpeech() {
 export function useUpdateChatPlatformSettings() {
   const client = useQueryClient();
   return useMutation({
+    // One after another: the last choice is the one that stays.
+    scope: { id: "chat-platform-settings" },
     mutationFn: async (patch: ChatUpdateSettingsRequest) =>
       (await chatService.updatePlatformSettings(patch)).settings,
     onSuccess: (settings) => {
@@ -592,28 +595,41 @@ export function useScheduledActions() {
   const client = useQueryClient();
   const onError = () =>
     client.invalidateQueries({ queryKey: chatKeys.scheduled() });
+  const onMutate = chatAccount;
+  const apply = (
+    account: string | null,
+    change: Parameters<typeof applyScheduled>[1],
+  ) => {
+    if (account === chatAccount()) applyScheduled(client, change);
+  };
 
   const update = useMutation({
     mutationFn: (v: { id: string } & ChatUpdateScheduledRequest) => {
       const { id, ...patch } = v;
       return chatService.updateScheduled(id, patch);
     },
-    onSuccess: ({ scheduled }) => applyScheduled(client, { put: scheduled }),
+    onMutate,
+    onSuccess: ({ scheduled }, _, account) =>
+      apply(account, { put: scheduled }),
     onError,
   });
   const remove = useMutation({
     mutationFn: (id: string) => chatService.deleteScheduled(id),
-    onSuccess: (_, id) => applyScheduled(client, { gone: id }),
+    onMutate,
+    onSuccess: (_, id, account) => apply(account, { gone: id }),
     onError,
   });
   const restore = useMutation({
     mutationFn: (id: string) => chatService.restoreScheduled(id),
-    onSuccess: ({ scheduled }) => applyScheduled(client, { put: scheduled }),
+    onMutate,
+    onSuccess: ({ scheduled }, _, account) =>
+      apply(account, { put: scheduled }),
     onError,
   });
   const sendNow = useMutation({
     mutationFn: (id: string) => chatService.sendScheduledNow(id),
-    onSuccess: (_, id) => applyScheduled(client, { gone: id }),
+    onMutate,
+    onSuccess: (_, id, account) => apply(account, { gone: id }),
     onError,
   });
   return {

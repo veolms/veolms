@@ -10,7 +10,7 @@ import {
   type StorageErrorCode,
 } from "@veolms/contracts";
 
-import { getApiError } from "../../lib/api-error";
+import { getApiError, isClientError } from "../../lib/api-error";
 import { holdPageReload, holdPageReloadWhile } from "../../lib/chunk-reload";
 import {
   CHAT_OUTBOX_FORGOTTEN,
@@ -134,13 +134,22 @@ export interface OutgoingMessage {
    */
   schedule?: {
     sendAt: string;
-    /** Changed here since the server was last asked to save it. */
-    changed?: boolean;
+    /**
+     * What the server was asked to save, while no answer has come: it may
+     * have that. What differs from it was changed here since.
+     */
+    asked?: { body: string; sendAt: string };
     /**
      * New files for a message that already waits there, and the files of it
-     * that stay. `thenSend`: Send now was pressed with them.
+     * that stay. `thenSend`: Send now was pressed with them. `sameText`: its
+     * words were not changed here, so they stay as the server has them.
      */
-    edit?: { id: string; keepIds: string[]; thenSend?: boolean };
+    edit?: {
+      id: string;
+      keepIds: string[];
+      thenSend?: boolean;
+      sameText?: boolean;
+    };
   } | null;
 }
 
@@ -318,6 +327,8 @@ function save(message: OutgoingMessage | undefined) {
     ...stored,
     files,
     body: message.body,
+    mentions: message.mentions,
+    mentionAll: message.mentionAll,
     status: message.status,
     error: message.error,
     errorCode: message.errorCode ?? null,
@@ -736,6 +747,25 @@ async function sendOne(
   }
 }
 
+const turns = new Map<string, Promise<void>>();
+
+/**
+ * Changes to one waiting message, one after another: an answer that is slow
+ * never puts back what a later change (or Undo) replaced.
+ */
+export function inTurn<T>(id: string, work: () => Promise<T>): Promise<T> {
+  const run = (turns.get(id) ?? Promise.resolve()).then(work);
+  const over = run.then(
+    () => {},
+    () => {},
+  );
+  turns.set(id, over);
+  void over.then(() => {
+    if (turns.get(id) === over) turns.delete(id);
+  });
+  return run;
+}
+
 /** While new files go up for a message that waits, it is held this often. */
 const HOLD_EVERY_MS = (CHAT_SCHEDULED_HOLD_SECONDS / 2) * 1000;
 
@@ -747,7 +777,11 @@ async function whileHeld<T>(
 ): Promise<T> {
   const edit = schedule?.edit;
   if (!edit) return work();
-  const hold = () => chatService.updateScheduled(edit.id, { uploading: true });
+  const hold = () =>
+    inTurn(edit.id, async () => {
+      if (!find(roomId, clientId)) return;
+      await chatService.updateScheduled(edit.id, { uploading: true });
+    });
   await hold();
   const timer = setInterval(() => {
     // Taken back: nothing is added any more, so it goes at its time.
@@ -808,34 +842,41 @@ async function saveForLater(
   attachmentIds: string[],
   quoted: number | null,
 ): Promise<"saved" | "send"> {
-  const { sendAt, edit } = next.schedule!;
+  const { sendAt, edit, asked } = next.schedule!;
   const wanted = () => find(roomId, next.clientId);
   // Between the last look at what is wanted and `remove` nothing is waited
   // for: a change or Undo finds the message here, or in the list.
   const done = (put?: ChatScheduledMessage) => {
-    if (put) applyScheduled(client, { put });
+    // Not in the list of another account that signed in meanwhile.
+    if (put && next.account === lastViewer) applyScheduled(client, { put });
     remove(roomId, next.clientId);
     void client.invalidateQueries({ queryKey: chatKeys.scheduled() });
     return "saved" as const;
   };
   if (edit) {
-    try {
-      const { scheduled: one } = await chatService.updateScheduled(edit.id, {
-        body: next.body,
-        attachmentIds: [...edit.keepIds, ...attachmentIds],
-      });
-      if (!wanted()?.schedule?.edit?.thenSend) return done(one);
-      await chatService.sendScheduledNow(edit.id);
-      return done();
-    } catch (error) {
-      if (getApiError(error).code !== "CHAT_SCHEDULED_GONE") throw error;
-      await leftBehind(client, roomId, next.clientId);
-      return "saved";
-    }
+    return inTurn(edit.id, async () => {
+      // Undone or changed again while it waited for its turn.
+      if (!wanted()) return "saved";
+      try {
+        const { scheduled: one } = await chatService.updateScheduled(edit.id, {
+          ...(edit.sameText ? {} : { body: next.body }),
+          attachmentIds: [...edit.keepIds, ...attachmentIds],
+          uploading: false,
+        });
+        if (!wanted()?.schedule?.edit?.thenSend) return done(one);
+        await chatService.sendScheduledNow(edit.id);
+        return done();
+      } catch (error) {
+        if (getApiError(error).code !== "CHAT_SCHEDULED_GONE") throw error;
+        await leftBehind(client, roomId, next.clientId);
+        return "saved";
+      }
+    });
   }
 
   let one: ChatScheduledMessage;
-  update(roomId, next.clientId, { schedule: { sendAt } });
+  const before = asked ?? { body: next.body, sendAt };
+  update(roomId, next.clientId, { schedule: { sendAt, asked: before } });
   save(wanted());
   try {
     ({ scheduled: one } = await chatService.schedule({
@@ -853,20 +894,40 @@ async function saveForLater(
     }));
   } catch (error) {
     const { code } = getApiError(error);
-    if (code === "CHAT_SCHEDULE_TIME_OVER") {
-      const now = wanted();
-      // Moved to a later time meanwhile: that one counts.
-      return now?.schedule?.changed
-        ? saveForLater(client, roomId, now, attachmentIds, quoted)
-        : now
-          ? "send"
-          : "saved";
-    }
     // Sent, or deleted on another device.
     if (code === "CHAT_SCHEDULED_GONE") return done();
+    const now = wanted();
+    // Refused: the server has nothing of it.
+    const schedule = now?.schedule && { sendAt: now.schedule.sendAt };
+    if (schedule && isClientError(error)) {
+      update(roomId, next.clientId, { schedule });
+      save(wanted());
+    }
+    if (code === "CHAT_SCHEDULE_TIME_OVER") {
+      if (!now) return "saved";
+      // Moved to a later time meanwhile: that one counts.
+      return schedule &&
+        schedule.sendAt !== sendAt &&
+        +new Date(schedule.sendAt) > Date.now()
+        ? saveForLater(
+            client,
+            roomId,
+            { ...now, schedule },
+            attachmentIds,
+            quoted,
+          )
+        : "send";
+    }
     throw error;
   }
-  // Undone or changed while the answer was on its way: the server hears it.
+  // Not changed here since it was first asked: the server's copy counts. It
+  // can be newer, when an answer was lost and it was changed on another
+  // device since.
+  const same = wanted();
+  if (same?.body === before.body && same.schedule?.sendAt === before.sendAt) {
+    return done(one);
+  }
+  // Undone or changed since: the server hears it.
   try {
     for (;;) {
       const now = wanted();
@@ -875,9 +936,6 @@ async function saveForLater(
         return done();
       }
       const { body, schedule } = now;
-      // Not changed here: the server's copy counts. It can be newer, when an
-      // answer was lost and it was changed on another device since.
-      if (schedule && !schedule.changed) return done(one);
       const at = schedule && +new Date(schedule.sendAt);
       if (body === one.body && at === +new Date(one.sendAt)) return done(one);
       if (!at || at <= Date.now()) {
@@ -895,14 +953,7 @@ async function saveForLater(
     }
   } catch (error) {
     if (getApiError(error).code === "CHAT_SCHEDULED_GONE") return done();
-    if (isConnectionError(error)) {
-      // Send now was pressed: still that, when the connection is back.
-      if (wanted()?.schedule === null) {
-        const sendAt = new Date().toISOString();
-        update(roomId, next.clientId, { schedule: { sendAt, changed: true } });
-      }
-      throw error;
-    }
+    if (isConnectionError(error)) throw error;
     // Refused: it waits there as it was, and its sender hears why.
     await tell(sendErrorText(error));
     return done(one);
@@ -940,7 +991,8 @@ async function deliverQueue(
       if (!next) break;
       try {
         const quoted = next.replyTo ? replySeq(roomId, next.replyTo) : null;
-        if (quoted === "waiting" && later) {
+        const first = next.replyTo?.clientId;
+        if (quoted === "waiting" && (later || (first && inFlight.has(first)))) {
           // The chat's other queue is sending that one: looked at again soon.
           update(roomId, next.clientId, { status: "waiting" });
           wakeLater();
@@ -949,7 +1001,6 @@ async function deliverQueue(
         if (quoted === "waiting") {
           // The message it replies to did not go (it failed): that one is
           // sent again first, once, then this one follows it.
-          const first = next.replyTo?.clientId;
           if (first && !retriedFirst.has(first)) {
             retriedFirst.add(first);
             update(roomId, first, {
@@ -1085,6 +1136,16 @@ export async function enqueueMessage(
     status: "sending",
     error: null,
     createdAt: new Date().toISOString(),
+    // Its sounds can be played in the list while they go up.
+    ...(draft.schedule
+      ? {
+          files: draft.files.map((file) =>
+            file.kind === "audio" && !file.previewUrl
+              ? { ...file, previewUrl: URL.createObjectURL(file.file) }
+              : file,
+          ),
+        }
+      : {}),
   };
   // Already on its way in this tab: safe once that one is kept.
   if (find(draft.roomId, message.clientId)) {
@@ -1181,6 +1242,7 @@ export function changeScheduledUpload(
   const now = find(roomId, clientId);
   if (!now?.schedule) return false;
   const body = change.body ?? now.body;
+  const { asked, edit } = now.schedule;
   update(roomId, clientId, {
     body,
     mentions: now.mentions.filter((id) =>
@@ -1188,15 +1250,19 @@ export function changeScheduledUpload(
     ),
     mentionAll: now.mentionAll && /(^|\s)@everyone\b/.test(body),
     schedule:
-      change.sendAt === null
+      change.sendAt === null && !asked
         ? null
         : {
-            sendAt: change.sendAt ?? now.schedule.sendAt,
-            changed: true,
-            ...(now.schedule.edit
+            sendAt:
+              change.sendAt === null
+                ? // The server may have it: it is sent from there.
+                  new Date().toISOString()
+                : (change.sendAt ?? now.schedule.sendAt),
+            ...(asked ? { asked } : {}),
+            ...(edit
               ? {
                   edit: {
-                    ...now.schedule.edit,
+                    ...edit,
                     ...(change.thenSend ? { thenSend: true } : {}),
                   },
                 }

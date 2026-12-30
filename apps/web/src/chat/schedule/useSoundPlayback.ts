@@ -11,8 +11,12 @@ export function useSoundPlayback(src: string) {
 
   useEffect(
     () => () => {
-      audioRef.current?.pause();
+      const audio = audioRef.current;
       audioRef.current = null;
+      if (!audio) return;
+      // A link that fails only now must not start the other one.
+      audio.onerror = null;
+      audio.pause();
     },
     [src],
   );

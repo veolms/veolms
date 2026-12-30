@@ -10,7 +10,7 @@ import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 
 import { cn } from "../../lib/utils";
-import { useChatRoom } from "../../services/chat";
+import { useChatRoom, type OutgoingFile } from "../../services/chat";
 import { chatIconButton } from "../ChatControls";
 import { ChatFileError, prepareFile } from "../chatMedia";
 import { MediaViewer } from "../MediaViewer";
@@ -53,15 +53,30 @@ export function ScheduledEdit({
   const textId = useId();
   const textRef = useRef<HTMLTextAreaElement>(null);
   const pickRef = useRef<HTMLInputElement>(null);
-  const [body, setBody] = useState(item.body);
-  const [sendAt, setSendAt] = useState(item.sendAt);
-  // As it was opened: a change made in another window is not one of yours.
-  const [opened] = useState(item);
+  // What was changed here; the rest is as the message is by now, as it may
+  // be changed on another device or its files arrive meanwhile.
+  const [typed, setTyped] = useState<string | null>(null);
+  const [chosen, setChosen] = useState<Date | null>(null);
+  const [added, setAdded] = useState<OutgoingFile[]>([]);
+  const [takenOut, setTakenOut] = useState<string[]>([]);
+  const [takenGoing, setTakenGoing] = useState<OutgoingFile[]>([]);
+  const body = typed ?? item.body;
+  const sendAt = chosen ?? item.sendAt;
+  const saved = item.saved.filter(
+    ({ id }) =>
+      !takenOut.includes(id) &&
+      // One taken out here while it went up stays out.
+      !takenGoing.some((file) => file.attachment?.id === id),
+  );
+  const going = [...item.going, ...added].filter(
+    ({ localId }) => !takenGoing.some((file) => file.localId === localId),
+  );
   const [timeOpen, setTimeOpen] = useState(false);
-  const [saved, setSaved] = useState(item.saved);
-  const [going, setGoing] = useState(item.going);
   const [empty, setEmpty] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
+  /** Picked files being read: not saved or sent without them. */
+  const [reading, setReading] = useState(0);
+  const busy = saving || reading > 0;
   const [viewing, setViewing] = useState<number | null>(null);
   const room = useChatRoom(item.roomId).data;
 
@@ -74,43 +89,24 @@ export function ScheduledEdit({
     },
     [],
   );
-  // The files went up while it was open: they are the server's now.
-  const itemRef = useRef(item);
-  useEffect(() => {
-    const before = itemRef.current;
-    itemRef.current = item;
-    if (before.upload && !item.upload) {
-      const were = new Set(before.going.map((file) => file.localId));
-      // One taken out here while it went up stays out.
-      const out = before.going
-        .filter((file) => !going.some((one) => one.localId === file.localId))
-        .map((file) => file.attachment?.id);
-      const arrived = item.saved.filter(
-        (file) =>
-          !before.saved.some((one) => one.id === file.id) &&
-          !out.includes(file.id),
-      );
-      setSaved((current) => [...current, ...arrived]);
-      setGoing((current) => current.filter((file) => !were.has(file.localId)));
-    }
-  }, [item, going]);
 
   const files = [...saved, ...going.map((file) => asAttachment(file))];
   const unsaved =
-    body.trim() !== opened.body.trim() ||
-    +sendAt !== +opened.sendAt ||
+    body.trim() !== item.body.trim() ||
+    +sendAt !== +item.sendAt ||
     idsOf(files) !== idsOf(item.attachments);
   const viewable = viewableMediaOf(files);
   const voice = files.find(isVoice);
 
   async function add(picked: File[]) {
     const space = CHAT_MAX_ATTACHMENTS_PER_MESSAGE - files.length;
+    setReading((count) => count + 1);
     for (const file of picked.slice(0, space)) {
       try {
         const ready = await prepareFile(file, false, room?.me.uploadMaxBytes);
         ready.previewUrl ??= URL.createObjectURL(ready.file);
         madeRef.current.push(ready.previewUrl);
-        setGoing((current) => [...current, ready]);
+        setAdded((current) => [...current, ready]);
       } catch (error) {
         showScheduleNote({
           icon: "file",
@@ -121,6 +117,7 @@ export function ScheduledEdit({
         });
       }
     }
+    setReading((count) => count - 1);
     if (picked.length > space) {
       showScheduleNote({
         icon: "file",
@@ -130,7 +127,8 @@ export function ScheduledEdit({
   }
 
   async function finish(now: boolean) {
-    const text = body.trim();
+    if (busy) return;
+    const text = typed === null ? item.body : typed.trim();
     if (!text && files.length === 0) {
       setEmpty(true);
       textRef.current?.focus();
@@ -140,12 +138,12 @@ export function ScheduledEdit({
       setTimeOpen(true);
       return;
     }
-    setBusy(true);
+    setSaving(true);
     const changed = { body: text, sendAt, saved, going };
     const done = now
       ? await changes.sendNow(item, changed)
       : await changes.save(item, changed);
-    setBusy(false);
+    setSaving(false);
     if (done) onDone();
   }
 
@@ -220,10 +218,10 @@ export function ScheduledEdit({
                       )
                     }
                     onRemove={() => {
-                      setSaved((all) => all.filter((f) => f.id !== file.id));
-                      setGoing((all) =>
-                        all.filter((f) => f.localId !== file.id),
-                      );
+                      const mine = going.filter((f) => f.localId === file.id);
+                      if (mine.length > 0) {
+                        setTakenGoing((all) => [...all, ...mine]);
+                      } else setTakenOut((all) => [...all, file.id]);
                     }}
                   />
                 ))}
@@ -263,7 +261,7 @@ export function ScheduledEdit({
                 aria-invalid={empty}
                 aria-describedby={empty ? `${textId}-empty` : undefined}
                 onChange={(event) => {
-                  setBody(event.target.value);
+                  setTyped(event.target.value);
                   setEmpty(false);
                 }}
                 className="mt-1.75 block field-sizing-content max-h-80 min-h-33 w-full resize-none rounded-xl border border-solid border-(--chat-line-strong) bg-(--chat-bg) px-3.5 py-3 text-[0.94rem]! leading-5.75! text-(--text) outline-none focus:border-(--accent) max-[640px]:text-base!"
@@ -295,7 +293,7 @@ export function ScheduledEdit({
             at={sendAt}
             open={timeOpen}
             onOpenChange={setTimeOpen}
-            onSave={setSendAt}
+            onSave={setChosen}
           />
         </div>
         <div className="grid grid-cols-2 gap-2.5">

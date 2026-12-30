@@ -8,6 +8,7 @@ export {
   discardMessage,
   enqueueMessage,
   getScheduledUploads,
+  inTurn,
   queuedFileId,
   retryMessage,
   sentFileId,

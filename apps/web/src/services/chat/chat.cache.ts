@@ -10,6 +10,7 @@ import {
   type ChatStartDirectResponse,
 } from "@veolms/contracts";
 
+import { authStore } from "../../store/auth.store";
 import { chatKeys } from "./chat.keys";
 import type { ChatMessagePage, ChatRoomList } from "./chat.service";
 
@@ -150,7 +151,9 @@ export function applyToRoomList(
             : room.lastReaction,
         unreadCount: unread,
         me:
-          mine && options.isNew
+          // Not with others' messages unseen: one of yours that was to be
+          // sent later says nothing about those.
+          mine && options.isNew && (options.open || room.unreadCount === 0)
             ? { ...room.me, lastReadSeq: message.seq }
             : room.me,
       };
@@ -386,6 +389,9 @@ export function applyStartedDirect(
     );
   }
 }
+
+/** Who is signed in: an answer that comes after a change of account is not theirs. */
+export const chatAccount = () => authStore.getState().user?.id ?? null;
 
 /** Changes the list of your messages for later: one put in, or one gone. */
 export function applyScheduled(

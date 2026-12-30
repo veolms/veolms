@@ -8,6 +8,7 @@ import {
   enqueueMessage,
   findScheduled,
   getScheduledUploads,
+  inTurn,
   retryMessage,
   useChatRooms,
   useScheduledActions,
@@ -73,7 +74,7 @@ export function useScheduledItems() {
       id: one.id,
       roomId: one.roomId,
       room: one.room,
-      body: upload?.body ?? one.body,
+      body: upload && !upload.schedule?.edit?.sameText ? upload.body : one.body,
       saved,
       going,
       attachments: [...saved, ...going.map((file) => asAttachment(file))],
@@ -144,6 +145,7 @@ export function useScheduledChanges(viewerId: string | null) {
   ): string {
     const clientId = crypto.randomUUID();
     const next = { ...message, ...change, clientId };
+    if (next.schedule) next.schedule = { ...next.schedule, asked: undefined };
     void enqueueMessage(client, viewerId, {
       ...next,
       files: next.files.map((file) => ({
@@ -244,8 +246,10 @@ export function useScheduledChanges(viewerId: string | null) {
           goesUp &&
           !change(goesUp, item.onServer ? { thenSend: true } : { sendAt: null })
         ) {
-          const one = await arrived(goesUp.clientId);
-          if (!one || !(await attempt(() => server.sendNow(one.id)))) {
+          const id = item.onServer
+            ? item.id
+            : (await arrived(goesUp.clientId))?.id;
+          if (!id || !(await attempt(() => server.sendNow(id)))) {
             return false;
           }
         }
@@ -347,39 +351,58 @@ export function useScheduledChanges(viewerId: string | null) {
       }
 
       const keepIds = saved.map((file) => file.id);
+      // Only what was changed here: the rest may be newer on another device.
+      const sameText =
+        body === item.body && (!upload || !!upload.schedule?.edit?.sameText);
+      const patch = {
+        // An earlier time that is over stays as it is when it goes at once.
+        ...(now || (sameTime && !item.problem) ? {} : { sendAt }),
+        // With new files on their way the text may be empty: it goes with
+        // them, as a message is never without both.
+        ...(!sameText && (body || keepIds.length > 0) ? { body } : {}),
+        ...(going.length > 0
+          ? { uploading: true }
+          : sameFiles
+            ? {}
+            : { attachmentIds: keepIds, uploading: false }),
+      };
       const ok = await attempt(() =>
-        server.update({
-          id: item.id,
-          // An earlier time that is over stays as it is when it goes at once.
-          ...(now ? {} : { sendAt }),
-          // With new files on their way the text may be empty: it goes with
-          // them, as a message is never without both.
-          ...(body || keepIds.length > 0 ? { body } : {}),
-          ...(going.length > 0
-            ? { uploading: true }
-            : sameFiles
-              ? {}
-              : { attachmentIds: keepIds }),
+        inTurn(item.id, async () => {
+          if (Object.keys(patch).length > 0) {
+            await server.update({ id: item.id, ...patch });
+          }
+          // In the same turn: its files are not added after this.
+          if (upload) letGo(upload);
         }),
       );
       if (!ok) return null;
-      if (upload) letGo(upload);
       const clientId =
         going.length > 0
-          ? queueEdit(item, { ...changed, keepIds }, now)
+          ? queueEdit(item, { ...changed, keepIds, sameText }, now)
           : undefined;
       return {
         ...(clientId ? { clientId } : {}),
         undo: async () => {
           if (clientId) discardMessage(item.roomId, clientId);
-          await server.update({
-            id: item.id,
-            body: item.body,
-            ...(+item.sendAt > Date.now()
+          const before = {
+            ...(sameText || (!item.body && item.saved.length === 0)
+              ? {}
+              : { body: item.body }),
+            ...(!sameTime && +item.sendAt > Date.now()
               ? { sendAt: item.sendAt.toISOString() }
               : {}),
-            attachmentIds: item.saved.map((file) => file.id),
-          });
+            ...(sameFiles && !clientId
+              ? {}
+              : {
+                  attachmentIds: item.saved.map((file) => file.id),
+                  uploading: false,
+                }),
+          };
+          if (Object.keys(before).length > 0) {
+            await inTurn(item.id, () =>
+              server.update({ id: item.id, ...before }),
+            );
+          }
           if (upload) queue(upload);
         },
       };
@@ -388,7 +411,7 @@ export function useScheduledChanges(viewerId: string | null) {
 
   function queueEdit(
     item: ScheduledItem,
-    changed: ScheduledChange & { keepIds: string[] },
+    changed: ScheduledChange & { keepIds: string[]; sameText: boolean },
     thenSend: boolean,
   ) {
     const clientId = crypto.randomUUID();
@@ -405,7 +428,12 @@ export function useScheduledChanges(viewerId: string | null) {
       })),
       schedule: {
         sendAt: changed.sendAt.toISOString(),
-        edit: { id: item.id, keepIds: changed.keepIds, thenSend },
+        edit: {
+          id: item.id,
+          keepIds: changed.keepIds,
+          thenSend,
+          sameText: changed.sameText,
+        },
       },
     });
     return clientId;

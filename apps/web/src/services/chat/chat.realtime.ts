@@ -572,9 +572,10 @@ function attach(next: EventSource) {
     void client.invalidateQueries({
       queryKey: notificationKeys.quietHours(viewer),
     });
+    // The first time too: one may have gone out before the stream was here.
+    void client.invalidateQueries({ queryKey: chatKeys.scheduled() });
     if (readyBefore) {
       void client.invalidateQueries({ queryKey: chatKeys.rooms() });
-      void client.invalidateQueries({ queryKey: chatKeys.scheduled() });
       // Read receipts and presence sent while the stream was away are not
       // sent again: the chats' details (ticks, "last seen", online) are
       // asked for afresh. Only the open ones reload now.

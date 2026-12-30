@@ -3,6 +3,7 @@ import { useCallback, useState } from "react";
 
 import { getApiError } from "../../lib/api-error";
 import {
+  chatAccount,
   chatKeys,
   chatService,
   discardMessage,
@@ -11,6 +12,7 @@ import {
   useScheduledMessages,
   useScheduledUploads,
 } from "../../services/chat";
+import { chatDraftVoices } from "../../store/chatDraftVoices.store";
 import { hideScheduleNote, showScheduleNote } from "./scheduleNote.store";
 import { giveBack, type ScheduledDraft } from "./scheduleUndo";
 import { firstChoice, rememberChosen, sendsText } from "./scheduleTime";
@@ -30,9 +32,15 @@ export function useSendLater({
   const [time, setTime] = useState<Date | null>(null);
 
   const limit = list?.limit ?? null;
+  const onServer = list?.messages ?? [];
   const waiting =
-    (list?.messages.length ?? 0) +
-    uploads.filter((one) => !one.schedule?.edit).length;
+    onServer.length +
+    uploads.filter(
+      (one) =>
+        !one.schedule?.edit &&
+        // The server has it already and this tab is about to hear so.
+        !onServer.some((saved) => saved.clientId === one.clientId),
+    ).length;
   const full = limit !== null && waiting >= limit;
 
   const close = useCallback(() => setTime(null), []);
@@ -65,6 +73,15 @@ export function useSendLater({
     rememberChosen(at);
     setTime(null);
     async function undo(openChat: (roomId: string) => void) {
+      // A chat keeps one recording: the newer one is not thrown away.
+      if (draft.voice && chatDraftVoices.has(roomId)) {
+        showScheduleNote({
+          icon: "clock",
+          text: "Send or delete the new recording first",
+        });
+        return;
+      }
+      const account = chatAccount();
       if (getScheduledUploads().some((one) => one.clientId === clientId)) {
         discardMessage(roomId, clientId);
       } else {
@@ -82,6 +99,8 @@ export function useSendLater({
           void client.invalidateQueries({ queryKey: chatKeys.scheduled() });
         }
       }
+      // Signed out meanwhile: it is not the next person's.
+      if (chatAccount() !== account) return;
       giveBack(roomId, draft, at);
       openChat(roomId);
     }

@@ -167,6 +167,7 @@ async function take(voice: DraftVoice): Promise<boolean> {
 
 export const chatDraftVoices = {
   set,
+  has: (roomId: string) => loadedFor === accountId() && voices.has(roomId),
   delete: (voice: DraftVoice) => {
     if (hide(voice)) void forget(voice);
   },

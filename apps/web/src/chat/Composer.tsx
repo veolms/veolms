@@ -305,8 +305,10 @@ export const Composer = forwardRef<
   }
   const replyAgainRef = useRef(onReplyAgain);
   replyAgainRef.current = onReplyAgain;
-  // Undo gave a scheduled message back to this chat: its window opens again.
+  // Undo gave a scheduled message back to this chat: its window opens again,
+  // once a sent message being changed is saved.
   useEffect(() => {
+    if (editing) return undefined;
     const take = () => {
       const back = takeReturn(room.id);
       if (!back) return;
@@ -323,7 +325,7 @@ export const Composer = forwardRef<
     };
     take();
     return onReturn(take);
-  }, [room.id, openLater]);
+  }, [room.id, openLater, editing]);
   // A sent message being changed is saved, not scheduled.
   useEffect(() => {
     if (editing) closeLater();

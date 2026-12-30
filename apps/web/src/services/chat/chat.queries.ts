@@ -21,7 +21,7 @@ import {
 } from "react";
 import { useNavigate } from "react-router";
 
-import { upsertMessages, type ChatThread } from "./chat.cache";
+import { chatAccount, upsertMessages, type ChatThread } from "./chat.cache";
 import { chatKeys } from "./chat.keys";
 import {
   dropLeftBehind,
@@ -239,8 +239,9 @@ export function useScheduledMessages(enabled: boolean) {
   return useQuery({
     queryKey: chatKeys.scheduled(),
     queryFn: async () => {
+      const account = chatAccount();
       const list = await chatService.listScheduled();
-      dropLeftBehind(client, list.messages);
+      if (chatAccount() === account) dropLeftBehind(client, list.messages);
       return list;
     },
     enabled,
