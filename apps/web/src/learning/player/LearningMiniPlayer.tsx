@@ -30,7 +30,10 @@ import {
   getVideoPlaybackBootstrap,
   refreshVideoPlaybackToken,
 } from "../videoPlaybackBootstrap";
-import { isPlaybackAccessRefusal } from "../playbackAccessRefused";
+import {
+  isPlaybackAccessRefusal,
+  onPlaybackAccessRefused,
+} from "../playbackAccessRefused";
 import {
   recordDetachedLearningProgress,
   syncDetachedLearningProgress,
@@ -637,6 +640,23 @@ export function LearningMiniPlayer({
     playbackLessonNumber,
     sessionMediaKey,
   ]);
+  // Access ended while the lesson plays here.
+  useEffect(
+    () =>
+      onPlaybackAccessRefused((lesson) => {
+        if (
+          lesson.courseSlug === playbackCourseSlug &&
+          lesson.lessonNumber === playbackLessonNumber
+        ) {
+          setFetchedBootstrap({
+            mediaKey: sessionMediaKey,
+            bootstrap: null,
+            refused: true,
+          });
+        }
+      }),
+    [playbackCourseSlug, playbackLessonNumber, sessionMediaKey],
+  );
   const settledBootstrap =
     fetchedBootstrap?.mediaKey === sessionMediaKey ? fetchedBootstrap : null;
   const awaitingPlaybackBootstrap =
@@ -741,6 +761,22 @@ export function LearningMiniPlayer({
             className="h-full w-full"
             size={22}
           />
+        </div>
+      ) : settledBootstrap?.refused ? (
+        // The stored source would only be refused again. The lesson's own
+        // page says why, and what opens it.
+        <div className="relative aspect-video w-full bg-black" role="alert">
+          <VideoPlayerNotice
+            className="z-20"
+            title="You can't watch this lesson right now"
+            action={{ label: "Open lesson", onSelect: handleRestore }}
+          />
+          <PlayerThemeProvider theme={MINI_PLAYER_THEME}>
+            <MiniPlayerWindowControls
+              onClose={handleClose}
+              onRestore={handleRestore}
+            />
+          </PlayerThemeProvider>
         </div>
       ) : (
         <VideoPlayer
