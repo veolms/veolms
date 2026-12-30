@@ -472,7 +472,7 @@ describe("waiting for the first codec answer", () => {
     assert.deepEqual(preferredVideoCodecs("lesson-1"), ["av01", "avc1"]);
   });
 
-  it("uses a stored answer that is too old until the new one is there", async () => {
+  it("keeps a stored answer that is too old for this page, the new one for the next", async () => {
     let answer = (_: MediaCapabilityInfoLike) => {};
     const asked = new Promise<MediaCapabilityInfoLike>((done) => {
       answer = done;
@@ -481,16 +481,20 @@ describe("waiting for the first codec answer", () => {
     store.set(
       "veolms.videoCodec",
       JSON.stringify({
-        choice: "h264",
-        reason: "not-supported",
+        choice: "av1",
+        reason: "hardware",
         at: Date.now() - 8 * DAY_MS,
       }),
     );
     assert.ok((await waited()) < 100, "the old answer");
-    assert.deepEqual(preferredVideoCodecs("lesson-1"), ["avc1"]);
-    answer(AV1_IN_HARDWARE);
+    answer({ ...AV1_IN_HARDWARE, powerEfficient: false });
     await checkVideoCodecSupport();
+    // A lesson loaded in AV1 can still move to H.264 when AV1 fails.
     assert.deepEqual(preferredVideoCodecs("lesson-1"), ["av01", "avc1"]);
+    assert.equal(noteAv1Failure("lesson-1"), true);
+
+    resetVideoCodecChoiceForTests();
+    assert.deepEqual(preferredVideoCodecs("lesson-2"), ["avc1"]);
   });
 
   it("does not wait for the answer about fast playback", async () => {

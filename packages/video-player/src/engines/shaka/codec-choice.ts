@@ -398,12 +398,15 @@ export function checkVideoCodecSupport(): Promise<VideoCodecDecision> {
     info: MediaCapabilityInfoLike | null,
     highRateInfo: MediaCapabilityInfoLike | null,
   ): VideoCodecDecision => {
-    decision = {
+    const decided = {
       ...decideVideoCodec(info, { handheld: isHandheldDevice() }, highRateInfo),
       at: Date.now(),
     };
-    writeJson(DECISION_KEY, decision);
-    return decision;
+    // A page that began with an old answer keeps it: its lessons play in that
+    // codec. The new one counts from the next page on.
+    decision ??= decided;
+    writeJson(DECISION_KEY, decided);
+    return decided;
   };
   const av1 = ask(AV1_CHECK_CONFIGURATION);
   const highRate = ask(AV1_HIGH_SPEED_CHECK_CONFIGURATION);
