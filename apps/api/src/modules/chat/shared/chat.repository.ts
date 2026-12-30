@@ -322,6 +322,7 @@ export function createChatRepository() {
           speech_to_text_enabled: true,
           speech_minutes_per_day: 60,
           speech_keyterms: [] as string[],
+          max_scheduled_per_person: 10,
           updated_by: null,
           updated_at: new Date(0),
         }
@@ -338,6 +339,7 @@ export function createChatRepository() {
         speech_to_text_enabled?: boolean;
         speech_minutes_per_day?: number;
         speech_keyterms?: string[];
+        max_scheduled_per_person?: number;
       },
       userId: string,
     ) {
@@ -2450,7 +2452,7 @@ export function createChatRepository() {
         .select(sql<string | null>`sum(size_bytes)`.as("n"))
         .where("owner_id", "=", ownerId)
         .where("created_at", ">", since)
-        .where("status", "in", ["ready", "attached"])
+        .where("status", "in", ["ready", "waiting", "attached"])
         .executeTakeFirst();
       return Number(row?.n ?? 0);
     },
