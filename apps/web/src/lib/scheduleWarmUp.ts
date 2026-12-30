@@ -199,13 +199,19 @@ function runReady() {
   due?.[0]();
 }
 
-function runWhenUntouched(warm: () => void) {
+/**
+ * Runs `warm` once the page has loaded and nothing is being touched, or
+ * after 8 s of waiting for that. Returns a function that cancels it.
+ */
+export function runWhenUntouched(warm: () => void): () => void {
+  const cancel = () => void ready.delete(warm);
   ready.set(warm, performance.now() + PUT_OFF_CAP_MS);
-  if (readyTimer) return;
+  if (readyTimer) return cancel;
   for (const type of TOUCHES) {
     window.addEventListener(type, touched, { capture: true, passive: true });
   }
   readyTimer = window.setTimeout(runReady, LOOK_AGAIN_MS);
+  return cancel;
 }
 
 /**
@@ -230,12 +236,15 @@ export function scheduleWarmUp(
   const whenIdle = () => {
     if (cancelled) return;
     if (typeof window.requestIdleCallback === "function") {
-      idleHandle = window.requestIdleCallback(() => runWhenUntouched(run), {
-        timeout: timeoutMs,
-      });
+      idleHandle = window.requestIdleCallback(
+        () => void runWhenUntouched(run),
+        {
+          timeout: timeoutMs,
+        },
+      );
     } else {
       timerHandle = window.setTimeout(
-        () => runWhenUntouched(run),
+        () => void runWhenUntouched(run),
         Math.round(timeoutMs / 2),
       );
     }
