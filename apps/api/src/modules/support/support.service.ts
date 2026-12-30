@@ -22,6 +22,7 @@ import {
 import {
   VEO_AGENT_USER_ID,
   type Database,
+  type DatabaseExecutor,
   type SupportTicketPriority,
 } from "@veolms/database";
 import type { Kysely, Transaction } from "kysely";
@@ -187,6 +188,7 @@ function supportTypeOf(fileName: string, mimeType: string): string {
   if ((CHAT_UPLOAD_CODE_EXTENSIONS as readonly string[]).includes(extension)) {
     return "application/octet-stream";
   }
+  if (extension === "zip") return "application/zip";
   return ZIP_TYPES.has(type) ? "application/zip" : type;
 }
 const ZIP_TYPES = new Set([
@@ -687,7 +689,9 @@ export function createSupportService({
         ticketId,
         messageId,
       });
-      if (claimed.length !== attachmentIds.length) {
+      // A learner's words are kept even when a file is gone; the answer
+      // shows which files are there. The team is told to add it again.
+      if (isStaff && claimed.length !== attachmentIds.length) {
         throw httpError(
           400,
           "INVALID_ATTACHMENT",
@@ -942,6 +946,33 @@ export function createSupportService({
     );
   }
 
+  async function assertDailyAllowance(db: DatabaseExecutor, userId: string) {
+    const usedBytes = await supportRepository.uploadedBytesSince(
+      db,
+      userId,
+      new Date(Date.now() - DAY_MS),
+    );
+    if (usedBytes >= DAILY_UPLOAD_BYTES) {
+      throw httpError(
+        429,
+        "UPLOAD_QUOTA_EXCEEDED",
+        "You've added a lot of files today. Try again tomorrow.",
+      );
+    }
+  }
+
+  /** Deletes uploads of theirs that were not sent with anything. */
+  async function discardUploads(userId: string, ids: readonly string[]) {
+    const removed = await supportRepository.deleteUnclaimedAttachments(
+      database,
+      ids,
+      userId,
+    );
+    await Promise.all(
+      removed.map((row) => uploadStore.remove(fileNameOf(row.storage_key))),
+    );
+  }
+
   /**
    * `roles`: the uploader's account roles: a learner whose uploads an admin
    * blocked is refused. The files take none of the learner's space.
@@ -959,18 +990,7 @@ export function createSupportService({
         "Choose an image, a video, an audio recording, a document, a ZIP or a code file.",
       );
     }
-    const usedBytes = await supportRepository.uploadedBytesSince(
-      database,
-      userId,
-      new Date(Date.now() - DAY_MS),
-    );
-    if (usedBytes >= DAILY_UPLOAD_BYTES) {
-      throw httpError(
-        429,
-        "UPLOAD_QUOTA_EXCEEDED",
-        "You've added a lot of files today. Try again tomorrow.",
-      );
-    }
+    await assertDailyAllowance(database, userId);
     // Takes none of their space; answered before the file comes in.
     await storageGuard.assertNotBlocked(database, { userId, roles });
 
@@ -999,7 +1019,12 @@ export function createSupportService({
       ...file.dimensions(),
     };
     try {
-      await supportRepository.insertAttachment(database, row);
+      await database.transaction().execute(async (trx) => {
+        // One at a time, so files sent at once cannot all pass the limit.
+        await supportRepository.lockUploads(trx, userId);
+        await assertDailyAllowance(trx, userId);
+        await supportRepository.insertAttachment(trx, row);
+      });
     } catch (error) {
       await uploadStore.remove(fileName);
       throw error;
@@ -1099,6 +1124,7 @@ export function createSupportService({
     setRoute: staff.setRoute,
     listForStaff,
     statsForStaff,
+    discardUploads,
     uploadAttachment,
     openAttachment,
     removeOwnAttachments,

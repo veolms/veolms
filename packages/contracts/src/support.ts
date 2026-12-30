@@ -142,6 +142,8 @@ export type CreateSupportTicketRequest = z.input<
 export const createSupportTicketResponseSchema = z.strictObject({
   id: z.uuid(),
   number: z.number().int(),
+  /** Files that were no longer there, so did not go with it. */
+  leftOutAttachmentIds: z.array(z.uuid()).optional(),
 });
 export type CreateSupportTicketResponse = z.infer<
   typeof createSupportTicketResponseSchema

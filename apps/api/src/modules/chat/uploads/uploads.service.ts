@@ -12,6 +12,7 @@ import {
 } from "@veolms/contracts";
 import { VEO_AGENT_USER_ID, isAssistantUserId } from "@veolms/database";
 import type { S3StorageService } from "@veolms/storage";
+import { sql } from "kysely";
 
 import { createDiscussionUploadStore } from "../../discussion-uploads/discussion-upload.storage.ts";
 import { createStorageGuard } from "../../storage/index.ts";
@@ -297,8 +298,25 @@ export function createUploadsService(
       // The file must fit in the uploader's space, checked and recorded in
       // one transaction (two uploads at once take turns).
       await database.transaction().execute(async (trx) => {
-        if (toVeo) await space.assertNotBlocked(trx, { userId, roles });
-        else {
+        if (toVeo) {
+          await space.assertNotBlocked(trx, { userId, roles });
+          // No space limits these, so the daily limit must hold by itself:
+          // one at a time, with those still on their way.
+          if (!isStaff) {
+            await sql`select pg_advisory_xact_lock(hashtextextended(${`veo-uploads:${userId}`}, 0))`.execute(
+              trx,
+            );
+            const started = await repository.uploadedBytesSince(
+              trx,
+              userId,
+              new Date(Date.now() - DAY_MS),
+              true,
+            );
+            if (started + input.size > CHAT_UPLOAD_DAILY_BYTES) {
+              throw ChatErrors.uploadQuota();
+            }
+          }
+        } else {
           await space.assertCanStore(trx, { userId, roles, bytes: input.size });
         }
         await repository.insertUpload(trx, {

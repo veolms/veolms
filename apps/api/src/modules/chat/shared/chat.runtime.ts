@@ -1,4 +1,4 @@
-import type { Database } from "@veolms/database";
+import type { Database, DatabaseExecutor } from "@veolms/database";
 import type { FastifyBaseLogger, FastifyInstance } from "fastify";
 import type { Kysely } from "kysely";
 
@@ -49,6 +49,13 @@ export interface ChatRuntime {
    * touches the sender.
    */
   messageSentListeners: Array<(event: ChatMessageSent) => void>;
+  /**
+   * Run while a private chat's message is saved, in its transaction: what
+   * another module must keep with it is saved with it, or neither is.
+   */
+  directMessageSaving: Array<
+    (database: DatabaseExecutor, event: ChatMessageSent) => Promise<void>
+  >;
   logger: FastifyBaseLogger;
 }
 
@@ -103,6 +110,7 @@ export function getChatRuntime(
     }),
     actionTokens,
     messageSentListeners: [],
+    directMessageSaving: [],
     logger: app.log,
   };
   // A new message pushed to someone's open app counts as delivered.

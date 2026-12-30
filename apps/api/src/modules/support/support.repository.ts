@@ -289,6 +289,13 @@ export async function findAttachment(
     .executeTakeFirst();
 }
 
+/** This account's uploads are recorded one at a time until the end of `trx`. */
+export async function lockUploads(trx: DatabaseExecutor, ownerId: string) {
+  await sql`select pg_advisory_xact_lock(hashtextextended(${`support-uploads:${ownerId}`}, 0))`.execute(
+    trx,
+  );
+}
+
 /** Bytes this account uploaded since a moment, for the daily allowance. */
 export async function uploadedBytesSince(
   database: DatabaseExecutor,
@@ -324,12 +331,17 @@ export async function listAbandonedAttachments(
 export async function deleteUnclaimedAttachments(
   database: DatabaseExecutor,
   attachmentIds: readonly string[],
+  /** Only this account's. */
+  ownerId?: string,
 ) {
   if (attachmentIds.length === 0) return [];
   return await database
     .deleteFrom("support_attachments")
     .where("id", "in", attachmentIds)
     .where("ticket_id", "is", null)
+    .$if(ownerId !== undefined, (query) =>
+      query.where("owner_id", "=", ownerId!),
+    )
     .returning(["id", "storage_key"])
     .execute();
 }

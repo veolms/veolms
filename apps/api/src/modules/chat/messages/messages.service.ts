@@ -26,6 +26,8 @@ import {
   CHAT_MESSAGE_SENT_EVENT,
   isPushConfigured,
 } from "../../notifications/index.ts";
+import { listUserRoleNames } from "../../auth/authentication/authentication.repository.ts";
+import { createStorageGuard } from "../../storage/index.ts";
 import type { ChatMessageSentEvent } from "../push/chat-push.service.ts";
 import { encodeChatEvent } from "../realtime/chat-bus.ts";
 import { ROLE_LEVEL } from "../shared/chat.access.ts";
@@ -83,6 +85,7 @@ export function createMessagesService(runtime: ChatRuntime) {
   const { database, repository, access, receipts, updates } = runtime;
   const views = createRoomViews(runtime);
   const outbox = createOutboxService();
+  const space = createStorageGuard();
 
   async function publishMessage(
     type: "message" | "update",
@@ -597,15 +600,27 @@ export function createMessagesService(runtime: ChatRuntime) {
         let error: string | null = null;
         for (const row of rows) {
           try {
-            const attachmentIds = await repository.copyUploadsForForward(
-              database,
-              {
-                sourceRoomId: input.fromRoomId,
-                sourceIds: (row.attachments ?? []).map((a) => a.id),
-                ownerId: userId,
-                roomId,
-              },
-            );
+            const files = {
+              sourceRoomId: input.fromRoomId,
+              sourceIds: (row.attachments ?? []).map((a) => a.id),
+            };
+            const attachmentIds = await database
+              .transaction()
+              .execute(async (trx) => {
+                const bytes = await repository.bytesToForward(trx, files);
+                if (bytes > 0) {
+                  await space.assertCanStore(trx, {
+                    userId,
+                    roles: await listUserRoleNames(trx, userId),
+                    bytes,
+                  });
+                }
+                return await repository.copyUploadsForForward(trx, {
+                  ...files,
+                  ownerId: userId,
+                  roomId,
+                });
+              });
             await this.send(
               userId,
               roomId,
@@ -786,6 +801,11 @@ export function createMessagesService(runtime: ChatRuntime) {
           }
           if (options.forwarded) {
             await repository.markForwarded(trx, roomId, seq);
+          }
+          if (room.kind === "direct") {
+            for (const save of runtime.directMessageSaving) {
+              await save(trx, { roomId, seq, senderId: userId });
+            }
           }
         },
       );

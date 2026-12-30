@@ -188,5 +188,13 @@ export async function down(database: Kysely<unknown>): Promise<void> {
   await sql`alter table chat_uploads drop column if exists storage_exempt`.execute(
     database,
   );
+  // Someone who only ever sent files to support has no row yet.
+  await sql`
+    insert into user_storage (user_id)
+    select owner_id from chat_uploads
+    union
+    select owner_id from support_attachments
+    on conflict (user_id) do nothing
+  `.execute(database);
   await recountEveryone(database);
 }

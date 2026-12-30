@@ -19,6 +19,21 @@ import {
 import { CHAT_CHANNEL } from "../realtime/chat-bus.ts";
 
 /**
+ * A file its owner sent to the Veo Agent takes none of their space there.
+ * Passed on it does, once: unless a passed-on one that counts is still there.
+ */
+const TAKES_NEW_SPACE = `(
+  source.storage_exempt and not exists (
+    select 1 from chat_uploads counted
+    where counted.storage_key = source.storage_key
+      and not counted.storage_exempt
+      and not counted.is_copy
+      and not counted.message_deleted
+      and counted.removed_at is null
+  )
+)`;
+
+/**
  * Every chat query. The chat tables are owned by this module; the course
  * reads (title, creator, openness) follow the discussions module's
  * precedent of reading course state directly for access decisions.
@@ -2355,6 +2370,25 @@ export function createChatRepository() {
      * first, and the copy is refused, or sees the copy and keeps the stored
      * object for it.
      */
+    /**
+     * What forwarding these files takes of the forwarder's space: only files
+     * sent to the Veo Agent, which take none where they are.
+     */
+    async bytesToForward(
+      db: Executor,
+      input: { sourceRoomId: string; sourceIds: readonly string[] },
+    ): Promise<number> {
+      if (input.sourceIds.length === 0) return 0;
+      const row = await sql<{ bytes: string }>`
+        select coalesce(sum(size_bytes), 0) as bytes from chat_uploads source
+        where id = any (${[...input.sourceIds]}::uuid[])
+          and room_id = ${input.sourceRoomId}::uuid
+          and removed_at is null
+          and ${sql.raw(TAKES_NEW_SPACE)}
+      `.execute(db);
+      return Number(row.rows[0]?.bytes ?? 0);
+    },
+
     async copyUploadsForForward(
       db: Executor,
       input: {
@@ -2373,8 +2407,9 @@ export function createChatRepository() {
           )
           select gen_random_uuid(), ${input.ownerId}::uuid, ${input.roomId}::uuid,
             kind, mime_type, file_name, size_bytes, width, height,
-            duration_ms, waveform, storage_key, 'ready', true
-          from chat_uploads
+            duration_ms, waveform, storage_key, 'ready',
+            not ${sql.raw(TAKES_NEW_SPACE)}
+          from chat_uploads source
           where id = ${sourceId}::uuid and room_id = ${input.sourceRoomId}::uuid
             and status in ('ready', 'attached')
             and removed_at is null
@@ -2445,13 +2480,25 @@ export function createChatRepository() {
      * the whole file again, so one video retried a few times used up the
      * day's allowance.
      */
-    async uploadedBytesSince(db: Executor, ownerId: string, since: Date) {
+    async uploadedBytesSince(
+      db: Executor,
+      ownerId: string,
+      since: Date,
+      /** Also uploads that were started and not finished. */
+      withPending = false,
+    ) {
       const row = await db
         .selectFrom("chat_uploads")
         .select(sql<string | null>`sum(size_bytes)`.as("n"))
         .where("owner_id", "=", ownerId)
         .where("created_at", ">", since)
-        .where("status", "in", ["ready", "attached"])
+        .where(
+          "status",
+          "in",
+          withPending
+            ? ["pending", "ready", "attached"]
+            : ["ready", "attached"],
+        )
         .executeTakeFirst();
       return Number(row?.n ?? 0);
     },

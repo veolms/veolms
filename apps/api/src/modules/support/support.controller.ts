@@ -36,8 +36,17 @@ export function createSupportController({
     request: FastifyRequest<{ Body: CreateSupportTicketRequest }>,
     reply: FastifyReply,
   ) {
-    const created = await service.createTicket(request.user!.id, request.body);
-    await reply.status(201).send({ id: created.id, number: created.number });
+    const created = await service.createTicket(request.user!.id, request.body, {
+      withoutMissingFiles: true,
+    });
+    const leftOut = (request.body.attachmentIds ?? []).filter(
+      (id) => !created.attachmentIds.includes(id),
+    );
+    await reply.status(201).send({
+      id: created.id,
+      number: created.number,
+      ...(leftOut.length > 0 ? { leftOutAttachmentIds: leftOut } : {}),
+    });
   }
 
   async function listMine(request: FastifyRequest) {
