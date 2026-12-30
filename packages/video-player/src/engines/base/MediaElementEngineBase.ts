@@ -1,5 +1,6 @@
 import { VideoEngineError, normalizeUnknownError } from "../../core/errors";
 import type { VideoEngineEventMap } from "../../core/events";
+import { PlaybackFreezeDetector } from "../../core/playbackStall";
 import {
   PlaybackStrainDetector,
   STRAIN_LAYOUT_GRACE_MS,
@@ -172,6 +173,7 @@ export abstract class MediaElementEngineBase implements VideoEngine {
   readonly #mediaListeners = new Map<string, EventListener>();
   readonly #strain = new PlaybackStrainDetector();
   #strainTimer: ReturnType<typeof setInterval> | null = null;
+  readonly #freeze = new PlaybackFreezeDetector();
   /** Takes back the frame callback `awaitPicture` asked for, if any. */
   #cancelPictureWait: (() => void) | null = null;
   /** The picture's size and parent at the last sample (see `watchStrain`). */
@@ -645,6 +647,7 @@ export abstract class MediaElementEngineBase implements VideoEngine {
   private watchStrain(): void {
     if (this.#strainTimer !== null) return;
     this.#strain.reset(performance.now());
+    this.#freeze.reset(performance.now());
     this.#strainTimer = setInterval(() => {
       const media = this.#media;
       if (!media) {
@@ -661,17 +664,32 @@ export abstract class MediaElementEngineBase implements VideoEngine {
           media.parentNode !== this.#strainParent)
       ) {
         this.#strain.reset(performance.now(), STRAIN_LAYOUT_GRACE_MS);
+        this.#freeze.reset(performance.now(), STRAIN_LAYOUT_GRACE_MS);
       }
       this.#strainLayout = layout;
       this.#strainParent = media.parentNode;
+      const playing = !media.paused && !media.ended && !media.seeking;
+      const hidden = typeof document !== "undefined" && document.hidden;
+      const frozen = this.#freeze.sample({
+        now: performance.now(),
+        currentTime: media.currentTime,
+        wanted:
+          playing &&
+          !hidden &&
+          this.#snapshot.lifecycle === "ready" &&
+          this.#snapshot.source?.streaming?.loaderOnFreeze !== false &&
+          // Sound only has no picture to stand still.
+          Boolean((media as Partial<HTMLVideoElement>).videoWidth),
+      });
+      if (frozen !== this.#snapshot.frozen) this.updateSnapshot({ frozen });
       const report = this.#strain.sample({
         now: performance.now(),
         currentTime: media.currentTime,
         rate: this.#snapshot.playbackRate,
-        playing: !media.paused && !media.ended && !media.seeking,
+        playing,
         readyState: media.readyState,
         aheadSeconds: bufferedAheadOf(media),
-        hidden: typeof document !== "undefined" && document.hidden,
+        hidden,
       });
       if (report !== null && this.shouldEmitPlaybackStrain(report)) {
         this.#events.emit("playbackstrain", {
@@ -688,6 +706,7 @@ export abstract class MediaElementEngineBase implements VideoEngine {
     this.#strainTimer = null;
     this.#strainLayout = null;
     this.#strainParent = null;
+    if (this.#snapshot.frozen) this.updateSnapshot({ frozen: false });
   }
 
   protected startLoading(source: VideoSource): void {

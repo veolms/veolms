@@ -19,6 +19,7 @@ const playing = (over: Partial<Media> = {}): Media => ({
   currentTime: 100,
   ended: false,
   error: null,
+  frozen: false,
   lifecycle: "ready",
   paused: false,
   playing: true,

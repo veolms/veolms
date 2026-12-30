@@ -65,6 +65,7 @@ export function isWaitingForMedia(
     | "currentTime"
     | "ended"
     | "error"
+    | "frozen"
     | "lifecycle"
     | "paused"
     | "playing"
@@ -86,7 +87,7 @@ export function isWaitingForMedia(
     // A video that plays with nothing drawn yet is a black picture, however
     // much is buffered: on a slow computer the first frame came seconds
     // after the data. A paused one keeps its poster and its play button.
-    (playWanted && media.awaitingPicture)
+    (playWanted && (media.awaitingPicture || media.frozen))
   );
 }
 
@@ -130,4 +131,52 @@ export function isLoaderUp(
     isSeekAwaitingData(media) ||
     (!media.paused && !media.playing && !media.ended)
   );
+}
+
+/** A playhead standing this long while it should move is a freeze. */
+export const PLAYBACK_FREEZE_MS = 500;
+
+/**
+ * Notices a video that should be playing and stands still, whatever the
+ * browser says about it: a decoder that cannot keep up stops the picture
+ * with data at the playhead, and Safari on iPhone sends no `waiting` that
+ * can be trusted (see isPlaybackStalled).
+ *
+ * Judged by the playhead, not by the frames drawn: a still slide recorded
+ * with a variable frame rate draws no frame for seconds while it plays, and
+ * a slow one at 0.25x draws fewer than two a second.
+ *
+ * Fed a sample a few times a second, it says whether the playhead has stood
+ * for `PLAYBACK_FREEZE_MS` while play was wanted all along.
+ */
+export class PlaybackFreezeDetector {
+  #time: number | null = null;
+  #since = 0;
+  #graceUntil = Number.NEGATIVE_INFINITY;
+
+  /** Starts over, and looks away for `graceMs` (the picture being set up again). */
+  reset(now: number, graceMs = 0): void {
+    this.#time = null;
+    this.#graceUntil = Math.max(this.#graceUntil, now + graceMs);
+  }
+
+  sample(sample: {
+    /** A clock in milliseconds (`performance.now()`). */
+    now: number;
+    /** Where the video is, in seconds. */
+    currentTime: number;
+    /** It should be moving: not paused, ended, seeking or out of view. */
+    wanted: boolean;
+  }): boolean {
+    if (!sample.wanted || sample.now < this.#graceUntil) {
+      this.#time = null;
+      return false;
+    }
+    if (sample.currentTime !== this.#time) {
+      this.#time = sample.currentTime;
+      this.#since = sample.now;
+      return false;
+    }
+    return sample.now - this.#since >= PLAYBACK_FREEZE_MS;
+  }
 }

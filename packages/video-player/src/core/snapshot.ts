@@ -38,6 +38,11 @@ export interface VideoEngineSnapshot {
    * on another screen) it ends when the video plays on.
    */
   awaitingPicture: boolean;
+  /**
+   * The video should be playing and its playhead has stood still for half
+   * a second, with the page in view: see `PlaybackFreezeDetector`.
+   */
+  frozen: boolean;
   seeking: boolean;
   ended: boolean;
   currentTime: number;
@@ -68,6 +73,7 @@ export function createInitialVideoEngineSnapshot(): VideoEngineSnapshot {
     bufferingHold: false,
     awaitingKey: false,
     awaitingPicture: false,
+    frozen: false,
     seeking: false,
     ended: false,
     currentTime: 0,

@@ -59,27 +59,33 @@ export function BufferingIndicator({
   immediatePlayWaits = false,
 }: BufferingIndicatorProps) {
   const controller = usePlayerController();
-  const { awaitingKey, initialLoading, playInFlight, waiting } = usePlayerState(
-    ({ media, ui }) => ({
-      awaitingKey: media.awaitingKey,
-      initialLoading: isInitialLoadingLifecycle(media.lifecycle),
-      // Seeking temporarily drops `playing` to false; do not treat a seek
-      // as an initial play-in-flight wait, otherwise the 500ms delay is
-      // bypassed and the spinner flashes on every short seek (Task #82).
-      playInFlight:
-        !media.playing && !media.ended && !media.paused && !media.seeking,
-      // The play button is away for all of a wait (isLoaderUp, and the
-      // loader's own state below), so the two never meet.
-      waiting: isWaitingForMedia(media, ui.scrubbing),
-    }),
-    (left, right) =>
-      left.awaitingKey === right.awaitingKey &&
-      left.initialLoading === right.initialLoading &&
-      left.playInFlight === right.playInFlight &&
-      left.waiting === right.waiting,
-  );
+  const { awaitingKey, frozen, initialLoading, playInFlight, waiting } =
+    usePlayerState(
+      ({ media, ui }) => ({
+        awaitingKey: media.awaitingKey,
+        frozen: media.frozen,
+        initialLoading: isInitialLoadingLifecycle(media.lifecycle),
+        // Seeking temporarily drops `playing` to false; do not treat a seek
+        // as an initial play-in-flight wait, otherwise the 500ms delay is
+        // bypassed and the spinner flashes on every short seek (Task #82).
+        playInFlight:
+          !media.playing && !media.ended && !media.paused && !media.seeking,
+        // The play button is away for all of a wait (isLoaderUp, and the
+        // loader's own state below), so the two never meet.
+        waiting: isWaitingForMedia(media, ui.scrubbing),
+      }),
+      (left, right) =>
+        left.awaitingKey === right.awaitingKey &&
+        left.frozen === right.frozen &&
+        left.initialLoading === right.initialLoading &&
+        left.playInFlight === right.playInFlight &&
+        left.waiting === right.waiting,
+    );
+  // A freeze has lasted the half second already when it is told.
   const immediate =
-    delay <= 0 || (immediatePlayWaits && (initialLoading || playInFlight));
+    delay <= 0 ||
+    frozen ||
+    (immediatePlayWaits && (initialLoading || playInFlight));
   const [visible, setVisible] = useState(() => waiting && immediate);
   const visibleRef = useRef(visible);
   // When the wait going on began, null while there is none.
