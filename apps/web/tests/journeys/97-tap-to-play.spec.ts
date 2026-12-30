@@ -16,6 +16,7 @@ import {
   expectVideoToPlay,
   lessonInList,
   openLesson,
+  pauseVideo,
   test,
 } from "./support/test";
 
@@ -30,13 +31,33 @@ const PRESS_FORGOTTEN_MS = 6_000;
 const tapToPlay = (page: Page) =>
   page.getByRole("button", { name: "Tap to play", exact: true });
 
-const lessonVideo = (page: Page) =>
+/**
+ * The video on screen. The player keeps a second one, unseen, for the
+ * lesson before or after, and the two trade places from lesson to lesson.
+ */
+const shownVideo = (page: Page) =>
   page.evaluate(() => {
-    const video = [...document.querySelectorAll("video")].find(
-      (element) => element.currentSrc !== "",
+    const video = document.querySelector<HTMLVideoElement>(
+      "video:not([data-player-standby])",
     );
     return video ? { muted: video.muted, paused: video.paused } : null;
   });
+
+/** The press started the video on screen, with sound, and it moves on. */
+async function expectPlayingWithSound(page: Page) {
+  await expect
+    .poll(() => shownVideo(page))
+    .toEqual({ muted: false, paused: false });
+  const seconds = () =>
+    page.evaluate(
+      () =>
+        document.querySelector<HTMLVideoElement>(
+          "video:not([data-player-standby])",
+        )?.currentTime ?? 0,
+    );
+  const from = await seconds();
+  await expect.poll(seconds).toBeGreaterThan(from + 1);
+}
 
 test("a lesson that opens too slowly to start by itself asks for a tap, and the tap plays it with sound", async ({
   page,
@@ -75,17 +96,14 @@ test("a lesson that opens too slowly to start by itself asks for a tap, and the 
   await page.waitForTimeout(4_000);
 
   await expect(tapToPlay(page)).toBeVisible();
-  expect(await lessonVideo(page)).toEqual({ muted: false, paused: true });
+  expect(await shownVideo(page)).toEqual({ muted: false, paused: true });
 
   await tapToPlay(page).click();
   await expect(tapToPlay(page)).toBeHidden();
-  // By this press alone: the check below would press Play itself.
-  await expect.poll(async () => (await lessonVideo(page))?.paused).toBe(false);
-  await expectVideoToPlay(page);
-  expect(await lessonVideo(page)).toEqual({ muted: false, paused: false });
+  await expectPlayingWithSound(page);
 
   // Paused by the learner: the player's own buttons, not the prompt.
-  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await pauseVideo(page);
   await expect(
     page.getByRole("button", { name: "Play", exact: true }),
   ).toBeVisible();
@@ -131,7 +149,5 @@ test("the next lesson, refused when it follows by itself, asks for a tap and ans
 
   await tapToPlay(page).press("Enter");
   await expect(tapToPlay(page)).toBeHidden();
-  // By this press alone: the check below would press Play itself.
-  await expect.poll(async () => (await lessonVideo(page))?.paused).toBe(false);
-  await expectVideoToPlay(page);
+  await expectPlayingWithSound(page);
 });
