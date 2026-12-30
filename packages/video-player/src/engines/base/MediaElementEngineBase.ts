@@ -1072,6 +1072,8 @@ export abstract class MediaElementEngineBase implements VideoEngine {
       this.#events.emit("pause", undefined);
     });
     const nowPlaying = (): void => {
+      // Paused again by the "play" above: watch time must not go on.
+      if (isSoundOutputCard(this.#snapshot.error)) return;
       this.setBuffering(false);
       this.recoverFromMediaError();
       this.updateSnapshot({

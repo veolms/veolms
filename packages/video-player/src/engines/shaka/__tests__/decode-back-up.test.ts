@@ -1025,6 +1025,11 @@ describe("a sound output that fails", () => {
       assert.deepEqual(lesson.cards, ["SOUND_OUTPUT_FAILED"]);
       assert.equal(controller.getSnapshot().media.lifecycle, "error");
       assert.equal(media.paused, true, "it plays on behind the card");
+      assert.equal(
+        controller.getSnapshot().media.playing,
+        false,
+        "the page thinks that it plays",
+      );
 
       // The card's button.
       await controller.reload();
