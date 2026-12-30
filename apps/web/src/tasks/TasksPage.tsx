@@ -8,7 +8,13 @@ import { CircleHalfIcon as CircleHalf } from "@phosphor-icons/react/CircleHalf";
 import { CircleIcon as Circle } from "@phosphor-icons/react/Circle";
 import { EyeIcon as Eye } from "@phosphor-icons/react/Eye";
 import type { TaskPerson } from "@veolms/contracts";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useRef,
+  useState,
+} from "react";
 import { useParams } from "react-router";
 import {
   isItemStillOpen,
@@ -84,7 +90,7 @@ function Tasks({
   // The numbers are of the list's person, whatever else is filtered.
   const stats = useTaskStats(view, roomId, true, filter.assignee);
   const teamStats = useTaskStats("team", undefined, canSeeTeam && teamWanted);
-  const teamCounts = teamStats.data?.people;
+  const teamCounts = useDeferredValue(teamStats.data?.people);
   const noteOf = useCallback(
     (userId: string) => {
       const counts = teamCounts?.find((row) => row.person?.id === userId);
@@ -105,6 +111,10 @@ function Tasks({
     JSON.stringify(filters),
     list.isFetching,
   );
+  // The team is asked for at the first touch, and every row's menu holds it:
+  // the rows take it a few at a time, or it held a phone still in the middle
+  // of the scroll that the touch began.
+  const rowTeam = useDeferredValue(people ?? NO_PEOPLE);
   const total = list.data?.pages.at(-1)?.total;
   const quarterHour = Math.floor(Date.now() / 900_000);
 
@@ -310,7 +320,7 @@ function Tasks({
                   task={task}
                   viewerId={viewerId}
                   manages={manages}
-                  team={people ?? NO_PEOPLE}
+                  team={rowTeam}
                   noteOf={noteOf}
                   onTeamWanted={wantTeam}
                   open={task.id === taskId}
