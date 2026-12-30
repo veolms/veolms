@@ -285,7 +285,8 @@ export function DiscussionWorkspaceRow({
             <ProfileLink
               username={username}
               variant="name"
-              className="w-fit max-w-full truncate text-[0.8125rem] text-(--muted)"
+              // Its room for a finger is all below: above is the name's button.
+              className="mt-0 -mb-1.5 w-fit max-w-full truncate pt-0 pb-1.5 text-[0.8125rem] text-(--muted)"
             >
               @<HighlightedText text={username} />
             </ProfileLink>

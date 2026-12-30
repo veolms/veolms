@@ -7,6 +7,7 @@ import { exactCursorTimestamp } from "../../lib/keyset.ts";
 import { containsPattern } from "../../lib/like-pattern.ts";
 import { personMatches } from "./marketing-channel.ts";
 import type { CleanPerson } from "./marketing-list-rows.ts";
+import { markerOf } from "./marketing-optout-markers.ts";
 
 const lists = (database: DatabaseExecutor) =>
   database.selectFrom("marketing_lists as l").select((eb) => {
@@ -226,7 +227,8 @@ export async function knownContacts(
   }>`
     select e.index, u.id is not null or v.id is not null as student,
       s.email is not null as bounced,
-      not coalesce(pref.enabled, o.email is null) as unsubscribed,
+      not coalesce(pref.enabled, o.email is null and m.email_hash is null)
+        as unsubscribed,
       k.marketing_opted_out_at is not null as stopped
     from unnest(
       ${sql.val(people.map((person) => person.index))}::int[],
@@ -239,6 +241,7 @@ export async function knownContacts(
       and ${scopeRowCondition("v")}
     left join email_suppressions s on s.email = e.email
     left join marketing_email_optouts o on o.email = e.email
+    left join marketing_optout_markers m on m.email_hash = ${markerOf(sql`e.email`)}
     left join notification_preferences pref on pref.user_id = u.id
       and pref.notification_type = 'marketing.email' and pref.channel = 'email'
     left join whatsapp_contacts k on k.phone_no = e.phone_no

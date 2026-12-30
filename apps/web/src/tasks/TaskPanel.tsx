@@ -2,6 +2,7 @@ import { CalendarBlankIcon as CalendarBlank } from "@phosphor-icons/react/Calend
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
 import { ChatsCircleIcon as ChatsCircle } from "@phosphor-icons/react/ChatsCircle";
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
+import { ClockIcon as Clock } from "@phosphor-icons/react/Clock";
 import { DotsThreeIcon as DotsThree } from "@phosphor-icons/react/DotsThree";
 import { LinkSimpleIcon as LinkSimple } from "@phosphor-icons/react/LinkSimple";
 import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
@@ -74,6 +75,8 @@ import {
   statusMenu,
 } from "./taskFields";
 import { TaskMenu } from "./TaskMenu";
+import { TaskProfile } from "./TaskProfile";
+import { focusOnceLost, focusRowIfLost } from "./useListKeyboard";
 import {
   taskFieldClasses,
   taskLabelClasses,
@@ -123,7 +126,7 @@ export function TaskPanel({
       {taskId === NEW_TASK ? (
         <NewTaskForm
           onCreated={(id) => beneathBackEntry(() => onCreated(id))}
-          onMade={(id) => changes.say(`Task #${id} made`)}
+          onMade={changes.say}
         />
       ) : (
         taskId && <PanelContent taskId={taskId} changes={changes} />
@@ -154,7 +157,7 @@ function PanelContent({
     url.pathname = `/tasks/${taskId}`;
     if (await copyTextToClipboard(url.toString())) {
       setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
+      window.setTimeout(() => setCopied(false), 2000);
     }
   };
 
@@ -179,7 +182,12 @@ function PanelContent({
             className={sidePanelIconButtonClasses}
           >
             {copied ? (
-              <Check size={16} weight="bold" aria-hidden="true" />
+              <Check
+                size={16}
+                weight="bold"
+                aria-hidden="true"
+                className="text-emerald-500"
+              />
             ) : (
               <LinkSimple size={16} aria-hidden="true" />
             )}
@@ -212,7 +220,11 @@ function PanelContent({
         )}
       </div>
       {task.data ? (
-        <CommentBox key={`${viewerId}:${taskId}`} taskId={taskId} />
+        <CommentBox
+          key={`${viewerId}:${taskId}`}
+          taskId={taskId}
+          say={changes.say}
+        />
       ) : null}
     </div>
   );
@@ -281,10 +293,13 @@ function TaskView({
   } | null>(null);
   const [open, setOpen] = useState<"edit" | "forward" | "delete" | null>(null);
   // The two with something to type in need a phone's whole height.
-  const { raise } = useSidePanel();
+  // It comes down again when they close.
+  const { raise, lower } = useSidePanel();
   useEffect(() => {
-    if (open === "edit" || open === "forward") raise();
-  }, [open, raise]);
+    if (open !== "edit" && open !== "forward") return;
+    raise();
+    return lower;
+  }, [open, raise, lower]);
   const changed = edit
     ? {
         ...(edit.title.trim() !== edit.from.title
@@ -320,6 +335,7 @@ function TaskView({
   // The small windows stand inside the task: under its buttons, or over its top.
   const topRef = useRef<HTMLDivElement>(null);
   const buttonsRef = useRef<HTMLDivElement>(null);
+  const pencilRef = useRef<HTMLButtonElement>(null);
   const forward = (assigneeId: string, note: string) =>
     changes.forward(task, assigneeId, note);
 
@@ -346,11 +362,20 @@ function TaskView({
   );
   const dueValue = (
     <>
-      <CalendarBlank
-        size={17}
-        aria-hidden="true"
-        className={task.overdue ? TASK_OVERDUE_TONE : "text-emerald-500"}
-      />
+      {task.overdue ? (
+        <Clock
+          size={17}
+          weight="fill"
+          aria-hidden="true"
+          className={TASK_OVERDUE_TONE}
+        />
+      ) : (
+        <CalendarBlank
+          size={17}
+          aria-hidden="true"
+          className="text-emerald-500"
+        />
+      )}
       <span className={task.overdue ? TASK_OVERDUE_TONE : ""}>{day}</span>
       {task.overdue && task.dueOn ? (
         <span className={`truncate text-xs font-normal ${TASK_OVERDUE_TONE}`}>
@@ -393,6 +418,7 @@ function TaskView({
               line="Everybody on the task sees the change."
               trigger={
                 <button
+                  ref={pencilRef}
                   type="button"
                   aria-label="Edit title and details"
                   title="Edit"
@@ -411,8 +437,14 @@ function TaskView({
                     onSubmit={(event) => {
                       event.preventDefault();
                       if (!edit.title.trim() || update.isPending) return;
-                      if (unchanged) stopEdit();
-                      else update.mutate(changed, { onSuccess: stopEdit });
+                      const saved = () => {
+                        stopEdit();
+                        changes.say("Saved");
+                        // "Saving…" rested the button the keyboard was on.
+                        focusOnceLost(() => pencilRef.current);
+                      };
+                      if (unchanged) saved();
+                      else update.mutate(changed, { onSuccess: saved });
                     }}
                   >
                     <label className="flex flex-col gap-1.5">
@@ -467,11 +499,16 @@ function TaskView({
         </div>
         {from ? (
           <p className="m-0 flex min-w-0 items-center gap-2 text-[0.82rem] text-(--text-secondary)">
-            <PersonFace person={from} size={20} />
-            <span className="truncate">
-              {task.forwardedBy ? "Forwarded by" : "From"}{" "}
-              {from.id === viewerId ? "you" : from.name}
-            </span>
+            <TaskProfile
+              person={from}
+              className="flex min-w-0 items-center gap-2 text-left text-inherit! hover:underline"
+            >
+              <PersonFace person={from} size={20} />
+              <span className="truncate">
+                {task.forwardedBy ? "Forwarded by" : "From"}{" "}
+                {from.id === viewerId ? "you" : from.name}
+              </span>
+            </TaskProfile>
             <span className="shrink-0 text-(--muted)">
               <TimeAgo value={task.createdAt} />
             </span>
@@ -493,9 +530,11 @@ function TaskView({
               aria-disabled={resting}
               onClick={() => {
                 if (resting) return;
-                changes.change(task, {
-                  status: task.status === "done" ? "todo" : "done",
-                });
+                changes.change(
+                  task,
+                  { status: task.status === "done" ? "todo" : "done" },
+                  task.status === "done" ? "Open again" : "Done",
+                );
               }}
               className={`${bigButtonClasses} ${taskRestingClasses} bg-(--accent) text-(--on-accent) hover:bg-(--accent-hover)`}
             >
@@ -609,9 +648,18 @@ function TaskView({
                       type="button"
                       className={`${taskSendClasses} bg-rose-600! text-white!`}
                       disabled={remove.isPending}
-                      onClick={() =>
-                        remove.mutate(task.id, { onSuccess: done })
-                      }
+                      onClick={(event) => {
+                        // A double press sends once: a second send would
+                        // drop what follows the first.
+                        if (event.detail > 1) return;
+                        remove.mutate(task.id, {
+                          onSuccess: () => {
+                            done();
+                            changes.say("Task deleted");
+                            focusRowIfLost();
+                          },
+                        });
+                      }}
                     >
                       Delete task
                     </button>
@@ -660,7 +708,7 @@ function TaskView({
         ) : canForward ? (
           <ForwardWindow
             anchor={buttonsRef}
-            onOpenChange={(next) => (next ? raise() : undefined)}
+            onOpenChange={(next) => (next ? raise() : lower())}
             task={task}
             onForward={forward}
             trigger={lineButton(
@@ -731,7 +779,7 @@ function TaskView({
         </section>
       ) : null}
 
-      <TaskActivity detail={detail} />
+      <TaskActivity detail={detail} say={changes.say} />
     </div>
   );
 }
