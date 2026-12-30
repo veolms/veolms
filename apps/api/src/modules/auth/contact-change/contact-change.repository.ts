@@ -40,6 +40,21 @@ export function findAccountHolding(
     .executeTakeFirst();
 }
 
+/** Closes every change the account still has open. */
+export async function closeContactChanges(
+  database: Executor,
+  userId: string,
+  now: Date,
+): Promise<void> {
+  await database
+    .updateTable("contact_changes")
+    .set({ expires_at: now })
+    .where("user_id", "=", userId)
+    .where("completed_at", "is", null)
+    .where("expires_at", ">", now)
+    .execute();
+}
+
 export interface NewContactChange {
   id: string;
   user_id: string;

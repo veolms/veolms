@@ -37,6 +37,7 @@ import {
   createAuthorizationService,
 } from "../authorization/index.ts";
 
+import { createSignInWatch } from "../auth/shared/sign-in-watch.ts";
 import { createMediaController } from "./media.controller.ts";
 import { createMediaService } from "./media.service.ts";
 
@@ -79,7 +80,10 @@ const mediaRoutes: RoutePlugin = async (app, options) => {
       database: options.database,
     }),
   });
-  const controller = createMediaController({ service });
+  const controller = createMediaController({
+    service,
+    watchSignIn: createSignInWatch(sessionService),
+  });
 
   app.get(
     "/courses/:idOrSlug/lessons/:lessonNumber/playback-bootstrap",

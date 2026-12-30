@@ -184,7 +184,8 @@ export function SupportReplyBox({
 }) {
   const {
     draft,
-    post,
+    error,
+    otherWaits,
     mode,
     setMode,
     note,
@@ -227,7 +228,7 @@ export function SupportReplyBox({
               type="button"
               role="tab"
               aria-selected={mode === value}
-              onClick={() => draft.setMode(value)}
+              onClick={() => setMode(value)}
               className="h-8 rounded-md px-3 text-[0.8rem] font-semibold text-(--text-secondary) transition-colors hover:text-(--text) aria-selected:bg-(--surface) aria-selected:text-(--text) aria-selected:shadow-sm"
             >
               {label}
@@ -258,7 +259,7 @@ export function SupportReplyBox({
         minHeightClassName="min-h-24"
         acceptAudio
         className={note ? "ring-amber-400/40" : ""}
-        onSend={() => send(false)}
+        onSend={() => void send()}
         actions={
           <>
             {staff && !note && closingStatus ? (
@@ -266,7 +267,7 @@ export function SupportReplyBox({
                 type="button"
                 className={quietButtonClasses}
                 disabled={!canSend}
-                onClick={() => send(true)}
+                onClick={() => void send(true)}
               >
                 <CheckCircle size={17} weight="bold" aria-hidden="true" />
                 <span className="max-sm:sr-only">
@@ -280,7 +281,7 @@ export function SupportReplyBox({
               type="button"
               className={sendButtonClasses}
               disabled={!canSend}
-              onClick={() => send(false)}
+              onClick={() => void send()}
             >
               <PaperPlaneRight size={17} weight="fill" aria-hidden="true" />
               {sending ? "Sending…" : note ? "Add note" : "Send"}
@@ -288,9 +289,16 @@ export function SupportReplyBox({
           </>
         }
       />
-      {post.error ? (
+      {error ? (
         <p role="alert" className="m-0 text-xs font-medium text-rose-500">
-          {post.error.message}
+          {error.message}
+        </p>
+      ) : null}
+      {otherWaits ? (
+        <p role="alert" className="m-0 text-xs font-medium text-rose-500">
+          {note
+            ? "Your reply is not sent yet. It waits under Reply to student."
+            : "Your note is not sent yet. It waits under Internal note."}
         </p>
       ) : null}
       {!staff && ticket.status === "resolved" ? (

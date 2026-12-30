@@ -6,7 +6,7 @@ import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSi
 import { PushPinIcon as PushPin } from "@phosphor-icons/react/PushPin";
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
 import type { SupportMessage } from "@veolms/contracts/support";
-import { useState, type KeyboardEvent } from "react";
+import { useContext, useState, type KeyboardEvent } from "react";
 
 import { TimeAgo } from "../../components/TimeAgo";
 import {
@@ -26,6 +26,7 @@ import {
   useEditWaiting,
 } from "./SupportMessageEditing";
 import { CardActionBar } from "./CardActionBar";
+import { SaySupport } from "./ListNotice";
 import { AssigneeAvatar, clearMutedClasses } from "./supportQueueCatalog";
 
 const barButton =
@@ -68,7 +69,7 @@ export function SupportNoteCard({
   const [mode, setMode] = useState<"view" | "edit" | "delete">(
     canChange && editWaiting ? "edit" : "view",
   );
-  const [copied, setCopied] = useState(false);
+  const say = useContext(SaySupport);
 
   const startEdit = () => setMode("edit");
   const save = (content: string) =>
@@ -76,10 +77,8 @@ export function SupportNoteCard({
   const togglePin = () =>
     action.mutate({ type: "pin", messageId: note.id, pinned: !note.pinned });
   const copyLink = async () => {
-    if (await copyTextToClipboard(noteLink(ticketId, note.id))) {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    }
+    if (await copyTextToClipboard(noteLink(ticketId, note.id)))
+      say("Link copied");
   };
   // E edits and P pins while the note has the keyboard.
   const onCardKeyDown = (event: KeyboardEvent<HTMLLIElement>) => {
@@ -123,7 +122,7 @@ export function SupportNoteCard({
           ) : null}
           <span className="text-(--muted)">
             <TimeAgo value={note.createdAt} />
-            {note.editedAt ? " (edited)" : ""}
+            {note.editedAt ? ", edited" : ""}
           </span>
         </div>
 
@@ -150,12 +149,17 @@ export function SupportNoteCard({
         {deleting ? (
           <SupportDeleteConfirm
             title="Delete this note?"
-            text="Delete this note? Only your team can see it; this can't be undone."
+            text="Delete this note? This cannot be undone."
             confirmLabel="Delete note"
             pending={action.isPending}
             onCancel={() => setMode("view")}
             onConfirm={() =>
-              action.mutate({ type: "delete", messageId: note.id })
+              void action
+                .mutateAsync({ type: "delete", messageId: note.id })
+                .then(
+                  () => say("Deleted"),
+                  () => undefined,
+                )
             }
           />
         ) : null}
@@ -205,7 +209,7 @@ export function SupportNoteCard({
                 type="button"
                 onClick={() => void copyLink()}
                 aria-label="Copy link"
-                title={copied ? "Link copied" : "Copy link"}
+                title="Copy link"
                 className={`${barButton} max-sm:hidden`}
               >
                 <LinkSimple size={15} aria-hidden="true" />
@@ -263,9 +267,6 @@ export function SupportNoteCard({
           )}
         </CardActionBar>
       ) : null}
-      <span aria-live="polite" className="sr-only">
-        {copied ? "Link copied" : ""}
-      </span>
     </li>
   );
 }
