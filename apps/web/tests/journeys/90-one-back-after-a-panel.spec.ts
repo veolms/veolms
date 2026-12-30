@@ -250,6 +250,76 @@ for (const [device, viewport] of [
       await oneBackLeaves(page);
     });
 
+    // On a phone the open sheet lies over the rows and their menus.
+    if (!phone)
+      test("someone removed from the team leaves the address, and no one else's panel closes", async ({
+        page,
+        academy,
+      }) => {
+        await academy.signInAsAdmin();
+        const send = async (
+          how: "post" | "put",
+          path: string,
+          data: object,
+        ) => {
+          const answer = await page.request[how](`${API}${path}`, { data });
+          expect(answer.ok(), await answer.text()).toBe(true);
+          return (await answer.json()).data;
+        };
+        const name = `Role ${Date.now().toString(36)}`;
+        const { id } = await send("post", "/team/roles", {
+          name,
+          permissions: ["course.read"],
+        });
+        const people = await Promise.all(
+          ["one", "two"].map((label) => academy.createLearner(label)),
+        );
+        for (const { userId } of people)
+          await send("put", `/team/members/${userId}/roles`, { roleIds: [id] });
+        const [one, two] = people.map(({ email }) => email);
+        const waiting = `waits-${Date.now().toString(36)}@flow.test`;
+        await send("post", "/team/invitations", {
+          emails: [waiting],
+          roleIds: [id],
+          kind: "preapproved",
+        });
+        const line = (email: string) =>
+          page.getByRole("listitem").filter({ hasText: email });
+        const remove = async (email: string) => {
+          await line(email)
+            .getByRole("button", { name: /^Actions/u })
+            .click();
+          await page
+            .getByRole("menuitem", { name: "Remove from team" })
+            .click();
+          await page
+            .getByRole("dialog", { name: /from the team\?$/u })
+            .getByRole("button", { name: "Remove", exact: true })
+            .click();
+          await expect(line(email)).toHaveCount(0);
+        };
+        await openPage(page, "/team/members", line(two!));
+        const from = await steps(page);
+        const open = async (email: string) => {
+          await line(email).getByRole("button").first().click();
+          await expect(panel(page)).toBeVisible();
+        };
+
+        // Another person is open: theirs stays.
+        await open(two!);
+        const address = addressOf(page);
+        await remove(one!);
+        await expect(panel(page)).toBeVisible();
+        expect(addressOf(page)).toBe(address);
+
+        await remove(two!);
+        await closedToList(page, "/team/members", from);
+        await open(waiting);
+        await remove(waiting);
+        await closedToList(page, "/team/members", from);
+        await oneBackLeaves(page);
+      });
+
     test("a quiz, a new task and a new meeting close the same way", async ({
       page,
       academy,

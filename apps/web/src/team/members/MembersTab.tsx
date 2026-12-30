@@ -293,6 +293,13 @@ export function MembersTab({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [viewEmail, lookedUp, lookup.isError]);
 
+  /** Off the list, they take their panel with them, but not the address. */
+  const letGo = (member: TeamMember) => {
+    const named = new URLSearchParams(window.location.search).get("person");
+    if (named && fullId(named) === personId(member))
+      beneathBackEntry(panel.close);
+  };
+
   const report = async (action: () => Promise<unknown>, success: string) => {
     try {
       await action();
@@ -313,13 +320,14 @@ export function MembersTab({
     if (kind === "remove" && member.userId) {
       const userId = member.userId;
       await report(
-        () => removeMember.mutateAsync(userId),
+        () => removeMember.mutateAsync(userId).then(() => letGo(member)),
         `${member.name || member.email} is off the team.`,
       );
     } else if (kind === "cancel" && member.invitationId) {
       const invitationId = member.invitationId;
       await report(
-        () => revokeInvitation.mutateAsync(invitationId),
+        () =>
+          revokeInvitation.mutateAsync(invitationId).then(() => letGo(member)),
         `${member.email} will not be added.`,
       );
     }
