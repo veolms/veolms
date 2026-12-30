@@ -287,6 +287,13 @@ export interface VideoStreamingConfiguration {
    * (`VideoEngineSnapshot.frozen`). On unless set to false.
    */
   loaderOnFreeze?: boolean;
+  /**
+   * The loader stays until a picture of the video is drawn and moves
+   * (`VideoEngineSnapshot.awaitingPicture` and `frozen`), and `playing`
+   * waits for the video to play. On unless `false`: the switch to turn all
+   * of it off should it misbehave.
+   */
+  loaderUntilPicture?: boolean;
 }
 
 export interface VideoSource {

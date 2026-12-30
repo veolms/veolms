@@ -48,6 +48,28 @@ describe("areVideoSourcesLoadEquivalent", () => {
     );
   });
 
+  it("does not reload a playing video for a switch turned on or off meanwhile", () => {
+    const off = {
+      ...source,
+      streaming: {
+        bufferingGoal: 60,
+        autoKeepsAllQualities: false,
+        stepDownReachesScreen: false,
+        loaderUntilPicture: false,
+      },
+    };
+    const on = { ...source, streaming: { bufferingGoal: 60 } };
+    assert.equal(areVideoSourcesLoadEquivalent(on, off), true);
+    assert.equal(areVideoSourcesLoadEquivalent(off, on), true);
+    assert.equal(
+      areVideoSourcesLoadEquivalent(off, {
+        ...source,
+        streaming: { bufferingGoal: 30 },
+      }),
+      false,
+    );
+  });
+
   describe("with the playback token in the address", () => {
     const at = (
       token: string,
