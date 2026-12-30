@@ -326,7 +326,8 @@ export function WindowedCurriculumSections({
     return section ? headingIndex.get(Number(section)) : undefined;
   }, []);
   const observerRef = useRef<ResizeObserver | null>(null);
-  const observedRef = useRef(new Set<Element>());
+  /** The rows being observed, each with the key it was last measured for. */
+  const observedRef = useRef(new Map<Element, string>());
   const virtualizerRef = useRef(virtualizer);
   virtualizerRef.current = virtualizer;
   const drawnKeysRef = useRef<Set<string>>(new Set());
@@ -347,7 +348,7 @@ export function WindowedCurriculumSections({
     });
     const observer = observerRef.current;
     const observed = observedRef.current;
-    for (const element of observed) {
+    for (const element of observed.keys()) {
       if (element.isConnected) continue;
       observer.unobserve(element);
       observed.delete(element);
@@ -374,11 +375,14 @@ export function WindowedCurriculumSections({
         const counted = virtualizerRef.current.measurementsCache[index]?.size;
         if (counted) shift += element.offsetHeight + row.after - counted;
       }
-      if (observed.has(element)) continue;
+      if (observed.get(element) === row.key) continue;
       // Not an anchor: a heading that holds stays where it is while the
       // list under it moves.
       if (element.tagName === "BUTTON") element.style.overflowAnchor = "none";
-      observed.add(element);
+      // The same card under another key (a search made it its section's last)
+      // is measured again, though its own size is what it was.
+      if (observed.has(element)) observer.unobserve(element);
+      observed.set(element, row.key);
       observer.observe(element, { box: "border-box" });
     }
     drawnKeysRef.current = current;
