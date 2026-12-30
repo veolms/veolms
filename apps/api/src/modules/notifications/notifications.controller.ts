@@ -7,6 +7,7 @@ import type {
 } from "@veolms/contracts";
 import { SETTINGS_ACCOUNT_HEADER } from "@veolms/contracts";
 import { withPrimary } from "@veolms/database";
+import type { WatchSignIn } from "../auth/shared/sign-in-watch.ts";
 import type { FastifyReply, FastifyRequest } from "fastify";
 
 import {
@@ -60,6 +61,7 @@ export function createNotificationController({
     enabled: boolean;
     maxStreamsPerUser: number;
     editorStillSignedIn?: (request: FastifyRequest) => Promise<boolean>;
+    watchSignIn?: WatchSignIn;
   };
 }) {
   const streamHandler = createNotificationStreamHandler(stream);

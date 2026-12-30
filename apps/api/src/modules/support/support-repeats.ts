@@ -1,3 +1,4 @@
+import { SUPPORT_MAX_REPEATS } from "@veolms/contracts";
 import type { Database, DatabaseExecutor } from "@veolms/database";
 import { sql, type Kysely } from "kysely";
 
@@ -48,6 +49,37 @@ export const repeatKey = sql<string>`case
   )::text
   else t.id::text
 end`;
+
+/**
+ * More than one change can take are several rows: counted from the oldest, so
+ * that a new report does not move the others. Goes with `repeatKey`.
+ */
+export const repeatPart = sql<string>`(row_number() over (
+  partition by ${repeatKey} order by t.created_at, t.id
+) - 1) / ${SUPPORT_MAX_REPEATS}::int`;
+
+/** All reports of this one's row, the newest first; none when it is alone. */
+export async function listRepeats(
+  database: DatabaseExecutor,
+  ticket: { id: string; user_id: string },
+): Promise<{ id: string; number: number }[]> {
+  const { rows } = await sql<{ id: string; number: string }>`
+    with mine as (
+      select t.id, t.number, t.created_at, ${repeatKey} as key,
+        ${repeatPart} as part
+      from support_tickets t
+      where t.user_id = ${ticket.user_id}::uuid
+    )
+    select id, number from mine
+    where (key, part) = (
+      select key, part from mine where id = ${ticket.id}::uuid
+    )
+    order by created_at desc, id desc
+  `.execute(database);
+  return rows.length > 1
+    ? rows.map(({ id, number }) => ({ id, number: Number(number) }))
+    : [];
+}
 
 /** Whether these tickets are all repeats of one another. */
 export async function areRepeats(

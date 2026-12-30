@@ -12,11 +12,27 @@ export async function whileWorkshopChanges<T>(
   change: (trx: Transaction<Database>) => Promise<unknown>,
   request: () => Promise<T>,
 ): Promise<T> {
+  return await whileRowChanges(
+    database,
+    "workshops",
+    workshopId,
+    change,
+    request,
+  );
+}
+
+async function whileRowChanges<T>(
+  database: Kysely<Database>,
+  table: "workshops" | "users",
+  id: string,
+  change: (trx: Transaction<Database>) => Promise<unknown>,
+  request: () => Promise<T>,
+): Promise<T> {
   const { answer } = await database.transaction().execute(async (trx) => {
     await trx
-      .selectFrom("workshops")
+      .selectFrom(table)
       .select("id")
-      .where("id", "=", workshopId)
+      .where("id", "=", id)
       .forUpdate()
       .execute();
     const pending = request();
@@ -35,4 +51,14 @@ export async function whileWorkshopChanges<T>(
     return { answer: pending };
   });
   return await answer;
+}
+
+/** The same, for a change to a person's account. */
+export async function whileAccountChanges<T>(
+  database: Kysely<Database>,
+  userId: string,
+  change: (trx: Transaction<Database>) => Promise<unknown>,
+  request: () => Promise<T>,
+): Promise<T> {
+  return await whileRowChanges(database, "users", userId, change, request);
 }

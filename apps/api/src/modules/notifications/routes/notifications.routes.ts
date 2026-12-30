@@ -27,6 +27,7 @@ import {
   editorBearerToken,
 } from "../../../middlewares/auth.middleware.ts";
 import { createAuthService, createSessionService } from "../../auth/index.ts";
+import { createSignInWatch } from "../../auth/shared/sign-in-watch.ts";
 import { config } from "../../../config.ts";
 import { settledChecksSince } from "../../coding-practice/check/settled-checks.ts";
 import { emailEventWriter } from "../../marketing/email-events.ts";
@@ -85,6 +86,7 @@ const notificationRoutes: RoutePlugin = async (app, options) => {
         const found = await sessionService.authenticateEditorBearer(raw);
         return found?.tokenId === request.editorBearer?.tokenId;
       },
+      watchSignIn: createSignInWatch(sessionService),
     },
   });
 
