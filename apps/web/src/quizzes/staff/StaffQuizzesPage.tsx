@@ -51,6 +51,22 @@ const OWN = ["tab", "lesson", "student", "find", "result", "xresult"] as const;
 
 const NOTICE_MS = 8_000;
 
+/**
+ * Puts the keyboard on a quiz's row once it is listed (and `gone`'s row is
+ * not). Only while the keyboard is nowhere: it is never taken from a person.
+ */
+function focusRow(id: string, gone?: string) {
+  const row = (quizId: string) =>
+    document.querySelector<HTMLElement>(`[data-quiz="${quizId}"] button`);
+  let tries = 0;
+  const timer = window.setInterval(() => {
+    const target = row(id);
+    const settled = target && !(gone && row(gone));
+    if (settled && document.activeElement === document.body) target.focus();
+    if (settled || ++tries === 100) window.clearInterval(timer);
+  }, 100);
+}
+
 export interface StaffQuizzesPageProps {
   /** The quiz open in the panel; none when closed. */
   openQuiz: string | null;
@@ -265,15 +281,22 @@ export function StaffQuizzesPage({
   };
   const remove = async (quiz: Quiz) => {
     try {
+      // The next row, or the first one: the keyboard goes there.
+      const at = rows.findIndex((row) => row.id === quiz.id);
+      const next = rows[at + 1] ?? rows.find((row) => row.id !== quiz.id);
       await deleteQuiz.mutateAsync(quiz.id);
       showQuiz(null);
+      if (next) focusRow(next.id, quiz.id);
       // The server puts it back on its lessons by the delete's own mark.
       // A refused restore keeps Undo beside the reason.
       const undo = () =>
         restoreQuiz.mutate(
           { id: quiz.id, payload: { assignments: [] } },
           {
-            onSuccess: () => void sayWhatCameBack(quiz),
+            onSuccess: () => {
+              focusRow(quiz.id);
+              void sayWhatCameBack(quiz);
+            },
             onError: (error) => say(getApiError(error).message, undo),
           },
         );

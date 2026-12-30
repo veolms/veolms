@@ -307,6 +307,10 @@ test("a quiz is deleted and brought back also when its course links cannot be re
   await refused;
   await undo.click();
   await expect.poll(links).toEqual([1]);
+  // The keyboard is never left nowhere: it is on the quiz that came back.
+  await expect(
+    page.getByRole("button", { name: `Leaving ${label}`, exact: true }),
+  ).toBeFocused();
 });
 
 test("Undo says so when the quiz's lesson has another quiz by then", async ({
@@ -326,6 +330,10 @@ test("Undo says so when the quiz's lesson has another quiz by then", async ({
     .click({ timeout: 90_000 });
   await page.getByRole("menuitem", { name: "Delete quiz" }).click();
   await page.getByRole("button", { name: "Delete quiz" }).click();
+  // The keyboard moves on to another quiz of the list.
+  await expect(
+    page.getByRole("list", { name: "Quizzes list" }).locator("button:focus"),
+  ).toHaveCount(1);
   // Someone else puts a quiz on that lesson before the Undo arrives.
   await page.route(`**/quizzes/${quiz.quizId}/restore`, async (route) => {
     await academy.createQuiz(course, 1, {
