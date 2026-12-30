@@ -6,6 +6,7 @@ import {
   afterItemClosed,
   closeItemStep,
   getHistoryIndex,
+  getItemStep,
   isItemClosing,
   itemStepState,
 } from "./useBackDismiss";
@@ -30,7 +31,10 @@ export function useItemNavigate() {
   /** Opens the next item once the list is drawn without the last one. */
   const openNext = useRef<(() => void) | null>(null);
   useLayoutEffect(() => {
-    drawn.current = { key: location.key, index: getHistoryIndex() };
+    // The page can be drawn before the entry is made: the item knows its own.
+    const step = getItemStep({ usr: location.state });
+    const index = step?.index ?? getHistoryIndex();
+    drawn.current = { key: location.key, index };
     const open = openNext.current;
     openNext.current = null;
     if (open) window.setTimeout(open, 0);

@@ -56,7 +56,7 @@ interface ItemStep {
 /** The item's step the tab stands on (or a layer over it), and its search. */
 let itemStep: (ItemStep & { search: string }) | null = null;
 
-const getItemStep = (state: unknown): ItemStep | undefined =>
+export const getItemStep = (state: unknown): ItemStep | undefined =>
   (state as { usr?: Record<string, ItemStep | undefined> } | null)?.usr?.[
     ITEM_STEP_KEY
   ];
