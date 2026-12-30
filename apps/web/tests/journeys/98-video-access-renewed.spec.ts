@@ -194,16 +194,12 @@ test("a visitor whose video arrives damaged once sees it recover, without a new 
 
 /** Every video part from the fourth on is refused, once `until` has come. */
 async function refuseFromFourthPart(page: Page, until: Promise<void>) {
-  const refusing = { on: true };
   await page.route(/\/segment_00\d\.m4s/u, async (route) => {
     const file = /segment_00(\d)/u.exec(route.request().url())!;
     if (Number(file[1]) < 3) return route.continue();
     await until;
-    await (
-      refusing.on ? route.fulfill({ status: 403 }) : route.continue()
-    ).catch(() => undefined);
+    await route.fulfill({ status: 403 }).catch(() => undefined);
   });
-  return refusing;
 }
 
 /** A learner watching lesson 2, whose access ends when `end` is called. */
@@ -343,10 +339,11 @@ test("a learner whose new token is lost on the way is not told their access ende
   const course = await academy.createCourse();
   const learner = await academy.signedInLearner("bad_line");
   await academy.giveCourse(learner, course);
+  const renewals = await countRenewals(page);
   let badLine = true;
   let failed = 0;
   await page.route(/\/playback-token(?:\?|$)/u, async (route) => {
-    if (!badLine) return route.continue();
+    if (!badLine) return route.fallback();
     failed += 1;
     // By turns a cut line, and a 403 that is not the academy's own: a
     // network's sign-in page, or a firewall's.
@@ -357,7 +354,7 @@ test("a learner whose new token is lost on the way is not told their access ende
       body: "<h1>Sign in to this network</h1>",
     });
   });
-  const refusing = await refuseFromFourthPart(page, Promise.resolve());
+  await refuseFirstTokenMidLesson(page);
   await openLesson(page, course, 2);
   await expectVideoToPlay(page);
 
@@ -366,7 +363,8 @@ test("a learner whose new token is lost on the way is not told their access ende
     page.getByRole("heading", { name: "Ready to dive in?" }),
   ).toHaveCount(0);
 
+  // The first token stays refused: only the new one plays the rest.
   badLine = false;
-  refusing.on = false;
   await expectVideoToPlay(page, 9);
+  expect(renewals.count).toBe(1);
 });
