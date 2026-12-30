@@ -91,13 +91,35 @@ function useClosingSections(views: readonly WindowedSectionView[]) {
   if (seen !== openKey) {
     const open = openKey.split(",");
     setSeen(openKey);
-    setClosing(seen.split(",").filter((id) => id && !open.includes(id)));
+    // Each for its own time: another may still be closing.
+    setClosing(
+      [...new Set([...closing, ...seen.split(",")])].filter(
+        (id) => id && !open.includes(id),
+      ),
+    );
   }
+  const timers = useRef(new Map<string, number>());
   useEffect(() => {
-    if (closing.length === 0) return undefined;
-    const timer = window.setTimeout(() => setClosing([]), SECTION_CLOSE_MS);
-    return () => window.clearTimeout(timer);
+    const running = timers.current;
+    for (const [id, timer] of running) {
+      if (closing.includes(id)) continue;
+      window.clearTimeout(timer);
+      running.delete(id);
+    }
+    for (const id of closing) {
+      if (running.has(id)) continue;
+      const end = () =>
+        setClosing((current) => current.filter((other) => other !== id));
+      running.set(id, window.setTimeout(end, SECTION_CLOSE_MS));
+    }
   }, [closing]);
+  useEffect(() => {
+    const running = timers.current;
+    return () => {
+      for (const timer of running.values()) window.clearTimeout(timer);
+      running.clear();
+    };
+  }, []);
   return closing;
 }
 
