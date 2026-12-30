@@ -138,6 +138,7 @@ import {
   sidebarNumberKeysNeedAlt,
   isEditingShortcutTarget,
 } from "../keyboardShortcuts";
+import { wasTypingJustNow } from "../typingQuietTime";
 import {
   getNavigationMatch,
   resolveActiveRouteSection,
@@ -1103,11 +1104,12 @@ export default function AcademyLayout() {
           ? getNumberShortcutIndex(event)
           : null;
       if (cycleDirection === null && numberIndex === null) return;
-      // In an open menu the number is the menu's.
+      if (numberIndex !== null && !event.altKey && wasTypingJustNow()) return;
+      // In an open menu, or on a list's own box, the number is the menu's.
       if (
         numberIndex !== null &&
         event.target instanceof Element &&
-        event.target.closest("[role=menu], [role=listbox]")
+        event.target.closest("[role=menu], [role=listbox], [role=combobox]")
       )
         return;
       // Typed for a side panel's form, whose fields are locked as it saves.

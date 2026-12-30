@@ -148,6 +148,40 @@ test("a price typed again right after Undo is not called saved", async ({
   await expect(saveState(page, "All saved")).toHaveCount(0);
 });
 
+test("a price typed after Undo, with the cursor out of its box, opens no other page", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse({
+    title: "Typed after Undo",
+    status: "published",
+    pricing: "paid",
+    price: 4999,
+  });
+  await academy.signInAsAdmin();
+  await page.goto(`/courses/${course.id}/edit/pricing`);
+  await page.getByRole("textbox", { name: "Selling price" }).fill("3999");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await page.keyboard.type("2999", { delay: 100 });
+  // The menu's number keys open a page a moment later.
+  await page.waitForTimeout(1_000);
+  await expect(page).toHaveURL(/\/edit\/pricing$/u);
+
+  // On the currency's box a number is the list's, not the menu's.
+  await page.getByRole("combobox", { name: /Currency/u }).focus();
+  await page.waitForTimeout(2_500);
+  await page.keyboard.press("2");
+  await page.waitForTimeout(1_000);
+  await expect(page).toHaveURL(/\/edit\/pricing$/u);
+
+  // Two quiet seconds later the menu has its number keys again.
+  await page.getByRole("textbox", { name: "Selling price" }).focus();
+  await page.getByRole("heading", { name: "Pricing", exact: true }).click();
+  await page.waitForTimeout(2_500);
+  await page.keyboard.press("2");
+  await expect(page).toHaveURL(/\/courses$/u);
+});
+
 /**
  * Runs `change` on `control` in the few milliseconds between a redraw of the page and the
  * work React does after it, where a slow computer can take the next key or
