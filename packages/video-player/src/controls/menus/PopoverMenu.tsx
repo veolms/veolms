@@ -912,6 +912,7 @@ export function PopoverMenu({
         aria-haspopup={isMobileSheet ? "dialog" : "menu"}
         aria-label={label}
         data-player-control=""
+        // The lesson player's style rules pick `settings` and `chapters` by this.
         data-player-part={label.toLowerCase()}
         disabled={disabled}
         onClick={() => {
