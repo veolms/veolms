@@ -421,3 +421,105 @@ test("with the page edge to edge, a coupon is made and a task's form opens in si
   await page.getByRole("button", { name: "New task" }).first().click();
   await expect(panel(page)).toBeInViewport({ ratio: 1 });
 });
+
+for (const [device, width] of [
+  ["a laptop, with a small window over the form", 1440],
+  ["a phone", 390],
+] as const) {
+  test(`Stay keeps the open coupon's address when the step forward is slow: ${device}`, async ({
+    page,
+    academy,
+  }) => {
+    // The router takes a stopped Back back by a step forward. Slow here, as on
+    // a busy computer, so that everything else comes before it.
+    await page.addInitScript(() => {
+      const { go } = History.prototype;
+      History.prototype.go = function (delta) {
+        if (delta && delta > 0) setTimeout(() => go.call(this, delta), 300);
+        else go.call(this, delta);
+      };
+    });
+    await page.setViewportSize({ width, height: 844 });
+    await academy.signInAsAdmin();
+    const { word, made } = await coupons(page, 1);
+    const { code } = made[0]!;
+    const list = `/coupons?q=${word}`;
+    const value = page.getByRole("spinbutton", { name: /Discount Value/u });
+    const question = page.getByRole("dialog", {
+      name: "Leave without saving?",
+    });
+    const cross = (times = 1) =>
+      panel(page).evaluate((button: HTMLElement, presses) => {
+        for (let n = 0; n < presses; n++)
+          setTimeout(() => button.click(), n * 150);
+      }, times);
+    await openPage(page, list, row(page, code));
+    const at = await steps(page);
+    let address = "";
+    const open = async () => {
+      await row(page, code).click();
+      await expect(codeField(page)).toHaveValue(code);
+      await value.fill("33");
+      await page.waitForTimeout(500);
+    };
+    const stay = async () => {
+      await question.getByRole("button", { name: "Stay" }).click();
+      await expect(question).toBeHidden();
+      await page.waitForTimeout(500);
+      expect(addressOf(page)).toBe(address);
+      await expect(value).toHaveValue("33");
+    };
+
+    await open();
+    address = addressOf(page);
+    for (const [way, close] of [
+      ["the cross", () => cross()],
+      ["the cross, twice", () => cross(2)],
+      ["Back", () => page.evaluate(() => history.back())],
+      // On a laptop only a window over the panel has a Back step of its own.
+      ...(width === 1440
+        ? ([
+            [
+              "the cross, with the calendar open",
+              async () => {
+                await page.getByRole("button", { name: /^Expires/u }).click();
+                await page.waitForFunction(
+                  () => "__veolmsOverlayHistoryEntry" in history.state,
+                );
+                await cross();
+              },
+            ],
+          ] as const)
+        : []),
+    ] as const)
+      await test.step(`${way}, then Stay`, async () => {
+        await close();
+        await stay();
+      });
+
+    await test.step("after a reload it is still open, and one Back closes it", async () => {
+      await page.reload();
+      await expect(codeField(page)).toHaveValue(code, { timeout: 60_000 });
+      await page.waitForTimeout(500);
+      await page.goBack();
+      await closedToList(page, list, at);
+    });
+
+    await test.step("Stay, then Leave, closes it without loading the page again", async () => {
+      await open();
+      await page.evaluate(() => {
+        document.documentElement.dataset.sameLoad = "yes";
+      });
+      await cross();
+      await stay();
+      await cross();
+      await question.getByRole("button", { name: "Leave" }).click();
+      await closedToList(page, list, at);
+      await expect(page.locator("html")).toHaveAttribute(
+        "data-same-load",
+        "yes",
+      );
+    });
+    await oneBackLeaves(page);
+  });
+}
