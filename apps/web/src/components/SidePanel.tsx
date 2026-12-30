@@ -726,11 +726,7 @@ function useLeave(
   return useCallback(
     (then) => {
       if (ref.current && !unsavedRef.current)
-        ref.current(() => {
-          // Left while the sheet slides away: Back brings its item back.
-          itemSlidAway();
-          afterItemClosed(() => then());
-        });
+        ref.current(() => afterItemClosed(() => then()));
       else then();
     },
     [ref, unsavedRef],
