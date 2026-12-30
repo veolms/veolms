@@ -232,6 +232,9 @@ export abstract class MediaElementEngineBase implements VideoEngine {
         code: "ATTACH_FAILED",
       });
       if (this.isCurrentOperation(generation)) {
+        // Kept, the element made the next attach of it do nothing.
+        this.unbindMediaEvents(media);
+        this.#media = null;
         this.emitError(normalized);
       }
       throw normalized;
