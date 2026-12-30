@@ -329,7 +329,9 @@ const realNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
 /** The browser the page runs in, and what it answers about AV1. */
 function browser(
   nav: Record<string, unknown>,
-  answer: () => Promise<MediaCapabilityInfoLike> = async () => AV1_IN_HARDWARE,
+  answer: (asked?: {
+    video?: { framerate?: number };
+  }) => Promise<MediaCapabilityInfoLike> = async () => AV1_IN_HARDWARE,
 ) {
   Object.defineProperty(globalThis, "navigator", {
     configurable: true,
@@ -470,8 +472,12 @@ describe("waiting for the first codec answer", () => {
     assert.deepEqual(preferredVideoCodecs("lesson-1"), ["av01", "avc1"]);
   });
 
-  it("waits for the new answer when the stored one is too old", async () => {
-    browser(WINDOWS_CHROME);
+  it("uses a stored answer that is too old until the new one is there", async () => {
+    let answer = (_: MediaCapabilityInfoLike) => {};
+    const asked = new Promise<MediaCapabilityInfoLike>((done) => {
+      answer = done;
+    });
+    browser(WINDOWS_CHROME, () => asked);
     store.set(
       "veolms.videoCodec",
       JSON.stringify({
@@ -480,8 +486,31 @@ describe("waiting for the first codec answer", () => {
         at: Date.now() - 8 * DAY_MS,
       }),
     );
-    await videoCodecSettled();
+    assert.ok((await waited()) < 100, "the old answer");
+    assert.deepEqual(preferredVideoCodecs("lesson-1"), ["avc1"]);
+    answer(AV1_IN_HARDWARE);
+    await checkVideoCodecSupport();
     assert.deepEqual(preferredVideoCodecs("lesson-1"), ["av01", "avc1"]);
+  });
+
+  it("does not wait for the answer about fast playback", async () => {
+    browser(WINDOWS_CHROME, (asked) =>
+      asked?.video?.framerate === 60
+        ? never()
+        : Promise.resolve(AV1_IN_HARDWARE),
+    );
+    assert.ok((await waited()) < 100);
+    assert.deepEqual(preferredVideoCodecs("lesson-1"), ["av01", "avc1"]);
+  });
+
+  it("waits once in a page, however many lessons ask", async () => {
+    browser(WINDOWS_CHROME, never);
+    const early = videoCodecSettled();
+    await new Promise((done) => setTimeout(done, 150));
+    const ms = await waited();
+    assert.ok(ms < 200, `the player waited ${ms} ms after its preload`);
+    await early;
+    assert.ok((await waited()) < 100, "the next lesson");
   });
 
   it("goes on without an answer after a quarter of a second", async () => {

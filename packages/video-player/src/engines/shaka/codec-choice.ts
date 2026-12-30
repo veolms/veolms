@@ -226,7 +226,7 @@ const STORAGE_VERSION_KEY = "veolms.videoCodecStorageVersion";
 const STORAGE_VERSION = 1;
 /** How long a decision is trusted before it is checked again. */
 const DECISION_MAX_AGE_MS = 7 * 24 * 3600 * 1000;
-/** The longest a first load waits for the browser's answer. */
+/** The longest a page waits for the browser's answer, all loads together. */
 const SETTLE_LIMIT_MS = 250;
 /** How long an AV1 failure is remembered. */
 const FAILURE_MAX_AGE_MS = 30 * 24 * 3600 * 1000;
@@ -235,6 +235,10 @@ const FAILED_LESSONS_BEFORE_OFF = 2;
 
 let decision: VideoCodecDecision | null = null;
 let checking: Promise<VideoCodecDecision> | null = null;
+/** Resolves with the choice, before `checking` has its fast-playback part. */
+let choosing: Promise<VideoCodecDecision> | null = null;
+/** This page's one wait for the choice (`videoCodecSettled`). */
+let settling: Promise<unknown> | null = null;
 
 function storage(): Storage | null {
   try {
@@ -379,36 +383,33 @@ export function decideVideoCodec(
  * on the device, so the next page knows it before anything loads.
  */
 export function checkVideoCodecSupport(): Promise<VideoCodecDecision> {
-  checking ??= (async () => {
-    const nav = globalThis.navigator;
-    let info: MediaCapabilityInfoLike | null = null;
-    let highRateInfo: MediaCapabilityInfoLike | null = null;
+  if (checking) return checking;
+  const ask = async (configuration: object) => {
     try {
-      const mc = nav?.mediaCapabilities;
-      if (mc?.decodingInfo) {
-        [info, highRateInfo] = await Promise.all([
-          mc.decodingInfo(
-            AV1_CHECK_CONFIGURATION as unknown as MediaDecodingConfiguration,
-          ),
-          mc
-            .decodingInfo(
-              AV1_HIGH_SPEED_CHECK_CONFIGURATION as unknown as MediaDecodingConfiguration,
-            )
-            .catch(() => null),
-        ]);
-      }
+      const mc = globalThis.navigator?.mediaCapabilities;
+      return mc?.decodingInfo
+        ? await mc.decodingInfo(configuration as MediaDecodingConfiguration)
+        : null;
     } catch {
-      info = null;
-      highRateInfo = null;
+      return null;
     }
-    const decided: VideoCodecDecision = {
+  };
+  const decide = (
+    info: MediaCapabilityInfoLike | null,
+    highRateInfo: MediaCapabilityInfoLike | null,
+  ): VideoCodecDecision => {
+    decision = {
       ...decideVideoCodec(info, { handheld: isHandheldDevice() }, highRateInfo),
       at: Date.now(),
     };
-    decision = decided;
-    writeJson(DECISION_KEY, decided);
-    return decided;
-  })();
+    writeJson(DECISION_KEY, decision);
+    return decision;
+  };
+  const av1 = ask(AV1_CHECK_CONFIGURATION);
+  const highRate = ask(AV1_HIGH_SPEED_CHECK_CONFIGURATION);
+  const chosen = av1.then((info) => decide(info, null));
+  choosing = chosen;
+  checking = chosen.then(async () => decide(await av1, await highRate));
   return checking;
 }
 
@@ -462,24 +463,18 @@ export function deviceVideoCodec(): VideoCodecDecision {
 }
 
 /**
- * Resolves once `deviceVideoCodec` gives the answer it will keep: at once
- * when it is known, else when the browser has answered, or after
- * `SETTLE_LIMIT_MS`. What is loaded before that is loaded in H.264 and
- * thrown away when the answer is AV1.
+ * Resolves once `deviceVideoCodec` has an answer to go by: at once when it
+ * has one (an old one is checked again meanwhile), else when the browser has
+ * answered, or `SETTLE_LIMIT_MS` after the page first asked. What is loaded
+ * before that is loaded in H.264 and thrown away when the answer is AV1.
  */
 export async function videoCodecSettled(): Promise<void> {
-  const known = deviceVideoCodec();
-  const settled =
-    known === decision ? isFresh(known) : known.reason !== "not-checked-yet";
-  if (settled) return;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  await Promise.race([
-    checkVideoCodecSupport(),
-    new Promise((resolve) => {
-      timer = setTimeout(resolve, SETTLE_LIMIT_MS);
-    }),
+  if (deviceVideoCodec().reason !== "not-checked-yet") return;
+  settling ??= Promise.race([
+    choosing,
+    new Promise((resolve) => setTimeout(resolve, SETTLE_LIMIT_MS)),
   ]);
-  clearTimeout(timer);
+  await settling;
 }
 
 /**
@@ -533,6 +528,8 @@ export function migrateVideoCodecStorage(): void {
   if ((readJson<number>(STORAGE_VERSION_KEY) ?? 0) >= STORAGE_VERSION) return;
   // Lessons were marked after a pause that was taken for a slow picture.
   // Decode errors, and AV1 turned off for them, are kept: those were real.
+  // A lesson whose AV1 froze without an error was marked the same way, so
+  // it is forgotten too: it freezes once more and is then marked again.
   writeJson(
     FAILED_LESSONS_KEY,
     failedLessons(Date.now(), DECODE_FAILED_LESSONS_KEY),
@@ -547,7 +544,7 @@ export function migrateVideoCodecStorage(): void {
 /** For tests: forget everything kept in memory. */
 export function resetVideoCodecChoiceForTests(): void {
   decision = null;
-  checking = null;
+  checking = choosing = settling = null;
 }
 
 if (typeof window !== "undefined") migrateVideoCodecStorage();
