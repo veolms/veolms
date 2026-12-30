@@ -483,6 +483,15 @@
       "journeys": ["apps/web/tests/journeys/85-home-page-editor.spec.ts"]
     },
     {
+      "name": "webhooks",
+      "paths": [
+        "apps/web/src/platform/webhooks/**",
+        "apps/web/src/services/webhooks/**"
+      ],
+      "flows": [],
+      "journeys": ["apps/web/tests/journeys/97-webhooks.spec.ts"]
+    },
+    {
       "name": "reload after a release",
       "paths": [
         "apps/web/src/lib/chunk-reload.ts",

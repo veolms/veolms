@@ -254,6 +254,7 @@ export function createTaAccountsService({
             createdBy: meta.actorUserId,
           });
         },
+        "staff_as_ta",
       );
 
       const extraRoleIds = (input.extraRoleIds ?? []).filter(

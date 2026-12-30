@@ -4,10 +4,20 @@
  * public web servers are reached, on their own ports, and the HTML is read
  * in one pass (never with a pattern that can backtrack over the whole page).
  */
-import { lookup } from "node:dns/promises";
 import * as http from "node:http";
 import * as https from "node:https";
-import { BlockList, isIP, type LookupFunction } from "node:net";
+import { isIP } from "node:net";
+
+import {
+  checkedLookup,
+  hostOf,
+  isBlockedAddress,
+  isLocalName,
+  publicAddresses,
+  type AddressCheck,
+} from "../../../lib/public-address.ts";
+
+export { isBlockedAddress };
 
 const FETCH_TIMEOUT_MS = 5_000;
 const MAX_HTML_BYTES = 256 * 1024;
@@ -23,55 +33,8 @@ export interface LinkPreviewData {
   imageUrl: string | null;
 }
 
-// Two lists: one BlockList matches IPv4 addresses against IPv6 ranges too.
-const blockedV4 = new BlockList();
-for (const [address, prefix] of [
-  ["0.0.0.0", 8],
-  ["10.0.0.0", 8],
-  ["100.64.0.0", 10], // carrier NAT
-  ["127.0.0.0", 8],
-  ["169.254.0.0", 16], // link local, cloud metadata
-  ["172.16.0.0", 12],
-  ["192.0.0.0", 24],
-  ["192.0.2.0", 24], // documentation
-  ["192.88.99.0", 24],
-  ["192.168.0.0", 16],
-  ["198.18.0.0", 15], // benchmarking
-  ["198.51.100.0", 24], // documentation
-  ["203.0.113.0", 24], // documentation
-  ["224.0.0.0", 4], // multicast
-  ["240.0.0.0", 4], // reserved
-] as const) {
-  blockedV4.addSubnet(address, prefix, "ipv4");
-}
-
-const blockedV6 = new BlockList();
-for (const [address, prefix] of [
-  // Everything outside global unicast (2000::/3): loopback, mapped IPv4,
-  // NAT64, unique local, link local, multicast.
-  ["::", 3],
-  ["4000::", 2],
-  ["8000::", 1],
-  // And the parts of it that are not public web servers.
-  ["2001::", 23],
-  ["2001:db8::", 32],
-  ["2002::", 16], // 6to4: carries any IPv4 address
-  ["3fff::", 20],
-] as const) {
-  blockedV6.addSubnet(address, prefix, "ipv6");
-}
-
-export function isBlockedAddress(address: string): boolean {
-  const version = isIP(address);
-  if (version === 4) return blockedV4.check(address, "ipv4");
-  if (version === 6) return blockedV6.check(address, "ipv6");
-  return true;
-}
-
 /** What the fetch reaches the network through (replaced in tests). */
-export interface LinkNetwork {
-  resolve: (host: string) => Promise<{ address: string; family: number }[]>;
-  isBlocked: (address: string) => boolean;
+export interface LinkNetwork extends AddressCheck {
   request: (
     url: URL,
     options: http.RequestOptions,
@@ -80,8 +43,7 @@ export interface LinkNetwork {
 }
 
 const publicNetwork: LinkNetwork = {
-  resolve: (host) => lookup(host, { all: true, verbatim: true }),
-  isBlocked: isBlockedAddress,
+  ...publicAddresses,
   request: (url, options, onResponse) =>
     (url.protocol === "https:" ? https : http).request(
       url,
@@ -89,11 +51,6 @@ const publicNetwork: LinkNetwork = {
       onResponse,
     ),
 };
-
-/** The host as it is compared: no brackets, and no dot closing the name. */
-function hostOf(url: URL): string {
-  return url.hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "");
-}
 
 /** Whether the address as written may be fetched; names are checked later. */
 function isAllowedUrl(url: URL, network: LinkNetwork): boolean {
@@ -103,14 +60,7 @@ function isAllowedUrl(url: URL, network: LinkNetwork): boolean {
   // "" is the scheme's own port, the only one allowed.
   if (url.port !== "") return false;
   const host = hostOf(url);
-  if (
-    host === "localhost" ||
-    host.endsWith(".localhost") ||
-    host.endsWith(".local") ||
-    host.endsWith(".internal")
-  ) {
-    return false;
-  }
+  if (isLocalName(host)) return false;
   // A literal address is connected to without a lookup: checked here.
   return !isIP(host) || !network.isBlocked(host);
 }
@@ -120,30 +70,13 @@ function get(
   network: LinkNetwork,
   signal: AbortSignal,
 ): Promise<http.IncomingMessage> {
-  // The socket connects to the very address that was checked: a second DNS
-  // answer (rebinding) is never asked for.
-  const checkedLookup: LookupFunction = (hostname, options, callback) => {
-    network.resolve(hostname).then(
-      (records) => {
-        const first = records[0];
-        if (!first || records.some((r) => network.isBlocked(r.address))) {
-          callback(new Error("Blocked address"), "", 0);
-        } else if (options.all) {
-          callback(null, records);
-        } else {
-          callback(null, first.address, first.family);
-        }
-      },
-      (error: NodeJS.ErrnoException) => callback(error, "", 0),
-    );
-  };
   return new Promise((resolve, reject) => {
     const request = network.request(
       url,
       {
         // A connection of its own: a pooled one skips the lookup above.
         agent: false,
-        lookup: checkedLookup,
+        lookup: checkedLookup(network),
         signal,
         headers: {
           Accept: "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1",

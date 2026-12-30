@@ -809,6 +809,19 @@ export function renderNotificationTemplate(
       };
       break;
     }
+    case "webhook.held": {
+      const why = {
+        failing: "it has not accepted a message for 5 days",
+        gone: "it says this address is no longer in use",
+        secret_unreadable:
+          "its saved address or secret can no longer be read on this server",
+      }[stringValue(data, "reason")];
+      inApp = {
+        title: `Webhook "${stringValue(data, "name")}" stopped`,
+        body: `We stopped sending to ${stringValue(data, "host")}: ${why}. New events are kept for 30 days. Check the connection, then turn the webhook on again.`,
+      };
+      break;
+    }
     case "learning.reminder": {
       const streakDays = numberValue(data, "streakDays");
       inApp =
