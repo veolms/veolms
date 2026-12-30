@@ -113,6 +113,9 @@ importers:
       '@google/genai':
         specifier: 3.6.1
         version: 3.6.1(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(supports-color@10.2.2)
+      '@modelcontextprotocol/sdk':
+        specifier: ^1.32.2
+        version: 1.32.2(supports-color@10.2.2)(zod@4.6.7)
       '@simplewebauthn/server':
         specifier: ^13.3.2
         version: 13.3.3

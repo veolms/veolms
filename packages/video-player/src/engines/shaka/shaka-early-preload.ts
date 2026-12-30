@@ -178,16 +178,17 @@ function tagWarmLicenceRequests(
 
 /**
  * `source`'s lesson is being opened: a preload of it that was holding its
- * licence (a hovered lesson) asks for it now. Called by the engine as it
- * starts loading a source, before it looks for a preload or a standby of it.
+ * licence (a hovered lesson) asks for it now, and it is no longer a guess
+ * that a later hover may throw away. Called by the engine as it starts
+ * loading a source, before it looks for a preload or a standby of it.
  */
 export function releaseEarlyShakaLicence(
   source: Pick<VideoSource, "src" | "id">,
 ): void {
   const session = getEarlyShakaPreloadSession();
-  if (!session?.licenceWarm || session.licenceWarm.released) return;
-  if (!earlyShakaPreloadMatches(session, source)) return;
-  session.licenceWarm.release();
+  if (!session || !earlyShakaPreloadMatches(session, source)) return;
+  session.speculative = false;
+  session.licenceWarm?.release();
 }
 
 type SpeculativePreloadListener = (session: EarlyShakaPreloadSession) => void;
@@ -349,6 +350,8 @@ export function consumeEarlyShakaPreloadSession(
 
 /** The manifest of the preload a player most recently took over. */
 let lastAdoptedManifestUrl: string | null = null;
+/** That player: only it can say the video is no longer playing. */
+let lastAdoptedBy: object | null = null;
 
 /**
  * Called by a player that took over a preload session. The page opening
@@ -357,8 +360,10 @@ let lastAdoptedManifestUrl: string | null = null;
  */
 export function noteEarlyShakaPreloadAdopted(
   session: EarlyShakaPreloadSession,
+  owner: object,
 ): void {
   lastAdoptedManifestUrl = session.manifestUrl;
+  lastAdoptedBy = owner;
   session.licenceWarm?.release();
 }
 
@@ -368,8 +373,22 @@ export function noteEarlyShakaPreloadAdopted(
  * loading, so that preload is not started. Left running, it would also hold
  * the single preload slot, and no hovered or next lesson could be prepared.
  */
-export function noteShakaSourceLoading(manifestUrl: string): void {
+export function noteShakaSourceLoading(
+  manifestUrl: string,
+  owner: object,
+): void {
   lastAdoptedManifestUrl = manifestUrl;
+  lastAdoptedBy = owner;
+}
+
+/**
+ * Called by a player that stopped or was closed: its video can be prepared
+ * again. A player that replaced it keeps what it noted.
+ */
+export function forgetAdoptedShakaPreload(owner: object): void {
+  if (lastAdoptedBy !== owner) return;
+  lastAdoptedManifestUrl = null;
+  lastAdoptedBy = null;
 }
 
 export async function waitForEarlyShakaPreloadSession(): Promise<EarlyShakaPreloadSession | null> {

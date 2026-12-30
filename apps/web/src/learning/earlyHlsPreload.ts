@@ -269,6 +269,8 @@ let speculativeManifestUrl: string | undefined;
 function mayReplacePreloadSession(): boolean {
   const session = getEarlyShakaPreloadSession();
   if (!session || session.consumed) return true;
+  // The player is opening this one: a hover elsewhere must not destroy it.
+  if (session.speculative === false) return false;
   return session.manifestUrl === speculativeManifestUrl;
 }
 

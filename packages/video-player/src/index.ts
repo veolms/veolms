@@ -160,6 +160,7 @@ export type { ZoomLevelIndicatorProps } from "./controls/ZoomLevelIndicator";
 export { DefaultControls } from "./controls/DefaultControls";
 export {
   BufferingIndicator,
+  DelayedVideoLoadingSpinner,
   VideoLoadingSpinner,
 } from "./controls/BufferingIndicator";
 export type {

@@ -27,6 +27,11 @@ export interface ChangeGroup {
    * original price."): Save skips it and saves the rest.
    */
   problem: string | null;
+  /**
+   * It holds work only this browser finds again (a quiz on no lesson yet,
+   * before the first Save): the header must not say "Saved".
+   */
+  notKept?: boolean;
   save(): Promise<SaveOutcome>;
 }
 
@@ -61,6 +66,7 @@ export interface SaveFailure {
 
 export type PageSaveState =
   | { kind: "saved" }
+  | { kind: "notKept" }
   | { kind: "unsaved"; count: number }
   | { kind: "saving" }
   | { kind: "failed"; failures: SaveFailure[]; count: number }

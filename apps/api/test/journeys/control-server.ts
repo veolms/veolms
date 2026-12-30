@@ -12,6 +12,8 @@
  *   POST /learners                 signs a new learner up; returns their session
  *   POST /sessions                 signs an existing learner in again (another device)
  *   POST /admin-session            signs the administrator in; returns the session
+ *   POST /ai-app-staff             an instructor with an authenticator app, AI apps switched on
+ *   GET  /authenticator-code?secret=  the code that app shows now
  *   POST /grants                   staff give a learner a course
  *   POST /revocations              staff take a course away from a learner
  *   POST /unpublished-lessons      staff unpublish a lesson
@@ -40,6 +42,9 @@ import type {
   WorkshopAdmin,
 } from "@veolms/contracts";
 
+import { grantPlatformRole } from "@veolms/database";
+
+import { SYSTEM_ROLES } from "../../../../packages/database/src/seed/rbac.ts";
 import type { CdnRequest } from "./cdn-server.ts";
 import {
   signedInAdmin,
@@ -56,6 +61,7 @@ import { FLOW_ADMIN } from "../flows/setup/flow-fixtures.ts";
 import { config } from "../../src/config.ts";
 import { createNotificationProcessor } from "../../src/modules/notifications/index.ts";
 import { listWorkshopAudienceUserIds } from "../../src/modules/workshops/workshop-audience.ts";
+import { totpCode } from "../flows/setup/flow-mfa.ts";
 
 const SESSION_COOKIE = "veolms-session";
 
@@ -402,6 +408,41 @@ export function startControlServer(
       const { client, learner, userId } = await signedUpLearner(flow, label);
       return { ...learner, userId, session: sessionOf(client) };
     },
+
+    // An instructor who may let an AI app in: AI apps are switched on, and
+    // the account has an authenticator app (its secret is handed back).
+    "POST /ai-app-staff": async (_url, request) => {
+      const { label } = await readJson(request);
+      const on = await (
+        await staff()
+      ).patch("/v1/platform/settings", { security: { allowAiApps: true } });
+      if (on.status !== 200)
+        throw new Error(`Switching AI apps on answered ${on.status}`);
+      const { learner, userId } = await signedUpLearner(flow, label);
+      await grantPlatformRole(flow.database, {
+        userId,
+        roleId: SYSTEM_ROLES.instructor.id,
+      });
+      clearAllCaches();
+      const client = flow.visitor();
+      await client.signIn(learner.email);
+      const setup = await client.post<{ secret: string }>(
+        "/v1/auth/totp/setup",
+      );
+      const { secret } = setup.body.data!;
+      // Set up with the code before this one, so the present one is unused.
+      const enabled = await client.post("/v1/auth/totp/enable", {
+        secret,
+        code: totpCode(secret, -1),
+      });
+      if (enabled.status !== 200)
+        throw new Error(`Turning the code on answered ${enabled.status}`);
+      return { ...learner, userId, secret, session: sessionOf(client) };
+    },
+
+    "GET /authenticator-code": async (url) => ({
+      code: totpCode(url.searchParams.get("secret") ?? ""),
+    }),
 
     // A course workshop with one live session (our own room, not a meeting
     // link) that is open for joining now, and a learner who has the course

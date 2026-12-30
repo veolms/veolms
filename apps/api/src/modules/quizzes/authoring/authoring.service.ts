@@ -45,7 +45,7 @@ function questionOptions(
   return payload.questionType === "short_answer" ? [] : payload.options;
 }
 
-function validateQuestionPayload(payload: CreateQuizQuestionRequest) {
+export function validateQuestionPayload(payload: CreateQuizQuestionRequest) {
   assertAnswerLimitsFit(payload.questionType, payload.answerLimits);
   if (payload.questionType === "true_false" && payload.options.length !== 2)
     throw new AppError(
@@ -347,6 +347,8 @@ export function createAuthoringService(options: QuizServiceOptions) {
   }
 
   async function getEditableVersion(trx: DatabaseExecutor, quizId: string) {
+    // Two edits at once would both make the next version.
+    await requireQuizLock(trx, quizId);
     const draft = await repo.findLatestVersion(trx, quizId, false);
     if (draft) return draft;
     const latest = await repo.listVersions(trx, quizId);
