@@ -7,7 +7,7 @@
  */
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
-import { after, afterEach, beforeEach, describe, it } from "node:test";
+import { after, afterEach, beforeEach, describe, it, mock } from "node:test";
 
 // What Vite does for these files: its settings object, and pictures as links.
 registerHooks({
@@ -41,6 +41,7 @@ interface WebCode {
   queryClient: { clear(): void };
   getVideoPlaybackBootstrap(lesson: Lesson): Promise<unknown>;
   refreshVideoPlaybackToken(lesson: Lesson): Promise<unknown>;
+  getCachedVideoPlaybackBootstrap(lesson: Lesson): unknown;
   getRefusedVideoPlaybackBootstrap(
     lesson: Lesson,
   ): { status: number; code: string } | null;
@@ -57,6 +58,7 @@ interface WebCode {
 const {
   getVideoPlaybackBootstrap,
   refreshVideoPlaybackToken,
+  getCachedVideoPlaybackBootstrap,
   getRefusedVideoPlaybackBootstrap,
 }: WebCode = await import(
   "../../../../../../apps/web/src/learning/videoPlaybackBootstrap" as string
@@ -254,4 +256,103 @@ describe("a lesson the API refuses to open", () => {
       assert.equal(getRefusedVideoPlaybackBootstrap(lesson)?.status, 401);
     });
   }
+});
+
+describe("a lesson whose start answer is slow", () => {
+  const page = globalThis as { sessionStorage?: unknown; fetch: typeof fetch };
+  const realFetch = page.fetch;
+  let asks: ((status: number, body: unknown) => void)[];
+  const refused = { error: { code: "REFUSED", message: "REFUSED" } };
+  const good = {
+    data: {
+      version: 1,
+      courseSlug: "course",
+      lessonId: "lesson-id",
+      mediaKey: "media",
+      manifestUrl: "/media/master.mpd",
+      source: "paid-bootstrap-api",
+    },
+  };
+  /** Lets `ms` pass, and what was waiting for them go on. */
+  const pass = async (ms: number) => {
+    const settle = async () => {
+      for (let turn = 0; turn < 20; turn += 1) {
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    };
+    await settle();
+    mock.timers.tick(ms);
+    await settle();
+  };
+  const open = () => {
+    const opening = getVideoPlaybackBootstrap(lesson) as Promise<{
+      lessonId: string;
+    }>;
+    opening.catch(() => undefined);
+    return opening;
+  };
+
+  beforeEach(() => {
+    page.sessionStorage = {
+      length: 0,
+      key: () => null,
+      getItem: () => null,
+      setItem: () => {},
+      removeItem: () => {},
+    };
+    asks = [];
+    page.fetch = () =>
+      new Promise((resolve) => {
+        asks.push((status, body) => resolve(Response.json(body, { status })));
+      });
+    authStore.setUser(null);
+    authStore.setUser(account("learner"));
+    mock.timers.enable({ apis: ["setTimeout"] });
+  });
+  afterEach(() => {
+    mock.timers.reset();
+    page.fetch = realFetch;
+    delete page.sessionStorage;
+  });
+
+  it("is asked for once more after two seconds, and the first answer counts", async () => {
+    const opening = open();
+    await pass(1_900);
+    assert.equal(asks.length, 1);
+    await pass(200);
+    assert.equal(asks.length, 2);
+    asks[1]?.(200, good);
+    assert.equal((await opening).lessonId, "lesson-id");
+    await pass(30_000);
+    assert.equal(asks.length, 2);
+  });
+
+  it("does not open with an old answer after a newer refusal", async () => {
+    const opening = open();
+    await pass(30_000);
+    assert.equal(asks.length, 2);
+    await assert.rejects(opening, { code: "PLAYBACK_BOOTSTRAP_TIMEOUT" });
+    // "Try again" is refused; then the answer to the first ask comes.
+    const again = open();
+    await pass(0);
+    asks[2]?.(403, refused);
+    await assert.rejects(again, { status: 403 });
+    asks[0]?.(200, good);
+    await pass(0);
+    assert.equal(getCachedVideoPlaybackBootstrap(lesson), null);
+    assert.equal(getRefusedVideoPlaybackBootstrap(lesson)?.status, 403);
+  });
+
+  it("does not take the refusal of a visitor for the account that logged in", async () => {
+    authStore.setUser(null);
+    const opening = open();
+    await pass(0);
+    authStore.setUser(account("learner"));
+    await pass(2_000);
+    assert.equal(asks.length, 2);
+    asks[0]?.(401, refused);
+    await pass(0);
+    asks[1]?.(200, good);
+    assert.equal((await opening).lessonId, "lesson-id");
+  });
 });

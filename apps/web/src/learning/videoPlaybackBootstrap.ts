@@ -452,7 +452,8 @@ async function askServer(options: VideoPlaybackBootstrapRequest) {
   });
   const payload = await readResponsePayload(response);
   const sameViewer = isSameViewer(response.status);
-  if (isFailedAsk(response.status)) {
+  // Turned away as the viewer before this one: the other ask may be theirs.
+  if (isFailedAsk(response.status) || (!response.ok && !sameViewer)) {
     throw bootstrapRefusal(response, payload, sameViewer);
   }
   return { response, payload, sameViewer };
@@ -633,7 +634,6 @@ function refuseOpenLesson(
 ): void {
   const key = requestKey(options);
   bootstrapRequests.delete(key);
-  overdueRequests.delete(key);
   const refusal = Promise.reject<VideoPlaybackBootstrap>(error);
   refusal.catch(() => undefined);
   keepRefusal(key, refusal, error);
@@ -647,6 +647,8 @@ function keepRefusal(
   error: VideoPlaybackBootstrapError,
 ): void {
   bootstrapCache.delete(key);
+  // An older ask's answer no longer counts.
+  overdueRequests.delete(key);
   refusedBootstraps.set(key, {
     promise,
     error,

@@ -620,12 +620,19 @@ test("a lesson whose second ask is turned away still opens with the answer to th
   academy,
 }) => {
   const course = await academy.createCourse();
-  const answers = await holdStartAnswers(page);
-  await openLesson(page, course, 1);
-  await expect.poll(() => answers.asked()).toBe(1);
-
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let asked = 0;
   let turnedAway = 0;
   await page.route(/\/lessons\/1\/playback-bootstrap/u, async (route) => {
+    asked += 1;
+    if (asked === 1) {
+      await held;
+      await route.continue().catch(() => undefined);
+      return;
+    }
     turnedAway += 1;
     await route.fulfill({
       status: 429,
@@ -641,12 +648,13 @@ test("a lesson whose second ask is turned away still opens with the answer to th
       }),
     });
   });
+  await openLesson(page, course, 1);
   await expect.poll(() => turnedAway, { timeout: 30_000 }).toBeGreaterThan(0);
   // Long enough for the refusal to have been shown.
   await page.waitForTimeout(1_000);
   await expect(page.getByRole("alert")).toHaveCount(0);
 
-  answers.release(1);
+  release();
   await expectVideoToPlay(page);
 });
 
@@ -678,7 +686,7 @@ test("a lesson made small after its page said it is taking a while plays when it
   page,
   academy,
 }) => {
-  // The page says so only after two waits of ten seconds.
+  // The page says so only after two waits, of two and of ten seconds.
   test.setTimeout(150_000);
   const course = await academy.createCourse({
     lessons: [{ preview: true }, { preview: true }],
