@@ -137,6 +137,10 @@ function WhatGoes({ preview }: { preview: StudentDeletionPreview }) {
             : ""}
         </p>
       ) : null}
+      <p className={textClasses}>
+        If they said no to marketing emails, a scrambled code of their address
+        stays, so that they are not emailed again.
+      </p>
     </>
   );
 }
