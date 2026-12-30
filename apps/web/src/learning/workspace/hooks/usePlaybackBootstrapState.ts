@@ -90,21 +90,24 @@ export function usePlaybackBootstrapState({
             lessonNumber: selectedLesson,
           })
         : null;
-  // Asked for by its number at once, and used once it is the lesson meant: the
-  // answer names its lesson, so nothing waits for the course's list.
-  const playbackBootstrap =
-    awaitedLessonUuid &&
-    lessonBootstrap &&
-    String(lessonBootstrap.lessonId) !== awaitedLessonUuid
-      ? null
-      : lessonBootstrap;
-  const [playbackBootstrapAttempt, setPlaybackBootstrapAttempt] = useState(0);
-  const playbackRequestKeyRef = useRef<string | null>(null);
   // Read when a new token is asked for, so that the callback stays the same
   // one: with another, the player would be given a new source.
   const playingLessonRef = useRef<
     { key: string; id: VideoPlaybackBootstrap["lessonId"] } | undefined
   >(undefined);
+  // Asked for by its number at once, and used once it is the lesson meant: the
+  // answer names its lesson, so nothing waits for the course's list. A lesson
+  // the player already has keeps its video until the selection moves on:
+  // taken away for that moment, the player was closed and built again.
+  const playbackBootstrap =
+    awaitedLessonUuid &&
+    lessonBootstrap &&
+    String(lessonBootstrap.lessonId) !== awaitedLessonUuid &&
+    playingLessonRef.current?.key !== lessonKey
+      ? null
+      : lessonBootstrap;
+  const [playbackBootstrapAttempt, setPlaybackBootstrapAttempt] = useState(0);
+  const playbackRequestKeyRef = useRef<string | null>(null);
   useEffect(() => {
     if (playbackBootstrap) {
       playingLessonRef.current = {
