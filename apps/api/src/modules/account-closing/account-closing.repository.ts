@@ -64,8 +64,14 @@ export async function reopenAccount(
   `.execute(database);
 }
 
+/** The accounts the platform itself writes with. */
+export const assistantAndNoticesIds: readonly string[] = [
+  ...ASSISTANT_USER_IDS,
+  SYSTEM_NOTICES_USER_ID,
+];
+
 export function isOwnAccount(userId: string): boolean {
-  return [...ASSISTANT_USER_IDS, SYSTEM_NOTICES_USER_ID].includes(userId);
+  return assistantAndNoticesIds.includes(userId);
 }
 
 /**
