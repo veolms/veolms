@@ -52,7 +52,9 @@ export function TaskChip({
   onUnassign: () => void;
   className?: string | undefined;
 }) {
-  const Icon = STATUS_ICON[task.status];
+  // A newer server may send a state this build does not know: drawn as open.
+  const known = task.status in STATUS_ICON;
+  const Icon = known ? STATUS_ICON[task.status] : Circle;
   const late = taskOverdue(task);
   return (
     <DropdownMenu>
@@ -70,7 +72,7 @@ export function TaskChip({
       >
         <Icon
           size={13}
-          weight={task.status === "todo" ? "regular" : "fill"}
+          weight={known && task.status !== "todo" ? "fill" : "regular"}
           aria-hidden="true"
         />
         {taskStatusLabel(task.status)}

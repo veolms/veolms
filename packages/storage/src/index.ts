@@ -118,6 +118,14 @@ export function assertVisibilityPrefixedKey(key: string): string {
   return normalized;
 }
 
+/** `verifyWritable` wrote its test file but could not delete it. */
+export class StorageDeleteRefusedError extends Error {
+  constructor(cause: unknown) {
+    super("The test file could not be deleted.", { cause });
+    this.name = "StorageDeleteRefusedError";
+  }
+}
+
 /** How long a failed bucket CORS call is left alone before it is retried. */
 const BUCKET_CORS_RETRY_MS = 5 * 60 * 1000;
 
@@ -238,6 +246,59 @@ export class S3StorageService {
 
   getClient(): S3Client {
     return this.client;
+  }
+
+  /** Updates bucket and credentials at runtime (used after web setup saves storage). */
+  reconfigure(options: {
+    bucket: string;
+    endpoint?: string;
+    region?: string;
+    accessKeyId?: string;
+    secretAccessKey?: string;
+    forcePathStyle?: boolean;
+  }): void {
+    this.bucket = options.bucket;
+    this.bucketCorsEnsuredByBucket.clear();
+    this.bucketCorsRetryAtByBucket.clear();
+    const credentials =
+      options.accessKeyId && options.secretAccessKey
+        ? {
+            accessKeyId: options.accessKeyId,
+            secretAccessKey: options.secretAccessKey,
+          }
+        : undefined;
+    this.client = new S3Client({
+      region: options.region ?? "us-east-1",
+      endpoint: options.endpoint,
+      forcePathStyle: options.forcePathStyle,
+      credentials,
+      requestChecksumCalculation: "WHEN_REQUIRED",
+      responseChecksumValidation: "WHEN_REQUIRED",
+    });
+  }
+
+  /** Writes and immediately deletes a tiny probe object to verify credentials. */
+  async verifyWritable(
+    key = `public/_veolms_setup_test_${Date.now()}.txt`,
+  ): Promise<void> {
+    await this.client.send(
+      new PutObjectCommand({
+        Bucket: this.bucket,
+        Key: key,
+        Body: "veolms-setup-probe",
+        ContentType: "text/plain",
+      }),
+    );
+    await this.client
+      .send(
+        new DeleteObjectCommand({
+          Bucket: this.bucket,
+          Key: key,
+        }),
+      )
+      .catch((error: unknown) => {
+        throw new StorageDeleteRefusedError(error);
+      });
   }
 
   private bucketForKey(key: string): string {

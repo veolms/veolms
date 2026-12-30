@@ -61,7 +61,7 @@ export function StudentContactModal({
     setErrors({});
     updateContact.mutate(parsed.data, {
       onSuccess: () => {
-        setNotice?.(`${studentName}'s contact details were saved.`);
+        setNotice?.("Contact details saved");
         onClose();
       },
       onError: (error) => {

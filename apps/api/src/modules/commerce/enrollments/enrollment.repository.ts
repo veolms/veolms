@@ -1,6 +1,10 @@
 import { sql } from "kysely";
 import type { EnrollmentStatus, EnrollmentSource } from "@veolms/database";
 import type { Executor } from "../shared/repository.types.ts";
+import {
+  recordStartedAccess,
+  startedAccess,
+} from "../../outgoing-webhooks/index.ts";
 
 export interface EnrollmentAnalyticsFilters {
   courseId?: string | string[];
@@ -428,7 +432,7 @@ export async function insertEnrollment(
     updated_at?: Date;
   },
 ) {
-  return await database
+  const written = await database
     .insertInto("enrollments")
     .values(values)
     .onConflict((oc) =>
@@ -464,8 +468,9 @@ export async function insertEnrollment(
         updated_at: new Date(),
       }),
     )
-    .returningAll()
-    .executeTakeFirst();
+    .returning(startedAccess.as("started_access"))
+    .execute();
+  await recordStartedAccess(database, written);
 }
 
 /**
@@ -512,7 +517,12 @@ export async function listActiveEnrollmentCourseIdsByOrderId(
 /** Mirrors access.repository.ts's setOrderGrantsHeld. */
 export async function setOrderEnrollmentsHeld(
   database: Executor,
-  input: { orderId: string; courseIds?: readonly string[]; held: boolean },
+  input: {
+    orderId: string;
+    courseIds?: readonly string[];
+    exceptCourseIds?: readonly string[];
+    held: boolean;
+  },
 ) {
   if (input.courseIds && input.courseIds.length === 0) return;
   let query = database
@@ -525,6 +535,9 @@ export async function setOrderEnrollmentsHeld(
     .where("status", "=", input.held ? "active" : "suspended");
   if (input.courseIds) {
     query = query.where("course_id", "in", [...input.courseIds]);
+  }
+  if (input.exceptCourseIds?.length) {
+    query = query.where("course_id", "not in", [...input.exceptCourseIds]);
   }
   await query.execute();
 }

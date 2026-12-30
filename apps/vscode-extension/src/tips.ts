@@ -1,7 +1,7 @@
 import { id } from "./flavour.ts";
 import type { RunState } from "./run-check.ts";
 
-export type TipId = "run" | "wrong" | "hint" | "lessons" | "keys";
+export type TipId = "run" | "wrong" | "hint" | "keys";
 
 /** What the panel shows now, as far as a tip cares. */
 export type Moment =
@@ -12,16 +12,14 @@ export type Moment =
       failed: boolean;
       win: boolean;
       hintOpen: boolean;
-      labsOpened: number;
     }
   | { in: "quiz"; choices: boolean };
 
 const TEXT: Record<TipId, string> = {
-  run: "Write your code above, then press Run & check.",
+  run: "Write your code, then press Run.",
   wrong:
-    "A wrong answer is fine. Read why below, change your code and run again.",
-  hint: "A hint is open. Look under Help.",
-  lessons: "Press All lessons to see your course again.",
+    "The first check that failed is open. It shows what was expected and what your code gave.",
+  hint: "Stuck? Press Hint.",
   keys: "You can answer with the keys 1 to 4.",
 };
 
@@ -33,7 +31,6 @@ function fitting(m: Moment): TipId[] {
     ["run", m.runs === 0],
     ["wrong", m.failed],
     ["hint", m.hintOpen],
-    ["lessons", m.labsOpened >= 2],
   ];
   return now.filter(([, fits]) => fits).map(([tip]) => tip);
 }
@@ -44,7 +41,6 @@ export function createTips(memento: {
   update(key: string, value: unknown): PromiseLike<void>;
 }) {
   const DONE = id("tipsDone");
-  const LABS = id("tipsLabs");
   const gone = () => memento.get<TipId[]>(DONE) ?? [];
 
   return {
@@ -59,14 +55,6 @@ export function createTips(memento: {
     },
     async again(): Promise<void> {
       await memento.update(DONE, undefined);
-    },
-    /** Remembers this lab as opened; how many different labs that makes, counted up to two. */
-    async labOpened(labKey: string): Promise<number> {
-      const labs = memento.get<string[]>(LABS) ?? [];
-      // Only whether there are two is ever asked.
-      if (labs.length >= 2 || labs.includes(labKey)) return labs.length;
-      await memento.update(LABS, [...labs, labKey]);
-      return labs.length + 1;
     },
   };
 }

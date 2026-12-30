@@ -10,9 +10,14 @@ import {
   type ReactNode,
 } from "react";
 
-import { SidePanelHeader, useSidePanel } from "../components/SidePanel";
+import {
+  escapeCloses,
+  SidePanelHeader,
+  useSidePanel,
+} from "../components/SidePanel";
 import { useSidePanelVariant } from "../components/useSidePanelVariant";
 import { holdPageReloadWhile } from "../lib/chunk-reload";
+import { accountScopedStorageKey } from "../store/accountScopedStorage";
 import { authStore, useAuthStore } from "../store/auth.store";
 import {
   taskCreateKey,
@@ -96,7 +101,11 @@ export function NewTaskForm({
   // Also a send made by this form before it was closed and opened again.
   const sending = useIsMutating({ mutationKey: taskCreateKey(viewerId) }) > 0;
   const resting = sending || undefined;
-  const draftKey = `${viewerId}:task-new`;
+  const draftKey = accountScopedStorageKey(viewerId, "task-new");
+  // A reload forgets the title, so the details go too: half a draft is none.
+  useState(() => {
+    if (!kept.has(viewerId)) dropKeptDraft(draftKey);
+  });
   const draft = useSupportDraft("", tasksService.uploadAttachment, draftKey);
   const [choices, setChoices] = useState(() => kept.get(viewerId) ?? EMPTY);
   useEffect(() => {
@@ -119,6 +128,8 @@ export function NewTaskForm({
   const titleRef = useRef<HTMLInputElement>(null);
   const detailsRef = useRef<HTMLDivElement>(null);
   const sendRef = useRef<HTMLButtonElement>(null);
+  /** Pressed twice in one instant, before `sending` shows, still makes one task. */
+  const pressed = useRef(false);
 
   const { title, priority, dueOn } = choices;
   const assignee = choices.assignee ?? viewerId;
@@ -137,7 +148,8 @@ export function NewTaskForm({
       titleRef.current?.focus();
       return;
     }
-    if (draft.uploading || draft.failed || sending) return;
+    if (draft.uploading || draft.failed || sending || pressed.current) return;
+    pressed.current = true;
     // The details box rests next: the focus waits on the button.
     sendRef.current?.focus();
     const request = create.mutateAsync(
@@ -164,15 +176,19 @@ export function NewTaskForm({
       },
     );
     // Made: the one draft goes, wherever it is by now. Refused: it stays.
-    request.then(
-      () => {
-        kept.delete(viewerId);
-        const empty = openForms.get(viewerId);
-        if (empty) empty(another);
-        else dropKeptDraft(draftKey);
-      },
-      () => {},
-    );
+    request
+      .then(
+        () => {
+          kept.delete(viewerId);
+          const empty = openForms.get(viewerId);
+          if (empty) empty(another);
+          else dropKeptDraft(draftKey);
+        },
+        () => {},
+      )
+      .finally(() => {
+        pressed.current = false;
+      });
   };
   const submitShortcut = (event: KeyboardEvent) => {
     if (event.key !== "Enter" || !(event.ctrlKey || event.metaKey)) return;
@@ -185,6 +201,8 @@ export function NewTaskForm({
     <>
       <SidePanelHeader title="New task" />
       <form
+        {...escapeCloses}
+        aria-busy={sending}
         noValidate
         onKeyDownCapture={submitShortcut}
         onSubmit={(event) => {

@@ -8,7 +8,7 @@ import { readFileSync, rmSync, writeSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
 import vm from "node:vm";
-import { compileModule, needsCompile } from "./compile.ts";
+import { compileModule, loadCompiler, needsCompile } from "./compile.ts";
 import { pristine } from "./pristine.ts";
 import { snapshot } from "./snapshot.ts";
 import { createTestApi, type Veo } from "./test-api.ts";
@@ -353,6 +353,13 @@ async function runScript(job: ScriptJob) {
 }
 
 async function main() {
+  // Started early (run-checks `ahead`): everything is loaded; wait to be told before the job is read.
+  if (process.argv[3] === "wait") {
+    await loadCompiler();
+    // fd 0 itself, not process.stdin: learner code then finds an untouched stdin that has ended.
+    if (!readFileSync(0).length) realExit(0); // the checker went away without a word
+    process.argv.length = 3;
+  }
   const jobFile = process.argv[2]!;
   const job = JSON.parse(readFileSync(jobFile, "utf8")) as CaseJob | ScriptJob;
   // Gone before any learner code can read it (it holds the nonce).

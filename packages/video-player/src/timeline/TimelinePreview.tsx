@@ -262,10 +262,13 @@ function FramePreviewCard({
             clean), and soft layered shadows beneath; other themes edge it
             in their own outline and corners (the theme kit). Isolated, so the
             loading sweep over a picture not downloaded yet (z-1) stays
-            under the time pill that overlaps the frame's bottom edge. */}
+            under the time pill that overlaps the frame's bottom edge.
+            The filter changes nothing to see: without it, these rounded
+            corners inside the page's rounded frame made Chrome draw the
+            video another way while the card was open, and it shifted. */}
         <div
           data-video-player-preview-frame=""
-          className="relative isolate overflow-hidden rounded-2xl bg-black shadow-[0_2px_6px_rgb(0_0_0/0.45),0_14px_32px_rgb(0_0_0/0.5),0_28px_56px_rgb(0_0_0/0.28)] after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:shadow-[inset_0_1px_0_rgb(255_255_255/0.28),inset_1px_0_0_rgb(255_255_255/0.1),inset_-1px_0_0_rgb(255_255_255/0.05),inset_0_-1px_0_rgb(0_0_0/0.35),inset_0_0_0_1px_rgb(255_255_255/0.07)] after:content-['']"
+          className="relative isolate overflow-hidden rounded-2xl bg-black [filter:opacity(1)] shadow-[0_2px_6px_rgb(0_0_0/0.45),0_14px_32px_rgb(0_0_0/0.5),0_28px_56px_rgb(0_0_0/0.28)] after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:shadow-[inset_0_1px_0_rgb(255_255_255/0.28),inset_1px_0_0_rgb(255_255_255/0.1),inset_-1px_0_0_rgb(255_255_255/0.05),inset_0_-1px_0_rgb(0_0_0/0.35),inset_0_0_0_1px_rgb(255_255_255/0.07)] after:content-['']"
         >
           <StoryboardImage frame={frame} onDrawn={() => setDrawn(true)} />
         </div>

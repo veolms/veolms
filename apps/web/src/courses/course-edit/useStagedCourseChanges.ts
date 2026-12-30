@@ -114,19 +114,25 @@ export function useStagedCourseChanges({
   const gate = useRef<StagingGate>({
     stagesEdit(part) {
       if (!isPublishedRef.current && !heldRef.current[part]) return false;
-      setPartHeld(part, true);
+      // A new object for every edit, even on a part already held: the effect
+      // below tells by it whether its render has seen this edit.
+      heldRef.current = { ...heldRef.current, [part]: true };
+      setHeld(heldRef.current);
       setErrors((prev) => (prev[part] ? { ...prev, [part]: null } : prev));
       return true;
     },
     holds: (part) => heldRef.current[part],
   }).current;
 
-  // A part typed back to its saved values has nothing waiting any more.
+  // A part typed back to its saved values has nothing waiting any more. An
+  // edit can land after a render and before that render's effect: its `dirty`
+  // is then out of date, and the edit's own render decides instead.
   const dirty: Record<StagedPart, boolean> = {
     pricing: pricing.dirty,
     access: access.dirty,
   };
   useEffect(() => {
+    if (held !== heldRef.current) return;
     for (const part of ["pricing", "access"] as const) {
       if (heldRef.current[part] && !dirty[part] && !savingRef.current[part]) {
         setPartHeld(part, false);

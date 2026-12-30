@@ -340,8 +340,8 @@ export function useCurriculumScreenSwipe({
         return;
       }
       if (isCourseContentDrawerLayout()) {
-        if (lessonDrawer) closeLessonDrawer();
-        else openLessonDrawer();
+        // By the sheet itself: `lessonDrawer` follows once it has slid in.
+        toggleLessonDrawerFromPlayer("drawer");
         return;
       }
 
@@ -352,11 +352,8 @@ export function useCurriculumScreenSwipe({
     return () =>
       window.removeEventListener("keydown", handleCurriculumShortcut, true);
   }, [
-    closeLessonDrawer,
     fullscreenLessonsBeside,
     isCourseContentDrawerLayout,
-    lessonDrawer,
-    openLessonDrawer,
     setCurriculumCollapsed,
     toggleLessonDrawerFromPlayer,
   ]);

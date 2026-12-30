@@ -90,6 +90,7 @@ function Tasks({
   const loaded = useStableOrder(
     list.data?.pages.flatMap((page) => page.items) ?? [],
     JSON.stringify(filters),
+    list.isFetching,
   );
   const total = list.data?.pages.at(-1)?.total;
 
@@ -293,7 +294,8 @@ function Tasks({
                   beside={beside}
                   compact={compact}
                   changes={changes}
-                  onOpen={() => select(task.id)}
+                  // Pressed again, the open one closes.
+                  onOpen={() => select(task.id === taskId ? null : task.id)}
                   onMessage={openChat.openDirectByUserId}
                   onReveal={revealInList}
                 />

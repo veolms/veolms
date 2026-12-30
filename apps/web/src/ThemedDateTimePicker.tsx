@@ -18,6 +18,7 @@ import { X } from "@phosphor-icons/react/X";
 import { useBackDismiss } from "./navigation/useBackDismiss";
 // The field tokens the trigger draws with (also read by the range picker).
 import "./components/lesson-editor/field-tokens.css";
+import { keepTabIn } from "./components/layers/useModalLayer";
 import { dropClickOnListRow } from "./lib/pressOnListRow";
 
 export interface ThemedDateTimePickerProps {
@@ -552,6 +553,10 @@ export function ThemedDateTimePicker({
               } as CSSProperties
             }
             className={joinClasses(pickerContentClassName, contentClassName)}
+            onKeyDown={(event) => {
+              if (event.key === "Tab" && !event.defaultPrevented)
+                keepTabIn(event, event.currentTarget);
+            }}
           >
             <div className="flex flex-col gap-2.5">
               {/* Header: Month & Year navigation */}

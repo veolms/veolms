@@ -206,7 +206,7 @@ export type StudentDetailResponse = z.infer<typeof studentDetailResponseSchema>;
  * saved unverified, so the learner confirms it by code.
  */
 export const studentContactUpdateRequestSchema = z.strictObject({
-  email: z.string().trim().toLowerCase().email("Enter a valid email address"),
+  email: z.string().trim().toLowerCase().email("Write a full email address."),
   phoneNo: phoneNumberSchema.nullable(),
 });
 export type StudentContactUpdateRequest = z.infer<
@@ -232,14 +232,14 @@ export const studentCreateRequestSchema = z.strictObject({
   displayName: z
     .string()
     .trim()
-    .min(1, "Name is required")
+    .min(1, "Write the name of the student.")
     .max(100, "Name is too long"),
   email: z
     .string()
     .trim()
     .toLowerCase()
     .max(255)
-    .email("Enter a valid email address"),
+    .email("Write a full email address."),
   phoneNo: phoneNumberSchema.nullable().optional(),
   courseIds: z.array(z.uuid()).max(50).optional(),
   validUntil: z.iso.datetime({ offset: true }).nullable().optional(),

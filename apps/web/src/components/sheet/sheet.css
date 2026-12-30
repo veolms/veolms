@@ -1,0 +1,16 @@
+/*
+ * Reduced motion gives every element a transition of 0.01ms, and of every
+ * property where it has none of its own (styles/base/foundation.css). A sheet
+ * is shown and hidden through its inherited `visibility`, so each element in
+ * it began one: over a second for a list of lessons on a slow phone.
+ *
+ * Not a Tailwind class, because it must be weaker than anything an element
+ * says itself: its own transition still counts, and still ends.
+ */
+@layer base {
+  @media (prefers-reduced-motion: reduce) {
+    [data-sheet-layer] * {
+      transition-property: none;
+    }
+  }
+}

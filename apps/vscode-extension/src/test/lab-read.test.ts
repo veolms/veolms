@@ -28,7 +28,6 @@ const put = async (path: string, text: string) => {
 async function setup(
   over: {
     check?: string;
-    flush?: "uploaded" | "nothing" | "failed" | "blocked";
     state?: Partial<LabState>;
   } = {},
 ) {
@@ -55,7 +54,6 @@ async function setup(
       return over.check ?? "none";
     },
     saveDirty: async () => void calls.push("saveDirty"),
-    flush: async () => (calls.push("flush"), over.flush ?? "nothing"),
   });
   return { reader, calls };
 }
@@ -67,13 +65,8 @@ describe("reading a lab's local files", () => {
       files: [{ path: "index.js", content: "x" }],
       ignoredEdits: false,
     });
-    // Unsaved edits are saved before the check, so it sees them.
-    assert.deepEqual(calls, [
-      "folderOf",
-      "saveDirty",
-      "check wait=false",
-      "flush",
-    ]);
+    // Unsaved edits are saved before the check, so it sees and uploads them: the site is asked once.
+    assert.deepEqual(calls, ["folderOf", "saveDirty", "check wait=false"]);
   });
 
   it("omits an editable file that is deleted", async () => {
@@ -124,23 +117,14 @@ describe("reading a lab's local files", () => {
     assert.deepEqual(calls, ["folderOf", "saveDirty", "check wait=false"]);
   });
 
-  it("is stopped when the upload opens a question", async () => {
-    const { reader } = await setup({ flush: "blocked" });
-    await assert.rejects(
-      reader.read(LAB),
-      (e) => e instanceof LabFilesError && /differ/.test(e.message),
-    );
-  });
-
   it("says the site could not be reached, not that the code differs", async () => {
-    const { reader, calls } = await setup({ check: "offline" });
+    const { reader } = await setup({ check: "offline" });
     await assert.rejects(
       reader.read(LAB),
       (e) =>
         e instanceof LabFilesError &&
         e.message === "Could not reach the site to check your code. Try again.",
     );
-    assert.ok(!calls.includes("flush"));
   });
 
   it("allowOffline reads the disk files when the site cannot be reached", async () => {
@@ -149,7 +133,6 @@ describe("reading a lab's local files", () => {
       (await reader.read(LAB, { allowOffline: true })).files.length,
       1,
     );
-    assert.ok(!calls.includes("flush"));
   });
 
   it("signed out (a 401): allowOffline reads the disk files, otherwise it asks to sign in", async () => {
@@ -158,7 +141,6 @@ describe("reading a lab's local files", () => {
       (await run.reader.read(LAB, { allowOffline: true })).files.length,
       1,
     );
-    assert.ok(!run.calls.includes("flush"));
     await assert.rejects(
       run.reader.read(LAB),
       (e) =>
@@ -178,7 +160,6 @@ describe("reading a lab's local files", () => {
           /on this computer/.test(e.message) &&
           !/site/.test(e.message),
       );
-      assert.ok(!calls.includes("flush"));
     }
   });
 
@@ -190,9 +171,8 @@ describe("reading a lab's local files", () => {
         (e) =>
           e instanceof LabFilesError &&
           e.message ===
-            "The site would not check your code. Open this lab from the course list again.",
+            "The site would not check your code. Open this lab from My labs again.",
       );
-      assert.ok(!calls.includes("flush"));
     }
   });
 
@@ -215,7 +195,6 @@ describe("reading a lab's local files", () => {
       folderOf: async () => root,
       check: (folder, opts) => sync.check(folder, opts),
       saveDirty: async () => {},
-      flush: (folder) => sync.flush(folder),
     });
     await assert.rejects(
       reader.read(LAB),
@@ -267,19 +246,13 @@ describe("reading a lab's local files", () => {
       folderOf: async () => undefined,
       check: async () => assert.fail("no check"),
       saveDirty: async () => assert.fail("no save"),
-      flush: async () => assert.fail("no flush"),
     });
     await assert.rejects(
       reader.read(LAB),
       (e) =>
         e instanceof LabFilesError &&
-        e.message === "Open this lab from the course list first.",
+        e.message === "Open this lab from My labs first.",
     );
-  });
-
-  it("still returns the files when the upload failed", async () => {
-    const { reader } = await setup({ flush: "failed" });
-    assert.equal((await reader.read(LAB)).files.length, 1);
   });
 
   it("skips a state path that is not a safe name, and never reads it", async () => {

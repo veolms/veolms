@@ -41,8 +41,6 @@ export interface LabSuite {
     after: number;
     hasEditorial: boolean;
   };
-  /** Filled later from the course outline. */
-  position?: { index: number; count: number };
 }
 
 /** What the server last said about this learner and this lab. */
@@ -149,6 +147,13 @@ const mayUseCache = (error: unknown) =>
   error.status === 401 ||
   error.status >= 500;
 
+/** The key hardly ever changes: one asked for in this window is used again this long. */
+const KEY_FRESH_MS = 10 * 60_000;
+const keys = new WeakMap<
+  SuiteStore,
+  Map<string, { key: SealingKeyResponse; at: number }>
+>();
+
 /**
  * The key attempts are sealed to. Asks the site and keeps the answer; with no
  * answer (offline, or the site has no key) the kept copy stands in. Never throws.
@@ -156,13 +161,19 @@ const mayUseCache = (error: unknown) =>
 export async function loadSealingKey(
   deps: { api: Pick<Api, "get">; store: SuiteStore },
   site: string,
+  now = Date.now(),
 ): Promise<SealingKeyResponse | undefined> {
+  const mine = keys.get(deps.store) ?? new Map();
+  keys.set(deps.store, mine);
+  const kept = mine.get(site);
+  if (kept && now - kept.at < KEY_FRESH_MS) return kept.key;
   try {
     const key = await deps.api.get(
       site,
       "/coding-attempts/sealing-key",
       sealingKeyResponseSchema,
     );
+    mine.set(site, { key, at: now });
     // A key that could not be kept is still good for this send.
     await deps.store.writeKey(site, key).catch(() => {});
     return key;
@@ -171,17 +182,40 @@ export async function loadSealingKey(
   }
 }
 
+interface SuiteDeps {
+  api: Pick<Api, "get"> & Partial<Pick<Api, "account">>;
+  store: SuiteStore;
+}
+const loading = new WeakMap<SuiteStore, Map<string, Promise<LabSuite>>>();
+
+/** The panel and the opening ask for a new lab together: both get the one answer. */
 export async function loadSuite(
-  deps: {
-    api: Pick<Api, "get"> & Partial<Pick<Api, "account">>;
-    store: SuiteStore;
-  },
+  deps: SuiteDeps,
   site: string,
   assignmentId: string,
 ): Promise<LabSuite> {
-  const labKey = `${site}|${assignmentId}`;
   // Asked as this account, so the counts in the reply are filed under it whoever signs in meanwhile.
   const who = await deps.api.account?.(site);
+  const mine = loading.get(deps.store) ?? new Map<string, Promise<LabSuite>>();
+  loading.set(deps.store, mine);
+  const key = `${who ?? ""}\n${site}|${assignmentId}`;
+  let running = mine.get(key);
+  if (!running) {
+    running = readSuite(deps, site, assignmentId, who).finally(() =>
+      mine.delete(key),
+    );
+    mine.set(key, running);
+  }
+  return running;
+}
+
+async function readSuite(
+  deps: SuiteDeps,
+  site: string,
+  assignmentId: string,
+  who: string | undefined,
+): Promise<LabSuite> {
+  const labKey = `${site}|${assignmentId}`;
   let data;
   try {
     data = await deps.api.get(
@@ -238,7 +272,7 @@ export async function loadSuite(
 
 /** Downloads a lab's checks when it opens, so the strip and offline runs have them. Never throws. */
 export async function prefetchSuite(
-  deps: Parameters<typeof loadSuite>[0],
+  deps: SuiteDeps,
   site: string,
   assignmentId: string,
 ): Promise<boolean> {
@@ -246,6 +280,6 @@ export async function prefetchSuite(
     await loadSuite(deps, site, assignmentId);
     return true;
   } catch {
-    return false; // the strip stays as it is; Run & check says why
+    return false; // the strip stays as it is; Run says why
   }
 }

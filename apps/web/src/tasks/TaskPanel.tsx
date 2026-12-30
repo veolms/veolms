@@ -59,10 +59,10 @@ import {
   stuckFor,
   TASK_OVERDUE_TONE,
   TASK_PRIORITIES,
-  TASK_STATUSES,
   TASK_STUCK_TONE,
   TaskPriorityIcon,
   TaskStatusIcon,
+  taskStatusInfo,
 } from "./taskCatalog";
 import {
   called,
@@ -115,6 +115,7 @@ export function TaskPanel({
       itemId={taskId}
       noun="task"
       storageKey="veolms-tasks-panel-width"
+      onTablet="narrow"
       onClose={onClose}
       onReopen={onReopen}
       step={taskId === NEW_TASK ? undefined : step}
@@ -325,7 +326,7 @@ function TaskView({
   const statusValue = (
     <>
       <TaskStatusIcon status={task.status} size={17} />
-      {TASK_STATUSES[task.status].label}
+      {taskStatusInfo(task.status).label}
       {task.stuck ? (
         <span
           className={`text-xs font-normal whitespace-nowrap ${TASK_STUCK_TONE}`}
@@ -405,6 +406,7 @@ function TaskView({
               {() =>
                 edit ? (
                   <form
+                    aria-busy={update.isPending}
                     className="flex flex-col gap-3"
                     onSubmit={(event) => {
                       event.preventDefault();
@@ -632,7 +634,7 @@ function TaskView({
             trigger={lineButton(
               "Status",
               statusValue,
-              `Status: ${TASK_STATUSES[task.status].label}`,
+              `Status: ${taskStatusInfo(task.status).label}`,
               resting,
             )}
             onPick={(status) => changes.change(task, { status })}

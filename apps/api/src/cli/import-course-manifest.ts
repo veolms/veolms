@@ -18,6 +18,10 @@ import { parseArgs } from "node:util";
 import { cacheTags, publishCacheInvalidation } from "@veolms/api-core";
 import { createDatabase, enqueueImageJob } from "@veolms/database";
 import { config } from "../config.ts";
+import {
+  loadSavedStorage,
+  stderrLogger,
+} from "../modules/auth/setup/setup-storage.ts";
 import { createServices } from "../services/index.ts";
 import {
   ADMIN_ROLE,
@@ -117,6 +121,7 @@ async function main() {
   }
 
   const database = createDatabase(config.DATABASE_URL);
+  await loadSavedStorage(database, stderrLogger);
   const services = createServices({ config, logger: cliLogger as never });
 
   try {

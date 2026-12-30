@@ -17,32 +17,26 @@ const lab = (over: Partial<Extract<Moment, { in: "lab" }>> = {}): Moment => ({
   failed: false,
   win: false,
   hintOpen: false,
-  labsOpened: 1,
   ...over,
 });
 const failed = { phase: "finished", runs: 1, failed: true } as const;
 const keys: Moment = { in: "quiz", choices: true };
 
 describe("tips", () => {
-  it("gives one at a time, in order: run, wrong, hint, lessons", async () => {
+  it("gives one at a time, in order: run, wrong, hint", async () => {
     const tips = createTips(memento());
     assert.deepEqual(tips.for(lab({ runs: 0 })), {
       id: "run",
-      text: "Write your code above, then press Run & check.",
+      text: "Write your code, then press Run.",
     });
-    const all = lab({ ...failed, runs: 3, hintOpen: true, labsOpened: 2 });
+    const all = lab({ ...failed, runs: 3, hintOpen: true });
     assert.equal(
       tips.for(all)?.text,
-      "A wrong answer is fine. Read why below, change your code and run again.",
+      "The first check that failed is open. It shows what was expected and what your code gave.",
     );
     await tips.done("wrong");
-    assert.equal(tips.for(all)?.text, "A hint is open. Look under Help.");
+    assert.equal(tips.for(all)?.text, "Stuck? Press Hint.");
     await tips.done("hint");
-    assert.equal(
-      tips.for(all)?.text,
-      "Press All lessons to see your course again.",
-    );
-    await tips.done("lessons");
     assert.equal(tips.for(all), undefined);
   });
 
@@ -55,10 +49,7 @@ describe("tips", () => {
 
   it("is quiet after a pass and while a run is on or stopped", () => {
     const tips = createTips(memento());
-    assert.equal(
-      tips.for(lab({ win: true, runs: 1, labsOpened: 2 })),
-      undefined,
-    );
+    assert.equal(tips.for(lab({ win: true, runs: 1 })), undefined);
     assert.equal(tips.for(lab({ win: true, hintOpen: true })), undefined);
     assert.equal(tips.for(lab({ phase: "running" })), undefined);
     assert.equal(tips.for(lab({ phase: "stopped" })), undefined);
@@ -83,17 +74,5 @@ describe("tips", () => {
     await Promise.all([tips.done("run"), tips.done("wrong")]);
     assert.equal(tips.for(lab()), undefined);
     assert.equal(tips.for(lab(failed)), undefined);
-  });
-
-  it("counts each lab once, also after a reload", async () => {
-    const kept = memento();
-    const tips = createTips(kept);
-    assert.equal(await tips.labOpened("a"), 1);
-    assert.equal(await tips.labOpened("a"), 1);
-    assert.equal(await tips.labOpened("b"), 2);
-    assert.equal(await createTips(kept).labOpened("a"), 2);
-    // Only whether there are two is ever asked: the list stops growing.
-    assert.equal(await tips.labOpened("c"), 2);
-    assert.deepEqual(kept.get<string[]>("veolms.tipsLabs"), ["a", "b"]);
   });
 });

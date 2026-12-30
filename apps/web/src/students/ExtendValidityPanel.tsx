@@ -167,6 +167,7 @@ export function ExtendValidityPanel({
       />
       <SidePanelHeader title="Extend validity" />
       <form
+        aria-busy={extend.isPending}
         noValidate
         className="@container flex min-h-0 flex-1 flex-col"
         onSubmit={(event) => {

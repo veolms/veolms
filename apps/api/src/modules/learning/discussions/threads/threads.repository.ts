@@ -98,6 +98,8 @@ export interface ThreadRowWithAuthor {
   authorAvatarUrl: string | null;
   authorRole: string | null;
   authorTitle: string | null;
+  /** The lab the post is about; read by `findThreadById` only. */
+  assignmentId?: string | null;
 }
 
 export interface ThreadMarksRow {
@@ -448,6 +450,7 @@ export interface ThreadsRepository {
       academyId: string;
       courseId: string;
       lessonId?: string | null;
+      assignmentId?: string | null;
       userId: string;
       kind: DiscussionEntryKind;
       title: string | null;
@@ -511,11 +514,16 @@ export interface ThreadsRepository {
 
   deleteThread(db: DatabaseExecutor, threadId: string): Promise<void>;
 
-  incrementRepliesCount(
-    db: DatabaseExecutor,
-    threadId: string,
-    delta: number,
-  ): Promise<void>;
+  /** One reply more, just written. */
+  incrementRepliesCount(db: DatabaseExecutor, threadId: string): Promise<void>;
+
+  /**
+   * Sets the thread's reply count to the replies that can be read, after one
+   * was hidden, shown again or deleted. Counted rather than added to or taken
+   * from, so a reply hidden and then deleted is not taken off twice. Call it
+   * in the transaction that changed the reply.
+   */
+  recountReplies(db: DatabaseExecutor, threadId: string): Promise<void>;
 
   incrementLikesCount(
     db: DatabaseExecutor,
@@ -840,6 +848,10 @@ function applyThreadFilters<O>(
     q = q.where("t.lesson_id", "=", options.lessonId);
   }
 
+  if (options.assignmentId) {
+    q = q.where("t.coding_assignment_id", "=", options.assignmentId);
+  }
+
   if (options.ids) {
     q = q.where("t.id", "in", [...options.ids]);
   }
@@ -1111,6 +1123,7 @@ export function createThreadsRepository(): ThreadsRepository {
           academy_id: thread.academyId,
           course_id: thread.courseId,
           lesson_id: thread.lessonId || null,
+          coding_assignment_id: thread.assignmentId ?? null,
           user_id: thread.userId,
           kind: thread.kind === "qna" ? "question" : thread.kind,
           title: thread.title,
@@ -1160,6 +1173,7 @@ export function createThreadsRepository(): ThreadsRepository {
           "u.avatar_data_url as authorAvatarUrl",
           authorRoleSql("t.user_id"),
           "u.team_title as authorTitle",
+          "t.coding_assignment_id as assignmentId",
         ])
         .where("t.id", "=", threadId)
         .executeTakeFirst();
@@ -1469,12 +1483,34 @@ export function createThreadsRepository(): ThreadsRepository {
         .execute();
     },
 
-    async incrementRepliesCount(db, threadId, delta) {
+    async incrementRepliesCount(db, threadId) {
       await db
         .updateTable("learning_threads")
         .set((eb) => ({
-          replies_count: sql`GREATEST(0, ${eb.ref("replies_count")} + ${delta})`,
-          ...(delta > 0 ? { updated_at: new Date() } : {}),
+          replies_count: eb("replies_count", "+", 1),
+          updated_at: new Date(),
+        }))
+        .where("id", "=", threadId)
+        .execute();
+    },
+
+    async recountReplies(db, threadId) {
+      // Locked first, in a statement of its own: the count after it then sees
+      // every change to the count that was waited for.
+      await db
+        .selectFrom("learning_threads")
+        .select("id")
+        .where("id", "=", threadId)
+        .forUpdate()
+        .execute();
+      await db
+        .updateTable("learning_threads")
+        .set((eb) => ({
+          replies_count: eb
+            .selectFrom("learning_replies")
+            .select(sql<number>`count(*)::int`.as("count"))
+            .where("thread_id", "=", threadId)
+            .where("status", "=", "active"),
         }))
         .where("id", "=", threadId)
         .execute();

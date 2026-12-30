@@ -4,7 +4,6 @@
 # and ./veolms run it; you do not need to.
 #
 #   sh helper.sh server ai [--fix]
-#   sh helper.sh server extras
 #   sh helper.sh server settings [email|google_sign_in|storage|payments|cloudflare_dns]
 #
 # It runs in a small Node.js container (nothing is installed on the server)
