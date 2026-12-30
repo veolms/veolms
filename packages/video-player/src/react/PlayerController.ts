@@ -1968,12 +1968,14 @@ export class PlayerController {
 
   /** Settles once no source is loading (it loaded, or failed). */
   private waitForSourceLoaded(): Promise<void> {
-    if (this.engine.getSnapshot().lifecycle !== "loading") {
-      return Promise.resolve();
-    }
+    // "attached" is an element without a video yet: told to play, it was
+    // paused again without a word by the load that followed.
+    const isComing = ({ lifecycle }: { lifecycle: string }) =>
+      lifecycle === "attached" || lifecycle === "loading";
+    if (!isComing(this.engine.getSnapshot())) return Promise.resolve();
     return new Promise((resolve) => {
       const stop = this.engine.on("snapshotchange", (media) => {
-        if (media.lifecycle === "loading") return;
+        if (isComing(media)) return;
         stop();
         resolve();
       });
