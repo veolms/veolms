@@ -24,7 +24,10 @@ import {
 } from "./setup/flow-courses.ts";
 import { FLOW_ADMIN } from "./setup/flow-fixtures.ts";
 import { SURPLUS_CAPTURE_ERROR_CODE } from "../../src/modules/commerce/payments/surplus-payment.ts";
-import { saveInvoicePdfKey } from "../../src/modules/commerce/invoices/invoice.repository.ts";
+import {
+  invoicePdfKey,
+  saveInvoicePdfKey,
+} from "../../src/modules/commerce/invoices/invoice.repository.ts";
 import { removeFilesOfDeletedAccounts } from "../../src/modules/account-closing/account-deletion-files.ts";
 
 const flow = await startFlowApp();
@@ -677,6 +680,12 @@ test("a refund being written down at that moment is waited for, and an invoice m
   // The order as it was read before the deletion.
   const before = { id: orderId, user_id: person.userId };
   assert.equal(await saveInvoicePdfKey(db, before, "with-their-name"), false);
+  const removing = await db
+    .selectFrom("account_deletion_files")
+    .select("id")
+    .where("storage_key", "=", invoicePdfKey(orderId))
+    .execute();
+  assert.equal(removing.length, 1);
 });
 
 test("others in the same WhatsApp delivery keep their messages, and a waiting push loses the name", async () => {
@@ -901,8 +910,16 @@ test("their words leave the team's tasks, old notices and the ends of others' se
     description: "The team's own plan",
   });
   assert.equal(rewritten.status, 200, JSON.stringify(rewritten.body));
+  // Added to, but the learner's words are still in it.
+  const fifth = await insertMessage(room, person.userId, `${words} too`);
+  const extended = await make(fifth.seq);
+  const added = await admin.patch(`/v1/tasks/${extended}`, {
+    title: `${words} too: call`,
+    description: `${words} too\n\nCalled them`,
+  });
+  assert.equal(added.status, 200, JSON.stringify(added.body));
   await sql`update chat_messages set body = 'Never mind', edited_at = now()
-    where id = any(${[third.id, fourth.id]}::uuid[])`.execute(db);
+    where id = any(${[third.id, fourth.id, fifth.id]}::uuid[])`.execute(db);
 
   assert.equal((await remove(person)).status, 204);
   assert.deepEqual(await tablesHolding(["5550001234", email]), []);
@@ -917,7 +934,7 @@ test("their words leave the team's tasks, old notices and the ends of others' se
   );
   const tasks = await sql<{ id: string; title: string; description: string }>`
     select id::text, title, description from tasks
-    where id = any(${[copied, titled, reworked, untouched]}::bigint[])
+    where id = any(${[copied, titled, reworked, untouched, extended]}::bigint[])
     order by tasks.id`.execute(db);
   assert.deepEqual(tasks.rows, [
     { id: copied, title: "From a removed message", description: "" },
@@ -928,6 +945,7 @@ test("their words leave the team's tasks, old notices and the ends of others' se
       description: "The team's own plan",
     },
     { id: untouched, title: "From a removed message", description: "" },
+    { id: extended, title: "From a removed message", description: "" },
   ]);
 });
 
