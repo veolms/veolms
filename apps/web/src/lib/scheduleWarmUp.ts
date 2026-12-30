@@ -157,20 +157,23 @@ const LOOK_AGAIN_MS = 300;
 const BETWEEN_MS = 40;
 /** Never put off longer than this past when it could have run. */
 const PUT_OFF_CAP_MS = 8_000;
-const TOUCHES = [
-  "pointerdown",
-  "touchmove",
-  "wheel",
-  "scroll",
-  "keydown",
-] as const;
+const TOUCHES = ["pointerdown", "wheel", "scroll", "keydown"] as const;
 
 const ready = new Map<() => void, number>();
 let touchedAt = -Infinity;
+/** Fingers on the screen: one that rests in mid-swipe sends no events. */
+let fingers = 0;
 let readyTimer = 0;
 
 function touched() {
   touchedAt = performance.now();
+}
+
+const FINGERS = ["touchstart", "touchmove", "touchend", "touchcancel"] as const;
+
+function countFingers(event: TouchEvent) {
+  fingers = event.touches.length;
+  touched();
 }
 
 /**
@@ -185,7 +188,9 @@ function runReady() {
   readyTimer = 0;
   const now = performance.now();
   const quiet =
-    document.readyState === "complete" && now - touchedAt >= UNTOUCHED_MS;
+    document.readyState === "complete" &&
+    fingers === 0 &&
+    now - touchedAt >= UNTOUCHED_MS;
   const due = [...ready].find(([, latest]) => quiet || now >= latest);
   if (due) ready.delete(due[0]);
   if (ready.size > 0) {
@@ -194,6 +199,10 @@ function runReady() {
     for (const type of TOUCHES) {
       window.removeEventListener(type, touched, true);
     }
+    for (const type of FINGERS) {
+      window.removeEventListener(type, countFingers, true);
+    }
+    fingers = 0;
   }
   // Last, so that one failing stops none of the others.
   due?.[0]();
@@ -209,6 +218,12 @@ export function runWhenUntouched(warm: () => void): () => void {
   if (readyTimer) return cancel;
   for (const type of TOUCHES) {
     window.addEventListener(type, touched, { capture: true, passive: true });
+  }
+  for (const type of FINGERS) {
+    window.addEventListener(type, countFingers, {
+      capture: true,
+      passive: true,
+    });
   }
   readyTimer = window.setTimeout(runReady, LOOK_AGAIN_MS);
   return cancel;
