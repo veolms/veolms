@@ -834,11 +834,19 @@ for (const change of ["a status change", "the Undo of a status change"])
     // Time enough for a delete that does not wait.
     await page.waitForTimeout(1000);
     expect(sent).not.toContain("DELETE");
+    // Moved on while it waits: the keyboard stays there.
+    const filter = page.getByRole("button", {
+      name: /^(Status filter|Filters)/u,
+    });
+    await filter.focus();
     held.open();
     await expect(page.getByText("Quiz deleted.")).toBeVisible({
       timeout: 90_000,
     });
     expect(sent.at(-1)).toBe("DELETE");
+    // No other row is left, and the search takes nothing from them.
+    await page.waitForTimeout(1000);
+    await expect(filter).toBeFocused();
   });
 
 test("a late answer about one quiz does not take the Undo of another's delete", async ({
@@ -922,4 +930,53 @@ test("a quiz opened while a delete is still on its way stays open", async ({
   // Time enough for a panel that closes.
   await page.waitForTimeout(1000);
   await expect(page).toHaveURL(new RegExp(other.quizId, "u"));
+});
+
+test("a refused Undo is still said after a second quiz's Undo", async ({
+  page,
+  academy,
+}) => {
+  const label = `undos${Date.now().toString(36)}`;
+  const course = await academy.createCourse({ title: `Course ${label}` });
+  const first = await academy.createQuiz(course, 1, {
+    title: `First ${label}`,
+    questions: oneQuestion,
+  });
+  await academy.createQuiz(course, 2, {
+    title: `Second ${label}`,
+    questions: oneQuestion,
+  });
+  await academy.signInAsAdmin();
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto(`/quizzes/${first.quizId}?q=${label}`);
+  const held = gate();
+  await page.route(`**/quizzes/${first.quizId}/restore`, async (route) => {
+    await held.passed;
+    await route.fulfill({
+      status: 409,
+      json: { success: false, error: { message: "Not this one" } },
+    });
+  });
+  const rows = page.getByRole("list", { name: "Quizzes list" });
+  const remove = async () => {
+    await page.getByRole("button", { name: "More for this quiz" }).click();
+    await page.getByRole("menuitem", { name: "Delete quiz" }).click();
+    await page.getByRole("button", { name: "Delete quiz" }).click();
+    await expect(page.getByText("Quiz deleted.")).toBeVisible();
+  };
+  const undo = page.getByRole("button", { name: "Undo", exact: true });
+  await remove();
+  await undo.click();
+  const second = rows.getByRole("button", {
+    name: `Second ${label}`,
+    exact: true,
+  });
+  await second.click();
+  await remove();
+  await undo.click();
+  await expect(second).toBeVisible();
+  held.open();
+  await expect(page.getByText("Not this one")).toBeVisible();
+  // And it can be tried again.
+  await expect(undo).toBeVisible();
 });

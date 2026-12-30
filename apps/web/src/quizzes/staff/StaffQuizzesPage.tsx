@@ -60,12 +60,12 @@ const NOTICE_MS = 8_000;
 
 /**
  * Puts the keyboard on a quiz's row once it is listed (and `gone`'s row is
- * not). Only while the keyboard is nowhere (on the page or what holds the
- * row): it is never taken from a control. It keeps watching for ten seconds,
- * as a closing panel or a redrawn list can drop the keyboard late, and stops
- * at the person's first press.
+ * not); with no quiz named, on the search. Only while the keyboard is nowhere
+ * (on the page or what holds the target): it is never taken from a control. It
+ * keeps watching for ten seconds, as a closing panel or a redrawn list can drop
+ * the keyboard late, and stops at the person's first press.
  */
-function focusRow(id: string, gone?: string) {
+function focusRow(id?: string, gone?: string) {
   const row = (quizId: string) =>
     document.querySelector<HTMLElement>(`[data-quiz="${quizId}"] button`);
   const presses = ["keydown", "pointerdown", "wheel"] as const;
@@ -75,7 +75,9 @@ function focusRow(id: string, gone?: string) {
     for (const press of presses) window.removeEventListener(press, stop, true);
   };
   const timer = window.setInterval(() => {
-    const target = row(id);
+    const target = id
+      ? row(id)
+      : document.querySelector<HTMLElement>('[aria-label="Search quizzes"]');
     if (
       target &&
       !(gone && row(gone)) &&
@@ -358,27 +360,23 @@ export function StaffQuizzesPage({
       const now = window.location.pathname.split("/")[2];
       if (now === quiz.id) showQuiz(null);
       if (!now || now === quiz.id) {
-        if (following) focusRow(following.id, quiz.id);
-        // No other row: the search.
-        else
-          document
-            .querySelector<HTMLElement>('[aria-label="Search quizzes"]')
-            ?.focus({ preventScroll: true });
+        // With no other row, the search.
+        focusRow(following?.id, quiz.id);
       }
       // The server puts it back on its lessons by the delete's own mark.
       // A refused restore keeps Undo beside the reason.
       const undo = () => {
         const undone = press();
-        restoreQuiz.mutate(
-          { id: quiz.id, payload: { assignments: [] } },
-          {
-            onSuccess: () => {
+        // The promise, as for a status: a second Undo must not drop this answer.
+        void restoreQuiz
+          .mutateAsync({ id: quiz.id, payload: { assignments: [] } })
+          .then(
+            () => {
               focusRow(quiz.id);
               void sayWhatCameBack(quiz, undone);
             },
-            onError: (error) => say(getApiError(error).message, undo, undone),
-          },
-        );
+            (error) => say(getApiError(error).message, undo, undone),
+          );
       };
       say("Quiz deleted.", undo, pressed);
     } catch (error) {
