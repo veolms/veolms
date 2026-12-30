@@ -389,3 +389,69 @@ test("an Undo message that goes unused leaves the keyboard in the list", async (
   await expect(undo).toHaveCount(0, { timeout: 15_000 });
   await expect(page.locator("[data-new-task]")).toBeFocused();
 });
+
+test("a comment being edited waits through a reload, until saved, cancelled or deleted", async ({
+  page,
+  academy,
+}) => {
+  // Many reloads: more than one test's usual time on a busy machine.
+  test.slow();
+  await academy.signInAsAdmin();
+  const made = await page.request.post(`${API}/tasks`, {
+    data: { title: "Keep my edit" },
+  });
+  const taskId = (await made.json()).data.task.id;
+  const comments = `${API}/tasks/${taskId}/comments`;
+  const added = await page.request.post(comments, {
+    data: { content: "First words" },
+  });
+  const commentId = (await added.json()).data.comments[0].id;
+
+  const panel = page.getByRole("complementary");
+  const box = panel.getByRole("textbox", { name: "Edit comment" });
+  const edit = async () => {
+    await panel
+      .getByRole("button", { name: "More for this comment" })
+      .click({ timeout: 60_000 });
+    await page.getByRole("menuitem", { name: "Edit comment" }).click();
+  };
+
+  await page.goto(`/tasks/${taskId}`);
+  await edit();
+  await box.fill("Better words");
+  await page.reload();
+  await expect(box).toHaveValue("Better words", { timeout: 60_000 });
+  await panel.getByRole("button", { name: "Close panel" }).click();
+  await page.goto(`/tasks/${taskId}`);
+  await expect(box).toHaveValue("Better words", { timeout: 60_000 });
+
+  await panel.getByRole("button", { name: "Cancel" }).click();
+  await page.reload();
+  await edit();
+  await expect(box).toHaveValue("First words");
+  await box.fill("Saved words");
+  await panel.getByRole("button", { name: "Save" }).click();
+  await expect(box).toHaveCount(0);
+  await page.reload();
+  await expect(panel.getByText("Saved words")).toBeVisible({ timeout: 60_000 });
+  await expect(box).toHaveCount(0);
+
+  // Deleted by someone while the edit waits: no box, and nothing stays behind.
+  await edit();
+  await box.fill("Words for a comment about to go");
+  await page.request.delete(`${comments}/${commentId}`);
+  await page.reload();
+  await expect(panel.getByRole("region", { name: "Activity" })).toBeVisible({
+    timeout: 60_000,
+  });
+  await expect(box).toHaveCount(0);
+  await expect
+    .poll(() =>
+      page.evaluate(() =>
+        Object.values(sessionStorage).some((value) =>
+          value.includes("about to go"),
+        ),
+      ),
+    )
+    .toBe(false);
+});
