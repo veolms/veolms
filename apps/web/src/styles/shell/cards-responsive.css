@@ -87,6 +87,25 @@
     grid-template-columns: var(--sidebar-expanded-width) minmax(0, 1fr);
   }
 
+  /* The page takes its new width at once (sliding the grid's columns laid
+     the whole page out on every frame) and the sidebar opens into the room
+     it is given. It closes at once: see-through, it would show over the
+     page's card on its way. */
+  .courses-app:not(
+      .courses-app--hidden,
+      .courses-app--collapsed,
+      .courses-app--resizing
+    )
+    > .courses-sidebar {
+    width: var(--sidebar-expanded-width);
+    transition: width 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .courses-app--collapsed:not(.courses-app--hidden, .courses-app--resizing)
+    > .courses-sidebar {
+    width: 76px;
+  }
+
   .courses-app--resizing {
     cursor: e-resize;
     user-select: none;

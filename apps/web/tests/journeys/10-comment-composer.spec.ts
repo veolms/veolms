@@ -939,7 +939,11 @@ test("a reply edited in the list and in its thread at once has one text", async 
   const answer = page
     .locator('article[id^="discussion-entry-"]', { hasText: "My answer" })
     .last();
-  await answer.getByRole("button", { name: /^More actions for/u }).click();
+  const more = answer.getByRole("button", { name: /^More actions for/u });
+  // Scrolled to first: this menu closes when the page scrolls, and a click
+  // that scrolls by itself opens it before the page has heard of the scroll.
+  await more.scrollIntoViewIfNeeded();
+  await more.click();
   await page.getByRole("menuitem", { name: "Edit" }).click();
   const forms = page.getByRole("textbox", { name: /^Edit reply by/u });
   await expect(forms).toHaveCount(1);

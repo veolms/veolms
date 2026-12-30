@@ -1,6 +1,7 @@
 import { type QueryClient, QueryObserver } from "@tanstack/react-query";
 import {
   chatPreviewText,
+  SESSION_ENDED_EVENT,
   type AssistantCardEvent,
   type ChatMessage,
   type ChatRoomSummary,
@@ -19,6 +20,7 @@ import { getChatPrefs, inQuietHours } from "../../store/chatPrefs.store";
 import { setNativeChatOnScreen } from "../../native-bridge";
 import { assistantKeys } from "../assistant/assistant.keys";
 import { applyAssistantCardEvent } from "../assistant/assistant.live";
+import { leaveEndedSession } from "../auth/session-ended";
 import {
   notificationKeys,
   noteNotificationQuietHoursWrite,
@@ -535,6 +537,9 @@ function attach(next: EventSource) {
     lastStreamEventAt = Date.now();
     streamPings = true;
   });
+  next.addEventListener(SESSION_ENDED_EVENT, () => {
+    if (client) void leaveEndedSession(client);
+  });
   next.addEventListener("ready", (event) => {
     lastStreamEventAt = Date.now();
     retryDelay = REFUSED_RETRY_MIN_MS;
@@ -664,6 +669,8 @@ function attach(next: EventSource) {
   next.onerror = () => {
     setLive(false);
     if (next.readyState === EventSource.CLOSED && source === next) {
+      // Signed out while this tab was hidden, perhaps.
+      if (client) void leaveEndedSession(client);
       source = null;
       clearTimeout(retryTimer);
       // Busy or refused: come back later, with jitter so a deploy does not
