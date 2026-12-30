@@ -113,7 +113,12 @@ export function applyPersistentMiniPlayerLessonChange(
   const refreshPlaybackToken =
     options?.refreshPlaybackToken ??
     (courseSlug
-      ? () => refreshVideoPlaybackToken({ courseSlug, lessonNumber })
+      ? () =>
+          refreshVideoPlaybackToken({
+            courseSlug,
+            lessonNumber,
+            lessonId: resolvedBootstrap?.lessonId,
+          })
       : registration.playerProps.refreshPlaybackToken);
 
   const playbackSuspended =

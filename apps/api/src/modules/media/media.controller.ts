@@ -181,6 +181,7 @@ export function createMediaController({ service }: { service: MediaService }) {
   async function getPlaybackToken(
     request: FastifyRequest<{
       Params: { idOrSlug: string; lessonNumber: number };
+      Querystring: { lessonId?: string };
     }>,
     reply: FastifyReply,
   ) {
@@ -197,6 +198,7 @@ export function createMediaController({ service }: { service: MediaService }) {
       request.params.lessonNumber,
       user,
       request.log,
+      request.query.lessonId,
     );
   }
 

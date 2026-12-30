@@ -15,7 +15,6 @@ import type {
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import { cacheTags, invalidateCache } from "@veolms/api-core";
 
-import { createTaskReminders } from "../../src/modules/tasks/tasks.reminder.ts";
 import { grantPlatformRole, revokePlatformRole } from "@veolms/database";
 import { createChatRepository } from "../../src/modules/chat/shared/chat.repository.ts";
 
@@ -25,6 +24,9 @@ import {
   signedUpLearner,
   startFlowApp,
 } from "./setup/flow-app.ts";
+
+// After the flow setup: this one reads the database address when it loads.
+import { createTaskReminders } from "../../src/modules/tasks/tasks.reminder.ts";
 
 const flow = await startFlowApp();
 const admin = await signedInAdmin(flow);
@@ -971,6 +973,199 @@ await test("Manual review is open, never stuck, and only Done tells the giver", 
     }),
   );
   assert.equal((await team()).nobody, nobody + 1);
+});
+
+await test("someone who left the team is kept out of every task, file and note", async () => {
+  const hal = await signedUpLearner(flow, "tmhal");
+  await grantPlatformRole(flow.database, {
+    userId: hal.userId,
+    roleId: SYSTEM_ROLES.instructor.id,
+  });
+  // Staff who may only look at tasks.
+  const sid = await signedUpLearner(flow, "tmsid");
+  const looker = ok<{ id: string }>(
+    await admin.post("/v1/team/roles", {
+      name: `Task looker ${Date.now()}`,
+      permissions: ["tasks.read"],
+    }),
+    200,
+  );
+  await grantPlatformRole(flow.database, {
+    userId: sid.userId,
+    roleId: looker.id,
+  });
+
+  const given = await makeTask(admin, {
+    title: "Hal has it",
+    assigneeId: hal.userId,
+    dueOn: "2020-01-01",
+  });
+  ok(await hal.client.patch(`/v1/tasks/${given.task.id}`, { status: "doing" }));
+  await flow.database
+    .updateTable("tasks")
+    .set({ status_changed_at: new Date("2020-01-01T00:00:00Z") })
+    .where("id", "=", given.task.id)
+    .execute();
+  const file = ok<{ id: string; url: string }>(await upload(hal.client), 201);
+  const made = await makeTask(hal.client, {
+    title: "Hal made it",
+    assigneeId: bob.userId,
+    attachmentIds: [file.id],
+  });
+  const commented = ok<TaskDetailResponse>(
+    await hal.client.post(`/v1/tasks/${made.task.id}/comments`, {
+      content: "Mine",
+    }),
+    201,
+  );
+  const comment = `/v1/tasks/${made.task.id}/comments/${commented.comments[0]!.id}`;
+  const passed = await makeTask(hal.client, {
+    title: "Hal passed it on",
+    assigneeId: hal.userId,
+  });
+  ok(
+    await hal.client.post(`/v1/tasks/${passed.task.id}/forward`, {
+      assigneeId: ann.userId,
+    }),
+  );
+  const unsent = ok<{ url: string }>(await upload(hal.client), 201);
+
+  ok(await admin.put(`/v1/team/members/${hal.userId}/roles`, { roleIds: [] }));
+
+  for (const { task } of [given, made, passed]) {
+    const url = `/v1/tasks/${task.id}`;
+    const answers = {
+      open: await hal.client.get(url),
+      change: await hal.client.patch(url, { status: "doing" }),
+      comment: await hal.client.post(`${url}/comments`, { content: "Still" }),
+      forward: await hal.client.post(`${url}/forward`, {
+        assigneeId: eve.userId,
+      }),
+      remove: await hal.client.delete(url),
+    };
+    for (const [what, answer] of Object.entries(answers)) {
+      assert.equal(answer.status, 404, `${what}: ${task.title}`);
+    }
+  }
+  assert.equal(
+    (await hal.client.patch(comment, { content: "Changed" })).status,
+    404,
+  );
+  assert.equal((await hal.client.delete(comment)).status, 404);
+  assert.equal((await hal.client.get(`/v1${file.url}`)).status, 404);
+  assert.equal((await hal.client.get(`/v1${unsent.url}`)).status, 404);
+  for (const query of ["", "?scope=given"]) {
+    const list = ok<TaskListResponse>(
+      await hal.client.get(`/v1/tasks${query}`),
+    );
+    assert.deepEqual([list.items, list.total], [[], 0]);
+  }
+  const counts = ok<Record<string, number>>(
+    await hal.client.get("/v1/tasks/stats"),
+  );
+  assert.deepEqual(
+    [counts.todo, counts.doing, counts.done, counts.overdue, counts.stuck],
+    [0, 0, 0, 0, 0],
+  );
+
+  // No bell notice and no daily reminder reaches them any more.
+  ok(
+    await admin.post(`/v1/tasks/${given.task.id}/comments`, { content: "?" }),
+    201,
+  );
+  ok(
+    await bob.client.post(`/v1/tasks/${made.task.id}/comments`, {
+      content: "Done soon",
+    }),
+    201,
+  );
+  ok(await bob.client.patch(`/v1/tasks/${made.task.id}`, { status: "done" }));
+  for (const [type, title] of [
+    ["task.commented", "Hal has it"],
+    ["task.commented", "Hal made it"],
+    ["task.done", "Hal made it"],
+  ] as const) {
+    assert.equal((await notes(type, hal.userId, title)).length, 0, title);
+  }
+  await createTaskReminders().run(
+    flow.database,
+    new Date("2032-01-10T06:00:00Z"),
+  );
+  const reminded = await flow.database
+    .selectFrom("outbox_events")
+    .select("dedupe_key")
+    .where("dedupe_key", "=", `task.reminder:${hal.userId}:2032-01-10`)
+    .execute();
+  assert.equal(reminded.length, 0);
+
+  // Their tasks are not lost: a manager finds them, late and stuck, and can
+  // give them to somebody else.
+  const theirs = `scope=team&assignee=${hal.userId}`;
+  for (const query of ["", "&overdue=1", "&stuck=1"]) {
+    const found = ok<TaskListResponse>(
+      await admin.get(`/v1/tasks?${theirs}${query}`),
+    );
+    assert.deepEqual(
+      found.items.map((task) => task.id),
+      [given.task.id],
+      query,
+    );
+  }
+  const team = ok<{
+    overdue: number;
+    stuck: number;
+    people: { person: { id: string } }[];
+  }>(await admin.get(`/v1/tasks/stats?${theirs}`));
+  assert.deepEqual([team.overdue, team.stuck], [1, 1]);
+  assert.ok(team.people.some((row) => row.person.id === hal.userId));
+
+  // The others keep what they had: the maker, the holder, and a looker.
+  ok(await admin.get(`/v1/tasks/${given.task.id}`));
+  ok(await bob.client.get(`/v1/tasks/${made.task.id}`));
+  assert.ok(opened(await bob.client.get(`/v1${file.url}`)));
+  ok(await ann.client.get(`/v1/tasks/${passed.task.id}`));
+  ok(await sid.client.get(`/v1/tasks/${given.task.id}`));
+  assert.ok(opened(await sid.client.get(`/v1${file.url}`)));
+  ok(await sid.client.get("/v1/tasks?scope=team"));
+  assert.equal(
+    (await sid.client.patch(`/v1/tasks/${given.task.id}`, { status: "done" }))
+      .status,
+    403,
+  );
+  const moved = ok<TaskDetailResponse>(
+    await admin.patch(`/v1/tasks/${given.task.id}`, {
+      assigneeId: bob.userId,
+    }),
+  );
+  assert.equal(moved.task.assignee?.id, bob.userId);
+});
+
+await test("a deleted comment's words and files are not sent or opened any more", async () => {
+  const made = await makeTask(ann.client, {
+    title: "Said too much",
+    assigneeId: bob.userId,
+  });
+  const file = ok<{ id: string; url: string }>(await upload(bob.client), 201);
+  const commented = ok<TaskDetailResponse>(
+    await bob.client.post(`/v1/tasks/${made.task.id}/comments`, {
+      content: "The secret is pineapple",
+      attachmentIds: [file.id],
+    }),
+    201,
+  );
+  assert.ok(opened(await ann.client.get(`/v1${file.url}`)));
+
+  ok(
+    await bob.client.delete(
+      `/v1/tasks/${made.task.id}/comments/${commented.comments[0]!.id}`,
+    ),
+  );
+  const seen = ok<TaskDetailResponse>(
+    await ann.client.get(`/v1/tasks/${made.task.id}`),
+  );
+  assert.doesNotMatch(JSON.stringify(seen), /pineapple/);
+  assert.equal((await ann.client.get(`/v1${file.url}`)).status, 404);
+  assert.equal((await admin.get(`/v1${file.url}`)).status, 404);
 });
 
 await flow.close();
