@@ -18,6 +18,12 @@ import {
   createScheduledMessages,
 } from "../../src/modules/chat/index.ts";
 import {
+  createMessagesService,
+  type MessagesService,
+} from "../../src/modules/chat/messages/messages.service.ts";
+import { createScheduledService } from "../../src/modules/chat/scheduled/scheduled.service.ts";
+import { getChatRuntime } from "../../src/modules/chat/shared/chat.runtime.ts";
+import {
   signedInAdmin,
   signedUpLearner,
   startFlowApp,
@@ -47,6 +53,17 @@ async function worker(server: FlowApp) {
     if (!busy) return;
     await sleep(50);
   }
+}
+/** The service of this server, with `send` as it is on a bad day. */
+function withSend(
+  badDay: (send: MessagesService["send"]) => MessagesService["send"],
+) {
+  const runtime = getChatRuntime(flow.app, flow.database);
+  const messages = createMessagesService(runtime);
+  return createScheduledService(runtime, {
+    ...messages,
+    send: badDay(messages.send),
+  });
 }
 const servers = new Map(
   [flow, second].map((server) => [server, createScheduledMessagesOf(server)]),
@@ -305,6 +322,75 @@ await test("while a server is sending it, a change is refused with plain words",
   assert.equal(row.claim_token, null);
 });
 
+await test("a server that lost its claim in the middle of a send sends nothing", async () => {
+  await clear(ben.userId);
+  const photo = await uploadPhoto(ben.client, team, "claim.png");
+  const body = text("Lost claim");
+  const { scheduled } = ok<{ scheduled: Scheduled }>(
+    await schedule(ben.client, team, body, { attachmentIds: [photo] }),
+    201,
+  );
+  // Another server took it over right before this one saves the message.
+  const slow = withSend((send) => async (...args) => {
+    await flow.database
+      .updateTable("chat_scheduled_messages")
+      .set({ claim_token: crypto.randomUUID() })
+      .where("id", "=", scheduled.id)
+      .execute();
+    return send(...args);
+  });
+  await assert.rejects(slow.sendNow(ben.userId, scheduled.id));
+  assert.equal(await timesIn(ana.client, team, body), 0);
+  const file = await flow.database
+    .selectFrom("chat_uploads")
+    .select("status")
+    .where("id", "=", photo)
+    .executeTakeFirstOrThrow();
+  assert.equal(file.status, "waiting");
+
+  // The other one died too: the next one sends it, with its file.
+  await flow.database
+    .updateTable("chat_scheduled_messages")
+    .set({ claimed_until: new Date(Date.now() - 1_000) })
+    .where("id", "=", scheduled.id)
+    .execute();
+  await makeDue(scheduled.id);
+  await worker(second);
+  assert.equal(await timesIn(ana.client, team, body), 1);
+});
+
+await test("Send now never says it failed when the message was sent", async () => {
+  await clear(ben.userId);
+  const body = text("Sent, then a fault");
+  const { scheduled } = ok<{ scheduled: Scheduled }>(
+    await schedule(ben.client, team, body),
+    201,
+  );
+  const faulty = withSend((send) => async (...args) => {
+    await send(...args);
+    throw new Error("The connection dropped");
+  });
+  assert.deepEqual(await faulty.sendNow(ben.userId, scheduled.id), {
+    ok: true,
+  });
+  assert.equal(await timesIn(ana.client, team, body), 1);
+});
+
+await test("the same request twice at once is one message, and both hear so", async () => {
+  await clear(ben.userId);
+  const photo = await uploadPhoto(ben.client, team, "twice.png");
+  const same = { clientId: crypto.randomUUID(), attachmentIds: [photo] };
+  const body = text("Twice at once");
+  const answers = await Promise.all(
+    [1, 2, 3].map(() => schedule(ben.client, team, body, same)),
+  );
+  const ids = answers.map(
+    (answer) => ok<{ scheduled: Scheduled }>(answer, 201).scheduled.id,
+  );
+  assert.equal(new Set(ids).size, 1);
+  assert.equal((await waitingOf(ben.client)).messages.length, 1);
+});
+
 await test("the most that may wait holds with two requests at once, and a lower number deletes nothing", async () => {
   await clear(ana.userId);
   ok(await admin.patch("/v1/chat/settings", { maxScheduledPerPerson: 10 }));
@@ -538,6 +624,62 @@ await test("a short fault or slow mode only makes it later", async () => {
   assert.equal(await timesIn(learner.client, group, body), 1);
 });
 
+await test("a real fault is tried again, and told to the sender after a day", async () => {
+  await clear(ben.userId);
+  const broken = withSend(() => () => Promise.reject(new Error("Broken")));
+  // This server's own timed job may be quicker now and then: once more.
+  const fail = async (sendAt: Date) => {
+    for (;;) {
+      const { scheduled } = ok<{ scheduled: Scheduled }>(
+        await schedule(ben.client, team, text("Fault")),
+        201,
+      );
+      await flow.database
+        .updateTable("chat_scheduled_messages")
+        .set({ send_at: sendAt, next_try_at: sendAt })
+        .where("id", "=", scheduled.id)
+        .execute();
+      await broken.sendDue();
+      const row = await find(ben.client, scheduled.id);
+      if (row) return row;
+    }
+  };
+  const once = await fail(new Date(Date.now() - 60_000));
+  assert.equal(once.problem, null);
+  await makeDue(once.id);
+  await worker(flow);
+  assert.equal(await timesIn(ana.client, team, once.body), 1);
+
+  const old = await fail(new Date(Date.now() - 25 * HOUR));
+  assert.equal(old.problem, "It could not be sent.");
+});
+
+await test("a private reply whose quoted message is gone is sent without the quote", async () => {
+  const quoted = ok<{ message: Message }>(
+    await ben.client.post(`/v1/chat/rooms/${team}/messages`, {
+      clientId: crypto.randomUUID(),
+      body: text("Quoted"),
+    }),
+    201,
+  ).message;
+  const direct = ok<{ room: { id: string } }>(
+    await admin.post("/v1/chat/direct", { userId: ben.userId }),
+    201,
+  ).room.id;
+  const body = text("Private reply");
+  const { scheduled } = ok<{ scheduled: Scheduled }>(
+    await schedule(admin, direct, body, {
+      replyToSeq: quoted.seq,
+      replyToRoomId: team,
+    }),
+    201,
+  );
+  ok(await ben.client.delete(`/v1/chat/rooms/${team}/messages/${quoted.seq}`));
+  await makeDue(scheduled.id);
+  await worker(flow);
+  assert.equal(await timesIn(admin, direct, body), 1);
+});
+
 await test("its files wait with it: still there after the clean-up, and only its own", async () => {
   await clear(ana.userId);
   const photo = await uploadPhoto(ana.client, team, "wait.png");
@@ -640,6 +782,37 @@ await test("its files wait with it: still there after the clean-up, and only its
     .execute();
   await cleanUp();
   assert.equal(await exists(unwanted), false);
+
+  // Its words are gone, but a device that was closed since then and asks for
+  // the same message once more does not bring it back.
+  const left = await flow.database
+    .selectFrom("chat_scheduled_messages")
+    .select(["client_id", "body", "attachment_ids"])
+    .where("id", "=", gone.id)
+    .executeTakeFirstOrThrow();
+  assert.deepEqual([left.body, left.attachment_ids], ["", []]);
+  refused(
+    await schedule(ana.client, team, "Again", { clientId: left.client_id }),
+    404,
+    "CHAT_SCHEDULED_GONE",
+  );
+  refused(
+    await ana.client.post(`${goneByPath}/restore`),
+    404,
+    "CHAT_SCHEDULED_GONE",
+  );
+  await flow.database
+    .updateTable("chat_scheduled_messages")
+    .set({ deleted_at: sql<Date>`now() - interval '31 days'` })
+    .where("id", "=", gone.id)
+    .execute();
+  await worker(flow);
+  const kept = await flow.database
+    .selectFrom("chat_scheduled_messages")
+    .select("id")
+    .where("id", "=", gone.id)
+    .execute();
+  assert.deepEqual(kept, []);
 });
 
 await test("a file its sender deleted in Storage: the list says so, and it is not sent without it", async () => {
@@ -690,10 +863,10 @@ await test("new files still going up hold it for a moment, never for ever", asyn
 
 // Last: it stops the servers of this file.
 await test("a server that died while sending: the next one sends what became due", async () => {
-  await clear(ana.userId);
+  await clear(ben.userId);
   const body = text("After a restart");
   const { scheduled } = ok<{ scheduled: Scheduled }>(
-    await schedule(ana.client, team, body),
+    await schedule(ben.client, team, body),
     201,
   );
   await second.close();

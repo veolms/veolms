@@ -190,8 +190,12 @@ export function createScheduledService(
   });
 
   /** Mentions whose "@name" was taken out of the text go with it. */
-  async function mentionsLeft(row: ScheduledRow, body: string) {
-    const people = await repository.getPeople(database, row.mentions);
+  async function mentionsLeft(
+    trx: Parameters<typeof repository.getPeople>[0],
+    row: ScheduledRow,
+    body: string,
+  ) {
+    const people = await repository.getPeople(trx, row.mentions);
     return people
       .filter((person) => body.includes(`@${person.display_name}`))
       .map((person) => person.id);
@@ -341,6 +345,10 @@ export function createScheduledService(
 
       const row = await database.transaction().execute(async (trx) => {
         await waiting.lockSender(trx, userId);
+        // The same request, sent again before the first one was answered.
+        const twin = await waiting.findByClient(trx, userId, input.clientId);
+        if (twin?.deleted_at) throw ChatErrors.scheduledGone();
+        if (twin) return twin;
         await checkLimit(trx, userId);
         const held = await waiting.moveFiles(
           trx,
@@ -420,7 +428,7 @@ export function createScheduledService(
           attachment_ids: files,
           ...(input.body !== undefined
             ? {
-                mentions: await mentionsLeft(current, body),
+                mentions: await mentionsLeft(trx, current, body),
                 mention_all:
                   current.mention_all && /(^|\s)@everyone\b/.test(body),
               }
@@ -462,6 +470,10 @@ export function createScheduledService(
         await waiting.lockSender(trx, userId);
         const current = await lockForChange(trx, userId, id);
         if (!current.deleted_at) return current;
+        // Too late: its words and files are gone already.
+        if (!current.body && current.attachment_ids.length === 0) {
+          throw ChatErrors.scheduledGone();
+        }
         await checkLimit(trx, userId);
         return waiting.update(trx, id, { deleted_at: null });
       });
@@ -485,8 +497,11 @@ export function createScheduledService(
       try {
         await deliver(row, token);
       } catch (error) {
-        // It waits on for its time, as before.
-        await waiting.release(database, id, token);
+        // It waits on for its time, as before; or it was sent, and only what
+        // comes after that failed.
+        const waits = await waiting.release(database, id, token);
+        if (!waits && !(error instanceof AppError))
+          return { ok: true as const };
         const code = error instanceof AppError ? error.code : "";
         throw PROBLEMS[code] && error instanceof AppError
           ? new AppError(error.statusCode, code, PROBLEMS[code])

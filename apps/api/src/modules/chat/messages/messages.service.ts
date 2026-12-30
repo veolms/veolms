@@ -730,7 +730,12 @@ export function createMessagesService(runtime: ChatRuntime) {
               room.kind,
               input.replyToRoomId,
               input.replyToSeq,
-            )
+            ).catch((error: unknown) => {
+              // Gone since it was scheduled: sent without the quote, as a
+              // reply in a group is.
+              if (options.scheduled && error instanceof AppError) return null;
+              throw error;
+            })
           : null;
 
       const recipientOfRequest =
@@ -769,7 +774,7 @@ export function createMessagesService(runtime: ChatRuntime) {
           kind: "text",
           body: input.body,
           // A private reply's quote is in another chat: set after sending.
-          replyToSeq: privateQuote ? null : (input.replyToSeq ?? null),
+          replyToSeq: input.replyToRoomId ? null : (input.replyToSeq ?? null),
           mentions,
           mentionAll,
           exemptLimits:

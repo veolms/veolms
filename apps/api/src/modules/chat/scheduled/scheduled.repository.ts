@@ -16,6 +16,18 @@ export const SCHEDULED_DUE = sql<boolean>`(
 )`;
 
 /**
+ * Deleted ones that still hold words or files, and those kept long enough.
+ * In between only the ids stay: a device that was closed since then may ask
+ * for the same message once more, and must not bring it back.
+ */
+export const SCHEDULED_TO_CLEAN = sql<boolean>`(
+  deleted_at is not null and (
+    body <> '' or cardinality(attachment_ids) > 0
+    or deleted_at < now() - interval '30 days'
+  )
+)`;
+
+/**
  * The messages that wait to be sent later. Every read and change by a person
  * names the sender: nobody else's rows can be reached from here.
  */
@@ -188,34 +200,49 @@ export function createScheduledRepository() {
       return Number(result.numDeletedRows) > 0;
     },
 
-    /** Gives a message back after a try that did not send it. */
+    /**
+     * Gives a message back after a try that did not send it; false when it is
+     * no longer ours, or was sent after all.
+     */
     async release(
       db: Executor,
       id: string,
       token: string,
       patch: Updateable<ChatScheduledMessageTable> = {},
-    ) {
-      await db
+    ): Promise<boolean> {
+      const result = await db
         .updateTable("chat_scheduled_messages")
         .set({ ...patch, claim_token: null, claimed_until: null })
         .where("id", "=", id)
         .where("claim_token", "=", token)
-        .execute();
+        .executeTakeFirst();
+      return Number(result.numUpdatedRows) > 0;
     },
 
-    /** Deleted a while ago (too late for Undo): their files are let go. */
+    /**
+     * Deleted a while ago (too late for Undo): their files are let go and
+     * their words are gone; the row itself goes later (`SCHEDULED_TO_CLEAN`).
+     */
     async purgeDeleted(db: Executor, before: Date) {
       await sql`
         with gone as (
-          delete from chat_scheduled_messages
-          where deleted_at < ${before}
-          returning sender_id, attachment_ids
+          select id, sender_id, attachment_ids from chat_scheduled_messages
+          where deleted_at < ${before} and ${SCHEDULED_TO_CLEAN}
+          for update skip locked
+        ), emptied as (
+          update chat_scheduled_messages m
+          set body = '', attachment_ids = '{}', mentions = '{}'
+          from gone where m.id = gone.id
         )
         update chat_uploads u set status = 'ready'
         from gone
         where u.id = any (gone.attachment_ids)
           and u.owner_id = gone.sender_id
           and u.status = 'waiting'
+      `.execute(db);
+      await sql`
+        delete from chat_scheduled_messages
+        where deleted_at < now() - interval '30 days'
       `.execute(db);
     },
   };
