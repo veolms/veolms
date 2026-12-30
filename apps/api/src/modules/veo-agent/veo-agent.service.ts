@@ -83,6 +83,7 @@ import {
   UNKNOWN_QUESTION,
   firstNameOf,
   pickTopic,
+  simpleTopic,
   ticketsReply,
   topicReply,
   welcomeText,
@@ -110,8 +111,6 @@ import {
 const MB = 1024 * 1024;
 /** How long a file sent without words waits for them. */
 const FILE_WAITS_MS = 30 * 60_000;
-const FILE_TEXT_CHARS = 20_000;
-const TEXT_MIMES = /^(text\/|application\/(json|csv|x-ndjson))/;
 /** The largest voice message listened to, and how many of one message. */
 const VOICE_BYTES = 10 * MB;
 const VOICE_FILES = 5;
@@ -345,50 +344,10 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     };
   }
 
-  /**
-   * Small text files, read as text. Jev reads words only: photos, voice,
-   * video and PDFs are attached as they are, and the person's own words
-   * (the caption) are what gets read.
-   */
-  async function readFiles(turn: Turn) {
-    const fileTexts: Array<{ name: string; text: string }> = [];
-    let skipped = 0;
-    for (const file of turn.attachments) {
-      if (!TEXT_MIMES.test(file.mimeType)) continue;
-      try {
-        const opened = await chat.openFile(
-          VEO_AGENT_USER_ID,
-          turn.roomId,
-          file.id,
-          FILE_TEXT_CHARS * 4,
-        );
-        if (!opened) {
-          skipped += 1;
-          continue;
-        }
-        const chunks: Buffer[] = [];
-        for await (const chunk of opened.stream) {
-          chunks.push(Buffer.from(chunk as Uint8Array));
-        }
-        fileTexts.push({
-          name: file.name,
-          text: Buffer.concat(chunks)
-            .toString("utf8")
-            .slice(0, FILE_TEXT_CHARS),
-        });
-      } catch (error) {
-        skipped += 1;
-        logger.warn({ err: error }, "veo-agent could not read a file");
-      }
-    }
-    return { fileTexts, skipped };
-  }
-
   async function decide(
     turn: Turn,
     itemText: string,
     questions: Parameters<AiService["decide"]>[0]["questions"],
-    files: Awaited<ReturnType<typeof readFiles>>,
     reply?: Follow["reply"],
   ): Promise<{ answers: Record<string, AiDecisionAnswer>; model: string }> {
     return ai.decide({
@@ -398,7 +357,6 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       input: buildInput({
         sender: turn.isTeam ? "team" : "learner",
         text: itemText,
-        fileTexts: files.fileTexts,
         reply,
       }),
       questions,
@@ -719,7 +677,6 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     item: Item,
     u: Understanding,
     picked: { assignee?: TaskPerson | null },
-    files: Awaited<ReturnType<typeof readFiles>>,
   ): Promise<Outcome> {
     const full = item.preamble ? `${item.preamble}\n${item.text}` : item.text;
     const intent = u.intent;
@@ -774,10 +731,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
                 .map((person) => [person.id, person]),
             ).values(),
           ].slice(0, 8);
-          const who = await decide(turn, full, buildWhoQuestion(people), {
-            fileTexts: [],
-            skipped: 0,
-          }).then(
+          const who = await decide(turn, full, buildWhoQuestion(people)).then(
             (result) => pickWho(result.answers, people),
             () => null,
           );
@@ -972,7 +926,6 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
   async function planItem(
     turn: Turn,
     item: Item,
-    files: Awaited<ReturnType<typeof readFiles>>,
     follow: Follow = { asked: 0 },
   ) {
     const full = item.preamble ? `${item.preamble}\n${item.text}` : item.text;
@@ -981,7 +934,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     try {
       let answers: Record<string, AiDecisionAnswer> = {};
       let u: Understanding;
-      if (isNoise(full) && files.fileTexts.length === 0) {
+      if (isNoise(full)) {
         // No words to read: no AI is asked.
         u = {
           ...understand({}, { canMakeTasks: turn.isTeam }),
@@ -997,9 +950,6 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
             canMessage: turn.canMessage,
             isReply: Boolean(follow.reply),
           }),
-          item.first || turn.attachments.length === 0
-            ? files
-            : { fileTexts: [], skipped: 0 },
           follow.reply,
         );
         model = result.model;
@@ -1044,7 +994,6 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         detail: {
           intent: u.intent,
           unsure: u.unsure,
-          skippedFiles: files.skipped,
           asked,
           complete: u.complete,
           meaningless: u.meaningless,
@@ -1125,7 +1074,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
           return { type: "asked" as const };
         }
       }
-      const outcome = await resolve(turn, item, u, {}, files);
+      const outcome = await resolve(turn, item, u, {});
       place(turn, item.index, outcome, { model });
       return outcome;
     } catch (error) {
@@ -1148,7 +1097,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
           { ...understand({}, { canMakeTasks: false }), intent: "support" },
           reach,
         );
-        const outcome = await resolve(turn, item, u, {}, files);
+        const outcome = await resolve(turn, item, u, {});
         place(turn, item.index, outcome, { model: null });
         return outcome;
       }
@@ -1333,10 +1282,20 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     ) {
       return;
     }
-    // Only a reaction: no question, no card, no AI.
-    if (!open && message.attachments.length === 0 && isOnlyEmoji(words)) {
+    // Plain messages need no AI. A question that waits keeps waiting.
+    const simple =
+      message.attachments.every((file) => file.kind === "audio") &&
+      (simpleTopic(words) ?? (!open && isOnlyEmoji(words) ? "thanks" : null));
+    if (simple) {
+      await audit({
+        userId,
+        roomId,
+        sourceSeq: seq,
+        action: "no_action",
+        detail: { topic: simple, exact: true },
+      });
       say(
-        await answerFor("thanks", userId, await listenerOf(userId)),
+        await answerFor(simple, userId, await listenerOf(userId)),
         `chat-${roomId}-${seq}`,
       );
       return;
@@ -1429,9 +1388,8 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       follow = { asked: 1 };
     }
     turn = await withFilesOf(turn, earlierSeqs);
-    let files = await readFiles(turn);
-    // Jev reads words only: a photo, voice note or video needs a caption.
-    if (!text.trim() && files.fileTexts.length === 0) {
+    // Files are not sent to the AI: one without words needs a caption.
+    if (!text.trim()) {
       await audit({
         userId,
         roomId,
@@ -1472,7 +1430,6 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
             index,
             first: index === 0,
           },
-          files,
           from,
         );
         if (outcome.type === "new_subject") return false;
@@ -1488,7 +1445,6 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         ...(await turnOf(userId, message, words, out)),
         wordsSeq: seq,
       };
-      files = await readFiles(turn);
       split = itemsOf(words);
       await planAll(undefined);
     }
@@ -1891,7 +1847,6 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       await turnOf(userId, message, message.body, newAnswer()),
       extraSeqs,
     );
-    const files = { fileTexts: [], skipped: 0 };
     const extra = {
       ...(extraSeqs.length > 0 ? { extraSeqs } : {}),
       ...(ask.wordSeqs ? { wordSeqs: ask.wordSeqs } : {}),
@@ -1960,7 +1915,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
             to: chosen ?? null,
             text: ask.message?.text ?? "",
           })
-        : await resolve(turn, item, u, picked, files);
+        : await resolve(turn, item, u, picked);
     if (outcome.type === "chat") {
       return respond(
         userId,
@@ -2001,7 +1956,6 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       },
       extraSeqsOf(failed),
     );
-    const files = await readFiles(turn);
     await audit({
       userId,
       roomId: row.room_id,
@@ -2016,7 +1970,6 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         index: failed.itemIndex,
         first: failed.itemIndex === 0,
       },
-      files,
       { asked: failed.questionsAsked ?? 0, intent: failed.answering },
     );
     const saved = await jobs.saveAnswer(database, out, null);

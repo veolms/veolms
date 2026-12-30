@@ -50,6 +50,48 @@ export function pickTopic(answers: Record<string, AiDecisionAnswer>): Topic {
     : "other";
 }
 
+/** Whole messages that mean one thing only: answered without the AI. */
+const SIMPLE: Partial<Record<Topic, readonly string[]>> = {
+  greeting: [
+    ...["hi", "hii", "hello", "hey", "hi there", "hello there", "hi veo"],
+    ...["hello veo", "hey veo", "good morning", "good afternoon"],
+    ...["good evening", "namaste", "namaskar", "नमस्ते", "नमस्कार", "हेलो"],
+  ],
+  thanks: [
+    ...["thanks", "thank you", "thankyou", "thanks a lot", "thank you so much"],
+    ...["thank you very much", "many thanks", "thx", "ty", "thanks veo"],
+    ...["shukriya", "dhanyavad", "dhanyawad", "धन्यवाद", "शुक्रिया"],
+  ],
+  my_tickets: [
+    ...["my tickets", "show my tickets", "show my open tickets"],
+    ...["my support tickets", "show my support tickets", "ticket status"],
+    ...["meri tickets", "meri tickets dikhao", "मेरी टिकट", "मेरे टिकट"],
+  ],
+  what_can_you_do: [
+    ...["what can you do", "who are you", "what are you", "help"],
+    ...["aap kya kar sakte ho", "tum kya kar sakte ho", "aap kaun ho"],
+  ],
+  talk_to_human: [
+    ...["talk to a human", "talk to human", "talk to a person"],
+    ...["talk to support", "talk to someone", "human", "agent"],
+  ],
+};
+const SIMPLE_TOPIC = new Map(
+  Object.entries(SIMPLE).flatMap(([topic, texts]) =>
+    texts.map((text) => [text, topic as Topic] as const),
+  ),
+);
+
+/** The topic of a message that is exactly one of `SIMPLE`, else null. */
+export const simpleTopic = (text: string): Topic | null =>
+  SIMPLE_TOPIC.get(
+    text
+      .normalize("NFKC")
+      .toLowerCase()
+      .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
+      .trim(),
+  ) ?? null;
+
 /** Who is being answered. */
 export interface Listener {
   firstName: string;
