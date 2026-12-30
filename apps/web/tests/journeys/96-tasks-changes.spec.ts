@@ -295,6 +295,11 @@ test("a person kept in the Forward window cannot be sent to once they have the t
   await expect(send).toBeEnabled();
   await page.keyboard.press("Escape");
   await expect(window).toHaveCount(0);
+  // Closing kept the person: without this the last line proves nothing.
+  await forward.click();
+  await expect(send).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await expect(window).toHaveCount(0);
 
   // Meanwhile it is given to that person from the panel.
   await page
@@ -314,4 +319,73 @@ test("a person kept in the Forward window cannot be sent to once they have the t
   await forward.click();
   await expect(window).toBeVisible();
   await expect(send).toBeDisabled();
+});
+
+test("a half-made new task is still there after a reload, until Cancel", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  await page.goto("/tasks");
+  const open = () => page.getByRole("button", { name: "New task" }).click();
+  const panel = page.getByRole("complementary");
+  const title = panel.getByRole("textbox", { name: "Title" });
+  const details = panel.getByRole("textbox", { name: "Task details" });
+  const person = panel.getByRole("button", { name: /^Assign to: /u });
+  const day = panel.getByRole("button", { name: /^Due: /u });
+  const priority = panel.getByRole("button", { name: /^Priority: /u });
+  const choose = async (field: typeof person, name: RegExp) => {
+    await field.click();
+    await page
+      .getByRole("menuitem", { name })
+      .or(page.getByRole("menuitemradio", { name }))
+      .first()
+      .click();
+  };
+
+  await open();
+  await title.fill("Half made");
+  await details.click();
+  await page.keyboard.type("Ask for the invoices");
+  await choose(person, /Nobody/u);
+  await choose(day, /Tomorrow/u);
+  await choose(priority, /High/u);
+
+  await page.goto("/tasks");
+  await open();
+  await expect(title).toHaveValue("Half made");
+  await expect(details).toContainText("Ask for the invoices");
+  await expect(person).toHaveAccessibleName("Assign to: Nobody yet");
+  await expect(day).toHaveAccessibleName("Due: Tomorrow");
+  await expect(priority).toHaveAccessibleName("Priority: High");
+
+  await panel.getByRole("button", { name: "Cancel" }).click();
+  await page.goto("/tasks");
+  await open();
+  await expect(title).toHaveValue("");
+  await expect(details).not.toContainText("Ask for the invoices");
+  await expect(priority).toHaveAccessibleName("Priority: Medium");
+});
+
+test("an Undo message that goes unused leaves the keyboard in the list", async ({
+  page,
+  academy,
+}) => {
+  const label = `gone${Date.now().toString(36)}`;
+  await academy.signInAsAdmin();
+  await page.request.post(`${API}/tasks`, { data: { title: label } });
+  await page.goto(`/tasks?q=${label}`);
+  await page
+    .getByRole("button", { name: /^Status: /u })
+    .first()
+    .click({ timeout: 60_000 });
+  await page
+    .getByRole("menuitem", { name: "Done" })
+    .or(page.getByRole("menuitemradio", { name: "Done" }))
+    .click();
+  // The task left the list; nobody presses Undo.
+  const undo = page.getByRole("button", { name: "Undo" });
+  await undo.focus();
+  await expect(undo).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.locator("[data-new-task]")).toBeFocused();
 });

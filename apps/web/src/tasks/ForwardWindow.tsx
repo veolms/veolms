@@ -116,7 +116,7 @@ function ForwardFields({
         onChange={(event) => setSearch(event.target.value)}
         // Enter picks the first name shown; it does not send.
         onKeyDown={(event) => {
-          if (event.key !== "Enter") return;
+          if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
           event.preventDefault();
           if (people[0]) fill({ personId: people[0].id });
         }}

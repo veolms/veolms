@@ -13,6 +13,7 @@ import {
 import { useCapabilities } from "../services/authorization";
 import { useAuthStore } from "../store/auth.store";
 import { dueLabel, TASK_PRIORITIES, TASK_STATUSES } from "./taskCatalog";
+import { focusRowIfLost } from "./useListKeyboard";
 
 export interface TaskNotice {
   text: string;
@@ -38,7 +39,12 @@ export function useTaskChanges(
   const [notice, setNotice] = useState<TaskNotice | null>(null);
   useEffect(() => {
     if (!notice) return undefined;
-    const timer = window.setTimeout(() => setNotice(null), 8000);
+    const timer = window.setTimeout(() => {
+      // The keyboard may be on its Undo, which goes with it.
+      if (document.activeElement?.closest("[data-task-undo]"))
+        focusRowIfLost(notice.taskId);
+      setNotice(null);
+    }, 8000);
     return () => window.clearTimeout(timer);
   }, [notice]);
 
@@ -59,7 +65,11 @@ export function useTaskChanges(
             taskId: after.id,
             undo: () => {
               setNotice(null);
-              void undo().catch(failed);
+              void undo().catch((error: { message: string }) => {
+                failed(error);
+                // No row is coming back.
+                focusRowIfLost(after.id);
+              });
             },
           }
         : {}),
