@@ -46,6 +46,7 @@ import {
   LEARNING_PLAYER_MINIMIZE_LABEL,
   LEARNING_PLAYER_MINIMIZE_SHORTCUT,
   LEARNING_PLAYER_MINIMIZE_TITLE,
+  lessonNavigationLabel,
 } from "./learningPlayerShortcuts";
 import {
   COURSE_CONTENT_SHORTCUT_ARIA,
@@ -580,6 +581,9 @@ export interface LessonPlayerControlsProps {
   showLessonNavigation?: boolean;
   canGoNext: boolean;
   canGoPrevious: boolean;
+  /** The lessons the two buttons open, by name. */
+  nextLessonTitle?: string;
+  previousLessonTitle?: string;
   controlsSuppressed?: boolean;
   /**
    * The end screen is over the video. The controls stay up over it, so the
@@ -1012,12 +1016,21 @@ function LessonTopTitle({
 function LessonNavigationButton({
   direction,
   disabled,
+  lessonTitle,
+  titleDisplay = "hover",
   className = PLAYER_INNER_CONTROL_CLASS,
   iconSize = 24,
   onClick,
 }: {
   direction: "next" | "previous";
   disabled: boolean;
+  /** The lesson the button opens. */
+  lessonTitle?: string;
+  /**
+   * Where its name shows: over the button while it is pointed at or focused,
+   * always under it (a finger cannot point), or only to a screen reader.
+   */
+  titleDisplay?: "hover" | "below" | "none";
   className?: string;
   iconSize?: number;
   onClick: () => void;
@@ -1025,15 +1038,39 @@ function LessonNavigationButton({
   const { icons } = usePlayerTheme();
   const Icon = direction === "previous" ? icons.previous : icons.next;
   const shortcut = direction === "previous" ? "Shift+P" : "Shift+N";
-  const label = `${direction === "previous" ? "Previous" : "Next"} lesson`;
+  const label = lessonNavigationLabel(direction, lessonTitle);
+  const hint = lessonTitle && titleDisplay === "hover";
   return (
     <PlayerIconButton
       label={label}
       aria-keyshortcuts={shortcut}
-      title={`${label} (${shortcut})`}
+      title={hint ? "" : `${label} (${shortcut})`}
       disabled={disabled}
-      className={className}
-      icon={<Icon size={iconSize} active />}
+      className={cn("group/lesson relative", className)}
+      icon={
+        <>
+          <Icon size={iconSize} active />
+          {hint ? (
+            <span
+              className="pointer-events-none absolute bottom-full left-0 z-50 mb-8 hidden max-w-72 items-center gap-1.5 rounded bg-black/90 px-2 py-1 text-xs font-medium whitespace-nowrap text-white shadow-lg group-hover/lesson:flex group-focus-visible/lesson:flex"
+              data-lesson-navigation-title=""
+            >
+              <span className="truncate">{lessonTitle}</span>
+              <kbd className="shrink-0 rounded bg-white/20 px-1 text-[10px] font-semibold">
+                {shortcut}
+              </kbd>
+            </span>
+          ) : null}
+          {lessonTitle && titleDisplay === "below" ? (
+            <span
+              className="pointer-events-none absolute top-full left-1/2 mt-1 line-clamp-2 w-24 -translate-x-1/2 text-center text-[0.6875rem] leading-3.5 font-medium text-white [text-shadow:0_1px_3px_rgb(0_0_0/0.9)]"
+              data-lesson-navigation-title=""
+            >
+              {lessonTitle}
+            </span>
+          ) : null}
+        </>
+      }
       onClick={onClick}
     />
   );
@@ -1047,10 +1084,14 @@ function LessonNavigationButton({
 export function CentralLessonNavigationButton({
   direction,
   disabled,
+  lessonTitle,
+  titleShown = true,
   onClick,
 }: {
   direction: "next" | "previous";
   disabled: boolean;
+  lessonTitle?: string;
+  titleShown?: boolean;
   onClick: () => void;
 }) {
   return (
@@ -1061,6 +1102,8 @@ export function CentralLessonNavigationButton({
       <LessonNavigationButton
         direction={direction}
         disabled={disabled}
+        lessonTitle={lessonTitle}
+        titleDisplay={titleShown ? "below" : "none"}
         className={`${MOBILE_INVISIBLE_HIT_SURFACE_CLASS} ${PLAYER_INNER_CONTROL_CLASS} !size-11.5`}
         iconSize={22}
         onClick={onClick}
@@ -1076,11 +1119,15 @@ export function CentralLessonNavigationButton({
 export function LessonNavigationPill({
   canGoNext,
   canGoPrevious,
+  nextLessonTitle,
+  previousLessonTitle,
   onGoNext,
   onGoPrevious,
 }: {
   canGoNext: boolean;
   canGoPrevious: boolean;
+  nextLessonTitle?: string;
+  previousLessonTitle?: string;
   onGoNext: () => void;
   onGoPrevious: () => void;
 }) {
@@ -1093,11 +1140,13 @@ export function LessonNavigationPill({
       <LessonNavigationButton
         direction="previous"
         disabled={!canGoPrevious}
+        lessonTitle={previousLessonTitle}
         onClick={onGoPrevious}
       />
       <LessonNavigationButton
         direction="next"
         disabled={!canGoNext}
+        lessonTitle={nextLessonTitle}
         onClick={onGoNext}
       />
     </PlayerControlSurface>
@@ -1364,6 +1413,8 @@ export function LessonPlayerControls({
   showLessonNavigation: lessonNavigationOffered = true,
   canGoNext,
   canGoPrevious,
+  nextLessonTitle,
+  previousLessonTitle,
   controlsSuppressed = false,
   endScreenOpen = false,
   onEndScreenDismiss,
@@ -1721,6 +1772,8 @@ export function LessonPlayerControls({
           <LessonNavigationPill
             canGoNext={canGoNext}
             canGoPrevious={canGoPrevious}
+            nextLessonTitle={nextLessonTitle}
+            previousLessonTitle={previousLessonTitle}
             onGoNext={onGoNext}
             onGoPrevious={onGoPrevious}
           />
@@ -2274,6 +2327,8 @@ export function LessonPlayerControls({
 export interface LessonCentralControlsProps {
   canGoNext: boolean;
   canGoPrevious: boolean;
+  nextLessonTitle?: string;
+  previousLessonTitle?: string;
   showLessonNavigation?: boolean;
   controlsSuppressed?: boolean;
   /**
@@ -2296,6 +2351,8 @@ const SPINNER_SHOWN_HIDES_CLASS =
 export function LessonCentralControls({
   canGoNext,
   canGoPrevious,
+  nextLessonTitle,
+  previousLessonTitle,
   showLessonNavigation = true,
   controlsSuppressed = false,
   endScreenOpen = false,
@@ -2357,6 +2414,8 @@ export function LessonCentralControls({
           <CentralLessonNavigationButton
             direction="previous"
             disabled={!canGoPrevious}
+            lessonTitle={previousLessonTitle}
+            titleShown={!endScreenOpen}
             onClick={onGoPrevious}
           />
         ) : null}
@@ -2374,6 +2433,8 @@ export function LessonCentralControls({
           <CentralLessonNavigationButton
             direction="next"
             disabled={!canGoNext}
+            lessonTitle={nextLessonTitle}
+            titleShown={!endScreenOpen}
             onClick={onGoNext}
           />
         ) : null}

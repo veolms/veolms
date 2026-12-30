@@ -21,6 +21,7 @@ import {
   LEARNING_PLAYER_EXPAND_LABEL,
   LEARNING_PLAYER_EXPAND_TITLE,
   LEARNING_PLAYER_MINIMIZE_SHORTCUT,
+  lessonNavigationLabel,
 } from "./learningPlayerShortcuts";
 import { AppIcon } from "../../icons/AppIcon";
 import { cn } from "../../lib/utils";
@@ -45,6 +46,8 @@ export interface MiniPlayerControlsProps {
   totalLessons?: number;
   canGoNext?: boolean;
   canGoPrevious?: boolean;
+  nextLessonTitle?: string;
+  previousLessonTitle?: string;
   onGoNext?: () => void;
   onGoPrevious?: () => void;
   onClose: () => void;
@@ -205,6 +208,8 @@ export function MiniPlayerControls({
   totalLessons: _totalLessons,
   canGoNext = false,
   canGoPrevious = false,
+  nextLessonTitle,
+  previousLessonTitle,
   onGoNext,
   onGoPrevious,
   onClose,
@@ -383,7 +388,8 @@ export function MiniPlayerControls({
         <div className="pointer-events-none absolute top-1/2 left-1/2 z-10 flex -translate-x-1/2 -translate-y-1/2 items-center justify-center gap-6">
           <button
             type="button"
-            aria-label="Previous lesson"
+            aria-label={lessonNavigationLabel("previous", previousLessonTitle)}
+            title={lessonNavigationLabel("previous", previousLessonTitle)}
             disabled={!canGoPrevious}
             onClick={(event) => {
               event.stopPropagation();
@@ -417,7 +423,8 @@ export function MiniPlayerControls({
 
           <button
             type="button"
-            aria-label="Next lesson"
+            aria-label={lessonNavigationLabel("next", nextLessonTitle)}
+            title={lessonNavigationLabel("next", nextLessonTitle)}
             disabled={!canGoNext}
             onClick={(event) => {
               event.stopPropagation();

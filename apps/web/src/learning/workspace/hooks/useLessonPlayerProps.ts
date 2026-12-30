@@ -85,6 +85,7 @@ export interface UseLessonPlayerPropsArgs {
   nextLessonId: number | undefined;
   courseThumbnail: string | undefined;
   nextLessonInfo: NextLessonInfo | undefined;
+  previousLessonTitle: string | undefined;
   shortPlayer: boolean;
   seekTimeOnly: boolean;
   selectedLessonRecord: CourseLesson | null;
@@ -155,6 +156,7 @@ export function useLessonPlayerProps({
   nextLessonId,
   courseThumbnail,
   nextLessonInfo,
+  previousLessonTitle,
   shortPlayer,
   seekTimeOnly,
   selectedLessonRecord,
@@ -340,6 +342,8 @@ export function useLessonPlayerProps({
       playbackSuspended: showingQuiz,
       canGoNext: nextLessonId !== undefined,
       canGoPrevious: previousLessonId !== undefined,
+      nextLessonTitle: nextLessonInfo?.title,
+      previousLessonTitle,
       nextLessonInfo,
       courseComplete,
       courseLessonsOpen: playerCourseLessonsOpen,
@@ -431,6 +435,7 @@ export function useLessonPlayerProps({
       playerCourseLessonsSidePanel,
       phoneLessonDrawer,
       previousLessonId,
+      previousLessonTitle,
       selectedLesson,
       selectedLessonRecord?.id,
       selectedLessonDescription,
