@@ -2317,19 +2317,16 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       !spot.heights.some((height) => height > (failedHeight ?? 0))
     ) {
       const from = failedHeight ?? 0;
+      // Dealt with here, so met again later it is a known spot.
+      spot.announce = false;
       this.#decodeCap = lower;
       this.#decodeTempCap = false;
       this.#decodeCapUntil = spot.end;
       this.#decodeProbe = "idle";
       if (this.#decodeCameBackUp || this.#decodeStayLower) {
         // Step 3: the higher quality failed again in this lesson.
-        this.#decodeStayLower = true;
-        rememberLowerHeight(lessonKeyOf(source), lower);
+        this.stayLowerForLesson(source, lower);
         step("stay-lower", { toHeight: lower });
-        this.decodeNotice(
-          `Staying at ${lower}p for this lesson`,
-          "Because of a playback problem.",
-        );
       } else {
         // Step 1.
         this.#decodeCapFrom = this.#decodeCapFrom ?? from;
@@ -2484,7 +2481,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       return;
     }
     const time = media.currentTime;
-    if (this.approachDecodeSpot(player, media, time)) return;
+    if (this.approachDecodeSpot(player, source, media, time)) return;
     if (this.#decodeCap === null) return;
     if (this.#decodeStayLower || this.#decodeCapUntil === null) return;
     if (time < this.#decodeCapUntil + 1) return;
@@ -2510,20 +2507,25 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
         this.liftDecodeCap(player, true);
       } else if (result === "failed") {
         const lower = this.#decodeCap;
-        this.#decodeStayLower = true;
-        rememberLowerHeight(lessonKeyOf(source), lower);
+        this.stayLowerForLesson(source, lower);
         markPlayback("decode-recovery", {
           step: "stay-lower",
           toHeight: lower,
         });
-        this.decodeNotice(
-          `Staying at ${lower}p for this lesson`,
-          "Because of a playback problem.",
-        );
       }
       // "unknown" (a poor link, data saver, protected video on a computer):
       // stays lower for now, without a word.
     });
+  }
+
+  /** Step 3: no way back up in this lesson, and the learner is told. */
+  private stayLowerForLesson(source: VideoSource, height: number): void {
+    this.#decodeStayLower = true;
+    rememberLowerHeight(lessonKeyOf(source), height);
+    this.decodeNotice(
+      `Staying at ${height}p for this lesson`,
+      "Because of a playback problem.",
+    );
   }
 
   private liftDecodeCap(player: ShakaPlayerLike, announce: boolean): void {
@@ -2574,6 +2576,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
    */
   private approachDecodeSpot(
     player: ShakaPlayerLike,
+    source: VideoSource,
     media: HTMLMediaElement,
     time: number,
   ): boolean {
@@ -2612,6 +2615,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       // First time here (step 1, then the background test after it), or
       // a known spot again (lower for that part only, quietly).
       const first = spot.announce;
+      // Step 3: a new bad spot after the way back up.
+      const staysLower = first && this.#decodeCameBackUp;
       spot.announce = false;
       this.#decodeCap = lower;
       this.#decodeCapFrom = height;
@@ -2630,12 +2635,18 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       this.applyDecodeCap(player);
       this.reselectManualQuality();
       markPlayback("decode-recovery", {
-        step: first ? "step-down" : "known-spot-lower",
+        step: staysLower
+          ? "stay-lower"
+          : first
+            ? "step-down"
+            : "known-spot-lower",
         segmentStart: at,
         height,
         toHeight: lower,
       });
-      if (first) {
+      if (staysLower) {
+        this.stayLowerForLesson(source, lower);
+      } else if (first) {
         this.decodeNotice(
           `Playback problem at ${height}p`,
           `Switched to ${lower}p for now.`,
