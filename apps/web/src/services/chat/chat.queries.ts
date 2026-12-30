@@ -24,9 +24,11 @@ import { useNavigate } from "react-router";
 import { chatAccount, upsertMessages, type ChatThread } from "./chat.cache";
 import { chatKeys } from "./chat.keys";
 import {
+  discardMessage,
   dropLeftBehind,
   getOutboxSnapshot,
   getScheduledUploads,
+  mayBeSaved,
   resumeOutbox,
   subscribeOutbox,
   type OutgoingMessage,
@@ -263,6 +265,23 @@ export async function findScheduled(client: QueryClient, clientId: string) {
     known?.messages.find(isIt) ??
     (await chatService.listScheduled()).messages.find(isIt)
   );
+}
+
+/**
+ * Takes back a message for later that still goes up from this device, and the
+ * server's copy when an answer was lost. Throws when that can't be looked up:
+ * it is not called deleted while it may still go out.
+ */
+export async function takeBackUpload(
+  client: QueryClient,
+  roomId: string,
+  clientId: string,
+) {
+  if (mayBeSaved(roomId, clientId)) {
+    const saved = await findScheduled(client, clientId);
+    if (saved) await chatService.deleteScheduled(saved.id);
+  }
+  discardMessage(roomId, clientId);
 }
 
 /** Messages for later whose files still go up from this device. */

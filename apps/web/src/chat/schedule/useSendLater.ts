@@ -6,9 +6,9 @@ import {
   chatAccount,
   chatKeys,
   chatService,
-  discardMessage,
   findScheduled,
   getScheduledUploads,
+  takeBackUpload,
   useScheduledMessages,
   useScheduledUploads,
 } from "../../services/chat";
@@ -82,22 +82,22 @@ export function useSendLater({
         return;
       }
       const account = chatAccount();
-      if (getScheduledUploads().some((one) => one.clientId === clientId)) {
-        discardMessage(roomId, clientId);
-      } else {
-        try {
+      try {
+        if (getScheduledUploads().some((one) => one.clientId === clientId)) {
+          await takeBackUpload(client, roomId, clientId);
+        } else {
           const saved = await findScheduled(client, clientId);
           if (!saved) {
             showScheduleNote({ icon: "check", text: "It was already sent" });
             return;
           }
           await chatService.deleteScheduled(saved.id);
-        } catch (error) {
-          showScheduleNote({ icon: "clock", text: getApiError(error).message });
-          return;
-        } finally {
-          void client.invalidateQueries({ queryKey: chatKeys.scheduled() });
         }
+      } catch (error) {
+        showScheduleNote({ icon: "clock", text: getApiError(error).message });
+        return;
+      } finally {
+        void client.invalidateQueries({ queryKey: chatKeys.scheduled() });
       }
       // Signed out meanwhile: it is not the next person's.
       if (chatAccount() !== account) return;

@@ -10,6 +10,7 @@ import {
   getScheduledUploads,
   inTurn,
   retryMessage,
+  takeBackUpload,
   useChatRooms,
   useScheduledActions,
   useScheduledMessages,
@@ -157,6 +158,9 @@ export function useScheduledChanges(viewerId: string | null) {
   }
   const letGo = (message: OutgoingMessage) =>
     discardMessage(message.roomId, message.clientId);
+  /** The same, for one that is not on the server as far as is known here. */
+  const takeBack = (message: OutgoingMessage) =>
+    takeBackUpload(client, message.roomId, message.clientId);
   const change = (
     message: OutgoingMessage,
     next: Parameters<typeof changeScheduledUpload>[3],
@@ -226,7 +230,9 @@ export function useScheduledChanges(viewerId: string | null) {
       if (item.onServer && !(await attempt(() => server.remove(item.id)))) {
         return false;
       }
-      if (upload) letGo(upload);
+      if (upload && !(await attempt(() => takeBack(upload)))) {
+        return false;
+      }
       undoable("Deleted, it will not be sent", "trash", async () => {
         if (item.onServer) await server.restore(item.id);
         if (upload) queue(upload);
@@ -327,7 +333,7 @@ export function useScheduledChanges(viewerId: string | null) {
             clientId: upload.clientId,
           };
         }
-        letGo(upload);
+        if (!(await attempt(() => takeBack(upload)))) return null;
         const clientId = queue(upload, {
           body,
           files: going,
@@ -339,7 +345,7 @@ export function useScheduledChanges(viewerId: string | null) {
             if (
               getScheduledUploads().some((one) => one.clientId === clientId)
             ) {
-              discardMessage(item.roomId, clientId);
+              await takeBackUpload(client, item.roomId, clientId);
             } else {
               const one = await arrived(clientId);
               if (!one) return;
@@ -395,7 +401,8 @@ export function useScheduledChanges(viewerId: string | null) {
               ? {}
               : {
                   attachmentIds: item.saved.map((file) => file.id),
-                  uploading: false,
+                  // The old ones go up again: held until they are in.
+                  uploading: Boolean(upload),
                 }),
           };
           if (Object.keys(before).length > 0) {

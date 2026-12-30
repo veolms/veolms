@@ -288,10 +288,29 @@ test("words with /schedule after them never go out at once", async ({
   await page.unrouteAll();
   await page.reload();
   await expect.poll(() => waiting(page)).toEqual(["Bring two pens"]);
-  expect(await serverMessages(page, roomId)).toEqual([]);
   await messageBox(page).fill("/scheduled");
   await messageBox(page).press("Enter");
   await deleteInList(page, title);
+
+  // The answer is lost once more. Undo before this device knows that the
+  // server has it: it is taken back there too, or Undo says it can't be.
+  await inList(page).getByRole("button", { name: "Close" }).click();
+  let offline = true;
+  await page.route(`${API}/chat/scheduled`, async (route) => {
+    if (route.request().method() === "POST") await route.fetch();
+    if (offline || route.request().method() === "POST") await route.abort();
+    else await route.fallback();
+  });
+  await messageBox(page).fill("Never mind /schedule");
+  await messageBox(page).press("Enter");
+  await expect(time).toBeVisible();
+  await messageBox(page).press("Enter");
+  await expect.poll(() => waiting(page)).toEqual(["Never mind"]);
+  offline = false;
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(messageBox(page)).toHaveValue("Never mind");
+  expect(await waiting(page)).toEqual([]);
+  expect(await serverMessages(page, roomId)).toEqual([]);
 });
 
 test("a message whose file still goes up can be changed, undone and sent now, and stays one message", async ({

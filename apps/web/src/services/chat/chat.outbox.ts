@@ -10,7 +10,11 @@ import {
   type StorageErrorCode,
 } from "@veolms/contracts";
 
-import { getApiError, isClientError } from "../../lib/api-error";
+import {
+  getApiError,
+  isClientError,
+  isFinalRefusal,
+} from "../../lib/api-error";
 import { holdPageReload, holdPageReloadWhile } from "../../lib/chunk-reload";
 import {
   CHAT_OUTBOX_FORGOTTEN,
@@ -135,10 +139,10 @@ export interface OutgoingMessage {
   schedule?: {
     sendAt: string;
     /**
-     * What the server was asked to save, while no answer has come: it may
-     * have that. What differs from it was changed here since.
+     * The server was asked to save it and no answer has come: it may have
+     * it. Marked is what was changed here since, which it has to hear.
      */
-    asked?: { body: string; sendAt: string };
+    asked?: { body?: true; sendAt?: true };
     /**
      * New files for a message that already waits there, and the files of it
      * that stay. `thenSend`: Send now was pressed with them. `sameText`: its
@@ -875,8 +879,7 @@ async function saveForLater(
   }
 
   let one: ChatScheduledMessage;
-  const before = asked ?? { body: next.body, sendAt };
-  update(roomId, next.clientId, { schedule: { sendAt, asked: before } });
+  update(roomId, next.clientId, { schedule: { sendAt, asked: asked ?? {} } });
   save(wanted());
   try {
     ({ scheduled: one } = await chatService.schedule({
@@ -893,13 +896,17 @@ async function saveForLater(
       attachmentIds,
     }));
   } catch (error) {
-    const { code } = getApiError(error);
+    const { code, status } = getApiError(error);
     // Sent, or deleted on another device.
     if (code === "CHAT_SCHEDULED_GONE") return done();
     const now = wanted();
-    // Refused: the server has nothing of it.
+    // Refused: the server has nothing of it. After a lost answer only when it
+    // looked, which it does after these two (not allowed, too many at once).
     const schedule = now?.schedule && { sendAt: now.schedule.sendAt };
-    if (schedule && isClientError(error)) {
+    if (
+      schedule &&
+      (asked ? isFinalRefusal(status) && status !== 403 : isClientError(error))
+    ) {
       update(roomId, next.clientId, { schedule });
       save(wanted());
     }
@@ -920,14 +927,9 @@ async function saveForLater(
     }
     throw error;
   }
-  // Not changed here since it was first asked: the server's copy counts. It
-  // can be newer, when an answer was lost and it was changed on another
-  // device since.
-  const same = wanted();
-  if (same?.body === before.body && same.schedule?.sendAt === before.sendAt) {
-    return done(one);
-  }
-  // Undone or changed since: the server hears it.
+  // Undone or changed since it was first asked: the server hears it. For the
+  // rest its copy counts, which can be newer when an answer was lost and it
+  // was changed on another device since.
   try {
     for (;;) {
       const now = wanted();
@@ -935,21 +937,22 @@ async function saveForLater(
         await chatService.deleteScheduled(one.id);
         return done();
       }
-      const { body, schedule } = now;
-      const at = schedule && +new Date(schedule.sendAt);
-      if (body === one.body && at === +new Date(one.sendAt)) return done(one);
-      if (!at || at <= Date.now()) {
-        if (body !== one.body) {
-          await chatService.updateScheduled(one.id, { body });
-        }
+      const { asked: changed, sendAt: at = one.sendAt } = now.schedule ?? {};
+      const body =
+        changed?.body && now.body !== one.body ? { body: now.body } : {};
+      const over = changed?.sendAt && +new Date(at) <= Date.now();
+      const time =
+        changed?.sendAt && !over && +new Date(at) !== +new Date(one.sendAt)
+          ? { sendAt: at }
+          : {};
+      const patch = { ...body, ...time };
+      if (Object.keys(patch).length > 0) {
+        const { scheduled } = await chatService.updateScheduled(one.id, patch);
+        one = { ...scheduled, ...body };
+      } else if (over) {
         await chatService.sendScheduledNow(one.id);
         return done();
-      }
-      const changed = await chatService.updateScheduled(one.id, {
-        body,
-        sendAt: new Date(at).toISOString(),
-      });
-      one = { ...changed.scheduled, body };
+      } else return done(one);
     }
   } catch (error) {
     if (getApiError(error).code === "CHAT_SCHEDULED_GONE") return done();
@@ -1228,6 +1231,14 @@ export function discardMessage(roomId: string, clientId: string) {
   remove(roomId, clientId);
 }
 
+/** Whether the server may have this message for later, unheard of here. */
+export function mayBeSaved(roomId: string, clientId: string) {
+  // While it is asked right now, the answer is seen to when it comes.
+  return (
+    !inFlight.has(clientId) && Boolean(find(roomId, clientId)?.schedule?.asked)
+  );
+}
+
 /**
  * Another text or time for a message for later whose files still go up;
  * `sendAt: null` sends it with the chat's other messages.
@@ -1258,7 +1269,15 @@ export function changeScheduledUpload(
                 ? // The server may have it: it is sent from there.
                   new Date().toISOString()
                 : (change.sendAt ?? now.schedule.sendAt),
-            ...(asked ? { asked } : {}),
+            ...(asked
+              ? {
+                  asked: {
+                    ...asked,
+                    ...(body !== now.body ? { body: true } : {}),
+                    ...(change.sendAt !== undefined ? { sendAt: true } : {}),
+                  },
+                }
+              : {}),
             ...(edit
               ? {
                   edit: {
