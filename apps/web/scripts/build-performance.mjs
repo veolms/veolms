@@ -5,6 +5,7 @@ import { alignRouteStylesheets } from "./align-route-stylesheets.mjs";
 import { loadBuildEnvironment } from "./build-environment.mjs";
 import { buildLessonPages, readLessonImports } from "./build-lesson-pages.mjs";
 import { runOldSafariCheck } from "./check-old-safari-syntax.mjs";
+import { checkShakaPatch } from "./check-shaka-patch.mjs";
 import { inlineCriticalCss } from "./inline-critical-css.mjs";
 import {
   FIRST_SECTION_FLAG,
@@ -126,6 +127,11 @@ export const runPerformanceBuild = async (
         // No script syntax that Safari before iOS 16.4 rejects (it would
         // fail every page that loads the file).
         .then(() => runOldSafariCheck(clientBuildDirectory))
+        // The player library was built with our patch (see the script). Before
+        // anything adds files of an earlier build, which may lack it.
+        .then(async () =>
+          console.log(await checkShakaPatch(clientBuildDirectory)),
+        )
         .then(
           () => resolve(0),
           (error) => {
