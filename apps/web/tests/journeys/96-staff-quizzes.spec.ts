@@ -780,32 +780,146 @@ test("a status change pressed twice on a slow connection is sent once", async ({
   expect(sent).toBe(1);
 });
 
-test("Delete confirmed while a status change is still on its way is done after it", async ({
+/** Holds an answer back until the test lets it go. */
+function gate() {
+  let open = () => {};
+  const passed = new Promise<void>((done) => (open = done));
+  return { open, passed };
+}
+
+for (const change of ["a status change", "the Undo of a status change"])
+  test(`Delete confirmed while ${change} is still on its way is sent after it`, async ({
+    page,
+    academy,
+  }) => {
+    const label = `after${Date.now().toString(36)}`;
+    const course = await academy.createCourse({ title: `Course ${label}` });
+    const quiz = await academy.createQuiz(course, 1, {
+      title: `Going ${label}`,
+      questions: oneQuestion,
+    });
+    await academy.signInAsAdmin();
+    // Searched, so that the list has no other quiz's status button.
+    await page.goto(`/quizzes/${quiz.quizId}?q=${label}`);
+    const sent: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() !== "GET" && request.url().includes(quiz.quizId))
+        sent.push(request.method());
+    });
+    const held = gate();
+    const hold = () =>
+      page.route("**/quizzes/*/status", async (route) => {
+        await held.passed;
+        await route.continue();
+      });
+    const draft = async () => {
+      await page
+        .getByRole("button", { name: "Status: Published. Change" })
+        .first()
+        .click({ timeout: 90_000 });
+      await page.getByText("Only the team sees it", { exact: true }).click();
+    };
+    if (change === "a status change") {
+      await hold();
+      await draft();
+    } else {
+      await draft();
+      await expect(page.getByText("Now a draft.")).toBeVisible();
+      await hold();
+      await page.getByRole("button", { name: "Undo", exact: true }).click();
+    }
+    await page.getByRole("button", { name: "More for this quiz" }).click();
+    await page.getByRole("menuitem", { name: "Delete quiz" }).click();
+    await page.getByRole("button", { name: "Delete quiz" }).click();
+    // Time enough for a delete that does not wait.
+    await page.waitForTimeout(1000);
+    expect(sent).not.toContain("DELETE");
+    held.open();
+    await expect(page.getByText("Quiz deleted.")).toBeVisible({
+      timeout: 90_000,
+    });
+    expect(sent.at(-1)).toBe("DELETE");
+  });
+
+test("a late answer about one quiz does not take the Undo of another's delete", async ({
   page,
   academy,
 }) => {
-  const label = `after${Date.now().toString(36)}`;
+  const label = `late${Date.now().toString(36)}`;
   const course = await academy.createCourse({ title: `Course ${label}` });
-  const quiz = await academy.createQuiz(course, 1, {
-    title: `Going ${label}`,
+  const slow = await academy.createQuiz(course, 1, {
+    title: `Slow ${label}`,
+    questions: oneQuestion,
+  });
+  await academy.createQuiz(course, 2, {
+    title: `Deleted ${label}`,
     questions: oneQuestion,
   });
   await academy.signInAsAdmin();
-  // Searched, so that the list has no other quiz's status button.
-  await page.goto(`/quizzes/${quiz.quizId}?q=${label}`);
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto(`/quizzes?q=${label}`);
+  const held = gate();
   await page.route("**/quizzes/*/status", async (route) => {
-    await new Promise((done) => setTimeout(done, 5000));
+    await held.passed;
     await route.continue();
   });
-  await page
+  const row = page.locator(`[data-quiz="${slow.quizId}"]`);
+  await row
     .getByRole("button", { name: "Status: Published. Change" })
-    .first()
     .click({ timeout: 90_000 });
   await page.getByText("Only the team sees it", { exact: true }).click();
+  await page
+    .getByRole("list", { name: "Quizzes list" })
+    .getByRole("button", { name: `Deleted ${label}`, exact: true })
+    .click();
   await page.getByRole("button", { name: "More for this quiz" }).click();
   await page.getByRole("menuitem", { name: "Delete quiz" }).click();
   await page.getByRole("button", { name: "Delete quiz" }).click();
-  await expect(page.getByText("Quiz deleted.")).toBeVisible({
-    timeout: 90_000,
+  await expect(page.getByText("Quiz deleted.")).toBeVisible();
+  held.open();
+  await expect(
+    row.getByRole("button", { name: "Status: Draft. Change" }),
+  ).toBeVisible();
+  await expect(page.getByText("Quiz deleted.")).toBeVisible();
+  // The late message has its turn afterwards.
+  await expect(page.getByText("Now a draft.")).toBeVisible({ timeout: 20_000 });
+});
+
+test("a quiz opened while a delete is still on its way stays open", async ({
+  page,
+  academy,
+}) => {
+  const label = `stay${Date.now().toString(36)}`;
+  const course = await academy.createCourse({ title: `Course ${label}` });
+  const leaving = await academy.createQuiz(course, 1, {
+    title: `Leaving ${label}`,
+    questions: oneQuestion,
   });
+  const other = await academy.createQuiz(course, 2, {
+    title: `Other ${label}`,
+    questions: oneQuestion,
+  });
+  await academy.signInAsAdmin();
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto(`/quizzes/${leaving.quizId}?q=${label}`);
+  const held = gate();
+  await page.route(`**/quizzes/${leaving.quizId}`, async (route) => {
+    if (route.request().method() === "DELETE") await held.passed;
+    await route.continue();
+  });
+  await page
+    .getByRole("button", { name: "More for this quiz" })
+    .click({ timeout: 90_000 });
+  await page.getByRole("menuitem", { name: "Delete quiz" }).click();
+  await page.getByRole("button", { name: "Delete quiz" }).click();
+  await page
+    .getByRole("list", { name: "Quizzes list" })
+    .getByRole("button", { name: `Other ${label}`, exact: true })
+    .click();
+  await expect(page).toHaveURL(new RegExp(other.quizId, "u"));
+  held.open();
+  await expect(page.getByText("Quiz deleted.")).toBeVisible();
+  // Time enough for a panel that closes.
+  await page.waitForTimeout(1000);
+  await expect(page).toHaveURL(new RegExp(other.quizId, "u"));
 });

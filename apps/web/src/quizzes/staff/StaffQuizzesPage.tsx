@@ -236,24 +236,42 @@ export function StaffQuizzesPage({
 
   const [notice, setNotice] = useState<{ text: string; undo?: () => void }>();
   const noticeTimer = useRef(0);
-  const say = useCallback((text: string, undo?: () => void) => {
-    window.clearTimeout(noticeTimer.current);
-    setNotice({
-      text,
-      undo: undo
-        ? () => {
-            setNotice(undefined);
-            undo();
-          }
-        : undefined,
-    });
-    noticeTimer.current = window.setTimeout(
-      () => setNotice(undefined),
-      NOTICE_MS,
-    );
+  // Presses and messages, counted in order. A late answer must not take the
+  // place of an Undo put up since its press: it waits for that one to leave.
+  const clock = useRef(0);
+  const press = () => ++clock.current;
+  const undoUp = useRef(0);
+  const waiting = useRef<(() => void)[]>([]);
+  const next = useCallback(() => {
+    undoUp.current = 0;
+    setNotice(undefined);
+    waiting.current.shift()?.();
   }, []);
+  const say = useCallback(
+    (text: string, undo?: () => void, pressed = Infinity) => {
+      const show = () => {
+        if (undoUp.current > pressed) return void waiting.current.push(show);
+        window.clearTimeout(noticeTimer.current);
+        undoUp.current = undo ? ++clock.current : 0;
+        setNotice({
+          text,
+          undo: undo
+            ? () => {
+                // First the press, so that what waited counts as newer.
+                undo();
+                next();
+              }
+            : undefined,
+        });
+        noticeTimer.current = window.setTimeout(next, NOTICE_MS);
+      };
+      show();
+    },
+    [next],
+  );
   useEffect(() => () => window.clearTimeout(noticeTimer.current), []);
-  const sayError = (error: unknown) => say(getApiError(error).message);
+  const sayError = (error: unknown, pressed?: number) =>
+    say(getApiError(error).message, undefined, pressed);
 
   const setStatus = useSetQuizStatus();
   // Quizzes with a change on its way: a second press is not sent again, and a
@@ -265,79 +283,110 @@ export function StaffQuizzesPage({
   useLayoutEffect(() => {
     statusFilter.current = filter.status;
   });
+  const sendStatus = (
+    id: string,
+    status: "draft" | "published",
+    done?: (pressed: number) => void,
+  ) => {
+    if (sending.current.has(id) || deleting.current.has(id)) return;
+    const pressed = press();
+    // The promise, not mutate's callbacks: those are dropped for all but the
+    // latest call, and this quiz must always be freed again.
+    const change = setStatus
+      .mutateAsync({ id, status })
+      .then(
+        () => done?.(pressed),
+        (error) => sayError(error, pressed),
+      )
+      .finally(() => sending.current.delete(id));
+    sending.current.set(id, change);
+  };
   const changeStatus = (quiz: Quiz, status: "draft" | "published") => {
     if (status === "published" && quiz.questionCount === 0)
       return say("Add a question first");
     const before = quiz.status === "published" ? "published" : "draft";
-    if (sending.current.has(quiz.id) || deleting.current.has(quiz.id)) return;
-    // The promise, not mutate's callbacks: those are dropped for all but the
-    // latest call, and this quiz must always be freed again.
-    const change = setStatus
-      .mutateAsync({ id: quiz.id, status })
-      .then(() => {
-        const { selected, mode } = statusFilter.current;
-        // The Status filter no longer shows it.
-        const gone =
-          selected.length > 0 &&
-          selected.includes(status) === (mode === "exclude");
-        const done =
-          status === "published"
-            ? quiz.lessons.some((lesson) => lesson.live)
-              ? "Published. Learners can take it now."
-              : "Published."
-            : "Now a draft. Learners do not see it.";
-        say(gone ? `${done} It left this list.` : done, () =>
-          setStatus.mutate(
-            { id: quiz.id, status: before },
-            { onError: sayError },
-          ),
-        );
-      }, sayError)
-      .finally(() => sending.current.delete(quiz.id));
-    sending.current.set(quiz.id, change);
+    sendStatus(quiz.id, status, (pressed) => {
+      // Its delete is waiting on this change, and says the rest.
+      if (deleting.current.has(quiz.id)) return;
+      const { selected, mode } = statusFilter.current;
+      // The Status filter no longer shows it.
+      const gone =
+        selected.length > 0 &&
+        selected.includes(status) === (mode === "exclude");
+      const done =
+        status === "published"
+          ? quiz.lessons.some((lesson) => lesson.live)
+            ? "Published. Learners can take it now."
+            : "Published."
+          : "Now a draft. Learners do not see it.";
+      say(
+        gone ? `${done} It left this list.` : done,
+        () => sendStatus(quiz.id, before),
+        pressed,
+      );
+    });
   };
 
   const deleteQuiz = useDeleteQuiz();
   const restoreQuiz = useRestoreQuiz();
   // The server leaves out a lesson that has another quiz by now.
-  const sayWhatCameBack = async (quiz: Quiz) => {
+  const sayWhatCameBack = async (quiz: Quiz, pressed: number) => {
     try {
       const after = await quizzesService.listStaff({ quizId: quiz.id });
       if ((after.quizzes[0]?.lessons.length ?? 0) < quiz.lessons.length)
         say(
           "The quiz is back, but not on its old lesson. That lesson may have another quiz now.",
+          undefined,
+          pressed,
         );
     } catch {
       // It is back; the list shows where it stands.
     }
   };
+  // What is open as it is when an answer arrives.
+  const shownNow = useRef({ openQuiz, creating });
+  useLayoutEffect(() => {
+    shownNow.current = { openQuiz, creating };
+  });
   const remove = async (quiz: Quiz) => {
     if (deleting.current.has(quiz.id)) return;
     deleting.current.add(quiz.id);
+    const pressed = press();
     try {
       // The next row, or the first one: the keyboard goes there.
       const at = rows.findIndex((row) => row.id === quiz.id);
-      const next = rows[at + 1] ?? rows.find((row) => row.id !== quiz.id);
+      const following = rows[at + 1] ?? rows.find((row) => row.id !== quiz.id);
       await sending.current.get(quiz.id);
       await deleteQuiz.mutateAsync(quiz.id);
-      showQuiz(null);
-      if (next) focusRow(next.id, quiz.id);
+      // A quiz or the new quiz form opened in between stays, with the keyboard.
+      const { openQuiz: now, creating: writing } = shownNow.current;
+      if (now === quiz.id) showQuiz(null);
+      if (!writing && (!now || now === quiz.id)) {
+        if (following) focusRow(following.id, quiz.id);
+        // No other row: the search.
+        else
+          document
+            .querySelector<HTMLElement>('[aria-label="Search quizzes"]')
+            ?.focus({ preventScroll: true });
+      }
       // The server puts it back on its lessons by the delete's own mark.
       // A refused restore keeps Undo beside the reason.
-      const undo = () =>
+      const undo = () => {
+        const undone = press();
         restoreQuiz.mutate(
           { id: quiz.id, payload: { assignments: [] } },
           {
             onSuccess: () => {
               focusRow(quiz.id);
-              void sayWhatCameBack(quiz);
+              void sayWhatCameBack(quiz, undone);
             },
-            onError: (error) => say(getApiError(error).message, undo),
+            onError: (error) => say(getApiError(error).message, undo, undone),
           },
         );
-      say("Quiz deleted.", undo);
+      };
+      say("Quiz deleted.", undo, pressed);
     } catch (error) {
-      sayError(error);
+      sayError(error, pressed);
     } finally {
       deleting.current.delete(quiz.id);
     }
