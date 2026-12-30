@@ -75,6 +75,7 @@ await test("before anything is saved, the defaults apply and the phone rule foll
           config.REQUIRE_VERIFIED_PHONE_FOR_ENROLLMENT,
         maxDevicesPerStudent: 3,
         maxSimultaneousStreams: 1,
+        allowAiApps: false,
       },
       invoice: DEFAULT_PLATFORM_INVOICE_SETTINGS,
       learning: { streakThresholdPercent: 80 },
@@ -102,6 +103,7 @@ await test("a saved document fills in what it lacks, setting by setting", async 
       config.REQUIRE_VERIFIED_PHONE_FOR_ENROLLMENT,
     maxDevicesPerStudent: 3,
     maxSimultaneousStreams: 1,
+    allowAiApps: false,
   });
 });
 

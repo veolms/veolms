@@ -556,7 +556,7 @@ export function createCurriculumService({
       content_type: payload.contentType,
       position,
       is_preview: false,
-      is_published: true,
+      is_published: payload.isPublished ?? true,
       created_at: now,
       updated_at: now,
     });
