@@ -1,5 +1,5 @@
 diff --git a/dist/shaka-player.compiled.js b/dist/shaka-player.compiled.js
-index edf24582c5740f5a0eb7fcd91537f5a164280f59..f0068056c699f9ba82ee0bc1b4b954255d67954a 100644
+index edf24582c5740f5a0eb7fcd91537f5a164280f59..4bc787bc7c406fa6d0667033c523f750006fe218 100644
 --- a/dist/shaka-player.compiled.js
 +++ b/dist/shaka-player.compiled.js
 @@ -391,7 +391,7 @@ if(t+8>a.byteLength||r.getUint32(t+4)!=1835295092)return a;r=r.getUint32(t);if(r
@@ -25,7 +25,7 @@ index edf24582c5740f5a0eb7fcd91537f5a164280f59..f0068056c699f9ba82ee0bc1b4b95425
  wo(a,b)}
  function Io(a,b){var c,d,e;return H(function(f){if(f.h==1){if(!b.ab)return f.return();c=b.stream;d=b.ab;return c.segmentIndex?f.A(2):f.g(c.createSegmentIndex(),2)}if(f.h!=4)return e=c.dependencyStream,!e||e.segmentIndex?f.A(4):f.g(e.createSegmentIndex(),4);if(b.ab!=d||b.stream!=c)return f.return();var g=a.g.Zb();var h=jm(a.g.W,b.type),k=b.stream.segmentIndex.find(Ko(a,b,g)),l=k==null?null:b.stream.segmentIndex.get(k);k=l?yk(l):null;l&&!k&&(k=(l.endTime-l.getStartTime())*(b.stream.bandwidth||a.o.bandwidth)/
 -8);k?((l=l.ia)&&(k+=(l.endByte?l.endByte+1-l.startByte:null)||0),l=a.g.getBandwidthEstimate(),g=k*8/l<(h||0)-g-a.i.rebufferingGoal||b.ab.h.g>k?!0:!1):g=!0;g&&b.ab.abort();f.j()})}
-+8);k?((l=l.ia)&&(k+=(l.endByte?l.endByte+1-l.startByte:null)||0),l=a.g.getBandwidthEstimate(),h=((h||0)-g)/Math.abs(a.g.eb())-a.i.rebufferingGoal,g=b.Fg&&b.ab.h.g>0&&(b.ab.h.g<=k||b.ab.h.g*8/l<=h)?!1:k*8/l<h||b.ab.h.g>k):g=!0;g&&b.ab.abort();f.j()})}
++8);k?((l=l.ia)&&(k+=(l.endByte?l.endByte+1-l.startByte:null)||0),l=a.g.getBandwidthEstimate(),h=((h||0)-g)/(b.Fg?Math.abs(a.g.eb()):1)-a.i.rebufferingGoal,g=b.Fg&&b.ab.h.g>0&&(b.ab.h.g<=k||b.ab.h.g*8/l<=h)?!1:k*8/l<h||b.ab.h.g>k):g=!0;g&&b.ab.abort();f.j()})}
  q.kd=function(){if(this.g){for(var a=this.g.Zb(),b=u(this.h.keys()),c=b.next();!c.done;c=b.next()){var d=c.value;c=this.h.get(d);var e;if(e=!this.I)e=this.g.W,d==Cc?(e=e.h,e=e.g==null||e.h==null?!1:a>=e.g&&a<e.h):(e=im(e,d),e=Ek(e,a)),e=!e;if(e){this.R=0;c.ka&&(c.ka.h=null);if(c.type==="audio"){e=u(this.m.values());for(var f=e.next();!f.done;f=e.next())f.value.h=null}c.va=null;(jm(this.g.W,d)!=null||c.Ma)&&Ho(this,c);c.ab&&(c.ab.abort(),c.ab=null);d===Cc&&(d=this.g.W,d.I&&d.I.g.clear());c.kd=!0}!this.I||
  c.Nb||c.Ma||c.pb||yo(this,c,0)}Lo(this)&&Mo(this)}};function Ho(a,b){b.Nb||b.Mb||(b.Ma?(b.Mb=!0,b.rd=0):hm(a.g.W,b.type)==null?b.pb==null&&yo(a,b,0):(qo(b),Jo(a,b,!1,0).catch(function(c){if(a.g)a.g.onError(c)})))}
  function vo(a,b){var c,d,e,f,g,h,k,l;return H(function(m){if(m.h==1){if(!a.o)throw new X(2,5,5006);c=No(a,!0);d=a.g.W;return m.g(d.init(c,a.j.sequenceMode,a.j.type,a.j.ignoreManifestTimestampsInSegmentsMode),2)}mh(a.l);a.updateDuration().catch(function(){});e=u(c.keys());for(f=e.next();!f.done;f=e.next())if(g=f.value,h=c.get(g),!a.h.has(g)){k=xo(a,h);if(l=b.get(h.id))Nn(l,function(n,p,t){return Oo(n,p,t||null,a.i.retryParameters,a.g.xc)}),k.ka=l;a.h.set(g,k);yo(a,k,0)}Go(a);m.j()})}
@@ -109,17 +109,20 @@ index 1dc59850640e101234bbf85123657500155265ae..8b99b96400ad59c46258d98dea739b99
          return size;
        }
 diff --git a/lib/media/streaming_engine.js b/lib/media/streaming_engine.js
-index 0d7939e01612537e4575e48576de02b48c0044b8..8dffb812d1ce2dd4ee59a1914404b22ec52efe65 100644
+index 0d7939e01612537e4575e48576de02b48c0044b8..f64447b0a3fcc3c157dfaaa98646193607eeab3d 100644
 --- a/lib/media/streaming_engine.js
 +++ b/lib/media/streaming_engine.js
-@@ -910,16 +910,26 @@ shaka.media.StreamingEngine = class {
+@@ -910,16 +910,29 @@ shaka.media.StreamingEngine = class {
  
      // If the new segment can be finished in time without risking a buffer
      // underflow, we should abort the old one and switch.
 -    const bufferedAhead = (bufferEnd || 0) - presentationTime;
-+    // veolms patch: at 2x the video held lasts half as long.
-+    const bufferedAhead = ((bufferEnd || 0) - presentationTime) /
-+        Math.abs(this.playerInterface_.getPlaybackRate());
++    // veolms patch: at 2x the video held lasts half as long. A quality picked
++    // by hand is not made to wait for that.
++    const playbackRate = mediaState.adaptation ?
++        Math.abs(this.playerInterface_.getPlaybackRate()) : 1;
++    const bufferedAhead =
++        ((bufferEnd || 0) - presentationTime) / playbackRate;
      const safetyBuffer = this.config_.rebufferingGoal;
      const safeBufferedAhead = bufferedAhead - safetyBuffer;
 +    // veolms patch: an automatic switch keeps the segment under way when it
@@ -141,7 +144,7 @@ index 0d7939e01612537e4575e48576de02b48c0044b8..8dffb812d1ce2dd4ee59a1914404b22e
      if (bytesRemaining > newSegmentSize) {
        return true;
      }
-@@ -3151,6 +3161,11 @@ shaka.media.StreamingEngine = class {
+@@ -3151,6 +3164,11 @@ shaka.media.StreamingEngine = class {
      }
  
      if (safeMargin) {

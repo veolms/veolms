@@ -134,7 +134,7 @@ export function measureLineAtStart(chooser: QualityChooserLike): void {
   };
 
   chooser.playbackRateChanged = (newRate) => {
-    rate = newRate;
+    rate = Math.abs(newRate) || 1;
     playbackRateChanged(newRate);
   };
 

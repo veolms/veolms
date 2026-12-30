@@ -97,6 +97,11 @@ describe("patched Shaka build", () => {
         ask({ ...deep, leftBytes: 100_000, newBytes: 1_000_000 }),
         true,
       );
+      // At any speed: the pick is not to wait for the old piece's end.
+      assert.equal(
+        ask({ ...deep, leftBytes: 100_000, newBytes: 1_000_000, rate: 16 }),
+        true,
+      );
     });
   });
 });
