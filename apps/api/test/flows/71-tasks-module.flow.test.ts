@@ -359,6 +359,30 @@ await test("an undo of a hand over puts its giver and forwarder back, also after
   assert.notEqual(forwardedBy, bob.userId);
 });
 
+await test("an undo of a status change keeps since when it stood so", async () => {
+  const made = await makeTask(ann.client, { title: "Long at it" });
+  const url = `/v1/tasks/${made.task.id}`;
+  ok(await ann.client.patch(url, { status: "doing" }));
+  await flow.database
+    .updateTable("tasks")
+    .set({ status_changed_at: new Date("2020-01-01T00:00:00Z") })
+    .where("id", "=", made.task.id)
+    .execute();
+
+  const done = ok<TaskDetailResponse>(
+    await ann.client.patch(url, { status: "done" }),
+  );
+  const back = ok<TaskDetailResponse>(
+    await ann.client.patch(url, {
+      ...done.change!.before,
+      undoes: done.change!.id,
+    }),
+  );
+  assert.equal(back.task.status, "doing");
+  assert.equal(back.task.statusChangedAt, "2020-01-01T00:00:00.000Z");
+  assert.equal(back.task.stuck, true);
+});
+
 await test("only one's own hand over is undone, and never out of one's own sight", async () => {
   const forward = async (who: typeof ann.client, url: string, body: object) =>
     ok<TaskDetailResponse>(await who.post(`${url}/forward`, body));

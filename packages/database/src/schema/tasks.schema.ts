@@ -74,6 +74,14 @@ export interface TaskGiving {
   forwardedAt: string | null;
 }
 
+/** Since when a task had stood in its status; times are ISO. */
+export interface TaskStanding {
+  statusChangedAt: string;
+  statusChangedBy: string | null;
+  doneAt: string | null;
+  doneBy: string | null;
+}
+
 /** What happened to a task, oldest first. */
 export interface TaskEventTable {
   id: Generated<string>;
@@ -83,9 +91,9 @@ export interface TaskEventTable {
   /** Status words, a person's name, a title or a day, as shown. */
   from_value: string | null;
   to_value: string | null;
-  /** Assigned and forwarded events: as it stood before. Read only for Undo. */
+  /** Assigned, forwarded and status events: as it stood before, for Undo. */
   was: JSONColumnType<
-    TaskGiving | null,
+    TaskGiving | TaskStanding | null,
     string | null | undefined,
     string | null
   >;
