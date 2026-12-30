@@ -4,6 +4,7 @@ import {
   useQuery,
 } from "@tanstack/react-query";
 import type {
+  StudentDeletionPreview,
   StudentDetailResponse,
   StudentListParams,
   StudentListResponse,
@@ -55,5 +56,15 @@ export function useStudent(
     queryFn: () => studentsService.getStudentByUsername(username!),
     enabled: Boolean(username) && (options?.enabled ?? true),
     staleTime: 60 * 1000,
+  });
+}
+
+/** What deleting the student for good would erase; asked anew each time. */
+export function useStudentDeletion(username: string) {
+  return useQuery<StudentDeletionPreview, ApiError>({
+    queryKey: studentKeys.deletion(username),
+    queryFn: () => studentsService.getStudentDeletion(username),
+    staleTime: 0,
+    gcTime: 0,
   });
 }

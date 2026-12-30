@@ -4,6 +4,9 @@ import type {
   StudentContactUpdateResponse,
   StudentCreateRequest,
   StudentCreateResponse,
+  StudentDeactivateRequest,
+  StudentDeleteRequest,
+  StudentDeletionPreview,
   StudentDetailResponse,
   StudentListParams,
   StudentListResponse,
@@ -36,6 +39,37 @@ export const studentsService = {
   ): Promise<StudentContactUpdateResponse> => {
     return api.patch<StudentContactUpdateResponse>(
       `/students/${encodeURIComponent(username)}/contact`,
+      input,
+    );
+  },
+
+  deactivateStudent: (
+    username: string,
+    input: StudentDeactivateRequest,
+  ): Promise<void> => {
+    return api.post<void>(
+      `/students/${encodeURIComponent(username)}/deactivate`,
+      input,
+    );
+  },
+
+  restoreStudent: (username: string): Promise<void> => {
+    return api.post<void>(`/students/${encodeURIComponent(username)}/restore`);
+  },
+
+  /** What deleting the student for good would erase, in numbers. */
+  getStudentDeletion: (username: string): Promise<StudentDeletionPreview> => {
+    return api.get<StudentDeletionPreview>(
+      `/students/${encodeURIComponent(username)}/deletion`,
+    );
+  },
+
+  deleteStudent: (
+    username: string,
+    input: StudentDeleteRequest,
+  ): Promise<void> => {
+    return api.post<void>(
+      `/students/${encodeURIComponent(username)}/delete`,
       input,
     );
   },
