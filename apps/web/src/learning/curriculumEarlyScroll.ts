@@ -48,7 +48,7 @@ function placeCurriculumAtLesson(
     if (!/^\/learn\//.test(location.pathname)) return;
     const place = (): boolean => {
       const lesson = document.querySelector<HTMLElement>(
-        ".learning-curriculum [data-curriculum-lesson-card][data-active] > button, .learning-curriculum .learning-curriculum__lesson.is-active",
+        ".learning-curriculum [data-curriculum-lesson-card][data-active] > a, .learning-curriculum .learning-curriculum__lesson.is-active",
       );
       const panel = lesson?.closest<HTMLElement>(".learning-curriculum");
       if (!lesson || !panel || panel.clientHeight === 0) return false;

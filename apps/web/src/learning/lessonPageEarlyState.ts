@@ -203,6 +203,9 @@ function applyLessonPageEarlyState(keys: LessonEarlyStateKeys) {
     const fillCard = (card: Element) => {
       const lessonNumber = Number(card.getAttribute("data-lesson-number"));
       if (!Number.isInteger(lessonNumber) || lessonNumber < 1) return;
+      const link = card.querySelector(":scope > a");
+      // Not read yet: the next pass finds it.
+      if (!link) return;
       filled.add(card);
       if (accessKnown) {
         const locked =
@@ -211,6 +214,12 @@ function applyLessonPageEarlyState(keys: LessonEarlyStateKeys) {
           !(firstLessonOpen && lessonNumber === firstLessonNumber) &&
           !inOpenSection(lessonNumber);
         setFlag(card, "data-locked", locked);
+        // A locked lesson is a button, not a link, as the card draws it.
+        if (locked) {
+          link.removeAttribute("href");
+          link.setAttribute("role", "button");
+          link.setAttribute("tabindex", "0");
+        }
       }
       if (!progressHeld) return;
       const percent = percentOf(lessonNumber);

@@ -2,6 +2,7 @@ import { Play } from "@phosphor-icons/react/Play";
 import type { LessonOpenIntent } from "../../learning/lessonOpenIntent";
 import type { Course } from "../catalogue";
 import { getCourseThumbnailSrcSet } from "../courseThumbnail";
+import { HeroPlayControl } from "./HeroPlayControl";
 
 interface CourseHeroArtworkProps {
   title: string;
@@ -15,6 +16,8 @@ interface CourseHeroArtworkProps {
   bannerSrcSet?: Course["bannerSrcSet"];
   /** Opens the course's preview. Without it there is no play button. */
   onPreview?: () => void;
+  /** Where that leads, for the play button's link. */
+  previewHref?: string;
   previewDisabled?: boolean;
   /** The play button's name; "Open course" for someone who manages it. */
   previewLabel?: string;
@@ -34,9 +37,10 @@ interface CourseHeroArtworkProps {
   /**
    * While the viewer is not known: the enrolled learner's play button as it
    * will be, drawn only on a course the head finds the learner holds
-   * (`courseCardEarlyState`), and not pressable until the real one comes.
+   * (`courseCardEarlyState`): a plain link to the lessons, at this address,
+   * until the real one comes.
    */
-  heldPlaceholder?: boolean;
+  heldPlayHref?: string;
   /** Readies the lesson the play button opens, ahead of the press. */
   previewIntent?: LessonOpenIntent["handlers"];
 }
@@ -96,12 +100,13 @@ export function CourseHeroArtwork({
   banner,
   bannerSrcSet,
   onPreview,
+  previewHref,
   previewDisabled = false,
   previewLabel = "Preview course",
   previewClassName = "",
   previewDependsOnViewer = false,
   footRoom = false,
-  heldPlaceholder = false,
+  heldPlayHref,
   previewIntent,
 }: CourseHeroArtworkProps) {
   // A thumbnail from before sizes were kept has an empty list.
@@ -182,31 +187,34 @@ export function CourseHeroArtwork({
             decoding="async"
           />
           {onPreview ? (
-            <button
-              type="button"
+            <HeroPlayControl
+              href={previewHref}
               data-course-card-early={
                 previewDependsOnViewer ? "offer" : undefined
               }
               className={`${centerPlayClasses} ${previewClassName}`}
               {...previewIntent}
-              onClick={onPreview}
+              onOpen={onPreview}
               disabled={previewDisabled}
               aria-label={previewLabel}
               title={previewLabel}
             >
               <Play size={24} weight="fill" aria-hidden="true" />
-            </button>
+            </HeroPlayControl>
           ) : null}
-          {heldPlaceholder ? (
+          {heldPlayHref ? (
             // Shown as a block by the head; the button inside is placed on
             // the picture as the real one is.
             <div className="hidden" data-course-card-early="held">
-              <span
+              <a
+                href={heldPlayHref}
                 aria-hidden="true"
-                className={`${centerPlayClasses} pointer-events-none`}
+                tabIndex={-1}
+                draggable={false}
+                className={centerPlayClasses}
               >
                 <Play size={24} weight="fill" aria-hidden="true" />
-              </span>
+              </a>
             </div>
           ) : null}
         </div>

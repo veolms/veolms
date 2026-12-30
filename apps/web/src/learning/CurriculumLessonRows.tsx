@@ -27,7 +27,7 @@ interface CurriculumLessonButtonProps {
   isAvailable: boolean;
   onSelectLesson: (lessonNumber: number) => void;
   onClose?: () => void;
-  activeLessonRef?: RefObject<HTMLButtonElement | null>;
+  activeLessonRef?: RefObject<HTMLElement | null>;
   /**
    * The course to preload the lesson through while the pointer rests on
    * it. Left out, the lesson is not preloaded.
@@ -62,7 +62,7 @@ const CurriculumLessonButton = memo(function CurriculumLessonButton({
   return (
     <button
       type="button"
-      ref={activeLessonRef}
+      ref={activeLessonRef as RefObject<HTMLButtonElement | null> | undefined}
       disabled={!isAvailable}
       title={isAvailable ? undefined : "Log in to watch this lecture"}
       aria-label={isAvailable ? undefined : `${title} (log in to watch)`}
@@ -134,7 +134,7 @@ export interface CurriculumLessonRowsProps {
   /** Lessons the visitor cannot play yet; their cards show a lock. */
   lockedLessonNumbers?: ReadonlySet<number>;
   onClose?: () => void;
-  activeLessonRef: RefObject<HTMLButtonElement | null>;
+  activeLessonRef: RefObject<HTMLElement | null>;
   /** The mini player's playlist keeps the dense single-line rows. */
   compact?: boolean;
   /**

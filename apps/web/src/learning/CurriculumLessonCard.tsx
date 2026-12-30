@@ -5,6 +5,7 @@ import type { RefObject } from "react";
 import type { LessonResource } from "@veolms/contracts";
 import type { LessonCardMenuItem } from "@veolms/web-core";
 import type { Lesson } from "./courseContent";
+import { getCoursePlayerPath } from "./coursePlayerNavigation";
 import { lessonContentTypeGlyph } from "../courses/curriculum/LessonContentTypeIcon";
 import {
   LessonCardActionsMenu,
@@ -21,6 +22,7 @@ import { NON_VIDEO_LESSON_LABELS } from "./lessonWithoutVideo";
 import { endsTextSelection, notePress } from "./textSelectionClick";
 import { useLessonHoverPreload } from "./useLessonHoverPreload";
 import { useWebContributions } from "../lib/web-contributions";
+import { leavesClickToBrowser } from "../shell/navigationLink";
 import {
   LESSON_CARD_ACTIVE_SURFACE,
   LESSON_CARD_REST_SURFACE,
@@ -99,7 +101,7 @@ export interface CurriculumLessonCardProps {
   isLocked?: boolean;
   onSelectLesson: (lessonNumber: number) => void;
   onClose?: () => void;
-  activeLessonRef?: RefObject<HTMLButtonElement | null>;
+  activeLessonRef?: RefObject<HTMLElement | null>;
   resources?: readonly LessonResource[];
   /**
    * Course slug or id; resources are downloaded through this course, and
@@ -202,8 +204,12 @@ function OpenLessonDeviceMark({
  * beside the duration; a finished lesson shows a green check instead. The open lesson has an accent wash
  * and an animated equalizer instead of any outline.
  *
- * The lesson itself is one button; its notes, quiz and More buttons sit
- * beside it rather than inside it, because a button cannot contain others.
+ * The lesson itself is one link, so a press before the page's scripts run
+ * opens it all the same; its notes, quiz and More buttons sit beside it
+ * rather than inside it, because a link cannot contain them. A lesson that
+ * is locked or cannot be opened has no address: it is a button then, on the
+ * same element, because the built page has every lesson as a link and React
+ * must find the element it was built with.
  *
  * Everything on the card that depends on who is looking (whether they may
  * play it, its lock, its tick, its progress) is in the markup whatever the
@@ -335,6 +341,11 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
       (showMenu ? 1 : 0);
   const lengthLabel =
     (contentType && NON_VIDEO_LESSON_LABELS[contentType]) || duration;
+  const canPress = isAvailable && !offlineMissing;
+  const href =
+    canPress && !showLock && resourceCourseKey
+      ? getCoursePlayerPath(resourceCourseKey, number)
+      : undefined;
 
   return (
     <div
@@ -359,10 +370,18 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
             `${LESSON_CARD_REST_SURFACE} [&:not([data-unavailable],[data-offline-missing])]:hover:bg-[color-mix(in_srgb,var(--text)_6%,transparent)]`
       }`}
     >
-      <button
-        type="button"
-        ref={activeLessonRef}
-        disabled={!isAvailable || offlineMissing}
+      <a
+        ref={activeLessonRef as RefObject<HTMLAnchorElement | null> | undefined}
+        href={href}
+        // The head's script sets the same two on a card it locks
+        // (lessonPageEarlyState.ts).
+        role={href ? undefined : "button"}
+        tabIndex={!href && canPress ? 0 : undefined}
+        aria-disabled={canPress ? undefined : true}
+        // A drag selects the card's text; it does not carry the link away.
+        draggable={false}
+        // The corners of its focus ring, as a button's.
+        data-control-radius-surface=""
         title={isAvailable ? undefined : "Log in to watch this lecture"}
         aria-current={isActive ? "true" : undefined}
         onPointerEnter={hoverPreload?.onPointerEnter}
@@ -374,22 +393,35 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
         onClick={(event) => {
           // The card's text can be selected like any text; a drag, or a
           // click that only lets go of a selection, does not open the lesson.
-          if (!isAvailable || offlineMissing || endsTextSelection(event))
+          if (!canPress || endsTextSelection(event)) {
+            event.preventDefault();
             return;
+          }
+          if (href && leavesClickToBrowser(event)) return;
+          event.preventDefault();
           hoverPreload?.cancel();
           onSelectLesson(number);
           onClose?.();
         }}
+        onKeyDown={
+          href
+            ? undefined
+            : (event) => {
+                if (event.key !== "Enter" && event.key !== " ") return;
+                event.preventDefault();
+                event.currentTarget.click();
+              }
+        }
         // Every card keeps room for an action at its foot (a download, the
         // quiz, the lock), whether or not it has one yet: actions a plugin
         // adds arrive once the page is running, and the card used to grow
         // then. A card is as tall before as after; only a title on two
         // lines makes it taller.
-        className="block w-full cursor-pointer text-left select-text focus-visible:-outline-offset-2! [[data-offline-missing]_&]:cursor-not-allowed [[data-unavailable]_&]:cursor-not-allowed"
+        className="block w-full cursor-pointer text-left no-underline select-text [-webkit-touch-callout:none] focus-visible:-outline-offset-2! [[data-offline-missing]_&]:cursor-not-allowed [[data-unavailable]_&]:cursor-not-allowed"
       >
-        {/* The card's padding is on this, not on the button, so that a drag
+        {/* The card's padding is on this, not on the link, so that a drag
             begun anywhere on the card starts in its text and selects it
-            (one begun on the button's own box would not). */}
+            (one begun on the link's own box would not). */}
         <span
           className={`block px-3 pt-3 pb-2.5 ${CARD_PADDING_NARROW_CLASS} ${hasQuickActions ? FOOT_UNDER_QUICK_ACTIONS_NARROW_CLASS : CARD_FOOT_NARROW_CLASS}`}
         >
@@ -478,7 +510,7 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
             <span className={`sr-only ${WHEN_LOCKED}`}>, locked</span>
           </span>
         </span>
-      </button>
+      </a>
       {hasActions ? (
         <div
           data-lesson-card-actions=""

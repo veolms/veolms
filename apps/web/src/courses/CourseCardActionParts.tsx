@@ -381,17 +381,22 @@ function CourseCardActionsShimmer({ className }: { className: string }) {
  * which the head replaces with the price this tab last had, if any (see
  * `CourseCardEarlyPrice`).
  *
- * None of it can be pressed: it stands in until the card knows, and then
- * the card draws its own. The selectors are written out in full because
+ * It stands in until the card knows, and then the card draws its own.
+ * Only a held course's button can be pressed, a plain link to the course's
+ * lessons; it is out of the keyboard's way, as the card's picture leads
+ * there too. The selectors are written out in full because
  * Tailwind only generates classes it finds as text.
  */
 export function CourseCardEarlyActions({
   course,
   studentHome,
+  lessonsPath,
   offerAction,
 }: {
   course: Course;
   studentHome: boolean;
+  /** The course's own address, which opens the lesson to go on with. */
+  lessonsPath: string;
   /** The button for someone who does not hold the course. */
   offerAction: CourseCardLearnerAction;
 }) {
@@ -427,8 +432,11 @@ export function CourseCardEarlyActions({
           progress="var(--course-card-early-progress, 0%)"
           begun={false}
         />
-        <span
-          className={`${COURSE_CARD_BUTTON_CLASSES} flex justify-center gap-3`}
+        <a
+          href={lessonsPath}
+          tabIndex={-1}
+          draggable={false}
+          className={`${COURSE_CARD_BUTTON_CLASSES} pointer-events-auto flex justify-center gap-3`}
           data-control-radius-action
         >
           <span data-course-card-early-label="start" className="contents">
@@ -450,7 +458,7 @@ export function CourseCardEarlyActions({
               continueLabel="Continue Learning"
             />
           </span>
-        </span>
+        </a>
       </div>
     </>
   );
