@@ -560,6 +560,8 @@ export class PlayerController {
   async stop(): Promise<void> {
     this.assertActive();
     this.#playRequestGeneration += 1;
+    // A drag of the video being left does not play the next one when it ends.
+    this.#resumeAfterScrub = false;
     this.#loadGeneration += 1;
     this.#media?.pause();
     // No load is wanted any more: nothing waits for the element, and
