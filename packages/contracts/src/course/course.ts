@@ -738,6 +738,8 @@ export const createCourseLessonRequestSchema = z.object({
   title: z.string().min(1).max(255),
   description: z.string().max(10000).nullable().optional(),
   contentType: lessonContentTypeSchema,
+  /** False adds it hidden from learners; shown when left out. */
+  isPublished: z.boolean().optional(),
 });
 
 export const updateCourseLessonRequestSchema = z.object({

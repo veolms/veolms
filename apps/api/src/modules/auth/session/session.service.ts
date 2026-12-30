@@ -793,8 +793,10 @@ export function createSessionService({
     }
     try {
       await taSignIn.assertMaySignIn(userId);
-    } catch {
-      return null;
+    } catch (error) {
+      // A refusal, not a fault: callers end an AI app's connection on null.
+      if (error instanceof AppError && error.statusCode < 500) return null;
+      throw error;
     }
     return loaded.user;
   }

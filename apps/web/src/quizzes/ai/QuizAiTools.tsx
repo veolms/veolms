@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { SparkleIcon as Sparkle } from "@phosphor-icons/react/Sparkle";
 import {
   QUIZ_AI_LIMITS,
@@ -30,23 +30,61 @@ export function useQuizAiAvailable() {
   return useAiAvailability().data?.available ?? false;
 }
 
+/** The parts of a question of the quiz that this panel reads. */
+type WrittenQuestion = {
+  prompt: string;
+  options: readonly { text: string; isCorrect: boolean }[];
+};
+
+/** Something worth a look, and the questions it is about as they were then. */
+type Flag = { message: string; about: string[]; numbered: boolean };
+
+/** A question's words and answers: another key means it was changed. */
+const contentKey = (question: WrittenQuestion) =>
+  JSON.stringify([
+    question.prompt.trim(),
+    question.options.map((option) => [option.text.trim(), option.isCorrect]),
+  ]);
+
+/** The AI numbers its own batch: "Question 2: ..." is its second question. */
+function flagsOf(result: QuizAiResult): Flag[] {
+  return result.warnings.map((warning) => {
+    const [, number, rest] = /^Question (\d+): (.*)$/s.exec(warning) ?? [];
+    const named = number ? result.questions[Number(number) - 1] : undefined;
+    return named
+      ? { message: rest!, about: [contentKey(named)], numbered: true }
+      : {
+          message: warning,
+          about: result.questions
+            .filter((question) => question.questionType === "single_choice")
+            .map(contentKey),
+          numbered: false,
+        };
+  });
+}
+
 /**
  * "Write with AI" under a lecture's quiz: how many questions, how hard,
  * which kinds, and a note; the AI reads the lecture (its notes and what
- * the video says) and the questions land in the editor, unsaved, for the
- * author to read, change and save.
+ * the video says) and the questions land in the quiz for the author to
+ * read and change. "Worth a look" stays until the questions it names are
+ * changed or removed.
  */
 export function QuizAiWriter({
   courseId,
   lessonId,
-  existingPrompts,
+  questions,
+  keepsQuestions,
   onResult,
 }: {
   courseId: string;
   lessonId: string;
   /** Questions the quiz has: not repeated. */
-  existingPrompts: string[];
-  onResult: (result: QuizAiResult) => void;
+  questions: readonly WrittenQuestion[];
+  /** What the AI writes is kept by itself, as a draft. */
+  keepsQuestions: boolean;
+  /** Puts them into the quiz; true once they are kept. */
+  onResult: (result: QuizAiResult) => Promise<boolean>;
 }) {
   const ids = useId();
   const writer = useQuizAiWriter(courseId, lessonId);
@@ -60,6 +98,24 @@ export function QuizAiWriter({
   ]);
   const [guidance, setGuidance] = useState("");
   const [summary, setSummary] = useState<string | null>(null);
+  const [flags, setFlags] = useState<Flag[]>([]);
+  const panelRef = useRef<HTMLDivElement>(null);
+
+  // It opens at the end of the quiz, mostly under the edge of the screen.
+  useEffect(() => {
+    if (open) panelRef.current?.scrollIntoView({ block: "nearest" });
+  }, [open]);
+
+  const placeOf = new Map(
+    questions.map((question, at) => [contentKey(question), at + 1]),
+  );
+  const warnings = flags
+    .filter((flag) => flag.about.every((key) => placeOf.has(key)))
+    .map((flag) =>
+      flag.numbered
+        ? `Question ${placeOf.get(flag.about[0]!)}: ${flag.message}`
+        : flag.message,
+    );
 
   const write = async () => {
     setSummary(null);
@@ -68,17 +124,22 @@ export function QuizAiWriter({
       level,
       types,
       guidance: guidance.trim() || undefined,
-      existingPrompts,
+      existingPrompts: questions.map((question) => question.prompt),
     });
     if (!result) return;
-    onResult(result);
+    setFlags((current) => [...current, ...flagsOf(result)]);
+    setOpen(false);
+    const kept = await onResult(result);
     setSummary(
       result.questions.length
-        ? `${result.summary} Read them below, change what you like, then save.`
+        ? `${result.summary} Read them above and change what you like. ${
+            kept
+              ? "They are saved as a draft; learners see them after you publish."
+              : "Press Save as draft to keep them."
+          }`
         : result.summary ||
             "The AI found nothing to ask about in this lecture.",
     );
-    setOpen(false);
   };
 
   if (!open)
@@ -100,11 +161,27 @@ export function QuizAiWriter({
             {summary}
           </p>
         ) : null}
+        {warnings.length > 0 ? (
+          <div className="grid gap-1 text-xs text-(--text-secondary)">
+            <p className="font-semibold">Worth a look</p>
+            <ul className="grid list-disc gap-0.5 pl-4">
+              {warnings.map((warning) => (
+                <li key={warning} className="[overflow-wrap:anywhere]">
+                  {warning}
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
       </div>
     );
 
   return (
-    <div className="grid gap-3 rounded-xl border border-[color-mix(in_srgb,var(--accent)_28%,transparent)] bg-[color-mix(in_srgb,var(--accent)_5%,var(--surface))] p-3 sm:p-4">
+    <div
+      ref={panelRef}
+      // Room for the phone's bar with Save as draft, which stays on screen.
+      className="grid scroll-my-3 gap-3 rounded-xl border border-[color-mix(in_srgb,var(--accent)_28%,transparent)] bg-[color-mix(in_srgb,var(--accent)_5%,var(--surface))] p-3 max-sm:scroll-mb-24 sm:p-4"
+    >
       <div className="flex items-start gap-2">
         <Sparkle
           size={16}
@@ -118,8 +195,10 @@ export function QuizAiWriter({
           </p>
           <p className="text-xs text-(--muted)">
             It reads this lecture (its notes and what the video says) and writes
-            plain questions in the order the lecture teaches. Nothing is saved
-            until you save.
+            plain questions in the order the lecture teaches.{" "}
+            {keepsQuestions
+              ? "They are saved as a draft at once; learners see them after you publish."
+              : "They stay on the lesson once you press Save as draft."}
           </p>
         </div>
       </div>

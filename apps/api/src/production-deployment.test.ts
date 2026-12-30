@@ -53,6 +53,20 @@ for (const [name, value] of [
   });
 }
 
+await test("a live deployment refuses AI app connections without its public address", () => {
+  assert.throws(
+    () => loadServerConfig({ ...live, MCP_ENABLED: "true" }),
+    /API_PUBLIC_URL/u,
+  );
+  const config = loadServerConfig({
+    ...live,
+    MCP_ENABLED: "true",
+    API_PUBLIC_URL: "https://api.x.test",
+  });
+  assert.equal(config.MCP_ENABLED, true);
+  assert.equal(loadServerConfig(live).MCP_ENABLED, false);
+});
+
 await test("a live deployment refuses placeholder secrets", () => {
   assert.throws(
     () =>

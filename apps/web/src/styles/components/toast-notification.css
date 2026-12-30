@@ -98,6 +98,15 @@
     inset 0 1px 0 rgba(255, 255, 255, 0.8);
 }
 
+/* Settings rows keep their fields and buttons on the right: there the message
+   stands at the left, over the rows' words, so that it covers no button. */
+@media (min-width: 769px) {
+  body:has([data-settings-row-form]) .toast-notification {
+    right: auto;
+    left: calc(var(--sidebar-width) + 48px);
+  }
+}
+
 .toast-notification.is-exiting {
   animation: toastSlideOut 240ms cubic-bezier(0.4, 0, 1, 1) forwards;
   pointer-events: none;

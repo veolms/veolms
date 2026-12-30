@@ -39,6 +39,26 @@
 		file_server
 	}
 
+	# Connecting an AI app (MCP): its address, its sign-in, and the two files
+	# that say where to sign in.
+	handle /mcp {
+		reverse_proxy api:4000 {
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+
+	handle /oauth/* {
+		reverse_proxy api:4000 {
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+
+	handle /.well-known/oauth-* {
+		reverse_proxy api:4000 {
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+
 	handle /.well-known/* {
 		respond 404
 	}
@@ -63,6 +83,12 @@
 	handle {
 		root * /srv/web
 		header Cache-Control "no-cache"
+		# Allowing an AI app is never done inside a frame.
+		@consent path /connect /connect/
+		header @consent {
+			X-Frame-Options "DENY"
+			Content-Security-Policy "frame-ancestors 'none'"
+		}
 		@page file {path} {path}.html {path}/index.html
 		handle @page {
 			rewrite * {file_match.relative}

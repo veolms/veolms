@@ -66,6 +66,7 @@ export const OPTIONAL_NOTIFICATION_GROUPS = {
  */
 export const QUIET_HOURS_URGENT_TYPES: readonly string[] = [
   "auth.account_deactivated",
+  "auth.ai_app_connected",
   "auth.mfa_enabled",
   "auth.passkey_added",
   "auth.session_revoked",
