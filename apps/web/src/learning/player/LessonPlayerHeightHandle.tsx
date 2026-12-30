@@ -317,6 +317,25 @@ export function LessonPlayerHeightHandle({
   const dragRef = useRef<HeightDrag | null>(null);
   const [dragging, setDragging] = useState(false);
 
+  // Said by a screen reader: how tall it is, in percent of its full height.
+  const gripRef = useRef<HTMLDivElement>(null);
+  const growth = growable?.growth ?? null;
+  const [percent, setPercent] = useState(100);
+  useEffect(() => {
+    const slot =
+      (height === null && growth === null) || !gripRef.current
+        ? null
+        : findSlot(gripRef.current);
+    const fullHeight = slot ? (slot.clientWidth * 9) / 16 : 0;
+    setPercent(
+      fullHeight > 0
+        ? Math.round(
+            (((height ?? fullHeight) + (growth ?? 0)) / fullHeight) * 100,
+          )
+        : 100,
+    );
+  }, [height, growth]);
+
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (event.button !== 0) return;
     // On a phone a finger resizes from the title; the grip is for a mouse.
@@ -390,8 +409,13 @@ export function LessonPlayerHeightHandle({
 
   return (
     <div
+      ref={gripRef}
       role="separator"
       aria-orientation="horizontal"
+      aria-valuemin={0}
+      aria-valuemax={Math.max(100, percent)}
+      aria-valuenow={percent}
+      aria-valuetext={`${percent}%`}
       data-learning-player-height-grip=""
       // A reading has no video: the words name what it resizes.
       aria-label={growable ? "Resize reading area" : "Resize video"}
