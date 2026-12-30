@@ -56,6 +56,26 @@ await test("what the editor would not publish, or gives the answer away, is an e
   );
   assert.match(
     errors({
+      starterFiles: lab().solutionFiles.map((file) => ({
+        ...file,
+        readOnly: true,
+      })),
+    }).join(),
+    /starter .*already/iu,
+  );
+  // One space inside a text is the whole exercise here.
+  const says = (text: string) => [
+    { path: "index.js", content: `const sum = () => "${text}";` },
+  ];
+  assert.deepEqual(
+    errors({
+      starterFiles: says("hello world"),
+      solutionFiles: says("helloworld"),
+    }),
+    [],
+  );
+  assert.match(
+    errors({
       hints: [
         {
           id: "h1",

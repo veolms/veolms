@@ -16,11 +16,13 @@ await test("each spoken line keeps its time, once, without tags or numbers", () 
     "1\n00:12:40.000 --> 00:12:42.500 align:start\n<v Teacher>Timers &amp; <b>promises</b></v>",
     "2\r\n12:42.500 --> 12:45.000\r\nTimers &amp; promises\r\nrun later",
     "3\n01:02:05.000 --> 01:02:06.000\n42",
+    "4\n01:07:05.000 --> 01:07:06.000\n42",
   ].join("\n\n");
   assert.deepEqual(vttToLines(vtt), [
     { from: 760, to: 765, text: "Timers & promises" },
     { from: 762.5, to: 765, text: "run later" },
     { from: 3725, to: 3726, text: "42" },
+    { from: 4025, to: 4026, text: "42" },
   ]);
 });
 

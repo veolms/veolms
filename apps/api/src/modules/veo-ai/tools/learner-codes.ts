@@ -177,8 +177,14 @@ const FIXED_TEXT: Readonly<Record<number, string>> = {
   409: "This conflicts with how things are now.",
 };
 
+/** Refusals whose words hold a learner's name or username. */
+const NAMES_A_LEARNER = new Set([
+  "STUDENT_NOT_FOUND",
+  "CERTIFICATE_PROFILE_NAME",
+]);
+
 /**
- * An error that could carry a learner's email, phone or personal field
+ * An error that could carry a learner's name, email, phone or personal field
  * leaves as a fixed text with the same status and code. Other errors pass
  * unchanged; the app's error handler already hides unexpected ones.
  */
@@ -186,6 +192,7 @@ export function safeError(error: unknown): unknown {
   if (!(error instanceof AppError)) return error;
   const text = JSON.stringify([error.message, error.issues, error.details]);
   if (
+    !NAMES_A_LEARNER.has(error.code) &&
     !EMAIL.test(text) &&
     !PHONE.test(text.replace(NOT_PHONE, " ")) &&
     !hasPersonalKey(error.details)

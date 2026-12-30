@@ -8,6 +8,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { clearAllCaches } from "@veolms/api-core";
+import type {
+  AiAction,
+  AiActionDetail,
+  AiActionsResponse,
+} from "@veolms/contracts";
 
 import { signedUpLearner, startFlowApp } from "./setup/flow-app.ts";
 import { createCourse } from "./setup/flow-courses.ts";
@@ -18,15 +23,6 @@ const { admin, connections, connected, close } = await startMcp(flow);
 const boss = await connected("confirmboss", "admin");
 const other = await connected("confirmother", "admin");
 
-interface Action {
-  id: string;
-  state: string;
-  summary: string;
-  error: string | null;
-  undoUntil: string | null;
-  changed?: boolean;
-  changes?: { field: string; before: unknown; after: unknown }[];
-}
 const ask = async (
   action: string,
   input: Record<string, unknown>,
@@ -37,9 +33,9 @@ const ask = async (
   return answer as { confirmId: string; link: string; summary: string };
 };
 const click = (id: string, what: string, body: object = {}, who = boss) =>
-  who.browser.post<Action>(`/v1/ai-actions/${id}/${what}`, body);
+  who.browser.post<AiAction>(`/v1/ai-actions/${id}/${what}`, body);
 const see = (id: string, who = boss) =>
-  who.browser.get<Action>(`/v1/ai-actions/${id}`);
+  who.browser.get<AiActionDetail>(`/v1/ai-actions/${id}`);
 const codeOf = (answer: { body: unknown }) =>
   (answer.body as { error?: { code?: string } }).error?.code;
 const lessonIsThere = async (id: string) =>
@@ -65,7 +61,7 @@ await test("asking changes nothing; the person is told once and sees exactly wha
   assert.equal(await statusOf(course.id), "published");
   assert.ok(asked.link.endsWith(`/confirm/${asked.confirmId}`));
 
-  const list = await boss.browser.get<{ waiting: Action[] }>("/v1/ai-actions");
+  const list = await boss.browser.get<AiActionsResponse>("/v1/ai-actions");
   assert.ok(list.body.data!.waiting.some((one) => one.id === asked.confirmId));
   const shown = await see(asked.confirmId);
   assert.match(shown.body.data!.summary, /Ask first/u);
@@ -235,6 +231,40 @@ await test("a request cut off while it ran is told as failed and never runs agai
   assert.equal(await statusOf(course.id), "published");
 });
 
+await test("a slow action already told as cut off is put right when it ends", async () => {
+  const course = await createCourse(flow);
+  const { confirmId } = await ask("archive_course", { courseId: course.id });
+  let running: ReturnType<typeof click> | undefined;
+  // Holding the course makes the action wait in the middle of its run.
+  await flow.database.transaction().execute(async (transaction) => {
+    await transaction
+      .selectFrom("courses")
+      .select("id")
+      .where("id", "=", course.id)
+      .forUpdate()
+      .execute();
+    running = click(confirmId, "confirm");
+    for (let tries = 0; ; tries += 1) {
+      const moved = await flow.database
+        .updateTable("pending_actions")
+        .set({ decided_at: new Date(Date.now() - 11 * 60_000) })
+        .where("id", "=", confirmId)
+        .where("state", "=", "running")
+        .executeTakeFirst();
+      if (moved.numUpdatedRows > 0n) break;
+      assert.ok(tries < 100, "the action never started");
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    assert.equal((await see(confirmId)).body.data!.state, "failed");
+  });
+  const done = await running!;
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  const after = await see(confirmId);
+  assert.equal(after.body.data!.state, "done");
+  assert.equal(after.body.data!.error, null);
+  assert.equal(await statusOf(course.id), "archived");
+});
+
 await test("why it failed is on our own page; the app hears only that it did", async () => {
   const course = await createCourse(flow);
   const { confirmId } = await ask("archive_course", { courseId: course.id });
@@ -266,10 +296,14 @@ await test("a request that asks for proof takes a right code at the click", asyn
   const without = await click(confirmId, "confirm");
   assert.equal(without.status, 400);
   assert.equal(codeOf(without), "PROOF_NEEDED");
+  // Of the right shape, so that it is really checked.
+  const code = ["00000000", "11111111"].find(
+    (one) => !boss.backupCodes.includes(one),
+  );
   const wrong = await click(confirmId, "confirm", {
-    proof: { kind: "code", code: "WRONGCODE1" },
+    proof: { kind: "code", code },
   });
-  assert.ok(wrong.status >= 400 && wrong.status < 500, String(wrong.status));
+  assert.equal(wrong.status, 401, JSON.stringify(wrong.body));
   assert.equal(await statusOf(course.id), "published");
   const right = await click(confirmId, "confirm", {
     proof: { kind: "code", code: boss.backupCodes[0]! },

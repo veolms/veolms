@@ -14,6 +14,9 @@ const PARAGRAPH_SECONDS = 60;
 const CUE =
   /^(?:(\d+):)?(\d{2}):(\d{2}(?:\.\d+)?)\s+-->\s+(?:(\d+):)?(\d{2}):(\d{2}(?:\.\d+)?)/u;
 
+/** Captions this close after each other belong together. */
+const TOUCHING_SECONDS = 1;
+
 const seconds = (hours: string | undefined, minutes: string, rest: string) =>
   Number(hours ?? 0) * 3600 + Number(minutes) * 60 + Number(rest);
 
@@ -44,7 +47,8 @@ export function vttToLines(vtt: string): TranscriptLine[] {
       const text = plain(row);
       if (!text) continue;
       const last = lines.at(-1);
-      if (last?.text === text) last.to = Math.max(last.to, to);
+      if (last?.text === text && from - last.to <= TOUCHING_SECONDS)
+        last.to = Math.max(last.to, to);
       else lines.push({ from, to, text });
     }
   }

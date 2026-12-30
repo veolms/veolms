@@ -257,6 +257,8 @@ await test("creator A reaches their own course outline", async () => {
 });
 
 await test("a finished audit row cannot be changed, and no row can be deleted", async () => {
+  const made = await asB.post("/v1/veo-ai/tools/list_my_courses", {});
+  assert.equal(made.status, 200, JSON.stringify(made.body));
   const row = await flow.database
     .selectFrom("veo_ai_tool_calls")
     .select("id")

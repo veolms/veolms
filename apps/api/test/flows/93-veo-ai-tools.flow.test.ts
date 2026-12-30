@@ -319,8 +319,10 @@ await test("the confusion summary holds no learner's name or words", async () =>
     assert.ok(!text.includes(secret), `${secret} must not come back`);
 });
 
+// What learners see on this lecture, for the tests below.
+const live = await publishedQuiz(quizLesson);
+
 await test("a draft that repeats a live question is refused with the gate's error; nothing is saved", async () => {
-  const live = await publishedQuiz(quizLesson);
   const versionsBefore = await flow.database
     .selectFrom("quiz_versions")
     .select("id")
@@ -471,30 +473,29 @@ await test("a good draft is saved as a draft; the published quiz stays as learne
 });
 
 await test("saving the same questions again is refused: the lecture's draft counts as already asked", async () => {
-  // The hidden draft quiz the last test made, and the published quiz's
-  // editable version: neither is what learners see, both already hold these.
+  // A hidden draft quiz, and a published quiz's editable version: neither is
+  // what learners see, both already hold these.
+  const { client, course } = await ownCourse("asksagain", 2);
+  const [withQuiz, without] = course.lessons.map((lesson) => lesson.id);
+  await publishedQuiz(withQuiz!, course.id);
   for (const [lessonId, prompt] of [
-    [emptyLesson, "Which phase runs timers?"],
-    [quizLesson, "Why is a timer late?"],
+    [without!, "Which phase runs timers?"],
+    [withQuiz!, "Why is a timer late?"],
   ] as const) {
-    const input = {
-      courseId: courseA.id,
+    const questions = [question(prompt)];
+    // The admin, whose quiz the published one is.
+    const first = await save(admin, course.id, lessonId, questions);
+    assert.equal(first.status, 200, JSON.stringify(first.body));
+    assert.equal(first.body.data!.saved, true);
+    const checked = await call<{ ok: boolean }>(client, "check_quiz", {
+      courseId: course.id,
       lessonId,
       withoutTranscript: true,
-      questions: [question(prompt)],
-    };
-    const checked = await call<{ ok: boolean }>(
-      instructor,
-      "check_quiz",
-      input,
-    );
+      questions,
+    });
     assert.equal(checked.status, 200, JSON.stringify(checked.body));
     assert.equal(checked.body.data!.ok, false, `check: ${prompt}`);
-    const again = await call<{ saved: boolean }>(
-      instructor,
-      "save_quiz_draft",
-      input,
-    );
+    const again = await save(client, course.id, lessonId, questions);
     assert.equal(again.status, 200, JSON.stringify(again.body));
     assert.equal(again.body.data!.saved, false, `save: ${prompt}`);
   }

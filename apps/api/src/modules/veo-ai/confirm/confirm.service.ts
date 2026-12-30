@@ -167,6 +167,21 @@ export function createConfirmService({
     }
   }
 
+  /**
+   * Saves how a run ended. One that took so long that it was already told as
+   * cut off (only that ends a running request) is put right.
+   */
+  async function finish(
+    id: string,
+    to: Parameters<typeof repo.moveOn>[2],
+  ): Promise<void> {
+    if (
+      !(await repo.moveOn(database, { id, state: "running" }, to)) &&
+      !(await repo.moveOn(database, { id, state: "failed" }, to))
+    )
+      logger.error({ confirmId: id }, "How an AI action ended was not saved");
+  }
+
   async function list(clicker: Clicker): Promise<AiActionsResponse> {
     const waiting = await pending.listOpen(clicker);
     const recent = await pending.listRecent(clicker);
@@ -279,19 +294,15 @@ export function createConfirmService({
       ready.calls,
     );
     const made = (answers.at(-1) as { id?: unknown } | null | undefined)?.id;
-    await repo.moveOn(
-      database,
-      { id: row.id, state: "running" },
-      {
-        state: error === undefined ? "done" : "failed",
-        decidedAt: now(),
-        result: {
-          ...(typeof made === "string" ? { id: made } : {}),
-          ...(error === undefined ? {} : { error }),
-          undo: ready.undoOf(answers),
-        },
+    await finish(row.id, {
+      state: error === undefined ? "done" : "failed",
+      decidedAt: now(),
+      result: {
+        ...(typeof made === "string" ? { id: made } : {}),
+        ...(error === undefined ? {} : { error }),
+        undo: ready.undoOf(answers),
       },
-    );
+    });
     return await reread(clicker, id);
   }
 
@@ -327,11 +338,10 @@ export function createConfirmService({
       actorOf(clicker, row),
       row.result!.undo as Call[],
     );
-    await repo.moveOn(
-      database,
-      { id: row.id, state: "running" },
+    await finish(
+      row.id,
       error === undefined
-        ? { state: "undone" }
+        ? { state: "undone", result: row.result! }
         : {
             state: row.state,
             decidedAt: row.decided_at!,

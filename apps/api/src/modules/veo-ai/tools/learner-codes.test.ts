@@ -95,6 +95,15 @@ await test("an error quoting an email or a phone leaves as a fixed text with the
     assert.equal(safe.code, "ALREADY_ENROLLED");
     assert.doesNotMatch(safe.message, /riya|98765|987|3210/u);
   }
+  const named = safeError(
+    new AppError(
+      404,
+      "STUDENT_NOT_FOUND",
+      "Student with username 'riya' was not found.",
+    ),
+  ) as AppError;
+  assert.equal(named.message, "Not found.");
+  assert.equal(named.code, "STUDENT_NOT_FOUND");
   const inDetails = safeError(
     new AppError(400, "BAD", "Refused.", undefined, {
       learner: { email: "riya@example.com" },
