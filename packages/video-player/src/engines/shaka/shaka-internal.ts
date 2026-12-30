@@ -326,6 +326,15 @@ export const SHAKA_STREAMING_DEFAULTS = {
   bufferBehind: 30,
   /** Static VOD segment fetches must append complete CMAF segments atomically. */
   lowLatencyMode: false,
+  /**
+   * How far before the asked place Shaka looks for the first piece, in case
+   * a playlist's piece times are wrong. Its 2 s fetched the piece before the
+   * needed one for every DASH start or seek into a piece's first 2 s, and
+   * the picture waited for both (veolms#92). Our playlists state each
+   * piece's time, so a few frames are enough. A piece that starts later than
+   * that shows once the video plays; paused, it stays without a picture.
+   */
+  inaccurateManifestTolerance: 0.1,
   /** Never seek +0.1s forward on decoder-bound freezes (`StallDetector`). */
   stallEnabled: false,
   stallSkip: 0,
@@ -859,6 +868,8 @@ export function createShakaConfiguration(
       streaming?.bufferBehind ?? SHAKA_STREAMING_DEFAULTS.bufferBehind,
     lowLatencyMode:
       streaming?.lowLatencyMode ?? SHAKA_STREAMING_DEFAULTS.lowLatencyMode,
+    inaccurateManifestTolerance:
+      SHAKA_STREAMING_DEFAULTS.inaccurateManifestTolerance,
     stallEnabled: SHAKA_STREAMING_DEFAULTS.stallEnabled,
     stallSkip: SHAKA_STREAMING_DEFAULTS.stallSkip,
     retryParameters: networking?.segmentRetry

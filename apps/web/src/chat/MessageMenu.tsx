@@ -16,7 +16,11 @@ import { PushPinIcon as PushPin } from "@phosphor-icons/react/PushPin";
 import { SpeakerSlashIcon as SpeakerSlash } from "@phosphor-icons/react/SpeakerSlash";
 import { StarIcon as Star } from "@phosphor-icons/react/Star";
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
-import { CHAT_EDIT_WINDOW_MINUTES, type ChatMessage } from "@veolms/contracts";
+import {
+  CHAT_EDIT_WINDOW_MINUTES,
+  type ChatMessage,
+  type ChatTaskStatus,
+} from "@veolms/contracts";
 import type { ComponentType, ReactNode } from "react";
 
 import {
@@ -56,9 +60,7 @@ export type MessageAction =
   | "unstar"
   | "task"
   | "task-open"
-  | "task-todo"
-  | "task-doing"
-  | "task-done"
+  | `task-${ChatTaskStatus}`
   | "task-forward"
   | "task-edit"
   | "task-unassign"
