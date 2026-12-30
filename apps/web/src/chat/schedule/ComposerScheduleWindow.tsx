@@ -50,7 +50,8 @@ export function ComposerScheduleWindow({
       const host = root?.offsetParent;
       if (!root || !host) return;
       const phone = window.matchMedia("(max-width: 640px)").matches;
-      const box = textareaRef.current?.closest("label");
+      // Not from the ref: a box that opens with this window has none yet.
+      const box = host.querySelector("textarea")?.closest("label");
       const top = phone
         ? (window.visualViewport?.offsetTop ?? 0)
         : (root.closest("section")?.getBoundingClientRect().top ?? 0);

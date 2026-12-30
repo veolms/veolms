@@ -1257,7 +1257,11 @@ export const Composer = forwardRef<
         <ScheduleNote
           place="chat"
           onSeeAll={seeScheduled}
-          className="bottom-[calc(100%+14px)]"
+          className={cn(
+            "bottom-[calc(100%+14px)]",
+            // The list of commands stands in the same place.
+            typedCommand && "hidden",
+          )}
         />
       ) : null}
       {showCommands ? (
