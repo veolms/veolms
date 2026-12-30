@@ -76,6 +76,15 @@ export function decodeRecoveryOf(
   return null;
 }
 
+/**
+ * The lesson has no key: it was refused, or never came. Nothing the video
+ * element does afterwards (its load ending, play) mends that; only a new
+ * load asks for the key again.
+ */
+export function isKeyFailure(error: VideoEngineError | null): boolean {
+  return error !== null && error.fatal && error.category === "DRM";
+}
+
 export function isVideoEngineError(error: unknown): error is VideoEngineError {
   return error instanceof VideoEngineError;
 }

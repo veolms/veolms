@@ -1,4 +1,8 @@
-import { VideoEngineError, normalizeUnknownError } from "../../core/errors";
+import {
+  VideoEngineError,
+  isKeyFailure,
+  normalizeUnknownError,
+} from "../../core/errors";
 import type { VideoEngineEventMap } from "../../core/events";
 import { PlaybackFreezeDetector } from "../../core/playbackStall";
 import {
@@ -849,10 +853,20 @@ export abstract class MediaElementEngineBase implements VideoEngine {
    * ready player hidden for the rest of the lesson.
    */
   private recoverFromMediaError(): void {
-    if (this.#snapshot.lifecycle !== "error" || !this.#snapshot.source) {
+    if (
+      this.#snapshot.lifecycle !== "error" ||
+      !this.#snapshot.source ||
+      this.keptError()
+    ) {
       return;
     }
     this.updateSnapshot({ lifecycle: "ready", error: null });
+  }
+
+  /** The error that playing does not end (see `isKeyFailure`), if shown. */
+  private keptError(): VideoEngineError | null {
+    const { error } = this.#snapshot;
+    return isKeyFailure(error) ? error : null;
   }
 
   /** Where the playhead stood when buffering was last reported. */
@@ -1022,7 +1036,7 @@ export abstract class MediaElementEngineBase implements VideoEngine {
         paused: false,
         ended: false,
         playBlocked: false,
-        error: null,
+        error: this.keptError(),
       });
       this.#strain.reset(performance.now());
       this.#events.emit("play", undefined);
@@ -1047,7 +1061,7 @@ export abstract class MediaElementEngineBase implements VideoEngine {
         paused: false,
         playing: true,
         ended: false,
-        error: null,
+        error: this.keptError(),
       });
       this.watchStrain();
       this.#events.emit("playing", undefined);

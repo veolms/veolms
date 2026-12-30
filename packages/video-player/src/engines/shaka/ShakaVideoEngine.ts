@@ -2,6 +2,7 @@ import type { VideoEngineEventMap } from "../../core/events";
 import {
   type DecodeRecoveryReport,
   VideoEngineError,
+  isKeyFailure,
   networkFailureHttpStatus,
   networkFailureKind,
   normalizeUnknownError,
@@ -1235,6 +1236,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   /** The licence request of the player the lesson is loaded on. */
   #keyWait: ShakaLicenceWait | null = null;
   #keyNoticeTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The key given up while the lesson loads (see `finishLoad`). */
+  #keyFailedInLoad: VideoEngineError | null = null;
   /** Starved with nothing ahead since (see WATCHDOG_STARVED_MS); 0 if not. */
   #starvedSince = 0;
   /** When the starved stream was nudged in the current episode; 0 if not. */
@@ -1957,10 +1960,19 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       this.showNetworkTrouble(error, place.time);
       return true;
     }
+    // A picture that waits for a key says nothing about the codec, the
+    // place or the quality: the lesson is loaded again, which asks for the
+    // key, and when that did not help the key's error is shown.
+    const keyWait = error.code === "WAITING_FOR_KEY";
+    if (keyWait && stuck) return false;
     // AV1 that fails here (a decode error, or a picture that stopped while
     // the sound and the network went on): before any step down, skip or
     // error screen, the same place in H.264.
-    if (!networkDown && this.playH264Instead(error, source, place)) {
+    if (
+      !networkDown &&
+      !keyWait &&
+      this.playH264Instead(error, source, place)
+    ) {
       return true;
     }
     // The browser could not decode this part: never the same spot again in
@@ -2017,7 +2029,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       windowMs: MEDIA_RECOVERY_WINDOW_MS,
       limit: MEDIA_RECOVERY_LIMIT,
       countAttempt: skipTo === null,
-      stepDownAfterAttempts: 2,
+      stepDownAfterAttempts: keyWait ? Infinity : 2,
       stepDownMaxHeight: MEDIA_RECOVERY_MAX_HEIGHT,
     });
     if (!recovery.allowed) {
@@ -3101,6 +3113,9 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     setErrorState = true,
   ): void {
     if (this.#stuckShown && error.code !== "MEDIA_STUCK") return;
+    // The key is what is missing: whatever the waiting picture brings on
+    // after that is not the video's fault, and does not take its place.
+    if (isKeyFailure(this.getSnapshot().error) && !isKeyFailure(error)) return;
     super.emitError(error, setErrorState);
   }
 
@@ -3250,6 +3265,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     const generation = this.beginOperation();
     this.#loadGeneration = generation;
     this.#streamingRetries = 0;
+    this.#keyFailedInLoad = null;
     this.stopWaitingForLine();
     this.hideOutgoingVideo(media);
     this.startLoading(source);
@@ -4713,6 +4729,14 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     source: VideoSource,
     generation: number,
   ): Promise<void> {
+    // A load does not wait for the key. Given up meanwhile, the lesson is
+    // not ready: it fails as a load does, with the key's error, and stays
+    // so until it is loaded again.
+    const keyFailure = this.#keyFailedInLoad;
+    if (keyFailure) {
+      if (!this.getSnapshot().error) this.emitError(keyFailure);
+      throw keyFailure;
+    }
     this.refreshTracks(true);
     this.finishLoading(source);
     this.startWatchdog();
@@ -4904,6 +4928,11 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   private readonly handleWaitingForKey = (): void => {
     if (this.#waitingForKeySince === 0) {
       this.#waitingForKeySince = Date.now();
+      // Where it stopped: only a move from here ends the wait, not the way
+      // it came since the watchdog last looked.
+      const stoppedAt = this.mediaElement?.currentTime ?? -1;
+      this.#starvedLastTime = stoppedAt;
+      this.#lastPlayheadTime = stoppedAt;
       markPlayback("waiting-for-key");
     }
   };
@@ -4950,10 +4979,18 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     ) {
       this.#skippedPast = false;
     }
-    // The key is on its way and the picture waits for it: nothing here is
-    // frozen, starved or too much for the device.
-    if (playRequested && !starvedMoved && this.keyRequestUnderWay(now)) {
-      if (this.#waitingForKeySince !== 0) this.#waitingForKeySince = now;
+    // The key is on its way, or the browser says it waits for one, and the
+    // picture waits with it: nothing here is frozen, starved or too much
+    // for the device.
+    const keyComing = this.keyRequestUnderWay(now);
+    if (
+      playRequested &&
+      !starvedMoved &&
+      (keyComing || (this.#waitingForKeySince !== 0 && media.playbackRate > 0))
+    ) {
+      if (keyComing && this.#waitingForKeySince !== 0) {
+        this.#waitingForKeySince = now;
+      }
       this.#playheadStillSince = 0;
       this.#framesStillSince = 0;
       this.#starvedSince = 0;
@@ -4961,6 +4998,15 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       this.#tracksApartSince = 0;
       this.#tracksApartLagging = null;
       this.#chosenQualityWaitSince = 0;
+      // Nobody is fetching it: the key never came for this part of the
+      // video, or it is not the one the browser holds.
+      if (
+        !keyComing &&
+        now - this.#waitingForKeySince >= WATCHDOG_WAITING_FOR_KEY_MS
+      ) {
+        this.#waitingForKeySince = 0;
+        this.recoverFromFreeze("WAITING_FOR_KEY", { ahead: starvedAhead });
+      }
       return;
     }
     // A seek into such a place never ends (no sound to land on), so a
@@ -5092,20 +5138,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     const moved = time !== this.#lastPlayheadTime;
     this.#lastPlayheadTime = time;
 
-    // A key the browser is still waiting for: the licence never came for
-    // this part of the video, or the key is not the one it holds.
-    if (this.#waitingForKeySince !== 0) {
-      if (moved) {
-        this.#waitingForKeySince = 0;
-      } else if (
-        now - this.#waitingForKeySince >=
-        WATCHDOG_WAITING_FOR_KEY_MS
-      ) {
-        this.#waitingForKeySince = 0;
-        this.recoverFromFreeze("WAITING_FOR_KEY", { ahead });
-        return;
-      }
-    }
+    // The picture moves: the key it waited for is there (see above).
+    if (moved) this.#waitingForKeySince = 0;
 
     // Data in front of the playhead, play asked for, and no movement.
     if (moved || ahead < WATCHDOG_BUFFERED_AHEAD_SECONDS) {
@@ -5204,6 +5238,11 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     const source = this.getSnapshot().source;
     const runtime = this.#runtime;
     if (!player || !source || !runtime) return true;
+    // A picture that stands for its key is not the device falling behind.
+    if (this.#waitingForKeySince !== 0 || this.keyRequestUnderWay(Date.now())) {
+      this.resetStrainDetector();
+      return false;
+    }
     const tracksForAudio = variantsForSelectedAudio(
       player.getVariantTracks(),
       player.getAudioTracks(),
@@ -5773,7 +5812,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   ): void {
     markPlayback("watchdog", { code, ...detail });
     const error = new VideoEngineError({
-      category: "MEDIA",
+      // A missing key is not a fault of the video (see `isKeyFailure`).
+      category: code === "WAITING_FOR_KEY" ? "DRM" : "MEDIA",
       code,
       message: `Playback stopped silently (${code}).`,
     });
@@ -6170,6 +6210,13 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       );
       if (error.code === "SHAKA_6007") {
         setShakaLicenceAskedAt(shakaLicenceWait(player), 0);
+      }
+      if (
+        isKeyFailure(error) &&
+        this.#player === player &&
+        this.getSnapshot().lifecycle === "loading"
+      ) {
+        this.#keyFailedInLoad = error;
       }
       if (this.retryFailedStreaming(player, error)) return;
       if (
