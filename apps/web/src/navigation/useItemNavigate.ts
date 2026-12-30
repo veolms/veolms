@@ -30,6 +30,8 @@ export function useItemNavigate() {
   const drawn = useRef({ key: "", index: -1 });
   /** Opens the next item once the list is drawn without the last one. */
   const openNext = useRef<(() => void) | null>(null);
+  /** On another page by now: what still waited here is dropped. */
+  const left = useRef(false);
   useLayoutEffect(() => {
     // The page can be drawn before the entry is made: the item knows its own.
     const step = getItemStep({ usr: location.state });
@@ -37,10 +39,11 @@ export function useItemNavigate() {
     drawn.current = { key: location.key, index };
     const open = openNext.current;
     openNext.current = null;
-    if (open) window.setTimeout(open, 0);
+    if (open)
+      window.setTimeout(() => {
+        if (!left.current) open();
+      }, 0);
   }, [location]);
-  /** On another page by now: what still waited here is dropped. */
-  const left = useRef(false);
   useEffect(() => {
     left.current = false;
     return () => {

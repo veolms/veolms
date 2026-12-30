@@ -181,7 +181,7 @@ test("a press straight after another in the menu counts, also while a search is 
   test.setTimeout(240_000);
   await academy.signInAsAdmin();
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/quizzes");
+  await page.goto("/tasks");
   const search = page.getByRole("searchbox", { name: /Search/u }).first();
   await expect(search).toBeVisible({ timeout: 90_000 });
   // A slow computer: the page being left is drawn once more after the press.
@@ -190,10 +190,10 @@ test("a press straight after another in the menu counts, also while a search is 
   for (let round = 0; round < 12; round += 1) {
     await search.fill(`nobody${round}`);
     await menu(page, "Team").click();
-    await menu(page, "Quizzes").click();
-    await expect(page).toHaveURL(/\/quizzes/u);
+    await menu(page, "Tasks").click();
+    await expect(page).toHaveURL(/\/tasks/u);
     await expect(
-      page.getByRole("heading", { name: "Quizzes", level: 1 }),
+      page.getByRole("heading", { name: "Tasks", level: 1 }),
     ).toBeVisible();
     await expect(search).toBeVisible();
   }
