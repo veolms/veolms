@@ -17,6 +17,7 @@
 export interface QualityChooserLike {
   chooseVariant(preferFastSwitching?: boolean): unknown;
   getBandwidthEstimate(): number;
+  playbackRateChanged(rate: number): void;
   segmentDownloaded(
     ms: number,
     bytes: number,
@@ -78,11 +79,7 @@ function cameFromBrowserCache(request: SegmentRequestLike | undefined) {
   });
 }
 
-/**
- * Seconds of video held from the playhead on.
- * shortcut: not divided by the playback speed, so at 2x the correction comes
- * later than it could; divide when faster playback on slow lines matters.
- */
+/** Seconds of video held from the playhead on. */
 function heldSeconds(media: HTMLMediaElement | null): number {
   if (!media) return 0;
   const { buffered, currentTime } = media;
@@ -103,8 +100,11 @@ export function measureLineAtStart(chooser: QualityChooserLike): void {
   const estimate = chooser.getBandwidthEstimate.bind(chooser);
   const segmentDownloaded = chooser.segmentDownloaded.bind(chooser);
   const setMediaElement = chooser.setMediaElement.bind(chooser);
+  const playbackRateChanged = chooser.playbackRateChanged.bind(chooser);
 
   let media: HTMLMediaElement | null = null;
+  /** Kept here: the video's own is 0 while Shaka waits for a piece. */
+  let rate = 1;
   /** The speed was taken from the cache, so it is a guess. */
   let guessed = false;
   /** The guess proved too high: the line's own speed counts. */
@@ -120,16 +120,22 @@ export function measureLineAtStart(chooser: QualityChooserLike): void {
   let lineKnown = false;
   let requests = new WeakMap<
     SegmentRequestLike,
-    { bytes: number; tooLate: boolean }
+    { startedAt: number | null | undefined; bytes: number; tooLate: boolean }
   >();
   const lineSpeed = () => (bytes * 8000) / ms;
 
   chooser.setMediaElement = (element) => {
     media = element;
+    rate = element?.playbackRate || 1;
     guessed = corrected = false;
     givenUp = bytes = ms = pieceSeconds = 0;
     requests = new WeakMap();
     setMediaElement(element);
+  };
+
+  chooser.playbackRateChanged = (newRate) => {
+    rate = newRate;
+    playbackRateChanged(newRate);
   };
 
   chooser.getBandwidthEstimate = () => {
@@ -137,7 +143,7 @@ export function measureLineAtStart(chooser: QualityChooserLike): void {
     const line = Math.min(estimate(), lineSpeed());
     if (!choosing || pieceSeconds === 0) return line;
     // A piece must arrive within what is held, not within its own length.
-    const share = (heldSeconds(media) - IN_TIME_SECONDS) / pieceSeconds;
+    const share = (heldSeconds(media) / rate - IN_TIME_SECONDS) / pieceSeconds;
     return line * Math.min(1, Math.max(0, share));
   };
 
@@ -158,7 +164,9 @@ export function measureLineAtStart(chooser: QualityChooserLike): void {
     reportBytes: number,
   ): boolean => {
     const known = requests.get(request);
-    if (!known) {
+    // Shaka asks again for a piece that broke off with the same request.
+    const startedAt = request.requestStartTime;
+    if (!known || known.startedAt !== startedAt) {
       // A request's first report holds its wait for the first byte, so it
       // counts only when even with that it is faster: a line that has become
       // fast brings a small piece in this one report.
@@ -166,7 +174,7 @@ export function measureLineAtStart(chooser: QualityChooserLike): void {
         bytes += reportBytes;
         ms += reportMs;
       }
-      requests.set(request, { bytes: reportBytes, tooLate: false });
+      requests.set(request, { startedAt, bytes: reportBytes, tooLate: false });
       return false;
     }
     known.bytes += reportBytes;
@@ -185,7 +193,7 @@ export function measureLineAtStart(chooser: QualityChooserLike): void {
     if (held <= IN_TIME_SECONDS) return false;
     const seconds = segment.endTime - segment.startTime;
     const left = bandwidth * seconds - known.bytes * 8;
-    known.tooLate = left / lineSpeed() > held - IN_TIME_SECONDS;
+    known.tooLate = left / lineSpeed() > held / rate - IN_TIME_SECONDS;
     if (known.tooLate) {
       pieceSeconds = seconds;
       // Only the first time, so an unsteady line is not sent up and down.

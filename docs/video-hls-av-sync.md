@@ -201,7 +201,8 @@ decision.
   piece's size in bits, not bytes (still so in its newest version), and so
   hardly ever dropped a piece too big for a line that got slower. An
   automatic change of quality drops the piece under way only when it would
-  come too late and the other one sooner.
+  come too late and the other one sooner. Since 30 Dec 2026 the video held
+  counts for as long as it lasts at the speed it plays (at 2x, half).
 - `packages/video-player/src/engines/shaka/ShakaVideoEngine.ts`:
   `selectStepDownVariant` cuts at a piece start (fix C).
 - Tests: `__tests__/step-down-variant.test.ts` (cut position),

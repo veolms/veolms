@@ -42,6 +42,7 @@ describe("patched Shaka build", () => {
       leftBytes: number;
       newBytes: number;
       automatic?: boolean;
+      rate?: number;
     }): boolean => {
       assert.ok(source, "Shaka's decision was not found");
       return new Function(
@@ -49,7 +50,11 @@ describe("patched Shaka build", () => {
         `let g = 0, h = ${options.heldSeconds}, l = {}; ${source}; return g;`,
       )(
         {
-          g: { getBandwidthEstimate: () => options.line },
+          g: {
+            getBandwidthEstimate: () => options.line,
+            // getPlaybackRate
+            eb: () => options.rate ?? 1,
+          },
           i: { rebufferingGoal: 1.5 },
         },
         {
@@ -68,6 +73,14 @@ describe("patched Shaka build", () => {
     it("but not when it still comes in time", () => {
       const deep = { heldSeconds: 20, line: 1_000_000, newBytes: 350_000 };
       assert.equal(ask({ ...deep, leftBytes: 900_000 }), false);
+    });
+
+    it("counting the video held for as long as it lasts at the speed it plays", () => {
+      // 12 s held, 7.2 s to go.
+      const piece = { heldSeconds: 12, line: 1_000_000, newBytes: 350_000 };
+      assert.equal(ask({ ...piece, leftBytes: 900_000 }), false);
+      assert.equal(ask({ ...piece, leftBytes: 900_000, rate: 2 }), true);
+      assert.equal(ask({ ...piece, leftBytes: 900_000, rate: 0.5 }), false);
     });
 
     it("nor when less of it is left than the other one weighs", () => {
