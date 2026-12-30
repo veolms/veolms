@@ -7,7 +7,8 @@ import { z } from "zod";
  * Numbers (ids) are strings: they are bigint in the database.
  */
 
-export const taskStatuses = ["todo", "doing", "done"] as const;
+/** `review`: finished, and waiting for somebody to test it by hand. */
+export const taskStatuses = ["todo", "doing", "review", "done"] as const;
 export const taskStatusSchema = z.enum(taskStatuses);
 export type TaskStatus = z.infer<typeof taskStatusSchema>;
 
@@ -261,7 +262,7 @@ export const taskCommentEditRequestSchema = z.strictObject({
 export const taskScopeSchema = z.enum(["mine", "given", "team"]);
 export type TaskScope = z.infer<typeof taskScopeSchema>;
 
-/** What a list's Status filter can hold: the three states and the two flags. */
+/** What a list's Status filter can hold: the four states and the two flags. */
 export const taskStatusFilters = [...taskStatuses, "overdue", "stuck"] as const;
 export type TaskStatusFilter = (typeof taskStatusFilters)[number];
 
@@ -279,7 +280,7 @@ export const taskListQuerySchema = z.strictObject({
   scope: taskScopeSchema.default("mine"),
   /**
    * Left out: every status. Several choices show a task matching any of them.
-   * "open": To do and Doing together.
+   * "open": everything not Done.
    */
   status: wordList([...taskStatusFilters, "open"]).optional(),
   /** "1": all but the chosen statuses. */
@@ -329,6 +330,7 @@ export type TaskStatsQuery = z.infer<typeof taskStatsQuerySchema>;
 export const taskStatsResponseSchema = z.object({
   todo: z.number().int(),
   doing: z.number().int(),
+  review: z.number().int(),
   done: z.number().int(),
   overdue: z.number().int(),
   stuck: z.number().int(),
@@ -341,6 +343,7 @@ export const taskStatsResponseSchema = z.object({
         person: taskPersonSchema,
         todo: z.number().int(),
         doing: z.number().int(),
+        review: z.number().int(),
         overdue: z.number().int(),
         stuck: z.number().int(),
       }),

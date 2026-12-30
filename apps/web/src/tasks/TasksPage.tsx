@@ -6,6 +6,7 @@ import { ClockIcon as Clock } from "@phosphor-icons/react/Clock";
 import { PauseCircleIcon as PauseCircle } from "@phosphor-icons/react/PauseCircle";
 import { CircleHalfIcon as CircleHalf } from "@phosphor-icons/react/CircleHalf";
 import { CircleIcon as Circle } from "@phosphor-icons/react/Circle";
+import { EyeIcon as Eye } from "@phosphor-icons/react/Eye";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useParams } from "react-router";
 import { useItemNavigate } from "../navigation/useItemNavigate";
@@ -79,7 +80,9 @@ function Tasks({
     const counts = teamStats.data?.people?.find(
       (row) => row.person?.id === userId,
     );
-    return counts ? `${counts.todo} to do, ${counts.doing} doing` : undefined;
+    return counts
+      ? `${counts.todo} to do, ${counts.doing} doing, ${counts.review} in review`
+      : undefined;
   };
 
   const list = useTasks(filters);
@@ -124,6 +127,7 @@ function Tasks({
   const stat = [
     ["To do", stats.data?.todo, Circle, "var(--text)", "bold"],
     ["Doing", stats.data?.doing, CircleHalf, "#f5b83d", "fill"],
+    ["Manual review", stats.data?.review, Eye, "#a78bfa", "fill"],
     ["Overdue", stats.data?.overdue, Clock, "#fb7185", "fill"],
     ["Stuck", stats.data?.stuck, PauseCircle, "#fb923c", "fill"],
   ] as const;

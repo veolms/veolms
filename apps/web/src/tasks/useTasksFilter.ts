@@ -15,13 +15,14 @@ import type { TaskFilters } from "../services/tasks";
 export const STATUS_CHOICES = [
   "todo",
   "doing",
+  "review",
   "done",
   "overdue",
   "stuck",
 ] as const;
 export const PRIORITY_CHOICES = ["urgent", "high", "medium", "low"] as const;
 /** The list opens on what is still open. */
-export const DEFAULT_STATUSES: readonly string[] = ["todo", "doing"];
+export const DEFAULT_STATUSES: readonly string[] = ["todo", "doing", "review"];
 export const DEFAULT_STATUS: MultiSelectValue = {
   selected: DEFAULT_STATUSES,
   mode: "include",
