@@ -139,6 +139,9 @@ async function earlier(userId: string, hours: number) {
     set created_at = created_at - make_interval(hours => ${hours}),
         updated_at = updated_at - make_interval(hours => ${hours})
     where user_id = ${userId}::uuid`.execute(db);
+  await sql`update learning_watch_allowances
+    set counted_until = counted_until - make_interval(hours => ${hours})
+    where user_id = ${userId}::uuid`.execute(db);
   await sql`update lesson_playback_records
     set first_at = first_at - make_interval(hours => ${hours}),
         last_at = last_at - make_interval(hours => ${hours})
