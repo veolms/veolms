@@ -401,3 +401,6 @@ export type TotpEnableRequest = z.input<typeof totpEnableRequestSchema>;
 export type GoogleOneTapNonceResponse = z.output<
   typeof googleOneTapNonceResponseSchema
 >;
+
+/** Live stream event: the sign-in behind the stream has ended. */
+export const SESSION_ENDED_EVENT = "session.ended";
