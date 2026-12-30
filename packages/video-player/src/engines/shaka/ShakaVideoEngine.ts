@@ -3,6 +3,7 @@ import {
   type DecodeRecoveryReport,
   VideoEngineError,
   isKeyFailure,
+  isSoundOutputCard,
   networkFailureHttpStatus,
   networkFailureKind,
   normalizeUnknownError,
@@ -2134,6 +2135,15 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     const { lifecycle } = this.getSnapshot();
     // A card is up already (this one, or the key's).
     if (lifecycle === "error") return true;
+    // Until a load has its video on the player, what fails is the one it
+    // replaces: the same failure told again, or that of a lesson being left.
+    if (
+      lifecycle === "ready"
+        ? this.#recoveryState.inFlight
+        : !this.#sourceOnPlayer
+    ) {
+      return true;
+    }
     const busy = this.#recoveryState.inFlight || lifecycle !== "ready";
     const failedAt = this.#soundFailedAt;
     // The video element and Shaka both report one failure, in either order.
@@ -2141,7 +2151,9 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       failedAt !== null &&
       ((media.error !== null && media.error === this.#soundMediaError) ||
         (error.code !== "MEDIA_ERR_DECODE" &&
-          Date.now() - failedAt < DECODE_DUPLICATE_MS))
+          // With no error on the element, Shaka's word is about the last one.
+          (media.error === null ||
+            Date.now() - failedAt < DECODE_DUPLICATE_MS)))
     ) {
       const last = this.#decodeLastReload;
       if (
@@ -2161,6 +2173,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       markPlayback("sound-recovery", { step: "card" });
       this.#soundFailedAt = null;
       this.#soundReloads = 0;
+      // Shaka's own mending plays on only what was playing.
+      media.pause();
       this.emitError(
         new VideoEngineError({
           category: "PLAYER",
@@ -4949,9 +4963,13 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     // loaded and not ready: the key's error is its state until it is
     // loaded again, or plays after all.
     const keyFailure = this.#keyFailure;
-    const told = this.getSnapshot().error === keyFailure;
+    const { error } = this.getSnapshot();
+    const told = error === keyFailure;
     this.refreshTracks(true);
-    this.finishLoading(source, keyFailure);
+    this.finishLoading(
+      source,
+      keyFailure ?? (isSoundOutputCard(error) ? error : null),
+    );
     if (keyFailure && !told) this.emit("error", { error: keyFailure });
     this.startWatchdog();
     void this.addSourceTextTracks(player, source, generation);

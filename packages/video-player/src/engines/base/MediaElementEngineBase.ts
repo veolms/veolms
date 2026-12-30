@@ -1,6 +1,7 @@
 import {
   VideoEngineError,
   isKeyFailure,
+  isSoundOutputCard,
   normalizeUnknownError,
 } from "../../core/errors";
 import type { VideoEngineEventMap } from "../../core/events";
@@ -810,17 +811,17 @@ export abstract class MediaElementEngineBase implements VideoEngine {
     }
   }
 
-  /** `keyFailure`: the load is over, and its key was given up meanwhile. */
+  /** `kept`: the load is over, and an error that stays came meanwhile. */
   protected finishLoading(
     source: VideoSource,
-    keyFailure: VideoEngineError | null = null,
+    kept: VideoEngineError | null = null,
   ): void {
     this.applyDesiredPlaybackRate(this.#media);
     this.syncMediaState();
     this.updateSnapshot({
-      lifecycle: keyFailure ? "error" : "ready",
+      lifecycle: kept ? "error" : "ready",
       source,
-      error: keyFailure,
+      error: kept,
     });
     this.#events.emit("loaded", {
       source,
@@ -871,10 +872,13 @@ export abstract class MediaElementEngineBase implements VideoEngine {
     this.updateSnapshot({ lifecycle: "ready", error: null });
   }
 
-  /** The error that playing does not end (see `isKeyFailure`), if shown. */
+  /**
+   * The error that playing does not end (see `isKeyFailure` and
+   * `isSoundOutputCard`), if shown.
+   */
   private keptError(): VideoEngineError | null {
     const { error } = this.#snapshot;
-    return isKeyFailure(error) ? error : null;
+    return isKeyFailure(error) || isSoundOutputCard(error) ? error : null;
   }
 
   /** Where the playhead stood when buffering was last reported. */
@@ -1040,6 +1044,11 @@ export abstract class MediaElementEngineBase implements VideoEngine {
     };
 
     listen("play", () => {
+      // Shaka plays on what it mended: not behind the card.
+      if (isSoundOutputCard(this.#snapshot.error)) {
+        media.pause();
+        return;
+      }
       this.updateSnapshot({
         paused: false,
         ended: false,
@@ -1123,7 +1132,7 @@ export abstract class MediaElementEngineBase implements VideoEngine {
       const run = this.#run;
       if (run && media.currentTime - run.from >= PLAYHEAD_STEP_SECONDS) {
         // The picture moves under the key's error: a key came after all.
-        if (this.keptError()) {
+        if (isKeyFailure(this.#snapshot.error)) {
           this.updateSnapshot({ lifecycle: "ready", error: null });
         }
         if (!this.#snapshot.playing) nowPlaying();

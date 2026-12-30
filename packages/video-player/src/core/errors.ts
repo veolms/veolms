@@ -85,6 +85,14 @@ export function isKeyFailure(error: VideoEngineError | null): boolean {
   return error !== null && error.fatal && error.category === "DRM";
 }
 
+/**
+ * The card about the sound output. Shaka mends the stream behind it, which
+ * says nothing about the sound: only a new load takes the card down.
+ */
+export function isSoundOutputCard(error: VideoEngineError | null): boolean {
+  return error?.code === "SOUND_OUTPUT_FAILED";
+}
+
 export function isVideoEngineError(error: unknown): error is VideoEngineError {
   return error instanceof VideoEngineError;
 }

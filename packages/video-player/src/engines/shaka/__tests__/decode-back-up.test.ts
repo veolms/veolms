@@ -912,6 +912,142 @@ describe("a sound output that fails", () => {
     lesson.nothingBlamed();
   });
 
+  /**
+   * As in Chrome: the element plays and stops with its events, and Shaka puts
+   * a new media source on it after a failure, which plays on if the element
+   * was playing when Shaka heard of the failure.
+   */
+  async function lessonThatShakaMends(t: TestContext, id: string) {
+    const lesson = await lessonWithSound(t, id);
+    const { media } = lesson;
+    Object.assign(document, {
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    });
+    lesson.controller.activate();
+    const cards: (string | null)[] = [];
+    lesson.controller.engine.on("snapshotchange", ({ error }) => {
+      const now = error?.code ?? null;
+      if (now !== (cards.at(-1) ?? null)) cards.push(now);
+    });
+    media.play = async () => {
+      if (!media.paused) return;
+      media.paused = false;
+      media.dispatchEvent(new Event("play"));
+      media.dispatchEvent(new Event("playing"));
+    };
+    media.pause = () => {
+      if (media.paused) return;
+      media.paused = true;
+      media.dispatchEvent(new Event("pause"));
+    };
+    lesson.shaka.hooks.load = () => {
+      media.paused = true;
+    };
+    const fails = async (time: number, first: "element" | "shaka") => {
+      media.currentTime = time;
+      Object.assign(media, { error: { code: 3, message: WORDS } });
+      let playing = !media.paused;
+      media.dispatchEvent(new Event("error"));
+      if (first === "element") playing = !media.paused;
+      const loads = lesson.starts.length;
+      await sleep(20);
+      Object.assign(media, { error: null });
+      // A load of ours took the element over: Shaka's mending ends there.
+      if (lesson.starts.length > loads) return;
+      media.currentTime = 0;
+      media.paused = true;
+      media.dispatchEvent(new Event("emptied"));
+      media.dispatchEvent(new Event("loadedmetadata"));
+      media.currentTime = time;
+      if (playing) await media.play();
+      media.currentTime += 1;
+      media.dispatchEvent(new Event("timeupdate"));
+      await sleep(20);
+    };
+    return { ...lesson, cards, fails };
+  }
+
+  for (const first of ["element", "shaka"] as const) {
+    it(`keeps its card while Shaka mends the stream, the ${first} hearing of it first`, async (t) => {
+      const lesson = await lessonThatShakaMends(t, `sound-card-${first}`);
+      const { controller, media } = lesson;
+      await controller.play();
+      await lesson.fails(40, first);
+      assert.equal(media.paused, false);
+      assert.deepEqual(lesson.cards, []);
+
+      await lesson.fails(50, first);
+      assert.deepEqual(lesson.starts, [40]);
+      assert.deepEqual(lesson.cards, ["SOUND_OUTPUT_FAILED"]);
+      assert.equal(controller.getSnapshot().media.lifecycle, "error");
+      assert.equal(media.paused, true, "it plays on behind the card");
+
+      // The card's button.
+      await controller.reload();
+      assert.equal(lesson.error(), null);
+      assert.equal(lesson.starts.length, 2);
+      assert.equal(media.paused, false, "Try again does not play");
+    });
+  }
+
+  it("keeps its card when the load that meets it ends well all the same", async (t) => {
+    const lesson = await lessonThatShakaMends(t, "sound-card-load");
+    const { controller, media } = lesson;
+    await controller.play();
+    lesson.shaka.hooks.load = () => {
+      media.paused = true;
+      Object.assign(media, { error: { code: 3, message: WORDS } });
+      media.dispatchEvent(new Event("error"));
+      Object.assign(media, { error: null });
+    };
+    await lesson.soundFails(40);
+    assert.deepEqual(lesson.starts, [40]);
+    assert.deepEqual(lesson.cards, ["SOUND_OUTPUT_FAILED"]);
+    assert.equal(media.paused, true);
+  });
+
+  it("is one failure when the video element has its error only after the first report", async (t) => {
+    const lesson = await lessonThatShakaMends(t, "sound-late-element");
+    const { media } = lesson;
+    media.currentTime = 40;
+    const told = lesson.shakaReports();
+    Object.assign(media, { error: { code: 3, message: WORDS } });
+    media.dispatchEvent(new Event("error"));
+    Object.assign(media, { error: null });
+    await told;
+    assert.deepEqual(lesson.starts, [40]);
+    assert.deepEqual(lesson.cards, []);
+  });
+
+  it("is one failure however late Shaka tells of it", async (t) => {
+    const lesson = await lessonThatShakaMends(t, "sound-late-shaka");
+    let finish = () => {};
+    lesson.shaka.hooks.load = () =>
+      new Promise<void>((resolve) => (finish = resolve));
+    await lesson.soundFails(40);
+    await sleep(2_600); // Past the window a second report counts as the same.
+    await lesson.shakaReports();
+    finish();
+    await sleep(20);
+    assert.deepEqual(lesson.cards, []);
+    lesson.shaka.hooks.load = undefined;
+    await lesson.shakaReports();
+    assert.deepEqual(lesson.cards, []);
+    assert.equal(lesson.error(), null);
+  });
+
+  it("of the lesson being left is not the next one's", async (t) => {
+    const lesson = await lessonThatShakaMends(t, "sound-left");
+    const next = lesson.controller.load({
+      source: { id: "sound-next", src: "https://x.test/sound-next.mpd" },
+    });
+    await lesson.soundFails(40);
+    await next;
+    assert.deepEqual(lesson.cards, []);
+    assert.equal(lesson.error(), null);
+  });
+
   it("leaves a real decode error to the ladder: AV1 goes to H.264", async (t) => {
     const lesson = await lessonWithSound(t, "sound-4");
     await lesson.failAt(40);
