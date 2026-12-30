@@ -17,23 +17,36 @@ import {
 const tokenOf = (route: Route) =>
   new URL(route.request().url()).searchParams.get("t");
 
-/** Counts the new tokens the page asks for; each takes `delayMs` to come. */
+/**
+ * Counts the new tokens the page asks for; each takes `delayMs` to come.
+ *
+ * A token begins with the second it ends in, drawn by lot, so now and then a
+ * "new" one is the one the page already has. The player then finds it refused
+ * once more, waits about 10 s and asks again: it recovers, but later and with
+ * one renewal more than counted on. So such a token is drawn again here.
+ */
 async function countRenewals(page: Page, delayMs = 0) {
   const renewals = { count: 0 };
+  const used = new Set<string | null>();
+  page.on("request", (request) => {
+    used.add(new URL(request.url()).searchParams.get("t"));
+  });
   await page.route(/\/playback-token(?:\?|$)/u, async (route) => {
     renewals.count += 1;
-    const mark = String(renewals.count).padStart(8, "f");
     if (delayMs) await new Promise((resolve) => setTimeout(resolve, delayMs));
-    // A token begins with the second it ends in, drawn by lot: now and then
-    // two given seconds apart are the same one. Marked, a new one never is.
     try {
-      const response = await route.fetch();
-      const body = await response.json();
-      const given = body.data ?? body;
-      given.token = mark + given.token.slice(mark.length);
-      await route.fulfill({ response, json: body });
-    } catch {
-      // The page is gone.
+      let response;
+      let token;
+      do {
+        response = await route.fetch();
+        expect(response.status(), "the API gives a new token").toBe(200);
+        const body = await response.json();
+        token = (body.data ?? body).token;
+        expect(token, "the API gives a new token").toBeTruthy();
+      } while (used.has(token));
+      await route.fulfill({ response });
+    } catch (error) {
+      if (!page.isClosed()) throw error;
     }
   });
   return renewals;
