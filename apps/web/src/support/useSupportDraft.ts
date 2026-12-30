@@ -293,17 +293,20 @@ export function useSupportDraft(
   );
   // Only what changed here is written: a box opened and left empty must not
   // wipe words that are on their way or were refused meanwhile.
-  const savedRef = useRef(draft.markdown);
+  // Compared with the text as it is saved now: an edit back to the old words is
+  // a change again once the new ones are saved.
+  const initialRef = useRef(initialMarkdown);
+  initialRef.current = initialMarkdown;
+  const toKeep = (markdown: string) =>
+    markdown !== initialRef.current ? markdown : "";
+  const savedRef = useRef(toKeep(draft.markdown));
   const saveWords = useCallback(() => {
-    const { markdown } = latestDraft.current;
+    const markdown = toKeep(latestDraft.current.markdown);
     if (!keepAs || savedRef.current === markdown) return;
     savedRef.current = markdown;
-    writeKept(
-      keepAs,
-      markdown && markdown !== initialMarkdown ? { markdown } : null,
-    );
-  }, [keepAs, initialMarkdown]);
-  useEffect(saveWords, [saveWords, draft.markdown]);
+    writeKept(keepAs, markdown ? { markdown } : null);
+  }, [keepAs]);
+  useEffect(saveWords, [saveWords, draft.markdown, initialMarkdown]);
 
   const addAttachment = useCallback(
     (local: LocalComposerAttachment) => {
@@ -508,6 +511,8 @@ export function useSupportDraft(
       };
       return request.then(
         () => {
+          // Left with changed words or files: those were put aside then.
+          const changed = !isAsSent();
           const own = latestDraft.current.markdown;
           const rest =
             initialMarkdown && own !== sent ? own : withoutSent(own, sent);
@@ -537,7 +542,7 @@ export function useSupportDraft(
             if (words?.markdown === own)
               writeKept(keepAs, rest.trim() ? { markdown: rest } : null);
           }
-          if (own !== sent && !initialMarkdown) box?.dropSent(own, message);
+          if (changed && !initialMarkdown) box?.dropSent(own, message);
           if (aside)
             keptDrafts.set(keepAs, {
               ...aside,

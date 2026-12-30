@@ -577,6 +577,53 @@ test("a half-made edit of a sent note or reply is open again after a reload", as
   }
 });
 
+test("an edit changed back while it is being saved waits through a reload", async ({
+  page,
+  academy,
+}) => {
+  const { lag } = await openTheQueue(
+    page,
+    academy,
+    "Remember my change of mind",
+  );
+  const sent = await page.request.post(
+    `${API_URL}/support/tickets/${lag}/messages`,
+    { data: { content: "The first note", internal: true } },
+  );
+  expect(sent.status()).toBe(201);
+  await page.goto(`/support-inbox?ticket=${lag}`);
+  const panel = page.locator('[aria-label="Report details"]');
+  const box = panel.getByRole("textbox", { name: "Edit note" });
+  await panel
+    .getByRole("listitem")
+    .filter({ hasText: "The first note" })
+    .getByRole("button", { name: "More" })
+    .click();
+  await page.getByRole("menuitem", { name: "Edit note" }).click();
+
+  let letGo = () => {};
+  const held = new Promise<void>((resolve) => (letGo = resolve));
+  let onItsWay = false;
+  await page.route("**/support/tickets/*/messages/*", async (route) => {
+    onItsWay = true;
+    await held;
+    await route.continue();
+  });
+  await box.fill("The better note");
+  await panel.getByRole("button", { name: /^Save/u }).click();
+  await expect.poll(() => onItsWay).toBe(true);
+  await box.fill("The first note");
+  const saved = page.waitForResponse("**/support/tickets/*/messages/*");
+  letGo();
+  await (await saved).finished();
+  await expect(
+    panel.getByRole("button", { name: /^Save(?!\p{L})/u }),
+  ).toBeEnabled();
+  await expect(box).toContainText("The first note");
+  await page.reload();
+  await expect(box).toContainText("The first note");
+});
+
 test("a half-written comment on a task waits through a reload", async ({
   page,
   academy,
@@ -1053,6 +1100,32 @@ test("words added to a team note that is then sent stay a team note", async ({
     await expect(note).not.toContainText("and more");
     await expect(note).toContainText("and the last");
   });
+});
+
+test("a sent reply does not come back when only a file was added to it", async ({
+  page,
+  academy,
+}) => {
+  const { panel, reply, write, send, accept, leave, comeBack } =
+    await openWithHeldMessages(page, academy);
+  await write(reply, "Dear learner");
+  await send("Send");
+  await panel.locator('input[type="file"][multiple]').setInputFiles({
+    name: "steps.pdf",
+    mimeType: "application/pdf",
+    buffer: Buffer.from("%PDF-1.4\n%%EOF"),
+  });
+  const file = panel.getByRole("button", { name: "Remove steps.pdf" });
+  await expect(file).toBeVisible();
+  await leave();
+  await comeBack();
+  await expect(file).toBeVisible();
+  await accept();
+  await expect(
+    panel.getByRole("listitem").filter({ hasText: "Dear learner" }).first(),
+  ).toBeVisible();
+  await expect(reply).not.toContainText("Dear learner");
+  await expect(file).toBeVisible();
 });
 
 test("a reply written in place of a team note that is then sent stays a reply", async ({

@@ -14,6 +14,7 @@ import {
 } from "./course-editor/pricingState";
 import "../styles/features/course-wizard.css";
 import { createPortal } from "react-dom";
+import { useParams } from "react-router";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
 import { CourseStaticPageRefreshNotice } from "./CourseStaticPageRefreshNotice";
 
@@ -209,7 +210,12 @@ export interface CourseCreatePageProps {
  * makes the course).
  */
 export function CourseCreatePage(props: CourseCreatePageProps) {
-  const [keptCourseId, setKeptCourseId] = useState<string>(NEW_COURSE);
+  // An existing course from the first render: starting as "new" writes to the
+  // drafts database, and on a slow disk reading kept work waits behind that.
+  const { courseId: routeCourseId } = useParams<{ courseId?: string }>();
+  const [keptCourseId, setKeptCourseId] = useState<string>(
+    routeCourseId ?? NEW_COURSE,
+  );
   return (
     <EditorDraftsProvider
       page="course"
