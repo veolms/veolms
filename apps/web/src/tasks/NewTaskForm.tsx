@@ -16,6 +16,7 @@ import {
   useSidePanel,
 } from "../components/SidePanel";
 import { useSidePanelVariant } from "../components/useSidePanelVariant";
+import { readKept, writeKept } from "../learning/keptWriting";
 import { holdPageReloadWhile } from "../lib/chunk-reload";
 import { accountScopedStorageKey } from "../store/accountScopedStorage";
 import { authStore, useAuthStore } from "../store/auth.store";
@@ -27,6 +28,7 @@ import {
 } from "../services/tasks";
 import { SupportComposer } from "../support/SupportComposer";
 import { dropKeptDraft, useSupportDraft } from "../support/useSupportDraft";
+import { focusNewTaskButton } from "./useListKeyboard";
 import { dueLabel, TASK_PRIORITIES, TaskPriorityIcon } from "./taskCatalog";
 import {
   dueMenu,
@@ -53,12 +55,26 @@ interface Choices {
 }
 
 const EMPTY: Choices = { title: "", priority: "medium", dueOn: null };
-/** Closing the panel keeps what was filled in (files and details in the draft). */
-const kept = new Map<string, Choices>();
-// Only in this tab: the app does not reload itself over it.
-holdPageReloadWhile(() =>
-  Boolean(kept.get(authStore.getState().user?.id ?? "")?.title.trim()),
-);
+/** Kept in the tab, per account: closing and a reload keep what was filled in
+ * (the details in the draft; files only until a reload). */
+const choicesKey = (accountId: string) =>
+  accountScopedStorageKey(accountId, "task-new-choices");
+const isChoices = (value: unknown): value is Choices =>
+  typeof value === "object" &&
+  value !== null &&
+  "title" in value &&
+  typeof value.title === "string" &&
+  "priority" in value &&
+  typeof value.priority === "string" &&
+  value.priority in TASK_PRIORITIES &&
+  "dueOn" in value;
+// Files do not survive a reload: the app does not reload itself over a task.
+holdPageReloadWhile(() => {
+  const account = authStore.getState().user?.id;
+  return Boolean(
+    account && readKept(choicesKey(account), isChoices)?.title.trim(),
+  );
+});
 /** The form now open, to be emptied once what it shows is made. */
 const openForms = new Map<string, (keepChoices: boolean) => void>();
 
@@ -90,8 +106,8 @@ export function NewTaskForm({
   onMade,
 }: {
   onCreated: (taskId: string) => void;
-  /** Made with "Add another" on: the form stays. */
-  onMade: (taskId: string) => void;
+  /** What the page says about it: "Task created", "Task given to Rohan". */
+  onMade: (said: string) => void;
 }) {
   const { close } = useSidePanel();
   const phone = useSidePanelVariant() === "phone";
@@ -102,14 +118,12 @@ export function NewTaskForm({
   const sending = useIsMutating({ mutationKey: taskCreateKey(viewerId) }) > 0;
   const resting = sending || undefined;
   const draftKey = accountScopedStorageKey(viewerId, "task-new");
-  // A reload forgets the title, so the details go too: half a draft is none.
-  useState(() => {
-    if (!kept.has(viewerId)) dropKeptDraft(draftKey);
-  });
   const draft = useSupportDraft("", tasksService.uploadAttachment, draftKey);
-  const [choices, setChoices] = useState(() => kept.get(viewerId) ?? EMPTY);
+  const [choices, setChoices] = useState(
+    () => readKept(choicesKey(viewerId), isChoices) ?? EMPTY,
+  );
   useEffect(() => {
-    kept.set(viewerId, choices);
+    writeKept(choicesKey(viewerId), choices);
   }, [viewerId, choices]);
   const { reset } = draft;
   useEffect(() => {
@@ -166,8 +180,12 @@ export function NewTaskForm({
       {
         // Not heard once the form has closed.
         onSuccess: ({ task }) => {
+          onMade(
+            chosen && assignee !== viewerId
+              ? `Task given to ${chosen.name.split(" ")[0]}`
+              : "Task created",
+          );
           if (another) {
-            onMade(task.id);
             titleRef.current?.focus();
             return;
           }
@@ -179,7 +197,7 @@ export function NewTaskForm({
     request
       .then(
         () => {
-          kept.delete(viewerId);
+          writeKept(choicesKey(viewerId), null);
           const empty = openForms.get(viewerId);
           if (empty) empty(another);
           else dropKeptDraft(draftKey);
@@ -199,7 +217,9 @@ export function NewTaskForm({
 
   return (
     <>
-      <SidePanelHeader title="New task" />
+      <SidePanelHeader
+        title={<b className="text-sm font-bold text-(--text)">New task</b>}
+      />
       <form
         {...escapeCloses}
         aria-busy={sending}
@@ -353,9 +373,10 @@ export function NewTaskForm({
             className={`${taskQuietClasses} ${taskRestingClasses} bg-transparent! px-2.5! ring-0!`}
             onClick={() => {
               if (sending) return;
-              kept.delete(viewerId);
+              writeKept(choicesKey(viewerId), null);
               draft.reset();
               close();
+              focusNewTaskButton();
             }}
           >
             Cancel

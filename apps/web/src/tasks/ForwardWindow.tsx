@@ -17,6 +17,9 @@ import {
 
 export type ForwardTask = Pick<TaskSummary, "id" | "assignee">;
 
+/** Closing the window keeps what was filled in; Cancel and sending drop it. */
+const kept = new Map<string, { personId: string | null; note: string }>();
+
 /**
  * Forward: the task moves to the person chosen; whoever had it keeps tracking
  * it and the new person gets a card in their chat. `onForward` sends it.
@@ -65,8 +68,19 @@ function ForwardFields({
   const team = useTaskTeam();
   const viewerId = useAuthStore((state) => state.user?.id);
   const [search, setSearch] = useState("");
-  const [personId, setPersonId] = useState<string | null>(null);
-  const [note, setNote] = useState("");
+  const key = `${viewerId}:${task.id}`;
+  const [{ personId, note }, setFilled] = useState(
+    () => kept.get(key) ?? { personId: null as string | null, note: "" },
+  );
+  const fill = (next: { personId?: string; note?: string }) => {
+    const filled = { personId, note, ...next };
+    kept.set(key, filled);
+    setFilled(filled);
+  };
+  const drop = () => {
+    kept.delete(key);
+    close();
+  };
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const needle = search.trim().toLowerCase();
@@ -83,11 +97,12 @@ function ForwardFields({
       className="flex min-h-0 flex-col gap-3"
       onSubmit={(event) => {
         event.preventDefault();
-        if (!personId || sending) return;
+        // A kept person may have the task by now, or have left the team.
+        if (!chosen || sending) return;
         setSending(true);
         setError(null);
-        onForward(personId, note.trim()).then(
-          close,
+        onForward(chosen.id, note.trim()).then(
+          drop,
           (failed: { message?: string }) => {
             setSending(false);
             setError(failed.message ?? "It could not be forwarded.");
@@ -99,6 +114,12 @@ function ForwardFields({
         type="text"
         value={search}
         onChange={(event) => setSearch(event.target.value)}
+        // Enter picks the first name shown; it does not send.
+        onKeyDown={(event) => {
+          if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+          event.preventDefault();
+          if (people[0]) fill({ personId: people[0].id });
+        }}
         placeholder="Find a person"
         aria-label="Find a person"
         className={`${taskFieldClasses} shrink-0`}
@@ -131,7 +152,7 @@ function ForwardFields({
                 type="radio"
                 name="forward-to"
                 checked={person.id === personId}
-                onChange={() => setPersonId(person.id)}
+                onChange={() => fill({ personId: person.id })}
                 className="sr-only"
               />
               <span
@@ -153,7 +174,7 @@ function ForwardFields({
         <span className={taskLabelClasses}>A line for them (optional)</span>
         <input
           value={note}
-          onChange={(event) => setNote(event.target.value)}
+          onChange={(event) => fill({ note: event.target.value })}
           maxLength={500}
           placeholder="Anything they should know"
           className={taskFieldClasses}
@@ -165,13 +186,13 @@ function ForwardFields({
         </p>
       ) : null}
       <div className="flex justify-end gap-2">
-        <button type="button" className={taskQuietClasses} onClick={close}>
+        <button type="button" className={taskQuietClasses} onClick={drop}>
           Cancel
         </button>
         <button
           type="submit"
           className={`${taskSendClasses} min-w-40 justify-center`}
-          disabled={!personId || sending}
+          disabled={!chosen || sending}
         >
           {chosen ? `Forward to ${chosen.name.split(" ")[0]}` : "Forward"}
         </button>

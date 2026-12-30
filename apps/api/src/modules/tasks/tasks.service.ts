@@ -19,7 +19,12 @@ import {
   type TaskTeamResponse,
   type TaskUpdateRequest,
 } from "@veolms/contracts";
-import type { Database, DatabaseExecutor, TaskGiving } from "@veolms/database";
+import type {
+  Database,
+  DatabaseExecutor,
+  TaskGiving,
+  TaskStanding,
+} from "@veolms/database";
 import type { Kysely } from "kysely";
 
 import { config } from "../../config.ts";
@@ -569,6 +574,7 @@ export function createTasksService({
 
       const patch: repository.TaskPatch = {};
       const events: Parameters<typeof repository.addEvent>[1][] = [];
+      let stood: TaskStanding | undefined;
       const log = (
         kind: Parameters<typeof repository.addEvent>[1]["kind"],
         from: string | null,
@@ -579,6 +585,22 @@ export function createTasksService({
         before.status = task.status as TaskStatus;
         patch.status = body.status;
         patch.statusChangedBy = userId;
+        stood = {
+          statusChangedAt: task.status_changed_at.toISOString(),
+          statusChangedBy: task.status_changed_by,
+          doneAt: task.done_at?.toISOString() ?? null,
+          doneBy: task.done_by,
+        };
+        if (body.undoes) {
+          const earlier = await repository.findStandingBefore(
+            trx,
+            taskId,
+            body.undoes,
+            userId,
+          );
+          if (earlier?.from === STATUS_WORDS[body.status])
+            patch.standing = earlier.was;
+        }
         log(
           "status",
           STATUS_WORDS[task.status],
@@ -651,6 +673,7 @@ export function createTasksService({
         eventId = await repository.addEvent(trx, {
           ...event,
           ...(event.kind === "assigned" ? { was: givingOf(task) } : {}),
+          ...(event.kind === "status" ? { was: stood } : {}),
         });
       }
       if (Object.keys(before).length) change = { id: eventId, before };
