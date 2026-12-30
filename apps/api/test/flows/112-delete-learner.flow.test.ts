@@ -423,6 +423,8 @@ test("everything of the learner goes, their payment stays without a name, and ot
     ),
     [],
   );
+  // Other tests share this database and count every marketing list.
+  await sql`delete from marketing_lists where id = ${list!.id}`.execute(db);
 
   // The payment stays.
   const order = await db
