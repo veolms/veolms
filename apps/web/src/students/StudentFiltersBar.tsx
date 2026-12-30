@@ -4,6 +4,7 @@ import { ArrowsDownUpIcon as ArrowsDownUp } from "@phosphor-icons/react/ArrowsDo
 import { BookOpenIcon as BookOpen } from "@phosphor-icons/react/BookOpen";
 import { GraduationCapIcon as GraduationCap } from "@phosphor-icons/react/GraduationCap";
 import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
+import { ProhibitIcon as Prohibit } from "@phosphor-icons/react/Prohibit";
 import { ShoppingBagIcon as ShoppingBag } from "@phosphor-icons/react/ShoppingBag";
 import { UsersIcon as Users } from "@phosphor-icons/react/Users";
 import { XIcon as X } from "@phosphor-icons/react/X";
@@ -43,11 +44,26 @@ const lead = (FilterIcon: Icon, name?: string) => (
 const typeIcon = (TypeIcon: Icon) => (
   <TypeIcon size={17} aria-hidden="true" className="shrink-0 text-(--muted)" />
 );
-const typeOptions = [
-  { id: "all", label: "All students", leading: typeIcon(Users) },
+const allOption = {
+  id: "all",
+  label: "All students",
+  leading: typeIcon(Users),
+} as const;
+const paidOptions = [
   { id: "free", label: "Free", leading: typeIcon(GraduationCap) },
   { id: "paid", label: "Paid", leading: typeIcon(ShoppingBag) },
 ] as const;
+const deactivatedOption = {
+  id: "deactivated",
+  label: "Deactivated",
+  leading: typeIcon(Prohibit),
+} as const;
+const typeNames = {
+  all: "",
+  free: "Free",
+  paid: "Paid",
+  deactivated: "Deactivated",
+};
 const sortOptions = studentSortOptions.map(([id, label]) => ({ id, label }));
 
 export interface StudentCourseOption {
@@ -63,6 +79,8 @@ interface ControlProps {
   onCoursesWanted: () => void;
   /** Whether this person may see who paid. */
   showsType: boolean;
+  /** Whether this person may see deactivated accounts. */
+  showsDeactivated: boolean;
 }
 
 function StudentFilterControls({
@@ -72,6 +90,7 @@ function StudentFilterControls({
   coursesLoading,
   onCoursesWanted,
   showsType,
+  showsDeactivated,
   asLines = false,
 }: ControlProps & { asLines?: boolean }) {
   const { selected, mode } = filters.course;
@@ -82,8 +101,7 @@ function StudentFilterControls({
         ? (courses.find((course) => course.id === selected[0])?.title ?? "")
         : `${selected.length} courses`;
   const courseText = chosen && mode === "exclude" ? `Except ${chosen}` : chosen;
-  const typeText =
-    filters.type === "all" ? "" : filters.type === "paid" ? "Paid" : "Free";
+  const typeText = typeNames[filters.type];
   const [, sortName, reversedName] = studentSortOptions.find(
     ([sort]) => sort === filters.sortBy,
   )!;
@@ -122,13 +140,21 @@ function StudentFilterControls({
           triggerClassName={triggerClassName}
         />
       </span>
-      {showsType ? (
+      {showsType || showsDeactivated ? (
         <StudentChoiceFilter
           name="Student type"
-          note="Paid means they bought a course"
+          note={
+            showsType
+              ? "Paid means they bought a course"
+              : "Showing the students chosen"
+          }
           buttonText={typeText || (asLines ? "" : "Student type")}
           buttonLeading={lead(Users, asLines ? "Student type" : undefined)}
-          options={typeOptions}
+          options={[
+            allOption,
+            ...(showsType ? paidOptions : []),
+            ...(showsDeactivated ? [deactivatedOption] : []),
+          ]}
           value={filters.type}
           defaultValue="all"
           onChange={(type) => onChange({ ...filters, type })}
@@ -227,7 +253,7 @@ export function StudentFiltersBar({
         {compact ? (
           <FilterWindow
             inUse={studentFiltersInUse(controls.filters)}
-            of={controls.showsType ? 3 : 2}
+            of={controls.showsType || controls.showsDeactivated ? 3 : 2}
             showing={
               matchingCount === undefined || totalCount === undefined
                 ? null

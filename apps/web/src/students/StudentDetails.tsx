@@ -11,7 +11,9 @@ import { LinkedinLogoIcon as LinkedinLogo } from "@phosphor-icons/react/Linkedin
 import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
 import { PhoneIcon as Phone } from "@phosphor-icons/react/Phone";
 import { PlayCircleIcon as PlayCircle } from "@phosphor-icons/react/PlayCircle";
+import { ProhibitIcon as Prohibit } from "@phosphor-icons/react/Prohibit";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
+import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
 import { UserPlusIcon as UserPlus } from "@phosphor-icons/react/UserPlus";
 import { lazy, Suspense, useContext, useState } from "react";
 import type { AdminOrder, StudentCourseDetail } from "@veolms/contracts";
@@ -20,7 +22,7 @@ import { safeExternalUrl } from "../lib/external-url";
 import { CourseActionMenu, MenuAction } from "../courses/CourseActionMenu";
 import type { NavigateTo } from "../routing/navigation";
 import { useFetchOrder } from "../services/orders";
-import { useStudent } from "../services/students";
+import { useRestoreStudent, useStudent } from "../services/students";
 import { useTaAccountOfLearner } from "../services/ta-accounts";
 import { useCapabilities } from "../services/authorization";
 import {
@@ -52,6 +54,8 @@ export interface StudentDetailsProps {
   setNotice?: (message: string) => void;
   /** The list is complete and this student is not in it. */
   outsideList?: boolean;
+  /** The student was deleted: there is no page of theirs any more. */
+  onDeleted?: () => void;
 }
 
 const squareClasses =
@@ -62,6 +66,18 @@ const squareClasses =
 const StudentContactModal = lazy(() =>
   import("./StudentContactModal").then((module) => ({
     default: module.StudentContactModal,
+  })),
+);
+
+// Only staff who may close accounts open these.
+const DeactivateStudentBox = lazy(() =>
+  import("./StudentAccountBox").then((module) => ({
+    default: module.DeactivateStudentBox,
+  })),
+);
+const DeleteStudentBox = lazy(() =>
+  import("./StudentAccountBox").then((module) => ({
+    default: module.DeleteStudentBox,
   })),
 );
 
@@ -104,6 +120,7 @@ export function StudentDetails({
   onNavigatePage: navigatePage,
   setNotice,
   outsideList = false,
+  onDeleted,
 }: StudentDetailsProps) {
   // A phone sheet is put away before another page opens.
   const { leave } = useSidePanel();
@@ -114,11 +131,17 @@ export function StudentDetails({
   // student (student.read for every course, as an admin has) can open it
   // either way. Anyone else here would only be told it is private.
   const { can, canOnCourse } = useCapabilities();
-  const canOpenProgress = canOnCourse("student.read", null);
-  const canEditContact = can("student.contact.update");
-  const canManageAccess = can("student.access.manage");
+  const maySeeProgress = canOnCourse("student.read", null);
+  const mayEditContact = can("student.contact.update");
+  const canDeactivate = can("student.deactivate");
+  const canDelete = can("student.delete");
   const canIssueRefunds = can("billing.manage");
-  const canAssignRoles = can("role.assign");
+  // A deactivated account is given nothing: it is restored, or deleted.
+  const closed = data?.student?.deactivation ?? null;
+  const canManageAccess = can("student.access.manage") && !closed;
+  const canAssignRoles = can("role.assign") && !closed;
+  const [closing, setClosing] = useState<"deactivate" | "delete" | null>(null);
+  const restore = useRestoreStudent(username);
   const [makingTeamMember, setMakingTeamMember] = useState(false);
   // A TA account linked to this learner: its codes come to their chats.
   const [taPanel, setTaPanel] = useState<"make" | "manage" | null>(null);
@@ -256,11 +279,15 @@ export function StudentDetails({
     );
 
   const profilePath = student ? getPublicProfilePath(student.username) : null;
+  const canOpenProgress = maySeeProgress && !closed;
+  const canEditContact = mayEditContact && !closed;
   const canSeeTa = Boolean(taAccount) && (canSeeTeam || canAssignRoles);
   const canMakeTa = !taAccount && canAssignRoles && taOfLearner.isSuccess;
   const hasMore = Boolean(
     canEditContact ||
     canOpenProgress ||
+    canDelete ||
+    (canDeactivate && !closed) ||
     student?.phoneNo ||
     (canAssignRoles && student?.email) ||
     canSeeTa ||
@@ -357,28 +384,67 @@ export function StudentDetails({
               ) : null}
             </section>
 
+            {closed ? (
+              <div className="rounded-2xl bg-[color-mix(in_srgb,var(--danger)_10%,transparent)] px-3.5 py-3 text-sm text-(--text)">
+                <p className="m-0 font-semibold">
+                  Deactivated{closed.at ? ` ${fullDate(closed.at)}` : ""}
+                  {closed.byName ? ` by ${closed.byName}` : ""}
+                </p>
+                {closed.reason ? (
+                  <p className="m-0 mt-1 text-[0.8125rem]/5 break-words text-(--muted)">
+                    {closed.reason}
+                  </p>
+                ) : null}
+              </div>
+            ) : null}
+
             <div className="flex gap-2">
-              <button
-                type="button"
-                disabled={directChat.isPending}
-                onClick={() => void directChat.openDirectByUserId(student.id)}
-                className={`${squareClasses} flex-1 bg-(--accent)! text-(--on-accent)!`}
-              >
-                {directChat.isPending ? (
-                  <CircleNotch
-                    size={17}
-                    className="shrink-0 animate-spin"
-                    aria-hidden="true"
-                  />
-                ) : (
-                  <ChatCircleText
-                    size={17}
-                    className="shrink-0"
-                    aria-hidden="true"
-                  />
-                )}
-                Message
-              </button>
+              {closed ? (
+                canDeactivate ? (
+                  <button
+                    type="button"
+                    disabled={restore.isPending}
+                    onClick={() =>
+                      restore.mutate(undefined, {
+                        onSuccess: () =>
+                          setNotice?.(
+                            `${student.displayName}'s account is restored`,
+                          ),
+                        onError: (error) =>
+                          setNotice?.(
+                            error.message ||
+                              "Could not restore. Please try again.",
+                          ),
+                      })
+                    }
+                    className={`${squareClasses} flex-1 bg-(--accent)! text-(--on-accent)!`}
+                  >
+                    {restore.isPending ? "Restoring…" : "Restore account"}
+                  </button>
+                ) : null
+              ) : (
+                <button
+                  type="button"
+                  disabled={directChat.isPending}
+                  onClick={() => void directChat.openDirectByUserId(student.id)}
+                  className={`${squareClasses} flex-1 bg-(--accent)! text-(--on-accent)!`}
+                >
+                  {directChat.isPending ? (
+                    <CircleNotch
+                      size={17}
+                      className="shrink-0 animate-spin"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <ChatCircleText
+                      size={17}
+                      className="shrink-0"
+                      aria-hidden="true"
+                    />
+                  )}
+                  Message
+                </button>
+              )}
               {canManageAccess ? (
                 <button
                   ref={setGrantButton}
@@ -448,6 +514,21 @@ export function StudentDetails({
                         Icon={ChalkboardTeacher}
                         label="Make TA"
                         onClick={() => setTaPanel("make")}
+                      />
+                    ) : null}
+                    {canDeactivate && !closed ? (
+                      <MenuAction
+                        Icon={Prohibit}
+                        label="Deactivate account"
+                        onClick={() => setClosing("deactivate")}
+                      />
+                    ) : null}
+                    {canDelete ? (
+                      <MenuAction
+                        Icon={Trash}
+                        label="Delete permanently"
+                        destructive
+                        onClick={() => setClosing("delete")}
                       />
                     ) : null}
                   </CourseActionMenu>
@@ -658,6 +739,31 @@ export function StudentDetails({
               phoneNo={student.phoneNo ?? null}
               anchor={actions}
               onClose={() => setEditingContact(false)}
+              setNotice={setNotice}
+            />
+          </Suspense>
+        ) : null}
+
+        {closing === "deactivate" && student ? (
+          <Suspense fallback={null}>
+            <DeactivateStudentBox
+              username={student.username}
+              studentName={student.displayName || `@${student.username}`}
+              anchor={actions}
+              onClose={() => setClosing(null)}
+              setNotice={setNotice}
+            />
+          </Suspense>
+        ) : null}
+        {closing === "delete" && student ? (
+          <Suspense fallback={null}>
+            <DeleteStudentBox
+              username={student.username}
+              studentName={student.displayName || `@${student.username}`}
+              closed={Boolean(closed)}
+              anchor={actions}
+              onClose={() => setClosing(null)}
+              onDeleted={() => onDeleted?.()}
               setNotice={setNotice}
             />
           </Suspense>
