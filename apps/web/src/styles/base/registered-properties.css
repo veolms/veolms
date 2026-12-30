@@ -1,0 +1,132 @@
+/* Every custom property a feature registers. They are here, in the styles each
+   page starts with, and not beside the rules that use them: a stylesheet that
+   arrives later with an `@property` in it makes Chrome restyle the whole page,
+   even when the same property is registered already (1,856 elements on a
+   lesson page, 0 without; 2026-12-30). */
+
+/* shell/theme-view-transition.css */
+/* The circle a light/dark or theme change opens with. */
+@property --theme-reveal-radius {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+/* components/split-frame-pane.css */
+/* The first two have no initial value, so that `var()` falls through them
+   whenever they are not set. */
+@property --split-frame-drag-width {
+  syntax: "*";
+  inherits: false;
+}
+
+@property --split-frame-target-width {
+  syntax: "*";
+  inherits: false;
+}
+
+/* `none` until an element is given a width, and a width cannot be animated
+   from `none`. The shell and its frame are on screen before a page's pane
+   is; with a length here they would slide from it to the real width as the
+   pane arrives, instead of starting there. */
+@property --split-frame-width {
+  syntax: "<length> | none";
+  inherits: false;
+  initial-value: none;
+}
+
+@property --split-frame-gap {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 12px;
+}
+
+/* The room the pane takes from the page's card: its width and the gutter. */
+@property --split-frame-space {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+/* learning/learning-split-layout.css */
+/* The width the course content's own contents are laid out at during a drag:
+   the last width at or over its minimum, so that it slides shut instead of
+   being squeezed (curriculumDragWidth.ts). No initial value, so that `var()`
+   falls back to the page's value whenever no drag has set it. */
+@property --learning-curriculum-drag-content-width {
+  syntax: "*";
+  inherits: false;
+}
+
+/* The lesson grid's own copy of the course content's width outside the
+   framed layout (edge to edge), where the content is a grid column
+   (learning.css). `none` so that it does not slide from a length as the page
+   arrives. */
+@property --learning-split-width {
+  syntax: "<length> | none";
+  inherits: false;
+  initial-value: none;
+}
+
+@property --learning-split-lesson-reserve {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+/* styles/features/learning.css */
+/*
+ * Written on an open section's heading and on the frame around its lessons
+ * at every scroll event (useStuckSectionHeadings), and read by those two
+ * alone. Left to inherit, as a custom property does unless registered, each
+ * write had every lesson of the section styled again: some 650 elements a
+ * step, most of what scrolling a long course cost on a phone.
+ */
+@property --frame-clip-top {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --section-foot-radius {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+@property --section-foot-border-width {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+
+/* components/lesson-editor/lesson-editor.css */
+/* A part: its work and its right panel (its width when open, 0 closed).
+   The width changes at once while the panel's grip is dragged. The width
+   is written on the grid at every step of a drag and read only there, so
+   it does not inherit (it would restyle the whole part at each step). */
+@property --lesson-editor-panel-w {
+  syntax: "*";
+  inherits: false;
+}
+
+/* The "Edit quiz" drawer's width from 1024px (NoteBuilderPanel.tsx):
+   written at every step of a drag and read only by the drawer. */
+@property --note-builder-w {
+  syntax: "*";
+  inherits: false;
+}
+
+/* profiles/progress/card-spotlight.css */
+/* Where the pointer is over a card. */
+@property --mouse-x {
+  syntax: "<length-percentage>";
+  inherits: false;
+  initial-value: 50%;
+}
+
+@property --mouse-y {
+  syntax: "<length-percentage>";
+  inherits: false;
+  initial-value: 50%;
+}
