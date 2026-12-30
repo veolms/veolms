@@ -110,7 +110,13 @@ export function SmallWindow({
     <Popover
       open={open}
       onOpenChange={(next, details) => {
-        if (stays && !next && details.reason === "outside-press") return;
+        // A press on empty space also moves the focus away.
+        if (
+          stays &&
+          !next &&
+          (details.reason === "outside-press" || details.reason === "focus-out")
+        )
+          return;
         setOpen(next);
       }}
     >
