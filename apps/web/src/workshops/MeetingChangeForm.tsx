@@ -10,6 +10,7 @@ import { TaskMenu } from "../tasks/TaskMenu";
 import { taskFieldClasses } from "../tasks/taskStyles";
 import { MONTH_NAMES } from "../ThemedDateTimePicker";
 import { DayAndStart } from "./DayAndStart";
+import { useKeptForm } from "./keptForm";
 import {
   fieldLabelClasses,
   PickButton,
@@ -34,8 +35,9 @@ function shortWhen(wall: string): string {
 
 /**
  * A meeting's new name, time and length, while they are typed. Kept outside
- * the window, so shutting it loses nothing. One save is one request, so a
- * guest hears of it once. A meeting that has started has no time to change.
+ * the window, so shutting it loses nothing, and over a reload. One save is
+ * one request, so a guest hears of it once. A meeting that has started has no
+ * time to change.
  */
 export function useMeetingChange(
   meeting: Meeting,
@@ -58,10 +60,18 @@ export function useMeetingChange(
     !session ||
     session.liveState === "live" ||
     Date.parse(session.startsAt) <= now;
-  const [typed, setTyped] = useState<Partial<typeof initial>>({});
+  const {
+    values: kept,
+    set,
+    drop,
+  } = useKeptForm(
+    `meeting-${meeting.workshop.id}`,
+    () => ({ typed: {} as Partial<typeof initial> }),
+    { untilClosed: true },
+  );
   const [error, setError] = useState<string | null>(null);
   const update = useUpdateMeeting();
-  const values = { ...initial, ...typed };
+  const values = { ...initial, ...kept.typed };
 
   const guests = meeting.invitees;
   const told = guests.filter((person) => !person.declined).length;
@@ -80,11 +90,11 @@ export function useMeetingChange(
     started,
     /** Put back to what the meeting has, it is no longer a change. */
     type: (part: keyof typeof initial, value: string) =>
-      setTyped(({ [part]: _before, ...others }) =>
-        value === initial[part] ? others : { ...others, [part]: value },
-      ),
+      set(({ typed: { [part]: _before, ...others } }) => ({
+        typed: value === initial[part] ? others : { ...others, [part]: value },
+      })),
     drop: () => {
-      setTyped({});
+      drop();
       setError(null);
     },
     changed,
@@ -144,7 +154,7 @@ export function useMeetingChange(
         { meetingId, payload },
         {
           onSuccess: () => {
-            setTyped({});
+            drop();
             onSaved();
             // A message that went out cannot be taken back.
             if (tells)

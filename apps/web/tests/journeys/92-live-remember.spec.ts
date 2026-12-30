@@ -313,11 +313,88 @@ test("the search among a meeting's people comes back, and goes with the meeting"
   await page.goBack();
   await asTyped();
   await page.goForward();
-  await expect(page).toHaveURL(/\/team/u);
+  // The address is Team's before its page is there.
+  await expect(page.getByRole("heading", { name: "Team" })).toBeVisible();
   await menu(page, "Live").click();
   await asTyped();
   await panel(page).click();
   await expect.poll(() => addressOf(page)).not.toContain("pq=");
+});
+
+test("a meeting's new name, and why a workshop is cancelled, are there after a reload", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const title = `typed${Date.now().toString(36)}`;
+  const startsAt = new Date(Date.now() + 2 * 24 * 60 * 60_000);
+  const meeting = await create(page, "/meetings", {
+    title,
+    startsAt: startsAt.toISOString(),
+    durationMinutes: 45,
+    timeZone: "Asia/Kolkata",
+  });
+  const workshop = await create(page, "/workshops/admin", {
+    title: `${title} workshop`,
+    summary: "A live session.",
+    sessions: [
+      {
+        startsAt: startsAt.toISOString(),
+        endsAt: new Date(startsAt.getTime() + 60 * 60_000).toISOString(),
+        timeZone: "Asia/Kolkata",
+        delivery: "live",
+      },
+    ],
+  });
+  const published = await page.request.post(
+    `${API}/workshops/admin/${workshop}/publish`,
+    { data: { announce: false } },
+  );
+  expect(published.ok(), await published.text()).toBe(true);
+  await page.setViewportSize({ width: 1440, height: 900 });
+
+  await test.step("the meeting's window is open again with the new name", async () => {
+    const name = page.getByRole("textbox", { name: "Name", exact: true });
+    const openChange = async () => {
+      await page
+        .getByRole("button", { name: "More for this meeting" })
+        .click({ timeout: 60_000 });
+      await page.getByRole("menuitem", { name: "Change name or time" }).click();
+    };
+    await page.goto(`/workshops?meeting=${meeting}`);
+    await openChange();
+    await name.fill(`${title} renamed`);
+    await page.reload();
+    await expect(name).toHaveValue(`${title} renamed`, { timeout: 60_000 });
+    // Left on purpose, it is gone.
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await page
+      .getByRole("dialog", { name: "Leave without saving?" })
+      .getByRole("button", { name: "Leave" })
+      .click();
+    await expect(name).toHaveCount(0);
+    await page.reload();
+    await openChange();
+    await expect(name).toHaveValue(title);
+  });
+
+  await test.step("the reason is there when Cancel workshop is opened again", async () => {
+    const reason = page.getByRole("textbox", { name: "Why is it cancelled?" });
+    const openCancel = async () => {
+      await page
+        .getByRole("button", { name: "More for this workshop" })
+        .click({ timeout: 60_000 });
+      await page.getByRole("menuitem", { name: "Cancel workshop" }).click();
+    };
+    await page.goto(`/workshops/${workshop}/edit`);
+    await openCancel();
+    await reason.fill("The host is unwell");
+    await page.reload();
+    await openCancel();
+    await expect(reason).toHaveValue("The host is unwell");
+    await page.getByRole("button", { name: "Keep it" }).click();
+    await expect(reason).toHaveCount(0);
+  });
 });
 
 test.describe("on a phone", () => {

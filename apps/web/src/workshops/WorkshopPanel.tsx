@@ -64,6 +64,7 @@ import { StudentAvatar } from "../students/StudentAvatar";
 import { SmallWindow } from "../tasks/SmallWindow";
 import { taskFieldClasses } from "../tasks/taskStyles";
 import { absoluteClassUrl } from "./calendarLinks";
+import { useKeptForm } from "./keptForm";
 import {
   Fact,
   fieldLabelClasses,
@@ -987,15 +988,21 @@ function CancelWindow({
   onClose,
 }: WindowProps & { cancel: ReturnType<typeof useCancelWorkshop> }) {
   const paid = Boolean(workshop.priceMinor);
-  const [reason, setReason] = useState("");
-  const [refunds, setRefunds] = useState(true);
+  const {
+    values: { reason, refunds },
+    set,
+  } = useKeptForm(
+    `workshop-cancel-${workshop.id}`,
+    () => ({ reason: "", refunds: true }),
+    { untilClosed: true },
+  );
   return (
     <>
       <label className="grid gap-1.5">
         <span className={fieldLabelClasses}>Why is it cancelled?</span>
         <textarea
           value={reason}
-          onChange={(event) => setReason(event.target.value)}
+          onChange={(event) => set({ reason: event.target.value })}
           rows={3}
           maxLength={500}
           autoFocus
@@ -1007,7 +1014,7 @@ function CancelWindow({
         <SwitchLine
           label="Refund everybody who paid"
           checked={refunds}
-          onChange={setRefunds}
+          onChange={(next) => set({ refunds: next })}
         />
       ) : null}
       <WindowButtons

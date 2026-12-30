@@ -240,7 +240,10 @@ function MeetingView({
   const cancel = useCancelMeeting();
   const cancelledRef = useRef(false);
   const change = useMeetingChange(meeting, { refetch, say });
-  const [open, setOpen] = useState<"change" | "cancel" | null>(null);
+  // Typed before a reload: the window with it is open again.
+  const [open, setOpen] = useState<"change" | "cancel" | null>(() =>
+    change.changed ? "change" : null,
+  );
   const [calendars, setCalendars] = useState(false);
   // It needs a phone's whole height.
   const { raise, lower } = useSidePanel();
