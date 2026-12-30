@@ -1,6 +1,7 @@
 import type { DatabaseExecutor, Json } from "@veolms/database";
 import { sql, type RawBuilder } from "kysely";
 
+import { invoicePdfKey } from "../commerce/invoices/invoice.repository.ts";
 import {
   methodWithoutPerson,
   withoutPerson,
@@ -268,11 +269,13 @@ export async function invoiceFileKeys(
   trx: DatabaseExecutor,
   userId: string,
 ): Promise<string[]> {
-  return ids(
-    trx,
-    sql`select invoice_pdf_key as id from orders
-      where user_id = ${userId} and invoice_pdf_key is not null`,
-  );
+  // Of every paid order: one may be on its way to storage at this moment.
+  const paid = await sql<{ id: string; key: string | null }>`
+    select id, invoice_pdf_key as key from orders
+    where user_id = ${userId}
+      and (paid_at is not null or invoice_pdf_key is not null)
+  `.execute(trx);
+  return paid.rows.map((order) => order.key ?? invoicePdfKey(order.id));
 }
 
 /**
@@ -633,15 +636,13 @@ export async function eraseWordsInTasks(
     description: string;
     body: string;
     changed: boolean;
-    retitled: boolean;
-    rewritten: boolean;
+    made_as: string;
   }>`
     select t.id::text, t.title, t.description, m.body,
       (m.edited_at > t.created_at or m.body = '') as changed,
-      exists (select 1 from task_events e
-        where e.task_id = t.id and e.kind = 'title') as retitled,
-      exists (select 1 from task_events e
-        where e.task_id = t.id and e.kind = 'description') as rewritten
+      coalesce((select e.to_value from task_events e
+        where e.task_id = t.id and e.kind = 'created'
+        order by e.id limit 1), '') as made_as
     from chat_messages m
     join tasks t on t.source_room_id = m.room_id
       and t.source_message_seq = m.seq
@@ -652,11 +653,16 @@ export async function eraseWordsInTasks(
     const body = task.body.trim();
     const plain = markdownToPlainText(body).replace(/\s+/gu, " ");
     // The message changed since: what the task was made from is not known, so
-    // the title and text go unless the team wrote its own after that.
+    // the title and text go, unless the message's first words, which gave the
+    // task its first title, are no longer in them: then the team wrote its own.
+    const firstWords = task.made_as.replace(/…$/u, "").trim();
+    const isTheTeams = (words: string) =>
+      firstWords !== "" &&
+      !markdownToPlainText(words).replace(/\s+/gu, " ").includes(firstWords);
     const isCopy = (words: string) =>
       task.changed || plain.includes(words.replace(/…$/u, "").trim());
     const description = task.changed
-      ? task.rewritten
+      ? isTheTeams(task.description)
         ? task.description
         : ""
       : task.description.trim() === body
@@ -666,7 +672,7 @@ export async function eraseWordsInTasks(
           ? task.description.replaceAll(body, "").trim()
           : task.description;
     const title =
-      isCopy(task.title) && !(task.changed && task.retitled)
+      isCopy(task.title) && !(task.changed && isTheTeams(task.title))
         ? REMOVED_TITLE
         : task.title;
     await sql`
