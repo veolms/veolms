@@ -467,6 +467,20 @@ export function renderNotificationTemplate(
         body: `A new passkey was added to your ${config.ACADEMY_NAME} account.`,
       };
       break;
+    case "auth.ai_app_connected": {
+      const host = stringValue(data, "returnHost");
+      inApp = {
+        title: "An AI app was connected",
+        body: `${host ? `An app that calls itself "${stringValue(data, "appName")}" (${host})` : `A personal key named "${stringValue(data, "appName")}"`} was connected to your ${config.ACADEMY_NAME} account. If this was not you, sign out everywhere: that disconnects it.`,
+      };
+      break;
+    }
+    case "ai.confirm_asked":
+      inApp = {
+        title: `${stringValue(data, "appName") || "Your AI"} asks you to confirm`,
+        body: stringValue(data, "summary"),
+      };
+      break;
     case "auth.session_revoked":
       inApp = {
         title: "Session revoked",

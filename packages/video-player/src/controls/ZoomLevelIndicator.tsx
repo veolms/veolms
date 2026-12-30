@@ -90,28 +90,39 @@ export function ZoomLevelIndicator({
   const controlsRevealTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
-  const { controlsVisible, feedbackVisible, fullscreen, snap, scale } =
-    usePlayerState(
-      ({ ui }) => ({
-        controlsVisible: ui.controlsVisible,
-        feedbackVisible: ui.zoom.feedbackVisible,
-        fullscreen: ui.fullscreen,
-        snap: ui.zoom.snap,
-        scale: ui.zoom.scale,
-      }),
-      (left, right) =>
-        left.controlsVisible === right.controlsVisible &&
-        left.feedbackVisible === right.feedbackVisible &&
-        left.fullscreen === right.fullscreen &&
-        left.snap === right.snap &&
-        left.scale === right.scale,
-    );
+  const {
+    controlsVisible,
+    feedbackVisible,
+    fillScale,
+    fullscreen,
+    snap,
+    scale,
+  } = usePlayerState(
+    ({ ui }) => ({
+      controlsVisible: ui.controlsVisible,
+      feedbackVisible: ui.zoom.feedbackVisible,
+      fullscreen: ui.fullscreen,
+      snap: ui.zoom.snap,
+      scale: ui.zoom.scale,
+      fillScale: ui.zoom.fillScale,
+    }),
+    (left, right) =>
+      left.controlsVisible === right.controlsVisible &&
+      left.feedbackVisible === right.feedbackVisible &&
+      left.fullscreen === right.fullscreen &&
+      left.snap === right.snap &&
+      left.scale === right.scale &&
+      left.fillScale === right.fillScale,
+  );
   const feedback = variant === "feedback";
+  // No number from the original size up to filling the player: that stretch
+  // is named by the snap words, which the number would be drawn over.
+  const zoomedPastFill = scale > fillScale + 0.005;
   const visible = feedback
     ? feedbackVisible && !controlsVisible
-    : controlsVisible && scale > 1.001;
+    : controlsVisible && zoomedPastFill;
   const buttonRef = useRef<HTMLButtonElement>(null);
-  useStickToVisibleTop(buttonRef, visible);
+  useStickToVisibleTop(buttonRef, visible && zoomedPastFill);
 
   useEffect(
     () => () => {
@@ -162,7 +173,7 @@ export function ZoomLevelIndicator({
     );
   }
 
-  const resetButton = (
+  const resetButton = zoomedPastFill ? (
     <button
       type="button"
       ref={buttonRef}
@@ -183,7 +194,7 @@ export function ZoomLevelIndicator({
     >
       {label}
     </button>
-  );
+  ) : null;
 
   // In the page, at the top in the middle and on its own: a phone's edge
   // panels (Vivo's sidebar, at the right edge) take a touch in the corner
@@ -191,9 +202,11 @@ export function ZoomLevelIndicator({
   // its original size, which needs no word (the user's calls).
   if (!fullscreen) {
     return (
-      <div className="pointer-events-none absolute top-2 left-1/2 z-50 -translate-x-1/2">
-        {resetButton}
-      </div>
+      resetButton && (
+        <div className="pointer-events-none absolute top-2 left-1/2 z-50 -translate-x-1/2">
+          {resetButton}
+        </div>
+      )
     );
   }
 

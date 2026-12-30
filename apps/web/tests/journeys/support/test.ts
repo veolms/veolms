@@ -135,6 +135,31 @@ export class Academy {
     await this.signInAs(await this.adminSession());
   }
 
+  /**
+   * An instructor with an authenticator app, signed in in this browser, in
+   * an academy that lets AI apps in.
+   */
+  async signedInAiAppStaff(
+    label = "aistaff",
+  ): Promise<TestLearner & { secret: string }> {
+    const person = await callTestServer<TestLearner & { secret: string }>(
+      "POST",
+      "/ai-app-staff",
+      { label },
+    );
+    await this.signInAs(person);
+    return person;
+  }
+
+  /** The 6 digits the authenticator app shows now. */
+  async authenticatorCode({ secret }: { secret: string }): Promise<string> {
+    const { code } = await callTestServer<{ code: string }>(
+      "GET",
+      `/authenticator-code?secret=${secret}`,
+    );
+    return code;
+  }
+
   /** The 6-digit code in the last email sent to `email`. */
   async emailedCode(email: string): Promise<string> {
     const { code } = await callTestServer<{ code: string }>(
@@ -162,6 +187,14 @@ export class Academy {
     return callTestServer("POST", "/revocations", {
       userId: learner.userId,
       courseId: course.id,
+    });
+  }
+
+  /** Staff unpublish lesson N: the lessons after it move up one number. */
+  unpublishLesson(course: TestCourse, lessonNumber: number) {
+    return callTestServer("POST", "/unpublished-lessons", {
+      courseId: course.id,
+      lessonId: course.lessons[lessonNumber - 1]!.id,
     });
   }
 

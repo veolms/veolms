@@ -379,11 +379,11 @@ await test("someone who left the team does not open their own request by forward
     201,
   );
   ok(await admin.put(`/v1/team/members/${from.userId}/roles`, { roleIds: [] }));
-  ok(
-    await from.client.post(`/v1/tasks/${made.task.id}/forward`, {
-      assigneeId: to.userId,
-    }),
-  );
+  // Off the team, the task is not theirs to forward any more.
+  const refused = await from.client.post(`/v1/tasks/${made.task.id}/forward`, {
+    assigneeId: to.userId,
+  });
+  assert.equal(refused.status, 404);
   assert.equal(await statusOf(roomId), "requested");
 });
 

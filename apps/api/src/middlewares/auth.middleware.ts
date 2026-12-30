@@ -12,6 +12,7 @@ import {
   skipsStaffMfa,
 } from "../modules/auth/shared/mfa-policy.ts";
 import type { SessionService } from "../modules/auth/index.ts";
+import { inProcessCaller } from "./in-process-caller.ts";
 
 /** The VS Code extension's token in `Authorization: Bearer veo_ed_…`, if any. */
 export function editorBearerToken(request: FastifyRequest): string | undefined {
@@ -164,6 +165,14 @@ export function createAuthMiddleware(
     request.user = null;
     request.session = null;
     request.editorBearer = null;
+
+    // Our own code calling a route for a person (VeoAI's actions).
+    const ours = inProcessCaller();
+    if (ours) {
+      request.user = ours.user;
+      request.session = ours.session;
+      return;
+    }
 
     const sessionCookie = request.cookies["veolms-session"];
     if (!sessionCookie) {

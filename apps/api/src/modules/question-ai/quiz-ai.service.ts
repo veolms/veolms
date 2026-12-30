@@ -14,18 +14,40 @@ import type { AiService } from "../ai/index.ts";
 import { assertCanManageCourse } from "../quizzes/shared/quiz.types.ts";
 import {
   buildLectureContext,
+  checkQuiz,
+  listLiveQuizQuestions,
+  withConfusion,
+  type ConfusionService,
   type LectureContext,
   type LectureContextDeps,
-} from "./lecture-context.ts";
+} from "../veo-ai/index.ts";
 import { convertQuestion, convertQuiz } from "./quiz-ai.convert.ts";
 import {
   QUIZ_AI_OUTPUT_SCHEMA,
   QUIZ_AI_QUESTION_SCHEMA,
   QUIZ_AI_SYSTEM,
+  QUIZ_AI_VERSION,
 } from "./quiz-ai.prompt.ts";
 
 /** Room for thinking plus up to fifteen questions with explanations. */
 const MAX_TOKENS = 24_000;
+
+/** The most questions of one list the AI is told not to repeat... */
+const LIST_QUESTIONS = 40;
+/** ...how much of each, so that one with a long piece of code still counts... */
+const LIST_PROMPT_CHARS = 1_000;
+/** ...and of all together (about 5,000 tokens). */
+const LIST_CHARS = 20_000;
+
+/** Questions the AI must not repeat, one after the other, within a budget. */
+function promptList(prompts: readonly string[]) {
+  let room = LIST_CHARS;
+  return prompts
+    .slice(0, LIST_QUESTIONS)
+    .map((prompt) => `- ${prompt.slice(0, LIST_PROMPT_CHARS)}`)
+    .filter((line) => (room -= line.length) >= 0)
+    .join("\n");
+}
 
 type Emit = (event: QuizAiStreamEvent) => void;
 type Actor = { id: string; roles: readonly string[] };
@@ -45,6 +67,8 @@ const TYPE_WORDS: Record<QuizAiQuestionType, string> = {
 
 export interface QuizAiServiceOptions extends LectureContextDeps {
   ai: AiService;
+  /** What confuses the lecture's learners (their comments, quiz results). */
+  confusion: ConfusionService;
 }
 
 export interface DraftedQuiz {
@@ -53,6 +77,8 @@ export interface DraftedQuiz {
   questions: CreateQuizQuestionRequest[];
   /** The lecture had little to write from. */
   thin: boolean;
+  /** Things worth the teacher's look before saving; often none. */
+  warnings: string[];
 }
 
 /**
@@ -61,7 +87,7 @@ export interface DraftedQuiz {
  * draft quiz (a whole course).
  */
 export function createQuizAiService(options: QuizAiServiceOptions) {
-  const { database, ai, courseService } = options;
+  const { database, ai, courseService, confusion } = options;
 
   async function requireManagedCourse(actor: Actor, courseId: string) {
     const course = await courseService.findCourseById(courseId);
@@ -88,8 +114,17 @@ export function createQuizAiService(options: QuizAiServiceOptions) {
       tier?: AiTier;
       effort?: "low" | "medium" | "high";
       effortChosen?: boolean;
+      /**
+       * The questions learners of this lecture can meet now (its published
+       * quizzes). A drafted question that repeats one is not kept.
+       */
+      livePrompts?: readonly string[];
     } = {},
   ): Promise<DraftedQuiz> {
+    const livePrompts = run.livePrompts ?? [];
+    // The editor sends the published questions along: each is listed once.
+    const listed = new Set(request.existingPrompts?.map((p) => p.trim()));
+    const alsoLive = livePrompts.filter((prompt) => !listed.has(prompt.trim()));
     const wanted = [
       `\n# What to write`,
       `Number of questions: ${request.count}`,
@@ -99,10 +134,10 @@ export function createQuizAiService(options: QuizAiServiceOptions) {
         ? `The teacher's own note (follow it): ${request.guidance}`
         : "",
       request.existingPrompts?.length
-        ? `\nThe quiz already has these questions; do not repeat them:\n${request.existingPrompts
-            .slice(0, 40)
-            .map((prompt) => `- ${prompt.slice(0, 200)}`)
-            .join("\n")}`
+        ? `\nThe quiz already has these questions; do not repeat them:\n${promptList(request.existingPrompts)}`
+        : "",
+      alsoLive.length
+        ? `\nThis lecture's published quizzes already ask these; do not repeat them:\n${promptList(alsoLive)}`
         : "",
     ]
       .filter(Boolean)
@@ -114,6 +149,7 @@ export function createQuizAiService(options: QuizAiServiceOptions) {
       summary: "",
       questions: [],
       thin: context.thin,
+      warnings: [],
     };
     for (let round = 0; round < 2; round += 1) {
       emit({
@@ -137,6 +173,7 @@ export function createQuizAiService(options: QuizAiServiceOptions) {
         tier: run.tier,
         signal,
         background: run.background,
+        recipeVersion: QUIZ_AI_VERSION,
         onProgress: (chars) => {
           if (chars - lastSent < 300) return;
           lastSent = chars;
@@ -160,29 +197,41 @@ export function createQuizAiService(options: QuizAiServiceOptions) {
           ...best.questions.map((question) => question.prompt),
         ],
       });
+      // The gate's floor (the same check_quiz a teacher's own assistant
+      // uses): a question the lecture already has, or one with two right
+      // answers, is not kept, and the AI is asked for another in its place.
+      const gate = checkQuiz(converted.questions, livePrompts);
+      const refused = new Set(gate.errors.map((issue) => issue.index));
+      const accepted = converted.questions.filter(
+        (_, index) => !refused.has(index),
+      );
+      const problems = [
+        ...converted.problems,
+        ...gate.errors.map((issue) =>
+          issue.index === null
+            ? issue.message
+            : `${issue.message} ("${converted.questions[issue.index]!.prompt.slice(0, 120)}")`,
+        ),
+      ];
       best = {
         title: best.title || converted.title,
         summary: best.summary || converted.summary,
-        questions: [...best.questions, ...converted.questions]
+        questions: [...best.questions, ...accepted]
           .slice(0, request.count)
           .map((question, position) => ({ ...question, position })),
         thin: context.thin,
+        warnings: [],
       };
       const missing = request.count - best.questions.length;
       // Done: enough good questions, or the AI said there is nothing to ask.
-      if (
-        missing <= 0 ||
-        (converted.problems.length === 0 && converted.questions.length === 0)
-      )
+      if (missing <= 0 || (problems.length === 0 && accepted.length === 0))
         break;
       if (round === 1) break;
-      message = `${context.text}\n${wanted}\n\n# Write ${missing} more question(s)\nThese of your questions could not be used:\n${converted.problems
+      message = `${context.text}\n${wanted}\n\n# Write ${missing} more question(s)\nThese of your questions could not be used:\n${problems
         .map((problem) => `- ${problem}`)
         .join(
           "\n",
-        )}\n\nThe questions already accepted (do not repeat them):\n${best.questions
-        .map((question) => `- ${question.prompt.slice(0, 200)}`)
-        .join("\n")}\n\nReturn JSON with only the ${missing} new question(s).`;
+        )}\n\nThe questions already accepted (do not repeat them):\n${promptList(best.questions.map((question) => question.prompt))}\n\nReturn JSON with only the ${missing} new question(s).`;
     }
     if (best.questions.length === 0 && !best.summary)
       throw new AppError(
@@ -190,7 +239,40 @@ export function createQuizAiService(options: QuizAiServiceOptions) {
         "AI_INVALID_QUIZ",
         "The AI could not write usable questions for this lecture. Try again, or add notes to the lecture first.",
       );
-    return best;
+    return {
+      ...best,
+      warnings: checkQuiz(best.questions, livePrompts).warnings.map(
+        (issue) => issue.message,
+      ),
+    };
+  }
+
+  /**
+   * The lecture as the quiz AI reads it for this run: its text with what its
+   * learners find confusing added, and the questions it already has.
+   */
+  async function prepareLecture(
+    actor: Actor,
+    courseId: string,
+    lessonId: string,
+    signal: AbortSignal,
+    /** A course-wide run's id: the summary's cost counts as its spend. */
+    subjectId?: string,
+  ) {
+    const lecture = await buildLectureContext(
+      options,
+      actor,
+      courseId,
+      lessonId,
+    );
+    const [summary, live] = await Promise.all([
+      confusion.summaryFor(actor, courseId, lessonId, { signal, subjectId }),
+      listLiveQuizQuestions(database, courseId, lessonId),
+    ]);
+    return {
+      context: withConfusion(lecture, summary),
+      livePrompts: live.map((question) => question.prompt),
+    };
   }
 
   /** Questions for one lecture, for the quiz editor (not saved). */
@@ -209,13 +291,15 @@ export function createQuizAiService(options: QuizAiServiceOptions) {
       stage: "context",
       message: "Reading the lecture…",
     });
-    const context = await buildLectureContext(
-      options,
+    const { context, livePrompts } = await prepareLecture(
       actor,
       courseId,
       lessonId,
+      signal,
     );
-    const quiz = await writeQuiz(actor, context, request, emit, signal);
+    const quiz = await writeQuiz(actor, context, request, emit, signal, {
+      livePrompts,
+    });
     emit({
       type: "done",
       title: quiz.title || `Quick check: ${context.lessonTitle}`,
@@ -223,6 +307,7 @@ export function createQuizAiService(options: QuizAiServiceOptions) {
       summary:
         quiz.summary ||
         `${quiz.questions.length} question${quiz.questions.length === 1 ? "" : "s"} for “${context.lessonTitle}”.`,
+      ...(quiz.warnings.length > 0 ? { warnings: quiz.warnings } : {}),
     });
   }
 
@@ -273,6 +358,7 @@ export function createQuizAiService(options: QuizAiServiceOptions) {
       const { text } = await ai.runJson({
         feature: "quiz.revise",
         userId: actor.id,
+        recipeVersion: QUIZ_AI_VERSION,
         system: QUIZ_AI_SYSTEM,
         user: message,
         schema: QUIZ_AI_QUESTION_SCHEMA as unknown as Record<string, unknown>,
@@ -312,7 +398,13 @@ export function createQuizAiService(options: QuizAiServiceOptions) {
     );
   }
 
-  return { requireManagedCourse, writeQuiz, draftForLecture, reviseQuestion };
+  return {
+    requireManagedCourse,
+    prepareLecture,
+    writeQuiz,
+    draftForLecture,
+    reviseQuestion,
+  };
 }
 
 export type QuizAiService = ReturnType<typeof createQuizAiService>;

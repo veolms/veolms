@@ -19,12 +19,22 @@ import {
 import { authStore } from "../store/auth.store";
 import { afterSignOut } from "../store/signOutInFlight";
 import {
+  forgetKeptPlaybackBootstrap,
   keepPlaybackBootstrap,
   readKeptPlaybackBootstrap,
   takeHeadStartedPlaybackBootstrap,
 } from "./playbackBootstrapHeadStart";
 import { isKnownWithoutVideo } from "./learningHlsBootstrap";
-import { adoptAccountResumePosition } from "./player/lessonPlayerPersistence";
+import {
+  isPlaybackAccessRefusal,
+  PLAYBACK_BOOTSTRAP_FAILED,
+  PLAYBACK_TOKEN_FAILED,
+  tellPlaybackAccessRefused,
+} from "./playbackAccessRefused";
+import {
+  adoptAccountResumePosition,
+  claimResumePosition,
+} from "./player/lessonPlayerPersistence";
 import { prepareCachedStartHeight } from "./player/segmentCacheStart";
 
 const API_BASE_URL = getApiBaseUrl();
@@ -98,6 +108,8 @@ export class VideoPlaybackBootstrapError extends Error {
   readonly code: string;
   /** What the server added to the error (see `ErrorResponse.error.details`). */
   readonly details?: unknown;
+  /** The answer was meant for the account before this one. */
+  forEarlierViewer = false;
 
   constructor(
     status: number,
@@ -213,6 +225,7 @@ function createPlaybackResponseError(
   payload: unknown,
   fallbackCode: string,
   fallbackMessage: string,
+  sameViewer: boolean,
 ): VideoPlaybackBootstrapError {
   const error =
     payload && typeof payload === "object" && "error" in payload
@@ -228,10 +241,13 @@ function createPlaybackResponseError(
     typeof error?.message === "string" ? error.message : fallbackMessage,
     error?.details,
   );
+  failure.forEarlierViewer = !sameViewer;
   // These requests do not go through the API client, so nothing told the
   // rest of the app when one came back "not signed in": the lesson asked
   // for a login while the shell around it still showed the account.
-  endSessionIfUnauthorized(response.url, failure, { onlyIfSignedIn: true });
+  if (sameViewer) {
+    endSessionIfUnauthorized(response.url, failure, { onlyIfSignedIn: true });
+  }
   return failure;
 }
 
@@ -269,10 +285,30 @@ const keptViewer = () =>
     ? (authStore.getIdentityHint()?.userId ?? null)
     : "guest");
 
+/**
+ * Whether the answer to a request made now still finds the viewer who asked.
+ * Looked at before the error is made: a 401 ends the session with it. Only a
+ * signed-in account is told "no access", so a 403 to a "guest" was meant for
+ * the account the session check has named meanwhile.
+ */
+function rememberViewer(): (status: number) => boolean {
+  const askedBy = keptViewer();
+  const generation = playbackAnswersGeneration;
+  return (status) =>
+    generation === playbackAnswersGeneration &&
+    (keptViewer() === askedBy || (status === 403 && askedBy === "guest"));
+}
+
+/** An answer, and whether the server gave it just now (not a kept copy). */
+interface BootstrapAnswer {
+  bootstrap: VideoPlaybackBootstrap;
+  fresh: boolean;
+}
+
 /** A lesson's answer as the head or this tab's copy already has it. */
 async function takeEarlyAnswer(
   options: VideoPlaybackBootstrapRequest,
-): Promise<VideoPlaybackBootstrap | null> {
+): Promise<BootstrapAnswer | null> {
   if (options.mediaId) return null;
   const request = {
     courseSlug: options.courseSlug,
@@ -280,6 +316,7 @@ async function takeEarlyAnswer(
     learnerView: isLearnerView(),
   };
   const askedBy = keptViewer();
+  const isSameViewer = rememberViewer();
   const headStarted = takeHeadStartedPlaybackBootstrap(request);
   const answer = headStarted ? await headStarted.catch(() => null) : null;
   if (answer) {
@@ -287,22 +324,24 @@ async function takeEarlyAnswer(
     if (answer.status >= 200 && answer.status < 300) {
       const bootstrap = await parseBootstrap(data);
       if (!answer.kept) keepAnswer(options, data, askedBy);
-      return bootstrap;
+      return { bootstrap, fresh: !answer.kept };
     }
     // A refusal is the server's answer as it would be to the page.
     if (answer.status === 401 || answer.status === 403) {
       throw createPlaybackResponseError(
         new Response(null, { status: answer.status }),
         answer.payload,
-        "PLAYBACK_BOOTSTRAP_FAILED",
+        PLAYBACK_BOOTSTRAP_FAILED,
         "Unable to prepare this video.",
+        isSameViewer(answer.status),
       );
     }
     return null;
   }
   const viewer = keptViewer();
   const kept = viewer ? readKeptPlaybackBootstrap(viewer, request) : null;
-  return kept ? await parseBootstrap(kept).catch(() => null) : null;
+  const bootstrap = kept ? await parseBootstrap(kept).catch(() => null) : null;
+  return bootstrap ? { bootstrap, fresh: false } : null;
 }
 
 function keepAnswer(
@@ -332,25 +371,35 @@ async function requestBootstrap(
   // Asked as the visitor a sign-out has just made: sent once the server has
   // ended the session, or it is answered for the account (signOutInFlight.ts).
   await afterSignOut();
-  const bootstrap = await answerBootstrap(options);
+  const { bootstrap, fresh } = await answerBootstrap(options);
   // The quality kept on this device, for the player to start at (a few ms).
   await prepareCachedStartHeight(bootstrap.manifestUrl);
   // Where the learner left this lesson on any device, taken when it is
   // newer than what this browser has: the players start from what this
   // browser has (see `readStartPosition`), and this comes before them.
-  if (bootstrap.resumePosition && !options.mediaId) {
-    adoptAccountResumePosition(
-      `${encodeURIComponent(options.courseSlug)}-lesson-${options.lessonNumber}`,
-      bootstrap.resumePosition.seconds,
-      bootstrap.resumePosition.savedAt,
+  if (!options.mediaId) {
+    const mediaKey = `${encodeURIComponent(options.courseSlug)}-lesson-${options.lessonNumber}`;
+    claimResumePosition(
+      mediaKey,
+      String(bootstrap.lessonId),
+      // A kept answer's position is as old as the copy: it says nothing
+      // against what this browser has noted since.
+      fresh ? bootstrap.resumePosition?.seconds : 0,
     );
+    if (bootstrap.resumePosition) {
+      adoptAccountResumePosition(
+        mediaKey,
+        bootstrap.resumePosition.seconds,
+        bootstrap.resumePosition.savedAt,
+      );
+    }
   }
   return bootstrap;
 }
 
 async function answerBootstrap(
   options: VideoPlaybackBootstrapRequest,
-): Promise<VideoPlaybackBootstrap> {
+): Promise<BootstrapAnswer> {
   const early = await takeEarlyAnswer(options);
   if (early) return early;
   // Asks for the master playlist inline, saving the player that request,
@@ -358,6 +407,7 @@ async function answerBootstrap(
   // learner left the lesson, and for the video's subtitle tracks.
   const path = `${playbackPath(options, "playback-bootstrap")}?inlineManifest=1&storyboard=1&resume=1&subtitles=1&pathToken=1`;
   const askedBy = keptViewer();
+  const isSameViewer = rememberViewer();
   let response: Response;
   try {
     response = await fetch(resolveVideoPlaybackApiUrl(path), {
@@ -381,7 +431,7 @@ async function answerBootstrap(
         unavailable,
       );
     }
-    return await parseBootstrap(kept);
+    return { bootstrap: await parseBootstrap(kept), fresh: false };
   }
   const payload = await readResponsePayload(response);
   const data = unwrapResponseData(payload);
@@ -390,14 +440,15 @@ async function answerBootstrap(
     throw createPlaybackResponseError(
       response,
       payload,
-      "PLAYBACK_BOOTSTRAP_FAILED",
+      PLAYBACK_BOOTSTRAP_FAILED,
       "Unable to prepare this video.",
+      isSameViewer(response.status),
     );
   }
 
   const bootstrap = await parseBootstrap(data);
   keepAnswer(options, data, askedBy);
-  return bootstrap;
+  return { bootstrap, fresh: true };
 }
 
 async function parseBootstrap(data: unknown): Promise<VideoPlaybackBootstrap> {
@@ -438,10 +489,18 @@ function playbackTokenSignal(signal: AbortSignal | undefined): AbortSignal {
 }
 
 async function requestPlaybackToken(
-  options: VideoPlaybackBootstrapRequest,
+  options: VideoPlaybackTokenRequest,
 ): Promise<VideoPlaybackToken> {
+  const forLesson = options.lessonId
+    ? `?lessonId=${encodeURIComponent(options.lessonId)}`
+    : "";
+  const askedBy = keptViewer();
+  const learnerView = isLearnerView();
+  const isSameViewer = rememberViewer();
   const response = await fetch(
-    resolveVideoPlaybackApiUrl(playbackPath(options, "playback-token")),
+    resolveVideoPlaybackApiUrl(
+      `${playbackPath(options, "playback-token")}${forLesson}`,
+    ),
     {
       method: "GET",
       credentials: "include",
@@ -453,12 +512,20 @@ async function requestPlaybackToken(
   const payload = await readResponsePayload(response);
 
   if (!response.ok) {
-    throw createPlaybackResponseError(
+    const error = createPlaybackResponseError(
       response,
       payload,
-      "PLAYBACK_TOKEN_FAILED",
+      PLAYBACK_TOKEN_FAILED,
       "Unable to refresh the video playback token.",
+      isSameViewer(response.status),
     );
+    if (!error.forEarlierViewer && isPlaybackAccessRefusal(error)) {
+      if (askedBy && !options.mediaId) {
+        forgetKeptPlaybackBootstrap(askedBy, { ...options, learnerView });
+      }
+      refuseOpenLesson(options, error);
+    }
+    throw error;
   }
 
   const { videoPlaybackTokenSchema } = await loadVideoPlaybackSchemas();
@@ -476,32 +543,65 @@ async function requestPlaybackToken(
   return parsed.data;
 }
 
+export interface VideoPlaybackTokenRequest extends VideoPlaybackBootstrapRequest {
+  /**
+   * The bootstrap's `lessonId`: the lesson whose video is playing. Its
+   * number can be another lesson's by now, whose token would not fit.
+   */
+  lessonId: VideoPlaybackBootstrap["lessonId"] | undefined;
+}
+
 /**
  * Fetches only a fresh protected HLS token. Playback metadata and the
  * manifest URL remain in the mounted player's existing bootstrap state.
  */
 export function refreshVideoPlaybackToken(
-  options: VideoPlaybackBootstrapRequest,
+  options: VideoPlaybackTokenRequest,
 ): Promise<VideoPlaybackToken> {
-  const key = requestKey(options);
+  const key = `${requestKey(options)}\u0000${options.lessonId ?? ""}`;
   const existing = playbackTokenRequests.get(key);
   if (existing) return existing;
 
   const promise = requestPlaybackToken(options);
   playbackTokenRequests.set(key, promise);
-  void promise.then(
-    () => {
-      if (playbackTokenRequests.get(key) === promise) {
-        playbackTokenRequests.delete(key);
-      }
-    },
-    () => {
-      if (playbackTokenRequests.get(key) === promise) {
-        playbackTokenRequests.delete(key);
-      }
-    },
-  );
+  const forget = () => {
+    if (playbackTokenRequests.get(key) === promise) {
+      playbackTokenRequests.delete(key);
+    }
+  };
+  void promise.then(forget, forget);
   return promise;
+}
+
+/**
+ * The learner's access to an open lesson ended. Asked for again, the lesson
+ * gets this refusal and not the answer it was opened with.
+ */
+function refuseOpenLesson(
+  options: VideoPlaybackBootstrapRequest,
+  error: VideoPlaybackBootstrapError,
+): void {
+  const key = requestKey(options);
+  bootstrapRequests.delete(key);
+  const refusal = Promise.reject<VideoPlaybackBootstrap>(error);
+  refusal.catch(() => undefined);
+  keepRefusal(key, refusal, error);
+  tellPlaybackAccessRefused(options);
+}
+
+/** Keeps the server's refusal of a lesson, for `PLAYBACK_REFUSAL_MEMORY_MS`. */
+function keepRefusal(
+  key: string,
+  promise: Promise<VideoPlaybackBootstrap>,
+  error: VideoPlaybackBootstrapError,
+): void {
+  bootstrapCache.delete(key);
+  refusedBootstraps.set(key, {
+    promise,
+    error,
+    viewerId: currentViewerId(),
+    expiresAt: Date.now() + PLAYBACK_REFUSAL_MEMORY_MS,
+  });
 }
 
 /**
@@ -585,14 +685,10 @@ export function getVideoPlaybackBootstrap(
       bootstrapCache.delete(key);
       if (
         error instanceof VideoPlaybackBootstrapError &&
+        !error.forEarlierViewer &&
         (error.status === 401 || error.status === 403)
       ) {
-        refusedBootstraps.set(key, {
-          promise,
-          error,
-          viewerId: currentViewerId(),
-          expiresAt: Date.now() + PLAYBACK_REFUSAL_MEMORY_MS,
-        });
+        keepRefusal(key, promise, error);
       }
     });
   return promise;

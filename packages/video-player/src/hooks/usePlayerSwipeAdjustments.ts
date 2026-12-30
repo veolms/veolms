@@ -341,10 +341,11 @@ export function usePlayerSwipeAdjustments(
       return false;
     }
     if (
-      gestureRef.current &&
-      gestureRef.current.pointerId !== event.pointerId
+      !event.isPrimary ||
+      (gestureRef.current && gestureRef.current.pointerId !== event.pointerId)
     ) {
-      // Multi-touch cancels single-finger edge adjustment so pinch zoom wins.
+      // Multi-touch cancels single-finger edge adjustment so pinch zoom wins,
+      // and a second finger never starts one.
       cancelGesture();
       return false;
     }
