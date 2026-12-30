@@ -148,6 +148,8 @@ const LOAD_TIMEOUT_MS = 45_000;
  * report to be taken back (see the `timeupdate` listener).
  */
 const PLAYHEAD_MOVED_SECONDS = 0.5;
+/** HTMLMediaElement.HAVE_CURRENT_DATA: the frame at the playhead is there. */
+const HAVE_CURRENT_DATA = 2;
 /** How often a playing video is looked at for `playbackstrain`. */
 const STRAIN_SAMPLE_MS = 250;
 
@@ -170,6 +172,8 @@ export abstract class MediaElementEngineBase implements VideoEngine {
   readonly #mediaListeners = new Map<string, EventListener>();
   readonly #strain = new PlaybackStrainDetector();
   #strainTimer: ReturnType<typeof setInterval> | null = null;
+  /** Takes back the frame callback `awaitPicture` asked for, if any. */
+  #cancelPictureWait: (() => void) | null = null;
   /** The picture's size and parent at the last sample (see `watchStrain`). */
   #strainLayout: string | null = null;
   #strainParent: ParentNode | null = null;
@@ -560,6 +564,10 @@ export abstract class MediaElementEngineBase implements VideoEngine {
     this.applyDesiredPlaybackRate(media, { force: true });
     this.bindMediaEvents(media);
     this.syncMediaState();
+    // Prepared out of sight, it shows the frame it has the moment it is
+    // swapped in, and may not draw another for a while (a still slide).
+    if (media.readyState >= HAVE_CURRENT_DATA) this.pictureDrawn();
+    else if (this.#snapshot.awaitingPicture) this.awaitPicture();
     // Playing already: no `playing` comes to start the watch.
     if (!media.paused) this.watchStrain();
     this.#events.emit("mediachange", { media, standby });
@@ -693,6 +701,7 @@ export abstract class MediaElementEngineBase implements VideoEngine {
       source,
       error: null,
       ended: false,
+      playing: false,
       playBlocked: false,
       buffering: false,
       bufferingHold: false,
@@ -707,7 +716,35 @@ export abstract class MediaElementEngineBase implements VideoEngine {
       selectedAudioTrackId: null,
       selectedTextTrackId: null,
     });
+    this.awaitPicture();
     this.#events.emit("loadstart", { source });
+  }
+
+  /**
+   * See `VideoEngineSnapshot.awaitingPicture`. One callback for one frame,
+   * not one a frame: nothing runs while the video plays.
+   */
+  private awaitPicture(): void {
+    this.#cancelPictureWait?.();
+    this.#cancelPictureWait = null;
+    if (!this.#snapshot.awaitingPicture) {
+      this.updateSnapshot({ awaitingPicture: true });
+    }
+    const video = this.#media as Partial<HTMLVideoElement> | null;
+    if (typeof video?.requestVideoFrameCallback !== "function") return;
+    const handle = video.requestVideoFrameCallback(() => {
+      this.#cancelPictureWait = null;
+      this.pictureDrawn();
+    });
+    this.#cancelPictureWait = () => video.cancelVideoFrameCallback?.(handle);
+  }
+
+  private pictureDrawn(): void {
+    this.#cancelPictureWait?.();
+    this.#cancelPictureWait = null;
+    if (this.#snapshot.awaitingPicture) {
+      this.updateSnapshot({ awaitingPicture: false });
+    }
   }
 
   protected finishLoading(source: VideoSource): void {
@@ -727,6 +764,8 @@ export abstract class MediaElementEngineBase implements VideoEngine {
 
   protected finishUnloading(): void {
     const media = this.#media;
+    this.#cancelPictureWait?.();
+    this.#cancelPictureWait = null;
     this.applyDesiredPlaybackRate(media);
     this.#snapshot = {
       ...createInitialVideoEngineSnapshot(),
@@ -942,7 +981,7 @@ export abstract class MediaElementEngineBase implements VideoEngine {
       }
       this.#events.emit("pause", undefined);
     });
-    listen("playing", () => {
+    const nowPlaying = (): void => {
       this.setBuffering(false);
       this.recoverFromMediaError();
       this.updateSnapshot({
@@ -953,6 +992,25 @@ export abstract class MediaElementEngineBase implements VideoEngine {
       });
       this.watchStrain();
       this.#events.emit("playing", undefined);
+    };
+    listen("playing", () => {
+      nowPlaying();
+      // No frame will be reported (an old browser, sound only): playing is
+      // the best sign there is.
+      const video = media as Partial<HTMLVideoElement>;
+      if (
+        typeof video.requestVideoFrameCallback !== "function" ||
+        !video.videoWidth
+      ) {
+        this.pictureDrawn();
+      }
+    });
+    // Another video is coming into the element (a load, or the streaming
+    // engine rebuilding its media source): the picture there was is gone.
+    listen("emptied", () => {
+      if (!this.#snapshot.source) return;
+      if (this.#snapshot.playing) this.updateSnapshot({ playing: false });
+      this.awaitPicture();
     });
     listen("ended", () => {
       this.stopWatchingStrain();
@@ -966,7 +1024,19 @@ export abstract class MediaElementEngineBase implements VideoEngine {
       this.#events.emit("ended", undefined);
     });
     listen("timeupdate", () => {
+      const movedOn =
+        !media.paused &&
+        !media.ended &&
+        !media.seeking &&
+        media.currentTime > this.#snapshot.currentTime;
       this.syncTime();
+      // A playhead moving on is a video playing, said or not: an element
+      // taken over while it plays sends no `playing`, and one that reports
+      // no frames (sound only, another screen) has no other sign.
+      if (movedOn) {
+        if (!this.#snapshot.playing) nowPlaying();
+        this.pictureDrawn();
+      }
       // A playhead moving on is not waiting for data, whatever was said
       // last. Safari reports `stalled` (and at times `waiting`) for a video
       // that plays on from its buffer and then sends nothing that clears
@@ -1062,6 +1132,8 @@ export abstract class MediaElementEngineBase implements VideoEngine {
 
   private unbindMediaEvents(media: HTMLMediaElement): void {
     this.stopWatchingStrain();
+    this.#cancelPictureWait?.();
+    this.#cancelPictureWait = null;
     for (const [type, listener] of this.#mediaListeners) {
       media.removeEventListener(type, listener);
     }
@@ -1077,7 +1149,9 @@ export abstract class MediaElementEngineBase implements VideoEngine {
     this.#snapshot = {
       ...this.#snapshot,
       paused: media.paused,
-      playing: !media.paused && !media.ended,
+      // Not paused is not yet playing: play may be asked for long before
+      // anything moves. Only `playing` or a moving playhead says so.
+      playing: this.#snapshot.playing && !media.paused && !media.ended,
       ended: media.ended,
       currentTime: finiteOrZero(media.currentTime),
       duration: finiteOrZero(media.duration),

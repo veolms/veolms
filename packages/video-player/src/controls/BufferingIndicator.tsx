@@ -8,12 +8,11 @@ import {
   useLoaderDue,
 } from "../react/loadingWait";
 import { setLoaderVisible } from "../react/loaderVisibility";
-import { useAwaitingFirstFrame } from "../react/useAwaitingFirstFrame";
 import { usePlayerState } from "../react/usePlayerState";
 import { classNames } from "../utils/classNames";
 import {
-  isCurrentPositionBuffered,
-  isPlaybackStalled,
+  isInitialLoadingLifecycle,
+  isWaitingForMedia,
 } from "../core/playbackStall";
 
 export interface BufferingIndicatorProps {
@@ -28,8 +27,6 @@ export interface BufferingIndicatorProps {
 export interface VideoLoadingSpinnerProps {
   className?: string;
 }
-
-const FIRST_FRAME_HIDE_TIMEOUT_MS = 400;
 
 export const VideoLoadingSpinner = memo(function VideoLoadingSpinner({
   className,
@@ -57,86 +54,34 @@ export function DelayedVideoLoadingSpinner(props: VideoLoadingSpinnerProps) {
   return useLoaderDue() ? <VideoLoadingSpinner {...props} /> : null;
 }
 
-function isInitialLoadingLifecycle(lifecycle: string): boolean {
-  return (
-    lifecycle === "idle" ||
-    lifecycle === "attached" ||
-    lifecycle === "loading" ||
-    lifecycle === "unloading"
-  );
-}
-
 export function BufferingIndicator({
   delay = LOADER_DELAY_MS,
   immediatePlayWaits = false,
 }: BufferingIndicatorProps) {
   const controller = usePlayerController();
-  const awaitingFirstFrame = useAwaitingFirstFrame(controller);
-  const {
-    awaitingKey,
-    initialLoading,
-    playInFlight,
-    playbackHasBegun,
-    startPending,
-    waitingForMedia,
-  } = usePlayerState(
-    (snapshot) => {
-      const { lifecycle } = snapshot.media;
-      const initialLoading = isInitialLoadingLifecycle(lifecycle);
-      const currentPositionBuffered = isCurrentPositionBuffered(snapshot.media);
-      const playbackHasBegun = snapshot.media.playing || snapshot.media.ended;
-      // Seeking temporarily drops `playing` to false; do not treat a seek as an
-      // initial play-in-flight wait, otherwise the 500ms delay is bypassed and
-      // the spinner flashes on every short seek (Task #82).
-      const playInFlight =
-        !playbackHasBegun && !snapshot.media.paused && !snapshot.media.seeking;
-      // Play has been asked for and nothing is buffered to play from.
-      const startPending =
-        snapshot.media.error === null &&
-        !snapshot.ui.scrubbing &&
-        !snapshot.media.paused &&
-        !snapshot.media.ended &&
-        !currentPositionBuffered;
-      return {
-        awaitingKey: snapshot.media.awaitingKey,
-        initialLoading,
-        playInFlight,
-        playbackHasBegun,
-        startPending,
-        // A player that has failed is not waiting for anything: it says
-        // so, and a spinner turning over that message would say it is
-        // still trying. (A play that was asked for before the failure
-        // stays "in flight", which is what kept the spinner up.)
-        // A seek waits out the delay like any other pause, so a short one
-        // shows no loader; the play button is away for all of it when the
-        // place is not fetched yet (isLoaderUp), so the two never meet.
-        waitingForMedia:
-          snapshot.media.error === null &&
-          !snapshot.ui.scrubbing &&
-          (initialLoading ||
-            playInFlight ||
-            snapshot.media.seeking ||
-            isPlaybackStalled(snapshot.media)),
-      };
-    },
+  const { awaitingKey, initialLoading, playInFlight, waiting } = usePlayerState(
+    ({ media, ui }) => ({
+      awaitingKey: media.awaitingKey,
+      initialLoading: isInitialLoadingLifecycle(media.lifecycle),
+      // Seeking temporarily drops `playing` to false; do not treat a seek
+      // as an initial play-in-flight wait, otherwise the 500ms delay is
+      // bypassed and the spinner flashes on every short seek (Task #82).
+      playInFlight:
+        !media.playing && !media.ended && !media.paused && !media.seeking,
+      // The play button is away for all of a wait (isLoaderUp, and the
+      // loader's own state below), so the two never meet.
+      waiting: isWaitingForMedia(media, ui.scrubbing),
+    }),
     (left, right) =>
       left.awaitingKey === right.awaitingKey &&
       left.initialLoading === right.initialLoading &&
       left.playInFlight === right.playInFlight &&
-      left.playbackHasBegun === right.playbackHasBegun &&
-      left.startPending === right.startPending &&
-      left.waitingForMedia === right.waitingForMedia,
+      left.waiting === right.waiting,
   );
-  // A newly opened video waiting for its first frame. It waits out the delay
-  // like any other (most are over before it); the play button is away for
-  // all of it (isLoaderUp), so the black frame never shows a play icon.
-  const firstFrameWait = awaitingFirstFrame && startPending;
-  const waiting = waitingForMedia || firstFrameWait;
   const immediate =
     delay <= 0 || (immediatePlayWaits && (initialLoading || playInFlight));
   const [visible, setVisible] = useState(() => waiting && immediate);
   const visibleRef = useRef(visible);
-  const holdForFirstFrameRef = useRef(false);
   // When the wait going on began, null while there is none.
   const waitStartRef = useRef<number | null>(null);
   useLayoutEffect(
@@ -151,13 +96,6 @@ export function BufferingIndicator({
   // run when that effect reads these refs.
   useEffect(() => {
     visibleRef.current = visible;
-    // Held for the first picture only on a newly opened video, whose frame
-    // is not there yet. After a seek the new frame is already showing when
-    // the data arrives, and the play button comes back then (see
-    // LessonCentralControls), so the loader goes with it, not after it.
-    if (firstFrameWait) {
-      holdForFirstFrameRef.current = true;
-    }
   });
 
   useEffect(() => {
@@ -174,32 +112,9 @@ export function BufferingIndicator({
       return () => window.clearTimeout(showTimer);
     }
     waitStartRef.current = null;
-
-    if (!visibleRef.current) {
-      return undefined;
-    }
-
-    if (!holdForFirstFrameRef.current || !playbackHasBegun) {
-      holdForFirstFrameRef.current = false;
-      setVisible(false);
-      return undefined;
-    }
-
-    holdForFirstFrameRef.current = false;
-    let cancelled = false;
-    const hide = () => {
-      if (!cancelled) setVisible(false);
-    };
-    const timeoutId = window.setTimeout(hide, FIRST_FRAME_HIDE_TIMEOUT_MS);
-    void controller.waitForPresentedFrame().then(() => {
-      window.clearTimeout(timeoutId);
-      hide();
-    });
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timeoutId);
-    };
-  }, [controller, delay, immediate, playbackHasBegun, waiting]);
+    if (visibleRef.current) setVisible(false);
+    return undefined;
+  }, [delay, immediate, waiting]);
 
   // Told to the play button in the middle, which steps aside for it.
   useLayoutEffect(() => {

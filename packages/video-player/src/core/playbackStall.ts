@@ -39,6 +39,57 @@ export function isPlaybackStalled(
   return media.buffering && !isCurrentPositionBuffered(media);
 }
 
+/** A video on its way in or out: nothing of it can be shown yet. */
+export function isInitialLoadingLifecycle(
+  lifecycle: VideoEngineSnapshot["lifecycle"],
+): boolean {
+  return (
+    lifecycle === "idle" ||
+    lifecycle === "attached" ||
+    lifecycle === "loading" ||
+    lifecycle === "unloading"
+  );
+}
+
+/**
+ * Whether the loader has something to wait for. It is drawn only once the
+ * wait has lasted its delay, so a short one shows nothing.
+ */
+export function isWaitingForMedia(
+  media: Pick<
+    VideoEngineSnapshot,
+    | "awaitingPicture"
+    | "buffered"
+    | "buffering"
+    | "bufferingHold"
+    | "currentTime"
+    | "ended"
+    | "error"
+    | "lifecycle"
+    | "paused"
+    | "playing"
+    | "seeking"
+  >,
+  scrubbing: boolean,
+): boolean {
+  // A player that has failed is not waiting for anything: it says so, and
+  // a spinner turning over that message would say it is still trying.
+  if (media.error !== null || scrubbing) return false;
+  const playWanted = !media.paused && !media.ended;
+  return (
+    isInitialLoadingLifecycle(media.lifecycle) ||
+    (playWanted && !media.playing && !media.seeking) ||
+    // A seek waits out the delay like any other pause, so a short one
+    // shows no loader.
+    media.seeking ||
+    isPlaybackStalled(media) ||
+    // A video that plays with nothing drawn yet is a black picture, however
+    // much is buffered: on a slow computer the first frame came seconds
+    // after the data. A paused one keeps its poster and its play button.
+    (playWanted && media.awaitingPicture)
+  );
+}
+
 /**
  * A seek to a place not yet fetched: the picture there is still to come.
  * The play button in the middle is away for it from the moment the finger

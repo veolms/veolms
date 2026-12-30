@@ -31,6 +31,13 @@ export interface VideoEngineSnapshot {
    * been answered yet. Only an engine that fetches keys itself sets it.
    */
   awaitingKey: boolean;
+  /**
+   * No frame of the loaded video has been drawn yet: from a load, or the
+   * element being emptied under it, until the browser reports a frame of
+   * it. Where frames are not reported (an old browser, sound only, playing
+   * on another screen) it ends when the video plays on.
+   */
+  awaitingPicture: boolean;
   seeking: boolean;
   ended: boolean;
   currentTime: number;
@@ -60,6 +67,7 @@ export function createInitialVideoEngineSnapshot(): VideoEngineSnapshot {
     buffering: false,
     bufferingHold: false,
     awaitingKey: false,
+    awaitingPicture: false,
     seeking: false,
     ended: false,
     currentTime: 0,
