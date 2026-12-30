@@ -67,6 +67,16 @@ These have no link the database would follow, so each is deleted by hand: by acc
 
 `otp_codes.identifier`, `otp_codes.identifier_type`, `otp_codes.requester_ip`, `otp_codes.requester_user_id`, `team_invitations.email`, `team_invitations.accepted_user_id`, `email_suppressions.email`, `marketing_email_optouts.email`, `marketing_email_recipients.email`, `marketing_email_recipients.email_id`, `marketing_email_recipients.person_id`, `marketing_email_recipients.person_name`, `marketing_email_recipients.user_id`, `marketing_list_people.email`, `marketing_list_people.phone_no`, `whatsapp_contacts.phone_no`, `whatsapp_contacts.profile_name`, `whatsapp_contacts.user_id`, `whatsapp_messages.phone_no`, `whatsapp_messages.user_id`, `whatsapp_messages.media`, `whatsapp_campaign_recipients.person_id`, `whatsapp_campaign_recipients.person_name`, `whatsapp_campaign_recipients.phone_no`, `whatsapp_campaign_recipients.user_id`, `whatsapp_webhook_events.payload`, `outgoing_webhook_events.facts`, `outgoing_webhook_events.user_id`, `learner_codes.learner_id`, `learner_codes.staff_id`, `veo_ai_drafts.previous`, `veo_ai_drafts.sources`, `veo_ai_drafts.user_id`, `pending_actions.input`, `pending_actions.result`, `pending_actions.user_id`, `site_visits.marketing_email_id`, `site_visits.user_id`, `site_visits.visitor_id`, `certificates.user_id`, `certificates.recipient_name`, `certificates.rule_snapshot`, `certificate_events.data`, `enrollments.user_id`
 
+### Kept as a code: a "no" to marketing email
+
+Someone who said no to marketing email must not get it again when their address comes back (a list, a checkout, a new account). So a keyed hash of the address is kept (HMAC-SHA256), and nothing else: no name, address, id or time. It is written when marketing email is off in their settings, when the address unsubscribed by a link, or when they complained about an email. A bounce is not a "no". A "yes" in their settings is their last word, over an earlier unsubscribe, and then no code is kept.
+
+It is compared in the queries that read every other "no" (`markerOf` in `marketing-optout-markers.ts`), so it also stops old lists and copies already queued. It counts as an unsubscribe: marketing only, staff see "unsubscribed", and turning marketing on in a new account wins.
+
+The key is made from `SESSION_SECRET`. If that secret changes, the codes no longer match and these people can be mailed again. The codes can't be made again, as the addresses are gone.
+
+`marketing_optout_markers.email_hash`
+
 ### Notices to others about the person
 
 Events and notices that point at something of theirs are deleted, for everyone who got one. A notice that a learner was restricted stays, without the name.
