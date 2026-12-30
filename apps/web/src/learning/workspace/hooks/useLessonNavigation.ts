@@ -425,15 +425,19 @@ export function useLessonNavigation({
       ? requestedLessonId
       : firstCurriculumLessonId;
     if (nextLessonId === undefined || nextLessonId === selectedLesson) return;
+    // The page correcting its own number is nobody's wish to play.
+    if (!awaitedLessonUuid) setAutoPlayOnLessonChange(true);
     setSelectedLesson(nextLessonId);
     if (nextLessonId !== lessonId) onSelectLesson(nextLessonId);
   }, [
+    awaitedLessonUuid,
     curriculumLessonsById,
     firstCurriculumLessonId,
     lessonId,
     onSelectLesson,
     selectedLesson,
     pendingLessonSelectionRef,
+    setAutoPlayOnLessonChange,
     setSelectedLesson,
   ]);
   return {
