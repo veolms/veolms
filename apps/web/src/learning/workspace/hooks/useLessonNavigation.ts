@@ -13,6 +13,7 @@ import {
 } from "react";
 import { publishLearningPlayerBootstrap } from "../../learningPlayerPreferences";
 import { writeAutoplayPreference } from "../../player/lessonPlayerPersistence";
+import { endOtherPreparations } from "../../player/prepareLessonStart";
 import type { Lesson } from "../../courseContent";
 import type { LessonStagePlan } from "../../lessonWithoutVideo";
 import {
@@ -259,6 +260,7 @@ export function useLessonNavigation({
       }
       pendingLessonSelectionRef.current = lessonNumber;
       setSelectedLesson(lessonNumber);
+      if (courseSlug) endOtherPreparations(courseSlug, lessonNumber);
       if (view !== undefined) {
         onSelectLesson(lessonNumber, view);
       } else {

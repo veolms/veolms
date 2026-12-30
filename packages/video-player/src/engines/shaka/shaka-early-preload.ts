@@ -657,6 +657,7 @@ export async function startEarlyShakaPreload(
 
 /** See `getShakaMeasuredBandwidth`: here for callers of this light entry. */
 export {
+  getKnownLinkBandwidth,
   getShakaMeasuredBandwidth,
   getShakaStartupBandwidthEstimate,
 } from "./shaka-internal";

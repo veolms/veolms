@@ -1,5 +1,5 @@
 import {
-  getShakaMeasuredBandwidth,
+  getKnownLinkBandwidth,
   getShakaStartupBandwidthEstimate,
   readDashStartNeeds,
   startNeedEnd,
@@ -104,17 +104,13 @@ async function fetchPlaylist(
   return response.ok ? await response.text() : null;
 }
 
-/**
- * The files a lesson's player asks for first. `exact`: for pieces that are
- * downloaded, not only warmed; the speed the player will go by, and its limit
- * on the picture while a heavy opening plays (start-need.ts).
- */
+/** The files a lesson's player asks for first, by its own rules. */
 export async function planFiles(
   bootstrap: VideoPlaybackBootstrap,
   token: string,
   windowSeconds: number,
   laterHeight: number | undefined,
-  exact?: { bandwidthEstimate: number },
+  bandwidthEstimate = getShakaStartupBandwidthEstimate(),
 ): Promise<string[]> {
   const manifestUrl = toAbsoluteLearningMediaUrl(bootstrap.manifestUrl);
   // Where and at what quality the player will start: its own rules.
@@ -130,19 +126,20 @@ export async function planFiles(
   };
   // The codecs the player will choose (codec-choice.ts), by the same key.
   const videoCodecs = preferredVideoCodecs(id ?? src.split("?")[0]);
-  const needs = exact
-    ? readDashStartNeeds(bootstrap.inlinedMasterManifest, videoCodecs)
-    : [];
+  // Its limit on the picture while a heavy opening plays (start-need.ts).
+  const needs = readDashStartNeeds(
+    bootstrap.inlinedMasterManifest,
+    videoCodecs,
+  );
   const openingMaxHeight =
     startTime < startNeedEnd(needs)
-      ? startNeedMaxHeight(needs, getShakaMeasuredBandwidth())
+      ? startNeedMaxHeight(needs, getKnownLinkBandwidth())
       : null;
   const options: WarmPlanOptions = {
     startSeconds: startTime,
     windowSeconds,
     height: settings.preferredVideoHeight ?? settings.holdVideoHeight,
-    bandwidthEstimate:
-      exact?.bandwidthEstimate ?? getShakaStartupBandwidthEstimate(),
+    bandwidthEstimate,
     maxHeight: Math.min(
       settings.abrRestrictions?.maxHeight ?? Infinity,
       openingMaxHeight ?? Infinity,

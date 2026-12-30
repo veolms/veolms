@@ -358,37 +358,86 @@ function withinLookupLimit<T>(promise: Promise<T>): Promise<T | null> {
 }
 
 /** Segments being fetched and kept before a player asks, by cache key. */
-const preparing = new Map<string, Promise<ArrayBuffer | null>>();
+const preparing = new Map<
+  string,
+  { segment: Promise<ArrayBuffer | null>; stop: AbortController }
+>();
+/** Segments players are asking for or keeping now: how many, by cache key. */
+const playerHas = new Map<string, number>();
+
+/** Counts a segment in `playerHas`; returns what takes it out again. */
+function holdForPlayer(key: string): () => void {
+  playerHas.set(key, (playerHas.get(key) ?? 0) + 1);
+  return () => {
+    const left = (playerHas.get(key) ?? 1) - 1;
+    if (left > 0) playerHas.set(key, left);
+    else playerHas.delete(key);
+  };
+}
 
 /**
  * Keeps a segment of a lesson about to be opened (prepareLessonStart.ts),
- * unless it is kept already. A player that asks meanwhile waits for
- * `download` rather than fetch the segment a second time.
+ * unless it is kept already or a player is fetching it. A player that asks
+ * meanwhile waits for `download` rather than fetch the segment a second time;
+ * `stop` ends it when the player turns out to want another one.
  */
 export async function prepareSegment(
   uri: string,
+  stop: AbortController,
   download: () => Promise<ArrayBuffer | null>,
 ): Promise<void> {
   const key = segmentCacheKey(uri);
   if (!available() || !key || !parseSegmentAddress(key)) return;
-  if (preparing.has(key)) return;
   if (!(await withinLookupLimit(openSegmentIndex()))) return;
-  const hit = await withinLookupLimit(
-    openCache().then((cache) => cache.match(key)),
-  );
-  if (hit || preparing.has(key)) return;
+  const cache = await withinLookupLimit(openCache());
+  if (!cache) return;
+  // Undefined: not kept. Null: no answer in time, so nothing could be kept.
+  const hit = await withinLookupLimit(cache.match(key));
+  if (hit !== undefined || preparing.has(key) || playerHas.has(key)) return;
   const segment = download().catch(() => null);
-  preparing.set(key, segment);
-  const data = await segment;
-  if (data) await keepSegment(key, data);
-  preparing.delete(key);
+  preparing.set(key, { segment, stop });
+  try {
+    const data = await segment;
+    if (data) await keepSegment(key, data);
+  } finally {
+    preparing.delete(key);
+  }
+}
+
+/**
+ * A player fetches `key` from the network: what is being prepared of that
+ * lesson in another quality, or from before it, is not what it plays, and
+ * would share its line.
+ */
+function stopUnneeded(key: string) {
+  const wanted = parseSegmentAddress(key);
+  if (!wanted) return;
+  for (const [other, { stop }] of preparing) {
+    if (playerHas.has(other)) continue;
+    const address = parseSegmentAddress(other);
+    if (
+      address?.lessonKey === wanted.lessonKey &&
+      isVideoRendition(address.rendition) ===
+        isVideoRendition(wanted.rendition) &&
+      (address.rendition !== wanted.rendition ||
+        address.segment < wanted.segment)
+    ) {
+      stop.abort();
+    }
+  }
 }
 
 /** A kept segment's body, or null. */
 async function readSegment(key: string): Promise<ArrayBuffer | null> {
   try {
-    const prepared = await preparing.get(key);
-    if (prepared) {
+    const underWay = preparing.get(key);
+    if (underWay) {
+      const prepared = await underWay.segment;
+      // Stopped: not kept either, so straight to the network.
+      if (!prepared) {
+        stats.misses += 1;
+        return null;
+      }
       stats.hits += 1;
       stats.bytesFromCache += prepared.byteLength;
       // A copy: the player may hand its own over to a worker.
@@ -500,6 +549,7 @@ interface ShakaResponseLike {
 }
 
 interface AbortableOperationLike {
+  finally: (onFinal: () => void) => AbortableOperationLike;
   chain: (
     onSuccess: (value: unknown) => unknown,
     onError?: (error: unknown) => unknown,
@@ -530,9 +580,10 @@ interface ShakaNamespaceLike {
     };
   };
   util?: {
-    AbortableOperation?: {
-      notAbortable?: (promise: Promise<unknown>) => AbortableOperationLike;
-    };
+    AbortableOperation?: new (
+      promise: Promise<unknown>,
+      onAbort: () => Promise<void>,
+    ) => AbortableOperationLike;
   };
 }
 
@@ -540,14 +591,14 @@ function wrapFetchPlugin(shaka: ShakaNamespaceLike) {
   const fetchPlugin = shaka.net?.HttpFetchPlugin;
   const base = fetchPlugin?.parse;
   const AbortableOperation = shaka.util?.AbortableOperation;
-  const notAbortable = AbortableOperation?.notAbortable;
-  if (!fetchPlugin || !base || base.__veoSegmentCache || !notAbortable) {
+  if (!fetchPlugin || !base || base.__veoSegmentCache || !AbortableOperation) {
     return;
   }
   const fetchAndKeep = (
     key: string | null,
     args: Parameters<SchemePlugin>,
   ): AbortableOperationLike => {
+    if (key) stopUnneeded(key);
     const operation = base(...args);
     if (!key) return operation;
     return operation.chain((value) => {
@@ -556,7 +607,7 @@ function wrapFetchPlugin(shaka: ShakaNamespaceLike) {
         !response.fromCache &&
         (response.status === undefined || response.status === 200)
       ) {
-        void keepSegment(key, response.data);
+        void keepSegment(key, response.data).finally(holdForPlayer(key));
       }
       return response;
     });
@@ -570,9 +621,10 @@ function wrapFetchPlugin(shaka: ShakaNamespaceLike) {
     const key = isSegment ? segmentCacheKey(uri) : null;
     if (!key) return base(...args);
     // Looked up first; a segment that is not there, or cannot be read, is
-    // fetched as before. Only the network request can be aborted.
-    return notAbortable
-      .call(AbortableOperation, readSegment(key))
+    // fetched as before. Aborting waits for nothing: Shaka leaves a lesson
+    // only once its requests have ended.
+    const release = holdForPlayer(key);
+    return new AbortableOperation(readSegment(key), () => Promise.resolve())
       .chain((data) =>
         data
           ? {
@@ -586,7 +638,8 @@ function wrapFetchPlugin(shaka: ShakaNamespaceLike) {
               timeMs: 0,
             }
           : fetchAndKeep(key, args),
-      );
+      )
+      .finally(release);
   };
   plugin.__veoSegmentCache = true;
   fetchPlugin.parse = plugin;

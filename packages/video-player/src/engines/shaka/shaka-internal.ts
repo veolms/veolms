@@ -21,6 +21,7 @@ import {
 import { repairDuplicateCompositionTimes } from "./fmp4-composition-repair";
 import { PREFERRED_AUDIO_CODECS, preferredVideoCodecs } from "./codec-choice";
 import { notifyShakaRuntimeLoaded } from "./shaka-runtime-hooks";
+import { measureLinkBandwidth } from "./start-need";
 import {
   measureLineAtStart,
   type QualityChooserLike,
@@ -643,6 +644,24 @@ export function getShakaStartupBandwidthEstimate(): number {
  * being watched).
  */
 export function getShakaMeasuredBandwidth(): number | null {
+  return lastEstimatedBandwidth;
+}
+
+/**
+ * What the connection is known to carry, by the rule the engine limits a
+ * heavy opening with (`ShakaVideoEngine.knownBandwidth`): how fast the link
+ * carried the large segments just fetched, else the last measurement.
+ */
+export function getKnownLinkBandwidth(): number | null {
+  try {
+    const link = measureLinkBandwidth(
+      performance.getEntriesByType("resource") as PerformanceResourceTiming[],
+      performance.now(),
+    );
+    if (link !== null) return link;
+  } catch {
+    // No resource timing here: the last measurement stands.
+  }
   return lastEstimatedBandwidth;
 }
 

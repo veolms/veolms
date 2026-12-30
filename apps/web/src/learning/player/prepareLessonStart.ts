@@ -3,7 +3,6 @@ import { videoCodecSettled } from "@veolms/video-player/codec-choice";
 import {
   getEarlyShakaPreloadSession,
   getShakaMeasuredBandwidth,
-  getShakaStartupBandwidthEstimate,
 } from "@veolms/video-player/shaka-preload";
 import { isSlowOrMeteredConnection } from "../../lib/scheduleWarmUp";
 import { getVideoPlaybackBootstrap } from "../videoPlaybackBootstrap";
@@ -26,14 +25,25 @@ import { hasRoomForSegment } from "./segmentCacheBudget";
 
 /** The most one preparation downloads of a lesson's picture and sound. */
 const MAX_BYTES = 1_500_000;
-/** The most time one preparation takes. */
-const LIMIT_MS = 10_000;
-/** Twice that: a video with this much in hand never waits for a preparation. */
-const VIDEO_IN_HAND_SECONDS = 20;
+/** The most time a guess takes. */
+const GUESS_LIMIT_MS = 10_000;
+/**
+ * A piece is given up when its answer has not begun, or no bytes have come,
+ * for this long: as the player does with its own
+ * (`SHAKA_SEGMENT_RETRY_DEFAULTS`). Sooner would throw away what had come on a
+ * line that only pauses, and start slower than without.
+ */
+const ANSWER_MS = 10_000;
+const STALL_MS = 8_000;
+/** What a playing video must hold for a guess to start, and to go on. */
+const START_IN_HAND_SECONDS = 20;
+const GO_ON_IN_HAND_SECONDS = 10;
 /** What the player has to hold before it plays (its `rebufferingGoal`). */
 const START_SECONDS = 1.5;
-/** Below this measured speed `MAX_BYTES` would not arrive in `LIMIT_MS`. */
+/** The least measured speed for the piece a learner waits for. */
 const SLOW_LINE_BITS_PER_SECOND = 1_200_000;
+/** And for a guess: `MAX_BYTES` then takes half of `GUESS_LIMIT_MS`. */
+const GUESS_LINE_BITS_PER_SECOND = 2_400_000;
 
 interface Preparation {
   lesson: string;
@@ -44,9 +54,12 @@ interface Preparation {
 
 let current: Preparation | undefined;
 
+const lessonKey = (courseSlug: string, lessonNumber: number) =>
+  `${courseSlug}\u0000${lessonNumber}`;
+
 const LESSON_PLAYER = "[data-learning-persistent-player]";
 
-function hasEnoughInHand(video: HTMLVideoElement): boolean {
+function holds(video: HTMLVideoElement, seconds: number): boolean {
   if (video.ended || video.networkState === video.NETWORK_EMPTY) return true;
   // A paused video elsewhere on the page (a chat's) waits for nothing; the
   // lesson's may be on its way to its first picture.
@@ -59,53 +72,78 @@ function hasEnoughInHand(video: HTMLVideoElement): boolean {
     }
     return (
       end >= duration - 0.5 ||
-      end - currentTime >= VIDEO_IN_HAND_SECONDS * Math.max(1, playbackRate)
+      end - currentTime >= seconds * Math.max(1, playbackRate)
     );
   }
   return false;
 }
 
-function mayPrepare(opened: boolean): boolean {
+function mayPrepare(
+  opened: boolean,
+  inHandSeconds = START_IN_HAND_SECONDS,
+): boolean {
   if (document.visibilityState !== "visible" || !navigator.onLine) return false;
   if (isSlowOrMeteredConnection()) return false;
   const measured = getShakaMeasuredBandwidth();
-  if (measured !== null && measured < SLOW_LINE_BITS_PER_SECOND) return false;
+  const least = opened ? SLOW_LINE_BITS_PER_SECOND : GUESS_LINE_BITS_PER_SECOND;
+  if (measured !== null && measured < least) return false;
   // A lesson just opened takes the place of the video on screen.
   return (
-    opened || [...document.querySelectorAll("video")].every(hasEnoughInHand)
+    opened ||
+    [...document.querySelectorAll("video")].every((video) =>
+      holds(video, inHandSeconds),
+    )
   );
 }
 
 async function download(
   uri: string,
   preparation: Preparation,
+  piece: AbortController,
   budget: { left: number },
 ): Promise<ArrayBuffer | null> {
-  const response = await fetch(uri, {
-    credentials: "omit",
-    // Kept in the segment cache only: a piece the player got from the
-    // browser's own cache would count as a very fast line.
-    cache: "no-store",
-    priority: preparation.opened ? "auto" : "low",
-    signal: preparation.stop.signal,
-  });
-  const reader = response.body?.getReader();
-  if (!reader) return null;
-  const size = Number(response.headers.get("content-length"));
-  if (response.status !== 200 || size > budget.left) {
-    await reader.cancel();
-    return null;
-  }
-  const parts: Uint8Array<ArrayBuffer>[] = [];
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) return new Blob(parts).arrayBuffer();
-    budget.left -= value.byteLength;
-    if (budget.left < 0) {
-      await reader.cancel();
+  const giveUp = () => piece.abort();
+  let stalled = window.setTimeout(giveUp, ANSWER_MS);
+  const heard = () => {
+    window.clearTimeout(stalled);
+    stalled = window.setTimeout(giveUp, STALL_MS);
+  };
+  try {
+    const response = await fetch(uri, {
+      credentials: "omit",
+      // Kept in the segment cache only: a piece the player got from the
+      // browser's own cache would count as a very fast line.
+      cache: "no-store",
+      priority: preparation.opened ? "auto" : "low",
+      signal: piece.signal,
+    });
+    heard();
+    // Set aside whole at the headers, so that two pieces which do not both
+    // fit do not each use up what the other needed.
+    const size = Number(response.headers.get("content-length"));
+    if (response.status !== 200 || size > budget.left || !response.body) {
+      giveUp();
       return null;
     }
-    parts.push(value);
+    budget.left -= size;
+    const reader = response.body.getReader();
+    const parts: Uint8Array<ArrayBuffer>[] = [];
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return await new Blob(parts).arrayBuffer();
+      heard();
+      if (!size) budget.left -= value.byteLength;
+      if (
+        budget.left < 0 ||
+        (!preparation.opened && !mayPrepare(false, GO_ON_IN_HAND_SECONDS))
+      ) {
+        giveUp();
+        return null;
+      }
+      parts.push(value);
+    }
+  } finally {
+    window.clearTimeout(stalled);
   }
 }
 
@@ -142,7 +180,7 @@ async function prepare(
     segmentToken,
     START_SECONDS,
     undefined,
-    { bandwidthEstimate: measured ?? getShakaStartupBandwidthEstimate() },
+    measured ?? undefined,
   );
   if (!(await hasRoomForSegment(MAX_BYTES))) return;
   if (preparation.stop.signal.aborted || !mayPrepare(preparation.opened)) {
@@ -158,7 +196,13 @@ async function prepare(
       const request = { type: "segment" as const, uris: [file] };
       await requestFilter?.(request as VideoNetworkRequest);
       const uri = request.uris[0] ?? file;
-      await prepareSegment(uri, () => download(uri, preparation, budget));
+      const piece = new AbortController();
+      const end = () => piece.abort();
+      preparation.stop.signal.addEventListener("abort", end, { once: true });
+      if (preparation.stop.signal.aborted) end();
+      await prepareSegment(uri, piece, () =>
+        download(uri, preparation, piece, budget),
+      );
     }),
   );
 }
@@ -173,7 +217,7 @@ export function prepareLessonStart(
   lessonNumber: number,
   opened = false,
 ): () => void {
-  const lesson = `${courseSlug}\u0000${lessonNumber}`;
+  const lesson = lessonKey(courseSlug, lessonNumber);
   let preparation = current;
   if (preparation?.lesson === lesson) {
     preparation.opened ||= opened;
@@ -189,8 +233,12 @@ export function prepareLessonStart(
       started.stop.abort();
     };
     current = preparation = started;
-    const limit = window.setTimeout(end, LIMIT_MS);
-    document.addEventListener("visibilitychange", end, { signal });
+    // The player waits for an opened lesson's pieces: those end when they stall.
+    const endGuess = () => {
+      if (!started.opened) end();
+    };
+    const limit = window.setTimeout(endGuess, GUESS_LIMIT_MS);
+    document.addEventListener("visibilitychange", endGuess, { signal });
     void prepare(courseSlug, lessonNumber, started)
       .catch(() => undefined)
       .finally(() => {
@@ -204,4 +252,21 @@ export function prepareLessonStart(
     if (current === mine) current = undefined;
     mine.stop.abort();
   };
+}
+
+/**
+ * Told of every lesson opened, whichever way: ends what is being prepared for
+ * another one. For this one it is no longer a guess.
+ */
+export function endOtherPreparations(
+  courseSlug: string,
+  lessonNumber: number,
+): void {
+  if (!current) return;
+  if (current.lesson === lessonKey(courseSlug, lessonNumber)) {
+    current.opened = true;
+    return;
+  }
+  current.stop.abort();
+  current = undefined;
 }
