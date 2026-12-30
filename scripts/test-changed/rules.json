@@ -565,6 +565,18 @@
         "apps/web/tests/journeys/90-one-back-after-a-panel.spec.ts",
         "apps/web/tests/journeys/97-students-leave-panel.spec.ts"
       ]
+    },
+    {
+      "name": "phone menu",
+      "paths": [
+        "apps/web/src/shell/hooks/useShellKeyboardEffects.ts",
+        "apps/web/src/shell/mobileBottomNavHidden.ts",
+        "apps/web/src/shell/MobileBottomNavigation.tsx"
+      ],
+      "flows": [],
+      "journeys": [
+        "apps/web/tests/journeys/100-phone-menu-first-scroll.spec.ts"
+      ]
     }
   ]
 }
