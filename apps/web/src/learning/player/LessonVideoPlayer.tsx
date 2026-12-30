@@ -33,6 +33,7 @@ import type {
   VideoPlaybackBootstrap,
   VideoPlaybackToken,
 } from "@veolms/contracts";
+import type { VideoPlaybackBootstrapError } from "../videoPlaybackBootstrap";
 import type { CourseVideo } from "../courseContent";
 import {
   useHaptics,
@@ -374,6 +375,8 @@ export interface LessonVideoPlayerProps {
      * video would be, in place of the title and message.
      */
     article?: string;
+    /** Why the video could not be prepared, when that is what failed. */
+    failure?: VideoPlaybackBootstrapError;
   } | null;
   /** Prevents the fallback media source from loading before protected bootstrap resolves. */
   playbackBootstrapPending?: boolean;
