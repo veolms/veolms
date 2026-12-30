@@ -1,3 +1,4 @@
+import { PAUSED_WHILE_SCROLLING } from "../lib/page-scrolling";
 import { useId } from "react";
 import "./christmas.css";
 
@@ -26,8 +27,7 @@ const lightGroups: readonly {
   },
 ];
 
-const still =
-  "motion-reduce:animate-none [:root[data-rendering=software]_&]:animate-none [:root[data-lesson-playing]_&]:animate-none";
+const still = `motion-reduce:animate-none [:root[data-rendering=software]_&]:animate-none [:root[data-lesson-playing]_&]:animate-none ${PAUSED_WHILE_SCROLLING}`;
 
 /**
  * A small Christmas tree dusted with snow, drawn 56 by 70, under a star.

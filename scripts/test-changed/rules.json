@@ -21,6 +21,12 @@
     ".claude/**",
     "**/*.md"
   ],
+  "sharedWeb": [
+    "apps/web/tests/journeys/01-sign-in.spec.ts",
+    "apps/web/tests/journeys/02-watching-lessons.spec.ts",
+    "apps/web/tests/journeys/04-learning-progress.spec.ts",
+    "apps/web/tests/journeys/09-students-search.spec.ts"
+  ],
   "areas": [
     {
       "name": "sign-in",
@@ -101,7 +107,16 @@
         "apps/web/src/learning/*.ts",
         "apps/web/src/learning/*.tsx",
         "apps/web/src/learning/workspace/**",
-        "apps/web/src/learning/upgrade/**"
+        "apps/web/src/learning/upgrade/**",
+        "apps/web/src/learning/*.css",
+        "apps/web/src/routes/learning*",
+        "apps/web/src/shell/academyRouteChunkUrls.ts",
+        "apps/web/src/components/SplitFramePane.tsx",
+        "apps/web/src/components/splitFrame*",
+        "apps/web/src/components/split-frame*",
+        "apps/web/vite.config.ts",
+        "apps/web/react-router.config.ts",
+        "apps/web/scripts/**"
       ],
       "flows": [],
       "journeys": [
@@ -212,7 +227,8 @@
         "apps/web/tests/journeys/71-quiz-try-again-edges.spec.ts",
         "apps/web/tests/journeys/75-answers-stay-with-their-learner.spec.ts",
         "apps/web/tests/journeys/84-late-answers.spec.ts",
-        "apps/web/tests/journeys/96-staff-quizzes.spec.ts"
+        "apps/web/tests/journeys/96-staff-quizzes.spec.ts",
+        "apps/web/tests/journeys/103-quizzes-remember.spec.ts"
       ]
     },
     {
@@ -620,6 +636,7 @@
         "apps/web/tests/journeys/89-one-back-after-filters.spec.ts",
         "apps/web/tests/journeys/90-one-back-after-a-panel.spec.ts",
         "apps/web/tests/journeys/96-staff-quizzes.spec.ts",
+        "apps/web/tests/journeys/103-quizzes-remember.spec.ts",
         "apps/web/tests/journeys/97-students-leave-panel.spec.ts"
       ]
     },
@@ -640,6 +657,7 @@
         "apps/web/tests/journeys/84-lists-and-their-panels.spec.ts",
         "apps/web/tests/journeys/90-one-back-after-a-panel.spec.ts",
         "apps/web/tests/journeys/96-staff-quizzes.spec.ts",
+        "apps/web/tests/journeys/103-quizzes-remember.spec.ts",
         "apps/web/tests/journeys/97-students-leave-panel.spec.ts"
       ]
     },
@@ -654,6 +672,23 @@
       "flows": [],
       "journeys": [
         "apps/web/tests/journeys/101-controls-tell-their-state.spec.ts"
+      ]
+    },
+    {
+      "name": "bottom drawer: the Lessons list and a discussion on a phone, and the short set",
+      "paths": [
+        "apps/web/src/components/ui/drawer*",
+        "apps/web/src/components/ui/useMountWhenSettled.ts",
+        "apps/web/src/lib/page-scrolling.ts"
+      ],
+      "flows": [],
+      "journeys": [
+        "apps/web/tests/journeys/01-sign-in.spec.ts",
+        "apps/web/tests/journeys/02-watching-lessons.spec.ts",
+        "apps/web/tests/journeys/04-learning-progress.spec.ts",
+        "apps/web/tests/journeys/09-students-search.spec.ts",
+        "apps/web/tests/journeys/99-thread-keeps-full-screen.spec.ts",
+        "apps/web/tests/journeys/99-thread-wide-content-swipe.spec.ts"
       ]
     },
     {

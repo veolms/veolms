@@ -55,7 +55,7 @@ export function StudentView({
       if (event.key !== "Escape" || event.defaultPrevented) return;
       if (
         event.target instanceof Element &&
-        event.target.closest("[role=menu], [role=dialog] input")
+        event.target.closest("[role=menu], input, textarea")
       )
         return;
       // Not any menu: the app keeps its closed profile menu on the page.
@@ -78,7 +78,7 @@ export function StudentView({
         ref={backRef}
         type="button"
         onClick={onBack}
-        className="-my-1 -ml-2 flex h-8 max-w-full cursor-pointer items-center gap-2 justify-self-start rounded-lg border-0 bg-transparent pr-2.5 pl-2 text-[0.84375rem]! font-semibold! text-(--text-secondary) hover:bg-(--hover) hover:text-(--text) max-[780px]:h-11"
+        className="-my-1 -ml-2 flex h-8 max-w-full cursor-pointer items-center gap-2 self-start rounded-lg border-0 bg-transparent pr-2.5 pl-2 text-[0.84375rem]! font-semibold! text-(--text-secondary) hover:bg-(--hover) hover:text-(--text) max-[780px]:h-11"
       >
         <ArrowLeft size={16} aria-hidden="true" className="shrink-0" />
         <span className="truncate">{quizTitle}</span>
@@ -147,42 +147,49 @@ export function StudentView({
             </div>
             {others.length ? (
               <div className={panelCardClasses}>
-                {others.map((quiz, index) => (
-                  <button
-                    key={quiz.assignmentId}
-                    type="button"
-                    onClick={() =>
-                      quiz.quizId && onOtherQuiz(quiz.quizId, quiz.assignmentId)
-                    }
-                    className={`flex min-h-18 w-full cursor-pointer items-center gap-3 rounded-none border-0 bg-transparent px-3.5 py-2.5 text-left text-(--text) hover:bg-(--hover) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent) ${index ? panelLineClasses : ""}`}
-                  >
-                    <CourseCover
-                      url={
-                        courses.find((course) => course.id === quiz.courseId)
-                          ?.thumbnailUrl
-                      }
-                      className="w-14"
-                    />
-                    <span className="grid min-w-0 flex-1 gap-0.5">
-                      <b className="truncate text-[0.9375rem]/5.5 font-semibold">
-                        {quiz.quizTitle}
-                      </b>
-                      <span className="truncate text-[0.84375rem] text-(--muted)">
-                        {quiz.attempts
-                          ? `${plural(quiz.attempts, "attempt")}${quiz.bestScore !== null ? `, best ${percent(quiz.bestScore)}` : ""}`
-                          : "Not attempted"}
+                {others.map((quiz, index) => {
+                  // A deleted lesson's history: nothing to open.
+                  const Row = quiz.quizId ? "button" : "div";
+                  return (
+                    <Row
+                      key={quiz.assignmentId}
+                      {...(quiz.quizId
+                        ? {
+                            type: "button" as const,
+                            onClick: () =>
+                              onOtherQuiz(quiz.quizId!, quiz.assignmentId),
+                          }
+                        : {})}
+                      className={`flex min-h-18 w-full items-center gap-3 rounded-none border-0 bg-transparent px-3.5 py-2.5 text-left text-(--text) ${quiz.quizId ? "cursor-pointer hover:bg-(--hover) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent)" : ""} ${index ? panelLineClasses : ""}`}
+                    >
+                      <CourseCover
+                        url={
+                          courses.find((course) => course.id === quiz.courseId)
+                            ?.thumbnailUrl
+                        }
+                        className="w-14"
+                      />
+                      <span className="grid min-w-0 flex-1 gap-0.5">
+                        <b className="truncate text-[0.9375rem]/5.5 font-semibold">
+                          {quiz.quizTitle}
+                        </b>
+                        <span className="truncate text-[0.84375rem] text-(--muted)">
+                          {quiz.attempts
+                            ? `${plural(quiz.attempts, "attempt")}${quiz.bestScore !== null ? `, best ${percent(quiz.bestScore)}` : ""}`
+                            : "Not attempted"}
+                        </span>
                       </span>
-                    </span>
-                    {quiz.latestScore !== null ? (
-                      <b className="shrink-0 text-[0.9375rem] font-semibold">
-                        {percent(quiz.latestScore)}
-                      </b>
-                    ) : null}
-                    {quiz.attempts ? (
-                      <ResultIcon result={quiz.status} size={20} />
-                    ) : null}
-                  </button>
-                ))}
+                      {quiz.latestScore !== null ? (
+                        <b className="shrink-0 text-[0.9375rem] font-semibold">
+                          {percent(quiz.latestScore)}
+                        </b>
+                      ) : null}
+                      {quiz.attempts ? (
+                        <ResultIcon result={quiz.status} size={20} />
+                      ) : null}
+                    </Row>
+                  );
+                })}
               </div>
             ) : null}
           </>
@@ -205,7 +212,7 @@ const fullTime = (iso: string) =>
     timeStyle: "short",
   });
 const pending = (status: QuizSubmission["attempt"]["status"]) =>
-  status === "submitted" ? "Being checked" : "In progress";
+  status === "submitted" ? "Being checked" : "Open";
 
 function Attempt({
   submission,
@@ -247,7 +254,7 @@ function Attempt({
             value={attempt.id}
             options={attempts.map((item) => ({
               value: item.id,
-              label: `Attempt ${item.attemptNumber}${item.score === null ? `, ${pending(item.status).toLowerCase()}` : `, ${marks(item.score)} / ${item.maxScore}`}`,
+              label: `Attempt ${item.attemptNumber}${item.percentage !== null ? `, ${percent(item.percentage)}` : item.status === "submitted" ? ", being checked" : ""}`,
               note: item.submittedAt ? ago(item.submittedAt) : "Still open",
             }))}
             onPick={onAttempt}
@@ -342,6 +349,7 @@ function Attempt({
                 key={question.id}
                 question={question}
                 index={index}
+                open={attempt.status === "in_progress"}
               />
             ))}
           </ol>

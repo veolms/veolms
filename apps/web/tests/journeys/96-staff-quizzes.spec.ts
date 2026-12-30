@@ -186,6 +186,7 @@ test("another order moves the quizzes on the screen", async ({
   });
   await page.getByRole("button", { name: /^Order:/u }).click();
   await page.getByRole("radiogroup").getByText("Name (A-Z)").click();
+  await page.getByRole("button", { name: "Done", exact: true }).click();
   await expect(page).toHaveURL(/[?&]sort=name/u);
   await expect(rows.first()).toHaveAccessibleName(`Alpha ${label}`);
 });
@@ -306,6 +307,50 @@ test("a quiz is deleted and brought back also when its course links cannot be re
   await refused;
   await undo.click();
   await expect.poll(links).toEqual([1]);
+  // The keyboard is never left nowhere: it is on the quiz that came back.
+  await expect(
+    page.getByRole("button", { name: `Leaving ${label}`, exact: true }),
+  ).toBeFocused();
+});
+
+test("Undo says so when the quiz's lesson has another quiz by then", async ({
+  page,
+  academy,
+}) => {
+  const label = `taken${Date.now().toString(36)}`;
+  const course = await academy.createCourse({ title: `Course ${label}` });
+  const quiz = await academy.createQuiz(course, 1, {
+    title: `Leaving ${label}`,
+    questions: oneQuestion,
+  });
+  // Another quiz of its own, for the keyboard to move on to.
+  await academy.createQuiz(course, 2, {
+    title: `Staying ${label}`,
+    questions: oneQuestion,
+  });
+  await academy.signInAsAdmin();
+  await page.goto(`/quizzes/${quiz.quizId}`);
+  await page
+    .getByRole("button", { name: "More for this quiz" })
+    .click({ timeout: 90_000 });
+  await page.getByRole("menuitem", { name: "Delete quiz" }).click();
+  await page.getByRole("button", { name: "Delete quiz" }).click();
+  // The keyboard moves on to another quiz of the list.
+  await expect(
+    page.getByRole("list", { name: "Quizzes list" }).locator("button:focus"),
+  ).toHaveCount(1);
+  // Someone else puts a quiz on that lesson before the Undo arrives.
+  await page.route(`**/quizzes/${quiz.quizId}/restore`, async (route) => {
+    await academy.createQuiz(course, 1, {
+      title: `Newcomer ${label}`,
+      questions: oneQuestion,
+    });
+    await route.continue();
+  });
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(
+    page.getByText("The quiz is back, but not on its old lesson."),
+  ).toBeVisible({ timeout: 90_000 });
 });
 
 test("on a phone, Back from the editor of a new quiz does not open the form again", async ({
@@ -421,6 +466,30 @@ test("the students found in a quiz are still the ones shown after a reload and a
   await page.goBack();
   await expect(students).toHaveCount(1);
   await expect(box).toHaveValue(`ana${label}`);
+  // Beside a student, Escape in the page's own search only leaves that box.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await students.first().click();
+  await expect(page).toHaveURL(/student=/u);
+  const search = page.getByRole("searchbox", { name: "Search quizzes" });
+  await search.focus();
+  await page.keyboard.press("Escape");
+  await expect(search).not.toBeFocused();
+  await expect(page).toHaveURL(/student=/u);
+
+  // Eight show at first. Stepping on to the ninth and going back shows it too.
+  for (let more = 0; more < 7; more += 1)
+    await academy.giveCourse(
+      await academy.createLearner(`m${more}${label}`),
+      course,
+    );
+  await page.goto(`/quizzes/${quiz.quizId}?tab=students`);
+  const listed = page.locator("[data-student]");
+  await expect(listed).toHaveCount(8, { timeout: 90_000 });
+  await listed.nth(7).click();
+  await page.getByRole("button", { name: /^Next student/u }).click();
+  await expect(page.getByText("9 of 9")).toBeVisible();
+  await page.goBack();
+  await expect(listed.nth(8)).toBeFocused();
 });
 
 test("a new quiz says why there is no course to choose, tries again, and finds one by name", async ({
@@ -677,4 +746,237 @@ test("turning a phone with a quiz's student open keeps Back and Escape going to 
       await page.goBack();
       await expect(page).toHaveURL(/\/courses/u);
     }
+});
+
+test("a status change pressed twice on a slow connection is sent once", async ({
+  page,
+  academy,
+}) => {
+  const label = `twice${Date.now().toString(36)}`;
+  const course = await academy.createCourse({ title: `Course ${label}` });
+  await academy.createQuiz(course, 1, {
+    title: `Slow ${label}`,
+    questions: oneQuestion,
+  });
+  await academy.signInAsAdmin();
+  await page.goto(`/quizzes?q=${label}`);
+  let sent = 0;
+  await page.route("**/quizzes/*/status", async (route) => {
+    sent += 1;
+    await new Promise((done) => setTimeout(done, 3000));
+    await route.continue();
+  });
+  const pick = async () => {
+    await page
+      .getByRole("button", { name: "Status: Published. Change" })
+      .click({ timeout: 90_000 });
+    await page.getByText("Only the team sees it", { exact: true }).click();
+  };
+  await pick();
+  await pick();
+  await expect(
+    page.getByRole("button", { name: "Status: Draft. Change" }),
+  ).toBeVisible({ timeout: 90_000 });
+  expect(sent).toBe(1);
+});
+
+/** Holds an answer back until the test lets it go. */
+function gate() {
+  let open = () => {};
+  const passed = new Promise<void>((done) => (open = done));
+  return { open, passed };
+}
+
+for (const change of ["a status change", "the Undo of a status change"])
+  test(`Delete confirmed while ${change} is still on its way is sent after it`, async ({
+    page,
+    academy,
+  }) => {
+    const label = `after${Date.now().toString(36)}`;
+    const course = await academy.createCourse({ title: `Course ${label}` });
+    const quiz = await academy.createQuiz(course, 1, {
+      title: `Going ${label}`,
+      questions: oneQuestion,
+    });
+    await academy.signInAsAdmin();
+    // Searched, so that the list has no other quiz's status button.
+    await page.goto(`/quizzes/${quiz.quizId}?q=${label}`);
+    const sent: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() !== "GET" && request.url().includes(quiz.quizId))
+        sent.push(request.method());
+    });
+    const held = gate();
+    const hold = () =>
+      page.route("**/quizzes/*/status", async (route) => {
+        await held.passed;
+        await route.continue();
+      });
+    const draft = async () => {
+      await page
+        .getByRole("button", { name: "Status: Published. Change" })
+        .first()
+        .click({ timeout: 90_000 });
+      await page.getByText("Only the team sees it", { exact: true }).click();
+    };
+    if (change === "a status change") {
+      await hold();
+      await draft();
+    } else {
+      await draft();
+      await expect(page.getByText("Now a draft.")).toBeVisible();
+      await hold();
+      await page.getByRole("button", { name: "Undo", exact: true }).click();
+    }
+    await page.getByRole("button", { name: "More for this quiz" }).click();
+    await page.getByRole("menuitem", { name: "Delete quiz" }).click();
+    await page.getByRole("button", { name: "Delete quiz" }).click();
+    // Time enough for a delete that does not wait.
+    await page.waitForTimeout(1000);
+    expect(sent).not.toContain("DELETE");
+    // Moved on while it waits: the keyboard stays there.
+    const filter = page.getByRole("button", {
+      name: /^(Status filter|Filters)/u,
+    });
+    await filter.focus();
+    held.open();
+    await expect(page.getByText("Quiz deleted.")).toBeVisible({
+      timeout: 90_000,
+    });
+    expect(sent.at(-1)).toBe("DELETE");
+    // No other row is left, and the search takes nothing from them.
+    await page.waitForTimeout(1000);
+    await expect(filter).toBeFocused();
+  });
+
+test("a late answer about one quiz does not take the Undo of another's delete", async ({
+  page,
+  academy,
+}) => {
+  const label = `late${Date.now().toString(36)}`;
+  const course = await academy.createCourse({ title: `Course ${label}` });
+  const slow = await academy.createQuiz(course, 1, {
+    title: `Slow ${label}`,
+    questions: oneQuestion,
+  });
+  await academy.createQuiz(course, 2, {
+    title: `Deleted ${label}`,
+    questions: oneQuestion,
+  });
+  await academy.signInAsAdmin();
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto(`/quizzes?q=${label}`);
+  const held = gate();
+  await page.route("**/quizzes/*/status", async (route) => {
+    await held.passed;
+    await route.continue();
+  });
+  const row = page.locator(`[data-quiz="${slow.quizId}"]`);
+  await row
+    .getByRole("button", { name: "Status: Published. Change" })
+    .click({ timeout: 90_000 });
+  await page.getByText("Only the team sees it", { exact: true }).click();
+  await page
+    .getByRole("list", { name: "Quizzes list" })
+    .getByRole("button", { name: `Deleted ${label}`, exact: true })
+    .click();
+  await page.getByRole("button", { name: "More for this quiz" }).click();
+  await page.getByRole("menuitem", { name: "Delete quiz" }).click();
+  await page.getByRole("button", { name: "Delete quiz" }).click();
+  await expect(page.getByText("Quiz deleted.")).toBeVisible();
+  held.open();
+  await expect(
+    row.getByRole("button", { name: "Status: Draft. Change" }),
+  ).toBeVisible();
+  await expect(page.getByText("Quiz deleted.")).toBeVisible();
+  // The late message has its turn afterwards.
+  await expect(page.getByText("Now a draft.")).toBeVisible({ timeout: 20_000 });
+});
+
+test("a quiz opened while a delete is still on its way stays open", async ({
+  page,
+  academy,
+}) => {
+  const label = `stay${Date.now().toString(36)}`;
+  const course = await academy.createCourse({ title: `Course ${label}` });
+  const leaving = await academy.createQuiz(course, 1, {
+    title: `Leaving ${label}`,
+    questions: oneQuestion,
+  });
+  const other = await academy.createQuiz(course, 2, {
+    title: `Other ${label}`,
+    questions: oneQuestion,
+  });
+  await academy.signInAsAdmin();
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto(`/quizzes/${leaving.quizId}?q=${label}`);
+  const held = gate();
+  await page.route(`**/quizzes/${leaving.quizId}`, async (route) => {
+    if (route.request().method() === "DELETE") await held.passed;
+    await route.continue();
+  });
+  await page
+    .getByRole("button", { name: "More for this quiz" })
+    .click({ timeout: 90_000 });
+  await page.getByRole("menuitem", { name: "Delete quiz" }).click();
+  await page.getByRole("button", { name: "Delete quiz" }).click();
+  await page
+    .getByRole("list", { name: "Quizzes list" })
+    .getByRole("button", { name: `Other ${label}`, exact: true })
+    .click();
+  await expect(page).toHaveURL(new RegExp(other.quizId, "u"));
+  held.open();
+  await expect(page.getByText("Quiz deleted.")).toBeVisible();
+  // Time enough for a panel that closes.
+  await page.waitForTimeout(1000);
+  await expect(page).toHaveURL(new RegExp(other.quizId, "u"));
+});
+
+test("a refused Undo is still said after a second quiz's Undo", async ({
+  page,
+  academy,
+}) => {
+  const label = `undos${Date.now().toString(36)}`;
+  const course = await academy.createCourse({ title: `Course ${label}` });
+  const first = await academy.createQuiz(course, 1, {
+    title: `First ${label}`,
+    questions: oneQuestion,
+  });
+  await academy.createQuiz(course, 2, {
+    title: `Second ${label}`,
+    questions: oneQuestion,
+  });
+  await academy.signInAsAdmin();
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.goto(`/quizzes/${first.quizId}?q=${label}`);
+  const held = gate();
+  await page.route(`**/quizzes/${first.quizId}/restore`, async (route) => {
+    await held.passed;
+    await route.fulfill({
+      status: 409,
+      json: { success: false, error: { message: "Not this one" } },
+    });
+  });
+  const rows = page.getByRole("list", { name: "Quizzes list" });
+  const remove = async () => {
+    await page.getByRole("button", { name: "More for this quiz" }).click();
+    await page.getByRole("menuitem", { name: "Delete quiz" }).click();
+    await page.getByRole("button", { name: "Delete quiz" }).click();
+    await expect(page.getByText("Quiz deleted.")).toBeVisible();
+  };
+  const undo = page.getByRole("button", { name: "Undo", exact: true });
+  await remove();
+  await undo.click();
+  const second = rows.getByRole("button", {
+    name: `Second ${label}`,
+    exact: true,
+  });
+  await second.click();
+  await remove();
+  await undo.click();
+  await expect(second).toBeVisible();
+  held.open();
+  await expect(page.getByText("Not this one")).toBeVisible();
+  // And it can be tried again.
+  await expect(undo).toBeVisible();
 });
