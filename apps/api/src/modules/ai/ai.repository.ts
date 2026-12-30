@@ -37,12 +37,16 @@ export async function insertUsage(
   await database.insertInto("ai_usage").values(values).execute();
 }
 
-/** What calls cost since `since`, in US dollars. */
-export async function spendSince(database: DatabaseExecutor, since: Date) {
+/** What this month's calls cost so far (UTC month), in US dollars. */
+export async function spentThisMonth(database: DatabaseExecutor) {
   const row = await database
-    .selectFrom("ai_usage")
-    .select(sql<string>`coalesce(sum(cost_usd), 0)`.as("cost"))
-    .where("created_at", ">=", since)
+    .selectFrom("ai_usage_monthly")
+    .select("cost_usd as cost")
+    .where(
+      "month",
+      "=",
+      sql<Date>`date_trunc('month', now() at time zone 'UTC')::date`,
+    )
     .executeTakeFirst();
   return Number(row?.cost ?? 0);
 }

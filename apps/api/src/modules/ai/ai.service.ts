@@ -1028,28 +1028,40 @@ export function createAiService(options: AiServiceOptions) {
   }
 
   /**
-   * Features that are a step of other work and have a cap of their own:
-   * their calls do not use up the person's allowance for what they asked.
+   * Features that have a cap of their own: their calls do not use up the
+   * person's allowance for what else they ask. A summary is a step of other
+   * work; a message to Veo must be read however much AI was used elsewhere.
    */
-  const OWN_CAP_FEATURES: readonly AiFeature[] = ["confusion.summary"];
+  const OWN_CAP_FEATURES: readonly AiFeature[] = [
+    "confusion.summary",
+    "agent.decide",
+  ];
 
   /** AI on, the model's key, the person's burst limit and the budget. */
   async function admit(
     state: AiState,
     model: AiModelInfo,
-    request: Pick<AiRunRequest, "background" | "userId">,
+    request: Pick<AiRunRequest, "background" | "feature" | "userId">,
   ) {
     const problem = blocker(state, model);
     if (problem) throw problem;
 
+    const since = new Date(Date.now() - WINDOW_MS);
     const recent = request.background
       ? 0
-      : await repo.countCallsSince(
-          database,
-          request.userId,
-          new Date(Date.now() - WINDOW_MS),
-          OWN_CAP_FEATURES,
-        );
+      : request.feature === "agent.decide"
+        ? await repo.countFeatureCallsSince(
+            database,
+            request.userId,
+            request.feature,
+            since,
+          )
+        : await repo.countCallsSince(
+            database,
+            request.userId,
+            since,
+            OWN_CAP_FEATURES,
+          );
     if (recent >= CALLS_PER_WINDOW)
       throw new AppError(
         429,
@@ -1058,7 +1070,7 @@ export function createAiService(options: AiServiceOptions) {
       );
     const budget = present(state).monthlyBudgetUsd;
     if (budget !== null) {
-      const spent = await repo.spendSince(database, monthStart());
+      const spent = await repo.spentThisMonth(database);
       if (spent >= budget)
         throw new AppError(
           429,
