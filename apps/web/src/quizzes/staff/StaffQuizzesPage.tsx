@@ -56,17 +56,21 @@ const NOTICE_MS = 8_000;
 
 /**
  * Puts the keyboard on a quiz's row once it is listed (and `gone`'s row is
- * not). Only while the keyboard is nowhere: it is never taken from a person.
+ * not). Only while the keyboard is nowhere (on the page or what holds the
+ * row): it is never taken from a control. It watches for two seconds more,
+ * as a closing panel holds the keyboard a moment and then drops it.
  */
 function focusRow(id: string, gone?: string) {
   const row = (quizId: string) =>
     document.querySelector<HTMLElement>(`[data-quiz="${quizId}"] button`);
   let tries = 0;
+  let watch = 20;
   const timer = window.setInterval(() => {
     const target = row(id);
     const settled = target && !(gone && row(gone));
-    if (settled && document.activeElement === document.body) target.focus();
-    if (settled || ++tries === 100) window.clearInterval(timer);
+    if (settled && document.activeElement?.contains(target)) target.focus();
+    if ((settled && --watch === 0) || ++tries === 100)
+      window.clearInterval(timer);
   }, 100);
 }
 
