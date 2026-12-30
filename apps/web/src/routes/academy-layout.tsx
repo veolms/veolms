@@ -1110,6 +1110,12 @@ export default function AcademyLayout() {
         event.target.closest("[role=menu], [role=listbox]")
       )
         return;
+      // Typed for a side panel's form, whose fields are locked as it saves.
+      if (
+        numberIndex !== null &&
+        document.querySelector("[data-side-panel] form[aria-busy=true]")
+      )
+        return;
       if (isModalOpen("[data-coding-page]")) return;
 
       const storedWorkspaceRole = localStorage.getItem(

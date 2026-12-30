@@ -69,7 +69,10 @@ const choose = (page: Page, filter: typeof sort, option: string) =>
       .getByRole("radiogroup")
       .getByText(option, { exact: true })
       .click();
-    if (filter === sort) await done(page);
+    if (filter !== sort) return;
+    await done(page);
+    // Its window slides away on a phone, with its own Done.
+    await expect(page.getByRole("radiogroup")).toHaveCount(0);
   });
 
 /** Status and Priorities: ticks, applied by Done. */

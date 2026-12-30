@@ -5,7 +5,11 @@ import type { FormEvent, ReactNode } from "react";
 import { useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 
-import { SidePanelHeader, useSidePanel } from "../../components/SidePanel";
+import {
+  escapeCloses,
+  SidePanelHeader,
+  useSidePanel,
+} from "../../components/SidePanel";
 import { DropdownMenuItem } from "../../components/ui/dropdown-menu";
 import { useCourseEditor, useMyCourses } from "../../services/courses";
 import {
@@ -171,6 +175,7 @@ export function CreateQuizPanel({
         title={<b className="text-sm font-bold text-(--text)">Create quiz</b>}
       />
       <form
+        {...escapeCloses}
         noValidate
         autoComplete="off"
         onSubmit={submit}

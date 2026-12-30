@@ -438,7 +438,8 @@ export function QuizSidePanel(props: QuizSidePanelProps) {
       storageKey="veolms-quizzes-panel-width"
       onClose={props.onClose}
       onReopen={props.onReopen}
-      wideList
+      onTablet="narrow"
+      wideList={section === "edit"}
       wideItem={section === "edit"}
       step={
         student

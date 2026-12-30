@@ -347,7 +347,7 @@ export function CommentBox({
   const phone = useSidePanelVariant() === "phone";
   // On a phone the box waits as one line, unless something is written in it.
   const [opened, setOpened] = useState(false);
-  const { raise } = useSidePanel();
+  const { raise, lower } = useSidePanel();
   const canSend =
     draft.hasText &&
     !draft.uploading &&
@@ -390,8 +390,9 @@ export function CommentBox({
       className="flex shrink-0 flex-col gap-2 border-t border-(--border) p-3"
       // Left with nothing written: one line again.
       onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget))
-          setOpened(false);
+        if (event.currentTarget.contains(event.relatedTarget)) return;
+        setOpened(false);
+        if (opened && !draft.hasText && !draft.attachments.length) lower();
       }}
     >
       <SupportComposer

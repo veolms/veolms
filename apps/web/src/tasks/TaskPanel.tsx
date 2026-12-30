@@ -118,6 +118,7 @@ export function TaskPanel({
       itemId={taskId}
       noun="task"
       storageKey="veolms-tasks-panel-width"
+      onTablet="narrow"
       onClose={onClose}
       onReopen={onReopen}
       step={taskId === NEW_TASK ? undefined : step}
@@ -292,10 +293,13 @@ function TaskView({
   } | null>(null);
   const [open, setOpen] = useState<"edit" | "forward" | "delete" | null>(null);
   // The two with something to type in need a phone's whole height.
-  const { raise } = useSidePanel();
+  // It comes down again when they close.
+  const { raise, lower } = useSidePanel();
   useEffect(() => {
-    if (open === "edit" || open === "forward") raise();
-  }, [open, raise]);
+    if (open !== "edit" && open !== "forward") return;
+    raise();
+    return lower;
+  }, [open, raise, lower]);
   const changed = edit
     ? {
         ...(edit.title.trim() !== edit.from.title
@@ -428,6 +432,7 @@ function TaskView({
               {() =>
                 edit ? (
                   <form
+                    aria-busy={update.isPending}
                     className="flex flex-col gap-3"
                     onSubmit={(event) => {
                       event.preventDefault();
@@ -700,7 +705,7 @@ function TaskView({
         ) : canForward ? (
           <ForwardWindow
             anchor={buttonsRef}
-            onOpenChange={(next) => (next ? raise() : undefined)}
+            onOpenChange={(next) => (next ? raise() : lower())}
             task={task}
             onForward={forward}
             trigger={lineButton(
