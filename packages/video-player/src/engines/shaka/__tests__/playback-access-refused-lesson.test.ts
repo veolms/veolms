@@ -51,18 +51,25 @@ interface WebCode {
     setUser(user: { id: string; displayName: string }): void;
   };
 }
-const load = (file: string): Promise<WebCode> =>
-  import(`../../../../../../apps/web/src/${file}.ts`);
-const { refreshVideoPlaybackToken, getRefusedVideoPlaybackBootstrap } =
-  await load("learning/videoPlaybackBootstrap");
-const { keepPlaybackBootstrap, readKeptPlaybackBootstrap } = await load(
-  "learning/playbackBootstrapHeadStart",
+// Written out for `pnpm test:changed`, which reads which files a test uses;
+// "as string" keeps this package's type check from following them.
+const { refreshVideoPlaybackToken, getRefusedVideoPlaybackBootstrap }: WebCode =
+  await import(
+    "../../../../../../apps/web/src/learning/videoPlaybackBootstrap" as string
+  );
+const { keepPlaybackBootstrap, readKeptPlaybackBootstrap }: WebCode =
+  await import(
+    "../../../../../../apps/web/src/learning/playbackBootstrapHeadStart" as string
+  );
+const { onPlaybackAccessRefused }: WebCode = await import(
+  "../../../../../../apps/web/src/learning/playbackAccessRefused" as string
 );
-const { onPlaybackAccessRefused } = await load(
-  "learning/playbackAccessRefused",
+const { authStore }: WebCode = await import(
+  "../../../../../../apps/web/src/store/auth.store" as string
 );
-const { authStore } = await load("store/auth.store");
-const { queryClient } = await load("lib/query-client");
+const { queryClient }: WebCode = await import(
+  "../../../../../../apps/web/src/lib/query-client" as string
+);
 
 const lesson = { courseSlug: "course", lessonNumber: 2 };
 const inTab = { ...lesson, learnerView: false };
