@@ -56,6 +56,8 @@ export function SupportMessageEditor({
   };
   // Capture, so the editor's own Ctrl+Enter (a blank line) never runs.
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    // A letter still being composed (Hindi typing) keeps its own Escape.
+    if (event.nativeEvent.isComposing) return;
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
