@@ -440,24 +440,40 @@ test.describe("on a phone", () => {
     page,
     academy,
   }) => {
-    await openChat(page, academy);
+    const { box } = await openChat(page, academy);
     const { panel, toggle } = emojiPanel(page);
+    const hand = panel.getByText("👋", { exact: true }).first();
+    // Used once, it stands at the very top of the panel, under "Recently Used".
     await toggle.tap();
-    const hand = panel.getByText("👋", { exact: true });
-    await hand.scrollIntoViewIfNeeded();
+    await panel.getByPlaceholder("Search emoji").fill("waving hand");
+    await hand.tap();
+    await expect(box).toHaveValue("👋");
+    await toggle.tap();
+    await expect(panel).toBeHidden();
+
+    await toggle.tap();
+    await expect(hand).toBeVisible();
     const at = (await hand.boundingBox())!;
     const cdp = await page.context().newCDPSession(page);
-    const finger = (type: "touchStart" | "touchEnd") =>
+    const finger = (type: "touchStart" | "touchMove" | "touchEnd", down = 0) =>
       cdp.send("Input.dispatchTouchEvent", {
         type,
         touchPoints:
-          type === "touchStart"
-            ? [{ x: at.x + at.width / 2, y: at.y + at.height / 2, id: 1 }]
-            : [],
+          type === "touchEnd"
+            ? []
+            : [
+                {
+                  x: at.x + at.width / 2,
+                  y: at.y + at.height / 2 + down,
+                  id: 1,
+                },
+              ],
       });
     const darkHand = panel.getByText("👋🏿", { exact: true });
     await finger("touchStart");
     await expect(darkHand).toBeVisible();
+    // Lifted where it was, the finger can still count as a tap, which picks 👋.
+    await finger("touchMove", 40);
     await finger("touchEnd");
     await expect(darkHand).toBeVisible();
 
@@ -558,14 +574,14 @@ test("the panel opened again shows an emoji just used as a reaction", async ({
   await expect(panel).toBeHidden();
 
   await sentMessage(page, "launch day").click({ button: "right" });
-  await page.getByRole("button", { name: "More reactions" }).click();
+  await page.getByRole("menuitem", { name: "More reactions" }).click();
   const reactions = page.getByRole("dialog", { name: "React" });
   await reactions.getByPlaceholder("Search emoji").fill("rocket");
-  await reactions.getByText("🚀").click();
+  await reactions.getByText("🚀", { exact: true }).click();
   await expect(reactions).toBeHidden();
 
   await toggle.click();
-  await expect(
-    panel.getByRole("listitem").filter({ hasText: "Recently Used" }),
-  ).toContainText("🚀");
+  // The newest one stands first.
+  await expect(panel.getByText("Recently Used")).toBeVisible();
+  await expect(panel.getByRole("gridcell").first()).toHaveText("🚀");
 });
