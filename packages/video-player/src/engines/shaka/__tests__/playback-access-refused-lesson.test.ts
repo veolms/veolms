@@ -136,6 +136,16 @@ describe("a lesson the API refuses a new token", () => {
     assert.deepEqual(told, []);
   });
 
+  it("does not sign out the account that signed in meanwhile", async () => {
+    const renewal = refreshVideoPlaybackToken(lesson);
+    const next = account("someone else");
+    authStore.setUser(next);
+    answer(401, "UNAUTHORIZED");
+    await assert.rejects(renewal);
+    assert.equal(authStore.getState().user, next);
+    assert.deepEqual(told, []);
+  });
+
   it("asks to log in when the refusal itself ends the session", async () => {
     const renewal = refreshVideoPlaybackToken(lesson);
     answer(401, "UNAUTHORIZED");

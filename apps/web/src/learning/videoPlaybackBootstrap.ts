@@ -220,6 +220,8 @@ function createPlaybackResponseError(
   payload: unknown,
   fallbackCode: string,
   fallbackMessage: string,
+  /** False when the answer was meant for the account before this one. */
+  sameViewer = true,
 ): VideoPlaybackBootstrapError {
   const error =
     payload && typeof payload === "object" && "error" in payload
@@ -238,7 +240,9 @@ function createPlaybackResponseError(
   // These requests do not go through the API client, so nothing told the
   // rest of the app when one came back "not signed in": the lesson asked
   // for a login while the shell around it still showed the account.
-  endSessionIfUnauthorized(response.url, failure, { onlyIfSignedIn: true });
+  if (sameViewer) {
+    endSessionIfUnauthorized(response.url, failure, { onlyIfSignedIn: true });
+  }
   return failure;
 }
 
@@ -471,6 +475,7 @@ async function requestPlaybackToken(
       payload,
       PLAYBACK_TOKEN_FAILED,
       "Unable to refresh the video playback token.",
+      sameViewer,
     );
     if (sameViewer && isPlaybackAccessRefusal(error)) {
       if (askedBy && !options.mediaId) {
