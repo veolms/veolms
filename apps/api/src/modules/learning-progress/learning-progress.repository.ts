@@ -743,11 +743,15 @@ export async function upsertProgressAndAccrueActivity(
         and a.seconds >= coalesce(a.goal_minutes, ${defaultGoalMinutes}::int) * 60
       on conflict (dedupe_key) do nothing
     )
-    select * from accrued
+    -- Always one row, so the setting is always made: it holds for this commit
+    -- only, as \`withLocalCommit\` does, without that one's three round trips.
+    select accrued.*, set_config('synchronous_commit', 'local', true) as commit
+    from (select) as always
+    left join accrued on true
   `.execute(database);
 
   const accrual = result.rows[0];
-  if (!accrual) return null;
+  if (!accrual?.activity_date) return null;
   return {
     activity_date: accrual.activity_date,
     seconds: Number(accrual.seconds),

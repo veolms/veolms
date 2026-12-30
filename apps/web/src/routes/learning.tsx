@@ -27,12 +27,8 @@ import {
 } from "../learning/learningHlsBootstrap";
 import { findCurriculumLesson } from "../learning/staticLessonPage";
 import { resolveLessonIdentifier } from "../learning/courseContent";
-import { ChunkStylesheets } from "../routing/ChunkStylesheets";
 import { LEARNING_PLAYER_HOST_CHUNK_URL_PLACEHOLDER } from "../routing/routeChunkPreloads";
-import {
-  LEARNING_PLAYER_HOST_CSS_URLS,
-  LEARNING_PLAYER_HOST_JS_URLS,
-} from "../shell/academyRouteChunkUrls";
+import { LEARNING_PLAYER_HOST_JS_URLS } from "../shell/academyRouteChunkUrls";
 // Imported with the route, not lazily: a lesson page is built with the
 // workspace drawn, and the route's code is loaded before the page hydrates,
 // so the built page is hydrated as it is and its stylesheets are linked in
@@ -559,7 +555,9 @@ export default function LearningRoute() {
           before hydrating, see routing/prerenderedBodies.tsx), so the
           player renders in the same commit as the registration instead of
           suspending on its code and sitting out React's fallback throttle
-          as an empty black box. */}
+          as an empty black box. Its stylesheets are not linked here: this
+          route links them itself, and one more copy of the player's made
+          Chrome restyle the whole page for every stylesheet added later. */}
       <link
         rel="modulepreload"
         href={LEARNING_PLAYER_HOST_CHUNK_URL_PLACEHOLDER}
@@ -567,7 +565,6 @@ export default function LearningRoute() {
       {LEARNING_PLAYER_HOST_JS_URLS.map((href) => (
         <link key={href} rel="modulepreload" href={href} />
       ))}
-      <ChunkStylesheets hrefs={LEARNING_PLAYER_HOST_CSS_URLS} />
       <LessonEditorTargetContext.Provider value={editorTarget}>
         <LearningWorkspace
           key={courseSlug}
