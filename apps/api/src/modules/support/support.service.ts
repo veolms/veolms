@@ -630,6 +630,14 @@ export function createSupportService({
           "These reports have just changed. Look at the list again.",
         );
       }
+      // Repeats have the same status: what is true of one is true of each.
+      if (body.status && body.seen && body.seen.status !== currentStatus) {
+        throw httpError(
+          409,
+          "SUPPORT_TICKET_CHANGED",
+          "Someone else has just changed the status. Look at it and send again.",
+        );
+      }
       // A learner answering a report that was waiting on them, or that was
       // closed, opens it again.
       const nextStatus: SupportTicketStatus | undefined = isStaff

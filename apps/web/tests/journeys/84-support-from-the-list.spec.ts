@@ -474,3 +474,40 @@ test("a reply with ten files is sent from a phone", async ({
     .filter({ hasText: "All ten are here" });
   await expect(message.getByRole("button", { name: /^Play/u })).toHaveCount(10);
 });
+
+test("on a phone a change in the open report is undone from its message", async ({
+  page,
+  academy,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const { id } = await openListWith(page, academy, "Closed by mistake");
+  await page.goto(`/support-inbox?ticket=${id}`);
+  const panel = page.locator('[aria-label="Report details"]');
+  await panel.getByRole("button", { name: /^Status: Open/u }).click();
+  await page.getByRole("option", { name: /Resolved/u }).click();
+  await expect(
+    panel.getByRole("button", { name: /^Status: Resolved/u }),
+  ).toBeVisible();
+
+  // By its role: a screen reader finds it beside the open report too.
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page.getByText("Undone.")).toBeVisible();
+  await expect(
+    panel.getByRole("button", { name: /^Status: Open/u }),
+  ).toBeVisible();
+});
+
+test("the keyboard reaches the link to the team below the helpers", async ({
+  page,
+  academy,
+}) => {
+  const { id } = await openListWith(page, academy, "Who handles this one");
+  await page.goto(`/support-inbox?ticket=${id}`);
+  const panel = page.locator('[aria-label="Report details"]');
+  await panel.getByRole("button", { name: /^Assignee/u }).click();
+  await expect(page.getByRole("option").first()).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "Manage team" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/team/u);
+});

@@ -516,6 +516,7 @@ test("the player's repeated error is one row; what a person wrote never is", asy
       ),
     );
   interface Row extends Summary {
+    status: string;
     repeats: { id: string; number: number }[];
   }
   const rows = async () => (await page("limit=100")).tickets;
@@ -656,6 +657,27 @@ test("the player's repeated error is one row; what a person wrote never is", asy
       repeatIds: [middle, oldest],
     }),
   );
+
+  // An answer that also closes them, written before somebody else changed the
+  // status: nothing is sent. Ids in capitals are the same ids.
+  const answer = (seen: string) =>
+    admin.post(`/v1/support/tickets/${newest}/messages?as=staff`, {
+      content: "It plays again",
+      status: "resolved",
+      seen: { status: seen },
+      repeatIds: [middle, oldest],
+    });
+  const changeAll = (status: string) =>
+    admin.patch(`/v1/support/tickets/${newest.toUpperCase()}`, {
+      status,
+      repeatIds: [middle.toUpperCase(), oldest],
+    });
+  ok(await changeAll("waiting"));
+  refused(await answer("open"), 409, "SUPPORT_TICKET_CHANGED");
+  const unanswered = (await rows()).find((row) => row.id === newest)!;
+  assert.equal(unanswered.repeats.length, 3);
+  assert.equal(unanswered.status, "waiting");
+  ok(await changeAll("open"));
 
   // Someone takes one: it leaves the row, and the old row changes nothing.
   ok(

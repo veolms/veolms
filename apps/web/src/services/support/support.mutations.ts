@@ -61,12 +61,12 @@ export function usePostSupportMessage(ticketId: string, asStaff = false) {
     mutationFn: (body) => supportService.postMessage(ticketId, body, asStaff),
     onSuccess: storeTicket,
     onSettled: (_ticket, error, { repeatIds }) => {
-      if (!repeatIds?.length) return;
+      if (!repeatIds?.length && !error) return;
       // The other reports of the row may be kept, as they were before.
       void queryClient.invalidateQueries({
         queryKey: [...supportKeys.all, "ticket"],
       });
-      // Refused as the row has changed: sent again, it goes by the new one.
+      // Refused as it has changed: sent again, it goes by what is so now.
       if (error)
         void queryClient.invalidateQueries({
           queryKey: supportKeys.staffLists(),
