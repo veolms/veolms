@@ -134,6 +134,9 @@ export function CreateQuizPanel({
     (editor.isError || assignments.isError),
   );
 
+  // Nothing to choose a lesson from: the button cannot be pressed.
+  const noLesson = !failed && (!loaded || free.length === 0);
+
   // The keyboard starts on the first choice.
   useEffect(() => {
     const frame = requestAnimationFrame(() =>
@@ -153,7 +156,13 @@ export function CreateQuizPanel({
           ? "title"
           : null;
     setMissing(gap);
-    if (gap) document.getElementById(`new-quiz-${gap}`)?.focus();
+    // A greyed-out button takes no keyboard: the course is what to change.
+    if (gap)
+      document
+        .getElementById(
+          `new-quiz-${gap === "lesson" && noLesson ? "course" : gap}`,
+        )
+        ?.focus();
     // The earlier quiz keeps its own name.
     if (!gap) onCreate({ ...draft, title: earlier ? "" : draft.title.trim() });
   };
@@ -293,7 +302,7 @@ export function CreateQuizPanel({
                 <button
                   id="new-quiz-lesson"
                   type="button"
-                  disabled={!failed && (!loaded || free.length === 0)}
+                  disabled={noLesson}
                   className={picker}
                 >
                   <ListBullets size={17} aria-hidden="true" />

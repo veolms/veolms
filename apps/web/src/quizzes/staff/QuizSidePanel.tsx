@@ -161,6 +161,8 @@ export function QuizSidePanel(props: QuizSidePanelProps) {
   const studentIndex = student
     ? students.findIndex((item) => item.studentId === student.studentId)
     : -1;
+  // Stepped on past the rows drawn: draw them, to go back onto that student.
+  if (studentIndex >= shown) setShown(studentIndex + 1);
   // Going back returns to the same place in the list, on that student.
   const box = useRef<HTMLDivElement>(null);
   const keptScroll = useRef(0);
@@ -179,11 +181,11 @@ export function QuizSidePanel(props: QuizSidePanelProps) {
     } else if (left.current) {
       if (left.current.quizId === quizId) {
         element.scrollTop = keptScroll.current;
-        element
-          .querySelector<HTMLElement>(
-            `[data-student="${left.current.studentId}"]`,
-          )
-          ?.focus({ preventScroll: true });
+        const row = element.querySelector<HTMLElement>(
+          `[data-student="${left.current.studentId}"]`,
+        );
+        row?.focus({ preventScroll: true });
+        row?.scrollIntoView({ block: "nearest" });
       }
       left.current = null;
     }

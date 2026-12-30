@@ -6,7 +6,13 @@ import { TrayIcon as Tray } from "@phosphor-icons/react/Tray";
 import { UsersIcon as Users } from "@phosphor-icons/react/Users";
 import { useQueryClient } from "@tanstack/react-query";
 import type { StaffQuizRow as Quiz } from "@veolms/contracts";
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 
 import { fullId, shortId } from "../../components/addressIds";
 import { Button } from "../../components/Button";
@@ -250,20 +256,26 @@ export function StaffQuizzesPage({
   const sayError = (error: unknown) => say(getApiError(error).message);
 
   const setStatus = useSetQuizStatus();
-  // Quizzes with a change on its way: a second press is not sent again.
-  const sending = useRef(new Set<string>());
+  // Quizzes with a change on its way: a second press is not sent again, and a
+  // delete waits for the change.
+  const sending = useRef(new Map<string, Promise<unknown>>());
+  const deleting = useRef(new Set<string>());
+  // The filter as it is when the answer arrives, not at the press.
+  const statusFilter = useRef(filter.status);
+  useLayoutEffect(() => {
+    statusFilter.current = filter.status;
+  });
   const changeStatus = (quiz: Quiz, status: "draft" | "published") => {
     if (status === "published" && quiz.questionCount === 0)
       return say("Add a question first");
     const before = quiz.status === "published" ? "published" : "draft";
-    if (sending.current.has(quiz.id)) return;
-    sending.current.add(quiz.id);
+    if (sending.current.has(quiz.id) || deleting.current.has(quiz.id)) return;
     // The promise, not mutate's callbacks: those are dropped for all but the
     // latest call, and this quiz must always be freed again.
-    void setStatus
+    const change = setStatus
       .mutateAsync({ id: quiz.id, status })
       .then(() => {
-        const { selected, mode } = filter.status;
+        const { selected, mode } = statusFilter.current;
         // The Status filter no longer shows it.
         const gone =
           selected.length > 0 &&
@@ -282,6 +294,7 @@ export function StaffQuizzesPage({
         );
       }, sayError)
       .finally(() => sending.current.delete(quiz.id));
+    sending.current.set(quiz.id, change);
   };
 
   const deleteQuiz = useDeleteQuiz();
@@ -299,12 +312,13 @@ export function StaffQuizzesPage({
     }
   };
   const remove = async (quiz: Quiz) => {
-    if (sending.current.has(quiz.id)) return;
-    sending.current.add(quiz.id);
+    if (deleting.current.has(quiz.id)) return;
+    deleting.current.add(quiz.id);
     try {
       // The next row, or the first one: the keyboard goes there.
       const at = rows.findIndex((row) => row.id === quiz.id);
       const next = rows[at + 1] ?? rows.find((row) => row.id !== quiz.id);
+      await sending.current.get(quiz.id);
       await deleteQuiz.mutateAsync(quiz.id);
       showQuiz(null);
       if (next) focusRow(next.id, quiz.id);
@@ -325,7 +339,7 @@ export function StaffQuizzesPage({
     } catch (error) {
       sayError(error);
     } finally {
-      sending.current.delete(quiz.id);
+      deleting.current.delete(quiz.id);
     }
   };
 

@@ -203,6 +203,12 @@ function SubmissionOption({
       {tag ? (
         <span className="shrink-0 text-[0.68rem] font-semibold text-(--muted)">
           {tag}
+          {/* In colour and icon only, to the eye. */}
+          {option.selected && !open ? (
+            <span className="sr-only">
+              , {option.isCorrect ? "right" : "wrong"}
+            </span>
+          ) : null}
         </span>
       ) : null}
     </li>
