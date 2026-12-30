@@ -178,6 +178,44 @@ describe("the picture kept while the same lesson is loaded again", () => {
     await loading;
   });
 
+  // A lesson's id is its place in the course: after the lessons are put in
+  // another order, or a video is replaced, it stands for another video.
+  it("is never taken for another video under the same id", async () => {
+    const { engine, finish } = await start();
+    const other = engine.load({ ...lesson(1), src: lesson(2).src });
+    await sleep(5);
+    assert.equal(page.shown.size, 0);
+    await finish();
+    await other;
+  });
+
+  it("stays when only the token in the address is new", async () => {
+    const { engine, finish } = await start();
+    const withToken = (token: string) => ({
+      ...lesson(1),
+      src: `https://x.test/t/${token}/1.mpd`,
+    });
+    const first = engine.load(withToken("k.1.folder1.old"));
+    await finish();
+    await first;
+    page.shown.clear();
+    const again = engine.load(withToken("k.2.folder1.new"));
+    await sleep(5);
+    assert.equal(page.shown.size, 1);
+    await finish();
+    await again;
+  });
+
+  it("is not taken from a video with keys attached", async () => {
+    const { media, reload, finish } = await start();
+    Object.assign(media, { mediaKeys: {} });
+    const again = reload();
+    await sleep(5);
+    assert.equal(page.shown.size, 0);
+    await finish();
+    await again;
+  });
+
   it("goes at once when another lesson is opened meanwhile", async () => {
     const { engine, reload, finish } = await start();
     void reload().catch(() => undefined);

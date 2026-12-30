@@ -10,17 +10,20 @@
  */
 import type { VideoEngineSnapshot } from "../../core/snapshot";
 import type { VideoSource } from "../../core/types";
+import { withoutPathToken } from "./hls-inline-manifest";
 
 const HAVE_CURRENT_DATA = 2;
 /** Once the new first frame is decoded, it has this long to be drawn. */
 const DRAWN_WAIT_MS = 250;
-/** A still goes this long after the load at the latest, frame or not. */
+/** A still goes after this long at the latest, whatever the load does. */
 const STILL_LIMIT_MS = 10_000;
 
 /**
  * Whether a load of `source` is a reload of the lesson on screen, whose
- * picture may stay: the same id (not the address, which can carry a token
- * that changed), still loaded and without an error. A protected video is
+ * picture may stay: the same id and the same video, still loaded and without
+ * an error. The id alone is not enough: it is the lesson's place in the
+ * course, and stands for another video once the lessons are put in another
+ * order. Of the address, a new path token does not count. A protected video is
  * left out: its frames draw as black, and that cannot be seen without
  * reading the canvas back.
  */
@@ -31,6 +34,7 @@ export function keepsPictureOnReload(
   return (
     source.id !== undefined &&
     source.id === shown.source?.id &&
+    withoutPathToken(source.src) === withoutPathToken(shown.source.src) &&
     !shown.error &&
     !source.drm &&
     (source.streaming?.keepPictureOnReload ?? true)
@@ -98,7 +102,6 @@ export class ReloadStill {
     const { offsetWidth, offsetHeight } = video;
     let decoded = false;
     let shown = false;
-    let timer: number | undefined;
     const drop = (): void => {
       if (this.#drop !== drop) return;
       this.#drop = null;
@@ -124,6 +127,7 @@ export class ReloadStill {
       whenDrawn();
     };
     video.addEventListener("loadeddata", onData);
+    let timer = window.setTimeout(drop, STILL_LIMIT_MS);
     // Full screen, the small player, a turned phone: it no longer fits.
     const resized =
       typeof ResizeObserver === "undefined"
@@ -140,7 +144,6 @@ export class ReloadStill {
     this.#drop = drop;
     this.#release = (): void => {
       shown = true;
-      timer = window.setTimeout(drop, STILL_LIMIT_MS);
       whenDrawn();
     };
   }
