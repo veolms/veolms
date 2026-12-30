@@ -79,6 +79,8 @@ test("a lesson that opens too slowly to start by itself asks for a tap, and the 
 
   await tapToPlay(page).click();
   await expect(tapToPlay(page)).toBeHidden();
+  // By this press alone: the check below would press Play itself.
+  await expect.poll(async () => (await lessonVideo(page))?.paused).toBe(false);
   await expectVideoToPlay(page);
   expect(await lessonVideo(page)).toEqual({ muted: false, paused: false });
 
@@ -129,5 +131,7 @@ test("the next lesson, refused when it follows by itself, asks for a tap and ans
 
   await tapToPlay(page).press("Enter");
   await expect(tapToPlay(page)).toBeHidden();
+  // By this press alone: the check below would press Play itself.
+  await expect.poll(async () => (await lessonVideo(page))?.paused).toBe(false);
   await expectVideoToPlay(page);
 });
