@@ -72,14 +72,16 @@ const pause = (ms: number) =>
  * which tells the person to speak, came up while nothing was heard yet
  * (23 Dec 2026). Recording starts with the first sound and no later: all
  * the microphone hears is kept, even while the browser is still raising
- * its level. A microphone that stays silent is not waited for long.
+ * its level. Any sound at all counts: a quiet room is far softer than
+ * speech, and was waited out in full. A microphone that stays silent is not
+ * waited for long, nor is an audio system that has not started.
  */
 async function soundFlows(analyser: AnalyserNode): Promise<void> {
   const data = new Float32Array(analyser.fftSize);
   const until = Date.now() + SOUND_WAIT_MS;
   for (;;) {
     analyser.getFloatTimeDomainData(data);
-    if (data.some((value) => Math.abs(value) > 0.0001)) return;
+    if (data.some((value) => value !== 0)) return;
     if (Date.now() >= until) return;
     await pause(20);
   }
@@ -265,8 +267,9 @@ export function useVoiceRecorder({
       // WebKit only processes an analyser that leads somewhere.
       let analyser: AnalyserNode | null = null;
       if (context) {
+        // Not waited for: a phone's audio system may never answer.
         if (context.state !== "running") {
-          await context.resume().catch(() => undefined);
+          void context.resume().catch(() => undefined);
         }
         analyser = context.createAnalyser();
         analyser.fftSize = 512;
@@ -276,7 +279,7 @@ export function useVoiceRecorder({
         analyser.connect(mute);
         mute.connect(context.destination);
         // "Recording" is shown, and recorded, only from here on.
-        if (context.state === "running") await soundFlows(analyser);
+        await soundFlows(analyser);
       }
       // Called off while it was waking: the microphone is let go.
       if (calledOff()) {

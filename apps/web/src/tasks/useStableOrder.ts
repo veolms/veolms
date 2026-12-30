@@ -16,7 +16,9 @@ export function useStableOrder<Item extends { id: string }>(
   const kept = useRef<{ key: string; ids: string[] }>({ key: "", ids: [] });
   if (kept.current.key !== key) {
     kept.current = { key: awaiting ? "" : key, ids: [] };
-    if (awaiting) return [...items];
+    // Pages read at different times can hold the same one twice.
+    if (awaiting)
+      return [...new Map(items.map((item) => [item.id, item])).values()];
   }
   const ids = kept.current.ids;
   let after = -1;

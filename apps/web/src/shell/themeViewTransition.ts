@@ -144,13 +144,32 @@ export function themeRevealAvailable(): boolean {
   );
 }
 
+let instantChangeFrame = 0;
+
+/**
+ * Commits a change of theme that no reveal shows. The root is marked until
+ * the new colours are drawn, so that with "reduce motion" on the elements'
+ * own colour transitions do not all start at once (theme-view-transition.css).
+ */
+function commitWithoutReveal(commit: () => void): void {
+  const root = document.documentElement;
+  root.dataset.themeInstant = "";
+  cancelAnimationFrame(instantChangeFrame);
+  instantChangeFrame = requestAnimationFrame(() => {
+    instantChangeFrame = requestAnimationFrame(() => {
+      delete root.dataset.themeInstant;
+    });
+  });
+  commit();
+}
+
 export function applyWithThemeViewTransition(
   commit: () => void,
   kind: ThemeViewTransitionKind = "mode",
   origin?: ThemeRevealOrigin,
 ): ViewTransition | null {
   if (!themeRevealAvailable()) {
-    commit();
+    commitWithoutReveal(commit);
     return null;
   }
   const transitionId = nextTransitionId++;

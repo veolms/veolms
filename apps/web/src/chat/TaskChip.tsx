@@ -3,6 +3,7 @@ import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircl
 import { CircleIcon as Circle } from "@phosphor-icons/react/Circle";
 import { CircleHalfIcon as CircleHalf } from "@phosphor-icons/react/CircleHalf";
 import { ArrowSquareOutIcon as ArrowSquareOut } from "@phosphor-icons/react/ArrowSquareOut";
+import { EyeIcon as Eye } from "@phosphor-icons/react/Eye";
 import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
 import { UserMinusIcon as UserMinus } from "@phosphor-icons/react/UserMinus";
 import type { ChatTask, ChatTaskStatus } from "@veolms/contracts";
@@ -27,6 +28,7 @@ import {
 export const STATUS_ICON = {
   todo: Circle,
   doing: CircleHalf,
+  review: Eye,
   done: CheckCircle,
 } as const;
 

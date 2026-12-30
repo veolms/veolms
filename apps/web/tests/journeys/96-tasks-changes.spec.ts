@@ -67,10 +67,15 @@ test("a task rests while a change is saved, and Undo takes back the last one", a
   slow.pass();
   await expect(status).toBeEnabled();
   await expect(status).toHaveAccessibleName(/^Status: Doing/u);
+  await choose("Manual review");
+  await expect.poll(saved).toBe("review");
+  await expect(status).toHaveAccessibleName(/^Status: Manual review/u);
+  // Still open: it stays in the list the page opens on.
+  await expect(page.getByText("Moved to Manual review")).toBeVisible();
   await choose("Done");
   await expect.poll(saved).toBe("done");
   await page.getByRole("button", { name: "Undo" }).click();
-  await expect.poll(saved).toBe("doing");
+  await expect.poll(saved).toBe("review");
 });
 
 test("a new task being sent is one resting form, until it is made or refused", async ({
