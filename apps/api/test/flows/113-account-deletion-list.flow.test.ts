@@ -9,9 +9,10 @@ import { test } from "node:test";
 import { sql, type Kysely } from "kysely";
 
 import { createDatabase } from "@veolms/database";
+import { FLOW_DATABASE_URL } from "./setup/flow-env.ts";
 import * as closing from "../../../../packages/database/migrations/20261230150000-account-closing.ts";
 
-const database = createDatabase(process.env.FLOW_TEST_DATABASE_URL!);
+const database = createDatabase(FLOW_DATABASE_URL);
 test.after(() => database.destroy());
 
 test("every column that can hold a person is in docs/account-deletion.md", async () => {
