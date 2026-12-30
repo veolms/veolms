@@ -22,6 +22,8 @@ import {
   type FlowCourse,
 } from "./setup/flow-courses.ts";
 import { FLOW_ADMIN } from "./setup/flow-fixtures.ts";
+import { createPaymentReconciliationService } from "../../src/modules/commerce/index.ts";
+import { insertInvitation } from "../../src/modules/team/invitations/invitations.repository.ts";
 import { withReach } from "../../src/modules/marketing/marketing-channel.ts";
 import { EMAIL } from "../../src/modules/marketing/marketing-audience.ts";
 
@@ -254,7 +256,97 @@ test("a payment settling at the moment of closing is either delivered before it 
     assert.equal(delivered.status, 200);
     assert.equal(closed.status, 204, JSON.stringify(closed.body));
     assert.equal(await isClosed(userId), true);
+
+    const deadline = Date.now() + 10_000;
+    const settled = () =>
+      flow.database
+        .selectFrom("payments as p")
+        .innerJoin("orders as o", "o.id", "p.order_id")
+        .select(["p.status", "p.error_description", "o.status as order_status"])
+        .where("o.id", "=", checkout.order.id)
+        .executeTakeFirstOrThrow();
+    let payment = await settled();
+    while (payment.status !== "captured" && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      payment = await settled();
+    }
+    assert.equal(payment.status, "captured");
+    const grants = await flow.database
+      .selectFrom("access_grants")
+      .select("id")
+      .where("user_id", "=", userId)
+      .execute();
+    if (payment.order_status === "paid") {
+      assert.equal(grants.length, 1);
+    } else {
+      assert.match(payment.error_description ?? "", /account had been closed/u);
+      assert.deepEqual(grants, []);
+    }
   }
+});
+
+test("a no-cost order that finishes after closing gives nothing", async () => {
+  const course = await createCourse(flow, { pricing: "paid", price: 1_000 });
+  const { client, learner, userId } = await signedUpLearner(flow, "nocost");
+  const { order } = await startCheckout(client, course);
+  await close(learner.username);
+  // As a free checkout leaves it between its two steps.
+  const { id: paymentId } = await flow.database
+    .updateTable("payments")
+    .set({ gateway_provider: "free", amount: 0 })
+    .where("order_id", "=", order.id)
+    .returning("id")
+    .executeTakeFirstOrThrow();
+  const reconciliation = createPaymentReconciliationService({
+    database: flow.database,
+  });
+  await assert.rejects(
+    reconciliation.finalizeSuccessfulPayment({
+      paymentId,
+      gatewayPaymentId: `free_pay_${order.id}`,
+      paymentMethod: { method: "free" },
+    }),
+    { code: "ACCOUNT_DEACTIVATED" },
+  );
+  const left = await sql<{ status: string; grants: number }>`
+    select status, (select count(*)::int from access_grants
+      where user_id = ${userId}) as grants
+    from orders where id = ${order.id}`.execute(flow.database);
+  assert.notEqual(left.rows[0]!.status, "paid");
+  assert.equal(left.rows[0]!.grants, 0);
+});
+
+test("a closed helper can be taken off, not put on; its open team invitation is not sent again", async () => {
+  const course = await createCourse(flow, { pricing: "free" });
+  const { client, learner, userId } = await signedUpLearner(flow, "helper");
+  assert.equal((await enrollForFree(client, course)).status, 200);
+  const made = await admin.post<{ room: { id: string } }>(
+    `/v1/chat/courses/${course.id}/room`,
+    {},
+  );
+  assert.ok(made.status < 300, JSON.stringify(made.body));
+  const helper = `/v1/chat/rooms/${made.body.data!.room.id}/helpers/${userId}`;
+  assert.equal((await admin.put(helper)).status, 200);
+  const invitationId = crypto.randomUUID();
+  await insertInvitation(flow.database, {
+    id: invitationId,
+    email: learner.email.toLowerCase(),
+    kind: "preapproved",
+    tokenHash: null,
+    invitedBy: FLOW_ADMIN.id,
+    message: null,
+    expiresAt: new Date(Date.now() + 60 * 60_000),
+  });
+
+  await close(learner.username);
+  const again = await admin.post(
+    `/v1/team/invitations/${invitationId}/resend`,
+    {},
+  );
+  assert.equal(again.status, 409, JSON.stringify(again.body));
+  assert.match(JSON.stringify(again.body), /ACCOUNT_DEACTIVATED/u);
+  assert.equal((await admin.delete(helper)).status, 200);
+  assert.equal((await admin.put(helper)).status, 404);
 });
 
 test("closed accounts leave the list and its numbers, and show only under Deactivated to those who may restore", async () => {
