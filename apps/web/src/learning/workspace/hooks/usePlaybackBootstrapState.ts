@@ -114,6 +114,9 @@ export function usePlaybackBootstrapState({
         key: lessonKey,
         id: playbackBootstrap.lessonId,
       };
+    } else if (playingLessonRef.current?.key !== lessonKey) {
+      // A lesson without a video was opened since: the player let go of it.
+      playingLessonRef.current = undefined;
     }
   }, [lessonKey, playbackBootstrap]);
   const refreshPlaybackToken = useCallback(async () => {
