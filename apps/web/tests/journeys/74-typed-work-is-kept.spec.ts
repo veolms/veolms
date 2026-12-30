@@ -93,7 +93,9 @@ test("a half-written note waits with its own report", async ({
   await expect(heading(second.content)).toBeVisible();
   await open(first.content);
   await expect(heading(first.content)).toBeVisible();
-  await expect(note).not.toContainText(NOTE);
+  await expect(
+    panel.getByRole("textbox", { name: "Your reply" }),
+  ).not.toContainText(NOTE);
 });
 
 test("a note refused after its report was opened again comes back as a note", async ({
@@ -132,6 +134,8 @@ test("a note refused after its report was opened again comes back as a note", as
     panel.getByRole("textbox", { name: "Your reply" }),
   ).not.toContainText(NOTE);
   refuse!();
+  await expect(panel.getByRole("alert")).toContainText("note is not sent yet");
+  await panel.getByRole("tab", { name: "Team note" }).click();
   await expect(note).toContainText(NOTE);
   await expect(panel.getByRole("button", { name: "Add note" })).toBeEnabled();
 });
@@ -198,8 +202,10 @@ test("refused words come back as what they were sent as, whatever was chosen mea
   await panel.getByRole("button", { name: "Add note" }).click();
   await sent();
   await tab("Reply").click();
-  await expect(reply).toContainText(NOTE);
+  await expect(reply).not.toContainText(NOTE);
   await refuse();
+  await expect(panel.getByRole("alert")).toContainText("note is not sent yet");
+  await tab("Team note").click();
   await expect(note).toContainText(NOTE);
 
   // Words half written while it is on its way keep their own kind.
@@ -223,11 +229,15 @@ test("refused words come back as what they were sent as, whatever was chosen mea
   await away();
   await refuse();
   await back();
-  // The note refused before it waited longer: it is shown first.
+  await expect(reply).toContainText("Dear learner");
+  await expect(reply).not.toContainText(NOTE);
+  await tab("Team note").click();
   await expect(note).toContainText(NOTE);
   await expect(note).not.toContainText("Dear learner");
   await page.unroute(/\/support\/tickets\/[^/]+\/messages(?:\?|$)/u);
   await panel.getByRole("button", { name: "Add note" }).click();
+  await expect(note).not.toContainText(NOTE);
+  await tab("Reply").click();
   await expect(reply).toContainText("Dear learner");
 });
 

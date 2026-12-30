@@ -45,7 +45,13 @@ export function createEditorTokenController(
     const mfaVerified =
       (user.totpEnabled || user.passkeyEnabled) &&
       request.session!.mfa_verified;
-    return { code: await service.issueHandoffCode(user.id, mfaVerified) };
+    return {
+      code: await service.issueHandoffCode(
+        user.id,
+        request.session!.id,
+        mfaVerified,
+      ),
+    };
   }
 
   async function exchange(
