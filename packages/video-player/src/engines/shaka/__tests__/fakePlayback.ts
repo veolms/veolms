@@ -134,7 +134,9 @@ export function createFakeShaka() {
   const tracks: { id: number; height: number; active: boolean }[] = [];
   const players: Player[] = [];
   /** Told of every load a player starts, for a test that answers it. */
-  const hooks: { load?: (player: Player) => void } = {};
+  const hooks: {
+    load?: (player: Player, asset: unknown) => void | Promise<void>;
+  } = {};
   let count = 0;
 
   class Player {
@@ -173,7 +175,7 @@ export function createFakeShaka() {
     }
     async load(asset: unknown): Promise<void> {
       this.loaded = asset;
-      hooks.load?.(this);
+      await hooks.load?.(this, asset);
       if (this.media) this.media.readyState = 4;
       log.push(`load ${this.id} ${String(asset)}`);
     }

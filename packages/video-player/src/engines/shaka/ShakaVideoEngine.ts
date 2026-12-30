@@ -316,16 +316,17 @@ const WATCHDOG_BUFFERED_AHEAD_SECONDS = 2;
 const WATCHDOG_FROZEN_PLAYHEAD_MS = 8_000;
 const WATCHDOG_WAITING_FOR_KEY_MS = 8_000;
 /**
- * While the key is being fetched, a picture that stands still is waiting
- * for it: reloaded as a freeze after 8 s, the lesson asked for its key
- * again and dropped the answer that was on its way. A request counts as
- * under way for as long as Shaka's tries can last; it tells of a failure
- * itself (6007).
+ * While a lesson's first key is being fetched, a picture that stands still
+ * is waiting for it: reloaded as a freeze after 8 s, the lesson asked for
+ * its key again and dropped the answer that was on its way. Every try
+ * starts the wait again (see `ShakaLicenceWait`), so it lasts as long as
+ * one try can, and a little: Shaka does not always tell of a key it gave
+ * up (of two keys' requests, only the last to fail is reported).
  */
 const KEY_REQUEST_ALIVE_MS =
-  SHAKA_LICENSE_RETRY_DEFAULTS.maxAttempts *
-    SHAKA_LICENSE_RETRY_DEFAULTS.connectionTimeout +
-  5_000;
+  SHAKA_LICENSE_RETRY_DEFAULTS.connectionTimeout +
+  SHAKA_LICENSE_RETRY_DEFAULTS.stallTimeout +
+  3_000;
 /** A key awaited for this long is told to the page (`awaitingKey`). */
 const KEY_WAIT_NOTICE_MS = 3_000;
 const WATCHDOG_NO_FRAMES_MS = 6_000;
@@ -4648,7 +4649,10 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
 
   /** The lesson is over: its request goes with it, unanswered. */
   private forgetKeyWait(): void {
-    if (this.#keyWait) this.#keyWait.askedAt = 0;
+    if (this.#keyWait) {
+      this.#keyWait.askedAt = 0;
+      this.#keyWait.answered = false;
+    }
     this.#keyWait = null;
     this.showKeyWait();
   }
@@ -4657,16 +4661,20 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     if (this.#keyNoticeTimer !== null) clearTimeout(this.#keyNoticeTimer);
     this.#keyNoticeTimer = null;
     const askedAt = this.#keyWait?.askedAt ?? 0;
-    if (askedAt === 0) {
+    if (!this.keyRequestUnderWay(Date.now())) {
       this.setAwaitingKey(false);
       return;
     }
     this.#keyNoticeTimer = setTimeout(
       () => {
-        this.#keyNoticeTimer = null;
         this.setAwaitingKey(true);
+        // Said no longer than the try can last.
+        this.#keyNoticeTimer = setTimeout(
+          () => this.showKeyWait(),
+          askedAt + KEY_REQUEST_ALIVE_MS - Date.now(),
+        );
       },
-      Math.max(0, KEY_WAIT_NOTICE_MS - (Date.now() - askedAt)),
+      Math.max(0, askedAt + KEY_WAIT_NOTICE_MS - Date.now()),
     );
   }
 

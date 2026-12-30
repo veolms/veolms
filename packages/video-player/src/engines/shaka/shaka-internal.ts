@@ -87,6 +87,9 @@ export interface ShakaNetworkRequestLike {
   headers: Record<string, string>;
   body?: ArrayBuffer | ArrayBufferView | null;
   allowCrossSiteCredentials?: boolean;
+  /** Which try this is, from 0, and the request's own copy of its limits. */
+  attempt?: number;
+  retryParameters?: { connectionTimeout?: number };
 }
 
 export interface ShakaNetworkResponseLike {
@@ -394,8 +397,9 @@ export const SHAKA_SEGMENT_RETRY_DEFAULTS = {
  * A licence is a few hundred bytes from the API, and a video cannot start
  * without it. A busy server can take 12 to 20s over one: cut at 8s, every
  * try was dropped just before its answer and asked again, so the key never
- * came and the server had three requests to answer in place of one. A try
- * now has 24s for its first byte. Three tries, then the error (a licence
+ * came and the server had three requests to answer in place of one. The
+ * first try now has 24s for its first byte; a later one has
+ * SHAKA_LICENSE_LATER_TRY_TIMEOUT. Three tries, then the error (a licence
  * refused outright, 401/403, is never retried; a line that fails answers
  * at once and is tried again as before).
  */
@@ -408,6 +412,15 @@ export const SHAKA_LICENSE_RETRY_DEFAULTS = {
   connectionTimeout: 24_000,
   stallTimeout: 8_000,
 } as const;
+
+/**
+ * A try after the first is cut as before: a first try that got no answer
+ * in 24s was lost, not slow, and a key that never comes is given up after
+ * about 41s, before a prepared lesson's load runs out of its own time.
+ * Shaka reads the limit of a request before each try, after the request
+ * filters. Not applied to limits the page set itself (`licenseRetry`).
+ */
+export const SHAKA_LICENSE_LATER_TRY_TIMEOUT = 8_000;
 
 /**
  * ABR defaults. With nothing measured yet the first segment is fetched from
@@ -1210,13 +1223,16 @@ export interface ShakaNetworkingFilters {
 }
 
 /**
- * A player's licence request: when it was asked for, 0 once it is answered
- * (a request that failed is not: Shaka then reports 6007). Kept by player,
- * so a preload's request is known to the engine that takes the player over.
- * With two requests at once the first answer ends the wait.
+ * The wait for a lesson's first licence on a player: when its last try
+ * left (every try passes the request filter), 0 with none under way.
+ * Kept by player, so a preload's request is known to the engine that takes
+ * the player over. Once a licence has come the lesson has a key, and a
+ * later request (a second key, a renewal) is no longer this wait. A try
+ * that fails is not told here: whoever reads this gives a try its time.
  */
 export interface ShakaLicenceWait {
   askedAt: number;
+  answered: boolean;
   changed?: () => void;
 }
 
@@ -1225,7 +1241,7 @@ const licenceWaits = new WeakMap<object, ShakaLicenceWait>();
 export function shakaLicenceWait(player: ShakaPlayerLike): ShakaLicenceWait {
   let wait = licenceWaits.get(player);
   if (!wait) {
-    wait = { askedAt: 0 };
+    wait = { askedAt: 0, answered: false };
     licenceWaits.set(player, wait);
   }
   return wait;
@@ -1235,7 +1251,7 @@ export function setShakaLicenceAskedAt(
   wait: ShakaLicenceWait | undefined,
   askedAt: number,
 ): void {
-  if (!wait) return;
+  if (!wait || wait.answered) return;
   wait.askedAt = askedAt;
   wait.changed?.();
 }
@@ -1300,6 +1316,14 @@ export function createShakaNetworkingFilters(
       const kind = mapRequestKind(type, requestTypes);
       if (kind === "license") {
         setShakaLicenceAskedAt(filters.licenceWait, Date.now());
+        if (
+          request.retryParameters &&
+          (request.attempt ?? 0) > 0 &&
+          !source.networking?.licenseRetry
+        ) {
+          request.retryParameters.connectionTimeout =
+            SHAKA_LICENSE_LATER_TRY_TIMEOUT;
+        }
       }
       // Served from memory: no token, cache query or refresh applies.
       if (kind === "manifest" && answerFromInlinedManifest?.(request)) return;
@@ -1320,7 +1344,10 @@ export function createShakaNetworkingFilters(
     response: ShakaNetworkResponseLike,
   ): Promise<void> => {
     const kind = mapRequestKind(type, requestTypes);
-    if (kind === "license") setShakaLicenceAskedAt(filters.licenceWait, 0);
+    if (kind === "license" && filters.licenceWait) {
+      setShakaLicenceAskedAt(filters.licenceWait, 0);
+      filters.licenceWait.answered = true;
+    }
     if (userResponseFilter) {
       const normalized = toVideoNetworkResponse(kind, response);
       await userResponseFilter(normalized);
