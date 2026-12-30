@@ -804,6 +804,11 @@ export function LearningWorkspace({
     };
   }, [getLessonUuid, lessonEditHrefOf, onOpenEditor]);
 
+  const hideCurriculum = useCallback(
+    () => setCurriculumCollapsed(true),
+    [setCurriculumCollapsed],
+  );
+
   // Opened inside the app, the page draws the video first and the parts
   // below and beside it a frame later.
   const lowerPartsShown = useShownAfterFirstPaint();
@@ -988,6 +993,7 @@ export function LearningWorkspace({
           curriculumWidth={curriculumWidth}
           handleCurriculumResizeKeyDown={handleCurriculumResizeKeyDown}
           toggleCurriculumFromResizeRail={toggleCurriculumFromResizeRail}
+          hideCurriculum={hideCurriculum}
           startCurriculumResize={startCurriculumResize}
           moveCurriculumResize={moveCurriculumResize}
           endCurriculumResize={endCurriculumResize}

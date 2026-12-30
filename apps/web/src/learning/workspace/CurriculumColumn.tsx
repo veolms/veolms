@@ -38,6 +38,7 @@ export interface CurriculumColumnProps {
     event: ReactKeyboardEvent<HTMLDivElement>,
   ) => void;
   toggleCurriculumFromResizeRail: () => void;
+  hideCurriculum: () => void;
   startCurriculumResize: (event: ReactPointerEvent<HTMLDivElement>) => void;
   moveCurriculumResize: (event: CurriculumPointerEvent) => void;
   endCurriculumResize: (
@@ -115,6 +116,7 @@ export function CurriculumColumn({
   curriculumWidth,
   handleCurriculumResizeKeyDown,
   toggleCurriculumFromResizeRail,
+  hideCurriculum,
   startCurriculumResize,
   moveCurriculumResize,
   endCurriculumResize,
@@ -216,6 +218,8 @@ export function CurriculumColumn({
               courseTitle={courseTitle}
               courseThumbnail={courseThumbnail}
               courseThumbnailSrcSet={courseThumbnailSrcSet}
+              onHide={hideCurriculum}
+              hideShortcutLabel={curriculumShortcutLabel}
               focusRequest={curriculumFocusRequest}
               persistenceKey={coursePersistenceKey}
               lessonResources={curriculumLessonResources}

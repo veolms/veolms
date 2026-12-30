@@ -213,6 +213,7 @@ export function usePlayerCourseLessons({
           quizLessonNumbers={curriculumQuizLessonNumbers}
           activeQuizLesson={showingQuiz ? selectedLesson : null}
           onOpenLessonQuiz={handleOpenLessonQuiz}
+          onHide={closeFullscreenLessonPanel}
         />
       </FullscreenLandscapeCurriculumPanel>
     ),
