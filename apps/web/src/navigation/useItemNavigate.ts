@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 import { useLocation, useNavigate, type To } from "react-router";
 
 import { withKeepScroll } from "../shell/applicationScroll";
@@ -39,6 +39,15 @@ export function useItemNavigate() {
     openNext.current = null;
     if (open) window.setTimeout(open, 0);
   }, [location]);
+  /** On another page by now: what still waited here is dropped. */
+  const left = useRef(false);
+  useEffect(() => {
+    left.current = false;
+    return () => {
+      left.current = true;
+      openNext.current = null;
+    };
+  }, []);
   return useCallback(
     (
       to: To,
@@ -70,6 +79,7 @@ export function useItemNavigate() {
         getHistoryIndex() < drawn.current.index;
       const drawnThen = drawn.current.key;
       afterItemClosed((waited) => {
+        if (left.current) return;
         if (!move.open) push();
         else if (!waited && !wentBack) replace();
         else if (drawn.current.key !== drawnThen) push();
