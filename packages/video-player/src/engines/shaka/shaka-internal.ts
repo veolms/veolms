@@ -23,6 +23,12 @@ import { PREFERRED_AUDIO_CODECS, preferredVideoCodecs } from "./codec-choice";
 import { notifyShakaRuntimeLoaded } from "./shaka-runtime-hooks";
 import { measureLinkBandwidth } from "./start-need";
 import {
+  askAgainIfSilent,
+  installSilentPlaylistAsk,
+  type ShakaAbortableLike,
+  type ShakaSchemePluginLike,
+} from "./silent-playlist";
+import {
   measureLineAtStart,
   type QualityChooserLike,
 } from "./start-line-speed";
@@ -259,9 +265,24 @@ export interface ShakaRuntimeLike {
   net?: {
     NetworkingEngine?: {
       RequestType?: Record<string, number>;
+      registerScheme?(
+        scheme: string,
+        plugin: ShakaSchemePluginLike,
+        priority?: number,
+        progressSupport?: boolean,
+      ): void;
+      PluginPriority?: { PREFERRED?: number };
+    };
+    HttpFetchPlugin?: {
+      parse?: ShakaSchemePluginLike;
+      isSupported?(): boolean;
     };
   };
   util?: {
+    AbortableOperation?: new (
+      promise: Promise<unknown>,
+      onAbort: () => Promise<unknown>,
+    ) => ShakaAbortableLike;
     Error?: {
       Category?: Record<string, number>;
       Severity?: Record<string, number>;
@@ -1521,6 +1542,12 @@ export function createShakaNetworkingFilters(
   const onRequestFailed = source.networking?.onRequestFailed;
   const requestTypes = runtime.net?.NetworkingEngine?.RequestType;
   const answerFromInlinedManifest = createInlinedManifestRequestRewrite(source);
+  // Once per playlist: one that is read again and again (a live lesson's)
+  // would otherwise be asked twice each time the server is slow.
+  const playlistsAsked = new Set<string>();
+  const askSilentPlaylistAgain =
+    source.streaming?.silentPlaylistAskedAgain !== false;
+  if (askSilentPlaylistAgain) installSilentPlaylistAsk(runtime);
   const filters: ShakaNetworkingFilters = {
     requestFilter: null,
     responseFilter: null,
@@ -1557,6 +1584,13 @@ export function createShakaNetworkingFilters(
       }
       // Served from memory: no token, cache query or refresh applies.
       if (kind === "manifest" && answerFromInlinedManifest?.(request)) return;
+      if (kind === "manifest" && askSilentPlaylistAgain) {
+        const playlist = manifestIdentity(request.uris[0] ?? "");
+        if (playlist && !playlistsAsked.has(playlist)) {
+          playlistsAsked.add(playlist);
+          askAgainIfSilent(request);
+        }
+      }
       if (onRequestFailed) {
         failureReports.set(request, (uris, status) =>
           onRequestFailed({ type: kind, uris, status }),
