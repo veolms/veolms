@@ -215,6 +215,16 @@ html[data-app-hydrated="false"] .learning-workspace__main {
   .learning-persistent-player--full {
     position-visibility: always;
   }
+
+  /* Shortened or held, the slot is stuck to the top of the screen. The first
+     iOS 26 Safari still measures it where it would have scrolled to, so the
+     player slid away with the comments. Its place is known here: the top. */
+  .courses-main:has(
+      :is([data-learning-player-shortened], [data-learning-player-held])
+    )
+    .learning-persistent-player--full {
+    top: var(--app-inset-top, 0px);
+  }
 }
 
 .learning-persistent-player--full .video-shell {
