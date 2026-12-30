@@ -8,6 +8,7 @@ import {
   getMatchedRouteDescriptor,
   normalizeNavigationPath,
 } from "./routeDescriptors";
+import { isSignedInSettingsTab } from "./tabSessionState";
 import { hasTeamRole } from "../shell/workspaceRole";
 import {
   isCourseEditorPath,
@@ -400,6 +401,12 @@ export function readLoginPurpose(search: string): LoginPurpose | null {
 
 function canGuestStayOn(path: string): boolean {
   const pathname = path.split(/[?#]/, 1)[0] || "/";
+  // Settings sends a visitor on from an account's own tab, and the pop-up
+  // was lost on the way.
+  const settingsTab = /^\/settings\/([^/]+)/u.exec(
+    normalizeAppPath(pathname),
+  )?.[1];
+  if (settingsTab && isSignedInSettingsTab(settingsTab)) return false;
   return !requiresAcademyAuth(pathname) || isGuestLandingPath(pathname);
 }
 
