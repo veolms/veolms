@@ -205,6 +205,43 @@ export function nextLowerAutoHeight(
   return uniqueDescending.find((h) => h < ceiling) ?? null;
 }
 
+const KEPT_LIMIT_KEY = "veolms.autoQualityLimit";
+
+/**
+ * Keeps Auto's lowered limit for this browser session, so the next lesson
+ * and a reloaded page do not strain the computer down to it again. For one
+ * codec: what is too much in AV1 may play well in H.264. Null forgets it.
+ */
+export function keepAutoLimit(codec: string, height: number | null): void {
+  try {
+    if (height === null) globalThis.sessionStorage?.removeItem(KEPT_LIMIT_KEY);
+    else {
+      globalThis.sessionStorage?.setItem(
+        KEPT_LIMIT_KEY,
+        JSON.stringify({ codec, height }),
+      );
+    }
+  } catch {
+    // Storage is blocked or full: kept for this lesson only.
+  }
+}
+
+/** The limit kept for `codec` in this browser session, if any. */
+export function keptAutoLimit(codec: string): number | null {
+  try {
+    const kept = JSON.parse(
+      globalThis.sessionStorage?.getItem(KEPT_LIMIT_KEY) ?? "null",
+    ) as { codec?: unknown; height?: unknown } | null;
+    return kept?.codec === codec &&
+      typeof kept.height === "number" &&
+      kept.height > 0
+      ? kept.height
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The limit to hold Auto to when the picture strains: the one it already
  * has while a taller picture is still there, else the next lower height.
@@ -254,6 +291,31 @@ export class AutoQualityPressureController {
   /** Where the picture a step down gave up still plays (see `holdReadings`). */
   #hold: PlayedSpan | null = null;
 
+  readonly #onCapChange: (height: number | null) => void;
+
+  /** `onCapChange`: told of every limit set here, not of a new lesson. */
+  constructor(onCapChange: (height: number | null) => void = () => {}) {
+    this.#onCapChange = onCapChange;
+  }
+
+  #setCap(height: number | null): void {
+    this.#adaptationCapHeight = height;
+    this.#onCapChange(height);
+  }
+
+  /**
+   * Starts a lesson at a limit kept from before: at the tallest of its own
+   * heights the limit allows (between two of them, the picture would always
+   * be under the limit, and the limit would never go up again).
+   */
+  restoreCap(limit: number, heights: readonly number[]): void {
+    const allowed = heights.filter((height) => height <= limit);
+    const cap = allowed.length ? Math.max(...allowed) : Math.min(...heights);
+    this.#adaptationCapHeight = heights.some((height) => height > cap)
+      ? cap
+      : null;
+  }
+
   get adaptationCapHeight(): number | null {
     return this.#adaptationCapHeight;
   }
@@ -277,15 +339,19 @@ export class AutoQualityPressureController {
     this.#consecutiveSevere = 0;
     this.#graceUntil = now + ADAPTATION_GRACE_MS;
     this.#cooldownUntil = Number.NEGATIVE_INFINITY;
+    // Clean seconds under a limit count on in the next lesson: with lessons
+    // of a minute the limit, kept for the session, would never go up.
+    if (this.#adaptationCapHeight === null) {
+      this.#cleanTicks = 0;
+      this.#cleanRate = 0;
+    }
     this.#adaptationCapHeight = null;
     this.#stepDownCount = 0;
     this.#codecFallbackTried = false;
     this.#lastPressuredAt = 0;
     this.#recovers = recovers;
     this.#framesShown = !recovers;
-    this.#cleanTicks = 0;
     this.#cleanTicksNeeded = STEP_UP_CLEAN_TICKS;
-    this.#cleanRate = 0;
     this.#ticksSinceRaise = null;
     this.#raiseUnseen = null;
     this.#hold = null;
@@ -301,7 +367,7 @@ export class AutoQualityPressureController {
     this.#consecutiveSevere = 0;
     this.#graceUntil = now + ADAPTATION_GRACE_MS;
     if (options.clearCap) {
-      this.#adaptationCapHeight = null;
+      this.#setCap(null);
       this.#stepDownCount = 0;
     }
   }
@@ -314,7 +380,7 @@ export class AutoQualityPressureController {
     this.#cooldownUntil = now + ADAPTATION_COOLDOWN_MS;
     this.#graceUntil = now + ADAPTATION_GRACE_MS;
     if (resetHeightCap) {
-      this.#adaptationCapHeight = null;
+      this.#setCap(null);
       this.#stepDownCount = 0;
     }
   }
@@ -342,7 +408,7 @@ export class AutoQualityPressureController {
     this.#raiseUnseen = null;
     this.#hold = null;
     this.#cleanTicks = 0;
-    this.#adaptationCapHeight = height;
+    this.#setCap(height);
     this.#stepDownCount += 1;
     this.#cooldownUntil = now + ADAPTATION_COOLDOWN_MS;
     this.#window = [];
@@ -388,10 +454,12 @@ export class AutoQualityPressureController {
     }
     const taller = sample.availableHeights.filter((height) => height > cap);
     this.#cleanTicks = 0;
-    this.#adaptationCapHeight = null;
-    if (!taller.length) return { type: "none" };
+    if (!taller.length) {
+      this.#setCap(null);
+      return { type: "none" };
+    }
     const toHeight = Math.min(...taller);
-    if (toHeight < Math.max(...taller)) this.#adaptationCapHeight = toHeight;
+    this.#setCap(toHeight < Math.max(...taller) ? toHeight : null);
     this.#ticksSinceRaise = 0;
     this.#raiseUnseen = {
       from: sample.currentTime,
@@ -516,7 +584,7 @@ export class AutoQualityPressureController {
 
     // 2. Prefer resolution step-down when Auto is enabled and a lower tier exists.
     if (sample.autoQuality) {
-      const nextHeight = nextLowerAutoHeight(
+      const nextHeight = nextAutoLimit(
         sample.availableHeights,
         sample.currentHeight,
         this.#adaptationCapHeight,

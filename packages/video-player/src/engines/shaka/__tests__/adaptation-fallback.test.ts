@@ -253,6 +253,21 @@ describe("AutoQualityPressureController", () => {
     assert.equal(suppressed(360), false);
   });
 
+  it("brings a picture above the limit down to it, not below it (a held height under a kept limit)", () => {
+    const controller = new AutoQualityPressureController();
+    controller.reset(0, false);
+    controller.restoreCap(360, [360, 720, 1080]);
+    const lesson = watching(controller, ADAPTATION_GRACE_MS);
+    const heights = { currentHeight: 1080, availableHeights: [360, 720, 1080] };
+    lesson.lagging(heights);
+    lesson.lagging(heights);
+    assert.deepEqual(lesson.lagging(heights), {
+      type: "step-down",
+      toHeight: 360,
+      reason: "av-lag",
+    });
+  });
+
   it("does not switch codecs in Auto while resolution step-downs remain, and switches directly in manual quality mode", () => {
     const controller = new AutoQualityPressureController();
     controller.reset(0);

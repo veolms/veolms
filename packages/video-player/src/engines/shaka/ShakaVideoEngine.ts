@@ -22,6 +22,8 @@ import {
 import { MediaElementEngineBase } from "../base/MediaElementEngineBase";
 import {
   AutoQualityPressureController,
+  keepAutoLimit,
+  keptAutoLimit,
   nextAutoLimit,
   nextLowerAutoHeight,
 } from "./autoQualityAdaptation";
@@ -865,6 +867,11 @@ function initBeside(segmentUri: string): string | null {
   }
 }
 
+/** The codec without its profile and level: "av01", "avc1". */
+function codecKind(track: ShakaVariantTrackLike | undefined): string {
+  return track?.videoCodec?.split(".")[0] ?? "";
+}
+
 /** What the decode ladder remembers a lesson by on this device. */
 function lessonKeyOf(source: VideoSource): string {
   return shakaLessonKey(source);
@@ -1232,7 +1239,9 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   /** When the starved stream was nudged in the current episode; 0 if not. */
   #starvedNudgedAt = 0;
   readonly #starvedNudgeTracker = new StarvedNudgeTracker();
-  readonly #pressureController = new AutoQualityPressureController();
+  readonly #pressureController = new AutoQualityPressureController((height) =>
+    this.keepLoweredLimit(height),
+  );
   #rvfcPending = false;
   #lastMeasuredVideoLagSec: number | null = null;
   #lastMeasuredVideoLagAt = 0;
@@ -1402,7 +1411,10 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     super.setPlaybackRate(rate);
     this.#lastMeasuredVideoLagSec = null;
     this.#lastMeasuredVideoLagAt = 0;
-    const clearCap = rate < previousRate && rate <= 1.25;
+    // Before the page's first lesson it is the speed kept from last time that
+    // is set, not one the learner lowers.
+    const clearCap =
+      rate < previousRate && rate <= 1.25 && this.#lastLoad !== null;
     this.#pressureController.notePlaybackTransition(Date.now(), { clearCap });
     const player = this.#player;
     const runtime = this.#runtime;
@@ -3371,6 +3383,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
         }
         await player.load(asset, startTime);
         if (this.isCurrentOperation(generation)) {
+          // Shaka gets it at the first frame: before, it drops what is loaded.
+          this.restoreLoweredLimit(player, source);
           this.applyStreamingAfterFirstFrame(player, source, runtime);
         }
       } else {
@@ -3385,7 +3399,11 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
           this.forgetKeyWait();
           this.watchKeyWait(player);
         }
-        const stopPreferring = this.startAtPreferredQuality(player, source);
+        const stopPreferring = this.startAtPreferredQuality(
+          player,
+          source,
+          runtime,
+        );
         // A start height caps the first variant until the first frame.
         if (shakaStartVideoHeight(source) !== null) {
           this.applyStreamingAfterFirstFrame(player, source, runtime);
@@ -4157,13 +4175,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       if (height === this.#startNeedMaxHeight) return;
       this.#startNeedMaxHeight = height;
       markPlayback("start-need-cap", { height, known, until: end });
-      const base = createShakaConfiguration(source, runtime).abr as Record<
-        string,
-        unknown
-      >;
-      const restrictions =
-        this.mediaRecoveryRestrictions(base).restrictions ?? base.restrictions;
-      player.configure({ abr: { restrictions } });
+      this.configureAutoRestrictions(player, source, runtime);
     };
     const stop = (): void => {
       media.removeEventListener("timeupdate", check);
@@ -4206,6 +4218,63 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     this.#stopStartNeed = stop;
     // Before the first variant is chosen, from what earlier playback measured.
     check();
+  }
+
+  /** Gives Shaka the limits Auto has now and leaves its other settings. */
+  private configureAutoRestrictions(
+    player: ShakaPlayerLike,
+    source: VideoSource,
+    runtime: ShakaRuntimeLike,
+  ): void {
+    const base = createShakaConfiguration(source, runtime).abr as Record<
+      string,
+      unknown
+    >;
+    const restrictions =
+      this.mediaRecoveryRestrictions(base).restrictions ?? base.restrictions;
+    player.configure({ abr: { restrictions } });
+  }
+
+  /** Keeps the limit Auto was lowered (or raised) to for the session. */
+  private keepLoweredLimit(height: number | null): void {
+    // With the switch off nothing raises it again: it ends with the lesson.
+    if (
+      height !== null &&
+      this.getSnapshot().source?.streaming?.stepDownReachesScreen === false
+    ) {
+      return;
+    }
+    const active = this.#player
+      ?.getVariantTracks()
+      .find((track) => track.active);
+    keepAutoLimit(codecKind(active), height);
+  }
+
+  /**
+   * Holds Auto to the limit kept for this lesson's codec. Only once the
+   * manifest is in: before, the codec it will play is not known. True when
+   * one is kept.
+   */
+  private restoreLoweredLimit(
+    player: ShakaPlayerLike,
+    source: VideoSource,
+  ): boolean {
+    if (source.streaming?.stepDownReachesScreen === false) return false;
+    const tracks = player.getVariantTracks();
+    const codec = codecKind(tracks[0]);
+    if (!codec || tracks.some((track) => codecKind(track) !== codec)) {
+      return false;
+    }
+    const limit = keptAutoLimit(codec);
+    if (limit === null) return false;
+    // A lesson loaded again (a recovery) still has its own.
+    if (this.#pressureController.adaptationCapHeight === null) {
+      this.#pressureController.restoreCap(
+        limit,
+        tracks.flatMap((track) => (track.height ? [track.height] : [])),
+      );
+    }
+    return true;
   }
 
   /**
@@ -4325,7 +4394,10 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     const chosen = shakaPreferredVideoHeight(source);
     if (chosen !== null) return chosen;
     if (this.#qualityChoice !== null) return null;
-    return this.#heldHeight ?? shakaStartVideoHeight(source);
+    if (this.#heldHeight !== null) return this.#heldHeight;
+    const start = shakaStartVideoHeight(source);
+    const limit = this.#pressureController.adaptationCapHeight;
+    return start !== null && limit !== null ? Math.min(start, limit) : start;
   }
 
   /**
@@ -4401,14 +4473,22 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
    * previous video) would let that measurement pick the first variant; with
    * a chosen quality the load starts at it instead. Shaka's `streaming`
    * event comes once the manifest is in, before the first variant is
-   * picked. Returns the function that stops listening.
+   * picked. Auto's lowered limit is given there too, for the same reason.
+   * Returns the function that stops listening.
    */
   private startAtPreferredQuality(
     player: ShakaPlayerLike,
     source: VideoSource,
+    runtime: ShakaRuntimeLike,
   ): () => void {
-    if (this.targetVideoHeight(source) === null) return () => undefined;
     const onStreaming = (): void => {
+      if (
+        this.restoreLoweredLimit(player, source) &&
+        this.#autoQuality &&
+        this.#heldHeight === null
+      ) {
+        this.configureAutoRestrictions(player, source, runtime);
+      }
       const variant = this.preferredVariant(player, source);
       if (variant) player.selectVariantTrack(variant);
     };
@@ -5907,6 +5987,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       });
     }
     this.installNetworkingFilters(source);
+    this.restoreLoweredLimit(player, source);
     this.keepPreferredQuality(player, source);
     // The full buffer too (the standby kept only its start).
     this.applyStreamingAfterFirstFrame(player, source, runtime);
