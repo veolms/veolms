@@ -2144,6 +2144,7 @@ export function createChatRepository() {
         duration_ms: number | null;
         waveform: number[] | null;
         storage_key: string;
+        storage_exempt: boolean;
       },
     ) {
       await db

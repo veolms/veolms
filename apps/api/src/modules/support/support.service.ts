@@ -3,6 +3,7 @@ import { extname } from "node:path";
 import type { Readable } from "node:stream";
 
 import {
+  CHAT_UPLOAD_CODE_EXTENSIONS,
   CHAT_UPLOAD_MIME_TYPES,
   SUPPORT_ATTACHMENT_MAX_BYTES,
   supportStatusFitsKind,
@@ -23,7 +24,7 @@ import {
   type Database,
   type SupportTicketPriority,
 } from "@veolms/database";
-import type { Kysely } from "kysely";
+import type { Kysely, Transaction } from "kysely";
 
 import { httpError } from "../../lib/errors.ts";
 import { isCursorUuid } from "../../lib/keyset.ts";
@@ -38,7 +39,6 @@ import {
   DISCUSSION_DEFAULT_EXTENSION_FOR_MIME,
   createDiscussionUploadStore,
   isAllowedExtensionForMimeType,
-  isSupportedDiscussionUploadMimeType,
 } from "../discussion-uploads/index.ts";
 import { createStorageGuard } from "../storage/index.ts";
 import { veoAgentName } from "../veo-agent/veo-agent.profile.ts";
@@ -162,10 +162,45 @@ const AUDIO_EXTENSIONS: Record<
 const isSupportAudio = (mimeType: string) =>
   Object.hasOwn(AUDIO_EXTENSIONS, mimeType);
 
+/** Files chat takes and discussions do not, with the name each is kept under. */
+const CHAT_ONLY_EXTENSIONS: Record<string, string> = {
+  "video/x-matroska": ".mkv",
+  "application/zip": ".zip",
+  // Code and anything unknown: only ever downloaded, never shown in a page.
+  "application/octet-stream": ".bin",
+};
+
+const isSupportType = (mimeType: string) =>
+  Object.values(CHAT_UPLOAD_MIME_TYPES).some((types) =>
+    (types as readonly string[]).includes(mimeType),
+  );
+
+/**
+ * The type a file is kept and served as. Browsers name ZIP and code files
+ * differently, and some of those names (SVG, HTML, JavaScript) would run in
+ * a page, so code goes by its extension and becomes a plain download.
+ */
+function supportTypeOf(fileName: string, mimeType: string): string {
+  // Without codec parameters: "audio/webm;codecs=opus" is "audio/webm".
+  const type = mimeType.split(";")[0]!.trim().toLowerCase();
+  const extension = extname(fileName).slice(1).toLowerCase();
+  if ((CHAT_UPLOAD_CODE_EXTENSIONS as readonly string[]).includes(extension)) {
+    return "application/octet-stream";
+  }
+  return ZIP_TYPES.has(type) ? "application/zip" : type;
+}
+const ZIP_TYPES = new Set([
+  "application/zip",
+  "application/x-zip",
+  "application/x-zip-compressed",
+]);
+
 function resolveExtension(fileName: string, mimeType: string): string {
   if (isSupportAudio(mimeType)) {
     return AUDIO_EXTENSIONS[mimeType as keyof typeof AUDIO_EXTENSIONS];
   }
+  const chatOnly = CHAT_ONLY_EXTENSIONS[mimeType];
+  if (chatOnly) return chatOnly;
   const ext = extname(fileName).toLowerCase();
   if (ext && isAllowedExtensionForMimeType(mimeType, ext)) return ext;
   return DISCUSSION_DEFAULT_EXTENSION_FOR_MIME[mimeType] ?? "";
@@ -195,7 +230,7 @@ export function createSupportService({
   const uploadStore = createDiscussionUploadStore(services.storage, {
     objectPrefix: OBJECT_PREFIX,
     diskDirectory: `${process.cwd()}/.data/support-uploads`,
-    alsoAccepts: isSupportAudio,
+    alsoAccepts: isSupportType,
   });
 
   function fileNameOf(storageKey: string): string {
@@ -240,19 +275,39 @@ export function createSupportService({
     return { ticket, isStaff };
   }
 
-  /**
-   * Every new ticket goes to a support person by its category, logged as
-   * the Veo Agent's doing. `options` is for the agent only (it is no part
-   * of the HTTP body): it sets the priority.
-   */
+  interface CreateTicketOptions {
+    /** For the agent only: it is no part of the HTTP body. */
+    priority?: SupportTicketPriority | null;
+    /** Make the ticket without a file that is no longer there. */
+    withoutMissingFiles?: boolean;
+  }
+
   async function createTicket(
     userId: string,
     body: CreateSupportTicketRequest,
-    options: { priority?: SupportTicketPriority | null } = {},
+    options: CreateTicketOptions = {},
+  ) {
+    return await database
+      .transaction()
+      .execute((trx) => createTicketIn(trx, userId, body, options));
+  }
+
+  /**
+   * Every new ticket goes to a support person by its category, logged as
+   * the Veo Agent's doing. Runs in the caller's transaction, so what the
+   * caller saves with the ticket is there exactly when the ticket is.
+   */
+  async function createTicketIn(
+    trx: Transaction<Database>,
+    userId: string,
+    body: CreateSupportTicketRequest,
+    options: CreateTicketOptions = {},
   ): Promise<{
     id: string;
     number: number;
     assignment: { assigneeId: string; reason: string } | null;
+    /** The files that are on it. */
+    attachmentIds: string[];
   }> {
     const content = body.content.trim();
     const plainText = markdownToPlainText(content);
@@ -261,112 +316,113 @@ export function createSupportService({
     const title = titleFrom(plainText, fallbackTitle);
     const courseId =
       body.courseId &&
-      (await supportRepository.courseExists(database, body.courseId))
+      (await supportRepository.courseExists(trx, body.courseId))
         ? body.courseId
         : null;
     const attachmentIds = [...new Set(body.attachmentIds ?? [])];
     const id = crypto.randomUUID();
 
-    const created = await database.transaction().execute(async (trx) => {
-      const ticket = await supportRepository.insertTicket(trx, {
-        id,
-        userId,
-        kind,
-        category: body.category,
-        rating: kind === "feedback" ? (body.rating ?? null) : null,
-        status: kind === "problem" ? "open" : "new",
-        title,
-        content,
-        plainText,
-        pagePath: body.pagePath?.trim() || null,
-        pageLabel: body.pageLabel?.trim() || null,
-        courseId,
-        technical: body.technical ? JSON.stringify(body.technical) : null,
-        contactAllowed: body.contactAllowed ?? true,
+    const ticket = await supportRepository.insertTicket(trx, {
+      id,
+      userId,
+      kind,
+      category: body.category,
+      rating: kind === "feedback" ? (body.rating ?? null) : null,
+      status: kind === "problem" ? "open" : "new",
+      title,
+      content,
+      plainText,
+      pagePath: body.pagePath?.trim() || null,
+      pageLabel: body.pageLabel?.trim() || null,
+      courseId,
+      technical: body.technical ? JSON.stringify(body.technical) : null,
+      contactAllowed: body.contactAllowed ?? true,
+    });
+    const claimed = await supportRepository.claimAttachments(trx, {
+      attachmentIds,
+      ownerId: userId,
+      ticketId: id,
+      messageId: null,
+    });
+    if (
+      claimed.length !== attachmentIds.length &&
+      !options.withoutMissingFiles
+    ) {
+      throw httpError(
+        400,
+        "INVALID_ATTACHMENT",
+        "One of the files is no longer available. Remove it and add it again.",
+      );
+    }
+    const routed = await routeTicket(trx, body.category);
+    const now = new Date();
+    if (routed || options.priority) {
+      await staffRepository.updateTicketFields(trx, id, {
+        ...(options.priority ? { priority: options.priority } : {}),
+        ...(routed
+          ? { assignee: { id: routed.id, by: VEO_AGENT_USER_ID, at: now } }
+          : {}),
       });
-      const claimed = await supportRepository.claimAttachments(trx, {
-        attachmentIds,
-        ownerId: userId,
+    }
+    if (options.priority) {
+      await staffRepository.insertEvent(trx, {
         ticketId: id,
-        messageId: null,
+        actorId: VEO_AGENT_USER_ID,
+        type: "priority_changed",
+        data: { from: null, to: options.priority, auto: true },
       });
-      if (claimed.length !== attachmentIds.length) {
-        throw httpError(
-          400,
-          "INVALID_ATTACHMENT",
-          "One of the files is no longer available. Remove it and add it again.",
-        );
-      }
-      const routed = await routeTicket(trx, body.category);
-      const now = new Date();
-      if (routed || options.priority) {
-        await staffRepository.updateTicketFields(trx, id, {
-          ...(options.priority ? { priority: options.priority } : {}),
-          ...(routed
-            ? { assignee: { id: routed.id, by: VEO_AGENT_USER_ID, at: now } }
-            : {}),
-        });
-      }
-      if (options.priority) {
-        await staffRepository.insertEvent(trx, {
-          ticketId: id,
-          actorId: VEO_AGENT_USER_ID,
-          type: "priority_changed",
-          data: { from: null, to: options.priority, auto: true },
-        });
-      }
-      if (routed) {
-        await staffRepository.insertEvent(trx, {
-          ticketId: id,
-          actorId: VEO_AGENT_USER_ID,
-          type: "assigned",
-          data: { assigneeId: routed.id, auto: true, reason: routed.reason },
-        });
-        // Taking your own ticket needs no message.
-        if (routed.id !== userId) {
-          await outbox.publish(trx, {
-            type: "support.assigned",
-            version: 1,
-            dedupeKey: `support.assigned:${id}:${routed.id}:auto`,
-            occurredAt: now,
-            payload: {
-              recipientUserId: routed.id,
-              ticketId: id,
-              ticketNumber: Number(ticket.number),
-              ticketKind: kind,
-              ticketTitle: title.slice(0, 200),
-              assignedByName: await veoAgentName(trx),
-            },
-          });
-        }
-      }
-      // The assignee already hears of it through `support.assigned`.
-      const recipientUserIds = (
-        await listPlatformPermissionHolders(trx, "support.manage", 200)
-      ).filter((holder) => holder !== routed?.id);
-      if (recipientUserIds.length > 0) {
+    }
+    if (routed) {
+      await staffRepository.insertEvent(trx, {
+        ticketId: id,
+        actorId: VEO_AGENT_USER_ID,
+        type: "assigned",
+        data: { assigneeId: routed.id, auto: true, reason: routed.reason },
+      });
+      // Taking your own ticket needs no message.
+      if (routed.id !== userId) {
         await outbox.publish(trx, {
-          type: "support.ticket_created",
+          type: "support.assigned",
           version: 1,
-          dedupeKey: "support.ticket_created:" + id,
-          occurredAt: new Date(),
+          dedupeKey: `support.assigned:${id}:${routed.id}:auto`,
+          occurredAt: now,
           payload: {
-            recipientUserIds,
+            recipientUserId: routed.id,
             ticketId: id,
             ticketNumber: Number(ticket.number),
             ticketKind: kind,
-            ticketTitle: title,
+            ticketTitle: title.slice(0, 200),
+            assignedByName: await veoAgentName(trx),
           },
         });
       }
-      return { ticket, routed };
-    });
+    }
+    // The assignee already hears of it through `support.assigned`.
+    const recipientUserIds = (
+      await listPlatformPermissionHolders(trx, "support.manage", 200)
+    ).filter((holder) => holder !== routed?.id);
+    if (recipientUserIds.length > 0) {
+      await outbox.publish(trx, {
+        type: "support.ticket_created",
+        version: 1,
+        dedupeKey: "support.ticket_created:" + id,
+        occurredAt: new Date(),
+        payload: {
+          recipientUserIds,
+          ticketId: id,
+          ticketNumber: Number(ticket.number),
+          ticketKind: kind,
+          ticketTitle: title,
+        },
+      });
+    }
     return {
-      id: created.ticket.id,
-      number: Number(created.ticket.number),
-      assignment: created.routed
-        ? { assigneeId: created.routed.id, reason: created.routed.reason }
+      id: ticket.id,
+      number: Number(ticket.number),
+      assignment: routed
+        ? { assigneeId: routed.id, reason: routed.reason }
         : null,
+      attachmentIds: claimed,
     };
   }
 
@@ -887,24 +943,20 @@ export function createSupportService({
   }
 
   /**
-   * `roles`: the uploader's account roles, for their storage space (a
-   * learner's files must fit in it; staff are not limited).
+   * `roles`: the uploader's account roles: a learner whose uploads an admin
+   * blocked is refused. The files take none of the learner's space.
    */
   async function uploadAttachment(
     userId: string,
     file: IncomingSupportFile,
     roles: readonly string[],
   ): Promise<SupportAttachment> {
-    // Without codec parameters: "audio/webm;codecs=opus" is "audio/webm".
-    const mimeType = file.mimetype.split(";")[0]!.trim().toLowerCase();
-    if (
-      !isSupportedDiscussionUploadMimeType(mimeType) &&
-      !isSupportAudio(mimeType)
-    ) {
+    const mimeType = supportTypeOf(file.filename, file.mimetype);
+    if (!isSupportType(mimeType)) {
       throw httpError(
         415,
         "UNSUPPORTED_MEDIA_TYPE",
-        "Choose an image, a video, an audio recording, a PDF or a document.",
+        "Choose an image, a video, an audio recording, a document, a ZIP or a code file.",
       );
     }
     const usedBytes = await supportRepository.uploadedBytesSince(
@@ -919,8 +971,8 @@ export function createSupportService({
         "You've added a lot of files today. Try again tomorrow.",
       );
     }
-    // Blocked, or no space left: answered before the file comes in.
-    await storageGuard.precheck(database, { userId, roles, bytes: 0 });
+    // Takes none of their space; answered before the file comes in.
+    await storageGuard.assertNotBlocked(database, { userId, roles });
 
     const id = crypto.randomUUID();
     const fileName = `${id}${resolveExtension(file.filename, mimeType)}`;
@@ -947,15 +999,7 @@ export function createSupportService({
       ...file.dimensions(),
     };
     try {
-      // It must fit in the uploader's space, checked and recorded together.
-      await database.transaction().execute(async (trx) => {
-        await storageGuard.assertCanStore(trx, {
-          userId,
-          roles,
-          bytes: row.fileSize,
-        });
-        await supportRepository.insertAttachment(trx, row);
-      });
+      await supportRepository.insertAttachment(database, row);
     } catch (error) {
       await uploadStore.remove(fileName);
       throw error;
@@ -1039,6 +1083,7 @@ export function createSupportService({
 
   return {
     createTicket,
+    createTicketIn,
     withdrawTicket,
     similarOpenTicket,
     listMine,

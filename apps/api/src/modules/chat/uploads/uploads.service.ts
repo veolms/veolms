@@ -10,13 +10,13 @@ import {
   type ChatAttachment,
   type ChatUploadKind,
 } from "@veolms/contracts";
-import { isAssistantUserId } from "@veolms/database";
+import { VEO_AGENT_USER_ID, isAssistantUserId } from "@veolms/database";
 import type { S3StorageService } from "@veolms/storage";
 
 import { createDiscussionUploadStore } from "../../discussion-uploads/discussion-upload.storage.ts";
 import { createStorageGuard } from "../../storage/index.ts";
 import type { MessagesService } from "../messages/messages.service.ts";
-import { ROLE_LEVEL } from "../shared/chat.access.ts";
+import { ROLE_LEVEL, directKey } from "../shared/chat.access.ts";
 import { hasObjectStorage, thumbnailKey } from "../shared/chat.direct-links.ts";
 import { ChatErrors } from "../shared/chat.errors.ts";
 import { chatUploadUrl } from "../shared/chat.presenters.ts";
@@ -285,6 +285,10 @@ export function createUploadsService(
         }
       }
 
+      // A report to the team must get through with no space left. The room
+      // says so, never the request.
+      const toVeo =
+        ctx.room.direct_key === directKey(userId, VEO_AGENT_USER_ID);
       const id = crypto.randomUUID();
       const month = new Date().toISOString().slice(0, 7);
       // A month prefix lets a storage lifecycle rule expire old chat files.
@@ -293,7 +297,10 @@ export function createUploadsService(
       // The file must fit in the uploader's space, checked and recorded in
       // one transaction (two uploads at once take turns).
       await database.transaction().execute(async (trx) => {
-        await space.assertCanStore(trx, { userId, roles, bytes: input.size });
+        if (toVeo) await space.assertNotBlocked(trx, { userId, roles });
+        else {
+          await space.assertCanStore(trx, { userId, roles, bytes: input.size });
+        }
         await repository.insertUpload(trx, {
           id,
           owner_id: userId,
@@ -307,6 +314,7 @@ export function createUploadsService(
           duration_ms: input.durationMs ?? null,
           waveform: input.waveform ?? null,
           storage_key: storageKey,
+          storage_exempt: toVeo,
         });
       });
 
