@@ -186,6 +186,20 @@ describe("the qualities Shaka lets Auto choose from, after one was picked by han
     assert.deepEqual(heights(criteria, H264), [360, 720, 1080]);
   });
 
+  it("were one height for H.264 heights with their own strings, and are all now", () => {
+    const levels = [
+      variant(360, "avc1.64001e", 600_000),
+      variant(720, "avc1.64001f", 2_500_000),
+      variant(1080, "avc1.640028", 5_000_000),
+    ];
+    const plain = listKeeper(lesson({ autoKeepsAllQualities: false }));
+    pick(plain, levels[0]!);
+    assert.deepEqual(heights(plain, levels), [360]);
+    const criteria = listKeeper(lesson());
+    pick(criteria, levels[0]!);
+    assert.deepEqual(heights(criteria, levels), [360, 720, 1080]);
+  });
+
   it("keep what else the pick says, and the lesson's own codec order", () => {
     const source = lesson({ videoCodecs: ["av01", "avc1"] });
     const criteria = listKeeper(source);

@@ -20,7 +20,12 @@ const lesson = (streaming: Record<string, unknown> = {}) => ({
 /** A lesson playing in the stand-in player, 360p picked by hand. */
 async function pickedLow(
   t: TestContext,
-  options: { line: number; streaming?: Record<string, unknown> },
+  options: {
+    line: number;
+    streaming?: Record<string, unknown>;
+    /** Full codec strings of 360p, 720p and 1080p; one per height as AV1. */
+    codecs?: [string, string, string];
+  },
 ) {
   installFakeElementClasses();
   const fake = createFakeShaka();
@@ -28,6 +33,11 @@ async function pickedLow(
     id: index + 1,
     height,
     bandwidth: [400_000, 1_500_000, 3_000_000][index]!,
+    videoCodec: (options.codecs ?? [
+      "av01.0.01M.08",
+      "av01.0.05M.08",
+      "av01.0.08M.08",
+    ])[index]!,
     active: height === 1080,
   }));
   fake.tracks.push(...tracks);
@@ -96,6 +106,24 @@ describe("Auto chosen again after a quality picked by hand", () => {
     calls.length = 0;
     engine.enableAutoQuality();
     assert.deepEqual(calls, ["auto on"]);
+  });
+
+  it("leaves the buffer as today where every height has one codec string", async (t) => {
+    const { engine, calls } = await pickedLow(t, {
+      line: 20_000_000,
+      codecs: ["avc1.640028", "avc1.640028", "avc1.640028"],
+    });
+    engine.enableAutoQuality();
+    assert.deepEqual(calls, ["auto on"]);
+  });
+
+  it("replaces it for H.264 heights with their own strings, stuck before as AV1 was", async (t) => {
+    const { engine, calls } = await pickedLow(t, {
+      line: 20_000_000,
+      codecs: ["avc1.64001e", "avc1.64001f", "avc1.640028"],
+    });
+    engine.enableAutoQuality();
+    assert.deepEqual(calls, ["pick 1080 true 0", "auto on"]);
   });
 
   it("replaces nothing when the picked quality was given up for waiting", async (t) => {

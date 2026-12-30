@@ -3565,7 +3565,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
    * The better variant Auto takes at once when it comes back from a quality
    * picked by hand, or null: the best one the line carries by Shaka's own
    * measure and rule (`SimpleAbrManager.chooseVariant`), so Auto does not
-   * leave it again right after. Null as well while Shaka has measured nothing.
+   * leave it again right after. Null as well while Shaka has measured nothing,
+   * and where every height has one codec string (most H.264 lessons).
    */
   private variantAutoStepsUpTo(
     player: ShakaPlayerLike,
@@ -3608,7 +3609,9 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
         best = track;
       }
     }
-    return best === active ? null : best;
+    // Only what Shaka's exact codec match kept from Auto before: a variant
+    // with the picked one's codec string was reachable, and comes as it did.
+    return best.videoCodec === active.videoCodec ? null : best;
   }
 
   override enableAutoQuality(options: { fallback?: boolean } = {}): void {
