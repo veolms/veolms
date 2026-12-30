@@ -685,6 +685,49 @@ describe("the background test's init file", () => {
   });
 });
 
+describe("a decode error Shaka tells of while the lesson is loaded again for it", () => {
+  const WORDS = "PIPELINE_ERROR_DECODE: video decode error";
+
+  async function lessonBeingMended(t: TestContext, id: string) {
+    const lesson = await lessonOnComputer(t, id, locked);
+    const { shaka, controller, media } = lesson;
+    const runtime = (await shaka.runtimeLoader()()) as unknown as {
+      util: { Error: { Category: Record<string, number> } };
+    };
+    runtime.util.Error.Category.MEDIA = 3;
+    const cards: string[] = [];
+    controller.engine.on("snapshotchange", ({ error }) => {
+      if (error && cards.at(-1) !== error.code) cards.push(error.code);
+    });
+    let finish = () => {};
+    shaka.hooks.load = () => new Promise<void>((resolve) => (finish = resolve));
+    await lesson.failAt(40);
+    assert.equal(controller.engine.getSnapshot().lifecycle, "loading");
+    const shakaReports = () =>
+      shaka.players[0]!.listeners.get("error")!({
+        detail: { code: 3016, severity: 2, category: 3, data: [3, 0, WORDS] },
+      });
+    return { ...lesson, media, cards, shakaReports, finish: () => finish() };
+  }
+
+  it("shows no card", async (t) => {
+    const lesson = await lessonBeingMended(t, "told-late");
+    lesson.shakaReports();
+    lesson.finish();
+    await sleep(20);
+    assert.deepEqual(lesson.cards, []);
+    assert.equal(lesson.controller.engine.getSnapshot().lifecycle, "ready");
+  });
+
+  it("still shows one for a failure of the new load itself", async (t) => {
+    const lesson = await lessonBeingMended(t, "told-new");
+    Object.assign(lesson.media, { error: { code: 3, message: WORDS } });
+    lesson.media.dispatchEvent(new Event("error"));
+    assert.deepEqual(lesson.cards, ["MEDIA_ERR_DECODE"]);
+    lesson.finish();
+  });
+});
+
 describe("a sound output that fails", () => {
   const WORDS = "AUDIO_RENDERER_ERROR: audio render error";
 

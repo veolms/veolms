@@ -1958,6 +1958,14 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   protected override recoverFromMediaFailure(error: VideoEngineError): boolean {
     const media = this.mediaElement;
     const source = this.getSnapshot().source;
+    // Shaka's word (3016) on an error of the video element, which tells of it
+    // itself: during a load it is late, about the failure being mended.
+    if (
+      error.code === "SHAKA_3016" &&
+      this.getSnapshot().lifecycle === "loading"
+    ) {
+      return true;
+    }
     if (media && source && isSoundOutputError(error)) {
       return this.recoverFromSoundFailure(error, media, source);
     }
