@@ -70,6 +70,12 @@ export interface PlayerZoomState {
    * shown.
    */
   snap: "fill" | "original" | null;
+  /**
+   * The zoom at which the picture fills the player.
+   * shortcut: as of the last gesture, so a resize while zoomed (full screen,
+   * a turned phone) is stale until the next one; measure on resize if seen.
+   */
+  fillScale: number;
 }
 
 export interface PlayerUiState {
@@ -147,5 +153,6 @@ export function createInitialPlayerZoomState(): PlayerZoomState {
     feedbackVisible: false,
     transitioning: false,
     snap: null,
+    fillScale: 1,
   };
 }

@@ -112,9 +112,19 @@ export function areVideoSourcesLoadEquivalent(
   if (left === right) return true;
   if (left.id === right.id && left.src === right.src) {
     // Where playback starts (position, chosen quality) only matters to a
-    // load that is happening anyway.
-    const { startTime: _leftStartTime, ...leftRest } = left;
-    const { startTime: _rightStartTime, ...rightRest } = right;
+    // load that is happening anyway, and so does the copy of the manifest
+    // sent along to save its request: the server leaves it out when it is
+    // slow to read, which reloaded a video that was playing.
+    const {
+      startTime: _leftStartTime,
+      inlinedManifest: _leftManifest,
+      ...leftRest
+    } = left;
+    const {
+      startTime: _rightStartTime,
+      inlinedManifest: _rightManifest,
+      ...rightRest
+    } = right;
     return areLoadObjectsEqual(
       ignoringPreferredVideoHeight(leftRest),
       ignoringPreferredVideoHeight(rightRest),

@@ -20,6 +20,12 @@ export function getCoreRoutes(): RouteConfigEntry[] {
       "routes/workshops/live.tsx",
       { id: "workshop-live", caseSensitive: true },
     ),
+    // "Allow this app?": where an AI app's sign-in sends its person. Never
+    // prerendered, so the Worker answers it and forbids framing it.
+    route("connect", "routes/connect.tsx", {
+      id: "ai-app-consent",
+      caseSensitive: true,
+    }),
     // The VS Code extension's sign-in (docs/superpowers/plans/
     // 2026-12-15-vscode-extension-phase-1.md): single-card pages with no shell.
     route("editor/connect", "routes/editor/connect.tsx", {

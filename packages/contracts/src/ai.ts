@@ -391,7 +391,12 @@ export const aiFeatureSchema = z.enum([
   "course.questions",
   "quiz.grade",
   "agent.decide",
+  /** What confuses a lecture's learners, summarised from their comments. */
+  "confusion.summary",
 ]);
+
+/** Where an AI call came from: the app, or a teacher's own assistant (MCP). */
+export const aiCallViaSchema = z.enum(["app", "mcp"]);
 
 export const aiSettingsSchema = z.strictObject({
   enabled: z.boolean(),
@@ -423,6 +428,16 @@ export const aiSettingsSchema = z.strictObject({
   /** Built-in and admin-added models, each marked usable or not. */
   models: z.array(aiModelSchema),
   monthlyBudgetUsd: z.number().nonnegative().nullable(),
+  /**
+   * Learner comments under a lecture (names removed) may be sent to the AI
+   * provider, to find what confuses learners.
+   */
+  useLearnerComments: z.boolean(),
+  /**
+   * What learners find hard may go to the AI apps staff connect, whatever
+   * company each belongs to. Needs `useLearnerComments` too.
+   */
+  shareConfusionSummaries: z.boolean(),
   updatedAt: z.string().nullable(),
 });
 
@@ -490,6 +505,8 @@ export const updateAiSettingsRequestSchema = z.strictObject({
     .nullable()
     .optional(),
   monthlyBudgetUsd: z.number().min(0).max(100_000).nullable().optional(),
+  useLearnerComments: z.boolean().optional(),
+  shareConfusionSummaries: z.boolean().optional(),
 });
 
 /** Test one provider (its key with one of its models), or the default model. */
@@ -528,6 +545,7 @@ export const aiAvailabilitySchema = z.strictObject({
 });
 
 export type AiFeature = z.infer<typeof aiFeatureSchema>;
+export type AiCallVia = z.infer<typeof aiCallViaSchema>;
 export type AiSettings = z.infer<typeof aiSettingsSchema>;
 export type AiUsageSummary = z.infer<typeof aiUsageSummarySchema>;
 export type AiSettingsResponse = z.infer<typeof aiSettingsResponseSchema>;

@@ -35,6 +35,12 @@ const AUDIO_EXTENSION_MIMES: Record<string, string> = {
   weba: "audio/webm",
 };
 
+/** What browsers leave empty, or name otherwise, for these two video boxes. */
+const VIDEO_EXTENSION_MIMES: Record<string, string> = {
+  mov: "video/quicktime",
+  mkv: "video/x-matroska",
+};
+
 export function kindFor(mimeType: string): ChatUploadKind | null {
   const type = mimeType.split(";")[0]!.toLowerCase();
   for (const kind of ["image", "video", "audio", "file"] as const) {
@@ -209,11 +215,15 @@ export async function prepareFile(
     // Browsers often tag .m4a as audio/x-m4a or leave audio types empty;
     // normalize to the canonical MIME type so playback and API checks match.
     const rawType = file.type.split(";")[0]!.toLowerCase();
-    const canonicalAudio =
+    const canonical =
       AUDIO_MIME_ALIASES[rawType] ??
-      (!rawType ? AUDIO_EXTENSION_MIMES[extension] : undefined);
-    if (canonicalAudio && canonicalAudio !== file.type) {
-      file = new File([file], file.name, { type: canonicalAudio });
+      (!rawType
+        ? (AUDIO_EXTENSION_MIMES[extension] ?? VIDEO_EXTENSION_MIMES[extension])
+        : rawType === "video/matroska"
+          ? "video/x-matroska"
+          : undefined);
+    if (canonical && canonical !== file.type) {
+      file = new File([file], file.name, { type: canonical });
     }
   }
   const detected = kindFor(file.type);

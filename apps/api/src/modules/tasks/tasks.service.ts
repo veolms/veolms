@@ -637,7 +637,7 @@ export function createTasksService({
           body.assigneeId ? (people.get(body.assigneeId)?.name ?? null) : null,
         );
       }
-      if (events.length === 0) return;
+      if (Object.keys(patch).length === 0) return;
       await repository.updateTask(trx, taskId, patch);
       let eventId = "";
       for (const event of events) {

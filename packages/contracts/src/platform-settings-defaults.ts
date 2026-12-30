@@ -42,6 +42,8 @@ export interface PlatformSecuritySettings {
    * notice. Staff are never limited.
    */
   maxSimultaneousStreams: number | null;
+  /** Staff may connect their own AI app (Claude, Codex, Gemini). */
+  allowAiApps: boolean;
 }
 
 /** What a student's device limit is until an admin changes it. */
