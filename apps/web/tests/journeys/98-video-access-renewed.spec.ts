@@ -5,7 +5,14 @@
  */
 import type { Page, Route } from "@playwright/test";
 
-import { expect, expectVideoToPlay, openLesson, test } from "./support/test";
+import {
+  type Academy,
+  expect,
+  expectNoVideo,
+  expectVideoToPlay,
+  openLesson,
+  test,
+} from "./support/test";
 
 const tokenOf = (route: Route) =>
   new URL(route.request().url()).searchParams.get("t");
@@ -15,8 +22,19 @@ async function countRenewals(page: Page, delayMs = 0) {
   const renewals = { count: 0 };
   await page.route(/\/playback-token(?:\?|$)/u, async (route) => {
     renewals.count += 1;
+    const mark = String(renewals.count).padStart(8, "f");
     if (delayMs) await new Promise((resolve) => setTimeout(resolve, delayMs));
-    await route.continue().catch(() => undefined);
+    // A token begins with the second it ends in, drawn by lot: now and then
+    // two given seconds apart are the same one. Marked, a new one never is.
+    try {
+      const response = await route.fetch();
+      const body = await response.json();
+      const given = body.data ?? body;
+      given.token = mark + given.token.slice(mark.length);
+      await route.fulfill({ response, json: body });
+    } catch {
+      // The page is gone.
+    }
   });
   return renewals;
 }
@@ -76,6 +94,58 @@ test("a video refused without a reason the browser can read plays on too", async
   expect(renewals.count).toBe(1);
 });
 
+test("a visitor whose token ends while the video is held up gets one new token, and nothing is refused", async ({
+  page,
+  academy,
+}) => {
+  test.slow();
+  const course = await academy.createCourse();
+  // The new token takes a moment, so the first parts go out with the old one.
+  const renewals = await countRenewals(page, 2_500);
+
+  // The lesson opens with a token that has 75 seconds left (one with under a
+  // minute is not used at all: the page asks for the lesson again).
+  let ends = 0;
+  const ending = new Set<string | null>();
+  await page.route(/\/playback-bootstrap(?:\?|$)/u, async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    ends ||= Math.floor(Date.now() / 1000) + 75;
+    const lesson = body.data ?? body;
+    lesson.segmentTokenExpiresAt = ends;
+    ending.add(lesson.segmentToken);
+    await route.fulfill({ response, json: body });
+  });
+  // The CDN takes it until then, going by when a request arrives. It holds
+  // the fourth part back until that moment.
+  const refused: string[] = [];
+  let sentWithIt = 0;
+  await page.route(/\/segment_00\d\.m4s/u, async (route) => {
+    const left = ends * 1000 - Date.now();
+    if (ending.has(tokenOf(route)) && left <= 0) {
+      refused.push(route.request().url());
+      return route.fulfill({ status: 403 });
+    }
+    if (ending.has(tokenOf(route))) sentWithIt += 1;
+    if (route.request().url().includes("segment_003") && left > 0) {
+      await new Promise((resolve) => setTimeout(resolve, left));
+    }
+    // The player may have given that request up and asked again meanwhile.
+    await route.continue().catch(() => undefined);
+  });
+
+  await openLesson(page, course, 1);
+  await expectVideoToPlay(page);
+  await expect
+    .poll(() => Date.now() > ends * 1000, { timeout: 90_000 })
+    .toBe(true);
+  await expectVideoToPlay(page, 9);
+
+  expect(sentWithIt).toBeGreaterThan(0);
+  expect(refused).toEqual([]);
+  expect(renewals.count).toBe(1);
+});
+
 test("a visitor whose video arrives damaged once sees it recover, without a new token", async ({
   page,
   academy,
@@ -107,4 +177,183 @@ test("a visitor whose video arrives damaged once sees it recover, without a new 
     "the damaged part was asked for again",
   ).toBeGreaterThan(1);
   expect(renewals.count).toBe(0);
+});
+
+/** Every video part from the fourth on is refused, once `until` has come. */
+async function refuseFromFourthPart(page: Page, until: Promise<void>) {
+  const refusing = { on: true };
+  await page.route(/\/segment_00\d\.m4s/u, async (route) => {
+    const file = /segment_00(\d)/u.exec(route.request().url())!;
+    if (Number(file[1]) < 3) return route.continue();
+    await until;
+    await (
+      refusing.on ? route.fulfill({ status: 403 }) : route.continue()
+    ).catch(() => undefined);
+  });
+  return refusing;
+}
+
+/** A learner watching lesson 2, whose access ends when `end` is called. */
+async function watchUntilAccessEnds(
+  page: Page,
+  academy: Academy,
+  label: string,
+) {
+  const course = await academy.createCourse();
+  const learner = await academy.signedInLearner(label);
+  await academy.giveCourse(learner, course);
+  let accessEnded = () => {};
+  await refuseFromFourthPart(
+    page,
+    new Promise((resolve) => {
+      accessEnded = resolve;
+    }),
+  );
+  await openLesson(page, course, 2);
+  await expectVideoToPlay(page);
+  return {
+    // From here on the CDN refuses the video, and the API a new token.
+    end: async () => {
+      await academy.takeCourseAway(learner, course);
+      accessEnded();
+    },
+  };
+}
+
+/** Minimizes the playing lesson; returns the small player. */
+async function minimize(page: Page) {
+  await page.getByRole("region", { name: /^Lesson video player/u }).hover();
+  await page.getByRole("button", { name: "Minimize" }).click();
+  const small = page.getByLabel(/^Mini player for/u);
+  await expect(small).toBeVisible();
+  // The lesson's page makes room for the one it was opened from.
+  await expect(
+    page.getByRole("region", { name: "Lesson discussion" }),
+  ).toHaveCount(0);
+  await expect(page).not.toHaveURL(/\/learn\//u);
+  return small;
+}
+
+test("a learner whose access ends mid-lesson is told so, instead of a loader without end", async ({
+  page,
+  academy,
+}) => {
+  const access = await watchUntilAccessEnds(page, academy, "access_ends");
+  await access.end();
+
+  const lock = page.getByRole("alert");
+  await expect(
+    lock.getByRole("heading", { name: "Ready to dive in?" }),
+  ).toBeVisible({ timeout: 30_000 });
+  await expect(
+    lock.getByRole("button", { name: "Unlock the course" }),
+  ).toBeVisible();
+  await expectNoVideo(page);
+});
+
+test("a learner whose access ends while the lesson plays in the small player is told so there", async ({
+  page,
+  academy,
+}) => {
+  const access = await watchUntilAccessEnds(page, academy, "small_player");
+  const small = await minimize(page);
+  await access.end();
+
+  await expect(
+    small.getByRole("heading", { name: "Ready to dive in?" }),
+  ).toBeVisible({ timeout: 30_000 });
+  await expect(
+    small.getByRole("button", { name: "Unlock the course" }),
+  ).toBeVisible();
+});
+
+test("a learner whose access ends in a small player brought back by a reload is told so, and finds the lock behind it", async ({
+  page,
+  academy,
+}) => {
+  const access = await watchUntilAccessEnds(page, academy, "after_reload");
+  const small = await minimize(page);
+  // Back and loading its video: it asks for the fourth part again.
+  await page.reload({ waitUntil: "commit" });
+  await page.waitForRequest(/\/segment_003\.m4s/u);
+  await expect(small).toBeVisible();
+  await access.end();
+
+  await expect(
+    small.getByRole("heading", {
+      name: "You can't watch this lesson right now",
+    }),
+  ).toBeVisible({ timeout: 30_000 });
+  await small.getByRole("button", { name: "Open lesson" }).click();
+  await expect(
+    page.getByRole("alert").getByRole("heading", { name: "Ready to dive in?" }),
+  ).toBeVisible();
+});
+
+test("a lesson unpublished while it plays says it can't be loaded and offers to try again, instead of a loader", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse();
+  const learner = await academy.signedInLearner("unpublished");
+  await academy.giveCourse(learner, course);
+  let unpublish = () => {};
+  await refuseFromFourthPart(
+    page,
+    new Promise((resolve) => {
+      unpublish = resolve;
+    }),
+  );
+  // What the API answers for a lesson that is not published.
+  await page.route(/\/playback-token(?:\?|$)/u, (route) =>
+    route.fulfill({
+      status: 404,
+      json: {
+        error: { code: "LESSON_NOT_FOUND", message: "Lesson not found." },
+      },
+    }),
+  );
+  await openLesson(page, course, 2);
+  await expectVideoToPlay(page);
+  unpublish();
+
+  await expect(
+    page.getByRole("alert").getByRole("button", { name: "Try again" }),
+  ).toBeVisible({ timeout: 30_000 });
+  await expectNoVideo(page);
+});
+
+test("a learner whose new token is lost on the way is not told their access ended, and plays on when it comes", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse();
+  const learner = await academy.signedInLearner("bad_line");
+  await academy.giveCourse(learner, course);
+  let badLine = true;
+  let failed = 0;
+  await page.route(/\/playback-token(?:\?|$)/u, async (route) => {
+    if (!badLine) return route.continue();
+    failed += 1;
+    // By turns a cut line, and a 403 that is not the academy's own: a
+    // network's sign-in page, or a firewall's.
+    if (failed % 2) return route.abort("connectionreset");
+    await route.fulfill({
+      status: 403,
+      contentType: "text/html",
+      body: "<h1>Sign in to this network</h1>",
+    });
+  });
+  const refusing = await refuseFromFourthPart(page, Promise.resolve());
+  await openLesson(page, course, 2);
+  await expectVideoToPlay(page);
+
+  await expect.poll(() => failed, { timeout: 40_000 }).toBeGreaterThan(2);
+  await expect(
+    page.getByRole("heading", { name: "Ready to dive in?" }),
+  ).toHaveCount(0);
+
+  badLine = false;
+  refusing.on = false;
+  await expectVideoToPlay(page, 9);
 });
