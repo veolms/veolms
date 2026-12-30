@@ -501,16 +501,20 @@ export const supportUnreadResponseSchema = z.strictObject({
 export type SupportUnreadResponse = z.infer<typeof supportUnreadResponseSchema>;
 
 /**
- * Auto-assign: who new tickets of each category go to. A category with
- * nobody goes to anyone on the support team who is free.
+ * Auto-assign: who new tickets of each category go to. Its backup takes them
+ * while none of its people can (away, or no longer on the support team). With
+ * nobody set, or nobody there, a ticket stays unassigned.
  */
 export const supportRoutesResponseSchema = z.strictObject({
   routes: z.array(
     z.strictObject({
       category: supportTicketCategorySchema,
       userIds: z.array(z.uuid()),
+      backupId: z.uuid().optional(),
     }),
   ),
+  /** Who is away; left out when nobody is. */
+  awayIds: z.array(z.uuid()).optional(),
 });
 export type SupportRoutesResponse = z.infer<typeof supportRoutesResponseSchema>;
 
@@ -518,10 +522,19 @@ export const supportRouteParamsSchema = z.object({
   category: supportTicketCategorySchema,
 });
 
-/** An empty list clears the category. */
+/** An empty list clears the category; without `backupId` that one stays. */
 export const updateSupportRouteRequestSchema = z.strictObject({
   userIds: z.array(z.uuid()).max(20),
+  backupId: z.uuid().nullable().optional(),
 });
 export type UpdateSupportRouteRequest = z.infer<
   typeof updateSupportRouteRequestSchema
+>;
+
+export const supportAwayParamsSchema = z.object({ userId: z.uuid() });
+export const updateSupportAwayRequestSchema = z.strictObject({
+  away: z.boolean(),
+});
+export type UpdateSupportAwayRequest = z.infer<
+  typeof updateSupportAwayRequestSchema
 >;

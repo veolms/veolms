@@ -695,6 +695,8 @@ const notificationHandlers: Record<string, NotificationHandler> = {
         ticketNumber: String(event.ticketNumber),
         ticketKind: event.ticketKind,
         ticketTitle: event.ticketTitle,
+        ...(event.reports ? { reports: event.reports } : {}),
+        ...(event.nobodyThere ? { nobodyThere: "true" } : {}),
       },
       channels: commonChannels,
       // Every support team member should know when new work arrives.
@@ -784,6 +786,7 @@ const notificationHandlers: Record<string, NotificationHandler> = {
           ticketKind: event.ticketKind,
           ticketTitle: event.ticketTitle,
           assignedByName: event.assignedByName,
+          ...(event.reports ? { reports: event.reports } : {}),
         },
         channels: commonChannels,
         // Work handed to a team member; not a preference.

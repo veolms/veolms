@@ -9,6 +9,7 @@ import {
   type SupportTicketKind,
   type SupportTicketStaff,
   type SupportTicketStatus,
+  type UpdateSupportRouteRequest,
   type UpdateSupportTicketRequest,
 } from "@veolms/contracts";
 import type { Database, SupportEventType } from "@veolms/database";
@@ -335,26 +336,51 @@ export function createSupportStaffService({
 
   /** Who each category goes to; people who left the team are left out. */
   async function listRoutes(): Promise<SupportRoutesResponse> {
-    const [rows, team] = await Promise.all([
+    const [rows, team, away] = await Promise.all([
       supportRoutingRepository.listRoutes(database),
       teamIds(),
+      supportRoutingRepository.listAway(database),
     ]);
-    const routes = new Map<SupportTicketCategory, string[]>();
+    const routes = new Map<string, SupportRoutesResponse["routes"][number]>();
     for (const row of rows) {
       if (!team.includes(row.user_id)) continue;
-      const category = row.category as SupportTicketCategory;
-      routes.set(category, [...(routes.get(category) ?? []), row.user_id]);
+      const route = routes.get(row.category) ?? {
+        category: row.category as SupportTicketCategory,
+        userIds: [],
+      };
+      if (row.backup) route.backupId = row.user_id;
+      else route.userIds.push(row.user_id);
+      routes.set(row.category, route);
     }
+    const awayIds = away.filter((id) => team.includes(id));
     return {
-      routes: [...routes].map(([category, userIds]) => ({ category, userIds })),
+      routes: [...routes.values()],
+      ...(awayIds.length > 0 ? { awayIds } : {}),
     };
   }
 
   async function setRoute(
     category: SupportTicketCategory,
-    userIds: readonly string[],
+    { userIds, backupId }: UpdateSupportRouteRequest,
   ): Promise<SupportRoutesResponse> {
     const ids = [...new Set(userIds)];
+    await assertOnTeam(backupId ? [...ids, backupId] : ids);
+    if (backupId && ids.includes(backupId)) {
+      throw httpError(
+        400,
+        "SUPPORT_BACKUP_IS_OWNER",
+        "The backup must be someone else than the owner.",
+      );
+    }
+    await database
+      .transaction()
+      .execute((trx) =>
+        supportRoutingRepository.replaceRoute(trx, category, ids, backupId),
+      );
+    return await listRoutes();
+  }
+
+  async function assertOnTeam(ids: readonly string[]) {
     const team = await teamIds();
     if (ids.some((id) => !team.includes(id))) {
       throw httpError(
@@ -363,11 +389,16 @@ export function createSupportStaffService({
         "Only members of the support team can be assigned.",
       );
     }
-    await database
-      .transaction()
-      .execute((trx) =>
-        supportRoutingRepository.replaceRoute(trx, category, ids),
-      );
+  }
+
+  /** Away: new tickets go to the backup. What they have stays theirs. */
+  async function setAway(
+    staffId: string,
+    userId: string,
+    away: boolean,
+  ): Promise<SupportRoutesResponse> {
+    await assertOnTeam([userId]);
+    await supportRoutingRepository.setAway(database, userId, away, staffId);
     return await listRoutes();
   }
 
@@ -474,6 +505,7 @@ export function createSupportStaffService({
     listTeam,
     listRoutes,
     setRoute,
+    setAway,
     editMessage,
     pinNote,
     deleteMessage,

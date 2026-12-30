@@ -8,7 +8,7 @@ import type {
   SupportTicketKind,
 } from "@veolms/contracts/support";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate, useParams, useSearchParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 
 import { ElevatedCard } from "../../components/ElevatedCard";
 import { filterTriggerClasses } from "../../components/FilterDropdown";
@@ -30,7 +30,6 @@ import {
   useNarrowSupportList,
   supportInboxPageClasses,
 } from "../supportLayout";
-import { AutoAssignPanel } from "./AutoAssignPanel";
 import { FeedbackSummary } from "./FeedbackSummary";
 import { ListNotice, type ListNoticeMessage } from "./ListNotice";
 import { StaffTicketPanel } from "./StaffTicketPanel";
@@ -120,7 +119,7 @@ function SupportInbox({
   const team = useSupportTeam(canManage);
   const members = team.data?.members;
   const options = useTicketFieldOptions(kind, members);
-  const [autoAssignOpen, setAutoAssignOpen] = useState(false);
+  const { can } = useCapabilities();
   const {
     filters,
     setFilters,
@@ -263,21 +262,16 @@ function SupportInbox({
           {/* In a narrow list the filters are one button here. */}
           {narrow ? filterBar : null}
         </div>
-        {canManage ? (
-          <button
-            type="button"
-            aria-haspopup="dialog"
-            onClick={() => setAutoAssignOpen(true)}
-            className={`${filterTriggerClasses} max-[359px]:justify-self-start`}
+        {canManage && can("platform.settings.update") ? (
+          <Link
+            to="/platform/ai#veo-areas"
+            className={`${filterTriggerClasses} no-underline max-[359px]:justify-self-start`}
           >
             <UsersThree size={17} weight="duotone" aria-hidden="true" />
             Auto-assign
-          </button>
+          </Link>
         ) : null}
       </div>
-      {autoAssignOpen ? (
-        <AutoAssignPanel onClose={() => setAutoAssignOpen(false)} />
-      ) : null}
 
       {kind === "feedback" ? (
         <FeedbackSummary stats={stats.data?.feedback} />

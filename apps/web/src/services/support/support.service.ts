@@ -11,6 +11,7 @@ import type {
   SupportTeamResponse,
   SupportTicketListResponse,
   SupportUnreadResponse,
+  UpdateSupportRouteRequest,
   UpdateSupportTicketRequest,
   UpdateSupportTicketResponse,
 } from "@veolms/contracts";
@@ -97,11 +98,12 @@ export const supportService = {
 
   setRoute: (
     category: SupportTicketCategory,
-    userIds: string[],
+    people: UpdateSupportRouteRequest,
   ): Promise<SupportRoutesResponse> =>
-    api.put<SupportRoutesResponse>(`/support/admin/routes/${category}`, {
-      userIds,
-    }),
+    api.put<SupportRoutesResponse>(`/support/admin/routes/${category}`, people),
+
+  setAway: (userId: string, away: boolean): Promise<SupportRoutesResponse> =>
+    api.put<SupportRoutesResponse>(`/support/admin/away/${userId}`, { away }),
 
   team: (): Promise<SupportTeamResponse> =>
     api.get<SupportTeamResponse>("/support/admin/team"),

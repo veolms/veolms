@@ -11,6 +11,7 @@ import type {
   SupportRoutesResponse,
   SupportTicketCategory,
   SupportTicketDetail,
+  UpdateSupportRouteRequest,
   UpdateSupportTicketRequest,
   UpdateSupportTicketResponse,
 } from "@veolms/contracts";
@@ -153,9 +154,26 @@ export function useSupportMessageAction(ticketId: string) {
 
 export function useSetSupportRoute(category: SupportTicketCategory) {
   const queryClient = useQueryClient();
-  return useMutation<SupportRoutesResponse, ApiError, string[]>({
-    mutationFn: (userIds) => supportService.setRoute(category, userIds),
+  return useMutation<
+    SupportRoutesResponse,
+    ApiError,
+    UpdateSupportRouteRequest
+  >({
+    mutationFn: (people) => supportService.setRoute(category, people),
     // Waited for, so the picked names stay shown until the list has them.
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: supportKeys.routes() }),
+  });
+}
+
+export function useSetSupportAway() {
+  const queryClient = useQueryClient();
+  return useMutation<
+    SupportRoutesResponse,
+    ApiError,
+    { userId: string; away: boolean }
+  >({
+    mutationFn: ({ userId, away }) => supportService.setAway(userId, away),
     onSettled: () =>
       queryClient.invalidateQueries({ queryKey: supportKeys.routes() }),
   });

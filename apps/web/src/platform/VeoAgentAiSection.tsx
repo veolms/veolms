@@ -18,6 +18,7 @@ import {
   SettingRow,
 } from "../settings/SettingsControls";
 import { ThemedSelect, type ThemedSelectOption } from "../ThemedSelect";
+import { VeoAreas } from "./VeoAreas";
 import { VeoHelpAnswers } from "./VeoHelpAnswers";
 import { PlatformSettingsStatus } from "./PlatformSettingsStatus";
 
@@ -143,6 +144,7 @@ export function VeoAgentAiSection({
         />
       )}
       <VeoHelpAnswers setNotice={setNotice} />
+      <VeoAreas setNotice={setNotice} />
     </section>
   );
 }

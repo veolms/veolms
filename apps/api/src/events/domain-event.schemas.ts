@@ -301,6 +301,8 @@ export const supportAssignedEventSchema = z.strictObject({
   ticketKind: z.enum(["problem", "feedback"]),
   ticketTitle: z.string().max(200),
   assignedByName: z.string().min(1).max(255),
+  /** This many people reported it in a few minutes: told of once. */
+  reports: z.number().int().positive().optional(),
 });
 
 /** A new report or feedback item was sent to the support team. */
@@ -310,6 +312,9 @@ export const supportTicketCreatedEventSchema = z.strictObject({
   ticketNumber: z.number().int(),
   ticketKind: z.enum(["problem", "feedback"]),
   ticketTitle: z.string().max(200),
+  reports: z.number().int().positive().optional(),
+  /** Its owner and backup are away or left the team. */
+  nobodyThere: z.boolean().optional(),
 });
 
 /** A learner answered on a ticket through the Veo Agent. */

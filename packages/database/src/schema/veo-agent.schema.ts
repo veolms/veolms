@@ -139,5 +139,14 @@ export interface VeoAgentAuditTable {
 export interface SupportRouteTable {
   category: string;
   user_id: string;
+  /** Takes the category's tickets while none of its owners can. */
+  backup: Generated<boolean>;
   created_at: Generated<Date>;
+}
+
+/** Support people who are away: new tickets go to the backup. */
+export interface SupportAwayTable {
+  user_id: string;
+  set_by: string | null;
+  since: Generated<Date>;
 }

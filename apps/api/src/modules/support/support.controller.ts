@@ -6,6 +6,7 @@ import type {
   SupportTicketCategory,
   SupportTicketViewQuery,
   UpdateSupportMessageRequest,
+  UpdateSupportAwayRequest,
   UpdateSupportRouteRequest,
   UpdateSupportTicketRequest,
 } from "@veolms/contracts";
@@ -136,9 +137,19 @@ export function createSupportController({
       Body: UpdateSupportRouteRequest;
     }>,
   ) {
-    return await service.setRoute(
-      request.params.category,
-      request.body.userIds,
+    return await service.setRoute(request.params.category, request.body);
+  }
+
+  async function setAway(
+    request: FastifyRequest<{
+      Params: { userId: string };
+      Body: UpdateSupportAwayRequest;
+    }>,
+  ) {
+    return await service.setAway(
+      request.user!.id,
+      request.params.userId,
+      request.body.away,
     );
   }
 
@@ -217,6 +228,7 @@ export function createSupportController({
     listTeam,
     listRoutes,
     setRoute,
+    setAway,
     listForStaff,
     statsForStaff,
     uploadAttachment,

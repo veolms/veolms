@@ -206,6 +206,7 @@ import type {
   WhatsAppWebhookEventTable,
 } from "./whatsapp.schema.ts";
 import type {
+  SupportAwayTable,
   SupportRouteTable,
   VeoAgentAuditTable,
   VeoAgentConversationTable,
@@ -512,6 +513,7 @@ export interface Database {
   veo_agent_audit: VeoAgentAuditTable;
   veo_help_answers: VeoHelpAnswerTable;
   support_routes: SupportRouteTable;
+  support_away: SupportAwayTable;
 
   // Learners' storage space (limits, requests for more, changes)
   storage_settings: StorageSettingsTable;

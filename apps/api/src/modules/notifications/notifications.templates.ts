@@ -648,8 +648,13 @@ export function renderNotificationTemplate(
         stringValue(data, "ticketKind") === "feedback"
           ? "feedback"
           : "support report";
+      const number = stringValue(data, "ticketNumber");
       inApp = {
-        title: "New " + label + " #" + stringValue(data, "ticketNumber"),
+        title: data["reports"]
+          ? `${numberValue(data, "reports")} people report the same, #${number} is the latest`
+          : optionalString(data, "nobodyThere")
+            ? `New ${label} #${number} has no owner: they are away`
+            : `New ${label} #${number}`,
         body: stringValue(data, "ticketTitle"),
       };
       break;
@@ -684,7 +689,9 @@ export function renderNotificationTemplate(
     }
     case "support.assigned":
       inApp = {
-        title: `${stringValue(data, "assignedByName")} assigned ${stringValue(data, "ticketKind") === "feedback" ? "feedback" : "report"} #${stringValue(data, "ticketNumber")} to you`,
+        title: data["reports"]
+          ? `${numberValue(data, "reports")} people report the same, all assigned to you`
+          : `${stringValue(data, "assignedByName")} assigned ${stringValue(data, "ticketKind") === "feedback" ? "feedback" : "report"} #${stringValue(data, "ticketNumber")} to you`,
         body: stringValue(data, "ticketTitle"),
       };
       break;

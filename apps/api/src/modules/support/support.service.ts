@@ -46,7 +46,7 @@ import { createStorageGuard } from "../storage/index.ts";
 import { veoAgentName } from "../veo-agent/veo-agent.profile.ts";
 import * as staffRepository from "./support-staff.repository.ts";
 import { markRepeatsRead, playerReportText } from "./support-repeats.ts";
-import { routeTicket } from "./support-routing.ts";
+import { manyLikeIt, routeTicket } from "./support-routing.ts";
 import * as supportRepository from "./support.repository.ts";
 import {
   createSupportStaffService,
@@ -364,8 +364,18 @@ export function createSupportService({
         "One of the files is no longer available. Remove it and add it again.",
       );
     }
-    const routed = await routeTicket(trx, body.category);
+    const { routed, nobodyThere } = await routeTicket(trx, body.category);
     const now = new Date();
+    // An outage many report is told of once, not once a report.
+    const many =
+      kind === "problem"
+        ? await manyLikeIt(
+            trx,
+            { id, userId, category: body.category, title },
+            now,
+          )
+        : null;
+    const reports = many ? { reports: many.people } : {};
     if (routed || options.priority) {
       await staffRepository.updateTicketFields(trx, id, {
         ...(options.priority ? { priority: options.priority } : {}),
@@ -394,7 +404,9 @@ export function createSupportService({
         await outbox.publish(trx, {
           type: "support.assigned",
           version: 1,
-          dedupeKey: `support.assigned:${id}:${routed.id}:auto`,
+          dedupeKey: many
+            ? `support.assigned:many:${body.category}:${routed.id}:${many.window}`
+            : `support.assigned:${id}:${routed.id}:auto`,
           occurredAt: now,
           payload: {
             recipientUserId: routed.id,
@@ -403,6 +415,7 @@ export function createSupportService({
             ticketKind: kind,
             ticketTitle: title.slice(0, 200),
             assignedByName: await veoAgentName(trx),
+            ...reports,
           },
         });
       }
@@ -415,7 +428,9 @@ export function createSupportService({
       await outbox.publish(trx, {
         type: "support.ticket_created",
         version: 1,
-        dedupeKey: "support.ticket_created:" + id,
+        dedupeKey: many
+          ? `support.ticket_created:many:${body.category}:${many.window}`
+          : `support.ticket_created:${id}`,
         occurredAt: new Date(),
         payload: {
           recipientUserIds,
@@ -423,6 +438,8 @@ export function createSupportService({
           ticketNumber: Number(ticket.number),
           ticketKind: kind,
           ticketTitle: title,
+          ...reports,
+          ...(nobodyThere ? { nobodyThere } : {}),
         },
       });
     }
@@ -1316,6 +1333,7 @@ export function createSupportService({
     deleteMessage,
     listTeam: staff.listTeam,
     listRoutes: staff.listRoutes,
+    setAway: staff.setAway,
     setRoute: staff.setRoute,
     listForStaff,
     statsForStaff,
