@@ -50,7 +50,7 @@ const COMPACT_COMPOSER_SURFACE = `${DESCRIPTION_SURFACE_BASE} rounded-xl transit
 // surface pads that 1px back, so no sub-pixel seam shows between them on
 // iPhone and the box stays where it was.
 const MOBILE_COMPOSER_SURFACE_BASE =
-  "border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-transparent backdrop-blur-xl px-3 pt-1 pb-[calc(max(4px,var(--app-safe-area-bottom))+1px)]";
+  "border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-transparent backdrop-blur-xl [[data-sheet-over-bars]_&]:backdrop-blur-none px-3 pt-1 pb-[calc(max(4px,var(--app-safe-area-bottom))+1px)]";
 const MOBILE_BOTTOM_ACTION_OFFSET_CLASS =
   "bottom-[calc(58px+var(--app-viewport-safe-area-bottom)-1px)]";
 

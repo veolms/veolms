@@ -11,7 +11,7 @@ const STICKY_BAR_SELECTOR = "[data-curriculum-sticky-bar]";
  * as anywhere else. (With the list at its top, the drawer itself takes a
  * downward drag wherever it starts, so nothing is needed here then.)
  *
- * Base UI's drawer leaves a touch that starts inside a scrolled list to the
+ * The sheet (components/sheet) leaves a touch that starts inside a scrolled list to the
  * list. So while such a touch is down, the list stops being a scroll container
  * (`overflow-y: hidden` keeps its scroll position) and the drawer takes the
  * gesture as it does on the handle. Taps on the chips are untouched. Runs in

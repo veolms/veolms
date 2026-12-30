@@ -30,7 +30,6 @@ import type {
 export interface UseWorkspaceRefsArgs {
   onMinimizeGestureChange:
     ((state: LessonPlayerMinimizeGestureState) => void) | undefined;
-  lessonDrawer: boolean;
 }
 
 export interface UseWorkspaceRefsResult {
@@ -80,7 +79,6 @@ export interface UseWorkspaceRefsResult {
 
 export function useWorkspaceRefs({
   onMinimizeGestureChange,
-  lessonDrawer,
 }: UseWorkspaceRefsArgs): UseWorkspaceRefsResult {
   const [theaterMode, setTheaterMode] = useState(false);
   const [chaptersPanelHost, setChaptersPanelHost] =
@@ -122,7 +120,7 @@ export function useWorkspaceRefs({
           playerWrap?.style.removeProperty("box-shadow");
           playerWrap?.style.removeProperty("z-index");
           if (main) {
-            main.inert = lessonDrawer ? true : false;
+            main.inert = false;
             main.style.removeProperty("pointer-events");
             main.style.removeProperty("will-change");
           }
@@ -135,7 +133,7 @@ export function useWorkspaceRefs({
       }
       onMinimizeGestureChange?.(state);
     },
-    [lessonDrawer, onMinimizeGestureChange],
+    [onMinimizeGestureChange],
   );
   useEffect(
     () => () => updatePlayerMinimizeGesture(IDLE_PLAYER_MINIMIZE_GESTURE),
