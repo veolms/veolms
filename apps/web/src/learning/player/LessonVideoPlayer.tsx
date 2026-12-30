@@ -102,6 +102,10 @@ import {
   readVolumeChange,
   writeVolumePreference,
 } from "./lessonPlayerPersistence";
+import {
+  followLessonForReload,
+  takeLessonPlayingAtReload,
+} from "./lessonAfterReload";
 import { createLearningLessonVideoSource } from "./lessonVideoSource";
 import { showOriginalThumbnail } from "../../courses/courseMedia";
 import { claimNumberKeysForVideo } from "../../keyboardShortcuts";
@@ -1081,6 +1085,18 @@ export function LessonVideoPlayer({
   useEffect(() => {
     effectiveLessonIdRef.current = effectiveLessonId;
   }, [effectiveLessonId]);
+  const [lessonPlayingAtReload] = useState(takeLessonPlayingAtReload);
+  useLayoutEffect(
+    () =>
+      followLessonForReload(() => {
+        const media = playerRef.current?.getSnapshot().media;
+        const playingId = effectiveLessonIdRef.current;
+        return media && !media.paused && !media.ended && playingId !== null
+          ? String(playingId)
+          : null;
+      }),
+    [],
+  );
   // A tab open across a deploy moves onto the new player once no lesson is
   // open (never under one).
   usePlayerBuildRefresh();
@@ -2386,7 +2402,10 @@ export function LessonVideoPlayer({
       autoPlay={
         playbackPaused
           ? false
-          : autoPlayOnMediaChange || restoreAutoplayRef.current === true
+          : autoPlayOnMediaChange ||
+            restoreAutoplayRef.current === true ||
+            (lessonPlayingAtReload !== null &&
+              lessonPlayingAtReload === String(effectiveLessonId))
       }
       keyboardEnabled={presentation === "full" && !playbackPaused}
       zoomEnabled={presentation === "full"}
