@@ -522,13 +522,15 @@ test("the bar does not say that a room opened early has started at a time still 
   page,
 }) => {
   const label = `early${Date.now().toString(36)}`;
-  await meet(page, label, { startsAt: at(0.2) });
+  const startsAt = at(0.2);
+  await meet(page, label, { startsAt });
   await page.route(/\/workshops\/me\/home/u, async (route) => {
     const response = await route.fetch();
     const body = (await response.json()) as { data: WorkshopHomeList };
+    // The bar gets the eight soonest: this one may not be among them.
     body.data.items = body.data.items
-      .filter(({ title }) => title === label)
-      .map((card) => ({ ...card, state: "live" }));
+      .slice(0, 1)
+      .map((card) => ({ ...card, title: label, startsAt, state: "live" }));
     await route.fulfill({ response, json: body });
   });
   await page.goto("/workshops");
