@@ -36,6 +36,8 @@ function statusAnnouncement(state: PageSaveState): string {
   switch (state.kind) {
     case "saved":
       return "Saved";
+    case "notKept":
+      return "Not saved yet";
     case "unsaved":
       return `${state.count} ${state.count === 1 ? "unsaved change" : "unsaved changes"}`;
     case "saving":
@@ -133,6 +135,17 @@ export function PageSaveControls({
             >
               <Check size={16} weight="bold" aria-hidden="true" />
               <span className={PHONE_HIDDEN_WORDS}>Saved</span>
+            </Button>
+          ) : state.kind === "notKept" ? (
+            <Button
+              variant="resting"
+              elevation="flat"
+              disabled
+              aria-label="Not saved yet"
+              className={SAVE_BUTTON_CLASS}
+            >
+              <WarningCircle size={16} weight="bold" aria-hidden="true" />
+              <span className={PHONE_HIDDEN_WORDS}>Not saved yet</span>
             </Button>
           ) : state.kind === "unsaved" ? (
             <Button

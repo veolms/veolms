@@ -5,11 +5,13 @@
  * Asking whether a file is there answers from what was uploaded; nothing
  * reaches a real bucket.
  */
+import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
 
 import type { S3StorageService } from "@veolms/storage";
 
 interface StoredObject {
+  etag?: string;
   contentType: string;
   contentLength?: number;
 }
@@ -105,7 +107,11 @@ export class FakeObjectStorage {
   /** Puts a file in the bucket as it would be after its upload. */
   put(key: string, bytes: Buffer, contentType: string): void {
     this.#files.set(key, bytes);
-    this.#objects.set(key, { contentType, contentLength: bytes.length });
+    this.#objects.set(key, {
+      contentType,
+      contentLength: bytes.length,
+      etag: createHash("md5").update(bytes).digest("hex"),
+    });
   }
 
   /**
@@ -123,6 +129,7 @@ export class FakeObjectStorage {
     this.#objects.set(signed.key, {
       contentType: signed.contentType,
       contentLength: signed.contentLength,
+      etag: "as-signed",
     });
   }
 

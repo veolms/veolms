@@ -244,6 +244,7 @@ export function PageSaveProvider({
     return entry?.byOwner.get(entry.latest);
   }, []);
   const [groupCount, setGroupCount] = useState(0);
+  const [notKept, setNotKept] = useState(false);
   const [failures, setFailures] = useState<SaveFailure[]>([]);
   /**
    * A failure whose group has nothing unsaved now (an upload that ended,
@@ -276,9 +277,14 @@ export function PageSaveProvider({
   );
   const recount = useCallback(() => {
     let total = 0;
-    for (const id of groups.current.keys())
-      total += groupOf(id)?.unsaved.length ?? 0;
+    let anyNotKept = false;
+    for (const id of groups.current.keys()) {
+      const group = groupOf(id);
+      total += group?.unsaved.length ?? 0;
+      anyNotKept ||= group?.notKept ?? false;
+    }
     setGroupCount(total);
+    setNotKept(anyNotKept);
     pruneFailures(deletesRef.current);
   }, [groupOf, pruneFailures]);
 
@@ -601,8 +607,8 @@ export function PageSaveProvider({
     if (count > 0 && failures.length > 0)
       return { kind: "failed", failures, count };
     if (count > 0) return { kind: "unsaved", count };
-    return { kind: "saved" };
-  }, [changedElsewhere, count, failures, saving]);
+    return { kind: notKept ? "notKept" : "saved" };
+  }, [changedElsewhere, count, failures, notKept, saving]);
 
   const showPart = useCallback((part: string) => goToPartRef.current(part), []);
   const asking = deleteQuestion !== null || saveQuestion !== null;

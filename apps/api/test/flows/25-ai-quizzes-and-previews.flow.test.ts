@@ -411,6 +411,7 @@ type Run = {
   items: {
     lessonId: string;
     status: string;
+    message: string | null;
     quiz: { questionCount: number } | null;
     coding: { status: string } | null;
   }[];
@@ -524,6 +525,59 @@ await test("a run uses each section's plan, the chosen model, and counts what it
       .every((prompt) => prompt.model === "claude-haiku-5-5"),
     "the 'does it teach code' check uses the cheapest model",
   );
+});
+
+await test("a run leaves out welcome and setup lectures, and says so; one can be added back", async () => {
+  const course = await createCourse(flow, {
+    pricing: "free",
+    lessons: [
+      { title: "Welcome", preview: true },
+      { title: "Introduction to streams" },
+      { title: "Installing Node.js" },
+      { title: "Timers" },
+    ],
+  });
+  const [welcome, , installing] = course.lessons;
+  const plan = { coding: false, addBackLessonIds: [installing!.id] };
+  type Estimate = {
+    quizzes: number;
+    leftOut: { lessonId: string; title: string; reason: string }[];
+  };
+  const estimate = async (body: object) =>
+    (
+      await admin.post<Estimate>(
+        `/v1/courses/${course.id}/question-jobs/estimate`,
+        body,
+      )
+    ).body.data!;
+  const all = await estimate({ coding: false });
+  assert.equal(all.quizzes, 2);
+  assert.deepEqual(
+    all.leftOut.map((one) => one.title),
+    ["Welcome", "Installing Node.js"],
+  );
+  assert.equal((await estimate(plan)).quizzes, 3);
+
+  quizAnswers.length = 0;
+  prompts.length = 0;
+  const started = await admin.post(
+    `/v1/courses/${course.id}/question-jobs`,
+    plan,
+  );
+  assert.equal(started.status, 201, JSON.stringify(started.body));
+  const { items } = await waitForRun(course.id);
+  assert.deepEqual(
+    items.map((item) => item.status),
+    ["skipped", "done", "done", "done"],
+  );
+  assert.equal(items[0]!.lessonId, welcome!.id);
+  assert.match(items[0]!.message!, /Left out/u);
+  // Only the unclear title cost a first look.
+  const looks = prompts.filter((one) =>
+    one.system.startsWith("You help the teacher"),
+  );
+  assert.equal(looks.length, 1);
+  assert.match(looks[0]!.user, /Introduction to streams/u);
 });
 
 await test("a run stops at its own cost limit, keeping what it made", async () => {
