@@ -28,7 +28,8 @@
       "flows": [],
       "journeys": [
         "apps/web/tests/journeys/01-sign-in.spec.ts",
-        "apps/web/tests/journeys/06-active-sessions.spec.ts"
+        "apps/web/tests/journeys/06-active-sessions.spec.ts",
+        "apps/web/tests/journeys/101-staff-change-signs-out.spec.ts"
       ]
     },
     {
@@ -446,7 +447,8 @@
         "apps/web/tests/journeys/79-panel-keeps-typing.spec.ts",
         "apps/web/tests/journeys/93-students-remember.spec.ts",
         "apps/web/tests/journeys/95-students-money-and-access.spec.ts",
-        "apps/web/tests/journeys/97-students-leave-panel.spec.ts"
+        "apps/web/tests/journeys/97-students-leave-panel.spec.ts",
+        "apps/web/tests/journeys/101-staff-change-signs-out.spec.ts"
       ]
     },
     {
