@@ -562,6 +562,12 @@ export class PlayerController {
     this.#playRequestGeneration += 1;
     this.#loadGeneration += 1;
     this.#media?.pause();
+    // No load is wanted any more: nothing waits for the element, and
+    // nothing is said about a wait that ended.
+    if (!this.isMediaReady()) {
+      this.stopMediaWait();
+      this.showMediaWaitError(null);
+    }
     const engine = this.engine;
     const earlier = this.#stopping;
     const stopping = (async () => {
