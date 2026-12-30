@@ -1,7 +1,16 @@
 diff --git a/dist/shaka-player.compiled.js b/dist/shaka-player.compiled.js
-index edf24582c5740f5a0eb7fcd91537f5a164280f59..811383fdea33f2987d101979ff07b7f53563900f 100644
+index edf24582c5740f5a0eb7fcd91537f5a164280f59..1dc60b2d691d192776df7da78328d586a3faacb8 100644
 --- a/dist/shaka-player.compiled.js
 +++ b/dist/shaka-player.compiled.js
+@@ -391,7 +391,7 @@ if(t+8>a.byteLength||r.getUint32(t+4)!=1835295092)return a;r=r.getUint32(t);if(r
+ function tk(a,b){return a===b?!0:a&&b?a.Rc()==b.Rc()&&a.Oc()==b.Oc()&&eb(a.U().sort(),b.U().sort())&&sb(a.$b(),b.$b()):a==b}R("shaka.media.InitSegmentReference",sk);sk.prototype.getEndByte=sk.prototype.Oc;sk.prototype.getStartByte=sk.prototype.Rc;
+ function uk(a,b,c,d,e,f,g,h,k,l,m,n,p,t,r,v){l=l===void 0?[]:l;t=t===void 0?xk:t;this.startTime=a;this.j=this.endTime=b;this.D=c;this.startByte=d;this.endByte=e;this.ia=f;this.timestampOffset=g;this.appendWindowStart=h;this.appendWindowEnd=k;this.h=l;this.tilesLayout=m===void 0?"":m;this.B=n===void 0?null:n;this.g=p===void 0?null:p;this.status=t;this.preload=!1;this.l=!0;this.o=!1;this.aesKey=r===void 0?null:r;this.thumbnailSprite=null;this.i=-1;this.m=v===void 0?!1:v;this.ze=this.gd=!1;a=u(this.h);
+ for(b=a.next();!b.done;b=a.next())b.value.zj();this.m&&this.h.length&&this.h[this.h.length-1].yj();this.u=this.bandwidth=this.mimeType=this.codecs=null;this.F=!1;this.C=null}q=uk.prototype;q.U=function(){return this.D()};q.getStartTime=function(){return this.startTime};q.jl=function(){return this.endTime};q.Rc=function(){return this.startByte};q.Oc=function(){return this.endByte};
+-function yk(a){if(a.endByte)return a.endByte+1-a.startByte;if(a.bandwidth){var b=a.bandwidth*(a.endTime-a.startTime);if(!isNaN(b)&&b>0)return b}if(a.h.length>0&&a.m)for(a=u(a.h),a=a.next();!a.done;a=a.next()){yk(a.value);break}return null}q.Fl=function(){return this.tilesLayout};q.El=function(){return this.B};q.tc=function(){return this.status};q.Wl=function(){this.status=zk};q.Fh=function(){this.preload=!0};q.isPreload=function(){return this.preload};q.Id=function(){this.l=!1};q.Ml=function(){return this.l};
++function yk(a){if(a.endByte)return a.endByte+1-a.startByte;if(a.bandwidth){var b=a.bandwidth*(a.endTime-a.startTime)/8;if(!isNaN(b)&&b>0)return b}if(a.h.length>0&&a.m)for(a=u(a.h),a=a.next();!a.done;a=a.next()){yk(a.value);break}return null}q.Fl=function(){return this.tilesLayout};q.El=function(){return this.B};q.tc=function(){return this.status};q.Wl=function(){this.status=zk};q.Fh=function(){this.preload=!0};q.isPreload=function(){return this.preload};q.Id=function(){this.l=!1};q.Ml=function(){return this.l};
+ q.zj=function(){this.gd=!0};q.Ol=function(){return this.gd};q.yj=function(){this.ze=!0};q.Nl=function(){return this.ze};q.xj=function(){this.o=!0};q.Kl=function(){return this.o};q.ig=function(a){this.thumbnailSprite=a};q.Cl=function(){return this.thumbnailSprite};q.offset=function(a){this.startTime+=a;this.endTime+=a;this.j+=a;for(var b=u(this.h),c=b.next();!c.done;c=b.next())c=c.value,c.startTime+=a,c.endTime+=a,c.j+=a};
+ q.si=function(a){this.g==null?Ta("Sync attempted without sync time!"):(a=this.g-a-this.startTime,Math.abs(a)>=.001&&this.offset(a))};q.Je=function(a,b){this.u=a;this.F=b===void 0?!1:b};q.$b=function(a){var b=this.u;(a===void 0||a)&&this.F&&(this.u=null);return b};function Ak(a,b){a.ia=b;a=u(a.h);for(var c=a.next();!c.done;c=a.next())Ak(c.value,b)}q.hg=function(a){this.C=a};q.getMetadata=function(){return this.C};R("shaka.media.SegmentReference",uk);uk.prototype.getMetadata=uk.prototype.getMetadata;
+ uk.prototype.setMetadata=uk.prototype.hg;uk.prototype.getSegmentData=uk.prototype.$b;uk.prototype.setSegmentData=uk.prototype.Je;uk.prototype.syncAgainst=uk.prototype.si;uk.prototype.offset=uk.prototype.offset;uk.prototype.getThumbnailSprite=uk.prototype.Cl;uk.prototype.setThumbnailSprite=uk.prototype.ig;uk.prototype.hasByterangeOptimization=uk.prototype.Kl;uk.prototype.markAsByterangeOptimization=uk.prototype.xj;uk.prototype.isLastPartial=uk.prototype.Nl;uk.prototype.markAsLastPartial=uk.prototype.yj;
 @@ -479,7 +479,7 @@ function pm(a,b,c,d,e,f,g,h,k,l,m){g=g===void 0?!1:g;h=h===void 0?!1:h;k=k===voi
  case 6:return t=la.i,la.return(p.ed!=null?p:t);case 4:if(!a.j.has(b))return la.return({ed:null});r=a.j.get(b).timestampOffset;v=null;am(a)&&qm(a,b,function(){var ta=a.j.get(b);if(am(a)){var pa=ta.buffered;pa=pa.length?pa.end(pa.length-1):0;ta.remove(pa,pa+.001)}else fm(a,b)},null);w=a.D.get(b);a.l.has(b)&&(w=a.l.get(b).getOriginalMimeType());if(!d){la.A(7);break}x=nm(a,b,c,d,e,w,k);y=x.timestamp;A=x.metadata;if(y==null){la.A(8);break}v=y;a.P==null&&b==n.za&&(a.P=y,a.ra=d.startTime,a.R!=null&&(C=0,
  a.ra==a.ma&&(C=a.P-a.R),a.X.resolve(C)));a.R==null&&b==n.$&&(a.R=y,a.ma=d.startTime,a.P!=null&&(z=0,a.ra==a.ma&&(z=a.P-a.R),a.X.resolve(z)));D=rm;G=b==n.$&&a.m&&!a.O&&a.P!=null&&a.j.has(n.za)&&a.j.get(n.$).mode==D.Bk;if(!G){I=y;F=Ne;!a.O&&F.includes(a.D.get(b))&&(I=0);B=d.startTime-I;la.A(9);break}J=a.j.get(n.za).timestampOffset;return la.g(a.X.promise,10);case 10:L=la.i,B=J+L;case 9:P=Math.abs(r-B),(P>=.001||g||h)&&(!k||B>0||!r)&&(r=B,a.kb&&(qm(a,b,function(){return sm(a,b)},null),qm(a,b,function(){return tm(a,
@@ -11,6 +20,15 @@ index edf24582c5740f5a0eb7fcd91537f5a164280f59..811383fdea33f2987d101979ff07b7f5
  b,ba)},null);case 16:return la.g(qm(a,b,function(){um(a,b,c,r,e,!d)},d?d.U()[0]:null),20);case 20:return la.return({ed:v})}})}function wm(a,b){var c=jm(a,"video")||0;of(a.h,b,c)}function xm(a){a.h&&of(a.h,"",0)}
  q.remove=function(a,b,c,d){var e=this,f,g;return H(function(h){return h.h==1?(f=Gc,a==f.za&&e.I&&(e.I.remove(d),g=e.h.g||0,e.h.remove(g,c,!0)),a==f.Xa?h.g(e.h.remove(b,c),0):c>b?h.g(qm(e,a,function(){return ym(e,a,b,c)},null),5):h.A(0)):e.m?h.g(qm(e,f.$,function(){return ym(e,f.$,b,c)},null),0):h.A(0)})};
  function zm(a,b){var c;return H(function(d){return d.h==1?(c=Gc,b==c.Xa?a.h?d.g(a.h.remove(0,Infinity),0):d.return():b===c.za&&a.I&&a.h?d.g(a.h.remove(0,Infinity,!0),4):d.A(4)):d.h!=6?d.g(qm(a,b,function(){return ym(a,b,0,a.i.duration)},null),6):a.m?d.g(qm(a,c.$,function(){return ym(a,c.$,0,a.i.duration)},null),0):d.A(0)})}
+@@ -584,7 +584,7 @@ function Bo(a,b,c,d,e,f){var g=a.h.get(b.type);g||b.type!=Cc?g&&(g.Uc&&(b.trickM
+ !!f,b.dependencyStream?g.Lc=xo(a,b.dependencyStream):g.Lc=null,Go(a),e&&(g.rb=null,g.vc=null,g.uc=null,b.isAudioMuxedInVideo&&(b=null,g.type==="video"?b=a.h.get("audio"):g.type==="audio"&&(b=a.h.get("video")),b&&(ro(b).catch(function(){}),b.rb=null,b.vc=null,b.uc=null,Ho(a,b),Io(a,b).catch(function(h){if(a.g)a.g.onError(h)})))),c?g.Nb?g.ae=!0:g.Ma?(g.Mb=!0,g.rd=d,g.ae=!0):(qo(g),Jo(a,g,!0,d).catch(function(h){if(a.g)a.g.onError(h)})):g.Ma||g.pb||yo(a,g,0),Io(a,g).catch(function(h){if(a.g)a.g.onError(h)})):
+ wo(a,b)}
+ function Io(a,b){var c,d,e;return H(function(f){if(f.h==1){if(!b.ab)return f.return();c=b.stream;d=b.ab;return c.segmentIndex?f.A(2):f.g(c.createSegmentIndex(),2)}if(f.h!=4)return e=c.dependencyStream,!e||e.segmentIndex?f.A(4):f.g(e.createSegmentIndex(),4);if(b.ab!=d||b.stream!=c)return f.return();var g=a.g.Zb();var h=jm(a.g.W,b.type),k=b.stream.segmentIndex.find(Ko(a,b,g)),l=k==null?null:b.stream.segmentIndex.get(k);k=l?yk(l):null;l&&!k&&(k=(l.endTime-l.getStartTime())*(b.stream.bandwidth||a.o.bandwidth)/
+-8);k?((l=l.ia)&&(k+=(l.endByte?l.endByte+1-l.startByte:null)||0),l=a.g.getBandwidthEstimate(),g=k*8/l<(h||0)-g-a.i.rebufferingGoal||b.ab.h.g>k?!0:!1):g=!0;g&&b.ab.abort();f.j()})}
++8);k?((l=l.ia)&&(k+=(l.endByte?l.endByte+1-l.startByte:null)||0),l=a.g.getBandwidthEstimate(),h=(h||0)-g-a.i.rebufferingGoal,g=b.Fg&&b.ab.h.g>0&&(b.ab.h.g<=k||b.ab.h.g*8/l<=h)?!1:k*8/l<h||b.ab.h.g>k):g=!0;g&&b.ab.abort();f.j()})}
+ q.kd=function(){if(this.g){for(var a=this.g.Zb(),b=u(this.h.keys()),c=b.next();!c.done;c=b.next()){var d=c.value;c=this.h.get(d);var e;if(e=!this.I)e=this.g.W,d==Cc?(e=e.h,e=e.g==null||e.h==null?!1:a>=e.g&&a<e.h):(e=im(e,d),e=Ek(e,a)),e=!e;if(e){this.R=0;c.ka&&(c.ka.h=null);if(c.type==="audio"){e=u(this.m.values());for(var f=e.next();!f.done;f=e.next())f.value.h=null}c.va=null;(jm(this.g.W,d)!=null||c.Ma)&&Ho(this,c);c.ab&&(c.ab.abort(),c.ab=null);d===Cc&&(d=this.g.W,d.I&&d.I.g.clear());c.kd=!0}!this.I||
+ c.Nb||c.Ma||c.pb||yo(this,c,0)}Lo(this)&&Mo(this)}};function Ho(a,b){b.Nb||b.Mb||(b.Ma?(b.Mb=!0,b.rd=0):hm(a.g.W,b.type)==null?b.pb==null&&yo(a,b,0):(qo(b),Jo(a,b,!1,0).catch(function(c){if(a.g)a.g.onError(c)})))}
+ function vo(a,b){var c,d,e,f,g,h,k,l;return H(function(m){if(m.h==1){if(!a.o)throw new X(2,5,5006);c=No(a,!0);d=a.g.W;return m.g(d.init(c,a.j.sequenceMode,a.j.type,a.j.ignoreManifestTimestampsInSegmentsMode),2)}mh(a.l);a.updateDuration().catch(function(){});e=u(c.keys());for(f=e.next();!f.done;f=e.next())if(g=f.value,h=c.get(g),!a.h.has(g)){k=xo(a,h);if(l=b.get(h.id))Nn(l,function(n,p,t){return Oo(n,p,t||null,a.i.retryParameters,a.g.xc)}),k.ka=l;a.h.set(g,k);yo(a,k,0)}Go(a);m.j()})}
 @@ -622,7 +622,7 @@ function cp(a,b,c){var d,e,f,g,h,k,l,m,n,p;return H(function(t){if(t.h==1){a.F==
  p,e),2)}if(t.h!=4)return mh(a.l),a.F?t.g(cp(a,a.F,c),4):t.A(0);mh(a.l);t.j()})}function So(a){return a&&a.type==Cc&&(a.stream.mimeType=="application/cea-608"||a.stream.mimeType=="application/cea-708")}
  function $o(a,b,c,d){var e,f,g,h,k;return H(function(l){switch(l.h){case 1:if(e=c.$b())return l.return(e);f=null;if(b.ka){var m=b.ka,n=m.g;c instanceof sk&&(n=m.j);n.has(c)?(m=n.get(c),d&&(m.oi=d),f=m.Ee):f=null}f||(f=Oo(c,b.stream,d||null,a.i.retryParameters,a.g.xc));g=0;b.va&&(g=b.va.h);b.ab=f;return l.g(f.promise,2);case 2:h=l.i;b.ab=null;k=h.data;if(!c.aesKey){l.A(3);break}return l.g(jo(k,c.aesKey,g),4);case 4:k=l.i;case 3:return l.return(k)}})}
@@ -76,11 +94,48 @@ index b7703c8ad3850c9fde6498fe52740a5131861dbf..96cc3a085d25b50cae4e4ae32c65d853
      }
      if (!prefetchSegment) {
        // If we can't get a segment at the desired spot, at least get a segment,
+diff --git a/lib/media/segment_reference.js b/lib/media/segment_reference.js
+index 1dc59850640e101234bbf85123657500155265ae..8b99b96400ad59c46258d98dea739b996b2883af 100644
+--- a/lib/media/segment_reference.js
++++ b/lib/media/segment_reference.js
+@@ -412,7 +412,8 @@ shaka.media.SegmentReference = class {
+       return (this.endByte + 1) - this.startByte;
+     }
+     if (this.bandwidth) {
+-      const size = this.bandwidth * (this.endTime - this.startTime);
++      // veolms patch: the bandwidth is in bits per second, the size in bytes.
++      const size = this.bandwidth * (this.endTime - this.startTime) / 8;
+       if (!isNaN(size) && size > 0) {
+         return size;
+       }
 diff --git a/lib/media/streaming_engine.js b/lib/media/streaming_engine.js
-index 0d7939e01612537e4575e48576de02b48c0044b8..8bca5003e202cd537d57d9b9fdf55d8faae429fa 100644
+index 0d7939e01612537e4575e48576de02b48c0044b8..54d3fa2d89634f1b22d8a1cb85cfad9bde1b43d4 100644
 --- a/lib/media/streaming_engine.js
 +++ b/lib/media/streaming_engine.js
-@@ -3151,6 +3151,11 @@ shaka.media.StreamingEngine = class {
+@@ -913,13 +913,21 @@ shaka.media.StreamingEngine = class {
+     const bufferedAhead = (bufferEnd || 0) - presentationTime;
+     const safetyBuffer = this.config_.rebufferingGoal;
+     const safeBufferedAhead = bufferedAhead - safetyBuffer;
++    // veolms patch: an automatic switch keeps the segment under way when it
++    // still arrives in time, or has no more left than the new one weighs.
++    // Dropping it then only fetches the same seconds twice.
++    const bytesRemaining = mediaState.operation.getBytesRemaining();
++    if (mediaState.adaptation && bytesRemaining > 0 &&
++        (bytesRemaining <= newSegmentSize ||
++        (bytesRemaining * 8) / bandwidthEstimate <= safeBufferedAhead)) {
++      return false;
++    }
+     if (timeToFetchNewSegment < safeBufferedAhead) {
+       return true;
+     }
+ 
+     // If the thing we want to switch to will be done more quickly than what
+     // we've got in progress, we should abort the old one and switch.
+-    const bytesRemaining = mediaState.operation.getBytesRemaining();
+     if (bytesRemaining > newSegmentSize) {
+       return true;
+     }
+@@ -3151,6 +3159,11 @@ shaka.media.StreamingEngine = class {
      }
  
      if (safeMargin) {
