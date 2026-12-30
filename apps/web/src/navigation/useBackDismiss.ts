@@ -492,19 +492,10 @@ export function createBackLayer(onDismiss: () => unknown) {
       activeLayers.delete(leaving);
       // Held, it has no entry to step over: only the step under way has to
       // end before `afterDismiss` may navigate.
-      const held = heldEntryIds.delete(leaving);
+      const held = heldEntryIds.delete(leaving) && closingStepPending;
       onDismiss();
 
-      if (held && closingStepPending) {
-        window.addEventListener(
-          "popstate",
-          () => window.setTimeout(afterDismiss, 0),
-          { once: true },
-        );
-        return;
-      }
-
-      if (getOverlayHistoryEntryId(window.history.state) !== leaving) {
+      if (!held && getOverlayHistoryEntryId(window.history.state) !== leaving) {
         afterDismiss();
         return;
       }
@@ -530,7 +521,7 @@ export function createBackLayer(onDismiss: () => unknown) {
       };
 
       window.addEventListener("popstate", onPopState);
-      window.history.back();
+      if (!held) window.history.back();
       fallbackTimer = window.setTimeout(finish, 1000);
     },
   };
