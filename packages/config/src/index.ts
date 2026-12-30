@@ -321,6 +321,12 @@ const serverConfigSchema = z.object({
     .max(600)
     .default(60),
   /**
+   * Player changes to turn off, comma-separated (`PLAYER_SWITCHES` in
+   * @veolms/contracts): lessons opened after a reload of the API play as
+   * before that change, with no release. Unknown names are ignored.
+   */
+  PLAYER_SWITCHES_OFF: folderListSchema(""),
+  /**
    * When this server says it is full on GET /v1/ready/capacity, so the
    * proxy in front of it sends new requests to another server: the whole
    * machine's CPU in use (Postgres included, over 5 s), in percent. It says
