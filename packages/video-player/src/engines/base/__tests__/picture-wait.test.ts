@@ -6,7 +6,7 @@
  * These tests play the order of events on a stand-in `<video>`.
  */
 import assert from "node:assert/strict";
-import { afterEach, beforeEach, describe, it } from "node:test";
+import { afterEach, beforeEach, describe, it, mock } from "node:test";
 
 import type { VideoSource } from "../../../core/types";
 import { MediaElementEngineBase } from "../MediaElementEngineBase";
@@ -52,10 +52,15 @@ class StandInVideo extends EventTarget {
     this.paused = false;
     this.fire("play");
   }
-  /** The playhead moves on by a quarter of a second. */
+  /** A quarter of a second passes and the playhead moves on with it. */
   advance(): void {
+    now += 250;
     this.currentTime += 0.25;
     this.fire("timeupdate");
+  }
+  /** The playhead runs on for `seconds`, with no frame reported. */
+  run(seconds: number): void {
+    for (let i = 0; i < seconds * 4; i += 1) this.advance();
   }
 }
 
@@ -95,6 +100,10 @@ const SOURCE: VideoSource = { src: "https://cdn.example/a.mpd", type: "dash" };
 
 let engine: TestEngine;
 let video: StandInVideo;
+let now = 0;
+const page = globalThis as {
+  document?: { hidden?: boolean; pictureInPictureElement?: unknown };
+};
 
 async function attach(media: StandInVideo): Promise<void> {
   (globalThis as { HTMLMediaElement?: unknown }).HTMLMediaElement ??= {
@@ -115,9 +124,15 @@ function load(media: StandInVideo = video): void {
 const awaiting = () => engine.getSnapshot().awaitingPicture;
 const playing = () => engine.getSnapshot().playing;
 
-beforeEach(() => attach(new StandInVideo()));
+beforeEach(() => {
+  now = 0;
+  mock.method(performance, "now", () => now);
+  return attach(new StandInVideo());
+});
 afterEach(async () => {
   await engine.destroy().catch(() => undefined);
+  mock.restoreAll();
+  delete page.document;
 });
 
 describe("the picture of a newly loaded video", () => {
@@ -189,11 +204,63 @@ describe("the picture of a newly loaded video", () => {
 });
 
 describe("a video whose frames are never reported", () => {
-  it("has its picture when the playhead moves on (playing on another screen)", () => {
+  // A clock that runs is no picture: 0.05 s of it used to end the wait,
+  // and the start was black without a loader after all.
+  it("is still awaited when the playhead moves and no frame comes", () => {
     load();
     video.startPlay();
     video.fire("playing");
+    video.advance();
     assert.equal(awaiting(), true);
+    video.run(1.5);
+    assert.equal(awaiting(), true);
+  });
+
+  it("has its picture after 2 s of a moving playhead, so the loader never stays for good", () => {
+    load();
+    video.startPlay();
+    video.fire("playing");
+    video.run(2.25);
+    assert.equal(awaiting(), false);
+  });
+
+  it("counts those 2 s from the load, not from a video played before", () => {
+    load();
+    video.startPlay();
+    video.fire("playing");
+    video.run(10);
+    engine.begin(SOURCE);
+    video.fire("emptied");
+    video.advance();
+    video.advance();
+    assert.equal(awaiting(), true);
+  });
+
+  for (const [where, set] of [
+    ["the page is hidden", () => (page.document = { hidden: true })],
+    [
+      "it plays in its own small window",
+      () => (page.document = { pictureInPictureElement: video }),
+    ],
+    [
+      "it plays on another screen",
+      () => Object.assign(video, { remote: { state: "connected" } }),
+    ],
+  ] as const) {
+    it(`has its picture as soon as the playhead moves when ${where}`, () => {
+      load();
+      set();
+      video.startPlay();
+      video.fire("playing");
+      video.advance();
+      assert.equal(awaiting(), false);
+    });
+  }
+
+  it("has its picture as soon as the playhead moves when it is sound only and `playing` never came", () => {
+    video.videoWidth = 0;
+    load();
+    video.startPlay();
     video.advance();
     assert.equal(awaiting(), false);
   });
@@ -273,6 +340,24 @@ describe("`playing`", () => {
     load();
     video.startPlay();
     video.fire("playing");
+    assert.equal(playing(), true);
+  });
+
+  it("is not said for a seek that lands a hair later", () => {
+    load();
+    video.startPlay();
+    video.currentTime += 0.02;
+    video.fire("timeupdate");
+    assert.equal(playing(), false);
+  });
+
+  it("is said at 0.25x, where one step is under a tenth of a second", () => {
+    load();
+    video.startPlay();
+    for (let i = 0; i < 3; i += 1) {
+      video.currentTime += 0.0625;
+      video.fire("timeupdate");
+    }
     assert.equal(playing(), true);
   });
 

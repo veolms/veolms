@@ -103,10 +103,19 @@ describe("a playhead that stands still", () => {
     assert.equal(video.step(0), true);
   });
 
-  it("is seen with samples that come late", () => {
-    const video = watch(1_000);
-    video.step(1);
-    assert.equal(video.step(0), true);
+  // The computer slept, or the page was held: nothing is known of the gap.
+  it("starts over when two looks are more than a second apart", () => {
+    const again = new PlaybackFreezeDetector();
+    again.reset(0);
+    const look = (now: number) =>
+      again.sample({ now, currentTime: 5, wanted: true });
+    look(250);
+    look(500);
+    // Three seconds are missing: the count begins at the look after.
+    assert.equal(look(3_500), false);
+    assert.equal(look(3_750), false);
+    assert.equal(look(4_000), false);
+    assert.equal(look(4_250), true);
   });
 });
 

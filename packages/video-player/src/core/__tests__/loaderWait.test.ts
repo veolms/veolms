@@ -6,7 +6,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { isWaitingForMedia } from "../playbackStall";
+import { isLoaderUp, isWaitingForMedia } from "../playbackStall";
 
 type Media = Parameters<typeof isWaitingForMedia>[0];
 
@@ -90,6 +90,28 @@ describe("the loader waits", () => {
         currentTime: 0,
       }),
       true,
+    );
+  });
+});
+
+// The play button in the middle is away whenever the loader is up or about
+// to be: over a black picture it reads as "press play".
+describe("the middle play button and a picture not yet drawn", () => {
+  it("is away while a video that plays has no picture", () => {
+    assert.equal(isLoaderUp(playing({ awaitingPicture: true })), true);
+    assert.equal(isLoaderUp(playing()), false);
+  });
+
+  it("stays for a paused or ended video without a picture", () => {
+    assert.equal(
+      isLoaderUp(playing({ awaitingPicture: true, paused: true })),
+      false,
+    );
+    assert.equal(
+      isLoaderUp(
+        playing({ awaitingPicture: true, ended: true, playing: false }),
+      ),
+      false,
     );
   });
 });

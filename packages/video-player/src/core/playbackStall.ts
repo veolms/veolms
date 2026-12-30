@@ -108,7 +108,7 @@ export function isSeekAwaitingData(
 /**
  * Whether the loader is (or is about to be) up, so the play and lesson
  * buttons in the middle must not be: never both at once. A play asked for
- * and not begun counts too. Only an unbuffered playhead counts as stalled
+ * and not begun counts too, and one begun with no picture drawn yet. Only an unbuffered playhead counts as stalled
  * (see isPlaybackStalled).
  */
 export function isLoaderUp(
@@ -123,18 +123,22 @@ export function isLoaderUp(
     | "paused"
     | "playing"
     | "seeking"
-  >,
+  > &
+    Partial<Pick<VideoEngineSnapshot, "awaitingPicture">>,
 ): boolean {
   return (
     media.lifecycle !== "ready" ||
     isPlaybackStalled(media) ||
     isSeekAwaitingData(media) ||
-    (!media.paused && !media.playing && !media.ended)
+    (!media.paused &&
+      !media.ended &&
+      (!media.playing || media.awaitingPicture === true))
   );
 }
 
 /** A playhead standing this long while it should move is a freeze. */
 export const PLAYBACK_FREEZE_MS = 500;
+const FREEZE_LOOK_GAP_MS = 1_000;
 
 /**
  * Notices a video that should be playing and stands still, whatever the
@@ -153,10 +157,12 @@ export class PlaybackFreezeDetector {
   #time: number | null = null;
   #since = 0;
   #graceUntil = Number.NEGATIVE_INFINITY;
+  #lookedAt = Number.NEGATIVE_INFINITY;
 
   /** Starts over, and looks away for `graceMs` (the picture being set up again). */
   reset(now: number, graceMs = 0): void {
     this.#time = null;
+    this.#lookedAt = now;
     this.#graceUntil = Math.max(this.#graceUntil, now + graceMs);
   }
 
@@ -168,7 +174,10 @@ export class PlaybackFreezeDetector {
     /** It should be moving: not paused, ended, seeking or out of view. */
     wanted: boolean;
   }): boolean {
-    if (!sample.wanted || sample.now < this.#graceUntil) {
+    // Looks far apart (the computer slept) say nothing about the time between.
+    const apart = sample.now - this.#lookedAt > FREEZE_LOOK_GAP_MS;
+    this.#lookedAt = sample.now;
+    if (!sample.wanted || apart || sample.now < this.#graceUntil) {
       this.#time = null;
       return false;
     }

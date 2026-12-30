@@ -116,6 +116,15 @@ describe("a playing video", () => {
     assert.equal(frozen(), false);
   });
 
+  it("is no longer frozen at the first `timeupdate` that moves, before the next look", async () => {
+    await start();
+    pass(2_000, 0);
+    assert.equal(frozen(), true);
+    video.currentTime += 0.05;
+    video.fire("timeupdate");
+    assert.equal(frozen(), false);
+  });
+
   it("tells the page only when that changes, not at every look", async () => {
     await start();
     let told = 0;
@@ -180,6 +189,21 @@ describe("a video is not frozen", () => {
     pass(4_000, 0);
     assert.equal(frozen(), false);
     pass(2_000, 0);
+    assert.equal(frozen(), true);
+  });
+
+  // The `ended` event can come late; the end screen is next, not a loader.
+  it("in the last half second of the video", async () => {
+    await start();
+    video.currentTime = video.duration - 0.4;
+    pass(3_000, 0);
+    assert.equal(frozen(), false);
+  });
+
+  it("but is just before that", async () => {
+    await start();
+    video.currentTime = video.duration - 0.6;
+    pass(3_000, 0);
     assert.equal(frozen(), true);
   });
 

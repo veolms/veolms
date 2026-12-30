@@ -149,6 +149,20 @@ const LOAD_TIMEOUT_MS = 45_000;
  * report to be taken back (see the `timeupdate` listener).
  */
 const PLAYHEAD_MOVED_SECONDS = 0.5;
+/**
+ * A step this small is where a seek landed, not a video playing: only
+ * more counts as the playhead moving on.
+ */
+const PLAYHEAD_STEP_SECONDS = 0.1;
+/**
+ * A playhead moving this long with no frame reported ends the wait for the
+ * picture, so the loader cannot stay for good where frames should come and
+ * do not. Shorter, and a clock that starts before the first frame (a slow
+ * decoder) left the picture black without a loader.
+ */
+const PICTURE_WAIT_MOVING_MS = 2_000;
+/** This close to the end a standing playhead is the video ending. */
+const FREEZE_END_SECONDS = 0.5;
 /** HTMLMediaElement.HAVE_CURRENT_DATA: the frame at the playhead is there. */
 const HAVE_CURRENT_DATA = 2;
 /** How often a playing video is looked at for `playbackstrain`. */
@@ -176,6 +190,8 @@ export abstract class MediaElementEngineBase implements VideoEngine {
   readonly #freeze = new PlaybackFreezeDetector();
   /** Takes back the frame callback `awaitPicture` asked for, if any. */
   #cancelPictureWait: (() => void) | null = null;
+  /** Where and when the playhead began the run it is on; null while it stands. */
+  #run: { from: number; at: number } | null = null;
   /** The picture's size and parent at the last sample (see `watchStrain`). */
   #strainLayout: string | null = null;
   #strainParent: ParentNode | null = null;
@@ -676,6 +692,8 @@ export abstract class MediaElementEngineBase implements VideoEngine {
         wanted:
           playing &&
           !hidden &&
+          // The `ended` event can come late: the end screen is next.
+          !(media.duration - media.currentTime < FREEZE_END_SECONDS) &&
           this.#snapshot.lifecycle === "ready" &&
           this.#snapshot.source?.streaming?.loaderOnFreeze !== false &&
           // Sound only has no picture to stand still.
@@ -746,6 +764,7 @@ export abstract class MediaElementEngineBase implements VideoEngine {
   private awaitPicture(): void {
     this.#cancelPictureWait?.();
     this.#cancelPictureWait = null;
+    this.#run = null;
     if (!this.#snapshot.awaitingPicture) {
       this.updateSnapshot({ awaitingPicture: true });
     }
@@ -756,6 +775,21 @@ export abstract class MediaElementEngineBase implements VideoEngine {
       this.pictureDrawn();
     });
     this.#cancelPictureWait = () => video.cancelVideoFrameCallback?.(handle);
+  }
+
+  /**
+   * Whether a frame of `media` would be reported if one were drawn: not in
+   * an old browser, for sound only, on a hidden page, in the video's own
+   * small window or on another screen. There a moving playhead is all the
+   * sign there is.
+   */
+  private reportsFrames(media: HTMLMediaElement): boolean {
+    const video = media as Partial<HTMLVideoElement>;
+    if (typeof video.requestVideoFrameCallback !== "function") return false;
+    if (!video.videoWidth) return false;
+    if (video.remote?.state === "connected") return false;
+    if (typeof document === "undefined") return true;
+    return !document.hidden && document.pictureInPictureElement !== media;
   }
 
   private pictureDrawn(): void {
@@ -1043,18 +1077,31 @@ export abstract class MediaElementEngineBase implements VideoEngine {
       this.#events.emit("ended", undefined);
     });
     listen("timeupdate", () => {
-      const movedOn =
+      const before = this.#snapshot.currentTime;
+      const moved =
         !media.paused &&
         !media.ended &&
         !media.seeking &&
-        media.currentTime > this.#snapshot.currentTime;
+        media.currentTime > before;
+      if (!moved) this.#run = null;
+      else this.#run ??= { from: before, at: performance.now() };
       this.syncTime();
+      if (moved && this.#snapshot.frozen) {
+        this.updateSnapshot({ frozen: false });
+      }
       // A playhead moving on is a video playing, said or not: an element
       // taken over while it plays sends no `playing`, and one that reports
       // no frames (sound only, another screen) has no other sign.
-      if (movedOn) {
+      const run = this.#run;
+      if (run && media.currentTime - run.from >= PLAYHEAD_STEP_SECONDS) {
         if (!this.#snapshot.playing) nowPlaying();
-        this.pictureDrawn();
+        if (
+          this.#snapshot.awaitingPicture &&
+          (!this.reportsFrames(media) ||
+            performance.now() - run.at >= PICTURE_WAIT_MOVING_MS)
+        ) {
+          this.pictureDrawn();
+        }
       }
       // A playhead moving on is not waiting for data, whatever was said
       // last. Safari reports `stalled` (and at times `waiting`) for a video
@@ -1082,6 +1129,7 @@ export abstract class MediaElementEngineBase implements VideoEngine {
       });
     });
     listen("seeking", () => {
+      this.#run = null;
       this.syncTime();
       this.#strain.reset(performance.now());
       this.updateSnapshot({ seeking: true });
