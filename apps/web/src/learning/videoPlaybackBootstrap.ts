@@ -19,6 +19,7 @@ import {
 import { authStore } from "../store/auth.store";
 import { afterSignOut } from "../store/signOutInFlight";
 import {
+  forgetKeptPlaybackBootstrap,
   keepPlaybackBootstrap,
   readKeptPlaybackBootstrap,
   takeHeadStartedPlaybackBootstrap,
@@ -446,6 +447,9 @@ function playbackTokenSignal(signal: AbortSignal | undefined): AbortSignal {
 async function requestPlaybackToken(
   options: VideoPlaybackBootstrapRequest,
 ): Promise<VideoPlaybackToken> {
+  const askedBy = keptViewer();
+  const learnerView = isLearnerView();
+  const generation = playbackAnswersGeneration;
   const response = await fetch(
     resolveVideoPlaybackApiUrl(playbackPath(options, "playback-token")),
     {
@@ -459,12 +463,22 @@ async function requestPlaybackToken(
   const payload = await readResponsePayload(response);
 
   if (!response.ok) {
-    throw createPlaybackResponseError(
+    // Looked at before the error is made: a 401 ends the session with it.
+    const sameViewer =
+      keptViewer() === askedBy && generation === playbackAnswersGeneration;
+    const error = createPlaybackResponseError(
       response,
       payload,
       PLAYBACK_TOKEN_FAILED,
       "Unable to refresh the video playback token.",
     );
+    if (sameViewer && isPlaybackAccessRefusal(error)) {
+      if (askedBy && !options.mediaId) {
+        forgetKeptPlaybackBootstrap(askedBy, { ...options, learnerView });
+      }
+      refuseOpenLesson(options, error);
+    }
+    throw error;
   }
 
   const { videoPlaybackTokenSchema } = await loadVideoPlaybackSchemas();
@@ -495,31 +509,29 @@ export function refreshVideoPlaybackToken(
 
   const promise = requestPlaybackToken(options);
   playbackTokenRequests.set(key, promise);
-  void promise.then(
-    () => {
-      if (playbackTokenRequests.get(key) === promise) {
-        playbackTokenRequests.delete(key);
-      }
-    },
-    (error: unknown) => {
-      if (playbackTokenRequests.get(key) === promise) {
-        playbackTokenRequests.delete(key);
-      }
-      if (
-        error instanceof VideoPlaybackBootstrapError &&
-        isPlaybackAccessRefusal(error)
-      ) {
-        // Asked for again, the lesson gets this refusal and not the answer
-        // it was opened with.
-        bootstrapRequests.delete(key);
-        const refusal = Promise.reject<VideoPlaybackBootstrap>(error);
-        refusal.catch(() => undefined);
-        keepRefusal(key, refusal, error);
-        tellPlaybackAccessRefused(options);
-      }
-    },
-  );
+  const forget = () => {
+    if (playbackTokenRequests.get(key) === promise) {
+      playbackTokenRequests.delete(key);
+    }
+  };
+  void promise.then(forget, forget);
   return promise;
+}
+
+/**
+ * The learner's access to an open lesson ended. Asked for again, the lesson
+ * gets this refusal and not the answer it was opened with.
+ */
+function refuseOpenLesson(
+  options: VideoPlaybackBootstrapRequest,
+  error: VideoPlaybackBootstrapError,
+): void {
+  const key = requestKey(options);
+  bootstrapRequests.delete(key);
+  const refusal = Promise.reject<VideoPlaybackBootstrap>(error);
+  refusal.catch(() => undefined);
+  keepRefusal(key, refusal, error);
+  tellPlaybackAccessRefused(options);
 }
 
 /** Keeps the server's refusal of a lesson, for `PLAYBACK_REFUSAL_MEMORY_MS`. */
