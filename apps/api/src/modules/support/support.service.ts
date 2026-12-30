@@ -1,4 +1,3 @@
-import { inProcessCaller } from "../../middlewares/in-process-caller.ts";
 import { extname } from "node:path";
 import type { Readable } from "node:stream";
 
@@ -469,9 +468,8 @@ export function createSupportService({
     // Opening it is reading it. Cleared before the messages are read: a
     // reply that lands in between is then in this answer, or sets the flag
     // again, and is never marked read unseen.
-    if (!opened || inProcessCaller()) {
-      // Changed from the list, or read by an AI app (in process): nobody has
-      // read it yet.
+    if (!opened) {
+      // Changed from the list: nobody has read it yet.
     } else if (isStaff && playerReportText(ticket.content)) {
       await markRepeatsRead(database, ticket);
     } else if (isStaff ? ticket.staff_unread : ticket.user_unread) {
