@@ -1338,7 +1338,7 @@ export const Composer = forwardRef<
   const micButton = (
     <button
       type="button"
-      // Until the microphone delivers sound; the bar then takes its place.
+      // Until the microphone delivers sound; Send then takes its place.
       className={cn(
         iconButton,
         recorder.starting && "animate-pulse text-(--accent-ink)",
@@ -1354,6 +1354,16 @@ export const Composer = forwardRef<
       }}
     >
       <Microphone size={24} />
+    </button>
+  );
+  const cancelRecordingButton = (
+    <button
+      type="button"
+      className={iconButton}
+      aria-label="Cancel recording"
+      onClick={recorder.cancel}
+    >
+      <Trash size={22} />
     </button>
   );
   const sendButton = (
@@ -1486,16 +1496,22 @@ export const Composer = forwardRef<
           iconButton={iconButton}
           sendsAtOnce={assistant && !editing}
         />
+      ) : recorder.starting ? (
+        // The press is answered at once; the red dot and the clock, which
+        // tell the person to speak, wait for the microphone.
+        <div className="flex items-center gap-3 py-1">
+          {cancelRecordingButton}
+          <p
+            role="status"
+            className="m-0 min-w-0 flex-1 text-[0.9rem] text-(--muted)"
+          >
+            Starting the microphone…
+          </p>
+          {micButton}
+        </div>
       ) : recorder.state === "recording" ? (
         <div className="flex items-center gap-3 py-1">
-          <button
-            type="button"
-            className={iconButton}
-            aria-label="Cancel recording"
-            onClick={recorder.cancel}
-          >
-            <Trash size={22} />
-          </button>
+          {cancelRecordingButton}
           <span
             className={cn(
               "size-2.5 rounded-full bg-red-500",
