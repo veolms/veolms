@@ -71,8 +71,10 @@ export function MobileBottomNavigation({
       // to black: it all but vanished on a light bar. The other tones
       // read well as they are. When it is the active page its label,
       // which is the icon's colour, darkens with it. Both are marked
-      // important: the bar's own stylesheet is not in a layer.
-      className={`mobile-bottom-nav ${mobileBottomNavHidden ? "is-scroll-hidden" : ""}`}
+      // important: the bar's own stylesheet is not in a layer. So is the
+      // blur, which rests while a sheet slides over the bar (see `holdBlur`
+      // in components/sheet/sheetController.ts).
+      className={`mobile-bottom-nav [[data-sheet-over-bars]_&]:[-webkit-backdrop-filter:none]! [[data-sheet-over-bars]_&]:[backdrop-filter:none]! ${mobileBottomNavHidden ? "is-scroll-hidden" : ""}`}
       aria-label={`${effectiveRole === "creator" ? "Creator" : "Student"} mobile navigation`}
       onFocusCapture={() => setMobileBottomNavHidden(false)}
     >
