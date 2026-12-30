@@ -187,6 +187,15 @@ test("unmapped web file is reported and runs no journeys", () => {
   assert.deepEqual(s.notCoveredByJourney, ["apps/web/src/x/Y.tsx"]);
 });
 
+test("a web file no rule covers runs the short set, and is still reported", () => {
+  const short = "apps/web/tests/journeys/15-chat-mentions.spec.ts";
+  const withShortSet = { rules: { ...rules, sharedWeb: [short] } };
+  const s = pick(["apps/web/src/x/Y.tsx"], withShortSet);
+  assert.deepEqual(s.journeys, [short]);
+  assert.deepEqual(s.notCoveredByJourney, ["apps/web/src/x/Y.tsx"]);
+  assert.deepEqual(pick(["docs/x.md"], withShortSet).journeys, []);
+});
+
 test("area rule picks its flows and journeys", () => {
   const s = pick(["apps/web/src/chat/Composer.tsx"]);
   assert.deepEqual(s.flows, ["apps/api/test/flows/10-chat.flow.test.ts"]);
