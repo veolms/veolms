@@ -939,8 +939,12 @@ test("their words leave the team's tasks, old notices and the ends of others' se
     description: `${words} too\n\nCalled them`,
   });
   assert.equal(added.status, 200, JSON.stringify(added.body));
+  const sixth = await insertMessage(room, person.userId, `${words} yet`);
+  const named = await make(sixth.seq, "Call about the form");
   await sql`update chat_messages set body = 'Never mind', edited_at = now()
-    where id = any(${[third.id, fourth.id, fifth.id]}::uuid[])`.execute(db);
+    where id = any(${[third.id, fourth.id, fifth.id, sixth.id]}::uuid[])`.execute(
+    db,
+  );
 
   assert.equal((await remove(person)).status, 204);
   assert.deepEqual(await tablesHolding(["5550001234", email]), []);
@@ -955,7 +959,7 @@ test("their words leave the team's tasks, old notices and the ends of others' se
   );
   const tasks = await sql<{ id: string; title: string; description: string }>`
     select id::text, title, description from tasks
-    where id = any(${[copied, titled, reworked, untouched, extended]}::bigint[])
+    where id = any(${[copied, titled, reworked, untouched, extended, named]}::bigint[])
     order by tasks.id`.execute(db);
   assert.deepEqual(tasks.rows, [
     { id: copied, title: "From a removed message", description: "" },
@@ -967,6 +971,7 @@ test("their words leave the team's tasks, old notices and the ends of others' se
     },
     { id: untouched, title: "From a removed message", description: "" },
     { id: extended, title: "From a removed message", description: "" },
+    { id: named, title: "From a removed message", description: "" },
   ]);
 });
 
