@@ -104,7 +104,11 @@ function SupportForm({ keepAs }: { keepAs: string }) {
   const linkPage = !origin || choices.removedPage !== origin.path;
   const [showTechnical, setShowTechnical] = useState(false);
   const [triedSubmit, setTriedSubmit] = useState(false);
-  const [sent, setSent] = useState<{ id: string; number: number } | null>(null);
+  const [sent, setSent] = useState<{
+    id: string;
+    number: number;
+    leftOutFiles: string[];
+  } | null>(null);
   const technical = useMemo(() => readTechnicalDetails(), []);
   const courses = useEnrolledCourses({
     enabled: kind === "feedback" && feedbackCategory === "content",
@@ -117,7 +121,6 @@ function SupportForm({ keepAs }: { keepAs: string }) {
     !missingCategory &&
     !missingText &&
     !draft.uploading &&
-    !draft.failed &&
     !create.isPending &&
     !draft.sending;
 
@@ -148,6 +151,12 @@ function SupportForm({ keepAs }: { keepAs: string }) {
     sendingRef.current = true;
     // A promise, not `onSuccess`: that is not called once the page is left,
     // and the sent report would wait here as if it were not sent.
+    const leftOutFiles = draft.failedFiles;
+    const files = draft.attachments;
+    const namesOf = (ids: readonly string[]) =>
+      files
+        .filter((file) => file.uploaded && ids.includes(file.uploaded.id))
+        .map((file) => file.fileName);
     const request = create.mutateAsync({
       kind,
       category,
@@ -177,7 +186,14 @@ function SupportForm({ keepAs }: { keepAs: string }) {
         (created) => {
           // A newer report begun meanwhile keeps its choices.
           if (!readKeptWords(keepAs)) forget();
-          setSent(created);
+          setSent({
+            id: created.id,
+            number: created.number,
+            leftOutFiles: [
+              ...leftOutFiles,
+              ...namesOf(created.leftOutAttachmentIds ?? []),
+            ],
+          });
         },
         // Said beside the button (`create.error`).
         () => undefined,
@@ -194,6 +210,7 @@ function SupportForm({ keepAs }: { keepAs: string }) {
           kind={kind}
           number={sent.number}
           ticketId={sent.id}
+          leftOutFiles={sent.leftOutFiles}
           email={user?.email ?? null}
           onDone={leave}
         />
@@ -491,7 +508,8 @@ function SupportForm({ keepAs }: { keepAs: string }) {
             placeholder={placeholder}
             invalid={triedSubmit && missingText}
             minHeightClassName="min-h-40"
-            acceptAudio
+            anyChatFile
+            sendsWithoutFailed
             actions={
               <button
                 type="submit"
@@ -599,12 +617,15 @@ function SentCard({
   kind,
   number,
   ticketId,
+  leftOutFiles,
   email,
   onDone,
 }: {
   kind: SupportTicketKind;
   number: number;
   ticketId: string;
+  /** Files that did not upload, so did not go with it. */
+  leftOutFiles: string[];
   email: string | null;
   onDone: () => void;
 }) {
@@ -635,6 +656,12 @@ function SentCard({
           ? `Thanks for letting us know. We'll look into it and reply here${email ? ` and at ${email}` : ""}.`
           : "Every message is read by the ProCodrr team and helps decide what we build and improve next."}
       </p>
+      {leftOutFiles.length > 0 ? (
+        <p className="mt-3 mb-0 max-w-md text-sm leading-6 font-medium break-words text-(--text)">
+          Sent without {leftOutFiles.join(", ")}, which didn&apos;t upload. You
+          can add {leftOutFiles.length === 1 ? "it" : "them"} in a reply.
+        </p>
+      ) : null}
       <div className="mt-5 inline-flex items-center gap-2 rounded-xl bg-(--surface-strong) px-4 py-2 text-sm text-(--muted)">
         Reference{" "}
         <span className="font-bold tracking-wide text-(--text)">#{number}</span>

@@ -223,6 +223,12 @@ export function useSupportDraft(
     kept?.attachments ?? [],
   );
   const [notice, setNotice] = useState<string | null>(null);
+  /** Files chosen and still being read: too early to send without them. */
+  const [preparing, setPreparing] = useState(0);
+  const setFilePreparing = useCallback(
+    (on: boolean) => setPreparing((count) => count + (on ? 1 : -1)),
+    [],
+  );
   const uploads = useRef(new Map<string, AbortController>());
   // Files attached and not yet sent, or words brought back into the box
   // (nobody typed them here): the app does not reload itself.
@@ -347,6 +353,23 @@ export function useSupportDraft(
     },
     [upload],
   );
+
+  /** A file that cannot be sent (too big, a kind we don't take), by name. */
+  const addRefused = useCallback((file: File, error: string) => {
+    const refused: SupportDraftAttachment = {
+      id: crypto.randomUUID(),
+      file,
+      fileName: file.name,
+      mimeType: file.type,
+      fileSize: file.size,
+      mediaType: "document",
+      state: "failed",
+      progress: 0,
+      error,
+    };
+    latest.current = [...latest.current, refused];
+    setAttachments((list) => [...list, refused]);
+  }, []);
 
   const retryAttachment = useCallback(
     (id: string) => {
@@ -648,8 +671,12 @@ export function useSupportDraft(
     ],
   );
 
-  const uploading = attachments.some((item) => item.state === "uploading");
-  const failed = attachments.some((item) => item.state === "failed");
+  const uploading =
+    preparing > 0 || attachments.some((item) => item.state === "uploading");
+  /** The names of the files that did not upload. */
+  const failedFiles = attachments.flatMap((item) =>
+    item.state === "failed" ? [item.fileName] : [],
+  );
   return {
     draft,
     setDraft,
@@ -661,13 +688,16 @@ export function useSupportDraft(
     attachments,
     notice,
     setNotice,
+    setFilePreparing,
     addAttachment,
+    addRefused,
     retryAttachment,
     removeAttachment,
     reset,
     clearOnceSent,
     uploading,
-    failed,
+    failed: failedFiles.length > 0,
+    failedFiles,
     hasText: hasDiscussionDraftContent(draft),
     attachmentIds: attachments.flatMap((item) =>
       item.uploaded ? [item.uploaded.id] : [],

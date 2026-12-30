@@ -1,5 +1,8 @@
 import { ArrowClockwiseIcon as ArrowClockwise } from "@phosphor-icons/react/ArrowClockwise";
-import { CHAT_UPLOAD_MIME_TYPES } from "@veolms/contracts/chat";
+import {
+  CHAT_UPLOAD_CODE_EXTENSIONS,
+  CHAT_UPLOAD_MIME_TYPES,
+} from "@veolms/contracts/chat";
 import { FileTextIcon as FileText } from "@phosphor-icons/react/FileText";
 import { HighlighterIcon as Highlighter } from "@phosphor-icons/react/Highlighter";
 import { PaperclipIcon as Paperclip } from "@phosphor-icons/react/Paperclip";
@@ -25,10 +28,16 @@ import type {
 const ATTACH_ACCEPT =
   "image/*,video/*,application/pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.md,.csv,.json";
 
-/** Support also takes recordings; tasks, which share this composer, do not. */
-const ATTACH_ACCEPT_WITH_AUDIO = [
+/**
+ * Support takes every file chat takes: recordings, ZIP and code files too.
+ * Tasks, which share this composer, do not.
+ */
+const ATTACH_ACCEPT_ANY_CHAT_FILE = [
   ATTACH_ACCEPT,
   ...CHAT_UPLOAD_MIME_TYPES.audio,
+  ".mkv",
+  ".zip",
+  ...CHAT_UPLOAD_CODE_EXTENSIONS.map((extension) => `.${extension}`),
 ].join(",");
 
 const EMPTY_FORMATTING_STATE: DiscussionFormattingState = {
@@ -60,7 +69,8 @@ export function SupportComposer({
   allowAttach = true,
   foldTools = false,
   allowFormatting = true,
-  acceptAudio = false,
+  anyChatFile = false,
+  sendsWithoutFailed = false,
   className = "",
   onSend,
 }: {
@@ -79,8 +89,10 @@ export function SupportComposer({
   foldTools?: boolean;
   /** False for a box with the paperclip alone (New task's details). */
   allowFormatting?: boolean;
-  /** Audio files too (support messages). */
-  acceptAudio?: boolean;
+  /** Every file chat takes (support messages). */
+  anyChatFile?: boolean;
+  /** The message can go without a file that did not upload; says so. */
+  sendsWithoutFailed?: boolean;
   className?: string;
   /**
    * What the send button does, for a message box: Enter then does it too,
@@ -127,13 +139,17 @@ export function SupportComposer({
           invalid={invalid}
           autoFocus={autoFocus}
           autoGrow
-          audioAttachments={acceptAudio}
+          anyChatFile={anyChatFile}
           maxHeight="26rem"
           className={minHeightClassName}
           onChange={state.setDraft}
           onControllerChange={setEditor}
           onFormattingStateChange={setFormatting}
           onAttachmentError={setAttachmentError}
+          onAttachmentPreparing={state.setFilePreparing}
+          onAttachmentRefused={
+            sendsWithoutFailed ? state.addRefused : undefined
+          }
           onSubmitShortcut={onSend}
           onAttachmentSelected={(attachment) => {
             setAttachmentError(null);
@@ -146,6 +162,15 @@ export function SupportComposer({
         onRemove={state.removeAttachment}
         onRetry={state.retryAttachment}
       />
+      {sendsWithoutFailed && state.failedFiles.length > 0 ? (
+        <p
+          role="status"
+          className="mx-3 mb-2 rounded-lg bg-amber-500/10 px-3 py-2 text-xs font-medium break-words text-(--text)"
+        >
+          {state.failedFiles.join(", ")} didn&apos;t upload. Try again, or send
+          without {state.failedFiles.length === 1 ? "it" : "them"}.
+        </p>
+      ) : null}
       {notice ? (
         <p
           role="alert"
@@ -184,7 +209,7 @@ export function SupportComposer({
               onClick={() => fileInputRef.current?.click()}
               disabled={!editor}
               aria-label="Attach files"
-              title={`Attach files: images, videos${acceptAudio ? ", audio" : ""} or documents, up to 10 files of 50 MB. You can also paste or drop them in.`}
+              title={`Attach files: images, videos${anyChatFile ? ", audio, documents, ZIP or code" : " or documents"}, up to 10 files of 50 MB. You can also paste or drop them in.`}
               className="grid size-9 shrink-0 place-items-center rounded-lg text-(--text-secondary) transition-colors hover:bg-(--hover) hover:text-(--text) disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-(--accent)"
             >
               <Paperclip size={19} weight="bold" aria-hidden="true" />
@@ -193,7 +218,7 @@ export function SupportComposer({
               ref={fileInputRef}
               type="file"
               multiple
-              accept={acceptAudio ? ATTACH_ACCEPT_WITH_AUDIO : ATTACH_ACCEPT}
+              accept={anyChatFile ? ATTACH_ACCEPT_ANY_CHAT_FILE : ATTACH_ACCEPT}
               tabIndex={-1}
               aria-hidden="true"
               className="hidden"

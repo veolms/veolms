@@ -62,7 +62,6 @@ function Breakdown({ data }: { data: MyStorageResponse }) {
   const rows = [
     ["Chats", data.breakdown.chatBytes],
     ["Discussions and notes", data.breakdown.discussionBytes],
-    ["Support", data.breakdown.supportBytes],
   ] as const;
   return (
     <dl className="m-0 grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 text-[0.74rem]">
@@ -80,8 +79,8 @@ function Breakdown({ data }: { data: MyStorageResponse }) {
 
 /**
  * The space a learner's media and files take in the academy (photos,
- * videos, voice messages and documents they send in chats, discussions and
- * support; text never counts), their limit, any request for more, and
+ * videos, voice messages and documents they send in chats and discussions;
+ * text and files sent to support never count), their limit, any request for more, and
  * "Request more space". Staff have no limit and see what they use.
  */
 export function StorageSpaceSummary() {
@@ -111,8 +110,8 @@ export function StorageSpaceSummary() {
       ) : (
         <div className="grid gap-3 py-1">
           <p className="m-0 text-[0.7rem] leading-snug text-(--muted)">
-            Photos, videos, voice messages and documents you send in chats,
-            discussions and support. Text messages don’t count.
+            Photos, videos, voice messages and documents you send in chats and
+            discussions. Text messages and files sent to support don’t count.
           </p>
           {data.limitBytes === null ? (
             <p className="m-0 text-[0.8rem] text-(--text)">

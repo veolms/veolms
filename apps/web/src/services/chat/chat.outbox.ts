@@ -1,5 +1,6 @@
 import type { QueryClient } from "@tanstack/react-query";
 import {
+  CHAT_BODY_MAX_CHARS,
   isStorageErrorCode,
   type ChatAttachment,
   type ChatMessage,
@@ -23,6 +24,8 @@ import { storageKeys } from "../storage";
 import { applyMessages, applyToRoomList, markRoomRead } from "./chat.cache";
 import { chatKeys } from "./chat.keys";
 import { chatService } from "./chat.service";
+import { veoAgentKeys } from "../veo-agent/veo-agent.keys";
+import { veoAgentService } from "../veo-agent/veo-agent.service";
 import { getChatPrefs } from "../../store/chatPrefs.store";
 import type { SendQuality } from "../../chat/mediaQuality";
 import type { ImageEdits, Size, VideoEdits } from "@veolms/image-editor";
@@ -592,6 +595,20 @@ async function whileSending(
   );
 }
 
+/**
+ * Your chat with the Veo Agent. A report there goes to the team even when a
+ * file cannot; in other chats the message waits for all of its files.
+ */
+async function isVeoAgentRoom(client: QueryClient, roomId: string) {
+  const info = await client
+    .ensureQueryData({
+      queryKey: veoAgentKeys.info(),
+      queryFn: () => veoAgentService.getInfo(),
+    })
+    .catch(() => null);
+  return info?.roomId === roomId;
+}
+
 /** Sends one message: files first, then the message with their ids. */
 async function sendOne(
   client: QueryClient,
@@ -609,15 +626,27 @@ async function sendOne(
   const handover = await photoHandover(next);
   for (let attempt = 1; ; attempt += 1) {
     const attachments: ChatAttachment[] = [];
+    const leftOut: string[] = [];
     // Files on their way up: the page is not reloaded under them.
     const release = next.files.length > 0 ? holdPageReload() : undefined;
     try {
       for (const file of next.files) {
-        attachments.push(await uploadFile(roomId, next, file));
+        try {
+          attachments.push(await uploadFile(roomId, next, file));
+        } catch (error) {
+          const goesWithout =
+            !isConnectionError(error) &&
+            Boolean(next.body.trim()) &&
+            (await isVeoAgentRoom(client, roomId));
+          if (!goesWithout) throw error;
+          leftOut.push(file.name);
+        }
       }
     } finally {
       release?.();
     }
+    const note =
+      leftOut.length > 0 ? `\n\n[Not attached: ${leftOut.join(", ")}]` : "";
     const keepPhotos = handOverPhotos(next, handover);
     // Deleted (discarded) while its files went up: not sent after all.
     if (!outbox.get(roomId)?.some((m) => m.clientId === next.clientId)) {
@@ -626,7 +655,11 @@ async function sendOne(
     try {
       const { message } = await chatService.send(roomId, {
         clientId: next.clientId,
-        body: next.body,
+        // Said in the message itself, so the learner and the team both see it.
+        body:
+          next.body.length + note.length <= CHAT_BODY_MAX_CHARS
+            ? next.body + note
+            : next.body,
         ...(quoted ? { replyToSeq: quoted } : {}),
         ...(quoted && next.replyTo?.roomId
           ? { replyToRoomId: next.replyTo.roomId }

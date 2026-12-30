@@ -131,7 +131,7 @@ export function StaffReplyBox({
         }
         autoFocus={writing}
         foldTools
-        acceptAudio
+        anyChatFile
         onSend={() => send(false)}
         minHeightClassName="min-h-14"
         className={`${editorCursorClasses} ${

@@ -614,6 +614,13 @@ export function VeoAgentCard({
         </p>
       ) : null}
 
+      {card.state === "confirmed" && card.result?.leftOutFiles?.length ? (
+        <p className="m-0 text-[0.84rem] font-medium break-words text-(--text)">
+          Sent without {card.result.leftOutFiles.join(", ")}, which
+          couldn&apos;t be added.
+        </p>
+      ) : null}
+
       {card.state === "confirmed" && card.result?.kind === "ticket" ? (
         // A ticket the team already has is not taken back from here.
         <div>
