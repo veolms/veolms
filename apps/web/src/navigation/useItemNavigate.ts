@@ -64,8 +64,9 @@ export function useItemNavigate() {
       // Pressed while the last one closes, or after Back and before the page
       // has redrawn: none is open by then, whatever the page still shows.
       // A sheet's own entry has the page's key, so it is not counted as Back.
+      // The first page of a tab has no key; the router calls it "default".
       const wentBack =
-        window.history.state?.key !== drawn.current.key &&
+        (window.history.state?.key ?? "default") !== drawn.current.key &&
         getHistoryIndex() < drawn.current.index;
       const drawnThen = drawn.current.key;
       afterItemClosed((waited) => {
@@ -73,7 +74,15 @@ export function useItemNavigate() {
         else if (!waited && !wentBack) replace();
         else if (drawn.current.key !== drawnThen) push();
         // Closed and opened in one go, a phone's sheet would stay away.
-        else openNext.current = push;
+        else {
+          openNext.current = push;
+          // Never drawn again: the press still counts.
+          window.setTimeout(() => {
+            if (openNext.current !== push) return;
+            openNext.current = null;
+            push();
+          }, 1000);
+        }
       });
     },
     [navigate],
