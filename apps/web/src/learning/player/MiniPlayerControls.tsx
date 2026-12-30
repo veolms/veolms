@@ -4,6 +4,7 @@ import {
   PlayerErrorNotice,
   PlayerGestureSurface,
   PlayerIconButton,
+  TapToPlayPrompt,
   Timeline,
   TimeDisplay,
   VideoLoadingSpinner,
@@ -346,6 +347,10 @@ export function MiniPlayerControls({
           setTappedOpen((open) => !open);
         }}
       />
+
+      {/* Above the picture's presses and under the buttons that follow, so it
+          never covers one of them. */}
+      <TapToPlayPrompt compact />
 
       {/* Desktop Controls (> 640px): shown on hover, on keyboard focus, or
           after a tap. Hidden ones are not merely transparent, or a tap
