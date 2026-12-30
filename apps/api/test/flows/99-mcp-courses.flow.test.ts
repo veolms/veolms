@@ -618,6 +618,47 @@ await test("a course is opened, announced, put on sale in parts and with another
   await asks(boss, "notify_learners", { courseId: gift.id });
   await asks(boss, "unpublish_course", { courseId: gift.id });
   assert.equal((await editor(gift.id)).course.status, "draft");
+
+  // A draft is edited without a click, so publishing shows all that is in it.
+  await now(boss, "edit_course", {
+    courseId: gift.id,
+    description: "Pay at https://not-ours.example",
+  });
+  const picture = crypto.randomUUID();
+  await flow.database
+    .insertInto("media_assets")
+    .values({
+      id: picture,
+      owner_id: boss.userId,
+      type: "image",
+      storage_provider: "s3",
+      storage_key: `flow/${picture}.webp`,
+      original_filename: "gift-cover.webp",
+      mime_type: "image/webp",
+      size_bytes: 1000,
+      metadata: {},
+      status: "ready",
+    })
+    .execute();
+  await flow.database
+    .updateTable("courses")
+    .set({ thumbnail_media_id: picture })
+    .where("id", "=", gift.id)
+    .execute();
+  const id = await asks(
+    boss,
+    "publish_course",
+    { courseId: gift.id },
+    { click: false },
+  );
+  const page = await boss.browser.get<{
+    changes: { field: string; after: unknown }[];
+  }>(`/v1/ai-actions/${id}`);
+  const shown = page.body.data!.changes.find(
+    ({ field }) => field === "content",
+  );
+  assert.match(JSON.stringify(shown?.after), /not-ours\.example/u);
+  assert.match(JSON.stringify(shown?.after), /gift-cover\.webp/u);
 });
 
 await test("the card, the ready-made lines, categories, order and links are kept in hand", async () => {

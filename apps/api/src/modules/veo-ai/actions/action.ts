@@ -151,7 +151,8 @@ export const stampOf = ({
     )
     .digest("hex");
 
-/** What our page shows line by line: each field that changes. */
+/** What our page shows line by line: each field that changes, and with them
+ * the currency: a price without it would not say what it is. */
 export function changesOf(look: Look, calls: readonly Call[]) {
   const before = look.before ?? {};
   const after =
@@ -162,13 +163,16 @@ export function changesOf(look: Look, calls: readonly Call[]) {
         .filter(([key]) => key !== "version" && !key.startsWith("expected")),
     );
   const fields = Object.keys(after).length ? after : before;
-  return Object.keys(fields)
-    .map((field) => ({
-      field,
-      before: before[field] ?? null,
-      after: after[field] ?? null,
-    }))
-    .filter((line) => canonical(line.before) !== canonical(line.after));
+  const lines = Object.keys(fields).map((field) => ({
+    field,
+    before: before[field] ?? null,
+    after: after[field] ?? null,
+  }));
+  const changes = (line: (typeof lines)[number]) =>
+    canonical(line.before) !== canonical(line.after);
+  return lines.some(changes)
+    ? lines.filter((line) => line.field === "currency" || changes(line))
+    : [];
 }
 
 const doneWith = (answers: readonly unknown[]) => {

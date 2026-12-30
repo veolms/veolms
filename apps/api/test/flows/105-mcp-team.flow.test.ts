@@ -445,6 +445,9 @@ await test("a workshop: a draft is changed at once and keeps its join link; lear
   assert.equal(check.canPublish, true);
   const live = await asks("workshop_publish", { workshopId });
   assert.match(live.text, /every learner/iu);
+  // The links an app put into the draft without a click are shown before it.
+  assert.deepEqual(live.line("resources")?.after, books);
+  assert.equal((live.line("classes")?.after as Input[])[0]!.joinUrl, JOIN_URL);
   assert.equal(await click(live.id), "done");
 
   // Published: the same edit waits now.

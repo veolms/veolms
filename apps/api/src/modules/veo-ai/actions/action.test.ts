@@ -202,6 +202,22 @@ await test("the page is shown before and after of what changes, without version 
     [],
     "what stays the same",
   );
+  const price = { priceMinor: 100, currency: "INR" };
+  assert.deepEqual(
+    changesOf(
+      { says: "A", before: price, after: { ...price, priceMinor: 200 } },
+      [],
+    ),
+    [
+      { field: "priceMinor", before: 100, after: 200 },
+      { field: "currency", before: "INR", after: "INR" },
+    ],
+    "a price says its currency",
+  );
+  assert.deepEqual(
+    changesOf({ says: "A", before: price, after: price }, []),
+    [],
+  );
 });
 
 await test("a long title full of emoji is cut between two of them", async () => {

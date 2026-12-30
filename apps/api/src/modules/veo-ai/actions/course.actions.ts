@@ -133,9 +133,17 @@ const publishCourse = defineAction({
       );
     const now = await readCourse(context, courseId);
     await noImportRunning(context, courseId, lessonsOf(now));
+    const content = await withFileNames(
+      context,
+      courseId,
+      contentOfCourse(now),
+    );
     return {
       ...look,
-      before: { ...look.before, content: contentOfCourse(now) },
+      // A draft is edited without a click, so all of it is shown here. Under
+      // another name before: an unchanged field is not shown.
+      before: { ...look.before, asked: content },
+      after: { ...look.after, content },
       ...(notifyLearners
         ? {
             says: `${look.says} Everyone who joined it gets a notice.`,

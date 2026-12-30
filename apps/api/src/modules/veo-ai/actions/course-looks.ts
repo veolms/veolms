@@ -142,21 +142,37 @@ export async function noImportRunning(
     );
 }
 
-/** The same fields, with the name of each file next to its id. */
+/** The same fields, with the name of each file next to its id, also inside
+ * lists: the files of a course's lessons. */
 export async function withFileNames(
-  { services, actor }: Pick<LookContext, "services" | "actor">,
+  context: Pick<LookContext, "services" | "actor">,
   courseId: string,
   fields: Record<string, unknown>,
 ) {
-  const named = await Promise.all(
-    Object.entries(fields).map(async ([key, value]) => {
-      if (!/mediaId$|MediaId$|mediaAssetId$/u.test(key)) return [key, value];
-      if (typeof value !== "string") return [key, value ?? null];
-      const name = await services.fileName(courseId, value, actor.id);
-      return [key, `${name ?? "a file somebody else sent"} (${value})`];
-    }),
-  );
-  return Object.fromEntries(named) as Record<string, string | null>;
+  const { services, actor } = context;
+  const naming = async (key: string, value: unknown): Promise<unknown> => {
+    if (Array.isArray(value)) {
+      const items: unknown[] = [];
+      for (const item of value) items.push(await naming("", item));
+      return items;
+    }
+    if (value && typeof value === "object")
+      return await withFileNames(
+        context,
+        courseId,
+        value as Record<string, unknown>,
+      );
+    if (!/mediaId$|MediaId$|mediaAssetId$/u.test(key)) return value;
+    if (!id.safeParse(value).success) return value ?? null;
+    const name = await services.fileName(courseId, value as string, actor.id);
+    return `${name ?? "a file somebody else sent"} (${value as string})`;
+  };
+  // One after the other: a whole course has more files than the database has
+  // connections.
+  const named: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(fields))
+    named[key] = await naming(key, value);
+  return named as Record<string, string | null>;
 }
 
 /** The fields of `now` that `change` also has. */

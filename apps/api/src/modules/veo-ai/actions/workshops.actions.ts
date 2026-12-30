@@ -301,10 +301,23 @@ const workshopPublish = defineAction({
       after: {
         status: "published",
         emailed: emailedBy(old, announce),
+        // A draft is edited without a click, so all of it is shown here.
         summary: old.summary,
+        description: old.description,
+        host: old.host.name,
+        capacity: old.capacity,
+        resources: old.resources,
         priceMinor: old.priceMinor,
         currency: old.currency,
-        classes: whenOf(old),
+        classes: old.sessions.map(
+          ({ startsAt, endsAt, timeZone, delivery, joinUrl }) => ({
+            startsAt,
+            endsAt,
+            timeZone,
+            delivery,
+            joinUrl,
+          }),
+        ),
       },
     };
   },
