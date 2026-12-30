@@ -18,9 +18,13 @@ const NAVIGATION_OWNER_SELECTOR = [
   '[role="checkbox"]',
 ].join(",");
 
+/** Marks a link that answers Space itself, as a button does. */
+const SPACE_ACTIVATED_SELECTOR = "[data-space-activates]";
+
 const NATIVE_ACTIVATION_OWNER_SELECTOR = [
   "button",
   "[role='button']",
+  SPACE_ACTIVATED_SELECTOR,
   "[role='menuitem']",
   "[role='menuitemradio']",
   "[role='menuitemcheckbox']",
@@ -76,8 +80,8 @@ export function isOwnedNavigationShortcut(
   );
 }
 
-/** Plain buttons, which keep focus after a click. */
-const CLICKED_BUTTON_SELECTOR = "button, [role='button']";
+/** Plain buttons (and links that act as one), which keep focus after a click. */
+const CLICKED_BUTTON_SELECTOR = `button, [role='button'], ${SPACE_ACTIVATED_SELECTOR}`;
 
 /**
  * The button the mouse or a finger last pressed. A button keeps the focus

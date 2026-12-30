@@ -206,10 +206,12 @@ function OpenLessonDeviceMark({
  *
  * The lesson itself is one link, so a press before the page's scripts run
  * opens it all the same; its notes, quiz and More buttons sit beside it
- * rather than inside it, because a link cannot contain them. A lesson that
- * is locked or cannot be opened has no address: it is a button then, on the
- * same element, because the built page has every lesson as a link and React
- * must find the element it was built with.
+ * rather than inside it, because a link cannot contain them. Once the page
+ * knows a lesson is locked or cannot be opened, it has no address and is a
+ * button, on the same element: the built page has every lesson as a link and
+ * React must find the element it was built with. Until then (a guest, a new
+ * tab) a locked lesson has its address too. It opens the page a press opens
+ * anyway, and the server decides what plays.
  *
  * Everything on the card that depends on who is looking (whether they may
  * play it, its lock, its tick, its progress) is in the markup whatever the
@@ -393,7 +395,10 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
         onClick={(event) => {
           // The card's text can be selected like any text; a drag, or a
           // click that only lets go of a selection, does not open the lesson.
-          if (!canPress || endsTextSelection(event)) {
+          // Ctrl or Cmd opens a new tab even while text is selected; Shift
+          // and Alt are how text is selected.
+          const forNewTab = Boolean(href) && (event.ctrlKey || event.metaKey);
+          if (!canPress || (!forNewTab && endsTextSelection(event))) {
             event.preventDefault();
             return;
           }
@@ -403,15 +408,20 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
           onSelectLesson(number);
           onClose?.();
         }}
-        onKeyDown={
-          href
-            ? undefined
-            : (event) => {
-                if (event.key !== "Enter" && event.key !== " ") return;
-                event.preventDefault();
-                event.currentTarget.click();
-              }
-        }
+        // Space opens the lesson as it is let go, as on a button, and Enter
+        // too where there is no link to do it. Not after a mouse click: the
+        // video's player has taken Space then (its keyboard/guards.ts, which
+        // reads the mark).
+        data-space-activates=""
+        onKeyDown={(event) => {
+          if (event.defaultPrevented) return;
+          if (event.key === " ") event.preventDefault();
+          if (event.key === "Enter" && !href) event.currentTarget.click();
+        }}
+        onKeyUp={(event) => {
+          if (event.defaultPrevented || event.key !== " ") return;
+          event.currentTarget.click();
+        }}
         // Every card keeps room for an action at its foot (a download, the
         // quiz, the lock), whether or not it has one yet: actions a plugin
         // adds arrive once the page is running, and the card used to grow

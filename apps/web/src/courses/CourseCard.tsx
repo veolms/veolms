@@ -447,7 +447,7 @@ export function CourseCard({
           // and only the round play button inside it takes one: a tap
           // elsewhere on the thumbnail must not start the video (it reaches
           // whatever the card does underneath instead).
-          className="group/media absolute inset-0 z-10 flex items-center justify-center [@media(hover:none)]:pointer-events-none focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-(--accent)"
+          className="group/media absolute inset-0 z-10 flex items-center justify-center [-webkit-touch-callout:none] [@media(hover:none)]:pointer-events-none focus-visible:outline-2 focus-visible:outline-offset-[-3px] focus-visible:outline-(--accent)"
           aria-label={thumbnailActionLabel}
           title={thumbnailActionTooltip}
           {...(playTarget ? playIntent.handlers : {})}
