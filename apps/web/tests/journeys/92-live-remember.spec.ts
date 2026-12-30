@@ -273,6 +273,53 @@ test("an open meeting and the meetings search come back, by a long link too", as
   await expect(panel(page)).toBeVisible({ timeout: 60_000 });
 });
 
+test("the search among a meeting's people comes back, and goes with the meeting", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const id = await create(page, "/meetings", {
+    title: `people${Date.now().toString(36)}`,
+    timeZone: "Asia/Kolkata",
+  });
+  const guests = await Promise.all(
+    ["amber", "birch"].map((name) => academy.createLearner(name)),
+  );
+  const [found, other] = guests;
+  const added = await page.request.post(`${API}/meetings/${id}/invite`, {
+    data: { userIds: guests.map(({ userId }) => userId), notify: "app" },
+  });
+  expect(added.ok(), await added.text()).toBe(true);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/workshops?meeting=${id}`);
+  await part(page, "People").click({ timeout: 60_000 });
+  const people = page.getByRole("tabpanel");
+  const box = page.getByRole("searchbox", { name: "Search people" });
+  const asTyped = async () => {
+    await expect(box).toHaveValue(found!.displayName, { timeout: 60_000 });
+    await expect(people.getByText(found!.displayName)).toBeVisible();
+    await expect(people.getByText(other!.displayName)).toHaveCount(0);
+  };
+  await expect(people.getByText(other!.displayName)).toBeVisible();
+  await box.fill(found!.displayName);
+  await asTyped();
+  await expect
+    .poll(() => new URL(page.url()).searchParams.get("pq"))
+    .toBe(found!.displayName);
+  await page.reload();
+  await asTyped();
+  await menu(page, "Team").click();
+  await expect(page).toHaveURL(/\/team/u);
+  await page.goBack();
+  await asTyped();
+  await page.goForward();
+  await expect(page).toHaveURL(/\/team/u);
+  await menu(page, "Live").click();
+  await asTyped();
+  await panel(page).click();
+  await expect.poll(() => addressOf(page)).not.toContain("pq=");
+});
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 

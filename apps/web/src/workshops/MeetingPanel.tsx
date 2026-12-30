@@ -25,6 +25,11 @@ import { useNavigate } from "react-router";
 import { Button } from "../components/Button";
 import { LoadError } from "../components/LoadError";
 import {
+  ADDRESS_KEYS,
+  useAddressFilters,
+  useSearchBox,
+} from "../components/useAddressFilters";
+import {
   SidePanelHeader,
   UnsavedPanelGuard,
   useSidePanel,
@@ -676,14 +681,15 @@ function MeetingPeople({
   say: SayDone;
 }) {
   const meetingId = meeting.workshop.id;
-  const [query, setQuery] = useState("");
+  const [address, setAddress] = useAddressFilters([ADDRESS_KEYS.person]);
+  const searchBox = useSearchBox(address.pq.trim(), (pq) => setAddress({ pq }));
   const [shown, setShown] = useState(FEW_PEOPLE);
   const [adds, setAdds] = useState(false);
   const [removes, setRemoves] = useState<string | null>(null);
   const searchRef = useRef<HTMLDivElement>(null);
   const invite = useInviteToMeeting();
   const update = useUpdateMeeting();
-  const needle = query.trim().toLowerCase();
+  const needle = searchBox.text.trim().toLowerCase();
   useEffect(() => setShown(FEW_PEOPLE), [needle]);
   const people = meeting.invitees.filter((person) =>
     `${person.name} ${person.email ?? ""}`.toLowerCase().includes(needle),
@@ -704,8 +710,8 @@ function MeetingPeople({
           />
           <input
             type="search"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
+            value={searchBox.text}
+            onChange={(event) => searchBox.type(event.target.value)}
             placeholder="Search people"
             aria-label="Search people"
             autoComplete="off"
