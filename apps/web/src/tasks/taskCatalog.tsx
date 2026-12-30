@@ -40,6 +40,18 @@ export const TASK_STATUSES: Record<TaskStatus, TaskStatusInfo> = {
   },
 };
 
+const UNKNOWN_STATUS: TaskStatusInfo = {
+  label: "Open",
+  icon: Circle,
+  weight: "bold",
+  tone: "text-(--muted)",
+  description: "",
+};
+
+/** A newer server may send a state this build does not know: drawn as open. */
+export const taskStatusInfo = (status: TaskStatus): TaskStatusInfo =>
+  (TASK_STATUSES as Partial<typeof TASK_STATUSES>)[status] ?? UNKNOWN_STATUS;
+
 export function TaskStatusIcon({
   status,
   size = 16,
@@ -47,7 +59,7 @@ export function TaskStatusIcon({
   status: TaskStatus;
   size?: number;
 }) {
-  const info = TASK_STATUSES[status];
+  const info = taskStatusInfo(status);
   const Glyph = info.icon;
   return (
     <Glyph
