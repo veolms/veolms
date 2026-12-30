@@ -3384,9 +3384,9 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     return super.play();
   }
 
-  override async pause(): Promise<void> {
+  override pause(): void {
     this.#recoveryState.setPlayIntent(false);
-    return super.pause();
+    super.pause();
   }
 
   override selectQuality(id: string): void {
