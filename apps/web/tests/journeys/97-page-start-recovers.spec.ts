@@ -72,6 +72,7 @@ async function expectAppToWork(page: Page) {
     .getByRole("complementary", { name: "Student navigation" })
     .getByRole("button", { name: /^Login/u })
     .click();
+  await page.getByRole("menuitem", { name: "Log in or sign up" }).click();
   await expect(
     page.getByRole("dialog").getByRole("textbox", { name: "Email" }),
   ).toBeVisible();
