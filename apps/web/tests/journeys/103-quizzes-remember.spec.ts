@@ -232,7 +232,8 @@ for (const [device, width, height] of [
     page,
     academy,
   }) => {
-    test.setTimeout(180_000);
+    // About ten full page loads: slow ones used up three minutes.
+    test.setTimeout(360_000);
     const label = `half${Date.now().toString(36)}`;
     const course = await academy.createCourse({ title: `Course ${label}` });
     await academy.signInAsAdmin();
@@ -292,6 +293,8 @@ for (const [device, width, height] of [
     await test.step("Cancel empties it", async () => {
       await cancel.click();
       await expect(title).toHaveCount(0);
+      // Closing goes a step back, a moment after the form is gone.
+      await expect(page).toHaveURL(/\/quizzes$/u);
       await elsewhereAndBack();
       await expect(title).toHaveValue("");
     });
