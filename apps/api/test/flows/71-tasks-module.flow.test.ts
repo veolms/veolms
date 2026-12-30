@@ -1052,4 +1052,32 @@ await test("someone who left the team is kept out of every task, file and note",
   assert.equal(moved.task.assignee?.id, bob.userId);
 });
 
+await test("a deleted comment's words and files are not sent or opened any more", async () => {
+  const made = await makeTask(ann.client, {
+    title: "Said too much",
+    assigneeId: bob.userId,
+  });
+  const file = ok<{ id: string; url: string }>(await upload(bob.client), 201);
+  const commented = ok<TaskDetailResponse>(
+    await bob.client.post(`/v1/tasks/${made.task.id}/comments`, {
+      content: "The secret is pineapple",
+      attachmentIds: [file.id],
+    }),
+    201,
+  );
+  assert.ok(opened(await ann.client.get(`/v1${file.url}`)));
+
+  ok(
+    await bob.client.delete(
+      `/v1/tasks/${made.task.id}/comments/${commented.comments[0]!.id}`,
+    ),
+  );
+  const seen = ok<TaskDetailResponse>(
+    await ann.client.get(`/v1/tasks/${made.task.id}`),
+  );
+  assert.doesNotMatch(JSON.stringify(seen), /pineapple/);
+  assert.equal((await ann.client.get(`/v1${file.url}`)).status, 404);
+  assert.equal((await admin.get(`/v1${file.url}`)).status, 404);
+});
+
 await flow.close();
