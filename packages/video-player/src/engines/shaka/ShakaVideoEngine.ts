@@ -1219,6 +1219,10 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   /** When the lesson was loaded again for a failed sound output, if it was. */
   #soundFailedAt: number | null = null;
   #soundReloadRepeated = false;
+  /** The video element's error then: met again, it is the same failure. */
+  #soundMediaError: MediaError | null = null;
+  /** Good playback since, for forgetting it. */
+  #soundGoodMs = 0;
   /** The source and options of the load most recently asked for. */
   #lastLoad: { src: string; options: VideoLoadOptions } | null = null;
   #timedOutLoadRetries = 0;
@@ -2111,7 +2115,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
    * The computer's sound output failed, which says nothing about the video,
    * its codec or this place: the lesson is loaded once more as it was, and
    * a second failure shows the card about the sound device. Trying again
-   * from there, or another lesson, starts over.
+   * from there, another lesson or DECODE_ERROR_WINDOW_MS of good playback
+   * starts over.
    */
   private recoverFromSoundFailure(
     error: VideoEngineError,
@@ -2123,11 +2128,12 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     if (lifecycle === "error") return true;
     const busy = this.#recoveryState.inFlight || lifecycle !== "ready";
     const failedAt = this.#soundFailedAt;
-    // Shaka reports the video element's failure once more, after it.
+    // The video element and Shaka both report one failure, in either order.
     if (
       failedAt !== null &&
-      error.code !== "MEDIA_ERR_DECODE" &&
-      Date.now() - failedAt < DECODE_DUPLICATE_MS
+      ((media.error !== null && media.error === this.#soundMediaError) ||
+        (error.code !== "MEDIA_ERR_DECODE" &&
+          Date.now() - failedAt < DECODE_DUPLICATE_MS))
     ) {
       const last = this.#decodeLastReload;
       if (!busy && last && !this.#soundReloadRepeated) {
@@ -2154,6 +2160,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     }
     this.#soundFailedAt = Date.now();
     this.#soundReloadRepeated = false;
+    this.#soundMediaError = media.error;
+    this.#soundGoodMs = 0;
     const place = this.recoveryPlace(media);
     markPlayback("sound-recovery", { step: "reload", at: place.time });
     this.emit("error", {
@@ -5152,6 +5160,12 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     const starvedTime = media.currentTime;
     const starvedMoved = starvedTime !== this.#starvedLastTime;
     this.#starvedLastTime = starvedTime;
+    if (this.#soundFailedAt !== null && playRequested && starvedMoved) {
+      this.#soundGoodMs += WATCHDOG_INTERVAL_MS;
+      if (this.#soundGoodMs >= DECODE_ERROR_WINDOW_MS) {
+        this.#soundFailedAt = null;
+      }
+    }
     const starvedAhead = bufferedAheadSeconds(media);
     const prevRecovery = this.#recoveryState.lastRecoveryPosition;
     this.#recoveryState.markProgressedPast(

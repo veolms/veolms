@@ -740,6 +740,56 @@ describe("a sound output that fails", () => {
     lesson.nothingBlamed();
   });
 
+  it("is one failure too when Shaka tells of it before the video element", async (t) => {
+    const lesson = await lessonWithSound(t, "sound-6");
+    const { media } = lesson;
+    media.currentTime = 40;
+    Object.assign(media, { error: { code: 3, message: WORDS } });
+    const told = lesson.shakaReports();
+    // Listeners of one event: the reload has begun in between.
+    for (let turn = 0; turn < 5; turn += 1) await Promise.resolve();
+    assert.equal(lesson.controller.engine.getSnapshot().lifecycle, "loading");
+    media.dispatchEvent(new Event("error"));
+    Object.assign(media, { error: null });
+    await told;
+    assert.deepEqual(lesson.starts, [40]);
+    assert.equal(lesson.error(), null);
+    assert.deepEqual(lesson.told, ["SHAKA_3016"]);
+    lesson.nothingBlamed();
+  });
+
+  it("is loaded once more again after a minute of good playback", async (t) => {
+    const realInterval = window.setInterval;
+    t.mock.timers.enable({ apis: ["setInterval", "Date"], now: Date.now() });
+    Object.assign(window, { setInterval: globalThis.setInterval });
+    t.after(() => Object.assign(window, { setInterval: realInterval }));
+    const lesson = await lessonWithSound(t, "sound-7");
+    const { media } = lesson;
+    media.requestVideoFrameCallback = () => 0;
+    const play = (seconds: number) => {
+      media.paused = false;
+      for (let second = 0; second < seconds; second += 1) {
+        media.currentTime += 1;
+        t.mock.timers.tick(1_000);
+      }
+    };
+    await lesson.soundFails(40);
+    // Time that passes in a pause proves nothing.
+    media.paused = true;
+    t.mock.timers.tick(90_000);
+    play(61);
+    await lesson.soundFails(200);
+    assert.deepEqual(lesson.starts, [40, 200]);
+    assert.equal(lesson.error(), null);
+
+    media.paused = true;
+    t.mock.timers.tick(90_000);
+    play(30);
+    await lesson.soundFails(240);
+    assert.deepEqual(lesson.starts, [40, 200]);
+    assert.equal(lesson.error(), "SOUND_OUTPUT_FAILED");
+  });
+
   it("keeps the quality picked by hand", async (t) => {
     const lesson = await lessonWithSound(t, "sound-3");
     const { engine } = lesson.controller;
