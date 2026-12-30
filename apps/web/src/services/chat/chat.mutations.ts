@@ -11,9 +11,12 @@ import type {
   ChatRestrictionType,
   ChatRoomDetail,
   ChatRoomSummary,
+  ChatScheduledListResponse,
+  ChatScheduledMessage,
   ChatSpeechOutput,
   ChatSpeechStatus,
   ChatStartDirectRequest,
+  ChatUpdateScheduledRequest,
   ChatUpdateSettingsRequest,
 } from "@veolms/contracts";
 
@@ -575,7 +578,66 @@ export function useUpdateChatPlatformSettings() {
       (await chatService.updatePlatformSettings(patch)).settings,
     onSuccess: (settings) => {
       client.setQueryData(chatKeys.platformSettings(), settings);
+      void client.invalidateQueries({ queryKey: chatKeys.scheduled() });
       void client.invalidateQueries({ queryKey: chatKeys.speech() });
     },
   });
+}
+
+/**
+ * Changes to your messages that are sent later. Each answers once the server
+ * has it, with the list already changed; a refusal asks for the list again
+ * (it may have been sent, or changed on another device).
+ */
+export function useScheduledActions() {
+  const client = useQueryClient();
+  const change = (
+    next: (messages: ChatScheduledMessage[]) => ChatScheduledMessage[],
+  ) =>
+    client.setQueryData<ChatScheduledListResponse>(
+      chatKeys.scheduled(),
+      (list) =>
+        list && {
+          ...list,
+          messages: next(list.messages).sort((a, b) =>
+            a.sendAt.localeCompare(b.sendAt),
+          ),
+        },
+    );
+  const put = (one: ChatScheduledMessage) =>
+    change((all) => [...all.filter((other) => other.id !== one.id), one]);
+  const takeOut = (id: string) =>
+    change((all) => all.filter((other) => other.id !== id));
+  const onError = () =>
+    client.invalidateQueries({ queryKey: chatKeys.scheduled() });
+
+  const update = useMutation({
+    mutationFn: (v: { id: string } & ChatUpdateScheduledRequest) => {
+      const { id, ...patch } = v;
+      return chatService.updateScheduled(id, patch);
+    },
+    onSuccess: ({ scheduled }) => void put(scheduled),
+    onError,
+  });
+  const remove = useMutation({
+    mutationFn: (id: string) => chatService.deleteScheduled(id),
+    onSuccess: (_, id) => void takeOut(id),
+    onError,
+  });
+  const restore = useMutation({
+    mutationFn: (id: string) => chatService.restoreScheduled(id),
+    onSuccess: ({ scheduled }) => void put(scheduled),
+    onError,
+  });
+  const sendNow = useMutation({
+    mutationFn: (id: string) => chatService.sendScheduledNow(id),
+    onSuccess: (_, id) => void takeOut(id),
+    onError,
+  });
+  return {
+    update: update.mutateAsync,
+    remove: remove.mutateAsync,
+    restore: restore.mutateAsync,
+    sendNow: sendNow.mutateAsync,
+  };
 }

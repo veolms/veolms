@@ -1,0 +1,357 @@
+import type { ChatAttachment, ChatScheduledMessage } from "@veolms/contracts";
+import { useQueryClient } from "@tanstack/react-query";
+
+import { getApiError } from "../../lib/api-error";
+import {
+  changeScheduledUpload,
+  discardMessage,
+  enqueueMessage,
+  retryMessage,
+  useChatRooms,
+  useScheduledActions,
+  useScheduledMessages,
+  useScheduledUploads,
+  type OutgoingFile,
+  type OutgoingMessage,
+} from "../../services/chat";
+import { asAttachment } from "../outgoingAttachment";
+import { showScheduleNote } from "./scheduleNote.store";
+import { rememberChosen, sendsText } from "./scheduleTime";
+
+type ScheduledRoom = ChatScheduledMessage["room"];
+
+/** One message that waits: on the server, still going up, or both. */
+export interface ScheduledItem {
+  id: string;
+  roomId: string;
+  room: ScheduledRoom;
+  body: string;
+  /** Its files on the server. */
+  saved: ChatAttachment[];
+  /** Its files still going up from this device. */
+  going: OutgoingFile[];
+  attachments: ChatAttachment[];
+  sendAt: Date;
+  /** Why it was not sent, in plain words. */
+  problem: string | null;
+  onServer: boolean;
+  upload: OutgoingMessage | null;
+}
+
+const UNKNOWN_ROOM: ScheduledRoom = {
+  title: "Chat",
+  kind: "team",
+  iconUrl: null,
+  peer: null,
+};
+
+/** Everything that waits, in all chats, the soonest first. */
+export function useScheduledItems() {
+  const list = useScheduledMessages(true);
+  const uploads = useScheduledUploads();
+  const rooms = useChatRooms().data?.rooms;
+
+  const failed = (upload?: OutgoingMessage) =>
+    upload?.status === "failed"
+      ? // Its menu says "Try again" where a message in a chat has Retry.
+        (upload.error?.replace("tap Retry", "try again") ??
+        "It could not be sent.")
+      : null;
+  const waiting: ScheduledItem[] = (list.data?.messages ?? []).map((one) => {
+    const upload = uploads.find((u) => u.schedule?.edit?.id === one.id);
+    const keep = upload?.schedule?.edit?.keepIds;
+    const saved = keep
+      ? one.attachments.filter((file) => keep.includes(file.id))
+      : one.attachments;
+    const going = upload?.files ?? [];
+    return {
+      id: one.id,
+      roomId: one.roomId,
+      room: one.room,
+      body: upload?.body ?? one.body,
+      saved,
+      going,
+      attachments: [...saved, ...going.map((file) => asAttachment(file))],
+      sendAt: new Date(one.sendAt),
+      problem: one.problem ?? failed(upload),
+      onServer: true,
+      upload: upload ?? null,
+    };
+  });
+  const goingUp: ScheduledItem[] = uploads
+    .filter((upload) => !upload.schedule?.edit)
+    // The server has it already and this tab is about to hear so.
+    .filter(
+      (upload) =>
+        !list.data?.messages.some((one) => one.clientId === upload.clientId),
+    )
+    .map((upload) => ({
+      id: upload.clientId,
+      roomId: upload.roomId,
+      room: rooms?.find((room) => room.id === upload.roomId) ?? UNKNOWN_ROOM,
+      body: upload.body,
+      saved: [],
+      going: upload.files,
+      attachments: upload.files.map((file) => asAttachment(file)),
+      sendAt: new Date(upload.schedule!.sendAt),
+      problem: failed(upload),
+      onServer: false,
+      upload,
+    }));
+  return {
+    items: [...waiting, ...goingUp].sort((a, b) => +a.sendAt - +b.sendAt),
+    limit: list.data?.limit ?? null,
+    loading: list.isPending,
+    error: list.isError && !list.data ? list.error : null,
+    retry: () => void list.refetch(),
+  };
+}
+
+/** What the edit view changed. */
+export interface ScheduledChange {
+  body: string;
+  sendAt: Date;
+  saved: ChatAttachment[];
+  going: OutgoingFile[];
+}
+
+/** What can be done with a message that waits, each with its note. */
+export function useScheduledChanges(viewerId: string | null) {
+  const client = useQueryClient();
+  const server = useScheduledActions();
+
+  /** Runs one change; a refusal is told in the note, and nothing is claimed. */
+  async function attempt(work: () => Promise<unknown>): Promise<boolean> {
+    try {
+      await work();
+      return true;
+    } catch (error) {
+      showScheduleNote({ icon: "clock", text: getApiError(error).message });
+      return false;
+    }
+  }
+
+  /** The same message again, with a new number: it was let go before. */
+  function queue(
+    message: OutgoingMessage,
+    change: Partial<OutgoingMessage> = {},
+  ): string {
+    const clientId = crypto.randomUUID();
+    const next = { ...message, ...change, clientId };
+    void enqueueMessage(client, viewerId, {
+      ...next,
+      files: next.files.map((file) => ({
+        ...file,
+        previewUrl: URL.createObjectURL(file.file),
+      })),
+    });
+    return clientId;
+  }
+  const letGo = (message: OutgoingMessage) =>
+    discardMessage(message.roomId, message.clientId);
+  const change = (
+    message: OutgoingMessage,
+    next: Parameters<typeof changeScheduledUpload>[3],
+  ) => changeScheduledUpload(client, viewerId, message, next);
+
+  function undoable(
+    text: string,
+    icon: "clock" | "trash",
+    undo: () => Promise<unknown>,
+    clientId?: string,
+  ) {
+    showScheduleNote({
+      icon,
+      text,
+      ...(clientId ? { upload: { clientId } } : {}),
+      action: { label: "Undo", run: () => void attempt(undo) },
+    });
+  }
+
+  return {
+    async setTime(item: ScheduledItem, at: Date) {
+      if (+at === +item.sendAt && !item.problem) return;
+      const { upload } = item;
+      const put = async (time: Date) => {
+        const sendAt = time.toISOString();
+        if (item.onServer) await server.update({ id: item.id, sendAt });
+        if (upload) change(upload, { sendAt });
+      };
+      if (!(await attempt(() => put(at)))) return;
+      rememberChosen(at);
+      const before = item.sendAt;
+      // A time that is over can't come back: there is nothing to undo.
+      if (+before <= Date.now()) {
+        showScheduleNote({ icon: "clock", text: sendsText(at) });
+      } else undoable(sendsText(at), "clock", () => put(before));
+    },
+
+    async remove(item: ScheduledItem) {
+      const { upload } = item;
+      if (item.onServer && !(await attempt(() => server.remove(item.id)))) {
+        return false;
+      }
+      if (upload) letGo(upload);
+      undoable("Deleted, it will not be sent", "trash", async () => {
+        if (item.onServer) await server.restore(item.id);
+        if (upload) queue(upload);
+      });
+      return true;
+    },
+
+    async sendNow(item: ScheduledItem, changed?: ScheduledChange) {
+      const { upload, room } = item;
+      const next = changed ? await this.put(item, changed, true) : null;
+      if (changed && !next) return false;
+      if (next?.clientId || upload) {
+        if (!next && upload) {
+          change(upload, item.onServer ? { thenSend: true } : { sendAt: null });
+        }
+        showScheduleNote({ icon: "clock", text: `Sending to ${room.title}` });
+        return true;
+      }
+      if (item.onServer && !(await attempt(() => server.sendNow(item.id)))) {
+        return false;
+      }
+      showScheduleNote({ icon: "check", text: `Sent to ${room.title}` });
+      return true;
+    },
+
+    /** Again, for one whose files did not go up. */
+    retry(item: ScheduledItem) {
+      if (!item.upload) return;
+      retryMessage(client, viewerId, item.roomId, item.upload.clientId);
+    },
+
+    async save(item: ScheduledItem, changed: ScheduledChange) {
+      const done = await this.put(item, changed, false);
+      if (!done) return false;
+      if (+changed.sendAt !== +item.sendAt) rememberChosen(changed.sendAt);
+      if (done.undo && +item.sendAt <= Date.now()) {
+        showScheduleNote({
+          icon: "clock",
+          text: sendsText(changed.sendAt),
+          ...(done.clientId ? { upload: { clientId: done.clientId } } : {}),
+        });
+      } else if (done.undo) {
+        undoable(sendsText(changed.sendAt), "clock", done.undo, done.clientId);
+      }
+      return true;
+    },
+
+    /**
+     * Puts a changed message in the old one's place. Null when refused;
+     * without `undo` when nothing was different.
+     */
+    async put(
+      item: ScheduledItem,
+      changed: ScheduledChange,
+      now: boolean,
+    ): Promise<{ undo?: () => Promise<unknown>; clientId?: string } | null> {
+      const { upload } = item;
+      const { body, saved, going } = changed;
+      const sendAt = changed.sendAt.toISOString();
+      const sameFiles =
+        saved.length === item.saved.length &&
+        going.length === item.going.length &&
+        going.every((file) =>
+          item.going.some((one) => one.localId === file.localId),
+        );
+      const sameTime = +changed.sendAt === +item.sendAt;
+      if (sameFiles && sameTime && body === item.body && !item.problem) {
+        return {};
+      }
+
+      // Not on the server yet: changed where it waits, on this device.
+      if (!item.onServer && upload) {
+        if (sameFiles) {
+          const time = now ? null : sendAt;
+          change(upload, { body, sendAt: time });
+          return {
+            undo: async () =>
+              void change(upload, {
+                body: item.body,
+                sendAt: item.sendAt.toISOString(),
+              }),
+            clientId: upload.clientId,
+          };
+        }
+        letGo(upload);
+        const clientId = queue(upload, {
+          body,
+          files: going,
+          schedule: now ? null : { sendAt },
+        });
+        return {
+          clientId,
+          undo: async () => {
+            discardMessage(item.roomId, clientId);
+            queue(upload);
+          },
+        };
+      }
+
+      const keepIds = saved.map((file) => file.id);
+      const ok = await attempt(() =>
+        server.update({
+          id: item.id,
+          // An earlier time that is over stays as it is when it goes at once.
+          ...(now ? {} : { sendAt }),
+          // With new files on their way the text may be empty: it goes with
+          // them, as a message is never without both.
+          ...(body || keepIds.length > 0 ? { body } : {}),
+          ...(going.length === 0 && !sameFiles
+            ? { attachmentIds: keepIds }
+            : {}),
+        }),
+      );
+      if (!ok) return null;
+      if (upload) letGo(upload);
+      const clientId =
+        going.length > 0
+          ? queueEdit(item, { ...changed, keepIds }, now)
+          : undefined;
+      return {
+        ...(clientId ? { clientId } : {}),
+        undo: async () => {
+          if (clientId) discardMessage(item.roomId, clientId);
+          await server.update({
+            id: item.id,
+            body: item.body,
+            ...(+item.sendAt > Date.now()
+              ? { sendAt: item.sendAt.toISOString() }
+              : {}),
+            attachmentIds: item.saved.map((file) => file.id),
+          });
+          if (upload) queue(upload);
+        },
+      };
+    },
+  };
+
+  function queueEdit(
+    item: ScheduledItem,
+    changed: ScheduledChange & { keepIds: string[] },
+    thenSend: boolean,
+  ) {
+    const clientId = crypto.randomUUID();
+    void enqueueMessage(client, viewerId, {
+      clientId,
+      roomId: item.roomId,
+      body: changed.body,
+      replyTo: null,
+      mentions: [],
+      mentionAll: false,
+      files: changed.going.map((file) => ({
+        ...file,
+        previewUrl: URL.createObjectURL(file.file),
+      })),
+      schedule: {
+        sendAt: changed.sendAt.toISOString(),
+        edit: { id: item.id, keepIds: changed.keepIds, thenSend },
+      },
+    });
+    return clientId;
+  }
+}
+export type ScheduledChanges = ReturnType<typeof useScheduledChanges>;

@@ -569,6 +569,7 @@ function attach(next: EventSource) {
     });
     if (readyBefore) {
       void client.invalidateQueries({ queryKey: chatKeys.rooms() });
+      void client.invalidateQueries({ queryKey: chatKeys.scheduled() });
       // Read receipts and presence sent while the stream was away are not
       // sent again: the chats' details (ticks, "last seen", online) are
       // asked for afresh. Only the open ones reload now.
@@ -644,6 +645,9 @@ function attach(next: EventSource) {
     void client.invalidateQueries({ queryKey: chatKeys.rooms() });
     void client.invalidateQueries({ queryKey: chatKeys.room(data.roomId) });
     client.removeQueries({ queryKey: chatKeys.messages(data.roomId) });
+  });
+  next.addEventListener("chat.scheduled", () => {
+    void client?.invalidateQueries({ queryKey: chatKeys.scheduled() });
   });
   next.addEventListener("resync", () => {
     if (!client) return;

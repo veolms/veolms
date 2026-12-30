@@ -34,6 +34,7 @@ import { DraftConversation, useDraftRoom } from "./DraftConversation";
 import { CourseGroupsPanel } from "./CourseGroupsPanel";
 import { MessageInfoPanel } from "./MessageInfoPanel";
 import { MessageSearchPanel } from "./MessageSearchPanel";
+import { ScheduledPanel } from "./schedule/ScheduledPanel";
 import { RoomInfoPanel } from "./RoomInfoPanel";
 import { useChatShortcuts } from "./useChatShortcuts";
 import { isSlowOrMeteredConnection } from "../lib/scheduleWarmUp";
@@ -61,10 +62,16 @@ function whenIdle(work: () => void): () => void {
   return () => clearTimeout(id);
 }
 
+/** Beside the chat (a wide screen), not over it: see its classes below. */
+const drawerIsDocked = (drawer: HTMLElement | null) =>
+  drawer !== null && getComputedStyle(drawer).position === "static";
+
 type Drawer =
   | { kind: "info" }
   | { kind: "search" }
-  | { kind: "message"; message: ChatMessage };
+  | { kind: "message"; message: ChatMessage }
+  /** `/scheduled`; `editing` is the message that is open in it. */
+  | { kind: "scheduled"; editing: string | null };
 
 /**
  * Chats, laid out like WhatsApp Web and filling the app's main area edge
@@ -247,11 +254,20 @@ export function ChatPage() {
 
   // "Info" from a profile photo: open the chat with its info showing.
   const infoForRef = useRef<string | null>(null);
+  const drawerRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (roomId && infoForRef.current === roomId) {
       setDrawer({ kind: "info" });
     } else {
-      setDrawer(null);
+      // What waits is of all chats together: the list stays beside the next
+      // chat, unless it lies over it.
+      setDrawer((open) =>
+        roomId &&
+        open?.kind === "scheduled" &&
+        drawerIsDocked(drawerRef.current)
+          ? open
+          : null,
+      );
     }
     infoForRef.current = null;
   }, [roomId]);
@@ -278,6 +294,14 @@ export function ChatPage() {
     const index = ordered.findIndex((r) => r.id === roomId);
     const next = ordered[(index + delta + ordered.length) % ordered.length];
     if (next) open(next.id);
+  }
+
+  /** The box takes the caret back, except on a phone (its keyboard). */
+  function closeScheduled() {
+    setDrawer(null);
+    if (!phone) {
+      document.getElementById("chat-composer")?.focus({ preventScroll: true });
+    }
   }
 
   useChatShortcuts({
@@ -309,6 +333,11 @@ export function ChatPage() {
         patch: { pinned: !current.me.pinned },
       }),
     escape: () => {
+      if (drawer?.kind === "scheduled") {
+        if (drawer.editing) setDrawer({ kind: "scheduled", editing: null });
+        else closeScheduled();
+        return true;
+      }
       if (drawer) {
         setDrawer(null);
         return true;
@@ -475,6 +504,9 @@ export function ChatPage() {
                 setDrawer({ kind: "message", message })
               }
               onOpenSearch={() => setDrawer({ kind: "search" })}
+              onOpenScheduled={() =>
+                setDrawer({ kind: "scheduled", editing: null })
+              }
               onOpenTasks={() =>
                 void navigate(
                   `/tasks?room=${current.id}${canSeeTeam ? "&view=team" : ""}`,
@@ -544,6 +576,7 @@ export function ChatPage() {
     >
       {(roomId ? current : draftRoom) && drawer ? (
         <div
+          ref={drawerRef}
           // Part of the open chat's window, as above.
           data-sidebar-swipe-ignore=""
           className={cn(
@@ -571,6 +604,17 @@ export function ChatPage() {
                   token: (current?.token ?? 0) + 1,
                 }))
               }
+            />
+          ) : drawer.kind === "scheduled" ? (
+            <ScheduledPanel
+              viewerId={viewerId}
+              editing={drawer.editing}
+              onEdit={(editing) => setDrawer({ kind: "scheduled", editing })}
+              onClose={closeScheduled}
+              onOpenChat={(id) => {
+                if (!drawerIsDocked(drawerRef.current)) setDrawer(null);
+                if (id !== roomId) open(id);
+              }}
             />
           ) : !roomId || !current ? null : drawer.kind === "search" ? (
             <MessageSearchPanel

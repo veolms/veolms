@@ -23,6 +23,7 @@ import { upsertMessages, type ChatThread } from "./chat.cache";
 import { chatKeys } from "./chat.keys";
 import {
   getOutboxSnapshot,
+  getScheduledUploads,
   resumeOutbox,
   subscribeOutbox,
   type OutgoingMessage,
@@ -229,7 +230,28 @@ export function useIsRecording(roomId: string | null): boolean {
   return useSyncExternalStore(subscribeTyping, recording, recording);
 }
 
+/** Your messages that are sent later, all chats together (staff). */
+export function useScheduledMessages(enabled: boolean) {
+  return useQuery({
+    queryKey: chatKeys.scheduled(),
+    queryFn: () => chatService.listScheduled(),
+    enabled,
+    // The stream says when it changes, on whichever device.
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+  });
+}
+
 const NOTHING: OutgoingMessage[] = [];
+
+/** Messages for later whose files still go up from this device. */
+export function useScheduledUploads() {
+  return useSyncExternalStore(
+    subscribeOutbox,
+    getScheduledUploads,
+    () => NOTHING,
+  );
+}
 
 export function useOutgoingMessages(roomId: string | null) {
   const messages = () =>
