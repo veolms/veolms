@@ -360,4 +360,75 @@ describe("a warm-up key that is refused", () => {
     assert.deepEqual(test.errors, []);
     assert.deepEqual(test.asked, [WARM_URL, WARM_URL, WARM_URL, KEY_URL]);
   });
+
+  // A warm-up's failure says nothing of how long a real request takes.
+  const openings = [
+    [1, 1],
+    ["pause", 2],
+    [3, 3],
+    ["given up", 3],
+  ] as const;
+  for (const path of ["attach", "load", "standby"] as const) {
+    for (const [openAt, warmTries] of openings) {
+      it(`${path}, opened at ${openAt}: a key that takes 15 s is asked for once, with the first try's limit`, async () => {
+        const test = await opened(path, openAt, { realMs: SLOW_MS });
+        assert.deepEqual(test.asked, [
+          ...Array<string>(warmTries).fill(WARM_URL),
+          KEY_URL,
+        ]);
+        assert.equal(test.limits.at(-1), FIRST);
+        const { error, lifecycle } = test.engine.getSnapshot();
+        assert.deepEqual(
+          { error, lifecycle },
+          { error: null, lifecycle: "ready" },
+        );
+        assert.deepEqual(test.shown, []);
+      });
+    }
+  }
+
+  for (const path of ["attach", "load", "standby"] as const) {
+    for (const warmMs of [200, SLOW_MS]) {
+      it(`${path}: granted after ${warmMs / 1000} s, it is the lesson's key`, async () => {
+        const test = await opened(path, 1, { warmMs });
+        assert.deepEqual(test.asked, [WARM_URL]);
+        const { error, lifecycle } = test.engine.getSnapshot();
+        assert.deepEqual(
+          { error, lifecycle },
+          { error: null, lifecycle: "ready" },
+        );
+      });
+    }
+  }
+
+  it("cuts a real request's own later tries as before", async () => {
+    const test = await opened("attach", 1, { realStatus: 502 });
+    assert.deepEqual(test.asked.slice(0, 3), [WARM_URL, KEY_URL, KEY_URL]);
+    assert.deepEqual(test.limits.slice(1, 3), [FIRST, LATER]);
+  });
+
+  it("is not the lesson's error when its last try is cut with the lesson on screen", async () => {
+    const test = await opened("standby", 3, { lateKey: true, warmLost: true });
+    assert.deepEqual(test.shown, []);
+    assert.equal(test.engine.getSnapshot().lifecycle, "ready");
+    assert.equal(test.asked.at(-1), KEY_URL);
+  });
+
+  it("stays a warm-up while no lesson is opened, whoever holds its player", async () => {
+    const test = await opened("attach", 1, { noLoad: true });
+    assert.deepEqual(test.asked, [WARM_URL, WARM_URL, WARM_URL]);
+    assert.deepEqual(test.shown, []);
+  });
+
+  for (const openThird of ["rebuild", "load"] as const) {
+    it(`leaves a lesson opened during the reload alone (${openThird})`, async () => {
+      const test = await opened("standby", 3, { lateKey: true, openThird });
+      const { error, lifecycle, source } = test.engine.getSnapshot();
+      assert.deepEqual(
+        { error, lifecycle, source: source?.id },
+        { error: null, lifecycle: "ready", source: "lesson-3" },
+      );
+      assert.equal(test.plays, 0, "started by the lesson before it");
+    });
+  }
 });

@@ -3380,14 +3380,19 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     const startTime = media.currentTime;
     const wasPlaying = !media.paused && !media.ended;
     const playbackRate = this.desiredPlaybackRate;
+    // Another lesson opened (or a stop) meanwhile: this one is over.
+    const generation = this.#loadGeneration;
     markPlayback("interruption-reload", { code: error.code, startTime });
     void (async () => {
       await Promise.resolve();
       const endPreserve = this.beginPreservingPlaybackRate();
       try {
+        if (!this.isCurrentOperation(generation)) return;
         await this.rebuildPlayer();
+        if (!this.isCurrentOperation(generation)) return;
         this.#nextLoadClean = true;
         await this.load(source, { startTime });
+        if (this.getSnapshot().source?.src !== source.src) return;
         const restore = this.#recoveryState.buildRestoreSnapshot({
           startTime,
           fallbackPlaying: wasPlaying,
@@ -3523,7 +3528,9 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       if (!this.isCurrentOperation(generation)) return;
       // Prepared out of sight (a hovered or next lesson): switch to it.
       if (clean) markPlayback("clean-load", { interruptions });
-      const standbySession = clean ? null : await this.readyStandbyFor(source);
+      const standbySession = clean
+        ? null
+        : await this.readyStandbyFor(source, generation);
       if (!this.isCurrentOperation(generation)) return;
       if (standbySession) {
         this.switchToStandby(standbySession, media);
@@ -6224,9 +6231,11 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
    * The standby prepared for `source`, once its first frame is decoded
    * (waiting a moment for one still getting there), or null. A standby for
    * this source that did not get ready is dropped, so the load starts clean.
+   * Not while its key is on its way: a fresh load would ask for it again.
    */
   private async readyStandbyFor(
     source: VideoSource,
+    generation: number,
   ): Promise<EarlyShakaPreloadSession | null> {
     const session = getEarlyShakaPreloadSession();
     const standby = this.#standbyMedia;
@@ -6241,10 +6250,15 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     ) {
       return null;
     }
-    const ready = await Promise.race([
-      session.standby.ready,
-      delay(STANDBY_READY_WAIT_MS).then(() => false),
-    ]);
+    let ready: boolean | null;
+    do {
+      ready = await Promise.race([
+        session.standby.ready,
+        delay(STANDBY_READY_WAIT_MS).then(() => null),
+      ]);
+      if (ready !== null || !this.isCurrentOperation(generation)) break;
+      this.watchKeyWait(session.player);
+    } while (this.keyRequestUnderWay(Date.now()));
     if (ready && this.isStandbyCurrent(session, standby)) return session;
     markPlayback("standby-not-used", { ready });
     if (getEarlyShakaPreloadSession() === session) {
@@ -6268,6 +6282,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     if (!player || !standby) return;
 
     markPlayback("standby-switched");
+    session.licenceWarm?.release();
     noteEarlyShakaPreloadAdopted(session, this);
     consumeEarlyShakaPreloadSession(session);
     this.#adoptedPreloadSession = null;
@@ -6384,6 +6399,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
 
     // Claimed before any await, so a newer hover cannot abandon it mid-swap.
     markPlayback("preload-adopted-on-load");
+    session.licenceWarm?.release();
     noteEarlyShakaPreloadAdopted(session, this);
     consumeEarlyShakaPreloadSession(session);
     this.#adoptedPreloadSession = null;
@@ -6436,6 +6452,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       return null;
     }
 
+    // Adopted with its element, it is this lesson that is opened.
+    session.licenceWarm?.release();
     consumeEarlyShakaPreloadSession(session);
     this.#adoptedPreloadSession = null;
     return session;
