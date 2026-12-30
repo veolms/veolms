@@ -5,7 +5,9 @@ import type { Executor } from "../shared/repository.types.ts";
 
 /**
  * The fields of a payment company's message that say nothing about a person.
- * A list of what stays, so a field we have never seen is removed.
+ * A list of what stays, so a field we have never seen is removed. The gateways
+ * must still read from it what was paid or returned: a dead event can be
+ * queued again.
  */
 const PAYMENT_FIELDS = new Set(
   `id entity event event_type type status method provider amount amount_paid
@@ -15,7 +17,13 @@ const PAYMENT_FIELDS = new Set(
   gateway_order_id gateway_payment_id error_code error_reason error_source
   error_step created_at createdAt occurred_at paid_at attempts receipt
   refunded_by account_id contains payload payment order refund speed_processed
-  speed_requested settlement_id amountMinor eventId`.split(/\s+/u),
+  speed_requested settlement_id amountMinor eventId
+
+  data timestamp checkout_session_id total_amount is_partial refunds metadata
+  veolms_amount veolms_currency
+
+  event_time cf_payment_id payment_status payment_amount payment_currency
+  payment_group refund_amount refund_currency`.split(/\s+/u),
 );
 
 export function withoutPerson(value: unknown): Json {

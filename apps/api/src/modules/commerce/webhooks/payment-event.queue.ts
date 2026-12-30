@@ -189,6 +189,8 @@ export class DurablePostgresPaymentEventQueue implements PaymentEventQueue {
             eventId: eventRow.id,
           });
 
+          // Before it counts as done: if this fails, the event is tried again.
+          await forgetDeletedBuyer(this.database, eventRow);
           // Mark event as processed
           await webhookRepo.markWebhookEventProcessed(
             this.database,
@@ -228,11 +230,14 @@ export class DurablePostgresPaymentEventQueue implements PaymentEventQueue {
           );
           // Tried again later, from what it says.
           if (!isDead) continue;
+          await forgetDeletedBuyer(this.database, eventRow).catch(
+            (forgetErr: unknown) =>
+              log?.error(
+                { err: forgetErr },
+                "A deleted buyer's details were not removed",
+              ),
+          );
         }
-        await forgetDeletedBuyer(this.database, eventRow).catch(
-          (err: unknown) =>
-            log?.error({ err }, "A deleted buyer's details were not removed"),
-        );
       }
     } catch (pollErr: unknown) {
       this.logger?.error(
