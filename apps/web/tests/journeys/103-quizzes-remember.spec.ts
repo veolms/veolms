@@ -1,7 +1,8 @@
 /**
  * The Quizzes page keeps its search, courses, status, order and open quiz with
  * its tab and that tab's search and filter: over a reload, Back and Forward,
- * and a visit to another section by the menu. On a laptop and on a phone.
+ * and a visit to another section by the menu; and a half-filled new quiz over a
+ * reload and another section. On a laptop and on a phone.
  */
 import type { Page } from "@playwright/test";
 
@@ -216,5 +217,90 @@ for (const [device, width, height] of [
       if (!phone) await quizAsLeft();
       await listAsLeft();
       await expect.poll(() => addressOf(page)).toBe(phone ? list : left);
+    });
+  });
+
+for (const [device, width, height] of [
+  ["a laptop", 1440, 900],
+  ["a phone", 390, 844],
+] as const)
+  test(`on ${device}, a half-filled new quiz is kept until it is cancelled or written`, async ({
+    page,
+    academy,
+  }) => {
+    test.setTimeout(180_000);
+    const label = `half${Date.now().toString(36)}`;
+    const course = await academy.createCourse({ title: `Course ${label}` });
+    await academy.signInAsAdmin();
+    await page.setViewportSize({ width, height });
+    const create = page.getByRole("button", { name: "Create quiz" });
+    const pick = (name: "course" | "lesson") =>
+      page.locator(`#new-quiz-${name}`);
+    const title = page.getByRole("textbox", { name: "Title" });
+    const cancel = page.getByRole("button", { name: "Cancel", exact: true });
+    const fill = async () => {
+      await pick("course").click();
+      await page.getByRole("menu").getByText(course.title).click();
+      await pick("lesson").click();
+      await page.getByRole("menu").getByRole("menuitem").first().click();
+      await title.fill(`Half ${label}`);
+    };
+    const asTyped = async () => {
+      await expect(title).toHaveValue(`Half ${label}`, { timeout: 60_000 });
+      await expect(pick("course")).toContainText(course.title);
+      await expect(pick("lesson")).not.toContainText("Choose");
+    };
+    const elsewhereAndBack = async () => {
+      await page.goto("/team");
+      await page.goto("/quizzes");
+      await create.click({ timeout: 60_000 });
+    };
+
+    await page.goto("/quizzes");
+    await create.click({ timeout: 90_000 });
+    await fill();
+    await page.reload();
+    await asTyped();
+    await elsewhereAndBack();
+    await asTyped();
+
+    await test.step("a course that is gone by then is let go", async () => {
+      const gone = /\/v1\/courses\/mine(\?|$)/u;
+      await page.route(gone, async (route) => {
+        const response = await route.fetch();
+        const body = (await response.json()) as {
+          data: { courses: { id: string }[] };
+        };
+        body.data.courses = body.data.courses.filter(
+          (item) => item.id !== course.id,
+        );
+        await route.fulfill({ response, json: body });
+      });
+      await page.reload();
+      await expect(pick("course")).toContainText("Choose a course", {
+        timeout: 60_000,
+      });
+      await expect(pick("lesson")).toContainText("Choose the course first");
+      await expect(title).toHaveValue(`Half ${label}`);
+      await page.unroute(gone);
+    });
+
+    await test.step("Cancel empties it", async () => {
+      await cancel.click();
+      await elsewhereAndBack();
+      await expect(title).toHaveValue("");
+    });
+
+    await test.step("so does writing the questions", async () => {
+      await fill();
+      await page
+        .locator("form")
+        .getByRole("button", { name: "Write the questions" })
+        .click();
+      await expect(
+        page.getByRole("textbox", { name: "Quiz title" }),
+      ).toBeVisible({ timeout: 90_000 });
+      await elsewhereAndBack();
+      await expect(title).toHaveValue("");
     });
   });

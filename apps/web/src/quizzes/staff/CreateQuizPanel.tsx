@@ -43,6 +43,17 @@ export const EMPTY_DRAFT: NewQuizDraft = {
   typed: false,
 };
 
+/** What the tab kept is checked before the form takes it. */
+export const isNewQuizDraft = (value: unknown): value is NewQuizDraft => {
+  const draft = value as Partial<NewQuizDraft> | null;
+  return (
+    typeof draft?.courseId === "string" &&
+    typeof draft.lessonId === "string" &&
+    typeof draft.title === "string" &&
+    typeof draft.typed === "boolean"
+  );
+};
+
 type Missing = "course" | "lesson" | "title";
 
 /** In a menu with no choice in it: why, and what to do about it. */
@@ -133,6 +144,14 @@ export function CreateQuizPanel({
     free.length === 0 &&
     (editor.isError || assignments.isError),
   );
+
+  // A kept course that is gone by now is let go; the typed title stays.
+  const gone = Boolean(
+    draft.courseId && courses.data && !courses.isFetching && !course,
+  );
+  useEffect(() => {
+    if (gone) onDraft({ ...draft, courseId: "", lessonId: "" });
+  }, [gone, draft, onDraft]);
 
   // Nothing to choose a lesson from: the button cannot be pressed.
   const noLesson = !failed && (!loaded || free.length === 0);

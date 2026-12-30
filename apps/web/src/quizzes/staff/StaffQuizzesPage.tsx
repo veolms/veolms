@@ -28,6 +28,7 @@ import {
   isItemStillOpen,
   useItemNavigate,
 } from "../../navigation/useItemNavigate";
+import { useKeptWriting } from "../../learning/keptWriting";
 import { useCapabilities } from "../../services/authorization/authorization.queries";
 import {
   quizKeys,
@@ -45,7 +46,7 @@ import { useStableOrder } from "../../tasks/useStableOrder";
 import {
   CreateQuizPanel,
   EMPTY_DRAFT,
-  type NewQuizDraft,
+  isNewQuizDraft,
 } from "./CreateQuizPanel";
 import { percent, type QuizCourse } from "./quizLook";
 import { QuizSidePanel, type QuizPanelPlace } from "./QuizSidePanel";
@@ -386,7 +387,9 @@ export function StaffQuizzesPage({
     }
   };
 
-  const [draft, setDraft] = useState<NewQuizDraft>(EMPTY_DRAFT);
+  // Kept in the tab, per account: a reload or another section loses nothing.
+  const [kept, setDraft] = useKeptWriting("quiz-new", isNewQuizDraft);
+  const draft = kept ?? EMPTY_DRAFT;
   const startCreate = () => {
     const [only, ...more] = filter.course.selected;
     if (
@@ -618,9 +621,9 @@ export function StaffQuizzesPage({
           <CreateQuizPanel
             draft={draft}
             onDraft={setDraft}
-            onCancel={() => setDraft(EMPTY_DRAFT)}
+            onCancel={() => setDraft(null)}
             onCreate={({ courseId, lessonId, title }) => {
-              setDraft(EMPTY_DRAFT);
+              setDraft(null);
               onWriteQuiz(courseId, lessonId, title);
             }}
             onCreateCourse={
