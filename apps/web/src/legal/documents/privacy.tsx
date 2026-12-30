@@ -521,10 +521,10 @@ export const privacyDocument: LegalDocument = {
                 <td>Discussion posts and attachments</td>
                 <td>
                   While the course exists. If your account is deleted, the text
-                  and attachments of your posts are deleted. Where someone else
-                  has replied to a question or comment of yours, an empty note
-                  saying “This comment was removed.” stays in its place, without
-                  your name, username, photo, or account link
+                  and attachments of your posts are deleted. Where other
+                  people’s replies stand under something you posted, an empty
+                  note saying “This comment was removed.” stays in its place,
+                  without your name, username, photo, or account link
                 </td>
               </tr>
               <tr>
@@ -573,8 +573,8 @@ export const privacyDocument: LegalDocument = {
         </p>
         <p>
           The text and attachments of the questions, comments, and replies you
-          posted are deleted too. If someone else has replied to a question or
-          comment of yours, an empty note saying “This comment was removed.”
+          posted are deleted too. If other people’s replies stand under
+          something you posted, an empty note saying “This comment was removed.”
           stays in its place, without your name, username, or photo, so that
           their replies stay readable. We also keep order and invoice records
           (for tax purposes, without your account link) and records of fraud or

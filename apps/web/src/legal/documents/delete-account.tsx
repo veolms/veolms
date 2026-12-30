@@ -109,10 +109,10 @@ export const deleteAccountDocument: LegalDocument = {
         <p>
           The text of the questions, comments, and replies you posted in course
           discussions is deleted, together with the files you attached to them.
-          If someone else has replied to a question or comment of yours, an
-          empty note saying <strong>“This comment was removed.”</strong> stays
-          in its place, so that their replies stay readable. The note does not
-          show your name, username, or profile photo, and does not link to your
+          If other people’s replies stand under something you posted, an empty
+          note saying <strong>“This comment was removed.”</strong> stays in its
+          place, so that their replies stay readable. The note does not show
+          your name, username, or profile photo, and does not link to your
           account.
         </p>
       </section>
@@ -129,7 +129,8 @@ export const deleteAccountDocument: LegalDocument = {
           </li>
           <li>
             <strong>
-              Empty notes in place of questions and comments others replied to
+              Empty notes in place of posts with other people’s replies under
+              them
             </strong>
             , without your text, name, or profile, as described above, for as
             long as the course exists.
