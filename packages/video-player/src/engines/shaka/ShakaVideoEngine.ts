@@ -2095,6 +2095,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       const endPreserve = this.beginPreservingPlaybackRate();
       try {
         await this.load(source, { startTime });
+        // Another lesson was opened meanwhile: it is not this one's to start.
+        if (this.getSnapshot().source?.src !== source.src) return;
         const restore = this.#recoveryState.buildRestoreSnapshot({
           startTime,
           fallbackPlaying: wasPlaying,
@@ -2678,6 +2680,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
         // The error screen came up meanwhile: no load behind it.
         if (stops !== this.#decodeStops) return;
         await this.load(source, { startTime: reload.startTime });
+        // Another lesson was opened meanwhile: it is not this one's to start.
+        if (this.getSnapshot().source?.src !== source.src) return;
         const restore = this.#recoveryState.buildRestoreSnapshot({
           startTime: reload.startTime,
           fallbackPlaying: reload.playing,
