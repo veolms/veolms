@@ -322,8 +322,9 @@ const serverConfigSchema = z.object({
     .default(60),
   /**
    * Player changes to turn off, comma-separated (`PLAYER_SWITCHES` in
-   * @veolms/contracts): lessons opened after a reload of the API play as
-   * before that change, with no release. Unknown names are ignored.
+   * @veolms/contracts): after a reload of the API lessons play as before that
+   * change, with no release; who gets it when is in docs/operations.md.
+   * Unknown names are ignored.
    */
   PLAYER_SWITCHES_OFF: folderListSchema(""),
   /**

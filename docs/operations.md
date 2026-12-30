@@ -245,7 +245,8 @@ next video a page loads, once the page has heard of it:
 - A new tab: at once.
 - An open page where a lesson plays: with its next progress batch, about a
   minute (`LEARNING_PROGRESS_SYNC_SECONDS`), or a few seconds after a pause. A
-  reload of that tab then has it too.
+  reload of that tab then has it too. This is for a learner whose progress is
+  saved; a guest's page hears of it with its next start answer.
 - An open page where nothing plays, or its reload: with the next start answer
   asked from the server. A lesson whose start answer is still kept (until its
   token runs out; up to 2 hours for Veo Media) starts without asking.
