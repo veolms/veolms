@@ -6231,7 +6231,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
    * The standby prepared for `source`, once its first frame is decoded
    * (waiting a moment for one still getting there), or null. A standby for
    * this source that did not get ready is dropped, so the load starts clean.
-   * Not while its key is on its way: a fresh load would ask for it again.
+   * Not while its key is on its way, nor in the wait in which the key came
+   * and its picture is still to come: a fresh load would ask for it again.
    */
   private async readyStandbyFor(
     source: VideoSource,
@@ -6250,15 +6251,21 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     ) {
       return null;
     }
+    let coming = shakaLicenceWait(session.player).askedAt !== 0;
+    let before: boolean;
     let ready: boolean | null;
     do {
+      before = coming;
       ready = await Promise.race([
         session.standby.ready,
         delay(STANDBY_READY_WAIT_MS).then(() => null),
       ]);
-      if (ready !== null || !this.isCurrentOperation(generation)) break;
+      // A newer load may be waiting for the same standby: it is that one's.
+      if (!this.isCurrentOperation(generation)) return null;
+      if (ready !== null) break;
       this.watchKeyWait(session.player);
-    } while (this.keyRequestUnderWay(Date.now()));
+      coming = this.keyRequestUnderWay(Date.now());
+    } while (coming || before);
     if (ready && this.isStandbyCurrent(session, standby)) return session;
     markPlayback("standby-not-used", { ready });
     if (getEarlyShakaPreloadSession() === session) {

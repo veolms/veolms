@@ -401,6 +401,24 @@ describe("a warm-up key that is refused", () => {
     }
   }
 
+  // Opened 0.1 s after the request, it looks every 6 s.
+  for (const warmMs of [6_000, 12_000]) {
+    it(`standby: granted after ${warmMs / 1000} s, just before a look, its picture is waited for`, async () => {
+      const test = await opened("standby", 1, { warmMs, frameMs: 500 });
+      assert.deepEqual(test.asked, [WARM_URL]);
+      assert.equal(test.engine.getSnapshot().lifecycle, "ready");
+    });
+  }
+
+  it("standby: is waited for once more when its lesson is opened twice", async () => {
+    const test = await opened("standby", 1, {
+      warmMs: SLOW_MS,
+      againMs: 2_000,
+    });
+    assert.deepEqual(test.asked, [WARM_URL]);
+    assert.equal(test.engine.getSnapshot().lifecycle, "ready");
+  });
+
   it("cuts a real request's own later tries as before", async () => {
     const test = await opened("attach", 1, { realStatus: 502 });
     assert.deepEqual(test.asked.slice(0, 3), [WARM_URL, KEY_URL, KEY_URL]);
