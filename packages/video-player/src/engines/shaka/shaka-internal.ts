@@ -324,7 +324,7 @@ export const SHAKA_STREAMING_DEFAULTS = {
   rebufferingGoal: 1.5,
   bufferingGoal: 60,
   bufferBehind: 30,
-  /** Static VOD segment fetches must append complete CMAF segments atomically. */
+  /** Whole segments only: added chunk by chunk, one cut off and asked again joins its new bytes to the old ones, which the browser can refuse. */
   lowLatencyMode: false,
   /**
    * How far before the asked place Shaka looks for the first piece, in case

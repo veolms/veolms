@@ -67,6 +67,20 @@ describe("settings on a low-latency (chunked) manifest", () => {
     assert.equal(configured.streaming.stallSkip, 0);
   });
 
+  it("adds whole segments when the source asks for nothing", () => {
+    // Chunk by chunk, a segment cut off and asked again joins old and new
+    // bytes. Shaka's own default is chunk by chunk, so off has to be said.
+    const { player, calls } = fakePlayer(true);
+    const plainSource = {
+      url: "https://cdn.example.test/lesson/manifest-ll.mpd",
+    } as unknown as VideoSource;
+    configureShakaPlayer(player, plainSource, runtime);
+    const configured = calls.find(([name]) => name === "configure")?.[1] as {
+      streaming: { lowLatencyMode: boolean };
+    };
+    assert.equal(configured.streaming.lowLatencyMode, false);
+  });
+
   it("allows an explicit streaming lowLatencyMode override", () => {
     const { player, calls } = fakePlayer(true);
     const liveSource = {
