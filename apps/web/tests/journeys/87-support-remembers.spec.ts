@@ -591,10 +591,8 @@ test("a half-written comment on a task waits through a reload", async ({
   const task = page.getByRole("button", { name: "Remember my comment" });
   const panel = page.getByRole("complementary", { name: "Task details" });
   const box = panel.getByRole("textbox", { name: "Comment" });
-  const reopened = async () => {
-    if (!(await box.isVisible())) await task.first().click();
-    await expect(box).toBeVisible();
-  };
+  // By itself: a press on the row of the open task closes it.
+  const reopened = () => expect(box).toBeVisible();
   await task.first().click();
   await box.click();
   await page.keyboard.type("Half a thought");

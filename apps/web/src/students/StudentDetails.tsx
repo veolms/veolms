@@ -632,7 +632,7 @@ export function StudentDetails({
               onClose={() => setGrantingCourses(false)}
               onGranted={(count) =>
                 setNotice?.(
-                  `${student.displayName || `@${student.username}`} can open ${count === 1 ? "the course" : `${count} courses`} now.`,
+                  `${count} ${count === 1 ? "course" : "courses"} granted`,
                 )
               }
             />
