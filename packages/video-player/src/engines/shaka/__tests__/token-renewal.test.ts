@@ -230,6 +230,19 @@ describe("a lesson's playback token", () => {
     assert.equal(lesson.renewals(), 0);
   });
 
+  it("is kept when the same piece is cut once, and once more minutes later", async () => {
+    const lesson = openLesson();
+    for (let time = 0; time < 2; time += 1) {
+      lesson.cdnAnswers(() => "no answer");
+      await lesson.ask(1);
+      await wait(1);
+      lesson.cdnAnswers(() => 200);
+      await lesson.ask(1);
+      await wait(300);
+    }
+    assert.equal(lesson.renewals(), 0);
+  });
+
   it("is renewed when a refusal hides its status, as one without CORS headers does", async () => {
     const lesson = openLesson();
     lesson.cdnAnswers((token) => (token === queryToken(0) ? "no answer" : 200));

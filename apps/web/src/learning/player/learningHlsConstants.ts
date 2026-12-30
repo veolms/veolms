@@ -237,10 +237,12 @@ const TOKEN_REFRESH_RETRY_MAX_MS = 10_000;
 const REFUSED_NEW_TOKEN_WAIT_MS = 10_000;
 /**
  * A piece still failing without a status this long after its first try may be
- * a refusal the browser hides. Shaka tries for 2.3 s or more with the address
- * it has, so a new token could not go out sooner anyway.
+ * a refusal the browser hides; before that it is most likely the line. Shaka
+ * runs the request filter before every try, so the next one has the new token.
  */
 const HIDDEN_REFUSAL_AFTER_MS = 2_000;
+/** A failure older than this belongs to an earlier trouble, long over. */
+const HIDDEN_REFUSAL_FORGET_MS = 60_000;
 
 /** What the renewals did since the page loaded (for the playback summary). */
 export interface TokenRefreshStats {
@@ -409,9 +411,11 @@ export function createLearningHlsNetworking(
     if (!uri || !refreshSegmentToken) return;
     if (status === null) {
       if (navigator.onLine === false) return;
-      const since = unanswered.get(uri) ?? Date.now();
+      const now = Date.now();
+      const first = unanswered.get(uri) ?? now;
+      const since = now - first < HIDDEN_REFUSAL_FORGET_MS ? first : now;
       unanswered.set(uri, since);
-      if (Date.now() - since < HIDDEN_REFUSAL_AFTER_MS) return;
+      if (now - since < HIDDEN_REFUSAL_AFTER_MS) return;
     } else if (status === 401 || status === 403) {
       refusedToken = token;
     } else {
