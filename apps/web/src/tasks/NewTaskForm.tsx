@@ -10,7 +10,11 @@ import {
   type ReactNode,
 } from "react";
 
-import { SidePanelHeader, useSidePanel } from "../components/SidePanel";
+import {
+  escapeCloses,
+  SidePanelHeader,
+  useSidePanel,
+} from "../components/SidePanel";
 import { useSidePanelVariant } from "../components/useSidePanelVariant";
 import { holdPageReloadWhile } from "../lib/chunk-reload";
 import { accountScopedStorageKey } from "../store/accountScopedStorage";
@@ -197,6 +201,8 @@ export function NewTaskForm({
     <>
       <SidePanelHeader title="New task" />
       <form
+        {...escapeCloses}
+        aria-busy={sending}
         noValidate
         onKeyDownCapture={submitShortcut}
         onSubmit={(event) => {

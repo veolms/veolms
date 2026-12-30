@@ -124,7 +124,7 @@ test("a slow save leaves the coupon opened meanwhile open", async ({
   await expect(codeField(page)).toHaveValue(second.code);
 
   answer();
-  await expect(page.getByText(`${first.code} updated.`)).toBeVisible();
+  await expect(page.getByText(`${first.code} saved`)).toBeVisible();
   // Closing it was the very next thing the page did.
   await page.waitForTimeout(500);
   await expect(page).toHaveURL(
@@ -318,7 +318,7 @@ test("a coupon pressed again in the moment it closes after its save can be used"
     };
   });
   await page.getByRole("button", { name: "Save changes" }).click();
-  await expect(page.getByText(`${code} updated.`)).toBeVisible();
+  await expect(page.getByText(`${code} saved`)).toBeVisible();
   await expect(page).toHaveURL(new RegExp(`/coupons/${shortId(id)}$`, "u"));
   await expect(
     page.getByRole("button", { name: "Save changes" }),
@@ -535,4 +535,38 @@ test("the kind of discount is chosen on a phone without the Popover API", async 
   await list.getByRole("option", { name: /Fixed/u }).click();
   await expect(list).toHaveCount(0);
   await expect(discount(page)).toHaveAttribute("placeholder", "500");
+});
+
+test("a new coupon starts with the cursor in its code, and closing gives the keyboard back", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  await page.goto("/coupons");
+  const create = page.getByRole("button", { name: "Create coupon" }).first();
+  await create.click({ timeout: 60_000 });
+  await expect(codeField(page)).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(codeField(page)).toHaveCount(0);
+  await expect(create).toBeFocused();
+});
+
+test("a missing or used code brings the cursor back to its field", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const { code } = await createCoupon(page);
+  await page.goto("/coupons/create");
+  const create = page.getByRole("button", { name: "Create coupon" }).last();
+  for (const [typed, message] of [
+    ["", "Type a code first"],
+    [code, "This code is already used"],
+  ] as const) {
+    await codeField(page).fill(typed, { timeout: 60_000 });
+    await discount(page).focus();
+    await create.click();
+    await expect(page.getByRole("alert")).toContainText(message);
+    await expect(codeField(page)).toBeFocused();
+  }
 });
