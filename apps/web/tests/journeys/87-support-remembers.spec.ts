@@ -642,6 +642,39 @@ test("on a phone a half-written reply is still in reach after a team note is sen
   await expect(unwritten).toBeVisible();
 });
 
+test("a report pressed right after it was closed opens again", async ({
+  page,
+  academy,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openTheQueue(page, academy, "Remember the quick press");
+  await page.goto("/support-inbox");
+  const row = page.getByRole("button", { name: /Remember the quick press/u });
+  const panel = page.locator('[aria-label="Report details"]');
+  await row.first().click();
+  await expect(panel).toBeVisible();
+  // Pressed in the page itself, as soon as the address is the list's again:
+  // the row is not drawn anew by then.
+  const pressed = row.first().evaluate(
+    (button) =>
+      new Promise<void>((done) => {
+        const press = () => {
+          if (new URLSearchParams(location.search).has("ticket"))
+            return void setTimeout(press);
+          (button as HTMLElement).click();
+          done();
+        };
+        press();
+      }),
+  );
+  await page.keyboard.press("Escape");
+  await pressed;
+  await expect
+    .poll(() => new URL(page.url()).searchParams.has("ticket"))
+    .toBe(true);
+  await expect(panel).toBeVisible();
+});
+
 test("a half-written team note waits as a team note until it is sent", async ({
   page,
   academy,

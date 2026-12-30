@@ -56,7 +56,7 @@ export const TicketRow = memo(function TicketRow({
   options,
   canManage,
   busy,
-  onOpen,
+  onPress,
   onChange,
 }: {
   ticket: SupportAdminTicketSummary;
@@ -64,8 +64,8 @@ export const TicketRow = memo(function TicketRow({
   options: TicketFieldOptions;
   canManage: boolean;
   busy: boolean;
-  /** None when the open one is pressed again: it closes. */
-  onOpen: (ticketId: string | null) => void;
+  /** Pressed; `open` is how the row was drawn. */
+  onPress: (ticketId: string, open: boolean) => void;
   onChange: (ticket: SupportAdminTicketSummary, change: RowChange) => void;
 }) {
   const rating = SUPPORT_RATINGS.find((item) => item.value === ticket.rating);
@@ -102,10 +102,7 @@ export const TicketRow = memo(function TicketRow({
           className={`m-0 truncate text-base/6.25 text-(--text) ${ticket.unread ? "font-extrabold" : "font-semibold"}`}
           title={ticket.requester.name}
         >
-          <PanelRowButton
-            open={open}
-            onOpen={() => onOpen(open ? null : ticket.id)}
-          >
+          <PanelRowButton open={open} onOpen={() => onPress(ticket.id, open)}>
             {ticket.requester.name}
             <span className="sr-only">: {ticket.snippet.slice(0, 120)}</span>
           </PanelRowButton>

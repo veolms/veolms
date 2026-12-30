@@ -156,6 +156,16 @@ function SupportInbox({
     },
     [navigateItem],
   );
+  // Pressed again, the open one closes. Just closed, its row is still drawn as
+  // open for a moment, but the bar knows: that press opens it.
+  const pressRow = useCallback(
+    (ticketId: string, open: boolean) => {
+      const isOpen =
+        open && new URLSearchParams(window.location.search).has("ticket");
+      select(isOpen ? null : ticketId);
+    },
+    [select],
+  );
   // One report of a row that stands for several opens the row.
   const selectedIndex = tickets.findIndex(
     (ticket) =>
@@ -381,7 +391,7 @@ function SupportInbox({
                 options={options}
                 canManage={canManage}
                 busy={changing}
-                onOpen={select}
+                onPress={pressRow}
                 onChange={change}
               />
             ))}

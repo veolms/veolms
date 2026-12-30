@@ -277,6 +277,8 @@ test("the page works with a server that does not know repeats yet", async ({
   await expect(
     page.locator('[aria-label="Report details"]').getByRole("heading").first(),
   ).toBeVisible();
+  // The list may be on its way once more as the test ends.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
 test("one's own reports in a colleague's link stay chosen beside others", async ({
