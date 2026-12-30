@@ -107,7 +107,16 @@
         "apps/web/tests/journeys/28-edit-lesson-ways-in.spec.ts",
         "apps/web/tests/journeys/39-lesson-quiz-counts.spec.ts",
         "apps/web/tests/journeys/45-open-in-editor.spec.ts",
-        "apps/web/tests/journeys/84-late-answers.spec.ts"
+        "apps/web/tests/journeys/84-late-answers.spec.ts",
+        "apps/web/tests/journeys/98-video-access-renewed.spec.ts"
+      ]
+    },
+    {
+      "name": "small player",
+      "paths": ["apps/web/src/routes/academy-layout.tsx"],
+      "flows": [],
+      "journeys": [
+        "apps/web/tests/journeys/98-video-access-renewed.spec.ts"
       ]
     },
     {
