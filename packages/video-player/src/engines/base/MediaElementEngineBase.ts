@@ -300,6 +300,7 @@ export abstract class MediaElementEngineBase implements VideoEngine {
 
   async play(): Promise<void> {
     const media = this.requireMedia();
+    const generation = this.#operationGeneration;
     try {
       await media.play();
     } catch (error) {
@@ -314,6 +315,11 @@ export abstract class MediaElementEngineBase implements VideoEngine {
       // replacing usable video with the blocking error overlay.
       if (!isExpectedPlayInterruption(error)) {
         this.emitError(normalized, false);
+      } else if (
+        (error as DOMException).name === "NotAllowedError" &&
+        this.isCurrentOperation(generation)
+      ) {
+        this.updateSnapshot({ playBlocked: true });
       }
       throw normalized;
     }
@@ -321,6 +327,7 @@ export abstract class MediaElementEngineBase implements VideoEngine {
 
   pause(): void {
     this.requireMedia().pause();
+    if (this.#snapshot.playBlocked) this.updateSnapshot({ playBlocked: false });
   }
 
   seek(time: number): void {
@@ -686,6 +693,7 @@ export abstract class MediaElementEngineBase implements VideoEngine {
       source,
       error: null,
       ended: false,
+      playBlocked: false,
       buffering: false,
       bufferingHold: false,
       currentTime: 0,
@@ -906,7 +914,12 @@ export abstract class MediaElementEngineBase implements VideoEngine {
     };
 
     listen("play", () => {
-      this.updateSnapshot({ paused: false, ended: false, error: null });
+      this.updateSnapshot({
+        paused: false,
+        ended: false,
+        playBlocked: false,
+        error: null,
+      });
       this.#strain.reset(performance.now());
       this.#events.emit("play", undefined);
     });
