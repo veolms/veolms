@@ -135,6 +135,13 @@ export const deleteAccountDocument: LegalDocument = {
             long as the course exists.
           </li>
           <li>
+            <strong>Your “no” to marketing emails.</strong> If you had
+            unsubscribed from them, or reported one of our emails as spam, we
+            keep a scrambled code made from your email address, only so that we
+            do not send you marketing emails again. It does not show your name
+            or address, and has no time limit.
+          </li>
+          <li>
             <strong>Records of fraud or abuse investigations</strong>, if any,
             are kept as long as needed to protect the Services and other
             learners.

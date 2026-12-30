@@ -579,7 +579,11 @@ export const privacyDocument: LegalDocument = {
           their replies stay readable. We also keep order and invoice records
           (for tax purposes, without your account link) and records of fraud or
           abuse investigations. Section 7 lists how long each is kept. Deletion
-          from backups completes within the backup retention period.
+          from backups completes within the backup retention period. If you had
+          unsubscribed from marketing emails, or reported one of our emails as
+          spam, we keep a scrambled code made from your email address, only so
+          that we do not send you marketing emails again. It does not show your
+          name or address, and has no time limit.
         </p>
       </section>
       <section id="rights">
