@@ -1,7 +1,7 @@
 /// <reference types="node" />
 /**
  * A lesson opened again finds its first pieces in the browser's own cache.
- * Reading one takes 5 to 40 ms, which Shaka counts as a line of hundreds of
+ * Reading one takes 2 to 40 ms, which Shaka counts as a line of hundreds of
  * megabits, and it asks for the next piece in the top quality. On a fast
  * line that is right; on a slow one the video stopped for it. The top
  * quality is still asked for at once, and that request measures the line:
@@ -139,11 +139,15 @@ function reopenLesson(options: { held?: number; automatic?: boolean } = {}) {
     hold(seconds: number) {
       held = seconds;
     },
+    nextLesson() {
+      chooser.setMediaElement(media);
+    },
     /** One piece out of the browser's cache, which Shaka takes for speed. */
-    fromCache(contentType = "video") {
+    fromCache(contentType = "video", ms = 25, bandwidth?: null) {
       const { request: asked, context } = request(contentType, 480);
+      if (bandwidth === null) context.stream.bandwidth = undefined;
       timing(0, 360_000);
-      chooser.segmentDownloaded(25, 360_000, true, asked, context);
+      chooser.segmentDownloaded(ms, 360_000, true, asked, context);
       held = Math.max(held, options.held ?? PIECE_SECONDS);
     },
     /**
@@ -183,6 +187,38 @@ const steady = (speed: number, reports = 30) =>
   Array.from({ length: reports }, () => speed);
 
 describe("a lesson opened again, its first piece in the browser's cache", () => {
+  // Shaka leaves out what comes in under 5 ms, so the same lesson was sharp
+  // after one piece or after two, by a millisecond of the disk's time.
+  for (const ms of [1, 4, 5]) {
+    it(`asks for the top quality after a cached piece read in ${ms} ms`, () => {
+      const lesson = reopenLesson();
+      lesson.fromCache("video", ms);
+      assert.deepEqual(lesson.switches, [1080]);
+    });
+  }
+
+  it("leaves a quick cached piece out once the line's speed is known", () => {
+    // Watched from the network, then back into pieces the browser kept.
+    const lesson = reopenLesson();
+    lesson.arrives(480, steady(1_500_000));
+    const known = lesson.chooser.getBandwidthEstimate();
+    lesson.fromCache("video", 3);
+    lesson.fromCache("video", 3);
+    assert.equal(lesson.chooser.getBandwidthEstimate(), known);
+    // The next lesson on the same player: Shaka still knows the line.
+    lesson.nextLesson();
+    lesson.fromCache("video", 3);
+    assert.equal(lesson.chooser.getBandwidthEstimate(), known);
+    assert.ok(lesson.switches.every((height) => height <= 480));
+  });
+
+  it("leaves a quick cached piece out where a wrong guess could not be corrected", () => {
+    // HLS with its sound apart: the picture's own bandwidth is not known.
+    const lesson = reopenLesson();
+    lesson.fromCache("video", 3, null);
+    assert.deepEqual(lesson.switches, []);
+  });
+
   it("asks for the top quality at once, as before", () => {
     const lesson = reopenLesson();
     assert.equal(lesson.first, 480);

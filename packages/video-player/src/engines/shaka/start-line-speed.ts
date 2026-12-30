@@ -39,6 +39,10 @@ interface SegmentContextLike {
   segment?: { startTime: number; endTime: number } | null;
 }
 
+/** Shaka leaves out a piece that came in faster (`abr.cacheLoadThreshold`). */
+const SHAKA_COUNTS_MS = 5;
+/** And a report with fewer bytes (`abr.advanced.minBytes`). */
+const SHAKA_COUNTS_BYTES = 16_000;
 /** This much time with bytes coming in gives a speed to go by. */
 const MEASURED_ENOUGH_MS = 400;
 /** After this much of it Shaka's own measuring has forgotten the cache. */
@@ -112,6 +116,8 @@ export function measureLineAtStart(chooser: QualityChooserLike): void {
   /** Length of the piece that came too late; 0 while none does. */
   let pieceSeconds = 0;
   let choosing = false;
+  /** Shaka has the line's own speed, and keeps it for the next lesson. */
+  let lineKnown = false;
   let requests = new WeakMap<
     SegmentRequestLike,
     { bytes: number; tooLate: boolean }
@@ -196,8 +202,16 @@ export function measureLineAtStart(chooser: QualityChooserLike): void {
     context,
   ) => {
     let tooLate = false;
-    if (cameFromBrowserCache(request)) {
+    let countedMs = reportMs;
+    const cached = cameFromBrowserCache(request);
+    if (cached) {
       guessed = true;
+      // Left out, a first piece read in 4 ms instead of 5 made the lesson
+      // sharp one piece later. Only while the line is unknown, and where the
+      // guess can be corrected: that takes the quality's own bandwidth.
+      if (!lineKnown && context?.stream?.bandwidth) {
+        countedMs = Math.max(reportMs, SHAKA_COUNTS_MS);
+      }
     } else if (
       guessed &&
       request &&
@@ -207,8 +221,12 @@ export function measureLineAtStart(chooser: QualityChooserLike): void {
     ) {
       tooLate = comesTooLate(request, context, reportMs, reportBytes);
     }
+    lineKnown ||=
+      !cached &&
+      reportMs >= SHAKA_COUNTS_MS &&
+      reportBytes >= SHAKA_COUNTS_BYTES;
     corrected ||= tooLate;
-    segmentDownloaded(reportMs, reportBytes, allowSwitch, request, context);
+    segmentDownloaded(countedMs, reportBytes, allowSwitch, request, context);
     // The line got fast after all: back up once, before the buffer fills with
     // small pieces that would all be shown first.
     const carriesAgain =
