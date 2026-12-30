@@ -118,3 +118,9 @@ it("the report goes when the video is paused on purpose", async () => {
   engine.pause();
   assert.equal(engine.getSnapshot().playBlocked, false);
 });
+
+it("the report goes when the timeline is dragged to the end", async () => {
+  await playRefused();
+  video.dispatchEvent(new Event("ended"));
+  assert.equal(engine.getSnapshot().playBlocked, false);
+});

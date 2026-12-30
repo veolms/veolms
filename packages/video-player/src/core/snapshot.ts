@@ -15,7 +15,7 @@ export interface VideoEngineSnapshot {
   playing: boolean;
   /**
    * The browser refused to start the video without a press from the person
-   * (its autoplay rules). Cleared once it plays, by a pause and by a load.
+   * (its autoplay rules). Cleared once it plays or ends, by a pause and by a load.
    */
   playBlocked: boolean;
   buffering: boolean;

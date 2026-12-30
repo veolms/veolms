@@ -950,7 +950,13 @@ export abstract class MediaElementEngineBase implements VideoEngine {
     });
     listen("ended", () => {
       this.stopWatchingStrain();
-      this.updateSnapshot({ paused: true, playing: false, ended: true });
+      // Dragged there while refused: the end screen asks now, not the prompt.
+      this.updateSnapshot({
+        paused: true,
+        playing: false,
+        ended: true,
+        playBlocked: false,
+      });
       this.#events.emit("ended", undefined);
     });
     listen("timeupdate", () => {
