@@ -406,8 +406,8 @@ export async function prepareSegment(
 
 /**
  * A player fetches `key` from the network: what is being prepared of that
- * lesson in another quality, or from before it, is not what it plays, and
- * would share its line.
+ * lesson in another quality is not what it plays, and would share its line.
+ * An earlier piece stays: the player may be about to ask for it again.
  */
 function stopUnneeded(key: string) {
   const wanted = parseSegmentAddress(key);
@@ -419,8 +419,7 @@ function stopUnneeded(key: string) {
       address?.lessonKey === wanted.lessonKey &&
       isVideoRendition(address.rendition) ===
         isVideoRendition(wanted.rendition) &&
-      (address.rendition !== wanted.rendition ||
-        address.segment < wanted.segment)
+      address.rendition !== wanted.rendition
     ) {
       stop.abort();
     }

@@ -3,6 +3,7 @@ import { videoCodecSettled } from "@veolms/video-player/codec-choice";
 import {
   getEarlyShakaPreloadSession,
   getShakaMeasuredBandwidth,
+  getShakaStartupBandwidthEstimate,
 } from "@veolms/video-player/shaka-preload";
 import { isSlowOrMeteredConnection } from "../../lib/scheduleWarmUp";
 import { getVideoPlaybackBootstrap } from "../videoPlaybackBootstrap";
@@ -180,7 +181,7 @@ async function prepare(
     segmentToken,
     START_SECONDS,
     undefined,
-    measured ?? undefined,
+    measured ?? getShakaStartupBandwidthEstimate(),
   );
   if (!(await hasRoomForSegment(MAX_BYTES))) return;
   if (preparation.stop.signal.aborted || !mayPrepare(preparation.opened)) {

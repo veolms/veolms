@@ -104,13 +104,18 @@ async function fetchPlaylist(
   return response.ok ? await response.text() : null;
 }
 
-/** The files a lesson's player asks for first, by its own rules. */
+/**
+ * The files a lesson's player asks for first, by its own rules.
+ * `openingEstimate`: the line's speed, for files the player itself will play.
+ * Only then does its limit for a heavy opening count: the early preload the
+ * CDN is warmed for does not know that limit.
+ */
 export async function planFiles(
   bootstrap: VideoPlaybackBootstrap,
   token: string,
   windowSeconds: number,
   laterHeight: number | undefined,
-  bandwidthEstimate = getShakaStartupBandwidthEstimate(),
+  openingEstimate?: number,
 ): Promise<string[]> {
   const manifestUrl = toAbsoluteLearningMediaUrl(bootstrap.manifestUrl);
   // Where and at what quality the player will start: its own rules.
@@ -132,14 +137,14 @@ export async function planFiles(
     videoCodecs,
   );
   const openingMaxHeight =
-    startTime < startNeedEnd(needs)
+    openingEstimate !== undefined && startTime < startNeedEnd(needs)
       ? startNeedMaxHeight(needs, getKnownLinkBandwidth())
       : null;
   const options: WarmPlanOptions = {
     startSeconds: startTime,
     windowSeconds,
     height: settings.preferredVideoHeight ?? settings.holdVideoHeight,
-    bandwidthEstimate,
+    bandwidthEstimate: openingEstimate ?? getShakaStartupBandwidthEstimate(),
     maxHeight: Math.min(
       settings.abrRestrictions?.maxHeight ?? Infinity,
       openingMaxHeight ?? Infinity,
