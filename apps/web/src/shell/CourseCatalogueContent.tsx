@@ -1,8 +1,9 @@
 import { Suspense, type Dispatch, type SetStateAction } from "react";
-import type {
-  UseQueryResult,
-  DefinedUseInfiniteQueryResult,
-  InfiniteData,
+import {
+  useQueryClient,
+  type UseQueryResult,
+  type DefinedUseInfiniteQueryResult,
+  type InfiniteData,
 } from "@tanstack/react-query";
 import type { CourseSummary } from "@veolms/contracts";
 import type { ToastMessage } from "../ToastNotification";
@@ -25,6 +26,8 @@ import { CourseCatalogue } from "./academyLazyPages";
 import type { ApiError } from "../lib/api-error";
 import type { AuthUser } from "../store/auth.store";
 import type { useMyCourses } from "../services/courses";
+import { useEnrolledCourses } from "../services/enrollments";
+import { useWishlist } from "../services/wishlist";
 
 export interface CourseCatalogueContentProps {
   effectiveRole: CourseRole;
@@ -126,6 +129,29 @@ export function CourseCatalogueContent({
   handleRestoreCourse,
   deletingCourseIds,
 }: CourseCatalogueContentProps) {
+  const queryClient = useQueryClient();
+  // Without the learner's own lists nothing is known about them: a tab made
+  // of one said "You haven't joined a course yet" to people who had.
+  const isStudent = effectiveRole === "student" && Boolean(activeUser);
+  const enrolments = useEnrolledCourses({ enabled: false });
+  const wishlist = useWishlist(activeUser?.id);
+  const tabList = !isStudent
+    ? null
+    : enrollmentFilter === "wishlist"
+      ? wishlist
+      : enrollmentFilter === "enrolled" || enrollmentFilter === "not-enrolled"
+        ? enrolments
+        : null;
+  const isTabUnknown = tabList !== null && tabList.data === undefined;
+  const isUnknown = (list: typeof enrolments | typeof wishlist) =>
+    isStudent && list.isError && list.data === undefined;
+  const knownCounts = {
+    ...quickFilterCounts,
+    ...(isUnknown(enrolments)
+      ? { enrolled: undefined, "not-enrolled": undefined }
+      : null),
+    ...(isUnknown(wishlist) ? { wishlist: undefined } : null),
+  };
   // prettier-ignore
   return (
     <Suspense
@@ -145,13 +171,16 @@ export function CourseCatalogueContent({
         role={effectiveRole}
         isAdmin={isAdmin}
         signedOut={authUserFetched && !activeUser}
-        isLoading={isLoadingCourses}
-        hasLoadError={isCourseCatalogueLoadError}
+        isLoading={isLoadingCourses || (isTabUnknown && tabList.isFetching)}
+        hasLoadError={
+          isCourseCatalogueLoadError || (isTabUnknown && tabList.isError)
+        }
         onRetryLoad={() => {
           if (effectiveRole === "student") {
-            void (needsCompleteCourseList
-              ? completeCourseQuery.refetch()
-              : pagedCourseQuery.refetch());
+            void queryClient.refetchQueries({
+              type: "active",
+              predicate: ({ state }) => state.status === "error",
+            });
           } else if (enrollmentFilter === "bin") {
             void deletedCoursesQuery.refetch();
           } else {
@@ -160,7 +189,7 @@ export function CourseCatalogueContent({
         }}
         preloadFirstCourseImage={Boolean(initialPublishedCoursePage)}
         wishlisted={wishlisted}
-        quickFilterCounts={quickFilterCounts}
+        quickFilterCounts={knownCounts}
         enrollmentFilter={enrollmentFilter}
         onEnrollmentFilterChange={handleEnrollmentFilterChange}
         statusFilter={statusFilter}

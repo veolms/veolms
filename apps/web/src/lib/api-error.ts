@@ -24,6 +24,20 @@ export function isClientError(error: unknown): boolean {
   return typeof status === "number" && status >= 400 && status < 500;
 }
 
+/**
+ * Whether a request failed because there was no network: the app client's
+ * `ERR_NETWORK`, or `fetch` rejecting outright. A server that answered,
+ * even with an error, is not a network failure.
+ */
+export function isNetworkFailure(error: unknown): boolean {
+  if (error instanceof TypeError) return true;
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    (error as { code?: unknown }).code === "ERR_NETWORK"
+  );
+}
+
 interface HttpErrorLike {
   isAxiosError?: boolean;
   code?: string;
@@ -102,6 +116,8 @@ export function isFinalRefusal(status: number): boolean {
 
 export function getApiError(error: unknown): ApiError {
   if (isNormalisedApiError(error)) {
+    // Counted as a 500, but it never was the server's: its words stay.
+    if (isNetworkFailure(error)) return error;
     // Already in shape, but its words still must not be technical ones.
     const message = getSafeApiMessage(error.status, error.code, error.message);
     return message === error.message ? error : { ...error, message };

@@ -487,9 +487,11 @@ function CourseList({
                 onKeyDown={handleRovingTabKeyDown}
               >
                 <span>{label}</span>
-                <span className={quickFilterCountClassName}>
-                  {filterCountFor(value)}
-                </span>
+                {filterCountFor(value) === undefined ? null : (
+                  <span className={quickFilterCountClassName}>
+                    {filterCountFor(value)}
+                  </span>
+                )}
               </button>
             ))}
             {role === "student" ? (
@@ -499,7 +501,11 @@ function CourseList({
                 aria-selected={enrollmentFilter === "wishlist"}
                 tabIndex={enrollmentFilter === "wishlist" ? 0 : -1}
                 className={quickFilterTabClassName}
-                aria-label={`Wishlisted, ${quickFilterCounts.wishlist} saved`}
+                aria-label={
+                  quickFilterCounts.wishlist === undefined
+                    ? "Wishlisted"
+                    : `Wishlisted, ${quickFilterCounts.wishlist} saved`
+                }
                 onClick={() => onEnrollmentFilterChange("wishlist")}
                 onKeyDown={handleRovingTabKeyDown}
               >
@@ -515,9 +521,11 @@ function CourseList({
                   aria-hidden
                 />
                 <span>Wishlisted</span>
-                <span className={quickFilterCountClassName}>
-                  {quickFilterCounts.wishlist}
-                </span>
+                {quickFilterCounts.wishlist === undefined ? null : (
+                  <span className={quickFilterCountClassName}>
+                    {quickFilterCounts.wishlist}
+                  </span>
+                )}
               </button>
             ) : null}
           </div>

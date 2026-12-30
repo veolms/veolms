@@ -447,7 +447,7 @@ export function QuizAttemptPanel({
         // Offline, the submit would be held and then sent together with the
         // held save, ahead of the newest answers. Wait for the connection,
         // save, and only then hand in.
-        if (!navigator.onLine) {
+        if (!onlineManager.isOnline()) {
           await backOnline();
           await flushAutosync().catch(() => undefined);
         }
@@ -839,7 +839,7 @@ export function QuizAttemptPanel({
         await autosync.flush();
         // A submit sent offline is held, and later goes out together with a
         // save of anything changed meanwhile. So it waits here instead.
-        if (!navigator.onLine && isAutosyncSaved()) {
+        if (!onlineManager.isOnline() && isAutosyncSaved()) {
           await backOnline();
           await autosync.flush();
         }

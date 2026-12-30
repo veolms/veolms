@@ -1,6 +1,8 @@
 import { ArrowClockwise } from "@phosphor-icons/react/ArrowClockwise";
 import { CloudSlash } from "@phosphor-icons/react/CloudSlash";
 import { Button } from "../../components/Button";
+import { OFFLINE_MESSAGE } from "../../components/LoadError";
+import { useOnlineStatus } from "../../lib/useOnlineStatus";
 import { quietButtonClasses } from "./overviewStyles";
 
 /**
@@ -20,6 +22,7 @@ export function CourseLoadError({
   onBack?: () => void;
   backLabel?: string;
 }) {
+  const online = useOnlineStatus();
   return (
     <div
       role="alert"
@@ -37,8 +40,9 @@ export function CourseLoadError({
           We couldn&rsquo;t open this course just now
         </h2>
         <p className="m-0 text-[0.95rem] leading-relaxed text-(--muted)">
-          It&rsquo;s most likely a brief hiccup with the connection. Your course
-          and your progress are safe, so give it another go in a moment.
+          {online
+            ? "It’s most likely a brief hiccup with the connection. Your course and your progress are safe, so give it another go in a moment."
+            : OFFLINE_MESSAGE}
         </p>
       </div>
 

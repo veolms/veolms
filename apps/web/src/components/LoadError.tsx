@@ -1,8 +1,13 @@
 import { ArrowClockwise } from "@phosphor-icons/react/ArrowClockwise";
 import { WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import { getApiError } from "../lib/api-error";
+import { useOnlineStatus } from "../lib/useOnlineStatus";
 import { Button } from "./Button";
 import { LoadingSpinnerIcon } from "./LoadingSpinner";
+
+/** What failed for lack of a network is asked for again as it returns. */
+export const OFFLINE_MESSAGE =
+  "You're offline. This loads by itself once you're back online.";
 
 /**
  * What a page, panel or list shows when it could not be loaded: what
@@ -42,6 +47,7 @@ export function LoadError({
    */
   offlineTitle?: string;
 }) {
+  const online = useOnlineStatus();
   const refusal = error ? getApiError(error) : null;
   const refused =
     refusal !== null && refusal.status >= 400 && refusal.status < 500;
@@ -81,7 +87,7 @@ export function LoadError({
         We couldn&rsquo;t load {subject}
       </p>
       <p className="mx-auto mt-1 max-w-md text-sm leading-6 text-(--muted)">
-        {refused ? refusal.message : message}
+        {refused ? refusal.message : online ? message : OFFLINE_MESSAGE}
       </p>
       {onRetry ? (
         <Button
