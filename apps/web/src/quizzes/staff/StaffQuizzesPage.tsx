@@ -498,7 +498,7 @@ export function StaffQuizzesPage({
           storageKey="veolms-quizzes-panel-width"
           onClose={() => showQuiz(null)}
           onReopen={startCreate}
-          wideList
+          onTablet="narrow"
         >
           <CreateQuizPanel
             draft={draft}
