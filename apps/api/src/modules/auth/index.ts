@@ -11,6 +11,7 @@ export {
   endAiConnections,
   takeConnectionTurn,
 } from "./ai-connections/connection-turns.ts";
+export { endEverySignIn, lockAccount } from "./shared/account-lock.ts";
 export {
   createSessionService,
   type SessionService,

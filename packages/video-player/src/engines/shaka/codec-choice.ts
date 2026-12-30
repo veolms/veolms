@@ -468,8 +468,9 @@ export function deviceVideoCodec(): VideoCodecDecision {
 /**
  * Resolves once `deviceVideoCodec` has an answer to go by: at once when it
  * has one (an old one is checked again meanwhile), else when the browser has
- * answered, or `SETTLE_LIMIT_MS` after the page first asked. What is loaded
- * before that is loaded in H.264 and thrown away when the answer is AV1.
+ * answered, or `SETTLE_LIMIT_MS` after the page first asked: then the page
+ * stays with H.264. What is loaded before that is loaded in H.264 and thrown
+ * away when the answer is AV1.
  */
 export async function videoCodecSettled(): Promise<void> {
   if (deviceVideoCodec().reason !== "not-checked-yet") return;
@@ -478,6 +479,9 @@ export async function videoCodecSettled(): Promise<void> {
     new Promise((resolve) => setTimeout(resolve, SETTLE_LIMIT_MS)),
   ]);
   await settling;
+  // No answer in time: this page plays H.264 even when it comes, so nothing
+  // loaded by then is thrown away. The answer is stored for the next page.
+  decision ??= { choice: "h264", reason: "answer-late", at: Date.now() };
 }
 
 /**

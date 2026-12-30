@@ -4,15 +4,6 @@
    Plain CSS because Tailwind cannot register a property as not inherited,
    and the glow's rules in learning.css are unlayered. No initial values, so
    that `var()` falls through whenever no drag has set them. */
-@property --fullscreen-lessons-drag-pane-width {
-  syntax: "*";
-  inherits: false;
-}
-
-@property --fullscreen-lessons-drag-offset-x {
-  syntax: "*";
-  inherits: false;
-}
 
 /* The same sums LessonVideoPlayer sets on the player for the width at rest. */
 [data-fullscreen-lessons-dragging] .fullscreen-lessons-sized {

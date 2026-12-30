@@ -408,6 +408,7 @@ export async function findLearner(
     .selectFrom("users")
     .select(["id", "display_name"])
     .where("id", "=", userId)
+    .where("is_deleted", "=", false)
     .executeTakeFirst();
 }
 
@@ -466,7 +467,8 @@ export async function listCourseLearners(
           and c.status = 'active'
       )`.as("has_certificate"),
     ])
-    .where("e.course_id", "=", courseId);
+    .where("e.course_id", "=", courseId)
+    .where("u.is_deleted", "=", false);
   if (query) {
     const like = `%${query.replace(/[\\%_]/gu, (c) => `\\${c}`)}%`;
     statement = statement.where((eb) =>

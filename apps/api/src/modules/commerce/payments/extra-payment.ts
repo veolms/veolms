@@ -98,7 +98,8 @@ export type CapturedPaymentDecision =
         | "order_already_paid"
         | "already_held"
         | "order_closed"
-        | "past_deadline";
+        | "past_deadline"
+        | "account_closed";
       refund: boolean;
     }
   /**
@@ -139,10 +140,21 @@ export function decideCapturedPayment(input: {
   autoRefund: boolean;
   /** The money was taken too late for the order (isPastPaymentDeadline). */
   pastPaymentDeadline?: boolean;
+  /**
+   * The buyer's account was deactivated or deleted while they paid. Nothing
+   * is given to a closed account, and staff decide about the money: they may
+   * restore the account instead of returning it.
+   */
+  buyerClosed?: boolean;
 }): CapturedPaymentDecision {
   const refundable = input.autoRefund && isGatewayMoney(input.payment);
   if (isOrderAlreadyPaid(input.orderStatus)) {
     return { kind: "extra", why: "order_already_paid", refund: refundable };
+  }
+  if (input.buyerClosed) {
+    return input.payment.amount > 0
+      ? { kind: "extra", why: "account_closed", refund: false }
+      : { kind: "not_fulfillable" };
   }
   // The owner's rule: a buyer never pays for something they already have.
   // This holds for the first, in-time payment of an order that is still
@@ -201,6 +213,16 @@ export function describeExtraCaptureForClosedOrder(
         : "had been closed";
   return (
     `Captured by the gateway for order ${orderNumber} after it ${closed}. ` +
+    "Nothing was granted for it. Return this money from the gateway dashboard."
+  );
+}
+
+/** For money captured after the buyer's account was closed. */
+export function describeExtraCaptureForClosedAccount(
+  orderNumber: string,
+): string {
+  return (
+    `Captured by the gateway for order ${orderNumber} after the buyer's account had been closed. ` +
     "Nothing was granted for it. Return this money from the gateway dashboard."
   );
 }
