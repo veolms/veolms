@@ -122,7 +122,10 @@ export function PropertyPicker<Value extends string>({
       event.preventDefault();
       pick(shown[active]);
     } else if (event.key === "Tab") {
-      onOpenChange(false);
+      // Unless a link below the list comes next.
+      const popup = event.currentTarget.closest("[data-slot=popover-content]");
+      if (event.shiftKey || !popup?.querySelector("a[href]"))
+        onOpenChange(false);
     } else if (!query && /^[1-9]$/u.test(event.key)) {
       const option = options.find((item) => item.shortcut === event.key);
       if (option) {

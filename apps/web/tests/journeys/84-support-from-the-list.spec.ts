@@ -496,3 +496,18 @@ test("on a phone a change in the open report is undone from its message", async 
     panel.getByRole("button", { name: /^Status: Open/u }),
   ).toBeVisible();
 });
+
+test("the keyboard reaches the link to the team below the helpers", async ({
+  page,
+  academy,
+}) => {
+  const { id } = await openListWith(page, academy, "Who handles this one");
+  await page.goto(`/support-inbox?ticket=${id}`);
+  const panel = page.locator('[aria-label="Report details"]');
+  await panel.getByRole("button", { name: /^Assignee/u }).click();
+  await expect(page.getByRole("option").first()).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "Manage team" })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/team/u);
+});
