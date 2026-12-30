@@ -143,7 +143,10 @@ export async function revokeEmbedSessionsOfToken(
     .execute();
 }
 
-/** Signs out every token of the user (the user was signed out everywhere). */
+/**
+ * Signs out every token of the user (the user was signed out everywhere),
+ * and drops the codes a new one could still be made with.
+ */
 export async function revokeAllEditorTokensForUser(
   database: Executor,
   userId: string,
@@ -155,6 +158,23 @@ export async function revokeAllEditorTokensForUser(
     .where("user_id", "=", userId)
     .where("revoked_at", "is", null)
     .execute();
+  await database
+    .deleteFrom("editor_embed_codes")
+    .where("user_id", "=", userId)
+    .execute();
+}
+
+/** Whether a code is still on record, used or not: signing out drops it. */
+export async function embedCodeExists(
+  database: Executor,
+  codeHash: string,
+): Promise<boolean> {
+  const row = await database
+    .selectFrom("editor_embed_codes")
+    .select("user_id")
+    .where("code_hash", "=", codeHash)
+    .executeTakeFirst();
+  return row !== undefined;
 }
 
 export async function insertEmbedCode(
