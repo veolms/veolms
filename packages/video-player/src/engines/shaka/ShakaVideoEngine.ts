@@ -207,6 +207,8 @@ const HAVE_CURRENT_DATA = 2;
 const STREAMING_RETRY_FIRST_DELAY_SECONDS = 1;
 /** ...and never longer than this. */
 const STREAMING_RETRY_MAX_DELAY_SECONDS = 8;
+/** Offline, how often to look whether the line is back (see `waitForLine`). */
+const OFFLINE_POLL_MS = 1_000;
 /** Tries for a segment the server says does not exist (see above). */
 const STREAMING_MISSING_RETRY_LIMIT = 6;
 /**
@@ -1085,8 +1087,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   #streamingRetries = 0;
   /** The generation of the load most recently started (see `load`). */
   #loadGeneration = 0;
-  /** Set while the browser is offline and a stream waits for `online`. */
-  #retryOnOnline = false;
+  /** Runs while a stream that failed offline waits (see `waitForLine`). */
+  #linePoll: number | null = null;
   /**
    * Where the video last stood while it was playing well, and unified recovery
    * state across media/decode/interruption reloads (playing intent, speed,
@@ -1263,13 +1265,10 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     }
   }
 
-  /**
-   * The network is back: a stream waiting out a failure is asked for at
-   * once rather than at the end of its backoff.
-   */
+  /** The network is back: a stream waiting for it is asked for at once. */
   private readonly handleOnline = (): void => {
-    if (!this.#retryOnOnline) return;
-    this.#retryOnOnline = false;
+    if (this.#linePoll === null) return;
+    this.stopWaitingForLine();
     const player = this.#player;
     if (!player?.retryStreaming || this.getSnapshot().lifecycle !== "ready") {
       return;
@@ -1277,6 +1276,33 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     markPlayback("streaming-retry-online");
     player.retryStreaming(0.1);
   };
+
+  /**
+   * Leaves a stream that failed offline standing until `handleOnline`. Shaka
+   * is not asked to retry later: while its timer for that runs, it ignores
+   * every other call to retry, and the video waited up to 8 s with the line
+   * back. The poll finds a line that came back without an `online` event,
+   * and tries anyway now and then: a browser can say it is offline on a line
+   * that works. It ends with the wait, not with the first segment: sound and
+   * picture fail apart, and one may still stand when the other goes on.
+   */
+  private waitForLine(): void {
+    if (this.#linePoll !== null) return;
+    const triesEvery =
+      (STREAMING_RETRY_MAX_DELAY_SECONDS * 1_000) / OFFLINE_POLL_MS;
+    let polls = 0;
+    this.#linePoll = window.setInterval(() => {
+      polls += 1;
+      if (!browserOffline()) this.handleOnline();
+      else if (polls % triesEvery === 0) this.#player?.retryStreaming?.(0);
+    }, OFFLINE_POLL_MS);
+  }
+
+  private stopWaitingForLine(): void {
+    if (this.#linePoll === null) return;
+    window.clearInterval(this.#linePoll);
+    this.#linePoll = null;
+  }
 
   setStandbyMedia(media: HTMLMediaElement | null): void {
     if (this.#standbyMedia === media) return;
@@ -3124,7 +3150,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     const generation = this.beginOperation();
     this.#loadGeneration = generation;
     this.#streamingRetries = 0;
-    this.#retryOnOnline = false;
+    this.stopWaitingForLine();
     this.hideOutgoingVideo(media);
     this.startLoading(source);
     this.#selectedTextTrackId = null;
@@ -3338,6 +3364,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     const runtime = this.#runtime;
     const previous = this.#player;
     const generation = this.beginOperation();
+    this.stopWaitingForLine();
     forgetAdoptedShakaPreload(this);
     media?.pause();
     if (!media || !runtime || !previous) return;
@@ -3385,6 +3412,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     this.requireMedia();
     const player = this.requirePlayer();
     const generation = this.beginOperation();
+    this.stopWaitingForLine();
     forgetAdoptedShakaPreload(this);
     this.updateSnapshot({ lifecycle: "unloading" });
     rememberShakaBandwidthEstimate(player);
@@ -3679,6 +3707,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     _media: HTMLMediaElement,
   ): Promise<void> {
     this.stopWatchdog();
+    this.stopWaitingForLine();
     this.setBufferingHold(false);
     this.#selectedTextTrackId = null;
     this.#cancelDeferredStreaming?.();
@@ -3707,7 +3736,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       window.removeEventListener("online", this.handleOnline);
     }
     this.stopWatchdog();
-    this.#retryOnOnline = false;
+    this.stopWaitingForLine();
     this.#cancelDeferredStreaming?.();
     this.#cancelPrefetchOff?.();
     this.#stopParallelFetch?.();
@@ -5704,7 +5733,6 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       this.#networkTrouble = null;
       const attempts = this.#streamingRetries;
       this.#streamingRetries = 0;
-      this.#retryOnOnline = false;
       if (attempts > 0) {
         markPlayback("streaming-recovered", { attempts });
         this.emit("streamingrecovered", { attempts });
@@ -5752,8 +5780,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
    * (see `STREAMING_RETRY_FIRST_DELAY_SECONDS`), waiting longer each time,
    * for as long as the failure is one that passes. True when it will: the
    * error is then not the player's, and the loader shows while playback
-   * waits for the segment. Offline, the wait is the longest one, and the
-   * browser's `online` event cuts it short (`handleOnline`).
+   * waits for the segment. Offline, it waits for the line (`waitForLine`).
    */
   private retryFailedStreaming(
     player: ShakaPlayerLike,
@@ -5783,9 +5810,9 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
           STREAMING_RETRY_MAX_DELAY_SECONDS,
           STREAMING_RETRY_FIRST_DELAY_SECONDS * 2 ** this.#streamingRetries,
         );
-    if (!player.retryStreaming(delay)) return false;
+    if (offline) this.waitForLine();
+    else if (!player.retryStreaming(delay)) return false;
     this.#streamingRetries += 1;
-    this.#retryOnOnline = offline;
     const httpStatus = networkFailureHttpStatus(error);
     markPlayback("streaming-retry", {
       attempt: this.#streamingRetries,

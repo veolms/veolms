@@ -1,6 +1,6 @@
 /// <reference types="node" />
 import assert from "node:assert/strict";
-import { describe, it } from "node:test";
+import { afterEach, describe, it, mock } from "node:test";
 
 import {
   canSeekToRecover,
@@ -11,6 +11,9 @@ import {
   starvedNudgeDelayMs,
   StarvedNudgeTracker,
 } from "../playbackRecovery";
+import { PlayerController } from "../../../react/PlayerController";
+import { ShakaVideoEngine } from "../ShakaVideoEngine";
+import { createFakeShaka, FakeMedia } from "./fakePlayback";
 
 describe("StarvedNudgeTracker", () => {
   it("applies exponential backoff (10s -> 20s -> 40s) and caps retries at 3", () => {
@@ -217,4 +220,198 @@ describe("PlaybackRecoveryStateManager", () => {
     assert.equal(state.manualHeight, 1080);
     assert.equal(state.desiredPlaying, true);
   });
+});
+
+describe("a line that is cut while a lesson plays", () => {
+  const lesson = (n: number) => ({
+    source: { id: `lesson-${n}`, src: `https://x.test/${n}.mpd` },
+  });
+  const realWindowTimers = {
+    setInterval: window.setInterval,
+    clearInterval: window.clearInterval,
+    setTimeout: window.setTimeout,
+    clearTimeout: window.clearTimeout,
+  };
+  let close = async () => {};
+  afterEach(async () => {
+    mock.timers.reset();
+    Object.assign(window, realWindowTimers);
+    setOnLine(true);
+    await close();
+  });
+
+  function setOnLine(value: boolean): void {
+    Object.defineProperty(navigator, "onLine", { value, configurable: true });
+  }
+
+  /** Lets `ms` pass, with everything that waits on promises in between. */
+  async function pass(ms: number): Promise<void> {
+    for (let gone = 0; gone < ms; gone += 100) {
+      mock.timers.tick(100);
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  }
+
+  /** A lesson playing on a line the test cuts, under a clock it moves. */
+  async function playing() {
+    mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"] });
+    const intervals = new Set<ReturnType<typeof setInterval>>();
+    Object.assign(window, {
+      setInterval: (run: () => void, ms: number) => {
+        const id = setInterval(run, ms);
+        intervals.add(id);
+        return id;
+      },
+      clearInterval: (id: ReturnType<typeof setInterval>) => {
+        intervals.delete(id);
+        clearInterval(id);
+      },
+      setTimeout,
+      clearTimeout,
+    });
+    const shaka = createFakeShaka();
+    const engine = new ShakaVideoEngine({
+      runtimeLoader: shaka.runtimeLoader(),
+    });
+    const controller = new PlayerController(engine);
+    void controller.attachMedia(new FakeMedia().asVideo());
+    const loaded = controller.load(lesson(1));
+    await pass(1_000);
+    await loaded;
+
+    const line = { works: true };
+    const requests: number[] = [];
+    const retries: (number | undefined)[] = [];
+    let player = shaka.players.at(-1);
+    assert.ok(player);
+    const emit = (type: string, event: object = {}) =>
+      player?.listeners.get(type)?.(event);
+    // One stream of Shaka 5.2.7 (StreamingEngine.retry): a call to retry
+    // does nothing unless the stream has failed and no timer of it runs.
+    let failed = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const fail = (code = 1002, data: unknown[] = []) => {
+      failed = true;
+      emit("error", { detail: { category: 1, severity: 2, code, data } });
+    };
+    const retryStreaming = (delaySeconds = 0.1) => {
+      retries.push(delaySeconds);
+      if (!failed || timer) return true;
+      failed = false;
+      timer = setTimeout(() => {
+        timer = null;
+        requests.push(Date.now());
+        if (line.works) emit("segmentappended");
+        else fail();
+      }, delaySeconds * 1_000);
+      return true;
+    };
+    Object.assign(player, { retryStreaming });
+    const shakaOnline = () => retryStreaming();
+    window.addEventListener("online", shakaOnline);
+    close = async () => {
+      window.removeEventListener("online", shakaOnline);
+      await controller.destroy();
+    };
+    return {
+      engine,
+      controller,
+      line,
+      requests,
+      retries,
+      intervals,
+      emit,
+      fail,
+      /** The player that has the element now is watched for retries too. */
+      watchCurrent() {
+        player = shaka.players.at(-1);
+        assert.ok(player);
+        Object.assign(player, { retryStreaming });
+      },
+      cut() {
+        line.works = false;
+        setOnLine(false);
+        fail();
+      },
+    };
+  }
+
+  /** How long after `since` the first segment was asked for. */
+  const firstAfter = (requests: number[], since: number) =>
+    (requests.find((at) => at >= since) ?? Number.POSITIVE_INFINITY) - since;
+
+  it("asks for the video at once when the line is back", async () => {
+    const test = await playing();
+    test.cut();
+    await pass(33_000);
+    test.line.works = true;
+    setOnLine(true);
+    const back = Date.now();
+    window.dispatchEvent(new Event("online"));
+    await pass(10_000);
+    const waited = firstAfter(test.requests, back);
+    assert.ok(waited <= 500, `the video was asked for after ${waited} ms`);
+    assert.equal(test.engine.getSnapshot().error, null);
+  });
+
+  it("finds the line back when the `online` event never comes", async () => {
+    const test = await playing();
+    test.cut();
+    await pass(33_000);
+    test.line.works = true;
+    setOnLine(true);
+    const back = Date.now();
+    await pass(10_000);
+    const waited = firstAfter(test.requests, back);
+    assert.ok(waited <= 1_500, `the video was asked for after ${waited} ms`);
+  });
+
+  it("plays on where the browser wrongly says it is offline", async () => {
+    const test = await playing();
+    test.cut();
+    test.line.works = true;
+    const back = Date.now();
+    await pass(10_000);
+    const waited = firstAfter(test.requests, back);
+    assert.ok(waited <= 8_100, `the video was asked for after ${waited} ms`);
+    // The sound goes on; the picture fails again and must not be left.
+    test.fail();
+    test.emit("segmentappended");
+    const again = Date.now();
+    await pass(10_000);
+    assert.ok(firstAfter(test.requests, again) <= 8_100);
+    assert.equal(test.engine.getSnapshot().error, null);
+  });
+
+  it("waits as before after a refusal with the line up", async () => {
+    const test = await playing();
+    test.fail(1001, ["https://x.test/seg.m4s", 403]);
+    assert.deepEqual(test.retries, [1]);
+    test.line.works = false;
+    await pass(3_500);
+    assert.deepEqual(test.retries, [1, 2, 4]);
+  });
+
+  const endings: Record<string, (c: PlayerController) => Promise<unknown>> = {
+    "another load": (controller) => controller.load(lesson(2)),
+    "a stop": (controller) => controller.stop(),
+    "a destroy": (controller) => controller.destroy(),
+  };
+  for (const [name, end] of Object.entries(endings)) {
+    it(`stops waiting for the line after ${name}`, async () => {
+      const test = await playing();
+      test.cut();
+      await pass(2_000);
+      const ended = end(test.controller);
+      await pass(1_000);
+      await ended;
+      test.watchCurrent();
+      test.retries.length = 0;
+      await pass(20_000);
+      if (name === "a destroy") assert.equal(test.intervals.size, 0);
+      setOnLine(true);
+      await pass(2_000);
+      assert.deepEqual(test.retries, []);
+    });
+  }
 });

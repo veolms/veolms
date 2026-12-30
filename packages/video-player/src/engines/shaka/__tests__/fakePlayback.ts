@@ -195,8 +195,13 @@ export function createFakeShaka() {
     getManifest(): null {
       return null;
     }
-    addEventListener(): void {}
-    removeEventListener(): void {}
+    readonly listeners = new Map<string, (event: object) => void>();
+    addEventListener(type: string, listener: (event: object) => void): void {
+      this.listeners.set(type, listener);
+    }
+    removeEventListener(type: string): void {
+      this.listeners.delete(type);
+    }
   }
 
   const runtime = lenient({
@@ -204,6 +209,12 @@ export function createFakeShaka() {
       construct: (target) => lenient(new target()),
     }),
     polyfill: { installAll() {} },
+    util: {
+      Error: {
+        Category: { NETWORK: 1 },
+        Severity: { RECOVERABLE: 1, CRITICAL: 2 },
+      },
+    },
   });
 
   return {
