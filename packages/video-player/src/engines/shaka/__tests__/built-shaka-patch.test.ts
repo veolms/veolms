@@ -1,10 +1,21 @@
-// Run: node --test apps/web/scripts/check-shaka-patch.test.mjs
+/// <reference types="node" />
+/**
+ * The site's build check for our Shaka patch
+ * (apps/web/scripts/check-shaka-patch.mjs). It is tested here, beside the
+ * test of the patch itself: apps/web keeps no unit tests.
+ */
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
-import { checkShakaPatch } from "./check-shaka-patch.mjs";
+
+const { checkShakaPatch } = (await import(
+  new URL(
+    "../../../../../../apps/web/scripts/check-shaka-patch.mjs",
+    import.meta.url,
+  ).href
+)) as { checkShakaPatch: (clientBuildDirectory: string) => Promise<string> };
 
 // As the site's bundler writes them: other variable names than the patch's.
 const AUDIO_FIX =
@@ -18,9 +29,9 @@ const PLAIN =
   "o&&(s=o.current(),s||=o.next().value),s||=t.segmentIndex.Ib(),s?n:0;";
 
 describe("Shaka patch check", () => {
-  let client;
+  let client: string;
 
-  const writeChunk = (name, source) =>
+  const writeChunk = (name: string, source: string) =>
     writeFile(path.join(client, "assets", name), source);
 
   beforeEach(async () => {
@@ -35,7 +46,7 @@ describe("Shaka patch check", () => {
   });
 
   it("names the one fix that is missing", async () => {
-    const fixes = {
+    const fixes: Record<string, string> = {
       "media_source_engine.js": AUDIO_FIX,
       "streaming_engine.js": APPEND_FIX,
       "preload_manager.js": PREPARED_FIX,
@@ -44,9 +55,9 @@ describe("Shaka patch check", () => {
       const others = Object.keys(fixes).filter((file) => file !== missing);
       await writeChunk(
         "shaka-player-a1.js",
-        PLAIN + others.map((file) => fixes[file]).join(""),
+        PLAIN + others.map((file) => fixes[file]!).join(""),
       );
-      await assert.rejects(checkShakaPatch(client), (error) => {
+      await assert.rejects(checkShakaPatch(client), (error: Error) => {
         assert.ok(error.message.includes(missing), error.message);
         for (const file of others)
           assert.ok(!error.message.includes(file), error.message);
