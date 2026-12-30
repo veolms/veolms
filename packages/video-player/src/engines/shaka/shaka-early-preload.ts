@@ -1,4 +1,5 @@
 import type { VideoSource } from "../../core/types";
+import { videoCodecSettled } from "./codec-choice";
 import {
   configureShakaPlayer,
   createShakaNetworkingFilters,
@@ -573,9 +574,12 @@ export async function startEarlyShakaPreload(
   store[EARLY_SHAKA_PRELOAD_GLOBAL_KEY] = session;
 
   try {
-    const runtime: ShakaRuntimeLike = resolveShakaRuntime(
-      await (options.runtimeLoader ?? defaultShakaRuntimeLoader)(),
-    );
+    // The preload keeps the codec it starts with: the device's must be known.
+    const [loaded] = await Promise.all([
+      (options.runtimeLoader ?? defaultShakaRuntimeLoader)(),
+      videoCodecSettled(),
+    ]);
+    const runtime: ShakaRuntimeLike = resolveShakaRuntime(loaded);
     runtime.polyfill.installAll();
     if (!runtime.Player.isBrowserSupported()) {
       if (store[EARLY_SHAKA_PRELOAD_GLOBAL_KEY] !== session) return null;
