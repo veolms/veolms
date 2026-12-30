@@ -28,7 +28,8 @@
       "flows": [],
       "journeys": [
         "apps/web/tests/journeys/01-sign-in.spec.ts",
-        "apps/web/tests/journeys/06-active-sessions.spec.ts"
+        "apps/web/tests/journeys/06-active-sessions.spec.ts",
+        "apps/web/tests/journeys/101-staff-change-signs-out.spec.ts"
       ]
     },
     {
@@ -45,11 +46,13 @@
         "apps/web/tests/journeys/75-release-after-a-lesson-was-left.spec.ts",
         "apps/web/tests/journeys/76-closing-the-small-player.spec.ts",
         "apps/web/tests/journeys/77-pinch-to-fill-full-screen.spec.ts",
+        "apps/web/tests/journeys/97-tap-to-play.spec.ts",
         "apps/web/tests/journeys/43-wake-lock-and-swipe-adjustments.spec.ts",
         "apps/web/tests/journeys/44-fullscreen-swipe.spec.ts",
         "apps/web/tests/journeys/69-editor-video-cannot-open.spec.ts",
         "apps/web/tests/journeys/72-release-while-lesson-plays.spec.ts",
-        "apps/web/tests/journeys/75-course-lock-screen-picture.spec.ts"
+        "apps/web/tests/journeys/75-course-lock-screen-picture.spec.ts",
+        "apps/web/tests/journeys/98-video-access-renewed.spec.ts"
       ]
     },
     {
@@ -109,8 +112,15 @@
         "apps/web/tests/journeys/28-edit-lesson-ways-in.spec.ts",
         "apps/web/tests/journeys/39-lesson-quiz-counts.spec.ts",
         "apps/web/tests/journeys/45-open-in-editor.spec.ts",
-        "apps/web/tests/journeys/84-late-answers.spec.ts"
+        "apps/web/tests/journeys/84-late-answers.spec.ts",
+        "apps/web/tests/journeys/98-video-access-renewed.spec.ts"
       ]
+    },
+    {
+      "name": "small player",
+      "paths": ["apps/web/src/routes/academy-layout.tsx"],
+      "flows": [],
+      "journeys": ["apps/web/tests/journeys/98-video-access-renewed.spec.ts"]
     },
     {
       "name": "buying",
@@ -479,7 +489,9 @@
         "apps/web/tests/journeys/79-panel-keeps-typing.spec.ts",
         "apps/web/tests/journeys/93-students-remember.spec.ts",
         "apps/web/tests/journeys/95-students-money-and-access.spec.ts",
-        "apps/web/tests/journeys/97-students-leave-panel.spec.ts"
+        "apps/web/tests/journeys/97-students-leave-panel.spec.ts",
+        "apps/web/tests/journeys/101-staff-change-signs-out.spec.ts",
+        "apps/web/tests/journeys/102-close-a-learner-account.spec.ts"
       ]
     },
     {
@@ -558,6 +570,7 @@
     {
       "name": "reload after a release",
       "paths": [
+        "apps/web/src/bootstrap/bootWatchdog.ts",
         "apps/web/src/lib/chunk-reload.ts",
         "apps/web/src/lib/lazy-part.tsx",
         "apps/web/src/lib/lesson-playing.ts",
@@ -568,7 +581,8 @@
         "apps/web/tests/journeys/72-release-while-lesson-plays.spec.ts",
         "apps/web/tests/journeys/73-release-during-live-class.spec.ts",
         "apps/web/tests/journeys/74-release-while-recording-plays.spec.ts",
-        "apps/web/tests/journeys/75-answers-stay-with-their-learner.spec.ts"
+        "apps/web/tests/journeys/75-answers-stay-with-their-learner.spec.ts",
+        "apps/web/tests/journeys/97-page-start-recovers.spec.ts"
       ]
     },
     {
@@ -625,6 +639,19 @@
         "apps/web/tests/journeys/90-one-back-after-a-panel.spec.ts",
         "apps/web/tests/journeys/96-staff-quizzes.spec.ts",
         "apps/web/tests/journeys/97-students-leave-panel.spec.ts"
+      ]
+    },
+    {
+      "name": "what controls tell a screen reader",
+      "paths": [
+        "apps/web/src/components/SplitFramePane.tsx",
+        "apps/web/src/learning/player/LessonPlayerHeightHandle.tsx",
+        "apps/web/src/shell/SidebarAppearanceDock.tsx",
+        "apps/web/src/shell/MobileSheetAppearance.tsx"
+      ],
+      "flows": [],
+      "journeys": [
+        "apps/web/tests/journeys/101-controls-tell-their-state.spec.ts"
       ]
     },
     {

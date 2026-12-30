@@ -1,3 +1,5 @@
+import { setTimeout as wait } from "node:timers/promises";
+
 import type {
   LiveClientEvent,
   LiveJoinResponse,
@@ -1442,6 +1444,40 @@ export function createLiveService(dependencies: {
       }
       await moveSeat(session as Session, targetUserId, seat, hostUserId);
       return await status(session);
+    },
+
+    /** Takes a closed account out of every class it is in, as far as it can. */
+    async removeEverywhere(userId: string): Promise<void> {
+      const live = await database
+        .selectFrom("workshop_sessions")
+        .select(["live_node", "live_room"])
+        .where("live_state", "=", "live")
+        .where("live_room", "is not", null)
+        .execute();
+      await Promise.all(
+        live.map(async ({ live_node, live_room }) => {
+          const node = nodes.get(live_node);
+          if (!node || !live_room) return;
+          // A server that is slow for a moment must not leave them inside.
+          for (let attempt = 1; attempt <= 3; attempt += 1) {
+            try {
+              const inside = await identitiesOf(node, live_room, userId);
+              // Every device is tried: one that fails must not keep others in.
+              const results = await Promise.allSettled(
+                inside.map((identity) =>
+                  node.rooms.removeParticipant(live_room, identity),
+                ),
+              );
+              const failed = results.find((r) => r.status === "rejected");
+              if (!failed) return;
+              throw failed.reason;
+            } catch (error) {
+              log.warn({ err: error, room: live_room }, "live: not removed");
+              if (attempt < 3) await wait(attempt * 500);
+            }
+          }
+        }),
+      );
     },
 
     /** Host: remove someone from the class (they may join again unless banned later). */

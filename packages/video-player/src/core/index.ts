@@ -33,6 +33,7 @@ export type {
   VideoEngineName,
   VideoLoadOptions,
   VideoMetadata,
+  VideoNetworkFailure,
   VideoNetworkRequest,
   VideoNetworkResponse,
   VideoNetworkingConfiguration,

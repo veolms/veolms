@@ -88,3 +88,14 @@ export interface LearningDailyCourseActivityTable {
   seconds: Generated<number>;
   completions: Generated<number>;
 }
+
+/**
+ * What a learner's next save may still count as watched, one row per
+ * learner: the time since `counted_until`, plus the `spare_seconds` earlier
+ * saves left. Each save uses it up, so no time is counted twice.
+ */
+export interface LearningWatchAllowanceTable {
+  user_id: string;
+  counted_until: Date;
+  spare_seconds: number;
+}

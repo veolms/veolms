@@ -5,6 +5,7 @@ import { runBackgroundScopes } from "@veolms/api-core";
 import { config } from "./config.ts";
 import type { AppServices } from "./services/index.ts";
 import { systemClock, type Clock } from "./lib/clock.ts";
+import { removeFilesOfDeletedAccounts } from "./modules/account-closing/account-deletion-files.ts";
 import { followSavedStorage } from "./modules/auth/setup/setup-storage.ts";
 import {
   createAuthService,
@@ -217,6 +218,12 @@ export function registerBackgroundJobs(
 
   const stopVisitCleanup = startVisitCleanup(app, database);
 
+  const stopDeletedAccountFiles = startDeletedAccountFiles(
+    app,
+    database,
+    services,
+  );
+
   // "Import from YouTube": off unless an operator turns it on, because it
   // downloads and packages video on this host.
   let stopYoutubeImportWorker: (() => Promise<void>) | null = null;
@@ -327,6 +334,7 @@ export function registerBackgroundJobs(
     await stopScheduledMessages?.();
     await stopStorageRecount?.();
     await stopVisitCleanup();
+    await stopDeletedAccountFiles();
     await stopVideoCheck();
     await stopWhatsAppSweep?.();
     await stopWhatsAppCampaigns?.();
@@ -551,6 +559,53 @@ function startChatRetention(
   return async () => {
     stopped = true;
     clearTimeout(first);
+    clearInterval(timer);
+    await activeCycle;
+  };
+}
+
+const DELETED_ACCOUNT_FILES_JOB = "deleted-account-files";
+const DELETED_ACCOUNT_FILES_INTERVAL_MS = 60 * 1000;
+
+/** Every minute: files of accounts deleted for good are removed. */
+function startDeletedAccountFiles(
+  app: FastifyInstance,
+  database: Kysely<Database>,
+  services: AppServices,
+): () => Promise<void> {
+  let stopped = false;
+  let activeCycle: Promise<void> | null = null;
+
+  const runCycle = () => {
+    if (stopped || activeCycle) return;
+    activeCycle = (async () => {
+      try {
+        const result = await removeFilesOfDeletedAccounts(
+          database,
+          services.storage,
+        );
+        if (result.failed > 0) {
+          app.log.warn(
+            { job: DELETED_ACCOUNT_FILES_JOB, ...result },
+            "Some files of deleted accounts are still there; trying again",
+          );
+        }
+      } catch (error) {
+        app.log.error(
+          { err: error, job: DELETED_ACCOUNT_FILES_JOB },
+          "Removing files of deleted accounts failed",
+        );
+      }
+    })().finally(() => {
+      activeCycle = null;
+    });
+  };
+
+  const timer = setInterval(runCycle, DELETED_ACCOUNT_FILES_INTERVAL_MS);
+  timer.unref();
+
+  return async () => {
+    stopped = true;
     clearInterval(timer);
     await activeCycle;
   };

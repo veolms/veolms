@@ -185,6 +185,10 @@ export function createMessagesService(runtime: ChatRuntime) {
       );
       const peer = peers[0];
       if (!peer) throw ChatErrors.noAccess();
+      // Nobody writes to a closed account, the academy's notices included.
+      if (await repository.isAccountClosed(database, peer.user_id)) {
+        throw ChatErrors.directNotAllowed();
+      }
       // A chat assistant answers anyone in its own chats; people may write
       // to it only while they are allowed to use it (role, feature on).
       if (isAssistantUserId(userId)) return { peerId: peer.user_id };

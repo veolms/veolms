@@ -1,11 +1,13 @@
 import type { VideoSource } from "../../core/types";
 import { videoCodecSettled } from "./codec-choice";
+import { withoutPathToken } from "./hls-inline-manifest";
 import {
   configureShakaPlayer,
   createShakaNetworkingFilters,
   defaultShakaRuntimeLoader,
   isChunkStreamedSource,
   registerShakaNetworkingFilters,
+  reportDownloadFailure,
   resolveShakaLoadMimeType,
   resolveShakaRuntime,
   shakaDrmServers,
@@ -311,7 +313,6 @@ export async function abandonEarlyShakaPreloadSession(
     requestFilter: null,
     responseFilter: null,
   };
-  unregisterShakaNetworkingFilters(player, filters);
   await destroyPreloadManager(session.preloadPromise);
 
   if (options.destroyPlayer !== false && player) {
@@ -321,6 +322,8 @@ export async function abandonEarlyShakaPreloadSession(
       // The unused early player should not block the fallback load path.
     }
   }
+  // Only now: its last requests need the playback token too.
+  unregisterShakaNetworkingFilters(player, filters);
 
   const store = preloadGlobal();
   if (store[EARLY_SHAKA_PRELOAD_GLOBAL_KEY] === session) {
@@ -411,19 +414,21 @@ export async function waitForEarlyShakaPreloadSession(): Promise<EarlyShakaPrelo
   return current;
 }
 
-function startPreload(
+async function startPreload(
   player: ShakaPlayerLike,
   source: VideoSource,
 ): Promise<ShakaPreloadManagerLike | null> {
   if (typeof player.preload !== "function") {
-    return Promise.resolve(null);
+    return null;
   }
 
-  return player.preload(
+  const manager = await player.preload(
     source.src,
     source.startTime ?? 0,
     resolveShakaLoadMimeType(source) ?? null,
   );
+  manager?.addEventListener?.("downloadfailed", reportDownloadFailure);
+  return manager;
 }
 
 /** A `veo:` performance mark; diagnostic only. */
@@ -518,7 +523,11 @@ export async function startEarlyShakaPreload(
     return candidate;
   };
   if (existing?.player && isThisVideo(existing)) return takeOver(existing);
-  if (!existing && source.src === lastAdoptedManifestUrl) {
+  if (
+    !existing &&
+    lastAdoptedManifestUrl !== null &&
+    withoutPathToken(source.src) === withoutPathToken(lastAdoptedManifestUrl)
+  ) {
     // Already being played by the player that adopted its preload.
     return null;
   }

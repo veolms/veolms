@@ -10,7 +10,7 @@ import type {
   SupportTeamMember,
   SupportTicketKind,
 } from "@veolms/contracts/support";
-import { useId, useMemo, useState } from "react";
+import { useId, useMemo, useState, type ReactNode } from "react";
 
 import { CheckboxIndicator } from "../../components/Checkbox";
 import {
@@ -23,6 +23,7 @@ import {
   type MultiSelectOption,
   type MultiSelectValue,
 } from "../../components/MultiSelectFilter";
+import { useStaffSupportStats } from "../../services/support";
 import { useAuthStore } from "../../store/auth.store";
 import {
   FEEDBACK_CATEGORY_ORDER,
@@ -263,16 +264,23 @@ function SortFilter({
   triggerClassName: string;
 }) {
   const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState(value);
   const id = useId();
+  // It counts when the menu closes, as in the other filters.
+  const openChange = (next: boolean) => {
+    if (next) setDraft(value);
+    else if (draft !== value) onChange(draft);
+    setOpen(next);
+  };
   const [, label, short] = SORTS.find(([sort]) => sort === value)!;
   return (
     <FilterDropdown
       open={open}
-      onOpenChange={setOpen}
+      onOpenChange={openChange}
       label={`Sort by: ${label}`}
       align="end"
       triggerClassName={triggerClassName}
-      contentClassName="w-60"
+      contentClassName="w-81.5"
       trigger={
         <>
           {leading}
@@ -283,6 +291,9 @@ function SortFilter({
         </>
       }
     >
+      <p className="m-0 border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-4 py-3 text-xs/5 text-(--muted)">
+        Choose the order
+      </p>
       <div role="radiogroup" aria-label="Sort by" className="py-1">
         {SORTS.map(([sort, name]) => (
           <label
@@ -292,20 +303,52 @@ function SortFilter({
             <input
               type="radio"
               name={id}
-              checked={value === sort}
-              onChange={() => onChange(sort)}
-              // A press picks and closes; the arrow keys only pick.
-              onClick={(event) => {
-                if (event.detail > 0) setOpen(false);
-              }}
+              checked={draft === sort}
+              onChange={() => setDraft(sort)}
               className="sr-only"
             />
-            <CheckboxIndicator checked={value === sort} />
+            <CheckboxIndicator checked={draft === sort} />
             <span className="text-sm font-medium text-(--text)">{name}</span>
           </label>
         ))}
       </div>
+      <MenuFoot
+        onReset={() => setDraft("newest")}
+        onDone={() => openChange(false)}
+      />
     </FilterDropdown>
+  );
+}
+
+function MenuFoot({
+  children,
+  onReset,
+  onDone,
+}: {
+  children?: ReactNode;
+  onReset: () => void;
+  onDone: () => void;
+}) {
+  return (
+    <div className="flex items-center gap-2 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-4 py-3">
+      <span className="mr-auto text-xs text-(--muted)" role="status">
+        {children}
+      </span>
+      <button
+        type="button"
+        onClick={onReset}
+        className="h-10 rounded-lg px-3 text-sm font-semibold text-(--accent-ink,var(--accent)) hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent)"
+      >
+        Reset
+      </button>
+      <button
+        type="button"
+        onClick={onDone}
+        className="h-10 rounded-lg bg-(--accent) px-4 text-sm font-bold text-(--on-accent) hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
+      >
+        Done
+      </button>
+    </div>
   );
 }
 
@@ -317,6 +360,20 @@ function FilterWindow({
 }: FiltersProps & { inUse: number; total: number | undefined }) {
   const [open, setOpen] = useState(false);
   const count = props.kind === "problem" ? 4 : 5;
+  const { data: stats, isError } = useStaffSupportStats(open);
+  const all =
+    props.kind === "feedback"
+      ? stats?.feedback.total
+      : stats &&
+        PROBLEM_STATUS_ORDER.reduce(
+          (sum, status) =>
+            sum + stats.problems[status as keyof typeof stats.problems],
+          0,
+        );
+  const named = (amount: number) =>
+    props.kind === "feedback"
+      ? `${amount} feedback`
+      : `${amount} ${amount === 1 ? "report" : "reports"}`;
   return (
     <FilterDropdown
       open={open}
@@ -332,44 +389,30 @@ function FilterWindow({
           {inUse > 0 ? (
             <span
               aria-hidden="true"
-              className="absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full bg-(--accent) text-[0.6875rem] font-bold text-(--on-accent)"
-            >
-              {inUse}
-            </span>
+              className="absolute top-2 right-2 size-2.25 rounded-full bg-(--text)"
+            />
           ) : null}
         </>
       }
     >
-      <p className="m-0 px-4 pt-3 pb-3 text-base font-bold text-(--text)">
-        {props.kind === "problem" ? "Filter reports" : "Filter feedback"}
-        {total === undefined ? null : (
-          <span className="ml-2 text-xs font-medium text-(--muted)">
-            {total} found
-          </span>
-        )}
+      <p className="m-0 px-4 py-3 text-xs/5 text-(--muted)">
+        {total === undefined || (all === undefined && !isError)
+          ? "Loading…"
+          : all === undefined
+            ? `${total} found`
+            : total === all
+              ? named(all)
+              : `Showing ${total} of ${named(all)}`}
       </p>
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)]">
         <FilterControls {...props} asLines />
       </div>
-      <div className="flex items-center gap-2 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-4 py-3">
-        <span className="mr-auto text-xs text-(--muted)" role="status">
-          {inUse} of {count} in use
-        </span>
-        <button
-          type="button"
-          onClick={() => props.onChange(defaultFilters(props.kind))}
-          className="h-10 rounded-lg px-3 text-sm font-semibold text-(--accent-ink,var(--accent)) hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent)"
-        >
-          Reset
-        </button>
-        <button
-          type="button"
-          onClick={() => setOpen(false)}
-          className="h-10 rounded-lg bg-(--accent) px-4 text-sm font-bold text-(--on-accent) hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
-        >
-          Done
-        </button>
-      </div>
+      <MenuFoot
+        onReset={() => props.onChange(defaultFilters(props.kind))}
+        onDone={() => setOpen(false)}
+      >
+        {inUse} of {count} in use
+      </MenuFoot>
     </FilterDropdown>
   );
 }

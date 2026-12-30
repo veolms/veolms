@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import type { ShortcutPlatform } from "./keyboardShortcuts";
+import { wasTypingJustNow } from "./typingQuietTime";
 import { useShortcutPlatform } from "./useShortcutPlatform";
 
 export const SEARCH_SHORTCUT_SELECTOR = "[data-search-shortcut-target]";
@@ -87,7 +88,11 @@ export function useGlobalSearchShortcut(platform: ShortcutPlatform) {
     const onKeyDown = (event: KeyboardEvent) => {
       const activeElement = document.activeElement;
       if (
-        !isSearchShortcutKey(event, platform, isTypingTarget(activeElement))
+        !isSearchShortcutKey(
+          event,
+          platform,
+          isTypingTarget(activeElement) || wasTypingJustNow(),
+        )
       ) {
         return;
       }

@@ -13,6 +13,7 @@ export type {
   VideoEngineName,
   VideoLoadOptions,
   VideoMetadata,
+  VideoNetworkFailure,
   VideoNetworkRequest,
   VideoNetworkingConfiguration,
   VideoQuality,
@@ -181,6 +182,8 @@ export type {
   VideoPlayerNoticeAction,
   VideoPlayerNoticeProps,
 } from "./controls/ErrorOverlay";
+export { TapToPlayPrompt, useTapToPlay } from "./controls/TapToPlayPrompt";
+export type { TapToPlayPromptProps } from "./controls/TapToPlayPrompt";
 export * from "./controls/menus";
 
 export { Timeline } from "./timeline/Timeline";

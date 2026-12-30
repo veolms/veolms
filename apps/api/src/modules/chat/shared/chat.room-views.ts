@@ -568,6 +568,14 @@ export function createRoomViews(
       summary.me.canPost = false;
       summary.me.cannotPostReason = "staff_first";
     }
+    if (
+      summary.me.canPost &&
+      summary.peer &&
+      (await repository.isAccountClosed(db, summary.peer.id))
+    ) {
+      summary.me.canPost = false;
+      summary.me.cannotPostReason = "direct_not_allowed";
+    }
     if (room.kind === "direct" && summary.me.canPost && summary.peer) {
       // Outside the team, a private chat stays writable only while the policy
       // allows it.

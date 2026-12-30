@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useEffect,
   useRef,
   useState,
   type Dispatch,
@@ -7,6 +8,7 @@ import {
   type RefObject,
 } from "react";
 import type { VideoPlaybackBootstrap } from "@veolms/contracts";
+import { onPlaybackAccessRefused } from "../../playbackAccessRefused";
 import {
   getCachedVideoPlaybackBootstrap,
   refreshVideoPlaybackToken,
@@ -88,15 +90,30 @@ export function usePlaybackBootstrapState({
         : null;
   const [playbackBootstrapAttempt, setPlaybackBootstrapAttempt] = useState(0);
   const playbackRequestKeyRef = useRef<string | null>(null);
+  // Read when a new token is asked for, so that the callback stays the same
+  // one: with another, the player would be given a new source.
+  const playingLessonRef = useRef<
+    { key: string; id: VideoPlaybackBootstrap["lessonId"] } | undefined
+  >(undefined);
+  useEffect(() => {
+    if (playbackBootstrap) {
+      playingLessonRef.current = {
+        key: lessonKey,
+        id: playbackBootstrap.lessonId,
+      };
+    }
+  }, [lessonKey, playbackBootstrap]);
   const refreshPlaybackToken = useCallback(async () => {
     if (!courseSlug) {
       throw new Error("A course is required to refresh playback access.");
     }
+    const playing = playingLessonRef.current;
     return refreshVideoPlaybackToken({
       courseSlug,
       lessonNumber: selectedLesson,
+      lessonId: playing?.key === lessonKey ? playing.id : undefined,
     });
-  }, [courseSlug, selectedLesson]);
+  }, [courseSlug, lessonKey, selectedLesson]);
 
   const retryPlaybackBootstrap = useCallback(() => {
     playbackRequestKeyRef.current = null;
@@ -104,6 +121,20 @@ export function usePlaybackBootstrapState({
     setPlaybackBootstrap(null);
     setPlaybackBootstrapAttempt((attempt) => attempt + 1);
   }, [setPlaybackBootstrap, setPlaybackBootstrapError]);
+  // Access ended while the lesson was open: asked for again, it comes back
+  // refused, and the page shows its lock in the player's place.
+  useEffect(
+    () =>
+      onPlaybackAccessRefused((refused) => {
+        if (
+          refused.courseSlug === courseSlug &&
+          refused.lessonNumber === selectedLesson
+        ) {
+          retryPlaybackBootstrap();
+        }
+      }),
+    [courseSlug, retryPlaybackBootstrap, selectedLesson],
+  );
   return {
     protectedPlayback,
     playbackRequestKey,
