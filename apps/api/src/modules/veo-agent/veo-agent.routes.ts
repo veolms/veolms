@@ -35,6 +35,7 @@ import { createTasksService } from "../tasks/tasks.service.ts";
 import { createVeoAgentController } from "./veo-agent.controller.ts";
 import { createVeoAgentProfileService } from "./veo-agent.profile.ts";
 import { createVeoAgentService } from "./veo-agent.service.ts";
+import { startVeoAgentWorker } from "./veo-agent.worker.ts";
 
 const perUser = (max: number, timeWindow: string) =>
   ({
@@ -93,11 +94,17 @@ const veoAgentRoutes: RoutePlugin = async (app, options) => {
           })
         : null,
   });
-  // Every message sent in chat is offered to the agent; it ignores all but
-  // a person's own messages in their chat with it.
-  chatRuntime.messageSentListeners.push((event) => {
-    void service.onMessage(event);
+  // A person's message in their own chat with the agent is saved together
+  // with the job to read it; any server then reads it, in the chat's order.
+  chatRuntime.directMessageSaving.push(service.saveJob);
+  const worker = startVeoAgentWorker({
+    database: options.database,
+    read: service.readJob,
+    giveUp: service.giveUpOnJob,
+    logger: app.log,
   });
+  chatRuntime.messageSentListeners.push(worker.wake);
+  app.addHook("onClose", () => worker.stop());
 
   const controller = createVeoAgentController({
     service,

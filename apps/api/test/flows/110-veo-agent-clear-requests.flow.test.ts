@@ -235,4 +235,74 @@ await test("a draft cannot be edited into nonsense", async () => {
   assert.equal(refused.status, 400);
 });
 
+await test("two devices answering one question make one draft", async () => {
+  const chat = await learnerChat("vcrace");
+  const ask = await send(chat, "Is the weather nice?");
+  assert.ok(ask.question?.options.some((one) => one.id === "support"));
+  const answers = await Promise.all(
+    [1, 2, 3].map(() =>
+      onCard(chat.client, `${ask.id}/answer`, { optionId: "support" }),
+    ),
+  );
+  assert.deepEqual(answers.map((one) => one.status).sort(), [200, 409, 409]);
+});
+
+await test("after two questions an unclear request is offered as it is, not asked about again", async () => {
+  const chat = await learnerChat("vcthird");
+  assert.equal((await send(chat, "asdf")).kind, "ask");
+  assert.equal((await send(chat, "qwer")).kind, "ask");
+  const third = await send(chat, "Is the weather nice?");
+  assert.equal(third.kind, "ticket");
+  assert.equal(third.state, "pending");
+});
+
+await test("a photo stays with a question Veo cannot answer, and goes to support with it", async () => {
+  const chat = await learnerChat("vcphoto");
+  const before = (await agentSaid(chat.client, chat.room)).length;
+  await write(flow, chat.client, chat.room, "", [screenshot("one.png")]);
+  await hears(chat.client, chat.room, before, /few words/);
+  // A second photo is not asked about again, and is kept too.
+  const second = await write(flow, chat.client, chat.room, "", [
+    screenshot("two.png"),
+  ]);
+  const seq = await write(
+    flow,
+    chat.client,
+    chat.room,
+    "Is this weather in lesson 3?",
+  );
+  let ask;
+  for (let wait = 0; !ask && wait < 100; wait += 1) {
+    ask = (await cardsOf(chat.client, chat.room)).find((one) => one.messageSeq);
+    await pause(100);
+  }
+  assert.ok(ask && ask.sourceSeq < second && second < seq);
+  const said = (await agentSaid(chat.client, chat.room)).slice(before);
+  assert.equal(said.filter((one) => /few words/.test(one)).length, 1);
+  const drafted = ok(
+    await onCard(chat.client, `${ask.id}/answer`, { optionId: "support" }),
+  ).card;
+  assert.equal(drafted.draft!.attachmentCount, 2);
+});
+
+await test("a recording nobody can hear stays with the question it answers", async () => {
+  const chat = await learnerChat("vcvoice");
+  const ask = await send(chat, "The video is odd");
+  assert.equal(ask.kind, "ask");
+  const before = (await agentSaid(chat.client, chat.room)).length;
+  await write(flow, chat.client, chat.room, "", [
+    {
+      kind: "audio",
+      name: "voice.mp3",
+      mimeType: "audio/mpeg",
+      bytes: Buffer.from([0xff, 0xfb, 0x90, 0x00, 1, 2, 3, 4]),
+    },
+  ]);
+  await hears(chat.client, chat.room, before, /type your answer/);
+  const drafted = await send(chat, "It is lesson 3, buffering");
+  assert.equal(drafted.kind, "ticket");
+  assert.equal(drafted.draft!.attachmentCount, 1);
+  assert.match(String(drafted.draft!.content), /The video is odd/);
+});
+
 await flow.close();

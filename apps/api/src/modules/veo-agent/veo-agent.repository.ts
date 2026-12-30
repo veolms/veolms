@@ -52,6 +52,7 @@ export interface NewProposal {
   decisionModel: string | null;
   promptVersion: string | null;
   failureCode?: string | null;
+  jobId?: string | null;
 }
 
 /** Null when this item of this message already has a card (a retry). */
@@ -75,6 +76,7 @@ export async function insertProposal(
       decision_model: values.decisionModel,
       prompt_version: values.promptVersion,
       failure_code: values.failureCode ?? null,
+      job_id: values.jobId ?? null,
     })
     .onConflict((conflict) =>
       conflict.columns(["room_id", "source_seq", "item"]).doNothing(),
@@ -117,6 +119,9 @@ export async function hasProposalsFor(
   return Boolean(row);
 }
 
+/** A card's `version` column, as it was read. */
+type ProposalVersion = number;
+
 export interface ProposalPatch {
   kind?: VeoAgentProposalKind;
   state?: VeoAgentProposalState;
@@ -128,11 +133,15 @@ export interface ProposalPatch {
   confirmedAt?: Date | null;
 }
 
-/** Applies a change, bumps the version and the time. */
+/**
+ * Applies a change, bumps the version and the time. With `version`, only to
+ * the card as it was read then: null when it has changed since.
+ */
 export async function updateProposal(
   database: DatabaseExecutor,
   id: string,
   patch: ProposalPatch,
+  version?: ProposalVersion,
 ) {
   const json = (value: unknown) =>
     value === null ? null : JSON.stringify(value);
@@ -159,15 +168,24 @@ export async function updateProposal(
       updated_at: new Date(),
     }))
     .where("id", "=", id)
+    .$if(version !== undefined, (query) =>
+      query.where("version", "=", version!),
+    )
     .returningAll()
-    .executeTakeFirstOrThrow();
+    .executeTakeFirst();
 }
 
-export async function deleteProposal(database: DatabaseExecutor, id: string) {
-  await database
+/** Deletes a card that failed; false when it is gone or no longer failed. */
+export async function deleteFailedProposal(
+  database: DatabaseExecutor,
+  id: string,
+) {
+  const deleted = await database
     .deleteFrom("veo_agent_proposals")
     .where("id", "=", id)
-    .execute();
+    .where("state", "=", "failed")
+    .executeTakeFirst();
+  return deleted.numDeletedRows > 0n;
 }
 
 export async function listProposals(
@@ -199,6 +217,7 @@ export async function findOpenQuestion(
     .where("user_id", "=", userId)
     .where("state", "=", "needs_input")
     .orderBy("created_at", "desc")
+    .orderBy("item", "desc")
     .limit(1)
     .executeTakeFirst();
 }

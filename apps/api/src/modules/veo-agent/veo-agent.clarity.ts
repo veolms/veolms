@@ -18,6 +18,8 @@ const KEYBOARD_RUN =
 const wordsIn = (text: string) =>
   text
     .normalize("NFKC")
+    // What makes ❤ a red emoji, not part of any word.
+    .replace(/[\uFE0E\uFE0F\u200D\u20E3]/g, " ")
     .toLowerCase()
     .split(/[^\p{L}\p{M}\p{N}]+/u)
     .filter(Boolean);
@@ -54,6 +56,7 @@ const REACH: ReadonlyArray<readonly [Reach, readonly RegExp[]]> = [
         String.raw`\b(?:paisa|paise|money|amount|payment)\b.{0,30}\b(?:kat|kata|cut|deducted|debited|failed|fail|stuck|atak)\b`,
         String.raw`\b(?:payment|paid|paisa|paise)\b.{0,60}\bcourse\b.{0,30}\b${NOT}\b`,
         String.raw`\brefund\b.{0,30}\b${NOT}\b`,
+        String.raw`\b${NOT}\b.{0,20}\b(?:refund|money back)\b`,
       ),
       /(?:पैसे|पैसा|पेमेंट|भुगतान).{0,40}(?:कट|फेल|अटक|नहीं)/u,
       /रिफंड.{0,30}नहीं/u,
@@ -63,8 +66,9 @@ const REACH: ReadonlyArray<readonly [Reach, readonly RegExp[]]> = [
     "account",
     [
       ...latin(
-        String.raw`\b(?:log ?in|sign ?in|otp|password)\b.{0,30}\b${NOT}\b`,
-        String.raw`\b(?:cannot|can'?t|couldn'?t|unable to|not able to)\b.{0,15}\b(?:log ?in|sign ?in)\b`,
+        String.raw`\b(?:log[ -]?in|sign[ -]?in|otp|password)\b.{0,30}\b${NOT}\b`,
+        String.raw`\b(?:cannot|can'?t|couldn'?t|unable to|not able to)\b.{0,15}\b(?:log[ -]?in|sign[ -]?in)\b`,
+        String.raw`\b(?:no|didn'?t get|did not get|haven'?t (?:got|received)|not (?:getting|receiving))\b.{0,12}\botp\b`,
       ),
       /(?:लॉगिन|लॉग इन|ओटीपी|otp|पासवर्ड).{0,30}(?:नहीं|गलत)/iu,
     ],
@@ -73,11 +77,12 @@ const REACH: ReadonlyArray<readonly [Reach, readonly RegExp[]]> = [
     "access",
     [
       ...latin(
-        String.raw`\b(?:course|lesson|lecture)s?\b.{0,30}\blocked\b`,
+        String.raw`\b(?:course|lesson|lecture)s?\b(?:(?!\b(?:not|no longer|isn'?t|nahi)\b).){0,30}\blocked\b(?!.{0,20}\b(?:nahi|nahin|earlier|before)\b)`,
         String.raw`\bcourse\b.{0,30}\b${NOT}\b.{0,15}\b(?:open|unlock|access|mila|mil|khul|dikh)`,
+        String.raw`\bcourse\b.{0,15}\b(?:open|unlock|access)\b.{0,8}\b(?:nahi|nahin|nhi|nai)\b`,
         String.raw`\b(?:cannot|can'?t|couldn'?t|unable to|not able to|lost|no)\b.{0,15}\baccess\b`,
       ),
-      /कोर्स.{0,40}(?:नहीं|लॉक)/u,
+      /कोर्स.{0,12}(?:लॉक(?!.{0,8}नहीं)|(?:नहीं|नही).{0,6}(?:खुल|मिल|दिख)|(?:ओपन|खुल|मिल|दिख).{0,6}(?:नहीं|नही))/u,
     ],
   ],
 ];
@@ -86,12 +91,16 @@ const REACH: ReadonlyArray<readonly [Reach, readonly RegExp[]]> = [
 const HOW_QUESTION =
   /^\s*(?:which|what|how|where|when|do|does|is|are|kya|kaise|kaun)\b[^\n]*\?\s*$/i;
 
+/** Something that already happened to them, also inside a question. */
+const HAPPENED =
+  /\b(?:charged|debited|deducted)\b.{0,30}\b(?:twice|double|two times)\b|\bnahin?\s+(?:aaya|aayi|aa raha|mila|hua|ho raha|khul)|नहीं\s*(?:आया|आ रहा|मिला|हुआ|खुल)/iu;
+
 /**
  * A payment, access or sign-in problem said in so many words. Used beside
  * Jev's own reading, and instead of it when Jev cannot be asked.
  */
 export function plainReach(text: string): Reach | null {
-  if (HOW_QUESTION.test(text)) return null;
+  if (HOW_QUESTION.test(text) && !HAPPENED.test(text)) return null;
   for (const [reach, patterns] of REACH) {
     if (patterns.some((pattern) => pattern.test(text))) return reach;
   }

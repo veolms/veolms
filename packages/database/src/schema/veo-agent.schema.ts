@@ -45,9 +45,35 @@ export interface VeoAgentProposalTable {
   prompt_version: string | null;
   failure_code: string | null;
   version: Generated<number>;
+  /** The job that made it (none for the ones from before jobs). */
+  job_id: string | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
   confirmed_at: Date | null;
+}
+
+export type VeoAgentJobStatus = "queued" | "running" | "done" | "failed";
+
+/** One message to the agent, to be read once (20261231110000). */
+export interface VeoAgentJobTable {
+  id: Generated<string>;
+  room_id: string;
+  user_id: string;
+  source_seq: BigintColumn;
+  status: Generated<VeoAgentJobStatus>;
+  attempts: Generated<number>;
+  /** Not taken before this moment (a wait before the next try). */
+  available_at: Generated<Date>;
+  /** Who reads it now, and until when it is theirs. */
+  lease_token: string | null;
+  lease_until: Date | null;
+  /** The answer is saved; it only has to be written into the chat. */
+  answered_at: Date | null;
+  replies: ColumnType<unknown, string | undefined, string>;
+  closed_proposal_id: string | null;
+  error_code: string | null;
+  created_at: Generated<Date>;
+  finished_at: Date | null;
 }
 
 /** Everything the agent decided or did, oldest first. Never changed. */

@@ -44,6 +44,8 @@ void test("short, misspelt and non-English words are never noise", () => {
 
 void test("an emoji alone is a reaction, not with words", () => {
   assert.equal(isOnlyEmoji("🙏🙏"), true);
+  assert.equal(isOnlyEmoji("❤️"), true);
+  assert.equal(isOnlyEmoji("👨‍👩‍👧"), true);
   assert.equal(isOnlyEmoji("👍 done"), false);
   assert.equal(isOnlyEmoji("???"), false);
 });
@@ -72,6 +74,12 @@ void test("payment, access and sign-in problems are recognised in three language
     ["can't sign in", "account"],
     ["OTP not coming", "account"],
     ["ओटीपी नहीं आ रहा", "account"],
+    ["No OTP received", "account"],
+    ["I can't sign-in", "account"],
+    ["kya karu, OTP nahi aaya?", "account"],
+    ["course open nahi ho raha", "access"],
+    ["कोर्स लॉक है", "access"],
+    ["How do I get my money back after being charged twice?", "payment"],
   ];
   for (const [text, reach] of cases)
     assert.equal(plainReach(text), reach, text);
@@ -86,6 +94,9 @@ void test("questions about payments and other talk are not taken for problems", 
     "my video has a problem",
     "Add a dark mode",
     "thanks, it works now",
+    "The course is not locked anymore",
+    "कोर्स में subtitles नहीं हैं",
+    "Course me quiz nahi hai",
   ]) {
     assert.equal(plainReach(text), null, text);
   }

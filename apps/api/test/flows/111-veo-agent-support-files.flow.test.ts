@@ -18,6 +18,7 @@ import {
   signedUpLearner,
   startFlowApp,
 } from "./setup/flow-app.ts";
+import { createCourse, enrollForFree } from "./setup/flow-courses.ts";
 import {
   agentSaid,
   cardFor,
@@ -233,6 +234,97 @@ await test("a failure right after the ticket is made leaves none; trying again m
   const made = ok(await onCard(chat.client, `${card.id}/confirm`)).card;
   const tickets = await ticketsOf(chat.userId);
   assert.deepEqual(tickets, [{ id: made.result!.id }]);
+});
+
+await test("copies of a ticket that was not made are removed, so they use up no allowance", async () => {
+  const chat = await learnerChat("vfcopies");
+  const card = await draft(chat, [screenshot()]);
+  const answers = await withFileDownloads(anyFile, () =>
+    Promise.all([1, 2, 3].map(() => onCard(chat.client, `${card.id}/confirm`))),
+  );
+  for (const answer of answers) ok(answer);
+  const kept = await flow.database
+    .selectFrom("support_attachments")
+    .select("ticket_id")
+    .where("owner_id", "=", chat.userId)
+    .execute();
+  assert.deepEqual(kept, [{ ticket_id: ok(answers[0]!).card.result!.id }]);
+});
+
+await test("a message deleted before Confirm is not sent", async () => {
+  const chat = await learnerChat("vfdeleted");
+  const card = await draft(chat, []);
+  ok(
+    await chat.client.delete(
+      `/v1/chat/rooms/${chat.room}/messages/${card.sourceSeq}?for=everyone`,
+    ),
+  );
+  const refused = await onCard(chat.client, `${card.id}/confirm`);
+  assert.equal(refused.status, 409);
+  assert.equal((await ticketsOf(chat.userId)).length, 0);
+  const [after] = await cardsOf(chat.client, chat.room);
+  assert.equal(after!.state, "cancelled");
+});
+
+await test("a file passed on from Veo's chat counts there, once, and needs the space", async () => {
+  const chat = await learnerChat("vfforward");
+  const course = await createCourse(flow, {
+    title: "Passed on",
+    pricing: "free",
+  });
+  await enrollForFree(chat.client, course);
+  const other = ok<{ room: { id: string } }>(
+    await admin.post(`/v1/chat/courses/${course.id}/room`),
+  ).room.id;
+  ok(
+    await admin.patch(`/v1/chat/rooms/${other}/settings`, {
+      postingPolicy: "everyone",
+    }),
+  );
+  const seq = await write(flow, chat.client, chat.room, WORDS, [screenshot()]);
+  const passOn = async () =>
+    ok<{ results: Array<{ sent: number; error: string | null }> }>(
+      await chat.client.post("/v1/chat/forward", {
+        fromRoomId: chat.room,
+        seqs: [seq],
+        toRoomIds: [other],
+      }),
+    ).results[0]!;
+  await limitTo(chat.userId, { limit_bytes: 1 });
+  assert.equal((await passOn()).sent, 0);
+  assert.equal(await usedBytes(chat), 0);
+  await limitTo(chat.userId, { limit_bytes: 1_000_000 });
+  const size = screenshot().bytes.length;
+  assert.deepEqual(await passOn(), { roomId: other, sent: 1, error: null });
+  assert.equal(await usedBytes(chat), size);
+  assert.equal((await passOn()).sent, 1);
+  assert.equal(await usedBytes(chat), size);
+});
+
+await test("the support page's report and reply go without a file that is gone", async () => {
+  const chat = await learnerChat("vfgone");
+  const gone = "00000000-0000-4000-8000-000000000001";
+  const made = ok<{ id: string; leftOutAttachmentIds?: string[] }>(
+    await chat.client.post("/v1/support/tickets", {
+      kind: "problem",
+      category: "video",
+      content: WORDS,
+      attachmentIds: [gone],
+    }),
+    201,
+  );
+  assert.deepEqual(made.leftOutAttachmentIds, [gone]);
+  const reply = { content: "It still stops", attachmentIds: [gone] };
+  ok(
+    await chat.client.post(`/v1/support/tickets/${made.id}/messages`, reply),
+    201,
+  );
+  // The team is asked to add it again.
+  const staff = await admin.post(
+    `/v1/support/tickets/${made.id}/messages?as=staff`,
+    reply,
+  );
+  assert.equal(staff.status, 400);
 });
 
 await flow.close();

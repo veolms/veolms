@@ -209,6 +209,7 @@ import type {
   SupportRouteTable,
   VeoAgentAuditTable,
   VeoAgentConversationTable,
+  VeoAgentJobTable,
   VeoAgentProposalTable,
 } from "./veo-agent.schema.ts";
 import type {
@@ -303,6 +304,7 @@ import type {
   AiCustomModelTable,
   AiProviderKeyTable,
   AiSettingsTable,
+  AiUsageMonthlyTable,
   AiUsageTable,
 } from "./ai.schema.ts";
 import type {
@@ -500,6 +502,7 @@ export interface Database {
   // The Veo Agent (tasks and tickets in plain words)
   veo_agent_conversations: VeoAgentConversationTable;
   veo_agent_proposals: VeoAgentProposalTable;
+  veo_agent_jobs: VeoAgentJobTable;
   veo_agent_audit: VeoAgentAuditTable;
   support_routes: SupportRouteTable;
 
@@ -569,6 +572,7 @@ export interface Database {
   // AI features (shared settings and the usage ledger)
   ai_settings: AiSettingsTable;
   ai_usage: AiUsageTable;
+  ai_usage_monthly: AiUsageMonthlyTable;
   ai_provider_keys: AiProviderKeyTable;
   ai_custom_models: AiCustomModelTable;
   // VeoAI: what confuses each lecture's learners

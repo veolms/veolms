@@ -38,6 +38,8 @@ export interface StoredTask {
   extraSeqs?: number[];
   /** Before `extraSeqs`: the one other message. */
   voiceSeq?: number;
+  /** The messages these words were written in. */
+  wordSeqs?: number[];
 }
 
 export interface StoredTicket {
@@ -54,6 +56,8 @@ export interface StoredTicket {
   extraSeqs?: number[];
   /** Before `extraSeqs`: the one other message. */
   voiceSeq?: number;
+  /** The messages these words were written in. */
+  wordSeqs?: number[];
   /** Set after it is made: who took it and why (team members see it). */
   routing: { name: string; reason: string } | null;
 }
@@ -62,6 +66,8 @@ export interface StoredMessage {
   kind: "message";
   to: TaskPerson;
   text: string;
+  /** The messages these words were written in. */
+  wordSeqs?: number[];
 }
 
 /** What an unanswered question needs to carry on once it is answered. */
@@ -79,6 +85,8 @@ export interface StoredAsk {
   extraSeqs?: number[];
   /** Before `extraSeqs`: the one other message. */
   voiceSeq?: number;
+  /** The messages these words were written in. */
+  wordSeqs?: number[];
   /** A message still being put together. */
   message?: { to: TaskPerson | null; text: string };
   /** The item's words (the message, or this bullet of it). */

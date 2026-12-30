@@ -51,6 +51,15 @@ export interface AiCustomModelTable {
 
 export type AiUsageStatus = "ok" | "error" | "refused" | "cancelled";
 
+/** What a month's calls cost (UTC); a trigger on `ai_usage` keeps it. */
+export interface AiUsageMonthlyTable {
+  /** The month's first day. */
+  month: Date;
+  /** Numeric: read as a string. */
+  cost_usd: Generated<string>;
+  updated_at: Generated<Date>;
+}
+
 /** One call to the AI provider. */
 export interface AiUsageTable {
   id: Generated<string>;
