@@ -142,11 +142,16 @@ export function SupportDeleteConfirm({
         )
       )
         return;
-      // A picture opened over it closes first.
-      const over = [...document.querySelectorAll("dialog[open]")];
-      if (over.some((dialog) => !dialog.contains(box.current))) return;
+      // A window opened over it closes first, or another such question that
+      // has the keyboard.
+      const others = [
+        ...document.querySelectorAll("dialog[open], [aria-modal=true]"),
+        target?.closest("[role=dialog], [role=alertdialog]"),
+      ];
+      if (others.some((other) => other && !other.contains(box.current))) return;
       event.preventDefault();
-      event.stopPropagation();
+      // Also not to a second question's own listener.
+      event.stopImmediatePropagation();
       keep.current();
     };
     window.addEventListener("keydown", onKeyDown, true);

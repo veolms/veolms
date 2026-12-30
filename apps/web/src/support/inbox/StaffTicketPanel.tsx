@@ -25,19 +25,10 @@ export interface StaffTicketPanelProps {
   ticketId: string | null;
   /** Its reference, shown in the panel's header while it loads. */
   ticketNumber: number | null;
-  /**
-   * The reports its row stands for, when the same error came several times.
-   * Undefined when it is in no row of the list.
-   */
-  repeats: readonly { id: string; number: number }[] | undefined;
   canManage: boolean;
   /** A change is being saved. */
   busy: boolean;
-  onChange: (
-    ticket: SupportTicketDetail & Pick<StaffTicketPanelProps, "repeats">,
-    change: RowChange,
-    onRepeatsRefused: () => void,
-  ) => void;
+  onChange: (ticket: SupportTicketDetail, change: RowChange) => void;
   onClose: () => void;
   /** Shows this one again (the last one shown). */
   onReopen: (ticketId: string) => void;
@@ -48,7 +39,6 @@ export interface StaffTicketPanelProps {
 export function StaffTicketPanel({
   ticketId,
   ticketNumber,
-  repeats,
   canManage,
   busy,
   onChange,
@@ -56,16 +46,6 @@ export function StaffTicketPanel({
   onReopen,
   step,
 }: StaffTicketPanelProps) {
-  // The reports of its row go on changing together after the row left the
-  // list, until the server says that they are no longer one row.
-  const [kept, setKept] = useState(repeats);
-  const [refused, setRefused] = useState<typeof repeats>();
-  if (repeats && repeats !== kept) setKept(repeats);
-  const group =
-    repeats ??
-    (kept !== refused && kept?.some(({ id }) => id === ticketId)
-      ? kept
-      : undefined);
   return (
     <SidePanel
       itemId={ticketId}
@@ -80,8 +60,6 @@ export function StaffTicketPanel({
         <PanelContent
           ticketId={ticketId}
           ticketNumber={ticketNumber}
-          group={group}
-          onGroupRefused={() => setRefused(group)}
           canManage={canManage}
           busy={busy}
           onChange={onChange}
@@ -96,8 +74,6 @@ export function StaffTicketPanel({
 function PanelContent({
   ticketId,
   ticketNumber,
-  group,
-  onGroupRefused,
   canManage,
   busy,
   onChange,
@@ -107,13 +83,9 @@ function PanelContent({
   "ticketNumber" | "canManage" | "busy" | "onChange"
 > & {
   ticketId: string;
-  group: StaffTicketPanelProps["repeats"];
-  onGroupRefused: () => void;
   onOpenRepeat: (ticketId: string) => void;
 }) {
   const ticket = useSupportTicket(ticketId, { asStaff: true });
-  // One that anybody wrote in is a row of its own.
-  const repeats = group && ticket.data?.messages.length ? [] : group;
   const viewerId = useAuthStore((state) => state.user?.id);
   useRefreshAfterRead(ticket.data);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -180,12 +152,9 @@ function PanelContent({
           <StaffTicketView
             key={ticket.data.id}
             ticket={ticket.data}
-            repeats={repeats ?? []}
             canManage={canManage}
             busy={busy}
-            onChange={(change) =>
-              onChange({ ...ticket.data, repeats }, change, onGroupRefused)
-            }
+            onChange={(change) => onChange(ticket.data, change)}
             openField={openField}
             onOpenFieldChange={setOpenField}
             onOpenRepeat={onOpenRepeat}
@@ -196,8 +165,6 @@ function PanelContent({
         <StaffReplyBox
           key={`${viewerId}:${ticket.data.id}`}
           ticket={ticket.data}
-          repeats={repeats}
-          onRepeatsRefused={onGroupRefused}
           canReply={canManage}
         />
       ) : null}

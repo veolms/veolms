@@ -336,6 +336,14 @@ export const supportTicketStaffSchema = z.strictObject({
   events: z.array(supportEventSchema),
   /** Whether the viewer may edit and delete any note, not only their own. */
   canModerateNotes: z.boolean(),
+  /**
+   * The same error, sent again by the video player: every report that changes
+   * with this one, itself too, the newest first. Empty when it stands alone;
+   * only a server older than the page leaves it out.
+   */
+  repeats: z
+    .array(z.strictObject({ id: z.uuid(), number: z.number().int() }))
+    .optional(),
 });
 export type SupportTicketStaff = z.infer<typeof supportTicketStaffSchema>;
 

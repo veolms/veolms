@@ -35,10 +35,6 @@ export function useCreateSupportTicket() {
   });
 }
 
-/** The server refused a change of several reports: they are not one row now. */
-export const isRepeatsRefusal = (error: unknown) =>
-  (error as Partial<ApiError> | null)?.code === "SUPPORT_REPEATS_CHANGED";
-
 /** After a reply or a status change: the ticket as the server now has it. */
 function useStoreTicket() {
   const queryClient = useQueryClient();

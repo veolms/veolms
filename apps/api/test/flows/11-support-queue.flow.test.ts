@@ -66,6 +66,7 @@ interface Detail {
   staff: {
     assignee: Person | null;
     priority: string | null;
+    repeats: { id: string; number: number }[];
     canModerateNotes: boolean;
     events: {
       type: string;
@@ -534,6 +535,27 @@ test("the player's repeated error is one row; what a person wrote never is", asy
   assert.equal(folded.snippet, "Video player: The video got stuck.");
   assert.deepEqual((await rows())[0]?.repeats, []);
 
+  // Each report by itself names the same row, for the team alone.
+  const opened = async (client: FlowClient, id: string, query = "") =>
+    ok<Detail>(await client.get(`/v1/support/tickets/${id}${query}`));
+  for (const id of [newest, middle, oldest])
+    assert.deepEqual(
+      (await opened(admin, id, "?as=staff")).staff?.repeats,
+      folded.repeats,
+    );
+  assert.deepEqual(
+    (await opened(admin, written, "?as=staff")).staff?.repeats,
+    [],
+  );
+  assert.equal((await opened(viewer.client, newest)).staff, null);
+  assert.equal((await opened(viewer.client, newest, "?as=staff")).staff, null);
+  // Read by that; for what follows nobody has seen them.
+  await flow.database
+    .updateTable("support_tickets")
+    .set({ staff_unread: true })
+    .where("id", "in", mine)
+    .execute();
+
   // Pages hold rows, and say how many follow; the total counts every report.
   const rowCount = (await rows()).length;
   const seen: string[] = [];
@@ -741,6 +763,12 @@ test("more repeats than one change can take are several rows", async () => {
     rows.map((row) => row.repeats.length),
     [2, 500],
   );
+  for (const row of rows)
+    assert.deepEqual(
+      ok<Detail>(await admin.get(`/v1/support/tickets/${row.id}?as=staff`))
+        .staff?.repeats,
+      row.repeats,
+    );
   const [, large] = rows;
   ok(
     await admin.patch(`/v1/support/tickets/${large!.id}`, {

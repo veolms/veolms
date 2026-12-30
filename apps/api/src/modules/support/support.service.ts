@@ -44,6 +44,7 @@ import { veoAgentName } from "../veo-agent/veo-agent.profile.ts";
 import * as staffRepository from "./support-staff.repository.ts";
 import {
   areRepeats,
+  listRepeats,
   markRepeatsRead,
   playerReportText,
 } from "./support-repeats.ts";
@@ -478,11 +479,14 @@ export function createSupportService({
         isStaff ? "staff" : "user",
       );
     }
-    const [messages, attachments, staffSection] = await Promise.all([
+    const [messages, attachments, staffSection, repeats] = await Promise.all([
       supportRepository.listMessages(database, ticketId, isStaff),
       supportRepository.listTicketAttachments(database, ticketId),
       // The assignee, priority and Activity are the team's alone.
       isStaff ? staff.staffSection(ticket, viewerId) : null,
+      isStaff && playerReportText(ticket.content)
+        ? listRepeats(database, ticket)
+        : [],
     ]);
 
     const visibleMessageIds = new Set(
@@ -560,7 +564,7 @@ export function createSupportService({
         attachments: byMessage.get(message.id) ?? [],
       })),
       viewerIsStaff: isStaff,
-      staff: staffSection,
+      staff: staffSection && { ...staffSection, repeats },
     };
   }
 

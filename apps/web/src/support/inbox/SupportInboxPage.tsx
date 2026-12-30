@@ -17,7 +17,6 @@ import {
   useStaffSupportStats,
   useStaffSupportTickets,
   useSupportTeam,
-  isRepeatsRefusal,
 } from "../../services/support";
 import { isItemClosing } from "../../navigation/useBackDismiss";
 import { useItemNavigate } from "../../navigation/useItemNavigate";
@@ -217,8 +216,6 @@ function SupportInbox({
         repeats?: readonly { id: string }[];
       },
       { body, undo }: RowChange,
-      /** Told when these reports turn out to be no longer one row. */
-      onRepeatsRefused?: () => void,
     ) => {
       const repeatIds = ticket.repeats
         ?.map((repeat) => repeat.id)
@@ -278,7 +275,6 @@ function SupportInbox({
           },
         });
       } catch (error) {
-        if (isRepeatsRefusal(error)) onRepeatsRefused?.();
         setNotice({
           text: (error as { message: string }).message,
           tone: "error",
@@ -443,10 +439,11 @@ function SupportInbox({
             selectedTicket?.number ??
             null
           }
-          repeats={selectedTicket?.repeats}
           canManage={canManage}
           busy={changing}
-          onChange={change}
+          onChange={(ticket, values) =>
+            void change({ ...ticket, repeats: ticket.staff?.repeats }, values)
+          }
           onClose={() => select(null)}
           onReopen={select}
           step={{

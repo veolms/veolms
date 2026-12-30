@@ -344,6 +344,12 @@ test("an error sent three times changes as one, also after its row left the list
   expect(await statuses()).toEqual(["resolved", "resolved", "resolved"]);
   await choose(/^Status: Resolved/u, /^Waiting/u);
   await expect.poll(statuses).toEqual(["waiting", "waiting", "waiting"]);
+  // Loaded anew without its row in the list, it still stands for all three.
+  await choose(/^Status: Waiting/u, /Resolved/u);
+  await expect(row).toBeHidden();
+  await page.reload();
+  await choose(/^Status: Resolved/u, /^Waiting/u);
+  await expect.poll(statuses).toEqual(["waiting", "waiting", "waiting"]);
 
   // Answered, the open one is a row of its own: the others stay as they are.
   await panel.getByRole("textbox", { name: "Your reply" }).click();

@@ -25,7 +25,6 @@ import { CategoryIcon } from "./useTicketFieldOptions";
  */
 export function StaffTicketView({
   ticket,
-  repeats,
   canManage,
   busy,
   onChange,
@@ -34,8 +33,6 @@ export function StaffTicketView({
   onOpenRepeat,
 }: {
   ticket: SupportTicketDetail;
-  /** The reports of its row, when the same error came several times. */
-  repeats: readonly { id: string; number: number }[];
   canManage: boolean;
   /** A change is being saved. */
   busy: boolean;
@@ -49,6 +46,7 @@ export function StaffTicketView({
   const pictures = ticket.attachments.filter(({ mimeType }) =>
     mimeType.startsWith("image/"),
   );
+  const repeats = ticket.staff?.repeats ?? [];
   const what = ticket.kind === "problem" ? "The report" : "The feedback";
   return (
     <div className="flex flex-col gap-4.5">
