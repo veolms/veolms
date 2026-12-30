@@ -72,6 +72,14 @@ function sentMessage(page: Page, body: string) {
     .getByText(new RegExp(`^${body}\\s*\\d{1,2}:\\d{2}`, "u"));
 }
 
+/** The full emoji panel above the message box, and the button that opens it. */
+function emojiPanel(page: Page) {
+  return {
+    panel: page.getByRole("dialog", { name: "Emoji" }),
+    toggle: page.getByRole("button", { name: "Emoji", exact: true }),
+  };
+}
+
 async function optionEmoji(option: Locator) {
   const emoji = (await option.textContent())?.trim();
   expect(Boolean(emoji)).toBe(true);
@@ -427,6 +435,38 @@ test.describe("on a phone", () => {
     await options.first().tap();
     await expect(box).toHaveValue(emoji);
   });
+
+  test("an open skin tone choice is gone when the panel opens again", async ({
+    page,
+    academy,
+  }) => {
+    await openChat(page, academy);
+    const { panel, toggle } = emojiPanel(page);
+    await toggle.tap();
+    const hand = panel.getByText("👋", { exact: true });
+    await hand.scrollIntoViewIfNeeded();
+    const at = (await hand.boundingBox())!;
+    const cdp = await page.context().newCDPSession(page);
+    const finger = (type: "touchStart" | "touchEnd") =>
+      cdp.send("Input.dispatchTouchEvent", {
+        type,
+        touchPoints:
+          type === "touchStart"
+            ? [{ x: at.x + at.width / 2, y: at.y + at.height / 2, id: 1 }]
+            : [],
+      });
+    const darkHand = panel.getByText("👋🏿", { exact: true });
+    await finger("touchStart");
+    await expect(darkHand).toBeVisible();
+    await finger("touchEnd");
+    await expect(darkHand).toBeVisible();
+
+    await toggle.tap();
+    await expect(panel).toBeHidden();
+    await toggle.tap();
+    await expect(hand).toBeVisible();
+    await expect(darkHand).toBeHidden();
+  });
 });
 
 test("a closing colon stays part of the shortcode replacement", async ({
@@ -502,4 +542,30 @@ test("moving through a written smiley with the arrow keys never holds the caret"
   await setCaret(box, 3);
   await box.press("ArrowRight");
   await expect.poll(caret).toBe(4);
+});
+
+test("the panel opened again shows an emoji just used as a reaction", async ({
+  page,
+  academy,
+}) => {
+  const { box } = await openChat(page, academy);
+  await box.fill("launch day");
+  await box.press("Enter");
+  const { panel, toggle } = emojiPanel(page);
+  await toggle.click();
+  await expect(panel.getByText("Smileys & People")).toBeVisible();
+  await toggle.click();
+  await expect(panel).toBeHidden();
+
+  await sentMessage(page, "launch day").click({ button: "right" });
+  await page.getByRole("button", { name: "More reactions" }).click();
+  const reactions = page.getByRole("dialog", { name: "React" });
+  await reactions.getByPlaceholder("Search emoji").fill("rocket");
+  await reactions.getByText("🚀").click();
+  await expect(reactions).toBeHidden();
+
+  await toggle.click();
+  await expect(
+    panel.getByRole("listitem").filter({ hasText: "Recently Used" }),
+  ).toContainText("🚀");
 });
