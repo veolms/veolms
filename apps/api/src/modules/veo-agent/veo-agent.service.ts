@@ -47,6 +47,7 @@ import {
   extraSeqsOf,
   failureText,
   isAdded,
+  isHelpDone,
   isTeamOnly,
   presentCard,
   renderBody,
@@ -74,6 +75,7 @@ import {
   buildInput,
   buildQuestions,
   buildWhoQuestion,
+  languageOf,
   pickWho,
   understand,
   withReach,
@@ -87,11 +89,21 @@ import {
   saysStill,
   type FollowUp,
 } from "./veo-agent.followups.ts";
+import {
+  createVeoHelp,
+  helpQuestion,
+  helpTranscript,
+  inLanguage,
+  solvedAnswer,
+  type HelpLanguage,
+  type HelpOption,
+} from "./veo-agent.help.ts";
 import { MEANS_SELF, searchNames } from "./veo-agent.people.ts";
 import { canEditVeoAgent, veoAgentName } from "./veo-agent.profile.ts";
 import {
   UNKNOWN_QUESTION,
   firstNameOf,
+  isHowTo,
   pickTopic,
   simpleTopic,
   ticketsReply,
@@ -101,6 +113,7 @@ import {
   type Topic,
 } from "./veo-agent.replies.ts";
 import type { ChatMessageSaving } from "../chat/shared/chat.runtime.ts";
+import { pageOf, type FromPage } from "./veo-agent.pages.ts";
 import * as jobs from "./veo-agent.jobs.repository.ts";
 import {
   newAnswer,
@@ -173,6 +186,8 @@ interface Turn {
   text: string;
   attachments: ChatAttachment[];
   directory: TaskPerson[];
+  /** Where they were before they wrote. */
+  page?: FromPage | undefined;
   /** They reply to this message of a team member, about no ticket. */
   answers?: { senderId: string; quote: string };
   /** What comes of it, saved in one go once all of it is known. */
@@ -182,7 +197,10 @@ interface Turn {
 /** What Jev is shown beside the words. */
 interface Around {
   history?: string[];
+  page?: string;
   tickets?: TicketTarget[];
+  /** Approved help answers; absent: the built-in ones are used. */
+  help?: HelpOption[];
 }
 
 /** What came before these words, when a question was asked about them. */
@@ -191,6 +209,8 @@ interface Follow {
   asked: number;
   /** What was being made when it was asked. */
   intent?: Intent | undefined;
+  /** What the ticket says, when the words are only a part of it. */
+  content?: string;
   /** The question and the reply to it: absent when there was none. */
   reply?: { question: string; text: string };
 }
@@ -232,6 +252,10 @@ const isReachProblem = (u: Understanding) =>
 const bringsFiles = (draft: StoredTask) =>
   draft.withFiles && draft.attachmentCount > 0;
 
+/** The page kept with a card. */
+const pageIn = (draft: StoredDraft) =>
+  draft.kind === "ticket" || draft.kind === "ask" ? draft.page : undefined;
+
 /** The same text always gives the same uuid, so a retry sends nothing twice. */
 const stableId = (key: string) => {
   const hex = createHash("sha1").update(key).digest("hex");
@@ -262,6 +286,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
 
   const followUps = createFollowUps({ database, support, now });
   const features = createVeoAgentFeatures(database);
+  const help = createVeoHelp(database);
 
   const audit = (entry: repo.AuditEntry) =>
     repo.insertAudit(database, entry).catch((error) => {
@@ -380,11 +405,11 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     questions: Parameters<AiService["decide"]>[0]["questions"],
     options: {
       reply?: Follow["reply"];
-      history?: Around["history"];
+      around?: Pick<Around, "history" | "page">;
       feature?: "agent.decide" | "agent.trial";
     } = {},
   ): Promise<{ answers: Record<string, AiDecisionAnswer>; model: string }> {
-    const { reply, history, feature = "agent.decide" } = options;
+    const { reply, around, feature = "agent.decide" } = options;
     return ai.decide({
       feature,
       background: feature === "agent.trial",
@@ -394,7 +419,8 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         sender: turn.isTeam ? "team" : "learner",
         text: itemText,
         reply,
-        history,
+        history: around?.history,
+        page: around?.page,
       }),
       questions,
     });
@@ -406,9 +432,10 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
    */
   async function lookAround(
     turn: Turn,
+    words: string,
   ): Promise<{ now: Around; trial: Around | null }> {
     const uses = await features.usesFor(turn.isTeam);
-    const [history, tickets] = await Promise.all([
+    const [history, tickets, answers] = await Promise.all([
       uses.history === "off"
         ? []
         : chat
@@ -425,16 +452,23 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
               }),
             ),
       uses.ticket_matching === "off" ? [] : followUps.candidates(turn.userId),
+      uses.help_answers === "off" ? [] : help.optionsFor(words),
     ]);
     const shown = (wanted: "on" | "trial"): Around => ({
-      ...(uses.history === "on" || uses.history === wanted ? { history } : {}),
+      ...(uses.history === "on" || uses.history === wanted
+        ? { history, ...(turn.page ? { page: turn.page.label } : {}) }
+        : {}),
       ...(uses.ticket_matching === "on" || uses.ticket_matching === wanted
         ? { tickets }
         : {}),
+      ...(uses.help_answers === "on" || uses.help_answers === wanted
+        ? { help: answers }
+        : {}),
     });
     const tried =
-      (uses.history === "trial" && history.length > 0) ||
-      (uses.ticket_matching === "trial" && tickets.length > 0);
+      (uses.history === "trial" && (history.length > 0 || turn.page)) ||
+      (uses.ticket_matching === "trial" && tickets.length > 0) ||
+      (uses.help_answers === "trial" && answers.length > 0);
     return { now: shown("on"), trial: tried ? shown("trial") : null };
   }
 
@@ -454,10 +488,11 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         ...who,
         isReply: Boolean(reply),
         tickets: around.tickets,
+        help: around.help,
       }),
       {
         ...(reply ? { reply } : {}),
-        ...(around.history ? { history: around.history } : {}),
+        around,
         feature: "agent.trial",
       },
     );
@@ -482,6 +517,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
           ...short(u),
           ticket:
             u.ticket === undefined ? null : around.tickets?.[u.ticket]?.number,
+          help: u.help === undefined ? null : around.help?.[u.help]?.id,
         },
       },
     });
@@ -1047,6 +1083,12 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     },
   });
 
+  /** Only a ticket, or the question before one, keeps the page. */
+  const pageFor = (turn: Turn, kind: StoredDraft["kind"]) =>
+    turn.page && (kind === "ticket" || kind === "ask")
+      ? { page: turn.page }
+      : {};
+
   /** Adds the outcome to the turn's answer as a card. */
   function place(
     turn: Turn,
@@ -1072,6 +1114,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         ...(turn.extraSeqs.length > 0 && index === 0
           ? { extraSeqs: turn.extraSeqs }
           : {}),
+        ...pageFor(turn, what.kind),
       },
       question: isDraft ? null : outcome.question,
       decisionModel: meta.model,
@@ -1136,6 +1179,81 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     };
   }
 
+  /** The approved answer, word for word, then whether it solved it. */
+  function sendHelp(
+    turn: Turn,
+    item: Item,
+    u: Understanding,
+    option: HelpOption,
+    wanted: HelpLanguage,
+    model: string | null,
+  ) {
+    const { body, language } = inLanguage(option, wanted);
+    turn.out.replies.push({
+      ...replyOf(
+        `help-${turn.roomId}-${turn.wordsSeq}-${item.index}-${option.id}`,
+        turn.wordsSeq,
+        body,
+      ),
+      first: true,
+    });
+    place(
+      turn,
+      item.index,
+      {
+        type: "ask",
+        ask: {
+          kind: "ask",
+          awaiting: "help",
+          understanding: u,
+          itemText: item.text,
+          preamble: item.preamble,
+          itemIndex: item.index,
+          people: [],
+          questionsAsked: 1,
+          help: { id: option.id, answered: body },
+        },
+        question: helpQuestion(language),
+      },
+      { model },
+    );
+  }
+
+  /** A ticket that says more than the words it was understood from. */
+  const withContent = (
+    outcome: Outcome,
+    content: string | undefined,
+  ): Outcome =>
+    content && outcome.type === "draft" && outcome.draft.kind === "ticket"
+      ? {
+          type: "draft",
+          draft: {
+            ...outcome.draft,
+            content: content.slice(0, VEO_AGENT_LIMITS.textMax),
+          },
+        }
+      : outcome;
+
+  /** The answer did not help: a ticket that holds what was said. */
+  async function stillStuck(turn: Turn, ask: StoredAsk): Promise<Outcome> {
+    const item = {
+      text: ask.itemText,
+      preamble: ask.preamble,
+      index: ask.itemIndex,
+      first: ask.itemIndex === 0,
+    };
+    const u: Understanding = {
+      ...(ask.understanding ?? understand({}, { canMakeTasks: false })),
+      intent: "support",
+      ticketKind: "problem",
+      complete: true,
+    };
+    return withContent(
+      await resolve(turn, item, u, {}),
+      helpTranscript(ask.itemText, ask.help?.answered ?? ""),
+    );
+  }
+
   /** The words never made sense: said plainly, and nothing is made. */
   const notUnderstood = (roomId: string, seq: number) =>
     replyOf(
@@ -1154,6 +1272,10 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     let model: string | null = null;
     /** The ticket of theirs that Jev is sure these words are about. */
     let about: TicketTarget | undefined;
+    /** The approved answer to what they ask. */
+    let answered: HelpOption | undefined;
+    /** Only approved answers are sent, not the built-in ones. */
+    let approvedOnly = false;
     try {
       let answers: Record<string, AiDecisionAnswer> = {};
       let u: Understanding;
@@ -1165,7 +1287,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
           meaningless: true,
         };
       } else {
-        const { now: shown, trial } = await lookAround(turn);
+        const { now: shown, trial } = await lookAround(turn, full);
         const result = await decide(
           turn,
           full,
@@ -1174,10 +1296,11 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
             canMessage: turn.canMessage,
             isReply: Boolean(follow.reply),
             tickets: shown.tickets,
+            help: shown.help,
           }),
           {
             ...(follow.reply ? { reply: follow.reply } : {}),
-            ...(shown.history ? { history: shown.history } : {}),
+            around: shown,
           },
         );
         model = result.model;
@@ -1187,13 +1310,20 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
           canMessage: turn.canMessage,
         });
         if (u.ticket !== undefined) about = shown.tickets?.[u.ticket];
+        if (u.help !== undefined) answered = shown.help?.[u.help];
+        approvedOnly = shown.help !== undefined;
         if (trial) {
           const [asker, made] = [turn, u];
           turn.out.trials.push(() =>
             tryOut(asker, full, trial, follow.reply, made),
           );
         }
-        if (follow.reply && u.newSubject) {
+        // After a help answer, another question is no report about it.
+        const asksAgain =
+          follow.content !== undefined &&
+          u.intent === "chat" &&
+          !["greeting", "thanks"].includes(pickTopic(answers));
+        if (follow.reply && (u.newSubject || asksAgain)) {
           return { type: "new_subject" as const };
         }
         // A reply goes on with what was being made, unless it only says
@@ -1234,6 +1364,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
           meaningless: u.meaningless,
           reach: u.reach,
           ticket: about?.number,
+          help: answered?.id,
         },
       });
       // The ticket says what it is about: nothing has to be asked.
@@ -1280,9 +1411,19 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         },
         question: { text, options },
       });
+      if (
+        answered &&
+        !u.meaningless &&
+        !u.reach &&
+        (u.intent === "chat" || u.intent === "unclear")
+      ) {
+        sendHelp(turn, item, u, answered, languageOf(full, answers), model);
+        return { type: "asked" as const };
+      }
       if (u.intent === "chat" && !u.meaningless) {
         const topic = pickTopic(answers);
-        if (topic !== "other") return { type: "chat" as const, topic };
+        if (topic !== "other" && !(approvedOnly && isHowTo(topic)))
+          return { type: "chat" as const, topic };
         place(
           turn,
           item.index,
@@ -1328,7 +1469,10 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
           return { type: "asked" as const };
         }
       }
-      const outcome = await resolve(turn, item, u, {});
+      const outcome = withContent(
+        await resolve(turn, item, u, {}),
+        follow.content,
+      );
       place(turn, item.index, outcome, { model });
       return outcome;
     } catch (error) {
@@ -1377,6 +1521,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
             ? { extraSeqs: turn.extraSeqs }
             : {}),
           wordSeqs: turn.wordSeqs,
+          ...pageFor(turn, "ask"),
         } satisfies StoredAsk,
         question: null,
         decisionModel: model,
@@ -1660,6 +1805,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         wordsSeq: messages.at(-1)!.seq,
         wordSeqs: messages.map((message) => message.seq),
         attachments: source?.attachments ?? [],
+        page: pageOf(job.from_page) ?? pageIn(draft),
       },
       first.item === 0 ? extraSeqsOf(draft) : [],
     );
@@ -1768,6 +1914,36 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       return;
     }
     const hasFiles = message.attachments.some((file) => file.kind !== "audio");
+    const helped =
+      openDraft?.kind === "ask" && openDraft.awaiting === "help"
+        ? openDraft
+        : null;
+    const solved =
+      helped && !hasFiles
+        ? (solvedAnswer(words) ?? (saysStill(words) ? "stuck" : null))
+        : null;
+    if (open && helped && solved) {
+      await audit({
+        userId,
+        roomId,
+        sourceSeq: seq,
+        proposalId: open.id,
+        action: "answer",
+        detail: { awaiting: "help", help: helped.help?.id, solved },
+      });
+      out.closes = open;
+      if (solved === "solved") {
+        say("Good to hear that's solved.", `chat-${roomId}-${seq}`);
+        return;
+      }
+      const turn: Turn = {
+        ...(await turnOf(userId, message, words, out)),
+        wordSeqs: [...(helped.wordSeqs ?? [Number(open.source_seq)]), ...seqs],
+        page: helped.page,
+      };
+      place(turn, 0, await stillStuck(turn, helped), { model: null });
+      return;
+    }
     const about = await followUps.find({
       userId,
       message,
@@ -1775,6 +1951,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       answering:
         openDraft?.kind === "ask" &&
         (openDraft.awaiting === "details" ||
+          openDraft.awaiting === "help" ||
           openDraft.awaiting === "assignee_name"),
       readMessage: (one) => readMessage(roomId, one),
     });
@@ -1788,6 +1965,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         {
           ...(await turnOf(userId, message, words, out)),
           wordSeqs: seqs,
+          page: pageOf(job.from_page) ?? undefined,
         },
         about,
       );
@@ -1799,7 +1977,8 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     if (
       open &&
       openDraft?.kind === "ask" &&
-      ((openDraft.awaiting === "details" && (words || hasFiles)) ||
+      (((openDraft.awaiting === "details" || openDraft.awaiting === "help") &&
+        (words || hasFiles)) ||
         (openDraft.awaiting === "assignee_name" && words))
     ) {
       // The reply and what it is about, read as one request.
@@ -1819,6 +1998,17 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
           text: words,
         },
       };
+      if (helped) {
+        // They said what is still wrong: it is not asked again.
+        text = words;
+        follow.asked = MAX_QUESTIONS;
+        follow.intent = "support";
+        follow.content = helpTranscript(
+          helped.itemText,
+          helped.help?.answered ?? "",
+          words || undefined,
+        );
+      }
       // The files sent with the first message stay with the request.
       if (openDraft.itemIndex === 0) {
         earlierSeqs = [Number(open.source_seq), ...extraSeqsOf(openDraft)];
@@ -1866,6 +2056,10 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     let turn: Turn = {
       ...(await turnOf(userId, source ?? message, text, out)),
       wordsSeq: seq,
+      page:
+        (follow && openDraft ? pageIn(openDraft) : undefined) ??
+        pageOf(job.from_page) ??
+        undefined,
       wordSeqs:
         follow && openDraft?.kind === "ask"
           ? [...(openDraft.wordSeqs ?? [Number(open!.source_seq)]), ...seqs]
@@ -1923,6 +2117,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         ...(await turnOf(userId, message, words, out)),
         wordsSeq: seq,
         wordSeqs: seqs,
+        page: pageOf(job.from_page) ?? undefined,
       };
       await planAll(turn, itemsOf(turn, words), undefined, chatId);
     }
@@ -1982,11 +2177,16 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     const answer = await jobs.readAnswer(database, job.id);
     if (!answer) return;
     if (answer.closed) await showCard(answer.closed);
+    for (const reply of answer.replies) {
+      if (reply.first) await writeReply(job.room_id, reply);
+    }
     for (const card of answer.cards) {
       if (card.message_seq === null) await writeCard(card);
       else if (job.changes > 0) await showCard(card);
     }
-    for (const reply of answer.replies) await writeReply(job.room_id, reply);
+    for (const reply of answer.replies) {
+      if (!reply.first) await writeReply(job.room_id, reply);
+    }
     // Nobody waits for these, not even the chat's next message.
     for (const trial of trials) {
       void trial().catch((error) => {
@@ -2128,7 +2328,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     const who = await viewer(userId);
     return {
       cards: rows
-        .filter((row) => who.isTeam || !isTeamOnly(row))
+        .filter((row) => (who.isTeam || !isTeamOnly(row)) && !isHelpDone(row))
         .map((row) => presentCard(row, who)),
     };
   }
@@ -2181,6 +2381,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     const seqs = {
       ...(draft.extraSeqs ? { extraSeqs: draft.extraSeqs } : {}),
       ...(draft.wordSeqs ? { wordSeqs: draft.wordSeqs } : {}),
+      ...(draft.page ? { page: draft.page } : {}),
     };
     if (saysStill(draft.content)) {
       const { ask, question } = askWhatIsWrong(draft.content, 1);
@@ -2372,12 +2573,25 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       roomId: row.room_id,
       proposalId: row.id,
       action: "answer",
-      detail: { awaiting: ask.awaiting },
+      detail: {
+        awaiting: ask.awaiting,
+        ...(ask.help ? { help: ask.help.id, solved: optionId } : {}),
+      },
     });
     if (optionId === "none") {
       return respond(
         userId,
         await change(row, { state: "cancelled", question: null }),
+      );
+    }
+    if (ask.help && optionId === "solved") {
+      return respond(
+        userId,
+        await change(row, {
+          state: "cancelled",
+          question: null,
+          draft: { ...ask, help: { ...ask.help, solved: true } },
+        }),
       );
     }
     const message = await readMessage(row.room_id, Number(row.source_seq));
@@ -2392,12 +2606,15 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     const extra = {
       ...(extraSeqs.length > 0 ? { extraSeqs } : {}),
       ...(ask.wordSeqs ? { wordSeqs: ask.wordSeqs } : {}),
+      ...(ask.page ? { page: ask.page } : {}),
     };
-    if (ask.awaiting === "ticket") {
+    if (ask.awaiting === "ticket" || ask.awaiting === "help") {
       const target = ask.tickets?.find((one) => one.id === optionId);
-      const next = target
-        ? toTicket(target, ask.itemText, turn.attachments.length)
-        : askWhatIsWrong(ask.itemText, (ask.questionsAsked ?? 1) + 1);
+      const next = ask.help
+        ? await stillStuck(turn, ask)
+        : target
+          ? toTicket(target, ask.itemText, turn.attachments.length)
+          : askWhatIsWrong(ask.itemText, (ask.questionsAsked ?? 1) + 1);
       const done = await change(
         row,
         next.type === "draft"
@@ -2515,6 +2732,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       {
         ...(await turnOf(userId, message, message.body, out)),
         ...(failed.wordSeqs ? { wordSeqs: failed.wordSeqs } : {}),
+        page: failed.page,
       },
       extraSeqsOf(failed),
     );
@@ -2793,6 +3011,8 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         content: draft.content,
         contactAllowed: true,
         attachmentIds: files.stored.map((file) => file.id),
+        pagePath: draft.page?.path ?? null,
+        pageLabel: draft.page?.label ?? null,
       },
       {
         priority: draft.ticketKind === "problem" ? draft.priority : null,

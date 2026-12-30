@@ -2,6 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type {
   VeoAgentCardResponse,
   VeoAgentEditRequest,
+  VeoHelpAnswersResponse,
 } from "@veolms/contracts";
 
 import type { ApiError } from "../../lib/api-error";
@@ -67,6 +68,30 @@ export function useSetVeoAgentFeature() {
     onSuccess: (data) => client.setQueryData(veoAgentKeys.features(), data),
   });
 }
+
+/** Every change answers with the whole list. A refused one reads it again. */
+function useHelpAction<Input>(
+  run: (input: Input) => Promise<VeoHelpAnswersResponse>,
+) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: run,
+    onSuccess: (data) => client.setQueryData(veoAgentKeys.help(), data),
+    onError: () => client.invalidateQueries({ queryKey: veoAgentKeys.help() }),
+  });
+}
+
+export const useAddVeoHelpAnswer = () => useHelpAction(veoAgentService.addHelp);
+export const useAddVeoHelpStarters = () =>
+  useHelpAction<void>(veoAgentService.addHelpStarters);
+export const useSaveVeoHelpAnswer = () =>
+  useHelpAction(veoAgentService.saveHelp);
+export const useApproveVeoHelpAnswer = () =>
+  useHelpAction(veoAgentService.approveHelp);
+export const useWithdrawVeoHelpAnswer = () =>
+  useHelpAction(veoAgentService.withdrawHelp);
+export const useRemoveVeoHelpAnswer = () =>
+  useHelpAction(veoAgentService.removeHelp);
 
 /** Its name and photo, changed for everyone (admins). */
 function useProfileAction<

@@ -13,6 +13,7 @@ import type {
 import type { TicketTarget } from "./veo-agent.cards.ts";
 import type { Reach } from "./veo-agent.clarity.ts";
 import { shorten, ticketLine } from "./veo-agent.context.ts";
+import type { HelpLanguage, HelpOption } from "./veo-agent.help.ts";
 import { redact } from "./veo-agent.redact.ts";
 import { topicQuestion } from "./veo-agent.replies.ts";
 
@@ -46,6 +47,9 @@ export const SURE = {
   who: 0.7,
   /** This sure it is about a ticket they sent before: added to that one. */
   ticket: 0.85,
+  /** This sure an approved help answer is what they ask for: it is sent. */
+  help: 0.85,
+  language: 0.7,
   /** Feedback only when this sure: otherwise it is a problem to look at. */
   feedback: 0.6,
 } as const;
@@ -96,6 +100,8 @@ export function buildQuestions(options: {
   isReply?: boolean;
   /** Their own tickets these words may be about. */
   tickets?: readonly TicketTarget[] | undefined;
+  /** Approved help answers that may fit. */
+  help?: readonly HelpOption[] | undefined;
 }): Record<string, AiDecisionQuestion> {
   return {
     intent: {
@@ -184,6 +190,36 @@ export function buildQuestions(options: {
           },
         }
       : {}),
+    ...(options.help?.length
+      ? {
+          help: {
+            type: "choice" as const,
+            instructions:
+              "Which of these questions does the person ask? Only when they ask how to do something or where to find it.",
+            options: {
+              none: "None of these; or they report that something is wrong or fails, or ask the team to do something for them.",
+              ...Object.fromEntries(
+                options.help.map(({ live }, index) => [
+                  `H${index + 1}`,
+                  live.question,
+                ]),
+              ),
+            },
+          },
+        }
+      : {}),
+    ...(options.help?.some(({ live }) => live.hinglish)
+      ? {
+          language: {
+            type: "choice" as const,
+            instructions: "Which language is the message written in?",
+            options: {
+              english: "English.",
+              hinglish: "Hindi written in English letters (Hinglish).",
+            },
+          },
+        }
+      : {}),
     priority: {
       type: "score",
       instructions:
@@ -255,6 +291,8 @@ export function buildInput(parts: {
   reply?: { question: string; text: string } | undefined;
   /** What was said in the chat before, oldest first. */
   history?: readonly string[] | undefined;
+  /** The kind of page they were on before they wrote. */
+  page?: string | undefined;
 }): AiDecisionPart[] {
   const input: AiDecisionPart[] = [
     {
@@ -267,6 +305,9 @@ export function buildInput(parts: {
       kind: "text",
       text: `\nThe agent had asked: ${redact(parts.reply.question)}\nThe latest reply: ${shorten(redact(parts.reply.text)) || "(only files)"}`,
     });
+  }
+  if (parts.page) {
+    input.push({ kind: "text", text: `\nThey came from: ${parts.page}` });
   }
   if (parts.history?.length) {
     input.push({
@@ -294,6 +335,8 @@ export interface Understanding {
   newSubject?: boolean;
   /** Which of the tickets it was shown the words are about. */
   ticket?: number;
+  /** Which of the help answers it was shown they ask for. */
+  help?: number;
   priority: TaskPriority;
   ticketKind: "problem" | "feedback";
   ticketCategory: SupportTicketCategory;
@@ -372,11 +415,15 @@ export function understand(
     sureOf("blocked", blocked) >= SURE.reach
       ? blocked
       : null;
-  const about = choiceOf(answers["ticket"])?.choice;
-  const ticket =
-    about && about !== "none" && sureOf("ticket", about) >= SURE.ticket
-      ? Number(about.slice(1)) - 1
+  /** The number of a listed ticket or answer, when it is sure of one. */
+  const listed = (id: "ticket" | "help") => {
+    const choice = choiceOf(answers[id])?.choice;
+    return choice && choice !== "none" && sureOf(id, choice) >= SURE[id]
+      ? Number(choice.slice(1)) - 1
       : undefined;
+  };
+  const ticket = listed("ticket");
+  const help = listed("help");
   return {
     intent: decided,
     closest: ranked.slice(0, 2).map(([id]) => id),
@@ -386,6 +433,7 @@ export function understand(
     reach,
     newSubject: sureOf("follows", "new_subject") >= SURE.newSubject,
     ...(ticket === undefined ? {} : { ticket }),
+    ...(help === undefined ? {} : { help }),
     priority,
     ticketKind,
     ticketCategory,
@@ -429,4 +477,14 @@ export function pickWho(
   return sure && people.some((person) => person.id === who.choice)
     ? who.choice
     : null;
+}
+
+/** The language to answer in: Hindi letters say it, Hinglish is asked. */
+export function languageOf(
+  text: string,
+  answers: Record<string, AiDecisionAnswer>,
+): HelpLanguage {
+  if (/\p{Script=Devanagari}/u.test(text)) return "hi";
+  const sure = choiceOf(answers["language"])?.probabilities["hinglish"] ?? 0;
+  return sure >= SURE.language ? "hinglish" : "en";
 }

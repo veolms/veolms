@@ -6,10 +6,14 @@ import type {
   VeoAgentFeatureMode,
   VeoAgentFeaturesResponse,
   VeoAgentInfoResponse,
+  VeoHelpAnswersResponse,
+  VeoHelpAnswerText,
 } from "@veolms/contracts";
 
 import api from "../../lib/api-client";
 import { botProfileService } from "../chat/bot-profile";
+
+const HELP = "/veo-agent/help-answers";
 
 /** The Veo Agent: makes tasks and support tickets from plain messages. */
 export const veoAgentService = {
@@ -26,6 +30,29 @@ export const veoAgentService = {
     api.put<VeoAgentFeaturesResponse>(`/veo-agent/features/${input.feature}`, {
       mode: input.mode,
     }),
+
+  listHelp: () => api.get<VeoHelpAnswersResponse>(HELP),
+  addHelp: (draft: VeoHelpAnswerText) =>
+    api.post<VeoHelpAnswersResponse>(HELP, draft),
+  addHelpStarters: () =>
+    api.post<VeoHelpAnswersResponse>(`${HELP}/starters`, {}),
+  saveHelp: (input: {
+    id: string;
+    version: number;
+    draft: VeoHelpAnswerText;
+  }) =>
+    api.put<VeoHelpAnswersResponse>(`${HELP}/${input.id}`, {
+      version: input.version,
+      draft: input.draft,
+    }),
+  approveHelp: (input: { id: string; version: number }) =>
+    api.post<VeoHelpAnswersResponse>(`${HELP}/${input.id}/approve`, {
+      version: input.version,
+    }),
+  withdrawHelp: (id: string) =>
+    api.post<VeoHelpAnswersResponse>(`${HELP}/${id}/withdraw`, {}),
+  removeHelp: (id: string) =>
+    api.delete<VeoHelpAnswersResponse>(`${HELP}/${id}`),
 
   openConversation: () =>
     api.post<{ roomId: string }>("/veo-agent/conversation", {}),

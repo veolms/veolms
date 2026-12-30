@@ -213,6 +213,7 @@ import type {
   VeoAgentJobTable,
   VeoAgentProposalTable,
   VeoAgentTeamMessageTable,
+  VeoHelpAnswerTable,
 } from "./veo-agent.schema.ts";
 import type {
   AssistantCardTable,
@@ -509,6 +510,7 @@ export interface Database {
   veo_agent_jobs: VeoAgentJobTable;
   veo_agent_team_messages: VeoAgentTeamMessageTable;
   veo_agent_audit: VeoAgentAuditTable;
+  veo_help_answers: VeoHelpAnswerTable;
   support_routes: SupportRouteTable;
 
   // Learners' storage space (limits, requests for more, changes)

@@ -6,22 +6,29 @@ import type {
   VeoAgentEditRequest,
   VeoAgentFeatureId,
   VeoAgentFeatureRequest,
+  VeoHelpAnswerSaveRequest,
+  VeoHelpAnswerText,
 } from "@veolms/contracts";
 import type { FastifyReply, FastifyRequest } from "fastify";
 
 import type { VeoAgentFeatures } from "./veo-agent.features.ts";
+import { config } from "../../config.ts";
+import type { VeoHelp } from "./veo-agent.help.ts";
 import type { VeoAgentProfileService } from "./veo-agent.profile.ts";
 import type { VeoAgentService } from "./veo-agent.service.ts";
 
+type AnswerParams = { Params: { answerId: string } };
 type CardParams = { Params: { cardId: string } };
 
 export function createVeoAgentController({
   service,
   features,
+  help,
   profile,
 }: {
   service: VeoAgentService;
   features: VeoAgentFeatures;
+  help: VeoHelp;
   profile: VeoAgentProfileService;
 }) {
   return {
@@ -40,6 +47,39 @@ export function createVeoAgentController({
       );
       return await features.set(request.user!.id, feature, mode);
     },
+    listHelp: async () => await help.list(),
+    addHelp: async (request: FastifyRequest<{ Body: VeoHelpAnswerText }>) =>
+      await help.create(request.user!.id, request.body),
+    addHelpStarters: async (request: FastifyRequest) =>
+      await help.addStarters(request.user!.id, new URL(config.WEB_URL).origin),
+    saveHelp: async (
+      request: FastifyRequest<
+        AnswerParams & { Body: VeoHelpAnswerSaveRequest }
+      >,
+    ) =>
+      await help.save(
+        request.params.answerId,
+        request.body.version,
+        request.body.draft,
+      ),
+    async approveHelp(
+      request: FastifyRequest<AnswerParams & { Body: { version: number } }>,
+    ) {
+      const { answerId } = request.params;
+      request.log.info(
+        { userId: request.user!.id, answerId },
+        "veo help answer approved",
+      );
+      return await help.approve(
+        request.user!.id,
+        answerId,
+        request.body.version,
+      );
+    },
+    withdrawHelp: async (request: FastifyRequest<AnswerParams>) =>
+      await help.withdraw(request.params.answerId),
+    removeHelp: async (request: FastifyRequest<AnswerParams>) =>
+      await help.remove(request.params.answerId),
     async rename(request: FastifyRequest<{ Body: AssistantProfileRequest }>) {
       request.log.info(
         { userId: request.user!.id, name: request.body.name },

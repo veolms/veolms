@@ -7,9 +7,11 @@ import {
   type ChatRoomDetail,
   type ChatUploadKind,
   type StorageErrorCode,
+  type VeoAgentInfoResponse,
 } from "@veolms/contracts";
 
 import { getApiError } from "../../lib/api-error";
+import { pageBeforeChat } from "../../lib/pageBeforeChat";
 import { holdPageReload, holdPageReloadWhile } from "../../lib/chunk-reload";
 import {
   CHAT_OUTBOX_FORGOTTEN,
@@ -124,6 +126,8 @@ export interface OutgoingMessage {
    */
   errorCode?: StorageErrorCode | null;
   createdAt: string;
+  /** To the Veo Agent: the page they came from (lost with the tab). */
+  fromPage?: string | undefined;
 }
 
 const outbox = new Map<string, OutgoingMessage[]>();
@@ -666,6 +670,7 @@ async function sendOne(
           : {}),
         ...(next.mentions.length > 0 ? { mentions: next.mentions } : {}),
         ...(next.mentionAll ? { mentionAll: true } : {}),
+        ...(next.fromPage ? { fromPage: next.fromPage } : {}),
         ...(attachments.length > 0
           ? { attachmentIds: attachments.map((a) => a.id) }
           : {}),
@@ -859,6 +864,11 @@ export async function enqueueMessage(
     status: "sending",
     error: null,
     createdAt: new Date().toISOString(),
+    fromPage:
+      client.getQueryData<VeoAgentInfoResponse | null>(veoAgentKeys.info())
+        ?.roomId === draft.roomId
+        ? pageBeforeChat()
+        : undefined,
   };
   // Already on its way in this tab: safe once that one is kept.
   if (find(draft.roomId, message.clientId)) {

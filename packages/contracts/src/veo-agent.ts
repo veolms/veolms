@@ -79,6 +79,8 @@ export const veoAgentTicketDraftSchema = z.object({
   title: z.string(),
   content: z.string(),
   attachmentCount: z.number().int(),
+  /** The page they were on before, sent along. */
+  pageLabel: z.string().optional(),
   unsure: z.array(z.enum(["category", "priority"])),
   duplicate: veoAgentDuplicateSchema.nullable(),
   /**
@@ -247,7 +249,11 @@ export const veoAgentPeopleQuerySchema = z.strictObject({
 });
 
 /** The AI parts of the agent that have a switch of their own. */
-export const VEO_AGENT_FEATURES = ["history", "ticket_matching"] as const;
+export const VEO_AGENT_FEATURES = [
+  "history",
+  "ticket_matching",
+  "help_answers",
+] as const;
 export const veoAgentFeatureIdSchema = z.enum(VEO_AGENT_FEATURES);
 export type VeoAgentFeatureId = z.infer<typeof veoAgentFeatureIdSchema>;
 
@@ -280,6 +286,48 @@ export const veoAgentFeatureRequestSchema = z.strictObject({
 export type VeoAgentFeatureRequest = z.infer<
   typeof veoAgentFeatureRequestSchema
 >;
+
+const helpTextSchema = z.string().trim().max(1_500);
+/** An answer as it is sent: in English, and in Hindi and Hinglish if written. */
+export const veoHelpAnswerTextSchema = z.strictObject({
+  /** What people ask, in a few ways if that helps to find it. */
+  question: z.string().trim().min(3).max(300),
+  en: helpTextSchema.min(1),
+  hi: helpTextSchema.min(1).nullable(),
+  hinglish: helpTextSchema.min(1).nullable(),
+});
+export type VeoHelpAnswerText = z.infer<typeof veoHelpAnswerTextSchema>;
+
+export const veoHelpAnswerSchema = z.object({
+  id: z.uuid(),
+  draft: veoHelpAnswerTextSchema,
+  /** The agent sends it (the approved words, not the draft). */
+  approved: z.boolean(),
+  /** The draft differs from what was approved. */
+  changed: z.boolean(),
+  approvedBy: z.string().nullable(),
+  approvedAt: z.string().nullable(),
+  version: z.number().int(),
+});
+export type VeoHelpAnswer = z.infer<typeof veoHelpAnswerSchema>;
+export const veoHelpAnswersResponseSchema = z.object({
+  answers: z.array(veoHelpAnswerSchema),
+});
+export type VeoHelpAnswersResponse = z.infer<
+  typeof veoHelpAnswersResponseSchema
+>;
+export const veoHelpAnswerParamsSchema = z.strictObject({ answerId: z.uuid() });
+export const veoHelpAnswerSaveRequestSchema = z.strictObject({
+  /** As it was read: refused when someone changed it since. */
+  version: z.number().int(),
+  draft: veoHelpAnswerTextSchema,
+});
+export type VeoHelpAnswerSaveRequest = z.infer<
+  typeof veoHelpAnswerSaveRequestSchema
+>;
+export const veoHelpAnswerApproveRequestSchema = z.strictObject({
+  version: z.number().int(),
+});
 
 export type VeoAgentCardListResponse = z.infer<
   typeof veoAgentCardListResponseSchema

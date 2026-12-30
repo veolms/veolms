@@ -76,6 +76,7 @@ import {
 import type { ChatThread } from "../services/chat/chat.cache";
 import { useBackDismiss } from "../navigation/useBackDismiss";
 import { AssistantWelcome } from "./assistant/AssistantWelcome";
+import { useAgentReads } from "./veo-agent/useAgentReads";
 import { VeoAgentWelcome } from "./veo-agent/VeoAgentWelcome";
 import {
   useVeoAgentCards,
@@ -221,6 +222,10 @@ export function Conversation({
   const isAgentRoom =
     Boolean(agent.data?.roomId) && agent.data?.roomId === room.id;
   const agentCards = useVeoAgentCards(isAgentRoom ? room.id : null);
+  const agentReads = useAgentReads(
+    isAgentRoom ? thread.data?.messages.at(-1) : undefined,
+    viewerId,
+  );
   // Its messages are written and edited as a card changes: load the cards
   // again when any of them does.
   const agentSignature = useMemo(() => {
@@ -983,7 +988,9 @@ export function Conversation({
   const subtitle = isAgentRoom
     ? typing.length > 0
       ? doing
-      : "Bot"
+      : agentReads
+        ? `${agent.data?.agent?.name ?? "Veo"} is reading…`
+        : "Bot"
     : assistantSubtitle
       ? typing.length > 0
         ? doing
@@ -1150,6 +1157,7 @@ export function Conversation({
         subtitle={subtitle}
         active={
           typing.length > 0 ||
+          agentReads ||
           !!(isAssistantRoom
             ? assistant.data?.online && !assistant.data.problem
             : presence?.online)
@@ -1436,6 +1444,7 @@ export function Conversation({
             onDiscard={(clientId) => discardMessage(room.id, clientId)}
             typing={typing}
             recording={recording}
+            reading={agentReads}
           />
         ) : thread.isError ? (
           <div className="relative flex flex-1">

@@ -17,6 +17,11 @@ import {
   veoAgentFeaturesResponseSchema,
   veoAgentInfoResponseSchema,
   veoAgentRoomQuerySchema,
+  veoHelpAnswerApproveRequestSchema,
+  veoHelpAnswerParamsSchema,
+  veoHelpAnswerSaveRequestSchema,
+  veoHelpAnswerTextSchema,
+  veoHelpAnswersResponseSchema,
 } from "@veolms/contracts";
 import type { FastifyRequest } from "fastify";
 
@@ -37,6 +42,7 @@ import { createTaskChatSync } from "../tasks/tasks.chat-sync.ts";
 import { createTasksService } from "../tasks/tasks.service.ts";
 import { createVeoAgentController } from "./veo-agent.controller.ts";
 import { createVeoAgentFeatures } from "./veo-agent.features.ts";
+import { createVeoHelp } from "./veo-agent.help.ts";
 import { createVeoAgentProfileService } from "./veo-agent.profile.ts";
 import { createVeoAgentService } from "./veo-agent.service.ts";
 import { QUIET_MS } from "./veo-agent.jobs.repository.ts";
@@ -125,6 +131,7 @@ const veoAgentRoutes: RoutePlugin = async (app, options) => {
   const controller = createVeoAgentController({
     service,
     features: createVeoAgentFeatures(options.database),
+    help: createVeoHelp(options.database),
     profile: createVeoAgentProfileService({
       database: options.database,
       chat,
@@ -355,6 +362,113 @@ const veoAgentRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.setFeature,
+  );
+
+  // Help answers: written and approved here, sent word for word.
+  const readHelp = [
+    ...requires("platform.settings.read"),
+    requireVeoAgentEnabled,
+  ];
+  const changeHelp = [
+    ...requires("platform.settings.update"),
+    requireVeoAgentEnabled,
+  ];
+  const helpLimit = { rateLimit: perUser(60, "1 minute") };
+  const helpResponse = {
+    200: jsonResponse("All help answers", veoHelpAnswersResponseSchema),
+    400: errorResponse("Invalid request"),
+    403: errorResponse("Not allowed"),
+    409: errorResponse("Someone changed it meanwhile"),
+    ...common,
+  };
+  const helpSchema = (operationId: string, summary: string) => ({
+    operationId,
+    tags,
+    summary,
+    response: helpResponse,
+  });
+  const answer = { params: veoHelpAnswerParamsSchema };
+  app.get(
+    "/veo-agent/help-answers",
+    {
+      preHandler: readHelp,
+      schema: helpSchema("listVeoHelpAnswers", "The agent's help answers"),
+    },
+    controller.listHelp,
+  );
+  app.post(
+    "/veo-agent/help-answers",
+    {
+      config: helpLimit,
+      preHandler: changeHelp,
+      schema: {
+        ...helpSchema("addVeoHelpAnswer", "Write a help answer (a draft)"),
+        body: veoHelpAnswerTextSchema,
+      },
+    },
+    controller.addHelp,
+  );
+  app.post(
+    "/veo-agent/help-answers/starters",
+    {
+      config: helpLimit,
+      preHandler: changeHelp,
+      schema: helpSchema(
+        "addVeoHelpStarters",
+        "Add the built-in answers as drafts",
+      ),
+    },
+    controller.addHelpStarters,
+  );
+  app.put(
+    "/veo-agent/help-answers/:answerId",
+    {
+      config: helpLimit,
+      preHandler: changeHelp,
+      schema: {
+        ...helpSchema("saveVeoHelpAnswer", "Change a help answer's draft"),
+        ...answer,
+        body: veoHelpAnswerSaveRequestSchema,
+      },
+    },
+    controller.saveHelp,
+  );
+  app.post(
+    "/veo-agent/help-answers/:answerId/approve",
+    {
+      config: helpLimit,
+      preHandler: changeHelp,
+      schema: {
+        ...helpSchema("approveVeoHelpAnswer", "Let the agent send this draft"),
+        ...answer,
+        body: veoHelpAnswerApproveRequestSchema,
+      },
+    },
+    controller.approveHelp,
+  );
+  app.post(
+    "/veo-agent/help-answers/:answerId/withdraw",
+    {
+      config: helpLimit,
+      preHandler: changeHelp,
+      schema: {
+        ...helpSchema("withdrawVeoHelpAnswer", "Stop sending this answer"),
+        ...answer,
+      },
+    },
+    controller.withdrawHelp,
+  );
+  app.delete(
+    "/veo-agent/help-answers/:answerId",
+    {
+      config: helpLimit,
+      preHandler: changeHelp,
+      schema: {
+        ...helpSchema("deleteVeoHelpAnswer", "Delete a help answer"),
+        ...answer,
+      },
+    },
+    controller.removeHelp,
   );
 
   // Its name and photo: the same people who may change the assistant's.

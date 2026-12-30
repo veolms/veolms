@@ -14,6 +14,7 @@ import type { Selectable } from "kysely";
 import type { VeoAgentProposalTable } from "@veolms/database";
 
 import type { Intent, Understanding } from "./veo-agent.decisions.ts";
+import type { FromPage } from "./veo-agent.pages.ts";
 
 /**
  * What a card keeps while it waits. The columns hold it as JSON; it is not
@@ -71,6 +72,8 @@ export interface StoredTicket {
   voiceSeq?: number;
   /** The messages these words were written in. */
   wordSeqs?: number[];
+  /** Where they were before they wrote. */
+  page?: FromPage;
   /** Added to this ticket; absent when a new one is made. */
   target?: TicketTarget;
   /** What it is when it turns out to be about something else. */
@@ -101,6 +104,7 @@ export interface StoredAsk {
     | "assignee_name"
     | "details"
     | "ticket"
+    | "help"
     | "recipient"
     | "recipient_name"
     | "message_text";
@@ -110,6 +114,8 @@ export interface StoredAsk {
   voiceSeq?: number;
   /** The messages these words were written in. */
   wordSeqs?: number[];
+  /** Where they were before they wrote. */
+  page?: FromPage;
   /** A message still being put together. */
   message?: { to: TaskPerson | null; text: string };
   /** The item's words (the message, or this bullet of it). */
@@ -122,6 +128,8 @@ export interface StoredAsk {
   questionsAsked?: number;
   /** What was being made, on a card that failed while reading a reply. */
   answering?: Intent;
+  /** The help answer that was sent, for "Did this solve it?". */
+  help?: { id: string; answered: string; solved?: boolean };
   /** Option id -> the ticket, for a "ticket" question. */
   tickets?: TicketTarget[];
   /** Option id -> the person, for an "assignee" question. */
@@ -151,6 +159,14 @@ export const extraSeqsOf = (draft: StoredDraft): number[] =>
 /** Words added to a ticket: there is no ticket to take back. */
 export const isAdded = (draft: StoredDraft | null) =>
   draft?.kind === "ticket" && draft.target !== undefined;
+
+/** "Did this solve it?" is over: its message says so without a card. */
+export const isHelpDone = (row: ProposalRow) => {
+  const draft = storedDraftOf(row);
+  return (
+    row.state === "cancelled" && draft?.kind === "ask" && Boolean(draft.help)
+  );
+};
 
 /**
  * A card about something only the team may do. Someone who is not (or no
@@ -208,6 +224,7 @@ export function presentCard(
       title: draft.title,
       content: draft.content,
       attachmentCount: draft.attachmentCount,
+      ...(draft.page && !draft.target ? { pageLabel: draft.page.label } : {}),
       unsure: draft.unsure.filter(
         (one) =>
           one !== "priority" ||
@@ -357,7 +374,10 @@ export function renderBody(row: ProposalRow): string {
       return `Thanks! Your ${draft.category === "idea" ? "idea" : "feedback"} is with the team for review. (${done})${missing}`;
     }
     case "cancelled":
-      if (draft?.kind === "ask") return "OK, I dropped that.";
+      if (draft?.kind === "ask") {
+        if (!draft.help) return "OK, I dropped that.";
+        return draft.help.solved ? "Good to hear that's solved." : "OK.";
+      }
       return `Cancelled: ${what} "${title}" was not created.`;
     case "undone":
       return `Undone: ${what} "${title}" was taken back.`;

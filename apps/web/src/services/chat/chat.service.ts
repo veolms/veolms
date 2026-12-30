@@ -171,6 +171,7 @@ export interface ChatSendInput {
   replyToRoomId?: string;
   mentions?: string[];
   mentionAll?: boolean;
+  fromPage?: string;
   attachmentIds?: string[];
 }
 

@@ -75,6 +75,8 @@ export interface ChatMessageSaving extends ChatMessageSent {
   body: string;
   hasFiles: boolean;
   isReply: boolean;
+  /** As the sender's app says: not checked. */
+  fromPage: string | null;
 }
 
 const runtimes = new WeakMap<Kysely<Database>, ChatRuntime>();

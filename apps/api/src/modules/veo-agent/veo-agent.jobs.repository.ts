@@ -19,6 +19,8 @@ export interface Reply {
   id: string;
   replyTo: number;
   body: string;
+  /** Said before the cards, not after them. */
+  first?: true;
 }
 
 /** All that comes of one message, saved together. */
@@ -66,12 +68,25 @@ const inMs = (ms: number) =>
  */
 export async function enqueue(
   database: DatabaseExecutor,
-  message: { roomId: string; seq: number; senderId: string; quick: boolean },
+  message: {
+    roomId: string;
+    seq: number;
+    senderId: string;
+    quick: boolean;
+    fromPage: string | null;
+  },
 ): Promise<boolean> {
   const wait = message.quick ? QUIET_MS : 0;
   const added = await database
     .insertInto("veo_agent_jobs")
-    .columns(["room_id", "user_id", "source_seq", "quick", "available_at"])
+    .columns([
+      "room_id",
+      "user_id",
+      "source_seq",
+      "quick",
+      "from_page",
+      "available_at",
+    ])
     .expression((eb) =>
       eb
         .selectFrom("veo_agent_conversations")
@@ -80,6 +95,7 @@ export async function enqueue(
           "user_id",
           sql<string>`${message.seq}::bigint`.as("source_seq"),
           sql<boolean>`${message.quick}::boolean`.as("quick"),
+          sql<string | null>`${message.fromPage}::text`.as("from_page"),
           inMs(wait).as("available_at"),
         ])
         .where("room_id", "=", message.roomId)

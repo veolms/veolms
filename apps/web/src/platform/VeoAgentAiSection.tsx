@@ -1,5 +1,6 @@
 import type { Icon } from "@phosphor-icons/react";
 import { ChatsCircleIcon as ChatsCircle } from "@phosphor-icons/react/ChatsCircle";
+import { LifebuoyIcon as Lifebuoy } from "@phosphor-icons/react/Lifebuoy";
 import { RobotIcon as Robot } from "@phosphor-icons/react/Robot";
 import { TicketIcon as Ticket } from "@phosphor-icons/react/Ticket";
 import type { VeoAgentFeatureId, VeoAgentFeatureMode } from "@veolms/contracts";
@@ -14,6 +15,7 @@ import {
   SettingRow,
 } from "../settings/SettingsControls";
 import { ThemedSelect, type ThemedSelectOption } from "../ThemedSelect";
+import { VeoHelpAnswers } from "./VeoHelpAnswers";
 import { PlatformSettingsStatus } from "./PlatformSettingsStatus";
 
 const PARTS: Record<
@@ -29,6 +31,11 @@ const PARTS: Record<
     label: "Match open tickets",
     note: "When a message is about a ticket the person already sent, Veo offers to add it there.",
     icon: Ticket,
+  },
+  help_answers: {
+    label: "Send help answers",
+    note: "Veo answers how-to questions with the approved answers below. While this is off, it uses its six built-in ones.",
+    icon: Lifebuoy,
   },
 };
 
@@ -111,6 +118,7 @@ export function VeoAgentAiSection({
           onRetry={() => void query.refetch()}
         />
       )}
+      <VeoHelpAnswers setNotice={setNotice} />
     </section>
   );
 }

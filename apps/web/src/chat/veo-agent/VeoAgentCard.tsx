@@ -151,6 +151,7 @@ function Fields({ card, draft }: { card: Card; draft: Card["draft"] }) {
       {draft.attachmentCount > 0 ? (
         <Row label="Files">{draft.attachmentCount} attached</Row>
       ) : null}
+      {draft.pageLabel ? <Row label="Page">{draft.pageLabel}</Row> : null}
     </dl>
   );
 }

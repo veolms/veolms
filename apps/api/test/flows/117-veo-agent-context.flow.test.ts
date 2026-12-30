@@ -7,6 +7,7 @@ import "./setup/veo-agent-env.ts";
 import "./setup/flow-env.ts";
 
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import { test } from "node:test";
 
 import {
@@ -61,7 +62,8 @@ async function learnerWithTicket(label: string) {
   return { ...learner, room, send, ticket: card.result! };
 }
 
-const trialsOf = async (roomId: string) => {
+/** The notes on this chat, once one of them holds `text`. */
+const notesWith = async (roomId: string, text: string) => {
   for (let wait = 0; wait < 50; wait += 1) {
     const rows = await flow.database
       .selectFrom("veo_agent_audit")
@@ -69,10 +71,11 @@ const trialsOf = async (roomId: string) => {
       .where("room_id", "=", roomId)
       .where("action", "=", "trial")
       .execute();
-    if (rows.length > 0) return rows.map((row) => row.detail);
+    const notes = JSON.stringify(rows.map((row) => row.detail));
+    if (notes.includes(text)) return notes;
     await pause(100);
   }
-  assert.fail("nothing was tried out");
+  assert.fail(`nothing tried out says ${text}`);
 };
 
 test("the switches start off, and only an admin sees or sets them", async () => {
@@ -116,8 +119,10 @@ test("tried out, the answer stays the same and the difference is noted", async (
   const learner = await learnerWithTicket("trial");
   const card = await learner.send("The same lesson stops again");
   assert.equal(card.draft?.target, undefined);
-  const notes = JSON.stringify(await trialsOf(learner.room));
-  assert.match(notes, new RegExp(`"ticket":${learner.ticket.number}\\b`));
+  const notes = await notesWith(
+    learner.room,
+    `"ticket":${learner.ticket.number}`,
+  );
   // What they wrote is not in the record.
   assert.doesNotMatch(notes, /lesson/);
 });
@@ -157,6 +162,48 @@ test("switched on, the same problem is added to the ticket it is about", async (
   assert.equal(draft?.target, undefined);
   assert.equal(draft?.category, "video");
   assert.deepEqual(draft?.unsure, []);
+});
+
+test("the page they came from goes on the ticket, and only its kind to Jev", async () => {
+  await switchTo("all", "history");
+  const learner = await learnerWithTicket("page");
+  const sendFrom = async (body: string, fromPage: string) => {
+    const { message } = ok<{ message: { seq: number } }>(
+      await learner.client.post(`/v1/chat/rooms/${learner.room}/messages`, {
+        clientId: crypto.randomUUID(),
+        body,
+        attachmentIds: [],
+        fromPage,
+      }),
+      201,
+    );
+    const card = await cardFor(learner.client, learner.room, message.seq);
+    const { result } = ok(
+      await onCard(learner.client, `${card.id}/confirm`),
+    ).card;
+    const ticket = await flow.database
+      .selectFrom("support_tickets")
+      .select(["page_path", "page_label"])
+      .where("id", "=", result!.id)
+      .executeTakeFirstOrThrow();
+    return { card, ticket, words: asked.at(-1)!.words };
+  };
+
+  const lesson = await sendFrom(
+    "The player shows a black screen",
+    "/learn/node-js/streams?t=90",
+  );
+  assert.equal(lesson.card.draft?.pageLabel, "Lesson player");
+  assert.deepEqual(lesson.ticket, {
+    page_path: "/learn/node-js/streams",
+    page_label: "Lesson player",
+  });
+  assert.match(lesson.words, /They came from: Lesson player/);
+  assert.doesNotMatch(lesson.words, /node-js/);
+
+  // An address that may hold a key is dropped.
+  const invited = await sendFrom("The button is grey", "/invite/secret");
+  assert.deepEqual(invited.ticket, { page_path: null, page_label: null });
 });
 
 test.after(() => flow.close());

@@ -822,6 +822,7 @@ export function createMessagesService(runtime: ChatRuntime) {
                 body: input.body,
                 hasFiles: attachments.length > 0,
                 isReply: Boolean(input.replyToSeq),
+                fromPage: input.fromPage ?? null,
               });
             }
           }

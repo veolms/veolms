@@ -63,6 +63,8 @@ export interface VeoAgentJobTable {
   /** A short message: those sent right after it are read with it. */
   quick: Generated<boolean>;
   with_seqs: Generated<string[]>;
+  /** The address of the page they were on before. */
+  from_page: string | null;
   /** How often a message it was read from was edited or deleted. */
   changes: Generated<number>;
   status: Generated<VeoAgentJobStatus>;
@@ -101,6 +103,19 @@ export interface VeoAgentFeatureTable {
   feature: string;
   mode: VeoAgentFeatureMode;
   updated_by: string | null;
+  updated_at: Generated<Date>;
+}
+
+/** A help answer: what the team writes, and what an admin approved. */
+export interface VeoHelpAnswerTable {
+  id: Generated<string>;
+  draft: ColumnType<unknown, string, string>;
+  live: ColumnType<unknown, string | null | undefined, string | null>;
+  version: Generated<number>;
+  approved_by: string | null;
+  approved_at: Date | null;
+  created_by: string | null;
+  created_at: Generated<Date>;
   updated_at: Generated<Date>;
 }
 

@@ -38,6 +38,22 @@ export function useVeoAgentFeatures() {
   });
 }
 
+/** Its help answers (admins). Null: there is no agent here. */
+export function useVeoHelpAnswers() {
+  return useQuery({
+    queryKey: veoAgentKeys.help(),
+    queryFn: async () => {
+      try {
+        return await veoAgentService.listHelp();
+      } catch (error) {
+        if (getApiError(error).status === 404) return null;
+        throw error;
+      }
+    },
+    staleTime: 30_000,
+  });
+}
+
 /** The cards of your agent chat, by the number of the message that shows each. */
 export function useVeoAgentCards(roomId: string | null) {
   const query = useQuery({

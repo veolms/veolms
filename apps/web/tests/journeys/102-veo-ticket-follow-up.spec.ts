@@ -69,6 +69,7 @@ test("a learner sees which ticket their words go to, and can say it is another p
   await expect
     .poll(async () => (await serverMessages(page, roomId)).length)
     .toBe(1);
+  await expect(page.getByText("Veo is reading…")).toBeVisible();
   const [message] = await serverMessages(page, roomId);
   card = {
     id: "00000000-0000-4000-8000-000000000102",

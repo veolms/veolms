@@ -224,11 +224,14 @@ export function MessageList({
   onDiscard,
   typing = [],
   recording = false,
+  reading = false,
 }: {
   /** Who is typing now: a bubble of moving dots under the last message. */
   typing?: readonly string[];
   /** Those people are recording a voice message: a microphone, not dots. */
   recording?: boolean;
+  /** The Veo Agent is reading the last message: the same moving dots. */
+  reading?: boolean;
   /** The chat shown, for where it was left (see `leftAt`). */
   roomId: string;
   thread: ChatThread;
@@ -837,7 +840,7 @@ export function MessageList({
                 })}
             </section>
           ))}
-          {typing.length > 0 ? (
+          {typing.length > 0 || reading ? (
             <div className="mt-2.5 flex px-2 sm:px-3" aria-live="polite">
               {/* The leaf of a received message (MessageBubble). */}
               <div
@@ -848,7 +851,9 @@ export function MessageList({
                     ? `${typing.slice(0, 2).join(", ")} ${recording ? "recording audio" : "typing"}`
                     : recording
                       ? "Recording audio"
-                      : "Typing"
+                      : reading
+                        ? "Reading your message"
+                        : "Typing"
                 }
               >
                 {ctx.isGroup ? (
