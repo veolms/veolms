@@ -33,7 +33,8 @@
  * for the failed file again (Chrome from 156, Firefox from 155; Safari
  * perhaps not when a file of a file failed): older ones keep the failure for
  * as long as the page lives, and the script fails again at once. So after the
- * last try the page recovers as above without waiting for `limitMs`.
+ * last try the page recovers as above without waiting for `limitMs`, or, in a
+ * tab in the background or offline, as soon as it is shown and online.
  *
  * A page that is only slow is left to start: each file that arrives begins
  * the wait again, and a processor busy with the start is not counted, as the
@@ -159,7 +160,7 @@ const SCRIPT = `(function (c) {
     var startFailed = function (script) {
       if (over()) return;
       fails++;
-      if (fails > 2) { if (navigator.onLine !== false) recover(); return; }
+      if (fails > 2) { if (d.visibilityState === "visible" && navigator.onLine !== false) recover(); return; }
       setTimeout(function () {
         if (over() || !script.parentNode) return;
         var again = d.createElement("script");
@@ -193,7 +194,7 @@ const SCRIPT = `(function (c) {
       // The files that are in, and how much of the document is.
       var now = performance.getEntriesByType("resource").filter(function (e) { return /\\/assets\\//.test(e.name); }).length + d.getElementsByTagName("*").length;
       if (now !== arrived || d.visibilityState !== "visible" || navigator.onLine === false) { arrived = now; quiet = 0; }
-      else quiet += 500;
+      else quiet += fails > 2 ? limit : 500;
       if (quiet < limit) { setTimeout(check, 500); return; }
       recover();
     };
