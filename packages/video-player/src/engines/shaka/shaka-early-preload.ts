@@ -1,3 +1,4 @@
+import type { VideoEngineError } from "../../core/errors";
 import type { VideoSource } from "../../core/types";
 import { preferredVideoCodecs, videoCodecSettled } from "./codec-choice";
 import { withoutPathToken } from "./hls-inline-manifest";
@@ -19,6 +20,7 @@ import {
   shakaVideoCodecs,
   unregisterShakaNetworkingFilters,
   type ShakaNetworkingFilters,
+  type ShakaNetworkRequestLike,
   type ShakaPlayerLike,
   type ShakaPreloadManagerLike,
   type ShakaRuntimeLike,
@@ -140,14 +142,21 @@ export function earlyShakaPreloadMatches(
 interface LicenceWarm {
   /** The lesson was opened: its licence requests are real from now on. */
   released: boolean;
+  /** The warm-ups' requests: a later try of one leaves with its address. */
+  requests: Set<ShakaNetworkRequestLike>;
   release(): void;
 }
 
 function createLicenceWarm(): LicenceWarm {
   const warm: LicenceWarm = {
     released: false,
+    requests: new Set(),
     release() {
       warm.released = true;
+      for (const request of warm.requests) {
+        request.uris = request.uris.map(withoutWarmFlag);
+      }
+      warm.requests.clear();
     },
   };
   return warm;
@@ -156,13 +165,33 @@ function createLicenceWarm(): LicenceWarm {
 /** Shaka's RequestType.LICENSE, when the build does not export the enum. */
 const SHAKA_LICENSE_REQUEST = 2;
 
+const WARM_FLAG = /([?&])warm=1(&|(?=$|#))/;
+
 /** `uri` with `warm=1` in its query. */
 function withWarmFlag(uri: string): string {
-  if (/[?&]warm=1(?:&|$|#)/.test(uri)) return uri;
+  if (WARM_FLAG.test(uri)) return uri;
   const hash = uri.indexOf("#");
   const base = hash < 0 ? uri : uri.slice(0, hash);
   const tail = hash < 0 ? "" : uri.slice(hash);
   return `${base}${base.includes("?") ? "&" : "?"}warm=1${tail}`;
+}
+
+function withoutWarmFlag(uri: string): string {
+  return uri.replace(WARM_FLAG, (_flag, before: string, after: string) =>
+    after ? before : "",
+  );
+}
+
+/**
+ * Whether `error` is a warm-up's failed licence request. That says nothing
+ * about the lesson: opened, it asks with a real request. Shaka's 6007 wraps
+ * the network's error, which has the address asked first in its data.
+ */
+export function isWarmLicenceFailure(error: VideoEngineError): boolean {
+  if (error.code !== "SHAKA_6007") return false;
+  const inner = error.details[0] as { data?: readonly unknown[] } | undefined;
+  const uri = inner?.data?.[0];
+  return typeof uri === "string" && WARM_FLAG.test(uri);
 }
 
 /** Wraps a preload's networking filters so its licence requests carry `warm=1` until `warm` is released. */
@@ -178,6 +207,7 @@ function tagWarmLicenceRequests(
   filters.requestFilter = async (type, request, context) => {
     if (type === licenceType && !warm.released) {
       request.uris = request.uris.map(withWarmFlag);
+      warm.requests.add(request);
       markPreload("licence-warm");
     }
     await inner?.(type, request, context);
