@@ -312,8 +312,13 @@ for (const [device, viewport] of [
         await expect(panel(page)).toBeVisible();
         expect(addressOf(page)).toBe(address);
 
+        // What was typed about them goes with them, unasked.
+        await page.getByRole("textbox", { name: "Title" }).fill("Not saved");
         await remove(two!);
         await closedToList(page, "/team/members", from);
+        await expect(
+          page.getByRole("dialog", { name: "Leave without saving?" }),
+        ).toHaveCount(0);
         await open(waiting);
         await remove(waiting);
         await closedToList(page, "/team/members", from);

@@ -106,10 +106,12 @@ const personId = (member: TeamMember) =>
 function MemberAccount({
   member,
   editable,
+  leaves,
   setNotice,
 }: {
   member: TeamMember;
   editable: boolean;
+  leaves: () => boolean;
   setNotice?: (message: ToastMessage) => void;
 }) {
   const status = memberStatus(member);
@@ -147,6 +149,7 @@ function MemberAccount({
         member={member}
         heading="Account"
         details={details}
+        leaves={leaves}
         setNotice={setNotice}
       />
     );
@@ -260,7 +263,10 @@ export function MembersTab({
         .find((member) => member.email.toLowerCase() === wanted.toLowerCase())
     : undefined;
   const open = listed ?? (last && lookedUp ? found : last);
+  /** Taken off the team: what was typed about them asks nothing more. */
+  const removedRef = useRef<string | null>(null);
   if (open) openRef.current = open;
+  else removedRef.current = null;
 
   const { hasNextPage, isFetching, isError, fetchNextPage } = membersQuery;
   const loadMore = useCallback(() => void fetchNextPage(), [fetchNextPage]);
@@ -295,9 +301,17 @@ export function MembersTab({
 
   /** Off the list, they take their panel with them, but not the address. */
   const letGo = (member: TeamMember) => {
-    const named = new URLSearchParams(window.location.search).get("person");
-    if (named && fullId(named) === personId(member))
-      beneathBackEntry(panel.close);
+    const isOpen = () =>
+      fullId(
+        new URLSearchParams(window.location.search).get("person") ?? "",
+      ) === personId(member);
+    if (!isOpen()) return;
+    beneathBackEntry(() => {
+      // Someone else can have been opened by then.
+      if (!isOpen()) return;
+      removedRef.current = personId(member);
+      panel.close();
+    });
   };
 
   const report = async (action: () => Promise<unknown>, success: string) => {
@@ -628,6 +642,7 @@ export function MembersTab({
                   manages(panel.item) &&
                   (panel.item.userId ? canAssign : can("team.invite"))
                 }
+                leaves={() => removedRef.current === openId}
                 setNotice={setNotice}
               />
             )
