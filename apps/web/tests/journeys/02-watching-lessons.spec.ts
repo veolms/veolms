@@ -967,6 +967,26 @@ test("a course started with a press plays by itself, also when its page has to b
   ).toBe(true);
 });
 
+test("a course entered from the home page plays by itself, also before the page knows its lesson", async ({
+  page,
+  academy,
+}) => {
+  const course = await startableCourse(academy);
+  // The answer that names the lesson to carry on with never comes.
+  await page.route(/\/resume-context/u, () => undefined);
+
+  await page.goto("/");
+  await page
+    .getByRole("link", { name: `Enter ${course.title}`, exact: true })
+    .click();
+  await expect
+    .poll(() => videoSeconds(page), {
+      message: "the video plays with no other press",
+      timeout: 25_000,
+    })
+    .toBeGreaterThan(1);
+});
+
 test("a lesson come back to stays paused, right after a press had started it", async ({
   page,
   academy,
@@ -977,7 +997,9 @@ test("a lesson come back to stays paused, right after a press had started it", a
   // grown too old to count, however long the way back takes here.
   await page.clock.setFixedTime(new Date());
   await page.getByRole("button", { name: `Start ${course.title}` }).click();
-  await expect.poll(() => videoSeconds(page)).toBeGreaterThan(0);
+  await expect
+    .poll(() => videoSeconds(page), { timeout: 25_000 })
+    .toBeGreaterThan(0);
 
   await page.getByRole("button", { name: "Minimize" }).click();
   const small = page.getByRole("complementary", { name: /^Mini player/u });
@@ -985,6 +1007,10 @@ test("a lesson come back to stays paused, right after a press had started it", a
   await small.getByRole("button", { name: "Close", exact: true }).click();
   await expect(small).toHaveCount(0);
   await expect(page).toHaveURL(/\/courses$/u);
+  // The address changes a moment before the lesson page is gone.
+  await expect(
+    page.getByRole("complementary", { name: "Course curriculum" }),
+  ).toHaveCount(0);
 
   await page.evaluate(() => {
     const seen = window as unknown as { startedByItself: boolean };
