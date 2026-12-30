@@ -14,7 +14,11 @@ import {
 } from "@veolms/database";
 import type { Kysely } from "kysely";
 import { AppError } from "../../../lib/errors.ts";
-import { evictCachedUserSessions, STUDENT_ROLE } from "../../auth/index.ts";
+import {
+  endAiConnections,
+  evictCachedUserSessions,
+  STUDENT_ROLE,
+} from "../../auth/index.ts";
 import type { TeamMailer } from "../shared/team.mailer.ts";
 import { publishTeamEvent } from "../shared/team.events.ts";
 import * as teamRepository from "../shared/team.repository.ts";
@@ -269,6 +273,11 @@ export function createTeamMembersService({
       }
       for (const roleId of removed) {
         await revokePlatformRole(trx, { userId, roleId });
+      }
+
+      // A role taken away also ends the AI apps they connected with it.
+      if (removed.length > 0) {
+        await endAiConnections(trx, userId, new Date());
       }
 
       // Off the team: their team title goes with it.

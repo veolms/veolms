@@ -193,6 +193,100 @@ test("the first question added to a lesson with no quiz is kept", async ({
   });
 });
 
+test("questions AI writes on a lesson with no quiz are kept as a hidden draft", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(300_000);
+  const course = await academy.createCourse();
+  const lesson = course.lessons[1]!;
+  await academy.signInAsAdmin();
+  // A stand-in for the AI: its answer, a moment after it was asked.
+  await page.route("**/v1/ai/availability", (route) =>
+    route.fulfill({
+      json: {
+        success: true,
+        data: { available: true, enabled: true, reason: null, model: "test" },
+      },
+    }),
+  );
+  await page.route("**/quiz-ai", async (route) => {
+    await new Promise((done) => setTimeout(done, 3_000));
+    await route.fulfill({
+      contentType: "application/x-ndjson",
+      body: `${JSON.stringify({
+        type: "done",
+        title: "Streams",
+        summary: "One question on streams.",
+        questions: [
+          {
+            questionType: "single_choice",
+            prompt: PROMPT,
+            points: 1,
+            options: [
+              { text: "Data in chunks", isCorrect: true },
+              { text: "The whole file at once", isCorrect: false },
+            ],
+          },
+        ],
+      })}\n`,
+    });
+  });
+  const quizUrl = `/courses/${course.id}/edit/lessons/${lesson.id}?part=quiz`;
+  await page.goto(quizUrl);
+  await page
+    .getByRole("button", { name: "Write questions with AI" })
+    .click({ timeout: 90_000 });
+  await page.getByRole("button", { name: /^Write \d+ questions$/u }).click();
+  await expect(page.getByText("They are saved as a draft;")).toBeVisible({
+    timeout: 60_000,
+  });
+  const saveState = page.getByRole("status", { name: "Save state" });
+  await expect(saveState).toHaveText("Saved");
+
+  await page.reload();
+  await expect(page.getByRole("button", { name: PROMPT })).toBeVisible({
+    timeout: 60_000,
+  });
+
+  // On the lesson, and hidden: learners get nothing before it is published.
+  const read = await page.request.get(
+    `${API}/courses/${course.id}/quiz-assignments`,
+  );
+  const { data } = (await read.json()) as {
+    data: { lessonId: string; quizId: string }[];
+  };
+  const kept = data.find((row) => row.lessonId === lesson.id);
+  expect(kept).toBeTruthy();
+  const quiz = await page.request.get(`${API}/quizzes/${kept!.quizId}`);
+  expect(
+    ((await quiz.json()) as { data: { status: string } }).data.status,
+  ).toBe("draft");
+});
+
+test("the header does not say Saved while a typed question is on no lesson", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(300_000);
+  const course = await academy.createCourse();
+  await academy.signInAsAdmin();
+  await page.goto(
+    `/courses/${course.id}/edit/lessons/${course.lessons[1]!.id}?part=quiz`,
+  );
+  await page
+    .getByRole("button", { name: "Single choice", exact: true })
+    .click({ timeout: 90_000 });
+  await expect(page.getByText("1 question", { exact: true })).toBeVisible({
+    timeout: 60_000,
+  });
+  const saveState = page.getByRole("status", { name: "Save state" });
+  await expect(saveState).toHaveText("Not saved yet");
+
+  await page.getByRole("button", { name: "Save as draft" }).click();
+  await expect(saveState).toHaveText("Saved", { timeout: 60_000 });
+});
+
 test("taking a quiz off a lesson warns that unsaved changes to it are lost", async ({
   page,
   academy,

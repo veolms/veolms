@@ -1,0 +1,68 @@
+00:00 Hello again, everyone settled? Today is streams and backpressure, a short one, twenty minutes or so, and it will save you from at least one very embarrassing memory crash.
+00:14 Question first. If I ask you to copy a two gigabyte file, and you use readFile then writeFile, what happens? Right, the whole thing sits in memory, if it even fits.
+00:29 A stream does it in pieces. Read a chunk, write a chunk, forget it, read the next. Memory stays roughly flat no matter how big the file is. That's the whole promise.
+00:45 There are four kinds. Readable, where data comes from. Writable, where data goes. Duplex, which is both, like a TCP socket. And Transform, a duplex that changes data on the way through.
+01:01 You've used them already without noticing. In an HTTP server, the request object is a readable stream and the response object is a writable stream. process.stdin and process.stdout are streams too.
+01:16 Let's start with readable. It has two moods, paused and flowing. If you attach a data listener, it starts flowing and throws chunks at you as fast as it can get them.
+01:32 My favourite way to consume one today is for await. You write for await, const chunk of stream, and the loop only asks for more when your body has finished. Very calm.
+01:47 When there is nothing more, a readable emits end. A writable, after you call end on it and everything is flushed, emits finish. Different words, different sides. People mix them constantly.
+02:03 You can also pull data yourself in paused mode, with the readable event and the read method. It's useful for parsing binary protocols where you need exactly so many bytes, otherwise rarely.
+02:18 A chunk is whatever size happened to arrive. It is not a line and it is not a record. A single line can be split across two chunks, so never treat one chunk as one message.
+02:36 If you want text, set an encoding on the stream. Otherwise you receive Buffers, and if you turn each one into a string separately, a multi byte character cut in half becomes garbage.
+02:52 And if you stop reading early, say you break out of the for await, the stream is destroyed for you. That's usually what you want, but don't expect to pick it up again afterwards.
+03:09 Now writable. You call write with a chunk. The chunk does not necessarily reach the disk right then. The stream keeps it in an internal buffer and drains that buffer when the destination is ready.
+03:26 How big is that buffer allowed to be? That is highWaterMark. It's a threshold, measured in bytes for normal streams, and in number of objects when the stream is in object mode.
+03:42 The default for byte streams depends on your Node version and stream type, often 16 or 64 kilobytes, and object mode uses 16 objects. Don't guess, print writableHighWaterMark and look.
+03:56 And please hear this, highWaterMark is not a hard limit. It's a polite line painted on the floor. You can walk straight past it, and Node will keep accepting your chunks.
+04:12 So how does the stream tell you? Through the return value of write. When the buffered amount reaches the highWaterMark, write returns false. It still took your chunk, nothing was lost.
+04:27 False means please stop for now. Who here has ever looked at the return value of write? One person. Thank you. The rest of us have been ignoring it for years.
+04:42 Let me run this badly on purpose. A loop that writes a million lines to a slow destination, ignoring the return value. Watch the memory number climbing. There it goes, up and up.
+04:58 Nothing errors. That's the trap. It works on your laptop with a small file, then in production the file is huge, the consumer is slow, and the process is killed for memory.
+05:14 Think of the numbers. If the disk takes one megabyte a second and you produce fifty, the other forty nine have to live somewhere. That somewhere is your process memory, growing every second.
+05:30 You can watch this without guessing. The writable has a writableLength property, which is how much is currently waiting in the buffer. Print it next to the return value and it becomes obvious.
+05:46 The other half of the deal is the drain event. After write has returned false, the stream emits drain once the buffer has emptied and it is fine to continue writing.
+06:02 So the manual pattern is, call write, and if it returns false, await once of the stream and drain, then carry on. Import once from node events. Three lines. Let me type them.
+06:18 Run it again. Flat memory. Same output, same number of lines, and it isn't meaningfully slower, because the disk was the limit all along. We just stopped hoarding chunks in front of it.
+06:34 That is backpressure. The slow end tells the fast end to wait, and the message travels back up the chain. Like a full sink telling you to turn the tap down.
+06:49 Question from the front, can drain fire if write never returned false? No, you shouldn't expect it. So don't wait for drain after every write, or your program may simply stop there.
+07:05 And if the stream errors while you're waiting for drain, the once helper rejects, because it also listens for error. That's a nice reason to use it instead of a hand made promise.
+07:21 The readable side has its own buffer and its own highWaterMark. When that buffer is full, Node stops asking the source for more. So the waiting goes all the way to the file or socket.
+07:38 Doing that by hand everywhere is tiring, so there is pipe. readable.pipe, writable. It handles the false, the pause, the drain and the resume for you. Backpressure comes free.
+07:52 You can chain it too, read pipe gzip pipe write. It looks lovely, and in old tutorials you see it everywhere. But there's a hole in it, and the hole is errors.
+08:08 pipe does not forward errors down the chain. If the source fails halfway, the destination is not closed for you. You get a half written file and a file descriptor left open.
+08:24 And an error event with no listener is thrown as an exception, which can take the whole process down. So with pipe you need a listener on every single stream. Every one.
+08:40 Use pipeline instead. Import pipeline from node stream slash promises, pass it the source, any transforms, and the destination, and await it. One try and catch covers the whole chain.
+08:54 If any part fails, pipeline destroys all the streams in it, so no dangling descriptors, and the promise rejects with the error. If everything succeeds, it resolves once the destination has finished.
+09:10 You may still see the callback form of pipeline, with a function at the end that receives the error. It's fine, same behaviour. Just don't forget that function, that is where errors arrive.
+09:26 And there's an option to pass an AbortSignal to the promise version. If the user cancels the upload, you abort, the whole chain is destroyed, and you don't keep processing for nobody.
+09:42 There is also finished, which tells you when a single stream is done or has failed. Useful when you manage one stream by hand and don't want to listen for four different events.
+09:58 One warning with HTTP. If you pipeline into a response and it fails midway, the response gets destroyed too, so you cannot send a nice error page afterwards. The headers have already gone.
+10:14 Transforms deserve a minute. You implement transform, which receives a chunk and a callback, you push whatever output you like, zero, one or many pieces, and then you call the callback.
+10:30 Object mode can be on one side only. A line parser takes bytes in and gives objects out, so it is writable in bytes and readable in objects. There are separate options for each side.
+10:47 Remember object mode counts items, not bytes. Sixteen tiny rows and sixteen huge documents look the same to the stream, so for big objects choose a smaller highWaterMark.
+11:00 Now the real example, a CSV import. A school uploads a file of students, one per line, and we need to validate each row and insert it into the database. Seen this before?
+11:17 The first version somebody wrote read the whole file into a string, split it on newlines, mapped every line to an object, and then did one Promise.all over all the inserts. Lovely and short.
+11:33 It also held the raw text, the array of lines and the array of objects all at once, then asked the database for every insert simultaneously. The connection pool did not enjoy that.
+11:49 The new version is a pipeline. createReadStream on the file, then a CSV parser that emits one object per row, then a writable in object mode that collects rows and inserts them in batches.
+12:06 Use a proper CSV parser from a library, don't split on commas yourself. Names have commas in them, fields have quotes, some even contain line breaks. I promise you will lose that fight.
+12:22 Why batches and not one insert per row? Each insert is a round trip to the database. A few hundred rows in one statement means far fewer round trips, and the import finishes much sooner.
+12:40 But don't make the batch enormous either. Databases have limits on the number of parameters in one statement, and a giant statement is painful to debug when one value is wrong.
+12:55 In the writable, the important part is when you call the callback. Call it only after the batch insert has finished. That delay is what pushes back on the parser and then on the file.
+13:12 If you call the callback immediately and let the insert run in the background, you've cut the chain. The stream thinks you're done, it sends more, and your memory problem comes back.
+13:28 Don't forget the final method. The last batch is usually not full, so it's still sitting in your array when the input ends. Flush it in final, or you silently lose rows.
+13:43 Also pass errors to the callback. If the insert throws inside an async write and you don't catch it and hand it over, pipeline never hears about it properly. Try, catch, callback with error.
+14:00 And here's the result on our real CSV import, I measured it twice: memory dropped from 900 MB to 38 MB after moving to pipeline, on the very same file.
+14:28 What about a bad row in the middle? Decide on purpose. Either throw, and pipeline stops everything, or record the row number and the reason, skip it, and report at the end.
+14:57 For a school, the second is kinder. Nobody wants to upload again five times, fixing one error at a time. Collect the bad rows, but cap the list, or that list becomes your new leak.
+15:29 Also think about half finished imports. If it fails in the middle, some batches are already in the database. Use an upsert on a stable key, so running the file again is safe.
+15:59 For your transforms, you can even put an async generator straight into pipeline. It takes the source, yields new chunks, and backpressure works naturally. I find it much easier to read than the class.
+16:31 Progress reporting is easy too. Count rows in the writable and log every ten thousand. The person waiting for the import is much calmer when a number is moving.
+16:57 And limit the upload itself. Streaming keeps memory flat, but a file with no size limit can still fill your disk or keep a database busy all night. Streams don't replace validation.
+17:27 You can compress on the way with the gzip transform from node zlib. Just another step in the pipeline, between the source and the destination, and the backpressure passes straight through it.
+17:56 The same shape works for downloads. A database cursor as the source, a transform that formats each row as CSV, and the response at the end. A huge export with very little memory.
+18:27 When should you not bother with streams? A small configuration file, read it whole, it's simpler. Streams pay off when the data is large or its size is decided by somebody else.
+18:56 How do you test this? Make a fake writable that is deliberately slow, with a tiny highWaterMark, and feed it a few thousand rows. Check that every row arrives, including the last partial batch.
+19:27 Test the failure too. Make the third batch throw and check that the whole pipeline rejects. If your test passes while the error disappears, you've found a bug before your users did.
+19:57 One thing I want you to notice, in all of these we never wrote a pause or a resume ourselves. If you find yourself calling them by hand, stop and ask whether pipeline would do it.
+20:30 Recap with me. What does write return when the buffer is full? False. What event do you wait for? Drain. Which function do you prefer over pipe? pipeline. And why? Errors and cleanup.
+21:00 Homework is the import in your own project, with a generated file of a few hundred thousand rows. Watch the memory while it runs and send me the number. See you next time.
