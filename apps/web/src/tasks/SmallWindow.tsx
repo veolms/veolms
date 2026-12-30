@@ -22,7 +22,12 @@ const onEmptySpace = ({ reason, event }: { reason: string; event: Event }) =>
     ? !(event.target as Element | null)?.closest?.(
         "button, a, input, textarea, [role=menuitem]",
       )
-    : reason === "focus-out" && !(event as FocusEvent).relatedTarget;
+    : reason === "focus-out" &&
+      isNoControl((event as FocusEvent).relatedTarget);
+
+/** On such a press the panel itself, no control in it, takes the keyboard. */
+const isNoControl = (target: EventTarget | null) =>
+  !target || (target as Element).hasAttribute("data-side-panel");
 
 /**
  * Where a window that stays open is drawn: over the phone's sheet (z-180),
@@ -87,7 +92,7 @@ export function SmallWindow({
   // After a press beside it the keyboard is in the panel behind: Escape still
   // puts away this window first, not the panel.
   useEffect(() => {
-    if (!open || !stays) return;
+    if (!open || !(stays || anchor)) return;
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target instanceof Element ? event.target : null;
       const popup = target?.closest(
