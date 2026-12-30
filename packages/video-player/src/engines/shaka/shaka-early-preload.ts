@@ -12,6 +12,7 @@ import {
   reportDownloadFailure,
   resolveShakaLoadMimeType,
   resolveShakaRuntime,
+  SHAKA_LICENSE_REQUEST,
   shakaDrmServers,
   shakaHeldVideoHeight,
   shakaLessonKey,
@@ -155,9 +156,6 @@ function createLicenceWarm(): LicenceWarm {
   };
   return warm;
 }
-
-/** Shaka's RequestType.LICENSE, when the build does not export the enum. */
-const SHAKA_LICENSE_REQUEST = 2;
 
 /**
  * Whether `error` is a warm-up's failed licence request. That says nothing

@@ -79,7 +79,7 @@ export class FakeMedia extends EventTarget {
 }
 
 /** A player's requests, as Shaka sends them: through the filters it has. */
-class FakeNetworking {
+class FakeNetworking extends EventTarget {
   readonly requestFilters = new Set<ShakaRequestFilterLike>();
   readonly responseFilters = new Set<ShakaResponseFilterLike>();
   registerRequestFilter(filter: ShakaRequestFilterLike): void {
