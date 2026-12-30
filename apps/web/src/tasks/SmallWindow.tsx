@@ -17,6 +17,13 @@ import {
 import { useSidePanelVariant } from "../components/useSidePanelVariant";
 import { taskCircleClasses } from "./taskStyles";
 
+const onEmptySpace = ({ reason, event }: { reason: string; event: Event }) =>
+  reason === "outside-press"
+    ? !(event.target as Element | null)?.closest?.(
+        "button, a, input, textarea, [role=menuitem]",
+      )
+    : reason === "focus-out" && !(event as FocusEvent).relatedTarget;
+
 /**
  * Where a window that stays open is drawn: over the phone's sheet (z-180),
  * under the questions that can come over it (z-250). Menus are above both.
@@ -45,8 +52,8 @@ export function SmallWindow({
   line,
   danger = false,
   busy = false,
-  staysOpen = false,
   anchor,
+  stays = false,
   children,
 }: {
   trigger: ReactElement;
@@ -59,9 +66,9 @@ export function SmallWindow({
   danger?: boolean;
   /** Something is being sent, which closing would not stop: it stays open. */
   busy?: boolean;
-  /** Only its own buttons or Escape put it away, not a press beside it. */
-  staysOpen?: boolean;
   anchor?: RefObject<HTMLElement | null>;
+  /** A press outside does not close it: only its buttons and Escape. */
+  stays?: boolean;
   children: (close: () => void) => ReactNode;
 }) {
   const phone = useSidePanelVariant() === "phone";
@@ -80,7 +87,7 @@ export function SmallWindow({
   // After a press beside it the keyboard is in the panel behind: Escape still
   // puts away this window first, not the panel.
   useEffect(() => {
-    if (!open || !staysOpen) return;
+    if (!open || !stays) return;
     const onKeyDown = (event: KeyboardEvent) => {
       const target = event.target instanceof Element ? event.target : null;
       const popup = target?.closest(
@@ -168,7 +175,7 @@ export function SmallWindow({
         const { event, reason } = details;
         if (
           !next &&
-          staysOpen &&
+          stays &&
           (reason === "outside-press" || reason === "focus-out")
         )
           return details.cancel();
@@ -187,6 +194,9 @@ export function SmallWindow({
           details.allowPropagation();
           return details.cancel();
         }
+        // Inside the open task a press on empty space keeps the window: only
+        // another control (a row, a menu) closes it.
+        if (!next && anchor && onEmptySpace(details)) return;
         setOpen(next);
       }}
     >
@@ -196,9 +206,7 @@ export function SmallWindow({
       />
       <PopoverContent
         portalContainer={
-          staysOpen && typeof document !== "undefined"
-            ? stayingLayer()
-            : undefined
+          stays && typeof document !== "undefined" ? stayingLayer() : undefined
         }
         anchor={anchor}
         align={anchor ? "start" : "end"}

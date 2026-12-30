@@ -145,6 +145,11 @@ interface QuizStageBarProps {
   context?: string;
   /** A quieter second part of the context: "Attempt 1 of 3". */
   detail?: string;
+  /**
+   * The quiz is on its way, and its own bar will take this one's place: no
+   * "Do it in VS Code" yet, or its open menu would go with this bar.
+   */
+  loading?: boolean;
   /** Live status on the right: the timer, whether answers are saved. */
   children?: ReactNode;
 }
@@ -154,9 +159,10 @@ export function QuizStageBar({
   backLabel = "Back to video",
   context,
   detail,
+  loading = false,
   children,
 }: QuizStageBarProps) {
-  const editorAvailable = useDoItInEditorAvailable();
+  const editorAvailable = useDoItInEditorAvailable() && !loading;
   const [editorChosen, setEditorChosen] = useState(false);
   // The panel has its own way back; the frame shows only the quiz.
   const onBackToVideo = useEmbedMode() ? undefined : backToVideo;
@@ -210,7 +216,9 @@ export function QuizStageBar({
 
         <div className="ml-auto flex shrink-0 items-center gap-1.5 sm:gap-2">
           {children}
-          <DoItInEditorButton onChosen={() => setEditorChosen(true)} />
+          {editorAvailable ? (
+            <DoItInEditorButton onChosen={() => setEditorChosen(true)} />
+          ) : null}
           {onBackToVideo ? <QuizFullscreenButton /> : null}
         </div>
       </header>

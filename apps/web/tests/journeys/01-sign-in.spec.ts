@@ -170,6 +170,11 @@ test("pressing Cancel on 'Sign out?' keeps the learner signed in", async ({
     .getByRole("dialog", { name: "Sign out?" })
     .getByRole("button", { name: "Cancel" })
     .click();
+  // The closing question takes its own Back step away a frame later. A
+  // reload started before that is cancelled by the step.
+  await page.waitForFunction(
+    () => !("__veolmsOverlayHistoryEntry" in (window.history.state ?? {})),
+  );
 
   await page.reload();
   await expect(profileButton(page, learner.displayName)).toBeVisible();

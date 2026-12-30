@@ -1,14 +1,31 @@
 import type { RefObject } from "react";
-import type { CSSProperties, ReactNode, Ref } from "react";
+import type { ComponentProps, CSSProperties, ReactNode, Ref } from "react";
 import { deepGroundClasses } from "../components/ElevatedCard";
 import { LongScrollElasticScroller } from "../components/elastic-scroller";
 import { usePageScrollportRef } from "../components/elastic-scroller/pageScrollport";
 import type { CourseRole } from "../courses/catalogue";
 import { AcademyRouteSkeleton } from "../routing/AcademyRouteSkeleton";
 import { FrameEdge } from "./FrameEdge";
+import { usePageScrollButtonClearance } from "./pageScrollButtonClearance";
 import { SCROLLING_MARK_CLASS } from "./useScrollingMark";
 import { LearningBackgroundSurface } from "../learning/LearningBackgroundSurface";
 import type { CoursesPageRenderContext } from "./academyShellTypes";
+
+/** Where the page does not say, clear of the bar the page may have. */
+function PageScrollButton({
+  bottomClearance,
+  ...props
+}: ComponentProps<typeof LongScrollElasticScroller>) {
+  const clearance = usePageScrollButtonClearance();
+  return (
+    <LongScrollElasticScroller
+      {...props}
+      bottomClearance={
+        bottomClearance ?? clearance ?? "clamp(96px, 28dvh, 200px)"
+      }
+    />
+  );
+}
 
 export interface ShellMainFrameProps {
   mainScrollportRef: RefObject<HTMLElement | null>;
@@ -153,7 +170,7 @@ export function ShellMainFrame({
               lesson's comments): a page that scrolls a little gets none.
               A lesson's page counts as long sooner, since its video stays
               in view and leaves less room to read in. */}
-        <LongScrollElasticScroller
+        <PageScrollButton
           key={compactNavigation ? "page" : "main"}
           scrollportRef={pageScrollportRef}
           ariaControls="courses-main-scrollport"
@@ -170,7 +187,7 @@ export function ShellMainFrame({
           bottomClearance={
             renderMain
               ? "var(--learning-elastic-scroller-clearance, 268px)"
-              : "var(--page-elastic-scroller-clearance, clamp(96px, 28dvh, 200px))"
+              : undefined
           }
           minScrollScreens={renderMain ? 1 : 2}
         />

@@ -13,8 +13,10 @@ import {
   SUPPORT_RATINGS,
 } from "../supportCatalog";
 import { Fold } from "./Fold";
+import { ReportPicture } from "./ReportPicture";
 import { TicketActivity } from "./TicketActivity";
 import { TicketProperties, type TicketField } from "./TicketProperties";
+import type { RowChange } from "./TicketRow";
 import { CategoryIcon } from "./useTicketFieldOptions";
 
 /**
@@ -23,22 +25,28 @@ import { CategoryIcon } from "./useTicketFieldOptions";
  */
 export function StaffTicketView({
   ticket,
-  repeats,
   canManage,
+  busy,
+  onChange,
   openField,
   onOpenFieldChange,
   onOpenRepeat,
 }: {
   ticket: SupportTicketDetail;
-  /** The reports of its row, when the same error came several times. */
-  repeats: readonly { id: string; number: number }[];
   canManage: boolean;
+  /** A change is being saved. */
+  busy: boolean;
+  onChange: (change: RowChange) => void;
   openField: TicketField | null;
   onOpenFieldChange: (field: TicketField | null) => void;
   onOpenRepeat: (ticketId: string) => void;
 }) {
   const category = SUPPORT_CATEGORIES[ticket.category];
   const rating = SUPPORT_RATINGS.find((item) => item.value === ticket.rating);
+  const pictures = ticket.attachments.filter(({ mimeType }) =>
+    mimeType.startsWith("image/"),
+  );
+  const repeats = ticket.staff?.repeats ?? [];
   const what = ticket.kind === "problem" ? "The report" : "The feedback";
   return (
     <div className="flex flex-col gap-4.5">
@@ -65,11 +73,15 @@ export function StaffTicketView({
         <div className="mt-2">
           <SupportMessageBody
             content={ticket.content}
-            attachments={ticket.attachments}
+            attachments={ticket.attachments.filter(
+              (file) => !pictures.includes(file),
+            )}
             label={what}
             className="text-base/6.25! font-semibold text-(--text)! [overflow-wrap:anywhere]"
-            attachmentsClassName="[&_[data-attachment-type=image]]:w-full! [&_[data-attachment-type=image]>button]:aspect-auto! [&_[data-attachment-type=image]>button]:h-37.5 [&_[data-attachment-type=image]>div]:absolute [&_[data-attachment-type=image]>div]:bottom-2 [&_[data-attachment-type=image]>div]:left-2 [&_[data-attachment-type=image]>div]:max-w-[calc(100%-1rem)] [&_[data-attachment-type=image]>div]:rounded-lg [&_[data-attachment-type=image]>div]:bg-(--surface) [&_[data-attachment-type=image]>div]:py-0 [&_[data-attachment-type=image]>div]:pr-1 [&_[data-attachment-type=image]_img]:object-top [&_[data-attachment-type=image]_p+p]:hidden"
           />
+          {pictures.map((picture) => (
+            <ReportPicture key={picture.id} picture={picture} />
+          ))}
         </div>
         {ticket.pageLabel ? (
           <p className="m-0 mt-2.5 text-xs/4.5 [overflow-wrap:anywhere] text-(--muted)">
@@ -93,7 +105,7 @@ export function StaffTicketView({
           <p className="m-0 text-(--muted)">
             The player sent this error {repeats.length} times.
             {canManage
-              ? " A change here is for the open one only; in the list it is for all."
+              ? " A change here is for all of them, a reply for the open one."
               : null}
           </p>
           <ul className="m-0 mt-2 flex list-none flex-wrap gap-1.5 p-0">
@@ -154,6 +166,8 @@ export function StaffTicketView({
       <TicketProperties
         ticket={ticket}
         canManage={canManage}
+        busy={busy}
+        onChange={onChange}
         openField={openField}
         onOpenFieldChange={onOpenFieldChange}
       />
@@ -178,7 +192,7 @@ export function StaffTicketView({
                 ["System", ticket.technical.os],
                 ["Screen", ticket.technical.screen],
                 ["Page", ticket.pagePath],
-                ["User agent", ticket.technical.userAgent],
+                ["Browser says", ticket.technical.userAgent],
               ] as const
             ).map(([term, value]) =>
               value ? (

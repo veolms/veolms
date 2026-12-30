@@ -448,7 +448,7 @@ function MeetingView({
                 open={open === "change"}
                 onOpenChange={onWindow("change")}
                 busy={change.pending}
-                staysOpen
+                stays
                 icon={PencilSimple}
                 title="Change meeting"
                 line="The link stays the same."
@@ -465,7 +465,7 @@ function MeetingView({
                 anchor={buttonsRef}
                 open={open === "cancel"}
                 onOpenChange={onWindow("cancel")}
-                staysOpen
+                stays
                 icon={CalendarX}
                 danger
                 title="Cancel this meeting?"

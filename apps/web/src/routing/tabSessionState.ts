@@ -56,8 +56,8 @@ const signedInSettingsTabs = new Set<SettingsTab>([
   "student-storage",
 ]);
 
-export const isSignedInSettingsTab = (tab: SettingsTab) =>
-  signedInSettingsTabs.has(tab);
+export const isSignedInSettingsTab = (tab: string) =>
+  signedInSettingsTabs.has(tab as SettingsTab);
 
 export const PLATFORM_TABS: readonly PlatformTab[] = [
   "home",

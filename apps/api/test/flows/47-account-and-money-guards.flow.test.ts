@@ -95,7 +95,7 @@ test("staff moving a learner's email tells the old address and signs the learner
   assert.equal(await support.client.whoAmI(), support.userId);
 });
 
-test("staff removing a confirmed number signs out; giving a first number only tells", async () => {
+test("staff giving a number or removing a confirmed one tells the learner and signs them out", async () => {
   const { client, learner, userId } = await signedUpLearner(flow, "numbered");
   const given = newNumber();
 
@@ -105,7 +105,9 @@ test("staff removing a confirmed number signs out; giving a first number only te
   });
   assert.equal(add.status, 200, JSON.stringify(add.body));
   assert.equal(noticesTo(learner.email).length, 1);
-  // An unconfirmed number signs nobody in: nothing to end.
+  // Every real change ends the sessions, an unconfirmed number's too.
+  assert.equal(await client.whoAmI(), null);
+  assert.equal((await client.signIn(learner.email)).status, 200);
   assert.equal(await client.whoAmI(), userId);
 
   await flow.database

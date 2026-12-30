@@ -145,6 +145,7 @@ export function SidebarAppearanceDock({
   page,
   settingsControlTitle,
   primaryShortcutModifier,
+  settingsQuickMenu,
   openSettingsQuickMenu,
   showSettingsQuickMenu,
   isFullscreen,
@@ -317,7 +318,11 @@ export function SidebarAppearanceDock({
               className={`sidebar-appearance__reading-mode${readingModeEnabled ? " is-active" : ""}`}
               aria-label={`Reading mode. Right-click or hold for its settings`}
               aria-pressed={readingModeEnabled}
-              aria-controls="desktop-reading-mode-quick-settings"
+              aria-controls={
+                readingModeMenu === "desktop"
+                  ? "desktop-reading-mode-quick-settings"
+                  : undefined
+              }
               title={`Reading mode - ${readingModeEnabled ? "on" : "off"} (right-click or hold for settings)`}
               // A click turns reading mode on and off. Its menu opens on a
               // right-click or a long press (the click that ends a long
@@ -378,7 +383,11 @@ export function SidebarAppearanceDock({
               title={settingsControlTitle}
               aria-current={settingsActive ? "page" : undefined}
               aria-keyshortcuts={`${primaryShortcutModifier}+Comma`}
-              aria-controls="desktop-settings-quick-menu"
+              aria-controls={
+                settingsQuickMenu === "desktop"
+                  ? "desktop-settings-quick-menu"
+                  : undefined
+              }
               data-settings-quick-trigger
               // A click opens the settings page, as before; a right-click
               // or a long press opens the quick menu of its sections.

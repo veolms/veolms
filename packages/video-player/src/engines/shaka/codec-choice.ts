@@ -10,8 +10,10 @@
  *
  * Here the device decides once, and every lesson follows:
  *   - AV1 where `decodingInfo` says it decodes 1080p in hardware
- *     (`powerEfficient`), or smoothly in software on a computer (not a
- *     phone or tablet: software decoding there costs battery and heat).
+ *     (`powerEfficient`). Not in software, however smooth it says that is:
+ *     older computers then could not keep up, and phones heat up.
+ *   - H.264 on Apple's own browsers, where Shaka decrypts locked lessons
+ *     in page script and AV1 then does not decode (`decryptsInScript`).
  *   - H.264 everywhere else, and until the check has answered once.
  *   - Opus first, AAC where Opus does not play (Shaka has already dropped
  *     what the browser cannot decode; the order picks among the rest).
@@ -20,7 +22,7 @@
  * AV1 off on this device (30 days).
  *
  * For testing, `?videoCodec=av1` (or `h264`, or `auto` to clear) in the
- * page address sets an override kept on the device.
+ * page address sets an override for this tab.
  *
  * No Shaka here: the CDN warm-up and the early preload read it too.
  */
@@ -29,7 +31,7 @@ export type VideoCodecChoice = "av1" | "h264";
 
 export interface VideoCodecDecision {
   choice: VideoCodecChoice;
-  /** Why: "hardware", "software-computer", "not-supported", ... */
+  /** Why: "hardware", "script-decryption", "not-supported", ... */
   reason: string;
   /** Whether high-frame-rate/speed AV1 decoding (60fps) passed MediaCapabilities. */
   highRateSmooth?: boolean;
@@ -219,8 +221,13 @@ const OVERRIDE_KEY = "veolms.videoCodecOverride";
 const FAILED_LESSONS_KEY = "veolms.av1FailedLessons";
 const DECODE_FAILED_LESSONS_KEY = "veolms.av1DecodeFailedLessons";
 const DEVICE_OFF_KEY = "veolms.av1Off";
+/** Which one-time clean-up this device has had (`migrateVideoCodecStorage`). */
+const STORAGE_VERSION_KEY = "veolms.videoCodecStorageVersion";
+const STORAGE_VERSION = 1;
 /** How long a decision is trusted before it is checked again. */
 const DECISION_MAX_AGE_MS = 7 * 24 * 3600 * 1000;
+/** The longest a page waits for the browser's answer, all loads together. */
+const SETTLE_LIMIT_MS = 250;
 /** How long an AV1 failure is remembered. */
 const FAILURE_MAX_AGE_MS = 30 * 24 * 3600 * 1000;
 /** Lessons failing in AV1 before AV1 is turned off on the device. */
@@ -228,6 +235,10 @@ const FAILED_LESSONS_BEFORE_OFF = 2;
 
 let decision: VideoCodecDecision | null = null;
 let checking: Promise<VideoCodecDecision> | null = null;
+/** Resolves with the choice, before `checking` has its fast-playback part. */
+let choosing: Promise<VideoCodecDecision> | null = null;
+/** This page's one wait for the choice (`videoCodecSettled`). */
+let settling: Promise<unknown> | null = null;
 
 function storage(): Storage | null {
   try {
@@ -254,26 +265,50 @@ function writeJson(key: string, value: unknown): void {
   }
 }
 
+function removeStored(key: string): void {
+  try {
+    storage()?.removeItem(key);
+  } catch {
+    // Storage is blocked: there is nothing kept to remove.
+  }
+}
+
 /** The override set with `?videoCodec=` (or by `setVideoCodecOverride`). */
 export function videoCodecOverride(): VideoCodecChoice | null {
-  const value = readJson<string>(OVERRIDE_KEY);
+  let value: string | null = null;
+  try {
+    value = globalThis.sessionStorage?.getItem(OVERRIDE_KEY) ?? null;
+  } catch {
+    // Storage is blocked.
+  }
+  value ??= readJson<string>(OVERRIDE_KEY);
   return value === "av1" || value === "h264" ? value : null;
 }
 
-/** `null` (or "auto") clears it. */
+/** Kept on the device, for every tab. `null` (or "auto") clears it. */
 export function setVideoCodecOverride(value: string | null): void {
+  try {
+    globalThis.sessionStorage?.removeItem(OVERRIDE_KEY);
+  } catch {
+    // Storage is blocked.
+  }
   if (value === "av1" || value === "h264") writeJson(OVERRIDE_KEY, value);
-  else storage()?.removeItem(OVERRIDE_KEY);
+  else removeStored(OVERRIDE_KEY);
 }
 
-function readOverrideFromAddress(): void {
+/** For this tab only: a shared link must not fix the codec for good. */
+export function readOverrideFromAddress(): void {
   try {
     const value = new URL(globalThis.location?.href ?? "").searchParams.get(
       "videoCodec",
     );
-    if (value) setVideoCodecOverride(value === "auto" ? null : value);
+    if (value === "av1" || value === "h264") {
+      globalThis.sessionStorage.setItem(OVERRIDE_KEY, value);
+    } else if (value) {
+      setVideoCodecOverride(null);
+    }
   } catch {
-    // No page address (tests, workers).
+    // No page address (tests, workers), or storage is blocked.
   }
 }
 
@@ -288,6 +323,31 @@ export function isHandheldDevice(
   if (/Android|iPhone|iPad|iPod|Mobile|Silk|Kindle/iu.test(ua)) return true;
   // iPadOS asks for the desktop site and calls itself a Mac.
   return /Macintosh/iu.test(ua) && (nav.maxTouchPoints ?? 0) > 1;
+}
+
+/**
+ * Whether Shaka decrypts ClearKey lessons in page script here instead of
+ * leaving it to the browser: every browser on iPhone and iPad, and Safari
+ * on a Mac. AV1 decrypted that way stops with a decode error; H.264 plays.
+ * Mirrors `isAppleBrowser_` in shaka-player/lib/device/apple_browser.js.
+ *
+ * shortcut: goes by the browser alone, so lessons that are not locked play
+ * H.264 there too (the licence server is added to Shaka by an extension;
+ * no source says it is locked). Upgrade when a source says so, or drop the
+ * rule when Shaka decrypts AV1 correctly there.
+ */
+function decryptsInScript(
+  nav: Partial<Navigator> & {
+    userAgentData?: { platform?: string };
+  } = globalThis.navigator ?? {},
+): boolean {
+  if (!nav.vendor?.includes("Apple")) return false;
+  return (
+    /iPhone|iPad|iPod/u.test(nav.userAgent ?? "") ||
+    (nav.maxTouchPoints ?? 0) > 1 ||
+    nav.userAgentData?.platform?.toLowerCase() === "macos" ||
+    !!nav.platform?.toLowerCase().includes("mac")
+  );
 }
 
 /**
@@ -310,18 +370,10 @@ export function decideVideoCodec(
     : undefined;
   if (!info) return { choice: "h264", reason: "cannot-ask" };
   if (!info.supported) return { choice: "h264", reason: "not-supported" };
-  if (info.powerEfficient) {
-    return {
-      choice: "av1",
-      reason: "hardware",
-      ...(highRateSmooth !== undefined ? { highRateSmooth } : {}),
-    };
-  }
-  if (device.handheld) return { choice: "h264", reason: "software-handheld" };
-  if (!info.smooth) return { choice: "h264", reason: "software-not-smooth" };
+  if (!info.powerEfficient) return { choice: "h264", reason: "software-only" };
   return {
     choice: "av1",
-    reason: "software-computer",
+    reason: "hardware",
     ...(highRateSmooth !== undefined ? { highRateSmooth } : {}),
   };
 }
@@ -331,36 +383,36 @@ export function decideVideoCodec(
  * on the device, so the next page knows it before anything loads.
  */
 export function checkVideoCodecSupport(): Promise<VideoCodecDecision> {
-  checking ??= (async () => {
-    const nav = globalThis.navigator;
-    let info: MediaCapabilityInfoLike | null = null;
-    let highRateInfo: MediaCapabilityInfoLike | null = null;
+  if (checking) return checking;
+  const ask = async (configuration: object) => {
     try {
-      const mc = nav?.mediaCapabilities;
-      if (mc?.decodingInfo) {
-        [info, highRateInfo] = await Promise.all([
-          mc.decodingInfo(
-            AV1_CHECK_CONFIGURATION as unknown as MediaDecodingConfiguration,
-          ),
-          mc
-            .decodingInfo(
-              AV1_HIGH_SPEED_CHECK_CONFIGURATION as unknown as MediaDecodingConfiguration,
-            )
-            .catch(() => null),
-        ]);
-      }
+      const mc = globalThis.navigator?.mediaCapabilities;
+      return mc?.decodingInfo
+        ? await mc.decodingInfo(configuration as MediaDecodingConfiguration)
+        : null;
     } catch {
-      info = null;
-      highRateInfo = null;
+      return null;
     }
-    const decided: VideoCodecDecision = {
+  };
+  const decide = (
+    info: MediaCapabilityInfoLike | null,
+    highRateInfo: MediaCapabilityInfoLike | null,
+  ): VideoCodecDecision => {
+    const decided = {
       ...decideVideoCodec(info, { handheld: isHandheldDevice() }, highRateInfo),
       at: Date.now(),
     };
-    decision = decided;
+    // A page that began with an old answer keeps it: its lessons play in that
+    // codec. The new one counts from the next page on.
+    decision ??= decided;
     writeJson(DECISION_KEY, decided);
     return decided;
-  })();
+  };
+  const av1 = ask(AV1_CHECK_CONFIGURATION);
+  const highRate = ask(AV1_HIGH_SPEED_CHECK_CONFIGURATION);
+  const chosen = av1.then((info) => decide(info, null));
+  choosing = chosen;
+  checking = chosen.then(async () => decide(await av1, await highRate));
   return checking;
 }
 
@@ -369,11 +421,17 @@ function storedDecision(): VideoCodecDecision | null {
   if (
     !stored ||
     (stored.choice !== "av1" && stored.choice !== "h264") ||
-    typeof stored.at !== "number"
+    typeof stored.at !== "number" ||
+    // AV1 in software, as chosen until 25 Dec 2026.
+    stored.reason === "software-computer"
   ) {
     return null;
   }
   return stored;
+}
+
+function isFresh(known: VideoCodecDecision): boolean {
+  return Date.now() - known.at <= DECISION_MAX_AGE_MS;
 }
 
 /** Whether AV1 was turned off on this device after failures (30 days). */
@@ -396,12 +454,34 @@ function failedLessons(
 export function deviceVideoCodec(): VideoCodecDecision {
   const override = videoCodecOverride();
   if (override) return { choice: override, reason: "override", at: 0 };
+  if (decryptsInScript()) {
+    return { choice: "h264", reason: "script-decryption", at: 0 };
+  }
   if (av1TurnedOff()) return { choice: "h264", reason: "av1-failed", at: 0 };
   decision ??= storedDecision();
-  if (!decision || Date.now() - decision.at > DECISION_MAX_AGE_MS) {
+  if (!decision || !isFresh(decision)) {
     void checkVideoCodecSupport();
   }
   return decision ?? { choice: "h264", reason: "not-checked-yet", at: 0 };
+}
+
+/**
+ * Resolves once `deviceVideoCodec` has an answer to go by: at once when it
+ * has one (an old one is checked again meanwhile), else when the browser has
+ * answered, or `SETTLE_LIMIT_MS` after the page first asked: then the page
+ * stays with H.264. What is loaded before that is loaded in H.264 and thrown
+ * away when the answer is AV1.
+ */
+export async function videoCodecSettled(): Promise<void> {
+  if (deviceVideoCodec().reason !== "not-checked-yet") return;
+  settling ??= Promise.race([
+    choosing,
+    new Promise((resolve) => setTimeout(resolve, SETTLE_LIMIT_MS)),
+  ]);
+  await settling;
+  // No answer in time: this page plays H.264 even when it comes, so nothing
+  // loaded by then is thrown away. The answer is stored for the next page.
+  decision ??= { choice: "h264", reason: "answer-late", at: Date.now() };
 }
 
 /**
@@ -447,10 +527,32 @@ export function noteAv1Failure(
   return true;
 }
 
+/**
+ * Clears, once per device, what earlier versions stored by mistake
+ * (exported for tests). A later clean-up raises `STORAGE_VERSION`.
+ */
+export function migrateVideoCodecStorage(): void {
+  if ((readJson<number>(STORAGE_VERSION_KEY) ?? 0) >= STORAGE_VERSION) return;
+  // Lessons were marked after a pause that was taken for a slow picture.
+  // Decode errors, and AV1 turned off for them, are kept: those were real.
+  // A lesson whose AV1 froze without an error was marked the same way, so
+  // it is forgotten too: it freezes once more and is then marked again.
+  writeJson(
+    FAILED_LESSONS_KEY,
+    failedLessons(Date.now(), DECODE_FAILED_LESSONS_KEY),
+  );
+  // Links used to set the override for good; nothing else in the app sets it.
+  removeStored(OVERRIDE_KEY);
+  // AV1 in software is no longer chosen.
+  if (!storedDecision()) removeStored(DECISION_KEY);
+  writeJson(STORAGE_VERSION_KEY, STORAGE_VERSION);
+}
+
 /** For tests: forget everything kept in memory. */
 export function resetVideoCodecChoiceForTests(): void {
   decision = null;
-  checking = null;
+  checking = choosing = settling = null;
 }
 
+if (typeof window !== "undefined") migrateVideoCodecStorage();
 readOverrideFromAddress();

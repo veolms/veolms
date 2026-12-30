@@ -332,7 +332,7 @@ function WorkshopView({
     anchor: buttonsRef,
     open: open === name,
     busy,
-    staysOpen: true,
+    stays: true,
     onOpenChange: (next: boolean) => (next ? setOpen(name) : shut()),
     trigger: noButton,
   });

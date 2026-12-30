@@ -4,6 +4,7 @@ import {
   PlayerErrorNotice,
   PlayerGestureSurface,
   PlayerIconButton,
+  TapToPlayPrompt,
   Timeline,
   TimeDisplay,
   VideoLoadingSpinner,
@@ -20,6 +21,7 @@ import {
   LEARNING_PLAYER_EXPAND_LABEL,
   LEARNING_PLAYER_EXPAND_TITLE,
   LEARNING_PLAYER_MINIMIZE_SHORTCUT,
+  lessonNavigationLabel,
 } from "./learningPlayerShortcuts";
 import { AppIcon } from "../../icons/AppIcon";
 import { cn } from "../../lib/utils";
@@ -44,6 +46,8 @@ export interface MiniPlayerControlsProps {
   totalLessons?: number;
   canGoNext?: boolean;
   canGoPrevious?: boolean;
+  nextLessonTitle?: string;
+  previousLessonTitle?: string;
   onGoNext?: () => void;
   onGoPrevious?: () => void;
   onClose: () => void;
@@ -204,6 +208,8 @@ export function MiniPlayerControls({
   totalLessons: _totalLessons,
   canGoNext = false,
   canGoPrevious = false,
+  nextLessonTitle,
+  previousLessonTitle,
   onGoNext,
   onGoPrevious,
   onClose,
@@ -347,6 +353,10 @@ export function MiniPlayerControls({
         }}
       />
 
+      {/* Above the picture's presses and under the buttons that follow, so it
+          never covers one of them. */}
+      <TapToPlayPrompt compact />
+
       {/* Desktop Controls (> 640px): shown on hover, on keyboard focus, or
           after a tap. Hidden ones are not merely transparent, or a tap
           could land on a button nobody can see.
@@ -378,7 +388,8 @@ export function MiniPlayerControls({
         <div className="pointer-events-none absolute top-1/2 left-1/2 z-10 flex -translate-x-1/2 -translate-y-1/2 items-center justify-center gap-6">
           <button
             type="button"
-            aria-label="Previous lesson"
+            aria-label={lessonNavigationLabel("previous", previousLessonTitle)}
+            title={lessonNavigationLabel("previous", previousLessonTitle)}
             disabled={!canGoPrevious}
             onClick={(event) => {
               event.stopPropagation();
@@ -399,7 +410,7 @@ export function MiniPlayerControls({
             aria-label={paused ? "Play lesson" : "Pause lesson"}
             onClick={(event) => {
               event.stopPropagation();
-              void controller.togglePlayback();
+              void controller.togglePlayback().catch(() => undefined);
             }}
             className={`pointer-events-auto flex size-14 cursor-pointer items-center justify-center rounded-full text-white drop-shadow-md transition-colors ${MINI_CONTROL_CIRCLE_CLASS}`}
           >
@@ -412,7 +423,8 @@ export function MiniPlayerControls({
 
           <button
             type="button"
-            aria-label="Next lesson"
+            aria-label={lessonNavigationLabel("next", nextLessonTitle)}
+            title={lessonNavigationLabel("next", nextLessonTitle)}
             disabled={!canGoNext}
             onClick={(event) => {
               event.stopPropagation();
@@ -478,7 +490,7 @@ export function MiniPlayerControls({
           event.stopPropagation();
           // The second click of a double-click on Expand lands here.
           if (event.detail > 1) return;
-          void controller.togglePlayback();
+          void controller.togglePlayback().catch(() => undefined);
         }}
         className="pointer-events-auto absolute inset-0 z-60 hidden cursor-pointer border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white [[data-learning-player-expand-wait]_&]:visible! [[data-learning-player-expand-wait]_&]:block"
       />

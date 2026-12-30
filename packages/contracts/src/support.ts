@@ -80,6 +80,9 @@ export type SupportTechnicalDetails = z.infer<
   typeof supportTechnicalDetailsSchema
 >;
 
+/** An id somebody asks for: capitals are the same id, as the database reads it. */
+const requestedIdSchema = z.uuid().toLowerCase();
+
 const attachmentIdsSchema = z
   .array(z.uuid())
   .max(SUPPORT_ATTACHMENTS_PER_MESSAGE)
@@ -147,6 +150,9 @@ export type CreateSupportTicketResponse = z.infer<
   typeof createSupportTicketResponseSchema
 >;
 
+/** Most reports one row of the list can stand for. */
+export const SUPPORT_MAX_REPEATS = 500;
+
 export const createSupportMessageRequestSchema = z.strictObject({
   content: z.string().trim().min(1).max(SUPPORT_MESSAGE_MAX_LENGTH),
   attachmentIds: attachmentIdsSchema,
@@ -154,6 +160,16 @@ export const createSupportMessageRequestSchema = z.strictObject({
   internal: z.boolean().default(false),
   /** Staff only: change the status in the same step. */
   status: supportTicketStatusSchema.optional(),
+  /**
+   * With `status`: the other reports of the same row (`repeats`), which get
+   * that status too. The message stands in this one alone.
+   */
+  repeatIds: z.array(requestedIdSchema).max(SUPPORT_MAX_REPEATS).optional(),
+  /**
+   * With `status`: what the writer saw. When it is no longer so, nothing is
+   * sent or changed (409).
+   */
+  seen: z.strictObject({ status: supportTicketStatusSchema }).optional(),
 });
 export type CreateSupportMessageRequest = z.input<
   typeof createSupportMessageRequestSchema
@@ -164,9 +180,6 @@ export const supportPriorities = ["low", "medium", "high", "urgent"] as const;
 export const supportPrioritySchema = z.enum(supportPriorities);
 export type SupportPriority = z.infer<typeof supportPrioritySchema>;
 
-/** Most reports one row of the list can stand for. */
-export const SUPPORT_MAX_REPEATS = 500;
-
 /**
  * Staff change a report or feedback: its status, who works on it, its
  * priority or its category. At least one, any together.
@@ -175,11 +188,11 @@ export const updateSupportTicketRequestSchema = z
   .strictObject({
     status: supportTicketStatusSchema.optional(),
     /** A member of the support team, or null to unassign. */
-    assigneeId: z.uuid().nullable().optional(),
+    assigneeId: requestedIdSchema.nullable().optional(),
     priority: supportPrioritySchema.nullable().optional(),
     category: supportTicketCategorySchema.optional(),
     /** The other reports of the same row (`repeats`), changed with this one. */
-    repeatIds: z.array(z.uuid()).max(SUPPORT_MAX_REPEATS).optional(),
+    repeatIds: z.array(requestedIdSchema).max(SUPPORT_MAX_REPEATS).optional(),
     /**
      * What the list showed before this change. When one of these is no longer
      * so, nothing changes (409): an old list never undoes newer work.
@@ -187,7 +200,7 @@ export const updateSupportTicketRequestSchema = z
     seen: z
       .strictObject({
         status: supportTicketStatusSchema.optional(),
-        assigneeId: z.uuid().nullable().optional(),
+        assigneeId: requestedIdSchema.nullable().optional(),
         priority: supportPrioritySchema.nullable().optional(),
         category: supportTicketCategorySchema.optional(),
       })
@@ -224,10 +237,12 @@ export const pinSupportNoteRequestSchema = z.strictObject({
 });
 export type PinSupportNoteRequest = z.infer<typeof pinSupportNoteRequestSchema>;
 
-export const supportTicketParamsSchema = z.object({ ticketId: z.uuid() });
+export const supportTicketParamsSchema = z.object({
+  ticketId: requestedIdSchema,
+});
 export const supportMessageParamsSchema = z.object({
-  ticketId: z.uuid(),
-  messageId: z.uuid(),
+  ticketId: requestedIdSchema,
+  messageId: requestedIdSchema,
 });
 export const supportNoteParamsSchema = supportMessageParamsSchema;
 
@@ -331,6 +346,14 @@ export const supportTicketStaffSchema = z.strictObject({
   events: z.array(supportEventSchema),
   /** Whether the viewer may edit and delete any note, not only their own. */
   canModerateNotes: z.boolean(),
+  /**
+   * The same error, sent again by the video player: every report that changes
+   * with this one, itself too, the newest first. Empty when it stands alone;
+   * only a server older than the page leaves it out.
+   */
+  repeats: z
+    .array(z.strictObject({ id: z.uuid(), number: z.number().int() }))
+    .optional(),
 });
 export type SupportTicketStaff = z.infer<typeof supportTicketStaffSchema>;
 
@@ -459,6 +482,8 @@ export const supportAdminListResponseSchema = z.strictObject({
   nextCursor: z.string().nullable(),
   /** Reports that match, each repeat counted. */
   totalCount: z.number().int().nonnegative(),
+  /** Rows after this page; only a server older than the page leaves it out. */
+  moreRows: z.number().int().nonnegative().optional(),
 });
 export type SupportAdminListResponse = z.infer<
   typeof supportAdminListResponseSchema

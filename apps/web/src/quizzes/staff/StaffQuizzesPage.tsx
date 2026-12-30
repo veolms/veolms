@@ -9,6 +9,10 @@ import type { StaffQuizRow as Quiz } from "@veolms/contracts";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { fullId, shortId } from "../../components/addressIds";
+import {
+  ADDRESS_KEYS,
+  readSelection,
+} from "../../components/useAddressFilters";
 import { Button } from "../../components/Button";
 import { ElevatedCard } from "../../components/ElevatedCard";
 import { LoadError } from "../../components/LoadError";
@@ -24,9 +28,11 @@ import {
   isItemStillOpen,
   useItemNavigate,
 } from "../../navigation/useItemNavigate";
+import { useKeptWriting } from "../../learning/keptWriting";
 import { useCapabilities } from "../../services/authorization/authorization.queries";
 import {
   quizKeys,
+  quizzesService,
   useDeleteQuiz,
   useRestoreQuiz,
   useSetQuizStatus,
@@ -40,18 +46,49 @@ import { useStableOrder } from "../../tasks/useStableOrder";
 import {
   CreateQuizPanel,
   EMPTY_DRAFT,
-  type NewQuizDraft,
+  isNewQuizDraft,
 } from "./CreateQuizPanel";
 import { percent, type QuizCourse } from "./quizLook";
 import { QuizSidePanel, type QuizPanelPlace } from "./QuizSidePanel";
 import { StaffQuizFiltersBar } from "./StaffQuizFiltersBar";
 import { quizColumns, StaffQuizRow } from "./StaffQuizRow";
-import { useStaffQuizFilters } from "./useStaffQuizFilters";
+import { STATUS_CHOICES, useStaffQuizFilters } from "./useStaffQuizFilters";
 
 /** What in the address belongs to the open quiz, and leaves with it. */
 const OWN = ["tab", "lesson", "student", "find", "result", "xresult"] as const;
 
 const NOTICE_MS = 8_000;
+
+/**
+ * Puts the keyboard on a quiz's row once it is listed (and `gone`'s row is
+ * not); with no quiz named, on the search. Only while the keyboard is nowhere
+ * (on the page or what holds the target): it is never taken from a control. It
+ * keeps watching for ten seconds, as a closing panel or a redrawn list can drop
+ * the keyboard late, and stops at the person's first press.
+ */
+function focusRow(id?: string, gone?: string) {
+  const row = (quizId: string) =>
+    document.querySelector<HTMLElement>(`[data-quiz="${quizId}"] button`);
+  const presses = ["keydown", "pointerdown", "wheel"] as const;
+  let tries = 0;
+  const stop = () => {
+    window.clearInterval(timer);
+    for (const press of presses) window.removeEventListener(press, stop, true);
+  };
+  const timer = window.setInterval(() => {
+    const target = id
+      ? row(id)
+      : document.querySelector<HTMLElement>('[aria-label="Search quizzes"]');
+    if (
+      target &&
+      !(gone && row(gone)) &&
+      document.activeElement?.contains(target)
+    )
+      target.focus({ preventScroll: true });
+    if (++tries === 100) stop();
+  }, 100);
+  for (const press of presses) window.addEventListener(press, stop, true);
+}
 
 export interface StaffQuizzesPageProps {
   /** The quiz open in the panel; none when closed. */
@@ -200,71 +237,159 @@ export function StaffQuizzesPage({
 
   const [notice, setNotice] = useState<{ text: string; undo?: () => void }>();
   const noticeTimer = useRef(0);
-  const say = useCallback((text: string, undo?: () => void) => {
-    window.clearTimeout(noticeTimer.current);
-    setNotice({
-      text,
-      undo: undo
-        ? () => {
-            setNotice(undefined);
-            undo();
-          }
-        : undefined,
-    });
-    noticeTimer.current = window.setTimeout(
-      () => setNotice(undefined),
-      NOTICE_MS,
-    );
+  // Presses and messages, counted in order. A late answer must not take the
+  // place of an Undo put up since its press: it waits for that one to leave.
+  const clock = useRef(0);
+  const press = () => ++clock.current;
+  const undoUp = useRef(0);
+  const waiting = useRef<(() => void)[]>([]);
+  const next = useCallback(() => {
+    undoUp.current = 0;
+    setNotice(undefined);
+    waiting.current.shift()?.();
   }, []);
+  const say = useCallback(
+    (text: string, undo?: () => void, pressed = Infinity) => {
+      const show = () => {
+        if (undoUp.current > pressed) return void waiting.current.push(show);
+        window.clearTimeout(noticeTimer.current);
+        undoUp.current = undo ? ++clock.current : 0;
+        setNotice({
+          text,
+          undo: undo
+            ? () => {
+                // First the press, so that what waited counts as newer.
+                undo();
+                next();
+              }
+            : undefined,
+        });
+        noticeTimer.current = window.setTimeout(next, NOTICE_MS);
+      };
+      show();
+    },
+    [next],
+  );
   useEffect(() => () => window.clearTimeout(noticeTimer.current), []);
-  const sayError = (error: unknown) => say(getApiError(error).message);
+  const sayError = (error: unknown, pressed?: number) =>
+    say(getApiError(error).message, undefined, pressed);
 
   const setStatus = useSetQuizStatus();
+  // Quizzes with a change on its way: a second press is not sent again, and a
+  // delete waits for the change.
+  const sending = useRef(new Map<string, Promise<unknown>>());
+  const deleting = useRef(new Set<string>());
+  const sendStatus = (
+    id: string,
+    status: "draft" | "published",
+    done?: (pressed: number) => void,
+  ) => {
+    if (sending.current.has(id) || deleting.current.has(id)) return;
+    const pressed = press();
+    // The promise, not mutate's callbacks: those are dropped for all but the
+    // latest call, and this quiz must always be freed again.
+    const change = setStatus
+      .mutateAsync({ id, status })
+      .then(
+        () => done?.(pressed),
+        (error) => sayError(error, pressed),
+      )
+      .finally(() => sending.current.delete(id));
+    sending.current.set(id, change);
+  };
   const changeStatus = (quiz: Quiz, status: "draft" | "published") => {
     if (status === "published" && quiz.questionCount === 0)
       return say("Add a question first");
     const before = quiz.status === "published" ? "published" : "draft";
-    setStatus.mutate(
-      { id: quiz.id, status },
-      {
-        onSuccess: () =>
-          say(
-            status === "published"
-              ? quiz.lessons.some((lesson) => lesson.live)
-                ? "Published. Learners can take it now."
-                : "Published."
-              : "Now a draft. Learners do not see it.",
-            () =>
-              setStatus.mutate(
-                { id: quiz.id, status: before },
-                { onError: sayError },
-              ),
-          ),
-        onError: sayError,
-      },
-    );
+    sendStatus(quiz.id, status, (pressed) => {
+      // Its delete is waiting on this change, and says the rest.
+      if (deleting.current.has(quiz.id)) return;
+      // The filter and, below, what is open are read from the address: an
+      // answer can come before the page has drawn what was pressed last.
+      const query = new URLSearchParams(window.location.search);
+      const { selected, mode } = readSelection(
+        query.get(ADDRESS_KEYS.status) ?? "",
+        query.get(ADDRESS_KEYS.exceptStatus) ?? "",
+        STATUS_CHOICES,
+      );
+      // The Status filter no longer shows it.
+      const gone =
+        selected.length > 0 &&
+        selected.includes(status) === (mode === "exclude");
+      const done =
+        status === "published"
+          ? quiz.lessons.some((lesson) => lesson.live)
+            ? "Published. Learners can take it now."
+            : "Published."
+          : "Now a draft. Learners do not see it.";
+      say(
+        gone ? `${done} It left this list.` : done,
+        () => sendStatus(quiz.id, before),
+        pressed,
+      );
+    });
   };
 
   const deleteQuiz = useDeleteQuiz();
   const restoreQuiz = useRestoreQuiz();
-  const remove = async (quiz: Quiz) => {
+  // The server leaves out a lesson that has another quiz by now.
+  const sayWhatCameBack = async (quiz: Quiz, pressed: number) => {
     try {
+      const after = await quizzesService.listStaff({ quizId: quiz.id });
+      if ((after.quizzes[0]?.lessons.length ?? 0) < quiz.lessons.length)
+        say(
+          "The quiz is back, but not on its old lesson. That lesson may have another quiz now.",
+          undefined,
+          pressed,
+        );
+    } catch {
+      // It is back; the list shows where it stands.
+    }
+  };
+  const remove = async (quiz: Quiz) => {
+    if (deleting.current.has(quiz.id)) return;
+    deleting.current.add(quiz.id);
+    const pressed = press();
+    try {
+      // The next row, or the first one: the keyboard goes there.
+      const at = rows.findIndex((row) => row.id === quiz.id);
+      const following = rows[at + 1] ?? rows.find((row) => row.id !== quiz.id);
+      await sending.current.get(quiz.id);
       await deleteQuiz.mutateAsync(quiz.id);
-      showQuiz(null);
+      // A quiz or the new quiz form opened in between stays, with the keyboard.
+      // "create" for the form, nothing for the list alone.
+      const now = window.location.pathname.split("/")[2];
+      if (now === quiz.id) showQuiz(null);
+      if (!now || now === quiz.id) {
+        // With no other row, the search.
+        focusRow(following?.id, quiz.id);
+      }
       // The server puts it back on its lessons by the delete's own mark.
       // A refused restore keeps Undo beside the reason.
-      const undo = () =>
-        restoreQuiz.mutate(
-          { id: quiz.id, payload: { assignments: [] } },
-          { onError: (error) => say(getApiError(error).message, undo) },
-        );
-      say("Quiz deleted.", undo);
+      const undo = () => {
+        const undone = press();
+        // The promise, as for a status: a second Undo must not drop this answer.
+        void restoreQuiz
+          .mutateAsync({ id: quiz.id, payload: { assignments: [] } })
+          .then(
+            () => {
+              focusRow(quiz.id);
+              void sayWhatCameBack(quiz, undone);
+            },
+            (error) => say(getApiError(error).message, undo, undone),
+          );
+      };
+      say("Quiz deleted.", undo, pressed);
     } catch (error) {
-      sayError(error);
+      sayError(error, pressed);
+    } finally {
+      deleting.current.delete(quiz.id);
     }
   };
 
-  const [draft, setDraft] = useState<NewQuizDraft>(EMPTY_DRAFT);
+  // Kept in the tab, per account: a reload or another section loses nothing.
+  const [kept, setDraft] = useKeptWriting("quiz-new", isNewQuizDraft);
+  const draft = kept ?? EMPTY_DRAFT;
   const startCreate = () => {
     const [only, ...more] = filter.course.selected;
     if (
@@ -496,9 +621,9 @@ export function StaffQuizzesPage({
           <CreateQuizPanel
             draft={draft}
             onDraft={setDraft}
-            onCancel={() => setDraft(EMPTY_DRAFT)}
+            onCancel={() => setDraft(null)}
             onCreate={({ courseId, lessonId, title }) => {
-              setDraft(EMPTY_DRAFT);
+              setDraft(null);
               onWriteQuiz(courseId, lessonId, title);
             }}
             onCreateCourse={

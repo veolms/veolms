@@ -6,11 +6,6 @@
  * root (see themeViewTransition.ts); without them, light/dark flips reveal
  * from the bottom-left corner (dock) and palette changes from top-right.
  */
-@property --theme-reveal-radius {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
 
 :root {
   /* --expo-out: ease-in-out cubic-bezier(0.16, 1, 0.3, 1); */

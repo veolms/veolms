@@ -336,7 +336,7 @@ export function createWorkshopsService({
       | "kind"
       | "course_id"
       | "price_minor"
-      | "registration_count"
+      | "open_registration_count"
       | "declined_count"
     >[],
   ): Promise<number[]> {
@@ -366,7 +366,7 @@ export function createWorkshopsService({
           : audience === "course"
             ? (courseLearners.get(row.course_id!) ?? 0) +
               (courseGuests.get(row.id) ?? 0)
-            : Number(row.registration_count);
+            : Number(row.open_registration_count);
       return Math.max(0, base - Number(row.declined_count));
     });
   }

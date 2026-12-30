@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { createContext, useEffect } from "react";
 import { createPortal } from "react-dom";
 
 export interface ListNoticeMessage {
@@ -7,27 +7,39 @@ export interface ListNoticeMessage {
   onUndo?: () => void;
 }
 
-const SHOWN_MS = 8_000;
+/**
+ * Says in a few words what a press in the open report did ("Note added"),
+ * where the list says it too.
+ */
+export const SaySupport = createContext<(text: string) => void>(() => {});
 
-/** What a change in the list did, with Undo, for eight seconds. */
+/**
+ * What a change in the list did, with Undo, for eight seconds. `brief`: only
+ * what was done, at the top, for three.
+ */
 export function ListNotice({
   notice,
   onDone,
+  brief = false,
 }: {
   notice: ListNoticeMessage | null;
   onDone: () => void;
+  brief?: boolean;
 }) {
   useEffect(() => {
     if (!notice) return;
-    const timer = window.setTimeout(onDone, SHOWN_MS);
+    const timer = window.setTimeout(onDone, brief ? 3_000 : 8_000);
     return () => window.clearTimeout(timer);
-  }, [notice, onDone]);
+  }, [notice, onDone, brief]);
 
   return createPortal(
-    // Always there, so that a screen reader hears each message put in it.
+    // Always there, so that a screen reader hears each message put in it. Over
+    // the open report, which on a phone hides all but aria-live from it, and
+    // under questions and menus.
     <div
       role="status"
-      className="pointer-events-none fixed inset-x-0 bottom-[calc(1.5rem+var(--app-inset-bottom))] z-60 flex justify-center px-4 max-[1023px]:bottom-[calc(74px+var(--app-inset-bottom))]"
+      aria-live="polite"
+      className={`pointer-events-none fixed inset-x-0 z-200 flex justify-center px-4 ${brief ? "top-[calc(18px+var(--app-inset-top))]" : "bottom-[calc(1.5rem+var(--app-inset-bottom))] max-[1023px]:bottom-[calc(74px+var(--app-inset-bottom))]"}`}
     >
       {notice ? (
         <p

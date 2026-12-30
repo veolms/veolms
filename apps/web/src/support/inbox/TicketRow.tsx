@@ -34,18 +34,16 @@ import {
   type TicketFieldOptions,
 } from "./useTicketFieldOptions";
 
-/** One change made in a row: what to send, and what it says and undoes. */
+/** One change of a report's value: what to send, and what undoes it. */
 export interface RowChange {
   body: SupportTicketValues;
   undo: SupportTicketValues;
-  /** "Status: Resolved" */
-  said: string;
 }
 
 const valueClasses =
   "relative inline-flex min-h-7.5 max-w-full min-w-0 items-center gap-2 px-1.75 text-sm/5.5! group-data-narrow/support:min-h-10";
 /** The same place, with a soft box around it while it is pointed at; its quiet words are clearer on that box. */
-const valueButtonClasses = `${valueClasses} group-data-narrow/support:min-w-10 rounded-lg transition-colors hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent) disabled:opacity-60 data-popup-open:bg-(--hover) [&:is(:hover,[data-popup-open])>*]:[--muted:var(--text-secondary)]`;
+const valueButtonClasses = `${valueClasses} group-data-narrow/support:min-w-10 rounded-lg transition-colors hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent) aria-disabled:opacity-60 data-popup-open:bg-(--hover) [&:is(:hover,[data-popup-open])>*]:[--muted:var(--text-secondary)]`;
 
 /**
  * One report or feedback in the team's list: who and when, the whole
@@ -58,7 +56,7 @@ export const TicketRow = memo(function TicketRow({
   options,
   canManage,
   busy,
-  onOpen,
+  onPress,
   onChange,
 }: {
   ticket: SupportAdminTicketSummary;
@@ -66,8 +64,8 @@ export const TicketRow = memo(function TicketRow({
   options: TicketFieldOptions;
   canManage: boolean;
   busy: boolean;
-  /** None when the open one is pressed again: it closes. */
-  onOpen: (ticketId: string | null) => void;
+  /** Pressed; `open` is how the row was drawn. */
+  onPress: (ticketId: string, open: boolean) => void;
   onChange: (ticket: SupportAdminTicketSummary, change: RowChange) => void;
 }) {
   const rating = SUPPORT_RATINGS.find((item) => item.value === ticket.rating);
@@ -104,10 +102,7 @@ export const TicketRow = memo(function TicketRow({
           className={`m-0 truncate text-base/6.25 text-(--text) ${ticket.unread ? "font-extrabold" : "font-semibold"}`}
           title={ticket.requester.name}
         >
-          <PanelRowButton
-            open={open}
-            onOpen={() => onOpen(open ? null : ticket.id)}
-          >
+          <PanelRowButton open={open} onOpen={() => onPress(ticket.id, open)}>
             {ticket.requester.name}
             <span className="sr-only">: {ticket.snippet.slice(0, 120)}</span>
           </PanelRowButton>
@@ -119,7 +114,7 @@ export const TicketRow = memo(function TicketRow({
       <div className="min-w-0 group-data-narrow/support:col-span-full group-data-narrow/support:row-start-2 group-data-narrow/support:mt-2.5">
         <p
           dir="auto"
-          className={`m-0 line-clamp-8 max-w-[84ch] text-base/6.25 [overflow-wrap:anywhere] group-data-narrow/support:line-clamp-12 ${ticket.unread ? "font-semibold text-(--text)" : "font-medium text-(--text-secondary)"}`}
+          className={`m-0 line-clamp-8 max-w-[84ch] text-base/6.25 [overflow-wrap:anywhere] @max-[820px]/support:line-clamp-12 group-data-narrow/support:line-clamp-12 ${ticket.unread ? "font-semibold text-(--text)" : "font-medium text-(--text-secondary)"}`}
         >
           {message}
         </p>
@@ -135,7 +130,6 @@ export const TicketRow = memo(function TicketRow({
               onChange(ticket, {
                 body: { status: next },
                 undo: { status: ticket.status },
-                said: `Status: ${SUPPORT_STATUSES[next].staffLabel}`,
               })
             }
           >
@@ -163,7 +157,6 @@ export const TicketRow = memo(function TicketRow({
                 onChange(ticket, {
                   body: { category: next },
                   undo: { category: ticket.category },
-                  said: `${ticket.kind === "problem" ? "Category" : "Type"}: ${SUPPORT_CATEGORIES[next].label}`,
                 })
               }
             >
@@ -182,7 +175,6 @@ export const TicketRow = memo(function TicketRow({
                   onChange(ticket, {
                     body: { priority: next === NO_PRIORITY ? null : next },
                     undo: { priority: ticket.priority },
-                    said: `Priority: ${QUEUE_PRIORITIES[next].label}`,
                   })
                 }
               >
@@ -220,12 +212,11 @@ export const TicketRow = memo(function TicketRow({
           }
           footer="The person you pick gets an email and a note in the app."
           align="end"
-          className="relative -m-1.5 grid size-10 place-items-center rounded-full transition-colors hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent) disabled:opacity-60 data-popup-open:bg-(--hover)"
+          className="relative -m-1.5 grid size-10 place-items-center rounded-full transition-colors hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent) aria-disabled:opacity-60 data-popup-open:bg-(--hover)"
           onSelect={(next) =>
             onChange(ticket, {
               body: { assigneeId: next === UNASSIGNED ? null : next },
               undo: { assigneeId: ticket.assignee?.id ?? null },
-              said: `Assignee: ${options.assignee.find((option) => option.value === next)?.label ?? "changed"}`,
             })
           }
         >
@@ -306,7 +297,7 @@ function RowField<Value extends string>({
       align={align}
       searchPlaceholder={`Find in ${name.toLowerCase()}`}
       triggerClassName={className}
-      disabled={busy}
+      busy={busy}
     />
   );
 }

@@ -66,9 +66,11 @@ interface Detail {
   staff: {
     assignee: Person | null;
     priority: string | null;
+    repeats: { id: string; number: number }[];
     canModerateNotes: boolean;
     events: {
       type: string;
+      actor: Person;
       from: string | null;
       to: string | null;
       assignee: Person | null;
@@ -105,9 +107,9 @@ function refused(
   assert.equal(response.body.error?.code, code);
 }
 
-async function report(content: string) {
+async function report(content: string, by = learner) {
   return ok<{ id: string; number: number }>(
-    await learner.client.post("/v1/support/tickets", {
+    await by.client.post("/v1/support/tickets", {
       kind: "problem",
       category: "video",
       content,
@@ -247,6 +249,77 @@ test("status and category changes are logged with what they were", async () => {
   assert.equal(
     (await helper.client.patch(`/v1/support/tickets/${first.id}`, {})).status,
     400,
+  );
+});
+
+test("a status changed by a reply is in the History too, by whoever wrote it", async () => {
+  // A student of its own: a student may send ten reports an hour.
+  const learner = await signedUpLearner(flow, "answered");
+  const { id } = await report("The answer closes this one", learner);
+  const opened = async () =>
+    ok<Detail>(await helper.client.get(`/v1/support/tickets/${id}?as=staff`));
+  const changes = async () =>
+    (await opened()).staff?.events
+      .filter((event) => event.type === "status_changed")
+      .map(({ from, to, actor }) => [from, to, actor.id]);
+  const write = async (client: FlowClient, body: Record<string, unknown>) =>
+    ok(
+      await client.post(
+        `/v1/support/tickets/${id}/messages${client === helper.client ? "?as=staff" : ""}`,
+        body,
+      ),
+      201,
+    );
+
+  await write(helper.client, { content: "It is fixed", status: "resolved" });
+  assert.deepEqual(await changes(), [["open", "resolved", helper.userId]]);
+
+  await write(learner.client, { content: "It still happens" });
+  assert.equal((await opened()).status, "open");
+  const both = [
+    ["open", "resolved", helper.userId],
+    ["resolved", "open", learner.userId],
+  ];
+  assert.deepEqual(await changes(), both);
+
+  // Words alone, or the status it already has, are no step.
+  await write(helper.client, { content: "Looking again", status: "open" });
+  await write(learner.client, { content: "Thank you" });
+  assert.deepEqual(await changes(), both);
+
+  // Feedback answered and marked read in one step.
+  const idea = ok<{ id: string }>(
+    await learner.client.post("/v1/support/tickets", {
+      kind: "feedback",
+      category: "idea",
+      content: "A dark theme for certificates",
+    }),
+    201,
+  );
+  const read = ok<Detail>(
+    await helper.client.post(
+      `/v1/support/tickets/${idea.id}/messages?as=staff`,
+      { content: "Good idea", status: "reviewed" },
+    ),
+    201,
+  );
+  const step = read.staff?.events.filter(
+    (event) => event.type === "status_changed",
+  );
+  assert.deepEqual(
+    step?.map(({ from, to, actor }) => [from, to, actor.id]),
+    [["new", "reviewed", helper.userId]],
+  );
+
+  // Only the team reads the steps.
+  const own = ok<Detail>(await learner.client.get(`/v1/support/tickets/${id}`));
+  assert.equal(own.staff, null);
+
+  // Nothing is left open for the tests that count.
+  ok(
+    await helper.client.patch(`/v1/support/tickets/${id}`, {
+      status: "resolved",
+    }),
   );
 });
 
@@ -432,12 +505,18 @@ test("the player's repeated error is one row; what a person wrote never is", asy
     ...[nextLesson, written, writtenAgain],
   ];
   const page = async (query: string) =>
-    ok<{ tickets: Row[]; totalCount: number; nextCursor: string | null }>(
+    ok<{
+      tickets: Row[];
+      totalCount: number;
+      moreRows: number;
+      nextCursor: string | null;
+    }>(
       await admin.get(
         `/v1/support/admin/tickets?kind=problem&search=got%20stuck&${query}`,
       ),
     );
   interface Row extends Summary {
+    status: string;
     repeats: { id: string; number: number }[];
   }
   const rows = async () => (await page("limit=100")).tickets;
@@ -457,13 +536,36 @@ test("the player's repeated error is one row; what a person wrote never is", asy
   assert.equal(folded.snippet, "Video player: The video got stuck.");
   assert.deepEqual((await rows())[0]?.repeats, []);
 
-  // Pages hold rows; the total counts every report.
+  // Each report by itself names the same row, for the team alone.
+  const opened = async (client: FlowClient, id: string, query = "") =>
+    ok<Detail>(await client.get(`/v1/support/tickets/${id}${query}`));
+  for (const id of [newest, middle, oldest])
+    assert.deepEqual(
+      (await opened(admin, id, "?as=staff")).staff?.repeats,
+      folded.repeats,
+    );
+  assert.deepEqual(
+    (await opened(admin, written, "?as=staff")).staff?.repeats,
+    [],
+  );
+  assert.equal((await opened(viewer.client, newest)).staff, null);
+  assert.equal((await opened(viewer.client, newest, "?as=staff")).staff, null);
+  // Read by that; for what follows nobody has seen them.
+  await flow.database
+    .updateTable("support_tickets")
+    .set({ staff_unread: true })
+    .where("id", "in", mine)
+    .execute();
+
+  // Pages hold rows, and say how many follow; the total counts every report.
+  const rowCount = (await rows()).length;
   const seen: string[] = [];
   let cursor: string | null = "";
   while (cursor !== null) {
     const next = await page(`limit=2${cursor ? `&cursor=${cursor}` : ""}`);
     assert.equal(next.totalCount, mine.length);
     seen.push(...next.tickets.map((row) => row.id));
+    assert.equal(next.moreRows, rowCount - seen.length);
     cursor = next.nextCursor;
   }
   assert.deepEqual(
@@ -555,6 +657,27 @@ test("the player's repeated error is one row; what a person wrote never is", asy
       repeatIds: [middle, oldest],
     }),
   );
+
+  // An answer that also closes them, written before somebody else changed the
+  // status: nothing is sent. Ids in capitals are the same ids.
+  const answer = (seen: string) =>
+    admin.post(`/v1/support/tickets/${newest}/messages?as=staff`, {
+      content: "It plays again",
+      status: "resolved",
+      seen: { status: seen },
+      repeatIds: [middle, oldest],
+    });
+  const changeAll = (status: string) =>
+    admin.patch(`/v1/support/tickets/${newest.toUpperCase()}`, {
+      status,
+      repeatIds: [middle.toUpperCase(), oldest],
+    });
+  ok(await changeAll("waiting"));
+  refused(await answer("open"), 409, "SUPPORT_TICKET_CHANGED");
+  const unanswered = (await rows()).find((row) => row.id === newest)!;
+  assert.equal(unanswered.repeats.length, 3);
+  assert.equal(unanswered.status, "waiting");
+  ok(await changeAll("open"));
 
   // Someone takes one: it leaves the row, and the old row changes nothing.
   ok(
@@ -662,6 +785,12 @@ test("more repeats than one change can take are several rows", async () => {
     rows.map((row) => row.repeats.length),
     [2, 500],
   );
+  for (const row of rows)
+    assert.deepEqual(
+      ok<Detail>(await admin.get(`/v1/support/tickets/${row.id}?as=staff`))
+        .staff?.repeats,
+      row.repeats,
+    );
   const [, large] = rows;
   ok(
     await admin.patch(`/v1/support/tickets/${large!.id}`, {

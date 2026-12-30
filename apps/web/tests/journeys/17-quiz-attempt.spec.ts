@@ -154,7 +154,9 @@ test("a learner answers a quiz with the keyboard", async ({
   ).toContainText("What does typeof null return?");
 
   // The attempt is over and the video behind the result holds no claim, so
-  // a bare number moves through the sidebar again.
+  // a bare number moves through the sidebar again, two seconds after the
+  // typed answer.
+  await page.waitForTimeout(2_000);
   await page.keyboard.press("1");
   await expect(page).not.toHaveURL(/\/learn\//u);
 });
