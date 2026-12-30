@@ -19,6 +19,7 @@ import { createPortal } from "react-dom";
 import { DEFAULT_DEBOUNCE_DELAY_MS, useDebounce } from "./hooks/useDebounce";
 import { useBackDismiss } from "./navigation/useBackDismiss";
 import { fuzzyMatches } from "./lib/fuzzySearch";
+import { movedSince } from "./lib/movedSince";
 import { dropClickOnListRow } from "./lib/pressOnListRow";
 
 const THEMED_SELECT_MENU_MAX_WIDTH = 300;
@@ -407,6 +408,7 @@ export function ThemedSelect<Value extends string>({
     // Only a scroll that moves the trigger closes the menu: the page's, or
     // one of a box the trigger sits in. A scroll inside the menu, or in some
     // other box (a panel still settling as it opens), leaves it open.
+    const triggerMoved = movedSince(triggerRef.current);
     const handleScroll = (event: Event) => {
       const target = event.target;
       if (target instanceof Node && contentRef.current?.contains(target)) {
@@ -418,7 +420,7 @@ export function ThemedSelect<Value extends string>({
         (target instanceof Node &&
           trigger !== null &&
           target.contains(trigger));
-      if (!movesTrigger) return;
+      if (!movesTrigger || !triggerMoved()) return;
       closeMenu();
     };
     document.addEventListener("pointerdown", closeFromOutside, true);
