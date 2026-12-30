@@ -201,6 +201,9 @@ export function CurriculumColumn({
         <div
           id="learning-course-content"
           className="learning-curriculum__viewport"
+          // Closed, the list is only clipped: without this the keyboard
+          // still walks through it, starting from its own hide button.
+          inert={curriculumCollapsed}
         >
           {listShown ? (
             <Curriculum

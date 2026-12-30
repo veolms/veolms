@@ -248,9 +248,16 @@ test("a learner hides the lesson list from the list itself, and brings it back f
   const hide = page.getByRole("button", { name: "Hide lessons" });
 
   await expect(lessonInList(page, 2)).toBeVisible();
-  await hide.click();
+  await hide.press("Enter");
   await expect(lessonInList(page, 2)).not.toBeInViewport();
   await expect(hide).not.toBeInViewport();
+  // The keyboard goes on to the page, not into the hidden list.
+  await page.keyboard.press("Tab");
+  await expect(
+    page
+      .getByRole("complementary", { name: "Course curriculum" })
+      .locator(":focus"),
+  ).toHaveCount(0);
 
   await page.getByRole("button", { name: "Open lessons" }).click();
   await expect(lessonInList(page, 2)).toBeInViewport();
