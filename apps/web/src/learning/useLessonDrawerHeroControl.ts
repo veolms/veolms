@@ -175,6 +175,7 @@ export function useLessonDrawerHeroControl({
   const gestureRef = useRef<LessonDrawerGesture | null>(null);
   const heroElementRef = useRef<HTMLDivElement | null>(null);
   const suppressClickUntilRef = useRef(0);
+  const endSettlingRef = useRef<(() => void) | null>(null);
   const wheelResetTimerRef = useRef<number | null>(null);
   const wheelGestureRef = useRef<WheelGesture>({
     direction: 0,
@@ -291,8 +292,6 @@ export function useLessonDrawerHeroControl({
       };
     };
 
-    let endSettling = () => {};
-
     const moveDrawerWithGesture = (
       gesture: LessonDrawerGesture,
       deltaY: number,
@@ -311,7 +310,7 @@ export function useLessonDrawerHeroControl({
       );
 
       // The last drag may still be settling: this one follows the finger.
-      endSettling();
+      endSettlingRef.current?.();
       popupElement.setAttribute("data-swiping", "");
       popupElement.style.setProperty(
         DRAWER_SWIPE_MOVEMENT_Y,
@@ -329,6 +328,13 @@ export function useLessonDrawerHeroControl({
         popupElement.removeAttribute("data-swiping");
       }
       let timer = 0;
+      const endSettling = () => {
+        endSettlingRef.current = null;
+        window.cancelAnimationFrame(frame);
+        window.clearTimeout(timer);
+        popupElement.style.transition = "";
+      };
+      endSettlingRef.current = endSettling;
       const frame = window.requestAnimationFrame(() => {
         if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
           popupElement.style.transition = SETTLE_TRANSITION;
@@ -343,12 +349,6 @@ export function useLessonDrawerHeroControl({
           popupElement.style.removeProperty(DRAWER_SWIPE_MOVEMENT_Y);
         }
       });
-      endSettling = () => {
-        endSettling = () => {};
-        window.cancelAnimationFrame(frame);
-        window.clearTimeout(timer);
-        popupElement.style.transition = "";
-      };
     };
 
     const updateGesture = (
