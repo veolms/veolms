@@ -307,6 +307,19 @@ describe("a line that is cut while a lesson plays", () => {
       return true;
     };
     Object.assign(player, { retryStreaming });
+    // Shaka drops the streams, and with them their timers.
+    const dropping = player;
+    for (const end of ["load", "unload", "detach", "destroy"] as const) {
+      const real = dropping[end].bind(dropping);
+      Object.assign(dropping, {
+        [end]: (asset: unknown) => {
+          failed = false;
+          if (timer) clearTimeout(timer);
+          timer = null;
+          return real(asset);
+        },
+      });
+    }
     const shakaOnline = () => retryStreaming();
     window.addEventListener("online", shakaOnline);
     close = async () => {
@@ -392,23 +405,58 @@ describe("a line that is cut while a lesson plays", () => {
     assert.deepEqual(test.retries, [1, 2, 4]);
   });
 
-  const endings: Record<string, (c: PlayerController) => Promise<unknown>> = {
-    "another load": (controller) => controller.load(lesson(2)),
-    "a stop": (controller) => controller.stop(),
-    "a destroy": (controller) => controller.destroy(),
+  it("does not try on behind an error that is shown", async () => {
+    const test = await playing();
+    test.cut();
+    await pass(2_000);
+    test.emit("error", { detail: { category: 9, severity: 2, code: 9999 } });
+    assert.equal(test.engine.getSnapshot().lifecycle, "error");
+    test.retries.length = 0;
+    await pass(20_000);
+    assert.deepEqual(test.retries, []);
+  });
+
+  for (const end of ["detach", "destroy"] as const) {
+    it(`does not wait on after a failure during a ${end}`, async () => {
+      const test = await playing();
+      setOnLine(false);
+      const before = new Set(test.intervals);
+      const ended = test.engine[end]();
+      test.fail();
+      const poll = [...test.intervals].filter((id) => !before.has(id));
+      assert.equal(poll.length, 1, "the failure came too late to count");
+      await pass(3_000);
+      await ended;
+      assert.equal(test.intervals.has(poll[0]!), false, "it is still waiting");
+    });
+  }
+
+  const endings: Record<
+    string,
+    (test: Awaited<ReturnType<typeof playing>>) => Promise<unknown>
+  > = {
+    "another load": ({ controller }) => controller.load(lesson(2)),
+    "a stop": ({ controller }) => controller.stop(),
+    "an unload": ({ engine }) => engine.unload(),
+    "a detach": ({ engine }) => engine.detach(),
+    "a destroy": ({ controller }) => controller.destroy(),
   };
   for (const [name, end] of Object.entries(endings)) {
     it(`stops waiting for the line after ${name}`, async () => {
       const test = await playing();
+      const before = new Set(test.intervals);
       test.cut();
+      const [poll] = [...test.intervals].filter((id) => !before.has(id));
+      assert.ok(poll);
       await pass(2_000);
-      const ended = end(test.controller);
-      await pass(1_000);
+      const ended = end(test);
+      // Less than a second: by then the wait would notice and end itself.
+      await pass(500);
+      assert.equal(test.intervals.has(poll), false, "it is still waiting");
       await ended;
       test.watchCurrent();
       test.retries.length = 0;
       await pass(20_000);
-      if (name === "a destroy") assert.equal(test.intervals.size, 0);
       setOnLine(true);
       await pass(2_000);
       assert.deepEqual(test.retries, []);

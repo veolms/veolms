@@ -1285,6 +1285,9 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
    * and tries anyway now and then: a browser can say it is offline on a line
    * that works. It ends with the wait, not with the first segment: sound and
    * picture fail apart, and one may still stand when the other goes on.
+   *
+   * A live stream does not stand: Shaka's own handling of a live failure
+   * asks for it again within a second, offline too.
    */
   private waitForLine(): void {
     if (this.#linePoll !== null) return;
@@ -1292,6 +1295,11 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       (STREAMING_RETRY_MAX_DELAY_SECONDS * 1_000) / OFFLINE_POLL_MS;
     let polls = 0;
     this.#linePoll = window.setInterval(() => {
+      // An error is shown, or a failure came while the player was closing.
+      if (this.getSnapshot().lifecycle !== "ready") {
+        this.stopWaitingForLine();
+        return;
+      }
       polls += 1;
       if (!browserOffline()) this.handleOnline();
       else if (polls % triesEvery === 0) this.#player?.retryStreaming?.(0);
