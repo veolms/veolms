@@ -2,6 +2,7 @@ import type { Database } from "@veolms/database";
 import type { Kysely } from "kysely";
 
 import { createOutboxService } from "../../events/outbox.service.ts";
+import { createTasksAccess } from "./tasks.access.ts";
 import { indiaClock } from "./tasks.dates.ts";
 
 /** The reminder goes out once a day, from 10:00 India time. */
@@ -50,7 +51,12 @@ export function createTaskReminders() {
           .where("status", "<>", "done")
           .groupBy("assignee_id")
           .execute();
+        const access = createTasksAccess(trx);
+        let queued = 0;
         for (const row of rows) {
+          // Somebody who left the team is not reminded.
+          if (!(await access.isTeamMember(row.assignee_id!))) continue;
+          queued += 1;
           await outbox.publish(trx, {
             type: "task.reminder",
             version: 1,
@@ -64,7 +70,7 @@ export function createTaskReminders() {
             },
           });
         }
-        return rows.length;
+        return queued;
       });
     },
   };
