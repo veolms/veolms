@@ -138,7 +138,7 @@ const messages = [
 
 for (const { gateway, payload } of messages) {
   const name = "type" in payload ? payload.type : payload.event;
-  test(`${gateway.providerName} ${name}: the person goes, the payment can still be read`, () => {
+  await test(`${gateway.providerName} ${name}: the person goes, the payment can still be read`, () => {
     const kept = withoutPerson(payload);
     assert.doesNotMatch(JSON.stringify(kept), /maya|9800000001/iu);
     const read = (message: unknown) => {
