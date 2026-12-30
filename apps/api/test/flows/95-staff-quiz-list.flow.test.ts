@@ -4,6 +4,7 @@
  * may not see their results.
  */
 import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
 import { test } from "node:test";
 
 import { clearAllCaches } from "@veolms/api-core";
@@ -574,6 +575,97 @@ await test("an answer nobody has checked yet is neither passed nor failed", asyn
     [row.results!.attempted, row.results!.passed, row.results!.failed],
     [2, 0, 1],
   );
+});
+
+await test("a student's other quizzes are only ones that open with them on it", async () => {
+  const mine = await createCourse(flow, {
+    pricing: "free",
+    title: "Report course",
+    lessons: [{}, {}, {}, {}],
+  });
+  const done = await newQuiz("Iota taken");
+  const doneOn = await attach(mine, 0, done);
+  const open = await newQuiz("Kappa untaken");
+  const openOn = await attach(mine, 1, open);
+  const hidden = await newQuiz("Lambda back to draft");
+  const hiddenOn = await attach(mine, 2, hidden);
+  const lost = await newQuiz("Mu taken, lesson gone");
+  const lostOn = await attach(mine, 3, lost);
+  const client = await take(mine, doneOn, true);
+  const second = await client.post<{ id: string }>(
+    `/v1/quiz-assignments/${lostOn}/attempts`,
+    {},
+  );
+  assert.ok(second.body.data, JSON.stringify(second.body));
+  await flow.database
+    .updateTable("quizzes")
+    .set({ status: "draft" })
+    .where("id", "=", hidden)
+    .execute();
+  const removed = await admin.delete(
+    `/v1/courses/${mine.id}/lessons/${mine.lessons[3]!.id}`,
+  );
+  assert.equal(removed.status, 200, JSON.stringify(removed.body));
+  clearAllCaches();
+
+  const report = await admin.get<{
+    quizzes: { assignmentId: string; quizId?: string }[];
+  }>(`/v1/students/${(await client.whoAmI())!}/quiz-report`);
+  assert.equal(report.status, 200, JSON.stringify(report.body));
+  const rows = new Map(
+    report.body.data!.quizzes.map((row) => [row.assignmentId, row.quizId]),
+  );
+  assert.equal(rows.get(doneOn), done);
+  assert.equal(rows.get(openOn), open);
+  // A draft nobody can take, and a course they are not in.
+  assert.equal(rows.has(hiddenOn), false);
+  assert.equal(rows.has(hardOn), false);
+  assert.equal(rows.size, 3);
+  // Their history stays, but there is no quiz page to open.
+  assert.equal(rows.has(lostOn), true);
+  assert.equal(rows.get(lostOn), undefined);
+});
+
+await test("a lesson is out only when a learner can start its quiz now", async () => {
+  const shut = await createCourse(flow, {
+    pricing: "free",
+    title: "Shut quizzes course",
+    lessons: [{}, {}, {}],
+  });
+  const later = await newQuiz("Nu opens later");
+  const laterOn = await attach(shut, 0, later);
+  const ended = await newQuiz("Xi has ended");
+  const endedOn = await attach(shut, 1, ended);
+  const usual = await newQuiz("Omicron usual");
+  await attach(shut, 2, usual);
+  const dated = (id: string, set: Record<string, Date>) =>
+    flow.database
+      .updateTable("quiz_assignments")
+      .set(set)
+      .where("id", "=", id)
+      .execute();
+  await dated(laterOn, { available_from: new Date(Date.now() + 86_400_000) });
+  await dated(endedOn, { available_until: new Date(Date.now() - 86_400_000) });
+  const live = async (id: string) =>
+    (await list(admin, `?quizId=${id}`)).quizzes[0]!.lessons[0]!.live;
+  assert.deepEqual(
+    [await live(later), await live(ended), await live(usual)],
+    [false, false, true],
+  );
+  // The course's own switch for its quizzes.
+  await flow.database
+    .insertInto("course_settings")
+    .values({
+      id: randomUUID(),
+      course_id: shut.id,
+      quizzes_published: false,
+    })
+    .onConflict((conflict) =>
+      conflict.column("course_id").doUpdateSet({ quizzes_published: false }),
+    )
+    .execute();
+  clearAllCaches();
+  assert.equal(await live(usual), false);
 });
 
 await flow.close();

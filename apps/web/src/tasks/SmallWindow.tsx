@@ -37,6 +37,7 @@ export function SmallWindow({
   line,
   danger = false,
   anchor,
+  stays = false,
   children,
 }: {
   trigger: ReactElement;
@@ -48,6 +49,8 @@ export function SmallWindow({
   line: string;
   danger?: boolean;
   anchor?: RefObject<HTMLElement | null>;
+  /** A press outside does not close it: only its buttons and Escape. */
+  stays?: boolean;
   children: (close: () => void) => ReactNode;
 }) {
   const phone = useSidePanelVariant() === "phone";
@@ -114,6 +117,13 @@ export function SmallWindow({
     <Popover
       open={open}
       onOpenChange={(next, details) => {
+        // A press on empty space also moves the focus away.
+        if (
+          stays &&
+          !next &&
+          (details.reason === "outside-press" || details.reason === "focus-out")
+        )
+          return;
         // Inside the open task a press on empty space keeps the window: only
         // another control (a row, a menu) closes it.
         if (!next && anchor && onEmptySpace(details)) return;
