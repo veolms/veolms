@@ -567,15 +567,6 @@
   }
 }
 
-/* A part: its work and its right panel (its width when open, 0 closed).
-   The width changes at once while the panel's grip is dragged. The width
-   is written on the grid at every step of a drag and read only there, so
-   it does not inherit (it would restyle the whole part at each step). */
-@property --lesson-editor-panel-w {
-  syntax: "*";
-  inherits: false;
-}
-
 .lesson-editor-panel-grid {
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--lesson-editor-panel-w, 0px);
@@ -584,13 +575,6 @@
 
 .lesson-editor-panel-grid[data-resizing] {
   transition: none;
-}
-
-/* The "Edit quiz" drawer's width from 1024px (NoteBuilderPanel.tsx):
-   written at every step of a drag and read only by the drawer. */
-@property --note-builder-w {
-  syntax: "*";
-  inherits: false;
 }
 
 /* A right panel's content fades as it opens or closes, and when a new
