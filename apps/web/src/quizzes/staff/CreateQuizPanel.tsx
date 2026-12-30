@@ -2,7 +2,7 @@ import { BookOpenIcon as BookOpen } from "@phosphor-icons/react/BookOpen";
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
 import { ListBulletsIcon as ListBullets } from "@phosphor-icons/react/ListBullets";
 import type { FormEvent, ReactNode } from "react";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useQueries } from "@tanstack/react-query";
 
 import {
@@ -134,6 +134,14 @@ export function CreateQuizPanel({
     (editor.isError || assignments.isError),
   );
 
+  // The keyboard starts on the first choice.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() =>
+      document.getElementById("new-quiz-course")?.focus(),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (looking) return;
@@ -145,6 +153,7 @@ export function CreateQuizPanel({
           ? "title"
           : null;
     setMissing(gap);
+    if (gap) document.getElementById(`new-quiz-${gap}`)?.focus();
     // The earlier quiz keeps its own name.
     if (!gap) onCreate({ ...draft, title: earlier ? "" : draft.title.trim() });
   };

@@ -161,8 +161,33 @@ export function QuizSidePanel(props: QuizSidePanelProps) {
   const studentIndex = student
     ? students.findIndex((item) => item.studentId === student.studentId)
     : -1;
-  const openStudent = (studentId: string) =>
+  // Going back returns to the same place in the list, on that student.
+  const box = useRef<HTMLDivElement>(null);
+  const keptScroll = useRef(0);
+  const left = useRef<{ quizId: string | null; studentId: string }>(null);
+  const openStudent = (studentId: string) => {
+    if (!student) keptScroll.current = box.current?.scrollTop ?? 0;
     onPlace({ tab: "students", student: studentId });
+  };
+  const openId = student?.studentId;
+  useLayoutEffect(() => {
+    const element = box.current;
+    if (!element) return;
+    if (openId) {
+      left.current = { quizId, studentId: openId };
+      element.scrollTop = 0;
+    } else if (left.current) {
+      if (left.current.quizId === quizId) {
+        element.scrollTop = keptScroll.current;
+        element
+          .querySelector<HTMLElement>(
+            `[data-student="${left.current.studentId}"]`,
+          )
+          ?.focus({ preventScroll: true });
+      }
+      left.current = null;
+    }
+  }, [openId, quizId]);
   const stepStudent = (to: number) => {
     const next = students[to];
     if (next) openStudent(next.studentId);
@@ -236,7 +261,10 @@ export function QuizSidePanel(props: QuizSidePanelProps) {
     body = (
       <>
         {header}
-        <div className="@container/quiz-panel grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)] content-start gap-5 overflow-y-auto overscroll-contain px-4.5 pt-4.5 pb-4.5 max-[780px]:px-3.5">
+        <div
+          ref={box}
+          className="@container/quiz-panel flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto *:shrink-0 overscroll-contain px-4.5 pt-4.5 pb-4.5 max-[780px]:px-3.5"
+        >
           {!quiz ? (
             props.error ? (
               <Failed onRetry={props.onRetry}>
@@ -301,6 +329,8 @@ export function QuizSidePanel(props: QuizSidePanelProps) {
                 </button>
                 {props.can.delete ? (
                   <MoreMenu
+                    // Never left open over another quiz.
+                    key={quiz.id}
                     anchor={actions}
                     learners={quiz.results?.attempted ?? 0}
                     placed={quiz.lessons.length > 0}
@@ -348,9 +378,10 @@ export function QuizSidePanel(props: QuizSidePanelProps) {
                   })}
                 </div>
               ) : null}
+              {/* Room below a short section: the switch stays where it is. */}
               <div
                 role={seesResults ? "tabpanel" : undefined}
-                className="grid min-h-[calc(100%-3rem)] min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-5"
+                className="grid min-h-[calc(100%-5.375rem)] min-w-0 grid-cols-[minmax(0,1fr)] content-start gap-5"
               >
                 {section !== "details" && readable.length > 1 && lesson ? (
                   <LessonPicker
@@ -532,7 +563,18 @@ function MoreMenu({
       </DropdownMenu>
       <SmallWindow
         open={asking}
-        onOpenChange={setAsking}
+        onOpenChange={(open) => {
+          setAsking(open);
+          if (!open)
+            requestAnimationFrame(() =>
+              anchor.current
+                ?.querySelector<HTMLElement>(
+                  '[aria-label="More for this quiz"]',
+                )
+                ?.focus({ preventScroll: true }),
+            );
+        }}
+        stays
         anchor={anchor}
         icon={Trash}
         danger

@@ -225,19 +225,25 @@ export function StaffQuizzesPage({
     setStatus.mutate(
       { id: quiz.id, status },
       {
-        onSuccess: () =>
-          say(
+        onSuccess: () => {
+          const { selected, mode } = filter.status;
+          // The Status filter no longer shows it.
+          const gone =
+            selected.length > 0 &&
+            selected.includes(status) === (mode === "exclude");
+          const done =
             status === "published"
               ? quiz.lessons.some((lesson) => lesson.live)
                 ? "Published. Learners can take it now."
                 : "Published."
-              : "Now a draft. Learners do not see it.",
-            () =>
-              setStatus.mutate(
-                { id: quiz.id, status: before },
-                { onError: sayError },
-              ),
-          ),
+              : "Now a draft. Learners do not see it.";
+          say(gone ? `${done} It left this list.` : done, () =>
+            setStatus.mutate(
+              { id: quiz.id, status: before },
+              { onError: sayError },
+            ),
+          );
+        },
         onError: sayError,
       },
     );

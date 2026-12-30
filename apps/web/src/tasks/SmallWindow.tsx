@@ -30,6 +30,7 @@ export function SmallWindow({
   line,
   danger = false,
   anchor,
+  stays = false,
   children,
 }: {
   trigger: ReactElement;
@@ -41,6 +42,8 @@ export function SmallWindow({
   line: string;
   danger?: boolean;
   anchor?: RefObject<HTMLElement | null>;
+  /** A press outside does not close it: only its buttons and Escape. */
+  stays?: boolean;
   children: (close: () => void) => ReactNode;
 }) {
   const phone = useSidePanelVariant() === "phone";
@@ -104,7 +107,13 @@ export function SmallWindow({
     );
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(next, details) => {
+        if (stays && !next && details.reason === "outside-press") return;
+        setOpen(next);
+      }}
+    >
       <PopoverTrigger
         render={trigger}
         onClick={(event) => event.stopPropagation()}

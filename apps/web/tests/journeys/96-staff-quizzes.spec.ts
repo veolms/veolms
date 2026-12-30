@@ -186,6 +186,7 @@ test("another order moves the quizzes on the screen", async ({
   });
   await page.getByRole("button", { name: /^Order:/u }).click();
   await page.getByRole("radiogroup").getByText("Name (A-Z)").click();
+  await page.getByRole("button", { name: "Done", exact: true }).click();
   await expect(page).toHaveURL(/[?&]sort=name/u);
   await expect(rows.first()).toHaveAccessibleName(`Alpha ${label}`);
 });
@@ -452,6 +453,15 @@ test("the students found in a quiz are still the ones shown after a reload and a
   await page.goBack();
   await expect(students).toHaveCount(1);
   await expect(box).toHaveValue(`ana${label}`);
+  // Beside a student, Escape in the page's own search only leaves that box.
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await students.first().click();
+  await expect(page).toHaveURL(/student=/u);
+  const search = page.getByRole("searchbox", { name: "Search quizzes" });
+  await search.focus();
+  await page.keyboard.press("Escape");
+  await expect(search).not.toBeFocused();
+  await expect(page).toHaveURL(/student=/u);
 });
 
 test("a new quiz says why there is no course to choose, tries again, and finds one by name", async ({

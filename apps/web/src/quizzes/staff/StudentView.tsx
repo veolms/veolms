@@ -55,7 +55,7 @@ export function StudentView({
       if (event.key !== "Escape" || event.defaultPrevented) return;
       if (
         event.target instanceof Element &&
-        event.target.closest("[role=menu], [role=dialog] input")
+        event.target.closest("[role=menu], input, textarea")
       )
         return;
       // Not any menu: the app keeps its closed profile menu on the page.
@@ -78,7 +78,7 @@ export function StudentView({
         ref={backRef}
         type="button"
         onClick={onBack}
-        className="-my-1 -ml-2 flex h-8 max-w-full cursor-pointer items-center gap-2 justify-self-start rounded-lg border-0 bg-transparent pr-2.5 pl-2 text-[0.84375rem]! font-semibold! text-(--text-secondary) hover:bg-(--hover) hover:text-(--text) max-[780px]:h-11"
+        className="-my-1 -ml-2 flex h-8 max-w-full cursor-pointer items-center gap-2 self-start rounded-lg border-0 bg-transparent pr-2.5 pl-2 text-[0.84375rem]! font-semibold! text-(--text-secondary) hover:bg-(--hover) hover:text-(--text) max-[780px]:h-11"
       >
         <ArrowLeft size={16} aria-hidden="true" className="shrink-0" />
         <span className="truncate">{quizTitle}</span>
@@ -212,7 +212,7 @@ const fullTime = (iso: string) =>
     timeStyle: "short",
   });
 const pending = (status: QuizSubmission["attempt"]["status"]) =>
-  status === "submitted" ? "Being checked" : "In progress";
+  status === "submitted" ? "Being checked" : "Open";
 
 function Attempt({
   submission,
@@ -254,7 +254,7 @@ function Attempt({
             value={attempt.id}
             options={attempts.map((item) => ({
               value: item.id,
-              label: `Attempt ${item.attemptNumber}${item.score === null ? `, ${pending(item.status).toLowerCase()}` : `, ${marks(item.score)} / ${item.maxScore}`}`,
+              label: `Attempt ${item.attemptNumber}${item.percentage !== null ? `, ${percent(item.percentage)}` : item.status === "submitted" ? ", being checked" : ""}`,
               note: item.submittedAt ? ago(item.submittedAt) : "Still open",
             }))}
             onPick={onAttempt}
@@ -349,6 +349,7 @@ function Attempt({
                 key={question.id}
                 question={question}
                 index={index}
+                open={attempt.status === "in_progress"}
               />
             ))}
           </ol>
