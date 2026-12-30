@@ -7,6 +7,7 @@ export {
   type AuthService,
   type AuthServiceOptions,
 } from "./authentication/authentication.service.ts";
+export { endAiConnections } from "./ai-connections/connection-turns.ts";
 export {
   createSessionService,
   type SessionService,

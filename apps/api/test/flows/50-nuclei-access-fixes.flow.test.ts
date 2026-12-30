@@ -37,6 +37,7 @@ import {
   startFlowApp,
 } from "./setup/flow-app.ts";
 import { createCourse, enrollForFree, play } from "./setup/flow-courses.ts";
+import { totpCode } from "./setup/flow-mfa.ts";
 
 const flow = await startFlowApp();
 const admin = await signedInAdmin(flow);
@@ -45,34 +46,6 @@ test.after(async () => {
   Object.assign(config, { SKIP_ADMIN_MFA: true });
   await flow.close();
 });
-
-/** The authenticator code for `secret` (base32) at this moment. */
-function totpCode(secret: string, stepOffset = 0): string {
-  const alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
-  let bits = "";
-  for (const char of secret) {
-    bits += alphabet.indexOf(char).toString(2).padStart(5, "0");
-  }
-  const bytes: number[] = [];
-  for (let i = 0; i + 8 <= bits.length; i += 8) {
-    bytes.push(parseInt(bits.slice(i, i + 8), 2));
-  }
-  const step =
-    Math.floor(Date.now() / 1000 / config.TOTP_STEP_SECONDS) + stepOffset;
-  const counter = Buffer.alloc(8);
-  counter.writeBigUInt64BE(BigInt(step));
-  const digest = crypto
-    .createHmac("sha1", Buffer.from(bytes))
-    .update(counter)
-    .digest();
-  const offset = digest[digest.length - 1]! & 0xf;
-  const binary =
-    ((digest[offset]! & 0x7f) << 24) |
-    (digest[offset + 1]! << 16) |
-    (digest[offset + 2]! << 8) |
-    digest[offset + 3]!;
-  return String(binary % 1_000_000).padStart(6, "0");
-}
 
 /** Gives the account an authenticator app, as setting it up would. */
 async function withAuthenticator(userId: string): Promise<string> {

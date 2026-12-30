@@ -1,0 +1,206 @@
+/// <reference types="node" />
+/** A stand-in video element and Shaka build for tests of the real engine. */
+
+import { setEarlyShakaPreloadSessionForTests } from "../shaka-early-preload";
+import type {
+  ShakaPlayerLike,
+  ShakaPreloadManagerLike,
+} from "../shaka-internal";
+
+export const sleep = (ms: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+(globalThis as { window?: unknown }).window ??= Object.assign(
+  new EventTarget(),
+  {
+    setTimeout,
+    clearTimeout,
+    setInterval,
+    clearInterval,
+    location: { href: "https://x.test/" },
+  },
+);
+
+export class FakeMedia extends EventTarget {
+  src = "";
+  currentSrc = "";
+  paused = true;
+  ended = false;
+  currentTime = 0;
+  duration = Number.NaN;
+  volume = 1;
+  muted = false;
+  playbackRate = 1;
+  defaultPlaybackRate = 1;
+  readyState = 0;
+  networkState = 0;
+  seeking = false;
+  error = null;
+  textTracks = Object.assign(new EventTarget(), { length: 0 });
+  buffered = { length: 0 };
+  seekable = { length: 0 };
+  played = { length: 0 };
+  style: Record<string, string> = {};
+  dataset: Record<string, string> = {};
+  parentElement = null;
+  pause(): void {}
+  async play(): Promise<void> {}
+  load(): void {}
+  hasAttribute(name: string): boolean {
+    return name === "src" && this.src !== "";
+  }
+  removeAttribute(name: string): void {
+    if (name === "src") this.src = "";
+  }
+  setAttribute(): void {}
+  getAttribute(): null {
+    return null;
+  }
+  closest(): null {
+    return null;
+  }
+  canPlayType(): string {
+    return "";
+  }
+  requestVideoFrameCallback(callback: () => void): number {
+    setTimeout(callback, 0);
+    return 0;
+  }
+  cancelVideoFrameCallback(): void {}
+  getVideoPlaybackQuality() {
+    return { totalVideoFrames: 0, droppedVideoFrames: 0 };
+  }
+
+  asVideo(): HTMLVideoElement {
+    return this as unknown as HTMLVideoElement;
+  }
+}
+
+/** Every method the engine calls that a test does not care about. */
+function lenient<T extends object>(target: T): T {
+  return new Proxy(target, {
+    get: (object, key) =>
+      key in object
+        ? Reflect.get(object, key)
+        : key === "then" || key === "default"
+          ? undefined
+          : () => ({}),
+  });
+}
+
+/** What a test of the hidden standby element needs from the page. */
+export function installFakeElementClasses(): void {
+  Object.assign(globalThis, {
+    document: {},
+    HTMLMediaElement: FakeMedia,
+    HTMLVideoElement: FakeMedia,
+  });
+}
+
+export function createFakeShaka() {
+  const timing = { attachMs: 5, destroyMs: 0 };
+  const log: string[] = [];
+  const configs: Record<string, unknown>[] = [];
+  const tracks: { id: number; height: number; active: boolean }[] = [];
+  let count = 0;
+
+  class Player {
+    static isBrowserSupported(): boolean {
+      return true;
+    }
+    readonly id = ++count;
+    media: FakeMedia | null = null;
+    dead = false;
+    loaded: unknown = null;
+
+    async attach(media: FakeMedia): Promise<void> {
+      if (this.dead) throw new Error("destroyed");
+      this.media = media;
+      media.src = `blob:${this.id}`;
+      await sleep(timing.attachMs);
+      // Its MediaSource was taken off the element before it opened: the real
+      // one never gets "sourceopen".
+      if (media.src !== `blob:${this.id}`) await new Promise(() => {});
+    }
+    async destroy(): Promise<void> {
+      if (this.dead) return;
+      this.dead = true;
+      const media = this.media;
+      if (!media) return;
+      await sleep(timing.destroyMs);
+      media.src = "";
+      log.push(`destroyed ${this.id}`);
+    }
+    async load(asset: unknown): Promise<void> {
+      this.loaded = asset;
+      if (this.media) this.media.readyState = 4;
+      log.push(`load ${this.id} ${String(asset)}`);
+    }
+    async detach(): Promise<void> {}
+    async preload(src: string): Promise<unknown> {
+      return { src, destroy: async () => {} };
+    }
+    configure(config: Record<string, unknown>): boolean {
+      configs.push(config);
+      return true;
+    }
+    getVariantTracks(): unknown[] {
+      return tracks;
+    }
+    getAudioTracks(): never[] {
+      return [];
+    }
+    getTextTracks(): never[] {
+      return [];
+    }
+    getNetworkingEngine(): null {
+      return null;
+    }
+    getManifest(): null {
+      return null;
+    }
+    addEventListener(): void {}
+    removeEventListener(): void {}
+  }
+
+  const runtime = lenient({
+    Player: new Proxy(Player, {
+      construct: (target) => lenient(new target()),
+    }),
+    polyfill: { installAll() {} },
+  });
+
+  return {
+    timing,
+    log,
+    /** The qualities every player offers. */
+    tracks,
+    /** Every configuration given to any player, in order. */
+    configs,
+    /** Puts a preload of `source`, ready on its own player, in the slot. */
+    preload(source: { id: string; src: string }) {
+      const player = lenient(new Player());
+      setEarlyShakaPreloadSessionForTests({
+        manifestUrl: source.src,
+        mediaKey: source.id,
+        preloadedFor: source,
+        player: player as unknown as ShakaPlayerLike,
+        preloadPromise: Promise.resolve(
+          lenient({
+            manager: source.src,
+          }) as unknown as ShakaPreloadManagerLike,
+        ),
+        consumed: false,
+        speculative: true,
+        ready: Promise.resolve(),
+      });
+      return player;
+    },
+    runtimeLoader:
+      (delayMs = 0) =>
+      async () => {
+        await sleep(delayMs);
+        return runtime;
+      },
+  };
+}

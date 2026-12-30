@@ -37,6 +37,7 @@ export * from "./chat.schema.ts";
 export * from "./editor-tokens.schema.ts";
 export * from "./coding-practice.schema.ts";
 export * from "./ai.schema.ts";
+export * from "./veo-ai.schema.ts";
 export * from "./question-generation.schema.ts";
 export * from "./assistant.schema.ts";
 export * from "./veo-agent.schema.ts";
@@ -305,6 +306,17 @@ import type {
   AiUsageTable,
 } from "./ai.schema.ts";
 import type {
+  LessonConfusionSummaryTable,
+  VeoAiToolCallTable,
+  LearnerCodeTable,
+  PendingActionTable,
+  VeoAiDraftTable,
+  AiAuthCodeTable,
+  AiClientTable,
+  AiConnectionTable,
+  AiConnectionTokenTable,
+} from "./veo-ai.schema.ts";
+import type {
   QuestionGenerationItemTable,
   QuestionGenerationJobTable,
 } from "./question-generation.schema.ts";
@@ -559,6 +571,18 @@ export interface Database {
   ai_usage: AiUsageTable;
   ai_provider_keys: AiProviderKeyTable;
   ai_custom_models: AiCustomModelTable;
+  // VeoAI: what confuses each lecture's learners
+  lesson_confusion_summaries: LessonConfusionSummaryTable;
+  // VeoAI: every tool call, for the audit and the per-teacher limit
+  veo_ai_tool_calls: VeoAiToolCallTable;
+  learner_codes: LearnerCodeTable;
+  pending_actions: PendingActionTable;
+  veo_ai_drafts: VeoAiDraftTable;
+  // VeoAI: staff's own AI apps, connected by a browser sign-in or a key
+  ai_clients: AiClientTable;
+  ai_auth_codes: AiAuthCodeTable;
+  ai_connections: AiConnectionTable;
+  ai_connection_tokens: AiConnectionTokenTable;
   // AI runs that write draft questions for a whole course
   question_generation_jobs: QuestionGenerationJobTable;
   question_generation_items: QuestionGenerationItemTable;

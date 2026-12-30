@@ -13,23 +13,25 @@ export function createLessonPositionReader({
   database: LearningProgressExecutor;
 }) {
   return {
+    /**
+     * Null when nothing is saved for the lesson. `seconds` is null for a row
+     * with progress and no position; `savedAt` is then the row's own time.
+     */
     async findLessonPosition(
       userId: string,
       courseId: string,
       lessonId: string,
-    ): Promise<{ seconds: number; savedAt: Date } | null> {
+    ): Promise<{ seconds: number | null; savedAt: Date } | null> {
       const row = await learningProgressRepository.findLessonPosition(
         database,
         userId,
         courseId,
         lessonId,
       );
-      return row &&
-        typeof row.position_seconds === "number" &&
-        row.position_updated_at
+      return row
         ? {
-            seconds: row.position_seconds,
-            savedAt: new Date(row.position_updated_at),
+            seconds: row.position_updated_at ? row.position_seconds : null,
+            savedAt: new Date(row.position_updated_at ?? row.updated_at),
           }
         : null;
     },

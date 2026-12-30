@@ -17,6 +17,7 @@ import type { VideoSource } from "../../../core/types";
 import {
   earlyShakaPreloadMatches,
   getEarlyShakaPreloadSession,
+  releaseEarlyShakaLicence,
   setEarlyShakaPreloadSessionForTests,
   startEarlyShakaPreload,
   type EarlyShakaPreloadSession,
@@ -162,4 +163,22 @@ it("a player never takes a preload whose video is not the lesson's, whatever its
     ),
     true,
   );
+});
+
+it("stops being a guess once its lesson is being opened", () => {
+  const session: EarlyShakaPreloadSession = {
+    manifestUrl: lesson(19).src,
+    mediaKey: lesson(19).id,
+    player: null,
+    preloadPromise: null,
+    consumed: false,
+    speculative: true,
+    ready: Promise.resolve(),
+  };
+  setEarlyShakaPreloadSessionForTests(session);
+
+  releaseEarlyShakaLicence(lesson(21));
+  assert.equal(session.speculative, true);
+  releaseEarlyShakaLicence(lesson(19));
+  assert.equal(session.speculative, false);
 });

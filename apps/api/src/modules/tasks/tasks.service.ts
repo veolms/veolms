@@ -425,7 +425,8 @@ export function createTasksService({
     const unowned = perPerson.find((row) => !row.assignee_id);
     return {
       ...counts,
-      nobody: (unowned?.todo ?? 0) + (unowned?.doing ?? 0),
+      nobody:
+        (unowned?.todo ?? 0) + (unowned?.doing ?? 0) + (unowned?.review ?? 0),
       people: perPerson.flatMap((row) => {
         const person = row.assignee_id
           ? people.get(row.assignee_id)
@@ -436,6 +437,7 @@ export function createTasksService({
                 person,
                 todo: row.todo,
                 doing: row.doing,
+                review: row.review,
                 overdue: row.overdue,
                 stuck: row.stuck,
               },
@@ -625,7 +627,7 @@ export function createTasksService({
           body.assigneeId ? (people.get(body.assigneeId)?.name ?? null) : null,
         );
       }
-      if (events.length === 0) return;
+      if (Object.keys(patch).length === 0) return;
       await repository.updateTask(trx, taskId, patch);
       let eventId = "";
       for (const event of events) {
