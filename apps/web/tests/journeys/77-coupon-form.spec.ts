@@ -559,11 +559,14 @@ test("a missing or used code brings the cursor back to its field", async ({
   const { code } = await createCoupon(page);
   await page.goto("/coupons/create");
   const create = page.getByRole("button", { name: "Create coupon" }).last();
-  for (const typed of ["", code]) {
+  for (const [typed, message] of [
+    ["", "Type a code first"],
+    [code, "This code is already used"],
+  ] as const) {
     await codeField(page).fill(typed, { timeout: 60_000 });
     await discount(page).focus();
     await create.click();
-    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(page.getByRole("alert")).toContainText(message);
     await expect(codeField(page)).toBeFocused();
   }
 });
