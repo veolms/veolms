@@ -33,10 +33,12 @@ export function ListNotice({
   }, [notice, onDone, brief]);
 
   return createPortal(
-    // Always there, so that a screen reader hears each message put in it.
+    // Always there, so that a screen reader hears each message put in it. Over
+    // the open report, which on a phone hides all but aria-live from it.
     <div
       role="status"
-      className={`pointer-events-none fixed inset-x-0 z-60 flex justify-center px-4 ${brief ? "top-[calc(18px+var(--app-inset-top))]" : "bottom-[calc(1.5rem+var(--app-inset-bottom))] max-[1023px]:bottom-[calc(74px+var(--app-inset-bottom))]"}`}
+      aria-live="polite"
+      className={`pointer-events-none fixed inset-x-0 z-1500 flex justify-center px-4 ${brief ? "top-[calc(18px+var(--app-inset-top))]" : "bottom-[calc(1.5rem+var(--app-inset-bottom))] max-[1023px]:bottom-[calc(74px+var(--app-inset-bottom))]"}`}
     >
       {notice ? (
         <p
