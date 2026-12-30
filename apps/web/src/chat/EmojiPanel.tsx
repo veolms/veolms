@@ -88,9 +88,10 @@ const PICKER_THEME = {
  * press. Uses the device's own emoji, like the messages it goes into.
  *
  * Building it froze a phone each time it opened, so a closed panel is kept
- * out of sight for the next time. It is built anew when it was searched, as
- * its search must be empty, and when an emoji was used since, here or in any
- * other panel: the library reads the recent emoji only once.
+ * out of sight for the next time. It is built anew when it was searched or
+ * closed with a skin tone choice open, as both would still be there, and when
+ * an emoji was used since, here or in any other panel: the library reads the
+ * recent emoji only once.
  */
 export function EmojiPanel({
   open = true,
@@ -123,7 +124,9 @@ export function EmojiPanel({
     panel.querySelector(".epr-body")?.scrollTo({ top: 0 });
     if (!isTouchScreen()) panel.querySelector("input")?.focus();
     return () => {
-      if (panel.querySelector("input")?.value) setBuilt(false);
+      const skinTones = '[data-epr-part="variation-picker"] button';
+      if (panel.querySelector("input")?.value || panel.querySelector(skinTones))
+        setBuilt(false);
     };
   }, [open]);
 
