@@ -134,7 +134,11 @@ export function createAiConnectionService({
       { hash: hashToken(accessToken), kind: "access", expiresAt: accessEnd },
       { hash: hashToken(refreshToken), kind: "refresh", expiresAt: end },
     ]);
-    return { accessToken, refreshToken, expiresIn: ACCESS_TOKEN_SECONDS };
+    return {
+      accessToken,
+      refreshToken,
+      expiresIn: Math.floor((accessEnd.getTime() - at.getTime()) / 1000),
+    };
   }
 
   /**

@@ -16,7 +16,9 @@ import { secureCompare } from "../../../lib/secure-compare.ts";
 import { findByAnyToken } from "../ai-connections/ai-connections.repository.ts";
 import type { AiConnectionService } from "../ai-connections/ai-connections.service.ts";
 import { publishConnected } from "../ai-connections/connected-notice.ts";
+import { takeConnectionTurn } from "../ai-connections/connection-turns.ts";
 import { hashToken } from "../shared/auth.utils.ts";
+import type { Executor } from "../shared/repository.types.ts";
 import { fetchClientMetadata } from "./client-metadata.ts";
 import * as repository from "./oauth-server.repository.ts";
 import {
@@ -128,18 +130,21 @@ export function createOAuthService({
   }
 
   /** The code an allowed app swaps within a minute; only its hash is kept. */
-  async function createCode(input: {
-    userId: string;
-    clientId: string;
-    redirectUri: string;
-    codeChallenge: string;
-    scopes: readonly AiConnectionScope[];
-    mfaAt: Date;
-  }): Promise<string> {
+  async function createCode(
+    input: {
+      userId: string;
+      clientId: string;
+      redirectUri: string;
+      codeChallenge: string;
+      scopes: readonly AiConnectionScope[];
+      mfaAt: Date;
+    },
+    executor: Executor,
+  ): Promise<string> {
     const code = crypto.randomBytes(32).toString("base64url");
     const now = Date.now();
     await repository.insertCode(
-      database,
+      executor,
       {
         code_hash: hashToken(code),
         client_id: input.clientId,
@@ -166,6 +171,7 @@ export function createOAuthService({
     if (!owner || (await connections.accountState(owner)).state !== "ok")
       throw invalidGrant();
     const made = await database.transaction().execute(async (trx) => {
+      await takeConnectionTurn(trx, owner);
       const code = await repository.consumeCode(trx, hash, new Date());
       const challenge = crypto
         .createHash("sha256")

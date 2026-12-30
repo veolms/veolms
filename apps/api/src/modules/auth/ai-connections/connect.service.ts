@@ -13,6 +13,7 @@ import type { MfaService } from "../mfa/mfa.service.ts";
 import type { OAuthService } from "../oauth-server/oauth-server.service.ts";
 import type { AiConnectionService } from "./ai-connections.service.ts";
 import { publishConnected } from "./connected-notice.ts";
+import { assertStillAllowed } from "./connection-turns.ts";
 import { createProofCheck } from "./fresh-proof.ts";
 
 const REFUSALS = {
@@ -88,6 +89,7 @@ export function createConnectService({
     const mfaAt = await checkProof(session, proof);
     const scopes = scopesOf({ write, confirm });
     return await database.transaction().execute(async (trx) => {
+      await assertStillAllowed(trx, session, proof);
       const made = await connections.createKey(
         { userId: session.userId, appName: name, scopes, mfaAt },
         trx,
@@ -126,15 +128,22 @@ export function createConnectService({
       back.searchParams.set("error", "access_denied");
       return { redirectTo: back.href };
     }
-    const mfaAt = await checkProof(session, ask.proof);
+    const { proof } = ask;
+    const mfaAt = await checkProof(session, proof);
     const asked = askedScopes(ask.scope);
-    const code = await oauth.createCode({
-      userId: session.userId,
-      clientId: ask.clientId,
-      redirectUri: ask.redirectUri,
-      codeChallenge: ask.codeChallenge,
-      scopes: scopesOf(ask).filter((scope) => asked.includes(scope)),
-      mfaAt,
+    const code = await database.transaction().execute(async (trx) => {
+      await assertStillAllowed(trx, session, proof);
+      return await oauth.createCode(
+        {
+          userId: session.userId,
+          clientId: ask.clientId,
+          redirectUri: ask.redirectUri,
+          codeChallenge: ask.codeChallenge,
+          scopes: scopesOf(ask).filter((scope) => asked.includes(scope)),
+          mfaAt,
+        },
+        trx,
+      );
     });
     back.searchParams.set("code", code);
     return { redirectTo: back.href };

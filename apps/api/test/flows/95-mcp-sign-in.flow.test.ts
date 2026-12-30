@@ -39,6 +39,11 @@ const { config } = await import("../../src/config.ts");
 
 const flow = await startFlowApp();
 const SCOPES = ["procodrr.read", "procodrr.write", "procodrr.confirm"];
+const admin = await signedInAdmin(flow);
+const on = await admin.patch("/v1/platform/settings", {
+  security: { allowAiApps: true },
+});
+assert.equal(on.status, 200, JSON.stringify(on.body));
 
 await test("a call with no token is told where to sign in", async () => {
   const answer = await flow.visitor().post("/mcp", {});
@@ -117,11 +122,6 @@ const callMcp = (key: string) =>
   );
 
 await test("a personal key: made with a fresh code, shown once, listed, and ended by its person only", async () => {
-  const admin = await signedInAdmin(flow);
-  const on = await admin.patch("/v1/platform/settings", {
-    security: { allowAiApps: true },
-  });
-  assert.equal(on.status, 200, JSON.stringify(on.body));
   const a = await instructor("keya");
   const b = await instructor("keyb");
   const make = (body: Record<string, unknown>, who = a) =>
@@ -166,7 +166,9 @@ await test("a personal key: made with a fresh code, shown once, listed, and ende
     .where("event_type", "=", "auth.ai_app_connected")
     .execute();
   assert.deepEqual(
-    notices.map((row) => row.payload),
+    notices
+      .map((row) => row.payload as { recipientUserId: string })
+      .filter((payload) => payload.recipientUserId === a.userId),
     [
       {
         recipientUserId: a.userId,

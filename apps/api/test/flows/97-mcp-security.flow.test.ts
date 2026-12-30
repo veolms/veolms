@@ -41,6 +41,10 @@ const { createOAuthService } =
   await import("../../src/modules/auth/oauth-server/oauth-server.service.ts");
 const { createSessionService } =
   await import("../../src/modules/auth/session/session.service.ts");
+const { takeConnectionTurn } =
+  await import("../../src/modules/auth/ai-connections/connection-turns.ts");
+const { revokeOtherUserSessions } =
+  await import("../../src/modules/auth/session/session.repository.ts");
 const { createPendingActionService } =
   await import("../../src/modules/veo-ai/confirm/pending-actions.service.ts");
 
@@ -319,7 +323,7 @@ await test("a refresh token used twice at once gives new tokens once, and ends t
     connections.rotate(refreshToken, "veo_client_twice"),
     connections.rotate(refreshToken, "veo_client_twice"),
   ]);
-  assert.ok(both.filter(Boolean).length <= 1);
+  assert.equal(both.filter(Boolean).length, 1);
   const row = await flow.database
     .selectFrom("ai_connections")
     .select("revoked_at")
@@ -526,9 +530,128 @@ await test("a sign-in code is over after 60 seconds, and after signing out every
   assert.equal(refused.body.error, "invalid_grant");
 
   const gone = await allowed("codegone");
-  assert.equal((await gone.person.client.delete("/v1/auth/totp")).status, 200);
+  await flow.database
+    .updateTable("sessions")
+    .set({ active_sessions_verified_at: new Date() })
+    .where("user_id", "=", gone.person.userId)
+    .execute();
+  const out = await gone.person.client.post("/v1/auth/sessions/revoke-all");
+  assert.equal(out.status, 200, JSON.stringify(out.body));
   const after = await swapCode(flow, gone.attempt, gone.code);
   assert.equal(after.body.error, "invalid_grant");
+});
+
+await test("a connection being made while its person signs out everywhere ends too", async () => {
+  const person = await staff("mcpatonce");
+  let signedOut: Promise<void> | undefined;
+  const { connection } = await flow.database
+    .transaction()
+    .execute(async (trx) => {
+      await takeConnectionTurn(trx, person.userId);
+      const made = await connections.createKey(
+        {
+          userId: person.userId,
+          appName: "At once",
+          scopes: ["procodrr.read"],
+          mfaAt: new Date(),
+        },
+        trx,
+      );
+      signedOut = revokeOtherUserSessions(flow.database, person.userId, null);
+      // Time to look for connections before this one is saved.
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      return made;
+    });
+  await signedOut;
+  const row = await flow.database
+    .selectFrom("ai_connections")
+    .select("revoked_at")
+    .where("id", "=", connection.id)
+    .executeTakeFirstOrThrow();
+  assert.ok(row.revoked_at);
+});
+
+await test("no key or code is saved once the person is signed out or their second step is gone", async () => {
+  const { request } = await startSignIn(flow);
+  for (const [label, takeAway] of [
+    [
+      "mcplateout",
+      ({ userId }) => revokeOtherUserSessions(flow.database, userId, null),
+    ],
+    [
+      "mcplatemfa",
+      async ({ client }) => {
+        assert.equal((await client.delete("/v1/auth/totp")).status, 200);
+      },
+    ],
+  ] satisfies [
+    string,
+    (person: Awaited<ReturnType<typeof staff>>) => Promise<void>,
+  ][]) {
+    const person = await staff(label);
+    const { id: sessionId } = await flow.database
+      .selectFrom("sessions")
+      .select("id")
+      .where("user_id", "=", person.userId)
+      .where("revoked_at", "is", null)
+      .executeTakeFirstOrThrow();
+    const connect = createConnectService({
+      database: flow.database,
+      connections: {
+        ...connections,
+        accountState: async () => ({ roles: ["instructor"], state: "ok" }),
+      },
+      oauth: createOAuthService({
+        database: flow.database,
+        connections,
+        resource: request.resource,
+      }),
+      mfaService: {
+        // The proof is right, and just after it the right to it goes.
+        verifyTotpCode: async () => {
+          await takeAway(person);
+          return { message: "ok" };
+        },
+        verifyPasskeyLogin: () => assert.fail(),
+      },
+      platformSettings: { allowsAiApps: async () => true },
+      issuer: "https://api.flow.test",
+    });
+    const session = { userId: person.userId, sessionId };
+    const proof = { kind: "code" as const, code: "123456" };
+    await assert.rejects(
+      connect.makeKey(session, {
+        name: "Late",
+        write: false,
+        confirm: false,
+        proof,
+      }),
+      { code: "SESSION_EXPIRED" },
+      label,
+    );
+    const rows = await flow.database
+      .selectFrom("ai_connections")
+      .select("id")
+      .where("user_id", "=", person.userId)
+      .execute();
+    assert.deepEqual(rows, [], label);
+  }
+});
+
+await test("an app is told how long its token really works", async () => {
+  const person = await staff("mcplastminutes");
+  const DAY = 24 * 3_600_000;
+  const connection = await connections.createConnection({
+    userId: person.userId,
+    appName: "Test app",
+    clientId: "veo_client_last",
+    returnHost: "localhost",
+    checked: false,
+    scopes: ["procodrr.read"],
+    mfaAt: new Date(Date.now() - 90 * DAY + 600_000),
+  });
+  const { expiresIn } = await connections.issueTokens(connection);
+  assert.ok(expiresIn > 500 && expiresIn <= 600, String(expiresIn));
 });
 
 await test("a sign-in code used twice ends what the first use made", async () => {

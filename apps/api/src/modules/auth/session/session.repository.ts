@@ -4,7 +4,7 @@ import {
   revokeAllEditorTokensForUser,
   revokeEditorTokenRow,
 } from "../editor-tokens/editor-token.repository.ts";
-import { revokeConnections } from "../ai-connections/ai-connections.repository.ts";
+import { endAiConnections } from "../ai-connections/connection-turns.ts";
 import {
   evictCachedSession,
   evictCachedUserSessions,
@@ -108,8 +108,8 @@ export async function deleteAllUserSessions(
   userId: string,
 ): Promise<void> {
   await revokeAllEditorTokensForUser(database, userId, new Date());
-  await revokeConnections(database, userId, new Date());
   await database.deleteFrom("sessions").where("user_id", "=", userId).execute();
+  await endAiConnections(database, userId, new Date());
   evictCachedUserSessions(userId);
 }
 
@@ -142,7 +142,6 @@ export async function revokeOtherUserSessions(
   now: Date = new Date(),
 ): Promise<void> {
   await revokeAllEditorTokensForUser(database, userId, now);
-  await revokeConnections(database, userId, now);
   await database
     .updateTable("sessions")
     .set({ revoked_at: now })
@@ -152,6 +151,7 @@ export async function revokeOtherUserSessions(
     )
     .where("revoked_at", "is", null)
     .execute();
+  await endAiConnections(database, userId, now);
   evictCachedUserSessions(userId);
 }
 
