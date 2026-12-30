@@ -4,7 +4,6 @@ import type { VideoPlayerHandle } from "@veolms/video-player";
 import {
   lazy,
   Suspense,
-  useCallback,
   useEffect,
   useState,
   useSyncExternalStore,
@@ -29,7 +28,8 @@ let prepared: Promise<HeroVideoPlayback> | null = null;
 /**
  * What playing the video needs: its playback details (the stream and its
  * token) and the player's code. Fetched once for the page, whichever asks
- * first: the preload or a press on play. A failure is asked again next time.
+ * first: a pointer on the play button or a press. A failure is asked again
+ * next time.
  */
 function prepareHeroVideo(): Promise<HeroVideoPlayback> {
   if (!prepared) {
@@ -45,69 +45,10 @@ function prepareHeroVideo(): Promise<HeroVideoPlayback> {
   return prepared;
 }
 
-let preloading: Promise<HeroVideoPlayback> | null = null;
-
-/**
- * Prepares the video and starts fetching its first seconds in 1080p (see
- * `preloadHeroVideo`), once a page. Settles with the playback details once
- * the preload's player is made, so a player put up after that takes the
- * preload over rather than fetching the same segments beside it.
- */
-function preloadHeroVideoAhead(): Promise<HeroVideoPlayback> {
-  if (!preloading) {
-    const promise = prepareHeroVideo().then(async (playback) => {
-      const { preloadHeroVideo } = await import("./heroVideoSource");
-      await preloadHeroVideo(playback);
-      return playback;
-    });
-    preloading = promise;
-    promise.catch(() => {
-      if (preloading === promise) preloading = null;
-    });
-  }
-  return preloading;
-}
-
-/**
- * Calls `onReady` once the page has loaded and is idle and `element` is on
- * screen (the hero holds the video twice, for the laptop and for the card,
- * and shows one of them: the other is never on screen). Not for a visitor
- * on a 2G or 3G line or saving data: what is fetched ahead is 4.5 MB, and
- * there it took the line from the page. A press still plays the video.
- */
-function useWhenIdleAndShown(
-  element: HTMLElement | null,
-  onReady: () => void,
-): void {
-  useEffect(() => {
-    if (!element || isSlowOrMeteredConnection()) return undefined;
-    let observer: IntersectionObserver | undefined;
-    let cancelWait: (() => void) | undefined;
-    const watch = () => {
-      observer = new IntersectionObserver(([entry]) => {
-        if (!entry?.isIntersecting) return;
-        observer?.disconnect();
-        onReady();
-      });
-      observer.observe(element);
-    };
-    const afterLoad = () => {
-      if (typeof requestIdleCallback === "function") {
-        const idle = requestIdleCallback(watch, { timeout: 4000 });
-        cancelWait = () => cancelIdleCallback(idle);
-      } else {
-        const timer = window.setTimeout(watch, 1500);
-        cancelWait = () => window.clearTimeout(timer);
-      }
-    };
-    if (document.readyState === "complete") afterLoad();
-    else window.addEventListener("load", afterLoad, { once: true });
-    return () => {
-      window.removeEventListener("load", afterLoad);
-      cancelWait?.();
-      observer?.disconnect();
-    };
-  }, [element, onReady]);
+/** A press is likely: what it needs, but none of the video. */
+function prepareForPress(): void {
+  if (isSlowOrMeteredConnection()) return;
+  void prepareHeroVideo().catch(() => undefined);
 }
 
 /** Where the hero's video is shown. */
@@ -119,12 +60,9 @@ export type HeroVideoFrame = "laptop" | "card";
  * hero picture, and in the card a narrow page shows in place of the picture.
  *
  * Until the visitor presses play this is the poster and a play button drawn
- * like the player's. Once the page is loaded and idle, and the video is on
- * screen, its start is fetched in 1080p, and the player is put up under the
- * poster with the video loaded, paused: a press then only takes the poster
- * away and plays it, at once (and within the press, which a phone asks of a
- * video playing with sound). A press before that fetches what it needs and
- * plays the video once it is in.
+ * like the player's, and none of the video is fetched: most visitors never
+ * play it. A pointer or focus on the button fetches the playback details and
+ * the player's code; the press puts the player up, which plays once loaded.
  */
 export function HeroVideo({
   poster,
@@ -149,26 +87,35 @@ export function HeroVideo({
   const [posterElement, setPosterElement] = useState<HTMLDivElement | null>(
     null,
   );
-  const prepareAhead = useCallback(() => {
-    void preloadHeroVideoAhead().then(setPlayback, () => undefined);
-  }, []);
-  useWhenIdleAndShown(posterElement, prepareAhead);
+  // The hero holds the video twice and shows one of them: this one is put up
+  // when it comes on screen after the other was started.
+  useEffect(() => {
+    if (!posterElement || !startedElsewhere || ownPress) return undefined;
+    const observer = new IntersectionObserver(([entry]) => {
+      if (!entry?.isIntersecting) return;
+      observer.disconnect();
+      prepareHeroVideo().then(setPlayback, () => undefined);
+    });
+    observer.observe(posterElement);
+    return () => observer.disconnect();
+  }, [ownPress, posterElement, startedElsewhere]);
 
   const start = () => {
     setPressed(true);
-    markHeroVideoStarted();
-    if (player) {
-      void player.play().catch(() => undefined);
-      return;
-    }
     if (loading) return;
     setLoading(true);
     // A press that fails (the API not answering) leaves the button as it
     // was, to be pressed again.
-    prepareHeroVideo().then(setPlayback, () => {
-      setLoading(false);
-      setPressed(false);
-    });
+    prepareHeroVideo().then(
+      (details) => {
+        markHeroVideoStarted();
+        setPlayback(details);
+      },
+      () => {
+        setLoading(false);
+        setPressed(false);
+      },
+    );
   };
 
   // The poster stays until the press has a player to play.
@@ -192,10 +139,7 @@ export function HeroVideo({
               playback={playback}
               poster={poster}
               frame={frame}
-              // Played by the press when it is up by then (the usual case),
-              // or as soon as it is loaded after a press.
               autoPlay={ownPress || (pressed && heroVideoSync.playing)}
-              active={pressed}
               onPlayer={setPlayer}
             />
           </Suspense>
@@ -260,6 +204,9 @@ function HeroVideoPoster({
         type="button"
         aria-label={loading ? "Loading video" : "Play video"}
         aria-busy={loading || undefined}
+        onPointerEnter={prepareForPress}
+        onPointerDown={prepareForPress}
+        onFocus={prepareForPress}
         onClick={onPlay}
         className={`absolute top-1/2 left-1/2 grid size-15.5 -translate-1/2 cursor-pointer place-items-center rounded-full bg-[rgb(5_7_11/0.5)] text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${loading ? "opacity-0" : ""}`}
       >
