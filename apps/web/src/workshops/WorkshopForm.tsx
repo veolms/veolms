@@ -317,15 +317,16 @@ export function WorkshopForm({
       const body = formRef.current;
       const target = event.target instanceof Element ? event.target : null;
       const popup = target?.closest(
-        "[role=menu], [role=listbox], [role=dialog], [role=combobox][aria-expanded=true]",
+        "[role=menu], [role=listbox], [role=dialog], [aria-haspopup][aria-expanded=true]",
       );
       if (
         event.key !== "Escape" ||
         event.defaultPrevented ||
         event.isComposing ||
         !body ||
-        // Theirs first: an open menu, a list, a small window, a question. Not
-        // any dialog: a phone keeps its closed ones on the page.
+        // Theirs first: an open menu, a list, a small window, a question, also
+        // while the keyboard is still on the button that opened it. Not any
+        // dialog: a phone keeps its closed ones on the page.
         (popup && !popup.contains(body)) ||
         [
           ...document.querySelectorAll(

@@ -1194,6 +1194,16 @@ for (const width of [1440, 800, 390])
     await page.keyboard.press("Escape");
     await expect(hours).toHaveCount(0);
     await expect(titleField(page)).toBeVisible();
+    // Also while the keyboard is still on the button that opened it, as in the
+    // moment before the menu takes over.
+    await button(page, /^Length/u).click();
+    await expect(hours).toBeVisible();
+    await button(page, /^Length/u).dispatchEvent("keydown", {
+      key: "Escape",
+      cancelable: true,
+    });
+    await expect(hours).toHaveCount(0);
+    await expect(titleField(page)).toBeVisible();
     await page.keyboard.press("Escape");
     await isBack();
     // The next one closes the panel.
