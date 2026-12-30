@@ -82,6 +82,8 @@ export function CourseLearnerProgressBarEarly({
             draggable={false}
             data-control-radius-action
             data-button-motion="static"
+            // As the real button's (foundation.css), or its words would jump.
+            style={{ font: "inherit" }}
             className={buttonClassName({
               motion: "static",
               className: `${priceBarActionClasses} pointer-events-auto w-full`,

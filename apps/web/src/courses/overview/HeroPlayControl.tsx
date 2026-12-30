@@ -34,6 +34,8 @@ export function HeroPlayControl({
       {...shared}
       href={href}
       draggable={false}
+      // As every button here (foundation.css): the text around it decides.
+      style={{ font: "inherit" }}
       onClick={(event) => {
         if (leavesClickToBrowser(event)) return;
         event.preventDefault();
