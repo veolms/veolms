@@ -405,6 +405,20 @@ describe("a line that is cut while a lesson plays", () => {
     assert.deepEqual(test.retries, [1, 2, 4]);
   });
 
+  it("asks again soon when `online` comes before the line works", async () => {
+    const test = await playing();
+    test.cut();
+    await pass(33_000);
+    setOnLine(true);
+    window.dispatchEvent(new Event("online"));
+    await pass(1_000);
+    test.line.works = true;
+    const back = Date.now();
+    await pass(10_000);
+    const waited = firstAfter(test.requests, back);
+    assert.ok(waited <= 1_500, `the video was asked for after ${waited} ms`);
+  });
+
   it("does not try on behind an error that is shown", async () => {
     const test = await playing();
     test.cut();

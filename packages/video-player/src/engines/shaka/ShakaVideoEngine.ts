@@ -1274,6 +1274,10 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       return;
     }
     markPlayback("streaming-retry-online");
+    // The tries made offline say nothing about the line now: when this one
+    // comes too early, the next follows soon. Never 0 after a failure, or
+    // `streamingrecovered` would not be sent.
+    this.#streamingRetries = Math.min(this.#streamingRetries, 1);
     player.retryStreaming(0.1);
   };
 
