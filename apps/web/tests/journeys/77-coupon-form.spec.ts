@@ -550,3 +550,20 @@ test("a new coupon starts with the cursor in its code, and closing gives the key
   await expect(codeField(page)).toHaveCount(0);
   await expect(create).toBeFocused();
 });
+
+test("a missing or used code brings the cursor back to its field", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const { code } = await createCoupon(page);
+  await page.goto("/coupons/create");
+  const create = page.getByRole("button", { name: "Create coupon" }).last();
+  for (const typed of ["", code]) {
+    await codeField(page).fill(typed, { timeout: 60_000 });
+    await discount(page).focus();
+    await create.click();
+    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(codeField(page)).toBeFocused();
+  }
+});

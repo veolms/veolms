@@ -176,6 +176,7 @@ export function AddStudentPanel({
       <SidePanelHeader title="Add student" />
       <form
         {...escapeCloses}
+        aria-busy={createStudent.isPending}
         noValidate
         className="flex min-h-0 flex-1 flex-col"
         onSubmit={(event) => {

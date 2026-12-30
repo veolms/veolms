@@ -361,18 +361,19 @@ function DrawerSwipeHandle({
       // Not `onClick`: the drag takes the mouse, so its click lands elsewhere.
       onPointerDown={({ button, pointerId, screenY }) => {
         if (!onTap || button !== 0) return;
-        window.addEventListener(
-          "pointerup",
-          (up) => {
-            // After the drag has let go of the sheet.
-            if (
-              up.pointerId === pointerId &&
-              Math.abs(up.screenY - screenY) < 6
-            )
-              window.setTimeout(onTap, 0);
-          },
-          { once: true },
-        );
+        const press = new AbortController();
+        const end = (event: PointerEvent) => {
+          if (event.pointerId !== pointerId) return;
+          press.abort();
+          // After the drag has let go of the sheet.
+          if (
+            event.type === "pointerup" &&
+            Math.abs(event.screenY - screenY) < 6
+          )
+            window.setTimeout(onTap, 0);
+        };
+        window.addEventListener("pointerup", end, press);
+        window.addEventListener("pointercancel", end, press);
       }}
       {...props}
     />

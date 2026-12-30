@@ -406,6 +406,7 @@ function TaskView({
               {() =>
                 edit ? (
                   <form
+                    aria-busy={update.isPending}
                     className="flex flex-col gap-3"
                     onSubmit={(event) => {
                       event.preventDefault();

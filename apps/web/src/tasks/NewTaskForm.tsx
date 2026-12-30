@@ -202,6 +202,7 @@ export function NewTaskForm({
       <SidePanelHeader title="New task" />
       <form
         {...escapeCloses}
+        aria-busy={sending}
         noValidate
         onKeyDownCapture={submitShortcut}
         onSubmit={(event) => {

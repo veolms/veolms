@@ -265,6 +265,12 @@ export function CouponForm({
       : null;
   const [saving, setSaving] = useState(() => openingRef.current.saving);
   const [showMore, setShowMore] = useState(draft?.showMore ?? false);
+  // The code can be scrolled out of sight, and its message with it.
+  const showCodeField = () => document.getElementById("coupon-code")?.focus();
+  const codeRefused = codeError !== null && !saving;
+  useEffect(() => {
+    if (codeRefused) showCodeField();
+  }, [codeRefused]);
 
   // What the form held when it was filled in, to tell unsaved typing.
   const typedValues = {
@@ -476,6 +482,7 @@ export function CouponForm({
     const cleanCode = code.trim().toUpperCase();
     if (!cleanCode) {
       setErrorMessage(NO_CODE);
+      showCodeField();
       return;
     }
     const numericDiscountValue = Number(discountValue) || 0;

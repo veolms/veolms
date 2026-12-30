@@ -126,9 +126,9 @@ export function StudentsPage({
   const totalCount = matchingCount ?? students.length;
 
   // The search stays in the address throughout: taken from what was typed, as
-  // a press right after typing comes before `searchParams` has the new one.
+  // a press right after typing comes before the address has the new one.
   const showStudent = (username: string | null) => {
-    const query = new URLSearchParams(searchParams);
+    const query = new URLSearchParams(window.location.search);
     // "Add student" gives way to the student opened.
     query.delete("student");
     const typed = searchText.trim();
