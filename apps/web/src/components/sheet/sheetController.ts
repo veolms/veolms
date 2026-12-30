@@ -821,7 +821,7 @@ export function createSheetController(flushNow: (run: () => void) => void) {
       resize.disconnect();
       window.clearTimeout(prepareTimer);
       dropOpenState();
-      motion?.stop();
+      motion?.end();
       motion = null;
       releasePresence?.();
       releasePresence = null;

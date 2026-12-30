@@ -114,6 +114,11 @@ export function createSheetMotion(
       return animations.length > 0;
     },
     stop,
+    /** The sheet goes away: nothing is written any more. */
+    end() {
+      stop();
+      cancelFrame();
+    },
     /** Under the finger: written once per frame. */
     drag(next: number) {
       y = next;
