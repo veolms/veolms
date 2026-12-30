@@ -64,6 +64,7 @@ import {
   resolveLearningMiniPlayerLessonPath,
   resolveMiniPlayerCourseId,
 } from "../learning/player/persistentMiniPlayerLesson";
+import { onPlaybackAccessRefused } from "../learning/playbackAccessRefused";
 import {
   getCachedVideoPlaybackBootstrap,
   getVideoPlaybackBootstrap,
@@ -1620,6 +1621,25 @@ export default function AcademyLayout() {
       retry: true,
     });
   }, []);
+  // Access ended while the lesson plays in the corner: it says so there. On
+  // its own page the lesson page does (see usePlaybackBootstrapState).
+  useEffect(
+    () =>
+      onPlaybackAccessRefused((refused) => {
+        const current = persistentPlayerRef.current;
+        if (
+          current &&
+          playerPresentationRef.current === "mini" &&
+          current.selectedLesson === refused.lessonNumber &&
+          (current.courseSlug ??
+            courseRouteKeyFromLessonPath(current.lessonPath) ??
+            current.courseRouteKey) === refused.courseSlug
+        ) {
+          retryPersistentMiniPlayerPlayback();
+        }
+      }),
+    [retryPersistentMiniPlayerPlayback],
+  );
 
   const mountLearningBackground = useCallback((deferred = true) => {
     if (deferred && learningBackgroundMountedRef.current) return;

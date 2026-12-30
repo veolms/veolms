@@ -24,6 +24,11 @@ import {
   takeHeadStartedPlaybackBootstrap,
 } from "./playbackBootstrapHeadStart";
 import { isKnownWithoutVideo } from "./learningHlsBootstrap";
+import {
+  isPlaybackAccessRefusal,
+  PLAYBACK_TOKEN_FAILED,
+  tellPlaybackAccessRefused,
+} from "./playbackAccessRefused";
 import { adoptAccountResumePosition } from "./player/lessonPlayerPersistence";
 import { prepareCachedStartHeight } from "./player/segmentCacheStart";
 
@@ -456,7 +461,7 @@ async function requestPlaybackToken(
     throw createPlaybackResponseError(
       response,
       payload,
-      "PLAYBACK_TOKEN_FAILED",
+      PLAYBACK_TOKEN_FAILED,
       "Unable to refresh the video playback token.",
     );
   }
@@ -495,13 +500,40 @@ export function refreshVideoPlaybackToken(
         playbackTokenRequests.delete(key);
       }
     },
-    () => {
+    (error: unknown) => {
       if (playbackTokenRequests.get(key) === promise) {
         playbackTokenRequests.delete(key);
+      }
+      if (
+        error instanceof VideoPlaybackBootstrapError &&
+        isPlaybackAccessRefusal(error)
+      ) {
+        // Asked for again, the lesson gets this refusal and not the answer
+        // it was opened with.
+        bootstrapRequests.delete(key);
+        const refusal = Promise.reject<VideoPlaybackBootstrap>(error);
+        refusal.catch(() => undefined);
+        keepRefusal(key, refusal, error);
+        tellPlaybackAccessRefused(options);
       }
     },
   );
   return promise;
+}
+
+/** Keeps the server's refusal of a lesson, for `PLAYBACK_REFUSAL_MEMORY_MS`. */
+function keepRefusal(
+  key: string,
+  promise: Promise<VideoPlaybackBootstrap>,
+  error: VideoPlaybackBootstrapError,
+): void {
+  bootstrapCache.delete(key);
+  refusedBootstraps.set(key, {
+    promise,
+    error,
+    viewerId: currentViewerId(),
+    expiresAt: Date.now() + PLAYBACK_REFUSAL_MEMORY_MS,
+  });
 }
 
 /**
@@ -587,12 +619,7 @@ export function getVideoPlaybackBootstrap(
         error instanceof VideoPlaybackBootstrapError &&
         (error.status === 401 || error.status === 403)
       ) {
-        refusedBootstraps.set(key, {
-          promise,
-          error,
-          viewerId: currentViewerId(),
-          expiresAt: Date.now() + PLAYBACK_REFUSAL_MEMORY_MS,
-        });
+        keepRefusal(key, promise, error);
       }
     });
   return promise;

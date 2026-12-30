@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useEffect,
   useRef,
   useState,
   type Dispatch,
@@ -7,6 +8,7 @@ import {
   type RefObject,
 } from "react";
 import type { VideoPlaybackBootstrap } from "@veolms/contracts";
+import { onPlaybackAccessRefused } from "../../playbackAccessRefused";
 import {
   getCachedVideoPlaybackBootstrap,
   refreshVideoPlaybackToken,
@@ -104,6 +106,20 @@ export function usePlaybackBootstrapState({
     setPlaybackBootstrap(null);
     setPlaybackBootstrapAttempt((attempt) => attempt + 1);
   }, [setPlaybackBootstrap, setPlaybackBootstrapError]);
+  // Access ended while the lesson was open: asked for again, it comes back
+  // refused, and the page shows its lock in the player's place.
+  useEffect(
+    () =>
+      onPlaybackAccessRefused((refused) => {
+        if (
+          refused.courseSlug === courseSlug &&
+          refused.lessonNumber === selectedLesson
+        ) {
+          retryPlaybackBootstrap();
+        }
+      }),
+    [courseSlug, retryPlaybackBootstrap, selectedLesson],
+  );
   return {
     protectedPlayback,
     playbackRequestKey,
