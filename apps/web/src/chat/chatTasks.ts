@@ -6,6 +6,7 @@ export const TASK_STATUSES: ReadonlyArray<{
 }> = [
   { id: "todo", label: "To do" },
   { id: "doing", label: "Doing" },
+  { id: "review", label: "Manual review" },
   { id: "done", label: "Done" },
 ];
 
