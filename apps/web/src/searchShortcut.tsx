@@ -10,7 +10,9 @@ const isVisibleElement = (element: HTMLElement) => {
   return (
     styles.display !== "none" &&
     styles.visibility !== "hidden" &&
-    element.getClientRects().length > 0
+    element.getClientRects().length > 0 &&
+    // A closed sheet kept drawn has boxes, but cannot take the focus.
+    !element.closest("[inert]")
   );
 };
 

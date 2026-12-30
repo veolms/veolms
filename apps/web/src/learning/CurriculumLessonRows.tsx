@@ -123,7 +123,7 @@ const CurriculumLessonButton = memo(function CurriculumLessonButton({
   );
 });
 
-interface CurriculumLessonRowsProps {
+export interface CurriculumLessonRowsProps {
   sectionId: number;
   sectionTitle: string;
   lessons: readonly Lesson[];
@@ -198,6 +198,9 @@ const OFFSCREEN_CARD_CLASSES =
 const OFFSCREEN_ROW_CLASSES =
   "[content-visibility:auto] [contain-intrinsic-size:auto_46px]";
 
+/** The list the cards stand in, inside their section's frame. */
+export const LESSON_CARD_LIST_CLASS = "flex flex-col gap-1.5 px-2 pt-2 pb-4";
+
 /**
  * It is kept from rendering again unless something of its own changes: the
  * panel renders for many reasons that are none of a section's business (a
@@ -250,7 +253,7 @@ export const CurriculumLessonRows = memo(function CurriculumLessonRows(
         containIntrinsicBlockSize: `auto ${lessonListHeight(count)}px`,
       }}
     >
-      <div className="flex flex-col gap-1.5 px-2 pt-2 pb-4">{rows}</div>
+      <div className={LESSON_CARD_LIST_CLASS}>{rows}</div>
     </div>
   );
 });
@@ -259,10 +262,19 @@ interface CurriculumLessonProps {
   rows: CurriculumLessonRowsProps;
   lesson: Lesson;
   className?: string;
+  /** See `CurriculumLessonCard`'s `posInSet`. */
+  posInSet?: number;
+  setSize?: number;
 }
 
 /** A lesson in whichever presentation the list uses. */
-function CurriculumLesson({ rows, lesson, className }: CurriculumLessonProps) {
+export function CurriculumLesson({
+  rows,
+  lesson,
+  className,
+  posInSet,
+  setSize,
+}: CurriculumLessonProps) {
   const number = lesson[0];
   const isActive = rows.selectedLesson === number;
   const lessonNotes = rows.lessonNotes;
@@ -304,6 +316,8 @@ function CurriculumLesson({ rows, lesson, className }: CurriculumLessonProps) {
   return (
     <CurriculumLessonCard
       {...shared}
+      posInSet={posInSet}
+      setSize={setSize}
       isLocked={rows.lockedLessonNumbers?.has(number) ?? false}
       resources={rows.lessonResources?.get(number)}
       resourceCourseKey={rows.resourceCourseKey}
