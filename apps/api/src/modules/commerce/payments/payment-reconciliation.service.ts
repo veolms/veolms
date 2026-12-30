@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import type { Database, Json } from "@veolms/database";
 import type { Kysely } from "kysely";
 import type { AccessService } from "../../access/access.service.ts";
+import { isAccountOpen } from "../../access/access.repository.ts";
 import { createAccessService } from "../../access/access.service.ts";
 import * as paymentRepo from "./payment.repository.ts";
 import * as orderRepo from "../orders/order.repository.ts";
@@ -25,6 +26,7 @@ import {
   AUTO_REFUND_REASON,
   autoRefundKey,
   decideCapturedPayment,
+  describeExtraCaptureForClosedAccount,
   describeExtraCaptureForClosedOrder,
   describeExtraCaptureForHeldItems,
   describeExtraCaptureForLateOrder,
@@ -307,7 +309,18 @@ export function createPaymentReconciliationService({
           order.expires_at,
           capturedAt,
         ),
+        buyerClosed: !(await isAccountOpen(trx, order.user_id)),
       });
+      if (decision.kind === "extra" && decision.why === "account_closed") {
+        await recordExtraPayment(
+          claimed,
+          describeExtraCaptureForClosedAccount(order.order_number),
+          decision.refund,
+        );
+        await orderRepo.expirePendingOrders(trx, [order.id], now);
+        recordedAsExtra = true;
+        return;
+      }
       if (decision.kind === "extra" && decision.why === "already_held") {
         await recordExtraPayment(
           claimed,

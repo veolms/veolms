@@ -132,6 +132,13 @@ export function createTeamInvitationsService({
       // An address that already belongs to a verified account is a plain
       // promote: nothing to wait for. Without role.assign it stays an
       // invitation the person accepts (or claims at their next sign-in).
+      if (await repository.isClosedAccountsEmail(trx, email)) {
+        throw new AppError(
+          409,
+          "ACCOUNT_DEACTIVATED",
+          "The account with this email is deactivated. Restore it first.",
+        );
+      }
       const user = assignsDirectly
         ? await repository.findVerifiedUserByEmail(trx, email)
         : undefined;

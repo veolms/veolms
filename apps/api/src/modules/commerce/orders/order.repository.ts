@@ -1167,13 +1167,12 @@ export async function listUsersByIds(database: Executor, userIds: string[]) {
     .execute();
 }
 
-/** The buyer details an invoice prints; a deleted account has none. */
+/** The buyer details an invoice prints; also of a deactivated account. */
 export async function findInvoiceBuyer(database: Executor, userId: string) {
   return await database
     .selectFrom("users")
     .select(["display_name", "username", "email", "phone_no"])
     .where("id", "=", userId)
-    .where("is_deleted", "=", false)
     .executeTakeFirst();
 }
 
