@@ -520,10 +520,11 @@ export const privacyDocument: LegalDocument = {
               <tr>
                 <td>Discussion posts and attachments</td>
                 <td>
-                  While the course exists. If your account is deleted, your
-                  posts stay in the discussion and are shown as posted by a
-                  “Deleted user”, with your name, username, photo, and account
-                  link removed
+                  While the course exists. If your account is deleted, the text
+                  and attachments of your posts are deleted. Where someone else
+                  has answered a post, an empty note saying “This comment was
+                  removed.” stays in its place, without your name, username,
+                  photo, or account link
                 </td>
               </tr>
               <tr>
@@ -571,9 +572,10 @@ export const privacyDocument: LegalDocument = {
           including for courses you paid for.
         </p>
         <p>
-          Public comments you posted are not deleted, because others have
-          replied to them; your name, username, and photo are removed and they
-          are shown as posted by a “Deleted user”. We also keep order and
+          The text and attachments of the comments you posted are deleted too.
+          If someone else has answered one, an empty note saying “This comment
+          was removed.” stays in its place, without your name, username, or
+          photo, so that their answers stay readable. We also keep order and
           invoice records (for tax purposes, without your account link) and
           records of fraud or abuse investigations. Section 7 lists how long
           each is kept. Deletion from backups completes within the backup

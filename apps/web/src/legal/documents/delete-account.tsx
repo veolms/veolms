@@ -107,11 +107,12 @@ export const deleteAccountDocument: LegalDocument = {
           <span>04</span>Your public comments
         </h2>
         <p>
-          Comments and replies you posted publicly, such as in course
-          discussions, are not deleted, because other learners and creators have
-          replied to them. Your name, username, profile photo, and link to your
-          account are removed from them, and they are shown as posted by a{" "}
-          <strong>“Deleted user”</strong>.
+          The text of the questions, comments, and replies you posted in course
+          discussions is deleted, together with the files you attached to them.
+          If someone else has answered one, an empty note saying{" "}
+          <strong>“This comment was removed.”</strong> stays in its place, so
+          that their answers stay readable. The note does not show your name,
+          username, or profile photo, and does not link to your account.
         </p>
       </section>
       <section id="what-is-kept-and-for-how-long">
@@ -126,8 +127,9 @@ export const deleteAccountDocument: LegalDocument = {
             purpose.
           </li>
           <li>
-            <strong>Public comments</strong>, without your name or profile, as
-            described above, for as long as the course exists.
+            <strong>Empty notes in place of comments others answered</strong>,
+            without your text, name, or profile, as described above, for as long
+            as the course exists.
           </li>
           <li>
             <strong>Records of fraud or abuse investigations</strong>, if any,
