@@ -553,11 +553,9 @@ export class PlayerController {
     this.#media?.pause();
     const engine = this.engine;
     const stopping = (async () => {
-      try {
-        engine.pause();
-      } catch {
-        // Nothing loaded to pause.
-      }
+      // Without its element the engine has nothing to pause, and refuses:
+      // a lesson can be left before its player has one.
+      if (this.#media) engine.pause();
       await (engine.stop ? engine.stop() : engine.unload());
     })().catch(() => undefined);
     this.#stopping = stopping;
