@@ -105,6 +105,8 @@ export class VideoPlaybackBootstrapError extends Error {
   readonly code: string;
   /** What the server added to the error (see `ErrorResponse.error.details`). */
   readonly details?: unknown;
+  /** The answer was meant for the account before this one. */
+  forEarlierViewer = false;
 
   constructor(
     status: number,
@@ -220,8 +222,7 @@ function createPlaybackResponseError(
   payload: unknown,
   fallbackCode: string,
   fallbackMessage: string,
-  /** False when the answer was meant for the account before this one. */
-  sameViewer = true,
+  sameViewer: boolean,
 ): VideoPlaybackBootstrapError {
   const error =
     payload && typeof payload === "object" && "error" in payload
@@ -237,6 +238,7 @@ function createPlaybackResponseError(
     typeof error?.message === "string" ? error.message : fallbackMessage,
     error?.details,
   );
+  failure.forEarlierViewer = !sameViewer;
   // These requests do not go through the API client, so nothing told the
   // rest of the app when one came back "not signed in": the lesson asked
   // for a login while the shell around it still showed the account.
@@ -280,6 +282,20 @@ const keptViewer = () =>
     ? (authStore.getIdentityHint()?.userId ?? null)
     : "guest");
 
+/**
+ * Whether the answer to a request made now still finds the viewer who asked.
+ * Looked at before the error is made: a 401 ends the session with it. Only a
+ * signed-in account is told "no access", so a 403 to a "guest" was meant for
+ * the account the session check has named meanwhile.
+ */
+function rememberViewer(): (status: number) => boolean {
+  const askedBy = keptViewer();
+  const generation = playbackAnswersGeneration;
+  return (status) =>
+    generation === playbackAnswersGeneration &&
+    (keptViewer() === askedBy || (status === 403 && askedBy === "guest"));
+}
+
 /** A lesson's answer as the head or this tab's copy already has it. */
 async function takeEarlyAnswer(
   options: VideoPlaybackBootstrapRequest,
@@ -291,6 +307,7 @@ async function takeEarlyAnswer(
     learnerView: isLearnerView(),
   };
   const askedBy = keptViewer();
+  const isSameViewer = rememberViewer();
   const headStarted = takeHeadStartedPlaybackBootstrap(request);
   const answer = headStarted ? await headStarted.catch(() => null) : null;
   if (answer) {
@@ -307,6 +324,7 @@ async function takeEarlyAnswer(
         answer.payload,
         PLAYBACK_BOOTSTRAP_FAILED,
         "Unable to prepare this video.",
+        isSameViewer(answer.status),
       );
     }
     return null;
@@ -369,6 +387,7 @@ async function answerBootstrap(
   // learner left the lesson, and for the video's subtitle tracks.
   const path = `${playbackPath(options, "playback-bootstrap")}?inlineManifest=1&storyboard=1&resume=1&subtitles=1&pathToken=1`;
   const askedBy = keptViewer();
+  const isSameViewer = rememberViewer();
   let response: Response;
   try {
     response = await fetch(resolveVideoPlaybackApiUrl(path), {
@@ -403,6 +422,7 @@ async function answerBootstrap(
       payload,
       PLAYBACK_BOOTSTRAP_FAILED,
       "Unable to prepare this video.",
+      isSameViewer(response.status),
     );
   }
 
@@ -453,7 +473,7 @@ async function requestPlaybackToken(
 ): Promise<VideoPlaybackToken> {
   const askedBy = keptViewer();
   const learnerView = isLearnerView();
-  const generation = playbackAnswersGeneration;
+  const isSameViewer = rememberViewer();
   const response = await fetch(
     resolveVideoPlaybackApiUrl(playbackPath(options, "playback-token")),
     {
@@ -467,17 +487,14 @@ async function requestPlaybackToken(
   const payload = await readResponsePayload(response);
 
   if (!response.ok) {
-    // Looked at before the error is made: a 401 ends the session with it.
-    const sameViewer =
-      keptViewer() === askedBy && generation === playbackAnswersGeneration;
     const error = createPlaybackResponseError(
       response,
       payload,
       PLAYBACK_TOKEN_FAILED,
       "Unable to refresh the video playback token.",
-      sameViewer,
+      isSameViewer(response.status),
     );
-    if (sameViewer && isPlaybackAccessRefusal(error)) {
+    if (!error.forEarlierViewer && isPlaybackAccessRefusal(error)) {
       if (askedBy && !options.mediaId) {
         forgetKeptPlaybackBootstrap(askedBy, { ...options, learnerView });
       }
@@ -635,6 +652,7 @@ export function getVideoPlaybackBootstrap(
       bootstrapCache.delete(key);
       if (
         error instanceof VideoPlaybackBootstrapError &&
+        !error.forEarlierViewer &&
         (error.status === 401 || error.status === 403)
       ) {
         keepRefusal(key, promise, error);

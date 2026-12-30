@@ -39,6 +39,7 @@ interface TabCopy extends Lesson {
 }
 interface WebCode {
   queryClient: { clear(): void };
+  getVideoPlaybackBootstrap(lesson: Lesson): Promise<unknown>;
   refreshVideoPlaybackToken(lesson: Lesson): Promise<unknown>;
   getRefusedVideoPlaybackBootstrap(
     lesson: Lesson,
@@ -48,15 +49,18 @@ interface WebCode {
   onPlaybackAccessRefused(listener: (lesson: Lesson) => void): () => void;
   authStore: {
     getState(): { user: unknown };
-    setUser(user: { id: string; displayName: string }): void;
+    setUser(user: { id: string; displayName: string } | null): void;
   };
 }
 // Written out for `pnpm test:changed`, which reads which files a test uses;
 // "as string" keeps this package's type check from following them.
-const { refreshVideoPlaybackToken, getRefusedVideoPlaybackBootstrap }: WebCode =
-  await import(
-    "../../../../../../apps/web/src/learning/videoPlaybackBootstrap" as string
-  );
+const {
+  getVideoPlaybackBootstrap,
+  refreshVideoPlaybackToken,
+  getRefusedVideoPlaybackBootstrap,
+}: WebCode = await import(
+  "../../../../../../apps/web/src/learning/videoPlaybackBootstrap" as string
+);
 const { keepPlaybackBootstrap, readKeptPlaybackBootstrap }: WebCode =
   await import(
     "../../../../../../apps/web/src/learning/playbackBootstrapHeadStart" as string
@@ -74,6 +78,9 @@ const { queryClient }: WebCode = await import(
 const lesson = { courseSlug: "course", lessonNumber: 2 };
 const inTab = { ...lesson, learnerView: false };
 const account = (id: string) => ({ id, displayName: id });
+
+// Its timers would keep the test run waiting.
+after(() => queryClient.clear());
 
 describe("a lesson the API refuses a new token", () => {
   const page = globalThis as { sessionStorage?: unknown; fetch: typeof fetch };
@@ -110,9 +117,6 @@ describe("a lesson the API refuses a new token", () => {
     page.fetch = realFetch;
     delete page.sessionStorage;
   });
-
-  // Its timers would keep the test run waiting.
-  after(() => queryClient.clear());
 
   it("is refused after a reload too, not opened from the tab's copy", async () => {
     assert.ok(readKeptPlaybackBootstrap("learner", inTab));
@@ -154,4 +158,100 @@ describe("a lesson the API refuses a new token", () => {
     assert.equal(getRefusedVideoPlaybackBootstrap(lesson)?.status, 401);
     assert.equal(told.length, 1);
   });
+});
+
+describe("a lesson the API refuses to open", () => {
+  const page = globalThis as {
+    sessionStorage?: unknown;
+    window?: unknown;
+    fetch: typeof fetch;
+  };
+  const realFetch = page.fetch;
+  const refusal = (code: string) => ({ error: { code, message: code } });
+  /** The two ways the answer comes: to the page, or to the document's head. */
+  const ways = {
+    "asked by the page": () => {
+      let answer = (_status: number, _code: string) => {};
+      page.fetch = () =>
+        new Promise((resolve) => {
+          answer = (status, code) =>
+            resolve(Response.json(refusal(code), { status }));
+        });
+      return (status: number, code: string) => answer(status, code);
+    },
+    "asked from the document's head": () => {
+      let answer = (_status: number, _code: string) => {};
+      const promise = new Promise((resolve) => {
+        answer = (status, code) =>
+          resolve({ status, payload: refusal(code), kept: false });
+      });
+      page.window = {
+        __VEO_PLAYBACK_BOOTSTRAP_HEAD__: { ...inTab, promise },
+      };
+      return answer;
+    },
+  };
+
+  beforeEach(() => {
+    page.sessionStorage = {
+      length: 0,
+      key: () => null,
+      getItem: () => null,
+      setItem: () => {},
+      removeItem: () => {},
+    };
+    // Signing out drops what the test before this one was refused.
+    authStore.setUser(null);
+    authStore.setUser(account("learner"));
+  });
+  afterEach(() => {
+    page.fetch = realFetch;
+    delete page.sessionStorage;
+  });
+
+  /** The lesson's request, once it is on its way. */
+  const open = async () => {
+    const opening = getVideoPlaybackBootstrap(lesson);
+    await new Promise((resolve) => setTimeout(resolve));
+    // Only the head's request is read from it.
+    delete page.window;
+    return { opening };
+  };
+
+  for (const [way, ask] of Object.entries(ways)) {
+    for (const [status, code] of [
+      [401, "UNAUTHORIZED"],
+      [403, "COURSE_ACCESS_DENIED"],
+    ] as const) {
+      it(`${way}: a late ${status} is not the next account's`, async () => {
+        const answer = ask();
+        const { opening } = await open();
+        const next = account("someone else");
+        authStore.setUser(next);
+        answer(status, code);
+        await assert.rejects(opening);
+        assert.equal(authStore.getState().user, next);
+        assert.equal(getRefusedVideoPlaybackBootstrap(lesson), null);
+      });
+    }
+
+    it(`${way}: a 403 stands once the session check names the account`, async () => {
+      authStore.setUser(null);
+      const answer = ask();
+      const { opening } = await open();
+      authStore.setUser(account("learner"));
+      answer(403, "COURSE_ACCESS_DENIED");
+      await assert.rejects(opening);
+      assert.equal(getRefusedVideoPlaybackBootstrap(lesson)?.status, 403);
+    });
+
+    it(`${way}: a 401 for the account still here ends its session`, async () => {
+      const answer = ask();
+      const { opening } = await open();
+      answer(401, "UNAUTHORIZED");
+      await assert.rejects(opening);
+      assert.equal(authStore.getState().user, null);
+      assert.equal(getRefusedVideoPlaybackBootstrap(lesson)?.status, 401);
+    });
+  }
 });
