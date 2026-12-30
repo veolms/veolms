@@ -54,10 +54,10 @@ export function TapToPlayPrompt({ compact = false }: TapToPlayPromptProps) {
       {compact ? (
         <button
           type="button"
-          className="flex h-9 cursor-pointer items-center rounded-full bg-black/62 px-3 text-xs font-semibold whitespace-nowrap text-white focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white"
+          className="flex h-9 cursor-pointer items-center rounded-full bg-black/62 px-3 whitespace-nowrap text-white focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white"
           onClick={play}
         >
-          Tap to play
+          <span className="text-xs font-semibold">Tap to play</span>
         </button>
       ) : (
         <button
@@ -67,7 +67,7 @@ export function TapToPlayPrompt({ compact = false }: TapToPlayPromptProps) {
           className="grid size-full cursor-pointer place-items-center rounded-[inherit] border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white"
           onClick={play}
         >
-          <span className="flex items-center gap-2 rounded-(--video-player-control-radius) border border-(--video-player-control-border) bg-(--video-player-control-surface) px-5 py-3 text-base font-semibold text-(--video-player-control-text) shadow-(--video-player-control-shadow) backdrop-blur-sm">
+          <span className="flex items-center gap-2 rounded-(--video-player-control-radius) bg-black/62 px-5 py-3 text-base font-semibold text-white">
             <icons.play size={24} active />
             Tap to play
           </span>
