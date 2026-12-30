@@ -23,13 +23,16 @@ interface NotedPosition {
   seconds: number;
   /** When it was noted, by this browser's clock (ms). */
   notedAt: number;
+  /** Which lesson that number was then: numbers move when lessons do. */
+  lessonId?: string;
 }
 
-/** A position as taken for a batch: lesson number, seconds, when noted. */
+/** A position as taken for a batch: lesson number, seconds, when noted, id. */
 export type TakenLessonPosition = [
   lessonNumber: number,
   seconds: number,
   notedAt: number,
+  lessonId?: string,
 ];
 
 const positionsByCourse = new Map<string, Map<number, NotedPosition>>();
@@ -61,10 +64,11 @@ function readQueue(): Record<string, TakenLessonPosition[]> | null {
   for (const [courseKey, positions] of positionsByCourse) {
     if (positions.size === 0) continue;
     queue[courseKey] = [...positions].map(
-      ([lessonNumber, { seconds, notedAt }]) => [
+      ([lessonNumber, { seconds, notedAt, lessonId }]) => [
         lessonNumber,
         seconds,
         notedAt,
+        lessonId,
       ],
     );
   }
@@ -95,7 +99,7 @@ function mergeOlder(
   const merged = new Map<number, NotedPosition>();
   for (const entry of taken) {
     if (!Array.isArray(entry)) continue;
-    const [lessonNumber, seconds, notedAt] = entry;
+    const [lessonNumber, seconds, notedAt, lessonId] = entry;
     if (
       !Number.isInteger(lessonNumber) ||
       !Number.isFinite(seconds) ||
@@ -106,6 +110,8 @@ function mergeOlder(
     merged.set(lessonNumber, {
       seconds,
       notedAt: Number.isFinite(notedAt) ? notedAt : Date.now(),
+      // Stored as JSON, where a missing id reads back as null.
+      lessonId: lessonId ?? undefined,
     });
   }
   for (const [lessonNumber, position] of since) {
@@ -159,6 +165,7 @@ export function noteLessonPosition(
   courseKey: string,
   lessonNumber: number,
   seconds: number,
+  lessonId?: string,
 ): void {
   if (positionsRefused || !Number.isFinite(seconds) || seconds < 0) return;
   adoptLeftPositions();
@@ -172,9 +179,19 @@ export function noteLessonPosition(
   positions.set(lessonNumber, {
     seconds: Math.floor(seconds),
     notedAt: Date.now(),
+    lessonId,
   });
   storedQueue.saveSoon(readQueue);
   noteProgressActivity();
+}
+
+/** Whether this lesson number's position is still waiting to be sent. */
+export function hasLessonPosition(
+  courseKey: string,
+  lessonNumber: number,
+): boolean {
+  adoptLeftPositions();
+  return positionsByCourse.get(courseKey)?.has(lessonNumber) ?? false;
 }
 
 export function hasLessonPositions(courseKey: string): boolean {
@@ -211,10 +228,11 @@ export function takeLessonPositions(courseKey: string): TakenLessonPosition[] {
   storedQueue.save(readQueue());
   return [...positions.entries()]
     .slice(-MAX_POSITIONS_PER_BATCH)
-    .map(([lessonNumber, { seconds, notedAt }]) => [
+    .map(([lessonNumber, { seconds, notedAt, lessonId }]) => [
       lessonNumber,
       seconds,
       notedAt,
+      lessonId,
     ]);
 }
 
@@ -252,10 +270,12 @@ export function withLessonPositions(
     items.map(({ lessonId, progressPercent }) => [lessonId, progressPercent]),
   );
   const now = Date.now();
+  const inCourse = new Set(lessonIdsByNumber.values());
   const positioned: ProgressItem[] = [];
-  for (const [lessonNumber, seconds, notedAt] of positions) {
-    const lessonId = lessonIdsByNumber.get(lessonNumber);
-    if (!lessonId) continue;
+  for (const [lessonNumber, seconds, notedAt, notedId] of positions) {
+    // The lesson it was noted in, not whichever has that number by now.
+    const lessonId = notedId ?? lessonIdsByNumber.get(lessonNumber);
+    if (!lessonId || !inCourse.has(lessonId)) continue;
     positioned.push({
       lessonId,
       progressPercent: progressById.get(lessonId) ?? 0,
