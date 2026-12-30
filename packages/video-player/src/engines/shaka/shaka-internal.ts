@@ -312,6 +312,65 @@ export function speedBlindAbrFactory(
   return factory;
 }
 
+/** Of Shaka's keeper of the list Auto chooses from, what is used here. */
+interface AutoListLike {
+  configure(config: { preferredVideo?: readonly { codec?: string }[] }): void;
+}
+
+const autoListFactories = new WeakMap<
+  ShakaRuntimeLike,
+  { plain: () => AutoListLike; allHeights: () => AutoListLike }
+>();
+
+/**
+ * Shaka's list of what Auto may choose from, kept whole after a track was
+ * selected. `Player.selectVariantTrack` narrows it to the selected track's
+ * exact codec string and widens it again only when `preferredVideo` changes
+ * (which also drops everything buffered, sound included). AV1 has one
+ * string per height, so a quality picked by hand or a step-down above normal
+ * speed left Auto at that one height for the rest of the lesson. The list is
+ * then what it was at the start of the lesson: the manifest holds one codec
+ * only (`preferredVideo`, below). `plain` is Shaka's own, for
+ * `autoKeepsAllQualities: false`.
+ */
+function autoListFactory(
+  runtime: ShakaRuntimeLike,
+): { plain: () => AutoListLike; allHeights: () => AutoListLike } | undefined {
+  let factories = autoListFactories.get(runtime);
+  if (factories) return factories;
+  const plain = (
+    runtime.util as
+      | {
+          PlayerConfiguration?: {
+            createDefault(): {
+              adaptationSetCriteriaFactory?: () => AutoListLike;
+            };
+          };
+        }
+      | undefined
+  )?.PlayerConfiguration?.createDefault().adaptationSetCriteriaFactory;
+  if (!plain) return undefined;
+  factories = {
+    plain,
+    allHeights: () => {
+      const list = plain();
+      const configure = list.configure.bind(list);
+      list.configure = (config) =>
+        configure({
+          ...config,
+          // A whole codec string comes from a selected track; the lesson's
+          // own preferences are only the start of one ("av01").
+          preferredVideo: config.preferredVideo?.map((entry) =>
+            entry.codec?.includes(".") ? { ...entry, codec: "" } : entry,
+          ),
+        });
+      return list;
+    },
+  };
+  autoListFactories.set(runtime, factories);
+  return factories;
+}
+
 /**
  * No segment prefetch during playback: segments go through Shaka's plain
  * fetch-and-retry path. With prefetch on and a deep buffer, a seek that
@@ -931,6 +990,13 @@ export function createShakaConfiguration(
   };
   const abrFactory = speedBlindAbrFactory(runtime);
   if (abrFactory) result.abrFactory = abrFactory;
+  const autoList = autoListFactory(runtime);
+  if (autoList) {
+    result.adaptationSetCriteriaFactory =
+      streaming?.autoKeepsAllQualities === false
+        ? autoList.plain
+        : autoList.allHeights;
+  }
 
   // One video codec and one sound codec for the whole lesson, chosen per
   // device (codec-choice.ts): Shaka keeps only the first of these the

@@ -3561,10 +3561,61 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     }
   }
 
+  /**
+   * The better variant Auto takes at once when it comes back from a quality
+   * picked by hand, or null: the best one the line carries by Shaka's own
+   * measure and rule (`SimpleAbrManager.chooseVariant`), so Auto does not
+   * leave it again right after. Null as well while Shaka has measured nothing.
+   */
+  private variantAutoStepsUpTo(
+    player: ShakaPlayerLike,
+    abr: Record<string, unknown>,
+  ): ShakaVariantTrackLike | null {
+    let estimate: unknown;
+    try {
+      estimate = player.getStats?.()?.estimatedBandwidth;
+    } catch {
+      return null;
+    }
+    if (
+      typeof estimate !== "number" ||
+      !(estimate > 0) ||
+      estimate >= PREFERRED_QUALITY_START_BANDWIDTH
+    ) {
+      return null;
+    }
+    const candidates = variantsForSelectedAudio(
+      player.getVariantTracks(),
+      player.getAudioTracks(),
+    );
+    const active = candidates.find((track) => track.active);
+    if (!active) return null;
+    const maxHeight = Number(
+      (abr.restrictions as { maxHeight?: unknown } | undefined)?.maxHeight ??
+        Infinity,
+    );
+    const carried =
+      estimate *
+      (Number(abr.bandwidthDowngradeTarget) ||
+        SHAKA_ABR_DEFAULTS.bandwidthDowngradeTarget);
+    let best = active;
+    for (const track of candidates) {
+      if (
+        (track.height ?? 0) <= maxHeight &&
+        (track.bandwidth ?? Infinity) <= carried &&
+        isLowerQuality(best, track)
+      ) {
+        best = track;
+      }
+    }
+    return best === active ? null : best;
+  }
+
   override enableAutoQuality(options: { fallback?: boolean } = {}): void {
     const player = this.requirePlayer();
     const runtime = this.#runtime;
     const source = this.getSnapshot().source;
+    const wasPicked = !this.#autoQuality && this.#heldHeight === null;
     this.#qualityChoice = "auto";
     this.#recoveryState.setQualityChoice("auto", null);
     this.#heldHeight = null;
@@ -3575,12 +3626,21 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       });
     }
     this.stopWatchingForHoldRelease();
-    player.configure({
-      abr:
-        runtime && source
-          ? this.abrConfiguration(source, runtime)
-          : { enabled: true },
-    });
+    const abr =
+      runtime && source
+        ? this.abrConfiguration(source, runtime)
+        : { enabled: true };
+    // Auto fetches the better picture only after what is buffered (up to a
+    // minute of the lower one), so that is replaced as a hand pick does it.
+    // Not when the picked quality was given up for waiting too often.
+    const better =
+      wasPicked &&
+      !options.fallback &&
+      source?.streaming?.autoKeepsAllQualities !== false
+        ? this.variantAutoStepsUpTo(player, abr)
+        : null;
+    if (better) this.switchQualitySmoothly(player, better, { upAtOnce: true });
+    player.configure({ abr });
     this.#autoQuality = true;
     this.refreshTracks(false);
     const active =
