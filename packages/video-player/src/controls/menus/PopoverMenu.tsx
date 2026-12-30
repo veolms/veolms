@@ -912,6 +912,7 @@ export function PopoverMenu({
         aria-haspopup={isMobileSheet ? "dialog" : "menu"}
         aria-label={label}
         data-player-control=""
+        data-player-part={label.toLowerCase()}
         disabled={disabled}
         onClick={() => {
           initialFocusRef.current = "selected";
