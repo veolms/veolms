@@ -5413,6 +5413,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   ): void {
     const limit = this.#pressureController.adaptationCapHeight;
     if (!this.#autoQuality || limit === null) return;
+    // Held from the device: only a picture that strains there ends that.
+    if (this.#heldHeight !== null) return;
     if (!this.stepDownCutsAtEverySpeed(source, runtime)) return;
     const ahead = this.loadedAboveLimitSeconds(player, limit);
     const now = this.mediaElement?.currentTime ?? 0;

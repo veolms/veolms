@@ -315,6 +315,25 @@ describe("the lowered limit of automatic quality in a browser session", () => {
     assert.equal(lesson.limit(), 720);
   });
 
+  it("leaves a height held from the device when only the speed goes up", async (t) => {
+    const lesson = await openPage(t);
+    await lesson.open("lesson-1");
+    lesson.strain();
+    await lesson.open("lesson-2", { streaming: { holdVideoHeight: 1080 } });
+    Object.assign(lesson.media, {
+      videoHeight: 1080,
+      buffered: { length: 1, start: () => 0, end: () => 60 },
+    });
+    Object.assign(
+      (lesson.engine as unknown as { requirePlayer(): object }).requirePlayer(),
+      { getStats: () => ({ estimatedBandwidth: 20_000_000 }) },
+    );
+    lesson.picks.length = 0;
+    lesson.engine.setPlaybackRate(2);
+    assert.deepEqual(lesson.picks, []);
+    assert.equal(lesson.limit(), null);
+  });
+
   it("is above a start height, which goes on below it", async (t) => {
     const lesson = await openPage(t);
     await lesson.open("lesson-1");
