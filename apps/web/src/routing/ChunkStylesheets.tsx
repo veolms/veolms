@@ -44,7 +44,11 @@ export function ChunkStylesheets({ hrefs }: { hrefs: readonly string[] }) {
       loaded.push(
         new Promise((resolve) => {
           link.onload = () => resolve(true);
-          link.onerror = () => resolve(false);
+          link.onerror = () => {
+            // Out again, so that the next visit asks for it once more.
+            link.remove();
+            resolve(false);
+          };
         }),
       );
       copies.push(link);
@@ -72,13 +76,19 @@ export function ChunkStylesheets({ hrefs }: { hrefs: readonly string[] }) {
 
 const subscribeToNothing = () => () => {};
 
-/** Not one that is linked but switched off (see routeStylesheetPrimer.ts). */
+/**
+ * Not one that is linked but switched off (see routeStylesheetPrimer.ts), nor
+ * one that has not loaded, or failed to: those have no `sheet`.
+ */
 function appliedFromHead(href: string): boolean {
   return [
     ...document.head.querySelectorAll<HTMLLinkElement>(
       'link[rel="stylesheet"]',
     ),
   ].some(
-    (link) => link.getAttribute("href") === href && link.media !== "not all",
+    (link) =>
+      link.getAttribute("href") === href &&
+      link.media !== "not all" &&
+      link.sheet !== null,
   );
 }
