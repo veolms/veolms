@@ -591,8 +591,10 @@ await test("a meeting takes staff at once, and learners by code after a click", 
   assert.equal(people.length, 3);
   assert.ok(people.some((one) => one.learnerCode === secondCode));
   const later = await asks("meeting_edit", { meetingId, startsAt: at(3) });
-  assert.match(later.text, /not told/u);
+  assert.match(later.text, /told of the new time/u);
   assert.equal(await click(later.id), "done");
+  const renamed = await asks("meeting_edit", { meetingId, title: "Later" });
+  assert.match(renamed.text, /not told/u);
   await read(asker, "live_status", {
     workshopId: meetingId,
     sessionId: meeting.sessionId,

@@ -285,9 +285,16 @@ const deleteInclude = defineAction({
   calls: ({ courseId, includeId }) => [
     { method: "DELETE", path: `${includesPath(courseId)}/${includeId}` },
   ],
-  undo: ({ courseId, includeId }) => [
-    { method: "POST", path: `${includesPath(courseId)}/${includeId}/restore` },
-  ],
+  // Not after a failed delete: the line may be gone by another person's hand.
+  undo: ({ courseId, includeId }, answers) =>
+    answers.length
+      ? [
+          {
+            method: "POST",
+            path: `${includesPath(courseId)}/${includeId}/restore`,
+          },
+        ]
+      : [],
 });
 
 /** One of the academy's own ready-made lines. */

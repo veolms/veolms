@@ -124,7 +124,18 @@ export const saveLabDraft = defineTool({
         editorial: input.editorial,
       };
       let { labId } = input;
-      let previous: unknown;
+      const keep = (itemId: string, previous?: unknown) =>
+        services.keepDraft(actor, {
+          kind: "lab",
+          courseId,
+          lessonId,
+          itemId,
+          previous,
+          withoutTranscript: input.withoutTranscript ?? false,
+          sources: keptSources(
+            input.steps.map(({ name, source }) => ({ item: name, source })),
+          ),
+        });
       const api = services.actAs(actor);
       if (labId) {
         const lab = (await api.get(
@@ -141,13 +152,19 @@ export const saveLabDraft = defineTool({
             "LAB_NOT_FOUND",
             "This lesson has no lab of this kind with that id.",
           );
-        previous = lab.editable;
-        await api.send({
-          method: "PATCH",
-          path: `/coding-exercises/${labId}`,
-          // Learners see a published lab's title, time and topics at once.
-          body: { ...content, ...(lab.status === "draft" ? about : {}) },
-        });
+        // First, so that what the save replaces is never lost.
+        const row = await keep(labId, lab.editable);
+        try {
+          await api.send({
+            method: "PATCH",
+            path: `/coding-exercises/${labId}`,
+            // Learners see a published lab's title, time and topics at once.
+            body: { ...content, ...(lab.status === "draft" ? about : {}) },
+          });
+        } catch (error) {
+          await services.dropDraft(row);
+          throw error;
+        }
       } else {
         const { exercises } = (await api.get(
           `/courses/${courseId}/coding-exercises`,
@@ -176,18 +193,8 @@ export const saveLabDraft = defineTool({
           },
         );
         labId = made.id;
+        await keep(labId);
       }
-      await services.keepDraft(actor, {
-        kind: "lab",
-        courseId,
-        lessonId,
-        itemId: labId,
-        previous,
-        withoutTranscript: input.withoutTranscript ?? false,
-        sources: keptSources(
-          input.steps.map(({ name, source }) => ({ item: name, source })),
-        ),
-      });
       return {
         saved: true,
         labId,

@@ -160,14 +160,13 @@ const refundsOf = async (id: string) =>
     .where("order_id", "=", id)
     .execute();
 
-let buyer: string;
+const { orders } = (await read(boss, "orders")) as {
+  orders: { learnerCode: string; orderNumber: string; orderId: string }[];
+};
+const mine = orders.find((one) => one.orderId === orderId)!;
+const buyer = mine.learnerCode;
 
 await test("orders are read with codes, and found only by a whole number or a code", async () => {
-  const { orders } = (await read(boss, "orders")) as {
-    orders: { learnerCode: string; orderNumber: string; orderId: string }[];
-  };
-  const mine = orders.find((one) => one.orderId === orderId)!;
-  buyer = mine.learnerCode;
   assert.match(buyer, /^L-/u);
   const by = async (input: Input) =>
     ((await read(boss, "orders", input)).orders as Input[]).length;

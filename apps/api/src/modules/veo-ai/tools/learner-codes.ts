@@ -158,7 +158,7 @@ export async function toLearnerCodes(
 const EMAIL = /[^\s@"]{1,64}@[^\s@"]{1,255}\.[a-z]{2,}/iu;
 // Ten or more digits with spaces, dashes, dots or brackets between. UUIDs
 // and ISO dates are taken out first, so their digits do not count.
-const PHONE = /(?<!\w)\+?\(?\d(?:[ .()-]{0,2}\d){9,}(?!\w)/u;
+const PHONE = /(?<!\w)\+?\(?\d(?:[ .()-]{0,3}\d){9,}(?!\w)/u;
 const NOT_PHONE =
   /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?/giu;
 

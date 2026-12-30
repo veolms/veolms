@@ -338,6 +338,11 @@ await test("a text the app saw with hidden details is not written over", async (
     }),
     /HAS_HIDDEN_DETAILS/u,
   );
+  // Nor does a search say whether a guess at the hidden part is right.
+  assert.deepEqual(
+    await messagesOf(boss, { roomId: staffRoomId, search: "Money for @" }),
+    [],
+  );
 });
 
 await test("a team group takes staff only", async () => {
@@ -350,6 +355,13 @@ await test("a team group takes staff only", async () => {
   );
   await change("team_group_members", { roomId, add: [teacher.userId] });
   await change("team_group_members", { roomId, remove: teacher.userId });
+  assert.match(
+    await cannot("team_group_members", {
+      roomId: mixedRoomId,
+      remove: zubin.userId,
+    }),
+    /NOT_STAFF/u,
+  );
   await change("my_chat_state", { roomId, pinned: true });
   await asks("my_chat_state", { roomId, clear: true });
   const seq = await say(mate.browser, roomId, "The plan is ready");
@@ -481,11 +493,18 @@ await test("looking at a ticket for the app does not mark it read for the team",
 });
 
 await test("reports, routing and the person's own settings are changed", async () => {
+  const rude = await say(mate.browser, staffRoomId, "Something rude");
+  ok(
+    await boss.browser.post(
+      `/v1/chat/rooms/${staffRoomId}/messages/${rude}/report`,
+      { reason: "spam" },
+    ),
+  );
   const { reports } = (await read(boss, "chat_reports", {
     status: "open",
-  })) as { reports: { reportId: string }[] };
+  })) as { reports: { reportId: string; roomId: string }[] };
   await change("report_handled", {
-    reportId: reports[0]!.reportId,
+    reportId: reports.find((one) => one.roomId === staffRoomId)!.reportId,
     status: "dismissed",
   });
   await change("support_routing", {

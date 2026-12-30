@@ -129,8 +129,6 @@ export const saveNoteDraft = defineTool({
       const checked = await check(services, actor, input);
       if (!checked.ok) return { saved: false, check: checked };
       const { courseId, lessonId } = input;
-      // shortcut: a first draft the person starts between this read and the
-      // save is replaced without a copy; send "must be new" if that is seen.
       const before = await draftOf(services, actor, input);
       const row = await services.keepDraft(actor, {
         kind: "note",
@@ -150,7 +148,11 @@ export const saveNoteDraft = defineTool({
         await services.actAs(actor).send({
           method: "PUT",
           path: `/courses/${courseId}/lessons/${lessonId}/notes/draft`,
-          body: { doc: input.doc, expectedUpdatedAt: before?.updatedAt },
+          // Null: refused when the person started a first draft meanwhile.
+          body: {
+            doc: input.doc,
+            expectedUpdatedAt: before?.updatedAt ?? null,
+          },
         });
       } catch (error) {
         await services.dropDraft(row);

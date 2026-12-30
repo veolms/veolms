@@ -54,11 +54,12 @@ const isShown = (quiz: Quiz) => quiz.status === "published";
 
 /** What a learner is asked and told, for the page and for the stamp. */
 const contentOf = (questions: readonly Question[] = []) =>
-  questions.map(({ prompt, questionType, points, explanation, options }) => ({
-    prompt,
-    questionType,
-    points,
-    explanation,
+  questions.map(({ options, ...question }) => ({
+    prompt: question.prompt,
+    questionType: question.questionType,
+    points: question.points,
+    explanation: question.explanation,
+    ...(question.answerLimits ? { answerLimits: question.answerLimits } : {}),
     options: options.map(({ text, isCorrect, feedback }) => ({
       text,
       isCorrect,

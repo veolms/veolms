@@ -107,7 +107,26 @@ const contentOfLesson = (lesson: Lesson) => ({
 });
 export const contentOfLessons = (lessons: readonly Lesson[]) =>
   lessons.map(contentOfLesson);
-export const contentOfCourse = ({ course, sections, includes }: CourseNow) => ({
+/** What learners pay and get. The automatic price abroad moves with the day's
+ * rate, so a click does not wait for the same one. */
+function termsOf({ pricing, accessRules }: CourseNow) {
+  const { id: _price, international, ...price } = pricing ?? {};
+  const { id: _rule, ...access } = accessRules ?? {};
+  return {
+    price: {
+      ...price,
+      international: pricing?.internationalAuto
+        ? "follows the day's rate"
+        : (international ?? null),
+    },
+    access,
+  };
+}
+export const contentOfCourse = (now: CourseNow) => ({
+  ...termsOf(now),
+  ...partsOfCourse(now),
+});
+const partsOfCourse = ({ course, sections, includes }: CourseNow) => ({
   title: course.title,
   shortDescription: course.shortDescription,
   description: course.description,

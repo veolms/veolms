@@ -14,14 +14,15 @@ export const withoutTaskTitle = (body: string) =>
 
 type CodesOf = (usernames: readonly string[]) => Promise<Map<string, string>>;
 
-// One pass, first match wins: ids and dates are named first so that their
-// digits are never read as a phone number.
+// One pass, first match wins: ids and dates are named before phone numbers, so
+// that their digits are never read as one, but after emails, which can start
+// with a date.
 const PARTS = new RegExp(
   [
-    /(?<keep>[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?)/,
     /(?<email>[\w.+%-]{1,64}@[a-z0-9.-]{1,255}\.[a-z]{2,})/,
+    /(?<keep>[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|\d{4}-\d{2}-\d{2}(?:[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?)/,
     /(?<![\w.])@(?<username>[\w.-]{2,29}[\w-])/,
-    /(?<phone>(?<!\w)\+?\d(?:[ .()-]{0,2}\d){9,14}(?!\w))/,
+    /(?<phone>(?<!\w)\+?\d(?:[ .()-]{0,3}\d){9,14}(?!\w))/,
   ]
     .map((part) => part.source)
     .join("|"),

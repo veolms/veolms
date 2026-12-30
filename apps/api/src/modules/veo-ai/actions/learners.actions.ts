@@ -177,6 +177,8 @@ const restoreAccess = defineAction({
       ),
       before: { ...before, until: null },
       after: { access: "active", until: until ?? "no end" },
+      // Another end than the page showed needs a new click.
+      object: until ?? "no end",
       warning: LINKED,
     };
   },

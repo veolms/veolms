@@ -113,7 +113,7 @@ const refund = defineAction({
       warning: "The money goes back at once. This cannot be undone.",
       version: sum,
       // The same refund of the same order as it was shown is made once.
-      object: `ai:${orderId}:${refunds.length}:${sum}`,
+      object: `ai:${orderId}:${refunds.length}:${sum}:${keepAccess ? "keep" : "end"}`,
     };
   },
   calls: ({ orderId, keepAccess }, { version, object }) => [

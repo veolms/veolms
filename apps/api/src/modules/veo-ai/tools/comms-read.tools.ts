@@ -131,7 +131,7 @@ export const COMMS_READS = [
   }),
   defineRead({
     action: "team_messages",
-    does: "Messages of a chat where everyone is staff, newest page first; before gives older ones, search looks for words. Chats with learners in them are refused.",
+    does: "Messages of a chat where everyone is staff, newest page first; before gives older ones, search gives the newest that hold these words. Chats with learners in them are refused.",
     example: { roomId: EXAMPLE },
     input: z
       .strictObject({
@@ -164,14 +164,22 @@ export const COMMS_READS = [
       const learners = await services.learnersAmong(
         messages.flatMap((one) => one.sender?.id ?? []),
       );
-      return {
-        hasMoreBefore: page.hasMoreBefore,
-        messages: messages
-          .map((one) => ({ row: rowOf(one, learners), body: one.body }))
-          // Found by words that are hidden here: that would give them away.
-          .filter(({ row, body }) => !search || row.text === body)
-          .map(({ row }) => row),
-      };
+      const rows = [];
+      for (const one of messages) {
+        const row = rowOf(one, learners);
+        // Found by words that are hidden here: that would give them away.
+        if (
+          search &&
+          (row.text !== one.body ||
+            !(await services.assertShownWhole(one.body).then(
+              () => true,
+              () => false,
+            )))
+        )
+          continue;
+        rows.push(row);
+      }
+      return { hasMoreBefore: page.hasMoreBefore, messages: rows };
     },
   }),
   defineRead({
@@ -317,17 +325,30 @@ export const COMMS_READS = [
       const ticket = await services.supportTicket(ticketId);
       if (!ticket)
         throw new AppError(404, "NOT_FOUND", "There is no ticket here.");
+      // Who left the team since is a learner now, and is not named.
+      const learners = await services.learnersAmong(
+        [
+          ticket.assignee_id,
+          ...ticket.messages.map((one) => one.author_id),
+        ].filter((one) => one !== null),
+      );
+      const isStaff = (one: string | null) =>
+        one !== null && !learners.has(one);
+      const assigned = isStaff(ticket.assignee_id);
       return {
         ...ticket,
         number: Number(ticket.number),
-        staffId: ticket.assignee_id,
-        staffName: ticket.assignee_name,
+        staffId: assigned ? ticket.assignee_id : null,
+        staffName: assigned ? ticket.assignee_name : null,
         createdAt: ticket.created_at.toISOString(),
         messages: ticket.messages.map((one) => ({
           ...one,
           messageId: one.id,
           from: one.author_role === "staff" ? "staff" : "learner",
-          staffName: one.author_role === "staff" ? one.author_name : null,
+          staffName:
+            one.author_role === "staff" && isStaff(one.author_id)
+              ? one.author_name
+              : null,
           createdAt: one.created_at.toISOString(),
         })),
       };

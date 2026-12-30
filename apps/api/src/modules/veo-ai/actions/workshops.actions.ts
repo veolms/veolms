@@ -123,6 +123,8 @@ const notHere = {
   sessions: true,
 } as const;
 
+/** The longest text the list can be searched by; a title may be longer. */
+const SEARCH_CHARS = 120;
 /** Those with exactly this title.
  * shortcut: two sent at the same moment both get through; take a onceKey if
  * that ever happens. */
@@ -133,7 +135,7 @@ const titled = async (
 ) =>
   (
     (await api.get(
-      `/workshops/admin${queryOf({ tab, search: title })}`,
+      `/workshops/admin${queryOf({ tab, search: title.slice(0, SEARCH_CHARS) })}`,
     )) as WorkshopAdminListResponse
   ).items.filter((one) => one.title === title);
 
@@ -753,6 +755,12 @@ const meetingEdit = defineAction({
   look: async (context, { meetingId, ...fields }) => {
     const { workshop, invitees } = await meetingNow(context, meetingId);
     const [held] = workshop.sessions;
+    const { startsAt, durationMinutes } = fields;
+    const start = held ? Date.parse(held.startsAt) : 0;
+    const length = held ? Date.parse(held.endsAt) - start : 0;
+    const moved =
+      (startsAt !== undefined && Date.parse(startsAt) !== start) ||
+      (durationMinutes !== undefined && durationMinutes * 60_000 !== length);
     return {
       says: `Change the meeting "${workshop.title}"`,
       before: {
@@ -763,7 +771,7 @@ const meetingEdit = defineAction({
         linkAccess: workshop.linkAccess,
       },
       after: fields,
-      warning: `${invitees.length} people are invited. They are not told of the change.`,
+      warning: `${invitees.length} people are invited. ${moved ? "They are told of the new time, also by email." : "They are not told of the change."}`,
     };
   },
   calls: ({ meetingId, ...body }) => [

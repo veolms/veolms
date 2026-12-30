@@ -106,15 +106,26 @@ const editLesson = defineAction({
   look: async (context, input) => {
     const { lesson, live, called } = await readLesson(context, input);
     const { courseId: _course, lessonId: _lesson, ...change } = input;
+    // Another kind shows learners what the lesson kept for that kind.
+    const kept =
+      change.contentType && change.contentType !== lesson.contentType
+        ? (lesson.contents?.find(
+            (one) => one.contentType === change.contentType,
+          ) ?? { mediaId: null, body: null })
+        : undefined;
+    const opens = kept && { mediaId: kept.mediaId, body: kept.body };
     return {
       says: `Change ${called}: ${Object.keys(change).join(", ")}.`,
       live,
-      before: await withFileNames(
-        context,
-        input.courseId,
-        sameFields(lesson, change),
-      ),
-      after: await withFileNames(context, input.courseId, change),
+      // Under another name before: an unchanged field is not shown.
+      before: await withFileNames(context, input.courseId, {
+        ...sameFields(lesson, change),
+        ...(opens ? { asked: opens } : {}),
+      }),
+      after: await withFileNames(context, input.courseId, {
+        ...change,
+        ...(opens ? { opens } : {}),
+      }),
       version: lesson.detailsVersion,
     };
   },

@@ -273,8 +273,8 @@ const teamGroupMembers = defineAction({
   input: inRoom
     .extend({ add: staffIds.optional(), remove: id.optional() })
     .refine((input) => input.add ?? input.remove, "Say who."),
-  look: async (context, { add }) => {
-    await staffOnly(context, add ?? []);
+  look: async (context, { add, remove }) => {
+    await staffOnly(context, [...(add ?? []), ...(remove ? [remove] : [])]);
     return { says: "Change who is in a team group" };
   },
   calls: ({ roomId, add, remove }) => {

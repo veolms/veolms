@@ -184,10 +184,13 @@ const sessionAs = (session: WorkshopAdmin["sessions"][number]) => ({
 const ofWorkshop = z.strictObject({ workshopId: id });
 const workshops = { permission: "workshop.read", platformWide: true } as const;
 
+/** How many more pages a search of tasks looks through. */
+const SEARCH_PAGES = 9;
+
 export const TEAM_READS = [
   defineRead({
     action: "tasks",
-    does: "The team's tasks: mine, given by this person, or the whole team's. A task made from a chat with learners has no title here.",
+    does: "The team's tasks: mine, given by this person, or the whole team's; search gives the first 30 that hold these words. A task made from a chat with learners has no title here.",
     example: { status: "open" },
     input: taskListQuerySchema
       .omit({ roomId: true, limit: true })
@@ -199,19 +202,47 @@ export const TEAM_READS = [
     output: z.object({ tasks: z.array(taskRow), nextCursor }),
     permission: null,
     read: async (api, input, { services }) => {
-      const page = (await api.get(
-        `/tasks${queryOf({ ...input, limit: 30 })}`,
-      )) as TaskListResponse;
-      const readable = await readableTasks(api, services, page.items);
+      const pageAt = async (cursor: typeof input.cursor) => {
+        const page = (await api.get(
+          `/tasks${queryOf({ ...input, cursor, limit: 30 })}`,
+        )) as TaskListResponse;
+        return {
+          ...page,
+          readable: await readableTasks(api, services, page.items),
+        };
+      };
+      let page = await pageAt(input.cursor);
+      if (input.search) {
+        // Found by words that are hidden here: neither the rows nor a next page
+        // may give them away.
+        const found = page.items.filter((task) => page.readable.has(task.id));
+        const readable = page.readable;
+        for (
+          let turn = 0;
+          turn < SEARCH_PAGES && found.length < 30 && page.nextCursor;
+          turn += 1
+        ) {
+          page = await pageAt(page.nextCursor);
+          for (const task of page.items)
+            if (page.readable.has(task.id)) {
+              found.push(task);
+              readable.add(task.id);
+            }
+        }
+        page = {
+          ...page,
+          items: found.slice(0, 30),
+          nextCursor: null,
+          readable,
+        };
+      }
+      const { readable } = page;
       const learners = await services.learnersAmong(
         page.items.flatMap(peopleOf),
       );
       return {
         nextCursor: page.nextCursor,
-        tasks: page.items
-          // Found by words that are hidden here: that would give them away.
-          .filter((task) => !input.search || readable.has(task.id))
-          .map((task) => taskAs(task, readable, learners)),
+        tasks: page.items.map((task) => taskAs(task, readable, learners)),
       };
     },
   }),

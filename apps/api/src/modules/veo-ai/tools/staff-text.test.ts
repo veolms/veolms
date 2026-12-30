@@ -18,6 +18,10 @@ await test("emails, phone numbers and learners' @names leave a text; staff names
     "Refund [email hidden] or [phone hidden] ([phone hidden]), see @L-AAAAAA. and @bhupesh",
   );
   assert.equal(
+    await clean("Call +91 - 98123 - 45670 or 2026-12-22@example.com"),
+    "Call [phone hidden] or [email hidden]",
+  );
+  assert.equal(
     await clean("mailto:riya@example.com?x"),
     "mailto:[email hidden]?x",
   );

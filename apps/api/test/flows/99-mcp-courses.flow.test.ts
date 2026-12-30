@@ -9,6 +9,10 @@ import crypto from "node:crypto";
 import { test } from "node:test";
 
 import { clearAllCaches } from "@veolms/api-core";
+import type {
+  AiActionDetail,
+  CourseEditorDataResponse,
+} from "@veolms/contracts";
 
 import { startFlowApp } from "./setup/flow-app.ts";
 import { createCourse } from "./setup/flow-courses.ts";
@@ -22,24 +26,11 @@ const boss = await connected("buildboss", "admin");
 /** Another admin for the later tests: Confirm takes 20 clicks a minute. */
 const checker = await connected("buildchecker", "admin");
 
-interface Editor {
-  course: { title: string; status: string };
-  pricing: { price: number; salePrice: number } | null;
-  settings: { allowComments: boolean } | null;
-  includes: { id: string; text: string }[];
-  sections: {
-    id: string;
-    title: string;
-    lessons: {
-      id: string;
-      title: string;
-      isPublished: boolean;
-      isPreview: boolean;
-      detailsVersion: number;
-      resources?: { id: string; title: string }[];
-    }[];
-  }[];
-}
+type Shared = CourseEditorDataResponse;
+/** The editor's own answer always has these parts. */
+type Editor = Required<Omit<Shared, "sections">> & {
+  sections: Required<Shared["sections"][number]>[];
+};
 const editor = async (courseId: string) => {
   const answer = await admin.get<Editor>(`/v1/courses/${courseId}/editor`);
   assert.equal(answer.status, 200, JSON.stringify(answer.body));
@@ -659,6 +650,7 @@ await test("a course is opened, announced, put on sale in parts and with another
   );
   assert.match(JSON.stringify(shown?.after), /not-ours\.example/u);
   assert.match(JSON.stringify(shown?.after), /gift-cover\.webp/u);
+  assert.match(JSON.stringify(shown?.after), /"salePrice"/u);
 });
 
 await test("the card, the ready-made lines, categories, order and links are kept in hand", async () => {
@@ -803,6 +795,22 @@ await test("an app cannot spoil a video, or bring one in, without a click", asyn
     .deleteFrom("youtube_import_jobs")
     .where("media_id", "=", own)
     .execute();
+});
+
+await test("a lesson's new kind shows what learners will open", async () => {
+  const course = await createCourse(flow, { title: "Another kind" });
+  const at = { courseId: course.id, lessonId: course.lessons[0]!.id };
+  const id = await asks(
+    checker,
+    "edit_lesson",
+    { ...at, contentType: "document" },
+    { click: false },
+  );
+  const page = await checker.browser.get<AiActionDetail>(
+    `/v1/ai-actions/${id}`,
+  );
+  const fields = page.body.data!.changes.map(({ field }) => field);
+  assert.ok(fields.includes("opens"), fields.join());
 });
 
 await test("what is rewritten after the ask is not published by the click", async () => {

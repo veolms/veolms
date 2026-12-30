@@ -70,7 +70,7 @@ await test("a first draft keeps nothing, and a refused save leaves no trace", as
   await saveNoteDraft.run(first.services, actor, input, { via: "mcp" });
   assert.deepEqual(first.log, [
     { kept: undefined },
-    { method: "PUT", path, at: undefined },
+    { method: "PUT", path, at: null },
   ]);
 
   const changed = new AppError(409, "NOTES_CHANGED", "Changed.");

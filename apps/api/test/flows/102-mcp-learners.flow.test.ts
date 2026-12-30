@@ -105,10 +105,9 @@ const refused = async (
 const codeFor = async (who: Who, term: string) =>
   (await read(who, "find", { who: term })).learnerCode as string;
 
-let riyaCode: string;
+const riyaCode = await codeFor(boss, riya.email);
 
 await test("a learner is found by a whole email, phone or username, as a code", async () => {
-  riyaCode = await codeFor(boss, riya.email);
   assert.match(riyaCode, /^L-[A-Z2-9]{6}$/u);
   for (const term of [
     riya.email.toUpperCase(),

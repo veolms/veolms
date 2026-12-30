@@ -268,12 +268,12 @@ const homePage = defineAction({
   },
   // The route saves the whole page.
   calls: (_input, { before, after }) => {
-    const { updatedAt: _at, ...saved } = before!;
+    const { updatedAt: expectedUpdatedAt, ...saved } = before!;
     return [
       {
         method: "PUT",
         path: "/home/page-settings",
-        body: { ...saved, ...after },
+        body: { ...saved, ...after, expectedUpdatedAt },
       },
     ];
   },
