@@ -6,20 +6,25 @@
  * whose AV1 fails plays H.264 from then on.
  */
 import assert from "node:assert/strict";
-import { beforeEach, describe, it } from "node:test";
+import { afterEach, beforeEach, describe, it } from "node:test";
 
 import type { VideoSource } from "../../../core/types";
 import {
   buildPlaybackCapabilityConfig,
   checkVideoCodecSupport,
   decideVideoCodec,
+  deviceVideoCodec,
   evaluateCodecSpeedCapability,
   isHandheldDevice,
+  migrateVideoCodecStorage,
   noteAv1Failure,
   preferredVideoCodecs,
   queryPlaybackCodecCapability,
+  readOverrideFromAddress,
   resetVideoCodecChoiceForTests,
   setVideoCodecOverride,
+  videoCodecSettled,
+  type MediaCapabilityInfoLike,
 } from "../codec-choice";
 import {
   createShakaConfiguration,
@@ -27,14 +32,20 @@ import {
 } from "../shaka-internal";
 
 const store = new Map<string, string>();
-Object.defineProperty(globalThis, "localStorage", {
-  configurable: true,
-  value: {
-    getItem: (key: string) => store.get(key) ?? null,
-    setItem: (key: string, value: string) => store.set(key, String(value)),
-    removeItem: (key: string) => store.delete(key),
-  },
-});
+const tabStore = new Map<string, string>();
+for (const [name, kept] of [
+  ["localStorage", store],
+  ["sessionStorage", tabStore],
+] as const) {
+  Object.defineProperty(globalThis, name, {
+    configurable: true,
+    value: {
+      getItem: (key: string) => kept.get(key) ?? null,
+      setItem: (key: string, value: string) => kept.set(key, String(value)),
+      removeItem: (key: string) => kept.delete(key),
+    },
+  });
+}
 
 /** The device as if it had already been checked. */
 function deviceDecided(choice: "av1" | "h264") {
@@ -47,6 +58,7 @@ function deviceDecided(choice: "av1" | "h264") {
 
 beforeEach(() => {
   store.clear();
+  tabStore.clear();
   resetVideoCodecChoiceForTests();
 });
 
@@ -60,18 +72,10 @@ describe("which video codec the device plays", () => {
     assert.equal(decideVideoCodec(hardware, computer).choice, "av1");
   });
 
-  it("AV1 in software only on a computer that plays it smoothly, ignoring randomized cores/memory", () => {
+  it("H.264 where only software decodes AV1, even smoothly on a computer", () => {
     const software = { supported: true, smooth: true, powerEfficient: false };
-    assert.equal(decideVideoCodec(software, computer).choice, "av1");
+    assert.equal(decideVideoCodec(software, computer).choice, "h264");
     assert.equal(decideVideoCodec(software, phone).choice, "h264");
-    // Brave randomizes hardwareConcurrency & deviceMemory; MediaCapabilities drives the choice.
-    assert.equal(
-      decideVideoCodec(
-        { supported: true, smooth: true, powerEfficient: false },
-        { handheld: false },
-      ).choice,
-      "av1",
-    );
     assert.equal(
       decideVideoCodec({ ...software, smooth: false }, computer).choice,
       "h264",
@@ -144,7 +148,7 @@ describe("which video codec the device plays", () => {
           decodingInfo: async () => ({
             supported: true,
             smooth: true,
-            powerEfficient: false,
+            powerEfficient: true,
           }),
         },
       },
@@ -193,6 +197,331 @@ describe("which video codec the device plays", () => {
   it("AV1 first, H.264 for lessons that have no AV1, once decided", () => {
     deviceDecided("av1");
     assert.deepEqual(preferredVideoCodecs("lesson-1"), ["av01", "avc1"]);
+  });
+});
+
+describe("a decision stored by an earlier version", () => {
+  it("AV1 in software on a computer is not followed", () => {
+    store.set(
+      "veolms.videoCodec",
+      JSON.stringify({
+        choice: "av1",
+        reason: "software-computer",
+        at: Date.now(),
+      }),
+    );
+    assert.equal(deviceVideoCodec().choice, "h264");
+    assert.deepEqual(preferredVideoCodecs("lesson-1"), ["avc1"]);
+  });
+
+  it("AV1 in hardware is", () => {
+    store.set(
+      "veolms.videoCodec",
+      JSON.stringify({ choice: "av1", reason: "hardware", at: Date.now() }),
+    );
+    assert.deepEqual(preferredVideoCodecs("lesson-1"), ["av01", "avc1"]);
+  });
+});
+
+describe("?videoCodec= in the page address", () => {
+  /** A page opened at this address, in the same tab or a new one. */
+  function open(search: string, options: { newTab?: boolean } = {}) {
+    if (options.newTab) tabStore.clear();
+    Object.defineProperty(globalThis, "location", {
+      configurable: true,
+      value: { href: `https://lessons.test/watch${search}` },
+    });
+    readOverrideFromAddress();
+  }
+  afterEach(() => {
+    delete (globalThis as { location?: unknown }).location;
+  });
+
+  it("applies in this tab, and is gone in a new one", () => {
+    deviceDecided("h264");
+    open("?videoCodec=av1");
+    assert.deepEqual(preferredVideoCodecs("lesson-1"), ["av01", "avc1"]);
+    open("");
+    assert.deepEqual(preferredVideoCodecs("lesson-1"), ["av01", "avc1"]);
+    open("", { newTab: true });
+    assert.deepEqual(preferredVideoCodecs("lesson-1"), ["avc1"]);
+  });
+
+  it("auto clears it", () => {
+    deviceDecided("h264");
+    open("?videoCodec=av1");
+    open("?videoCodec=auto");
+    assert.deepEqual(preferredVideoCodecs("lesson-1"), ["avc1"]);
+  });
+
+  it("an override set from code stays for new tabs", () => {
+    deviceDecided("h264");
+    setVideoCodecOverride("av1");
+    open("", { newTab: true });
+    assert.deepEqual(preferredVideoCodecs("lesson-1"), ["av01", "avc1"]);
+  });
+
+  it("one that an earlier version stored for good is cleared once", () => {
+    store.set("veolms.videoCodecOverride", JSON.stringify("av1"));
+    deviceDecided("h264");
+    migrateVideoCodecStorage();
+    assert.deepEqual(preferredVideoCodecs("lesson-1"), ["avc1"]);
+  });
+});
+
+describe("the one-time clean-up of what earlier versions stored", () => {
+  const stored = (key: string) => store.get(`veolms.${key}`) ?? null;
+
+  it("forgets lessons marked after a pause, and AV1 chosen in software", () => {
+    const now = Date.now();
+    const software = { choice: "av1", reason: "software-computer", at: now };
+    store.set("veolms.av1FailedLessons", JSON.stringify({ "lesson-1": now }));
+    store.set("veolms.videoCodec", JSON.stringify(software));
+    migrateVideoCodecStorage();
+    assert.equal(stored("av1FailedLessons"), "{}");
+    assert.equal(stored("videoCodec"), null);
+  });
+
+  it("keeps decode errors, AV1 turned off, and other decisions", () => {
+    const now = Date.now();
+    const kept = {
+      "veolms.av1DecodeFailedLessons": JSON.stringify({ "lesson-1": now }),
+      "veolms.av1Off": JSON.stringify({ at: now }),
+      "veolms.videoCodec": JSON.stringify({
+        choice: "av1",
+        reason: "hardware",
+        at: now,
+      }),
+    };
+    for (const [key, value] of Object.entries(kept)) store.set(key, value);
+    migrateVideoCodecStorage();
+    for (const [key, value] of Object.entries(kept)) {
+      assert.equal(store.get(key), value);
+    }
+  });
+
+  it("keeps a lesson with a decode error on H.264, and only that one", () => {
+    deviceDecided("av1");
+    noteAv1Failure("decode-error", { countForDevice: true });
+    noteAv1Failure("paused");
+    assert.equal(stored("av1Off"), null);
+    migrateVideoCodecStorage();
+    assert.deepEqual(preferredVideoCodecs("decode-error"), ["avc1"]);
+    assert.deepEqual(preferredVideoCodecs("paused"), ["av01", "avc1"]);
+  });
+
+  it("runs once: a lesson that fails later stays marked", () => {
+    migrateVideoCodecStorage();
+    deviceDecided("av1");
+    noteAv1Failure("lesson-1");
+    migrateVideoCodecStorage();
+    assert.deepEqual(preferredVideoCodecs("lesson-1"), ["avc1"]);
+  });
+});
+
+const AV1_IN_HARDWARE = {
+  supported: true,
+  smooth: true,
+  powerEfficient: true,
+};
+const realNavigator = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+
+/** The browser the page runs in, and what it answers about AV1. */
+function browser(
+  nav: Record<string, unknown>,
+  answer: (asked?: {
+    video?: { framerate?: number };
+  }) => Promise<MediaCapabilityInfoLike> = async () => AV1_IN_HARDWARE,
+) {
+  Object.defineProperty(globalThis, "navigator", {
+    configurable: true,
+    value: {
+      maxTouchPoints: 0,
+      ...nav,
+      mediaCapabilities: { decodingInfo: answer },
+    },
+  });
+}
+
+afterEach(() => {
+  if (realNavigator) {
+    Object.defineProperty(globalThis, "navigator", realNavigator);
+  }
+});
+
+const MAC_SAFARI = {
+  vendor: "Apple Computer, Inc.",
+  platform: "MacIntel",
+  userAgent:
+    "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Safari/605.1.15",
+};
+const IPHONE_SAFARI = {
+  vendor: "Apple Computer, Inc.",
+  platform: "iPhone",
+  maxTouchPoints: 5,
+  userAgent:
+    "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1",
+};
+
+describe("browsers where Shaka decrypts lessons in page script", () => {
+  const inScript = {
+    "iPhone Safari": IPHONE_SAFARI,
+    "iPhone Chrome": {
+      ...IPHONE_SAFARI,
+      userAgent:
+        "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/143.0.7499.92 Mobile/15E148 Safari/604.1",
+    },
+    "an iPad asking for the desktop site": { ...MAC_SAFARI, maxTouchPoints: 5 },
+    "Mac Safari": MAC_SAFARI,
+  };
+  for (const [name, nav] of Object.entries(inScript)) {
+    it(`${name} plays H.264 though it decodes AV1 in hardware`, async () => {
+      browser(nav);
+      await checkVideoCodecSupport();
+      assert.equal(deviceVideoCodec().choice, "h264");
+      assert.equal(deviceVideoCodec().reason, "script-decryption");
+      assert.deepEqual(preferredVideoCodecs("lesson-1"), ["avc1"]);
+    });
+
+    it(`${name} plays H.264 with AV1 stored from an earlier visit`, () => {
+      browser(nav);
+      deviceDecided("av1");
+      assert.deepEqual(preferredVideoCodecs("lesson-1"), ["avc1"]);
+    });
+  }
+
+  it("the test override still gives AV1 there", () => {
+    browser(IPHONE_SAFARI);
+    setVideoCodecOverride("av1");
+    assert.deepEqual(preferredVideoCodecs("lesson-1"), ["av01", "avc1"]);
+  });
+
+  const inBrowser = {
+    "Mac Chrome": {
+      vendor: "Google Inc.",
+      platform: "MacIntel",
+      userAgentData: { mobile: false, platform: "macOS" },
+      userAgent:
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
+    },
+    "Mac Firefox": {
+      vendor: "",
+      platform: "MacIntel",
+      userAgent:
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:146.0) Gecko/20100101 Firefox/146.0",
+    },
+    "Android Chrome": {
+      vendor: "Google Inc.",
+      platform: "Linux armv81",
+      maxTouchPoints: 5,
+      userAgentData: { mobile: true, platform: "Android" },
+      userAgent:
+        "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36",
+    },
+  };
+  for (const [name, nav] of Object.entries(inBrowser)) {
+    it(`${name} keeps AV1 in hardware`, async () => {
+      browser(nav);
+      await checkVideoCodecSupport();
+      assert.deepEqual(preferredVideoCodecs("lesson-1"), ["av01", "avc1"]);
+    });
+  }
+});
+
+describe("waiting for the first codec answer", () => {
+  const never = () => new Promise<MediaCapabilityInfoLike>(() => undefined);
+  const WINDOWS_CHROME = {
+    vendor: "Google Inc.",
+    platform: "Win32",
+    userAgent:
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
+  };
+  async function waited(): Promise<number> {
+    const start = performance.now();
+    await videoCodecSettled();
+    return performance.now() - start;
+  }
+  const DAY_MS = 24 * 3600 * 1000;
+
+  it("does not wait when the codec is already known", async () => {
+    browser(WINDOWS_CHROME, never);
+    deviceDecided("av1");
+    assert.ok((await waited()) < 100, "a fresh decision");
+
+    store.clear();
+    resetVideoCodecChoiceForTests();
+    setVideoCodecOverride("h264");
+    assert.ok((await waited()) < 100, "the override");
+
+    store.clear();
+    store.set("veolms.av1Off", JSON.stringify({ at: Date.now() }));
+    assert.ok((await waited()) < 100, "AV1 turned off");
+
+    store.clear();
+    browser(IPHONE_SAFARI, never);
+    assert.ok((await waited()) < 100, "decryption in page script");
+  });
+
+  it("waits for a late answer", async () => {
+    browser(WINDOWS_CHROME, async () => {
+      await new Promise((done) => setTimeout(done, 60));
+      return AV1_IN_HARDWARE;
+    });
+    assert.deepEqual(preferredVideoCodecs("lesson-1"), ["avc1"]);
+    await videoCodecSettled();
+    assert.deepEqual(preferredVideoCodecs("lesson-1"), ["av01", "avc1"]);
+  });
+
+  it("keeps a stored answer that is too old for this page, the new one for the next", async () => {
+    let answer = (_: MediaCapabilityInfoLike) => {};
+    const asked = new Promise<MediaCapabilityInfoLike>((done) => {
+      answer = done;
+    });
+    browser(WINDOWS_CHROME, () => asked);
+    store.set(
+      "veolms.videoCodec",
+      JSON.stringify({
+        choice: "av1",
+        reason: "hardware",
+        at: Date.now() - 8 * DAY_MS,
+      }),
+    );
+    assert.ok((await waited()) < 100, "the old answer");
+    answer({ ...AV1_IN_HARDWARE, powerEfficient: false });
+    await checkVideoCodecSupport();
+    // A lesson loaded in AV1 can still move to H.264 when AV1 fails.
+    assert.deepEqual(preferredVideoCodecs("lesson-1"), ["av01", "avc1"]);
+    assert.equal(noteAv1Failure("lesson-1"), true);
+
+    resetVideoCodecChoiceForTests();
+    assert.deepEqual(preferredVideoCodecs("lesson-2"), ["avc1"]);
+  });
+
+  it("does not wait for the answer about fast playback", async () => {
+    browser(WINDOWS_CHROME, (asked) =>
+      asked?.video?.framerate === 60
+        ? never()
+        : Promise.resolve(AV1_IN_HARDWARE),
+    );
+    assert.ok((await waited()) < 100);
+    assert.deepEqual(preferredVideoCodecs("lesson-1"), ["av01", "avc1"]);
+  });
+
+  it("waits once in a page, however many lessons ask", async () => {
+    browser(WINDOWS_CHROME, never);
+    const early = videoCodecSettled();
+    await new Promise((done) => setTimeout(done, 150));
+    const ms = await waited();
+    assert.ok(ms < 200, `the player waited ${ms} ms after its preload`);
+    await early;
+    assert.ok((await waited()) < 100, "the next lesson");
+  });
+
+  it("goes on without an answer after a quarter of a second", async () => {
+    browser(WINDOWS_CHROME, never);
+    const ms = await waited();
+    assert.ok(ms > 200 && ms < 1_000, `waited ${ms} ms`);
+    assert.deepEqual(preferredVideoCodecs("lesson-1"), ["avc1"]);
   });
 });
 
