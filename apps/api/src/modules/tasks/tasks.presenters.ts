@@ -15,6 +15,7 @@ import type * as repository from "./tasks.repository.ts";
 export const STATUS_WORDS: Record<TaskStatus, string> = {
   todo: "To do",
   doing: "Doing",
+  review: "Manual review",
   done: "Done",
 };
 

@@ -230,6 +230,8 @@ Build such surfaces from the shared layer components, which own that split, inst
 | A panel sliding in from a side                                                 | `components/SlideOverPanel.tsx`                                      |
 | A menu, popover or context menu                                                | `components/ui/dropdown-menu.tsx`, `popover.tsx`, `context-menu.tsx` |
 
+`components/sheet/Sheet.tsx` is the bottom sheet to use where a long list must slide in at once on a slow phone (the Lessons sheet): it opens without a React render and can stay built and drawn while closed. Everything else uses `ui/drawer.tsx`.
+
 Extend a component with a typed variant when a surface needs something it lacks; do not copy its classes into a new hand-built layer. Keep each surface's own behaviour (focus, Escape, dismissal, back navigation, ARIA) with the surface.
 
 The content box is also where the screen's safe-area insets are kept clear (status bar, notch or Dynamic Island, home indicator; 0 on desktop). The shell and the components above handle them; a bespoke surface at a screen edge pads by the `--app-inset-*` tokens itself. Never write raw `env(safe-area-inset-*)`. Rules, recipes and how to check a change: `docs/safe-area-insets.md`.
