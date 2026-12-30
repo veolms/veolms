@@ -29,7 +29,7 @@ overrides:
 patchedDependencies:
   '@atomic-editor/editor@0.6.2': d2dfedd9f59e7ef4be64d2b4b09eba1ae35320dacdded1cf8976dabc8bacbd99
   monaco-editor@0.58.0: 0ae87208d7218ab471b605f6f34b8a87f961aab2e662e5065b480e917d6b4303
-  shaka-player@5.2.7: f072115a9c4eac8525c41b3900f694755e3e2c82b76d2fc93570947e439d6ea6
+  shaka-player@5.2.7: f48d517a5755530e29816611a78ea8222eeeda932f77e324ea1ce15737eae655
 
 importers:
 
@@ -113,6 +113,9 @@ importers:
       '@google/genai':
         specifier: 3.6.1
         version: 3.6.1(@modelcontextprotocol/sdk@1.32.2(supports-color@10.2.2)(zod@4.6.7))(supports-color@10.2.2)
+      '@modelcontextprotocol/sdk':
+        specifier: ^1.32.2
+        version: 1.32.2(supports-color@10.2.2)(zod@4.6.7)
       '@simplewebauthn/server':
         specifier: ^13.3.2
         version: 13.3.3
@@ -880,7 +883,7 @@ importers:
         version: 11.0.0(supports-color@10.2.2)
       shaka-player:
         specifier: 5.2.7
-        version: 5.2.7(patch_hash=f072115a9c4eac8525c41b3900f694755e3e2c82b76d2fc93570947e439d6ea6)
+        version: 5.2.7(patch_hash=f48d517a5755530e29816611a78ea8222eeeda932f77e324ea1ce15737eae655)
       unified:
         specifier: 11.0.5
         version: 11.0.5
@@ -12809,7 +12812,7 @@ snapshots:
       - babel-plugin-macros
       - supports-color
 
-  shaka-player@5.2.7(patch_hash=f072115a9c4eac8525c41b3900f694755e3e2c82b76d2fc93570947e439d6ea6): {}
+  shaka-player@5.2.7(patch_hash=f48d517a5755530e29816611a78ea8222eeeda932f77e324ea1ce15737eae655): {}
 
   sharp@0.35.4(@types/node@24.19.0):
     dependencies:

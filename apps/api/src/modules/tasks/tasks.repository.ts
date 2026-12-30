@@ -5,6 +5,7 @@ import type {
   TaskPriority,
   TaskStatus,
   TaskGiving,
+  TaskStanding,
 } from "@veolms/database";
 import type { TaskStatusFilter } from "@veolms/contracts";
 import {
@@ -352,6 +353,7 @@ export interface TaskPatch {
   /** An Undo: who had given and forwarded it, as before what is taken back. */
   restore?: Omit<TaskGiving, "assigneeId">;
   statusChangedBy?: string;
+  standing?: TaskStanding;
 }
 
 /** Applies a change and moves the task up the list (`last_activity_at`). */
@@ -376,6 +378,17 @@ export async function updateTask(
             done_at: patch.status === "done" ? now : null,
             done_by:
               patch.status === "done" ? (patch.statusChangedBy ?? null) : null,
+            // An Undo: as it stood before, not from now.
+            ...(patch.standing
+              ? {
+                  status_changed_at: new Date(patch.standing.statusChangedAt),
+                  status_changed_by: patch.standing.statusChangedBy,
+                  done_at: patch.standing.doneAt
+                    ? new Date(patch.standing.doneAt)
+                    : null,
+                  done_by: patch.standing.doneBy,
+                }
+              : {}),
           }
         : {}),
       ...(patch.priority !== undefined ? { priority: patch.priority } : {}),
@@ -434,7 +447,7 @@ export async function addEvent(
     kind: TaskEventKind;
     from?: string | null;
     to?: string | null;
-    was?: TaskGiving;
+    was?: TaskGiving | TaskStanding;
   },
 ) {
   const { id } = await database
@@ -467,7 +480,27 @@ export async function findGivingBefore(
     .where("kind", "in", ["assigned", "forwarded"])
     .where("actor_id", "=", actorId)
     .executeTakeFirst();
-  return event?.was ?? undefined;
+  return (event?.was ?? undefined) as TaskGiving | undefined;
+}
+
+/** How it stood before this person's own status event, and which word that was. */
+export async function findStandingBefore(
+  database: DatabaseExecutor,
+  taskId: string,
+  eventId: string,
+  actorId: string,
+) {
+  const event = await database
+    .selectFrom("task_events")
+    .select(["was", "from_value"])
+    .where("task_id", "=", taskId)
+    .where("id", "=", eventId)
+    .where("kind", "=", "status")
+    .where("actor_id", "=", actorId)
+    .executeTakeFirst();
+  return event?.was
+    ? { was: event.was as TaskStanding, from: event.from_value }
+    : undefined;
 }
 
 /** Whether the task has an event of one of these kinds after that one. */
@@ -727,6 +760,9 @@ export async function findAttachment(
   return await database
     .selectFrom("task_attachments as a")
     .leftJoin("tasks as t", "t.id", "a.task_id")
+    .leftJoin("task_comments as c", "c.id", "a.comment_id")
+    // A deleted comment's files are gone with it.
+    .where("c.deleted_at", "is", null)
     .select([
       "a.id",
       "a.owner_id",

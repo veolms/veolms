@@ -143,7 +143,7 @@ export default function HeroVideoPlayer({
   // share the choice). The laptop draws no glow, so it changes nothing on a
   // wide page.
   const [ambientEnabled, setAmbientEnabled] = useState(() =>
-    readAmbientPreference(undefined, true),
+    readAmbientPreference(),
   );
   const [inView, setInView] = useState(true);
   const [fullscreen, setFullscreen] = useState(false);

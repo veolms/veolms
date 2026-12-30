@@ -1,6 +1,7 @@
 import {
   isLoaderUp,
   useLoaderVisible,
+  useTapToPlay,
   usePlayerController,
   isPlaybackStalled,
   FullscreenButton,
@@ -589,6 +590,8 @@ export interface LessonPlayerControlsProps {
   endScreenOpen?: boolean;
   onEndScreenDismiss?: () => void;
   courseLessonsOpen?: boolean;
+  /** The lessons beside the video in full screen. */
+  courseLessonsFullscreenOpen?: boolean;
   courseLessonsDrawerOpen?: boolean;
   courseLessonsPanel?: ReactNode;
   courseLessonsSecondPressHold?: CourseLessonsSecondPressHoldProps;
@@ -1366,6 +1369,7 @@ export function LessonPlayerControls({
   endScreenOpen = false,
   onEndScreenDismiss,
   courseLessonsOpen = false,
+  courseLessonsFullscreenOpen = false,
   courseLessonsDrawerOpen = false,
   courseLessonsPanel,
   courseLessonsSecondPressHold,
@@ -1556,7 +1560,9 @@ export function LessonPlayerControls({
   const fullscreenLessonsBeside =
     mobileLandscapeFullscreen || (fullscreen && desktopLayout);
   const fullscreenCoursePanelVisible =
-    fullscreenLessonsBeside && courseLessonsOpen && Boolean(courseLessonsPanel);
+    fullscreenLessonsBeside &&
+    courseLessonsFullscreenOpen &&
+    Boolean(courseLessonsPanel);
   const mobileTimelineGeometry = scrubbing
     ? "max-sm:[&_[data-timeline-track]]:!h-0.75"
     : "max-sm:[&_[data-timeline-track]]:!h-0.5";
@@ -1764,7 +1770,7 @@ export function LessonPlayerControls({
           <CourseLessonsButton
             open={
               mobileLandscapeFullscreen
-                ? courseLessonsOpen
+                ? courseLessonsFullscreenOpen
                 : courseLessonsDrawerOpen
             }
             onToggle={() =>
@@ -1957,7 +1963,11 @@ export function LessonPlayerControls({
       >
         <CourseLessonsButton
           open={
-            courseLessonsSidePanel ? courseLessonsOpen : courseLessonsDrawerOpen
+            fullscreen
+              ? courseLessonsFullscreenOpen
+              : courseLessonsSidePanel
+                ? courseLessonsOpen
+                : courseLessonsDrawerOpen
           }
           onToggle={() =>
             onCourseLessonsToggle(courseLessonsSidePanel ? "side" : "drawer")
@@ -2310,15 +2320,18 @@ export function LessonCentralControls({
       left.scrubbing === right.scrubbing,
   );
   const loading = mediaLoading || loaderVisible;
+  const tapToPlay = useTapToPlay();
   const mobileInteraction = usePlayerMobileInteraction();
   const { hiddenPlayerControls } = usePlayerLayoutPreferences();
   const lessonNavigationShown =
     showLessonNavigation && !hiddenPlayerControls.includes("lesson-navigation");
   // A drag on the timeline shows the moment over the whole picture; the
-  // play and lesson buttons in its middle step aside for it.
+  // play and lesson buttons in its middle step aside for it, and for "Tap
+  // to play", which stands in the same place.
   const visible =
     !controlsSuppressed &&
     !loading &&
+    !tapToPlay &&
     (controlsVisible || endScreenOpen) &&
     !scrubbing;
 

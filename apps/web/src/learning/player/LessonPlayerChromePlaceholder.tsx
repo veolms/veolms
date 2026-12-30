@@ -1,6 +1,6 @@
 import {
   PlayerChromePreview,
-  VideoLoadingSpinner,
+  DelayedVideoLoadingSpinner,
   getPlayerThemeStyle,
   resolvePlayerTheme,
 } from "@veolms/video-player";
@@ -95,7 +95,7 @@ export function LessonPlayerChromePlaceholder({
           data-video-player-buffering-overlay=""
           data-video-player-buffering-visible="true"
         >
-          <VideoLoadingSpinner />
+          <DelayedVideoLoadingSpinner />
         </div>
       </PlayerChromePreview>
     </div>

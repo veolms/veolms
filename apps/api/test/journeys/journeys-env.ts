@@ -36,6 +36,10 @@ Object.assign(process.env, {
   // behind Cloudflare would. Without it every test would share 127.0.0.1
   // and the per-address limits (5 sign-in codes a minute) would trip.
   TRUST_PROXY: "true",
+  // AI apps may ask to be let in (77-allow-ai-app.spec.ts); the admin's own
+  // switch for them is still off until a test turns it on.
+  MCP_ENABLED: "true",
+  API_PUBLIC_URL: `http://127.0.0.1:${JOURNEY_PORTS.api}`,
   // Webhooks go out to a receiver on this machine (97-webhooks.spec.ts).
   OUTGOING_WEBHOOKS_ALLOW_PRIVATE_NETWORK: "true",
   OUTGOING_WEBHOOKS_INTERVAL_SECONDS: "1",

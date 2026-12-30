@@ -43,7 +43,8 @@ export function StudentProfilePopup({
   student: ProfilePerson;
   /** The button that opens it: the row's picture and name. */
   trigger: ReactElement;
-  onMessage: (studentId: string) => void;
+  /** Left out: there is no Message button. */
+  onMessage?: (studentId: string) => void;
   /** A line under the username: what this list knows about the person. */
   note?: ReactNode;
 }) {
@@ -98,18 +99,22 @@ export function StudentProfilePopup({
           )}
         </div>
       </div>
-      <div className="grid grid-cols-2 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--text)_4%,transparent)]">
+      <div
+        className={`grid ${onMessage ? "grid-cols-2" : "grid-cols-1"} border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--text)_4%,transparent)]`}
+      >
+        {onMessage ? (
+          <button
+            type="button"
+            className={actionClasses}
+            onClick={() => leave(() => onMessage(student.id))}
+          >
+            <ChatCircleText size={17} aria-hidden="true" />
+            Message
+          </button>
+        ) : null}
         <button
           type="button"
-          className={actionClasses}
-          onClick={() => leave(() => onMessage(student.id))}
-        >
-          <ChatCircleText size={17} aria-hidden="true" />
-          Message
-        </button>
-        <button
-          type="button"
-          className={`${actionClasses} border-l! border-[color-mix(in_srgb,var(--text)_8%,transparent)]!`}
+          className={`${actionClasses} ${onMessage ? "border-l! border-[color-mix(in_srgb,var(--text)_8%,transparent)]!" : ""}`}
           onClick={() => leave(() => path && navigateTo?.(path))}
         >
           View profile

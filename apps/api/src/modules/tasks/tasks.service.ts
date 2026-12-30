@@ -19,7 +19,12 @@ import {
   type TaskTeamResponse,
   type TaskUpdateRequest,
 } from "@veolms/contracts";
-import type { Database, DatabaseExecutor, TaskGiving } from "@veolms/database";
+import type {
+  Database,
+  DatabaseExecutor,
+  TaskGiving,
+  TaskStanding,
+} from "@veolms/database";
 import type { Kysely } from "kysely";
 
 import { config } from "../../config.ts";
@@ -196,14 +201,24 @@ export function createTasksService({
     options: { forUpdate?: boolean } = {},
   ) {
     const task = await repository.findTask(db, taskId, options);
-    if (!task) throw notFound();
-    if (
-      !access.isInvolved(viewerId, task) &&
-      !(await access.canReadAll(viewerId))
-    ) {
+    // On `db`: inside a transaction a second connection could be waited for.
+    if (!task || !(await createTasksAccess(db).canSee(viewerId, task))) {
       throw notFound();
     }
     return task;
+  }
+
+  /** Only these hear about a task: somebody who left the team does not. */
+  async function onTeam(
+    db: DatabaseExecutor,
+    userIds: readonly (string | null)[],
+  ) {
+    const { isTeamMember } = createTasksAccess(db);
+    const members: string[] = [];
+    for (const id of new Set(userIds)) {
+      if (id && (await isTeamMember(id))) members.push(id);
+    }
+    return members;
   }
 
   /** The assignee must be on the team (or nobody). */
@@ -339,6 +354,10 @@ export function createTasksService({
     if (query.scope === "team" && !(await access.canReadAll(userId))) {
       throw forbidden();
     }
+    // Off the team: the empty list a stranger gets.
+    if (!(await access.isTeamMember(userId))) {
+      return { items: [], total: 0, nextCursor: null };
+    }
     const now = new Date();
     const offset = decodeOffset(query.cursor);
     const limit = query.limit ?? TASKS_PAGE_SIZE;
@@ -396,6 +415,9 @@ export function createTasksService({
   ): Promise<TaskStatsResponse> {
     if (scope === "team" && !(await access.canReadAll(userId))) {
       throw forbidden();
+    }
+    if (!(await access.isTeamMember(userId))) {
+      return { todo: 0, doing: 0, review: 0, done: 0, overdue: 0, stuck: 0 };
     }
     const now = new Date();
     const today = indiaClock(now).date;
@@ -552,6 +574,7 @@ export function createTasksService({
 
       const patch: repository.TaskPatch = {};
       const events: Parameters<typeof repository.addEvent>[1][] = [];
+      let stood: TaskStanding | undefined;
       const log = (
         kind: Parameters<typeof repository.addEvent>[1]["kind"],
         from: string | null,
@@ -562,6 +585,22 @@ export function createTasksService({
         before.status = task.status as TaskStatus;
         patch.status = body.status;
         patch.statusChangedBy = userId;
+        stood = {
+          statusChangedAt: task.status_changed_at.toISOString(),
+          statusChangedBy: task.status_changed_by,
+          doneAt: task.done_at?.toISOString() ?? null,
+          doneBy: task.done_by,
+        };
+        if (body.undoes) {
+          const earlier = await repository.findStandingBefore(
+            trx,
+            taskId,
+            body.undoes,
+            userId,
+          );
+          if (earlier?.from === STATUS_WORDS[body.status])
+            patch.standing = earlier.was;
+        }
         log(
           "status",
           STATUS_WORDS[task.status],
@@ -627,13 +666,14 @@ export function createTasksService({
           body.assigneeId ? (people.get(body.assigneeId)?.name ?? null) : null,
         );
       }
-      if (events.length === 0) return;
+      if (Object.keys(patch).length === 0) return;
       await repository.updateTask(trx, taskId, patch);
       let eventId = "";
       for (const event of events) {
         eventId = await repository.addEvent(trx, {
           ...event,
           ...(event.kind === "assigned" ? { was: givingOf(task) } : {}),
+          ...(event.kind === "status" ? { was: stood } : {}),
         });
       }
       if (Object.keys(before).length) change = { id: eventId, before };
@@ -645,7 +685,11 @@ export function createTasksService({
           title: task.title,
           actorId: userId,
           actorName,
-          recipientIds: [task.created_by, task.assigned_by, task.forwarded_by],
+          recipientIds: await onTeam(trx, [
+            task.created_by,
+            task.assigned_by,
+            task.forwarded_by,
+          ]),
         });
       }
       if (patch.assignee) {
@@ -774,12 +818,12 @@ export function createTasksService({
         actorId: userId,
         actorName: (await peopleFor(trx, [userId])).get(userId)?.name ?? "",
         snippet: snippetFrom(plainText, 120),
-        recipientIds: [
+        recipientIds: await onTeam(trx, [
           task.assignee_id,
           task.created_by,
           task.assigned_by,
           task.forwarded_by,
-        ],
+        ]),
       });
     });
     return await detail(userId, taskId);
@@ -1076,8 +1120,8 @@ export function createTasksService({
     const file = await repository.findAttachment(database, attachmentId);
     if (!file) throw notFound404();
     const allowed = file.task_id
-      ? access.isInvolved(viewerId, file) || (await access.canReadAll(viewerId))
-      : file.owner_id === viewerId;
+      ? await access.canSee(viewerId, file)
+      : file.owner_id === viewerId && (await access.isTeamMember(viewerId));
     if (!allowed) throw notFound404();
     const disposition = getDiscussionAttachmentDisposition(
       file.mime_type,

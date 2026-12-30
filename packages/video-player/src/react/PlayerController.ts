@@ -205,8 +205,6 @@ export class PlayerController {
    * shown again for it. Another video may be asked again.
    */
   #strainDismissedSource: string | null = null;
-  /** Suppresses false strain popups right after entering/exiting fullscreen (Task #25). */
-  #fullscreenStrainGraceUntil = 0;
   // The speed this player was last asked for (`setPlaybackRate`). A loaded
   // video playing at another speed was set so from outside the player (see
   // `isOutsideRateChange`).
@@ -556,10 +554,21 @@ export class PlayerController {
     this.#loadGeneration += 1;
     this.#media?.pause();
     const engine = this.engine;
+    const earlier = this.#stopping;
     const stopping = (async () => {
-      // Without its element the engine has nothing to pause, and refuses:
-      // a lesson can be left before its player has one.
-      if (this.#media) engine.pause();
+      try {
+        // Without its element the engine has nothing to pause, and refuses:
+        // a lesson can be left before its player has one.
+        if (this.#media) engine.pause();
+      } catch {
+        // The element is there, but not attached yet.
+      }
+      // One stop at a time: the first one's late clean-up emptied the element
+      // the second had already given to the next video.
+      await earlier;
+      // No element attached yet means nothing to take down, and stopping the
+      // engine then cancels the attach: every later load waited for ever.
+      if (!this.isMediaReady()) return;
       await (engine.stop ? engine.stop() : engine.unload());
     })().catch(() => undefined);
     this.#stopping = stopping;
@@ -1266,7 +1275,8 @@ export class PlayerController {
       zoom.gestureActive === current.gestureActive &&
       zoom.feedbackVisible === current.feedbackVisible &&
       zoom.transitioning === current.transitioning &&
-      zoom.snap === current.snap
+      zoom.snap === current.snap &&
+      zoom.fillScale === current.fillScale
     ) {
       return;
     }
@@ -1316,7 +1326,6 @@ export class PlayerController {
   ): void {
     const source = this.engine.getSnapshot().source?.src ?? null;
     if (source !== null && source === this.#strainDismissedSource) return;
-    if (Date.now() < this.#fullscreenStrainGraceUntil) return;
     const shown = this.#snapshot.ui.strainNotice;
     if (shown?.rate === rate && shown.cause === cause) return;
     this.updateUi({
@@ -1537,7 +1546,8 @@ export class PlayerController {
   }
 
   focus(): void {
-    this.#focusTarget?.focus();
+    // A half visible player must not move the page under the press.
+    this.#focusTarget?.focus({ preventScroll: true });
   }
 
   /**
@@ -1686,7 +1696,6 @@ export class PlayerController {
   private syncFullscreen(): void {
     const active = this.isFullscreenActive();
     if (active === this.#snapshot.ui.fullscreen) return;
-    this.#fullscreenStrainGraceUntil = Date.now() + 6_000;
     this.updateUi({ fullscreen: active });
     if (!active) this.resetZoom();
     this.emit({ type: "fullscreenchange", detail: { active } });

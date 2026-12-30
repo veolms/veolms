@@ -5,6 +5,23 @@ import type { IdentifierType } from "../shared/auth.types.ts";
 import { clientNetworkKey } from "../shared/client-network.ts";
 import type { Executor } from "../shared/repository.types.ts";
 
+/**
+ * A stored code refers to the account that asked for it. That account's lock
+ * is taken before any code's, as a staff change of its contact does.
+ */
+export async function holdRequester(
+  transaction: Executor,
+  userId: string | null | undefined,
+): Promise<void> {
+  if (!userId) return;
+  await transaction
+    .selectFrom("users")
+    .select("id")
+    .where("id", "=", userId)
+    .forKeyShare()
+    .execute();
+}
+
 export function findMatchingActiveOtp(
   database: Executor,
   input: {
@@ -152,6 +169,29 @@ export async function retireOutstandingOtps(
     .where("identifier_type", "=", input.identifierType)
     .where("purpose", "=", input.purpose)
     .where("consumed_at", "is", null)
+    .execute();
+}
+
+/**
+ * Retires every code still open for these addresses, whatever it is for, and
+ * every code this person asked for: their account's contact has changed.
+ */
+export async function retireCodesOfAccount(
+  database: Executor,
+  input: { userId: string; identifiers: readonly string[]; now: Date },
+): Promise<void> {
+  await database
+    .updateTable("otp_codes")
+    .set({ consumed_at: input.now })
+    .where("consumed_at", "is", null)
+    .where((eb) =>
+      eb.or([
+        eb("requester_user_id", "=", input.userId),
+        ...(input.identifiers.length > 0
+          ? [eb("identifier", "in", [...input.identifiers])]
+          : []),
+      ]),
+    )
     .execute();
 }
 

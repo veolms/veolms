@@ -1,8 +1,8 @@
 import {
+  hasLessonPosition,
   noteLessonPosition,
   parseLessonMediaKey,
 } from "../lessonPositionOutbox";
-import { isLowMemoryDevice } from "./deviceTier";
 
 const PLAYER_MUTED_STORAGE_KEY = "veolms-player-muted";
 const PLAYER_AMBIENT_STORAGE_KEY = "veolms-player-ambient";
@@ -65,6 +65,8 @@ export const lessonPlayerStorageKeys = {
   resume: (mediaKey: string) => `veolms-watch-${mediaKey}`,
   /** When the position (or its clearing) was kept, in ms since 1970. */
   resumeAt: (mediaKey: string) => `veolms-watch-at-${mediaKey}`,
+  /** Which lesson the two above are of: a key names a number, not a lesson. */
+  resumeLesson: (mediaKey: string) => `veolms-watch-lesson-${mediaKey}`,
 } as const;
 
 /**
@@ -169,21 +171,13 @@ export function readVolumePreference(
 
 export function readAmbientPreference(
   storage: StorageReader | null = getBrowserStorage(),
-  constrainedDevice = typeof window !== "undefined" &&
-    (Boolean(
-      window.matchMedia?.("(prefers-reduced-motion: reduce), (pointer: coarse)")
-        .matches,
-    ) ||
-      // Painting the picture onto two canvases twice a second is work a
-      // laptop with little memory feels (see deviceTier.ts).
-      isLowMemoryDevice()),
 ): boolean {
   try {
     const value = storage?.getItem(PLAYER_AMBIENT_STORAGE_KEY);
     if (value === "on") return true;
     if (value === "off") return false;
   } catch {
-    // A device-sensitive default still works when storage is unavailable.
+    // Off, as when nothing was chosen, when storage is unavailable.
   }
   return false;
 }
@@ -358,7 +352,25 @@ export function writeResumePosition(
   // Played here: kept for the account too, for every device.
   const lesson = parseLessonMediaKey(mediaKey);
   if (lesson && savedAt >= Date.now() - 1000) {
-    noteLessonPosition(lesson.courseKey, lesson.lessonNumber, position);
+    noteLessonPosition(
+      lesson.courseKey,
+      lesson.lessonNumber,
+      position,
+      readResumeLesson(mediaKey),
+    );
+  }
+}
+
+/** The id of the lesson last opened under this key, when known. */
+function readResumeLesson(mediaKey: string): string | undefined {
+  try {
+    return (
+      getBrowserStorage()?.getItem(
+        lessonPlayerStorageKeys.resumeLesson(mediaKey),
+      ) ?? undefined
+    );
+  } catch {
+    return undefined;
   }
 }
 
@@ -402,6 +414,37 @@ export function readStartPosition(
   return position > RESUME_REWIND_SECONDS
     ? position - RESUME_REWIND_SECONDS
     : 0;
+}
+
+/**
+ * Notes which lesson this key's number is now, before the account's position
+ * is taken. Lessons moved, added or removed give a number to another lesson,
+ * and what this browser kept under it is then dropped. A position kept before
+ * lessons were noted gives way to a real one of the account's, unless it is
+ * still waiting to be sent there.
+ */
+export function claimResumePosition(
+  mediaKey: string,
+  lessonId: string,
+  accountSeconds = 0,
+  storage: StorageMutator | null = getBrowserStorage(),
+): void {
+  if (!storage) return;
+  try {
+    const ownerKey = lessonPlayerStorageKeys.resumeLesson(mediaKey);
+    const owner = storage.getItem(ownerKey);
+    if (owner === lessonId) return;
+    const lesson = parseLessonMediaKey(mediaKey);
+    const unsent =
+      lesson && hasLessonPosition(lesson.courseKey, lesson.lessonNumber);
+    if (owner !== null || (accountSeconds > 0 && !unsent)) {
+      storage.removeItem(lessonPlayerStorageKeys.resume(mediaKey));
+      storage.removeItem(lessonPlayerStorageKeys.resumeAt(mediaKey));
+    }
+    storage.setItem(ownerKey, lessonId);
+  } catch {
+    // Resume persistence is optional and must never interrupt playback.
+  }
 }
 
 /**
@@ -466,7 +509,12 @@ export function seedResumePositionFromProgress(
     return;
   }
   try {
-    if (storage.getItem(lessonPlayerStorageKeys.resume(mediaKey)) !== null) {
+    // A time with no position is one too: watched to the end, or a video
+    // newer than the progress (the bootstrap's 0).
+    if (
+      storage.getItem(lessonPlayerStorageKeys.resume(mediaKey)) !== null ||
+      storage.getItem(lessonPlayerStorageKeys.resumeAt(mediaKey)) !== null
+    ) {
       return;
     }
   } catch {
@@ -506,5 +554,12 @@ export function clearResumePosition(
   }
   // The account's devices start it from the beginning too.
   const lesson = parseLessonMediaKey(mediaKey);
-  if (lesson) noteLessonPosition(lesson.courseKey, lesson.lessonNumber, 0);
+  if (lesson) {
+    noteLessonPosition(
+      lesson.courseKey,
+      lesson.lessonNumber,
+      0,
+      readResumeLesson(mediaKey),
+    );
+  }
 }

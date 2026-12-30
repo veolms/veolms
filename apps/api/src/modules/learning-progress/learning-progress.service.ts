@@ -760,11 +760,12 @@ export function createLearningProgressService({
 
     // One statement: progress, the day's activity, and — when this batch
     // takes the day across the learner's goal — the goal-completed event.
-    // A heartbeat, so it does not wait for the replica (`withLocalCommit`):
-    // the page keeps what it sent until this answers, and sends it again.
-    const accrual = await withLocalCommit(database, (executor) =>
-      learningProgressRepository.upsertProgressAndAccrueActivity(
-        executor,
+    // A heartbeat, so it does not wait for the replica (the statement sees
+    // to that): the page keeps what it sent until this answers, and sends it
+    // again.
+    const accrual =
+      await learningProgressRepository.upsertProgressAndAccrueActivity(
+        database,
         user.id,
         course.id,
         DEFAULT_DAILY_GOAL_MINUTES,
@@ -772,8 +773,7 @@ export function createLearningProgressService({
         watchedSeconds,
         thresholdPolicy,
         now,
-      ),
-    );
+      );
 
     if (accrual) {
       // A day that has just qualified changes the streak; more time on a

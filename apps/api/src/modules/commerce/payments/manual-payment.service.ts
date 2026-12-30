@@ -10,6 +10,7 @@ import type {
   VerifyManualPaymentRequest,
 } from "@veolms/contracts";
 import { AppError } from "../../../lib/errors.ts";
+import { isAccountOpen } from "../../access/access.repository.ts";
 import { CommerceErrors } from "../shared/commerce.errors.ts";
 import { isUniqueViolation } from "../shared/db-errors.ts";
 import { listHeldItemTitles } from "../shared/order-holdings.ts";
@@ -297,6 +298,13 @@ export function createManualPaymentService({
               400,
               "ORDER_CANNOT_BE_PAID",
               `Order ${order.order_number} has already been paid another way, so this transfer cannot be verified. If the transfer arrived, return it outside the platform, then reject this request.`,
+            );
+          }
+          if (!(await isAccountOpen(trx, order.user_id))) {
+            throw new AppError(
+              409,
+              "ACCOUNT_DEACTIVATED",
+              "The buyer's account is closed, so nothing can be opened for this transfer. Restore the account first, or return the money outside the platform and reject this request.",
             );
           }
           // The buyer came to have what the order sells some other way: a

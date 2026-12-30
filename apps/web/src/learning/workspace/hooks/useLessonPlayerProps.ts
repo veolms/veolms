@@ -113,6 +113,7 @@ export interface UseLessonPlayerPropsArgs {
       }
     | undefined;
   playerCourseLessonsOpen: boolean;
+  fullscreenLessonPanelOpen: boolean;
   fullscreenVideoLayoutWidthPercent: number;
   fullscreenCoursePanel: JSX.Element;
 }
@@ -175,6 +176,7 @@ export function useLessonPlayerProps({
   playerCourseLessonsSidePanel,
   playerCourseLessonsSecondPressHold,
   playerCourseLessonsOpen,
+  fullscreenLessonPanelOpen,
   fullscreenVideoLayoutWidthPercent,
   fullscreenCoursePanel,
   audioSource = null,
@@ -345,6 +347,7 @@ export function useLessonPlayerProps({
       nextLessonInfo,
       courseComplete,
       courseLessonsOpen: playerCourseLessonsOpen,
+      courseLessonsFullscreenOpen: fullscreenLessonPanelOpen,
       courseLessonsDrawerOpen: lessonDrawer,
       courseLessonsPanel: fullscreenCoursePanel,
       courseLessonsSecondPressHold: playerCourseLessonsSecondPressHold,
@@ -428,6 +431,7 @@ export function useLessonPlayerProps({
       retryPlaybackBootstrap,
       refreshPlaybackToken,
       playerCourseLessonsOpen,
+      fullscreenLessonPanelOpen,
       playerCourseLessonsSecondPressHold,
       playerCourseLessonsSidePanel,
       phoneLessonDrawer,

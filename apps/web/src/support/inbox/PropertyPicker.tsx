@@ -52,7 +52,7 @@ export function PropertyPicker<Value extends string>({
   triggerClassName,
   align = "start",
   footer,
-  disabled = false,
+  busy = false,
 }: {
   /** The field's name, for assistive technology. */
   label: string;
@@ -72,7 +72,8 @@ export function PropertyPicker<Value extends string>({
   /** The key that opens it from the panel, shown in the search box. */
   shortcutKey?: string;
   footer?: ReactNode;
-  disabled?: boolean;
+  /** A change is being saved: it does not open, but keeps the keyboard. */
+  busy?: boolean;
 }) {
   const listId = useId();
   const [query, setQuery] = useState("");
@@ -88,6 +89,7 @@ export function PropertyPicker<Value extends string>({
   }, [options, query]);
 
   const setOpen = (next: boolean) => {
+    if (next && busy) return;
     if (next) {
       setQuery("");
       const current = options.findIndex((option) => option.value === value);
@@ -110,14 +112,18 @@ export function PropertyPicker<Value extends string>({
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key === "ArrowDown") {
       event.preventDefault();
-      setActive((index) => Math.min(shown.length - 1, index + 1));
+      setActive((index) => (index + 1) % Math.max(1, shown.length));
     } else if (event.key === "ArrowUp") {
       event.preventDefault();
-      setActive((index) => Math.max(0, index - 1));
+      setActive(
+        (index) => (index - 1 + shown.length) % Math.max(1, shown.length),
+      );
     } else if (event.key === "Enter") {
       event.preventDefault();
       pick(shown[active]);
-    } else if (!query && /^[0-9]$/u.test(event.key)) {
+    } else if (event.key === "Tab") {
+      onOpenChange(false);
+    } else if (!query && /^[1-9]$/u.test(event.key)) {
       const option = options.find((item) => item.shortcut === event.key);
       if (option) {
         event.preventDefault();
@@ -127,13 +133,13 @@ export function PropertyPicker<Value extends string>({
   };
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open && !busy} onOpenChange={setOpen}>
       <PopoverTrigger
-        disabled={disabled}
+        aria-disabled={busy || undefined}
         aria-label={label}
         className={
           triggerClassName ??
-          "inline-flex h-8 max-w-full min-w-0 items-center gap-2 rounded-lg px-2 text-[0.82rem] font-semibold text-(--text) transition-colors hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-60 data-popup-open:bg-(--hover) data-popup-open:ring-1 data-popup-open:ring-(--accent)/50"
+          "inline-flex h-8 max-w-full min-w-0 items-center gap-2 rounded-lg px-2 text-[0.82rem] font-semibold text-(--text) transition-colors hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent) data-popup-open:bg-(--hover) data-popup-open:ring-1 data-popup-open:ring-(--accent)/50"
         }
       >
         {trigger}

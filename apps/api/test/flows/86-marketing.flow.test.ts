@@ -57,8 +57,10 @@ await grantPlatformRole(flow.database, {
 const admin = flow.visitor();
 await admin.signIn(adminAccount.learner.email);
 
+// The audience's course list stops at 500, by title, and other files leave
+// many courses behind: this one has to stand near the front.
 const course = await createCourse(flow, {
-  title: "Marketing Flow Course",
+  title: "A Marketing Flow Course",
   pricing: "free",
 });
 const asha = await signedUpLearner(flow, "asha");

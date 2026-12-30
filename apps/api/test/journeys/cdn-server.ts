@@ -5,8 +5,9 @@
  *
  * Like the real CDN, it refuses a video segment asked for without the
  * playback token the API gave the player, so a video that plays in a test
- * proves the player sent it. (The real CDN also checks the token's
- * signature; that check lives with the CDN, not here.)
+ * proves the player sent it. It also refuses a token the API gave for another
+ * video. (The real CDN checks more, such as the time a token ends; that lives
+ * with the CDN, not here. A token a test made up is taken.)
  *
  * It also remembers which videos were asked for, so a test can check that a
  * locked lesson downloaded nothing.
@@ -31,7 +32,11 @@ export interface CdnRequest {
   status: number;
 }
 
-export function startCdnServer(port: number): Promise<{
+export function startCdnServer(
+  port: number,
+  /** The API's token for a video folder, ending at that second. */
+  tokenFor?: (folder: string, expiresAt: number) => string | null,
+): Promise<{
   server: Server;
   requests: CdnRequest[];
 }> {
@@ -71,6 +76,15 @@ export function startCdnServer(port: number): Promise<{
       url.searchParams.get("t") ?? url.searchParams.get("veo_token");
     if (isSegment && !token) {
       response.writeHead(answer(403)).end("A segment needs a playback token.");
+      return;
+    }
+    if (
+      isSegment &&
+      tokenFor &&
+      /^[0-9a-f]{40}$/u.test(token!) &&
+      token !== tokenFor(`videos/${mediaId}`, parseInt(token!.slice(0, 8), 16))
+    ) {
+      response.writeHead(answer(403)).end("The token is another video's.");
       return;
     }
 

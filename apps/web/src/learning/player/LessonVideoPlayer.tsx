@@ -23,7 +23,7 @@ import {
   getPlayerThemeStyle,
   VideoPlayer as VeoVideoPlayer,
   VideoPlayerNotice,
-  VideoLoadingSpinner,
+  DelayedVideoLoadingSpinner,
   type VideoPlayerEvent,
   type VideoPlayerHandle,
   type VideoEngine,
@@ -33,6 +33,7 @@ import type {
   VideoPlaybackBootstrap,
   VideoPlaybackToken,
 } from "@veolms/contracts";
+import type { VideoPlaybackBootstrapError } from "../videoPlaybackBootstrap";
 import type { CourseVideo } from "../courseContent";
 import {
   useHaptics,
@@ -266,6 +267,12 @@ export interface LessonVideoPlayerProps {
   canGoPrevious?: boolean;
   nextLessonInfo?: NextLessonInfo;
   courseLessonsOpen?: boolean;
+  /**
+   * The lessons beside the video in full screen. Its own value: `courseLessonsOpen`
+   * means the page's column until the page has re-rendered for full screen, a
+   * moment later, so full screen was drawn as the page's layout and back.
+   */
+  courseLessonsFullscreenOpen?: boolean;
   courseLessonsDrawerOpen?: boolean;
   courseLessonsPanel?: ReactNode;
   courseLessonsSecondPressHold?: CourseLessonsSecondPressHoldProps;
@@ -368,6 +375,8 @@ export interface LessonVideoPlayerProps {
      * video would be, in place of the title and message.
      */
     article?: string;
+    /** Why the video could not be prepared, when that is what failed. */
+    failure?: VideoPlaybackBootstrapError;
   } | null;
   /** Prevents the fallback media source from loading before protected bootstrap resolves. */
   playbackBootstrapPending?: boolean;
@@ -553,6 +562,7 @@ export function LessonVideoPlayer({
   canGoPrevious = false,
   nextLessonInfo,
   courseLessonsOpen = false,
+  courseLessonsFullscreenOpen = false,
   courseLessonsDrawerOpen = false,
   courseLessonsPanel,
   courseLessonsSecondPressHold,
@@ -1883,8 +1893,9 @@ export function LessonVideoPlayer({
 
   const fullscreenCoursePanelActive =
     presentation === "full" &&
+    playerFullscreen &&
     mobileLandscapeFullscreen &&
-    courseLessonsOpen &&
+    courseLessonsFullscreenOpen &&
     Boolean(courseLessonsPanel);
   const playerShellStyle = fullscreenCoursePanelActive
     ? ({
@@ -1900,6 +1911,14 @@ export function LessonVideoPlayer({
           "calc(var(--learning-fullscreen-panel-offset-x) / 2)",
       } as FullscreenCoursePanelStyle)
     : undefined;
+
+  // In full screen the screen is larger than the picture (bands beside it on
+  // a longer screen, above and below it with the lessons open): with ambient
+  // mode on they show the glow behind (LessonAmbientProjection), not black.
+  // The player and the zoom layers the video lies in (PlayerZoomMedia) are
+  // black of their own, so they go see-through.
+  const ambientBehindFullscreen =
+    presentation === "full" && playerFullscreen && ambientEnabled && !audioOnly;
 
   if (
     (playbackBootstrapPending && !holdingPreviousLesson) ||
@@ -1926,7 +1945,7 @@ export function LessonVideoPlayer({
     const readingLessonsPanelVisible =
       Boolean(reading) &&
       readingLessonsBeside &&
-      courseLessonsOpen &&
+      courseLessonsFullscreenOpen &&
       Boolean(courseLessonsPanel);
     const gateIllustration =
       presentation === "full" &&
@@ -2083,9 +2102,11 @@ export function LessonVideoPlayer({
                 onCourseLessonsToggle ? (
                   <CourseLessonsButton
                     open={
-                      readingLessonsBeside || courseLessonsSidePanel
-                        ? courseLessonsOpen
-                        : courseLessonsDrawerOpen
+                      readingLessonsBeside
+                        ? courseLessonsFullscreenOpen
+                        : courseLessonsSidePanel
+                          ? courseLessonsOpen
+                          : courseLessonsDrawerOpen
                     }
                     onToggle={() => void toggleLessonsFromReading()}
                     shortcutLabel={courseLessonsShortcutLabel}
@@ -2179,7 +2200,7 @@ export function LessonVideoPlayer({
             )}
           >
             {isPending ? (
-              <VideoLoadingSpinner />
+              <DelayedVideoLoadingSpinner />
             ) : (
               <div
                 className={cn(
@@ -2485,29 +2506,25 @@ export function LessonVideoPlayer({
       playerClassName={
         presentation === "mini"
           ? `${MINI_PLAYER_VIDEO_CORNERS_CLASS} !shadow-none`
-          : fullscreenCoursePanelActive
-            ? cn(
-                FULLSCREEN_LESSONS_SIZED_CLASS,
-                "border-0 !aspect-video !h-auto !max-h-full !w-(--learning-fullscreen-video-width) !max-w-none !translate-x-(--learning-fullscreen-video-offset-x) !shrink-0 !rounded-none !shadow-none [[data-fullscreen-lessons-beside=wide]_&]:!h-full [[data-fullscreen-lessons-beside=wide]_&]:!aspect-auto",
-                // `!aspect-video`: a real full screen sets `aspect-ratio: auto`
-                // on the player (player.css), which with `!h-auto` left it
-                // no height at all: the video and its controls vanished once
-                // the lessons opened. The wide layout below sets its own.
-                // Full screen with the lessons beside it, the video's pane
-                // is taller than the picture: with ambient mode on, the
-                // bands above and below it show the glow behind (the
-                // full-screen projection, LessonAmbientProjection), not
-                // black. The zoom layers the video lies in (PlayerZoomMedia)
-                // are black of their own, so they go see-through too.
-                ambientEnabled &&
-                  "!bg-transparent [&_[data-player-zoom-viewport]]:!bg-transparent [&_[data-player-zoom-media-plane]]:!bg-transparent",
-              )
-            : "border-0 !rounded-none"
+          : cn(
+              ambientBehindFullscreen &&
+                "!bg-transparent [&_[data-player-zoom-viewport]]:!bg-transparent [&_[data-player-zoom-media-plane]]:!bg-transparent",
+              fullscreenCoursePanelActive
+                ? cn(
+                    FULLSCREEN_LESSONS_SIZED_CLASS,
+                    "border-0 !aspect-video !h-auto !max-h-full !w-(--learning-fullscreen-video-width) !max-w-none !translate-x-(--learning-fullscreen-video-offset-x) !shrink-0 !rounded-none !shadow-none [[data-fullscreen-lessons-beside=wide]_&]:!h-full [[data-fullscreen-lessons-beside=wide]_&]:!aspect-auto",
+                    // `!aspect-video`: a real full screen sets `aspect-ratio: auto`
+                    // on the player (player.css), which with `!h-auto` left it
+                    // no height at all: the video and its controls vanished once
+                    // the lessons opened. The wide layout below sets its own.
+                  )
+                : "border-0 !rounded-none",
+            )
       }
       mediaClassName={
         presentation === "mini"
           ? MINI_PLAYER_VIDEO_CORNERS_CLASS
-          : fullscreenCoursePanelActive && ambientEnabled
+          : ambientBehindFullscreen
             ? "!bg-transparent"
             : undefined
       }
@@ -2559,6 +2576,7 @@ export function LessonVideoPlayer({
               endScreenOpen={endScreenVisible}
               onEndScreenDismiss={dismissEndScreen}
               courseLessonsOpen={courseLessonsOpen}
+              courseLessonsFullscreenOpen={courseLessonsFullscreenOpen}
               courseLessonsDrawerOpen={courseLessonsDrawerOpen}
               courseLessonsPanel={courseLessonsPanel}
               courseLessonsSecondPressHold={courseLessonsSecondPressHold}
@@ -2626,7 +2644,7 @@ export function LessonVideoPlayer({
                 prominent: true,
                 onSelect: () => {
                   setStreamConflict(null);
-                  void playerRef.current?.play();
+                  void playerRef.current?.play().catch(() => undefined);
                 },
               }}
             />
@@ -2645,7 +2663,7 @@ export function LessonVideoPlayer({
               aria-label="Loading video"
               data-learning-playback-gate="pending"
             >
-              <VideoLoadingSpinner />
+              <DelayedVideoLoadingSpinner />
             </div>
           ) : presentation === "full" && !minimizeGesture.controlsSuppressed ? (
             <LessonAmbientProjection enabled={ambientEnabled && !audioOnly} />

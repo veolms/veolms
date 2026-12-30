@@ -11,7 +11,8 @@ import type { VideoEngineError } from "../../core/errors";
  * The ladder, stopping at the first step that works:
  * 1. step down one quality at that spot (even a quality chosen by hand);
  * 2. once past it, test the higher quality in a hidden player, and come
- *    back up when it decodes;
+ *    back up when it decodes (on a phone, where no hidden test can run, just go back
+ *    up once);
  * 3. if the higher quality fails again in this lesson, stay lower for the
  *    lesson (remembered on this device for a week);
  * 4. if the lower quality fails at the same spot too, skip to the next
@@ -127,24 +128,25 @@ export function rememberLowerHeight(lessonKey: string, height: number): void {
 }
 
 /**
- * Whether the higher quality may be tested in the background here: a
- * computer (a precise pointer), not saving data, on a good connection. A
- * test costs about 2-3 MB at 1080p, once per bad spot.
+ * Why the higher quality may not be tested in the background here, or null:
+ * it takes a computer (a precise pointer), not saving data, on a good
+ * connection. A test costs about 2-3 MB at 1080p, once per bad spot.
  */
-export function backgroundTestAllowed(): boolean {
-  if (typeof window === "undefined" || typeof MediaSource === "undefined") {
-    return false;
-  }
+export function backgroundTestRefusal(): "connection" | "device" | null {
+  if (typeof window === "undefined") return "device";
   const connection = (
     navigator as Navigator & {
       connection?: { saveData?: boolean; effectiveType?: string };
     }
   ).connection;
-  if (connection?.saveData) return false;
+  if (connection?.saveData) return "connection";
   if (connection?.effectiveType && connection.effectiveType !== "4g") {
-    return false;
+    return "connection";
   }
-  return window.matchMedia?.("(pointer: fine)").matches === true;
+  return typeof MediaSource !== "undefined" &&
+    window.matchMedia?.("(pointer: fine)").matches === true
+    ? null
+    : "device";
 }
 
 export interface ProbeInput {

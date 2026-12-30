@@ -197,6 +197,11 @@ decision.
 - `patches/shaka-player@5.2.7.patch`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`:
   the Shaka fixes A and B (minified build that runs, plus the readable
   `lib/` sources).
+  Since 29 Dec 2026 it also holds a DASH fix (veolms#92): Shaka counted a
+  piece's size in bits, not bytes (still so in its newest version), and so
+  hardly ever dropped a piece too big for a line that got slower. An
+  automatic change of quality drops the piece under way only when it would
+  come too late and the other one sooner.
 - `packages/video-player/src/engines/shaka/ShakaVideoEngine.ts`:
   `selectStepDownVariant` cuts at a piece start (fix C).
 - Tests: `__tests__/step-down-variant.test.ts` (cut position),

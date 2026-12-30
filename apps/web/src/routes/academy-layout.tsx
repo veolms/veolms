@@ -64,8 +64,10 @@ import {
   resolveLearningMiniPlayerLessonPath,
   resolveMiniPlayerCourseId,
 } from "../learning/player/persistentMiniPlayerLesson";
+import { onPlaybackAccessRefused } from "../learning/playbackAccessRefused";
 import {
   getCachedVideoPlaybackBootstrap,
+  getPlaybackAnswersGeneration,
   getVideoPlaybackBootstrap,
   refreshVideoPlaybackToken,
   VideoPlaybackBootstrapError,
@@ -138,6 +140,7 @@ import {
   sidebarNumberKeysNeedAlt,
   isEditingShortcutTarget,
 } from "../keyboardShortcuts";
+import { wasTypingJustNow } from "../typingQuietTime";
 import {
   getNavigationMatch,
   resolveActiveRouteSection,
@@ -152,7 +155,11 @@ import {
 import { openMenuSection } from "../routing/sectionReturn";
 import { rememberNavigationOrigin } from "../routing/navigationOriginEarlyState";
 import { NO_VIDEO_NOTICE } from "../learning/lessonWithoutVideo";
-import { videoPlaybackFailureNotice } from "../learning/videoPlaybackFailure";
+import {
+  mayPlayOnceOnline,
+  videoPlaybackFailureNotice,
+  toVideoPlaybackBootstrapError,
+} from "../learning/videoPlaybackFailure";
 import {
   cannotStreamLesson,
   noMediaSourceNotice,
@@ -430,6 +437,8 @@ export default function AcademyLayout() {
   // Set when the lesson page is left to unlock its course: the player it
   // leaves behind is closed then, not minimized. See `openCourseToUnlock`.
   const closePlayerOnLeaveRef = useRef(false);
+  // The lesson whose small player was closed while its page was still up.
+  const closedLessonPathRef = useRef<string | null>(null);
   const playerRestoreVersionRef = useRef(0);
   const learningBackgroundMountedRef = useRef(false);
   const learningMotionStageRef = useRef<HTMLDivElement>(null);
@@ -554,6 +563,9 @@ export default function AcademyLayout() {
     if (location.key !== leavingLocationKeyRef.current) {
       leavingLocationKeyRef.current = null;
       locationPathRef.current = currentLocationPath;
+    }
+    if (!isLearningRoutePath(currentLocationPath)) {
+      closedLessonPathRef.current = null;
     }
     if (
       !isSettingsPath(currentLocationPath) &&
@@ -1010,6 +1022,10 @@ export default function AcademyLayout() {
 
       // From another page, the lesson page's loading state goes up now:
       // the route waits for the lesson page's code before it changes.
+      // A lesson asked for again is opened, closed a moment ago or not.
+      if (isLearningRoutePath(requestedPathname)) {
+        closedLessonPathRef.current = null;
+      }
       if (
         isLearningRoutePath(requestedPathname) &&
         !isLearningRoutePath(locationPathRef.current)
@@ -1103,11 +1119,12 @@ export default function AcademyLayout() {
           ? getNumberShortcutIndex(event)
           : null;
       if (cycleDirection === null && numberIndex === null) return;
-      // In an open menu the number is the menu's.
+      if (numberIndex !== null && !event.altKey && wasTypingJustNow()) return;
+      // In an open menu, or on a list's own box, the number is the menu's.
       if (
         numberIndex !== null &&
         event.target instanceof Element &&
-        event.target.closest("[role=menu], [role=listbox]")
+        event.target.closest("[role=menu], [role=listbox], [role=combobox]")
       )
         return;
       // Typed for a side panel's form, whose fields are locked as it saves.
@@ -1251,10 +1268,17 @@ export default function AcademyLayout() {
 
   const registerPersistentPlayer =
     useCallback<RegisterPersistentLearningPlayer>((registration) => {
+      // Its page is on the way out: registering again would bring back the
+      // player just closed (see `closeLearningMiniPlayer`).
+      if (closedLessonPathRef.current === registration.lessonPath) {
+        return () => {};
+      }
       void loadPersistentLearningPlayerHost().catch(() => undefined);
       const token = Symbol("persistent-learning-player-registration");
       const restoreVersionAtRegistration = playerRestoreVersionRef.current;
       persistentRegistrationTokenRef.current = token;
+      // An answer still on its way to the small player is not this lesson's.
+      selectLessonTokenRef.current += 1;
       closePlayerOnLeaveRef.current = false;
       const existing = persistentPlayerRef.current;
       const resolvedRegistration =
@@ -1269,6 +1293,9 @@ export default function AcademyLayout() {
                 refreshPlaybackToken:
                   registration.playerProps.refreshPlaybackToken ??
                   existing.playerProps.refreshPlaybackToken,
+                // The player already has all it needs: left "pending", it was swapped
+                // for the waiting surface and started again (black for a second).
+                playbackBootstrapPending: false,
               },
             }
           : registration;
@@ -1327,6 +1354,23 @@ export default function AcademyLayout() {
           ) {
             playerPresentationRef.current = "mini";
             setPlayerPresentation("mini");
+          }
+          // The page's own ask for the video went with the page, also one it
+          // said was taking a while.
+          const {
+            lessonStage = "video",
+            playbackAccessError,
+            playbackBootstrapPending,
+          } = detachedPlayer.playerProps;
+          if (
+            (playbackBootstrapPending || playbackAccessError?.failure?.late) &&
+            lessonStage === "video" &&
+            detachedPlayer.selectedLesson !== undefined
+          ) {
+            selectPersistentMiniPlayerLessonRef.current(
+              detachedPlayer.selectedLesson,
+              { retry: true },
+            );
           }
         });
       };
@@ -1387,7 +1431,52 @@ export default function AcademyLayout() {
     });
   }, [persistentPlayer, playerPresentation]);
 
+  /**
+   * Drops the player the shell keeps, and its "small" presentation with it.
+   * Left "small" after a close, the next lesson opened was taken for that
+   * small player expanding, and its title and discussion slid up from below.
+   */
+  const dropPersistentPlayer = useCallback(() => {
+    selectLessonTokenRef.current += 1;
+    persistentRegistrationTokenRef.current = null;
+    persistentPlayerRef.current = null;
+    setPersistentPlayer(null);
+    restoringPlayerRef.current = false;
+    playerPresentationRef.current = "full";
+    setPlayerPresentation("full");
+    closeLearningMiniPlayerSession();
+  }, []);
+
+  /**
+   * Closes the small player for good. Minimizing steps back through the
+   * history, which lands a moment later (long, on a slow phone): a close in
+   * that moment, with the lesson page still up, must not bring the lesson
+   * back, and that page must not register it again.
+   */
   const closeLearningMiniPlayer = useCallback(() => {
+    const active = persistentPlayerRef.current;
+    if (
+      playerPresentationRef.current === "mini" &&
+      active &&
+      isLearningRoutePath(renderedLocationPathRef.current)
+    ) {
+      closedLessonPathRef.current = active.lessonPath;
+    }
+    dropPersistentPlayer();
+    // No lesson is open now: a build that was waiting for that is taken
+    // here, once the player has left the page. Without this a learner who
+    // goes from lesson to lesson keeps the old player for days.
+    if (!isLearningRoutePath(renderedLocationPathRef.current)) {
+      window.setTimeout(takeWaitingBuild, 0);
+    }
+  }, [dropPersistentPlayer]);
+
+  /**
+   * A lesson page opened from the small player has its picture: the small
+   * one goes. Still over a lesson page as the small one, it is finished as
+   * an expand instead.
+   */
+  const finishLearningMiniPlayerHandoff = useCallback(() => {
     if (
       playerPresentationRef.current === "mini" &&
       persistentPlayerRef.current &&
@@ -1396,17 +1485,8 @@ export default function AcademyLayout() {
       restoreLearningMiniPlayerRef.current();
       return;
     }
-    persistentRegistrationTokenRef.current = null;
-    persistentPlayerRef.current = null;
-    setPersistentPlayer(null);
-    closeLearningMiniPlayerSession();
-    // No lesson is open now: a build that was waiting for that is taken
-    // here, once the player has left the page. Without this a learner who
-    // goes from lesson to lesson keeps the old player for days.
-    if (!isLearningRoutePath(renderedLocationPathRef.current)) {
-      window.setTimeout(takeWaitingBuild, 0);
-    }
-  }, []);
+    closeLearningMiniPlayer();
+  }, [closeLearningMiniPlayer]);
 
   const openPersistentPlayerCourseOverview = useCallback(() => {
     const slug =
@@ -1430,16 +1510,13 @@ export default function AcademyLayout() {
   const openCourseToUnlock = useCallback(
     (courseSlug: string) => {
       if (playerPresentationRef.current === "mini") {
-        persistentRegistrationTokenRef.current = null;
-        persistentPlayerRef.current = null;
-        setPersistentPlayer(null);
-        closeLearningMiniPlayerSession();
+        dropPersistentPlayer();
       } else if (persistentPlayerRef.current) {
         closePlayerOnLeaveRef.current = true;
       }
       navigateTo(`/courses/${encodeURIComponent(courseSlug)}/overview`);
     },
-    [navigateTo],
+    [dropPersistentPlayer, navigateTo],
   );
 
   const unlockPersistentPlayerCourse = useCallback(() => {
@@ -1478,8 +1555,6 @@ export default function AcademyLayout() {
       current.playerProps.playbackBootstrap != null,
     );
 
-    const token = ++selectLessonTokenRef.current;
-
     if (!retry && (cachedBootstrap || !isProtected)) {
       const updated = applyPersistentMiniPlayerLessonChange(
         current,
@@ -1491,6 +1566,7 @@ export default function AcademyLayout() {
       );
       if (!updated) return;
 
+      selectLessonTokenRef.current += 1;
       persistentPlayerRef.current = updated;
       setPersistentPlayer(updated);
       return;
@@ -1514,97 +1590,122 @@ export default function AcademyLayout() {
         });
     if (!updated) return;
 
+    // Only now: a tap that changes nothing (the lesson already loading, or a
+    // locked one) leaves the answer on its way wanted.
+    const token = ++selectLessonTokenRef.current;
     persistentPlayerRef.current = updated;
     setPersistentPlayer(updated);
 
-    void getVideoPlaybackBootstrap({ courseSlug, lessonNumber })
-      .then((bootstrap) => {
-        if (selectLessonTokenRef.current !== token) return;
-        const active = persistentPlayerRef.current;
-        if (
-          !active ||
-          active.selectedLesson !== lessonNumber ||
-          playerPresentationRef.current !== "mini"
-        ) {
-          return;
-        }
-
-        const withBootstrap: PersistentLearningPlayerRegistration = {
-          ...active,
-          playerProps: {
-            ...active.playerProps,
-            playbackBootstrap: bootstrap,
-            playbackBootstrapPending: false,
-            // As on the lesson page: an iPhone before iOS 17.1 is told why.
-            playbackAccessError: cannotStreamLesson(bootstrap.manifestUrl)
-              ? noMediaSourceNotice()
-              : null,
-            playbackUnavailableMessage: null,
-            playbackSuspended: false,
-            refreshPlaybackToken: () =>
-              refreshVideoPlaybackToken({ courseSlug, lessonNumber }),
-          },
-        };
-        persistentPlayerRef.current = withBootstrap;
-        setPersistentPlayer(withBootstrap);
-      })
-      .catch((error: unknown) => {
-        if (selectLessonTokenRef.current !== token) return;
-        const active = persistentPlayerRef.current;
-        if (!active || active.selectedLesson !== lessonNumber) return;
-
-        const bootstrapError =
-          error instanceof VideoPlaybackBootstrapError ? error : null;
-        const playbackAccessError =
-          bootstrapError?.status === 401 ||
-          bootstrapError?.code === "UNAUTHORIZED" ||
-          bootstrapError?.code === "MFA_REQUIRED"
-            ? {
-                kind: "login" as const,
-                message: "Log in to dive in",
-                actionLabel: "Log in",
-                onAction: openPersistentPlayerLogin,
-              }
-            : bootstrapError?.status === 403
-              ? {
-                  kind: "access" as const,
-                  message:
-                    "Join the course to unlock this lesson and all the rest.",
-                  actionLabel: "Unlock the course",
-                  onAction: unlockPersistentPlayerCourse,
-                }
-              : bootstrapError?.code === "MEDIA_NOT_FOUND"
-                ? // The lesson has no video (its quiz was removed, say).
-                  // That is not a failure and there is nothing to retry;
-                  // the lesson page says the same.
-                  NO_VIDEO_NOTICE
-                : {
-                    ...videoPlaybackFailureNotice(error),
-                    onAction: () =>
-                      selectPersistentMiniPlayerLessonRef.current(
-                        lessonNumber,
-                        {
-                          retry: true,
-                        },
-                      ),
-                  };
-
-        const withError: PersistentLearningPlayerRegistration = {
-          ...active,
-          playerProps: {
-            ...active.playerProps,
-            playbackBootstrapPending: false,
-            playbackAccessError,
-            playbackUnavailableMessage:
-              playbackAccessError.kind === "retry"
-                ? (bootstrapError?.message ?? "Unable to prepare this video.")
-                : null,
-            playbackSuspended: false,
-          },
-        };
-        persistentPlayerRef.current = withError;
-        setPersistentPlayer(withError);
+    const generation = getPlaybackAnswersGeneration();
+    const askAgainForNewViewer = () => {
+      if (getPlaybackAnswersGeneration() === generation) return false;
+      // The answer was asked for by the previous viewer.
+      selectPersistentMiniPlayerLessonRef.current(lessonNumber, {
+        retry: true,
       });
+      return true;
+    };
+
+    const show = (request: ReturnType<typeof getVideoPlaybackBootstrap>) =>
+      void request
+        .then((bootstrap) => {
+          if (selectLessonTokenRef.current !== token) return;
+          if (askAgainForNewViewer()) return;
+          const active = persistentPlayerRef.current;
+          if (
+            !active ||
+            active.selectedLesson !== lessonNumber ||
+            playerPresentationRef.current !== "mini"
+          ) {
+            return;
+          }
+
+          const withBootstrap: PersistentLearningPlayerRegistration = {
+            ...active,
+            playerProps: {
+              ...active.playerProps,
+              playbackBootstrap: bootstrap,
+              playbackBootstrapPending: false,
+              // As on the lesson page: an iPhone before iOS 17.1 is told why.
+              playbackAccessError: cannotStreamLesson(bootstrap.manifestUrl)
+                ? noMediaSourceNotice()
+                : null,
+              playbackUnavailableMessage: null,
+              playbackSuspended: false,
+              refreshPlaybackToken: () =>
+                refreshVideoPlaybackToken({
+                  courseSlug,
+                  lessonNumber,
+                  lessonId: bootstrap.lessonId,
+                }),
+            },
+          };
+          persistentPlayerRef.current = withBootstrap;
+          setPersistentPlayer(withBootstrap);
+        })
+        .catch((error: unknown) => {
+          if (selectLessonTokenRef.current !== token) return;
+          if (askAgainForNewViewer()) return;
+          const active = persistentPlayerRef.current;
+          if (!active || active.selectedLesson !== lessonNumber) return;
+
+          const bootstrapError =
+            error instanceof VideoPlaybackBootstrapError ? error : null;
+          const playbackAccessError =
+            bootstrapError?.status === 401 ||
+            bootstrapError?.code === "UNAUTHORIZED" ||
+            bootstrapError?.code === "MFA_REQUIRED"
+              ? {
+                  kind: "login" as const,
+                  message: "Log in to dive in",
+                  actionLabel: "Log in",
+                  onAction: openPersistentPlayerLogin,
+                }
+              : bootstrapError?.status === 403
+                ? {
+                    kind: "access" as const,
+                    message:
+                      "Join the course to unlock this lesson and all the rest.",
+                    actionLabel: "Unlock the course",
+                    onAction: unlockPersistentPlayerCourse,
+                  }
+                : bootstrapError?.code === "MEDIA_NOT_FOUND"
+                  ? // The lesson has no video (its quiz was removed, say).
+                    // That is not a failure and there is nothing to retry;
+                    // the lesson page says the same.
+                    NO_VIDEO_NOTICE
+                  : {
+                      ...videoPlaybackFailureNotice(error),
+                      onAction: () =>
+                        selectPersistentMiniPlayerLessonRef.current(
+                          lessonNumber,
+                          {
+                            retry: true,
+                          },
+                        ),
+                    };
+
+          const withError: PersistentLearningPlayerRegistration = {
+            ...active,
+            playerProps: {
+              ...active.playerProps,
+              playbackBootstrapPending: false,
+              playbackAccessError,
+              playbackUnavailableMessage:
+                playbackAccessError.kind === "retry"
+                  ? (bootstrapError?.message ?? "Unable to prepare this video.")
+                  : null,
+              playbackSuspended: false,
+            },
+          };
+          persistentPlayerRef.current = withError;
+          setPersistentPlayer(withError);
+
+          // As on the lesson page: an answer that comes after all is used.
+          const { late } = toVideoPlaybackBootstrapError(error);
+          if (late) show(late);
+        });
+    show(getVideoPlaybackBootstrap({ courseSlug, lessonNumber }));
   };
 
   const selectPersistentMiniPlayerLesson = useCallback(
@@ -1620,6 +1721,40 @@ export default function AcademyLayout() {
       retry: true,
     });
   }, []);
+  // Access ended while the lesson plays in the corner: it says so there. On
+  // its own page the lesson page does (see usePlaybackBootstrapState).
+  useEffect(
+    () =>
+      onPlaybackAccessRefused((refused) => {
+        const current = persistentPlayerRef.current;
+        if (
+          current &&
+          playerPresentationRef.current === "mini" &&
+          current.selectedLesson === refused.lessonNumber &&
+          (current.courseSlug ??
+            courseRouteKeyFromLessonPath(current.lessonPath) ??
+            current.courseRouteKey) === refused.courseSlug
+        ) {
+          retryPersistentMiniPlayerPlayback();
+        }
+      }),
+    [retryPersistentMiniPlayerPlayback],
+  );
+
+  // As the lesson page does, the small player asks again for a video the
+  // connection failed, picked in it or before it, once the browser is back
+  // online.
+  const miniPlayerFailed =
+    playerPresentation === "mini" &&
+    mayPlayOnceOnline(
+      persistentPlayer?.playerProps.playbackAccessError?.failure ?? null,
+    );
+  useEffect(() => {
+    if (!miniPlayerFailed) return;
+    window.addEventListener("online", retryPersistentMiniPlayerPlayback);
+    return () =>
+      window.removeEventListener("online", retryPersistentMiniPlayerPlayback);
+  }, [miniPlayerFailed, retryPersistentMiniPlayerPlayback]);
 
   const mountLearningBackground = useCallback((deferred = true) => {
     if (deferred && learningBackgroundMountedRef.current) return;
@@ -2168,7 +2303,8 @@ export default function AcademyLayout() {
                           navigateTo,
                           onLearningPlayerMinimizeGestureChange:
                             handleLearningPlayerMinimizeGestureChange,
-                          onMiniPlayerRestoreReady: closeLearningMiniPlayer,
+                          onMiniPlayerRestoreReady:
+                            finishLearningMiniPlayerHandoff,
                           openLearningMiniPlayer,
                           openCourseToUnlock,
                           persistentPlayerMounted: Boolean(persistentPlayer),

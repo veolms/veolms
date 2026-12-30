@@ -23,6 +23,7 @@
 @import "shadcn/tailwind.css";
 @import "./styles/base/theme-contract.css";
 @import "./styles/base/foundation.css";
+@import "./styles/base/registered-properties.css";
 @import "./styles/themes/contracts.css";
 @import "./styles/themes/tone-ink.css";
 @import "./styles/themes/accent-contract.css";

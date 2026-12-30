@@ -78,7 +78,8 @@ export const studentListQuerySchema = z.object({
    */
   studentType: z.enum(["free", "paid"]).optional(),
   status: z
-    .enum(["all", "active", "completed", "inactive"])
+    // "deactivated": closed accounts only, for those who may restore them.
+    .enum(["all", "active", "completed", "inactive", "deactivated"])
     .default("all")
     .optional(),
   /** "enrolled" lists only students who have a course, newest course first. */
@@ -187,6 +188,16 @@ export const studentDetailResponseSchema = z.strictObject({
       linkedinUrl: z.string().nullable().optional(),
       websiteUrl: z.string().nullable().optional(),
     }),
+    /** Set while the account is deactivated. */
+    deactivation: z
+      .strictObject({
+        /** Null for an account closed before this was kept. */
+        at: z.string().nullable(),
+        byName: z.string().nullable(),
+        reason: z.string().nullable(),
+      })
+      .nullable()
+      .optional(),
   }),
   metrics: z.strictObject({
     enrolledCoursesCount: z.number().int().nonnegative(),

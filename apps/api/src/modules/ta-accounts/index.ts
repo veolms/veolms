@@ -11,4 +11,4 @@ export {
   type TaSignInTarget,
 } from "./ta-sign-in.service.ts";
 export { createStaffAudit, type StaffAudit } from "./staff-audit.ts";
-export { isTaAccount } from "./ta-accounts.repository.ts";
+export { insertAuditEvent, isTaAccount } from "./ta-accounts.repository.ts";

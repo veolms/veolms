@@ -55,6 +55,20 @@ export const authPasskeyAddedEventSchema = z.strictObject({
   passkeyId: z.uuid(),
 });
 
+export const authAiAppConnectedEventSchema = z.strictObject({
+  recipientUserId: z.uuid(),
+  connectionId: z.uuid(),
+  appName: z.string(),
+  returnHost: z.string().nullable(),
+});
+
+export const aiConfirmAskedEventSchema = z.strictObject({
+  recipientUserId: z.uuid(),
+  confirmId: z.uuid(),
+  appName: z.string().nullable(),
+  summary: z.string(),
+});
+
 export const authSessionRevokedEventSchema = z.strictObject({
   recipientUserId: z.uuid(),
   sessionId: z.uuid(),

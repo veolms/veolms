@@ -221,3 +221,171 @@ test("Create task pressed twice in one instant makes one task", async ({
   ).toHaveCount(1);
   expect(sent).toBe(1);
 });
+
+test.describe("on a phone", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test("the comment box stays while a smiley or a file is picked, and folds on a press on the task", async ({
+    page,
+    academy,
+  }) => {
+    await academy.signInAsAdmin();
+    const title = `phone ${Date.now().toString(36)}`;
+    const made = await page.request.post(`${API}/tasks`, { data: { title } });
+    const id = (await made.json()).data.task.id as string;
+    await page.goto(`/tasks/${id}`);
+    const line = page.getByRole("button", { name: "Write a comment…" });
+    const box = page.getByRole("textbox", { name: "Comment" });
+    const heading = page.getByRole("heading", { name: title });
+
+    await line.click({ timeout: 60_000 });
+    await page.getByRole("button", { name: "Insert emoji" }).click();
+    // The smiley window stands outside the box: the box waits for it.
+    await page.waitForTimeout(1_000);
+    await expect(box).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(box).toBeVisible();
+
+    const chooser = page.waitForEvent("filechooser");
+    await page.getByRole("button", { name: /attach/iu }).click();
+    const picking = await chooser;
+    // A phone takes the focus away while its file or camera window is up.
+    await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+    await page.waitForTimeout(500);
+    await picking.setFiles({
+      name: "from-phone.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("kept"),
+    });
+    await expect(page.getByText("from-phone.txt")).toBeVisible();
+
+    // With something in it, a press on the task leaves it open.
+    await heading.click();
+    await expect(box).toBeVisible();
+    await page.getByRole("button", { name: /^Remove/u }).click();
+    await heading.click();
+    await expect(line).toBeVisible();
+    await expect(box).toHaveCount(0);
+  });
+});
+
+test("a person kept in the Forward window cannot be sent to once they have the task", async ({
+  page,
+  academy,
+}) => {
+  const label = `fwd${Date.now().toString(36)}`;
+  const member = await academy.createLearner(label);
+  await academy.signInAsAdmin();
+  const role = await page.request.post(`${API}/team/roles`, {
+    data: { name: `Role of ${label}`, permissions: ["tasks.read"] },
+  });
+  await page.request.put(`${API}/team/members/${member.userId}/roles`, {
+    data: { roleIds: [(await role.json()).data.id] },
+  });
+  const made = await page.request.post(`${API}/tasks`, {
+    data: { title: label },
+  });
+  await page.goto(`/tasks/${(await made.json()).data.task.id}`);
+  const forward = page.getByRole("button", { name: "Forward", exact: true });
+  const window = page.getByRole("dialog", { name: "Forward this task" });
+  const send = window.locator("button[type=submit]");
+
+  await forward.click({ timeout: 60_000 });
+  await window.getByText(member.displayName).click();
+  await expect(send).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await expect(window).toHaveCount(0);
+  // Closing kept the person: without this the last line proves nothing.
+  await forward.click();
+  await expect(send).toBeEnabled();
+  await page.keyboard.press("Escape");
+  await expect(window).toHaveCount(0);
+
+  // Meanwhile it is given to that person from the panel.
+  await page
+    .getByRole("complementary")
+    .getByRole("button", { name: /^Assigned to: /u })
+    .click();
+  await page
+    .getByRole("menuitem", { name: member.displayName })
+    .or(page.getByRole("menuitemradio", { name: member.displayName }))
+    .click();
+  await expect(
+    page
+      .getByRole("complementary")
+      .getByRole("button", { name: /^Assigned to: /u }),
+  ).toContainText(member.displayName);
+
+  await forward.click();
+  await expect(window).toBeVisible();
+  await expect(send).toBeDisabled();
+});
+
+test("a half-made new task is still there after a reload, until Cancel", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  await page.goto("/tasks");
+  const open = () => page.getByRole("button", { name: "New task" }).click();
+  const panel = page.getByRole("complementary");
+  const title = panel.getByRole("textbox", { name: "Title" });
+  const details = panel.getByRole("textbox", { name: "Task details" });
+  const person = panel.getByRole("button", { name: /^Assign to: /u });
+  const day = panel.getByRole("button", { name: /^Due: /u });
+  const priority = panel.getByRole("button", { name: /^Priority: /u });
+  const choose = async (field: typeof person, name: RegExp) => {
+    await field.click();
+    await page
+      .getByRole("menuitem", { name })
+      .or(page.getByRole("menuitemradio", { name }))
+      .first()
+      .click();
+  };
+
+  await open();
+  await title.fill("Half made");
+  await details.click();
+  await page.keyboard.type("Ask for the invoices");
+  await choose(person, /Nobody/u);
+  await choose(day, /Tomorrow/u);
+  await choose(priority, /High/u);
+
+  await page.goto("/tasks");
+  await open();
+  await expect(title).toHaveValue("Half made");
+  await expect(details).toContainText("Ask for the invoices");
+  await expect(person).toHaveAccessibleName("Assign to: Nobody yet");
+  await expect(day).toHaveAccessibleName("Due: Tomorrow");
+  await expect(priority).toHaveAccessibleName("Priority: High");
+
+  await panel.getByRole("button", { name: "Cancel" }).click();
+  await page.goto("/tasks");
+  await open();
+  await expect(title).toHaveValue("");
+  await expect(details).not.toContainText("Ask for the invoices");
+  await expect(priority).toHaveAccessibleName("Priority: Medium");
+});
+
+test("an Undo message that goes unused leaves the keyboard in the list", async ({
+  page,
+  academy,
+}) => {
+  const label = `gone${Date.now().toString(36)}`;
+  await academy.signInAsAdmin();
+  await page.request.post(`${API}/tasks`, { data: { title: label } });
+  await page.goto(`/tasks?q=${label}`);
+  await page
+    .getByRole("button", { name: /^Status: /u })
+    .first()
+    .click({ timeout: 60_000 });
+  await page
+    .getByRole("menuitem", { name: "Done" })
+    .or(page.getByRole("menuitemradio", { name: "Done" }))
+    .click();
+  // The task left the list; nobody presses Undo.
+  const undo = page.getByRole("button", { name: "Undo" });
+  await undo.focus();
+  await expect(undo).toHaveCount(0, { timeout: 15_000 });
+  await expect(page.locator("[data-new-task]")).toBeFocused();
+});

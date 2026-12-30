@@ -2,7 +2,7 @@
  * Money on the Edit Course page. On a published course a new price waits
  * for "Save price": leaving the part, Preview and Unpublish never send it.
  */
-import type { Locator, Page } from "@playwright/test";
+import type { ElementHandle, Locator, Page } from "@playwright/test";
 
 import {
   expect,
@@ -98,6 +98,88 @@ test("a new price on a published course waits for Save price", async ({
     page.getByRole("textbox", { name: "Selling price" }),
   ).toHaveValue("3999");
   await learner.context.close();
+});
+
+test("a price typed again right after Undo is not called saved", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse({
+    title: "Priced again course",
+    status: "published",
+    pricing: "paid",
+    price: 4999,
+  });
+  await academy.signInAsAdmin();
+  await page.goto(`/courses/${course.id}/edit/pricing`);
+  const selling = page.getByRole("textbox", { name: "Selling price" });
+  await selling.fill("3999");
+  await expect(saveState(page, "1 change waiting for you")).toBeVisible();
+
+  // Types again in the frame the old words are gone from sight, where
+  // "All saved" used to come in and stay.
+  await page.evaluate(
+    async ({ box, words, undo }) => {
+      undo!.click();
+      const oldWordsShown = () => {
+        const shown = words!.firstElementChild!;
+        return (
+          shown.textContent!.startsWith("1 change") &&
+          getComputedStyle(shown).opacity !== "0"
+        );
+      };
+      while (oldWordsShown()) await new Promise(requestAnimationFrame);
+      box!.focus();
+      box!.select();
+      document.execCommand("insertText", false, "2999");
+    },
+    {
+      box: (await selling.elementHandle()) as ElementHandle<HTMLInputElement>,
+      words: await page
+        .getByRole("status", { name: "Save state" })
+        .elementHandle(),
+      undo: (await page
+        .getByRole("button", { name: "Undo" })
+        .elementHandle()) as ElementHandle<HTMLElement>,
+    },
+  );
+  await expect(selling).toHaveValue("2999");
+  await expect(saveState(page, "1 change waiting for you")).toBeVisible();
+  await expect(saveState(page, "All saved")).toHaveCount(0);
+});
+
+test("a price typed after Undo, with the cursor out of its box, opens no other page", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse({
+    title: "Typed after Undo",
+    status: "published",
+    pricing: "paid",
+    price: 4999,
+  });
+  await academy.signInAsAdmin();
+  await page.goto(`/courses/${course.id}/edit/pricing`);
+  await page.getByRole("textbox", { name: "Selling price" }).fill("3999");
+  await page.getByRole("button", { name: "Undo" }).click();
+  await page.keyboard.type("2999", { delay: 100 });
+  // The menu's number keys open a page a moment later.
+  await page.waitForTimeout(1_000);
+  await expect(page).toHaveURL(/\/edit\/pricing$/u);
+
+  // On the currency's box a number is the list's, not the menu's.
+  await page.getByRole("combobox", { name: /Currency/u }).focus();
+  await page.waitForTimeout(2_500);
+  await page.keyboard.press("2");
+  await page.waitForTimeout(1_000);
+  await expect(page).toHaveURL(/\/edit\/pricing$/u);
+
+  // Two quiet seconds later the menu has its number keys again.
+  await page.getByRole("textbox", { name: "Selling price" }).focus();
+  await page.getByRole("heading", { name: "Pricing", exact: true }).click();
+  await page.waitForTimeout(2_500);
+  await page.keyboard.press("2");
+  await expect(page).toHaveURL(/\/courses$/u);
 });
 
 /**

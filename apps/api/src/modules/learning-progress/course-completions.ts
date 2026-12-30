@@ -35,6 +35,7 @@ export async function noteCourseCompletion(
           .selectFrom(["users", "courses"])
           .select(["users.id as user_id", "courses.id as course_id"])
           .where("users.id", "=", userId)
+          .where("users.is_deleted", "=", false)
           .where("courses.id", "=", courseId),
       )
       .onConflict((oc) => oc.doNothing())
