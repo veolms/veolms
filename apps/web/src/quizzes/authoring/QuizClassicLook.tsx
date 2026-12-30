@@ -14,17 +14,16 @@ import { WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import { ThemedSelect } from "../../ThemedSelect";
 import { SettingsToggle } from "../../settings/SettingsControls";
 import { QuizRichTextField } from "../QuizRichTextField";
-import { markdownToPlainText } from "../../learning/discussion-editor/types";
 import { QuizAuthoringLoadingSkeleton } from "../QuizAuthoringLoadingSkeleton";
 import { ElevatedCard } from "../../components/ElevatedCard";
-import { QuizAiWriter } from "../ai/QuizAiTools";
+import { QuizAiWriterBlock } from "./QuizAiWriterBlock";
 import {
   UNPUBLISHED_CHANGES_NOTICE,
   CAUTION_TEXT,
   inputClass,
   textareaClass,
   getQuestionTypeMeta,
-  stripHtml,
+  questionPlainText,
 } from "./quizAuthoringModel";
 import { AutoSaveIndicator } from "./AutoSaveIndicator";
 import { type QuizAuthoring } from "./useQuizAuthoring";
@@ -225,9 +224,7 @@ export function QuizClassicLook({ authoring }: { authoring: QuizAuthoring }) {
                 ).length;
                 // One line of plain text: the formatting marks of the
                 // question ("**", backticks) are not part of its summary.
-                const promptSummary = markdownToPlainText(
-                  stripHtml(question.prompt),
-                );
+                const promptSummary = questionPlainText(question.prompt);
 
                 return (
                   <div
@@ -344,20 +341,9 @@ export function QuizClassicLook({ authoring }: { authoring: QuizAuthoring }) {
                 <Plus size={13} weight="bold" />
                 <span>Add question</span>
               </button>
-              {authoring.aiAvailable &&
-              authoring.effectiveCourseId &&
-              authoring.effectiveLessonId ? (
-                <div className="mt-2.5">
-                  <QuizAiWriter
-                    courseId={authoring.effectiveCourseId}
-                    lessonId={authoring.effectiveLessonId}
-                    existingPrompts={authoring.editableQuestions.map(
-                      (question) => question.prompt,
-                    )}
-                    onResult={(result) => void authoring.addAiQuestions(result)}
-                  />
-                </div>
-              ) : null}
+              <div className="mt-2.5 empty:hidden">
+                <QuizAiWriterBlock authoring={authoring} />
+              </div>
             </div>
           </ElevatedCard>
 
