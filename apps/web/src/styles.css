@@ -101,7 +101,8 @@
  * pointed at, or open in the side panel, that colour fills it softly. Drawn
  * as background layers, so the item keeps its own ground, shadow and
  * corners. The open item is marked with aria-current, aria-selected or
- * data-open.
+ * data-open. Where rows touch and run to the page's edge, the resting lines
+ * join into one: such a list sets `--item-rest-line` to 0px.
  */
 @utility item-look {
   --item-line: var(--item-tone, var(--accent));
@@ -113,7 +114,7 @@
     );
   background-repeat: no-repeat;
   background-size:
-    3px 100%,
+    var(--item-rest-line, 3px) 100%,
     0 100%;
   transition: background-size 180ms cubic-bezier(0.16, 1, 0.3, 1);
 
