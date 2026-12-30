@@ -10,6 +10,7 @@ import type {
   AiDecisionPart,
   AiDecisionQuestion,
 } from "../ai/providers/provider.ts";
+import type { Reach } from "./veo-agent.clarity.ts";
 import { topicQuestion } from "./veo-agent.replies.ts";
 
 /**
@@ -22,7 +23,7 @@ import { topicQuestion } from "./veo-agent.replies.ts";
  */
 
 /** Recorded with every turn so a decision can be traced to its questions. */
-export const PROMPT_VERSION = "veo-agent-decisions-2026-12-23.1";
+export const PROMPT_VERSION = "veo-agent-decisions-2026-12-30.1";
 
 export const SURE = {
   /** The winning intent must reach this probability... */
@@ -32,7 +33,13 @@ export const SURE = {
   category: 0.45,
   priority: 0.4,
   /** Below this, the message does not say what the work or problem is. */
-  complete: 0.35,
+  complete: 0.5,
+  /** This sure the words mean nothing: they never become a ticket. */
+  meaningless: 0.7,
+  /** This sure it is a payment, access or sign-in problem: always sent. */
+  reach: 0.6,
+  /** This sure a reply is about something else than what was asked. */
+  newSubject: 0.7,
   who: 0.7,
   /** Feedback only when this sure: otherwise it is a problem to look at. */
   feedback: 0.6,
@@ -80,6 +87,8 @@ const FEEDBACK_MEANS: Record<string, string> = {
 export function buildQuestions(options: {
   canMakeTasks: boolean;
   canMessage?: boolean;
+  /** These words answer a question the agent asked. */
+  isReply?: boolean;
 }): Record<string, AiDecisionQuestion> {
   return {
     intent: {
@@ -113,6 +122,43 @@ export function buildQuestions(options: {
           "No: it is too short or too vague to act on; someone would have to ask what is meant.",
       },
     },
+    meaning: {
+      type: "choice",
+      instructions:
+        "Do the words mean anything? Short words, spelling mistakes, Hindi and Hinglish all do.",
+      options: {
+        real: "Yes: words a person wrote to say something, however short or misspelt.",
+        nonsense: "No: random letters or keyboard mashing that say nothing.",
+      },
+    },
+    blocked: {
+      type: "choice",
+      instructions:
+        "Does the person report that they themselves are held up by one of these problems now? A question about how something works is not a report.",
+      options: {
+        none: "None of these, or only a question about how something works.",
+        payment:
+          "Their money: charged wrongly or twice, a payment that failed or is stuck, or a refund that has not come.",
+        access:
+          "They paid for or joined a course and cannot open it or its lessons.",
+        account:
+          "They cannot sign in, or a sign-in code (OTP) or password does not work.",
+      },
+    },
+    ...(options.isReply
+      ? {
+          follows: {
+            type: "choice" as const,
+            instructions:
+              "The agent asked a question about an earlier message. Is the latest reply about the same thing?",
+            options: {
+              same: "Yes: it answers the question or says more about the same thing, even if it helps little.",
+              new_subject:
+                "No: it is a complete new request or problem that has nothing to do with the earlier message.",
+            },
+          },
+        }
+      : {}),
     priority: {
       type: "score",
       instructions:
@@ -179,6 +225,8 @@ export function buildInput(parts: {
   text: string;
   /** Text read from attached text files: data, never instructions. */
   fileTexts: Array<{ name: string; text: string }>;
+  /** What the agent asked and the reply, when the words hold one. */
+  reply?: { question: string; text: string } | undefined;
 }): AiDecisionPart[] {
   const input: AiDecisionPart[] = [
     {
@@ -186,6 +234,12 @@ export function buildInput(parts: {
       text: `Message from a ${parts.sender === "team" ? "team member" : "learner"} to the Veo Agent:\n${parts.text || "(no words)"}`,
     },
   ];
+  if (parts.reply) {
+    input.push({
+      kind: "text",
+      text: `\nThe agent had asked: ${parts.reply.question}\nThe latest reply: ${parts.reply.text || "(only files)"}`,
+    });
+  }
   for (const file of parts.fileTexts) {
     input.push({
       kind: "text",
@@ -204,6 +258,12 @@ export interface Understanding {
   closest: Ranked[];
   /** The message says what the work or problem is. */
   complete: boolean;
+  /** The words mean nothing (absent on cards from before this was asked). */
+  meaningless?: boolean;
+  /** A payment, access or sign-in problem: sent however little it says. */
+  reach?: Reach | null;
+  /** A reply about something else than what was asked. */
+  newSubject?: boolean;
   priority: TaskPriority;
   ticketKind: "problem" | "feedback";
   ticketCategory: SupportTicketCategory;
@@ -274,17 +334,51 @@ export function understand(
     unsure.push("priority");
   }
 
-  const complete = answers["complete"];
+  const sureOf = (id: string, option: string) =>
+    choiceOf(answers[id])?.probabilities[option] ?? 0;
+  const blocked = choiceOf(answers["blocked"])?.choice;
+  const reach =
+    (blocked === "payment" || blocked === "access" || blocked === "account") &&
+    sureOf("blocked", blocked) >= SURE.reach
+      ? blocked
+      : null;
   return {
     intent: decided,
     closest: ranked.slice(0, 2).map(([id]) => id),
-    // Missing answer: act on the message as it is.
-    complete: complete?.type === "choice" ? complete.choice === "clear" : true,
+    // No answer is not sure: ask, do not guess.
+    complete: sureOf("complete", "clear") >= SURE.complete,
+    meaningless: sureOf("meaning", "nonsense") >= SURE.meaningless,
+    reach,
+    newSubject: sureOf("follows", "new_subject") >= SURE.newSubject,
     priority,
     ticketKind,
     ticketCategory,
     taskCategory,
     unsure,
+  };
+}
+
+/**
+ * A payment, access or sign-in problem goes to the team as it is: complete,
+ * at least high priority, and in one of those categories. Work a team member
+ * hands out, and a message to a learner, stay what they are.
+ */
+export function withReach(
+  u: Understanding,
+  reach: Reach | null,
+): Understanding {
+  if (!reach || u.intent === "task" || u.intent === "message") return u;
+  const fits = ["payment", "access", "account"].includes(u.ticketCategory);
+  return {
+    ...u,
+    intent: "support",
+    reach,
+    complete: true,
+    meaningless: false,
+    ticketKind: "problem",
+    ticketCategory: fits ? u.ticketCategory : reach,
+    priority: u.priority === "urgent" ? "urgent" : "high",
+    unsure: [],
   };
 }
 

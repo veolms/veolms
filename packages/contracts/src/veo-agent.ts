@@ -128,6 +128,8 @@ export const veoAgentResultSchema = z.object({
   number: z.number().int().nullable(),
   title: z.string(),
   path: z.string(),
+  /** The names of files that could not go with a ticket; absent when all did. */
+  leftOutFiles: z.array(z.string()).optional(),
 });
 export type VeoAgentResult = z.infer<typeof veoAgentResultSchema>;
 

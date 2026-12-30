@@ -13,7 +13,7 @@ import {
 import type { Selectable } from "kysely";
 import type { VeoAgentProposalTable } from "@veolms/database";
 
-import type { Understanding } from "./veo-agent.decisions.ts";
+import type { Intent, Understanding } from "./veo-agent.decisions.ts";
 
 /**
  * What a card keeps while it waits. The columns hold it as JSON; it is not
@@ -34,7 +34,9 @@ export interface StoredTask {
   withFiles: boolean;
   /** Files on the message (they come along when it is the first item). */
   attachmentCount: number;
-  /** A voice message whose words these are, sent after the files. */
+  /** Other messages whose files come along (see `extraSeqsOf`). */
+  extraSeqs?: number[];
+  /** Before `extraSeqs`: the one other message. */
   voiceSeq?: number;
 }
 
@@ -48,7 +50,9 @@ export interface StoredTicket {
   unsure: Array<"category" | "priority">;
   duplicate: VeoAgentDuplicate | null;
   attachmentCount: number;
-  /** A voice message whose words these are, sent after the files. */
+  /** Other messages whose files come along (see `extraSeqsOf`). */
+  extraSeqs?: number[];
+  /** Before `extraSeqs`: the one other message. */
   voiceSeq?: number;
   /** Set after it is made: who took it and why (team members see it). */
   routing: { name: string; reason: string } | null;
@@ -71,7 +75,9 @@ export interface StoredAsk {
     | "recipient"
     | "recipient_name"
     | "message_text";
-  /** A voice message whose words these are, sent after the files. */
+  /** Other messages whose files come along (see `extraSeqsOf`). */
+  extraSeqs?: number[];
+  /** Before `extraSeqs`: the one other message. */
   voiceSeq?: number;
   /** A message still being put together. */
   message?: { to: TaskPerson | null; text: string };
@@ -81,6 +87,10 @@ export interface StoredAsk {
   itemIndex: number;
   /** Null for a card that failed before the AI answered. */
   understanding: Understanding | null;
+  /** Questions the person was asked about this request, this one included. */
+  questionsAsked?: number;
+  /** What was being made, on a card that failed while reading a reply. */
+  answering?: Intent;
   /** Option id -> the person, for an "assignee" question. */
   people: TaskPerson[];
 }
@@ -98,6 +108,12 @@ const asRecord = (value: unknown) => value as Record<string, unknown> | null;
 
 export const storedDraftOf = (row: ProposalRow): StoredDraft | null =>
   (row.draft as StoredDraft | null) ?? null;
+
+/** The other messages whose files belong to this card. */
+export const extraSeqsOf = (draft: StoredDraft): number[] =>
+  draft.kind === "message"
+    ? []
+    : (draft.extraSeqs ?? (draft.voiceSeq ? [draft.voiceSeq] : []));
 
 /**
  * A card about something only the team may do. Someone who is not (or no
@@ -179,6 +195,7 @@ export function presentCard(
           number: result.number,
           title: result.title,
           path: result.path,
+          ...(result.leftOutFiles ? { leftOutFiles: result.leftOutFiles } : {}),
         }
       : null,
     failure:
@@ -220,6 +237,12 @@ const PRIORITY_WORDS: Record<TaskPriority, string> = {
   urgent: "urgent",
 };
 
+/** Which files did not go with a ticket, when any. */
+const leftOutText = (names: readonly string[] = []) =>
+  names.length === 0
+    ? ""
+    : `\nI couldn't attach ${names.join(", ")}. You can add ${names.length === 1 ? "it" : "them"} from the ticket.`;
+
 /**
  * The chat message that stands for a card, in plain words: it shows in
  * places that do not draw cards (push, search, old apps) and its change is
@@ -260,10 +283,11 @@ export function renderBody(row: ProposalRow): string {
       const number = result?.number ? `#${result.number} ` : "";
       const done = `${number}"${result?.title ?? title}"`;
       if (draft?.kind !== "ticket") return `Done: ${what} ${done} was created.`;
+      const missing = leftOutText(result?.leftOutFiles);
       if (draft.ticketKind === "problem") {
-        return `Done: ${what} ${done} was created. We'll message you here when it's resolved.`;
+        return `Done: ${what} ${done} was created. We'll message you here when it's resolved.${missing}`;
       }
-      return `Thanks! Your ${draft.category === "idea" ? "idea" : "feedback"} is with the team for review. (${done})`;
+      return `Thanks! Your ${draft.category === "idea" ? "idea" : "feedback"} is with the team for review. (${done})${missing}`;
     }
     case "cancelled":
       if (draft?.kind === "ask") return "OK, I dropped that.";

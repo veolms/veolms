@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
 
 import {
+  SUPPORT_ATTACHMENTS_PER_MESSAGE,
+  SUPPORT_ATTACHMENT_MAX_BYTES,
   VEO_AGENT_LIMITS,
   supportFeedbackCategories,
   supportTicketCategorySchema,
@@ -15,7 +17,7 @@ import {
   type VeoAgentQuestion,
 } from "@veolms/contracts";
 import { VEO_AGENT_USER_ID, type Database } from "@veolms/database";
-import type { Kysely } from "kysely";
+import type { Kysely, Transaction } from "kysely";
 
 import { config } from "../../config.ts";
 import { AppError, httpError } from "../../lib/errors.ts";
@@ -38,6 +40,7 @@ import type { SupportService } from "../support/support.service.ts";
 import { assertRealDay, indiaClock } from "../tasks/tasks.dates.ts";
 import type { TasksService } from "../tasks/tasks.service.ts";
 import {
+  extraSeqsOf,
   failureText,
   isTeamOnly,
   presentCard,
@@ -53,12 +56,20 @@ import {
   type StoredTicket,
 } from "./veo-agent.cards.ts";
 import {
+  MAX_QUESTIONS,
+  isNoise,
+  isOnlyEmoji,
+  meaningfulText,
+  plainReach,
+} from "./veo-agent.clarity.ts";
+import {
   PROMPT_VERSION,
   buildInput,
   buildQuestions,
   buildWhoQuestion,
   pickWho,
   understand,
+  withReach,
   type Intent,
   type Understanding,
 } from "./veo-agent.decisions.ts";
@@ -129,8 +140,11 @@ interface Turn {
   seq: number;
   /** The message with the words: `seq`, unless a file was sent first. */
   wordsSeq: number;
-  /** Set when `wordsSeq` is a voice message whose file comes along too. */
-  voiceSeq?: number | undefined;
+  /**
+   * Other messages whose files come along: a voice message with the words,
+   * or what was sent before a question was answered.
+   */
+  extraSeqs: number[];
   isTeam: boolean;
   /** A team member who may write to learners first. */
   canMessage: boolean;
@@ -138,6 +152,30 @@ interface Turn {
   text: string;
   attachments: ChatAttachment[];
   directory: TaskPerson[];
+}
+
+/** What came before these words, when a question was asked about them. */
+interface Follow {
+  /** Questions the person was asked about this request so far. */
+  asked: number;
+  /** What was being made when it was asked. */
+  intent?: Intent | undefined;
+  /** The question and the reply to it: absent when there was none. */
+  reply?: { question: string; text: string };
+}
+
+interface Item {
+  text: string;
+  preamble: string;
+  index: number;
+  first: boolean;
+}
+
+/** A ticket's files, copied to support before it is made. */
+interface TicketFiles {
+  stored: Array<{ id: string; name: string }>;
+  /** The names of those that could not be. */
+  leftOut: string[];
 }
 
 type Outcome =
@@ -246,6 +284,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       roomId: message.roomId,
       seq: message.seq,
       wordsSeq: message.seq,
+      extraSeqs: [],
       isTeam,
       canMessage: isTeam && (await chat.isChatStaff(userId)),
       senderName: message.sender?.name ?? "you",
@@ -299,6 +338,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     itemText: string,
     questions: Parameters<AiService["decide"]>[0]["questions"],
     files: Awaited<ReturnType<typeof readFiles>>,
+    reply?: Follow["reply"],
   ): Promise<{ answers: Record<string, AiDecisionAnswer>; model: string }> {
     return ai.decide({
       feature: "agent.decide",
@@ -308,22 +348,24 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         sender: turn.isTeam ? "team" : "learner",
         text: itemText,
         fileTexts: files.fileTexts,
+        reply,
       }),
       questions,
     });
   }
 
-  /** A card read again: with the voice message that gave its words. */
-  async function withVoice(turn: Turn, voiceSeq: number | undefined) {
-    if (!voiceSeq) return turn;
-    const voice = await readMessage(turn.roomId, voiceSeq);
-    return voice
-      ? {
-          ...turn,
-          voiceSeq,
-          attachments: [...turn.attachments, ...voice.attachments],
-        }
-      : turn;
+  /** The turn with the files of these other messages too. */
+  async function withFilesOf(turn: Turn, seqs: readonly number[]) {
+    const extra: ChatAttachment[] = [];
+    for (const seq of seqs) {
+      const message = await readMessage(turn.roomId, seq);
+      extra.push(...(message?.attachments ?? []));
+    }
+    return {
+      ...turn,
+      extraSeqs: [...turn.extraSeqs, ...seqs],
+      attachments: [...turn.attachments, ...extra],
+    };
   }
 
   // --------------------------------------------------------------- voice
@@ -623,7 +665,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
   /** From the words and the decisions to a card (or one more question). */
   async function resolve(
     turn: Turn,
-    item: { text: string; preamble: string; index: number; first: boolean },
+    item: Item,
     u: Understanding,
     picked: { assignee?: TaskPerson | null },
     files: Awaited<ReturnType<typeof readFiles>>,
@@ -799,8 +841,8 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       state: isDraft ? "pending" : "needs_input",
       // The files go with the first item only.
       draft:
-        turn.voiceSeq && index === 0
-          ? { ...what, voiceSeq: turn.voiceSeq }
+        turn.extraSeqs.length > 0 && index === 0
+          ? { ...what, extraSeqs: turn.extraSeqs }
           : what,
       question: isDraft ? null : outcome.question,
       decisionModel: meta.model,
@@ -826,40 +868,114 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     return await showCard(row);
   }
 
+  /** The message on its own: just talk takes no file sent before it. */
+  const withoutFiles = (turn: Turn): Turn =>
+    turn.seq === turn.wordsSeq && turn.extraSeqs.length === 0
+      ? turn
+      : { ...turn, seq: turn.wordsSeq, extraSeqs: [], attachments: [] };
+
+  /**
+   * The question to ask before anything is offered, or null when there is
+   * enough to go on. "stop": the questions are used up and the words still
+   * mean nothing, so nothing is offered. Every way to a card asks here: a
+   * message, a reply to a question, "Send to support", with files or not.
+   */
+  function missing(
+    item: Item,
+    u: Understanding,
+    asked: number,
+  ): Extract<Outcome, { type: "ask" }> | "stop" | null {
+    if (u.complete && !u.meaningless) return null;
+    if (asked >= MAX_QUESTIONS) return u.meaningless ? "stop" : null;
+    const text = u.meaningless
+      ? asked === 0
+        ? "I didn't understand that. What do you need help with?"
+        : "I still can't read that. Tell me in a few words what is wrong."
+      : u.intent === "task"
+        ? "What should the task say? Tell me a bit more."
+        : u.ticketKind === "feedback"
+          ? "What would you like to be able to do?"
+          : asked === 0
+            ? "What happens, and where do you see it?"
+            : "Which course or page is it on, and what do you see there?";
+    return {
+      type: "ask",
+      ask: {
+        kind: "ask",
+        awaiting: "details",
+        understanding: u,
+        itemText: item.text,
+        preamble: item.preamble,
+        itemIndex: item.index,
+        people: [],
+        questionsAsked: asked + 1,
+      },
+      question: { text, options: [] },
+    };
+  }
+
+  /** The words never made sense: said plainly, and nothing is made. */
+  const giveUp = async (roomId: string, seq: number) =>
+    await say(
+      roomId,
+      seq,
+      `I couldn't work out what you need, so I haven't sent anything. Write to me again any time, or use the form: ${new URL(config.WEB_URL).origin}/support/new`,
+      `unclear-${roomId}-${seq}`,
+    );
+
   async function planItem(
     turn: Turn,
-    item: { text: string; preamble: string; index: number; first: boolean },
+    item: Item,
     files: Awaited<ReturnType<typeof readFiles>>,
-    /** Set when these words answer "tell me more": what was being made. */
-    answered?: Intent,
+    follow: Follow = { asked: 0 },
   ) {
     const full = item.preamble ? `${item.preamble}\n${item.text}` : item.text;
+    const asked = follow.asked;
     let model: string | null = null;
     try {
-      const result = await decide(
-        turn,
-        full,
-        buildQuestions({
+      let answers: Record<string, AiDecisionAnswer> = {};
+      let u: Understanding;
+      if (isNoise(full) && files.fileTexts.length === 0) {
+        // No words to read: no AI is asked.
+        u = {
+          ...understand({}, { canMakeTasks: turn.isTeam }),
+          intent: "support",
+          meaningless: true,
+        };
+      } else {
+        const result = await decide(
+          turn,
+          full,
+          buildQuestions({
+            canMakeTasks: turn.isTeam,
+            canMessage: turn.canMessage,
+            isReply: Boolean(follow.reply),
+          }),
+          item.first || turn.attachments.length === 0
+            ? files
+            : { fileTexts: [], skipped: 0 },
+          follow.reply,
+        );
+        model = result.model;
+        answers = result.answers;
+        u = understand(answers, {
           canMakeTasks: turn.isTeam,
           canMessage: turn.canMessage,
-        }),
-        item.first || turn.attachments.length === 0
-          ? files
-          : { fileTexts: [], skipped: 0 },
-      );
-      model = result.model;
-      let u = understand(result.answers, {
-        canMakeTasks: turn.isTeam,
-        canMessage: turn.canMessage,
-      });
-      // One question per request: draft with what there is now.
-      if (
-        answered &&
-        !["greeting", "thanks"].includes(
-          u.intent === "chat" ? pickTopic(result.answers) : "",
-        )
-      ) {
-        u = { ...u, intent: answered, complete: true };
+        });
+        if (follow.reply && u.newSubject) {
+          return { type: "new_subject" as const };
+        }
+        // A reply goes on with what was being made, unless it only says
+        // hello or thanks.
+        if (
+          follow.intent &&
+          !["greeting", "thanks"].includes(
+            u.intent === "chat" ? pickTopic(answers) : "",
+          )
+        ) {
+          u = { ...u, intent: follow.intent };
+        }
+        u = withReach(u, u.reach ?? plainReach(full));
       }
       await audit({
         userId: turn.userId,
@@ -872,6 +988,10 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
           intent: u.intent,
           unsure: u.unsure,
           skippedFiles: files.skipped,
+          asked,
+          complete: u.complete,
+          meaningless: u.meaningless,
+          reach: u.reach,
         },
       });
       // A message to a learner takes no file sent before it.
@@ -879,111 +999,74 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         turn = {
           ...turn,
           seq: turn.wordsSeq,
-          voiceSeq: undefined,
+          extraSeqs: [],
           attachments: [],
         };
       }
-      if (u.intent === "chat") {
-        const topic = pickTopic(result.answers);
+      const askIntent = (
+        text: string,
+        options: VeoAgentQuestion["options"],
+      ): Outcome => ({
+        type: "ask",
+        ask: {
+          kind: "ask",
+          awaiting: "intent",
+          understanding: u,
+          itemText: item.text,
+          preamble: item.preamble,
+          itemIndex: item.index,
+          people: [],
+          questionsAsked: asked + 1,
+        },
+        question: { text, options },
+      });
+      if (u.intent === "chat" && !u.meaningless) {
+        const topic = pickTopic(answers);
         if (topic !== "other") return { type: "chat" as const, topic };
         await place(
-          // Just talk: a file sent before it does not go along.
-          turn.seq === turn.wordsSeq
-            ? turn
-            : {
-                ...turn,
-                seq: turn.wordsSeq,
-                voiceSeq: undefined,
-                attachments: [],
-              },
+          withoutFiles(turn),
           item.index,
-          {
-            type: "ask",
-            ask: {
-              kind: "ask",
-              awaiting: "intent",
-              understanding: u,
-              itemText: item.text,
-              preamble: item.preamble,
-              itemIndex: item.index,
-              people: [],
-            },
-            question: {
-              text: UNKNOWN_QUESTION,
-              options: [
-                { id: "support", label: "Send to support", hint: null },
-                { id: "none", label: "No thanks", hint: null },
-              ],
-            },
-          },
+          askIntent(UNKNOWN_QUESTION, [
+            { id: "support", label: "Send to support", hint: null },
+            { id: "none", label: "No thanks", hint: null },
+          ]),
           { model },
         );
         return { type: "asked" as const };
       }
-      if (u.intent === "unclear") {
-        const options = [
-          ...(turn.isTeam
-            ? [{ id: "task", label: "Make a task", hint: null }]
-            : []),
-          ...(turn.canMessage && u.closest.includes("message")
-            ? [{ id: "message", label: "Send a message", hint: null }]
-            : []),
-          { id: "support", label: "Send to support", hint: null },
-          { id: "none", label: "Neither", hint: null },
-        ];
+      if (u.intent === "unclear" && !u.meaningless) {
         await place(
           turn,
           item.index,
-          {
-            type: "ask",
-            ask: {
-              kind: "ask",
-              awaiting: "intent",
-              understanding: u,
-              itemText: item.text,
-              preamble: item.preamble,
-              itemIndex: item.index,
-              people: [],
-            },
-            question: {
-              text: turn.isTeam
-                ? "What should I do with this?"
-                : "Do you want me to send this to support?",
-              options,
-            },
-          },
+          askIntent(
+            turn.isTeam
+              ? "What should I do with this?"
+              : "Do you want me to send this to support?",
+            [
+              ...(turn.isTeam
+                ? [{ id: "task", label: "Make a task", hint: null }]
+                : []),
+              ...(turn.canMessage && u.closest.includes("message")
+                ? [{ id: "message", label: "Send a message", hint: null }]
+                : []),
+              { id: "support", label: "Send to support", hint: null },
+              { id: "none", label: "Neither", hint: null },
+            ],
+          ),
           { model },
         );
         return { type: "asked" as const };
       }
-      if (!u.complete && turn.attachments.length === 0) {
-        await place(
-          turn,
-          item.index,
-          {
-            type: "ask",
-            ask: {
-              kind: "ask",
-              awaiting: "details",
-              understanding: u,
-              itemText: item.text,
-              preamble: item.preamble,
-              itemIndex: item.index,
-              people: [],
-            },
-            question: {
-              text:
-                u.intent === "task"
-                  ? "What should the task say? Tell me a bit more."
-                  : u.ticketKind === "feedback"
-                    ? "What would you like to be able to do?"
-                    : "What happens, and where do you see it?",
-              options: [],
-            },
-          },
-          { model },
-        );
-        return { type: "asked" as const };
+      if (u.intent !== "message") {
+        const question = missing(item, u, asked);
+        if (question === "stop") {
+          await giveUp(turn.roomId, turn.wordsSeq);
+          return { type: "asked" as const };
+        }
+        if (question) {
+          await place(turn, item.index, question, { model });
+          return { type: "asked" as const };
+        }
       }
       const outcome = await resolve(turn, item, u, {}, files);
       await place(turn, item.index, outcome, { model });
@@ -1000,6 +1083,17 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         promptVersion: PROMPT_VERSION,
         errorCode: code,
       });
+      // A payment, access or sign-in problem said plainly needs no AI.
+      const reach = turn.isTeam ? null : plainReach(full);
+      if (reach) {
+        const u = withReach(
+          { ...understand({}, { canMakeTasks: false }), intent: "support" },
+          reach,
+        );
+        const outcome = await resolve(turn, item, u, {}, files);
+        await place(turn, item.index, outcome, { model: null });
+        return outcome;
+      }
       const row = await repo.insertProposal(database, {
         id: crypto.randomUUID(),
         roomId: turn.roomId,
@@ -1016,7 +1110,11 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
           preamble: item.preamble,
           itemIndex: item.index,
           people: [],
-          ...(turn.voiceSeq && item.first ? { voiceSeq: turn.voiceSeq } : {}),
+          questionsAsked: asked,
+          ...(follow.intent ? { answering: follow.intent } : {}),
+          ...(turn.extraSeqs.length > 0 && item.first
+            ? { extraSeqs: turn.extraSeqs }
+            : {}),
         } satisfies StoredAsk,
         question: null,
         decisionModel: model,
@@ -1160,28 +1258,52 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     ) {
       return;
     }
+    // Only a reaction: no question, no card, no AI.
+    if (!open && message.attachments.length === 0 && isOnlyEmoji(words)) {
+      await say(
+        roomId,
+        seq,
+        await answerFor("thanks", userId, await listenerOf(userId)),
+        `chat-${roomId}-${seq}`,
+      );
+      return;
+    }
     let text = words;
-    let supersede: ProposalRow | null = null;
+    let follow: Follow | undefined;
+    let earlierSeqs: number[] = [];
+    const hasFiles = message.attachments.some((file) => file.kind !== "audio");
     if (
       open &&
       openDraft?.kind === "ask" &&
-      (openDraft.awaiting === "details" ||
-        openDraft.awaiting === "assignee_name") &&
-      words
+      ((openDraft.awaiting === "details" && (words || hasFiles)) ||
+        (openDraft.awaiting === "assignee_name" && words))
     ) {
-      text =
-        `${openDraft.preamble ? `${openDraft.preamble}\n` : ""}${openDraft.itemText}\n${words}`.slice(
-          0,
-          VEO_AGENT_LIMITS.textMax,
-        );
-      supersede = open;
-    } else if (open && !(heard.problem && !words)) {
-      // A new message about something else leaves the old question behind.
-      // One that could not be heard does not: the answer may still be typed.
-      await change(open.id, { state: "cancelled", question: null });
+      // The reply and what it is about, read as one request.
+      text = (
+        meaningfulText([openDraft.preamble, openDraft.itemText, words]) ||
+        words ||
+        openDraft.itemText
+      ).slice(0, VEO_AGENT_LIMITS.textMax);
+      follow = {
+        asked: openDraft.questionsAsked ?? 1,
+        // Words that meant nothing said nothing about what to make.
+        intent: openDraft.understanding?.meaningless
+          ? undefined
+          : openDraft.understanding?.intent,
+        reply: {
+          question: (open.question as VeoAgentQuestion | null)?.text ?? "",
+          text: words,
+        },
+      };
+      // The files sent with the first message stay with the request.
+      if (openDraft.itemIndex === 0) {
+        earlierSeqs = [Number(open.source_seq), ...extraSeqsOf(openDraft)];
+      }
     }
-    if (supersede) {
-      await change(supersede.id, { state: "cancelled", question: null });
+    // A new message about something else leaves the old question behind. One
+    // that could not be heard does not: the answer may still be typed.
+    if (open && (follow || !(heard.problem && !words))) {
+      await change(open.id, { state: "cancelled", question: null });
     }
 
     // Typed words, or a voice message that was heard, may be about a file
@@ -1191,21 +1313,20 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       (heard.said.length > 0 &&
         message.attachments.every((file) => file.kind === "audio"));
     const source =
-      !supersede && words && wordsOnly
+      !follow && words && wordsOnly
         ? await fileWaitingForWords(userId, message)
         : null;
     let turn: Turn = {
       ...(await turnOf(userId, source ?? message, text)),
       wordsSeq: seq,
     };
-    if (source && message.attachments.length > 0) {
-      turn = {
-        ...turn,
-        voiceSeq: seq,
-        attachments: [...turn.attachments, ...message.attachments],
-      };
+    if (source) {
+      if (message.attachments.length > 0) turn = await withFilesOf(turn, [seq]);
+      // Asking for the words was the first question.
+      follow = { asked: 1 };
     }
-    const files = await readFiles(turn);
+    turn = await withFilesOf(turn, earlierSeqs);
+    let files = await readFiles(turn);
     // Jev reads words only: a photo, voice note or video needs a caption.
     if (!text.trim() && files.fileTexts.length === 0) {
       await audit({
@@ -1228,29 +1349,43 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       );
       return;
     }
-    const earlier = supersede && openDraft?.kind === "ask" ? openDraft : null;
-    const answered = earlier?.understanding?.intent;
-    // A message to send stays whole, lists and all.
-    const split =
-      turn.canMessage && messageRequest(text)
-        ? { preamble: "", items: [text.trim()], truncated: false }
-        : splitItems(text, VEO_AGENT_LIMITS.itemsPerMessage);
+    const itemsOf = (from: string) =>
+      // A message to send stays whole, lists and all.
+      turn.canMessage && messageRequest(from)
+        ? { preamble: "", items: [from.trim()], truncated: false }
+        : splitItems(from, VEO_AGENT_LIMITS.itemsPerMessage);
+    // A reply is one request, even when it lists the steps.
+    let split = follow?.reply
+      ? { preamble: "", items: [text.trim()], truncated: false }
+      : itemsOf(text);
     let made = 0;
     let topic: Topic | null = null;
-    for (const [index, itemText] of split.items.entries()) {
-      const outcome = await planItem(
-        turn,
-        {
-          text: itemText,
-          preamble: split.preamble,
-          index,
-          first: index === 0,
-        },
-        files,
-        answered,
-      );
-      if ("topic" in outcome && outcome.topic) topic ??= outcome.topic;
-      else made += 1;
+    const planAll = async (from: Follow | undefined) => {
+      for (const [index, itemText] of split.items.entries()) {
+        const outcome = await planItem(
+          turn,
+          {
+            text: itemText,
+            preamble: split.preamble,
+            index,
+            first: index === 0,
+          },
+          files,
+          from,
+        );
+        if (outcome.type === "new_subject") return false;
+        if ("topic" in outcome && outcome.topic) topic ??= outcome.topic;
+        else made += 1;
+      }
+      return true;
+    };
+    if (!(await planAll(follow))) {
+      // About something else: the old question is closed with nothing made,
+      // and these words are read on their own.
+      turn = { ...(await turnOf(userId, message, words)), wordsSeq: seq };
+      files = await readFiles(turn);
+      split = itemsOf(words);
+      await planAll(undefined);
     }
     if (topic && made === 0) {
       await audit({
@@ -1556,6 +1691,13 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         );
       }
       if (body.description !== undefined) {
+        if (body.description.trim() && isNoise(body.description)) {
+          throw httpError(
+            400,
+            "VEO_AGENT_EDIT_INVALID",
+            "Write in a few words what the problem is.",
+          );
+        }
         next.content = body.description.trim() || next.content;
         next.title = makeTitle(next.content) || next.title;
       }
@@ -1626,12 +1768,13 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     }
     const message = await readMessage(row.room_id, Number(row.source_seq));
     if (!message) throw conflict("That message is gone.");
-    const turn = await withVoice(
+    const extraSeqs = extraSeqsOf(ask);
+    const turn = await withFilesOf(
       await turnOf(userId, message, message.body),
-      ask.voiceSeq,
+      extraSeqs,
     );
     const files = { fileTexts: [], skipped: 0 };
-    const voice = ask.voiceSeq ? { voiceSeq: ask.voiceSeq } : {};
+    const extra = extraSeqs.length > 0 ? { extraSeqs } : {};
     const item = {
       text: ask.itemText,
       preamble: ask.preamble,
@@ -1672,8 +1815,22 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     }
     if (!u) throw conflict("This was already answered.");
     const chosen = ask.people.find((person) => person.id === optionId);
-    const outcome =
-      ask.awaiting === "recipient"
+    // "Send to support" says where it goes, not what it is about.
+    const needed =
+      ask.awaiting === "intent" && u.intent !== "message"
+        ? missing(item, withReach(u, u.reach ?? null), ask.questionsAsked ?? 1)
+        : null;
+    if (needed === "stop") {
+      const closed = await change(row.id, {
+        state: "cancelled",
+        question: null,
+      });
+      await giveUp(row.room_id, Number(row.source_seq));
+      return respond(userId, closed);
+    }
+    const outcome = needed
+      ? needed
+      : ask.awaiting === "recipient"
         ? await resolveMessage(turn, item, u, {
             name: "",
             to: chosen ?? null,
@@ -1692,10 +1849,10 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         ? {
             kind: outcome.draft.kind,
             state: "pending",
-            draft: { ...outcome.draft, ...voice },
+            draft: { ...outcome.draft, ...extra },
             question: null,
           }
-        : { draft: { ...outcome.ask, ...voice }, question: outcome.question },
+        : { draft: { ...outcome.ask, ...extra }, question: outcome.question },
     );
     return respond(userId, done);
   }
@@ -1710,9 +1867,9 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     const message = await readMessage(row.room_id, Number(row.source_seq));
     if (!message) throw conflict("That message is gone.");
     await repo.deleteProposal(database, row.id);
-    const turn = await withVoice(
+    const turn = await withFilesOf(
       await turnOf(userId, message, message.body),
-      failed.voiceSeq,
+      extraSeqsOf(failed),
     );
     const files = await readFiles(turn);
     await audit({
@@ -1730,6 +1887,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         first: failed.itemIndex === 0,
       },
       files,
+      { asked: failed.questionsAsked ?? 0, intent: failed.answering },
     );
     const again = (await repo.listProposals(database, row.room_id, 100)).find(
       (one) =>
@@ -1740,54 +1898,97 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     return respond(userId, again);
   }
 
-  /** Copies the message's files to a support ticket (its own storage). */
-  async function ticketFiles(userId: string, roomId: string, turn: Turn) {
-    const ids: string[] = [];
-    // Their roles decide whether the storage limit applies: staff have none.
-    const roles = await listUserRoleNames(database, userId);
-    for (const file of turn.attachments.slice(0, 5)) {
-      const opened = await chat.openFile(
-        VEO_AGENT_USER_ID,
-        roomId,
-        file.id,
-        50 * MB,
-      );
-      if (!opened) continue;
-      const stored = await support.uploadAttachment(
-        userId,
-        {
-          filename: opened.name,
-          mimetype: opened.mimeType,
-          stream: opened.stream,
-          isTruncated: () => false,
-          dimensions: () => ({ width: null, height: null }),
-        },
-        roles,
-      );
-      ids.push(stored.id);
+  /**
+   * Copies a card's files to support (its own storage), each on its own: one
+   * that cannot be read or is refused is named in `leftOut`, and never keeps
+   * the others or the report from getting there.
+   */
+  async function ticketFiles(
+    userId: string,
+    row: ProposalRow,
+    draft: StoredTicket,
+  ): Promise<TicketFiles> {
+    const files: TicketFiles = { stored: [], leftOut: [] };
+    if (draft.attachmentCount === 0) return files;
+    const sent: ChatAttachment[] = [];
+    for (const seq of [Number(row.source_seq), ...extraSeqsOf(draft)]) {
+      const message = await readMessage(row.room_id, seq);
+      sent.push(...(message?.attachments ?? []));
     }
-    return ids;
-  }
-
-  /** The confirm button: makes it, as the person, through their own service. */
-  async function confirm(userId: string, cardId: string) {
-    let stuck: unknown = null;
-    const done = await database.transaction().execute(async (trx) => {
-      const row = await assertMine(
-        userId,
-        await repo.lockProposal(trx, cardId),
-      );
-      if (row.state === "confirmed") return row;
-      const draft = storedDraftOf(row);
-      if (row.state !== "pending" || !draft || draft.kind === "ask") {
-        throw conflict("This can no longer be confirmed.");
+    // Their roles: a team member's files are never held back.
+    const roles = await listUserRoleNames(database, userId);
+    for (const [index, file] of sent.entries()) {
+      if (index >= SUPPORT_ATTACHMENTS_PER_MESSAGE) {
+        files.leftOut.push(file.name);
+        continue;
       }
       try {
+        const opened = await chat.openFile(
+          VEO_AGENT_USER_ID,
+          row.room_id,
+          file.id,
+          SUPPORT_ATTACHMENT_MAX_BYTES,
+        );
+        if (!opened) {
+          files.leftOut.push(file.name);
+          continue;
+        }
+        const stored = await support.uploadAttachment(
+          userId,
+          {
+            filename: opened.name,
+            mimetype: opened.mimeType,
+            stream: opened.stream,
+            isTruncated: () => false,
+            dimensions: () => ({ width: null, height: null }),
+          },
+          roles,
+        );
+        files.stored.push({ id: stored.id, name: file.name });
+      } catch (error) {
+        files.leftOut.push(file.name);
+        // Never the file's name: it may hold personal details.
+        logger.warn(
+          { code: errorCode(error) },
+          "veo-agent could not copy a file to support",
+        );
+      }
+    }
+    return files;
+  }
+
+  /**
+   * The confirm button: makes it, as the person, through their own service.
+   * A ticket and its card are saved in one transaction, so pressing twice,
+   * two devices, or trying again after a crash or an error make one ticket.
+   */
+  async function confirm(userId: string, cardId: string) {
+    const card = await ownCard(userId, cardId);
+    const waiting = storedDraftOf(card);
+    // Copied before the transaction: a slow file must not hold it open.
+    const files: TicketFiles =
+      card.state === "pending" && waiting?.kind === "ticket"
+        ? await ticketFiles(userId, card, waiting)
+        : { stored: [], leftOut: [] };
+    let making = false;
+    let done: ProposalRow;
+    try {
+      done = await database.transaction().execute(async (trx) => {
+        const row = await assertMine(
+          userId,
+          await repo.lockProposal(trx, cardId),
+        );
+        if (row.state === "confirmed") return row;
+        const draft = storedDraftOf(row);
+        if (row.state !== "pending" || !draft || draft.kind === "ask") {
+          throw conflict("This can no longer be confirmed.");
+        }
+        making = true;
         const result =
           draft.kind === "task"
             ? await makeTask(userId, row, draft)
             : draft.kind === "ticket"
-              ? await makeTicket(userId, row, draft)
+              ? await makeTicket(trx, userId, draft, files)
               : await sendMessage(userId, row, draft);
         return await repo.updateProposal(trx, row.id, {
           state: "confirmed",
@@ -1797,30 +1998,32 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
             ? { draft: { ...draft, routing: result.routing } }
             : {}),
         });
-      } catch (error) {
-        stuck = error;
-        return null;
-      }
-    });
-    if (!done || stuck) {
-      await audit({
-        userId,
-        roomId: null,
-        proposalId: cardId,
-        action: "confirm",
-        ok: false,
-        errorCode: errorCode(stuck),
       });
-      throw stuck;
+    } catch (error) {
+      if (making) {
+        await audit({
+          userId,
+          roomId: null,
+          proposalId: cardId,
+          action: "confirm",
+          ok: false,
+          errorCode: errorCode(error),
+        });
+      }
+      throw error;
     }
-    if (done.state === "confirmed") {
+    if (making) {
       const result = resultOf(done.result);
       await audit({
         userId,
         roomId: done.room_id,
         proposalId: done.id,
         action: "confirm",
-        detail: { kind: done.kind, id: result?.id },
+        detail: {
+          kind: done.kind,
+          id: result?.id,
+          leftOutFiles: result?.leftOutFiles?.length,
+        },
       });
     }
     return respond(userId, await showCard(done));
@@ -1843,7 +2046,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       const made = await tasks.createFromMessage(
         userId,
         { roomId: row.room_id, seq: Number(row.source_seq), ...common },
-        draft.voiceSeq ? [draft.voiceSeq] : [],
+        extraSeqsOf(draft),
       );
       id = made.detail.task.id;
       if (made.detail.description !== draft.description) {
@@ -1867,35 +2070,29 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
   }
 
   async function makeTicket(
+    trx: Transaction<Database>,
     userId: string,
-    row: ProposalRow,
     draft: StoredTicket,
+    files: TicketFiles,
   ): Promise<StoredResult & { routing: StoredTicket["routing"] }> {
-    const message = await readMessage(row.room_id, Number(row.source_seq));
-    const attachmentIds =
-      draft.attachmentCount > 0 && message
-        ? await ticketFiles(
-            userId,
-            row.room_id,
-            await withVoice(await turnOf(userId, message, ""), draft.voiceSeq),
-          )
-        : [];
-    const created = await support.createTicket(
+    const created = await support.createTicketIn(
+      trx,
       userId,
       {
         kind: draft.ticketKind,
         category: draft.category,
         content: draft.content,
         contactAllowed: true,
-        attachmentIds,
+        attachmentIds: files.stored.map((file) => file.id),
       },
       {
         priority: draft.ticketKind === "problem" ? draft.priority : null,
+        withoutMissingFiles: true,
       },
     );
     let routing: StoredTicket["routing"] = null;
     if (created.assignment) {
-      const person = await database
+      const person = await trx
         .selectFrom("users")
         .select("display_name")
         .where("id", "=", created.assignment.assigneeId)
@@ -1905,6 +2102,12 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         reason: created.assignment.reason,
       };
     }
+    const leftOutFiles = [
+      ...files.leftOut,
+      ...files.stored
+        .filter((file) => !created.attachmentIds.includes(file.id))
+        .map((file) => file.name),
+    ];
     return {
       kind: "ticket",
       id: created.id,
@@ -1912,6 +2115,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       title: draft.title,
       path: `/support/${created.id}`,
       ref: created.id,
+      ...(leftOutFiles.length > 0 ? { leftOutFiles } : {}),
       routing,
     };
   }
