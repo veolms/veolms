@@ -1,4 +1,10 @@
-import { getShakaStartupBandwidthEstimate } from "@veolms/video-player/shaka-preload";
+import {
+  getShakaMeasuredBandwidth,
+  getShakaStartupBandwidthEstimate,
+  readDashStartNeeds,
+  startNeedEnd,
+  startNeedMaxHeight,
+} from "@veolms/video-player/shaka-preload";
 import {
   PREFERRED_AUDIO_CODECS,
   preferredVideoCodecs,
@@ -98,11 +104,17 @@ async function fetchPlaylist(
   return response.ok ? await response.text() : null;
 }
 
-async function planFiles(
+/**
+ * The files a lesson's player asks for first. `exact`: for pieces that are
+ * downloaded, not only warmed; the speed the player will go by, and its limit
+ * on the picture while a heavy opening plays (start-need.ts).
+ */
+export async function planFiles(
   bootstrap: VideoPlaybackBootstrap,
   token: string,
   windowSeconds: number,
   laterHeight: number | undefined,
+  exact?: { bandwidthEstimate: number },
 ): Promise<string[]> {
   const manifestUrl = toAbsoluteLearningMediaUrl(bootstrap.manifestUrl);
   // Where and at what quality the player will start: its own rules.
@@ -116,15 +128,27 @@ async function planFiles(
     holdVideoHeight?: number;
     abrRestrictions?: { maxHeight?: number };
   };
+  // The codecs the player will choose (codec-choice.ts), by the same key.
+  const videoCodecs = preferredVideoCodecs(id ?? src.split("?")[0]);
+  const needs = exact
+    ? readDashStartNeeds(bootstrap.inlinedMasterManifest, videoCodecs)
+    : [];
+  const openingMaxHeight =
+    startTime < startNeedEnd(needs)
+      ? startNeedMaxHeight(needs, getShakaMeasuredBandwidth())
+      : null;
   const options: WarmPlanOptions = {
     startSeconds: startTime,
     windowSeconds,
     height: settings.preferredVideoHeight ?? settings.holdVideoHeight,
-    bandwidthEstimate: getShakaStartupBandwidthEstimate(),
-    maxHeight: settings.abrRestrictions?.maxHeight,
+    bandwidthEstimate:
+      exact?.bandwidthEstimate ?? getShakaStartupBandwidthEstimate(),
+    maxHeight: Math.min(
+      settings.abrRestrictions?.maxHeight ?? Infinity,
+      openingMaxHeight ?? Infinity,
+    ),
     canPlayAudio,
-    // The codecs the player will choose (codec-choice.ts), by the same key.
-    videoCodecs: preferredVideoCodecs(id ?? src.split("?")[0]),
+    videoCodecs,
     audioCodecs: PREFERRED_AUDIO_CODECS,
   };
   // Not inlined for every lesson (a large manifest, a video just encoded).

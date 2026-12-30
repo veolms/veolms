@@ -660,3 +660,8 @@ export {
   getShakaMeasuredBandwidth,
   getShakaStartupBandwidthEstimate,
 } from "./shaka-internal";
+export {
+  readDashStartNeeds,
+  startNeedEnd,
+  startNeedMaxHeight,
+} from "./start-need";

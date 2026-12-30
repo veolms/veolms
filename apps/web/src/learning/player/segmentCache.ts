@@ -357,9 +357,43 @@ function withinLookupLimit<T>(promise: Promise<T>): Promise<T | null> {
   });
 }
 
+/** Segments being fetched and kept before a player asks, by cache key. */
+const preparing = new Map<string, Promise<ArrayBuffer | null>>();
+
+/**
+ * Keeps a segment of a lesson about to be opened (prepareLessonStart.ts),
+ * unless it is kept already. A player that asks meanwhile waits for
+ * `download` rather than fetch the segment a second time.
+ */
+export async function prepareSegment(
+  uri: string,
+  download: () => Promise<ArrayBuffer | null>,
+): Promise<void> {
+  const key = segmentCacheKey(uri);
+  if (!available() || !key || !parseSegmentAddress(key)) return;
+  if (preparing.has(key)) return;
+  if (!(await withinLookupLimit(openSegmentIndex()))) return;
+  const hit = await withinLookupLimit(
+    openCache().then((cache) => cache.match(key)),
+  );
+  if (hit || preparing.has(key)) return;
+  const segment = download().catch(() => null);
+  preparing.set(key, segment);
+  const data = await segment;
+  if (data) await keepSegment(key, data);
+  preparing.delete(key);
+}
+
 /** A kept segment's body, or null. */
 async function readSegment(key: string): Promise<ArrayBuffer | null> {
   try {
+    const prepared = await preparing.get(key);
+    if (prepared) {
+      stats.hits += 1;
+      stats.bytesFromCache += prepared.byteLength;
+      // A copy: the player may hand its own over to a worker.
+      return prepared.slice(0);
+    }
     // Without the list, what is kept could not be kept in check.
     if (!(await withinLookupLimit(openSegmentIndex()))) return null;
     const hit = await withinLookupLimit(
@@ -416,7 +450,10 @@ async function putSegment(
 }
 
 /** Keeps a segment just received from the network. */
-function keepSegment(key: string, data: ArrayBuffer | ArrayBufferView) {
+async function keepSegment(
+  key: string,
+  data: ArrayBuffer | ArrayBufferView,
+): Promise<void> {
   const bytes = data.byteLength;
   if (!bytes) return;
   stats.bytesFromNetwork += bytes;
@@ -429,7 +466,7 @@ function keepSegment(key: string, data: ArrayBuffer | ArrayBufferView) {
   const body = new Blob([data as BlobPart], {
     type: "application/octet-stream",
   });
-  void (async () => {
+  await (async () => {
     if (!(await openSegmentIndex())) return;
     if (!(await makeRoomFor(bytes))) {
       stats.skippedForReserve += 1;
@@ -519,7 +556,7 @@ function wrapFetchPlugin(shaka: ShakaNamespaceLike) {
         !response.fromCache &&
         (response.status === undefined || response.status === 200)
       ) {
-        keepSegment(key, response.data);
+        void keepSegment(key, response.data);
       }
       return response;
     });
