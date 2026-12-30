@@ -1085,7 +1085,10 @@ export function LessonVideoPlayer({
   useEffect(() => {
     effectiveLessonIdRef.current = effectiveLessonId;
   }, [effectiveLessonId]);
-  const [lessonPlayingAtReload] = useState(takeLessonPlayingAtReload);
+  // Until it plays: from then on the learner decides.
+  const [lessonPlayingAtReload, setLessonPlayingAtReload] = useState(
+    takeLessonPlayingAtReload,
+  );
   useLayoutEffect(
     () =>
       followLessonForReload(() => {
@@ -1205,6 +1208,7 @@ export function LessonVideoPlayer({
       ) {
         setStreamingRetries(0);
       }
+      if (event.type === "playing") setLessonPlayingAtReload(null);
       if (event.type === "play" || event.type === "playing") {
         setStreamConflict(null);
         const courseKey = watchTimeCourseKeyRef.current;

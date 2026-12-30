@@ -21,25 +21,44 @@ const JUST_REMOVED_MS = 1_000;
 let readPlayingLesson: (() => string | null) | null = null;
 let removed: { lessonId: string | null; at: number } | null = null;
 let listening = false;
+/** The lesson to note if the page is really left by its own reload. */
+let playingAtReload: string | null = null;
+let ownLeaveAhead = false;
+
+/**
+ * Each try to leave is announced once: first the one of the page's own
+ * reload. Another one means that reload was cancelled in a leave warning.
+ */
+function onLeaveAnnounced(): void {
+  if (ownLeaveAhead) ownLeaveAhead = false;
+  else playingAtReload = null;
+}
+
+/** Only now is the page going, however long the reload took to get here. */
+function writeNote(): void {
+  if (!playingAtReload) return;
+  try {
+    window.sessionStorage.setItem(
+      STORAGE_KEY,
+      JSON.stringify({ lessonId: playingAtReload, at: Date.now() }),
+    );
+  } catch {
+    // Without session storage the lesson comes back paused.
+  }
+}
 
 function noteBeforeReload(event: NavigateEvent): void {
   if (event.navigationType !== "reload") return;
   // Elsewhere the lesson is in the mini player, which keeps itself.
   if (!window.location.pathname.startsWith("/learn/")) return;
-  const lessonId = readPlayingLesson
+  playingAtReload = readPlayingLesson
     ? readPlayingLesson()
     : removed && Date.now() - removed.at < JUST_REMOVED_MS
       ? removed.lessonId
       : null;
-  if (!lessonId) return;
-  try {
-    window.sessionStorage.setItem(
-      STORAGE_KEY,
-      JSON.stringify({ lessonId, at: Date.now() }),
-    );
-  } catch {
-    // Without session storage the lesson comes back paused.
-  }
+  ownLeaveAhead = true;
+  window.addEventListener("beforeunload", onLeaveAnnounced);
+  window.addEventListener("pagehide", writeNote);
 }
 
 /**
