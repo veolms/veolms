@@ -64,11 +64,12 @@ describe("a key that is answered slowly", () => {
    * A protected lesson opened to play, its key answered as `answers` says.
    * `prepared`: made ready this long before it is opened, as a hovered or
    * next lesson is. `silent`: Shaka gives the key up without an error, as
-   * it does for one of two keys.
+   * it does for one of two keys. `startTime`: opened at this place, which
+   * drops a lesson prepared for its beginning.
    */
   async function opened(
     answers: (attempt: number) => Answer,
-    options: { prepared?: number; silent?: boolean } = {},
+    options: { prepared?: number; silent?: boolean; startTime?: number } = {},
   ) {
     const shaka = createFakeShaka();
     const runtime = (await shaka.runtimeLoader()()) as unknown as {
@@ -244,7 +245,12 @@ describe("a key that is answered slowly", () => {
     });
     void controller.attachMedia(media.asVideo());
     const started = Date.now();
-    const loaded = controller.load(lesson(1)).catch(() => undefined);
+    const loaded = controller
+      .load({
+        ...lesson(1),
+        options: { startTime: options.startTime },
+      })
+      .catch(() => undefined);
     await pass(300);
     close = async () => {
       shaka.hooks.load = undefined;
@@ -506,6 +512,19 @@ describe("a key that is answered slowly", () => {
       assert.deepEqual(test.notices, []);
       assert.equal(test.requests.length, 1);
       assert.ok(test.playing());
+    });
+
+    it("waits for the new key when it is dropped for another place", async () => {
+      const test = await opened(
+        (attempt) => ({ afterMs: attempt === 0 ? 500 : 12_000 }),
+        { prepared: 2_000, startTime: 100 },
+      );
+      await pass(14_000);
+      assert.equal(test.loads(), 1);
+      // The dropped one's and this one's.
+      assert.equal(test.requests.length, 2);
+      assert.deepEqual(test.notices, [true, false]);
+      assert.ok(test.playing(), "the lesson does not play");
     });
   });
 

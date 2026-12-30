@@ -3341,6 +3341,9 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
             streaming: createShakaConfiguration(source, runtime).streaming,
             abr: this.abrConfiguration(source, runtime),
           });
+          // The dropped preload's key does not count for this load.
+          this.forgetKeyWait();
+          this.watchKeyWait(player);
         }
         const stopPreferring = this.startAtPreferredQuality(player, source);
         // A start height caps the first variant until the first frame.
