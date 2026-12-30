@@ -215,6 +215,41 @@ for (const [device, viewport] of [
       await oneBackLeaves(page);
     });
 
+    test("a deleted role leaves the address when the list comes back before the rest", async ({
+      page,
+      academy,
+    }) => {
+      await academy.signInAsAdmin();
+      const name = `Role ${Date.now().toString(36)}`;
+      const made = await page.request.post(`${API}/team/roles`, {
+        data: { name, permissions: ["course.read"] },
+      });
+      expect(made.ok(), await made.text()).toBe(true);
+      const role = page.getByRole("button", { name }).first();
+      await openPage(page, "/team/roles", role);
+      const from = await steps(page);
+      await role.click();
+      await page.getByRole("button", { name: "Edit permissions" }).click();
+      await page.getByRole("button", { name: "Delete", exact: true }).click();
+      let answer = () => {};
+      const listShown = new Promise<void>((resolve) => (answer = resolve));
+      let held = 0;
+      await page.route(/\/v1\/(me\/capabilities|auth\/me)$/u, async (route) => {
+        held++;
+        await listShown;
+        await route.continue();
+      });
+      await page
+        .getByRole("dialog", { name: `Delete ${name}?` })
+        .getByRole("button", { name: "Delete" })
+        .click();
+      await expect(panel(page)).toHaveCount(0);
+      expect(held).toBeGreaterThan(0);
+      answer();
+      await closedToList(page, "/team/roles", from);
+      await oneBackLeaves(page);
+    });
+
     test("a quiz, a new task and a new meeting close the same way", async ({
       page,
       academy,

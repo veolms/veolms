@@ -87,6 +87,9 @@ export interface SidePanelProps {
 interface SidePanelContextValue {
   variant: SidePanelVariant;
   close: () => void;
+  /** Takes the item out of the address when nothing is open any more: a
+   * deleted one can leave the list, and the panel, before its form is done. */
+  letGo: () => void;
   /** Puts a phone's sheet up to its full height; nothing elsewhere. */
   raise: () => void;
   /** Puts it back to where it opened. */
@@ -198,6 +201,12 @@ export function SidePanel(props: SidePanelProps) {
         }
       : step;
 
+  const latestRef = useRef(props);
+  latestRef.current = props;
+  const letGo = useCallback(() => {
+    if (latestRef.current.itemId === null) latestRef.current.onClose();
+  }, []);
+
   const dismissThenRef = useRef<DrawerDismissThen | null>(null);
   const unsavedRef = useRef(false);
   const leave = useLeave(dismissThenRef, unsavedRef);
@@ -258,6 +267,7 @@ export function SidePanel(props: SidePanelProps) {
               variant,
               close:
                 variant === "phone" ? () => sheetCloseRef.current?.() : close,
+              letGo,
               raise,
               lower,
               step: steps,
