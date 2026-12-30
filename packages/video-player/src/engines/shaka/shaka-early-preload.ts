@@ -1,5 +1,6 @@
 import type { VideoSource } from "../../core/types";
 import { videoCodecSettled } from "./codec-choice";
+import { withoutPathToken } from "./hls-inline-manifest";
 import {
   configureShakaPlayer,
   createShakaNetworkingFilters,
@@ -518,7 +519,11 @@ export async function startEarlyShakaPreload(
     return candidate;
   };
   if (existing?.player && isThisVideo(existing)) return takeOver(existing);
-  if (!existing && source.src === lastAdoptedManifestUrl) {
+  if (
+    !existing &&
+    lastAdoptedManifestUrl !== null &&
+    withoutPathToken(source.src) === withoutPathToken(lastAdoptedManifestUrl)
+  ) {
     // Already being played by the player that adopted its preload.
     return null;
   }
