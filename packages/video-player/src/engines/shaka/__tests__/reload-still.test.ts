@@ -290,6 +290,24 @@ describe("the picture kept while the same lesson is loaded again", () => {
     });
   }
 
+  it("goes after ten seconds, however long the load takes", async (t) => {
+    const { reload, finish } = await start();
+    const limits: (() => void)[] = [];
+    const { setTimeout } = window;
+    t.mock.method(window, "setTimeout", ((run: () => void, ms: number) =>
+      ms === 10_000
+        ? limits.push(run)
+        : setTimeout(run, ms)) as unknown as typeof window.setTimeout);
+    const again = reload();
+    await sleep(5);
+    assert.equal(page.shown.size, 1);
+    limits.forEach((run) => run());
+    assert.equal(page.shown.size, 0);
+    assert.ok(freed(page.made.at(-1)));
+    await finish();
+    await again;
+  });
+
   it("gives way to a new one on a second reload", async () => {
     const { reload, finish, firstFrame } = await start();
     const first = reload();
