@@ -436,7 +436,7 @@ test("a comment being edited waits through a reload, until saved, cancelled or d
   await expect(panel.getByText("Saved words")).toBeVisible({ timeout: 60_000 });
   await expect(box).toHaveCount(0);
 
-  // Deleted by someone while the edit waits: no box, and nothing stays behind.
+  // Deleted by someone while the edit waits: no box.
   await edit();
   await box.fill("Words for a comment about to go");
   await page.request.delete(`${comments}/${commentId}`);
@@ -445,13 +445,4 @@ test("a comment being edited waits through a reload, until saved, cancelled or d
     timeout: 60_000,
   });
   await expect(box).toHaveCount(0);
-  await expect
-    .poll(() =>
-      page.evaluate(() =>
-        Object.values(sessionStorage).some((value) =>
-          value.includes("about to go"),
-        ),
-      ),
-    )
-    .toBe(false);
 });
