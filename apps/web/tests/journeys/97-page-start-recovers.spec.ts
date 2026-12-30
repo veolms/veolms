@@ -115,3 +115,32 @@ test("a page whose file never arrives is loaded again, then says so until it sta
   await expectAppToWork(page);
   expect(loads()).toBe(2);
 });
+
+test("a page whose line drops waits for it, then is loaded again", async ({
+  page,
+  context,
+}) => {
+  const loads = await asBuiltPage(page);
+  let blocked = true;
+  await page.route(`${WEB_URL}/assets/part-1.js`, async (route) => {
+    // Never answered on the first load.
+    if (!blocked) {
+      await route.fulfill({ contentType: "text/javascript", body: "" });
+    }
+  });
+  await page.goto("/", { waitUntil: "commit" });
+  await page.waitForLoadState("domcontentloaded");
+
+  await context.setOffline(true);
+  // Well past the time after which a page online is loaded again.
+  await page.waitForTimeout(15_000);
+  expect(loads()).toBe(1);
+
+  blocked = false;
+  await context.setOffline(false);
+  await page.waitForFunction(() => "__veoAppStarted" in window, undefined, {
+    timeout: 45_000,
+  });
+  await expectAppToWork(page);
+  expect(loads()).toBe(2);
+});

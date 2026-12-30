@@ -14,8 +14,9 @@
  *
  * This runs first in the head, as plain old JavaScript like the outdated
  * browser check (it is source text for the same reason). When the app has
- * not started and none of its files has arrived for `limitMs` of the tab
- * being shown (longer on a slow line), it:
+ * not started and nothing of the page has arrived for `limitMs` of the tab
+ * being shown (longer on a slow line, or where the browser does not tell how
+ * fast the line is), it:
  * 1. sends a report of what was still on its way (the start files with no
  *    timing, the slowest ones, the worker) to the API's
  *    `/diagnostics/boot-stalls`, logged there;
@@ -28,9 +29,10 @@
  *
  * A page that is only slow is left to start: each file that arrives begins
  * the wait again, and a processor busy with the start is not counted, as the
- * wait is added up from checks that such a page is late to run. A tab in the
- * background is not counted either: Chrome may freeze it, and its page is not
- * being waited on. A page shown the "please update your browser" page
+ * wait is added up from checks that such a page is late to run. The wait also
+ * begins again in a tab in the background (Chrome may freeze it, and its page
+ * is not being waited on) and offline, where a reload would only lose the
+ * page. A page shown the "please update your browser" page
  * is left alone. The app marks that it started (`markAppStarted`, the first
  * thing entry.client does once its files are in).
  */
@@ -44,7 +46,7 @@ const SCRIPT = `(function (c) {
     var w = window, d = document;
     var line = navigator.connection;
     var type = (line && line.effectiveType) || "";
-    var limit = c.limitMs * (line && (line.saveData || /2g$/.test(type)) ? 3 : type === "3g" ? 2 : 1);
+    var limit = c.limitMs * (!line ? 2 : line.saveData || /2g$/.test(type) ? 3 : type === "3g" ? 2 : 1);
     var shown = 0, since = d.visibilityState === "visible" ? Date.now() : 0;
     d.addEventListener("visibilitychange", function () {
       if (d.visibilityState === "visible") { if (!since) since = Date.now(); }
@@ -121,7 +123,8 @@ const SCRIPT = `(function (c) {
       var retry = false;
       try {
         var at = Number(w.sessionStorage.getItem(c.retryKey)) || 0;
-        retry = at > 0 && Date.now() - at < c.retryWindowMs;
+        // From when this page opened: one that trickled in for longer than the window must not reload again.
+        retry = at > 0 && Date.now() - performance.now() - at < c.retryWindowMs;
         if (!retry) w.sessionStorage.setItem(c.retryKey, String(Date.now()));
       } catch (error) {
         // Without the tab's storage a reload could loop: only the message.
@@ -143,9 +146,10 @@ const SCRIPT = `(function (c) {
     var arrived = 0, quiet = 0;
     var check = function () {
       if (started() || d.querySelector("main.ob")) return;
-      var files = performance.getEntriesByType("resource").filter(function (e) { return /\\/assets\\/.*\\.js/.test(e.name); }).length;
-      if (files !== arrived) { arrived = files; quiet = 0; }
-      else if (d.visibilityState === "visible") quiet += 500;
+      // The files that are in, and how much of the document is.
+      var now = performance.getEntriesByType("resource").filter(function (e) { return /\\/assets\\//.test(e.name); }).length + d.getElementsByTagName("*").length;
+      if (now !== arrived || d.visibilityState !== "visible" || navigator.onLine === false) { arrived = now; quiet = 0; }
+      else quiet += 500;
       if (quiet < limit) { setTimeout(check, 500); return; }
       recover();
     };
