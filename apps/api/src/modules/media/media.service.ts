@@ -77,6 +77,34 @@ export interface MediaServiceOptions {
   lessonPlayback?: LessonPlaybackRecorder;
 }
 
+/**
+ * The bootstrap's `resumePosition`. A position saved (here or in a browser)
+ * before this lesson or its video existed belongs to another one (a replaced
+ * video, a new lesson that took an old number), so the answer is then 0 as of
+ * that moment. A re-encode keeps the media row, so it restarts nobody.
+ *
+ * A video is dated by its media row, made when its upload began: when it was
+ * put on the lesson is not saved. A place saved in the old video after that
+ * (during the upload, or since a video uploaded earlier was switched in) is
+ * still taken for the new one.
+ */
+function startPosition(
+  saved: { seconds: number | null; savedAt: Date } | null | undefined,
+  lesson: { lesson_created_at?: Date | null; media_created_at?: Date | null },
+): { seconds: number; savedAt: Date } | undefined {
+  if (saved === undefined) return undefined;
+  const bornAt = Math.max(
+    lesson.lesson_created_at?.getTime() ?? 0,
+    lesson.media_created_at?.getTime() ?? 0,
+  );
+  if (saved && saved.savedAt.getTime() >= bornAt) {
+    return saved.seconds === null
+      ? undefined
+      : { seconds: saved.seconds, savedAt: saved.savedAt };
+  }
+  return bornAt ? { seconds: 0, savedAt: new Date(bornAt) } : undefined;
+}
+
 const VIDEO_QUALITIES: VideoQualityLevel[] = ["360p", "720p", "1080p"];
 // S3/R2 require at least 5 MiB per non-final part. 8 MiB keeps a 5 GiB video
 // under 10,000 parts while keeping each retry cheap.
@@ -2226,26 +2254,29 @@ export function createMediaService({
       ? readStoryboardUrl(manifestKey, outputId, options.logger)
       : Promise.resolve(undefined);
     // Where this learner left the video, from whichever device. Optional:
-    // a failure plays from wherever this browser says.
-    const resumePositionPromise =
+    // a failure (undefined) plays from wherever this browser says.
+    const savedPositionPromise =
       options.resume && user && lessonPositions
         ? lessonPositions
             .findLessonPosition(user.id, context.course_id, context.lesson_id)
-            .catch(() => null)
+            .catch(() => undefined)
         : Promise.resolve(null);
     const [
       chapterRows,
       inlinedMasterManifest,
       storyboardUrl,
-      resumePosition,
+      savedPosition,
       subtitleRows,
     ] = await Promise.all([
       chapterRowsPromise,
       inlinedMasterManifestPromise,
       storyboardUrlPromise,
-      resumePositionPromise,
+      savedPositionPromise,
       subtitleRowsPromise,
     ]);
+    const resumePosition = options.resume
+      ? startPosition(savedPosition, context)
+      : undefined;
     // The playback token covers the video's folder only, so a track kept
     // anywhere else could not be loaded and is left out.
     const outputFolder = manifestKey.replace(/[^/]+$/u, "");

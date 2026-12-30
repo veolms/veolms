@@ -119,9 +119,13 @@ export default function FileVideoPlayer({
         id: src,
         src,
         kind: "file",
-        // A type the browser plays itself: Shaka hands the file to the video
-        // element, which reads it in ranges.
-        type: mimeType?.startsWith("video/") ? mimeType : "video/mp4",
+        // A type the browser says it plays: Shaka then hands the file to the
+        // video element, which reads it in ranges. Chrome plays a MOV or an
+        // MKV but claims neither type, and Shaka took such a file for a
+        // stream it could not read; the element finds out what it really is.
+        type: /^video\/(mp4|webm)$/.test(mimeType ?? "")
+          ? mimeType!
+          : "video/mp4",
       },
     [src, mimeType, streamSource],
   );

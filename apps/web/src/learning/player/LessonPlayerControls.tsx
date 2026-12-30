@@ -588,6 +588,8 @@ export interface LessonPlayerControlsProps {
   endScreenOpen?: boolean;
   onEndScreenDismiss?: () => void;
   courseLessonsOpen?: boolean;
+  /** The lessons beside the video in full screen. */
+  courseLessonsFullscreenOpen?: boolean;
   courseLessonsDrawerOpen?: boolean;
   courseLessonsPanel?: ReactNode;
   courseLessonsSecondPressHold?: CourseLessonsSecondPressHoldProps;
@@ -1365,6 +1367,7 @@ export function LessonPlayerControls({
   endScreenOpen = false,
   onEndScreenDismiss,
   courseLessonsOpen = false,
+  courseLessonsFullscreenOpen = false,
   courseLessonsDrawerOpen = false,
   courseLessonsPanel,
   courseLessonsSecondPressHold,
@@ -1555,7 +1558,9 @@ export function LessonPlayerControls({
   const fullscreenLessonsBeside =
     mobileLandscapeFullscreen || (fullscreen && desktopLayout);
   const fullscreenCoursePanelVisible =
-    fullscreenLessonsBeside && courseLessonsOpen && Boolean(courseLessonsPanel);
+    fullscreenLessonsBeside &&
+    courseLessonsFullscreenOpen &&
+    Boolean(courseLessonsPanel);
   const mobileTimelineGeometry = scrubbing
     ? "max-sm:[&_[data-timeline-track]]:!h-0.75"
     : "max-sm:[&_[data-timeline-track]]:!h-0.5";
@@ -1763,7 +1768,7 @@ export function LessonPlayerControls({
           <CourseLessonsButton
             open={
               mobileLandscapeFullscreen
-                ? courseLessonsOpen
+                ? courseLessonsFullscreenOpen
                 : courseLessonsDrawerOpen
             }
             onToggle={() =>
@@ -1956,7 +1961,11 @@ export function LessonPlayerControls({
       >
         <CourseLessonsButton
           open={
-            courseLessonsSidePanel ? courseLessonsOpen : courseLessonsDrawerOpen
+            fullscreen
+              ? courseLessonsFullscreenOpen
+              : courseLessonsSidePanel
+                ? courseLessonsOpen
+                : courseLessonsDrawerOpen
           }
           onToggle={() =>
             onCourseLessonsToggle(courseLessonsSidePanel ? "side" : "drawer")

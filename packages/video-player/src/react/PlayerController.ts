@@ -552,10 +552,21 @@ export class PlayerController {
     this.#loadGeneration += 1;
     this.#media?.pause();
     const engine = this.engine;
+    const earlier = this.#stopping;
     const stopping = (async () => {
-      // Without its element the engine has nothing to pause, and refuses:
-      // a lesson can be left before its player has one.
-      if (this.#media) engine.pause();
+      try {
+        // Without its element the engine has nothing to pause, and refuses:
+        // a lesson can be left before its player has one.
+        if (this.#media) engine.pause();
+      } catch {
+        // The element is there, but not attached yet.
+      }
+      // One stop at a time: the first one's late clean-up emptied the element
+      // the second had already given to the next video.
+      await earlier;
+      // No element attached yet means nothing to take down, and stopping the
+      // engine then cancels the attach: every later load waited for ever.
+      if (!this.isMediaReady()) return;
       await (engine.stop ? engine.stop() : engine.unload());
     })().catch(() => undefined);
     this.#stopping = stopping;
@@ -1233,7 +1244,8 @@ export class PlayerController {
       zoom.gestureActive === current.gestureActive &&
       zoom.feedbackVisible === current.feedbackVisible &&
       zoom.transitioning === current.transitioning &&
-      zoom.snap === current.snap
+      zoom.snap === current.snap &&
+      zoom.fillScale === current.fillScale
     ) {
       return;
     }

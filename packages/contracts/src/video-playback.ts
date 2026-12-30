@@ -80,7 +80,7 @@ export const videoPlaybackBootstrapQuerySchema = z.object({
   inlineManifest: z.enum(["0", "1"]).optional(),
   /** `1` asks for `storyboardUrl` when the video has a storyboard. */
   storyboard: z.enum(["0", "1"]).optional(),
-  /** `1` asks for `resumePosition`, the signed-in learner's last position. */
+  /** `1` asks for `resumePosition`: the learner's last position, or 0 dated when the lesson's video arrived. */
   resume: z.enum(["0", "1"]).optional(),
   /** `1` asks for `subtitles`, the video's subtitle tracks. */
   subtitles: z.enum(["0", "1"]).optional(),

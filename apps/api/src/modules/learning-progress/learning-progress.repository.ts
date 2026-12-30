@@ -22,7 +22,7 @@ export function listUserCourseProgress(
     .execute();
 }
 
-/** Where the learner last was in one lesson's video, and when. */
+/** One learner's saved row for a lesson: where they were, and when. */
 export function findLessonPosition(
   database: LearningProgressExecutor,
   userId: string,
@@ -31,11 +31,10 @@ export function findLessonPosition(
 ) {
   return database
     .selectFrom("learning_progress")
-    .select(["position_seconds", "position_updated_at"])
+    .select(["position_seconds", "position_updated_at", "updated_at"])
     .where("user_id", "=", userId)
     .where("course_id", "=", courseId)
     .where("lesson_id", "=", lessonId)
-    .where("position_seconds", "is not", null)
     .executeTakeFirst();
 }
 

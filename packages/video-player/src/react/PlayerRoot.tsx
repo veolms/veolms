@@ -254,7 +254,8 @@ export const PlayerRoot = forwardRef<VideoPlayerHandle, PlayerRootProps>(
       fullscreenSwipeActive,
       { avoidEdgeAdjustZones: swipeAdjustmentsActive },
     );
-    const zoomGestures = usePlayerZoomGestures(controller);
+    const rootRef = useRef<HTMLDivElement | null>(null);
+    const zoomGestures = usePlayerZoomGestures(controller, rootRef);
     // Zoom switched off (the player minimised into its small window): a zoom
     // it was left at, with its pan worked out for the full-size picture, is
     // not carried over, or the small picture is drawn magnified and off to a
@@ -310,6 +311,7 @@ export const PlayerRoot = forwardRef<VideoPlayerHandle, PlayerRootProps>(
 
     const setContainer = useCallback(
       (container: HTMLDivElement | null) => {
+        rootRef.current = container;
         controller.setFocusTarget(container);
         if (!presentationContainerRef) {
           controller.setPresentationContainer(container);
