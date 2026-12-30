@@ -71,9 +71,10 @@ export function createChatRetention(storage?: S3StorageService) {
         config.STORAGE_SECRET_ACCESS_KEY
       ) {
         for (let i = 0; i < MAX_BATCHES; i += 1) {
+          const neverSentCutoff = new Date(Date.now() - DAY_MS);
           const rows = await repository.listRemovableUploads(
             database,
-            new Date(Date.now() - DAY_MS),
+            neverSentCutoff,
             deletedCutoff,
             500,
           );
@@ -81,9 +82,11 @@ export function createChatRetention(storage?: S3StorageService) {
           // Rows first; an object only once no row (a forwarded copy)
           // uses it, decided in the same transaction as the delete.
           const unused = await database.transaction().execute((trx) =>
-            repository.deleteUploadsKeepingShared(
+            repository.deleteRemovableUploads(
               trx,
               rows.map((row) => row.id),
+              neverSentCutoff,
+              deletedCutoff,
             ),
           );
           await storage.deleteObjects(unused);

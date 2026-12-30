@@ -436,9 +436,14 @@ export function createScheduledService(
           ...(sendAt
             ? { send_at: sendAt, next_try_at: sendAt, failed_code: null }
             : {}),
-          held_until: input.uploading
-            ? new Date(Date.now() + CHAT_SCHEDULED_HOLD_SECONDS * 1000)
-            : null,
+          // Not named: another change, while the files still go up.
+          ...(input.uploading === undefined
+            ? {}
+            : {
+                held_until: input.uploading
+                  ? new Date(Date.now() + CHAT_SCHEDULED_HOLD_SECONDS * 1000)
+                  : null,
+              }),
           // A server that was slow with an old claim can no longer send it.
           claim_token: null,
           claimed_until: null,

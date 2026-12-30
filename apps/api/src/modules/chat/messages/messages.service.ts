@@ -783,6 +783,7 @@ export function createMessagesService(runtime: ChatRuntime) {
             isSystemNoticesUserId(userId),
           maxBeforeAccept,
           attachments,
+          bySystem: Boolean(options.scheduled),
         },
         // In the same transaction as the message: its files are its own the
         // moment it exists (a failure after saving it used to leave them
@@ -865,8 +866,11 @@ export function createMessagesService(runtime: ChatRuntime) {
           });
         }
       }
-      // Your own message counts as read.
-      receipts.add({ roomId, userId, readSeq: seq, deliveredSeq: seq });
+      // Your own message counts as read. One that went out by itself says
+      // nothing about what its sender has seen.
+      if (!options.scheduled) {
+        receipts.add({ roomId, userId, readSeq: seq, deliveredSeq: seq });
+      }
       return { message, duplicate: result.outcome === "duplicate" };
     },
 

@@ -276,13 +276,16 @@ test("everything of the learner goes, their payment stays without a name, and ot
     `Hello @${name} and @${learner.username}`,
     { mentions: [userId] },
   );
-  // One Ravi has not sent yet: it is to go out later.
+  // One Ravi has not sent yet: it is to go out later. A server has just taken
+  // it, with the name still in it.
   const waiting = await sql<{ id: string }>`
     insert into chat_scheduled_messages
-      (sender_id, room_id, client_id, body, mentions, send_at, next_try_at)
+      (sender_id, room_id, client_id, body, mentions, send_at, next_try_at,
+       claim_token, claimed_until)
     values (${ravi.userId}, ${room}, gen_random_uuid(),
       ${`Tomorrow @${name} and @${learner.username}`}, ${[userId]}::uuid[],
-      now() + interval '1 day', now() + interval '1 day')
+      now() + interval '1 day', now() + interval '1 day',
+      gen_random_uuid(), now() + interval '2 minutes')
     returning id`.execute(db);
   const ownFile = `protected/chat/${crypto.randomUUID()}/secret.png`;
   const sharedFile = `protected/chat/${crypto.randomUUID()}/shared.png`;
@@ -504,12 +507,15 @@ test("everything of the learner goes, their payment stays without a name, and ot
   assert.equal(line(spoken.seq).sender_id, ravi.userId);
   const later = await db
     .selectFrom("chat_scheduled_messages")
-    .select(["body", "mentions"])
+    .select(["body", "mentions", "claim_token", "claimed_until"])
     .where("id", "=", waiting.rows[0]!.id)
     .executeTakeFirstOrThrow();
   assert.deepEqual(later, {
     body: "Tomorrow @Deleted user and @Deleted user",
     mentions: [],
+    // Taken from that server, or its copy would still go out with the name.
+    claim_token: null,
+    claimed_until: null,
   });
   const support = await sql<{ ticket_id: string; content: string }>`
     select ticket_id, content from support_messages

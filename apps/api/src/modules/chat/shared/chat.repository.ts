@@ -1654,6 +1654,8 @@ export function createChatRepository() {
         exemptLimits: boolean;
         maxBeforeAccept: number | null;
         attachments?: readonly ChatAttachmentRef[];
+        /** At its time, not by its sender: they may not have seen the chat. */
+        bySystem?: boolean;
       },
       /** Runs in the same transaction once the message is saved (its seq). */
       inTransaction?: (trx: Executor, seq: number) => Promise<void>,
@@ -1678,7 +1680,8 @@ export function createChatRepository() {
         const row = result.rows[0]!;
         if (row.outcome === "sent" && row.message_seq !== null) {
           // Sending means you have seen the chat up to your own message, so
-          // a group's "everyone has read" (the ticks) can count you in.
+          // a group's "everyone has read" (the ticks) can count you in. One
+          // that went out by itself is only read when all before it was.
           await trx
             .updateTable("chat_members")
             .set({
@@ -1687,6 +1690,13 @@ export function createChatRepository() {
             })
             .where("room_id", "=", input.roomId)
             .where("user_id", "=", input.senderId)
+            .$if(input.bySystem === true, (query) =>
+              query.where(
+                "last_read_seq",
+                ">=",
+                sql<string>`${row.message_seq}::bigint - 1`,
+              ),
+            )
             .execute();
         }
         if (
@@ -2491,6 +2501,8 @@ export function createChatRepository() {
       olderThan: Date,
       deletedBefore: Date,
       limit: number,
+      /** Only among these. */
+      ids?: readonly string[],
     ) {
       // A group's icon is attached to the group, not to a message: it is
       // never removable while a group uses it (deleting it would also clear
@@ -2519,9 +2531,42 @@ export function createChatRepository() {
           and not exists (
             select 1 from chat_rooms r where r.icon_upload_id = u.id
           )
+          ${ids ? sql`and u.id = any (${ids}::uuid[])` : sql``}
         limit ${limit}
       `.execute(db);
       return result.rows;
+    },
+
+    /**
+     * Deletes the ones of `listRemovableUploads` that still are removable:
+     * a message sent later may have taken one since. Run it in a transaction.
+     */
+    async deleteRemovableUploads(
+      trx: Executor,
+      ids: readonly string[],
+      olderThan: Date,
+      deletedBefore: Date,
+    ): Promise<string[]> {
+      if (ids.length === 0) return [];
+      // Held first, then looked at: nobody can take one in between.
+      await trx
+        .selectFrom("chat_uploads")
+        .select("id")
+        .where("id", "in", ids)
+        .orderBy("id")
+        .forUpdate()
+        .execute();
+      const still = await this.listRemovableUploads(
+        trx,
+        olderThan,
+        deletedBefore,
+        ids.length,
+        ids,
+      );
+      return this.deleteUploadsKeepingShared(
+        trx,
+        still.map((row) => row.id),
+      );
     },
 
     /**

@@ -11,6 +11,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import type { ChatMessage } from "@veolms/contracts";
 import { sql } from "kysely";
 
 import {
@@ -677,7 +678,48 @@ await test("a private reply whose quoted message is gone is sent without the quo
   ok(await ben.client.delete(`/v1/chat/rooms/${team}/messages/${quoted.seq}`));
   await makeDue(scheduled.id);
   await worker(flow);
-  assert.equal(await timesIn(admin, direct, body), 1);
+  const { messages } = ok<{ messages: ChatMessage[] }>(
+    await admin.get(`/v1/chat/rooms/${direct}/messages`),
+  );
+  assert.deepEqual(
+    messages.filter((one) => one.body === body).map((one) => one.replyTo),
+    [null],
+  );
+});
+
+await test("a message that goes out by itself does not mark what others wrote as read", async () => {
+  await clear(ben.userId);
+  const say = async (client: FlowClient, about: string) =>
+    ok<{ message: Message }>(
+      await client.post(`/v1/chat/rooms/${team}/messages`, {
+        clientId: crypto.randomUUID(),
+        body: text(about),
+      }),
+      201,
+    ).message.seq;
+  const readUpTo = async () => {
+    await getChatRuntime(flow.app, flow.database).receipts.flush();
+    const { room } = ok<{ room: { me: { lastReadSeq: number } } }>(
+      await ben.client.get(`/v1/chat/rooms/${team}`),
+    );
+    return room.me.lastReadSeq;
+  };
+  const sendLater = async () => {
+    const { scheduled } = ok<{ scheduled: Scheduled }>(
+      await schedule(ben.client, team, text("By itself")),
+      201,
+    );
+    await makeDue(scheduled.id);
+    await worker(flow);
+  };
+  // Everything read: his own message leaves nothing unread.
+  const own = await say(ben.client, "All read");
+  await sendLater();
+  assert.equal(await readUpTo(), own + 1);
+  // The admin wrote while he was away.
+  await say(admin, "Not seen yet");
+  await sendLater();
+  assert.equal(await readUpTo(), own + 1);
 });
 
 await test("its files wait with it: still there after the clean-up, and only its own", async () => {
@@ -849,6 +891,12 @@ await test("new files still going up hold it for a moment, never for ever", asyn
       uploading: true,
     }),
   );
+  // Another time meanwhile, also from another device, lets nothing go early.
+  ok(
+    await ana.client.patch(`/v1/chat/scheduled/${scheduled.id}`, {
+      sendAt: later(),
+    }),
+  );
   await makeDue(scheduled.id);
   await worker(flow);
   assert.equal(await timesIn(ben.client, team, body), 0);
@@ -859,6 +907,64 @@ await test("new files still going up hold it for a moment, never for ever", asyn
     .execute();
   await worker(flow);
   assert.equal(await timesIn(ben.client, team, body), 1);
+});
+
+await test("its files are there: it is not held any more", async () => {
+  await clear(ana.userId);
+  const { scheduled } = ok<{ scheduled: Scheduled }>(
+    await schedule(ana.client, team, text("Not held")),
+    201,
+  );
+  const path = `/v1/chat/scheduled/${scheduled.id}`;
+  ok(await ana.client.patch(path, { uploading: true }));
+  ok(await ana.client.patch(path, { uploading: false }));
+  const { held_until: held } = await flow.database
+    .selectFrom("chat_scheduled_messages")
+    .select("held_until")
+    .where("id", "=", scheduled.id)
+    .executeTakeFirstOrThrow();
+  assert.equal(held, null);
+});
+
+await test("a file taken for later while the clean-up runs is kept", async () => {
+  await clear(ana.userId);
+  const photo = await uploadPhoto(ana.client, team, "just-in-time.png");
+  await flow.database
+    .updateTable("chat_uploads")
+    .set({ created_at: sql<Date>`now() - interval '3 days'` })
+    .where("id", "=", photo)
+    .execute();
+  const { createUploadsService } =
+    await import("../../src/modules/chat/uploads/uploads.service.ts");
+  const runtime = getChatRuntime(flow.app, flow.database);
+  // The message is scheduled between the first look and the delete.
+  let looks = 0;
+  const repository: typeof runtime.repository = {
+    ...runtime.repository,
+    async listRemovableUploads(...args) {
+      const rows = await runtime.repository.listRemovableUploads(...args);
+      looks += 1;
+      if (looks > 1) return rows;
+      assert.ok(rows.some((row) => row.id === photo));
+      ok(
+        await schedule(ana.client, team, text("Just in time"), {
+          attachmentIds: [photo],
+        }),
+        201,
+      );
+      return rows;
+    },
+  };
+  await createUploadsService(
+    { ...runtime, repository },
+    createMessagesService(runtime),
+    flow.services.storage,
+  ).purge();
+  const [waits] = (await waitingOf(ana.client)).messages;
+  assert.deepEqual(
+    [waits?.problem, waits?.attachments.map((file) => file.id)],
+    [null, [photo]],
+  );
 });
 
 // Last: it stops the servers of this file.

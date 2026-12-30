@@ -738,7 +738,10 @@ export const chatUpdateScheduledRequestSchema = z
       .array(z.uuid())
       .max(CHAT_MAX_ATTACHMENTS_PER_MESSAGE)
       .optional(),
-    /** New files are still going up: it is not sent for the next 2 minutes. */
+    /**
+     * New files are still going up: it is not sent for the next 2 minutes;
+     * `false`: they are there, or taken back.
+     */
     uploading: z.boolean().optional(),
   })
   .refine((value) => Object.keys(value).length > 0, "Nothing to change");

@@ -510,6 +510,27 @@ export async function eraseChat(
     delete from chat_reactions where user_id = ${userId} returning room_id, seq
   `.execute(trx);
 
+  // What others are still to send (`/schedule`) names them no more either. Its
+  // chats are held first, as a send does: one going out right now is among
+  // the messages below, and one a server has taken but not sent is taken back.
+  await sql`
+    select id from chat_rooms where id in (
+      select room_id from chat_scheduled_messages
+      where mentions @> array[${userId}::uuid] and sender_id <> ${userId}
+    ) order by id for update
+  `.execute(trx);
+  await sql`
+    update chat_scheduled_messages set
+      body = regexp_replace(
+        regexp_replace(body, ${mentionOf(names.displayName)}, '@Deleted user', 'gi'),
+        ${mentionOf(names.username)}, '@Deleted user', 'gi'),
+      mentions = array_remove(mentions, ${userId}::uuid),
+      claim_token = null,
+      claimed_until = null,
+      updated_at = now()
+    where mentions @> array[${userId}::uuid] and sender_id <> ${userId}
+  `.execute(trx);
+
   await sql`
     with theirs as (
       select room_id, seq, true as said from chat_messages
@@ -554,17 +575,6 @@ export async function eraseChat(
       pinned_by = case when changes.said then null else m.pinned_by end
     from changes join bump on bump.id = changes.room_id
     where m.room_id = changes.room_id and m.seq = changes.seq
-  `.execute(trx);
-
-  // What others are still to send (`/schedule`) names them no more either.
-  await sql`
-    update chat_scheduled_messages set
-      body = regexp_replace(
-        regexp_replace(body, ${mentionOf(names.displayName)}, '@Deleted user', 'gi'),
-        ${mentionOf(names.username)}, '@Deleted user', 'gi'),
-      mentions = array_remove(mentions, ${userId}::uuid),
-      updated_at = now()
-    where mentions @> array[${userId}::uuid] and sender_id <> ${userId}
   `.execute(trx);
 
   // The key of a private chat is both people's ids.
