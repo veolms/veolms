@@ -24,6 +24,7 @@ import {
 } from "./setup/flow-courses.ts";
 import { FLOW_ADMIN } from "./setup/flow-fixtures.ts";
 import { SURPLUS_CAPTURE_ERROR_CODE } from "../../src/modules/commerce/payments/surplus-payment.ts";
+import { saveInvoicePdfKey } from "../../src/modules/commerce/invoices/invoice.repository.ts";
 import { removeFilesOfDeletedAccounts } from "../../src/modules/account-closing/account-deletion-files.ts";
 
 const flow = await startFlowApp();
@@ -651,6 +652,108 @@ test("money that still has to be returned is returned first", async () => {
   assert.equal((await remove(person)).status, 204);
 });
 
+test("a refund being written down at that moment is waited for, and an invoice made meanwhile is not kept", async () => {
+  const course = await createCourse(flow, { pricing: "paid", price: 1_000 });
+  const person = await signedUpLearner(flow, "refundrace");
+  const { orderId } = await buy(person.client, course);
+  let deleting: ReturnType<typeof remove> | undefined;
+  await db.transaction().execute(async (trx) => {
+    await sql`select id from orders where id = ${orderId} for update`.execute(
+      trx,
+    );
+    deleting = remove(person);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await sql`insert into refunds
+        (id, order_id, payment_id, amount, currency, status, created_by)
+      select gen_random_uuid(), order_id, id, amount, currency, 'pending', ${adminId}
+      from payments where order_id = ${orderId}`.execute(trx);
+  });
+  assert.equal(refusal(await deleting!), "ACCOUNT_HAS_OPEN_PAYMENT");
+
+  await sql`update refunds set status = 'failed' where order_id = ${orderId}`.execute(
+    db,
+  );
+  assert.equal((await remove(person)).status, 204);
+  // The order as it was read before the deletion.
+  const before = { id: orderId, user_id: person.userId };
+  assert.equal(await saveInvoicePdfKey(db, before, "with-their-name"), false);
+});
+
+test("others in the same WhatsApp delivery keep their messages, and a waiting push loses the name", async () => {
+  const person = await signedUpLearner(flow, "delivered");
+  const digits = `9196${String(Date.now()).slice(-8)}`;
+  const other = `9195${String(Date.now()).slice(-8)}`;
+  await db
+    .updateTable("users")
+    .set({
+      phone_no: `+${digits}`,
+      phone_verified_at: new Date(),
+      display_name: "Zubeida Quill",
+    })
+    .where("id", "=", person.userId)
+    .execute();
+  const theirs = {
+    id: "wamid.2",
+    from: other,
+    text: { body: `Ask ${digits}` },
+  };
+  const delivery = (messages: { from: string }[]) => ({
+    object: "whatsapp_business_account",
+    entry: [
+      {
+        id: "1",
+        changes: [
+          {
+            field: "messages",
+            value: {
+              contacts: messages.map(({ from }) => ({ wa_id: from })),
+              messages,
+            },
+          },
+        ],
+      },
+    ],
+  });
+  const own = { id: "wamid.1", from: digits, text: { body: "Hello" } };
+  // Marked as worked off, so the running worker leaves them alone.
+  const rows = await sql<{ id: string }>`
+    insert into whatsapp_webhook_events (payload, processed_at) values
+      (${JSON.stringify(delivery([own, theirs]))}::jsonb, now()),
+      (${JSON.stringify(delivery([own]))}::jsonb, now())
+    returning id::text`.execute(db);
+
+  const notice = crypto.randomUUID();
+  await sql`insert into notifications (id, source_event_id, recipient_user_id, type, category, title, body, deep_link)
+    values (${notice}, gen_random_uuid(), ${adminId}, 'chat.platform_restriction', 'system',
+      'Muted', 'Zubeida Quill was muted', '/admin/chat/restrictions')`.execute(
+    db,
+  );
+  await sql`insert into push_deliveries (id, user_id, source, notification_id, dedupe_key, payload, expires_at, next_attempt_at)
+    values (gen_random_uuid(), ${adminId}, 'notification', ${notice}, ${`notification:${notice}`},
+      '{"title":"Muted","body":"Zubeida Quill was muted","v":1}'::jsonb,
+      now() + interval '2 hours', now() + interval '1 hour')`.execute(db);
+
+  const gone = await remove(person);
+  assert.equal(gone.status, 204, JSON.stringify(gone.body));
+  const left = await sql<{ id: string; payload: unknown }>`
+    select id::text, payload from whatsapp_webhook_events
+    where id::text = any(${rows.rows.map((row) => row.id)}::text[])`.execute(
+    db,
+  );
+  assert.deepEqual(left.rows, [
+    { id: rows.rows[0]!.id, payload: delivery([theirs]) },
+  ]);
+  const push = await sql<{ payload: unknown }>`
+    select payload from push_deliveries where notification_id = ${notice}`.execute(
+    db,
+  );
+  assert.deepEqual(push.rows[0]?.payload, {
+    title: "Muted",
+    body: "Deleted user was muted",
+    v: 1,
+  });
+});
+
 test("a payment message that comes after the deletion does not bring the person back", async () => {
   const course = await createCourse(flow, { pricing: "paid", price: 1_000 });
   const person = await signedUpLearner(flow, "latemail");
@@ -788,6 +891,18 @@ test("their words leave the team's tasks, old notices and the ends of others' se
   };
   const copied = await make(message.seq);
   const titled = await make(second.seq, "Call back on Monday");
+  // Changed after the task was made: only what the team wrote since is kept.
+  const third = await insertMessage(room, person.userId, `${words} again`);
+  const fourth = await insertMessage(room, person.userId, `${words} still`);
+  const reworked = await make(third.seq);
+  const untouched = await make(fourth.seq);
+  const rewritten = await admin.patch(`/v1/tasks/${reworked}`, {
+    title: "Send the form",
+    description: "The team's own plan",
+  });
+  assert.equal(rewritten.status, 200, JSON.stringify(rewritten.body));
+  await sql`update chat_messages set body = 'Never mind', edited_at = now()
+    where id = any(${[third.id, fourth.id]}::uuid[])`.execute(db);
 
   assert.equal((await remove(person)).status, 204);
   assert.deepEqual(await tablesHolding(["5550001234", email]), []);
@@ -800,12 +915,19 @@ test("their words leave the team's tasks, old notices and the ends of others' se
     kept.content,
     `Thanks @deleted-user. Not @${username}.b though, @deleted-user.`,
   );
-  const tasks = await sql<{ id: string; title: string }>`
-    select id::text, title from tasks
-    where id = any(${[copied, titled]}::bigint[]) order by id`.execute(db);
+  const tasks = await sql<{ id: string; title: string; description: string }>`
+    select id::text, title, description from tasks
+    where id = any(${[copied, titled, reworked, untouched]}::bigint[])
+    order by tasks.id`.execute(db);
   assert.deepEqual(tasks.rows, [
-    { id: copied, title: "From a removed message" },
-    { id: titled, title: "Call back on Monday" },
+    { id: copied, title: "From a removed message", description: "" },
+    { id: titled, title: "Call back on Monday", description: "" },
+    {
+      id: reworked,
+      title: "Send the form",
+      description: "The team's own plan",
+    },
+    { id: untouched, title: "From a removed message", description: "" },
   ]);
 });
 

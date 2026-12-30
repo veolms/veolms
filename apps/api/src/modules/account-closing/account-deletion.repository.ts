@@ -6,6 +6,7 @@ import {
   withoutPerson,
 } from "../commerce/webhooks/webhook-person.ts";
 import { markdownToPlainText } from "../support/support.text.ts";
+import { withoutWhatsAppNumber } from "../whatsapp/index.ts";
 import { assistantAndNoticesIds } from "./account-closing.repository.ts";
 
 /**
@@ -94,6 +95,18 @@ export async function ownsAcademyContent(
     ) as owns
   `.execute(database);
   return result.rows[0]!.owns;
+}
+
+/**
+ * Holds their orders: a refund or payment being written down is waited for
+ * and then seen, and a later one finds the orders without the person.
+ */
+export async function lockOrders(
+  trx: DatabaseExecutor,
+  userId: string,
+): Promise<void> {
+  await sql`select id from orders where user_id = ${userId}
+    order by id for update`.execute(trx);
 }
 
 /** A refund, or a payment event, that is not finished. */
@@ -620,9 +633,15 @@ export async function eraseWordsInTasks(
     description: string;
     body: string;
     changed: boolean;
+    retitled: boolean;
+    rewritten: boolean;
   }>`
     select t.id::text, t.title, t.description, m.body,
-      (m.edited_at is not null or m.deleted_at is not null) as changed
+      (m.edited_at > t.created_at or m.body = '') as changed,
+      exists (select 1 from task_events e
+        where e.task_id = t.id and e.kind = 'title') as retitled,
+      exists (select 1 from task_events e
+        where e.task_id = t.id and e.kind = 'description') as rewritten
     from chat_messages m
     join tasks t on t.source_room_id = m.room_id
       and t.source_message_seq = m.seq
@@ -632,18 +651,24 @@ export async function eraseWordsInTasks(
   for (const task of copies.rows) {
     const body = task.body.trim();
     const plain = markdownToPlainText(body).replace(/\s+/gu, " ");
-    // The message changed since: what the task was made from is not known.
+    // The message changed since: what the task was made from is not known, so
+    // the title and text go unless the team wrote its own after that.
     const isCopy = (words: string) =>
       task.changed || plain.includes(words.replace(/…$/u, "").trim());
     const description = task.changed
-      ? ""
+      ? task.rewritten
+        ? task.description
+        : ""
       : task.description.trim() === body
         ? ""
         : // A few letters could be anywhere in the team's own words.
           body.length >= 20
           ? task.description.replaceAll(body, "").trim()
           : task.description;
-    const title = isCopy(task.title) ? REMOVED_TITLE : task.title;
+    const title =
+      isCopy(task.title) && !(task.changed && task.retitled)
+        ? REMOVED_TITLE
+        : task.title;
     await sql`
       update tasks set title = ${title}, description = ${description},
         plain_text = ${markdownToPlainText(description)}
@@ -715,6 +740,28 @@ export interface PersonToErase {
   phone: string | null;
 }
 
+/** One delivery can carry several people's messages: only theirs go. */
+async function eraseFromWhatsAppDeliveries(
+  trx: DatabaseExecutor,
+  phone: string,
+): Promise<void> {
+  // Meta writes a number without the plus.
+  const found = await sql<{ id: string; payload: unknown }>`
+    select id::text, payload from whatsapp_webhook_events
+    where payload::text like ${`%${phone.replace(/\D/gu, "")}%`}
+    for update
+  `.execute(trx);
+  for (const { id, payload } of found.rows) {
+    const rest = withoutWhatsAppNumber(payload, phone);
+    await (
+      rest === null
+        ? sql`delete from whatsapp_webhook_events where id::text = ${id}`
+        : sql`update whatsapp_webhook_events
+            set payload = ${JSON.stringify(rest)}::jsonb where id::text = ${id}`
+    ).execute(trx);
+  }
+}
+
 /** Messages, lists and logs outside the account that name the person. */
 export async function eraseContactRecords(
   trx: DatabaseExecutor,
@@ -739,6 +786,8 @@ export async function eraseContactRecords(
   await sql`delete from marketing_list_people
     where lower(email) = ${email} or phone_no = ${phone}`.execute(trx);
 
+  // First, as the worker may be turning one of these into messages just now.
+  if (phone) await eraseFromWhatsAppDeliveries(trx, phone);
   // A WhatsApp chat is its number: it goes as a whole, our side too. Only by
   // the confirmed number: a contact can still point at this account after the
   // number went to someone else, whose chat and "no offers" must stay.
@@ -752,13 +801,6 @@ export async function eraseContactRecords(
     where user_id = ${id} or phone_no = ${phone}`.execute(trx);
   await sql`delete from whatsapp_campaign_recipients
     where user_id = ${id} or phone_no = ${phone}`.execute(trx);
-  if (phone) {
-    // Meta writes a number without the plus.
-    await sql`delete from whatsapp_webhook_events
-      where payload::text like ${`%${phone.replace(/\D/gu, "")}%`}`.execute(
-      trx,
-    );
-  }
 
   // Tables that hold an id without a foreign key.
   await sql`delete from outgoing_webhook_events where user_id = ${id}`.execute(
@@ -871,6 +913,16 @@ export async function eraseNotices(
       body = regexp_replace(body, ${name}, 'Deleted user', 'g')
     where deep_link = '/admin/chat/restrictions'
       and (title ~ ${name} or body ~ ${name})
+  `.execute(trx);
+  // The same words, waiting to be pushed to a phone.
+  await sql`
+    update push_deliveries p set payload = p.payload || jsonb_build_object(
+      'title', regexp_replace(p.payload ->> 'title', ${name}, 'Deleted user', 'g'),
+      'body', regexp_replace(p.payload ->> 'body', ${name}, 'Deleted user', 'g'))
+    from notifications n
+    where n.id = p.notification_id
+      and n.deep_link = '/admin/chat/restrictions'
+      and (p.payload ->> 'title' ~ ${name} or p.payload ->> 'body' ~ ${name})
   `.execute(trx);
 }
 
