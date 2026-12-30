@@ -50,7 +50,7 @@ const COMPACT_COMPOSER_SURFACE = `${DESCRIPTION_SURFACE_BASE} rounded-xl transit
 // surface pads that 1px back, so no sub-pixel seam shows between them on
 // iPhone and the box stays where it was.
 const MOBILE_COMPOSER_SURFACE_BASE =
-  "border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-transparent backdrop-blur-xl px-3 pt-1";
+  "border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-transparent backdrop-blur-xl [[data-sheet-over-bars]_&]:backdrop-blur-none px-3 pt-1";
 // The bottom navigation already clears the iPhone's home indicator, so above
 // it the surface keeps only the 4px; at the screen's edge it clears it itself.
 const MOBILE_COMPOSER_ABOVE_NAV_PADDING = "pb-[5px]";

@@ -36,7 +36,7 @@ import {
   type DiscussionFormattingState,
 } from "./commands";
 import { selectDiscussionAttachment } from "./attachments";
-import { createSubmitKeymap } from "./submitKeymap";
+import { createEscapeKeymap, createSubmitKeymap } from "./submitKeymap";
 import { createDiscussionDraft, type DiscussionDraft } from "./types";
 import "./atomic-editor.css";
 import { DISCUSSION_ATTACHMENTS_ENABLED } from "./image-storage";
@@ -133,6 +133,8 @@ export interface DiscussionEditorProps {
    * Ctrl/⌘+Enter. See `submitKeymap.ts` for when Enter adds a line instead.
    */
   onSubmitShortcut?: () => void;
+  /** Escape, once it has no name list to put away. */
+  onEscape?: () => void;
 }
 
 export function DiscussionEditorImpl({
@@ -159,12 +161,15 @@ export function DiscussionEditorImpl({
   onAttachmentSelected,
   audioAttachments = false,
   onSubmitShortcut,
+  onEscape,
 }: DiscussionEditorProps) {
   const audioAttachmentsRef = useLatest(audioAttachments);
   const onSubmitShortcutRef = useLatest(onSubmitShortcut);
+  const onEscapeRef = useLatest(onEscape);
   // Whether the keys post at all is fixed for the editor's life; what they
   // post is read when pressed.
   const [submitsFromKeyboard] = useState(() => Boolean(onSubmitShortcut));
+  const [takesEscape] = useState(() => Boolean(onEscape));
   const editorStyle =
     maxHeight === undefined
       ? undefined
@@ -262,6 +267,9 @@ export function DiscussionEditorImpl({
       ...(submitsFromKeyboard
         ? [createSubmitKeymap(() => onSubmitShortcutRef.current?.())]
         : []),
+      ...(takesEscape
+        ? [createEscapeKeymap(() => onEscapeRef.current?.())]
+        : []),
       ...(DISCUSSION_ATTACHMENTS_ENABLED
         ? [
             createDiscussionClipboardExtension({
@@ -302,10 +310,12 @@ export function DiscussionEditorImpl({
       label,
       mentionExtensions,
       onControllerChangeRef,
+      onEscapeRef,
       onFormattingStateChangeRef,
       onSubmitShortcutRef,
       placeholderText,
       submitsFromKeyboard,
+      takesEscape,
     ],
   );
 

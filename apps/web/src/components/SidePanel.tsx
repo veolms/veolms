@@ -1,6 +1,8 @@
 import {
   afterItemClosed,
   beneathBackEntry,
+  itemSlidAway,
+  itemSlidesAway,
   scheduleActiveLayerRestoration,
 } from "../navigation/useBackDismiss";
 import {
@@ -72,6 +74,12 @@ export interface SidePanelProps {
   /** With `wideList`: the item needs room too (a quiz with its questions), so
    * the panel starts wider and the list may get narrower. */
   wideItem?: boolean;
+  /**
+   * On a tablet, where the panel lies over the list: "narrow" is 480px wide
+   * over a darkened page, "beside" is 400px with nothing dark, so other rows
+   * can still be pressed. Left out, it is 560px over a darkened page.
+   */
+  onTablet?: "narrow" | "beside";
   /** `SidePanelHeader`, then the item, usually in a scrolling box. */
   children: ReactNode;
 }
@@ -81,6 +89,8 @@ interface SidePanelContextValue {
   close: () => void;
   /** Puts a phone's sheet up to its full height; nothing elsewhere. */
   raise: () => void;
+  /** Puts it back to where it opened. */
+  lower: () => void;
   step?: SidePanelStep;
   noun: string;
   leave: DrawerDismissThen;
@@ -158,8 +168,11 @@ export function SidePanel(props: SidePanelProps) {
     () => window.matchMedia(WIDE_LIST_QUERY).matches,
     () => true,
   );
-  const variant =
+  const layer =
     size === "desktop" && props.wideList && !roomForWideList ? "tablet" : size;
+  // Covering nothing but a part of the list, it works as on a desktop.
+  const beside = layer === "tablet" && props.onTablet === "beside";
+  const variant = beside ? "desktop" : layer;
   // Stepping with the arrows can reach a row outside the screen.
   useEffect(() => {
     const frame = requestAnimationFrame(revealOpenRow);
@@ -169,7 +182,13 @@ export function SidePanel(props: SidePanelProps) {
   // Over the page the panel has a Back entry of its own: the address changes
   // beneath it.
   const overPage = variant !== "desktop";
-  const close = overPage ? () => beneathBackEntry(onClose) : onClose;
+  const close = overPage
+    ? () =>
+        beneathBackEntry(() => {
+          onClose();
+          itemSlidAway();
+        })
+    : onClose;
   const steps =
     overPage && step
       ? {
@@ -186,12 +205,14 @@ export function SidePanel(props: SidePanelProps) {
   const sheetCloseRef = useRef<(() => void) | null>(null);
   const sheetRaiseRef = useRef<(() => void) | null>(null);
   const raise = useCallback(() => sheetRaiseRef.current?.(), []);
+  const sheetLowerRef = useRef<(() => void) | null>(null);
+  const lower = useCallback(() => sheetLowerRef.current?.(), []);
   // Read by a frame as it goes: closed, or only changed for another one?
   const variantRef = useRef(variant);
   variantRef.current = variant;
 
   // What the panel holds stays mounted while the frame around it changes.
-  const body = useMovablePanelBody(variant, Boolean(itemId));
+  const body = useMovablePanelBody(layer, Boolean(itemId));
   // On the sheet each item arrives as a new one; elsewhere the page's own
   // keys decide.
   const [shown, setShown] = useState({ itemId, turn: 0 });
@@ -212,15 +233,18 @@ export function SidePanel(props: SidePanelProps) {
 
   return (
     <>
-      {variant === "desktop" ? (
+      {layer === "desktop" ? (
         <DesktopPanel {...frame} />
-      ) : !itemId ? null : variant === "tablet" ? (
+      ) : !itemId ? null : beside ? (
+        <BesidePanel {...frame} />
+      ) : layer === "tablet" ? (
         <TabletPanel {...frame} />
       ) : (
         <PhonePanel
           {...frame}
           closeRef={sheetCloseRef}
           raiseRef={sheetRaiseRef}
+          lowerRef={sheetLowerRef}
           variantRef={variantRef}
         />
       )}
@@ -235,6 +259,7 @@ export function SidePanel(props: SidePanelProps) {
               close:
                 variant === "phone" ? () => sheetCloseRef.current?.() : close,
               raise,
+              lower,
               step: steps,
               noun,
               leave: overPage ? leave : leaveAtOnce,
@@ -271,16 +296,33 @@ function revealOpenRow() {
 const WRITING_BOX =
   "input, textarea, select, [contenteditable=true], .cm-editor";
 
-/** Whether the field the key was pressed in has a use for it. An empty search
- * box has nothing for Esc to clear, so there it closes the panel. */
-function fieldKeeps(target: Element | null, key: string) {
-  if (!target?.closest(WRITING_BOX)) return false;
-  return !(
-    key === "Escape" &&
-    target instanceof HTMLInputElement &&
-    target.type === "search" &&
-    !target.value
-  );
+const filledSearch = (target: Element) =>
+  target instanceof HTMLInputElement && target.type === "search" && target.value
+    ? target
+    : null;
+
+/** On a form that keeps its typing, or asks before dropping it: Escape in one
+ * of its fields closes the panel at once. */
+export const escapeCloses = { "data-escape-closes": true } as const;
+
+/**
+ * Escape in a field of the panel: a filled search is emptied, any other field
+ * is only left, so the next Escape closes the panel. `false` where the panel
+ * should close at once.
+ */
+function escapeField(target: Element, body: HTMLElement) {
+  if (!target.closest(WRITING_BOX) || target.closest("[data-escape-closes]"))
+    return false;
+  const search = filledSearch(target);
+  if (search) {
+    // As the browser does by itself, but not once the key is spoken for.
+    Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      "value",
+    )!.set!.call(search, "");
+    search.dispatchEvent(new Event("input", { bubbles: true }));
+  } else body.focus({ preventScroll: true });
+  return true;
 }
 
 /**
@@ -309,12 +351,17 @@ function PanelBody({
   // Read at the closing: a change of frame is not one.
   const takesFocusRef = useRef(takesFocus);
   takesFocusRef.current = takesFocus;
+  // Read before the form's own field takes the focus as it appears.
+  const [opener] = useState(() =>
+    typeof document === "undefined" ? null : document.activeElement,
+  );
   useEffect(() => {
     const body = bodyRef.current;
-    const opener = document.activeElement;
     return () => {
       const active = document.activeElement;
       if (
+        // Still there: React only ran the effects again (development).
+        !body?.isConnected &&
         takesFocusRef.current &&
         opener instanceof HTMLElement &&
         opener.isConnected &&
@@ -322,7 +369,7 @@ function PanelBody({
       )
         opener.focus({ preventScroll: true });
     };
-  }, []);
+  }, [opener]);
   useEffect(() => {
     const body = bodyRef.current;
     if (takesFocus && body && !body.contains(document.activeElement))
@@ -333,17 +380,29 @@ function PanelBody({
     const onKeyDown = (event: KeyboardEvent) => {
       if (
         event.defaultPrevented ||
+        event.isComposing ||
         event.altKey ||
         event.ctrlKey ||
         event.metaKey
       )
         return;
       const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest("[role=menu], [role=listbox]")) return;
+      const inPanel = Boolean(target && bodyRef.current?.contains(target));
       if (
-        fieldKeeps(target, event.key) ||
-        target?.closest("[role=menu], [role=listbox]")
-      )
+        target?.closest(WRITING_BOX) &&
+        !(event.key === "Escape" && inPanel)
+      ) {
+        // The page's own search beside the panel: emptied, left, then closed.
+        if (
+          event.key === "Escape" &&
+          target instanceof HTMLInputElement &&
+          target.type === "search" &&
+          !target.value
+        )
+          target.blur();
         return;
+      }
       const covered = [
         ...document.querySelectorAll(
           "dialog[open], [aria-modal=true], [role=alertdialog]",
@@ -367,17 +426,26 @@ function PanelBody({
       // A page with its own Escape (Settings) leaves it to the panel.
       data-side-panel
       className="flex min-h-0 flex-1 flex-col outline-none"
-      // Over the page the pop-up layer closes on Escape even while writing:
-      // taken here first, as on a desktop.
+      // Taken here, before a pop-up layer over the page closes on it.
       onKeyDown={(event) => {
         const target = event.target as Element;
+        const body = event.currentTarget;
         if (
-          event.key === "Escape" &&
-          variant !== "desktop" &&
-          event.currentTarget.contains(target) &&
-          fieldKeeps(target, event.key)
+          event.key !== "Escape" ||
+          event.defaultPrevented ||
+          event.nativeEvent.isComposing ||
+          !body.contains(target)
         )
-          event.preventDefault();
+          return;
+        // A field of a menu or small window in the panel: Escape is theirs.
+        const popup = target.closest(
+          "[role=menu], [role=listbox], [role=dialog], [role=alertdialog]",
+        );
+        const theirs = Boolean(popup && body.contains(popup));
+        if (theirs) {
+          if (variant !== "desktop" && target.closest(WRITING_BOX))
+            event.preventDefault();
+        } else if (escapeField(target, body)) event.preventDefault();
       }}
     >
       <SidePanelContext value={value}>{children}</SidePanelContext>
@@ -486,7 +554,22 @@ function DesktopPanel({
   );
 }
 
+/** On a tablet, over a part of the list with nothing dark. */
+function BesidePanel({ noun, slot }: PanelFrameProps) {
+  return createPortal(
+    <aside
+      aria-label={`${capitalize(noun)} details`}
+      className="fixed top-[max(12px,var(--app-inset-top))] right-[max(12px,var(--app-inset-right))] bottom-[max(12px,var(--app-inset-bottom))] z-40 flex w-100 max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-[18px] border border-(--border) bg-(--card-surface,var(--surface)) duration-200 animate-in slide-in-from-right motion-reduce:animate-none"
+      style={{ boxShadow: "var(--card-floating-shadow,var(--card-shadow))" }}
+    >
+      <div ref={slot} className="contents" />
+    </aside>,
+    document.body,
+  );
+}
+
 function TabletPanel({
+  onTablet,
   noun,
   onClose,
   slot,
@@ -500,7 +583,11 @@ function TabletPanel({
         onClose();
         return !unsavedRef.current;
       }}
-      className="max-w-[min(560px,calc(100vw-3rem))]"
+      className={
+        onTablet === "narrow"
+          ? "max-w-[min(480px,calc(100vw-3rem))]"
+          : "max-w-[min(560px,calc(100vw-3rem))]"
+      }
       // A light dim, no blur: the list stays readable behind the panel.
       backdropClassName="bg-black/35"
       dismissThenRef={dismissThenRef}
@@ -524,10 +611,12 @@ function PhonePanel({
   dismissThenRef,
   closeRef,
   raiseRef,
+  lowerRef,
   variantRef,
 }: PanelFrameProps & {
   closeRef: Ref<() => void>;
   raiseRef: Ref<() => void>;
+  lowerRef: Ref<() => void>;
   variantRef: RefObject<SidePanelVariant>;
 }) {
   const [open, setOpen] = useState(true);
@@ -551,6 +640,7 @@ function PhonePanel({
     if (unsavedRef.current || leaving.current) onClose();
     else {
       closingAt.current = window.location.href;
+      itemSlidesAway();
       setOpen(false);
     }
   }, [onClose, unsavedRef]);
@@ -559,11 +649,13 @@ function PhonePanel({
   useEffect(
     () => () => {
       if (closingAt.current === window.location.href) onCloseRef.current();
+      else itemSlidAway();
     },
     [],
   );
   useImperativeHandle(closeRef, () => close, [close]);
   useImperativeHandle(raiseRef, () => () => setStop(1), []);
+  useImperativeHandle(lowerRef, () => () => setStop(PHONE_REST), []);
   const swipe = useSidePanelSwipe(step);
   const [openedFrom] = useState(() => document.activeElement);
 
@@ -586,6 +678,7 @@ function PhonePanel({
         if (typeof next === "number" || next === null) setStop(next);
       }}
       showSwipeHandle
+      onSwipeHandleTap={() => setStop((now) => (now === 1 ? PHONE_REST : 1))}
       dismissThenRef={drawerDismissThen}
     >
       <DrawerContent

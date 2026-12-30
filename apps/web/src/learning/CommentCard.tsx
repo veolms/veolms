@@ -87,6 +87,7 @@ import { CreatorHeartButton, PinnedLabel } from "./CreatorHeartButton";
 import { useCommentTapGestures } from "./useCommentTapGestures";
 import { useReplyHeartMutation } from "../services/learning-interactions/thread-marks";
 import { useThreadStaffActions } from "./useThreadStaffActions";
+import { askToDiscard } from "../shell/askFirst";
 import { cheerLike } from "../components/likeFeedback";
 import {
   ReactionButton,
@@ -1721,6 +1722,7 @@ function ReplyCard({
                     onAddFile={addEditFile}
                     onRemoveFile={removeEditFile}
                     onFileError={(message) => setEditError(message ?? "")}
+                    unsaved={editUnsaved}
                     onCancel={() => {
                       cancelEdit();
                       setEditError("");
@@ -1861,6 +1863,8 @@ interface InlineEditFormProps {
   onAddFile: (file: EditFiles[number]) => void;
   onRemoveFile: (id: string) => void;
   onFileError: (message: string | null) => void;
+  /** Whether cancelling would lose something: then it is asked about first. */
+  unsaved: boolean;
   onCancel: () => void;
   onSave: () => void;
 }
@@ -1877,9 +1881,11 @@ export function InlineEditForm({
   onAddFile,
   onRemoveFile,
   onFileError,
+  unsaved,
   onCancel,
   onSave,
 }: InlineEditFormProps) {
+  const cancel = () => (unsaved ? askToDiscard(onCancel) : onCancel());
   const formRef = useRef<HTMLDivElement>(null);
   // The last reply's form opens below the edge, behind the reply box.
   useEffect(() => {
@@ -1891,9 +1897,12 @@ export function InlineEditForm({
       className="mt-2 max-w-2xl"
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;
-        event.preventDefault();
+        // Never the thread's around it. Pressed while writing, the editor
+        // has taken it already: for its name list, or to cancel.
         event.stopPropagation();
-        onCancel();
+        if (event.defaultPrevented || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        cancel();
       }}
     >
       <div className="min-h-18 overflow-hidden rounded-lg border bg-(--surface) [border-color:color-mix(in_srgb,var(--text)_18%,transparent)] focus-within:[border-color:color-mix(in_srgb,var(--accent)_70%,transparent)]">
@@ -1909,6 +1918,7 @@ export function InlineEditForm({
           onChange={onChange}
           onAttachmentError={onFileError}
           onAttachmentSelected={onAddFile}
+          onEscape={cancel}
         />
         <AttachmentComposerPreview
           attachments={files}
@@ -1918,7 +1928,7 @@ export function InlineEditForm({
       <div className="mt-2 flex justify-end gap-2">
         <button
           type="button"
-          onClick={onCancel}
+          onClick={cancel}
           className="h-9 rounded-lg px-3 text-xs font-semibold text-(--text-secondary) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent)"
         >
           Cancel

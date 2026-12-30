@@ -23,6 +23,7 @@ import type {
   ChatAttachment,
   ChatMessage,
   ChatRoomDetail,
+  ChatTaskStatus,
   TaskUpdateRequest,
 } from "@veolms/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -848,9 +849,10 @@ export function Conversation({
       }
       case "task-todo":
       case "task-doing":
+      case "task-review":
       case "task-done": {
         if (!message.task?.id) return;
-        const status = action.slice(5) as "todo" | "doing" | "done";
+        const status = action.slice(5) as ChatTaskStatus;
         const was = message.task.status;
         changeTask(
           message.task.id,

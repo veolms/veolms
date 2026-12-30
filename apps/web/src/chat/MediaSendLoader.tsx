@@ -5,6 +5,7 @@ import {
   useState,
   type ComponentProps,
 } from "react";
+import { flushSync } from "react-dom";
 
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
 
@@ -92,7 +93,8 @@ export function MediaSendLoader(props: Props) {
     preloadMediaScreen()
       .then((ready) => {
         afterPress(() => {
-          if (live) setScreen(() => ready);
+          // At once: a press heard before a later swap would be lost.
+          if (live) flushSync(() => setScreen(() => ready));
         });
       })
       .catch(() => {

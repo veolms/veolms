@@ -220,8 +220,8 @@ export function DiscussionWorkspaceRow({
       // out through the tab panel's side padding to the frame's edges while its
       // content stays in line with the search bar, no corners, no dividers
       // (the gap between rows separates them). Marked as every
-      // list item is (`item-look`).
-      className={`group/row relative -ms-(--swipeable-tab-panel-inline-start) -me-(--swipeable-tab-panel-inline-end) flex cursor-pointer gap-4 ps-(--swipeable-tab-panel-inline-start) pe-(--swipeable-tab-panel-inline-end) py-5 item-look max-[48.75rem]:grid max-[48.75rem]:grid-cols-[2.5rem_minmax(0,1fr)] max-[48.75rem]:gap-x-3 max-[48.75rem]:gap-y-2`}
+      // list item is (`item-look`), but with no line at rest.
+      className={`group/row relative -ms-(--swipeable-tab-panel-inline-start) -me-(--swipeable-tab-panel-inline-end) flex cursor-pointer gap-4 ps-(--swipeable-tab-panel-inline-start) pe-(--swipeable-tab-panel-inline-end) py-5 item-look [--item-rest-line:0px] max-[48.75rem]:grid max-[48.75rem]:grid-cols-[2.5rem_minmax(0,1fr)] max-[48.75rem]:gap-x-3 max-[48.75rem]:gap-y-2`}
       data-tap-gesture=""
       style={tapGestures.style}
       onMouseDown={tapGestures.onMouseDown}

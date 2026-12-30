@@ -35,6 +35,16 @@ const sendingReplies = new Set<string>();
 const keptReply = (key: string) =>
   sendingReplies.has(key) ? null : readKept(key, isKeptText);
 
+/**
+ * What is left to send of `written` now that `sent` has arrived: the words
+ * added after it, or all of it when the sent ones were changed.
+ */
+const stillUnsent = (written: string, sent: string) => {
+  if (written === sent) return "";
+  const added = written.startsWith(sent) ? written.slice(sent.length) : "";
+  return /^\s/u.test(added) ? added.trimStart() : written;
+};
+
 const REPLY_PLACEHOLDER_TEXT = "Write a reply…";
 
 const EMPTY_FORMATTING_STATE: DiscussionFormattingState = {
@@ -138,8 +148,8 @@ export function ThreadReplyComposer({
   // The editor is the heaviest part of the panel. Its place is held by a
   // look-alike until the panel has stopped sliding in, or until the reader
   // goes to write, whichever comes first. The look-alike takes the typing
-  // until the editor stands there; this is the look-alike once it was used.
-  const usedLookAlikeRef = useRef<HTMLTextAreaElement | null>(null);
+  // until the editor stands there; this is its cursor once it was used.
+  const lookAlikeCursorRef = useRef<number | null>(null);
   const [editorMounted, setEditorMounted] = useState(
     editorReady && !onGuestIntent,
   );
@@ -216,16 +226,15 @@ export function ThreadReplyComposer({
   // takes the look-alike away: left without a focused field for a moment, the
   // sheet around it takes the focus for itself, and the next keys are lost.
   useLayoutEffect(() => {
-    const lookAlike = usedLookAlikeRef.current;
-    if (!editorController || !lookAlike) return;
-    usedLookAlikeRef.current = null;
+    const cursor = lookAlikeCursorRef.current;
+    if (!editorController || cursor === null) return;
+    lookAlikeCursorRef.current = null;
     // Letters typed after the editor had read its text.
     if (editorController.getMarkdown() !== draft.markdown)
       editorController.insertMarkdown(draft.markdown, {
         from: 0,
         to: Infinity,
       });
-    const cursor = lookAlike.selectionEnd;
     editorController.insertMarkdown("", { from: cursor, to: cursor });
   }, [editorController, draft.markdown]);
   useLayoutEffect(() => {
@@ -301,14 +310,21 @@ export function ThreadReplyComposer({
         return;
       }
       sendingReplies.delete(storageKey);
-      if (readKept(storageKey, isKeptText) === submittedDraft.markdown)
-        writeKept(storageKey, null);
+      const kept = readKept(storageKey, isKeptText) ?? "";
+      const keptRest = stillUnsent(kept, submittedDraft.markdown);
+      if (keptRest !== kept) writeKept(storageKey, keptRest || null);
       if (stillHere()) {
-        // One refused while this one was written comes next.
-        const waiting = keptReply(waitingKey);
-        setDraft(createDiscussionDraft(waiting ?? ""));
-        setReplyAttachments([]);
-        if (waiting) setDraftRestoreToken((current) => current + 1);
+        // Words and files added while it was on its way stay. Without any,
+        // one refused while this one was written comes next.
+        const newFiles = replyAttachmentsRef.current.filter(
+          (file) => !submittedAttachments.includes(file),
+        );
+        const next =
+          stillUnsent(draftRef.current.markdown, submittedDraft.markdown) ||
+          (newFiles.length === 0 ? keptReply(waitingKey) : null);
+        setDraft(createDiscussionDraft(next ?? ""));
+        setReplyAttachments(newFiles);
+        if (next) setDraftRestoreToken((current) => current + 1);
         else setComposerKey((k) => k + 1);
         setSubmitError("");
       }
@@ -337,6 +353,12 @@ export function ThreadReplyComposer({
   // or tabbed into.
   const editorPlaceholder = (
     <textarea
+      // Read as it goes, while still on the page: once taken off, it can give
+      // the cursor from before the last letter.
+      ref={(lookAlike) => () => {
+        if (lookAlike && lookAlikeCursorRef.current !== null)
+          lookAlikeCursorRef.current = lookAlike.selectionEnd;
+      }}
       rows={1}
       readOnly={Boolean(onGuestIntent)}
       data-thread-reply-editor-placeholder
@@ -347,7 +369,7 @@ export function ThreadReplyComposer({
       onClick={openEditor}
       onFocus={(event) => {
         if (onGuestIntent) return;
-        usedLookAlikeRef.current = event.currentTarget;
+        lookAlikeCursorRef.current = event.currentTarget.selectionEnd;
         openEditor();
       }}
       className="block max-h-53 min-h-11 w-full resize-none border-0 bg-transparent px-4 py-2.5 font-(family-name:--app-font-family) text-[0.9375rem] leading-[1.6] text-(--text) outline-none [scrollbar-width:none] field-sizing-content placeholder:text-(--muted) placeholder:opacity-100"

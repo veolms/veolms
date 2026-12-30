@@ -18,7 +18,7 @@ const ROOT_COLOR_ATTRIBUTES = [
 ];
 
 /** Attributes that open or close a dialog, anywhere in the body. */
-const DIALOG_ATTRIBUTES = ["inert", "aria-modal", "open"];
+const DIALOG_ATTRIBUTES = ["inert", "aria-modal", "open", "data-open"];
 
 /**
  * Frames a dialog or sheet change may take to start its fade or slide (a

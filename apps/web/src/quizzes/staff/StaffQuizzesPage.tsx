@@ -20,7 +20,10 @@ import { useSidePanelVariant } from "../../components/useSidePanelVariant";
 import { useCompactList } from "../../coupons/useCompactList";
 import { getApiError } from "../../lib/api-error";
 import { beneathBackEntry } from "../../navigation/useBackDismiss";
-import { useItemNavigate } from "../../navigation/useItemNavigate";
+import {
+  isItemStillOpen,
+  useItemNavigate,
+} from "../../navigation/useItemNavigate";
 import { useCapabilities } from "../../services/authorization/authorization.queries";
 import {
   quizKeys,
@@ -452,7 +455,13 @@ export function StaffQuizzesPage({
                 showResults={showResults}
                 canChange={can("quiz.publish")}
                 onStatus={(status) => changeStatus(quiz, status)}
-                onOpen={() => showQuiz(quiz.id === openQuiz ? null : quiz.id)}
+                onOpen={() =>
+                  showQuiz(
+                    quiz.id === openQuiz && isItemStillOpen("/quizzes")
+                      ? null
+                      : quiz.id,
+                  )
+                }
               />
             ))}
           </ul>
@@ -482,7 +491,7 @@ export function StaffQuizzesPage({
           storageKey="veolms-quizzes-panel-width"
           onClose={() => showQuiz(null)}
           onReopen={startCreate}
-          wideList
+          onTablet="narrow"
         >
           <CreateQuizPanel
             draft={draft}

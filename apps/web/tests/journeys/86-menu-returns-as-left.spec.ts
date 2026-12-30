@@ -173,3 +173,28 @@ test("an open discussion comes back with its section", async ({
   await menu(page, "Discussions").click();
   await expect(reply).toBeVisible();
 });
+
+test("a press straight after another in the menu counts, also while a search is still being drawn", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(240_000);
+  await academy.signInAsAdmin();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/quizzes");
+  const search = page.getByRole("searchbox", { name: /Search/u }).first();
+  await expect(search).toBeVisible({ timeout: 90_000 });
+  // A slow computer: the page being left is drawn once more after the press.
+  const browser = await page.context().newCDPSession(page);
+  await browser.send("Emulation.setCPUThrottlingRate", { rate: 4 });
+  for (let round = 0; round < 12; round += 1) {
+    await search.fill(`nobody${round}`);
+    await menu(page, "Team").click();
+    await menu(page, "Quizzes").click();
+    await expect(page).toHaveURL(/\/quizzes/u);
+    await expect(
+      page.getByRole("heading", { name: "Quizzes", level: 1 }),
+    ).toBeVisible();
+    await expect(search).toBeVisible();
+  }
+});
