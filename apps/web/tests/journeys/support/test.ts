@@ -165,6 +165,14 @@ export class Academy {
     });
   }
 
+  /** Staff unpublish lesson N: the lessons after it move up one number. */
+  unpublishLesson(course: TestCourse, lessonNumber: number) {
+    return callTestServer("POST", "/unpublished-lessons", {
+      courseId: course.id,
+      lessonId: course.lessons[lessonNumber - 1]!.id,
+    });
+  }
+
   /**
    * Staff write a quiz with these questions, publish it and attach it to
    * lesson N, with the answers shown after submitting and the options in

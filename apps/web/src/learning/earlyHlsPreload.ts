@@ -210,8 +210,14 @@ export async function startEarlyHlsPreload(
     void warmOpenedLesson(playbackBootstrap);
     const refreshSegmentToken = playbackBootstrap.segmentToken
       ? async () => {
-          const token = await refreshVideoPlaybackToken(requestMetadata);
-          return { token: token.token, expiresAt: token.expiresAt };
+          const token = await refreshVideoPlaybackToken({
+            ...requestMetadata,
+            lessonId: playbackBootstrap.lessonId,
+          });
+          return {
+            token: token.token,
+            expiresAt: token.expiresAt,
+          };
         }
       : undefined;
     return startPreloadForBootstrap(
@@ -302,8 +308,14 @@ export async function preloadLessonPlayback(
 
   const refreshSegmentToken = playbackBootstrap.segmentToken
     ? async () => {
-        const token = await refreshVideoPlaybackToken(requestMetadata);
-        return { token: token.token, expiresAt: token.expiresAt };
+        const token = await refreshVideoPlaybackToken({
+          ...requestMetadata,
+          lessonId: playbackBootstrap.lessonId,
+        });
+        return {
+          token: token.token,
+          expiresAt: token.expiresAt,
+        };
       }
     : undefined;
   speculativeManifestUrl = toAbsoluteLearningMediaUrl(

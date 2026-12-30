@@ -31,6 +31,10 @@ import {
   refreshVideoPlaybackToken,
 } from "../videoPlaybackBootstrap";
 import {
+  isPlaybackAccessRefusal,
+  onPlaybackAccessRefused,
+} from "../playbackAccessRefused";
+import {
   recordDetachedLearningProgress,
   syncDetachedLearningProgress,
   syncDetachedWatchTime,
@@ -586,6 +590,7 @@ export function LearningMiniPlayer({
   const [fetchedBootstrap, setFetchedBootstrap] = useState<{
     mediaKey: string;
     bootstrap: VideoPlaybackBootstrap | null;
+    refused?: boolean;
   } | null>(null);
   const sessionMediaKey = session.mediaKey;
   useEffect(() => {
@@ -606,11 +611,15 @@ export function LearningMiniPlayer({
           setFetchedBootstrap({ mediaKey: sessionMediaKey, bootstrap });
         }
       },
-      () => {
+      (error: unknown) => {
         // Could not be fetched: fall back to the stored source, which still
         // plays a lesson that needs no token.
         if (!cancelled) {
-          setFetchedBootstrap({ mediaKey: sessionMediaKey, bootstrap: null });
+          setFetchedBootstrap({
+            mediaKey: sessionMediaKey,
+            bootstrap: null,
+            refused: isPlaybackAccessRefusal(error),
+          });
         }
       },
     );
@@ -623,6 +632,23 @@ export function LearningMiniPlayer({
     playbackLessonNumber,
     sessionMediaKey,
   ]);
+  // Access ended while the lesson plays here.
+  useEffect(
+    () =>
+      onPlaybackAccessRefused((lesson) => {
+        if (
+          lesson.courseSlug === playbackCourseSlug &&
+          lesson.lessonNumber === playbackLessonNumber
+        ) {
+          setFetchedBootstrap({
+            mediaKey: sessionMediaKey,
+            bootstrap: null,
+            refused: true,
+          });
+        }
+      }),
+    [playbackCourseSlug, playbackLessonNumber, sessionMediaKey],
+  );
   const settledBootstrap =
     fetchedBootstrap?.mediaKey === sessionMediaKey ? fetchedBootstrap : null;
   const awaitingPlaybackBootstrap =
@@ -655,6 +681,7 @@ export function LearningMiniPlayer({
             refreshVideoPlaybackToken({
               courseSlug: playbackCourseSlug,
               lessonNumber: playbackLessonNumber,
+              lessonId: playbackBootstrap.lessonId,
             })
         : undefined,
     });
@@ -713,6 +740,22 @@ export function LearningMiniPlayer({
             className="h-full w-full"
             size={22}
           />
+        </div>
+      ) : settledBootstrap?.refused ? (
+        // The stored source would only be refused again. The lesson's own
+        // page says why, and what opens it.
+        <div className="relative aspect-video w-full bg-black" role="alert">
+          <VideoPlayerNotice
+            className="z-20"
+            title="You can't watch this lesson right now"
+            action={{ label: "Open lesson", onSelect: handleRestore }}
+          />
+          <PlayerThemeProvider theme={MINI_PLAYER_THEME}>
+            <MiniPlayerWindowControls
+              onClose={handleClose}
+              onRestore={handleRestore}
+            />
+          </PlayerThemeProvider>
         </div>
       ) : (
         <VideoPlayer

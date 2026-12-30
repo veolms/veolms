@@ -17,6 +17,7 @@ import {
   mediaSourceResponseSchema,
   videoPlaybackBootstrapQuerySchema,
   videoPlaybackBootstrapSchema,
+  videoPlaybackTokenQuerySchema,
   videoPlaybackTokenSchema,
   videoTranscodeCancelResponseSchema,
   videoTranscodeRetryResponseSchema,
@@ -126,11 +127,12 @@ const mediaRoutes: RoutePlugin = async (app, options) => {
         tags: ["Media"],
         summary: "Refresh an authorized lesson video segment token",
         description:
-          "Returns only a new short-lived token for protected HLS segments. The same course access and media readiness rules as playback bootstrap are applied.",
+          "Returns only a new short-lived token for protected HLS segments. The same course access and media readiness rules as playback bootstrap are applied. With `lessonId`, the token is for that lesson of the course, whatever its number is now, and 404 when it is no longer published.",
         params: z.object({
           idOrSlug: z.string().min(1).max(160),
           lessonNumber: z.coerce.number().int().positive(),
         }),
+        querystring: videoPlaybackTokenQuerySchema,
         response: {
           200: jsonResponse(
             "Protected video playback token",
