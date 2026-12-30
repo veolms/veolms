@@ -637,12 +637,15 @@ export async function eraseWordsInTasks(
     body: string;
     changed: boolean;
     made_as: string;
+    rewritten: boolean;
   }>`
     select t.id::text, t.title, t.description, m.body,
       (m.edited_at > t.created_at or m.body = '') as changed,
       coalesce((select e.to_value from task_events e
         where e.task_id = t.id and e.kind = 'created'
-        order by e.id limit 1), '') as made_as
+        order by e.id limit 1), '') as made_as,
+      exists (select 1 from task_events e
+        where e.task_id = t.id and e.kind = 'description') as rewritten
     from chat_messages m
     join tasks t on t.source_room_id = m.room_id
       and t.source_message_seq = m.seq
@@ -662,7 +665,7 @@ export async function eraseWordsInTasks(
     const isCopy = (words: string) =>
       task.changed || plain.includes(words.replace(/…$/u, "").trim());
     const description = task.changed
-      ? isTheTeams(task.description)
+      ? task.rewritten && isTheTeams(task.description)
         ? task.description
         : ""
       : task.description.trim() === body

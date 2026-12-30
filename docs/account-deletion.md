@@ -57,7 +57,7 @@ A ticket the team answered stays with the team's words only, under the nameless 
 
 ### Tasks
 
-Tasks are the team's and stay. One made from the person's chat message starts as a copy of it: what is still the copy goes (the title becomes "From a removed message"), what the team wrote itself stays, and notices about that task go. If the message was edited after the task was made, the copy can no longer be recognised: the title and text then go, unless the words the task was first named with are no longer in them. The person's files on tasks are deleted. A chat task they made moves to the nameless account.
+Tasks are the team's and stay. One made from the person's chat message starts as a copy of it: what is still the copy goes (the title becomes "From a removed message"), what the team wrote itself stays, and notices about that task go. If the message was edited after the task was made, the copy can no longer be recognised: the title and text then go, unless the team changed them since and the words the task was first named with are no longer in them. The person's files on tasks are deleted. A chat task they made moves to the nameless account.
 
 `task_attachments.owner_id`, `chat_tasks.assigned_by`, `chat_tasks.assignee_id`, `chat_tasks.created_by`, `chat_tasks.done_by`, `chat_tasks.forwarded_by`, `chat_tasks.status_changed_by`
 
@@ -114,6 +114,7 @@ Settings, course content, or a word that only looks like one.
 - Database backups, until they expire.
 - The payment company's own records (Razorpay).
 - Emails, WhatsApp messages and push notifications already sent.
+- The person's words in a task's text, in one case: the team named the task itself, added to the copied text, and the person then edited their message. What was copied can no longer be told from what the team wrote.
 - Events already sent to connected websites (webhooks).
 - Outside analytics.
 - What other people wrote about the person in their own words, and copies they forwarded or downloaded. Only mentions are replaced.
