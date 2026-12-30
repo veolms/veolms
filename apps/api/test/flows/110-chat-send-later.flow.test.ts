@@ -9,6 +9,7 @@ import "./setup/flow-env.ts";
 
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 
 import { sql } from "kysely";
 
@@ -31,7 +32,22 @@ const second = await startFlowApp();
 const admin = await signedInAdmin(flow);
 const HOUR = 60 * 60 * 1000;
 
-const worker = (server: FlowApp) => servers.get(server)!.sendDue();
+/**
+ * One look by this server. Its own timed job runs in the test too and may
+ * have taken the message: done only when no server is in the middle of one.
+ */
+async function worker(server: FlowApp) {
+  await servers.get(server)!.sendDue();
+  for (let look = 0; look < 100; look += 1) {
+    const busy = await flow.database
+      .selectFrom("chat_scheduled_messages")
+      .select("id")
+      .where("claimed_until", ">", new Date())
+      .executeTakeFirst();
+    if (!busy) return;
+    await sleep(50);
+  }
+}
 const servers = new Map(
   [flow, second].map((server) => [server, createScheduledMessagesOf(server)]),
 );
@@ -218,6 +234,7 @@ await test("two servers looking at the same moment send it once", async () => {
 
 await test("changing, deleting or sending it now while it goes out never sends twice and never lies", async () => {
   await clear(ana.userId);
+  const ended = new Map<string, number>();
   for (let round = 0; round < 12; round += 1) {
     const body = text("Race");
     const { scheduled } = ok<{ scheduled: Scheduled }>(
@@ -233,16 +250,24 @@ await test("changing, deleting or sending it now while it goes out never sends t
       () => ana.client.post(`${path}/send`),
     ][round % 3]!;
     const [answer] = await Promise.all([act(), worker(flow), worker(second)]);
-    const sent = await timesIn(ben.client, team, body);
-    const still = await find(ana.client, scheduled.id);
     assert.ok([200, 404, 409].includes(answer.status), String(answer.status));
-    if (answer.status !== 200 || round % 3 === 2) {
+    const goesOut = answer.status !== 200 || round % 3 === 2;
+    if (goesOut) {
+      const sent = await timesIn(ben.client, team, body);
       assert.equal(sent, 1, "refused, or sent now: it is in the chat once");
-      assert.equal(still, undefined);
+      assert.equal(await find(ana.client, scheduled.id), undefined);
     } else {
+      const sent = await timesIn(ben.client, team, body);
       assert.equal(sent, 0, "it said done, so it was not sent");
+      const still = await find(ana.client, scheduled.id);
       assert.equal(still?.body, round % 3 === 1 ? edited : undefined);
     }
+    ended.set(body, goesOut ? 1 : 0);
+  }
+  // Looked at once more when all is over: no second one came late.
+  await Promise.all([worker(flow), worker(second)]);
+  for (const [body, times] of ended) {
+    assert.equal(await timesIn(ben.client, team, body), times, body);
   }
 });
 
