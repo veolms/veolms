@@ -342,6 +342,7 @@
     {
       "name": "edit course page",
       "paths": [
+        "apps/web/src/courses/CourseCreatePage.tsx",
         "apps/web/src/courses/course-edit/**",
         "apps/web/src/courses/course-editor/**",
         "apps/web/src/courses/includes/**",
