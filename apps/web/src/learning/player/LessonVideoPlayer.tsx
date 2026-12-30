@@ -265,6 +265,9 @@ export interface LessonVideoPlayerProps {
   playbackSuspended?: boolean;
   canGoNext?: boolean;
   canGoPrevious?: boolean;
+  /** The lessons the previous and next buttons open, by name. */
+  nextLessonTitle?: string;
+  previousLessonTitle?: string;
   nextLessonInfo?: NextLessonInfo;
   courseLessonsOpen?: boolean;
   /**
@@ -560,6 +563,8 @@ export function LessonVideoPlayer({
   playbackSuspended = false,
   canGoNext = false,
   canGoPrevious = false,
+  nextLessonTitle,
+  previousLessonTitle,
   nextLessonInfo,
   courseLessonsOpen = false,
   courseLessonsFullscreenOpen = false,
@@ -2089,6 +2094,8 @@ export function LessonVideoPlayer({
             <LessonReadingNavigationControls
               canGoNext={canGoNext}
               canGoPrevious={canGoPrevious}
+              nextLessonTitle={nextLessonTitle}
+              previousLessonTitle={previousLessonTitle}
               hidden={readingControlsHidden}
               showLessonNavigation={showLessonNavigation}
               showTextSize={!parseLessonMediaReading(reading ?? "")}
@@ -2535,6 +2542,8 @@ export function LessonVideoPlayer({
           <LessonCentralControls
             canGoNext={canGoNext}
             canGoPrevious={canGoPrevious}
+            nextLessonTitle={nextLessonTitle}
+            previousLessonTitle={previousLessonTitle}
             controlsSuppressed={chromeSuppressed}
             endScreenOpen={endScreenVisible}
             onGoNext={onGoNext}
@@ -2551,6 +2560,8 @@ export function LessonVideoPlayer({
             totalLessons={totalLessons}
             canGoNext={canGoNext}
             canGoPrevious={canGoPrevious}
+            nextLessonTitle={nextLessonTitle}
+            previousLessonTitle={previousLessonTitle}
             onGoNext={onGoNext}
             onGoPrevious={onGoPrevious}
             onClose={onMiniClose ?? (() => undefined)}
@@ -2572,6 +2583,8 @@ export function LessonVideoPlayer({
               showLessonNavigation={showLessonNavigation}
               canGoNext={canGoNext}
               canGoPrevious={canGoPrevious}
+              nextLessonTitle={nextLessonTitle}
+              previousLessonTitle={previousLessonTitle}
               controlsSuppressed={chromeSuppressed}
               endScreenOpen={endScreenVisible}
               onEndScreenDismiss={dismissEndScreen}
