@@ -675,6 +675,23 @@
       ]
     },
     {
+      "name": "bottom drawer: the Lessons list and a discussion on a phone, and the short set",
+      "paths": [
+        "apps/web/src/components/ui/drawer*",
+        "apps/web/src/components/ui/useMountWhenSettled.ts",
+        "apps/web/src/lib/page-scrolling.ts"
+      ],
+      "flows": [],
+      "journeys": [
+        "apps/web/tests/journeys/01-sign-in.spec.ts",
+        "apps/web/tests/journeys/02-watching-lessons.spec.ts",
+        "apps/web/tests/journeys/04-learning-progress.spec.ts",
+        "apps/web/tests/journeys/09-students-search.spec.ts",
+        "apps/web/tests/journeys/99-thread-keeps-full-screen.spec.ts",
+        "apps/web/tests/journeys/99-thread-wide-content-swipe.spec.ts"
+      ]
+    },
+    {
       "name": "phone menu",
       "paths": [
         "apps/web/src/shell/hooks/useShellKeyboardEffects.ts",
