@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { config } from "../../config.ts";
 import { errorResponse } from "../../lib/errors.ts";
 import { jsonResponse } from "../../lib/responses.ts";
 import type { RoutePlugin } from "../../lib/route-plugin.ts";
@@ -14,6 +15,8 @@ const tags = ["VeoAI"];
  * and writes one audit row (veo_ai_tool_calls).
  */
 const veoAiRoutes: RoutePlugin = async (app, options) => {
+  // What it asks to have confirmed can only be confirmed with this on.
+  if (!config.MCP_ENABLED) return;
   const { requires } = createPermissionPreHandlers(options.database);
   const controller = createVeoAiController(createVeoAiRunnerDeps(app, options));
 

@@ -8,6 +8,7 @@
  * learner codes are per staff person, and a confirm request is its
  * person's only.
  */
+import "./setup/mcp-env.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

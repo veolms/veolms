@@ -6,6 +6,7 @@
  * only their own course, a learner or a signed-out visitor nothing. A save
  * runs the quiz gate first and never touches what learners see.
  */
+import "./setup/mcp-env.ts";
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { test } from "node:test";
