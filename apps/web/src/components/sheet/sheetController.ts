@@ -225,6 +225,8 @@ export function createSheetController(flushNow: (run: () => void) => void) {
   /** The focus has gone to this opening's sheet. */
   let entered = false;
   let pageHidden = false;
+  /** What was in `body` as this opening began. */
+  let page: ReadonlySet<Element> = new Set();
   let stopEarly: (() => void) | null = null;
   let blurAgain: (() => void) | null = null;
 
@@ -353,7 +355,7 @@ export function createSheetController(flushNow: (run: () => void) => void) {
   const hideRest = () => {
     if (pageHidden || !entered || !modal()) return;
     pageHidden = true;
-    whileOpen.push(hidePage(elements!.layer));
+    whileOpen.push(hidePage(elements!.layer, page));
   };
 
   /**
@@ -608,6 +610,7 @@ export function createSheetController(flushNow: (run: () => void) => void) {
     popup.style.opacity = "";
     // Over a sheet already open: after it in `body`, so above it.
     if (!wasClosing && isAnyDrawerOpen()) document.body.appendChild(layer);
+    page = new Set(document.body.children);
     apply(next);
     const turn = ++opening;
     motion ??= createSheetMotion(frames, root!.axis, settled);

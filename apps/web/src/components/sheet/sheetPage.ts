@@ -73,16 +73,26 @@ export function isBehind(target: Element): boolean {
 /**
  * `aria-hidden` on everything beside `layer`: the other children of `body`,
  * or, where one holds a live region (a message must still be read out), what
- * is beside that region inside it. Returns how to undo it: only what was set
- * here is restored.
+ * is beside that region inside it. A menu opened from the sheet as it slid in
+ * is over it: `page` is what was in `body` before. Returns how to undo it:
+ * only what was set here is restored.
  */
-export function hidePage(layer: HTMLElement): () => void {
+export function hidePage(
+  layer: HTMLElement,
+  page: ReadonlySet<Element>,
+): () => void {
   const marked: Element[] = [];
   const hide = (parent: Element) => {
     for (const node of parent.children) {
       if (
         node === layer ||
         node.matches(`script, style, link, template, ${LIVE}`)
+      )
+        continue;
+      if (
+        parent === document.body &&
+        !page.has(node) &&
+        (node.matches(OVER) || node.querySelector(OVER))
       )
         continue;
       // A closed sheet is unknown to a screen reader as it is.
