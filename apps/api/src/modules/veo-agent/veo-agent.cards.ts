@@ -73,6 +73,8 @@ export interface StoredTicket {
   wordSeqs?: number[];
   /** Added to this ticket; absent when a new one is made. */
   target?: TicketTarget;
+  /** What it is when it turns out to be about something else. */
+  instead?: Pick<StoredTicket, "ticketKind" | "category" | "priority">;
   /** A new ticket that answers this team member's message. */
   tell?: string;
   /** Set after it is made: who took it and why (team members see it). */

@@ -1,5 +1,6 @@
 export const veoAgentKeys = {
   all: ["veo-agent"] as const,
   info: () => [...veoAgentKeys.all, "info"] as const,
+  features: () => [...veoAgentKeys.all, "features"] as const,
   cards: (roomId: string) => [...veoAgentKeys.all, "cards", roomId] as const,
 };

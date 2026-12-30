@@ -4,9 +4,12 @@ import type {
   AvatarUploadPresignRequest,
   VeoAgentAnswerRequest,
   VeoAgentEditRequest,
+  VeoAgentFeatureId,
+  VeoAgentFeatureRequest,
 } from "@veolms/contracts";
 import type { FastifyReply, FastifyRequest } from "fastify";
 
+import type { VeoAgentFeatures } from "./veo-agent.features.ts";
 import type { VeoAgentProfileService } from "./veo-agent.profile.ts";
 import type { VeoAgentService } from "./veo-agent.service.ts";
 
@@ -14,12 +17,29 @@ type CardParams = { Params: { cardId: string } };
 
 export function createVeoAgentController({
   service,
+  features,
   profile,
 }: {
   service: VeoAgentService;
+  features: VeoAgentFeatures;
   profile: VeoAgentProfileService;
 }) {
   return {
+    listFeatures: async () => await features.list(),
+    async setFeature(
+      request: FastifyRequest<{
+        Params: { feature: VeoAgentFeatureId };
+        Body: VeoAgentFeatureRequest;
+      }>,
+    ) {
+      const { feature } = request.params;
+      const { mode } = request.body;
+      request.log.info(
+        { userId: request.user!.id, feature, mode },
+        "veo-agent feature switched",
+      );
+      return await features.set(request.user!.id, feature, mode);
+    },
     async rename(request: FastifyRequest<{ Body: AssistantProfileRequest }>) {
       request.log.info(
         { userId: request.user!.id, name: request.body.name },

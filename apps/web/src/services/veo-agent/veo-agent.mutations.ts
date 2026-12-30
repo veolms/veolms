@@ -60,6 +60,14 @@ export const useEditVeoAgentCard = (roomId: string) =>
       veoAgentService.edit(input.cardId, input.body),
   );
 
+export function useSetVeoAgentFeature() {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: veoAgentService.setFeature,
+    onSuccess: (data) => client.setQueryData(veoAgentKeys.features(), data),
+  });
+}
+
 /** Its name and photo, changed for everyone (admins). */
 function useProfileAction<
   Input,

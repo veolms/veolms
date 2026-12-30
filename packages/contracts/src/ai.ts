@@ -391,6 +391,8 @@ export const aiFeatureSchema = z.enum([
   "course.questions",
   "quiz.grade",
   "agent.decide",
+  /** What a part of the agent that is tried out would have decided. */
+  "agent.trial",
   /** What confuses a lecture's learners, summarised from their comments. */
   "confusion.summary",
 ]);

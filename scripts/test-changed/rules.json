@@ -170,6 +170,7 @@
       "paths": ["apps/web/src/chat/**"],
       "flows": [],
       "journeys": [
+        "apps/web/tests/journeys/102-veo-ticket-follow-up.spec.ts",
         "apps/web/tests/journeys/15-assistant.spec.ts",
         "apps/web/tests/journeys/16-chat-mentions.spec.ts",
         "apps/web/tests/journeys/21-chat-emoji-shortcodes.spec.ts",

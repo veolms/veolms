@@ -17,6 +17,9 @@ const DAY_MS = 86_400_000;
 const RECENT_DAYS = 30;
 /** Tickets offered when more than one may be meant. */
 const OFFERED = 3;
+/** Tickets the AI is shown beside a message. */
+const OPEN_SHOWN = 5;
+const RESOLVED_SHOWN = 2;
 
 const STILL = new Set([
   ...["still not fixed", "still not working", "still not solved", "still same"],
@@ -132,6 +135,25 @@ export function createFollowUps({
   }
 
   return {
+    /** Their problems a new message may be about: open, or just resolved. */
+    async candidates(userId: string): Promise<TicketTarget[]> {
+      const { tickets } = await support.listMine(userId);
+      const since = now().getTime() - RECENT_DAYS * DAY_MS;
+      const problems = tickets.filter((one) => one.kind === "problem");
+      return [
+        ...problems
+          .filter((one) => one.status !== "resolved")
+          .slice(0, OPEN_SHOWN),
+        ...problems
+          .filter(
+            (one) =>
+              one.status === "resolved" &&
+              Date.parse(one.lastMessageAt) > since,
+          )
+          .slice(0, RESOLVED_SHOWN),
+      ].map(targetOf);
+    },
+
     /** Null: the words are read as they are. Only the person's own tickets. */
     async find(input: {
       userId: string;

@@ -68,6 +68,7 @@ import {
   meaningfulText,
   plainReach,
 } from "./veo-agent.clarity.ts";
+import { LOOK_BACK, recentMessages } from "./veo-agent.context.ts";
 import {
   PROMPT_VERSION,
   buildInput,
@@ -79,6 +80,7 @@ import {
   type Intent,
   type Understanding,
 } from "./veo-agent.decisions.ts";
+import { createVeoAgentFeatures } from "./veo-agent.features.ts";
 import {
   createFollowUps,
   targetOf,
@@ -177,6 +179,12 @@ interface Turn {
   out: Answer;
 }
 
+/** What Jev is shown beside the words. */
+interface Around {
+  history?: string[];
+  tickets?: TicketTarget[];
+}
+
 /** What came before these words, when a question was asked about them. */
 interface Follow {
   /** Questions the person was asked about this request so far. */
@@ -253,6 +261,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
   const now = deps.now ?? (() => new Date());
 
   const followUps = createFollowUps({ database, support, now });
+  const features = createVeoAgentFeatures(database);
 
   const audit = (entry: repo.AuditEntry) =>
     repo.insertAudit(database, entry).catch((error) => {
@@ -369,18 +378,112 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     turn: Turn,
     itemText: string,
     questions: Parameters<AiService["decide"]>[0]["questions"],
-    reply?: Follow["reply"],
+    options: {
+      reply?: Follow["reply"];
+      history?: Around["history"];
+      feature?: "agent.decide" | "agent.trial";
+    } = {},
   ): Promise<{ answers: Record<string, AiDecisionAnswer>; model: string }> {
+    const { reply, history, feature = "agent.decide" } = options;
     return ai.decide({
-      feature: "agent.decide",
+      feature,
+      background: feature === "agent.trial",
       userId: turn.userId,
       subjectId: turn.roomId,
       input: buildInput({
         sender: turn.isTeam ? "team" : "learner",
         text: itemText,
         reply,
+        history,
       }),
       questions,
+    });
+  }
+
+  /**
+   * What is shown beside the words, by the switches: `now` is used, `trial`
+   * (null when there is nothing to try) is only noted.
+   */
+  async function lookAround(
+    turn: Turn,
+  ): Promise<{ now: Around; trial: Around | null }> {
+    const uses = await features.usesFor(turn.isTeam);
+    const [history, tickets] = await Promise.all([
+      uses.history === "off"
+        ? []
+        : chat
+            .messagesAfter(
+              turn.roomId,
+              Math.max(0, turn.wordsSeq - LOOK_BACK - 1),
+              LOOK_BACK,
+            )
+            .then((messages) =>
+              recentMessages(messages, {
+                before: turn.wordsSeq,
+                without: turn.wordSeqs,
+                now: now(),
+              }),
+            ),
+      uses.ticket_matching === "off" ? [] : followUps.candidates(turn.userId),
+    ]);
+    const shown = (wanted: "on" | "trial"): Around => ({
+      ...(uses.history === "on" || uses.history === wanted ? { history } : {}),
+      ...(uses.ticket_matching === "on" || uses.ticket_matching === wanted
+        ? { tickets }
+        : {}),
+    });
+    const tried =
+      (uses.history === "trial" && history.length > 0) ||
+      (uses.ticket_matching === "trial" && tickets.length > 0);
+    return { now: shown("on"), trial: tried ? shown("trial") : null };
+  }
+
+  /** What Jev would have made of the words with the parts being tried out. */
+  async function tryOut(
+    turn: Turn,
+    text: string,
+    around: Around,
+    reply: Follow["reply"],
+    made: Understanding,
+  ) {
+    const who = { canMakeTasks: turn.isTeam, canMessage: turn.canMessage };
+    const { answers, model } = await decide(
+      turn,
+      text,
+      buildQuestions({
+        ...who,
+        isReply: Boolean(reply),
+        tickets: around.tickets,
+      }),
+      {
+        ...(reply ? { reply } : {}),
+        ...(around.history ? { history: around.history } : {}),
+        feature: "agent.trial",
+      },
+    );
+    const u = understand(answers, who);
+    const short = (one: Understanding) => ({
+      intent: one.intent,
+      complete: one.complete,
+      kind: one.ticketKind,
+      category: one.ticketCategory,
+      priority: one.priority,
+    });
+    await audit({
+      userId: turn.userId,
+      roomId: turn.roomId,
+      sourceSeq: turn.seq,
+      action: "trial",
+      model,
+      promptVersion: PROMPT_VERSION,
+      detail: {
+        now: short(made),
+        trial: {
+          ...short(u),
+          ticket:
+            u.ticket === undefined ? null : around.tickets?.[u.ticket]?.number,
+        },
+      },
     });
   }
 
@@ -873,6 +976,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     target: TicketTarget,
     text: string,
     attachmentCount: number,
+    instead?: StoredTicket["instead"],
   ): Outcome => ({
     type: "draft",
     draft: {
@@ -887,6 +991,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       attachmentCount,
       routing: null,
       target,
+      ...(instead ? { instead } : {}),
     },
   });
 
@@ -1047,6 +1152,8 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     const full = item.preamble ? `${item.preamble}\n${item.text}` : item.text;
     const asked = follow.asked;
     let model: string | null = null;
+    /** The ticket of theirs that Jev is sure these words are about. */
+    let about: TicketTarget | undefined;
     try {
       let answers: Record<string, AiDecisionAnswer> = {};
       let u: Understanding;
@@ -1058,6 +1165,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
           meaningless: true,
         };
       } else {
+        const { now: shown, trial } = await lookAround(turn);
         const result = await decide(
           turn,
           full,
@@ -1065,8 +1173,12 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
             canMakeTasks: turn.isTeam,
             canMessage: turn.canMessage,
             isReply: Boolean(follow.reply),
+            tickets: shown.tickets,
           }),
-          follow.reply,
+          {
+            ...(follow.reply ? { reply: follow.reply } : {}),
+            ...(shown.history ? { history: shown.history } : {}),
+          },
         );
         model = result.model;
         answers = result.answers;
@@ -1074,6 +1186,13 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
           canMakeTasks: turn.isTeam,
           canMessage: turn.canMessage,
         });
+        if (u.ticket !== undefined) about = shown.tickets?.[u.ticket];
+        if (trial) {
+          const [asker, made] = [turn, u];
+          turn.out.trials.push(() =>
+            tryOut(asker, full, trial, follow.reply, made),
+          );
+        }
         if (follow.reply && u.newSubject) {
           return { type: "new_subject" as const };
         }
@@ -1114,8 +1233,27 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
           complete: u.complete,
           meaningless: u.meaningless,
           reach: u.reach,
+          ticket: about?.number,
         },
       });
+      // The ticket says what it is about: nothing has to be asked.
+      if (
+        about &&
+        !u.meaningless &&
+        (u.intent === "support" || u.intent === "unclear")
+      ) {
+        place(
+          turn,
+          item.index,
+          toTicket(about, full, item.first ? turn.attachments.length : 0, {
+            ticketKind: u.ticketKind,
+            category: u.ticketCategory,
+            priority: u.priority,
+          }),
+          { model },
+        );
+        return { type: "asked" as const };
+      }
       // A message to a learner takes no file sent before it.
       if (u.intent === "message") {
         turn = {
@@ -1829,12 +1967,14 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
    * written into the chat, where nothing is written twice.
    */
   async function readJob(job: HeldJob) {
+    let trials: Answer["trials"] = [];
     if (!job.answered_at) {
       for (let tries = 1; ; tries += 1) {
         const out = newAnswer();
         await (job.changes > 0 ? readChanged : readTurn)(job, out);
         const saved = await jobs.saveAnswer(database, out, job);
         if (saved === "lost") return;
+        trials = out.trials;
         if (saved !== "changed") break;
         if (tries >= 3) throw conflict("This keeps changing.");
       }
@@ -1847,6 +1987,12 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       else if (job.changes > 0) await showCard(card);
     }
     for (const reply of answer.replies) await writeReply(job.room_id, reply);
+    // Nobody waits for these, not even the chat's next message.
+    for (const trial of trials) {
+      void trial().catch((error) => {
+        logger.warn({ err: error }, "veo-agent trial failed");
+      });
+    }
   }
 
   /** Nothing worked: say so, with a way to the team that needs no AI. */
@@ -2031,7 +2177,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     ) {
       throw conflict("This is a new ticket already.");
     }
-    const { target: _dropped, ...rest } = draft;
+    const { target: _dropped, instead, ...rest } = draft;
     const seqs = {
       ...(draft.extraSeqs ? { extraSeqs: draft.extraSeqs } : {}),
       ...(draft.wordSeqs ? { wordSeqs: draft.wordSeqs } : {}),
@@ -2050,8 +2196,9 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         ...rest,
         ticketKind: "problem",
         category: "other",
-        title: makeTitle(draft.content) || "Request",
         unsure: ["category"],
+        ...(instead ? { ...instead, unsure: [] } : {}),
+        title: makeTitle(draft.content) || "Request",
       } satisfies StoredTicket,
     });
   }

@@ -246,6 +246,41 @@ export const veoAgentPeopleQuerySchema = z.strictObject({
   search: z.string().trim().max(100).optional(),
 });
 
+/** The AI parts of the agent that have a switch of their own. */
+export const VEO_AGENT_FEATURES = ["history", "ticket_matching"] as const;
+export const veoAgentFeatureIdSchema = z.enum(VEO_AGENT_FEATURES);
+export type VeoAgentFeatureId = z.infer<typeof veoAgentFeatureIdSchema>;
+
+/**
+ * Who a part works for. `trial`: nobody sees it; what it would have done is
+ * noted beside what the agent did.
+ */
+export const veoAgentFeatureModeSchema = z.enum([
+  "off",
+  "trial",
+  "team",
+  "all",
+]);
+export type VeoAgentFeatureMode = z.infer<typeof veoAgentFeatureModeSchema>;
+
+export const veoAgentFeaturesResponseSchema = z.object({
+  features: z.array(
+    z.object({ id: veoAgentFeatureIdSchema, mode: veoAgentFeatureModeSchema }),
+  ),
+});
+export type VeoAgentFeaturesResponse = z.infer<
+  typeof veoAgentFeaturesResponseSchema
+>;
+export const veoAgentFeatureParamsSchema = z.strictObject({
+  feature: veoAgentFeatureIdSchema,
+});
+export const veoAgentFeatureRequestSchema = z.strictObject({
+  mode: veoAgentFeatureModeSchema,
+});
+export type VeoAgentFeatureRequest = z.infer<
+  typeof veoAgentFeatureRequestSchema
+>;
+
 export type VeoAgentCardListResponse = z.infer<
   typeof veoAgentCardListResponseSchema
 >;

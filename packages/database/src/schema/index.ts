@@ -209,6 +209,7 @@ import type {
   SupportRouteTable,
   VeoAgentAuditTable,
   VeoAgentConversationTable,
+  VeoAgentFeatureTable,
   VeoAgentJobTable,
   VeoAgentProposalTable,
   VeoAgentTeamMessageTable,
@@ -504,6 +505,7 @@ export interface Database {
   // The Veo Agent (tasks and tickets in plain words)
   veo_agent_conversations: VeoAgentConversationTable;
   veo_agent_proposals: VeoAgentProposalTable;
+  veo_agent_features: VeoAgentFeatureTable;
   veo_agent_jobs: VeoAgentJobTable;
   veo_agent_team_messages: VeoAgentTeamMessageTable;
   veo_agent_audit: VeoAgentAuditTable;

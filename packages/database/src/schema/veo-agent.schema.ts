@@ -91,6 +91,19 @@ export interface VeoAgentTeamMessageTable {
   created_at: Generated<Date>;
 }
 
+/**
+ * Who an AI part of the agent works for. `trial`: for nobody; it notes what
+ * it would have done.
+ */
+export type VeoAgentFeatureMode = "off" | "trial" | "team" | "all";
+
+export interface VeoAgentFeatureTable {
+  feature: string;
+  mode: VeoAgentFeatureMode;
+  updated_by: string | null;
+  updated_at: Generated<Date>;
+}
+
 /** Everything the agent decided or did, oldest first. Never changed. */
 export interface VeoAgentAuditTable {
   id: Generated<string>;

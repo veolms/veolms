@@ -36,6 +36,8 @@ export interface Answer {
   replies: Reply[];
   /** Why the AI could not read it, however it was answered then. */
   failure: string | null;
+  /** Notes what parts that are tried out would have done; nobody waits. */
+  trials: Array<() => Promise<void>>;
 }
 
 export const newAnswer = (): Answer => ({
@@ -45,6 +47,7 @@ export const newAnswer = (): Answer => ({
   cards: [],
   replies: [],
   failure: null,
+  trials: [],
 });
 
 /** Quick messages wait this long for the next one... */

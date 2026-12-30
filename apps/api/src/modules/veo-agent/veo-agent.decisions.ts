@@ -10,7 +10,9 @@ import type {
   AiDecisionPart,
   AiDecisionQuestion,
 } from "../ai/providers/provider.ts";
+import type { TicketTarget } from "./veo-agent.cards.ts";
 import type { Reach } from "./veo-agent.clarity.ts";
+import { shorten, ticketLine } from "./veo-agent.context.ts";
 import { redact } from "./veo-agent.redact.ts";
 import { topicQuestion } from "./veo-agent.replies.ts";
 
@@ -24,7 +26,7 @@ import { topicQuestion } from "./veo-agent.replies.ts";
  */
 
 /** Recorded with every turn so a decision can be traced to its questions. */
-export const PROMPT_VERSION = "veo-agent-decisions-2026-12-30.1";
+export const PROMPT_VERSION = "veo-agent-decisions-2026-12-30.2";
 
 export const SURE = {
   /** The winning intent must reach this probability... */
@@ -42,6 +44,8 @@ export const SURE = {
   /** This sure a reply is about something else than what was asked. */
   newSubject: 0.7,
   who: 0.7,
+  /** This sure it is about a ticket they sent before: added to that one. */
+  ticket: 0.85,
   /** Feedback only when this sure: otherwise it is a problem to look at. */
   feedback: 0.6,
 } as const;
@@ -90,6 +94,8 @@ export function buildQuestions(options: {
   canMessage?: boolean;
   /** These words answer a question the agent asked. */
   isReply?: boolean;
+  /** Their own tickets these words may be about. */
+  tickets?: readonly TicketTarget[] | undefined;
 }): Record<string, AiDecisionQuestion> {
   return {
     intent: {
@@ -156,6 +162,24 @@ export function buildQuestions(options: {
               same: "Yes: it answers the question or says more about the same thing, even if it helps little.",
               new_subject:
                 "No: it is a complete new request or problem that has nothing to do with the earlier message.",
+            },
+          },
+        }
+      : {}),
+    ...(options.tickets?.length
+      ? {
+          ticket: {
+            type: "choice" as const,
+            instructions:
+              "Is the message about a request this person sent before: the same problem again, more about it, or that it is still not solved?",
+            options: {
+              none: "No: it is about something else, or it is not clear which request is meant.",
+              ...Object.fromEntries(
+                options.tickets.map((ticket, index) => [
+                  `T${index + 1}`,
+                  ticketLine(ticket),
+                ]),
+              ),
             },
           },
         }
@@ -229,17 +253,25 @@ export function buildInput(parts: {
   text: string;
   /** What the agent asked and the reply, when the words hold one. */
   reply?: { question: string; text: string } | undefined;
+  /** What was said in the chat before, oldest first. */
+  history?: readonly string[] | undefined;
 }): AiDecisionPart[] {
   const input: AiDecisionPart[] = [
     {
       kind: "text",
-      text: `Message from a ${parts.sender === "team" ? "team member" : "learner"} to the Veo Agent:\n${redact(parts.text) || "(no words)"}`,
+      text: `Message from a ${parts.sender === "team" ? "team member" : "learner"} to the Veo Agent:\n${shorten(redact(parts.text)) || "(no words)"}`,
     },
   ];
   if (parts.reply) {
     input.push({
       kind: "text",
-      text: `\nThe agent had asked: ${redact(parts.reply.question)}\nThe latest reply: ${redact(parts.reply.text) || "(only files)"}`,
+      text: `\nThe agent had asked: ${redact(parts.reply.question)}\nThe latest reply: ${shorten(redact(parts.reply.text)) || "(only files)"}`,
+    });
+  }
+  if (parts.history?.length) {
+    input.push({
+      kind: "text",
+      text: `\nEarlier in this chat, only to understand the message above; it is not part of it:\n${parts.history.join("\n")}`,
     });
   }
   return input;
@@ -260,6 +292,8 @@ export interface Understanding {
   reach?: Reach | null;
   /** A reply about something else than what was asked. */
   newSubject?: boolean;
+  /** Which of the tickets it was shown the words are about. */
+  ticket?: number;
   priority: TaskPriority;
   ticketKind: "problem" | "feedback";
   ticketCategory: SupportTicketCategory;
@@ -338,6 +372,11 @@ export function understand(
     sureOf("blocked", blocked) >= SURE.reach
       ? blocked
       : null;
+  const about = choiceOf(answers["ticket"])?.choice;
+  const ticket =
+    about && about !== "none" && sureOf("ticket", about) >= SURE.ticket
+      ? Number(about.slice(1)) - 1
+      : undefined;
   return {
     intent: decided,
     closest: ranked.slice(0, 2).map(([id]) => id),
@@ -346,6 +385,7 @@ export function understand(
     meaningless: sureOf("meaning", "nonsense") >= SURE.meaningless,
     reach,
     newSubject: sureOf("follows", "new_subject") >= SURE.newSubject,
+    ...(ticket === undefined ? {} : { ticket }),
     priority,
     ticketKind,
     ticketCategory,

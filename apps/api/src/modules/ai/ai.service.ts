@@ -1049,6 +1049,7 @@ export function createAiService(options: AiServiceOptions) {
   const OWN_CAP_FEATURES: readonly AiFeature[] = [
     "confusion.summary",
     "agent.decide",
+    "agent.trial",
   ];
 
   /** AI on, the model's key, the person's burst limit and the budget. */

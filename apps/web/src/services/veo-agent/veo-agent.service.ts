@@ -2,6 +2,9 @@ import type {
   VeoAgentCardListResponse,
   VeoAgentCardResponse,
   VeoAgentEditRequest,
+  VeoAgentFeatureId,
+  VeoAgentFeatureMode,
+  VeoAgentFeaturesResponse,
   VeoAgentInfoResponse,
 } from "@veolms/contracts";
 
@@ -13,6 +16,16 @@ export const veoAgentService = {
   ...botProfileService("/veo-agent"),
 
   getInfo: () => api.get<VeoAgentInfoResponse>("/veo-agent"),
+
+  listFeatures: () => api.get<VeoAgentFeaturesResponse>("/veo-agent/features"),
+
+  setFeature: (input: {
+    feature: VeoAgentFeatureId;
+    mode: VeoAgentFeatureMode;
+  }) =>
+    api.put<VeoAgentFeaturesResponse>(`/veo-agent/features/${input.feature}`, {
+      mode: input.mode,
+    }),
 
   openConversation: () =>
     api.post<{ roomId: string }>("/veo-agent/conversation", {}),

@@ -12,6 +12,9 @@ import {
   veoAgentCardResponseSchema,
   veoAgentConversationResponseSchema,
   veoAgentEditRequestSchema,
+  veoAgentFeatureParamsSchema,
+  veoAgentFeatureRequestSchema,
+  veoAgentFeaturesResponseSchema,
   veoAgentInfoResponseSchema,
   veoAgentRoomQuerySchema,
 } from "@veolms/contracts";
@@ -33,6 +36,7 @@ import { createSupportService } from "../support/support.service.ts";
 import { createTaskChatSync } from "../tasks/tasks.chat-sync.ts";
 import { createTasksService } from "../tasks/tasks.service.ts";
 import { createVeoAgentController } from "./veo-agent.controller.ts";
+import { createVeoAgentFeatures } from "./veo-agent.features.ts";
 import { createVeoAgentProfileService } from "./veo-agent.profile.ts";
 import { createVeoAgentService } from "./veo-agent.service.ts";
 import { QUIET_MS } from "./veo-agent.jobs.repository.ts";
@@ -120,6 +124,7 @@ const veoAgentRoutes: RoutePlugin = async (app, options) => {
 
   const controller = createVeoAgentController({
     service,
+    features: createVeoAgentFeatures(options.database),
     profile: createVeoAgentProfileService({
       database: options.database,
       chat,
@@ -303,6 +308,53 @@ const veoAgentRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.answer,
+  );
+
+  // The switches of its AI parts sit with the other AI settings.
+  const features = jsonResponse("Switches", veoAgentFeaturesResponseSchema);
+  app.get(
+    "/veo-agent/features",
+    {
+      preHandler: [
+        ...requires("platform.settings.read"),
+        requireVeoAgentEnabled,
+      ],
+      schema: {
+        operationId: "listVeoAgentFeatures",
+        tags,
+        summary: "The agent's AI parts and who each works for",
+        response: {
+          200: features,
+          403: errorResponse("Not allowed"),
+          ...common,
+        },
+      },
+    },
+    controller.listFeatures,
+  );
+  app.put(
+    "/veo-agent/features/:feature",
+    {
+      config: { rateLimit: perUser(60, "1 minute") },
+      preHandler: [
+        ...requires("platform.settings.update"),
+        requireVeoAgentEnabled,
+      ],
+      schema: {
+        operationId: "setVeoAgentFeature",
+        tags,
+        summary: "Say who one of the agent's AI parts works for",
+        params: veoAgentFeatureParamsSchema,
+        body: veoAgentFeatureRequestSchema,
+        response: {
+          200: features,
+          400: errorResponse("Invalid request"),
+          403: errorResponse("Not allowed"),
+          ...common,
+        },
+      },
+    },
+    controller.setFeature,
   );
 
   // Its name and photo: the same people who may change the assistant's.
