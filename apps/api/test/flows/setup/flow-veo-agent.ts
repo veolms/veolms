@@ -55,7 +55,7 @@ export const pause = (ms: number) =>
  * Jev as the test needs it. `read` gets the words it was sent and says what
  * it picks; throwing is Jev being down. `asked` keeps every request.
  */
-export function standInForJev(read: (words: string) => Picks) {
+export function standInForJev(read: (words: string) => Picks | Promise<Picks>) {
   const asked: Array<{ words: string; questions: string[] }> = [];
   setAiProviderForTests(() => ({
     generateJson() {
@@ -69,7 +69,7 @@ export function standInForJev(read: (words: string) => Picks) {
         .slice(1)
         .join("\n");
       asked.push({ words, questions: Object.keys(request.questions) });
-      const picks = read(words);
+      const picks = await read(words);
       return {
         model: request.model,
         usage: {
