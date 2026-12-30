@@ -115,6 +115,7 @@ export function TaskPanel({
       itemId={taskId}
       noun="task"
       storageKey="veolms-tasks-panel-width"
+      onTablet="narrow"
       onClose={onClose}
       onReopen={onReopen}
       step={taskId === NEW_TASK ? undefined : step}
@@ -405,6 +406,7 @@ function TaskView({
               {() =>
                 edit ? (
                   <form
+                    aria-busy={update.isPending}
                     className="flex flex-col gap-3"
                     onSubmit={(event) => {
                       event.preventDefault();

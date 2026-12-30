@@ -29,7 +29,7 @@ for (const { change, from, to } of [
     to: { width: 1000, height: 800 },
   },
 ]) {
-  test(`${change} keeps what is typed in Add student, and Close still asks`, async ({
+  test(`${change} keeps what is typed in Add student, and so does Close until Cancel`, async ({
     page,
     academy,
   }) => {
@@ -53,16 +53,16 @@ for (const { change, from, to } of [
     }
 
     const close = page.getByRole("button", { name: "Close panel" });
-    const question = page.getByRole("dialog", {
-      name: "Leave without saving?",
-    });
+    const add = page.getByRole("button", { name: "Add student" }).first();
     await close.click();
-    await question.getByRole("button", { name: "Stay" }).click();
-    await expect(question).toBeHidden();
-    await expect(name).toHaveValue("Ada Lovelace");
-
-    await close.click();
-    await question.getByRole("button", { name: "Leave" }).click();
     await expect(name).toBeHidden();
+    await add.click();
+    await expect(name).toHaveValue("Ada Lovelace");
+    await expect(email).toHaveValue("ada@example.com");
+
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await expect(name).toBeHidden();
+    await add.click();
+    await expect(name).toHaveValue("");
   });
 }

@@ -20,7 +20,7 @@ export function CouponCopyButton({
     try {
       await navigator.clipboard.writeText(code);
       setCopied(true);
-      setNotice?.(`Copied ${code}.`);
+      setNotice?.(`${code} copied`);
     } catch {
       setNotice?.(`${code} could not be copied.`);
     }
