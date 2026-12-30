@@ -639,6 +639,19 @@
       ]
     },
     {
+      "name": "what controls tell a screen reader",
+      "paths": [
+        "apps/web/src/components/SplitFramePane.tsx",
+        "apps/web/src/learning/player/LessonPlayerHeightHandle.tsx",
+        "apps/web/src/shell/SidebarAppearanceDock.tsx",
+        "apps/web/src/shell/MobileSheetAppearance.tsx"
+      ],
+      "flows": [],
+      "journeys": [
+        "apps/web/tests/journeys/101-controls-tell-their-state.spec.ts"
+      ]
+    },
+    {
       "name": "phone menu",
       "paths": [
         "apps/web/src/shell/hooks/useShellKeyboardEffects.ts",

@@ -6,6 +6,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { sql } from "kysely";
+
 import { signedUpLearner, startFlowApp } from "./setup/flow-app.ts";
 import type { FlowClient } from "./setup/flow-app.ts";
 import {
@@ -506,6 +508,45 @@ await test("progress saved without a position leaves the start to the player", a
   ]);
 
   assert.equal(await startOfLesson(client, course), undefined);
+});
+
+await test("a progress save does not wait for the second database, whether or not it earns watch time", async () => {
+  const course = await createCourse(flow, { pricing: "free" });
+  const { client } = await enrolledLearner(course);
+  // Runs as the save commits, and notes how that commit is made.
+  await sql`create table commit_seen (setting text)`.execute(flow.database);
+  await sql`create function note_commit() returns trigger language plpgsql as
+    'begin insert into commit_seen values (current_setting(''synchronous_commit'')); return null; end'`.execute(
+    flow.database,
+  );
+  await sql`create constraint trigger note_commit after insert or update on learning_progress
+    deferrable initially deferred for each row execute function note_commit()`.execute(
+    flow.database,
+  );
+  try {
+    const lessonId = course.lessons[0]!.id;
+    for (const watchedSeconds of [30, 0]) {
+      const saved = await report(
+        client,
+        course,
+        [{ lessonId, progressPercent: 40, positionSeconds: 50 }],
+        watchedSeconds,
+      );
+      assert.equal(saved.status, 200);
+    }
+    const seen = await sql<{ setting: string }>`
+      select setting from commit_seen`.execute(flow.database);
+    assert.deepEqual(
+      seen.rows.map((row) => row.setting),
+      ["local", "local"],
+    );
+  } finally {
+    await sql`drop trigger note_commit on learning_progress`.execute(
+      flow.database,
+    );
+    await sql`drop function note_commit()`.execute(flow.database);
+    await sql`drop table commit_seen`.execute(flow.database);
+  }
 });
 
 await flow.close();
