@@ -16,6 +16,7 @@
  *   GET  /authenticator-code?secret=  the code that app shows now
  *   POST /grants                   staff give a learner a course
  *   POST /revocations              staff take a course away from a learner
+ *   POST /unpublished-lessons      staff unpublish a lesson
  *   POST /quizzes                  staff write a quiz, publish it and attach it to a lesson
  *   POST /note-quizzes             staff write a quiz and publish it, attached to no lesson (a note's quiz)
  *   POST /quiz-removals            staff delete a quiz (a note that used it keeps its block)
@@ -759,6 +760,19 @@ export function startControlServer(
       if (!assignmentId) throw new Error("The lab has no assignment.");
       clearAllCaches();
       return { exerciseId, assignmentId };
+    },
+
+    "POST /unpublished-lessons": async (_url, request) => {
+      const { courseId, lessonId } = await readJson(request);
+      const saved = await (
+        await staff()
+      ).patch(`/v1/courses/${courseId}/lessons/${lessonId}`, {
+        isPublished: false,
+      });
+      if (saved.status !== 200) {
+        throw new Error(`Unpublishing the lesson answered ${saved.status}`);
+      }
+      return { ok: true };
     },
 
     "POST /payments/pay": async (_url, request) => {
