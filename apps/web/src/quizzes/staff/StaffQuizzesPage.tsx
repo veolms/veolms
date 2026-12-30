@@ -6,15 +6,13 @@ import { TrayIcon as Tray } from "@phosphor-icons/react/Tray";
 import { UsersIcon as Users } from "@phosphor-icons/react/Users";
 import { useQueryClient } from "@tanstack/react-query";
 import type { StaffQuizRow as Quiz } from "@veolms/contracts";
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { fullId, shortId } from "../../components/addressIds";
+import {
+  ADDRESS_KEYS,
+  readSelection,
+} from "../../components/useAddressFilters";
 import { Button } from "../../components/Button";
 import { ElevatedCard } from "../../components/ElevatedCard";
 import { LoadError } from "../../components/LoadError";
@@ -53,7 +51,7 @@ import { percent, type QuizCourse } from "./quizLook";
 import { QuizSidePanel, type QuizPanelPlace } from "./QuizSidePanel";
 import { StaffQuizFiltersBar } from "./StaffQuizFiltersBar";
 import { quizColumns, StaffQuizRow } from "./StaffQuizRow";
-import { useStaffQuizFilters } from "./useStaffQuizFilters";
+import { STATUS_CHOICES, useStaffQuizFilters } from "./useStaffQuizFilters";
 
 /** What in the address belongs to the open quiz, and leaves with it. */
 const OWN = ["tab", "lesson", "student", "find", "result", "xresult"] as const;
@@ -278,11 +276,6 @@ export function StaffQuizzesPage({
   // delete waits for the change.
   const sending = useRef(new Map<string, Promise<unknown>>());
   const deleting = useRef(new Set<string>());
-  // The filter as it is when the answer arrives, not at the press.
-  const statusFilter = useRef(filter.status);
-  useLayoutEffect(() => {
-    statusFilter.current = filter.status;
-  });
   const sendStatus = (
     id: string,
     status: "draft" | "published",
@@ -308,7 +301,14 @@ export function StaffQuizzesPage({
     sendStatus(quiz.id, status, (pressed) => {
       // Its delete is waiting on this change, and says the rest.
       if (deleting.current.has(quiz.id)) return;
-      const { selected, mode } = statusFilter.current;
+      // The filter and, below, what is open are read from the address: an
+      // answer can come before the page has drawn what was pressed last.
+      const query = new URLSearchParams(window.location.search);
+      const { selected, mode } = readSelection(
+        query.get(ADDRESS_KEYS.status) ?? "",
+        query.get(ADDRESS_KEYS.exceptStatus) ?? "",
+        STATUS_CHOICES,
+      );
       // The Status filter no longer shows it.
       const gone =
         selected.length > 0 &&
@@ -343,11 +343,6 @@ export function StaffQuizzesPage({
       // It is back; the list shows where it stands.
     }
   };
-  // What is open as it is when an answer arrives.
-  const shownNow = useRef({ openQuiz, creating });
-  useLayoutEffect(() => {
-    shownNow.current = { openQuiz, creating };
-  });
   const remove = async (quiz: Quiz) => {
     if (deleting.current.has(quiz.id)) return;
     deleting.current.add(quiz.id);
@@ -359,9 +354,10 @@ export function StaffQuizzesPage({
       await sending.current.get(quiz.id);
       await deleteQuiz.mutateAsync(quiz.id);
       // A quiz or the new quiz form opened in between stays, with the keyboard.
-      const { openQuiz: now, creating: writing } = shownNow.current;
+      // "create" for the form, nothing for the list alone.
+      const now = window.location.pathname.split("/")[2];
       if (now === quiz.id) showQuiz(null);
-      if (!writing && (!now || now === quiz.id)) {
+      if (!now || now === quiz.id) {
         if (following) focusRow(following.id, quiz.id);
         // No other row: the search.
         else
