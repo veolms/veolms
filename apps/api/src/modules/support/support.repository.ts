@@ -1,4 +1,3 @@
-import { SUPPORT_MAX_REPEATS } from "@veolms/contracts";
 import type {
   DatabaseExecutor,
   SupportTicketCategory,
@@ -8,7 +7,7 @@ import type {
 import { sql } from "kysely";
 
 import { exactCursorTimestamp } from "../../lib/keyset.ts";
-import { repeatKey } from "./support-repeats.ts";
+import { repeatKey, repeatPart } from "./support-repeats.ts";
 
 export interface NewSupportTicket {
   id: string;
@@ -491,9 +490,7 @@ function adminTicketsQuery(
 }
 
 /**
- * The matching tickets as rows: repeats together, led by the newest. More
- * than one change can take are split into several rows, counted from the
- * oldest, so that a new report does not move the others to another row.
+ * The matching tickets as rows: repeats together, led by the newest.
  */
 function adminTicketRows(
   database: DatabaseExecutor,
@@ -508,9 +505,7 @@ function adminTicketRows(
           "t.created_at",
           "t.staff_unread",
           repeatKey.as("key"),
-          sql<string>`(row_number() over (
-            partition by ${repeatKey} order by t.created_at, t.id
-          ) - 1) / ${SUPPORT_MAX_REPEATS}::int`.as("part"),
+          repeatPart.as("part"),
         ])
         .as("matched"),
     )
@@ -559,6 +554,8 @@ export async function listAdminTickets(
     "t.last_message_at",
     "listed.unread",
     "listed.members",
+    // This page's rows and all after them.
+    sql<string>`count(*) over ()`.as("rows_left"),
     "t.priority",
     "t.assignee_id",
     "assignee.display_name as assignee_name",

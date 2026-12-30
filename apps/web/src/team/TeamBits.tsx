@@ -206,6 +206,7 @@ export function SearchField({
   autoFocus,
   className = "",
   shortcut = false,
+  keepOnEscape = false,
 }: {
   value: string;
   onChange: (value: string) => void;
@@ -215,6 +216,8 @@ export function SearchField({
   className?: string;
   /** The page's main search: Ctrl+K (⌘K on a Mac) jumps to it. */
   shortcut?: boolean;
+  /** Escape leaves the box with its words; the browser would empty it. */
+  keepOnEscape?: boolean;
 }) {
   return (
     <label
@@ -231,6 +234,12 @@ export function SearchField({
         value={value}
         autoFocus={autoFocus}
         onChange={(event) => onChange(event.target.value)}
+        onKeyDown={(event) => {
+          if (!keepOnEscape || event.key !== "Escape") return;
+          event.preventDefault();
+          event.stopPropagation();
+          event.currentTarget.blur();
+        }}
         placeholder={placeholder}
         className="w-full border-0 bg-transparent p-0 text-xs text-(--text-secondary) placeholder-(--muted) outline-none md:text-sm [&::-webkit-search-cancel-button]:hidden"
         data-search-shortcut-target={shortcut ? "" : undefined}
