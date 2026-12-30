@@ -9,6 +9,7 @@ import {
   assessSamplePressure,
   AutoQualityPressureController,
   nextLowerAutoHeight,
+  STEP_UP_CLEAN_TICKS,
   type AdaptationSample,
 } from "../autoQualityAdaptation";
 
@@ -381,5 +382,265 @@ describe("AutoQualityPressureController", () => {
       );
       assert.equal(action.type, "none");
     }
+  });
+});
+
+/** A lesson watched second by second, as the engine samples it. */
+function watching(controller: AutoQualityPressureController, start = 0) {
+  let now = start;
+  let time = 10;
+  let frames = 0;
+  const tick = (slow: boolean, overrides: Partial<AdaptationSample>) => {
+    const rate = overrides.playbackRate ?? 1;
+    now += 1_000;
+    time += slow ? 0.4 * rate : rate;
+    frames += 30;
+    return controller.evaluateTick(
+      makeSample({
+        now,
+        currentTime: time,
+        playbackRate: rate,
+        totalVideoFrames: frames,
+        isAv1Active: false,
+        canSwitchToH264: false,
+        ...overrides,
+      }),
+    );
+  };
+  return {
+    clean: (overrides: Partial<AdaptationSample> = {}) =>
+      tick(false, overrides),
+    /** The picture cannot keep up with the clock. */
+    slow: (overrides: Partial<AdaptationSample> = {}) => tick(true, overrides),
+    /** `count` clean seconds: what was done in them, without the "none". */
+    cleanFor: (count: number, overrides: Partial<AdaptationSample> = {}) => {
+      const done: string[] = [];
+      for (let i = 0; i < count; i += 1) {
+        const action = tick(false, overrides);
+        if (action.type !== "none") done.push(action.type);
+      }
+      return done;
+    },
+    /** A pause or a hidden tab: no samples. */
+    away: (ms: number) => {
+      now += ms;
+    },
+    now: () => now,
+  };
+}
+
+describe("no strain reading before a lesson's first frames", () => {
+  // Loaded and asked to play, the playhead still: the decoder is starting,
+  // or the key is on its way. It read as a picture that cannot keep up.
+  const starting = (now: number, frames: number | null) =>
+    makeSample({
+      now,
+      currentTime: 0,
+      playbackRate: 1,
+      bufferedAhead: 8,
+      readyState: 1,
+      totalVideoFrames: frames,
+      droppedVideoFrames: frames,
+      isAv1Active: false,
+      canSwitchToH264: false,
+    });
+
+  for (const [what, frames] of [
+    ["no frame counted yet", 0],
+    ["no picture size yet", null],
+  ] as const) {
+    it(`keeps the quality while the picture has not started (${what})`, () => {
+      const controller = new AutoQualityPressureController();
+      controller.reset(0);
+      for (let now = 3_000; now <= 12_000; now += 1_000) {
+        assert.equal(
+          controller.evaluateTick(starting(now, frames)).type,
+          "none",
+        );
+      }
+      assert.equal(controller.adaptationCapHeight, null);
+      assert.equal(controller.lastPressuredAt, 0);
+    });
+  }
+
+  it("does not hold the first second of picture against the still seconds before it", () => {
+    const controller = new AutoQualityPressureController();
+    controller.reset(0);
+    for (let now = 3_000; now <= 6_000; now += 1_000) {
+      controller.evaluateTick(starting(now, 0));
+    }
+    // The picture started late in this second: 0.3s of video in 1s of clock.
+    controller.evaluateTick(
+      makeSample({
+        now: 7_000,
+        currentTime: 0.3,
+        playbackRate: 1,
+        totalVideoFrames: 9,
+      }),
+    );
+    assert.equal(controller.lastPressuredAt, 0);
+  });
+
+  it("still lowers a picture that is slow once it has started", () => {
+    const controller = new AutoQualityPressureController();
+    controller.reset(0);
+    for (let now = 3_000; now <= 6_000; now += 1_000) {
+      controller.evaluateTick(starting(now, 0));
+    }
+    const lesson = watching(controller, 6_000);
+    assert.deepEqual(
+      [lesson.slow(), lesson.slow(), lesson.slow(), lesson.slow()].map(
+        (action) => action.type,
+      ),
+      ["none", "none", "none", "step-down"],
+    );
+  });
+
+  it("reads from the start with the switch off, as before", () => {
+    const controller = new AutoQualityPressureController();
+    controller.reset(0, false);
+    const actions = [3_000, 4_000, 5_000].map(
+      (now) => controller.evaluateTick(starting(now, 0)).type,
+    );
+    assert.deepEqual(actions, ["none", "none", "step-down"]);
+  });
+});
+
+describe("the limit after clean minutes", () => {
+  const lowered = (toHeight: number, switchOn = true) => {
+    const controller = new AutoQualityPressureController();
+    controller.reset(0, switchOn);
+    controller.recordStepDownCap(toHeight, 0);
+    return { controller, lesson: watching(controller, ADAPTATION_COOLDOWN_MS) };
+  };
+
+  it("goes up one step after two clean minutes, and is gone at the top", () => {
+    const { controller, lesson } = lowered(480);
+    assert.deepEqual(lesson.cleanFor(STEP_UP_CLEAN_TICKS - 1), []);
+    assert.equal(controller.adaptationCapHeight, 480);
+    assert.deepEqual(lesson.clean(), { type: "step-up", toHeight: 720 });
+    assert.equal(controller.adaptationCapHeight, 720);
+
+    assert.deepEqual(lesson.cleanFor(STEP_UP_CLEAN_TICKS - 1), []);
+    assert.deepEqual(lesson.clean(), { type: "step-up", toHeight: 1080 });
+    assert.equal(controller.adaptationCapHeight, null);
+    assert.deepEqual(lesson.cleanFor(3 * STEP_UP_CLEAN_TICKS), []);
+  });
+
+  it("starts counting again after a strained second", () => {
+    const { controller, lesson } = lowered(480);
+    lesson.cleanFor(100);
+    assert.equal(lesson.slow().type, "none");
+    assert.deepEqual(lesson.cleanFor(STEP_UP_CLEAN_TICKS - 1), []);
+    assert.equal(lesson.clean().type, "step-up");
+    assert.equal(controller.adaptationCapHeight, 720);
+  });
+
+  it("counts seconds watched, not a pause", () => {
+    const { lesson } = lowered(480);
+    lesson.cleanFor(60);
+    lesson.away(10 * 60_000);
+    assert.deepEqual(lesson.cleanFor(STEP_UP_CLEAN_TICKS - 61), []);
+    assert.equal(lesson.clean().type, "step-up");
+  });
+
+  it("starts counting again when the speed goes up", () => {
+    const { lesson } = lowered(480);
+    lesson.cleanFor(100);
+    const faster = { playbackRate: 2 };
+    assert.deepEqual(lesson.cleanFor(STEP_UP_CLEAN_TICKS - 1, faster), []);
+    assert.equal(lesson.clean(faster).type, "step-up");
+  });
+
+  it("stays where it is for a quality picked by hand", () => {
+    const { controller, lesson } = lowered(480);
+    assert.deepEqual(
+      lesson.cleanFor(2 * STEP_UP_CLEAN_TICKS, { autoQuality: false }),
+      [],
+    );
+    assert.equal(controller.adaptationCapHeight, 480);
+  });
+
+  it("waits twice as long after a raise that did not hold", () => {
+    const { controller, lesson } = lowered(480);
+    lesson.cleanFor(STEP_UP_CLEAN_TICKS);
+    assert.equal(controller.adaptationCapHeight, 720);
+    // The taller picture reaches the screen and the computer strains again.
+    lesson.cleanFor(60, { currentHeight: 720 });
+    const again = { currentHeight: 720 };
+    assert.deepEqual(
+      [lesson.slow(again), lesson.slow(again), lesson.slow(again)].map(
+        (action) => action.type,
+      ),
+      ["none", "none", "step-down"],
+    );
+    assert.equal(controller.adaptationCapHeight, 480);
+    lesson.away(ADAPTATION_COOLDOWN_MS);
+
+    assert.deepEqual(lesson.cleanFor(2 * STEP_UP_CLEAN_TICKS - 1), []);
+    assert.equal(lesson.clean().type, "step-up");
+
+    // And four times as long after the second: the engine's own step down
+    // (a frozen picture) counts as the pressure readings do.
+    lesson.cleanFor(30);
+    controller.recordStepDownCap(480, lesson.now());
+    lesson.away(ADAPTATION_COOLDOWN_MS);
+    assert.deepEqual(lesson.cleanFor(4 * STEP_UP_CLEAN_TICKS - 1), []);
+    assert.equal(lesson.clean().type, "step-up");
+  });
+
+  it("waits no longer after a raise that held", () => {
+    const { controller, lesson } = lowered(480);
+    lesson.cleanFor(STEP_UP_CLEAN_TICKS);
+    // Held for as long as it was waited for, with a strained second since
+    // that keeps the next raise away.
+    lesson.cleanFor(60);
+    lesson.slow();
+    lesson.cleanFor(STEP_UP_CLEAN_TICKS - 61);
+    controller.recordStepDownCap(480, lesson.now());
+    lesson.away(ADAPTATION_COOLDOWN_MS);
+    assert.deepEqual(lesson.cleanFor(STEP_UP_CLEAN_TICKS - 1), []);
+    assert.equal(lesson.clean().type, "step-up");
+  });
+
+  it("stays down with the switch off, as before", () => {
+    const { controller, lesson } = lowered(480, false);
+    assert.deepEqual(lesson.cleanFor(3 * STEP_UP_CLEAN_TICKS), []);
+    assert.equal(controller.adaptationCapHeight, 480);
+  });
+});
+
+describe("readings after a step down that cut the buffer", () => {
+  it("wait until the lower picture is on screen", () => {
+    const controller = new AutoQualityPressureController();
+    controller.reset(0);
+    controller.recordStepDownCap(720, 0);
+    // The cut lies 8s ahead: until then the screen shows the picture given up.
+    controller.holdReadingsUntil(8_000);
+    const lesson = watching(controller, 0);
+    const actions: string[] = [];
+    for (let second = 1; second <= 12; second += 1) {
+      actions.push(lesson.slow({ currentHeight: 720 }).type);
+    }
+    // Seconds 1-7 are not read; 8, 9 and 10 are the three slow ones it takes.
+    assert.equal(actions.indexOf("step-down"), 9);
+  });
+
+  it("never shortens the wait a step down already asks for", () => {
+    const controller = new AutoQualityPressureController();
+    controller.reset(0);
+    controller.recordStepDownCap(720, 0);
+    controller.holdReadingsUntil(1_000);
+    assert.equal(
+      controller.shouldSuppressStrainNotice({
+        now: ADAPTATION_COOLDOWN_MS - 1,
+        autoQuality: true,
+        currentHeight: 360,
+        availableHeights: [360],
+        isAv1Active: false,
+        canSwitchToH264: false,
+      }),
+      true,
+    );
   });
 });

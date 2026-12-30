@@ -81,4 +81,25 @@ describe("selectStepDownVariant", () => {
     assert.deepEqual([height, clear], [720, true]);
     assert.ok(Math.abs(margin - 7.1) < 1e-9, `margin ${margin}`);
   });
+
+  it("keeps as many seconds as it is told to, and says where it cut", () => {
+    const { player, selected } = fakePlayer(1080);
+    assert.equal(selectStepDownVariant(player, 720, 0, 4), 4);
+    assert.deepEqual(selected, [[720, true, 4]]);
+  });
+
+  it("cuts at the first segment start those seconds reach", () => {
+    // Segments of 6s; at 5s with 4s to keep, the first start is 12s.
+    const { player, selected } = fakePlayer(1080, 6);
+    const kept = selectStepDownVariant(player, 720, 5, 4);
+    assert.ok(kept !== null && Math.abs(kept - 7.1) < 1e-9, `kept ${kept}`);
+    assert.equal(selected[0]![2], kept);
+  });
+
+  it("says so when there is nothing to step down to", () => {
+    const { player, selected } = fakePlayer(1080);
+    player.getVariantTracks = () => [];
+    assert.equal(selectStepDownVariant(player, 720, 0), null);
+    assert.deepEqual(selected, []);
+  });
 });

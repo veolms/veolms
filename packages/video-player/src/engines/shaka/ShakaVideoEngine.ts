@@ -677,6 +677,9 @@ function variantsForSelectedAudio(
  * that began at or behind the playhead made Shaka append that whole segment
  * over the audio being played, and the sound stayed up to 35 ms off until
  * the next seek (16 Dec 2026).
+ *
+ * Returns how many seconds ahead of `now` the cut lies (at least `lead`),
+ * or null when there is no variant to step down to.
  */
 export function selectStepDownVariant(
   player: Pick<
@@ -685,7 +688,8 @@ export function selectStepDownVariant(
   >,
   toHeight: number,
   now: number,
-): void {
+  lead = AUTO_ADAPT_SAFE_MARGIN_SECONDS,
+): number | null {
   const candidates = variantsForSelectedAudio(
     player.getVariantTracks(),
     player.getAudioTracks(),
@@ -695,19 +699,14 @@ export function selectStepDownVariant(
     active && (active.height ?? Infinity) <= toHeight
       ? active
       : variantForHeight(candidates, toHeight);
-  if (!target) return;
-  const segmentStart = nextSegmentStart(
-    player,
-    active,
-    now + AUTO_ADAPT_SAFE_MARGIN_SECONDS,
-  );
-  player.selectVariantTrack(
-    target,
-    true,
+  if (!target) return null;
+  const segmentStart = nextSegmentStart(player, active, now + lead);
+  const margin =
     segmentStart === null
-      ? AUTO_ADAPT_SAFE_MARGIN_SECONDS
-      : segmentStart - now + QUALITY_SWITCH_PAST_SEGMENT_START_SECONDS,
-  );
+      ? lead
+      : segmentStart - now + QUALITY_SWITCH_PAST_SEGMENT_START_SECONDS;
+  player.selectVariantTrack(target, true, margin);
+  return margin;
 }
 
 /**
@@ -1417,7 +1416,10 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       this.#lastGoodTime = null;
       this.#timedOutLoadRetries = 0;
       this.#starvedNudgeTracker.reset();
-      this.#pressureController.reset(Date.now());
+      this.#pressureController.reset(
+        Date.now(),
+        source.streaming?.stepDownReachesScreen !== false,
+      );
       this.#streamCapabilityChecks.clear();
     }
     this.#lastLoad = { src: source.src, options };
@@ -5203,15 +5205,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     const fromHeight =
       player.getVariantTracks().find((track) => track.active)?.height ?? null;
     player.configure({ abr: this.abrConfiguration(source, runtime) });
-    // Only above normal speed: at 1x the cap shapes downloads as before, so a
-    // strained start does not leave the whole lesson at a low height.
-    if (this.desiredPlaybackRate > 1) {
-      selectStepDownVariant(
-        player,
-        toHeight,
-        this.mediaElement?.currentTime ?? 0,
-      );
-    }
+    this.cutBufferForStepDown(player, source, runtime, toHeight);
     this.refreshTracks(false);
     const active =
       this.getQualities().find((quality) => quality.active) ?? null;
@@ -5228,6 +5222,66 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       toHeight,
       reason,
     });
+  }
+
+  /**
+   * Brings a step down to the screen: the new limit alone only changes what
+   * is fetched next, and the taller picture loaded ahead (up to a minute)
+   * went on stuttering, and being judged, at normal speed. The cut goes for
+   * the variant Shaka took under the new limit a moment ago, and what is
+   * kept is what its first piece needs to arrive on the line Shaka measured,
+   * at the speed played. The buffer stays when that is not known or too
+   * long: offline, a line in trouble, nothing measured, a poor line.
+   *
+   * With `stepDownReachesScreen` off, or where the cut would leave Auto at
+   * one height (see `keepsAllQualities`): above normal speed only, as before.
+   */
+  private cutBufferForStepDown(
+    player: ShakaPlayerLike,
+    source: VideoSource,
+    runtime: ShakaRuntimeLike,
+    toHeight: number,
+  ): void {
+    const now = this.mediaElement?.currentTime ?? 0;
+    const rate = this.desiredPlaybackRate;
+    if (
+      source.streaming?.stepDownReachesScreen === false ||
+      !keepsAllQualities(source, runtime)
+    ) {
+      if (rate > 1) selectStepDownVariant(player, toHeight, now);
+      return;
+    }
+    if (browserOffline() || this.#networkTrouble !== null) return;
+    const line = measuredShakaBandwidth(player);
+    // The heaviest the lower picture can be; Shaka may have taken less.
+    const bitrate = variantForHeight(
+      variantsForSelectedAudio(
+        player.getVariantTracks(),
+        player.getAudioTracks(),
+      ),
+      toHeight,
+    )?.bandwidth;
+    if (line === null || !bitrate) return;
+    const longest = player.getStats?.()?.maxSegmentDuration;
+    const segmentSeconds =
+      typeof longest === "number" && Number.isFinite(longest) && longest > 0
+        ? longest
+        : QUALITY_SWITCH_FALLBACK_SEGMENT_SECONDS;
+    const arrivesIn =
+      QUALITY_SWITCH_BASE_LEAD_SECONDS +
+      ((bitrate * segmentSeconds) / line) * QUALITY_SWITCH_DOWNLOAD_SAFETY;
+    if (arrivesIn > QUALITY_SWITCH_MAX_LEAD_SECONDS) return;
+    const kept = selectStepDownVariant(
+      player,
+      toHeight,
+      now,
+      arrivesIn * Math.max(1, rate),
+    );
+    if (kept === null || !(rate > 0)) return;
+    // The sample that ends at the cut is still of the taller picture.
+    this.#pressureController.holdReadingsUntil(
+      Date.now() + (kept / rate) * 1_000 + WATCHDOG_INTERVAL_MS,
+    );
   }
 
   private tryAdaptFromDecoderFreeze(
@@ -5356,6 +5410,11 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     }
     if (action.type === "switch-codec-h264") {
       return this.switchH264OnPressure(source, action.reason);
+    }
+    if (action.type === "step-up") {
+      // No cut: Shaka fetches the taller picture after what is loaded.
+      player.configure({ abr: this.abrConfiguration(source, runtime) });
+      markPlayback("auto-quality-step-up", { toHeight: action.toHeight });
     }
     return false;
   }
