@@ -5,6 +5,7 @@ import {
   type ChatAttachment,
   type ChatMessage,
   type ChatRoomDetail,
+  type ChatScheduledMessage,
   type ChatUploadKind,
   type StorageErrorCode,
 } from "@veolms/contracts";
@@ -21,7 +22,12 @@ import {
   type StoredOutgoing,
 } from "../../lib/chatOutboxDb";
 import { storageKeys } from "../storage";
-import { applyMessages, applyToRoomList, markRoomRead } from "./chat.cache";
+import {
+  applyMessages,
+  applyScheduled,
+  applyToRoomList,
+  markRoomRead,
+} from "./chat.cache";
 import { chatKeys } from "./chat.keys";
 import { chatService } from "./chat.service";
 import { getChatPrefs } from "../../store/chatPrefs.store";
@@ -645,11 +651,22 @@ async function sendOne(
     // Files on their way up: the page is not reloaded under them.
     const release = next.files.length > 0 ? holdPageReload() : undefined;
     try {
-      await whileHeld(next.schedule?.edit, async () => {
+      await whileHeld(roomId, next, async () => {
         for (const file of next.files) {
+          // Deleted or changed meanwhile: its other files need not go up.
+          if (next.schedule && !find(roomId, next.clientId)) return;
           attachments.push(await uploadFile(roomId, next, file));
         }
       });
+    } catch (error) {
+      if (
+        next.schedule?.edit &&
+        getApiError(error).code === "CHAT_SCHEDULED_GONE"
+      ) {
+        await leftBehind(client, roomId, next.clientId);
+        return;
+      }
+      throw error;
     } finally {
       release?.();
     }
@@ -720,17 +737,57 @@ const HOLD_EVERY_MS = (CHAT_SCHEDULED_HOLD_SECONDS / 2) * 1000;
 
 /** Keeps a waiting message from going out while `work` adds files to it. */
 async function whileHeld<T>(
-  edit: { id: string } | undefined,
+  roomId: string,
+  { clientId, schedule }: OutgoingMessage,
   work: () => Promise<T>,
 ): Promise<T> {
+  const edit = schedule?.edit;
   if (!edit) return work();
   const hold = () => chatService.updateScheduled(edit.id, { uploading: true });
   await hold();
-  const timer = setInterval(() => void hold().catch(() => {}), HOLD_EVERY_MS);
+  const timer = setInterval(() => {
+    // Taken back: nothing is added any more, so it goes at its time.
+    if (find(roomId, clientId)) void hold().catch(() => {});
+    else clearInterval(timer);
+  }, HOLD_EVERY_MS);
   try {
     return await work();
   } finally {
     clearInterval(timer);
+  }
+}
+
+/**
+ * New files for a message that no longer waits: it went out without them, or
+ * was deleted on another device. They are let go, and their sender hears it.
+ */
+async function leftBehind(
+  client: QueryClient,
+  roomId: string,
+  clientId: string,
+) {
+  const wanted = Boolean(find(roomId, clientId));
+  remove(roomId, clientId);
+  void client.invalidateQueries({ queryKey: chatKeys.scheduled() });
+  if (!wanted) return;
+  const { showScheduleNote } =
+    await import("../../chat/schedule/scheduleNote.store");
+  showScheduleNote({
+    icon: "file",
+    text: "It no longer waits, the new files were not added",
+  });
+}
+
+/** The same for new files that did not go up, once the list is here. */
+export function dropLeftBehind(
+  client: QueryClient,
+  waiting: readonly { id: string }[],
+) {
+  for (const { roomId, clientId, status, schedule } of scheduled) {
+    const id = schedule?.edit?.id;
+    if (status === "failed" && id && !waiting.some((one) => one.id === id)) {
+      void leftBehind(client, roomId, clientId);
+    }
   }
 }
 
@@ -747,43 +804,81 @@ async function saveForLater(
   quoted: number | null,
 ): Promise<"saved" | "send"> {
   const { sendAt, edit } = next.schedule!;
-  try {
-    if (edit) {
-      await chatService.updateScheduled(edit.id, {
+  const wanted = () => find(roomId, next.clientId);
+  // Between the last look at what is wanted and `remove` nothing is waited
+  // for: a change or Undo finds the message here, or in the list.
+  const done = (put?: ChatScheduledMessage) => {
+    if (put) applyScheduled(client, { put });
+    remove(roomId, next.clientId);
+    void client.invalidateQueries({ queryKey: chatKeys.scheduled() });
+    return "saved" as const;
+  };
+  if (edit) {
+    try {
+      const { scheduled: one } = await chatService.updateScheduled(edit.id, {
         body: next.body,
         attachmentIds: [...edit.keepIds, ...attachmentIds],
       });
-      if (edit.thenSend) await chatService.sendScheduledNow(edit.id);
-    } else {
-      const { scheduled } = await chatService.schedule({
-        clientId: next.clientId,
-        roomId,
-        sendAt,
-        body: next.body,
-        ...(quoted ? { replyToSeq: quoted } : {}),
-        ...(quoted && next.replyTo?.roomId
-          ? { replyToRoomId: next.replyTo.roomId }
-          : {}),
-        ...(next.mentions.length > 0 ? { mentions: next.mentions } : {}),
-        ...(next.mentionAll ? { mentionAll: true } : {}),
-        attachmentIds,
-      });
-      // Undo while the answer was on its way: it does not wait after all.
-      if (!find(roomId, next.clientId)) {
-        await chatService.deleteScheduled(scheduled.id);
-      }
+      if (!wanted()?.schedule?.edit?.thenSend) return done(one);
+      await chatService.sendScheduledNow(edit.id);
+      return done();
+    } catch (error) {
+      if (getApiError(error).code !== "CHAT_SCHEDULED_GONE") throw error;
+      await leftBehind(client, roomId, next.clientId);
+      return "saved";
     }
+  }
+
+  let one: ChatScheduledMessage;
+  try {
+    ({ scheduled: one } = await chatService.schedule({
+      clientId: next.clientId,
+      roomId,
+      sendAt,
+      body: next.body,
+      ...(quoted ? { replyToSeq: quoted } : {}),
+      ...(quoted && next.replyTo?.roomId
+        ? { replyToRoomId: next.replyTo.roomId }
+        : {}),
+      ...(next.mentions.length > 0 ? { mentions: next.mentions } : {}),
+      ...(next.mentionAll ? { mentionAll: true } : {}),
+      attachmentIds,
+    }));
   } catch (error) {
     const { code } = getApiError(error);
-    if (!edit && code === "CHAT_SCHEDULE_TIME_OVER") {
-      return find(roomId, next.clientId) ? "send" : "saved";
-    }
-    // Sent, or deleted on another device: nothing is left to add to.
-    if (code !== "CHAT_SCHEDULED_GONE") throw error;
+    if (code === "CHAT_SCHEDULE_TIME_OVER") return wanted() ? "send" : "saved";
+    // Sent, or deleted on another device.
+    if (code === "CHAT_SCHEDULED_GONE") return done();
+    throw error;
   }
-  await client.invalidateQueries({ queryKey: chatKeys.scheduled() });
-  remove(roomId, next.clientId);
-  return "saved";
+  // Undone or changed while the answer was on its way: the server hears it.
+  try {
+    for (;;) {
+      const now = wanted();
+      if (!now) {
+        await chatService.deleteScheduled(one.id);
+        return done();
+      }
+      const { body, schedule } = now;
+      const at = schedule && +new Date(schedule.sendAt);
+      if (body === one.body && at === +new Date(one.sendAt)) return done(one);
+      if (!at || at <= Date.now()) {
+        if (body !== one.body) {
+          await chatService.updateScheduled(one.id, { body });
+        }
+        await chatService.sendScheduledNow(one.id);
+        return done();
+      }
+      const changed = await chatService.updateScheduled(one.id, {
+        body,
+        sendAt: new Date(at).toISOString(),
+      });
+      one = { ...changed.scheduled, body };
+    }
+  } catch (error) {
+    if (getApiError(error).code !== "CHAT_SCHEDULED_GONE") throw error;
+    return done();
+  }
 }
 
 /** Both queues of a chat: what goes now, and what waits for its time. */

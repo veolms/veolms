@@ -80,14 +80,20 @@ export function ScheduledEdit({
     const before = itemRef.current;
     itemRef.current = item;
     if (before.upload && !item.upload) {
-      const arrived = item.saved.filter(
-        (file) => !before.saved.some((one) => one.id === file.id),
-      );
       const were = new Set(before.going.map((file) => file.localId));
+      // One taken out here while it went up stays out.
+      const out = before.going
+        .filter((file) => !going.some((one) => one.localId === file.localId))
+        .map((file) => file.attachment?.id);
+      const arrived = item.saved.filter(
+        (file) =>
+          !before.saved.some((one) => one.id === file.id) &&
+          !out.includes(file.id),
+      );
       setSaved((current) => [...current, ...arrived]);
       setGoing((current) => current.filter((file) => !were.has(file.localId)));
     }
-  }, [item]);
+  }, [item, going]);
 
   const files = [...saved, ...going.map((file) => asAttachment(file))];
   const unsaved =

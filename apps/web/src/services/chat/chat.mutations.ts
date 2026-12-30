@@ -11,8 +11,6 @@ import type {
   ChatRestrictionType,
   ChatRoomDetail,
   ChatRoomSummary,
-  ChatScheduledListResponse,
-  ChatScheduledMessage,
   ChatSpeechOutput,
   ChatSpeechStatus,
   ChatStartDirectRequest,
@@ -21,6 +19,7 @@ import type {
 } from "@veolms/contracts";
 
 import {
+  applyScheduled,
   applyMessages,
   applyStartedDirect,
   type ChatThread,
@@ -591,23 +590,6 @@ export function useUpdateChatPlatformSettings() {
  */
 export function useScheduledActions() {
   const client = useQueryClient();
-  const change = (
-    next: (messages: ChatScheduledMessage[]) => ChatScheduledMessage[],
-  ) =>
-    client.setQueryData<ChatScheduledListResponse>(
-      chatKeys.scheduled(),
-      (list) =>
-        list && {
-          ...list,
-          messages: next(list.messages).sort((a, b) =>
-            a.sendAt.localeCompare(b.sendAt),
-          ),
-        },
-    );
-  const put = (one: ChatScheduledMessage) =>
-    change((all) => [...all.filter((other) => other.id !== one.id), one]);
-  const takeOut = (id: string) =>
-    change((all) => all.filter((other) => other.id !== id));
   const onError = () =>
     client.invalidateQueries({ queryKey: chatKeys.scheduled() });
 
@@ -616,22 +598,22 @@ export function useScheduledActions() {
       const { id, ...patch } = v;
       return chatService.updateScheduled(id, patch);
     },
-    onSuccess: ({ scheduled }) => void put(scheduled),
+    onSuccess: ({ scheduled }) => applyScheduled(client, { put: scheduled }),
     onError,
   });
   const remove = useMutation({
     mutationFn: (id: string) => chatService.deleteScheduled(id),
-    onSuccess: (_, id) => void takeOut(id),
+    onSuccess: (_, id) => applyScheduled(client, { gone: id }),
     onError,
   });
   const restore = useMutation({
     mutationFn: (id: string) => chatService.restoreScheduled(id),
-    onSuccess: ({ scheduled }) => void put(scheduled),
+    onSuccess: ({ scheduled }) => applyScheduled(client, { put: scheduled }),
     onError,
   });
   const sendNow = useMutation({
     mutationFn: (id: string) => chatService.sendScheduledNow(id),
-    onSuccess: (_, id) => void takeOut(id),
+    onSuccess: (_, id) => applyScheduled(client, { gone: id }),
     onError,
   });
   return {

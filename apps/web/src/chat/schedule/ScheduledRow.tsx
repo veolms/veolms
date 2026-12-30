@@ -58,7 +58,7 @@ export function ScheduledRow({
   return (
     <li className="relative grid grid-cols-[44px_minmax(0,1fr)] gap-x-3 rounded-xl pt-3.5 pr-2.5 pb-2.5 pl-3 not-first:before:absolute not-first:before:top-0 not-first:before:right-3 not-first:before:left-17 not-first:before:h-px not-first:before:bg-(--chat-line) not-first:before:content-[''] hover:bg-(--chat-hover)">
       <button
-        id={`scheduled-${item.id}`}
+        id={`scheduled-${item.key}`}
         type="button"
         aria-label={`Change the message to ${name}`}
         onClick={onEdit}

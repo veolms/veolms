@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { API, serverMessages } from "./support/chatFiles";
+import { API, keepChatFiles, serverMessages } from "./support/chatFiles";
 import { Academy, expect, test } from "./support/test";
 
 async function openCourseChat(page: Page, academy: Academy) {
@@ -16,6 +16,62 @@ async function openCourseChat(page: Page, academy: Academy) {
     .room.id;
   await page.goto(`/chat/${roomId}`);
   return { roomId, title };
+}
+
+const inList = (page: Page) =>
+  page.getByRole("complementary", { name: "Scheduled messages" });
+
+/** What waits, as the server has it. */
+async function waiting(page: Page) {
+  const answer = await page.request.get(`${API}/chat/scheduled`);
+  const { data } = (await answer.json()) as {
+    data: { messages: { body: string; attachments: { name: string }[] }[] };
+  };
+  return data.messages.map(({ body, attachments }) =>
+    [body, ...attachments.map((file) => file.name)].join("|"),
+  );
+}
+
+const textFile = (name: string) => ({
+  name,
+  mimeType: "text/plain",
+  buffer: Buffer.from(name),
+});
+
+/** Every upload stops half way until it is let through. */
+async function slowUploads(page: Page) {
+  let letGo = () => {};
+  let gate = Promise.resolve();
+  await page.route("http://127.0.0.1:9/**", async (route) => {
+    if (route.request().method() === "PUT") await gate;
+    await route.fallback();
+  });
+  return {
+    stop: () => (gate = new Promise((resolve) => (letGo = resolve))),
+    go: () => letGo(),
+  };
+}
+
+/** A file with a caption, for the first time the window offers. */
+async function scheduleFile(page: Page, name: string, caption: string) {
+  await page.getByRole("button", { name: "Attach" }).click();
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("menuitem", { name: "Document" }).click();
+  await (await chooser).setFiles(textFile(name));
+  await messageBox(page).fill(`${caption} /schedule`);
+  await messageBox(page).press("Enter");
+  await expect(
+    page.getByRole("dialog", { name: "When should it go out?" }),
+  ).toBeVisible();
+  await messageBox(page).press("Enter");
+}
+
+async function openInList(page: Page, title: string) {
+  await messageBox(page).fill("/scheduled");
+  await messageBox(page).press("Enter");
+  await inList(page)
+    .getByRole("button", { name: `Change the message to ${title}` })
+    .click();
 }
 
 const messageBox = (page: Page) =>
@@ -107,4 +163,105 @@ test("a team member schedules a message, finds it in the list, changes it, and i
   expect((await serverMessages(page, roomId)).map(({ body }) => body)).toEqual([
     "The class starts at ten",
   ]);
+});
+
+test("words with /schedule after them never go out at once", async ({
+  page,
+  academy,
+}) => {
+  const { roomId } = await openCourseChat(page, academy);
+  const time = page.getByRole("dialog", { name: "When should it go out?" });
+  await messageBox(page).fill("The exam is cancelled /schedule");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(time).toBeVisible();
+  await expect(messageBox(page)).toHaveValue("The exam is cancelled");
+  expect(await serverMessages(page, roomId)).toEqual([]);
+
+  // Undo while the server is still answering: nothing waits there after all.
+  let answer = () => {};
+  const held = new Promise<void>((resolve) => (answer = resolve));
+  await page.route(`${API}/chat/scheduled`, async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    const response = await route.fetch();
+    await held;
+    await route.fulfill({ response });
+  });
+  await messageBox(page).press("Enter");
+  await expect.poll(() => waiting(page)).toEqual(["The exam is cancelled"]);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect(time).toBeVisible();
+  answer();
+  await expect.poll(() => waiting(page)).toEqual([]);
+  expect(await serverMessages(page, roomId)).toEqual([]);
+});
+
+test("a message whose file still goes up can be changed, undone and sent now, and stays one message", async ({
+  page,
+  context,
+  academy,
+}) => {
+  await keepChatFiles(context);
+  const uploads = await slowUploads(page);
+  const { roomId, title } = await openCourseChat(page, academy);
+  const caption = page.getByRole("textbox", { name: "Caption" });
+  const save = page.getByRole("button", { name: "Save", exact: true });
+
+  // The file arrives while its caption is written: nothing typed is lost.
+  uploads.stop();
+  await scheduleFile(page, "plan.txt", "The plan");
+  await openInList(page, title);
+  await caption.fill("The new plan");
+  uploads.go();
+  await expect.poll(() => waiting(page)).toEqual(["The plan|plan.txt"]);
+  await expect(caption).toHaveValue("The new plan");
+  await save.click();
+  await expect.poll(() => waiting(page)).toEqual(["The new plan|plan.txt"]);
+
+  // Another file in its place while it goes up, then Undo once it is there:
+  // the first one again, and not both.
+  await inList(page)
+    .getByRole("button", { name: `More for ${title}` })
+    .click();
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await inList(page).getByRole("button", { name: "Close" }).click();
+  uploads.stop();
+  await scheduleFile(page, "first.txt", "Swap");
+  await openInList(page, title);
+  await page.getByRole("button", { name: /^Remove/ }).click();
+  await page
+    .locator('input[type="file"]')
+    .last()
+    .setInputFiles(textFile("second.txt"));
+  await save.click();
+  uploads.go();
+  await expect.poll(() => waiting(page)).toEqual(["Swap|second.txt"]);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect.poll(() => waiting(page)).toEqual(["Swap|first.txt"]);
+
+  // Send now with a new file and no words.
+  await inList(page)
+    .getByRole("button", { name: `Change the message to ${title}` })
+    .click();
+  await caption.fill("");
+  await page.getByRole("button", { name: /^Remove/ }).click();
+  await page
+    .locator('input[type="file"]')
+    .last()
+    .setInputFiles(textFile("third.txt"));
+  await page.getByRole("button", { name: "Send now" }).click();
+  await expect
+    .poll(async () => (await serverMessages(page, roomId)).length)
+    .toBe(1);
+
+  // Send now while its file goes up: it goes as soon as that is there.
+  await inList(page).getByRole("button", { name: "Close" }).click();
+  uploads.stop();
+  await scheduleFile(page, "now.txt", "Right now");
+  await openInList(page, title);
+  await page.getByRole("button", { name: "Send now" }).click();
+  uploads.go();
+  await expect
+    .poll(async () => (await serverMessages(page, roomId)).map((m) => m.body))
+    .toEqual(["", "Right now"]);
+  expect(await waiting(page)).toEqual([]);
 });

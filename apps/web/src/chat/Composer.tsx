@@ -180,6 +180,8 @@ export const Composer = forwardRef<
     /** "Reply privately": the group the quoted message is from. */
     replyGroupName?: string | null;
     onCancelReply: () => void;
+    /** Undo of a scheduled reply: what it quoted stands over the box again. */
+    onReplyAgain?: (message: ChatMessage) => void;
     editing: ChatMessage | null;
     onDoneEditing: () => void;
     onEditLast: () => void;
@@ -202,6 +204,7 @@ export const Composer = forwardRef<
     replyTo,
     replyGroupName = null,
     onCancelReply,
+    onReplyAgain,
     editing,
     onDoneEditing,
     onEditLast,
@@ -300,6 +303,8 @@ export const Composer = forwardRef<
     showSendScreen(false);
     onOpenScheduled?.();
   }
+  const replyAgainRef = useRef(onReplyAgain);
+  replyAgainRef.current = onReplyAgain;
   // Undo gave a scheduled message back to this chat: its window opens again.
   useEffect(() => {
     const take = () => {
@@ -310,6 +315,9 @@ export const Composer = forwardRef<
         openSendScreens.add(room.id);
         setSendScreenOpen(true);
       }
+      const { replyTo: quoted } = back;
+      // After the chat that just opened has cleared its own.
+      if (quoted) queueMicrotask(() => replyAgainRef.current?.(quoted));
       openLater(back.at);
       textareaRef.current?.focus({ preventScroll: true });
     };
@@ -998,6 +1006,7 @@ export const Composer = forwardRef<
         text: body,
         mentioned,
         voice: null,
+        replyTo,
         ...draft,
       });
       flyMessage(
@@ -1092,6 +1101,7 @@ export const Composer = forwardRef<
         mentioned: [],
         ...rememberFiles([]),
         voice: recording,
+        replyTo,
       });
       flyMessage(message, at);
     }
@@ -1246,6 +1256,7 @@ export const Composer = forwardRef<
           value={later.time}
           onChange={later.setTime}
           onSave={schedule}
+          escapeTaken={emojiOpen || showMentionPicker || emoji.tray !== null}
           onClose={() => {
             closeLater();
             setNothingWritten(false);
@@ -1481,7 +1492,7 @@ export const Composer = forwardRef<
           emoji.refresh(area);
         }}
         onClick={(event) => {
-          setCommandsClosedFor(null);
+          if (later.enabled) setCommandsClosedFor(null);
           emoji.refresh(event.currentTarget);
         }}
         onCompositionStart={emoji.onCompositionStart}

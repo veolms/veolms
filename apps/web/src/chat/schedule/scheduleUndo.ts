@@ -1,3 +1,6 @@
+import type { ChatMessage } from "@veolms/contracts";
+
+import { CHAT_OUTBOX_FORGOTTEN } from "../../lib/chatOutboxDb";
 import type { OutgoingFile } from "../../services/chat";
 import { chatDraftFiles } from "../../store/chatDraftFiles.store";
 import { chatDrafts } from "../../store/chatDrafts.store";
@@ -15,6 +18,7 @@ export interface ScheduledDraft {
   files: OutgoingFile[];
   edits: Map<string, Pick<MediaEditState, "image" | "video">>;
   voice: VoiceRecording | null;
+  replyTo: ChatMessage | null;
 }
 
 /** Copied: sending changes the files themselves, and lets go of the edits. */
@@ -37,8 +41,15 @@ interface Return {
   roomId: string;
   at: Date;
   files: boolean;
+  replyTo: ChatMessage | null;
 }
 let back: Return | null = null;
+if (typeof window !== "undefined") {
+  // Signed out: the next person on this tab gets nothing back.
+  window.addEventListener(CHAT_OUTBOX_FORGOTTEN, () => {
+    back = null;
+  });
+}
 const listeners = new Set<() => void>();
 
 export function takeReturn(roomId: string): Return | null {
@@ -75,6 +86,11 @@ export function giveBack(roomId: string, draft: ScheduledDraft, at: Date) {
     ]);
   }
   if (draft.voice) chatDraftVoices.set(roomId, draft.voice);
-  back = { roomId, at, files: draft.files.length > 0 };
+  back = {
+    roomId,
+    at,
+    files: draft.files.length > 0,
+    replyTo: draft.replyTo,
+  };
   for (const listener of listeners) listener();
 }

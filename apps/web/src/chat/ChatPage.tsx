@@ -15,6 +15,7 @@ import { cn } from "../lib/utils";
 import { useCurrentUser } from "../services/auth";
 import {
   flushReceipts,
+  getScheduledUploads,
   isRoomMuted,
   prefetchChat,
   syncWithRoomList,
@@ -35,6 +36,7 @@ import { CourseGroupsPanel } from "./CourseGroupsPanel";
 import { MessageInfoPanel } from "./MessageInfoPanel";
 import { MessageSearchPanel } from "./MessageSearchPanel";
 import { ScheduledPanel } from "./schedule/ScheduledPanel";
+import { dropOldNote } from "./schedule/scheduleNote.store";
 import type { AskBeforeLeaving } from "./schedule/UnsavedEditGuard";
 import { RoomInfoPanel } from "./RoomInfoPanel";
 import { useChatShortcuts } from "./useChatShortcuts";
@@ -115,6 +117,14 @@ export function ChatPage() {
     if (askRef.current) askRef.current(show);
     else show();
   };
+  useEffect(() => {
+    const drop = () =>
+      dropOldNote((clientId) =>
+        getScheduledUploads().some((one) => one.clientId === clientId),
+      );
+    drop();
+    return drop;
+  }, []);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   // A file, photo or video saved from a chat: the browser often shows
   // nothing for a moment (a phone none at all), so say it has started.

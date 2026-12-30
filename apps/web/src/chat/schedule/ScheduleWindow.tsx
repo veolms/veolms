@@ -58,9 +58,11 @@ export const ScheduleWindow = forwardRef<
     saveRef?: RefObject<HTMLButtonElement | null>;
     onSave: (value: Date) => void;
     onClose: () => void;
+    /** Something over the window takes Escape first (names, emoji). */
+    escapeTaken?: boolean;
   }
 >(function ScheduleWindow(
-  { value, onChange, saveLabel, saveRef, onSave, onClose },
+  { value, onChange, saveLabel, saveRef, onSave, onClose, escapeTaken },
   ref,
 ) {
   const [part, setPart] = useState<"quick" | "day" | "time">("quick");
@@ -109,13 +111,15 @@ export const ScheduleWindow = forwardRef<
 
   // Escape goes one step out, wherever the focus is: to the quick choices,
   // then it closes. Heard first, so nothing behind it closes as well.
-  const escapeRef = useRef(() => {});
+  const escapeRef = useRef<(() => void) | null>(null);
   useLayoutEffect(() => {
-    escapeRef.current = () => (part === "quick" ? onClose() : show("quick"));
+    escapeRef.current = escapeTaken
+      ? null
+      : () => (part === "quick" ? onClose() : show("quick"));
   });
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || !escapeRef.current) return;
       event.preventDefault();
       event.stopPropagation();
       escapeRef.current();

@@ -6,6 +6,8 @@ import {
   changeScheduledUpload,
   discardMessage,
   enqueueMessage,
+  findScheduled,
+  getScheduledUploads,
   retryMessage,
   useChatRooms,
   useScheduledActions,
@@ -22,6 +24,8 @@ type ScheduledRoom = ChatScheduledMessage["room"];
 
 /** One message that waits: on the server, still going up, or both. */
 export interface ScheduledItem {
+  /** The same before and after the server has it; `id` changes then. */
+  key: string;
   id: string;
   roomId: string;
   room: ScheduledRoom;
@@ -65,6 +69,7 @@ export function useScheduledItems() {
       : one.attachments;
     const going = upload?.files ?? [];
     return {
+      key: one.clientId,
       id: one.id,
       roomId: one.roomId,
       room: one.room,
@@ -86,6 +91,7 @@ export function useScheduledItems() {
         !list.data?.messages.some((one) => one.clientId === upload.clientId),
     )
     .map((upload) => ({
+      key: upload.clientId,
       id: upload.clientId,
       roomId: upload.roomId,
       room: rooms?.find((room) => room.id === upload.roomId) ?? UNKNOWN_ROOM,
@@ -154,6 +160,31 @@ export function useScheduledChanges(viewerId: string | null) {
     next: Parameters<typeof changeScheduledUpload>[3],
   ) => changeScheduledUpload(client, viewerId, message, next);
 
+  /**
+   * The server's copy of a message this device sent up a moment ago. None:
+   * it went out (or was deleted) meanwhile, and the note says so.
+   */
+  async function arrived(clientId: string) {
+    const one = await findScheduled(client, clientId);
+    if (!one) showScheduleNote({ icon: "check", text: "It was already sent" });
+    return one;
+  }
+  /** Changes a message wherever it is by now: still going up, or there. */
+  async function changeWaiting(
+    message: OutgoingMessage,
+    next: { body?: string; sendAt: string | null },
+  ) {
+    if (change(message, next)) return;
+    const one = await arrived(message.clientId);
+    if (!one) return;
+    const { sendAt, ...text } = next;
+    if (sendAt) await server.update({ id: one.id, sendAt, ...text });
+    else {
+      if (text.body !== undefined) await server.update({ id: one.id, ...text });
+      await server.sendNow(one.id);
+    }
+  }
+
   function undoable(
     text: string,
     icon: "clock" | "trash",
@@ -174,8 +205,10 @@ export function useScheduledChanges(viewerId: string | null) {
       const { upload } = item;
       const put = async (time: Date) => {
         const sendAt = time.toISOString();
-        if (item.onServer) await server.update({ id: item.id, sendAt });
-        if (upload) change(upload, { sendAt });
+        if (item.onServer) {
+          await server.update({ id: item.id, sendAt });
+          if (upload) change(upload, { sendAt });
+        } else if (upload) await changeWaiting(upload, { sendAt });
       };
       if (!(await attempt(() => put(at)))) return;
       rememberChosen(at);
@@ -203,9 +236,18 @@ export function useScheduledChanges(viewerId: string | null) {
       const { upload, room } = item;
       const next = changed ? await this.put(item, changed, true) : null;
       if (changed && !next) return false;
-      if (next?.clientId || upload) {
-        if (!next && upload) {
-          change(upload, item.onServer ? { thenSend: true } : { sendAt: null });
+      // Its files still go up: it is sent as soon as they are there. With
+      // `undo` there is another message in its place already.
+      const goesUp = !next?.undo && upload ? upload : null;
+      if (next?.clientId || goesUp) {
+        if (
+          goesUp &&
+          !change(goesUp, item.onServer ? { thenSend: true } : { sendAt: null })
+        ) {
+          const one = await arrived(goesUp.clientId);
+          if (!one || !(await attempt(() => server.sendNow(one.id)))) {
+            return false;
+          }
         }
         showScheduleNote({ icon: "clock", text: `Sending to ${room.title}` });
         return true;
@@ -266,10 +308,15 @@ export function useScheduledChanges(viewerId: string | null) {
       if (!item.onServer && upload) {
         if (sameFiles) {
           const time = now ? null : sendAt;
-          change(upload, { body, sendAt: time });
+          if (
+            !(await attempt(() =>
+              changeWaiting(upload, { body, sendAt: time }),
+            ))
+          )
+            return null;
           return {
-            undo: async () =>
-              void change(upload, {
+            undo: () =>
+              changeWaiting(upload, {
                 body: item.body,
                 sendAt: item.sendAt.toISOString(),
               }),
@@ -285,7 +332,15 @@ export function useScheduledChanges(viewerId: string | null) {
         return {
           clientId,
           undo: async () => {
-            discardMessage(item.roomId, clientId);
+            if (
+              getScheduledUploads().some((one) => one.clientId === clientId)
+            ) {
+              discardMessage(item.roomId, clientId);
+            } else {
+              const one = await arrived(clientId);
+              if (!one) return;
+              await server.remove(one.id);
+            }
             queue(upload);
           },
         };
@@ -300,9 +355,11 @@ export function useScheduledChanges(viewerId: string | null) {
           // With new files on their way the text may be empty: it goes with
           // them, as a message is never without both.
           ...(body || keepIds.length > 0 ? { body } : {}),
-          ...(going.length === 0 && !sameFiles
-            ? { attachmentIds: keepIds }
-            : {}),
+          ...(going.length > 0
+            ? { uploading: true }
+            : sameFiles
+              ? {}
+              : { attachmentIds: keepIds }),
         }),
       );
       if (!ok) return null;

@@ -8,6 +8,8 @@ import {
 import type {
   ChatRoomDetail,
   ChatRoomSummary,
+  ChatScheduledListResponse,
+  ChatScheduledMessage,
   ChatTaskStatus,
 } from "@veolms/contracts";
 import {
@@ -22,6 +24,7 @@ import { useNavigate } from "react-router";
 import { upsertMessages, type ChatThread } from "./chat.cache";
 import { chatKeys } from "./chat.keys";
 import {
+  dropLeftBehind,
   getOutboxSnapshot,
   getScheduledUploads,
   resumeOutbox,
@@ -232,9 +235,14 @@ export function useIsRecording(roomId: string | null): boolean {
 
 /** Your messages that are sent later, all chats together (staff). */
 export function useScheduledMessages(enabled: boolean) {
+  const client = useQueryClient();
   return useQuery({
     queryKey: chatKeys.scheduled(),
-    queryFn: () => chatService.listScheduled(),
+    queryFn: async () => {
+      const list = await chatService.listScheduled();
+      dropLeftBehind(client, list.messages);
+      return list;
+    },
     enabled,
     // The stream says when it changes, on whichever device.
     staleTime: 60_000,
@@ -243,6 +251,18 @@ export function useScheduledMessages(enabled: boolean) {
 }
 
 const NOTHING: OutgoingMessage[] = [];
+
+/** The server's copy of a message for later, by the id this device gave it. */
+export async function findScheduled(client: QueryClient, clientId: string) {
+  const isIt = (one: ChatScheduledMessage) => one.clientId === clientId;
+  const known = client.getQueryData<ChatScheduledListResponse>(
+    chatKeys.scheduled(),
+  );
+  return (
+    known?.messages.find(isIt) ??
+    (await chatService.listScheduled()).messages.find(isIt)
+  );
+}
 
 /** Messages for later whose files still go up from this device. */
 export function useScheduledUploads() {

@@ -32,6 +32,7 @@ export function ComposerScheduleWindow({
   onClose,
   windowRef,
   textareaRef,
+  escapeTaken,
 }: {
   value: Date;
   onChange: (value: Date) => void;
@@ -39,6 +40,7 @@ export function ComposerScheduleWindow({
   onClose: () => void;
   windowRef: RefObject<ScheduleWindowHandle | null>;
   textareaRef: RefObject<HTMLTextAreaElement | null>;
+  escapeTaken: boolean;
 }) {
   useBackDismiss({ open: true, onDismiss: onClose });
   const rootRef = useRef<HTMLDivElement>(null);
@@ -109,6 +111,7 @@ export function ComposerScheduleWindow({
         saveLabel="Schedule"
         onSave={onSave}
         onClose={onClose}
+        escapeTaken={escapeTaken}
       />
     </div>
   );

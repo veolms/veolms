@@ -1516,6 +1516,7 @@ export function Conversation({
           replyTo={replyTo}
           replyGroupName={privateReplyGroup}
           onCancelReply={() => setReplyTo(null)}
+          onReplyAgain={setReplyTo}
           editing={editing}
           onDoneEditing={() => setEditing(null)}
           onEditLast={editLast}

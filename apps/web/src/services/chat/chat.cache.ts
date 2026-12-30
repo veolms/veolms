@@ -5,6 +5,8 @@ import {
   type ChatPersonCardResponse,
   type ChatRoomDetail,
   type ChatRoomSummary,
+  type ChatScheduledListResponse,
+  type ChatScheduledMessage,
   type ChatStartDirectResponse,
 } from "@veolms/contracts";
 
@@ -383,4 +385,22 @@ export function applyStartedDirect(
       (card) => (card ? { ...card, directRoomId: room.id } : card),
     );
   }
+}
+
+/** Changes the list of your messages for later: one put in, or one gone. */
+export function applyScheduled(
+  client: QueryClient,
+  change: { put: ChatScheduledMessage } | { gone: string },
+) {
+  const id = "put" in change ? change.put.id : change.gone;
+  client.setQueryData<ChatScheduledListResponse>(
+    chatKeys.scheduled(),
+    (list) => {
+      if (!list) return list;
+      const messages = list.messages.filter((one) => one.id !== id);
+      if ("put" in change) messages.push(change.put);
+      messages.sort((a, b) => a.sendAt.localeCompare(b.sendAt));
+      return { ...list, messages };
+    },
+  );
 }

@@ -36,14 +36,22 @@ export function matchScheduleCommands(
     : null;
 }
 
-/** "/schedule see you tomorrow" sent as it is: the command, and the rest. */
+/**
+ * "/schedule see you tomorrow" or "See you tomorrow /schedule", sent as it
+ * is: the command, and the rest. The text must never go out at once.
+ */
 export function readScheduleCommand(
   text: string,
 ): { word: ScheduleCommand["word"]; rest: string } | null {
-  const match = /^\/(scheduled?)(?:\s+([\s\S]*))?$/i.exec(text.trim());
-  if (!match) return null;
-  const word = match[1]!.toLowerCase() as ScheduleCommand["word"];
-  return { word, rest: match[2] ?? "" };
+  const typed = text.trim();
+  const first = /^\/(scheduled?)(?:\s+([\s\S]*))?$/i.exec(typed);
+  const last = /^([\s\S]*)\s\/(scheduled?)$/i.exec(typed);
+  const word = (first?.[1] ?? last?.[2])?.toLowerCase();
+  if (!word) return null;
+  return {
+    word: word as ScheduleCommand["word"],
+    rest: (first ? first[2] : last?.[1])?.trim() ?? "",
+  };
 }
 
 export function ScheduleCommands({

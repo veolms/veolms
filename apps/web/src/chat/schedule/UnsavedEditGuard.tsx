@@ -40,7 +40,15 @@ export function UnsavedEditGuard({
   }, [unsaved, askRef]);
   return (
     <>
-      <LeaveGuard id="scheduled-edit-leave" active={unsaved} {...question} />
+      <LeaveGuard
+        id="scheduled-edit-leave"
+        active={unsaved}
+        // To a message of the same chat: this panel stays open.
+        allows={({ currentLocation, nextLocation }) =>
+          currentLocation.pathname === nextLocation.pathname
+        }
+        {...question}
+      />
       <ConfirmActionModal
         id="scheduled-edit-unsaved"
         isOpen={asking}

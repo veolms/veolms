@@ -6,11 +6,11 @@ import {
   chatKeys,
   chatService,
   discardMessage,
+  findScheduled,
   getScheduledUploads,
   useScheduledMessages,
   useScheduledUploads,
 } from "../../services/chat";
-import type { ChatScheduledListResponse } from "@veolms/contracts";
 import { hideScheduleNote, showScheduleNote } from "./scheduleNote.store";
 import { giveBack, type ScheduledDraft } from "./scheduleUndo";
 import { firstChoice, rememberChosen, sendsText } from "./scheduleTime";
@@ -69,15 +69,7 @@ export function useSendLater({
         discardMessage(roomId, clientId);
       } else {
         try {
-          const known = client.getQueryData<ChatScheduledListResponse>(
-            chatKeys.scheduled(),
-          );
-          const { messages } = known?.messages.some(
-            (one) => one.clientId === clientId,
-          )
-            ? known
-            : await chatService.listScheduled();
-          const saved = messages.find((one) => one.clientId === clientId);
+          const saved = await findScheduled(client, clientId);
           if (!saved) {
             showScheduleNote({ icon: "check", text: "It was already sent" });
             return;

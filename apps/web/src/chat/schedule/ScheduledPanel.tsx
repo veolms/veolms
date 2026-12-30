@@ -26,7 +26,7 @@ export function ScheduledPanel({
   onOpenChat,
 }: {
   viewerId: string | null;
-  /** The message that is open; null shows the list. */
+  /** The message that is open (its `key`); null shows the list. */
   editing: string | null;
   /** Set while the open message has changes that are not saved. */
   askRef: RefObject<AskBeforeLeaving>;
@@ -38,7 +38,7 @@ export function ScheduledPanel({
 }) {
   const { items, limit, loading, error, retry } = useScheduledItems();
   const changes = useScheduledChanges(viewerId);
-  const open = items.find((item) => item.id === editing);
+  const open = items.find((item) => item.key === editing);
   useBackDismiss({
     open: Boolean(open),
     onDismiss: () => {
@@ -74,7 +74,7 @@ export function ScheduledPanel({
     <div className="relative flex min-w-0 flex-1 flex-col">
       {open ? (
         <ScheduledEdit
-          key={open.id}
+          key={open.key}
           item={open}
           changes={changes}
           askRef={askRef}
@@ -120,10 +120,10 @@ export function ScheduledPanel({
             <ul className="m-0 min-h-0 flex-1 list-none overflow-y-auto px-2 pt-1.5 pb-6 [scrollbar-width:none]">
               {items.map((item) => (
                 <ScheduledRow
-                  key={item.id}
+                  key={item.key}
                   item={item}
                   changes={changes}
-                  onEdit={() => onEdit(item.id)}
+                  onEdit={() => onEdit(item.key)}
                   onOpenChat={() => onOpenChat(item.roomId)}
                 />
               ))}

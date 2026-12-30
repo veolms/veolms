@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from "react";
 
+import { CHAT_OUTBOX_FORGOTTEN } from "../../lib/chatOutboxDb";
+
 export interface ScheduleNote {
   id: number;
   text: string;
@@ -36,6 +38,19 @@ export function hideScheduleNote(id?: number) {
   if (!note || (id !== undefined && note.id !== id)) return;
   note = null;
   changed();
+}
+
+if (typeof window !== "undefined") {
+  // Signed out: the note and its Undo are not the next person's.
+  window.addEventListener(CHAT_OUTBOX_FORGOTTEN, () => hideScheduleNote());
+}
+
+/**
+ * The chat page is left or opened: an old note does not wait there with its
+ * Undo. One whose files still go up stays, as they may fail.
+ */
+export function dropOldNote(goesUp: (clientId: string) => boolean) {
+  if (!note?.upload || !goesUp(note.upload.clientId)) hideScheduleNote();
 }
 
 export function setScheduleListOpen(open: boolean) {
