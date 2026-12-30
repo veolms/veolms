@@ -643,7 +643,10 @@ export function WindowButtons({
   danger?: boolean;
 }) {
   return (
-    <div className="flex justify-end gap-2">
+    <div
+      data-window-foot
+      className={`flex justify-end gap-2 border-0 in-data-small-window:-mx-4 in-data-small-window:-mb-4 in-data-small-window:border-t in-data-small-window:px-4 in-data-small-window:py-3 max-[780px]:[&>button]:h-11 ${panelLineClasses}`}
+    >
       <Button
         variant="quiet"
         motion="static"

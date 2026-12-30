@@ -13,6 +13,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Button } from "../components/Button";
 import {
+  escapeCloses,
   SidePanelHeader,
   UnsavedPanelGuard,
   useSidePanel,
@@ -348,6 +349,8 @@ export function WorkshopForm({
               : {})}
       />
       <form
+        {...escapeCloses}
+        aria-busy={saving}
         ref={formRef}
         noValidate
         autoComplete="off"

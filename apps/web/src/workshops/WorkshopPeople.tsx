@@ -21,7 +21,6 @@ import { MultiSelectFilter } from "../components/MultiSelectFilter";
 import {
   DropdownMenu,
   DropdownMenuContent,
-  DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu";
 import {
@@ -240,7 +239,6 @@ export function WorkshopPeople({
         />
         {canAdd ? (
           <SmallWindow
-            anchor={barRef}
             open={window === "add"}
             onOpenChange={(next) => {
               setAddError(null);
@@ -290,15 +288,17 @@ export function WorkshopPeople({
               />
             ) : null}
             {/* The file holds everybody, whatever the list shows. */}
-            <DropdownMenuItem
-              className="min-h-10 gap-2.5 font-semibold"
-              render={
-                <a href={workshopRegistrantsCsvUrl(workshopId)} download />
+            <MenuAction
+              icon={DownloadSimple}
+              label="Download the list"
+              // Started before the menu has gone, its step back stops it.
+              onPick={() =>
+                Object.assign(document.createElement("a"), {
+                  href: workshopRegistrantsCsvUrl(workshopId),
+                  download: "",
+                }).click()
               }
-            >
-              <DownloadSimple size={17} aria-hidden="true" />
-              Download the list
-            </DropdownMenuItem>
+            />
           </DropdownMenuContent>
         </DropdownMenu>
       </div>

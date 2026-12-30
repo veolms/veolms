@@ -15,7 +15,11 @@ import {
 } from "@veolms/contracts";
 import { useRef, useState } from "react";
 
-import { UnsavedPanelGuard, useSidePanel } from "../components/SidePanel";
+import {
+  escapeCloses,
+  UnsavedPanelGuard,
+  useSidePanel,
+} from "../components/SidePanel";
 import { getApiError } from "../lib/api-error";
 import { holdPageReload } from "../lib/chunk-reload";
 import { useCreateMeeting } from "../services/workshops";
@@ -117,7 +121,6 @@ export function NewMeetingForm({
   /** Chosen, or answered already: no question. */
   const leavesRef = useRef(false);
   const formRef = useRef<HTMLFormElement>(null);
-  const peopleRef = useRef<HTMLDivElement>(null);
   const hostName = user?.displayName || user?.username || "you";
   const change = (next: Partial<NewMeeting>) => {
     setError(null);
@@ -212,6 +215,8 @@ export function NewMeetingForm({
 
   return (
     <form
+      {...escapeCloses}
+      aria-busy={creating}
       ref={formRef}
       noValidate
       autoComplete="off"
@@ -359,10 +364,9 @@ export function NewMeetingForm({
             }
           />
         </div>
-        <div ref={peopleRef} className="grid gap-1.5">
+        <div className="grid gap-1.5">
           <span className={fieldLabelClasses}>People (optional)</span>
           <SmallWindow
-            anchor={peopleRef}
             open={addsPeople}
             onOpenChange={setAddsPeople}
             icon={UserPlus}

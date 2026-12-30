@@ -67,10 +67,14 @@ export function SmallWindow({
     // A press or a key in here is not one on the row behind.
     <div
       ref={bodyRef}
+      data-small-window
       className="flex min-h-0 flex-col gap-3.5 overflow-y-auto overscroll-contain p-4"
       onClick={(event) => event.stopPropagation()}
     >
-      <div className="flex shrink-0 items-start gap-3">
+      <div
+        // On Live a line parts the title, the content and the buttons.
+        className="-mx-4 flex shrink-0 items-start gap-3 border-0 border-solid border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-4 [[data-small-window]:has([data-window-foot])>&:not(:has(+[data-window-foot]))]:border-b [[data-small-window]:has([data-window-foot])>&:not(:has(+[data-window-foot]))]:pb-3.5"
+      >
         <span
           aria-hidden="true"
           className={`grid size-10 shrink-0 place-items-center rounded-full ${taskCircleClasses} ${danger ? "text-rose-500" : "text-(--muted)"}`}

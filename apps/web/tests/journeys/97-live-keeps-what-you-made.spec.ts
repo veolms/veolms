@@ -1030,3 +1030,37 @@ test("a published workshop's form stays whole while its day has no time", async 
   await button(page, /^Save/u).click();
   await expect(page.getByText("Pick a day and time")).toBeVisible();
 });
+
+test("the buttons of a small window are in sight: people on a laptop, a change on a phone", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/workshops?meeting=new");
+  await button(page, "Add people").click({ timeout: 60_000 });
+  const people = page.getByRole("dialog", { name: "Add people" });
+  await expect(
+    people.getByRole("button", { name: "Nobody", exact: true }),
+  ).toBeInViewport({ ratio: 1 });
+
+  const { workshop } = await meet(page, `fits${Date.now().toString(36)}`, {
+    startsAt: at(48),
+  });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/workshops?meeting=${workshop.id}`);
+  await button(page, "More for this meeting").click({ timeout: 60_000 });
+  await page.getByRole("menuitem", { name: "Change name or time" }).click();
+  const change = page.getByRole("dialog", { name: "Change meeting" });
+  await expect(
+    change.getByRole("button", { name: "Save", exact: true }),
+  ).toBeInViewport({ ratio: 1 });
+});
+
+test("the list of people is downloaded from its menu", async ({ page }) => {
+  const { id } = await draft(page, `file${Date.now().toString(36)}`, [48]);
+  await page.goto(`/workshops/${id}/edit?kind=workshops&tab=people`);
+  await button(page, "More for this list").click({ timeout: 60_000 });
+  const file = page.waitForEvent("download");
+  await page.getByRole("menuitem", { name: "Download the list" }).click();
+  expect((await file).suggestedFilename()).toMatch(/-registrants\.csv$/u);
+  await expect(button(page, "More for this list")).toBeVisible();
+});

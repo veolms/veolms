@@ -469,6 +469,7 @@ export function WorkshopsAdminPage({
         itemId={showsMeeting ? `${MEETING_PREFIX}${meeting}` : openWorkshop}
         noun={meeting ? "meeting" : "workshop"}
         storageKey="veolms-live-panel-width"
+        onTablet="narrow"
         onClose={close}
         onStay={() => {
           nextKind.current = null;

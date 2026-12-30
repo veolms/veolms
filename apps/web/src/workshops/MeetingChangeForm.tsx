@@ -191,6 +191,7 @@ export function MeetingChangeForm({
   };
   return (
     <form
+      aria-busy={pending}
       noValidate
       autoComplete="off"
       className="grid gap-3.5"

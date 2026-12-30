@@ -24,7 +24,11 @@ import { useNavigate } from "react-router";
 
 import { Button } from "../components/Button";
 import { LoadError } from "../components/LoadError";
-import { SidePanelHeader, UnsavedPanelGuard } from "../components/SidePanel";
+import {
+  SidePanelHeader,
+  UnsavedPanelGuard,
+  useSidePanel,
+} from "../components/SidePanel";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -233,6 +237,13 @@ function MeetingView({
   const change = useMeetingChange(meeting, { refetch, say });
   const [open, setOpen] = useState<"change" | "cancel" | null>(null);
   const [calendars, setCalendars] = useState(false);
+  // It needs a phone's whole height.
+  const { raise, lower } = useSidePanel();
+  useEffect(() => {
+    if (open !== "change") return;
+    raise();
+    return lower;
+  }, [open, raise, lower]);
   const [copied, setCopied] = useState(false);
   const buttonsRef = useRef<HTMLDivElement>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
@@ -703,7 +714,6 @@ function MeetingPeople({
         </label>
         {canAdd ? (
           <SmallWindow
-            anchor={searchRef}
             open={adds}
             onOpenChange={(next) => {
               invite.reset();
