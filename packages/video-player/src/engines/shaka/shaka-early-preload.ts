@@ -1,16 +1,21 @@
 import type { VideoSource } from "../../core/types";
-import { videoCodecSettled } from "./codec-choice";
+import { preferredVideoCodecs, videoCodecSettled } from "./codec-choice";
 import { withoutPathToken } from "./hls-inline-manifest";
 import {
   configureShakaPlayer,
   createShakaNetworkingFilters,
   defaultShakaRuntimeLoader,
   isChunkStreamedSource,
+  isShakaAutoQuality,
   registerShakaNetworkingFilters,
   reportDownloadFailure,
   resolveShakaLoadMimeType,
   resolveShakaRuntime,
   shakaDrmServers,
+  shakaHeldVideoHeight,
+  shakaLessonKey,
+  shakaPreferredVideoHeight,
+  shakaStartVideoHeight,
   shakaVideoCodecs,
   unregisterShakaNetworkingFilters,
   type ShakaNetworkingFilters,
@@ -19,6 +24,7 @@ import {
   type ShakaRuntimeLike,
 } from "./shaka-internal";
 import { onShakaRuntimeHookAdded } from "./shaka-runtime-hooks";
+import { startAutoLimit } from "./start-limit";
 
 export const EARLY_SHAKA_PRELOAD_GLOBAL_KEY = "__VEO_SHAKA_PRELOAD__";
 const EARLY_SHAKA_PRELOAD_SETTLE_KEY = "__VEO_SHAKA_PRELOAD_SETTLE__";
@@ -431,6 +437,36 @@ async function startPreload(
   return manager;
 }
 
+/**
+ * `source`'s settings, and the height the player will start it at: the picked
+ * or kept one, else within the limit Auto was lowered to. The player gives
+ * its own limits at the first frame, so this one only binds the first pieces.
+ */
+function configurePreload(
+  player: ShakaPlayerLike,
+  source: VideoSource,
+  runtime: ShakaRuntimeLike,
+): boolean {
+  if (!configureShakaPlayer(player, source, runtime)) return false;
+  const { streaming, inlinedManifest } = source;
+  const limit =
+    shakaPreferredVideoHeight(source) ??
+    shakaHeldVideoHeight(source) ??
+    shakaStartVideoHeight(source) ??
+    (isShakaAutoQuality(source) && streaming?.stepDownReachesScreen !== false
+      ? startAutoLimit(
+          streaming?.videoCodecs ??
+            preferredVideoCodecs(shakaLessonKey(source)),
+          inlinedManifest,
+        )
+      : null);
+  if (limit === null) return true;
+  const own = streaming?.abrRestrictions?.maxHeight ?? Infinity;
+  return player.configure({
+    abr: { restrictions: { maxHeight: Math.min(own, limit) } },
+  });
+}
+
 /** A `veo:` performance mark; diagnostic only. */
 function markPreload(name: string): void {
   try {
@@ -468,7 +504,7 @@ function followLateExtensions(
     ) {
       return;
     }
-    if (!configureShakaPlayer(player, source, runtime)) return;
+    if (!configurePreload(player, source, runtime)) return;
     const drmServers = shakaDrmServers(player);
     if (drmServers === session.drmServers) return;
     session.drmServers = drmServers;
@@ -594,7 +630,7 @@ export async function startEarlyShakaPreload(
     }
 
     const player = new runtime.Player();
-    if (!configureShakaPlayer(player, source, runtime)) {
+    if (!configurePreload(player, source, runtime)) {
       await player.destroy();
       throw new Error("Shaka rejected the supplied playback configuration.");
     }
