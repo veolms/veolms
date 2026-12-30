@@ -180,6 +180,7 @@ for (const [device, width, height] of [
       // The button shows how many are picked.
       await expect(result(page)).toHaveText("1");
       await expect(students).toHaveCount(1);
+      await expect(students).toContainText(`ana${label}`);
       await expect.poll(() => addressOf(page)).toBe(left);
     };
 
@@ -239,21 +240,24 @@ for (const [device, width, height] of [
     await academy.signInAsAdmin();
     await page.setViewportSize({ width, height });
     const create = page.getByRole("button", { name: "Create quiz" });
-    const pick = (name: "course" | "lesson") =>
-      page.locator(`#new-quiz-${name}`);
+    const pick = (name: "Course" | "Lesson") =>
+      page.getByRole("button", { name, exact: true });
     const title = page.getByRole("textbox", { name: "Title" });
     const cancel = page.getByRole("button", { name: "Cancel", exact: true });
+    let lesson = "";
     const fill = async () => {
-      await pick("course").click();
+      await pick("Course").click();
       await page.getByRole("menu").getByText(course.title).click();
-      await pick("lesson").click();
+      await pick("Lesson").click();
       await page.getByRole("menu").getByRole("menuitem").first().click();
+      await expect(pick("Lesson")).not.toContainText("Choose");
+      lesson = await pick("Lesson").innerText();
       await title.fill(`Half ${label}`);
     };
     const asTyped = async () => {
       await expect(title).toHaveValue(`Half ${label}`, { timeout: 60_000 });
-      await expect(pick("course")).toContainText(course.title);
-      await expect(pick("lesson")).not.toContainText("Choose");
+      await expect(pick("Course")).toContainText(course.title);
+      await expect(pick("Lesson")).toHaveText(lesson, { useInnerText: true });
     };
     const elsewhereAndBack = async () => {
       await page.goto("/team");
@@ -282,10 +286,10 @@ for (const [device, width, height] of [
         await route.fulfill({ response, json: body });
       });
       await page.reload();
-      await expect(pick("course")).toContainText("Choose a course", {
+      await expect(pick("Course")).toContainText("Choose a course", {
         timeout: 60_000,
       });
-      await expect(pick("lesson")).toContainText("Choose the course first");
+      await expect(pick("Lesson")).toContainText("Choose the course first");
       await expect(title).toHaveValue(`Half ${label}`);
       await page.unroute(gone);
     });
