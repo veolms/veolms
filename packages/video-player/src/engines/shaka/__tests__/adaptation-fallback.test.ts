@@ -390,11 +390,13 @@ function watching(controller: AutoQualityPressureController, start = 0) {
   let now = start;
   let time = 10;
   let frames = 0;
+  const played: number[] = [];
   const tick = (slow: boolean, overrides: Partial<AdaptationSample>) => {
     const rate = overrides.playbackRate ?? 1;
     now += 1_000;
     time += slow ? 0.4 * rate : rate;
     frames += 30;
+    played.push(time);
     return controller.evaluateTick(
       makeSample({
         now,
@@ -410,6 +412,16 @@ function watching(controller: AutoQualityPressureController, start = 0) {
   return {
     clean: (overrides: Partial<AdaptationSample> = {}) =>
       tick(false, overrides),
+    /** The picture a quarter of a second behind the sound, the clock on time. */
+    lagging: (overrides: Partial<AdaptationSample> = {}) =>
+      tick(false, { videoLagSeconds: 0.4, ...overrides }),
+    /** As the engine tells it: a seek starts the measuring over. */
+    seek: (to: number) => {
+      time = to;
+      controller.notePlaybackTransition(now);
+    },
+    /** The second of video each sample was taken at. */
+    played,
     /** The picture cannot keep up with the clock. */
     slow: (overrides: Partial<AdaptationSample> = {}) => tick(true, overrides),
     /** `count` clean seconds: what was done in them, without the "none". */
@@ -521,7 +533,8 @@ describe("the limit after clean minutes", () => {
     assert.deepEqual(lesson.clean(), { type: "step-up", toHeight: 720 });
     assert.equal(controller.adaptationCapHeight, 720);
 
-    assert.deepEqual(lesson.cleanFor(STEP_UP_CLEAN_TICKS - 1), []);
+    // The 15s loaded at the raise play out before a clean second counts.
+    assert.deepEqual(lesson.cleanFor(STEP_UP_CLEAN_TICKS - 1 + 14), []);
     assert.deepEqual(lesson.clean(), { type: "step-up", toHeight: 1080 });
     assert.equal(controller.adaptationCapHeight, null);
     assert.deepEqual(lesson.cleanFor(3 * STEP_UP_CLEAN_TICKS), []);
@@ -594,9 +607,9 @@ describe("the limit after clean minutes", () => {
     lesson.cleanFor(STEP_UP_CLEAN_TICKS);
     // Held for as long as it was waited for, with a strained second since
     // that keeps the next raise away.
-    lesson.cleanFor(60);
+    lesson.cleanFor(80);
     lesson.slow();
-    lesson.cleanFor(STEP_UP_CLEAN_TICKS - 61);
+    lesson.cleanFor(60);
     controller.recordStepDownCap(480, lesson.now());
     lesson.away(ADAPTATION_COOLDOWN_MS);
     assert.deepEqual(lesson.cleanFor(STEP_UP_CLEAN_TICKS - 1), []);
@@ -610,37 +623,156 @@ describe("the limit after clean minutes", () => {
   });
 });
 
-describe("readings after a step down that cut the buffer", () => {
-  it("wait until the lower picture is on screen", () => {
+describe("the limit after clean minutes, with minutes loaded ahead", () => {
+  const LOADED = { bufferedAhead: 300 };
+  const raised = () => {
     const controller = new AutoQualityPressureController();
     controller.reset(0);
-    controller.recordStepDownCap(720, 0);
-    // The cut lies 8s ahead: until then the screen shows the picture given up.
-    controller.holdReadingsUntil(8_000);
-    const lesson = watching(controller, 0);
-    const actions: string[] = [];
-    for (let second = 1; second <= 12; second += 1) {
-      actions.push(lesson.slow({ currentHeight: 720 }).type);
-    }
-    // Seconds 1-7 are not read; 8, 9 and 10 are the three slow ones it takes.
-    assert.equal(actions.indexOf("step-down"), 9);
+    controller.recordStepDownCap(480, 0);
+    const lesson = watching(controller, ADAPTATION_COOLDOWN_MS);
+    lesson.cleanFor(STEP_UP_CLEAN_TICKS - 1, LOADED);
+    assert.equal(lesson.clean(LOADED).type, "step-up");
+    return { controller, lesson };
+  };
+
+  it("counts no clean second, and raises no further, until the raised picture plays", () => {
+    const { controller, lesson } = raised();
+    // 299 more seconds of the lower picture, then two clean minutes of 720p.
+    assert.deepEqual(
+      lesson.cleanFor(299 + STEP_UP_CLEAN_TICKS - 1, LOADED),
+      [],
+    );
+    assert.equal(controller.adaptationCapHeight, 720);
+    assert.equal(lesson.clean(LOADED).type, "step-up");
   });
 
-  it("never shortens the wait a step down already asks for", () => {
+  it("doubles the wait when the raised picture strains as soon as it plays", () => {
+    const { controller, lesson } = raised();
+    lesson.cleanFor(300, LOADED);
+    const seen = { ...LOADED, currentHeight: 720 };
+    assert.deepEqual(
+      [lesson.lagging(seen), lesson.lagging(seen)].map((action) => action.type),
+      ["none", "step-down"],
+    );
+    assert.equal(controller.adaptationCapHeight, 480);
+    lesson.away(ADAPTATION_COOLDOWN_MS);
+    assert.deepEqual(lesson.cleanFor(2 * STEP_UP_CLEAN_TICKS - 1, LOADED), []);
+    assert.equal(lesson.clean(LOADED).type, "step-up");
+  });
+
+  for (const [where, to] of [
+    ["past what was loaded", 2_000],
+    ["back before the raise", 0],
+  ] as const) {
+    it(`counts again after a seek ${where}: what plays there is fetched anew`, () => {
+      const { lesson } = raised();
+      lesson.cleanFor(20, LOADED);
+      lesson.seek(to);
+      // The first second after a seek is not read.
+      assert.deepEqual(lesson.cleanFor(STEP_UP_CLEAN_TICKS, LOADED), []);
+      assert.equal(lesson.clean(LOADED).type, "step-up");
+    });
+  }
+
+  /**
+   * Ninety minutes on a computer that plays 480p and strains at anything
+   * taller, with `loaded` seconds ahead: how often the limit moved. A raise
+   * plays after what is loaded; a step down 8s ahead, where the engine cut.
+   */
+  function limitChanges(loaded: number): number {
+    const controller = new AutoQualityPressureController();
+    controller.reset(0);
+    let limit = 1080;
+    let changes = 0;
+    /** The height playing from each second of video on. */
+    const onScreen = [{ from: 0, height: 1080 }];
+    for (let second = 1; second <= 90 * 60; second += 1) {
+      const height = onScreen.findLast((item) => item.from <= second)!.height;
+      const action = controller.evaluateTick(
+        makeSample({
+          now: second * 1_000,
+          currentTime: second,
+          playbackRate: 1,
+          bufferedAhead: loaded,
+          totalVideoFrames: second * 30,
+          videoLagSeconds: height > 480 ? 0.4 : 0,
+          currentHeight: limit,
+          isAv1Active: false,
+          canSwitchToH264: false,
+        }),
+      );
+      if (action.type !== "step-down" && action.type !== "step-up") continue;
+      changes += 1;
+      limit = action.toHeight;
+      const from = second + (action.type === "step-up" ? loaded : 8);
+      while (onScreen.at(-1)!.from >= from) onScreen.pop();
+      onScreen.push({ from, height: limit });
+      if (action.type === "step-down") controller.holdReadings(second, from);
+    }
+    return changes;
+  }
+
+  for (const loaded of [30, 60, 120, 300]) {
+    it(`does not go up and down all lesson with ${loaded}s loaded`, () => {
+      // Two steps down to 480p, then raises 2, 4, 8, 16, 32 minutes apart,
+      // each taken back when it plays.
+      const changes = limitChanges(loaded);
+      assert.ok(changes <= 12, `${changes} changes in 90 minutes`);
+    });
+  }
+
+  it("counts no clean second while the line holds the picture under the limit", () => {
     const controller = new AutoQualityPressureController();
     controller.reset(0);
     controller.recordStepDownCap(720, 0);
-    controller.holdReadingsUntil(1_000);
-    assert.equal(
-      controller.shouldSuppressStrainNotice({
-        now: ADAPTATION_COOLDOWN_MS - 1,
-        autoQuality: true,
-        currentHeight: 360,
-        availableHeights: [360],
-        isAv1Active: false,
-        canSwitchToH264: false,
-      }),
-      true,
+    const lesson = watching(controller, ADAPTATION_COOLDOWN_MS);
+    assert.deepEqual(
+      lesson.cleanFor(3 * STEP_UP_CLEAN_TICKS, { currentHeight: 360 }),
+      [],
     );
+    assert.equal(controller.adaptationCapHeight, 720);
+    const carried = { currentHeight: 720 };
+    assert.deepEqual(lesson.cleanFor(STEP_UP_CLEAN_TICKS - 1, carried), []);
+    assert.equal(lesson.clean(carried).type, "step-up");
+  });
+});
+
+describe("readings after a step down that cut the buffer", () => {
+  /** Lowered at second 10 of the video, the cut 8s ahead. */
+  const cut = () => {
+    const controller = new AutoQualityPressureController();
+    controller.reset(0);
+    controller.recordStepDownCap(720, 0);
+    controller.holdReadings(10, 18);
+    return watching(controller, ADAPTATION_COOLDOWN_MS);
+  };
+  const strained = { currentHeight: 720 };
+  /** The second of video the next step down came at, the picture lagging. */
+  const nextStepDown = (lesson: ReturnType<typeof cut>) => {
+    for (let second = 0; second < 30; second += 1) {
+      if (lesson.lagging(strained).type === "step-down") {
+        return lesson.played.at(-1);
+      }
+    }
+    return null;
+  };
+
+  it("wait until the playhead has passed the cut", () => {
+    // 18 is the first second of the lower picture, 19 and 20 the two lagging
+    // ones it takes; without the wait it came at second 13.
+    assert.equal(nextStepDown(cut()), 20);
+  });
+
+  it("wait as long after a pause on the way there", () => {
+    const lesson = cut();
+    lesson.lagging(strained);
+    lesson.away(10 * 60_000);
+    assert.equal(nextStepDown(lesson), 20);
+  });
+
+  it("end with a seek away from what was kept", () => {
+    const lesson = cut();
+    lesson.seek(500);
+    assert.equal(nextStepDown(lesson), 503);
   });
 });

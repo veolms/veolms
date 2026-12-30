@@ -169,6 +169,23 @@ export function assessSamplePressure(
   };
 }
 
+/** A stretch of the video, in seconds of it. */
+interface PlayedSpan {
+  from: number;
+  to: number;
+}
+
+function playsWithin(
+  span: PlayedSpan | null,
+  sample: AdaptationSample,
+): boolean {
+  return (
+    span !== null &&
+    sample.currentTime >= span.from &&
+    sample.currentTime < span.to
+  );
+}
+
 /** Picks the next lower height below `currentCap`, or null if already at bottom. */
 export function nextLowerAutoHeight(
   availableHeights: readonly number[],
@@ -211,8 +228,15 @@ export class AutoQualityPressureController {
   #cleanTicks = 0;
   #cleanTicksNeeded = STEP_UP_CLEAN_TICKS;
   #cleanRate = 0;
-  /** Samples since the limit last went up; null once that raise was judged. */
+  /** Samples since the last raise was seen; null once that raise was judged. */
   #ticksSinceRaise: number | null = null;
+  /**
+   * Where the picture loaded before the last raise still plays (seconds of
+   * video): the taller one follows it, minutes later on a good line.
+   */
+  #raiseUnseen: PlayedSpan | null = null;
+  /** Where the picture a step down gave up still plays (see `holdReadings`). */
+  #hold: PlayedSpan | null = null;
 
   get adaptationCapHeight(): number | null {
     return this.#adaptationCapHeight;
@@ -247,6 +271,8 @@ export class AutoQualityPressureController {
     this.#cleanTicksNeeded = STEP_UP_CLEAN_TICKS;
     this.#cleanRate = 0;
     this.#ticksSinceRaise = null;
+    this.#raiseUnseen = null;
+    this.#hold = null;
   }
 
   /** Resets transient window after seek, play, speed change, or manual re-enable. */
@@ -297,6 +323,8 @@ export class AutoQualityPressureController {
       this.#cleanTicksNeeded *= 2;
     }
     this.#ticksSinceRaise = null;
+    this.#raiseUnseen = null;
+    this.#hold = null;
     this.#cleanTicks = 0;
     this.#adaptationCapHeight = height;
     this.#stepDownCount += 1;
@@ -306,11 +334,13 @@ export class AutoQualityPressureController {
   }
 
   /**
-   * No readings before `until`: a step down cut the buffer there, and what
-   * plays up to it is still the picture given up.
+   * No readings while the playhead is between `from` and `to` (seconds of
+   * video): a step down cut the buffer at `to`, and what plays up to it is
+   * still the picture given up. By the playhead, so a pause does not use it
+   * up and a seek away ends it.
    */
-  holdReadingsUntil(until: number): void {
-    this.#cooldownUntil = Math.max(this.#cooldownUntil, until);
+  holdReadings(from: number, to: number): void {
+    this.#hold = { from, to };
   }
 
   /**
@@ -347,6 +377,10 @@ export class AutoQualityPressureController {
     const toHeight = Math.min(...taller);
     if (toHeight < Math.max(...taller)) this.#adaptationCapHeight = toHeight;
     this.#ticksSinceRaise = 0;
+    this.#raiseUnseen = {
+      from: sample.currentTime,
+      to: sample.currentTime + sample.bufferedAhead,
+    };
     return { type: "step-up", toHeight };
   }
 
@@ -384,16 +418,17 @@ export class AutoQualityPressureController {
   }
 
   evaluateTick(sample: AdaptationSample): AdaptationAction {
-    const awaitsFirstFrames = this.#awaitsFirstFrames(sample);
+    if (!playsWithin(this.#hold, sample)) this.#hold = null;
+    const held = this.#awaitsFirstFrames(sample) || this.#hold !== null;
     if (
       !sample.playing ||
       !sample.visible ||
-      awaitsFirstFrames ||
+      held ||
       sample.now < this.#graceUntil ||
       sample.now < this.#cooldownUntil
     ) {
       this.#previous =
-        sample.playing && sample.visible && !awaitsFirstFrames ? sample : null;
+        sample.playing && sample.visible && !held ? sample : null;
       this.#consecutiveSevere = 0;
       return { type: "none" };
     }
@@ -418,7 +453,15 @@ export class AutoQualityPressureController {
     // Clean seconds at a lower speed say nothing about this one.
     if (sample.playbackRate > this.#cleanRate) this.#cleanTicks = 0;
     this.#cleanRate = sample.playbackRate;
-    if (this.#ticksSinceRaise !== null) this.#ticksSinceRaise += 1;
+    // Until the raised picture plays, clean seconds are the lower one's.
+    if (!playsWithin(this.#raiseUnseen, sample)) this.#raiseUnseen = null;
+    const raiseSeen = this.#raiseUnseen === null;
+    if (this.#ticksSinceRaise !== null && raiseSeen) this.#ticksSinceRaise += 1;
+    // Nor do they count while the line holds the picture under the limit.
+    const underLimit =
+      this.#adaptationCapHeight !== null &&
+      sample.currentHeight !== null &&
+      sample.currentHeight < this.#adaptationCapHeight;
     if (assessment.pressured) {
       this.#lastPressuredAt = sample.now;
       this.#consecutiveSevere = assessment.severe
@@ -427,7 +470,7 @@ export class AutoQualityPressureController {
       this.#cleanTicks = 0;
     } else {
       this.#consecutiveSevere = 0;
-      this.#cleanTicks += 1;
+      if (raiseSeen && !underLimit) this.#cleanTicks += 1;
     }
 
     const pressuredCount = this.#window.filter(

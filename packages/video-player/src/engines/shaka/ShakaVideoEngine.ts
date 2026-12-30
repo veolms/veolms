@@ -678,8 +678,12 @@ function variantsForSelectedAudio(
  * over the audio being played, and the sound stayed up to 35 ms off until
  * the next seek (16 Dec 2026).
  *
- * Returns how many seconds ahead of `now` the cut lies (at least `lead`),
- * or null when there is no variant to step down to.
+ * `margin` is where to cut, in seconds past `now`: worked out by
+ * `stepDownCutAhead` BEFORE the new cap is configured, because Shaka
+ * switches variant the moment it is and drops the segment index of the one
+ * it leaves, with the new one's not built yet. Left out, it is worked out
+ * here, which is right only while the playing variant still has its index.
+ * Returns it, or null when there is no variant to step down to.
  */
 export function selectStepDownVariant(
   player: Pick<
@@ -688,7 +692,7 @@ export function selectStepDownVariant(
   >,
   toHeight: number,
   now: number,
-  lead = AUTO_ADAPT_SAFE_MARGIN_SECONDS,
+  margin = stepDownCutAhead(player, now, AUTO_ADAPT_SAFE_MARGIN_SECONDS),
 ): number | null {
   const candidates = variantsForSelectedAudio(
     player.getVariantTracks(),
@@ -700,13 +704,31 @@ export function selectStepDownVariant(
       ? active
       : variantForHeight(candidates, toHeight);
   if (!target) return null;
-  const segmentStart = nextSegmentStart(player, active, now + lead);
-  const margin =
-    segmentStart === null
-      ? lead
-      : segmentStart - now + QUALITY_SWITCH_PAST_SEGMENT_START_SECONDS;
   player.selectVariantTrack(target, true, margin);
   return margin;
+}
+
+/**
+ * Where a step down cuts the buffer, in seconds past `now`: just past the
+ * playing variant's first segment start at least `lead` ahead, or `lead`
+ * when Shaka cannot say where its segments start.
+ */
+export function stepDownCutAhead(
+  player: Pick<
+    ShakaPlayerLike,
+    "getVariantTracks" | "getAudioTracks" | "getManifest"
+  >,
+  now: number,
+  lead: number,
+): number {
+  const active = variantsForSelectedAudio(
+    player.getVariantTracks(),
+    player.getAudioTracks(),
+  ).find((track) => track.active);
+  const segmentStart = nextSegmentStart(player, active, now + lead);
+  return segmentStart === null
+    ? lead
+    : segmentStart - now + QUALITY_SWITCH_PAST_SEGMENT_START_SECONDS;
 }
 
 /**
@@ -5204,8 +5226,16 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     this.#qualityChoice = "auto";
     const fromHeight =
       player.getVariantTracks().find((track) => track.active)?.height ?? null;
+    const now = this.mediaElement?.currentTime ?? 0;
+    // Before the limit: with it Shaka leaves the playing variant, whose
+    // segment starts say where to cut.
+    const cut = this.stepDownCut(player, source, runtime, toHeight, now);
     player.configure({ abr: this.abrConfiguration(source, runtime) });
-    this.cutBufferForStepDown(player, source, runtime, toHeight);
+    if (cut && selectStepDownVariant(player, toHeight, now, cut.margin)) {
+      if (cut.hold) {
+        this.#pressureController.holdReadings(now, now + cut.margin);
+      }
+    }
     this.refreshTracks(false);
     const active =
       this.getQualities().find((quality) => quality.active) ?? null;
@@ -5225,35 +5255,48 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   }
 
   /**
-   * Brings a step down to the screen: the new limit alone only changes what
-   * is fetched next, and the taller picture loaded ahead (up to a minute)
-   * went on stuttering, and being judged, at normal speed. The cut goes for
-   * the variant Shaka took under the new limit a moment ago, and what is
-   * kept is what its first piece needs to arrive on the line Shaka measured,
-   * at the speed played. The buffer stays when that is not known or too
-   * long: offline, a line in trouble, nothing measured, a poor line.
+   * Where a step down to `toHeight` cuts the buffer (seconds past `now`),
+   * or null to keep it. The new limit alone only changes what is fetched
+   * next, and the taller picture loaded ahead (minutes of it on a good
+   * line) went on stuttering, and being judged, at normal speed. What is
+   * kept is what the lower picture's first piece needs to arrive, at the
+   * speed played, on the better of Shaka's measure of the line and the
+   * speed of the pieces just fetched from the network. The buffer stays
+   * when that is not known or too long (offline, a line in trouble, nothing
+   * measured, a poor line), and when less than that is loaded.
    *
    * With `stepDownReachesScreen` off, or where the cut would leave Auto at
-   * one height (see `keepsAllQualities`): above normal speed only, as before.
+   * one height (see `keepsAllQualities`): above normal speed only, with no
+   * readings held, as before.
    */
-  private cutBufferForStepDown(
+  private stepDownCut(
     player: ShakaPlayerLike,
     source: VideoSource,
     runtime: ShakaRuntimeLike,
     toHeight: number,
-  ): void {
-    const now = this.mediaElement?.currentTime ?? 0;
+    now: number,
+  ): { margin: number; hold: boolean } | null {
     const rate = this.desiredPlaybackRate;
     if (
       source.streaming?.stepDownReachesScreen === false ||
       !keepsAllQualities(source, runtime)
     ) {
-      if (rate > 1) selectStepDownVariant(player, toHeight, now);
-      return;
+      if (!(rate > 1)) return null;
+      const lead = AUTO_ADAPT_SAFE_MARGIN_SECONDS;
+      return { margin: stepDownCutAhead(player, now, lead), hold: false };
     }
-    if (browserOffline() || this.#networkTrouble !== null) return;
-    const line = measuredShakaBandwidth(player);
-    // The heaviest the lower picture can be; Shaka may have taken less.
+    const kept = (why: string): null => {
+      markPlayback("auto-quality-step-down-buffer-kept", { toHeight, why });
+      return null;
+    };
+    if (browserOffline() || this.#networkTrouble !== null) {
+      return kept("line-down");
+    }
+    const line = Math.max(
+      measuredShakaBandwidth(player) ?? 0,
+      this.knownBandwidth(null) ?? 0,
+    );
+    // The heaviest the lower picture can be; Shaka may take less.
     const bitrate = variantForHeight(
       variantsForSelectedAudio(
         player.getVariantTracks(),
@@ -5261,8 +5304,13 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       ),
       toHeight,
     )?.bandwidth;
-    if (line === null || !bitrate) return;
-    const longest = player.getStats?.()?.maxSegmentDuration;
+    if (!(line > 0) || !bitrate) return kept("line-unknown");
+    let longest: number | undefined;
+    try {
+      longest = player.getStats?.()?.maxSegmentDuration;
+    } catch {
+      longest = undefined;
+    }
     const segmentSeconds =
       typeof longest === "number" && Number.isFinite(longest) && longest > 0
         ? longest
@@ -5270,18 +5318,13 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     const arrivesIn =
       QUALITY_SWITCH_BASE_LEAD_SECONDS +
       ((bitrate * segmentSeconds) / line) * QUALITY_SWITCH_DOWNLOAD_SAFETY;
-    if (arrivesIn > QUALITY_SWITCH_MAX_LEAD_SECONDS) return;
-    const kept = selectStepDownVariant(
-      player,
-      toHeight,
-      now,
-      arrivesIn * Math.max(1, rate),
-    );
-    if (kept === null || !(rate > 0)) return;
-    // The sample that ends at the cut is still of the taller picture.
-    this.#pressureController.holdReadingsUntil(
-      Date.now() + (kept / rate) * 1_000 + WATCHDOG_INTERVAL_MS,
-    );
+    if (arrivesIn > QUALITY_SWITCH_MAX_LEAD_SECONDS) return kept("line-poor");
+    const margin = stepDownCutAhead(player, now, arrivesIn * Math.max(1, rate));
+    const media = this.mediaElement;
+    if (media && margin >= bufferedAheadSeconds(media)) {
+      return kept("little-loaded");
+    }
+    return { margin, hold: true };
   }
 
   private tryAdaptFromDecoderFreeze(

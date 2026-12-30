@@ -45,6 +45,8 @@ const shaka = createRequire(import.meta.url)("shaka-player") as {
 globals.window = page;
 
 const BITRATES = [400_000, 1_500_000, 3_000_000];
+/** Seconds ahead of the playhead in `watchCleanly`. */
+const LOADED_WHILE_WATCHING = 30;
 
 type Abr = { enabled?: boolean; restrictions?: { maxHeight?: number } };
 
@@ -58,6 +60,11 @@ async function watching(
     line: number | null;
     streaming?: Record<string, unknown>;
     listKeeper?: boolean;
+    /** Seconds of video loaded from the start; a minute unless given. */
+    loaded?: number;
+    /** The playhead, and how long the lesson's segments are. */
+    at?: number;
+    segmentSeconds?: number;
   },
 ) {
   installFakeElementClasses();
@@ -85,7 +92,8 @@ async function watching(
   const controller = new PlayerController(engine);
   const media = new FakeMedia();
   Object.assign(media, {
-    buffered: { length: 1, start: () => 0, end: () => 60 },
+    currentTime: options.at ?? 0,
+    buffered: { length: 1, start: () => 0, end: () => options.loaded ?? 60 },
   });
   await controller.attachMedia(media.asVideo());
   await controller.load({
@@ -103,10 +111,31 @@ async function watching(
     chooser.stop();
     controller.destroy();
   });
+  // Segments every `segmentSeconds` from 0, the way Shaka's index answers.
+  const length = options.segmentSeconds;
+  const segmentIndex = length
+    ? {
+        find: (time: number) => Math.floor(time / length),
+        get: (position: number) => ({
+          startTime: position * length,
+          endTime: (position + 1) * length,
+        }),
+      }
+    : null;
+  const manifest = {
+    variants: tracks.map((track) => ({
+      id: track.id,
+      video: { segmentIndex: track.active ? segmentIndex : null },
+    })),
+  };
   chooser.init((variant) => {
     const taken = tracks.find((track) => track.id === variant.id)!;
-    if (!taken.active) calls.push(`Shaka takes ${taken.height}`);
+    if (taken.active) return;
+    calls.push(`Shaka takes ${taken.height}`);
     for (const track of tracks) track.active = track === taken;
+    // lib/media/streaming_engine.js `switchInternal_`: the index of the
+    // stream left is released, the new stream's is built at its next update.
+    for (const item of manifest.variants) item.video.segmentIndex = null;
   });
   chooser.setVariants(
     tracks.map((track) => ({
@@ -127,6 +156,7 @@ async function watching(
   const defaults = shaka.util.PlayerConfiguration.createDefault().abr;
   Object.assign(fake.players.at(-1)!, {
     getStats: () => (options.line ? { estimatedBandwidth: options.line } : {}),
+    getManifest: () => manifest,
     // As lib/player.js `applyConfig_`: the chooser gets the new settings and
     // is enabled again, which has it choose at once.
     configure: (config: { abr?: Abr }) => {
@@ -187,7 +217,7 @@ async function watching(
           media.asVideo(),
           { totalVideoFrames: frames, droppedVideoFrames: 0 },
           true,
-          30,
+          LOADED_WHILE_WATCHING,
           clock,
         );
         if (calls.length > before) return second;
@@ -213,10 +243,9 @@ describe("a step down of automatic quality", () => {
     const { calls, strain } = await watching(t, { line: 20_000_000 });
     const hold = mock.method(
       AutoQualityPressureController.prototype,
-      "holdReadingsUntil",
+      "holdReadings",
     );
     t.after(() => hold.mock.restore());
-    const at = Date.now();
     assert.equal(strain(), false);
     // 1.5s for the request and a quarter more than the 0.6s the first 8s
     // piece of 720p takes on this line.
@@ -225,10 +254,69 @@ describe("a step down of automatic quality", () => {
       "Shaka takes 720",
       "cut for 720, 2.25s kept",
     ]);
-    // Readings wait for what was kept to play out, and one sample more.
-    const until = hold.mock.calls[0]?.arguments[0] as number;
-    assert.ok(until >= at + 3_250 && until < at + 3_750, `${until - at}`);
+    // Readings wait for the playhead to pass what was kept.
+    assert.deepEqual(hold.mock.calls[0]?.arguments, [0, 2.25]);
   });
+
+  it("is cut at a segment start, though Shaka drops the playing variant's index with the limit", async (t) => {
+    // At 5s with 2.25s to keep, the first start of 6s segments is 12s.
+    const { calls, strain } = await watching(t, {
+      line: 20_000_000,
+      at: 5,
+      segmentSeconds: 6,
+    });
+    strain();
+    assert.deepEqual(calls, [
+      "limit 720",
+      "Shaka takes 720",
+      "cut for 720, 7.10s kept",
+    ]);
+  });
+
+  it("only lowers the limit when less is loaded than would be kept", async (t) => {
+    const { calls, strain } = await watching(t, {
+      line: 20_000_000,
+      loaded: 2,
+    });
+    const hold = mock.method(
+      AutoQualityPressureController.prototype,
+      "holdReadings",
+    );
+    t.after(() => hold.mock.restore());
+    strain();
+    assert.deepEqual(calls, ["limit 720", "Shaka takes 720"]);
+    assert.equal(hold.mock.callCount(), 0);
+  });
+
+  for (const [what, transferSize, cut] of [
+    ["fetched from the network just now", 500_300, true],
+    ["read from the browser's cache", 0, false],
+  ] as const) {
+    it(`${cut ? "is cut" : "is not cut"} on Shaka's poor estimate when pieces ${what} came fast`, async (t) => {
+      const { calls, strain } = await watching(t, { line: 1_600_000 });
+      // 500 KB in 0.2s: 20 Mbit/s.
+      // Timed from the page's start, which is this test run's: never before it.
+      const end = performance.now() + 1_000;
+      const pieces = mock.method(performance, "getEntriesByType", () => [
+        {
+          name: "https://x.test/v/720/seg-7.m4s",
+          requestStart: end - 300,
+          responseStart: end - 200,
+          responseEnd: end,
+          encodedBodySize: 500_000,
+          transferSize,
+        },
+      ]);
+      t.after(() => pieces.mock.restore());
+      strain();
+      assert.deepEqual(
+        calls,
+        cut
+          ? ["limit 720", "Shaka takes 720", "cut for 720, 2.25s kept"]
+          : ["limit 720", "Shaka takes 720"],
+      );
+    });
+  }
 
   it("keeps as much again at double speed, where it plays out twice as fast", async (t) => {
     const { engine, calls, strain } = await watching(t, { line: 20_000_000 });
@@ -263,8 +351,17 @@ describe("a step down of automatic quality", () => {
   it("only lowers the limit while the browser is offline", async (t) => {
     const { calls, strain } = await watching(t, { line: 20_000_000 });
     offline(t);
+    const marks = mock.method(performance, "mark");
+    t.after(() => marks.mock.restore());
     strain();
     assert.deepEqual(calls, ["limit 720", "Shaka takes 720"]);
+    // Seen in the page: why the taller picture loaded ahead was left.
+    const kept = marks.mock.calls.find(
+      (call) => call.arguments[0] === "veo:auto-quality-step-down-buffer-kept",
+    );
+    assert.deepEqual(kept?.arguments[1], {
+      detail: { toHeight: 720, why: "line-down" },
+    });
   });
 
   for (const [what, options] of [
@@ -282,7 +379,7 @@ describe("a step down of automatic quality", () => {
       });
       const hold = mock.method(
         AutoQualityPressureController.prototype,
-        "holdReadingsUntil",
+        "holdReadings",
       );
       t.after(() => hold.mock.restore());
       strain();
@@ -297,6 +394,18 @@ describe("a step down of automatic quality", () => {
       assert.equal(hold.mock.callCount(), 0);
     });
   }
+
+  it("cuts at a segment start above normal speed too, with the switch off", async (t) => {
+    const { engine, calls, strain } = await watching(t, {
+      line: 20_000_000,
+      streaming: { stepDownReachesScreen: false },
+      at: 5,
+      segmentSeconds: 6,
+    });
+    engine.setPlaybackRate(2);
+    strain();
+    assert.equal(calls.at(-1), "cut for 720, 7.10s kept");
+  });
 
   it("leaves a quality picked by hand alone", async (t) => {
     const { engine, calls, strain } = await watching(t, { line: 20_000_000 });
@@ -317,14 +426,19 @@ describe("the limit of automatic quality after two clean minutes", () => {
     strain();
     assert.equal(calls.at(-1), "cut for 360, 1.70s kept");
     calls.length = 0;
+    // The first second is still the picture kept before the cut.
     assert.equal(
       watchCleanly(2 * STEP_UP_CLEAN_TICKS),
-      STEP_UP_CLEAN_TICKS,
+      STEP_UP_CLEAN_TICKS + 1,
       "the second the limit went up",
     );
     assert.deepEqual(calls, ["limit 720", "Shaka takes 720"]);
     calls.length = 0;
-    assert.equal(watchCleanly(2 * STEP_UP_CLEAN_TICKS), STEP_UP_CLEAN_TICKS);
+    // What was loaded at the first raise plays out before a second counts.
+    assert.equal(
+      watchCleanly(3 * STEP_UP_CLEAN_TICKS),
+      STEP_UP_CLEAN_TICKS + LOADED_WHILE_WATCHING - 1,
+    );
     assert.deepEqual(calls, ["limit none", "Shaka takes 1080"]);
   });
 
