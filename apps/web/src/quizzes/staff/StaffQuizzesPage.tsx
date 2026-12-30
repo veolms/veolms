@@ -57,21 +57,30 @@ const NOTICE_MS = 8_000;
 /**
  * Puts the keyboard on a quiz's row once it is listed (and `gone`'s row is
  * not). Only while the keyboard is nowhere (on the page or what holds the
- * row): it is never taken from a control. It watches for two seconds more,
- * as a closing panel holds the keyboard a moment and then drops it.
+ * row): it is never taken from a control. It keeps watching for ten seconds,
+ * as a closing panel or a redrawn list can drop the keyboard late, and stops
+ * at the person's first press.
  */
 function focusRow(id: string, gone?: string) {
   const row = (quizId: string) =>
     document.querySelector<HTMLElement>(`[data-quiz="${quizId}"] button`);
+  const presses = ["keydown", "pointerdown", "wheel"] as const;
   let tries = 0;
-  let watch = 20;
+  const stop = () => {
+    window.clearInterval(timer);
+    for (const press of presses) window.removeEventListener(press, stop, true);
+  };
   const timer = window.setInterval(() => {
     const target = row(id);
-    const settled = target && !(gone && row(gone));
-    if (settled && document.activeElement?.contains(target)) target.focus();
-    if ((settled && --watch === 0) || ++tries === 100)
-      window.clearInterval(timer);
+    if (
+      target &&
+      !(gone && row(gone)) &&
+      document.activeElement?.contains(target)
+    )
+      target.focus({ preventScroll: true });
+    if (++tries === 100) stop();
   }, 100);
+  for (const press of presses) window.addEventListener(press, stop, true);
 }
 
 export interface StaffQuizzesPageProps {
