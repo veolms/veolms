@@ -17,6 +17,7 @@ import {
   isAssistantUserId,
   isSystemNoticesUserId,
   type ChatAttachmentRef,
+  type DatabaseExecutor,
 } from "@veolms/database";
 
 import { AppError } from "../../../lib/errors.ts";
@@ -645,6 +646,11 @@ export function createMessagesService(runtime: ChatRuntime) {
          * stream joins it before its first message arrives.
          */
         beforePublish?: () => Promise<void>;
+        /**
+         * A message that waited for its time: its files are held (`waiting`),
+         * and it stops waiting in the transaction that saves it.
+         */
+        scheduled?: { stopWaiting: (trx: DatabaseExecutor) => Promise<void> };
       } = {},
     ) {
       if (Buffer.byteLength(input.body) > CHAT_BODY_MAX_BYTES) {
@@ -664,6 +670,7 @@ export function createMessagesService(runtime: ChatRuntime) {
       // Files: finished uploads of this sender for this chat. A retry of a
       // message already sent finds its files attached: return that message.
       const attachmentIds = [...new Set(input.attachmentIds ?? [])];
+      const fileStatus = options.scheduled ? "waiting" : "ready";
       let attachments: ChatAttachmentRef[] = [];
       if (attachmentIds.length > 0) {
         if (!room.attachments_allowed && !ctx.canModerate) {
@@ -674,6 +681,7 @@ export function createMessagesService(runtime: ChatRuntime) {
           userId,
           roomId,
           attachmentIds,
+          fileStatus,
         );
         if (uploads.length !== attachmentIds.length) {
           const already = await repository.findSeqByClient(
@@ -779,6 +787,7 @@ export function createMessagesService(runtime: ChatRuntime) {
               attachments.map((a) => a.id),
               roomId,
               seq,
+              fileStatus,
             );
             if (attached !== attachments.length) {
               throw ChatErrors.uploadNotReady();
@@ -787,6 +796,7 @@ export function createMessagesService(runtime: ChatRuntime) {
           if (options.forwarded) {
             await repository.markForwarded(trx, roomId, seq);
           }
+          await options.scheduled?.stopWaiting(trx);
         },
       );
 

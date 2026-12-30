@@ -2196,6 +2196,8 @@ export function createChatRepository() {
       ownerId: string,
       roomId: string,
       ids: readonly string[],
+      /** `waiting`: files held by a message that is sent later. */
+      status: "ready" | "waiting" = "ready",
     ) {
       if (ids.length === 0) return [];
       return (
@@ -2205,7 +2207,7 @@ export function createChatRepository() {
           .where("id", "in", ids)
           .where("owner_id", "=", ownerId)
           .where("room_id", "=", roomId)
-          .where("status", "=", "ready")
+          .where("status", "=", status)
           // Deleted by its sender (to free space) before it was sent.
           .where("removed_at", "is", null)
           .execute()
@@ -2426,6 +2428,7 @@ export function createChatRepository() {
       ids: readonly string[],
       roomId: string,
       seq: number,
+      status: "ready" | "waiting" = "ready",
     ): Promise<number> {
       if (ids.length === 0) return 0;
       const result = await db
@@ -2433,7 +2436,7 @@ export function createChatRepository() {
         .set({ status: "attached", message_seq: String(seq) })
         .where("id", "in", ids)
         .where("room_id", "=", roomId)
-        .where("status", "=", "ready")
+        .where("status", "=", status)
         .where("removed_at", "is", null)
         .executeTakeFirst();
       return Number(result.numUpdatedRows);
@@ -2458,7 +2461,8 @@ export function createChatRepository() {
     },
 
     /**
-     * Uploads to remove from storage: never sent (pending/ready for a day),
+     * Uploads to remove from storage: never sent (for a day, and no message
+     * that is sent later holds them),
      * whose message is gone (retention) or deleted past its restore window,
      * or deleted by their sender to free space.
      */
@@ -2481,7 +2485,12 @@ export function createChatRepository() {
         from chat_uploads u
         left join chat_messages m on m.room_id = u.room_id and m.seq = u.message_seq
         where (
-             (u.status <> 'attached' and u.created_at < ${olderThan})
+             (u.status <> 'attached' and u.created_at < ${olderThan}
+               -- Held by a message that is sent later.
+               and not exists (
+                 select 1 from chat_scheduled_messages s
+                 where s.sender_id = u.owner_id and u.id = any (s.attachment_ids)
+               ))
           or (u.status = 'attached' and m.room_id is null)
           or (u.status = 'attached' and m.deleted_at < ${deletedBefore})
           -- Deleted by its sender to free space.

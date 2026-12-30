@@ -48,6 +48,7 @@ import {
 import {
   createChatPushSource,
   createChatRetention,
+  createScheduledMessages,
 } from "./modules/chat/index.ts";
 import { createTaskReminders } from "./modules/tasks/tasks.reminder.ts";
 import { createStorageService } from "./modules/storage/index.ts";
@@ -194,6 +195,10 @@ export function registerBackgroundJobs(
       ? startTaskReminders(app, database)
       : null;
 
+  const stopScheduledMessages = config.CHAT_ENABLED
+    ? startScheduledMessages(app, database)
+    : null;
+
   // WhatsApp webhook deliveries the request path did not finish, and the
   // 30-day clean-up. Only where Meta can reach us (an app secret is set).
   const stopWhatsAppSweep = config.WHATSAPP_APP_SECRET
@@ -319,6 +324,7 @@ export function registerBackgroundJobs(
     await stopInvoicePdfJob();
     await stopChatRetention?.();
     await stopChatTaskReminders?.();
+    await stopScheduledMessages?.();
     await stopStorageRecount?.();
     await stopVisitCleanup();
     await stopVideoCheck();
@@ -590,6 +596,54 @@ function startTaskReminders(
 
   const timer = setInterval(runCycle, TASK_REMINDER_INTERVAL_MS);
   timer.unref();
+
+  return async () => {
+    stopped = true;
+    clearInterval(timer);
+    await activeCycle;
+  };
+}
+
+const SCHEDULED_MESSAGES_JOB = "chat-scheduled-messages";
+const SCHEDULED_MESSAGES_INTERVAL_MS = 15_000;
+
+/**
+ * Every 15 seconds, and once right after the start: chat messages whose time
+ * has come are sent (modules/chat/scheduled). Every instance may tick: each
+ * message is claimed by one of them, and it can only be sent once.
+ */
+function startScheduledMessages(
+  app: FastifyInstance,
+  database: Kysely<Database>,
+): () => Promise<void> {
+  const scheduled = createScheduledMessages(app, database);
+  let stopped = false;
+  let activeCycle: Promise<void> | null = null;
+
+  const runCycle = () => {
+    if (stopped || activeCycle) return;
+    activeCycle = (async () => {
+      try {
+        await runBackgroundScopes(
+          SCHEDULED_MESSAGES_JOB,
+          () => scheduled.sendDue(() => stopped),
+          scheduled.queue,
+        );
+      } catch (error) {
+        app.log.error(
+          { err: error, job: SCHEDULED_MESSAGES_JOB },
+          "Sending messages for later failed",
+        );
+      }
+    })().finally(() => {
+      activeCycle = null;
+    });
+  };
+
+  const timer = setInterval(runCycle, SCHEDULED_MESSAGES_INTERVAL_MS);
+  timer.unref();
+  // What became due while no server ran does not wait for the first tick.
+  app.addHook("onReady", async () => runCycle());
 
   return async () => {
     stopped = true;

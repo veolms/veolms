@@ -687,14 +687,15 @@ export const CHAT_SCHEDULED_HOLD_SECONDS = 120;
 
 export const chatScheduledMessageSchema = z.object({
   id: z.uuid(),
+  /** The id its sender's device gave it. */
+  clientId: z.uuid(),
   roomId: z.uuid(),
-  room: z.object({
-    title: z.string(),
-    kind: chatRoomKindSchema,
-    iconUrl: z.string().nullable(),
-    iconDirectUrl: z.string().optional(),
-    /** Private chats: the other person's picture. */
-    avatarUrl: z.string().nullable(),
+  room: chatRoomSummarySchema.pick({
+    title: true,
+    kind: true,
+    iconUrl: true,
+    iconDirectUrl: true,
+    peer: true,
   }),
   body: z.string(),
   attachments: z.array(chatAttachmentSchema),
