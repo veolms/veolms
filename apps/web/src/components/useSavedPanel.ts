@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 
+import { isItemClosing } from "../navigation/useBackDismiss";
 import { useSidePanel } from "./SidePanel";
 
 /**
@@ -21,8 +22,9 @@ export function useSavedPanel(onBack?: () => void) {
   return {
     allows: () => savedRef.current,
     cancel: onBack ?? close,
-    /** A slow save ended after the panel moved on: nobody sees the form. */
-    gone: () => goneRef.current,
+    /** A slow save ended after the panel moved on, or while a phone's sheet
+     * slides away: nobody sees the form. */
+    gone: () => goneRef.current || isItemClosing(),
     done: () => {
       // What is open by then is another item: it stays open.
       if (goneRef.current) return;
