@@ -3609,6 +3609,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     this.#pressureController.notePlaybackTransition(Date.now(), {
       clearCap: false,
     });
+    this.#pressureController.endHold();
     this.stopWatchingForHoldRelease();
     this.switchQualitySmoothly(player, track, { upAtOnce: true });
     this.#autoQuality = false;
@@ -4254,11 +4255,14 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       this.#player?.getVariantTracks().find((track) => track.active),
     );
     const before = keptAutoLimit();
-    // A raise, or the same limit applied again, was not found at this speed.
+    // A raise, or the same limit applied again, was not found at this speed,
+    // and one lowered further in a press for 2x was needed before it too.
     const rate =
-      before?.codec === codec && height >= before.height
-        ? before.rate
-        : this.desiredPlaybackRate;
+      before?.codec !== codec
+        ? this.desiredPlaybackRate
+        : height >= before.height
+          ? before.rate
+          : Math.min(before.rate, this.desiredPlaybackRate);
     keepAutoLimit({ codec, height, rate });
   }
 
@@ -5489,8 +5493,9 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     }
     const kept = (why: string): null => {
       markPlayback("auto-quality-step-down-buffer-kept", { toHeight, why });
-      // What is loaded plays out in the taller picture: not judged again.
-      this.#pressureController.holdReadings(now, now + ahead);
+      // What is loaded plays out in the taller picture: not judged again,
+      // nor after a way back, where it is loaded too.
+      this.#pressureController.holdReadings(0, now + ahead);
       return null;
     };
     if (browserOffline() || this.#networkTrouble !== null) {

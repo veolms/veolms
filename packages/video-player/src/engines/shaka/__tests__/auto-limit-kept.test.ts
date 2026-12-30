@@ -323,6 +323,18 @@ describe("the lowered limit of automatic quality in a browser session", () => {
     assert.equal(await lesson.open("lesson-3"), null);
   });
 
+  it("outlasts a press for double speed that lowers it further", async (t) => {
+    const lesson = await openPage(t);
+    await lesson.open("lesson-1");
+    lesson.strain();
+    lesson.engine.setPlaybackRate(2);
+    lesson.strain();
+    assert.equal(lesson.limit(), 360);
+    lesson.engine.setPlaybackRate(1);
+    assert.equal(lesson.limit(), 360);
+    assert.equal(await lesson.open("lesson-2"), 360);
+  });
+
   it("stays when a player sets the learner's slow speed after its lesson has loaded", async (t) => {
     const first = await openPage(t);
     await first.open("lesson-1");

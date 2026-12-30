@@ -651,6 +651,31 @@ describe("the taller picture left where the buffer could not be cut", () => {
     assert.deepEqual(watchLagging(5), ["limit 360"]);
   });
 
+  it("is still waited for after a short way back, where it is loaded too", async (t) => {
+    const { media, strain, watchLagging } = await watching(t, {
+      line: 1_600_000,
+    });
+    media.currentTime = 20;
+    strain();
+    media.currentTime = 5;
+    media.dispatchEvent(new Event("seeking"));
+    assert.deepEqual(watchLagging(10), []);
+  });
+
+  it("is no longer waited for once a quality was picked by hand", async (t) => {
+    const { engine, strain } = await watching(t, { line: 1_600_000 });
+    strain();
+    const ended = mock.method(
+      AutoQualityPressureController.prototype,
+      "endHold",
+    );
+    t.after(() => ended.mock.restore());
+    engine.selectQuality(
+      engine.getQualities().find(({ height }) => height === 1080)!.id,
+    );
+    assert.equal(ended.mock.callCount(), 1);
+  });
+
   it("is no longer waited for once Auto was chosen again", async (t) => {
     const { engine, strain, watchLagging } = await watching(t, {
       line: 1_600_000,
