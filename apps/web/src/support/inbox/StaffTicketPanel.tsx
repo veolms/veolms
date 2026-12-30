@@ -54,6 +54,7 @@ export function StaffTicketPanel({
       itemId={ticketId}
       noun="report"
       storageKey="veolms-support-panel-width"
+      onTablet="narrow"
       onClose={onClose}
       onReopen={onReopen}
       step={step}

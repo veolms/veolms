@@ -12,6 +12,7 @@ import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/Warnin
 import { XIcon as X } from "@phosphor-icons/react/X";
 import { Button } from "../components/Button";
 import { ToggleSwitch } from "../components/ToggleSwitch";
+import { useSidePanelVariant } from "../components/useSidePanelVariant";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
 import { ThemedSelect } from "../ThemedSelect";
 import { ThemedDateTimePicker } from "../ThemedDateTimePicker";
@@ -23,6 +24,7 @@ import {
 } from "../services/coupons";
 import { getApiError } from "../lib/api-error";
 import {
+  escapeCloses,
   SidePanelHeader,
   UnsavedPanelGuard,
   useSidePanel,
@@ -85,6 +87,9 @@ export interface CouponOpening {
 
 /** Coupons whose save is on its way, also after their form was left. */
 const savingOpenings = new Map<string, CouponOpening>();
+
+const NO_CODE = "Type a code first";
+const CODE_TAKEN = "This code is already used. Choose another one.";
 
 /** Opened again during its own save, a coupon is still locked, as it was left. */
 export const couponOpening = (couponId: string | null): CouponOpening =>
@@ -187,6 +192,7 @@ export function CouponForm({
 }: CouponFormProps) {
   const { close } = useSidePanel();
   const isEditMode = couponId !== "create";
+  const phone = useSidePanelVariant() === "phone";
   const [searchParams] = useSearchParams();
   const presetCourseId = searchParams.get("courseId");
   const couponQuery = useCouponById(isEditMode ? couponId : null);
@@ -252,8 +258,19 @@ export function CouponForm({
   // Bundle rules have no editor here; they are kept as they are on save.
   const [otherRules, setOtherRules] = useState<CouponDiscountRule[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  // What is wrong with the code stands under its field, not at the bottom.
+  const codeError =
+    errorMessage === NO_CODE || errorMessage === CODE_TAKEN
+      ? errorMessage
+      : null;
   const [saving, setSaving] = useState(() => openingRef.current.saving);
   const [showMore, setShowMore] = useState(draft?.showMore ?? false);
+  // The code can be scrolled out of sight, and its message with it.
+  const showCodeField = () => document.getElementById("coupon-code")?.focus();
+  const codeRefused = codeError !== null && !saving;
+  useEffect(() => {
+    if (codeRefused) showCodeField();
+  }, [codeRefused]);
 
   // What the form held when it was filled in, to tell unsaved typing.
   const typedValues = {
@@ -464,7 +481,8 @@ export function CouponForm({
 
     const cleanCode = code.trim().toUpperCase();
     if (!cleanCode) {
-      setErrorMessage("Coupon code is required.");
+      setErrorMessage(NO_CODE);
+      showCodeField();
       return;
     }
     const numericDiscountValue = Number(discountValue) || 0;
@@ -586,7 +604,7 @@ export function CouponForm({
           ...(changed("courseRates") && { discountRules }),
         };
         await updateMutation.mutateAsync({ id: existingCoupon.id, payload });
-        setNotice?.(`${existingCoupon.code} updated.`);
+        setNotice?.(`${existingCoupon.code} saved`);
       } else {
         const payload: CreateCouponRequest = {
           code: cleanCode,
@@ -604,7 +622,7 @@ export function CouponForm({
           discountRules,
         };
         await createMutation.mutateAsync(payload);
-        setNotice?.(`${cleanCode} created.`);
+        setNotice?.(`${cleanCode} created`);
       }
       opening.finished = true;
       // Not when another coupon or page was opened meanwhile.
@@ -613,7 +631,11 @@ export function CouponForm({
       // stays, so it must not stay locked.
       opening.form?.saved();
     } catch (err) {
-      const { message } = getApiError(err);
+      const failure = getApiError(err);
+      const message =
+        failure.code === "COUPON_CODE_ALREADY_EXISTS"
+          ? CODE_TAKEN
+          : failure.message;
       if (opening.form) opening.form.saveFailed(message);
       else setNotice?.(`${cleanCode} was not saved. ${message}`);
     } finally {
@@ -691,6 +713,8 @@ export function CouponForm({
       />
       {header}
       <form
+        {...escapeCloses}
+        aria-busy={saving}
         onSubmit={handleSubmit}
         noValidate
         className="flex min-h-0 flex-1 flex-col"
@@ -729,6 +753,10 @@ export function CouponForm({
                   type="text"
                   value={code}
                   disabled={isEditMode}
+                  // Not on a phone: its keyboard would cover the form.
+                  autoFocus={!isEditMode && !phone}
+                  aria-invalid={codeError ? true : undefined}
+                  aria-describedby={codeError ? "coupon-code-error" : undefined}
                   onChange={(event) =>
                     setCode(
                       event.target.value
@@ -752,9 +780,19 @@ export function CouponForm({
                   </button>
                 )}
               </div>
-              <p className="mt-1.5 text-[12px] text-(--muted)">
-                Use uppercase letters, numbers only
-              </p>
+              {codeError ? (
+                <p
+                  id="coupon-code-error"
+                  role="alert"
+                  className="mt-1.5 text-[12px] text-(--danger)"
+                >
+                  {codeError}
+                </p>
+              ) : (
+                <p className="mt-1.5 text-[12px] text-(--muted)">
+                  Use uppercase letters, numbers only
+                </p>
+              )}
             </div>
             <div className="grid w-full gap-4 grid-cols-2">
               <div className="min-w-0">
@@ -972,7 +1010,7 @@ export function CouponForm({
         </div>
 
         <div className={`${lineClass} shrink-0 px-5 py-4`}>
-          {errorMessage ? (
+          {errorMessage && !codeError ? (
             <p
               role="alert"
               className="m-0 mb-3 flex items-center gap-2 text-sm text-rose-700 [:root[data-theme=dark]_&]:text-rose-400"
