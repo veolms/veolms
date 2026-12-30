@@ -1,9 +1,11 @@
 /// <reference types="node" />
 import assert from "node:assert/strict";
+import { createRequire } from "node:module";
 import { describe, it, type TestContext } from "node:test";
 
 import type { VideoSource } from "../../../core/types";
 import { PlayerController } from "../../../react/PlayerController";
+import { resetVideoCodecChoiceForTests } from "../codec-choice";
 import { rememberedLowerHeight, rememberLowerHeight } from "../decodeLadder";
 import { ShakaVideoEngine } from "../ShakaVideoEngine";
 import {
@@ -12,6 +14,20 @@ import {
   installFakeElementClasses,
   sleep,
 } from "./fakePlayback";
+
+// Shaka's own build loads with the page's names on the global object; the
+// engine under test gets the stand-in page back.
+const globals = globalThis as unknown as Record<string, unknown>;
+const page = globals.window;
+globals.window = globalThis;
+globals.self ??= globalThis;
+const realShaka = createRequire(import.meta.url)("shaka-player") as {
+  media: Record<
+    "InitSegmentReference" | "SegmentReference",
+    new (...values: unknown[]) => { getUris(): string[] }
+  >;
+};
+globals.window = page;
 
 /** A lesson at 1080p on a phone, with a hand on what the browser refuses. */
 async function lessonOnPhone(
@@ -150,7 +166,7 @@ async function lessonOnComputer(
       .qualities.map(
         ({ label, limited }) => `${label}${limited ? " limited" : ""}`,
       );
-  return { ...lesson, failAt, heldAt, menu };
+  return { ...lesson, saved, segments, failAt, heldAt, menu };
 }
 
 describe("decode-error ladder where no background test can run", () => {
@@ -368,5 +384,192 @@ describe("qualities the decode-error ladder holds back", () => {
       source: { id: "locked-4", src: "https://x.test/locked-4.mpd", ...locked },
     });
     assert.deepEqual(menu(), ["720p", "1080p limited"]);
+  });
+});
+
+describe("the background test's init file", () => {
+  it("is the one the manifest names for that segment", async (t) => {
+    const { segments, failAt, playOn } = await lessonOnComputer(t, "open-4");
+    const { InitSegmentReference, SegmentReference } = realShaka.media;
+    const init = new InitSegmentReference(
+      () => ["https://x.test/1080/init-p000.m4s"],
+      0,
+      null,
+    );
+    segments.get = (position) =>
+      new SegmentReference(
+        position * 5,
+        position * 5 + 5,
+        () => [`https://x.test/1080/${position}.m4s`],
+        0,
+        null,
+        init,
+        0,
+        0,
+        Infinity,
+      ) as unknown as ReturnType<typeof segments.get>;
+    const asked: string[] = [];
+    const realFetch = globalThis.fetch;
+    t.after(() => (globalThis.fetch = realFetch));
+    globalThis.fetch = async (input) => {
+      asked.push(String(input));
+      throw new Error("far enough");
+    };
+
+    await failAt(10);
+    await playOn(30);
+    assert.equal(asked[0], "https://x.test/1080/init-p000.m4s");
+    assert.match(asked[1]!, /\/1080\/\d+\.m4s$/u);
+  });
+});
+
+describe("a sound output that fails", () => {
+  const WORDS = "AUDIO_RENDERER_ERROR: audio render error";
+
+  async function lessonWithSound(t: TestContext, id: string) {
+    const lesson = await lessonOnComputer(t, id);
+    const { shaka, controller, media, high, low } = lesson;
+    const runtime = (await shaka.runtimeLoader()()) as unknown as {
+      util: { Error: { Category: Record<string, number> } };
+    };
+    runtime.util.Error.Category.MEDIA = 3;
+    Object.assign(high, { videoCodec: "av01.0.08M.08" });
+    Object.assign(low, { videoCodec: "av01.0.08M.08" });
+    lesson.saved.set(
+      "veolms.videoCodec",
+      JSON.stringify({ choice: "av1", reason: "hardware", at: Date.now() }),
+    );
+    resetVideoCodecChoiceForTests();
+    t.after(() => resetVideoCodecChoiceForTests());
+    const starts: unknown[] = [];
+    const player = shaka.players[0]!;
+    const load = player.load.bind(player);
+    Object.assign(player, {
+      load: (asset: unknown, startTime: unknown) => {
+        starts.push(startTime);
+        return load(asset);
+      },
+    });
+    const told: string[] = [];
+    controller.engine.on("error", ({ error }) =>
+      told.push(`${error.code}${error.fatal ? " fatal" : ""}`),
+    );
+    const soundFails = async (time: number) => {
+      media.currentTime = time;
+      Object.assign(media, { error: { code: 3, message: WORDS } });
+      media.dispatchEvent(new Event("error"));
+      Object.assign(media, { error: null });
+      await sleep(50);
+    };
+    /** Shaka's own report of the element's error, which comes after it. */
+    const shakaReports = async () => {
+      player.listeners.get("error")!({
+        detail: { code: 3016, severity: 2, category: 3, data: [3, 0, WORDS] },
+      });
+      await sleep(50);
+    };
+    /** Nothing says the video, its place or its codec is bad. */
+    const nothingBlamed = () => {
+      assert.equal(lesson.saved.get("veolms.av1FailedLessons"), undefined);
+      assert.equal(lesson.saved.get("veolms.lowerQualityLessons"), undefined);
+      assert.deepEqual(lesson.notices, []);
+      for (const { restrictions } of shaka.configs) {
+        if (restrictions)
+          assert.deepEqual(restrictions, { maxHeight: Infinity });
+      }
+    };
+    const error = () => controller.engine.getSnapshot().error?.code ?? null;
+    return {
+      ...lesson,
+      starts,
+      told,
+      soundFails,
+      shakaReports,
+      nothingBlamed,
+      error,
+    };
+  }
+
+  it("is loaded once more at the same place, then has its own card", async (t) => {
+    const lesson = await lessonWithSound(t, "sound-1");
+
+    await lesson.soundFails(40);
+    assert.deepEqual(lesson.starts, [40]);
+    assert.equal(lesson.error(), null);
+    lesson.nothingBlamed();
+
+    await lesson.soundFails(41);
+    assert.deepEqual(lesson.starts, [40]);
+    assert.equal(lesson.error(), "SOUND_OUTPUT_FAILED");
+    // Shaka's report of the same failure does not take the card's place.
+    await lesson.shakaReports();
+    assert.equal(lesson.error(), "SOUND_OUTPUT_FAILED");
+    assert.deepEqual(lesson.told, [
+      "MEDIA_ERR_DECODE",
+      "SOUND_OUTPUT_FAILED fatal",
+    ]);
+    lesson.nothingBlamed();
+
+    // Try again: the lesson, and one more load by itself.
+    await lesson.controller.engine.load(
+      { id: "sound-1", src: "https://x.test/sound-1.mpd" },
+      { startTime: 41 },
+    );
+    assert.equal(lesson.error(), null);
+    await lesson.soundFails(50);
+    assert.deepEqual(lesson.starts, [40, 41, 50]);
+    await lesson.soundFails(51);
+    assert.deepEqual(lesson.starts, [40, 41, 50]);
+    assert.equal(lesson.error(), "SOUND_OUTPUT_FAILED");
+  });
+
+  it("is not taken for two when Shaka tells of it after the video element", async (t) => {
+    const lesson = await lessonWithSound(t, "sound-2");
+    await lesson.soundFails(40);
+    await lesson.shakaReports();
+    // Shaka's own mending may have stopped the new load: the same once more.
+    assert.deepEqual(lesson.starts, [40, 40]);
+    await lesson.shakaReports();
+    assert.deepEqual(lesson.starts, [40, 40]);
+    assert.equal(lesson.error(), null);
+    lesson.nothingBlamed();
+  });
+
+  it("keeps the quality picked by hand", async (t) => {
+    const lesson = await lessonWithSound(t, "sound-3");
+    const { engine } = lesson.controller;
+    const picked = engine
+      .getSnapshot()
+      .qualities.find((quality) => quality.height === 720)!;
+    engine.selectQuality(picked.id);
+    lesson.plays(lesson.low);
+    await lesson.soundFails(40);
+    assert.deepEqual(lesson.starts, [40]);
+    const { autoQuality, selectedQualityId } = engine.getSnapshot();
+    assert.equal(autoQuality, false);
+    assert.equal(selectedQualityId, picked.id);
+  });
+
+  it("shows the card when the load itself meets it", async (t) => {
+    const lesson = await lessonWithSound(t, "sound-5");
+    let failed = false;
+    lesson.shaka.hooks.load = () => {
+      failed = true;
+      Object.assign(lesson.media, { error: { code: 3, message: WORDS } });
+      lesson.media.dispatchEvent(new Event("error"));
+      Object.assign(lesson.media, { error: null });
+      throw new Error("the element is in error");
+    };
+    await lesson.soundFails(40);
+    assert.ok(failed);
+    assert.deepEqual(lesson.starts, [40]);
+    assert.equal(lesson.error(), "SOUND_OUTPUT_FAILED");
+    lesson.nothingBlamed();
+  });
+
+  it("leaves a real decode error to the ladder: AV1 goes to H.264", async (t) => {
+    const lesson = await lessonWithSound(t, "sound-4");
+    await lesson.failAt(40);
+    assert.ok(lesson.saved.get("veolms.av1FailedLessons"));
   });
 });

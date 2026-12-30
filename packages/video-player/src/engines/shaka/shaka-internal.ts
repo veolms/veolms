@@ -165,7 +165,6 @@ export interface ShakaManifestStreamLike {
       startTime: number;
       endTime: number;
       getUris?(): string[];
-      initSegmentReference?: { getUris?(): string[] } | null;
     } | null;
   } | null;
 }

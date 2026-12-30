@@ -50,8 +50,10 @@ import {
   bufferedEndAt,
   DECODE_ERROR_WINDOW_MS,
   DECODE_ERRORS_BEFORE_STOP,
+  initSegmentUri,
   isAppendFailure,
   isDecodeError,
+  isSoundOutputError,
   probeDecodes,
   rememberedLowerHeight,
   rememberedLimitedHeights,
@@ -854,22 +856,6 @@ interface DecodeTestPlan {
   segmentUris: string[];
 }
 
-/**
- * The init segment next to a segment: Shaka's compiled build does not
- * expose a reference's init segment, and every old HLS encode has
- * `#EXT-X-MAP:URI="init.mp4"` in the segments' own folder (the query,
- * a playback token, is kept).
- */
-function initBeside(segmentUri: string): string | null {
-  try {
-    const url = new URL(segmentUri, location.href);
-    url.pathname = url.pathname.replace(/[^/]+$/u, "init.mp4");
-    return url.toString();
-  } catch {
-    return null;
-  }
-}
-
 /** The codec without its profile and level: "av01", "avc1". */
 function codecKind(track: ShakaVariantTrackLike | undefined): string {
   return track?.videoCodec?.split(".")[0] ?? "";
@@ -1220,6 +1206,9 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   /** Raised at the error screen: a ladder reload still queued is dropped. */
   #decodeStops = 0;
   #decodeCameBackUp = false;
+  /** When the lesson was loaded again for a failed sound output, if it was. */
+  #soundFailedAt: number | null = null;
+  #soundReloadRepeated = false;
   /** The source and options of the load most recently asked for. */
   #lastLoad: { src: string; options: VideoLoadOptions } | null = null;
   #timedOutLoadRetries = 0;
@@ -1453,6 +1442,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       this.#recoveryState.resetForNewSource();
       this.#skippedPast = false;
       this.#networkTrouble = null;
+      this.#soundFailedAt = null;
       this.#decodeErrorTimes = [];
       this.#decodeSpots = [];
       this.#decodeFence = null;
@@ -1944,6 +1934,9 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   protected override recoverFromMediaFailure(error: VideoEngineError): boolean {
     const media = this.mediaElement;
     const source = this.getSnapshot().source;
+    if (media && source && isSoundOutputError(error)) {
+      return this.recoverFromSoundFailure(error, media, source);
+    }
     if (
       !media ||
       !source ||
@@ -2100,6 +2093,76 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
         this.#recoveryState.finishRecoveryAttempt();
       }
     })();
+    return true;
+  }
+
+  /**
+   * The computer's sound output failed, which says nothing about the video,
+   * its codec or this place: the lesson is loaded once more as it was, and
+   * a second failure shows the card about the sound device. Trying again
+   * from there, or another lesson, starts over.
+   */
+  private recoverFromSoundFailure(
+    error: VideoEngineError,
+    media: HTMLMediaElement,
+    source: VideoSource,
+  ): boolean {
+    const { lifecycle } = this.getSnapshot();
+    // A card is up already (this one, or the key's).
+    if (lifecycle === "error") return true;
+    const busy = this.#recoveryState.inFlight || lifecycle !== "ready";
+    const failedAt = this.#soundFailedAt;
+    // Shaka reports the video element's failure once more, after it.
+    if (
+      failedAt !== null &&
+      error.code !== "MEDIA_ERR_DECODE" &&
+      Date.now() - failedAt < DECODE_DUPLICATE_MS
+    ) {
+      const last = this.#decodeLastReload;
+      if (!busy && last && !this.#soundReloadRepeated) {
+        // As in the ladder: its own reset can leave the new load frozen.
+        this.#soundReloadRepeated = true;
+        this.reloadAfterDecodeFailure(source, last);
+      }
+      return true;
+    }
+    if (failedAt !== null || busy) {
+      markPlayback("sound-recovery", { step: "card" });
+      this.#soundFailedAt = null;
+      this.emitError(
+        new VideoEngineError({
+          category: "PLAYER",
+          code: "SOUND_OUTPUT_FAILED",
+          message: `The sound output failed (${browserDecodeText(error)}).`,
+          cause: error,
+          details: error.details,
+        }),
+      );
+      this.#stuckShown = true;
+      return true;
+    }
+    this.#soundFailedAt = Date.now();
+    this.#soundReloadRepeated = false;
+    const place = this.recoveryPlace(media);
+    markPlayback("sound-recovery", { step: "reload", at: place.time });
+    this.emit("error", {
+      error: new VideoEngineError({
+        category: error.category,
+        code: error.code,
+        message: error.message,
+        fatal: false,
+        recoverable: true,
+        cause: error.cause,
+        details: error.details,
+      }),
+    });
+    const reload = {
+      startTime: place.time,
+      playing: place.playing,
+      rate: place.rate,
+    };
+    this.#decodeLastReload = reload;
+    this.reloadAfterDecodeFailure(source, reload);
     return true;
   }
 
@@ -2975,9 +3038,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       return {
         height,
         mimeType: `${video.mimeType ?? "video/mp4"}; codecs="${codecs}"`,
-        initUri:
-          references[0]?.initSegmentReference?.getUris?.()[0] ??
-          initBeside(uris[0] as string),
+        initUri: references[0] ? initSegmentUri(references[0]) : null,
         segmentUris: uris as string[],
       };
     } catch (error) {

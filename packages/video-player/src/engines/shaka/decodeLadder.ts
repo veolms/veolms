@@ -30,20 +30,34 @@ const STAY_LOWER_KEY = "veolms.lowerQualityLessons";
 /** A background test that has not finished by then counts as failed. */
 const PROBE_TIMEOUT_MS = 20_000;
 
+/**
+ * The error's words: Shaka reports a failure of the video element as 3016
+ * (VIDEO_ERROR), with the browser's words in its details.
+ */
+function errorText(error: VideoEngineError): string {
+  try {
+    return `${error.message} ${JSON.stringify(error.details ?? "")}`;
+  } catch {
+    // Not serialisable: the message alone decides.
+    return error.message;
+  }
+}
+
 /** A decode failure, as opposed to a network, licence or support one. */
 export function isDecodeError(error: VideoEngineError): boolean {
   if (error.code === "MEDIA_ERR_DECODE") return true;
-  // Shaka reports the same failure as 3016 (VIDEO_ERROR), with the
-  // browser's words in its details.
-  let details = "";
-  try {
-    details = JSON.stringify(error.details ?? "");
-  } catch {
-    // Not serialisable: the message alone decides.
-  }
   return /PIPELINE_ERROR_DECODE|video decode error|MEDIA_ERR_DECODE/iu.test(
-    `${error.message} ${details}`,
+    errorText(error),
   );
+}
+
+/**
+ * The computer's sound output failed (a headset gone, the sound service
+ * stopped). Chrome gives it the code of a decode error; only its words tell
+ * the two apart, and other browsers have no words of their own for it.
+ */
+export function isSoundOutputError(error: VideoEngineError): boolean {
+  return errorText(error).includes("AUDIO_RENDERER_ERROR");
 }
 
 /**
@@ -166,6 +180,24 @@ export function backgroundTestRefusal(): "connection" | "device" | null {
     window.matchMedia?.("(pointer: fine)").matches === true
     ? null
     : "device";
+}
+
+/**
+ * The address of a segment's init file, as the manifest gives it. Shaka's
+ * compiled build renames the fields that hold it; what stays is that the
+ * init reference has a byte range and one function, its addresses.
+ */
+export function initSegmentUri(reference: object): string | null {
+  for (const field of Object.values(reference) as unknown[]) {
+    if (!field || typeof field !== "object" || !("getStartByte" in field)) {
+      continue;
+    }
+    const uris = Object.values(field).find(
+      (value): value is () => string[] => typeof value === "function",
+    );
+    return uris?.()[0] ?? null;
+  }
+  return null;
 }
 
 export interface ProbeInput {
