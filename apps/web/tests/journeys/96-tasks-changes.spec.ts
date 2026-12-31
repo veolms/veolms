@@ -573,3 +573,31 @@ test("a day gone by is refused at the date field, which stays open", async ({
   await field.fill(later.toISOString().slice(0, 10));
   await expect(due).not.toHaveAccessibleName("Due: No due day");
 });
+
+test("Tab stays inside the Delete window", async ({ page, academy }) => {
+  await academy.signInAsAdmin();
+  await openNewTask(page, `tab ${Date.now().toString(36)}`);
+  await page
+    .getByRole("complementary")
+    .getByRole("button", { name: /^More/u })
+    .click();
+  await page.getByRole("menuitem", { name: "Delete task" }).click();
+  const window = page.getByRole("dialog", { name: "Delete this task?" });
+  await expect(window).toBeVisible();
+  const inside = () =>
+    window.evaluate((node) => node.contains(document.activeElement));
+  await expect.poll(inside).toBe(true);
+  for (let press = 0; press < 5; press++) await page.keyboard.press("Tab");
+  await expect(window).toBeVisible();
+  expect(await inside()).toBe(true);
+  // Also after a press on its own words.
+  await window.getByText("Delete this task?").click();
+  await page.keyboard.press("Shift+Tab");
+  await expect(window).toBeVisible();
+  expect(await inside()).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(window).toHaveCount(0);
+  await expect(
+    page.getByRole("complementary", { name: "Task details" }),
+  ).toBeVisible();
+});
