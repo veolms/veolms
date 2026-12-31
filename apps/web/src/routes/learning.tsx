@@ -276,14 +276,16 @@ export default function LearningRoute() {
   const [givenUpLessonUuid, setGivenUpLessonUuid] = useState<string | null>(
     null,
   );
+  // A link's lesson is waited for as long: its player is held back meanwhile.
+  const namedLessonUuid = targetLessonUuid ?? arrivalLessonUuid;
   useEffect(() => {
-    if (!arrivalLessonUuid) return undefined;
+    if (!namedLessonUuid) return undefined;
     const timer = window.setTimeout(
-      () => setGivenUpLessonUuid(arrivalLessonUuid),
+      () => setGivenUpLessonUuid(namedLessonUuid),
       STORED_LESSON_WAIT_MS,
     );
     return () => window.clearTimeout(timer);
-  }, [arrivalLessonUuid]);
+  }, [namedLessonUuid]);
   const storedLessonUuid =
     arrivalLessonUuid === givenUpLessonUuid ? null : arrivalLessonUuid;
   const wantedLessonUuid = targetLessonUuid ?? storedLessonUuid;
@@ -366,11 +368,24 @@ export default function LearningRoute() {
         isCourseOverviewFetching
       : targetLessonUuid &&
           ((isCourseOverviewLoading && !courseOverview) ||
-            (courseOverview && !isCourseOverviewComplete && !resolvedFromUuid)),
+            (courseOverview &&
+              !isCourseOverviewComplete &&
+              !resolvedFromUuid) ||
+            // A list kept from before may not have a newer lesson yet: the
+            // one being fetched is waited for, as long as the player waits.
+            (!resolvedFromUuid &&
+              isCourseOverviewFetching &&
+              targetLessonUuid !== givenUpLessonUuid)),
   );
   // Until the address has the lesson's number, only this lesson may play.
   const awaitedLessonUuid =
     isLessonUuidResolutionPending || resolvedFromUuid ? storedLessonUuid : null;
+  // A link's lesson likewise: its player started on another and changed.
+  const linkedLessonUuid =
+    (isLessonUuidResolutionPending || resolvedFromUuid) &&
+    targetLessonUuid !== givenUpLessonUuid
+      ? targetLessonUuid
+      : null;
   const isDeepLinkRouteSettled =
     !hasDiscussionDeepLink ||
     Boolean(
@@ -416,9 +431,13 @@ export default function LearningRoute() {
     [editorCourseId, editorLessonId],
   );
 
+  // A link to another lesson than the address's: that one's video is not
+  // fetched ahead (unknown until the list is in, when it is not fetched yet).
+  const linkLeavesAddressLesson =
+    Boolean(targetLessonUuid) && resolvedFromUuid !== routeLessonId;
   useLayoutEffect(() => {
     // The number the address is about to get brings this back.
-    if (!courseSlug || storedLessonUuid) return;
+    if (!courseSlug || storedLessonUuid || linkLeavesAddressLesson) return;
     const request = getLearningPlaybackRequestMetadata({
       courseSlug,
       lectureSlug,
@@ -437,7 +456,7 @@ export default function LearningRoute() {
     void import("../learning/earlyHlsPreload")
       .then(({ startEarlyHlsPreload }) => startEarlyHlsPreload(null, request))
       .catch(() => undefined);
-  }, [courseSlug, lectureSlug, storedLessonUuid]);
+  }, [courseSlug, lectureSlug, linkLeavesAddressLesson, storedLessonUuid]);
 
   useEffect(() => {
     if (isLessonUuidResolutionPending) return;
@@ -611,6 +630,7 @@ export default function LearningRoute() {
           userId={learnerId}
           lessonId={lessonId}
           awaitedLessonUuid={awaitedLessonUuid}
+          linkedLessonUuid={linkedLessonUuid}
           initialLessonView={requestedLessonView ?? "video"}
           mobileBottomNavigation={mobileBottomNavigation}
           onSelectLesson={selectLesson}
