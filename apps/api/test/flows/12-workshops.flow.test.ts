@@ -237,7 +237,7 @@ await test("learners and visitors are kept out of the admin side", async () => {
   assert.equal((await visitor.get("/v1/workshops/admin")).status, 401);
 });
 
-test("a price is free, or between 1 and 5,00,000 rupees", async () => {
+await test("a price is free, or between 1 and 5,00,000 rupees", async () => {
   const price = async (priceMinor: number) =>
     (
       await admin.post("/v1/workshops/admin", {

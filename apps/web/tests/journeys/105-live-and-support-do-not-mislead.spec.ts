@@ -184,7 +184,7 @@ test("without a network a meeting is not made or changed later, and its forms ca
   await expect(change).toBeHidden();
 
   await button(page, /^Who can join/u).click();
-  await page.getByRole("menuitem", { name: "Only people I add" }).click();
+  await page.getByRole("menuitem", { name: /^Anyone/u }).click();
   await expect(page.getByRole("status").getByText(OFFLINE)).toBeVisible();
 
   // Back online, nothing that was given up goes out by itself.
@@ -268,7 +268,7 @@ test("a search too long and an address that names nothing are no fault of ours",
 
   for (const [address, subject] of [
     ["/workshops?meeting=abc", "this meeting"],
-    ["/workshops/abc/edit?kind=workshops", "this workshop"],
+    [`/workshops/${crypto.randomUUID()}/edit?kind=workshops`, "this workshop"],
     ["/support-inbox?ticket=abc", "this report"],
     ["/support-inbox/feedback?ticket=abc", "this feedback"],
   ]) {
