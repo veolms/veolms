@@ -91,9 +91,13 @@ async function connectionReturns(page: Page) {
   await page.context().setOffline(false);
 }
 
+/** Where the part `losableLine` damages ends. */
+const DAMAGED_UNTIL = 6;
+
 /**
  * Where the video stands once it is loaded again: where it was, `before`, or
- * up to `playedOn` seconds further when it may already be playing.
+ * just past the damaged part, which the player skips and says so; and up to
+ * `playedOn` seconds further when it may already be playing.
  */
 async function expectSamePlace(page: Page, before: number, playedOn = 3) {
   await expect(tryAgain(page)).toHaveCount(0);
@@ -106,7 +110,9 @@ async function expectSamePlace(page: Page, before: number, playedOn = 3) {
     })
     .toBeGreaterThan(0);
   expect(place, "it is where it was").toBeGreaterThan(before - 1);
-  expect(place, "nothing was skipped").toBeLessThan(before + playedOn);
+  expect(place, "no more than the damaged part is skipped").toBeLessThan(
+    Math.max(before, DAMAGED_UNTIL) + playedOn,
+  );
   return place;
 }
 
