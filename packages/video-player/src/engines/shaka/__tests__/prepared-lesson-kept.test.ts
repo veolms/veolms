@@ -90,6 +90,20 @@ describe("a lesson prepared before it is opened", () => {
     assert.equal(kept?.consumed, false);
   });
 
+  it("the next lesson's stays also when the pointer rested on it first", async () => {
+    const runtimeLoader = createFakeShaka().runtimeLoader();
+    const hover = { warmLicence: true, speculative: true, runtimeLoader };
+    const kept = await startEarlyShakaPreload(lesson(2), hover);
+    await startEarlyShakaPreload(lesson(2), {
+      speculative: true,
+      runtimeLoader,
+    });
+    const guess = await startEarlyShakaPreload(lesson(3), hover);
+    assert.equal(guess, null, "the guess took the player's place");
+    assert.equal(getEarlyShakaPreloadSession(), kept);
+    assert.equal(kept?.consumed, false);
+  });
+
   it("a guess still gives way to a newer guess", async () => {
     const hover = { warmLicence: true, speculative: true };
     const runtimeLoader = createFakeShaka().runtimeLoader();

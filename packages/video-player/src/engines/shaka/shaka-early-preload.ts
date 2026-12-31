@@ -46,6 +46,11 @@ export interface EarlyShakaPreloadSession {
    * for the page being opened; a player being torn down leaves it alone.
    */
   speculative?: boolean;
+  /**
+   * More than a guess: asked for without `warmLicence` (the next lesson, in
+   * this one's last minute), also when a hover had prepared it before.
+   */
+  likely?: boolean;
   /** The position (seconds) the preload was made for. */
   startTime?: number;
   /**
@@ -554,8 +559,10 @@ export async function startEarlyShakaPreload(
     candidate.manifestUrl === source.src &&
     (!candidate.mediaKey || !source.id || candidate.mediaKey === source.id) &&
     (!candidate.preloadedFor || earlyShakaPreloadMatches(candidate, source));
+  const likely = Boolean(options.speculative && !options.warmLicence);
   const takeOver = (candidate: EarlyShakaPreloadSession) => {
     candidate.mediaKey = source.id;
+    candidate.likely ||= likely;
     // The page now opening this lesson owns the preload from here on.
     if (!options.speculative) {
       candidate.speculative = false;
@@ -572,7 +579,7 @@ export async function startEarlyShakaPreload(
     options.warmLicence &&
     existing?.speculative &&
     existing.player &&
-    !existing.licenceWarm &&
+    existing.likely &&
     source.streaming?.preparedLessonKept !== false
   ) {
     return null;
@@ -629,6 +636,7 @@ export async function startEarlyShakaPreload(
     };
   }
   session.speculative = Boolean(options.speculative);
+  session.likely ||= likely;
   session.manifestUrl = source.src;
   session.mediaKey = source.id;
   store[EARLY_SHAKA_PRELOAD_GLOBAL_KEY] = session;
