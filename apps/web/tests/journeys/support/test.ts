@@ -496,7 +496,9 @@ export async function expectNoVideo(page: Page) {
  * text has them all.
  */
 export function lessonInList(page: Page, lessonNumber: number) {
-  return page
-    .getByRole("complementary", { name: "Course curriculum" })
-    .getByRole("button", { name: new RegExp(`^${lessonNumber}\\. `, "u") });
+  const list = page.getByRole("complementary", { name: "Course curriculum" });
+  const name = new RegExp(`^${lessonNumber}\\. `, "u");
+  return list
+    .getByRole("link", { name })
+    .or(list.getByRole("button", { name }));
 }

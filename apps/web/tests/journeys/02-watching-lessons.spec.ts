@@ -658,7 +658,10 @@ test("a slow lesson picked in the small player does not take the place of anothe
 
   // Another course's lesson of the same number, opened and made small too.
   await page.getByPlaceholder("Search courses...").fill(title);
-  await page.getByRole("button", { name: `Start ${title}` }).click();
+  await page
+    .getByRole("link", { name: `Start ${title}` })
+    .or(page.getByRole("button", { name: `Start ${title}` }))
+    .click();
   await expect(small).toHaveCount(0);
   // "Start" plays it: no press of its own.
   await expect
