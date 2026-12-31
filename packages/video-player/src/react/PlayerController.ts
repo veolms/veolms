@@ -1,6 +1,10 @@
 import { getActiveChapter } from "../chapters/getChapterAtTime";
 import type { Chapter } from "../chapters/chapterTypes";
-import { VideoEngineError, networkFailureKind } from "../core/errors";
+import {
+  isSoundOutputCard,
+  networkFailureKind,
+  VideoEngineError,
+} from "../core/errors";
 import type { VideoEngineEvent, VideoEngineEventMap } from "../core/events";
 import type { VideoEngineSnapshot } from "../core/snapshot";
 import type { VideoEngine } from "../core/VideoEngine";
@@ -669,9 +673,21 @@ export class PlayerController {
   }
 
   async reload(): Promise<void> {
-    const { currentTime, source } = this.#snapshot.media;
+    const { currentTime, error, source } = this.#snapshot.media;
     if (!source) return;
+    const playRequest = this.#playRequestGeneration;
+    const loadRequest = this.#loadGeneration;
     await this.engine.load(source, { startTime: currentTime });
+    // The card about the sound paused the video: trying again plays it, unless
+    // it was paused or another lesson opened meanwhile.
+    if (
+      isSoundOutputCard(error) &&
+      playRequest === this.#playRequestGeneration &&
+      loadRequest === this.#loadGeneration &&
+      !this.#destroyed
+    ) {
+      await this.engine.play().catch(() => undefined);
+    }
   }
 
   seekTo(time: number): void {
