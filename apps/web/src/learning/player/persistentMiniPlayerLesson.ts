@@ -97,10 +97,6 @@ export function applyPersistentMiniPlayerLessonChange(
     lessonIndex < lessonSequence.length - 1
       ? lessonSequence[lessonIndex + 1]
       : undefined;
-  const lessonTitleOf = (id: number | undefined) =>
-    id === undefined
-      ? undefined
-      : registration.curriculumLessonsById?.get(id)?.[1];
 
   const courseSlug =
     registration.courseSlug ??
@@ -150,8 +146,6 @@ export function applyPersistentMiniPlayerLessonChange(
       totalLessons: lessonSequence.length,
       canGoNext: nextLessonId !== undefined,
       canGoPrevious: previousLessonId !== undefined,
-      nextLessonTitle: lessonTitleOf(nextLessonId),
-      previousLessonTitle: lessonTitleOf(previousLessonId),
       autoPlayOnMediaChange: true,
       resumePersistenceKey,
     },

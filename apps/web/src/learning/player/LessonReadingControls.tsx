@@ -296,8 +296,6 @@ function ReadingFontSizeControl() {
 export function LessonReadingNavigationControls({
   canGoNext,
   canGoPrevious,
-  nextLessonTitle,
-  previousLessonTitle,
   hidden,
   onGoNext,
   onGoPrevious,
@@ -307,8 +305,6 @@ export function LessonReadingNavigationControls({
 }: {
   canGoNext: boolean;
   canGoPrevious: boolean;
-  nextLessonTitle?: string;
-  previousLessonTitle?: string;
   hidden: boolean;
   onGoNext: () => void;
   onGoPrevious: () => void;
@@ -338,8 +334,6 @@ export function LessonReadingNavigationControls({
         <LessonNavigationPill
           canGoNext={canGoNext}
           canGoPrevious={canGoPrevious}
-          nextLessonTitle={nextLessonTitle}
-          previousLessonTitle={previousLessonTitle}
           onGoNext={onGoNext}
           onGoPrevious={onGoPrevious}
         />
