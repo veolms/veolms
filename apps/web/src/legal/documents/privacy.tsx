@@ -7,8 +7,7 @@ export const privacyDocument: LegalDocument = {
   description:
     "Privacy Policy for the ProCodrr website, learning platform, and Android app, published by ProCodrr Labs LLP. Learn what we collect, why, how long we keep it, and how to delete your account.",
   heading: "Privacy Policy",
-  effective:
-    "Effective date: October 18, 2026 · Last updated: December 4, 2026",
+  effective: "Effective date: October 18, 2026 · Last updated: January 1, 2027",
   intro: (
     <>
       <p>
@@ -295,9 +294,10 @@ export const privacyDocument: LegalDocument = {
             and answers to your support requests.
           </li>
           <li>
-            <strong>To send marketing, with your consent:</strong> emails and,
-            in the app, push notifications about new courses, offers, and sales.
-            You can opt out at any time (see section 9).
+            <strong>To send marketing, with your consent:</strong> emails,
+            WhatsApp messages to your verified number, and, in the app, push
+            notifications about new courses, offers, and sales. You can opt out
+            at any time (see section 9).
           </li>
           <li>
             <strong>To keep the Services safe:</strong> detect and prevent
@@ -362,9 +362,12 @@ export const privacyDocument: LegalDocument = {
               </tr>
               <tr>
                 <td>Meta Platforms (WhatsApp Business Platform)</td>
-                <td>Sending one-time codes on WhatsApp</td>
                 <td>
-                  Mobile number, the code, and the message’s delivery status
+                  Sending one-time codes on WhatsApp and, if you agree, offers
+                </td>
+                <td>
+                  Mobile number, the code or message content, and the message’s
+                  delivery status
                 </td>
               </tr>
               <tr>
@@ -603,6 +606,11 @@ export const privacyDocument: LegalDocument = {
             <strong>Marketing emails:</strong> every marketing email has an
             unsubscribe link. Service emails such as receipts and sign-in codes
             continue because they are needed to run your account.
+          </li>
+          <li>
+            <strong>WhatsApp offers:</strong> turn them off in your notification
+            settings or reply STOP to any offer. Sign-in codes on WhatsApp
+            continue when you ask for one.
           </li>
           <li>
             <strong>Push notifications (app):</strong> turn them off in the

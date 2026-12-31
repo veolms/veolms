@@ -7,8 +7,7 @@ export const termsDocument: LegalDocument = {
   description:
     "Terms of Service for the ProCodrr website, learning platform, and Android app, provided by ProCodrr Labs LLP.",
   heading: "Terms of Service",
-  effective:
-    "Effective date: October 18, 2026 · Last updated: December 4, 2026",
+  effective: "Effective date: October 18, 2026 · Last updated: January 1, 2027",
   intro: (
     <>
       <p>
@@ -118,6 +117,14 @@ export const termsDocument: LegalDocument = {
           your devices and Google account secure. You are responsible for
           everything done through your account. One account is for one person;
           do not share it or let others use your course access.
+        </p>
+        <p>
+          If you agree to WhatsApp offers, we may send messages about new
+          courses, offers, and sales to your verified mobile number. You can
+          agree by turning on WhatsApp offers in your notification settings or
+          by sending us START on WhatsApp. You can stop at any time by turning
+          the setting off or replying STOP. You do not need to agree to buy or
+          use a course.
         </p>
         <p>
           If you think someone else has used your account, sign out of other
