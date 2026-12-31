@@ -342,6 +342,12 @@ export function playerErrorWords(error: VideoEngineError): {
         "It stops at the same point every time. The problem is in the video, not your connection.",
     };
   }
+  if (error.code === "SOUND_OUTPUT_FAILED") {
+    return {
+      title: "Your sound device stopped working",
+      message: "Check your speakers or headphones and try again.",
+    };
+  }
   // Not a fault: the learner opened more lessons than the hour allows.
   const limit = lessonLimitNotice(error);
   if (limit) return limit;

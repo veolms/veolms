@@ -1,4 +1,9 @@
-import { VideoEngineError, normalizeUnknownError } from "../../core/errors";
+import {
+  VideoEngineError,
+  isKeyFailure,
+  isSoundOutputCard,
+  normalizeUnknownError,
+} from "../../core/errors";
 import type { VideoEngineEventMap } from "../../core/events";
 import { PlaybackFreezeDetector } from "../../core/playbackStall";
 import {
@@ -806,10 +811,18 @@ export abstract class MediaElementEngineBase implements VideoEngine {
     }
   }
 
-  protected finishLoading(source: VideoSource): void {
+  /** `kept`: the load is over, and an error that stays came meanwhile. */
+  protected finishLoading(
+    source: VideoSource,
+    kept: VideoEngineError | null = null,
+  ): void {
     this.applyDesiredPlaybackRate(this.#media);
     this.syncMediaState();
-    this.updateSnapshot({ lifecycle: "ready", source, error: null });
+    this.updateSnapshot({
+      lifecycle: kept ? "error" : "ready",
+      source,
+      error: kept,
+    });
     this.#events.emit("loaded", {
       source,
       duration: this.#snapshot.duration,
@@ -849,10 +862,23 @@ export abstract class MediaElementEngineBase implements VideoEngine {
    * ready player hidden for the rest of the lesson.
    */
   private recoverFromMediaError(): void {
-    if (this.#snapshot.lifecycle !== "error" || !this.#snapshot.source) {
+    if (
+      this.#snapshot.lifecycle !== "error" ||
+      !this.#snapshot.source ||
+      this.keptError()
+    ) {
       return;
     }
     this.updateSnapshot({ lifecycle: "ready", error: null });
+  }
+
+  /**
+   * The error that playing does not end (see `isKeyFailure` and
+   * `isSoundOutputCard`), if shown.
+   */
+  private keptError(): VideoEngineError | null {
+    const { error } = this.#snapshot;
+    return isKeyFailure(error) || isSoundOutputCard(error) ? error : null;
   }
 
   /** Where the playhead stood when buffering was last reported. */
@@ -1018,11 +1044,16 @@ export abstract class MediaElementEngineBase implements VideoEngine {
     };
 
     listen("play", () => {
+      // Shaka plays on what it mended: not behind the card.
+      if (isSoundOutputCard(this.#snapshot.error)) {
+        media.pause();
+        return;
+      }
       this.updateSnapshot({
         paused: false,
         ended: false,
         playBlocked: false,
-        error: null,
+        error: this.keptError(),
       });
       this.#strain.reset(performance.now());
       this.#events.emit("play", undefined);
@@ -1041,13 +1072,15 @@ export abstract class MediaElementEngineBase implements VideoEngine {
       this.#events.emit("pause", undefined);
     });
     const nowPlaying = (): void => {
+      // Paused again by the "play" above: watch time must not go on.
+      if (isSoundOutputCard(this.#snapshot.error)) return;
       this.setBuffering(false);
       this.recoverFromMediaError();
       this.updateSnapshot({
         paused: false,
         playing: true,
         ended: false,
-        error: null,
+        error: this.keptError(),
       });
       this.watchStrain();
       this.#events.emit("playing", undefined);
@@ -1100,6 +1133,10 @@ export abstract class MediaElementEngineBase implements VideoEngine {
       // no frames (sound only, another screen) has no other sign.
       const run = this.#run;
       if (run && media.currentTime - run.from >= PLAYHEAD_STEP_SECONDS) {
+        // The picture moves under the key's error: a key came after all.
+        if (isKeyFailure(this.#snapshot.error)) {
+          this.updateSnapshot({ lifecycle: "ready", error: null });
+        }
         if (!this.#snapshot.playing) nowPlaying();
         if (
           this.#snapshot.awaitingPicture &&

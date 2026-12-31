@@ -11,6 +11,7 @@ import {
   PREFERRED_AUDIO_CODECS,
   preferredVideoCodecs,
 } from "@veolms/video-player/codec-choice";
+import { startAutoLimit } from "@veolms/video-player/start-limit";
 import type { VideoPlaybackBootstrap } from "@veolms/contracts/video-playback";
 import {
   chooseHlsVariant,
@@ -158,6 +159,7 @@ export async function planFiles(
       decodeMaxHeight,
       settings.abrRestrictions?.maxHeight ?? Infinity,
       openingMaxHeight ?? Infinity,
+      startAutoLimit(videoCodecs, bootstrap.inlinedMasterManifest) ?? Infinity,
     ),
     canPlayAudio,
     videoCodecs,
