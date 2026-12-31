@@ -4,6 +4,8 @@ import {
   scheduleLessonHoverPreload,
   warmLessonPlayback,
 } from "./earlyHlsPreload";
+import { canAffordSecondPlayer } from "./player/playbackHeadroom";
+import { prepareLessonStart } from "./player/prepareLessonStart";
 
 export interface LessonHoverPreloadHandlers {
   onPointerEnter: (event: PointerEvent<HTMLElement>) => void;
@@ -26,7 +28,10 @@ export interface LessonHoverPreloadHandlers {
  * held back 0.3 s, the first frame of a switched lesson came 0.35 s later
  * (medians of 7, 2 Dec 2026). Touch is left out: a finger landing on a row
  * is as often a scroll of the list as a tap, and asking then sent a request
- * for a scroll in a test. Returns undefined when the lesson should not be
+ * for a scroll in a test. A tap is known at its click: from there the first
+ * pieces are fetched while the page renders for the lesson
+ * (prepareLessonStart.ts), as they are on a computer too small for a second
+ * player. Returns undefined when the lesson should not be
  * preloaded.
  */
 export function useLessonHoverPreload(
@@ -35,6 +40,7 @@ export function useLessonHoverPreload(
   enabled: boolean,
 ): LessonHoverPreloadHandlers | undefined {
   const cancelRef = useRef<(() => void) | null>(null);
+  const touchedRef = useRef(false);
 
   const cancel = useCallback(() => {
     cancelRef.current?.();
@@ -49,12 +55,20 @@ export function useLessonHoverPreload(
 
   const press = useCallback(
     (event: PointerEvent<HTMLElement>) => {
+      touchedRef.current = event.pointerType === "touch";
       if (!courseKey) return;
       if (event.pointerType !== "mouse" || event.button !== 0) return;
       void warmLessonPlayback(courseKey, lessonNumber);
     },
     [courseKey, lessonNumber],
   );
+
+  const open = useCallback(() => {
+    if (courseKey && (touchedRef.current || !canAffordSecondPlayer())) {
+      prepareLessonStart(courseKey, lessonNumber, true);
+    }
+    cancel();
+  }, [cancel, courseKey, lessonNumber]);
 
   useEffect(() => cancel, [cancel]);
   useEffect(() => {
@@ -76,9 +90,9 @@ export function useLessonHoverPreload(
               if (event.currentTarget.matches(":focus-visible")) schedule();
             },
             onBlur: cancel,
-            cancel,
+            cancel: open,
           }
         : undefined,
-    [cancel, courseKey, enabled, press, schedule],
+    [cancel, courseKey, enabled, open, press, schedule],
   );
 }
