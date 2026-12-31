@@ -370,6 +370,26 @@ test("a learner in the first days solves a day's question, misses the quick chec
     expect((await videos()).length).toBeLessThanOrEqual(1);
   });
 
+  await test.step("leaves the day through the menu, and its video stays small, also after a refresh", async () => {
+    const small = page.getByLabel(/^Mini player for .*Small steps/u);
+    const place = () =>
+      page.evaluate(
+        () =>
+          [...document.querySelectorAll("video")].find(
+            (video) => video.currentSrc !== "",
+          )?.currentTime ?? 0,
+      );
+    await page.getByRole("link", { name: "Home", exact: true }).click();
+    await expect(small).toBeVisible();
+    await expect.poll(place).toBeGreaterThan(4);
+    await page.reload();
+    await expect(small).toBeVisible();
+    await expect.poll(place).toBeGreaterThan(4);
+    await small.hover();
+    await small.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(small).toHaveCount(0);
+  });
+
   await test.step("closes the chapters with Escape, and the day stays open", async () => {
     const day = `/challenge/${slug}/video/${before.lessons[0]!.id}`;
     const chapters = page.getByRole("complementary", { name: "Chapters" });

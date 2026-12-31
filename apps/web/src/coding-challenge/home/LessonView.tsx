@@ -114,14 +114,14 @@ export function LessonView({
                 title: `${lessonDay(after, lessons)}. ${after.title}`,
               }
             }
-            onMinimize={(request) => {
+            onMinimize={(request) =>
               openLearningMiniPlayerSession({
                 ...request,
                 lessonPath: pathname,
                 returnPath: challengePath(slug),
-              });
-              onClose();
-            }}
+              })
+            }
+            onMinimized={onClose}
           />
         ) : null}
       </Watch>

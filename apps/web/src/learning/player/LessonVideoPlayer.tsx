@@ -308,7 +308,10 @@ export interface LessonVideoPlayerProps {
    * Hands the owner a way to start the animated minimize itself, so it can
    * turn an expand around before it has finished.
    */
-  onMinimizeTriggerReady?: (trigger: (() => void) | null) => void;
+  /** `atOnce`: with no animation, for a page that is going away. */
+  onMinimizeTriggerReady?: (
+    trigger: ((atOnce?: boolean) => void) | null,
+  ) => void;
   onMinimizeGestureChange?: (state: LessonPlayerMinimizeGestureState) => void;
   minimizeMotionTarget?: () => HTMLElement | null;
   onMiniPlayerRestoreReady?: () => void;
@@ -1758,10 +1761,13 @@ export function LessonVideoPlayer({
 
   const minimizeFromControlRef = useRef(minimizePlayerFromControl);
   minimizeFromControlRef.current = minimizePlayerFromControl;
+  const minimizeAtOnceRef = useRef(minimizePlayer);
+  minimizeAtOnceRef.current = minimizePlayer;
   useEffect(() => {
     if (!onMinimizeTriggerReady) return undefined;
-    onMinimizeTriggerReady(() => {
-      void minimizeFromControlRef.current();
+    onMinimizeTriggerReady((atOnce) => {
+      if (atOnce) minimizeAtOnceRef.current();
+      else void minimizeFromControlRef.current();
     });
     return () => onMinimizeTriggerReady(null);
   }, [onMinimizeTriggerReady]);

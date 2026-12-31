@@ -5,6 +5,7 @@ import {
   Suspense,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -77,7 +78,13 @@ export interface LessonVideoProps {
   upNext?: { lessonId: string; title: string };
   /** Holds the chapters beside the video; null: over its right edge. */
   chaptersPanelHost?: HTMLElement | null;
+  /**
+   * The video goes on in the small player: made small, or its page was left.
+   * Without it, it stops with its page.
+   */
   onMinimize?: (request: LearningMiniPlayerRequest) => void;
+  /** Made small with the page still up. */
+  onMinimized?: () => void;
 }
 
 /** One lesson's video, outside the course page. */
@@ -103,6 +110,7 @@ function LessonVideoFrame({
   upNext,
   chaptersPanelHost = null,
   onMinimize,
+  onMinimized,
 }: LessonVideoProps) {
   // Another video waits for its own play button, unless the player's Next or
   // Previous led to it.
@@ -131,6 +139,21 @@ function LessonVideoFrame({
     if (started) closeSmallPlayer();
     // eslint-disable-next-line react-hooks/exhaustive-deps -- when a video starts only
   }, [started, lessonId]);
+  // Left through the menu, a link or Back, it plays on small, as a lesson of
+  // the course page does.
+  const makeSmall = useRef<((atOnce?: boolean) => void) | null>(null);
+  const setMakeSmall = useCallback((trigger: typeof makeSmall.current) => {
+    makeSmall.current = trigger;
+  }, []);
+  const leaving = useRef(false);
+  useLayoutEffect(
+    () => () => {
+      leaving.current = true;
+      makeSmall.current?.(true);
+      leaving.current = false;
+    },
+    [],
+  );
   const course = useLearningCourse(courseSlug);
   const curriculum = useMemo(
     () => course.data && adaptCourseOverviewToCurriculum(course.data),
@@ -341,15 +364,23 @@ function LessonVideoFrame({
             onMinimize={
               onMinimize &&
               ((request) => {
+                makeSmall.current = null;
                 onMinimize({
                   ...request,
                   courseSlug,
                   selectedLesson: lessonNumber,
+                  // This player is gone by the time the small one is there:
+                  // asked then, it would say normal speed and stopped.
+                  getLivePlaybackSnapshot: undefined,
+                  preparePlaybackHandoff: undefined,
                 });
+                if (leaving.current) return;
                 // The small one plays on, also when this page stays open.
                 setAsked({ lessonId, visit, play: false });
+                onMinimized?.();
               })
             }
+            onMinimizeTriggerReady={setMakeSmall}
             keepsMiniPlayerPlace
             theaterMode={false}
             onTheaterToggle={noop}
