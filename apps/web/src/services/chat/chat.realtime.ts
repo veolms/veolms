@@ -572,6 +572,8 @@ function attach(next: EventSource) {
     void client.invalidateQueries({
       queryKey: notificationKeys.quietHours(viewer),
     });
+    // The first time too: one may have gone out before the stream was here.
+    void client.invalidateQueries({ queryKey: chatKeys.scheduled() });
     if (readyBefore) {
       void client.invalidateQueries({ queryKey: chatKeys.rooms() });
       // Read receipts and presence sent while the stream was away are not
@@ -649,6 +651,9 @@ function attach(next: EventSource) {
     void client.invalidateQueries({ queryKey: chatKeys.rooms() });
     void client.invalidateQueries({ queryKey: chatKeys.room(data.roomId) });
     client.removeQueries({ queryKey: chatKeys.messages(data.roomId) });
+  });
+  next.addEventListener("chat.scheduled", () => {
+    void client?.invalidateQueries({ queryKey: chatKeys.scheduled() });
   });
   next.addEventListener("resync", () => {
     if (!client) return;

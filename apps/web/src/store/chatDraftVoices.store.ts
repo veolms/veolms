@@ -23,6 +23,17 @@ export interface DraftVoice {
   clientId: string;
 }
 
+/**
+ * Undo put a recording back and its message may still go out: no tab sends it
+ * before the time kept under this key. It moves on while Undo runs, so only a
+ * closed tab lets it pass.
+ */
+const heldKey = (account: string, clientId: string) =>
+  `${account}:held-voice:${clientId}`;
+const COMES_BACK_MS = 120_000;
+/** A browser may let a tab in the background do this only once a minute. */
+const MOVE_ON_MS = 30_000;
+
 let voices = new Map<string, DraftVoice>();
 /** The account whose recordings were read from this device. */
 let loadedFor: string | null = null;
@@ -71,11 +82,12 @@ function load() {
 function set(
   roomId: string,
   recording: Omit<DraftVoice, "roomId" | "clientId">,
+  clientId: string = crypto.randomUUID(),
 ) {
   const account = accountId();
   if (!account) return;
   load();
-  const voice = { ...recording, roomId, clientId: crypto.randomUUID() };
+  const voice = { ...recording, roomId, clientId };
   changedRooms.add(roomId);
   voices.set(roomId, voice);
   changed();
@@ -108,6 +120,21 @@ function forget({ roomId, clientId }: DraftVoice) {
   });
   return writing;
 }
+
+/** Keeps every tab from sending a recording for this long; 0: no longer. */
+function hold(clientId: string, ms: number) {
+  const account = accountId();
+  if (!account) return;
+  writing = writing.then(async () => {
+    if (accountId() !== account) return;
+    await chatCacheChange<number>(heldKey(account, clientId), () =>
+      ms ? Date.now() + ms : undefined,
+    );
+  });
+}
+
+/** Recordings Undo put back whose message may still go out (by id). */
+const comingBack = new Set<string>();
 
 /** Recordings this tab is sending, each with how to let go of it. */
 const claims = new Map<string, () => void>();
@@ -148,6 +175,7 @@ function letGo(clientId: string) {
 async function take(voice: DraftVoice): Promise<boolean> {
   const account = accountId();
   if (!account || voices.get(voice.roomId) !== voice) return false;
+  if (comingBack.has(voice.clientId)) return false;
   await writing;
   const claimed = await claim(voice.clientId);
   // Pressed twice (the first press takes it off the screen), or another tab is
@@ -159,14 +187,59 @@ async function take(voice: DraftVoice): Promise<boolean> {
   // One that another tab recorded over was not sent by that: it still goes,
   // and the newer one stays.
   const available = !kept || kept.length > 0;
+  const held = await chatCacheGetPrefixed<number>(
+    heldKey(account, voice.clientId),
+  );
+  if ((held?.[0] ?? 0) > Date.now()) {
+    // Its message went out after all: another tab only still showed it.
+    if (held?.[0] === Infinity) hide(voice);
+    letGo(voice.clientId);
+    return false;
+  }
   // Pressed twice, or another account by now.
   const taken = accountId() === account && hide(voice) && available;
   if (!taken) letGo(voice.clientId);
   return taken;
 }
 
+/**
+ * Undo puts the recording of a message for later back before the server is
+ * asked to let go of it, so no newer one takes its place meanwhile. Until the
+ * answer (`true`: it stays) no tab can send it. Null: the chat has another one.
+ */
+function putBack(
+  roomId: string,
+  recording: Omit<DraftVoice, "roomId" | "clientId">,
+) {
+  load();
+  if (voices.has(roomId)) return null;
+  const clientId = crypto.randomUUID();
+  // Before its copy: another tab that finds that finds this too.
+  hold(clientId, COMES_BACK_MS);
+  set(roomId, recording, clientId);
+  const voice = voices.get(roomId);
+  if (!voice) return null;
+  comingBack.add(clientId);
+  // The time stands still in a tab the browser froze; its lock stays.
+  const claimed = claim(clientId);
+  const movesOn = setInterval(() => hold(clientId, COMES_BACK_MS), MOVE_ON_MS);
+  return (stays: boolean) => {
+    clearInterval(movesOn);
+    comingBack.delete(clientId);
+    if (!stays && hide(voice)) void forget(voice);
+    // Not back after all: a tab that still shows it never sends it.
+    hold(clientId, stays ? 0 : Infinity);
+    // Only once that is on disk, and before this tab's own next Send asks.
+    writing = writing.then(async () => {
+      await claimed;
+      letGo(clientId);
+    });
+  };
+}
+
 export const chatDraftVoices = {
   set,
+  putBack,
   delete: (voice: DraftVoice) => {
     if (hide(voice)) void forget(voice);
   },
