@@ -3,9 +3,11 @@ import type { Page } from "@playwright/test";
 import { API, keepChatFiles, serverMessages } from "./support/chatFiles";
 import { Academy, expect, test } from "./support/test";
 
-async function openCourseChat(page: Page, academy: Academy) {
+async function openCourseChat(page: Page, academy: Academy, person?: string) {
   const title = "Send Later Course";
   const course = await academy.createCourse({ title, pricing: "free" });
+  const member = person ? await academy.createLearner(person) : null;
+  if (member) await academy.giveCourse(member, course);
   await academy.signInAsAdmin();
   const created = await page.request.post(
     `${API}/chat/courses/${course.id}/room`,
@@ -15,7 +17,7 @@ async function openCourseChat(page: Page, academy: Academy) {
   const roomId = (JSON.parse(body) as { data: { room: { id: string } } }).data
     .room.id;
   await page.goto(`/chat/${roomId}`);
-  return { roomId, title };
+  return { roomId, title, member };
 }
 
 const inList = (page: Page) =>
@@ -458,4 +460,59 @@ test("a message whose file still goes up can be changed, undone and sent now, an
     .poll(() => sent(page, roomId))
     .toEqual(["|third.txt", "Right now|now.txt"]);
   expect(await waiting(page)).toEqual([]);
+});
+
+test("a person whose @ is taken away while the file goes up is not told", async ({
+  page,
+  context,
+  academy,
+}) => {
+  await keepChatFiles(context);
+  const uploads = await slowUploads(page);
+  const { title, member } = await openCourseChat(page, academy, "Reader");
+  const name = member!.displayName;
+  const mentions = async () => {
+    const answer = await page.request.get(`${API}/chat/scheduled`);
+    const { data } = (await answer.json()) as {
+      data: { messages: { mentions: string[] }[] };
+    };
+    return data.messages.map((message) => message.mentions.length);
+  };
+
+  uploads.stop();
+  await page.getByRole("button", { name: "Attach" }).click();
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("menuitem", { name: "Document" }).click();
+  await (await chooser).setFiles(textFile("first.txt"));
+  await messageBox(page).pressSequentially("@Reader", { delay: 10 });
+  await page.getByRole("button", { name: `@${name}`, exact: true }).click();
+  await expect(messageBox(page)).toHaveValue(`@${name} `);
+  await messageBox(page).pressSequentially("please read /schedule");
+  await messageBox(page).press("Enter");
+  await expect(
+    page.getByRole("dialog", { name: "When should it go out?" }),
+  ).toBeVisible();
+  await messageBox(page).press("Enter");
+
+  await openInList(page, title);
+  await page.getByRole("button", { name: /^Remove/ }).click();
+  await page
+    .locator('input[type="file"]')
+    .last()
+    .setInputFiles(textFile("second.txt"));
+  await page
+    .getByRole("textbox", { name: "Caption" })
+    .fill(`${name} has read it`);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  uploads.go();
+  await expect
+    .poll(() => waiting(page))
+    .toEqual([`${name} has read it|second.txt`]);
+  expect(await mentions()).toEqual([0]);
+
+  await page.getByRole("button", { name: "Undo" }).click();
+  await expect
+    .poll(() => waiting(page))
+    .toEqual([`@${name} please read|first.txt`]);
+  expect(await mentions()).toEqual([1]);
 });

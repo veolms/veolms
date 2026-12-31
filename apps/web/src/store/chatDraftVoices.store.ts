@@ -23,12 +23,14 @@ export interface DraftVoice {
   clientId: string;
   /**
    * Undo put it back and its message may still go out: no tab sends it before
-   * this time, or before Undo is done. A tab closed meanwhile never says so.
+   * this time. It moves on while Undo runs, so only a closed tab lets it pass.
    */
   comesBackUntil?: number;
 }
 
-const COMES_BACK_MS = 60_000;
+const COMES_BACK_MS = 120_000;
+/** A browser may let a tab in the background do this only once a minute. */
+const MOVE_ON_MS = 30_000;
 
 let voices = new Map<string, DraftVoice>();
 /** The account whose recordings were read from this device. */
@@ -120,6 +122,12 @@ function changeCopy(
 }
 
 const forget = (voice: DraftVoice) => changeCopy(voice, () => undefined);
+/** Undo still runs. */
+const hold = (voice: DraftVoice) =>
+  changeCopy(voice, (kept) => ({
+    ...kept,
+    comesBackUntil: Date.now() + COMES_BACK_MS,
+  }));
 /** Undo is done: any tab may send it. */
 const free = (voice: DraftVoice) =>
   changeCopy(voice, (kept) => ({ ...kept, comesBackUntil: undefined }));
@@ -204,7 +212,9 @@ function putBack(
   const voice = voices.get(roomId);
   if (!voice) return null;
   comingBack.add(voice.clientId);
+  const movesOn = setInterval(() => void hold(voice), MOVE_ON_MS);
   return (stays: boolean) => {
+    clearInterval(movesOn);
     comingBack.delete(voice.clientId);
     if (stays) void free(voice);
     else if (hide(voice)) void forget(voice);

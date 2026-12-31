@@ -1258,7 +1258,7 @@ export function mentionsLeft(message: OutgoingMessage, body: string) {
   return {
     mentions: message.mentions.filter((id) =>
       message.mentioned?.some(
-        (one) => one.id === id && body.includes(one.name),
+        (one) => one.id === id && body.includes(`@${one.name}`),
       ),
     ),
     mentionAll: message.mentionAll && /(^|\s)@everyone\b/.test(body),
