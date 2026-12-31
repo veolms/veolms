@@ -153,12 +153,12 @@ function lessonWith(options: {
     job,
     dispatched,
     lines,
-    start: () =>
+    start: (storyboard = false) =>
       service.getPlaybackBootstrap(
         "course",
         1,
         { id: "owner" },
-        { inlineManifest: true, logger: logger as never },
+        { inlineManifest: true, storyboard, logger: logger as never },
       ),
     async deliver(status: string) {
       const body = {
@@ -309,6 +309,80 @@ await test("a playlist its storage does not have is left out, and the log names 
         { level: "info", reason: "not there", storage: name },
       ]);
     }
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+});
+
+await test("a video kept in the second storage brings its playlist and its current storyboard with the two settings of that storage, and neither without them", async (t) => {
+  // Two hours on: the causes the tests above logged are due again.
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 2 * 3_600_000 });
+  const server = createServer((request, response) => {
+    const [, folder, file] =
+      /^\/bucket-two\/(transcoded\/new-\w+)\/(.+?)(?:\?|$)/u.exec(
+        request.url ?? "",
+      ) ?? [];
+    if (file === "manifest.mpd") {
+      response.end(PLAYLIST);
+    } else if (file === "storyboard/index.json") {
+      response.end(
+        JSON.stringify({
+          version: 1,
+          outputId: `output-${folder}`,
+          path: "run-2/index.json",
+        }),
+      );
+    } else {
+      response.statusCode = 404;
+      response.end("<Error><Code>NoSuchKey</Code></Error>");
+    }
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const { port } = server.address() as AddressInfo;
+    const startWith = async (folder: string, settings: object) => {
+      const storage = new S3StorageService({
+        endpoint: `http://127.0.0.1:${port}`,
+        forcePathStyle: true,
+        accessKeyId: "test",
+        secretAccessKey: "test",
+        publicBaseUrl: "https://cdn.example",
+        cdnPublicFolders: ["transcoded"],
+        bucket: "bucket-one",
+        ...settings,
+      });
+      // The first call starts the client, which can outlast the start's wait.
+      await storage.headObject("warm-up");
+      const { lines, start } = lessonWith({
+        jobStatus: "completed",
+        folder,
+        playlist: `${folder}/manifest.mpd`,
+        storage,
+      });
+      const { inlinedMasterManifest, storyboardUrl } = await start(true);
+      return { inlinedMasterManifest, storyboardUrl, lines };
+    };
+
+    assert.deepEqual(
+      await startWith("transcoded/new-set", {
+        secondaryBucket: "bucket-two",
+        secondaryBucketPrefixes: ["transcoded/new-"],
+      }),
+      {
+        inlinedMasterManifest: PLAYLIST,
+        storyboardUrl:
+          "https://cdn.example/transcoded/new-set/storyboard/run-2/index.json",
+        lines: [],
+      },
+    );
+    const notThere = { level: "info", reason: "not there", storage: "first" };
+    assert.deepEqual(await startWith("transcoded/new-unset", {}), {
+      inlinedMasterManifest: undefined,
+      storyboardUrl: undefined,
+      lines: [notThere, notThere],
+    });
   } finally {
     server.closeAllConnections();
     server.close();
