@@ -49,6 +49,8 @@ type SnapshotListener = () => void;
 
 /** See `watchMediaWait`. */
 const MEDIA_WAIT_SECONDS = 10;
+/** How long closing the player waits for an attach or detach under way. */
+const DESTROY_MEDIA_WAIT_MS = 1_000;
 /**
  * How far before the end of a buffered range a drag may still seek without
  * the player having to fetch: the last fraction of a range is often a
@@ -1699,7 +1701,16 @@ export class PlayerController {
     this.#listeners.clear();
     this.#eventListeners.clear();
     this.#controlsRevealListeners.clear();
-    await this.#mediaTransition;
+    // Not for good: an attach that never ends (see MEDIA_ATTACH_TIMEOUT)
+    // would keep the engine, its element and its downloads for ever.
+    let waited: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([
+      this.#mediaTransition,
+      new Promise<void>((resolve) => {
+        waited = setTimeout(resolve, DESTROY_MEDIA_WAIT_MS);
+      }),
+    ]);
+    clearTimeout(waited);
     this.unlistenMedia(this.#media);
     this.#media = null;
     this.#mediaAttached = false;
