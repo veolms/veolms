@@ -774,8 +774,33 @@ export function withoutPreferredVideoHeight(source: VideoSource): VideoSource {
   return { ...source, streaming: { ...streaming, abrEnabled: true } };
 }
 
+/**
+ * Asks for a file of the player twice more, a second apart, before its
+ * failure is passed on: one request lost on the way ended in the error
+ * screen. A browser that keeps a failed file as failed (the standard until
+ * 2026) answers each further try with the first failure, with no request.
+ */
+export async function importAgainOnFailure<T>(
+  load: () => Promise<T>,
+  waitMs = 1000,
+): Promise<T> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await load();
+    } catch (error) {
+      const offline =
+        typeof navigator !== "undefined" && navigator.onLine === false;
+      // Offline, the next try fails as this one did.
+      if (attempt === 3 || offline) throw error;
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+    }
+  }
+}
+
 export async function defaultShakaRuntimeLoader(): Promise<unknown> {
-  const runtimeModule = await import("shaka-player");
+  const runtimeModule = await importAgainOnFailure(
+    () => import("shaka-player"),
+  );
   // Extensions get the runtime before the caller creates a player from it.
   notifyShakaRuntimeLoaded(runtimeModule);
   return runtimeModule;

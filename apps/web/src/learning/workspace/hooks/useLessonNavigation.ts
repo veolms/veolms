@@ -48,6 +48,8 @@ function writeNotesViewToUrl() {
 
 export interface UseLessonNavigationArgs {
   awaitedLessonUuid: string | null;
+  /** That, or a link's lesson while its number is being found. */
+  heldLessonUuid: string | null;
   lessonId: number;
   courseSlug: string | undefined;
   onSelectLesson: (lessonId: number, view?: CoursePlayerView) => void;
@@ -115,6 +117,7 @@ function leavePlayerFullscreen() {
 
 export function useLessonNavigation({
   awaitedLessonUuid,
+  heldLessonUuid,
   lessonId,
   onSelectLesson,
   selectedLesson,
@@ -401,14 +404,14 @@ export function useLessonNavigation({
   useEffect(() => {
     if (
       !selectedLessonCompletesWhenOpened ||
-      awaitedLessonUuid ||
+      heldLessonUuid ||
       lessonId !== selectedLesson
     ) {
       return;
     }
     updateSelectedLessonProgress(100);
   }, [
-    awaitedLessonUuid,
+    heldLessonUuid,
     lessonId,
     selectedLesson,
     selectedLessonCompletesWhenOpened,
