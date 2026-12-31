@@ -13,6 +13,8 @@ const RESIZING_ATTRIBUTE = "data-split-frame-resizing";
  * On the document while the window is wide enough for the pane a prerendered
  * page brings (the lesson page's course content), so that the stylesheet can
  * find that pane by itself before any script has marked the shell.
+ * `awaited` while the document is one that brings a pane: the pane is late in
+ * the markup, and the browser paints before it has read that far.
  */
 const PRERENDERED_ATTRIBUTE = "data-split-frame-prerendered";
 /** The width a drag has reached, on each element sized from it. */
@@ -81,10 +83,14 @@ export function settleSplitFrameBoxes(
 
 /**
  * For a head bootstrap script: keeps `data-split-frame-prerendered` on the
- * document while `media` matches. Expects the document element as `r`.
+ * document while `media` matches, as `awaited` where the address is one
+ * whose document brings a pane. Expects the document element as `r`.
  */
-export const getSplitFramePrerenderedScript = (media: string) =>
-  `{const m=matchMedia(${JSON.stringify(media)}),p=()=>r.toggleAttribute(${JSON.stringify(PRERENDERED_ATTRIBUTE)},m.matches);p();m.addEventListener("change",p)}`;
+export const getSplitFramePrerenderedScript = (
+  media: string,
+  panePath: RegExp,
+) =>
+  `{const m=matchMedia(${JSON.stringify(media)}),v=${panePath}.test(location.pathname)?"awaited":"",p=()=>m.matches?r.setAttribute(${JSON.stringify(PRERENDERED_ATTRIBUTE)},v):r.removeAttribute(${JSON.stringify(PRERENDERED_ATTRIBUTE)});p();m.addEventListener("change",p)}`;
 
 /*
  * How a pane's width is resized: the lesson page's course content set the
