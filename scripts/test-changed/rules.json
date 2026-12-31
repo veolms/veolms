@@ -560,11 +560,16 @@
     },
     {
       "name": "visitors' home page",
-      "paths": ["apps/web/src/GuestHome.tsx", "apps/web/src/home/guest/**"],
+      "paths": [
+        "apps/web/src/GuestHome.tsx",
+        "apps/web/src/home/guest/**",
+        "apps/web/src/learning/player/prepareLessonStart.ts"
+      ],
       "flows": [],
       "journeys": [
         "apps/web/tests/journeys/01-sign-in.spec.ts",
-        "apps/web/tests/journeys/107-home-video-loads-on-play.spec.ts"
+        "apps/web/tests/journeys/02-watching-lessons.spec.ts",
+        "apps/web/tests/journeys/109-home-video-loads-on-play.spec.ts"
       ]
     },
     {
