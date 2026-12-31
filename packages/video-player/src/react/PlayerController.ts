@@ -607,12 +607,15 @@ export class PlayerController {
 
   async play(): Promise<void> {
     this.assertActive();
+    const { error, source } = this.#snapshot.media;
+    if (error && !source) return;
+    const generation = ++this.#playRequestGeneration;
     // A player that has failed has nothing to play. Asked to anyway (a press
     // on the picture, the play button, a shortcut), it used to drop the
     // failure and wait for media that was never coming, so it showed
     // loading for good. Playing a failed video means trying it again.
-    if (this.#snapshot.media.error) {
-      if (!this.#snapshot.media.source) return;
+    if (error) {
+      const loading = this.#loadGeneration;
       try {
         await this.reload();
       } catch {
@@ -620,8 +623,13 @@ export class PlayerController {
       }
       this.assertActive();
       if (this.#snapshot.media.error) return;
+      // Paused, left or given another video while it loaded again.
+      if (
+        generation !== this.#playRequestGeneration ||
+        loading !== this.#loadGeneration
+      )
+        return;
     }
-    const generation = ++this.#playRequestGeneration;
     if (!this.isMediaReady()) {
       await this.waitForMedia();
     }
