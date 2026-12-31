@@ -238,6 +238,15 @@ export interface VideoStreamingConfiguration {
    */
   holdVideoHeight?: number;
   abrRestrictions?: AbrRestrictions;
+  /**
+   * After a quality was picked by hand, automatic quality chooses among all
+   * of them again, and replaces a lower picture already buffered when the
+   * connection carries a better one with another codec string (one Shaka
+   * kept from it before). On unless `false`: the switch to turn
+   * this off should it misbehave (Shaka then keeps automatic quality to the
+   * picked height wherever each height has its own codec string, as AV1).
+   */
+  autoKeepsAllQualities?: boolean;
   /** Whether Shaka disables video variants when dropped frame ratio exceeds threshold. */
   abrDroppedFrames?: boolean;
   /**

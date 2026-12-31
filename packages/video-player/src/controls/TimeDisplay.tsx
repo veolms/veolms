@@ -55,6 +55,7 @@ export function TimeDisplay({
       <span
         className={displayClassName}
         aria-label={`${currentLabel} elapsed of ${durationLabel}`}
+        data-player-part="time"
       >
         {displayValue}
       </span>
@@ -72,6 +73,7 @@ export function TimeDisplay({
       }
       aria-pressed={showRemaining}
       data-player-control=""
+      data-player-part="time"
       disabled={!timeResolved}
       title={showRemaining ? "Show elapsed time" : "Show remaining time"}
       onClick={() => setShowRemaining((remaining) => !remaining)}

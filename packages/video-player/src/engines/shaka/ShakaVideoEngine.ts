@@ -88,7 +88,9 @@ import {
   getShakaMeasuredBandwidth,
   getShakaStartupBandwidthEstimate,
   isShakaAutoQuality,
+  keepsAllQualities,
   isShakaStreamingChunks,
+  measuredShakaBandwidth,
   noteAssumedShakaBandwidthEstimate,
   normalizeShakaAudioTrack,
   PREFERRED_QUALITY_START_BANDWIDTH,
@@ -1087,6 +1089,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   readonly #audioTracks = new Map<string, ShakaAudioTrackLike>();
   readonly #textTracks = new Map<string, ShakaTextTrackLike>();
   #runtime: ShakaRuntimeLike | null = null;
+  #attachTurn = 0;
   #player: ShakaPlayerLike | null = null;
   #requestFilter: ReturnType<
     typeof createShakaNetworkingFilters
@@ -3585,10 +3588,62 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     }
   }
 
+  /**
+   * The better variant Auto is switched to early when it comes back from a
+   * quality picked by hand, or null. It is the one Shaka takes by itself as
+   * soon as Auto is on (the best within `bandwidthDowngradeTarget` of its
+   * own measure of the line, under the height cap), so the two agree; and
+   * only when the line carries it with room to spare at the speed played.
+   * Without that room Auto is only turned on and what is loaded is kept.
+   * Null as well while Shaka has measured nothing, with the line down, and
+   * where Shaka's list held that variant before too (heights of one codec
+   * string, most H.264 lessons).
+   */
+  private variantAutoStepsUpTo(
+    player: ShakaPlayerLike,
+    abr: Record<string, unknown>,
+  ): ShakaVariantTrackLike | null {
+    if (browserOffline() || this.#networkTrouble !== null) return null;
+    // Pieces read from the browser's cache can make a poor line look fast.
+    const estimate = measuredShakaBandwidth(player);
+    if (estimate === null) return null;
+    const candidates = variantsForSelectedAudio(
+      player.getVariantTracks(),
+      player.getAudioTracks(),
+    );
+    const active = candidates.find((track) => track.active);
+    if (!active) return null;
+    const maxHeight = Number(
+      (abr.restrictions as { maxHeight?: unknown } | undefined)?.maxHeight ??
+        Infinity,
+    );
+    const kept =
+      estimate *
+      (Number(abr.bandwidthDowngradeTarget) ||
+        SHAKA_ABR_DEFAULTS.bandwidthDowngradeTarget);
+    let taken = active;
+    for (const track of candidates) {
+      if (
+        (track.height ?? 0) <= maxHeight &&
+        (track.bandwidth ?? Infinity) <= kept &&
+        isLowerQuality(taken, track)
+      ) {
+        taken = track;
+      }
+    }
+    if (taken.videoCodec === active.videoCodec) return null;
+    const needed =
+      (taken.bandwidth ?? Infinity) *
+      CHOSEN_QUALITY_LINK_HEADROOM *
+      Math.max(1, this.desiredPlaybackRate);
+    return estimate >= needed ? taken : null;
+  }
+
   override enableAutoQuality(options: { fallback?: boolean } = {}): void {
     const player = this.requirePlayer();
     const runtime = this.#runtime;
     const source = this.getSnapshot().source;
+    const wasPicked = this.#qualityChoice === "manual";
     this.#qualityChoice = "auto";
     this.#recoveryState.setQualityChoice("auto", null);
     this.#heldHeight = null;
@@ -3599,12 +3654,23 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       });
     }
     this.stopWatchingForHoldRelease();
-    player.configure({
-      abr:
-        runtime && source
-          ? this.abrConfiguration(source, runtime)
-          : { enabled: true },
-    });
+    const abr =
+      runtime && source
+        ? this.abrConfiguration(source, runtime)
+        : { enabled: true };
+    // Auto fetches the better picture only after what is buffered (up to a
+    // minute of the lower one). Not when the picked quality was given up
+    // for waiting, nor while Shaka's list is still the picked height alone.
+    const better =
+      wasPicked &&
+      !options.fallback &&
+      runtime &&
+      source &&
+      keepsAllQualities(source, runtime)
+        ? this.variantAutoStepsUpTo(player, abr)
+        : null;
+    if (better) this.switchQualitySmoothly(player, better);
+    player.configure({ abr });
     this.#autoQuality = true;
     this.refreshTracks(false);
     const active =
@@ -3681,6 +3747,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   }
 
   protected override async onAttached(media: HTMLMediaElement): Promise<void> {
+    const turn = ++this.#attachTurn;
     const preloadSession = await waitForEarlyShakaPreloadSession();
     const runtime =
       this.#runtime ?? resolveShakaRuntime(await this.#runtimeLoader());
@@ -3718,8 +3785,13 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       if (getEarlyShakaPreloadSession()) {
         await abandonEarlyShakaPreloadSession({ destroyPlayer: true });
       }
-      this.#player = new runtime.Player();
-      this.bindShakaEvents(this.#player);
+      // Meanwhile a newer attach may have taken over: this one then makes
+      // no player, or the element would be given to two.
+      if (turn !== this.#attachTurn || this.mediaElement !== media) return;
+      if (!this.#player) {
+        this.#player = new runtime.Player();
+        this.bindShakaEvents(this.#player);
+      }
     }
     this.#player.setVideoContainer?.(subtitleLayerFor(media));
     try {

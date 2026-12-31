@@ -3,7 +3,10 @@ import { CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { Play } from "@phosphor-icons/react/Play";
 import { PlayCircle } from "@phosphor-icons/react/PlayCircle";
 import { Button } from "../../components/Button";
-import { getCoursePlayerPath } from "../../learning/coursePlayerNavigation";
+import {
+  getCourseOpeningPath,
+  getCoursePlayerPath,
+} from "../../learning/coursePlayerNavigation";
 import type { NavigateTo } from "../../routing/navigation";
 import {
   formatCourseProgress,
@@ -141,7 +144,7 @@ export function CourseLearnerProgressBar({
   const openCourse = () => {
     if (openIntent) {
       openIntent.open((lessonNumber) =>
-        onNavigatePage?.(getCoursePlayerPath(courseKey, lessonNumber)),
+        onNavigatePage?.(getCourseOpeningPath(courseKey, lessonNumber)),
       );
       return;
     }

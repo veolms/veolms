@@ -184,6 +184,41 @@ for (const { name, times } of [
   });
 }
 
+test("a page whose file keeps failing in a tab in the background is loaded again once the tab is shown", async ({
+  page,
+}) => {
+  await page.addInitScript(() => {
+    // The page loaded again is in the tab now shown.
+    let shown = sessionStorage.getItem("test-shown") !== null;
+    Object.defineProperty(document, "visibilityState", {
+      get: () => (shown ? "visible" : "hidden"),
+    });
+    window.addEventListener("test-show", () => {
+      shown = true;
+      sessionStorage.setItem("test-shown", "1");
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+  });
+  const loads = await asBuiltPage(page);
+  await startFile(page, "part-1", "");
+  const asked = await loseFile(page, "part-1", 3);
+
+  await page.goto("/", { waitUntil: "commit" });
+
+  await expect.poll(asked, { timeout: 60_000 }).toBe(3);
+  // Well past the check that comes every half second.
+  await page.waitForTimeout(3_000);
+  expect(loads()).toBe(1);
+
+  await page.evaluate(() => window.dispatchEvent(new Event("test-show")));
+  // Sooner than the wait a page with nothing failed gets (6 s or more).
+  await expect.poll(loads, { timeout: 4_000 }).toBe(2);
+  await page.waitForFunction(() => "__veoAppStarted" in window);
+  await expectAppToWork(page);
+  expect(loads()).toBe(2);
+  await expect(notice(page)).toHaveCount(0);
+});
+
 test("a page whose file keeps failing is loaded again without a wait, once", async ({
   page,
 }) => {

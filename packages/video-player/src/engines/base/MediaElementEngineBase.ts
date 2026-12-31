@@ -198,6 +198,8 @@ export abstract class MediaElementEngineBase implements VideoEngine {
   #media: HTMLMediaElement | null = null;
   #snapshot = createInitialVideoEngineSnapshot();
   #operationGeneration = 0;
+  /** The newest attach: an older one that ends late leaves the element to it. */
+  #attachOperation = 0;
   #loadTimeout: ReturnType<typeof setTimeout> | null = null;
   #desiredPlaybackRate = 1;
   #hasDesiredPlaybackRate = false;
@@ -215,6 +217,7 @@ export abstract class MediaElementEngineBase implements VideoEngine {
     }
 
     const generation = this.beginOperation();
+    this.#attachOperation = generation;
     this.#media = media;
     if (
       !this.#hasDesiredPlaybackRate &&
@@ -233,7 +236,7 @@ export abstract class MediaElementEngineBase implements VideoEngine {
       if (!this.isCurrentOperation(generation)) {
         if (this.#snapshot.lifecycle === "destroyed") {
           await this.onDestroying(null);
-        } else {
+        } else if (this.#attachOperation === generation) {
           await this.onDetaching(media);
         }
         throw new VideoEngineError({
@@ -251,6 +254,9 @@ export abstract class MediaElementEngineBase implements VideoEngine {
         code: "ATTACH_FAILED",
       });
       if (this.isCurrentOperation(generation)) {
+        // Kept, the element made the next attach of it do nothing.
+        this.unbindMediaEvents(media);
+        this.#media = null;
         this.emitError(normalized);
       }
       throw normalized;

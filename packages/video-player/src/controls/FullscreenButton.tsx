@@ -28,6 +28,7 @@ export function FullscreenButton({
   return (
     <PlayerIconButton
       label="Toggle fullscreen"
+      data-player-part="fullscreen"
       className={className}
       title={fullscreen ? "Exit fullscreen (F)" : "Enter fullscreen (F)"}
       pressed={fullscreen}

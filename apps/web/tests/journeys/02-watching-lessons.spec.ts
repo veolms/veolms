@@ -8,7 +8,7 @@
  * past 2 seconds. "No video" means the page has no player at all, and the
  * CDN was never asked for that lesson's video.
  */
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import {
   type Academy,
@@ -294,6 +294,30 @@ test("a learner hides the lesson list from the list itself, and brings it back f
   await expect(hide).toBeInViewport();
 });
 
+/** Pulls down with a real finger, in the middle of the screen: from the height of `from` to near the bottom. */
+async function pullDown(page: Page, from: Locator) {
+  const box = await from.boundingBox();
+  const screen = page.viewportSize();
+  if (!box || !screen) throw new Error("nothing on the screen to pull");
+  const x = screen.width / 2;
+  const top = box.y + box.height / 2;
+  const bottom = screen.height - 20;
+  const cdp = await page.context().newCDPSession(page);
+  const send = (type: "touchStart" | "touchMove" | "touchEnd", y?: number) =>
+    cdp.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints: y === undefined ? [] : [{ x, y, id: 1 }],
+    });
+  await send("touchStart", top);
+  const steps = 12;
+  for (let step = 1; step <= steps; step += 1) {
+    await send("touchMove", top + ((bottom - top) * step) / steps);
+    await page.waitForTimeout(16);
+  }
+  await send("touchEnd");
+  await cdp.detach();
+}
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
@@ -311,6 +335,38 @@ test.describe("on a phone", () => {
     await expect(hide).toBeInViewport();
     await hide.click();
     await expect(lessonInList(page, 1)).not.toBeInViewport();
+  });
+
+  test("a learner pulls the lesson list down with a finger, and goes on with the lesson", async ({
+    page,
+    academy,
+  }) => {
+    const course = await academy.createCourse({
+      lessons: [{ preview: true }, { preview: true }],
+    });
+    await openLesson(page, course, 1);
+    const openLessons = page.getByRole("button", { name: "Open lessons" });
+    await openLessons.click();
+    await expect(lessonInList(page, 1)).toBeInViewport();
+    const hide = page.getByRole("button", { name: "Hide lessons" });
+    await expect(hide).toBeInViewport();
+
+    // From the list's top bar: a pull let go before halfway stays open.
+    await pullDown(page, hide);
+    await expect(lessonInList(page, 1)).not.toBeInViewport();
+
+    // Nothing of the list is left over the page: what it covered takes a tap,
+    // and the list opens again and leads to another lesson, which plays.
+    await page
+      .getByRole("button", { name: "Show more of the lesson description" })
+      .click();
+    await expect(
+      page.getByRole("button", { name: "Show less of the lesson description" }),
+    ).toBeVisible();
+    await openLessons.click();
+    await lessonInList(page, 2).click();
+    await expect(page).toHaveURL(/\/lecture-2$/u);
+    await expectVideoToPlay(page);
   });
 
   test("a learner who taps their course on the home page sees the lesson opening at once, then watches it", async ({
