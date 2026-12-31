@@ -13,6 +13,8 @@ export const PLAYER_SWITCHES = [
   "loaderUntilPicture",
   /** A playlist request without an answer for 2 s is sent once more. */
   "silentPlaylistAskedAgain",
+  /** A lesson's preparation is kept: for the next lesson, and when slow. */
+  "preparedLessonKept",
 ] as const;
 
 export type PlayerSwitch = (typeof PLAYER_SWITCHES)[number];

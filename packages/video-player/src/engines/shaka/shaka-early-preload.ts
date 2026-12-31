@@ -565,6 +565,18 @@ export async function startEarlyShakaPreload(
     return candidate;
   };
   if (existing?.player && isThisVideo(existing)) return takeOver(existing);
+  // The next lesson's, made with its key in this one's last minute, is the
+  // better guess: a lesson the pointer rests on does not take its player.
+  if (
+    options.speculative &&
+    options.warmLicence &&
+    existing?.speculative &&
+    existing.player &&
+    !existing.licenceWarm &&
+    source.streaming?.preparedLessonKept !== false
+  ) {
+    return null;
+  }
   if (
     !existing &&
     lastAdoptedManifestUrl !== null &&

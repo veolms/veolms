@@ -300,6 +300,14 @@ export interface VideoStreamingConfiguration {
    * off should it misbehave.
    */
   silentPlaylistAskedAgain?: boolean;
+
+  /**
+   * A lesson prepared before it is opened is kept: the next lesson's is not
+   * given up for one the pointer rests on, and one still loading out of sight
+   * when its lesson is opened is taken over where it would be loaded again.
+   * On unless `false`: the switch to turn all of it off should it misbehave.
+   */
+  preparedLessonKept?: boolean;
 }
 
 export interface VideoSource {
