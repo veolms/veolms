@@ -228,6 +228,62 @@ describe("a lesson whose connection returns", () => {
     assert.equal(test.starts.at(-1), 40);
   });
 
+  for (const place of [0, 300]) {
+    it(`starts at ${place} s when the learner went there under the card`, async () => {
+      const test = await opened();
+      await test.at(120);
+      await test.cut();
+      test.controller.seekTo(place);
+      await test.lineBack();
+      assert.equal(test.starts.at(-1), place);
+    });
+
+    it(`starts at ${place} s when the learner went there after a failed load`, async () => {
+      const test = await opened();
+      await test.at(120);
+      await test.cutOff();
+      test.controller.seekTo(place);
+      await test.lineBack();
+      assert.equal(test.starts.at(-1), place);
+    });
+  }
+
+  it("starts where the learner went while a load that failed was still trying", async () => {
+    const test = await opened();
+    await test.at(120);
+    await test.cut();
+    window.dispatchEvent(new Event("online"));
+    test.controller.seekTo(300);
+    await pass(60_000);
+    await test.lineBack();
+    assert.equal(test.starts.at(-1), 300);
+  });
+
+  it("counts a skip after a failed load from the lesson's place", async () => {
+    const test = await opened();
+    await test.at(120);
+    await test.cutOff();
+    assert.equal(test.controller.seekBy(10), 10);
+    await test.lineBack();
+    assert.equal(test.starts.at(-1), 130);
+  });
+
+  it("counts a skip from the lesson's own start when its first load failed", async () => {
+    const test = await opened({ line: false });
+    test.controller.seekBy(10);
+    await test.lineBack();
+    assert.equal(test.starts.at(-1), 50);
+  });
+
+  it("keeps the place in a live stream, which has no length", async () => {
+    const test = await opened();
+    test.media.duration = Infinity;
+    await test.at(5000);
+    await test.cut();
+    await test.lineBack();
+    assert.equal(test.starts.at(-1), 5000);
+  });
+
   describe("stays paused", () => {
     for (const line of [true, false]) {
       it(`opened by its address, ${line ? "loaded" : "not loaded"} and never started`, async () => {

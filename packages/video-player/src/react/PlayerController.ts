@@ -311,11 +311,12 @@ export class PlayerController {
           ui,
           activeChapterId: activeChapter?.id ?? null,
         };
-        // A failed load may still learn its length, standing at 0.
+        // 0 is a place only in a video that is in: a failed load may still
+        // learn its length, standing at 0. A live stream has no length.
         if (
-          engineMedia.duration > 0 &&
           engineMedia.lifecycle !== "loading" &&
-          (engineMedia.lifecycle !== "error" || engineMedia.currentTime > 0)
+          (engineMedia.currentTime > 0 ||
+            (engineMedia.lifecycle === "ready" && engineMedia.duration > 0))
         ) {
           this.#place = engineMedia.currentTime;
         }
@@ -745,6 +746,9 @@ export class PlayerController {
       this.#holdScrubFrameUntilSeeked(time);
     }
     this.engine.seek(time);
+    // Also under an error or while it loads, for the load after that.
+    const { currentTime, duration } = this.engine.getSnapshot();
+    this.#place = duration > 0 ? currentTime : Math.max(0, time);
   }
 
   /**
@@ -990,9 +994,12 @@ export class PlayerController {
    * counts this, not the requested step.
    */
   seekBy(delta: number): number {
+    const { duration, source } = this.#snapshot.media;
+    // A load that failed shows 0, not where the video is to go on.
     const currentTime =
-      this.#pendingMediaProperties.seekTime ?? this.#snapshot.media.currentTime;
-    const { duration } = this.#snapshot.media;
+      this.#pendingMediaProperties.seekTime ??
+      (this.#snapshot.media.currentTime ||
+        (this.#place ?? source?.startTime ?? 0));
     const end = Number.isFinite(duration) && duration > 0 ? duration : null;
     const target = Math.max(
       0,
