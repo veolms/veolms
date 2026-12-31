@@ -1,3 +1,4 @@
+import { CHAT_ACCOUNT_HEADER } from "@veolms/contracts/chat-account";
 import type {
   AcceptReplyRequest,
   AcceptReplyResponse,
@@ -55,6 +56,8 @@ export interface AttachmentUploadProgress {
 export interface DiscussionAttachmentUploadContext {
   courseId: string;
   lessonId: string;
+  /** Whose files they are, when they waited on this device. */
+  account?: string;
 }
 
 /** Pressed several times while it waits, the last press is what is sent. */
@@ -415,10 +418,12 @@ export const learningInteractionsService = {
   // Attachments
   initiateUpload(
     payload: InitiateAttachmentUploadRequest,
+    account?: string,
   ): Promise<InitiateAttachmentUploadResponse> {
     return api.post<InitiateAttachmentUploadResponse>(
       "/attachments/initiate",
       payload,
+      account ? { headers: { [CHAT_ACCOUNT_HEADER]: account } } : undefined,
     );
   },
 
@@ -439,17 +444,20 @@ export const learningInteractionsService = {
         new Error("Course and lesson context are required for attachments."),
       );
     }
-    return this.initiateUpload({
-      courseId: context.courseId,
-      lessonId: context.lessonId,
-      fileName: file.name,
-      mimeType: file.type || "application/octet-stream",
-      fileSize: file.size,
-      ...(dimensions?.width !== undefined ? { width: dimensions.width } : {}),
-      ...(dimensions?.height !== undefined
-        ? { height: dimensions.height }
-        : {}),
-    }).then(async (initiated) => {
+    return this.initiateUpload(
+      {
+        courseId: context.courseId,
+        lessonId: context.lessonId,
+        fileName: file.name,
+        mimeType: file.type || "application/octet-stream",
+        fileSize: file.size,
+        ...(dimensions?.width !== undefined ? { width: dimensions.width } : {}),
+        ...(dimensions?.height !== undefined
+          ? { height: dimensions.height }
+          : {}),
+      },
+      context.account,
+    ).then(async (initiated) => {
       await mediaService.uploadFileToPresignedUrl(
         initiated.uploadUrl,
         file,

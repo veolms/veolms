@@ -1,5 +1,9 @@
 import { useSyncExternalStore } from "react";
 
+import {
+  CHAT_ACCOUNT_HEADER,
+  CHAT_OTHER_ACCOUNT,
+} from "@veolms/contracts/chat-account";
 import { api } from "../lib/api-client";
 import { getApiError, isNetworkFailure, type ApiError } from "../lib/api-error";
 import { dropOutgoingOfOthers } from "../lib/chatOutboxDb";
@@ -410,6 +414,8 @@ async function sendOne(action: Known): Promise<boolean> {
         return true;
       }
       if (stopped()) return true;
+      // It waits for the one who did it; this tab asks who is signed in.
+      if (error.code === CHAT_OTHER_ACCOUNT) return false;
       if (!mayWorkLater(caught, error)) {
         refuse(action, error);
         return true;
@@ -474,7 +480,7 @@ async function send(
   const unsubscribe = subscribeConnection(giveUp);
   try {
     const attachmentIds = await Promise.race([
-      uploadFiles(files, written, onFile),
+      uploadFiles(files, by, written, onFile),
       new Promise<never>((_resolve, reject) => {
         const gone = () => reject(CANCELED);
         if (lost.signal.aborted) gone();
@@ -495,7 +501,12 @@ async function send(
         : tellsAge
           ? { ...body, ageMs: Math.max(0, Date.now() - at) }
           : body;
-    const config = { headers, signal: lost.signal, timeout: TIMEOUT_MS };
+    const config = {
+      // Another tab may have signed somebody else in: the server refuses.
+      headers: by ? { ...headers, [CHAT_ACCOUNT_HEADER]: by } : headers,
+      signal: lost.signal,
+      timeout: TIMEOUT_MS,
+    };
     if (method === "POST") return await api.post(path, sent, config);
     if (method === "PUT") return await api.put(path, sent, config);
     if (method === "PATCH") return await api.patch(path, sent, config);
@@ -507,6 +518,7 @@ async function send(
 
 async function uploadFiles(
   files: readonly LocalComposerAttachment[],
+  account: string,
   written: WaitingAction["written"],
   onFile: OnFile = () => undefined,
 ): Promise<string[]> {
@@ -516,6 +528,7 @@ async function uploadFiles(
   const uploaded = await uploadInteractionAttachments(files, onFile, {
     courseId: written?.courseId ?? "",
     lessonId: written?.lessonId ?? "",
+    account,
   });
   return uploaded.map(({ id }) => id);
 }

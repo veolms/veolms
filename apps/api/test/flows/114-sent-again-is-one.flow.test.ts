@@ -2,7 +2,8 @@
  * What a learner did offline is sent when the internet is back, and sent
  * again when no answer came. Through the real API: a comment, a reply or a
  * note sent twice under the id the app gave it is there once, and saving or
- * following twice stays saved or followed.
+ * following twice stays saved or followed. Nothing is done in the name of
+ * someone who signed in on the same browser meanwhile.
  */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
@@ -292,6 +293,32 @@ await test("mark all read, sent an hour later, leaves what came meanwhile unread
   // Older apps send nothing: everything is read, as before.
   assert.equal((await press()).status, 200);
   assert.deepEqual(await unread(), []);
+});
+
+await test("what one person did is refused with the session of another", async () => {
+  const first = await signedUpLearner(flow, "didit");
+  const second = await learner();
+  const requests: ["POST" | "PUT", string, object][] = [
+    ["POST", THREADS, comment(randomUUID(), "Not in your name")],
+    ["POST", "/v1/interactions/likes", {}],
+    ["PUT", "/v1/notification-preferences", {}],
+    ["POST", `/v1/quiz-assignments/${randomUUID()}/offline-attempts`, {}],
+    ["POST", "/v1/attachments/initiate", {}],
+  ];
+  for (const [method, url, body] of requests) {
+    const refused = await second.request(method, url, body, {
+      "x-chat-account": first.userId,
+    });
+    assert.equal(refused.status, 409, `${method} ${url}`);
+    assert.equal(
+      (refused.body as { error?: { code?: string } }).error?.code,
+      "CHAT_OTHER_ACCOUNT",
+    );
+  }
+  const { body } = await second.get<{ threads: Entry[] }>(THREADS);
+  assert.ok(
+    body.data!.threads.every(({ content }) => !/in your name/u.test(content)),
+  );
 });
 
 await flow.close();

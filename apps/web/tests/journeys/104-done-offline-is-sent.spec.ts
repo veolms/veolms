@@ -384,6 +384,41 @@ test("another account on this device neither sees nor sends what the first one w
   expect(await onServer(again, course)).toEqual([]);
 });
 
+test("what waits in a page still open does not go out as the person who signed in meanwhile", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const { course } = await learnerInLesson(page, academy);
+  const next = await academy.createLearner("next_person");
+  await academy.giveCourse(next, course);
+  const reconnect = await cutTheLine(context);
+  await writeComment(page, "Not in your name");
+  await expect(
+    commentWith(page, "Not in your name").getByText(WAITING),
+  ).toBeVisible();
+
+  // Someone else signs in in another tab; this page hears of it only later.
+  let hear = () => {};
+  const sending = new Promise<void>((resolve) => (hear = resolve));
+  await page.route(`${API}/auth/me`, async (route) => {
+    await sending;
+    await route.fallback();
+  });
+  await academy.signInAs(next);
+  const answered = page.waitForResponse(
+    (answer) =>
+      answer.request().method() === "POST" && POSTS.test(answer.url()),
+    { timeout: 45_000 },
+  );
+  await reconnect();
+  await answered;
+  expect(await onServer(page, course)).toEqual([]);
+  hear();
+  await expect(page.getByText("Not in your name")).toHaveCount(0);
+  expect(await onServer(page, course)).toEqual([]);
+});
+
 test("signing out asks first while something is not sent, and then deletes it", async ({
   page,
   context,
