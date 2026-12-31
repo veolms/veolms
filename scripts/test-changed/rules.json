@@ -178,7 +178,8 @@
         "apps/web/tests/journeys/08-support-queue.spec.ts",
         "apps/web/tests/journeys/74-typed-work-is-kept.spec.ts",
         "apps/web/tests/journeys/84-support-from-the-list.spec.ts",
-        "apps/web/tests/journeys/87-support-remembers.spec.ts"
+        "apps/web/tests/journeys/87-support-remembers.spec.ts",
+        "apps/web/tests/journeys/104-support-reply-first-letters.spec.ts"
       ]
     },
     {
