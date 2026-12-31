@@ -232,7 +232,6 @@ function DiscussionInner({
   courseId,
   courseCreatorId,
   lessonId,
-  mobileLessonHeader,
   mobileBottomNavigation = false,
   lessonDescription,
   isLessonDescriptionLoading = false,
@@ -2856,7 +2855,6 @@ function DiscussionInner({
             scrollMemoryKey={persistenceKey}
             lessonDescription={lessonDescription}
             isLessonDescriptionLoading={isLessonDescriptionLoading}
-            mobileLessonHeader={mobileLessonHeader}
             draft={activeDraft}
             draftRestoreToken={draftRestoreToken}
             onNewNoteBusyChange={(busy) => {
