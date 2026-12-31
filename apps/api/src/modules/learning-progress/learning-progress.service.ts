@@ -28,6 +28,7 @@ import {
 import { config } from "../../config.ts";
 import { systemClock, type Clock } from "../../lib/clock.ts";
 import { AppError } from "../../lib/errors.ts";
+import { resolveSupportedTimeZone as resolveTimeZone } from "../../lib/time-zone.ts";
 import type { AppServices } from "../../services/index.ts";
 import {
   createCourseService,
@@ -52,15 +53,6 @@ import {
   createLearningStreakService,
   type LearningStreakService,
 } from "./learning-streak.service.ts";
-
-/**
- * Known legacy-to-canonical aliases where Intl.resolvedOptions().timeZone
- * retains the legacy name (e.g. Asia/Calcutta in ICU/V8) rather than the
- * modern identifier recognized by PostgreSQL (Asia/Kolkata).
- */
-const TIME_ZONE_ALIASES: Record<string, string> = {
-  "Asia/Calcutta": "Asia/Kolkata",
-};
 
 /** Streak lengths that earn a one-time milestone notification. */
 const LEARNING_STREAK_MILESTONES = [7, 30, 100, 365] as const;
@@ -888,32 +880,8 @@ export function createLearningProgressService({
     }
   }
 
-  /**
-   * The zone id to store for what the client sent: the id itself when
-   * Postgres knows it, else its canonical form ("US/Pacific" →
-   * "America/Los_Angeles"), else nothing.
-   */
-  async function resolveSupportedTimeZone(
-    timeZone: string,
-  ): Promise<string | null> {
-    const alias = TIME_ZONE_ALIASES[timeZone];
-    const candidates = alias ? [alias, timeZone] : [timeZone];
-    try {
-      const canonical = new Intl.DateTimeFormat("en-US", {
-        timeZone,
-      }).resolvedOptions().timeZone;
-      if (!candidates.includes(canonical)) candidates.push(canonical);
-    } catch {
-      return null;
-    }
-    const supported = await learningProgressRepository.listSupportedTimeZones(
-      database,
-      candidates,
-    );
-    return (
-      candidates.find((candidate) => supported.includes(candidate)) ?? null
-    );
-  }
+  const resolveSupportedTimeZone = (timeZone: string) =>
+    resolveTimeZone(database, timeZone);
 
   /**
    * Announces a streak milestone on the heartbeat that makes today a

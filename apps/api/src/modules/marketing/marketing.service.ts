@@ -37,6 +37,7 @@ import {
   withCheckoutReminderDefaults,
 } from "./checkout-reminder-schedule.ts";
 import { decodeCursor, encodeCursor } from "../../lib/time-cursor.ts";
+import { resolveSupportedTimeZone } from "../../lib/time-zone.ts";
 import { findTemplate } from "./email-templates.repository.ts";
 import { marketingAnalytics } from "./marketing-analytics.ts";
 import { marketingSources } from "./marketing-sources.ts";
@@ -697,7 +698,11 @@ export function createMarketingService({
     },
 
     async analytics(query: MarketingAnalyticsQuery) {
-      return await marketingAnalytics(database, query);
+      return await marketingAnalytics(database, {
+        ...query,
+        timeZone:
+          (await resolveSupportedTimeZone(database, query.timeZone)) ?? "UTC",
+      });
     },
 
     async sources(days: number) {
