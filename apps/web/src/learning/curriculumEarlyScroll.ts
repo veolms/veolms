@@ -193,9 +193,12 @@ function placeCurriculumAtLesson(
       // a long course), and the list is first laid out at its top: moved
       // to the lesson, they showed as blank cards of a guessed height for
       // a frame, then filled in at their own and moved what was below.
+      // Only what is left undrawn is named: with "everything in it", any
+      // element given `data-expanded` had all it holds styled again, long
+      // after this was over (the whole Lessons sheet, at its first pull).
       ":root[" +
       holdingAttribute +
-      "] .learning-curriculum .learning-curriculum__section[data-expanded=true] *{content-visibility:visible!important}";
+      "] .learning-curriculum .learning-curriculum__section[data-expanded=true] .\\[content-visibility\\:auto\\]{content-visibility:visible!important}";
     document.head.appendChild(style);
     root.setAttribute(holdingAttribute, "");
 
