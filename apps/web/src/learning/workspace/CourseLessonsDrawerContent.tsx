@@ -27,6 +27,7 @@ import { lessonDrawerBoxStyle } from "./lessonDrawerBox";
 import type { TouchEvent as ReactTouchEvent } from "react";
 import { useLessonListTheme } from "../player/useLearningPlayerTheme";
 import { useMountWhenSettled } from "@/components/ui/useMountWhenSettled";
+import { MOBILE_NAV_KEEP_ATTRIBUTE } from "../../shell/academyShellConstants";
 
 export interface CourseLessonsDrawerContentProps {
   lessonDrawerSurfaceRef: RefObject<HTMLDivElement | null>;
@@ -180,6 +181,9 @@ export function CourseLessonsDrawerContent({
       keepMounted={keepBuilt}
       keepDrawn
       data-lesson-theme={lessonTheme}
+      // It covers the menu: its scrolling, also its own jump to the lesson
+      // being watched, is not the page's and leaves the menu there.
+      {...{ [MOBILE_NAV_KEEP_ATTRIBUTE]: "" }}
       ref={lessonDrawerSurfaceRef}
       viewportClassName={DRAWER_SWIPE_THROUGH_VIEWPORT_CLASS}
       aria-label="Course lessons"

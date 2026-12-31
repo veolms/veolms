@@ -5,7 +5,7 @@ import { test } from "node:test";
 
 const repoRoot = path.resolve(import.meta.dirname, "../..");
 const folder = "apps/web/tests/journeys";
-const { areas } = JSON.parse(
+const { areas, sharedWeb } = JSON.parse(
   fs.readFileSync(path.join(import.meta.dirname, "rules.json"), "utf8"),
 );
 
@@ -25,4 +25,10 @@ test("every browser test is in a rule, so a change can pick it", () => {
     [],
     "rules.json names tests that are gone",
   );
+});
+
+test("the short set for web files without a rule names tests that exist", () => {
+  assert.ok(sharedWeb.length > 0);
+  for (const spec of sharedWeb)
+    assert.ok(fs.existsSync(path.join(repoRoot, spec)), spec);
 });
