@@ -128,7 +128,17 @@ export function installFakeElementClasses(): void {
 }
 
 export function createFakeShaka() {
-  const timing = { attachMs: 5, destroyMs: 0 };
+  const timing = {
+    attachMs: 5,
+    destroyMs: 0,
+    /**
+     * The browser never opens the media source: the attach does not end,
+     * and, as in Shaka, neither does a detach, unload or destroy of that
+     * player, which wait their turn behind it.
+     */
+    neverOpens: false,
+  };
+  const never = () => new Promise<never>(() => {});
   const log: string[] = [];
   const configs: Record<string, unknown>[] = [];
   const tracks: { id: number; height: number; active: boolean }[] = [];
@@ -150,6 +160,8 @@ export function createFakeShaka() {
     dead = false;
     loaded: unknown = null;
     readonly networking = new FakeNetworking();
+    /** Its attach never ended (see `timing.neverOpens`). */
+    stuck = false;
 
     constructor() {
       players.push(this);
@@ -158,12 +170,17 @@ export function createFakeShaka() {
       if (this.dead) throw new Error("destroyed");
       this.media = media;
       media.src = `blob:${this.id}`;
+      if (timing.neverOpens) {
+        this.stuck = true;
+        await never();
+      }
       await sleep(timing.attachMs);
       // Its MediaSource was taken off the element before it opened: the real
       // one never gets "sourceopen".
       if (media.src !== `blob:${this.id}`) await new Promise(() => {});
     }
     async destroy(): Promise<void> {
+      if (this.stuck) await never();
       if (this.dead) return;
       this.dead = true;
       const media = this.media;
@@ -182,9 +199,11 @@ export function createFakeShaka() {
       log.push(`load ${this.id} ${String(asset)}`);
     }
     async detach(): Promise<void> {
+      if (this.stuck) await never();
       await sleep(timing.destroyMs);
     }
     async unload(): Promise<void> {
+      if (this.stuck) await never();
       await sleep(timing.destroyMs);
     }
     async preload(src: string): Promise<unknown> {

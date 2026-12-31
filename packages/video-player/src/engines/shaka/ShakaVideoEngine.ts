@@ -209,6 +209,12 @@ const STANDBY_FIRST_FRAME_TIMEOUT_MS = 8_000;
  * (see `moveToSecondElement`); past it the lesson loads again the old way.
  */
 const SECOND_ELEMENT_WAIT_MS = 1_000;
+/**
+ * How long a detach or destroy waits for a player whose attach has not
+ * ended (see `endOrAbandon`). An attach is the browser opening a media
+ * source: milliseconds, when it opens at all.
+ */
+const STUCK_ATTACH_WAIT_MS = 1_000;
 /** `HTMLMediaElement.HAVE_CURRENT_DATA`: a frame is decoded and showable. */
 const HAVE_CURRENT_DATA = 2;
 /**
@@ -1134,6 +1140,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   readonly #textTracks = new Map<string, ShakaTextTrackLike>();
   #runtime: ShakaRuntimeLike | null = null;
   #attachTurn = 0;
+  /** The player whose attach has not ended yet (see `endOrAbandon`). */
+  #attachingPlayer: ShakaPlayerLike | null = null;
   #player: ShakaPlayerLike | null = null;
   #requestFilter: ReturnType<
     typeof createShakaNetworkingFilters
@@ -4196,6 +4204,10 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       });
     }
 
+    // Overtaken while it waited (the element was taken away, or a newer
+    // attach has begun): the element is not this attach's to touch, and
+    // the player is the newer one's.
+    if (turn !== this.#attachTurn || this.mediaElement !== media) return;
     if (
       !this.#player &&
       preloadSession?.player &&
@@ -4225,7 +4237,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     }
     this.#player.setVideoContainer?.(subtitleLayerFor(media));
     try {
-      await this.#player.attach(media);
+      await this.attachPlayer(this.#player, media);
     } catch (error) {
       const adopted = this.#adoptedPreloadSession;
       if (!adopted) throw error;
@@ -4248,13 +4260,62 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       this.#player = new runtime.Player();
       this.bindShakaEvents(this.#player);
       this.#player.setVideoContainer?.(subtitleLayerFor(media));
-      await this.#player.attach(media);
+      await this.attachPlayer(this.#player, media);
+    }
+  }
+
+  private async attachPlayer(
+    player: ShakaPlayerLike,
+    media: HTMLMediaElement,
+  ): Promise<void> {
+    this.#attachingPlayer = player;
+    try {
+      await player.attach(media);
+    } finally {
+      if (this.#attachingPlayer === player) this.#attachingPlayer = null;
+    }
+  }
+
+  /**
+   * Waits for `end`, the detach or destroy of `player`. Not for good when
+   * its attach has not ended: a media source the browser never opens (seen
+   * once) leaves Shaka's attach waiting, and its detach, unload and destroy
+   * wait their turn behind it, so "Try again" and closing the player did
+   * nothing. Past the wait the player is left to itself and the next attach
+   * makes a new one. The element is emptied here: its media source can then
+   * never open late and let the old player empty an element given onward.
+   */
+  private async endOrAbandon(
+    player: ShakaPlayerLike,
+    end: () => Promise<unknown>,
+    media: HTMLMediaElement | null,
+  ): Promise<void> {
+    if (player !== this.#attachingPlayer) {
+      await end();
+      return;
+    }
+    const ended = await Promise.race([
+      end().then(() => true),
+      delay(STUCK_ATTACH_WAIT_MS).then(() => false),
+    ]);
+    if (ended) return;
+    markPlayback("attach-never-ended");
+    this.#attachingPlayer = null;
+    this.unbindShakaEvents(player);
+    if (this.#player === player) this.#player = null;
+    void player.destroy().catch(() => undefined);
+    if (media && (media.currentSrc || media.hasAttribute("src"))) {
+      media.removeAttribute("src");
+      media.load();
     }
   }
 
   protected override async onDetaching(
     _media: HTMLMediaElement,
   ): Promise<void> {
+    // An attach still waiting is overtaken from here on (see onAttached):
+    // the element stays this engine's until the detach is through.
+    this.#attachTurn += 1;
     this.stopWatchdog();
     this.stopWaitingForLine();
     this.setBufferingHold(false);
@@ -4271,7 +4332,9 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     await this.#teardown;
     const player = this.#player;
     try {
-      await player?.detach();
+      if (player) {
+        await this.endOrAbandon(player, () => player.detach(), _media);
+      }
     } finally {
       unregisterShakaNetworkingFilters(player, filters);
     }
@@ -4317,7 +4380,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     }
     if (player) {
       this.unbindShakaEvents(player);
-      await player.destroy();
+      await this.endOrAbandon(player, () => player.destroy(), _media);
     }
     this.#player = null;
     this.#runtime = null;
