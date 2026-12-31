@@ -85,6 +85,8 @@ export interface QuizSidePanelProps {
   /** The open quiz with its course; none while it loads. */
   data: StaffQuizList | undefined;
   error: boolean;
+  /** The address names no quiz there could be. */
+  missing?: boolean;
   onRetry: () => void;
   place: QuizPanelPlace;
   onPlace: (changes: Partial<QuizPanelPlace>) => void;
@@ -272,7 +274,7 @@ export function QuizSidePanel(props: QuizSidePanelProps) {
               <Failed onRetry={props.onRetry}>
                 This quiz could not be loaded.
               </Failed>
-            ) : data ? (
+            ) : data || props.missing ? (
               <Nothing>
                 This quiz is not here any more, or it is not yours to see.
               </Nothing>

@@ -149,6 +149,8 @@ export function StaffQuizzesPage({
     [queryClient],
   );
   const openRow = open.data?.quizzes[0];
+  // A link with a broken id is refused (400): no retry can mend it.
+  const badLink = open.isError && getApiError(open.error).status === 400;
 
   // An address can ask for the order by results from someone without them.
   const refused =
@@ -320,7 +322,11 @@ export function StaffQuizzesPage({
         status === "published"
           ? quiz.lessons.some((lesson) => lesson.live)
             ? "Published. Learners can take it now."
-            : "Published."
+            : quiz.lessons.length
+              ? "Published."
+              : quiz.inNote
+                ? "Published. Learners can take it in a note."
+                : "Published. It is on no lesson, so no learner can take it yet."
           : "Now a draft. Learners do not see it.";
       say(
         gone ? `${done} It left this list.` : done,
@@ -637,11 +643,16 @@ export function StaffQuizzesPage({
         <QuizSidePanel
           quizId={openQuiz}
           data={open.data}
-          error={open.isError}
+          error={open.isError && !badLink}
+          missing={badLink}
           onRetry={() => void open.refetch()}
           place={place}
           onPlace={onPlace}
-          onClose={() => showQuiz(null)}
+          onClose={() => {
+            // Opened by a link, the panel has no button to hand the keyboard back to.
+            if (openQuiz) focusRow(openQuiz);
+            showQuiz(null);
+          }}
           onReopen={showQuiz}
           onOpenStudent={(quizId, assignmentId) =>
             showQuiz(quizId, {

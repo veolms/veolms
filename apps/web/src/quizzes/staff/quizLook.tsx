@@ -29,6 +29,14 @@ export const QUIZ_STATUS = {
   },
 } as const;
 
+/** Who publishing reaches: a lesson's learners, a note's readers, or nobody. */
+export const publishedNote = (quiz: { lessons: unknown[]; inNote: boolean }) =>
+  quiz.lessons.length
+    ? QUIZ_STATUS.published.note
+    : quiz.inNote
+      ? "Learners can take it in a note"
+      : "No learner can take it yet";
+
 export const QUIZ_RESULT = {
   passed: { label: "Passed", Icon: CheckCircle, tone: "text-emerald-500" },
   failed: { label: "Failed", Icon: XCircle, tone: "text-rose-400" },

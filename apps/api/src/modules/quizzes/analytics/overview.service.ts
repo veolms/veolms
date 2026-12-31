@@ -223,7 +223,7 @@ export function createOverviewService(options: QuizServiceOptions) {
       // The library comes newest first.
       recent: () => 0,
       name: (a: StaffQuizRow, b: StaffQuizRow) =>
-        a.title.localeCompare(b.title),
+        a.title.localeCompare(b.title, undefined, { numeric: true }),
       tried: (a: StaffQuizRow, b: StaffQuizRow) =>
         (b.results?.attempted ?? 0) - (a.results?.attempted ?? 0),
       pass: (a: StaffQuizRow, b: StaffQuizRow) =>
@@ -290,7 +290,9 @@ export function createOverviewService(options: QuizServiceOptions) {
             row.lessons.some((lesson) => lesson.courseId === course.id),
           ).length,
         }))
-        .sort((a, b) => a.title.localeCompare(b.title)),
+        .sort((a, b) =>
+          a.title.localeCompare(b.title, undefined, { numeric: true }),
+        ),
       statusCounts: {
         draft: rows.filter((row) => row.status === "draft").length,
         published: rows.filter((row) => row.status === "published").length,
