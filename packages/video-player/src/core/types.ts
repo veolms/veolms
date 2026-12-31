@@ -247,6 +247,16 @@ export interface VideoStreamingConfiguration {
    * picked height wherever each height has its own codec string, as AV1).
    */
   autoKeepsAllQualities?: boolean;
+  /**
+   * When automatic quality steps down because the device cannot keep up, the
+   * taller picture already buffered is cut a few seconds ahead at every
+   * speed (not only above normal speed), so the lower one shows within
+   * seconds; no strain is read before a lesson's first frames; and the
+   * lowered limit goes up one step after two clean minutes, and is kept for
+   * the browser session. On unless `false`: the switch to turn all of it off
+   * should it misbehave. Needs `autoKeepsAllQualities`.
+   */
+  stepDownReachesScreen?: boolean;
   /** Whether Shaka disables video variants when dropped frame ratio exceeds threshold. */
   abrDroppedFrames?: boolean;
   /**
