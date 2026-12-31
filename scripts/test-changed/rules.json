@@ -65,8 +65,18 @@
         "apps/web/tests/journeys/72-release-while-lesson-plays.spec.ts",
         "apps/web/tests/journeys/75-course-lock-screen-picture.spec.ts",
         "apps/web/tests/journeys/98-video-access-renewed.spec.ts",
-        "apps/web/tests/journeys/104-lock-the-screen.spec.ts"
+        "apps/web/tests/journeys/104-lock-the-screen.spec.ts",
+        "apps/web/tests/journeys/108-player-errors.spec.ts"
       ]
+    },
+    {
+      "name": "player changes turned off",
+      "paths": [
+        "apps/web/src/learning/videoPlaybackBootstrap.ts",
+        "packages/contracts/src/player-switches.ts"
+      ],
+      "flows": [],
+      "journeys": ["apps/web/tests/journeys/108-player-errors.spec.ts"]
     },
     {
       "name": "lesson comments",
