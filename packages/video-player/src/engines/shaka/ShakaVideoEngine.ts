@@ -131,6 +131,7 @@ import type {
   ShakaAudioTrackLike,
   ShakaErrorLike,
   ShakaEventLike,
+  ShakaManifestLike,
   ShakaNetworkResponseLike,
   ShakaPlayerLike,
   ShakaPreloadManagerLike,
@@ -999,16 +1000,15 @@ const PARALLEL_FETCH_SEEK_QUIET_MS = 1_000;
  */
 function segmentShapeAt(
   player: ShakaPlayerLike,
+  manifest: () => ShakaManifestLike | null,
   time: number,
 ): { seconds: number; streams: number } | null {
   try {
     const active = player.getVariantTracks().find((track) => track.active);
     if (!active) return null;
-    const variant = player
-      .getManifest?.()
-      ?.variants.find(
-        (candidate) => String(candidate.id) === String(active.id),
-      );
+    const variant = manifest()?.variants.find(
+      (candidate) => String(candidate.id) === String(active.id),
+    );
     const index = (variant?.video ?? variant?.audio)?.segmentIndex;
     if (!index) return null;
     const position = index.find(time);
@@ -1669,6 +1669,9 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     let quietUntil = 0;
     let idleChecks = 0;
     let lastRate = 1;
+    /** Asked for once a load: Shaka logs a warning each time. */
+    let held: ShakaManifestLike | null = null;
+    const manifest = () => (held ??= player.getManifest?.() ?? null);
     const current = (): boolean =>
       this.#player === player && this.isCurrentOperation(generation);
     /**
@@ -1734,7 +1737,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
         idleChecks = (idleChecks + 1) % PARALLEL_FETCH_IDLE_CHECKS;
         if (idleChecks !== 0) return;
       }
-      const shape = segmentShapeAt(player, media.currentTime);
+      const shape = segmentShapeAt(player, manifest, media.currentTime);
       const measured = measureSegmentFetches(
         performance.getEntriesByType("resource") as PerformanceResourceTiming[],
         now,
@@ -2303,24 +2306,27 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
 
   private hasH264Variant(player: ShakaPlayerLike | null): boolean {
     if (!player) return false;
-    const manifest = player.getManifest?.();
-    if (
-      manifest?.variants?.some((variant) =>
-        variant.video?.codecs?.startsWith(H264_CODEC_PREFIX),
-      ) ||
-      player
-        .getVariantTracks()
-        .some((track) => track.videoCodec?.startsWith(H264_CODEC_PREFIX))
-    ) {
-      return true;
-    }
     // Shaka drops the other codec's variants from the loaded manifest, so
-    // with AV1 playing neither list above ever shows H.264 and the fallback
+    // with AV1 playing neither list below ever shows H.264 and the fallback
     // never ran (15 Dec 2026). Every AV1 lesson is encoded on top of H.264.
     // shortcut: assumes H.264 exists for any AV1 lesson; read the unfiltered
     // manifest if AV1-only lessons are ever published (the reload then plays
     // AV1 again, once).
-    return this.isAv1CurrentlyActive(player);
+    // The manifest comes last: the watchdog asks this every second, and
+    // Shaka logs a warning each time it hands the manifest out.
+    return (
+      this.isAv1CurrentlyActive(player) ||
+      player
+        .getVariantTracks()
+        .some((track) => track.videoCodec?.startsWith(H264_CODEC_PREFIX)) ||
+      Boolean(
+        player
+          .getManifest?.()
+          ?.variants?.some((variant) =>
+            variant.video?.codecs?.startsWith(H264_CODEC_PREFIX),
+          ),
+      )
+    );
   }
 
   private supportsSmoothCodecSwitch(): boolean {
