@@ -4,6 +4,7 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
   useSyncExternalStore,
 } from "react";
 import {
@@ -43,6 +44,7 @@ import {
   getCoursePlayerThread,
   getCoursePlayerThreadLink,
   getCoursePlayerView,
+  getStoredCourseLesson,
   getStoredCourseLessonId,
   migrateCoursePlayerSessionKey,
   upsertCoursePlayerSessionFromRoute,
@@ -150,6 +152,9 @@ export function links() {
     : [];
 }
 
+/** How long the course's address waits to learn its lesson's number. */
+const STORED_LESSON_WAIT_MS = 8_000;
+
 const isDiscussionsReturnPath = (returnPath: string): boolean => {
   const pathname =
     new URL(returnPath, "https://procodrr.local").pathname.replace(
@@ -194,6 +199,7 @@ export default function LearningRoute() {
     data: courseOverview,
     isComplete: isCourseOverviewComplete,
     isLoading: isCourseOverviewLoading,
+    isFetching: isCourseOverviewFetching,
   } = useLearningCourse(courseSlug, {
     enabled: Boolean(courseSlug),
   });
@@ -256,13 +262,40 @@ export default function LearningRoute() {
     }
   }, [courseSlug, allApiLessons]);
 
+  // The course's own address opens the lesson this browser had open last, at
+  // the number it has now. Read on arrival: the page notes the lesson it
+  // shows meanwhile over it.
+  const arrivalLessonUuid = useMemo(
+    () =>
+      courseSlug && !hasExplicitLectureSlug && !targetLessonUuid
+        ? getStoredCourseLesson(courseSlug).uuid
+        : null,
+    [courseSlug, hasExplicitLectureSlug, targetLessonUuid],
+  );
+  // A list that never comes leaves the lesson to its number.
+  const [givenUpLessonUuid, setGivenUpLessonUuid] = useState<string | null>(
+    null,
+  );
+  // A link's lesson is waited for as long: its player is held back meanwhile.
+  const namedLessonUuid = targetLessonUuid ?? arrivalLessonUuid;
+  useEffect(() => {
+    if (!namedLessonUuid) return undefined;
+    const timer = window.setTimeout(
+      () => setGivenUpLessonUuid(namedLessonUuid),
+      STORED_LESSON_WAIT_MS,
+    );
+    return () => window.clearTimeout(timer);
+  }, [namedLessonUuid]);
+  const storedLessonUuid =
+    arrivalLessonUuid === givenUpLessonUuid ? null : arrivalLessonUuid;
+  const wantedLessonUuid = targetLessonUuid ?? storedLessonUuid;
   const resolvedFromUuid = useMemo(() => {
-    if (!targetLessonUuid || allApiLessons.length === 0) return null;
+    if (!wantedLessonUuid || allApiLessons.length === 0) return null;
     const idx = allApiLessons.findIndex(
-      (l: CourseLesson) => l.id === targetLessonUuid,
+      (l: CourseLesson) => l.id === wantedLessonUuid,
     );
     return idx >= 0 ? idx + 1 : null;
-  }, [targetLessonUuid, allApiLessons]);
+  }, [wantedLessonUuid, allApiLessons]);
 
   const lessonId = resolvedFromUuid ?? routeLessonId;
 
@@ -329,10 +362,30 @@ export default function LearningRoute() {
   // A page built for one lesson lists the others only once the course's
   // curriculum is in, so a lesson it does not list yet is still to come.
   const isLessonUuidResolutionPending = Boolean(
-    targetLessonUuid &&
-    ((isCourseOverviewLoading && !courseOverview) ||
-      (courseOverview && !isCourseOverviewComplete && !resolvedFromUuid)),
+    storedLessonUuid
+      ? // The list the site was built with can be older than the course: the
+        // address keeps no number from it until the server has answered.
+        isCourseOverviewFetching
+      : targetLessonUuid &&
+          ((isCourseOverviewLoading && !courseOverview) ||
+            (courseOverview &&
+              !isCourseOverviewComplete &&
+              !resolvedFromUuid) ||
+            // A list kept from before may not have a newer lesson yet: the
+            // one being fetched is waited for, as long as the player waits.
+            (!resolvedFromUuid &&
+              isCourseOverviewFetching &&
+              targetLessonUuid !== givenUpLessonUuid)),
   );
+  // Until the address has the lesson's number, only this lesson may play.
+  const awaitedLessonUuid =
+    isLessonUuidResolutionPending || resolvedFromUuid ? storedLessonUuid : null;
+  // A link's lesson likewise: its player started on another and changed.
+  const linkedLessonUuid =
+    (isLessonUuidResolutionPending || resolvedFromUuid) &&
+    targetLessonUuid !== givenUpLessonUuid
+      ? targetLessonUuid
+      : null;
   const isDeepLinkRouteSettled =
     !hasDiscussionDeepLink ||
     Boolean(
@@ -378,8 +431,13 @@ export default function LearningRoute() {
     [editorCourseId, editorLessonId],
   );
 
+  // A link to another lesson than the address's: that one's video is not
+  // fetched ahead (unknown until the list is in, when it is not fetched yet).
+  const linkLeavesAddressLesson =
+    Boolean(targetLessonUuid) && resolvedFromUuid !== routeLessonId;
   useLayoutEffect(() => {
-    if (!courseSlug) return;
+    // The number the address is about to get brings this back.
+    if (!courseSlug || storedLessonUuid || linkLeavesAddressLesson) return;
     const request = getLearningPlaybackRequestMetadata({
       courseSlug,
       lectureSlug,
@@ -398,7 +456,7 @@ export default function LearningRoute() {
     void import("../learning/earlyHlsPreload")
       .then(({ startEarlyHlsPreload }) => startEarlyHlsPreload(null, request))
       .catch(() => undefined);
-  }, [courseSlug, lectureSlug]);
+  }, [courseSlug, lectureSlug, linkLeavesAddressLesson, storedLessonUuid]);
 
   useEffect(() => {
     if (isLessonUuidResolutionPending) return;
@@ -571,6 +629,8 @@ export default function LearningRoute() {
           courseSlug={courseSlug}
           userId={learnerId}
           lessonId={lessonId}
+          awaitedLessonUuid={awaitedLessonUuid}
+          linkedLessonUuid={linkedLessonUuid}
           initialLessonView={requestedLessonView ?? "video"}
           mobileBottomNavigation={mobileBottomNavigation}
           onSelectLesson={selectLesson}

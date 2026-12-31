@@ -19,12 +19,18 @@
    any script has run, a prerendered page's pane (the lesson page's) is found
    by searching the frame for it instead, for as long as the document says
    the window is wide enough for it (`data-split-frame-prerendered`, set by
-   the head bootstrap script, see splitFrame.ts). The pane comes late in that
-   page, after the lesson's text, so until the app has started the page's own
-   `data-split-frame-sized` element, which comes first, counts as well:
-   without it a laptop drew one wide card and then split it. The mark comes first in
+   the head bootstrap script, see splitFrame.ts). The mark comes first in
    each pair, so a marked shell is never searched; the search is costly
    because the shell and the frame are re-styled on every frame of a drag.
+
+   That search only finds a pane the browser has read, and the pane comes
+   after the whole lesson in the document: painted before that, the frame
+   was drawn at its full width and then split. Even the frame comes after
+   the sidebar's markup, and the shell's outline jumped when only that had
+   been read. So on a document known to bring a pane the script writes the
+   mark as `awaited`, and until the app has started the boxes have their
+   split shape without looking for anything. After that a page may be shown
+   with no pane (theater mode, another page), so only the search counts.
 
    The width, and why none of the properties below is inherited. A width
    that changes on every frame of a drag cannot be inherited: each change
@@ -59,22 +65,19 @@
       [data-split-frame],
       :root[data-split-frame-prerendered]
         :has(> .courses-main-frame [data-split-frame-pane]),
-      :root[data-split-frame-prerendered]:where([data-app-hydrated="false"])
-        :has(> .courses-main-frame [data-split-frame-sized])
+      :root[data-split-frame-prerendered="awaited"][data-app-hydrated="false"] *
     )::after,
   :root[data-content-layout="framed"]
     .courses-main-frame:is(
       [data-split-frame],
       :root[data-split-frame-prerendered] :has([data-split-frame-pane]),
-      :root[data-split-frame-prerendered]:where([data-app-hydrated="false"])
-        :has([data-split-frame-sized])
+      :root[data-split-frame-prerendered="awaited"][data-app-hydrated="false"] *
     ),
   :root[data-content-layout="framed"]
     .courses-main-frame:is(
       [data-split-frame],
       :root[data-split-frame-prerendered] :has([data-split-frame-pane]),
-      :root[data-split-frame-prerendered]:where([data-app-hydrated="false"])
-        :has([data-split-frame-sized])
+      :root[data-split-frame-prerendered="awaited"][data-app-hydrated="false"] *
     )
     :is([data-split-frame-pane], [data-split-frame-sized]) {
     --split-frame-width: var(
@@ -95,45 +98,39 @@
       [data-split-frame],
       :root[data-split-frame-prerendered]
         :has(> .courses-main-frame [data-split-frame-pane]),
-      :root[data-split-frame-prerendered]:where([data-app-hydrated="false"])
-        :has(> .courses-main-frame [data-split-frame-sized])
+      :root[data-split-frame-prerendered="awaited"][data-app-hydrated="false"] *
     )::after,
   :root[data-content-layout="framed"]
     .courses-app:is(
       [data-split-frame],
       :root[data-split-frame-prerendered]
         :has(> .courses-main-frame [data-split-frame-pane]),
-      :root[data-split-frame-prerendered]:where([data-app-hydrated="false"])
-        :has(> .courses-main-frame [data-split-frame-sized])
+      :root[data-split-frame-prerendered="awaited"][data-app-hydrated="false"] *
     )[data-split-frame-resizing]::after,
   :root[data-content-layout="framed"][data-app-hydrated="false"]
     .courses-main-frame:is(
       [data-split-frame],
       :root[data-split-frame-prerendered] :has([data-split-frame-pane]),
-      :root[data-split-frame-prerendered]:where([data-app-hydrated="false"])
-        :has([data-split-frame-sized])
+      :root[data-split-frame-prerendered="awaited"][data-app-hydrated="false"] *
     ),
   :root[data-content-layout="framed"]
     .courses-main-frame:is(
       [data-split-frame],
       :root[data-split-frame-prerendered] :has([data-split-frame-pane]),
-      :root[data-split-frame-prerendered]:where([data-app-hydrated="false"])
-        :has([data-split-frame-sized])
+      :root[data-split-frame-prerendered="awaited"][data-app-hydrated="false"] *
     )[data-split-frame-resizing],
   :root[data-content-layout="framed"][data-app-hydrated="false"]
     .courses-main-frame:is(
       [data-split-frame],
       :root[data-split-frame-prerendered] :has([data-split-frame-pane]),
-      :root[data-split-frame-prerendered]:where([data-app-hydrated="false"])
-        :has([data-split-frame-sized])
+      :root[data-split-frame-prerendered="awaited"][data-app-hydrated="false"] *
     )
     :is([data-split-frame-pane], [data-split-frame-sized]),
   :root[data-content-layout="framed"]
     .courses-main-frame:is(
       [data-split-frame],
       :root[data-split-frame-prerendered] :has([data-split-frame-pane]),
-      :root[data-split-frame-prerendered]:where([data-app-hydrated="false"])
-        :has([data-split-frame-sized])
+      :root[data-split-frame-prerendered="awaited"][data-app-hydrated="false"] *
     )[data-split-frame-resizing]
     :is([data-split-frame-pane], [data-split-frame-sized]) {
     transition: none;
@@ -163,8 +160,7 @@
       [data-split-frame],
       :root[data-split-frame-prerendered]
         :has(> .courses-main-frame [data-split-frame-pane]),
-      :root[data-split-frame-prerendered]:where([data-app-hydrated="false"])
-        :has(> .courses-main-frame [data-split-frame-sized])
+      :root[data-split-frame-prerendered="awaited"][data-app-hydrated="false"] *
     )
     > [data-frame-edge="shell"] {
     display: none;
@@ -179,8 +175,7 @@
       [data-split-frame],
       :root[data-split-frame-prerendered]
         :has(> .courses-main-frame [data-split-frame-pane]),
-      :root[data-split-frame-prerendered]:where([data-app-hydrated="false"])
-        :has(> .courses-main-frame [data-split-frame-sized])
+      :root[data-split-frame-prerendered="awaited"][data-app-hydrated="false"] *
     )::after {
     --split-frame-drag-width: inherit;
     --split-frame-target-width: inherit;
@@ -195,8 +190,7 @@
     .courses-main-frame:is(
       [data-split-frame],
       :root[data-split-frame-prerendered] :has([data-split-frame-pane]),
-      :root[data-split-frame-prerendered]:where([data-app-hydrated="false"])
-        :has([data-split-frame-sized])
+      :root[data-split-frame-prerendered="awaited"][data-app-hydrated="false"] *
     ) {
     position: relative;
     margin-right: var(--split-frame-space);
@@ -210,8 +204,8 @@
       .courses-main-frame:is(
         [data-split-frame],
         :root[data-split-frame-prerendered] :has([data-split-frame-pane]),
-        :root[data-split-frame-prerendered]:where([data-app-hydrated="false"])
-          :has([data-split-frame-sized])
+        :root[data-split-frame-prerendered="awaited"][data-app-hydrated="false"]
+          *
       )::after {
       content: "";
       position: absolute;
@@ -231,8 +225,8 @@
       .courses-main-frame:is(
         [data-split-frame],
         :root[data-split-frame-prerendered] :has([data-split-frame-pane]),
-        :root[data-split-frame-prerendered]:where([data-app-hydrated="false"])
-          :has([data-split-frame-sized])
+        :root[data-split-frame-prerendered="awaited"][data-app-hydrated="false"]
+          *
       )
       > [data-frame-edge="lesson"] {
       display: contents;
@@ -243,8 +237,7 @@
     .courses-main-frame:is(
       [data-split-frame],
       :root[data-split-frame-prerendered] :has([data-split-frame-pane]),
-      :root[data-split-frame-prerendered]:where([data-app-hydrated="false"])
-        :has([data-split-frame-sized])
+      :root[data-split-frame-prerendered="awaited"][data-app-hydrated="false"] *
     ) {
     /* Matches the frame: 12px from the top and right of the shell, and the
        frame's height. */

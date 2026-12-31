@@ -2,7 +2,8 @@
  * A deploy removes the files an open tab knows about. The page also fetches
  * some of them ahead of need, so one going missing reloaded the page in the
  * middle of a lesson, and the lesson came back paused. A playing lesson is
- * now left alone; a paused one still reloads into the new build.
+ * now left alone; a paused one still reloads into the new build. Where the
+ * page does reload itself under a playing lesson, the lesson goes on.
  *
  * Here the page dispatches what the browser reports for a missing file, or
  * is answered 404 for one. For a missing route file React Router reloads a
@@ -11,7 +12,13 @@
  */
 import type { Page } from "@playwright/test";
 
-import { expect, expectVideoToPlay, openLesson, test } from "./support/test";
+import {
+  expect,
+  expectVideoToPlay,
+  openLesson,
+  pauseVideo,
+  test,
+} from "./support/test";
 
 type Marked = Window & { sameDocument?: boolean };
 
@@ -89,4 +96,111 @@ test("getting Settings ready ahead of time does not reload a playing lesson when
 
   await expect.poll(() => playingAt(page)).toBeGreaterThan(before + 2);
   expect(await isSameDocument(page)).toBe(true);
+});
+
+/** The page has started the lesson again, or asks for the tap to do so. */
+async function expectLessonToGoOn(page: Page, from: number) {
+  const tapToPlay = page.getByRole("button", {
+    name: "Tap to play",
+    exact: true,
+  });
+  await expect
+    .poll(async () => (await tapToPlay.isVisible()) || (await playingAt(page)))
+    .not.toBe(-1);
+  if (await tapToPlay.isVisible()) await tapToPlay.click();
+  await expect.poll(() => playingAt(page)).toBeGreaterThan(from - 1);
+}
+
+test("a playing lesson goes on after the page reloads itself, once", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse();
+  await openLesson(page, course, 1);
+  await expectVideoToPlay(page, 4);
+
+  // What the router does when a page's file is gone.
+  const before = await playingAt(page);
+  const reloaded = page.waitForEvent("load");
+  await page.evaluate(() => {
+    setTimeout(() => window.location.reload(), 0);
+  });
+  await reloaded;
+  await expectLessonToGoOn(page, before);
+
+  // The learner's own reload leaves the lesson paused, as ever.
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: "Play", exact: true }),
+  ).toBeVisible();
+  await page.waitForTimeout(2_000);
+  expect(await playingAt(page)).toBe(-1);
+});
+
+test("a playing lesson goes on after a lost file took the whole page down", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse();
+  await academy.giveCourse(await academy.signedInLearner("loser"), course);
+  const editorFile = /\/DiscussionEditorImpl\.tsx/u;
+  await page.route(editorFile, (route) => route.fulfill({ status: 404 }));
+  await openLesson(page, course, 1);
+  await expectVideoToPlay(page, 4);
+
+  const before = await playingAt(page);
+  const reloaded = page.waitForEvent("load");
+  await page.getByRole("button", { name: "Open discussion composer" }).click();
+  await reloaded;
+
+  await expectLessonToGoOn(page, before);
+});
+
+test("a reload the learner cancelled does not start the lesson after their own", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse();
+  await openLesson(page, course, 1);
+  await expectVideoToPlay(page);
+
+  // Something on the page is not saved, and the learner stays for it.
+  const warned = page.waitForEvent("dialog");
+  await page.evaluate(() => {
+    window.addEventListener("beforeunload", (event) => event.preventDefault(), {
+      once: true,
+    });
+    setTimeout(() => window.location.reload(), 0);
+  });
+  const warning = await warned;
+  expect(warning.type()).toBe("beforeunload");
+  await warning.dismiss();
+  expect(await playingAt(page)).toBeGreaterThan(0);
+
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: "Play", exact: true }),
+  ).toBeVisible();
+  await page.waitForTimeout(2_000);
+  expect(await playingAt(page)).toBe(-1);
+});
+
+test("a paused lesson stays paused after the page reloads itself", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse();
+  await openLesson(page, course, 1);
+  await expectVideoToPlay(page);
+  await pauseVideo(page);
+
+  const reloaded = page.waitForEvent("load");
+  await loseAFile(page);
+  await reloaded;
+
+  await expect(
+    page.getByRole("button", { name: "Play", exact: true }),
+  ).toBeVisible();
+  await page.waitForTimeout(2_000);
+  expect(await playingAt(page)).toBe(-1);
 });
