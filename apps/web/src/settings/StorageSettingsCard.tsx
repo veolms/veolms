@@ -17,6 +17,7 @@ import {
   type ChatMediaUsage,
 } from "../lib/chatMediaCache";
 import { isAppleTouch } from "../lib/appleTouch";
+import { queryClient } from "../lib/query-client";
 import { useWebContributions } from "../lib/web-contributions";
 import {
   clearSavedPages,
@@ -187,7 +188,7 @@ export function StorageSettingsCard() {
             size={pagesBytes}
             note="Pages you opened, kept so they open without internet. After clearing, each is kept again when you next open it online."
             onClear={async () => {
-              await clearSavedPages(userId);
+              await clearSavedPages(queryClient, userId);
               refresh();
             }}
           />

@@ -7,6 +7,7 @@
  * Keeping itself is a plugin's: `support/keptPages.ts` stands in for it.
  */
 import type { Page, Route } from "@playwright/test";
+import type { LearningThreadsListResponse } from "@veolms/contracts";
 
 import { API } from "./support/chatFiles";
 import {
@@ -288,11 +289,13 @@ test("clearing the saved pages leaves what is not sent yet, and who is signed in
           `${API}/courses/${course.id}/lessons/${course.lessons[0]!.id}/threads`,
         );
         const { data } = (await answer.json()) as {
-          data: { threads: { plainText: string }[] };
+          data: LearningThreadsListResponse;
         };
         return data.threads.map((thread) => thread.plainText).sort();
       },
       { timeout: 45_000 },
     )
     .toEqual(["Not sent yet", "Written before the tunnel"]);
+  // Said no longer, without leaving the page.
+  await expect(page.getByText("not sent yet.")).toHaveCount(0);
 });
