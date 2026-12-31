@@ -1,5 +1,8 @@
 import type { FastifyBaseLogger } from "fastify";
 
+/** The `name` of the error of a read given up because no answer came. */
+export const NO_ANSWER = "NoAnswer";
+
 /** The same cause is logged again after this long, so a lasting one shows. */
 const REPEAT_AFTER_MS = 60 * 60 * 1000;
 
@@ -46,9 +49,11 @@ export function createPlaybackFileLog() {
       { ...cause, mediaId },
       statusCode === 401 || statusCode === 403
         ? "Lesson start file not read: not allowed by the storage."
-        : statusCode === undefined
-          ? "Lesson start file not read: the storage could not be reached."
-          : "Lesson start file not read: the storage answered with an error.",
+        : name === NO_ANSWER
+          ? "Lesson start file not read: the storage did not answer."
+          : statusCode === undefined
+            ? "Lesson start file not read: the storage could not be reached."
+            : "Lesson start file not read: the storage answered with an error.",
     );
   }
 

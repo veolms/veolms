@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
+import { createServer } from "node:http";
+import type { AddressInfo, Socket } from "node:net";
 import { Readable } from "node:stream";
 import { describe, it } from "node:test";
 import {
@@ -207,5 +210,36 @@ describe("S3StorageService CDN tokens", () => {
       storage.createCdnAccessToken(key, 0x7fffffff, "user-1"),
       "7fffffffb569617a493ce007463dd19135ad07a3.dXNlci0x",
     );
+  });
+});
+
+describe("S3StorageService getObject signal", () => {
+  it("gives up a request that is never answered and closes its connection", async () => {
+    const server = createServer(() => undefined);
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    try {
+      const storage = new S3StorageService({
+        bucket: "media",
+        endpoint: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+        forcePathStyle: true,
+        accessKeyId: "test",
+        secretAccessKey: "test",
+      });
+      const controller = new AbortController();
+      const connected = once(server, "connection") as Promise<[Socket]>;
+      const requested = once(server, "request");
+      const read = storage.getObject("a.mpd", { signal: controller.signal });
+      const refused = assert.rejects(read, { name: "AbortError" });
+      const [socket] = await connected;
+      await requested;
+      const closed = once(socket, "close");
+      controller.abort();
+      await refused;
+      await closed;
+    } finally {
+      server.closeAllConnections();
+      server.close();
+    }
   });
 });

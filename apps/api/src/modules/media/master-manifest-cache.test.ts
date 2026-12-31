@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { Readable } from "node:stream";
 import { test } from "node:test";
 import {
   createMasterManifestCache,
@@ -141,7 +142,7 @@ const FILE_FOLDER = "transcoded/new-layout-test";
 /** A lesson start whose storage answers `getObject` with `answer`. */
 function lessonStart(
   mediaId: string,
-  answer: () => Promise<unknown>,
+  answer: (key?: string, options?: { signal: AbortSignal }) => Promise<unknown>,
   jobStatus = "completed",
 ) {
   const rows: Record<string, unknown> = {
@@ -305,4 +306,68 @@ await test("a playlist that is read comes along and logs nothing", async () => {
   }));
   assert.equal((await start()).inlinedMasterManifest, MASTER);
   assert.deepEqual(lines, []);
+});
+
+await test("a read that never gets an answer is let go, and a later start asks again", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const flush = async () => {
+    for (let i = 0; i < 20; i += 1) await new Promise(setImmediate);
+  };
+  const signals: Array<AbortSignal | undefined> = [];
+  let answerLate!: (file: unknown) => void;
+  const { lines, start } = lessonStart(
+    "video-silent",
+    async (_key?: string, options?: { signal: AbortSignal }) => {
+      signals.push(options?.signal);
+      if (signals.length > 1) return { body: [Buffer.from(MASTER)] };
+      return await new Promise((settle) => {
+        answerLate = settle;
+      });
+    },
+  );
+  /** A start that goes out after the short wait it always had. */
+  const startWithoutFile = async () => {
+    const pending = start();
+    await flush();
+    t.mock.timers.tick(350);
+    return (await pending).inlinedMasterManifest;
+  };
+
+  assert.equal(await startWithoutFile(), undefined);
+  assert.equal(await startWithoutFile(), undefined);
+  assert.equal(signals.length, 1, "one read under way per file");
+
+  t.mock.timers.tick(5_000);
+  await flush();
+  assert.equal(signals[0]?.aborted, true);
+  const warnings = lines.filter((line) => line.level === "warn");
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0]!.text, /playlist.*did not answer/u);
+
+  // An answer after that is closed unread.
+  let closed = false;
+  answerLate({ body: { destroy: () => (closed = true) } });
+  await flush();
+  assert.equal(closed, true);
+
+  assert.equal((await start()).inlinedMasterManifest, MASTER);
+  assert.equal(signals.length, 2);
+});
+
+await test("a file that stops half way is closed at the same limit", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const flush = async () => {
+    for (let i = 0; i < 20; i += 1) await new Promise(setImmediate);
+  };
+  const body = new Readable({ read: () => undefined });
+  body.push(MASTER);
+  const { start } = lessonStart("video-half", async () => ({ body }));
+  const pending = start();
+  await flush();
+  t.mock.timers.tick(350);
+  assert.equal((await pending).inlinedMasterManifest, undefined);
+  assert.equal(body.destroyed, false);
+  t.mock.timers.tick(5_000);
+  await flush();
+  assert.equal(body.destroyed, true);
 });

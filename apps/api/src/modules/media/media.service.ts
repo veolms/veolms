@@ -66,6 +66,7 @@ import {
 } from "./master-manifest-cache.ts";
 import {
   createPlaybackFileLog,
+  NO_ANSWER,
   type PlaybackFile,
 } from "./playback-file-log.ts";
 import {
@@ -149,18 +150,31 @@ const STORYBOARD_PRESENCE_CACHE = createStoryboardPresenceCache();
 // Likewise, so a cause is logged once and not per request.
 const PLAYBACK_FILE_LOG = createPlaybackFileLog();
 
-/** Reads a small text object, giving up past `maxBytes`. */
+/**
+ * How long a read of a lesson start's file may go on after the start went
+ * out without it. Far above a slow but good one (450ms); past it the read is
+ * closed, so that a later start asks again.
+ */
+const PLAYBACK_FILE_READ_LIMIT_MS = 5_000;
+
+/** Reads a small text object, giving up past `maxBytes` or on `signal`. */
 async function readStorageText(
   storage: AppServices["storage"],
   key: string,
   maxBytes: number,
+  signal: AbortSignal,
   onNone: (reason: "not there" | "too large") => void,
 ): Promise<string | null> {
-  const file = await storage.getObject(key);
+  const file = await storage.getObject(key, { signal });
   if (!file) {
     onNone("not there");
     return null;
   }
+  if (signal.aborted) {
+    file.body.destroy();
+    return null;
+  }
+  signal.addEventListener("abort", () => file.body.destroy());
   if (file.contentLength !== undefined && file.contentLength > maxBytes) {
     file.body.destroy();
     onNone("too large");
@@ -2691,7 +2705,10 @@ export function createMediaService({
     };
   }
 
-  /** `readStorageText` that logs why there is no text; it still throws. */
+  /**
+   * `readStorageText` with a limit, that logs why there is no text; it still
+   * throws.
+   */
   async function readPlaybackFile(
     file: PlaybackFile,
     key: string,
@@ -2699,13 +2716,30 @@ export function createMediaService({
     mediaId: string,
     logger?: FastifyBaseLogger,
   ): Promise<string | null> {
+    const controller = new AbortController();
+    let timer: NodeJS.Timeout | undefined;
+    const limit = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => {
+        reject(Object.assign(new Error("No answer."), { name: NO_ANSWER }));
+        controller.abort();
+      }, PLAYBACK_FILE_READ_LIMIT_MS);
+    });
     try {
-      return await readStorageText(services.storage, key, maxBytes, (reason) =>
-        PLAYBACK_FILE_LOG.leftOut(logger, file, mediaId, reason),
-      );
+      return await Promise.race([
+        readStorageText(
+          services.storage,
+          key,
+          maxBytes,
+          controller.signal,
+          (reason) => PLAYBACK_FILE_LOG.leftOut(logger, file, mediaId, reason),
+        ),
+        limit,
+      ]);
     } catch (error) {
       PLAYBACK_FILE_LOG.readFailed(logger, file, mediaId, error);
       throw error;
+    } finally {
+      clearTimeout(timer);
     }
   }
 
