@@ -68,7 +68,9 @@ const NOTICE_MS = 8_000;
  */
 function focusRow(id?: string, gone?: string) {
   const row = (quizId: string) =>
-    document.querySelector<HTMLElement>(`[data-quiz="${quizId}"] button`);
+    document.querySelector<HTMLElement>(
+      `[data-quiz="${CSS.escape(quizId)}"] button`,
+    );
   const presses = ["keydown", "pointerdown", "wheel"] as const;
   let tries = 0;
   const stop = () => {

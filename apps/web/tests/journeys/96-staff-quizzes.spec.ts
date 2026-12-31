@@ -1030,8 +1030,17 @@ test("a quiz on no lesson says nobody can take it, and a link to it keeps the ke
     await page.goto(`/quizzes/${id}?q=${label}`);
   }
 
-  await page.goto("/quizzes/abc");
-  await expect(page.getByText("This quiz is not here any more")).toBeVisible({
-    timeout: 90_000,
-  });
+  // A broken link, also with a quotation mark in it.
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  for (const broken of ["abc", "%22"]) {
+    await page.goto(`/quizzes/${broken}`);
+    await expect(page.getByText("This quiz is not here any more")).toBeVisible({
+      timeout: 90_000,
+    });
+  }
+  await panelClose.click();
+  await expect(page).toHaveURL(/\/quizzes$/);
+  await page.waitForTimeout(500);
+  expect(errors.filter((message) => message.includes("selector"))).toEqual([]);
 });

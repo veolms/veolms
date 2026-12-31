@@ -223,7 +223,9 @@ export function createOverviewService(options: QuizServiceOptions) {
       // The library comes newest first.
       recent: () => 0,
       name: (a: StaffQuizRow, b: StaffQuizRow) =>
-        a.title.localeCompare(b.title, undefined, { numeric: true }),
+        a.title.localeCompare(b.title, undefined, { numeric: true }) ||
+        // "Quiz 1" and "Quiz 01" are equal here: a fixed order keeps the pages apart.
+        a.id.localeCompare(b.id),
       tried: (a: StaffQuizRow, b: StaffQuizRow) =>
         (b.results?.attempted ?? 0) - (a.results?.attempted ?? 0),
       pass: (a: StaffQuizRow, b: StaffQuizRow) =>
