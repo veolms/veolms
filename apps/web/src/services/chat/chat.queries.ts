@@ -29,6 +29,7 @@ import {
   getOutboxSnapshot,
   getScheduledUploads,
   saveAnswered,
+  whileOurs,
   resumeOutbox,
   subscribeOutbox,
   type OutgoingMessage,
@@ -282,14 +283,16 @@ export async function takeBackUpload(
   clientId: string,
 ) {
   await saveAnswered(roomId, clientId);
-  const here = getScheduledUploads().find((one) => one.clientId === clientId);
-  const saved =
-    here && !here.schedule?.asked
-      ? undefined
-      : await findScheduled(client, clientId);
-  if (saved) await chatService.deleteScheduled(saved.id);
-  if (here) discardMessage(roomId, clientId);
-  return Boolean(here || saved);
+  return whileOurs(roomId, clientId, async () => {
+    const here = getScheduledUploads().find((one) => one.clientId === clientId);
+    const saved =
+      here && !here.schedule?.asked
+        ? undefined
+        : await findScheduled(client, clientId);
+    if (saved) await chatService.deleteScheduled(saved.id);
+    if (here) await discardMessage(roomId, clientId);
+    return Boolean(here || saved);
+  });
 }
 
 /** Messages for later whose files still go up from this device. */

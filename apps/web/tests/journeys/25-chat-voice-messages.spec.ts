@@ -1033,3 +1033,49 @@ test("Undo of a voice message for later never costs a newer recording", async ({
   // The team member is shared with other tests: nothing is left waiting.
   await page.request.delete(`${API}/chat/scheduled/${left[0]!.id}`);
 });
+
+test("a recording Undo is still bringing back is not sent from another tab, though a newer one took its place", async ({
+  page,
+  context,
+  academy,
+}) => {
+  await keepChatFiles(context);
+  const roomId = await openGroupChat(page, academy);
+  const box = page.getByRole("textbox", { name: "Type a message" });
+  await box.fill("/schedule");
+  await box.press("Enter");
+  await expect(
+    page.getByRole("dialog", { name: "When should it go out?" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Record voice message" }).click();
+  await page.waitForTimeout(1_500);
+  await page.getByRole("button", { name: "Schedule voice message" }).click();
+  // On the server: only then has Undo an answer to wait for.
+  await expect
+    .poll(async () => (await page.request.get(`${API}/chat/scheduled`)).text())
+    .toContain(roomId);
+
+  let answer = () => {};
+  const slow = new Promise<void>((resolve) => (answer = resolve));
+  await page.route(`${API}/chat/scheduled/*`, async (route) => {
+    if (route.request().method() === "DELETE") await slow;
+    await route.fallback();
+  });
+  await page.getByRole("button", { name: "Undo" }).click();
+  await recordingKept(page);
+  const other = await context.newPage();
+  await other.goto(`/chat/${roomId}`);
+  await expect(waitingIn(other)).toBeVisible();
+
+  await waitingIn(page)
+    .getByRole("button", { name: "Delete recording" })
+    .click();
+  await leaveWhileRecording(page, 1.5);
+  await recordingKept(page);
+  await other.getByRole("button", { name: "Send voice message" }).click();
+  await expect(
+    other.getByText("That recording was already sent or deleted."),
+  ).toBeVisible();
+  expect(await serverVoiceMessages(page, roomId)).toHaveLength(0);
+  answer();
+});

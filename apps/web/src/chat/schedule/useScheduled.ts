@@ -202,7 +202,7 @@ export function useScheduledChanges(viewerId: string | null) {
       sendAt: string | null;
     },
   ) {
-    if (change(message, next)) return;
+    if (await change(message, next)) return;
     const one = await arrived(message.clientId);
     if (!one) return;
     const { sendAt, ...text } = next;
@@ -235,7 +235,8 @@ export function useScheduledChanges(viewerId: string | null) {
         const sendAt = time.toISOString();
         if (item.onServer) {
           await server.update({ id: item.id, sendAt });
-          if (upload) change(upload, { sendAt });
+          // Refused: another tab puts its files up, which is all it needs.
+          if (upload) await change(upload, { sendAt }).catch(() => false);
         } else if (upload) await changeWaiting(upload, { sendAt });
       };
       if (!(await attempt(() => put(at)))) return;
@@ -270,10 +271,19 @@ export function useScheduledChanges(viewerId: string | null) {
       // `undo` there is another message in its place already.
       const goesUp = !next?.undo && upload ? upload : null;
       if (next?.clientId || goesUp) {
+        let here = true;
         if (
           goesUp &&
-          !change(goesUp, item.onServer ? { thenSend: true } : { sendAt: null })
+          !(await attempt(async () => {
+            here = await change(
+              goesUp,
+              item.onServer ? { thenSend: true } : { sendAt: null },
+            );
+          }))
         ) {
+          return false;
+        }
+        if (goesUp && !here) {
           const id = item.onServer
             ? item.id
             : (await arrived(goesUp.clientId))?.id;

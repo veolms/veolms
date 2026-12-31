@@ -484,6 +484,7 @@ test("a person whose @ is taken away while the file goes up is not told", async 
   const chooser = page.waitForEvent("filechooser");
   await page.getByRole("menuitem", { name: "Document" }).click();
   await (await chooser).setFiles(textFile("first.txt"));
+  await expect(page.getByText("No preview available")).toBeVisible();
   await messageBox(page).pressSequentially("@Reader", { delay: 10 });
   await page.getByRole("button", { name: `@${name}`, exact: true }).click();
   await expect(messageBox(page)).toHaveValue(`@${name} `);
@@ -515,4 +516,55 @@ test("a person whose @ is taken away while the file goes up is not told", async 
     .poll(() => waiting(page))
     .toEqual([`@${name} please read|first.txt`]);
   expect(await mentions()).toEqual([1]);
+  await deleteInList(page, title);
+});
+
+test("a message whose file goes up in one tab is not changed or deleted from another", async ({
+  page,
+  context,
+  academy,
+}) => {
+  await keepChatFiles(context);
+  const uploads = await slowUploads(page);
+  const { roomId, title } = await openCourseChat(page, academy);
+  uploads.stop();
+  await scheduleFile(page, "plan.txt", "Two tabs");
+  await messageBox(page).fill("/scheduled");
+  await messageBox(page).press("Enter");
+
+  const other = await context.newPage();
+  await other.goto(`/chat/${roomId}`);
+  await openInList(other, title);
+  await other.getByRole("textbox", { name: "Caption" }).fill("Other words");
+  await other.getByRole("button", { name: "Save", exact: true }).click();
+  const refused = other.getByText("Its files go up in another tab");
+  await expect(refused).toBeVisible();
+  await other.reload();
+  await messageBox(other).fill("/scheduled");
+  await messageBox(other).press("Enter");
+  await inList(other)
+    .getByRole("button", { name: `More for ${title}` })
+    .click();
+  await other.getByRole("menuitem", { name: "Delete" }).click();
+  await expect(refused).toBeVisible();
+
+  // It is still there, as the other tab was told, and goes up as it was.
+  uploads.go();
+  await expect.poll(() => waiting(page)).toEqual(["Two tabs|plan.txt"]);
+  await other.close();
+  await deleteInList(page, title);
+  await inList(page).getByRole("button", { name: "Close" }).click();
+
+  // The tab that puts it up is closed: the other one takes over.
+  uploads.stop();
+  await scheduleFile(page, "second.txt", "Left alone");
+  const next = await context.newPage();
+  await next.goto(`/chat/${roomId}`);
+  await page.close();
+  await expect
+    .poll(() => waiting(next), { timeout: 90_000 })
+    .toEqual(["Left alone|second.txt"]);
+  await messageBox(next).fill("/scheduled");
+  await messageBox(next).press("Enter");
+  await deleteInList(next, title);
 });

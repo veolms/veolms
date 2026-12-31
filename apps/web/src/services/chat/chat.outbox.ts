@@ -14,14 +14,15 @@ import {
   getApiError,
   isClientError,
   isFinalRefusal,
+  type ApiError,
 } from "../../lib/api-error";
 import { holdPageReload, holdPageReloadWhile } from "../../lib/chunk-reload";
 import {
   CHAT_OUTBOX_FORGOTTEN,
   dropOutgoing,
-  isOutgoingKept,
   keepOutgoing,
   listOutgoing,
+  readOutgoing,
   updateOutgoing,
   type StoredOutgoing,
 } from "../../lib/chatOutboxDb";
@@ -313,7 +314,7 @@ type StoredFile = ReturnType<typeof storedFile>;
  * Writes the message's state (status, uploads done) over what is kept.
  * The files' picked names and types stay those of the bytes kept.
  */
-function save(message: OutgoingMessage | undefined) {
+async function save(message: OutgoingMessage | undefined) {
   if (!message) return;
   const stored = kept.get(message.clientId);
   if (!stored) return;
@@ -340,10 +341,10 @@ function save(message: OutgoingMessage | undefined) {
     schedule: message.schedule ?? null,
   };
   kept.set(message.clientId, next);
-  void updateOutgoing(next);
+  await updateOutgoing(next);
 }
 
-function remove(roomId: string, clientId: string) {
+async function remove(roomId: string, clientId: string) {
   const list = outbox.get(roomId);
   if (!list) return;
   const message = list.find((m) => m.clientId === clientId);
@@ -363,11 +364,11 @@ function remove(roomId: string, clientId: string) {
   );
   kept.delete(clientId);
   nowSafe(clientId);
-  void dropOutgoing(
+  publish();
+  await dropOutgoing(
     clientId,
     (message?.files ?? []).map((file) => file.localId),
   );
-  publish();
 }
 
 /**
@@ -625,6 +626,8 @@ function sendErrorText(error: unknown): string {
   return getApiError(error).message;
 }
 
+const sendLock = (clientId: string) => `veolms-chat-send:${clientId}`;
+
 /**
  * Runs `work` while this tab holds the message's lock; false (and nothing
  * run) when another tab is sending it. Without Web Locks, just runs it.
@@ -639,12 +642,59 @@ async function whileSending(
     return true;
   }
   return locks.request(
-    `veolms-chat-send:${clientId}`,
+    sendLock(clientId),
     { ifAvailable: true },
     async (lock) => {
       if (!lock) return false;
       await work();
       return true;
+    },
+  );
+}
+
+/**
+ * Takes over what another tab made of a message: gone when it was sent or
+ * discarded there, and one for later with its text and time of now.
+ */
+async function catchUp(roomId: string, clientId: string) {
+  if (!kept.has(clientId)) return;
+  const row = await readOutgoing(clientId);
+  if (row === null) void remove(roomId, clientId);
+  else if (row && find(roomId, clientId)?.schedule) {
+    kept.set(clientId, row);
+    const { body, mentions, mentionAll, schedule } =
+      row as unknown as OutgoingMessage;
+    update(roomId, clientId, { body, mentions, mentionAll, schedule });
+  }
+}
+
+/** In the shape of the server's refusals: its words are shown as they are. */
+const SENT_ELSEWHERE: ApiError = {
+  status: 409,
+  code: "CHAT_SENT_ELSEWHERE",
+  message: "Its files go up in another tab. Change it there.",
+};
+
+/**
+ * Changes or takes back a message for later. Not while another tab puts its
+ * files up: that tab would go on with the message as it knows it.
+ */
+export async function whileOurs<T>(
+  roomId: string,
+  clientId: string,
+  work: () => Promise<T>,
+): Promise<T> {
+  const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
+  if (!locks || inFlight.has(clientId) || !kept.has(clientId)) return work();
+  return locks.request(
+    sendLock(clientId),
+    { ifAvailable: true },
+    async (lock) => {
+      if (!lock) {
+        throw SENT_ELSEWHERE;
+      }
+      await catchUp(roomId, clientId);
+      return work();
     },
   );
 }
@@ -659,10 +709,11 @@ async function sendOne(
 ) {
   // Sent from another tab meanwhile (it is no longer kept): it arrives
   // through the chat; nothing to send here.
-  if (kept.has(next.clientId) && !(await isOutgoingKept(next.clientId))) {
-    remove(roomId, next.clientId);
-    return;
-  }
+  const wasKept = kept.has(next.clientId);
+  await catchUp(roomId, next.clientId);
+  const current = find(roomId, next.clientId);
+  if (wasKept && !current) return;
+  next = current ?? next;
   const handover = await photoHandover(next);
   for (let attempt = 1; ; attempt += 1) {
     const attachments: ChatAttachment[] = [];
@@ -1242,7 +1293,7 @@ export function retryMessage(
 }
 
 export function discardMessage(roomId: string, clientId: string) {
-  remove(roomId, clientId);
+  return remove(roomId, clientId);
 }
 
 /** Waits for the answer when the server is being asked to save this one. */
@@ -1267,9 +1318,10 @@ export function mentionsLeft(message: OutgoingMessage, body: string) {
 
 /**
  * Another text or time for a message for later whose files still go up;
- * `sendAt: null` sends it with the chat's other messages.
+ * `sendAt: null` sends it with the chat's other messages. False: it is not
+ * here any more.
  */
-export function changeScheduledUpload(
+export async function changeScheduledUpload(
   client: QueryClient,
   viewerId: string | null,
   message: OutgoingMessage,
@@ -1283,49 +1335,52 @@ export function changeScheduledUpload(
   },
 ) {
   const { roomId, clientId } = message;
-  const now = find(roomId, clientId);
-  if (!now?.schedule) return false;
-  const body = change.body ?? now.body;
-  const { asked, edit } = now.schedule;
-  update(roomId, clientId, {
-    body,
-    ...mentionsLeft(now, body),
-    // An earlier text that comes back has those of then.
-    ...(change.mentions ? { mentions: change.mentions } : {}),
-    ...(change.mentionAll ? { mentionAll: true } : {}),
-    schedule:
-      change.sendAt === null && !asked
-        ? null
-        : {
-            sendAt:
-              change.sendAt === null
-                ? // The server may have it: it is sent from there.
-                  new Date().toISOString()
-                : (change.sendAt ?? now.schedule.sendAt),
-            ...(asked
-              ? {
-                  asked: {
-                    ...asked,
-                    ...(body !== now.body ? { body: true } : {}),
-                    ...(change.sendAt !== undefined ? { sendAt: true } : {}),
-                  },
-                }
-              : {}),
-            ...(edit
-              ? {
-                  edit: {
-                    ...edit,
-                    ...(change.thenSend ? { thenSend: true } : {}),
-                  },
-                }
-              : {}),
-          },
+  const before = await whileOurs(roomId, clientId, async () => {
+    const now = find(roomId, clientId);
+    if (!now?.schedule) return null;
+    const body = change.body ?? now.body;
+    const { asked, edit } = now.schedule;
+    update(roomId, clientId, {
+      body,
+      ...mentionsLeft(now, body),
+      // An earlier text that comes back has those of then.
+      ...(change.mentions ? { mentions: change.mentions } : {}),
+      ...(change.mentionAll ? { mentionAll: true } : {}),
+      schedule:
+        change.sendAt === null && !asked
+          ? null
+          : {
+              sendAt:
+                change.sendAt === null
+                  ? // The server may have it: it is sent from there.
+                    new Date().toISOString()
+                  : (change.sendAt ?? now.schedule.sendAt),
+              ...(asked
+                ? {
+                    asked: {
+                      ...asked,
+                      ...(body !== now.body ? { body: true } : {}),
+                      ...(change.sendAt !== undefined ? { sendAt: true } : {}),
+                    },
+                  }
+                : {}),
+              ...(edit
+                ? {
+                    edit: {
+                      ...edit,
+                      ...(change.thenSend ? { thenSend: true } : {}),
+                    },
+                  }
+                : {}),
+            },
+    });
+    await save(find(roomId, clientId));
+    return now;
   });
-  if (now.status === "failed") retryMessage(client, viewerId, roomId, clientId);
-  else {
-    save(find(roomId, clientId));
-    deliver(client, viewerId, roomId);
-  }
+  if (!before) return false;
+  if (before.status === "failed") {
+    retryMessage(client, viewerId, roomId, clientId);
+  } else deliver(client, viewerId, roomId);
   return true;
 }
 

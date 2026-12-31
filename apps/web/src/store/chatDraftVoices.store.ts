@@ -21,13 +21,15 @@ export interface DraftVoice {
    * keeps one message per id, so it can only ever be sent once.
    */
   clientId: string;
-  /**
-   * Undo put it back and its message may still go out: no tab sends it before
-   * this time. It moves on while Undo runs, so only a closed tab lets it pass.
-   */
-  comesBackUntil?: number;
 }
 
+/**
+ * Undo put a recording back and its message may still go out: no tab sends it
+ * before the time kept under this key. It moves on while Undo runs, so only a
+ * closed tab lets it pass.
+ */
+const heldKey = (account: string, clientId: string) =>
+  `${account}:held-voice:${clientId}`;
 const COMES_BACK_MS = 120_000;
 /** A browser may let a tab in the background do this only once a minute. */
 const MOVE_ON_MS = 30_000;
@@ -80,11 +82,12 @@ function load() {
 function set(
   roomId: string,
   recording: Omit<DraftVoice, "roomId" | "clientId">,
+  clientId: string = crypto.randomUUID(),
 ) {
   const account = accountId();
   if (!account) return;
   load();
-  const voice = { ...recording, roomId, clientId: crypto.randomUUID() };
+  const voice = { ...recording, roomId, clientId };
   changedRooms.add(roomId);
   voices.set(roomId, voice);
   changed();
@@ -105,32 +108,30 @@ function hide(voice: DraftVoice) {
   return true;
 }
 
-/** Changes the browser copy, unless another recording has its place by now. */
-function changeCopy(
-  { roomId, clientId }: DraftVoice,
-  next: (kept: DraftVoice) => DraftVoice | undefined,
-) {
+/** Deletes the browser copy, unless another recording has its place by now. */
+function forget({ roomId, clientId }: DraftVoice) {
   const account = accountId();
   if (!account) return writing;
   writing = writing.then(async () => {
     if (accountId() !== account) return;
     await chatCacheChange<DraftVoice>(storageKey(account, roomId), (kept) =>
-      kept?.clientId === clientId ? next(kept) : kept,
+      kept?.clientId === clientId ? undefined : kept,
     );
   });
   return writing;
 }
 
-const forget = (voice: DraftVoice) => changeCopy(voice, () => undefined);
-/** Undo still runs. */
-const hold = (voice: DraftVoice) =>
-  changeCopy(voice, (kept) => ({
-    ...kept,
-    comesBackUntil: Date.now() + COMES_BACK_MS,
-  }));
-/** Undo is done: any tab may send it. */
-const free = (voice: DraftVoice) =>
-  changeCopy(voice, (kept) => ({ ...kept, comesBackUntil: undefined }));
+/** Keeps every tab from sending a recording for a while, or no longer. */
+function hold(clientId: string, held: boolean) {
+  const account = accountId();
+  if (!account) return;
+  writing = writing.then(async () => {
+    if (accountId() !== account) return;
+    await chatCacheChange<number>(heldKey(account, clientId), () =>
+      held ? Date.now() + COMES_BACK_MS : undefined,
+    );
+  });
+}
 
 /** Recordings Undo put back whose message may still go out (by id). */
 const comingBack = new Set<string>();
@@ -186,8 +187,10 @@ async function take(voice: DraftVoice): Promise<boolean> {
   // One that another tab recorded over was not sent by that: it still goes,
   // and the newer one stays.
   const available = !kept || kept.length > 0;
-  const copy = kept?.find((one) => one.clientId === voice.clientId);
-  if ((copy?.comesBackUntil ?? 0) > Date.now()) {
+  const held = await chatCacheGetPrefixed<number>(
+    heldKey(account, voice.clientId),
+  );
+  if ((held?.[0] ?? 0) > Date.now()) {
     letGo(voice.clientId);
     return false;
   }
@@ -208,16 +211,19 @@ function putBack(
 ) {
   load();
   if (voices.has(roomId)) return null;
-  set(roomId, { ...recording, comesBackUntil: Date.now() + COMES_BACK_MS });
+  const clientId = crypto.randomUUID();
+  // Before its copy: another tab that finds that finds this too.
+  hold(clientId, true);
+  set(roomId, recording, clientId);
   const voice = voices.get(roomId);
   if (!voice) return null;
-  comingBack.add(voice.clientId);
-  const movesOn = setInterval(() => void hold(voice), MOVE_ON_MS);
+  comingBack.add(clientId);
+  const movesOn = setInterval(() => hold(clientId, true), MOVE_ON_MS);
   return (stays: boolean) => {
     clearInterval(movesOn);
-    comingBack.delete(voice.clientId);
-    if (stays) void free(voice);
-    else if (hide(voice)) void forget(voice);
+    comingBack.delete(clientId);
+    if (!stays && hide(voice)) void forget(voice);
+    hold(clientId, false);
   };
 }
 

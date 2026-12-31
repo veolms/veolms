@@ -11,7 +11,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 
-import type { ChatMessage } from "@veolms/contracts";
+import type { ChatMessage, ChatScheduledMessage } from "@veolms/contracts";
 import { sql } from "kysely";
 
 import {
@@ -75,18 +75,8 @@ function createScheduledMessagesOf(server: FlowApp) {
   return createScheduledMessages(server.app, server.database);
 }
 
-interface Scheduled {
-  id: string;
-  roomId: string;
-  body: string;
-  mentions: string[];
-  mentionAll: boolean;
-  sendAt: string;
-  problem: string | null;
-  attachments: Array<{ id: string; kind: string; name: string }>;
-}
 interface List {
-  messages: Scheduled[];
+  messages: ChatScheduledMessage[];
   limit: number;
 }
 interface Message {
@@ -153,7 +143,7 @@ const schedule = (
   body: string,
   more: Record<string, unknown> = {},
 ) =>
-  client.post<{ scheduled: Scheduled }>("/v1/chat/scheduled", {
+  client.post<{ scheduled: ChatScheduledMessage }>("/v1/chat/scheduled", {
     clientId: crypto.randomUUID(),
     roomId,
     body,
@@ -233,7 +223,7 @@ await test("two servers looking at the same moment send it once", async () => {
   await clear(ana.userId);
   ok(await admin.patch("/v1/chat/settings", { maxScheduledPerPerson: 100 }));
   for (const body of bodies) {
-    const { scheduled } = ok<{ scheduled: Scheduled }>(
+    const { scheduled } = ok<{ scheduled: ChatScheduledMessage }>(
       await schedule(ana.client, team, body),
       201,
     );
@@ -257,7 +247,7 @@ await test("changing, deleting or sending it now while it goes out never sends t
   const ended = new Map<string, number>();
   for (let round = 0; round < 12; round += 1) {
     const body = text("Race");
-    const { scheduled } = ok<{ scheduled: Scheduled }>(
+    const { scheduled } = ok<{ scheduled: ChatScheduledMessage }>(
       await schedule(ana.client, team, body),
       201,
     );
@@ -293,7 +283,7 @@ await test("changing, deleting or sending it now while it goes out never sends t
 
 await test("while a server is sending it, a change is refused with plain words", async () => {
   await clear(ana.userId);
-  const { scheduled } = ok<{ scheduled: Scheduled }>(
+  const { scheduled } = ok<{ scheduled: ChatScheduledMessage }>(
     await schedule(ana.client, team, text("Held")),
     201,
   );
@@ -329,7 +319,7 @@ await test("a server that lost its claim in the middle of a send sends nothing",
   await clear(ben.userId);
   const photo = await uploadPhoto(ben.client, team, "claim.png");
   const body = text("Lost claim");
-  const { scheduled } = ok<{ scheduled: Scheduled }>(
+  const { scheduled } = ok<{ scheduled: ChatScheduledMessage }>(
     await schedule(ben.client, team, body, { attachmentIds: [photo] }),
     201,
   );
@@ -365,7 +355,7 @@ await test("a server that lost its claim in the middle of a send sends nothing",
 await test("Send now never says it failed when the message was sent", async () => {
   await clear(ben.userId);
   const body = text("Sent, then a fault");
-  const { scheduled } = ok<{ scheduled: Scheduled }>(
+  const { scheduled } = ok<{ scheduled: ChatScheduledMessage }>(
     await schedule(ben.client, team, body),
     201,
   );
@@ -382,7 +372,7 @@ await test("Send now never says it failed when the message was sent", async () =
 await test("Send now never says it was sent when its claim was taken back and it was not", async () => {
   await clear(ben.userId);
   const body = text("Taken back, then a fault");
-  const { scheduled } = ok<{ scheduled: Scheduled }>(
+  const { scheduled } = ok<{ scheduled: ChatScheduledMessage }>(
     await schedule(ben.client, team, body),
     201,
   );
@@ -410,7 +400,7 @@ await test("who was mentioned comes back with the text on Undo", async () => {
     .where("id", "=", ana.userId)
     .executeTakeFirstOrThrow();
   const body = `Hello @${name} and @everyone`;
-  const { scheduled } = ok<{ scheduled: Scheduled }>(
+  const { scheduled } = ok<{ scheduled: ChatScheduledMessage }>(
     await schedule(ben.client, team, body, {
       mentions: [ana.userId],
       mentionAll: true,
@@ -427,7 +417,8 @@ await test("who was mentioned comes back with the text on Undo", async () => {
   );
   const path = `/v1/chat/scheduled/${scheduled.id}`;
   const change = async (patch: object) =>
-    ok<{ scheduled: Scheduled }>(await ben.client.patch(path, patch)).scheduled;
+    ok<{ scheduled: ChatScheduledMessage }>(await ben.client.patch(path, patch))
+      .scheduled;
 
   const without = await change({ body: "Hello" });
   assert.deepEqual(without.mentions, []);
@@ -446,7 +437,8 @@ await test("the same request twice at once is one message, and both hear so", as
     [1, 2, 3].map(() => schedule(ben.client, team, body, same)),
   );
   const ids = answers.map(
-    (answer) => ok<{ scheduled: Scheduled }>(answer, 201).scheduled.id,
+    (answer) =>
+      ok<{ scheduled: ChatScheduledMessage }>(answer, 201).scheduled.id,
   );
   assert.equal(new Set(ids).size, 1);
   assert.equal((await waitingOf(ben.client)).messages.length, 1);
@@ -499,7 +491,7 @@ await test("the most that may wait holds with two requests at once, and a lower 
 await test("nobody else can see, change, delete or send it, an admin included", async () => {
   await clear(ana.userId);
   const body = text("Private");
-  const { scheduled } = ok<{ scheduled: Scheduled }>(
+  const { scheduled } = ok<{ scheduled: ChatScheduledMessage }>(
     await schedule(ana.client, team, body),
     201,
   );
@@ -575,7 +567,7 @@ await test("removed, blocked or gone before the time: it is not sent and the lis
     201,
   ).room.id;
   const body = text("Too late");
-  const { scheduled } = ok<{ scheduled: Scheduled }>(
+  const { scheduled } = ok<{ scheduled: ChatScheduledMessage }>(
     await schedule(leaving.client, room, body),
     201,
   );
@@ -611,7 +603,7 @@ await test("removed, blocked or gone before the time: it is not sent and the lis
     await admin.post("/v1/chat/direct", { userId: leaving.userId }),
     201,
   ).room.id;
-  const toPeer = ok<{ scheduled: Scheduled }>(
+  const toPeer = ok<{ scheduled: ChatScheduledMessage }>(
     await schedule(leaving.client, dm, text("Hi there")),
     201,
   ).scheduled;
@@ -632,7 +624,7 @@ await test("removed, blocked or gone before the time: it is not sent and the lis
 
   // The account is gone.
   const orphan = text("From nobody");
-  const last = ok<{ scheduled: Scheduled }>(
+  const last = ok<{ scheduled: ChatScheduledMessage }>(
     await schedule(leaving.client, room, orphan),
     201,
   ).scheduled;
@@ -656,7 +648,7 @@ await test("a short fault or slow mode only makes it later", async () => {
     }),
   );
   const body = text("Slow");
-  const { scheduled } = ok<{ scheduled: Scheduled }>(
+  const { scheduled } = ok<{ scheduled: ChatScheduledMessage }>(
     await schedule(ana.client, group, body),
     201,
   );
@@ -691,7 +683,7 @@ await test("a real fault is tried again, and told to the sender after a day", as
   // This server's own timed job may be quicker now and then: once more.
   const fail = async (sendAt: Date) => {
     for (;;) {
-      const { scheduled } = ok<{ scheduled: Scheduled }>(
+      const { scheduled } = ok<{ scheduled: ChatScheduledMessage }>(
         await schedule(ben.client, team, text("Fault")),
         201,
       );
@@ -728,7 +720,7 @@ await test("a private reply whose quoted message is gone is sent without the quo
     201,
   ).room.id;
   const body = text("Private reply");
-  const { scheduled } = ok<{ scheduled: Scheduled }>(
+  const { scheduled } = ok<{ scheduled: ChatScheduledMessage }>(
     await schedule(admin, direct, body, {
       replyToSeq: quoted.seq,
       replyToRoomId: team,
@@ -765,7 +757,7 @@ await test("a message that goes out by itself does not mark what others wrote as
     return room.me.lastReadSeq;
   };
   const sendLater = async () => {
-    const { scheduled } = ok<{ scheduled: Scheduled }>(
+    const { scheduled } = ok<{ scheduled: ChatScheduledMessage }>(
       await schedule(ben.client, team, text("By itself")),
       201,
     );
@@ -787,7 +779,7 @@ await test("its files wait with it: still there after the clean-up, and only its
   const photo = await uploadPhoto(ana.client, team, "wait.png");
   const swap = await uploadPhoto(ana.client, team, "swap.png");
   const body = text("With a photo");
-  const { scheduled } = ok<{ scheduled: Scheduled }>(
+  const { scheduled } = ok<{ scheduled: ChatScheduledMessage }>(
     await schedule(ana.client, team, body, { attachmentIds: [photo] }),
     201,
   );
@@ -861,7 +853,7 @@ await test("its files wait with it: still there after the clean-up, and only its
 
   // Deleted: Undo brings it back whole; later its file is let go.
   const unwanted = await uploadPhoto(ana.client, team, "gone.png");
-  const gone = ok<{ scheduled: Scheduled }>(
+  const gone = ok<{ scheduled: ChatScheduledMessage }>(
     await schedule(ana.client, team, "", { attachmentIds: [unwanted] }),
     201,
   ).scheduled;
@@ -921,7 +913,7 @@ await test("a file its sender deleted in Storage: the list says so, and it is no
   await clear(ana.userId);
   const photo = await uploadPhoto(ana.client, team, "freed.png");
   const body = text("Freed");
-  const { scheduled } = ok<{ scheduled: Scheduled }>(
+  const { scheduled } = ok<{ scheduled: ChatScheduledMessage }>(
     await schedule(ana.client, team, body, { attachmentIds: [photo] }),
     201,
   );
@@ -942,7 +934,7 @@ await test("a file its sender deleted in Storage: the list says so, and it is no
 await test("new files still going up hold it for a moment, never for ever", async () => {
   await clear(ana.userId);
   const body = text("Hold");
-  const { scheduled } = ok<{ scheduled: Scheduled }>(
+  const { scheduled } = ok<{ scheduled: ChatScheduledMessage }>(
     await schedule(ana.client, team, body),
     201,
   );
@@ -971,7 +963,7 @@ await test("new files still going up hold it for a moment, never for ever", asyn
 
 await test("its files are there: it is not held any more", async () => {
   await clear(ana.userId);
-  const { scheduled } = ok<{ scheduled: Scheduled }>(
+  const { scheduled } = ok<{ scheduled: ChatScheduledMessage }>(
     await schedule(ana.client, team, text("Not held")),
     201,
   );
@@ -1031,7 +1023,7 @@ await test("a file taken for later while the clean-up runs is kept", async () =>
 await test("a server that died while sending: the next one sends what became due", async () => {
   await clear(ben.userId);
   const body = text("After a restart");
-  const { scheduled } = ok<{ scheduled: Scheduled }>(
+  const { scheduled } = ok<{ scheduled: ChatScheduledMessage }>(
     await schedule(ben.client, team, body),
     201,
   );
