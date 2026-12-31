@@ -1,4 +1,7 @@
-import { pathTokenCacheKey } from "@veolms/video-player/hls-inline-manifest";
+import {
+  pathTokenCacheKey,
+  replacedFolders,
+} from "@veolms/video-player/hls-inline-manifest";
 import { onShakaRuntimeLoaded } from "@veolms/video-player/shaka-runtime-hooks";
 import {
   bytesShortForSegment,
@@ -9,6 +12,7 @@ import {
 } from "./segmentCacheBudget";
 import {
   clearSegmentIndex,
+  lessonManifests,
   listLessonSegments,
   listLessons,
   openSegmentIndex,
@@ -44,7 +48,8 @@ import {
  * same for everyone, so they are not tied to an account. Which are kept is
  * listed in IndexedDB by lesson (segmentCacheIndex.ts); past the device's
  * budget (segmentCacheBudget.ts) whole lessons go, least recently opened
- * first, never one in use.
+ * first, never one in use. A lesson published again plays from a new
+ * folder; what was kept of its old one goes soon after it is opened.
  */
 
 const CACHE_NAME = "veolms-video-segments-v1";
@@ -131,7 +136,34 @@ function noteLessonUsed(lessonKey: string) {
   notePlaying(lessonKey);
   if (touchedLessons.has(lessonKey)) return;
   touchedLessons.add(lessonKey);
-  void touchLesson(lessonKey);
+  const lesson = lessonOf(lessonKey);
+  void touchLesson(lessonKey, lesson?.lessonId);
+  if (lesson) {
+    scheduleReplacedRemoval(lesson.lessonId, lessonKey, lesson.askedAt);
+  }
+}
+
+/**
+ * The lesson the server said plays from this folder, and when it was asked;
+ * of two that share it, the one it answered for last.
+ */
+function lessonOf(
+  lessonKey: string,
+): { lessonId: string; askedAt: number } | undefined {
+  let found: { lessonId: string; askedAt: number } | undefined;
+  try {
+    for (const [lessonId, { manifestUrl, askedAt }] of lessonManifests) {
+      // Any file beside the manifest: a segment's address names the folder.
+      const beside = new URL("_/_", new URL(manifestUrl, location.href));
+      const key = segmentCacheKey(beside.href);
+      if (key && parseSegmentAddress(key)?.lessonKey === lessonKey) {
+        found = { lessonId, askedAt };
+      }
+    }
+  } catch {
+    // An address no segment sits beside.
+  }
+  return found;
 }
 
 let channel: BroadcastChannel | null = null;
@@ -153,6 +185,11 @@ function openChannel(): BroadcastChannel | null {
       typeof (data as { playing?: unknown }).playing === "string"
     ) {
       activeLessons.set((data as { playing: string }).playing, Date.now());
+    } else if (data && typeof data === "object" && "inUse" in data) {
+      const asked = data.inUse;
+      if (typeof asked === "string" && touchedLessons.has(asked)) {
+        channel?.postMessage({ playing: asked });
+      }
     }
   };
   return channel;
@@ -168,6 +205,72 @@ const totalBytes = (lessons: readonly LessonRow[]) =>
 
 /** A picture rendition (`360`, `stream_720p`, `h264/e01/1080`); audio is kept. */
 const isVideoRendition = (name: string) => renditionHeight(name) !== null;
+
+/**
+ * Removes a replaced folder: from the cache first, then from the list, so
+ * that after a tab closed half-way the next opening does it again. The cache
+ * itself says what it holds: a tab closed between keeping a piece and
+ * listing it left one that is on no list.
+ */
+async function dropReplaced(
+  lesson: LessonRow,
+  cache: Cache,
+  cachedUrls: readonly string[],
+): Promise<void> {
+  const deleteAll = (urls: readonly string[]) =>
+    Promise.all(urls.map((url) => cache.delete(url)));
+  const held = cachedUrls.filter((url) => url.startsWith(lesson.lessonKey));
+  await deleteAll(held);
+  const removed = await removeLesson(lesson.lessonKey);
+  await deleteAll(removed.filter((url) => !held.includes(url)));
+  noteBytesFreed(lesson.bytes || 0);
+}
+
+/** After a lesson's first segment: its picture and start come first. */
+const REPLACED_REMOVAL_DELAY_MS = 10_000;
+/** Other tabs have this long to say they have a folder open. */
+const IN_USE_ANSWER_MS = 1_000;
+
+/**
+ * Removes what is kept of the folders a lesson had before `current`. One
+ * open in any tab, however long ago it was played, stays: it goes the next
+ * time the lesson is opened.
+ */
+async function removeReplaced(
+  lessonId: string,
+  current: string,
+  askedAt: number,
+): Promise<void> {
+  const lessons = await listLessons();
+  const names = replacedFolders(lessons, lessonId, current, askedAt);
+  if (!names.length) return;
+  for (const name of names) openChannel()?.postMessage({ inUse: name });
+  await new Promise((resolve) => setTimeout(resolve, IN_USE_ANSWER_MS));
+  const cache = await openCache();
+  const cachedUrls = (await cache.keys()).map((request) => request.url);
+  for (const lesson of lessons) {
+    const { lessonKey } = lesson;
+    if (!names.includes(lessonKey)) continue;
+    if (inUse(lessonKey) || touchedLessons.has(lessonKey)) continue;
+    await dropReplaced(lesson, cache, cachedUrls);
+  }
+}
+
+function scheduleReplacedRemoval(
+  lessonId: string,
+  current: string,
+  askedAt: number,
+) {
+  setTimeout(() => {
+    const run = () =>
+      void removeReplaced(lessonId, current, askedAt).catch(() => undefined);
+    if (typeof requestIdleCallback === "function") {
+      requestIdleCallback(run, { timeout: 10_000 });
+    } else {
+      run();
+    }
+  }, REPLACED_REMOVAL_DELAY_MS);
+}
 
 /**
  * Brings the cache down to at most `limit` bytes; returns the bytes let go.

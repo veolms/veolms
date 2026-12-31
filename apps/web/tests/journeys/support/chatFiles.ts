@@ -106,6 +106,7 @@ export interface SentMessage {
   seq: number;
   clientId?: string | null;
   body: string;
+  sender?: { id: string } | null;
   forwarded?: boolean;
   attachments: SentAttachment[];
 }

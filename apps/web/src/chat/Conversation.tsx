@@ -740,6 +740,7 @@ export function Conversation({
         emoji,
         previous,
         after: sent.last,
+        account: viewerId,
       })
       .then(
         () => {
