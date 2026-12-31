@@ -2,6 +2,7 @@ import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/Warnin
 import { useEffect, useMemo, useState } from "react";
 
 import { Button } from "../components/Button";
+import { followDownloads } from "../services/quizzes/kept-quizzes";
 import {
   discardAction,
   resumeWaitingActions,
@@ -25,7 +26,10 @@ export default function NotSentNotice({ userId }: { userId: string }) {
   );
   const [isOpen, setIsOpen] = useState(false);
   const [copied, setCopied] = useState<string | null>(null);
-  useEffect(() => void resumeWaitingActions(), [userId]);
+  useEffect(() => {
+    void resumeWaitingActions();
+    return followDownloads();
+  }, [userId]);
 
   const first = refused[0];
   const toast = useMemo(

@@ -211,6 +211,7 @@ export class Academy {
       title?: string;
       questions: CreateQuizQuestionRequest[];
       maxAttempts?: number;
+      timeLimitSeconds?: number;
     },
   ): Promise<{ quizId: string; assignmentId: string; questionIds: string[] }> {
     return callTestServer("POST", "/quizzes", {

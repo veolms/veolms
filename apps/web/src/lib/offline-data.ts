@@ -13,6 +13,11 @@ export const OFFLINE_FALLBACK_META = { offlineFallback: true };
 
 let answeredFromDevice = false;
 
+/** What a query was just answered with is asked again once back online. */
+export const noteAnsweredFromDevice = () => {
+  answeredFromDevice = true;
+};
+
 // What the device answered counts as fresh, and a query that failed for lack
 // of a network is not asked again by itself. Both are as it returns.
 onBackOnline(() => {
@@ -45,7 +50,7 @@ export async function withOfflineFallback<T>(
     if (!provider) throw error;
     const kept = await fallback(provider).catch(() => null);
     if (kept === null || kept === undefined) throw error;
-    answeredFromDevice = true;
+    noteAnsweredFromDevice();
     return kept as T;
   }
 }

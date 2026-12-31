@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { SignOutIcon as SignOut } from "@phosphor-icons/react/SignOut";
 import { countOutgoing } from "../lib/chatOutboxDb";
-import { countActions } from "../lib/waitingActionsDb";
+import { countUnsent } from "../lib/keptQuizzesDb";
 import { useAuthStore } from "../store/auth.store";
 import { ConfirmActionModal } from "./ConfirmActionModal";
 
@@ -12,7 +12,7 @@ function useUnsent(isOpen: boolean): number {
   useEffect(() => {
     if (!isOpen || !userId) return undefined;
     let closed = false;
-    void Promise.all([countActions(userId), countOutgoing(userId)]).then(
+    void Promise.all([countUnsent(userId), countOutgoing(userId)]).then(
       ([actions, messages]) => {
         if (!closed) setUnsent(actions + messages);
       },

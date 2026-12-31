@@ -122,7 +122,7 @@ export const useIsWaiting = (id: string | undefined) =>
 
 /** Whether one with this key is not done yet: being sent, or waiting. */
 export const isActionPending = (key: string) =>
-  [...known.values()].some((action) => action.key === key);
+  [...known.values()].some((action) => action.key === key && !action.refused);
 
 // ---- The list ----
 

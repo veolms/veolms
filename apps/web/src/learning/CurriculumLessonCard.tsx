@@ -244,7 +244,13 @@ export const CurriculumLessonCard = memo(function CurriculumLessonCard({
   setSize,
 }: CurriculumLessonCardProps) {
   const [number, title, duration, status, , contentType, lessonId] = lesson;
-  const device = useLessonDeviceState(resourceCourseKey, lessonId, number);
+  // A quiz is not downloaded as a video is: opened, it says itself whether
+  // it can be taken without internet.
+  const device = useLessonDeviceState(
+    contentType === "quiz" ? undefined : resourceCourseKey,
+    lessonId,
+    number,
+  );
   // The open lesson stays pressable: it is where the learner already is.
   const offlineMissing = device.blocked && !isActive && isAvailable;
   const hoverPreload = useLessonHoverPreload(

@@ -8,7 +8,7 @@ import type { AutosyncKey, AutosyncRegistration } from "./types";
 
 const getOnlineState = () => !isOffline();
 
-const awaitFlushUntilSettledOrOffline = async (
+export const awaitFlushUntilSettledOrOffline = async (
   flush: () => Promise<void>,
 ): Promise<void> => {
   if (!getOnlineState()) return;

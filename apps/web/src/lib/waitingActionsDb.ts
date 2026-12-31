@@ -4,6 +4,7 @@
  * it: services/waitingActions.ts sends it. Like Chat's own list
  * (lib/chatOutboxDb.ts), and kept apart from the sending for the same
  * reason: signing out asks about it and deletes it without loading that.
+ * The quizzes of downloaded courses are kept beside it, under the same rules.
  *
  * Every action carries its account and is only ever sent for that account.
  * All of them go when the learner signs out or another account signs in. A
@@ -15,6 +16,9 @@ import type { LocalComposerAttachment } from "../services/learning-interactions/
 
 const DB = "veolms-waiting-actions";
 const ACTIONS = "actions";
+/** The quizzes of downloaded courses: lib/keptQuizzesDb.ts. */
+const QUIZZES = "quizzes";
+type Store = typeof ACTIONS | typeof QUIZZES;
 
 export interface WaitingAction {
   /** Also the new entry's id on the server: sent again, it is the same one. */
@@ -36,8 +40,9 @@ export interface WaitingAction {
   tellsAge?: boolean;
   /** Something the learner wrote: never dropped without telling them. */
   written?: {
-    kind: "comment" | "question" | "note" | "reply";
+    kind: "comment" | "question" | "note" | "reply" | "quiz";
     text: string;
+    /** A quiz's is the id of its try. */
     clientId: string;
     courseId?: string;
     lessonId?: string;
@@ -58,7 +63,8 @@ function openDb(): Promise<IDBDatabase | null> {
     try {
       const request = indexedDB.open(DB, 1);
       request.onupgradeneeded = () => {
-        request.result.createObjectStore(ACTIONS, { keyPath: "id" });
+        for (const store of [ACTIONS, QUIZZES])
+          request.result.createObjectStore(store, { keyPath: "id" });
       };
       request.onsuccess = () => {
         const db = request.result;
@@ -79,18 +85,19 @@ function openDb(): Promise<IDBDatabase | null> {
 }
 
 /** What `work` asked for; `failed` when this browser keeps nothing. */
-async function inStore<T>(
+export async function inStore<T>(
   mode: IDBTransactionMode,
   failed: T,
   work: (store: IDBObjectStore) => IDBRequest<T> | null,
+  name: Store = ACTIONS,
 ): Promise<T> {
   if (!isSigningOut && isToBeForgotten()) forgetWaitingActions();
   const db = await openDb();
   if (!db) return failed;
   return new Promise((resolve) => {
     try {
-      const tx = db.transaction(ACTIONS, mode);
-      const request = work(tx.objectStore(ACTIONS));
+      const tx = db.transaction(name, mode);
+      const request = work(tx.objectStore(name));
       tx.oncomplete = () => resolve(request ? request.result : failed);
       tx.onerror = () => resolve(failed);
       tx.onabort = () => resolve(failed);
