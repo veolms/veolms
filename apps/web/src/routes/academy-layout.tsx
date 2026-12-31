@@ -88,6 +88,7 @@ const LearningMiniPlayer = lazy(() =>
     default: module.LearningMiniPlayer,
   })),
 );
+import { clearLearningMiniPlayerSession } from "../learning/player/learningMiniPlayerPersistence";
 import type { LearningMiniPlayerSession } from "../learning/player/learningMiniPlayerTypes";
 import {
   closeLearningMiniPlayerSession,
@@ -1486,15 +1487,9 @@ export default function AcademyLayout() {
     closeLearningMiniPlayerSession();
   }, []);
 
-  // The small player is the account's: signed out, it goes, or a refresh
-  // would show it to whoever uses the browser next.
-  useEffect(
-    () =>
-      onSignedOutHere(() => {
-        if (getLearningMiniPlayerSnapshot()) dropPersistentPlayer();
-      }),
-    [dropPersistentPlayer],
-  );
+  // Signed out, the small player stays and asks for a login, but its stored
+  // copy goes: a refresh would show it to whoever uses the browser next.
+  useEffect(() => onSignedOutHere(clearLearningMiniPlayerSession), []);
 
   /**
    * Closes the small player for good. Minimizing steps back through the
