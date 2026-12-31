@@ -261,8 +261,10 @@ two is at fault, turn `stepDownReachesScreen` off first.
 
 `silentPlaylistAskedAgain`: a playlist request without an answer for 2 s is
 sent a second time, once per playlist and lesson, never for keys or video
-pieces. Turn it off if the CDN or storage shows playlist requests doubling
-while it is slow.
+pieces. The second one asks to go past caches (`Cache-Control: no-cache`), as
+the browser would otherwise hold it back; a CDN that obeys this takes it from
+storage. Turn the switch off if the CDN or storage shows playlist requests
+doubling while it is slow.
 
 ## Migration notes
 
