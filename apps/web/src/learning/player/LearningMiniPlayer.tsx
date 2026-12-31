@@ -9,9 +9,10 @@ import {
 import type { VideoPlaybackBootstrap } from "@veolms/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "../learning-feature.css";
-import type {
-  LearningMiniPlayerSession,
-  LearningPlayerPlaybackSnapshot,
+import {
+  isPlayWanted,
+  type LearningMiniPlayerSession,
+  type LearningPlayerPlaybackSnapshot,
 } from "./learningMiniPlayerTypes";
 import {
   clearResumePosition,
@@ -155,7 +156,7 @@ export function LearningMiniPlayer({
       currentTime: snapshot?.currentTime ?? currentTimeRef.current,
       muted: snapshot?.muted ?? session.muted,
       playbackRate: snapshot?.playbackRate ?? session.playbackRate,
-      playing: snapshot?.playing ?? session.playing,
+      playing: snapshot ? isPlayWanted(snapshot) : session.playing,
       volume: snapshot?.volume ?? session.volume,
     };
   }, [session.muted, session.playbackRate, session.playing, session.volume]);
@@ -178,7 +179,7 @@ export function LearningMiniPlayer({
   const handleRestore = useCallback(() => {
     const snapshot = playerRef.current?.getSnapshot();
     persistCurrentTime();
-    writeMiniPlayerRestore(session.mediaKey, snapshot?.media.playing ?? false);
+    writeMiniPlayerRestore(session.mediaKey, isPlayWanted(snapshot?.media));
     onRestore();
   }, [onRestore, persistCurrentTime, session.mediaKey]);
 

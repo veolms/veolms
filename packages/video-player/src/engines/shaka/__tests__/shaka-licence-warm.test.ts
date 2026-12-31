@@ -12,6 +12,7 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, it } from "node:test";
 
 import type { VideoSource } from "../../../core/types";
+import { shakaLicenceWait } from "../shaka-internal";
 import {
   getEarlyShakaPreloadSession,
   releaseEarlyShakaLicence,
@@ -140,4 +141,21 @@ it("does not mark the licence of a next lesson preloaded to play", async () => {
     speculative: true,
   });
   assert.deepEqual(await send(preloadPlayer(), LICENSE), [LICENCE_URL]);
+});
+
+it("knows of a prepared lesson's licence request until it is answered", async () => {
+  await startEarlyShakaPreload(lesson(8), { runtimeLoader, speculative: true });
+  const player = preloadPlayer();
+  const wait = shakaLicenceWait(player as never);
+  assert.equal(wait.askedAt, 0);
+  await send(player, SEGMENT, "https://cdn.test/s.m4s");
+  assert.equal(wait.askedAt, 0);
+  await send(player, LICENSE);
+  assert.ok(wait.askedAt > 0);
+  const response = { uri: LICENCE_URL, headers: {}, data: new ArrayBuffer(0) };
+  await getEarlyShakaPreloadSession()?.networkingFilters?.responseFilter?.(
+    LICENSE,
+    response,
+  );
+  assert.equal(wait.askedAt, 0);
 });
