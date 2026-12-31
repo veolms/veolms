@@ -160,7 +160,7 @@ export async function startEarlyHlsPreload(
 
   if (bootstrap) {
     // The quality kept on this device, for the preload to start at.
-    await prepareCachedStartHeight(bootstrap.manifestUrl);
+    await prepareCachedStartHeight(bootstrap);
     return startPreloadForBootstrap(bootstrap, false);
   }
 
