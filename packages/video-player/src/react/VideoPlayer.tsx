@@ -66,7 +66,7 @@ export interface VideoPlayerProgress {
 
 export type VideoPlayerEngine = "shaka" | "native";
 export type VideoPlayerEmptyTapBehavior =
-  "responsive" | "toggle-controls" | "toggle-playback";
+  "none" | "responsive" | "toggle-controls" | "toggle-playback";
 
 export interface VideoPlayerProps extends Omit<
   HTMLAttributes<HTMLDivElement>,

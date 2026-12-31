@@ -2,11 +2,14 @@ import "../../learning/learning-feature.css";
 import { DownloadSimpleIcon as DownloadSimple } from "@phosphor-icons/react/DownloadSimple";
 import {
   ShakaVideoEngine,
+  usePlayerController,
   usePlayerState,
   VideoPlayer,
+  type PlayerController,
   type VideoSource,
 } from "@veolms/video-player";
 import {
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -54,6 +57,16 @@ export interface FileVideoPlayerProps {
    * an upright phone video was drawn tiny inside a 16:9 player).
    */
   fillFrame?: boolean;
+  /** False: no settings button (a chat's videos). */
+  showSettings?: boolean;
+  /**
+   * The page draws the controls and answers taps, drags and the up, down and
+   * M keys itself (the chat's viewer on a phone held sideways). It may change
+   * while the video plays on.
+   */
+  pageControls?: boolean;
+  /** The player, for a page with its own controls; null once it is gone. */
+  onController?: (controller: PlayerController | null) => void;
 }
 
 // J and L seek 10 seconds back and forward (K plays and pauses), as on
@@ -61,6 +74,12 @@ export interface FileVideoPlayerProps {
 const SHORTCUTS = {
   toggleTheaterMode: false,
   togglePictureInPicture: false,
+} as const;
+const PAGE_CONTROLS_SHORTCUTS = {
+  ...SHORTCUTS,
+  volumeUp: false,
+  volumeDown: false,
+  toggleMute: false,
 } as const;
 const noop = () => undefined;
 const createEngine = () => new ShakaVideoEngine();
@@ -111,6 +130,9 @@ export default function FileVideoPlayer({
   onError,
   source: streamSource,
   fillFrame = false,
+  showSettings = true,
+  pageControls = false,
+  onController,
 }: FileVideoPlayerProps) {
   const theme = useLearningPlayerTheme();
   const source = useMemo<VideoSource>(
@@ -144,9 +166,14 @@ export default function FileVideoPlayer({
         autoPlay={autoPlay}
         keyboardEnabled={keyboardEnabled}
         onPlayerError={onError}
-        shortcuts={SHORTCUTS}
-        emptyTapBehavior="responsive"
-        interactionMode={narrow ? "mobile" : "responsive"}
+        shortcuts={pageControls ? PAGE_CONTROLS_SHORTCUTS : SHORTCUTS}
+        // The arrow keys' step (a double tap there is the page's own).
+        seekIntervalSeconds={pageControls ? 5 : undefined}
+        emptyTapBehavior={pageControls ? "none" : "responsive"}
+        fullscreenSwipe={!pageControls}
+        swipeAdjustments={pageControls ? "off" : "fullscreen"}
+        playbackFeedback={pageControls ? false : undefined}
+        interactionMode={narrow || pageControls ? "mobile" : "responsive"}
         keepControlsVisibleUntilFirstPlay={!autoPlay}
         {...nativeScreenHandlers}
         systemVolume={nativeVolume}
@@ -157,42 +184,73 @@ export default function FileVideoPlayer({
           "size-full [&_[data-video-player-menu-panel]]:max-w-[calc(100%-1rem)] [&_[role=menu]>div]:min-w-0!",
           className,
         )}
-        playerClassName={cn("!shadow-none", fillFrame && "!aspect-auto h-full")}
+        playerClassName={cn(
+          "!shadow-none",
+          fillFrame && "!aspect-auto h-full",
+          pageControls && "rounded-none!",
+        )}
         centralControl={
-          <LessonCentralControls
-            showLessonNavigation={false}
-            canGoNext={false}
-            canGoPrevious={false}
-            onGoNext={noop}
-            onGoPrevious={noop}
-          />
+          pageControls ? (
+            false
+          ) : (
+            <LessonCentralControls
+              showLessonNavigation={false}
+              canGoNext={false}
+              canGoPrevious={false}
+              onGoNext={noop}
+              onGoPrevious={noop}
+            />
+          )
         }
         controls={
-          <LessonPlayerControls
-            showAutoplayControl={false}
-            showLessonNavigation={false}
-            showAmbientControl={false}
-            settingsPresentation="popover"
-            ambientEnabled={false}
-            autoplayEnabled={false}
-            canGoNext={false}
-            canGoPrevious={false}
-            lessonTitle={title}
-            onAmbientEnabledChange={noop}
-            onAutoplayEnabledChange={noop}
-            onGoNext={noop}
-            onGoPrevious={noop}
-          />
+          pageControls ? (
+            false
+          ) : (
+            <LessonPlayerControls
+              showSettingsControl={showSettings}
+              showAutoplayControl={false}
+              showLessonNavigation={false}
+              showAmbientControl={false}
+              settingsPresentation="popover"
+              ambientEnabled={false}
+              autoplayEnabled={false}
+              canGoNext={false}
+              canGoPrevious={false}
+              lessonTitle={title}
+              onAmbientEnabledChange={noop}
+              onAutoplayEnabledChange={noop}
+              onGoNext={noop}
+              onGoPrevious={noop}
+            />
+          )
         }
         overlays={
-          downloadUrl ? (
-            <PlayerDownloadButton url={downloadUrl} name={title} />
-          ) : null
+          <>
+            {downloadUrl ? (
+              <PlayerDownloadButton url={downloadUrl} name={title} />
+            ) : null}
+            {onController ? (
+              <ControllerFor onController={onController} />
+            ) : null}
+          </>
         }
         bufferingIndicator={<LearningMiniPlayerBufferingIndicator />}
       />
     </div>
   );
+}
+
+function ControllerFor({
+  onController,
+}: {
+  onController: (controller: PlayerController | null) => void;
+}) {
+  const controller = usePlayerController();
+  useEffect(() => {
+    onController(controller);
+    return () => onController(null);
+  }, [controller, onController]);
+  return null;
 }
 
 /** Download, in the top corner, shown and hidden with the controls. */

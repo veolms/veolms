@@ -40,7 +40,13 @@
     },
     {
       "name": "video player",
-      "paths": ["apps/web/src/learning/player/**", "packages/video-player/**"],
+      "paths": [
+        "apps/web/src/learning/player/**",
+        "apps/web/src/components/video/ScreenLock.tsx",
+        "apps/web/src/components/video/screenLockGuard.ts",
+        "apps/web/src/components/video/usePhone.ts",
+        "packages/video-player/**"
+      ],
       "flows": [],
       "journeys": [
         "apps/web/tests/journeys/02-watching-lessons.spec.ts",
@@ -52,7 +58,8 @@
         "apps/web/tests/journeys/43-wake-lock-and-swipe-adjustments.spec.ts",
         "apps/web/tests/journeys/44-fullscreen-swipe.spec.ts",
         "apps/web/tests/journeys/69-editor-video-cannot-open.spec.ts",
-        "apps/web/tests/journeys/72-release-while-lesson-plays.spec.ts"
+        "apps/web/tests/journeys/72-release-while-lesson-plays.spec.ts",
+        "apps/web/tests/journeys/104-lock-the-screen.spec.ts"
       ]
     },
     {
@@ -148,7 +155,10 @@
     },
     {
       "name": "chat",
-      "paths": ["apps/web/src/chat/**"],
+      "paths": [
+        "apps/web/src/chat/**",
+        "apps/web/tests/journeys/chat-viewer/**"
+      ],
       "flows": [],
       "journeys": [
         "apps/web/tests/journeys/15-assistant.spec.ts",
@@ -160,7 +170,8 @@
         "apps/web/tests/journeys/25-chat-voice-messages.spec.ts",
         "apps/web/tests/journeys/26-chat-safe-sending.spec.ts",
         "apps/web/tests/journeys/44-chat-message-person.spec.ts",
-        "apps/web/tests/journeys/76-chat-double-tap.spec.ts"
+        "apps/web/tests/journeys/76-chat-double-tap.spec.ts",
+        "apps/web/tests/journeys/105-chat-viewer-sideways.spec.ts"
       ]
     },
     {
