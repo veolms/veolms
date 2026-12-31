@@ -618,7 +618,8 @@ export async function setMarketingConsents(
 }
 
 /**
- * People the academy says agreed to offers. What they told us themselves
+ * People who agreed to offers by signing up or adding their number, or who the
+ * academy says agreed. What they told us themselves
  * stays: a stop is never undone by this.
  */
 export async function addListConsents(
