@@ -1,5 +1,7 @@
 import type { ColumnType, Generated } from "kysely";
 
+import type { SupportTicketCategory } from "./support.schema.ts";
+
 /** Migration 20261219120000-veo-agent. */
 
 type BigintColumn = ColumnType<
@@ -144,6 +146,27 @@ export interface VeoAgentAuditTable {
   prompt_version: string | null;
   error_code: string | null;
   detail: ColumnType<unknown, string | undefined, string>;
+}
+
+/** What the team changed on a ticket the agent made (20261231200000). */
+export interface VeoAgentCorrectionTable {
+  id: Generated<string>;
+  ticket_id: string;
+  changed_by: string | null;
+  changed_at: Generated<Date>;
+  old_category: SupportTicketCategory;
+  new_category: SupportTicketCategory;
+  /** Set only when the agent had chosen the owner. */
+  old_owner_id: string | null;
+  new_owner_id: string | null;
+  status: Generated<
+    "pending" | "approved" | "rejected" | "withdrawn" | "superseded"
+  >;
+  /** What the agent is shown, once approved. */
+  example_text: string | null;
+  reviewed_by: string | null;
+  reviewed_at: Date | null;
+  version: Generated<number>;
 }
 
 /** Which support people take a category (none set: all support staff). */

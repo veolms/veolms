@@ -209,6 +209,7 @@ import type {
   SupportAwayTable,
   SupportRouteTable,
   VeoAgentAuditTable,
+  VeoAgentCorrectionTable,
   VeoAgentConversationTable,
   VeoAgentFeatureTable,
   VeoAgentJobTable,
@@ -511,6 +512,7 @@ export interface Database {
   veo_agent_jobs: VeoAgentJobTable;
   veo_agent_team_messages: VeoAgentTeamMessageTable;
   veo_agent_audit: VeoAgentAuditTable;
+  veo_agent_corrections: VeoAgentCorrectionTable;
   veo_help_answers: VeoHelpAnswerTable;
   support_routes: SupportRouteTable;
   support_away: SupportAwayTable;

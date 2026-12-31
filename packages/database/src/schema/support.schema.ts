@@ -58,6 +58,8 @@ export interface SupportTicketTable {
   assignee_id: string | null;
   assigned_at: Date | null;
   assigned_by: string | null;
+  /** The card of the Veo Agent that made it. */
+  veo_proposal_id: string | null;
   priority: SupportTicketPriority | null;
   user_unread: Generated<boolean>;
   staff_unread: Generated<boolean>;

@@ -24,6 +24,8 @@ export async function lockTicket(database: DatabaseExecutor, ticketId: string) {
       "status",
       "title",
       "assignee_id",
+      "assigned_by",
+      "veo_proposal_id",
       "priority",
       "user_id",
       "contact_allowed",

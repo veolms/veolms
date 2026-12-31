@@ -85,6 +85,10 @@ import {
   type Intent,
   type Understanding,
 } from "./veo-agent.decisions.ts";
+import {
+  createVeoCorrections,
+  type CategoryExample,
+} from "./veo-agent.corrections.ts";
 import { createVeoAgentFeatures } from "./veo-agent.features.ts";
 import {
   createFollowUps,
@@ -212,6 +216,8 @@ interface Around {
   tickets?: TicketTarget[];
   /** Approved help answers; absent: the built-in ones are used. */
   help?: HelpOption[];
+  /** Messages like it, as the team sorted them. */
+  examples?: CategoryExample[];
 }
 
 /** What came before these words, when a question was asked about them. */
@@ -293,6 +299,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
   const followUps = createFollowUps({ database, support, now });
   const features = createVeoAgentFeatures(database);
   const help = createVeoHelp(database);
+  const corrections = createVeoCorrections(database);
 
   const audit = (entry: repo.AuditEntry) =>
     repo.insertAudit(database, entry).catch((error) => {
@@ -421,7 +428,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     questions: Parameters<AiService["decide"]>[0]["questions"],
     options: {
       reply?: Follow["reply"];
-      around?: Pick<Around, "history" | "page">;
+      around?: Pick<Around, "history" | "page" | "examples">;
       feature?: "agent.decide" | "agent.trial";
     } = {},
   ): Promise<{ answers: Record<string, AiDecisionAnswer>; model: string }> {
@@ -437,6 +444,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         reply,
         history: around?.history,
         page: around?.page,
+        examples: around?.examples,
       }),
       questions,
     });
@@ -451,7 +459,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     words: string,
   ): Promise<{ now: Around; trial: Around | null }> {
     const uses = await features.usesFor(turn.isTeam);
-    const [history, tickets, answers] = await Promise.all([
+    const [history, tickets, answers, examples] = await Promise.all([
       uses.history === "off"
         ? []
         : chat
@@ -469,6 +477,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
             ),
       uses.ticket_matching === "off" ? [] : followUps.candidates(turn.userId),
       uses.help_answers === "off" ? [] : help.optionsFor(words),
+      uses.correction_examples === "off" ? [] : corrections.examplesFor(words),
     ]);
     const shown = (wanted: "on" | "trial"): Around => ({
       ...(uses.history === "on" || uses.history === wanted
@@ -480,11 +489,16 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       ...(uses.help_answers === "on" || uses.help_answers === wanted
         ? { help: answers }
         : {}),
+      ...(uses.correction_examples === "on" ||
+      uses.correction_examples === wanted
+        ? { examples }
+        : {}),
     });
     const tried =
       (uses.history === "trial" && (history.length > 0 || turn.page)) ||
       (uses.ticket_matching === "trial" && tickets.length > 0) ||
-      (uses.help_answers === "trial" && answers.length > 0);
+      (uses.help_answers === "trial" && answers.length > 0) ||
+      (uses.correction_examples === "trial" && examples.length > 0);
     return { now: shown("on"), trial: tried ? shown("trial") : null };
   }
 
@@ -534,6 +548,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
           ticket:
             u.ticket === undefined ? null : around.tickets?.[u.ticket]?.number,
           help: u.help === undefined ? null : around.help?.[u.help]?.id,
+          examples: around.examples?.length ?? 0,
         },
       },
     });
@@ -1110,7 +1125,8 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     turn: Turn,
     index: number,
     outcome: Outcome,
-    meta: { model: string | null },
+    /** `unanswered`: it had no answer, which the admin's totals count. */
+    meta: { model: string | null; unanswered?: boolean },
   ) {
     if (outcome.type === "chat") return;
     const isDraft = outcome.type === "draft";
@@ -1141,7 +1157,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       roomId: turn.roomId,
       sourceSeq: turn.seq,
       proposalId: card.id,
-      action: isDraft ? "propose" : "ask",
+      action: isDraft ? "propose" : meta.unanswered ? "unanswered" : "ask",
       model: meta.model,
       promptVersion: PROMPT_VERSION,
       detail: {
@@ -1448,7 +1464,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
             { id: "support", label: "Send to support", hint: null },
             { id: "none", label: "No thanks", hint: null },
           ]),
-          { model },
+          { model, unanswered: true },
         );
         return { type: "asked" as const };
       }
@@ -3010,7 +3026,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
           draft.kind === "task"
             ? await makeTask(trx, userId, row, draft)
             : draft.kind === "ticket"
-              ? await makeTicket(trx, userId, draft, files)
+              ? await makeTicket(trx, userId, row.id, draft, files)
               : await sendMessage(userId, row, draft);
         const saved = await repo.updateProposal(trx, row.id, {
           state: "confirmed",
@@ -3131,7 +3147,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
           trx,
           userId,
           { ...ticket, attachmentIds },
-          { withoutMissingFiles: true },
+          { withoutMissingFiles: true, veoProposalId: row.id },
         );
         const leftOutFiles = leftOutOf(files, created.attachmentIds);
         const title = makeTitle(ticket.content) || "Request";
@@ -3270,6 +3286,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
   async function makeTicket(
     trx: Transaction<Database>,
     userId: string,
+    cardId: string,
     draft: StoredTicket,
     files: TicketFiles,
   ): Promise<StoredResult & { routing: StoredTicket["routing"] }> {
@@ -3309,6 +3326,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         priority: draft.ticketKind === "problem" ? draft.priority : null,
         withoutMissingFiles: true,
         tell: draft.tell,
+        veoProposalId: cardId,
         ...(draft.titleWritten ? { title: draft.title } : {}),
       },
     );

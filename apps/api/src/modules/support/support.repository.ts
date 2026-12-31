@@ -25,6 +25,7 @@ export interface NewSupportTicket {
   courseId: string | null;
   technical: string | null;
   contactAllowed: boolean;
+  veoProposalId: string | null;
 }
 
 export async function insertTicket(
@@ -48,6 +49,7 @@ export async function insertTicket(
       course_id: ticket.courseId,
       technical: ticket.technical,
       contact_allowed: ticket.contactAllowed,
+      veo_proposal_id: ticket.veoProposalId,
     })
     .returning(["id", "number"])
     .executeTakeFirstOrThrow();

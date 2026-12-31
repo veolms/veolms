@@ -47,11 +47,14 @@ import { getChatRuntime } from "../chat/shared/chat.runtime.ts";
 import { createSupportService } from "../support/support.service.ts";
 import { createTaskChatSync } from "../tasks/tasks.chat-sync.ts";
 import { createTasksService } from "../tasks/tasks.service.ts";
+import { registerVeoAdminRoutes } from "./veo-agent.admin.routes.ts";
 import { createVeoAgentController } from "./veo-agent.controller.ts";
 import { createVeoConversations } from "./veo-agent.conversations.ts";
 import { registerVeoConversationRoutes } from "./veo-agent.conversations.routes.ts";
+import { createVeoCorrections } from "./veo-agent.corrections.ts";
 import { createVeoAgentFeatures } from "./veo-agent.features.ts";
 import { createVeoHelp } from "./veo-agent.help.ts";
+import { readVeoOverview } from "./veo-agent.overview.ts";
 import { createVeoAgentProfileService } from "./veo-agent.profile.ts";
 import { createVeoAgentService } from "./veo-agent.service.ts";
 import { QUIET_MS } from "./veo-agent.jobs.repository.ts";
@@ -396,15 +399,17 @@ const veoAgentRoutes: RoutePlugin = async (app, options) => {
     controller.answer,
   );
 
+  // Its settings are for admins only, to read as well as to change.
+  const forAdmins = [
+    ...requires("platform.settings.update"),
+    requireVeoAgentEnabled,
+  ];
   // The switches of its AI parts sit with the other AI settings.
   const features = jsonResponse("Switches", veoAgentFeaturesResponseSchema);
   app.get(
     "/veo-agent/features",
     {
-      preHandler: [
-        ...requires("platform.settings.read"),
-        requireVeoAgentEnabled,
-      ],
+      preHandler: forAdmins,
       schema: {
         operationId: "listVeoAgentFeatures",
         tags,
@@ -422,10 +427,7 @@ const veoAgentRoutes: RoutePlugin = async (app, options) => {
     "/veo-agent/features/:feature",
     {
       config: { rateLimit: perUser(60, "1 minute") },
-      preHandler: [
-        ...requires("platform.settings.update"),
-        requireVeoAgentEnabled,
-      ],
+      preHandler: forAdmins,
       schema: {
         operationId: "setVeoAgentFeature",
         tags,
@@ -444,14 +446,6 @@ const veoAgentRoutes: RoutePlugin = async (app, options) => {
   );
 
   // Help answers: written and approved here, sent word for word.
-  const readHelp = [
-    ...requires("platform.settings.read"),
-    requireVeoAgentEnabled,
-  ];
-  const changeHelp = [
-    ...requires("platform.settings.update"),
-    requireVeoAgentEnabled,
-  ];
   const helpLimit = { rateLimit: perUser(60, "1 minute") };
   const helpResponse = {
     200: jsonResponse("All help answers", veoHelpAnswersResponseSchema),
@@ -470,7 +464,7 @@ const veoAgentRoutes: RoutePlugin = async (app, options) => {
   app.get(
     "/veo-agent/help-answers",
     {
-      preHandler: readHelp,
+      preHandler: forAdmins,
       schema: helpSchema("listVeoHelpAnswers", "The agent's help answers"),
     },
     controller.listHelp,
@@ -479,7 +473,7 @@ const veoAgentRoutes: RoutePlugin = async (app, options) => {
     "/veo-agent/help-answers",
     {
       config: helpLimit,
-      preHandler: changeHelp,
+      preHandler: forAdmins,
       schema: {
         ...helpSchema("addVeoHelpAnswer", "Write a help answer (a draft)"),
         body: veoHelpAnswerTextSchema,
@@ -491,7 +485,7 @@ const veoAgentRoutes: RoutePlugin = async (app, options) => {
     "/veo-agent/help-answers/starters",
     {
       config: helpLimit,
-      preHandler: changeHelp,
+      preHandler: forAdmins,
       schema: helpSchema(
         "addVeoHelpStarters",
         "Add the built-in answers as drafts",
@@ -503,7 +497,7 @@ const veoAgentRoutes: RoutePlugin = async (app, options) => {
     "/veo-agent/help-answers/:answerId",
     {
       config: helpLimit,
-      preHandler: changeHelp,
+      preHandler: forAdmins,
       schema: {
         ...helpSchema("saveVeoHelpAnswer", "Change a help answer's draft"),
         ...answer,
@@ -516,7 +510,7 @@ const veoAgentRoutes: RoutePlugin = async (app, options) => {
     "/veo-agent/help-answers/:answerId/approve",
     {
       config: helpLimit,
-      preHandler: changeHelp,
+      preHandler: forAdmins,
       schema: {
         ...helpSchema("approveVeoHelpAnswer", "Let the agent send this draft"),
         ...answer,
@@ -529,7 +523,7 @@ const veoAgentRoutes: RoutePlugin = async (app, options) => {
     "/veo-agent/help-answers/:answerId/withdraw",
     {
       config: helpLimit,
-      preHandler: changeHelp,
+      preHandler: forAdmins,
       schema: {
         ...helpSchema("withdrawVeoHelpAnswer", "Stop sending this answer"),
         ...answer,
@@ -541,7 +535,7 @@ const veoAgentRoutes: RoutePlugin = async (app, options) => {
     "/veo-agent/help-answers/:answerId",
     {
       config: helpLimit,
-      preHandler: changeHelp,
+      preHandler: forAdmins,
       schema: {
         ...helpSchema("deleteVeoHelpAnswer", "Delete a help answer"),
         ...answer,
@@ -549,6 +543,13 @@ const veoAgentRoutes: RoutePlugin = async (app, options) => {
     },
     controller.removeHelp,
   );
+
+  registerVeoAdminRoutes(app, {
+    corrections: createVeoCorrections(options.database),
+    overview: (days) => readVeoOverview(options.database, days),
+    preHandler: forAdmins,
+    limit: helpLimit,
+  });
 
   registerVeoConversationRoutes(app, {
     service: createVeoConversations({

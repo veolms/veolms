@@ -290,6 +290,7 @@ export const VEO_AGENT_FEATURES = [
   "written_tickets",
   "written_questions",
   "draft_replies",
+  "correction_examples",
 ] as const;
 export const veoAgentFeatureIdSchema = z.enum(VEO_AGENT_FEATURES);
 export type VeoAgentFeatureId = z.infer<typeof veoAgentFeatureIdSchema>;

@@ -290,6 +290,8 @@ export function createSupportService({
     tell?: string | undefined;
     /** A title of its own; without one it is the first line. */
     title?: string;
+    /** The card it is made from. */
+    veoProposalId?: string;
   }
 
   async function createTicket(
@@ -347,6 +349,7 @@ export function createSupportService({
       courseId,
       technical: body.technical ? JSON.stringify(body.technical) : null,
       contactAllowed: body.contactAllowed ?? true,
+      veoProposalId: options.veoProposalId ?? null,
     });
     const claimed = await supportRepository.claimAttachments(trx, {
       attachmentIds,

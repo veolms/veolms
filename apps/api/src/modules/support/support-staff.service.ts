@@ -19,6 +19,7 @@ import { createOutboxService } from "../../events/outbox.service.ts";
 import { httpError } from "../../lib/errors.ts";
 import { listPlatformPermissionHolders } from "../authorization/index.ts";
 import { displayAvatarUrl } from "../avatars/index.ts";
+import { noteCorrection } from "../veo-agent/veo-agent.corrections.repository.ts";
 import * as staffRepository from "./support-staff.repository.ts";
 import { areRepeats } from "./support-repeats.ts";
 import { supportRoutingRepository } from "./support-routing.ts";
@@ -277,6 +278,18 @@ export function createSupportStaffService({
           await log("category_changed", {
             from: ticket.category,
             to: body.category,
+          });
+        }
+      }
+      if (categoryChanged || assigneeChanged) {
+        for (const one of tickets) {
+          await noteCorrection(trx, one, {
+            category: body.category ?? one.category,
+            assigneeId:
+              body.assigneeId === undefined ? one.assignee_id : body.assigneeId,
+            by: staffId,
+            at: now,
+            undo: Boolean(body.undo),
           });
         }
       }
