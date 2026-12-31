@@ -11,6 +11,7 @@ import type {
 } from "@veolms/contracts";
 
 import type { ApiError } from "../../lib/api-error";
+import { nowOrNever } from "../../lib/nowOrNever";
 import { workshopKeys, workshopPublicKeys } from "./workshops.keys";
 import { workshopsPublicService, workshopsService } from "./workshops.service";
 
@@ -30,7 +31,7 @@ function useRefreshWorkshops() {
 export function useCreateWorkshop() {
   const refresh = useRefreshWorkshops();
   return useMutation<WorkshopAdmin, ApiError, CreateWorkshopRequest>({
-    mutationFn: (payload) => workshopsService.create(payload),
+    ...nowOrNever((payload) => workshopsService.create(payload)),
     onSuccess: (workshop) => refresh(workshop),
   });
 }
@@ -42,8 +43,9 @@ export function useUpdateWorkshop() {
     ApiError,
     { workshopId: string; payload: UpdateWorkshopRequest }
   >({
-    mutationFn: ({ workshopId, payload }) =>
+    ...nowOrNever(({ workshopId, payload }) =>
       workshopsService.update(workshopId, payload),
+    ),
     onSuccess: (workshop) => refresh(workshop),
   });
 }
@@ -55,8 +57,9 @@ export function usePublishWorkshop() {
     ApiError,
     { workshopId: string; announce?: boolean }
   >({
-    mutationFn: ({ workshopId, announce }) =>
+    ...nowOrNever(({ workshopId, announce }) =>
       workshopsService.publish(workshopId, announce),
+    ),
     onSuccess: (workshop) => refresh(workshop),
   });
 }
@@ -64,7 +67,7 @@ export function usePublishWorkshop() {
 export function useUnpublishWorkshop() {
   const refresh = useRefreshWorkshops();
   return useMutation<WorkshopAdmin, ApiError, string>({
-    mutationFn: (workshopId) => workshopsService.unpublish(workshopId),
+    ...nowOrNever((workshopId) => workshopsService.unpublish(workshopId)),
     onSuccess: (workshop) => refresh(workshop),
   });
 }
@@ -76,8 +79,9 @@ export function useCancelWorkshop() {
     ApiError,
     { workshopId: string; payload: CancelWorkshopRequest }
   >({
-    mutationFn: ({ workshopId, payload }) =>
+    ...nowOrNever(({ workshopId, payload }) =>
       workshopsService.cancel(workshopId, payload),
+    ),
     onSuccess: (workshop) => refresh(workshop),
   });
 }
@@ -85,7 +89,7 @@ export function useCancelWorkshop() {
 export function useDeleteWorkshop() {
   const queryClient = useQueryClient();
   return useMutation<{ deleted: true }, ApiError, string>({
-    mutationFn: (workshopId) => workshopsService.remove(workshopId),
+    ...nowOrNever((workshopId) => workshopsService.remove(workshopId)),
     onSuccess: (_result, workshopId) => {
       void queryClient.invalidateQueries({
         queryKey: workshopKeys.adminLists(),
@@ -122,7 +126,9 @@ export function useRegisterForWorkshop() {
     ApiError,
     { workshopId: string; slug: string }
   >({
-    mutationFn: ({ workshopId }) => workshopsPublicService.register(workshopId),
+    ...nowOrNever(({ workshopId }) =>
+      workshopsPublicService.register(workshopId),
+    ),
     onSuccess: (_result, { slug }) => refresh(slug),
   });
 }
@@ -134,8 +140,9 @@ export function useUnregisterFromWorkshop() {
     ApiError,
     { workshopId: string; slug: string }
   >({
-    mutationFn: ({ workshopId }) =>
+    ...nowOrNever(({ workshopId }) =>
       workshopsPublicService.unregister(workshopId),
+    ),
     onSuccess: (_result, { slug }) => refresh(slug),
   });
 }
@@ -153,11 +160,12 @@ export function useSetWorkshopRecording() {
       sectionId?: string | null;
     }
   >({
-    mutationFn: ({ workshopId, sessionId, mediaId, sectionId }) =>
+    ...nowOrNever(({ workshopId, sessionId, mediaId, sectionId }) =>
       workshopsService.setRecording(workshopId, sessionId, {
         mediaId,
         ...(sectionId !== undefined ? { sectionId } : {}),
       }),
+    ),
     onSuccess: (workshop) => refresh(workshop),
   });
 }
@@ -184,8 +192,9 @@ export function useAddWorkshopRegistrant() {
     ApiError,
     { workshopId: string; email: string }
   >({
-    mutationFn: ({ workshopId, email }) =>
+    ...nowOrNever(({ workshopId, email }) =>
       workshopsService.addRegistrant(workshopId, { email }),
+    ),
     onSuccess: (registrants, { workshopId }) =>
       refresh(workshopId, registrants),
   });
@@ -198,8 +207,9 @@ export function useRemoveWorkshopRegistrant() {
     ApiError,
     { workshopId: string; userId: string }
   >({
-    mutationFn: ({ workshopId, userId }) =>
+    ...nowOrNever(({ workshopId, userId }) =>
       workshopsService.removeRegistrant(workshopId, userId),
+    ),
     onSuccess: (registrants, { workshopId }) =>
       refresh(workshopId, registrants),
   });
@@ -213,8 +223,9 @@ export function useImportWorkshopRegistrants() {
     ApiError,
     { workshopId: string } & ImportWorkshopRegistrantsRequest
   >({
-    mutationFn: ({ workshopId, ...payload }) =>
+    ...nowOrNever(({ workshopId, ...payload }) =>
       workshopsService.importRegistrants(workshopId, payload),
+    ),
     onSuccess: (result, { workshopId }) => {
       void result;
       void queryClient.invalidateQueries({

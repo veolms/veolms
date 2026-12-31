@@ -1,5 +1,9 @@
 import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
-import type { MeetingNotify, MeetingPerson } from "@veolms/contracts";
+import {
+  WORKSHOP_SEARCH_MAX,
+  type MeetingNotify,
+  type MeetingPerson,
+} from "@veolms/contracts";
 import { useId, useState } from "react";
 
 import { ToggleSwitch } from "../components/ToggleSwitch";
@@ -78,6 +82,7 @@ export function PeoplePicker({
         />
         <input
           type="search"
+          maxLength={WORKSHOP_SEARCH_MAX}
           autoFocus
           value={query}
           onChange={(event) => setQuery(event.target.value)}

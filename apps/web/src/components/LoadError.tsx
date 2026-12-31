@@ -18,6 +18,7 @@ export function LoadError({
   onRetry,
   retrying = false,
   offlineTitle,
+  named = false,
 }: {
   /** What failed to load, as it reads in a sentence: "the discussion". */
   subject: string;
@@ -41,10 +42,18 @@ export function LoadError({
    * the alarm or the button, as it loads by itself once back online.
    */
   offlineTitle?: string;
+  /**
+   * One thing an address names. Gone, or an address that names nothing, it is
+   * not there, and trying again would not bring it.
+   */
+  named?: boolean;
 }) {
   const refusal = error ? getApiError(error) : null;
   const refused =
     refusal !== null && refusal.status >= 400 && refusal.status < 500;
+  const missing =
+    named &&
+    (refusal?.status === 404 || refusal?.code === "REQUEST_VALIDATION_FAILED");
   if (offlineTitle) {
     return (
       <div
@@ -78,12 +87,16 @@ export function LoadError({
         </span>
       )}
       <p className={`font-semibold text-(--text) ${compact ? "text-sm" : ""}`}>
-        We couldn&rsquo;t load {subject}
+        We couldn&rsquo;t {missing ? "find" : "load"} {subject}
       </p>
       <p className="mx-auto mt-1 max-w-md text-sm leading-6 text-(--muted)">
-        {refused ? refusal.message : message}
+        {missing
+          ? "The link may be wrong, or it was deleted."
+          : refused
+            ? refusal.message
+            : message}
       </p>
-      {onRetry ? (
+      {onRetry && !missing ? (
         <Button
           motion="static"
           // The margin is the phone's bottom menu and some room above it.

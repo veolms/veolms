@@ -1,5 +1,8 @@
 import {
   WORKSHOP_DEFAULT_CURRENCY,
+  WORKSHOP_MAX_PRICE_MINOR,
+  WORKSHOP_MAX_SEATS,
+  WORKSHOP_MIN_PRICE_MINOR,
   type CreateWorkshopRequest,
   type UpdateWorkshopRequest,
   type WorkshopAdmin,
@@ -159,6 +162,18 @@ function sessionInputs(
   return inputs;
 }
 
+const inRupees = (minor: number) => `₹${(minor / 100).toLocaleString("en-IN")}`;
+
+function priceProblem(rupees: number, priceMinor: number): string | null {
+  if (!(Number.isFinite(rupees) && rupees > 0)) return "Add a price";
+  if (rupees * 100 < WORKSHOP_MIN_PRICE_MINOR)
+    return `The lowest price is ${inRupees(WORKSHOP_MIN_PRICE_MINOR)}`;
+  if (rupees * 100 > WORKSHOP_MAX_PRICE_MINOR)
+    return `The highest price is ${inRupees(WORKSHOP_MAX_PRICE_MINOR)}`;
+  if (priceMinor / 100 !== rupees) return "No more than two decimals";
+  return null;
+}
+
 /** The request for what is filled in, or what is missing. */
 export function workshopRequest(
   values: WorkshopValues,
@@ -171,12 +186,20 @@ export function workshopRequest(
   // A course's own learners do not pay again, and seats are only sold.
   const sold = values.isPaid && !values.courseId;
   const rupees = Number(values.priceRupees);
-  if (sold && !(Number.isFinite(rupees) && rupees > 0))
-    return { field: "price", message: "Add a price" };
+  const priceMinor = Math.round(rupees * 100);
+  if (sold) {
+    const problem = priceProblem(rupees, priceMinor);
+    if (problem) return { field: "price", message: problem };
+  }
   const limited = sold && values.capacity.trim() !== "";
   const seats = Number(values.capacity);
   if (limited && !(Number.isInteger(seats) && seats > 0))
-    return { field: "seats", message: "A whole number" };
+    return { field: "seats", message: "1 or more" };
+  if (limited && seats > WORKSHOP_MAX_SEATS)
+    return {
+      field: "seats",
+      message: `Up to ${WORKSHOP_MAX_SEATS.toLocaleString("en-IN")} seats`,
+    };
   if (
     values.resources.some(
       ({ key, title: name, url }) =>
@@ -204,7 +227,7 @@ export function workshopRequest(
     coverUrl: values.coverUrl,
     ...(values.hostUserId ? { hostUserId: values.hostUserId } : {}),
     courseId: values.courseId || null,
-    priceMinor: sold ? Math.round(rupees * 100) : null,
+    priceMinor: sold ? priceMinor : null,
     currency: WORKSHOP_DEFAULT_CURRENCY,
     capacity: limited ? seats : null,
     resources,

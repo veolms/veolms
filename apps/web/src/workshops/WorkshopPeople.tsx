@@ -9,10 +9,11 @@ import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
 import { UploadSimpleIcon as UploadSimple } from "@phosphor-icons/react/UploadSimple";
 import { UserIcon as User } from "@phosphor-icons/react/User";
 import { UserPlusIcon as UserPlus } from "@phosphor-icons/react/UserPlus";
-import type {
-  WorkshopAdmin,
-  WorkshopRegistrant,
-  WorkshopRegistrantSource,
+import {
+  WORKSHOP_SEARCH_MAX,
+  type WorkshopAdmin,
+  type WorkshopRegistrant,
+  type WorkshopRegistrantSource,
 } from "@veolms/contracts";
 import { useRef, useState } from "react";
 
@@ -107,7 +108,7 @@ export function WorkshopPeople({
     ADDRESS_KEYS.way,
     ADDRESS_KEYS.exceptWay,
   ]);
-  const search = address.pq.trim();
+  const search = address.pq.trim().slice(0, WORKSHOP_SEARCH_MAX).trim();
   const searchBox = useSearchBox(search, (pq) => setAddress({ pq }));
   const ways = readSelection(
     address.way,
@@ -186,6 +187,7 @@ export function WorkshopPeople({
           />
           <input
             type="search"
+            maxLength={WORKSHOP_SEARCH_MAX}
             value={searchBox.text}
             onChange={(event) => searchBox.type(event.target.value)}
             placeholder="Name or email"

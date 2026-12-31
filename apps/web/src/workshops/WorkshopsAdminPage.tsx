@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useRef } from "react";
 import { useSearchParams } from "react-router";
 import { useItemNavigate } from "../navigation/useItemNavigate";
 import {
+  WORKSHOP_SEARCH_MAX,
   workshopTimelineStates,
   type WorkshopTimelineItem,
   type WorkshopTimelineState,
@@ -150,7 +151,7 @@ export function WorkshopsAdminPage({
   useEffect(() => {
     if (!openWorkshop && !meeting && hasPart) setAddress(NO_PART);
   }, [openWorkshop, meeting, hasPart, setAddress]);
-  const search = address.q.trim();
+  const search = address.q.trim().slice(0, WORKSHOP_SEARCH_MAX).trim();
   const searchBox = useSearchBox(search, (q) => setAddress({ q }));
   const itemKind = kind === "meetings" ? "meeting" : "workshop";
   const states = kind === "meetings" ? MEETING_STATES : workshopTimelineStates;

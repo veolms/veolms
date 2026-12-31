@@ -3,7 +3,10 @@ import { ShieldWarningIcon as ShieldWarning } from "@phosphor-icons/react/Shield
 import { SmileyIcon as Smiley } from "@phosphor-icons/react/Smiley";
 import { TrayIcon as Tray } from "@phosphor-icons/react/Tray";
 import { UsersThreeIcon as UsersThree } from "@phosphor-icons/react/UsersThree";
-import type { SupportTicketKind } from "@veolms/contracts/support";
+import {
+  SUPPORT_SEARCH_MAX,
+  type SupportTicketKind,
+} from "@veolms/contracts/support";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 
@@ -318,6 +321,7 @@ function SupportInbox({
             placeholder={page.search}
             shortcut
             keepOnEscape
+            maxLength={SUPPORT_SEARCH_MAX}
             className="@max-[860px]/support:[&_kbd]:hidden"
           />
           {/* In a narrow list the filters are one button here. */}
@@ -432,6 +436,7 @@ function SupportInbox({
       {/* The open report or feedback, in the Discussions page's side panel. */}
       <SaySupport value={say}>
         <StaffTicketPanel
+          kind={kind}
           ticketId={selectedId}
           ticketNumber={
             selectedTicket?.repeats?.find((repeat) => repeat.id === selectedId)

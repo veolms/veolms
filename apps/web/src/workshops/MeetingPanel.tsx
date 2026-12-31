@@ -166,6 +166,7 @@ export function MeetingPanel({
       ) : existing.isError ? (
         <div className="p-5">
           <LoadError
+            named
             subject="this meeting"
             error={existing.error}
             onRetry={() => void existing.refetch()}

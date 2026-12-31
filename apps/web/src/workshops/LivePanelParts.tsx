@@ -73,7 +73,11 @@ export function useLiveNotice() {
             onClick={() => {
               setNotice(null);
               undo().catch((error: unknown) =>
-                say(getApiError(error).message || "Couldn't undo it."),
+                say(
+                  getApiError(error).message || "Couldn't undo it.",
+                  // Still to be had once there is a network again.
+                  navigator.onLine ? undefined : undo,
+                ),
               );
             }}
             className="min-h-8 cursor-pointer rounded-lg border-0 bg-transparent px-2 text-sm! font-bold! text-(--canvas) underline"
