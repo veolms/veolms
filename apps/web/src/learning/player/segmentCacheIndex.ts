@@ -35,7 +35,17 @@ export interface LessonRow {
   usedAt: number;
   bytes: number;
   renditions: Record<string, number>;
+  /**
+   * The lesson last played from this folder.
+   * shortcut: one lesson, so a video two lessons share goes with the one
+   * opened last and is fetched again for the other; keep a list when
+   * lessons often share videos.
+   */
+  lessonId?: string;
 }
+
+/** Where the server last said each lesson's video is, by the lesson's id. */
+export const lessonManifests = new Map<string, string>();
 
 export interface SegmentAddress {
   lessonKey: string;
@@ -276,8 +286,14 @@ export async function recordSegment(
   }
 }
 
-/** Marks a lesson as opened now (for the least-recently-used order). */
-export async function touchLesson(lessonKey: string): Promise<void> {
+/**
+ * Marks a lesson as opened now (for the least-recently-used order), and as
+ * the folder of `lessonId` when that is known.
+ */
+export async function touchLesson(
+  lessonKey: string,
+  lessonId?: string,
+): Promise<void> {
   try {
     const database = await openSegmentIndex();
     if (!database) return;
@@ -287,6 +303,7 @@ export async function touchLesson(lessonKey: string): Promise<void> {
       LessonRow | undefined;
     if (lesson) {
       lesson.usedAt = Date.now();
+      if (lessonId) lesson.lessonId = lessonId;
       lessons.put(lesson);
     }
     await done(transaction);

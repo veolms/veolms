@@ -36,6 +36,7 @@ import {
   claimResumePosition,
 } from "./player/lessonPlayerPersistence";
 import { notePlayerSwitchesOff } from "./player/playerSwitches";
+import { lessonManifests } from "./player/segmentCacheIndex";
 import { prepareCachedStartHeight } from "./player/segmentCacheStart";
 
 const API_BASE_URL = getApiBaseUrl();
@@ -400,6 +401,11 @@ async function requestBootstrap(
   // newer than what this browser has: the players start from what this
   // browser has (see `readStartPosition`), and this comes before them.
   if (!options.mediaId) {
+    // For the segment cache, which lets go of the folder the lesson had
+    // before; a kept answer may still name that one.
+    if (fresh) {
+      lessonManifests.set(String(bootstrap.lessonId), bootstrap.manifestUrl);
+    }
     const mediaKey = `${encodeURIComponent(options.courseSlug)}-lesson-${options.lessonNumber}`;
     claimResumePosition(
       mediaKey,
