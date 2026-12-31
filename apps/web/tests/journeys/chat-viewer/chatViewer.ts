@@ -49,7 +49,19 @@ async function post<T>(page: Page, url: string, data: object): Promise<T> {
   return (JSON.parse(body) as { data: T }).data;
 }
 
-export async function openChatWithFiles(page: Page, academy: Academy) {
+/** A document, for a chat that has one among its photos and videos. */
+export const DOCUMENT = {
+  name: "notes.txt",
+  kind: "file",
+  mimeType: "text/plain",
+  bytes: "chatViewer.ts",
+};
+
+export async function openChatWithFiles(
+  page: Page,
+  academy: Academy,
+  files: Array<(typeof FILES)[number] | typeof DOCUMENT> = FILES,
+) {
   await keepChatFiles(page.context());
   // Videos are answered in parts, as real storage does: without it a video
   // cannot be moved to another moment.
@@ -95,7 +107,7 @@ export async function openChatWithFiles(page: Page, academy: Academy) {
   // Sent by a learner of its own: a person may only send so many an hour.
   const learner = await academy.signedInLearner("sender");
   await academy.giveCourse(learner, course);
-  for (const { name, kind, mimeType, bytes, ...shape } of FILES) {
+  for (const { name, kind, mimeType, bytes, ...shape } of files) {
     const content = file(bytes);
     const upload = await post<{ uploadId: string; uploadUrl: string }>(
       page,

@@ -74,6 +74,8 @@ const handle = (event: Event) => {
     const id = pressId(event);
     if (type === "keydown" && !repeat) heldBack.delete(id);
     if (onButton && (key === "Enter" || key === " ") && !heldBack.has(id)) {
+      // Held down, Enter would press it again and again.
+      if (repeat && key === "Enter") event.preventDefault();
       // The browser presses the button; the player, which plays and pauses
       // with the same key, is not told.
       event.stopImmediatePropagation();

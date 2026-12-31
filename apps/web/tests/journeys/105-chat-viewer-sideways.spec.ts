@@ -5,7 +5,13 @@
  */
 import type { Page } from "@playwright/test";
 
-import { drag, openChatWithFiles, viewerVideo } from "./chat-viewer/chatViewer";
+import {
+  DOCUMENT,
+  drag,
+  FILES,
+  openChatWithFiles,
+  viewerVideo,
+} from "./chat-viewer/chatViewer";
 import { expect, test } from "./support/test";
 
 const UPRIGHT = { width: 390, height: 844 };
@@ -290,4 +296,92 @@ test("the keys work in it too", async ({ page, academy }) => {
   await expect(viewer(page, "wide-video.mp4")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("a document in between does not bring the sound back", async ({
+  page,
+  academy,
+}) => {
+  await openChatWithFiles(page, academy, [FILES[1]!, DOCUMENT, FILES[2]!]);
+  await openWideVideo(page);
+  await page.setViewportSize(SIDEWAYS);
+  await press(page, "Mute");
+  await press(page, "Next in this chat");
+  await expect(viewer(page, "notes.txt")).toBeVisible();
+  await page.keyboard.press("ArrowRight");
+  await expect(viewer(page, "upright-video.mp4")).toBeVisible();
+  await plays(page);
+  expect((await viewerVideo(page)).muted).toBe(true);
+});
+
+test("two slower taps at a side jump, and the buttons stay as they were", async ({
+  page,
+  academy,
+}) => {
+  await openChatWithFiles(page, academy);
+  await openWideVideo(page);
+  await page.setViewportSize(SIDEWAYS);
+  await press(page, "Pause");
+  await expect(button(page, "Play")).toBeVisible();
+  const before = (await viewerVideo(page)).seconds;
+  // 270 ms apart: after the wait for one tap, still in time for two.
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type: "touchStart" | "touchEnd", timestamp: number) =>
+    cdp.send("Input.dispatchTouchEvent", {
+      type,
+      timestamp,
+      touchPoints: type === "touchStart" ? [{ x: 720, y: 200, id: 1 }] : [],
+    });
+  const start = Date.now() / 1000;
+  await touch("touchStart", start);
+  await touch("touchEnd", start + 0.01);
+  await page.waitForTimeout(255);
+  await touch("touchStart", start + 0.27);
+  await touch("touchEnd", start + 0.28);
+  await expect
+    .poll(async () => (await viewerVideo(page)).seconds)
+    .toBeGreaterThan(before + 9);
+  await page.waitForTimeout(400);
+  await expect(button(page, "Play")).toBeVisible();
+});
+
+test("F leaves the viewer's full screen again", async ({ page, academy }) => {
+  await openChatWithFiles(page, academy);
+  await openWideVideo(page);
+  const isFull = () => page.evaluate(() => document.fullscreenElement !== null);
+  await page.keyboard.press("f");
+  await expect(button(page, "Lock the screen")).toBeVisible();
+  await expect.poll(isFull).toBe(true);
+  await page.keyboard.press("f");
+  await expect.poll(isFull).toBe(false);
+  await expect(button(page, "Lock the screen")).toHaveCount(0);
+  await expect(viewer(page, "wide-video.mp4")).toBeVisible();
+});
+
+test("a held Enter does not unlock, and Back waits after every unlocking", async ({
+  page,
+  academy,
+}) => {
+  await openChatWithFiles(page, academy);
+  await openWideVideo(page);
+  await page.setViewportSize(SIDEWAYS);
+  await button(page, "Lock the screen").focus();
+  // Down again and again without an up, as a held key repeats.
+  for (let time = 0; time < 14; time += 1) {
+    await page.keyboard.down("Enter");
+    await page.waitForTimeout(70);
+  }
+  await page.keyboard.up("Enter");
+  await expect(button(page, "Unlock the screen")).toBeVisible();
+
+  // Unlocked, locked, unlocked: the first one's wait must not end the last's.
+  await page.waitForTimeout(600);
+  await button(page, "Unlock the screen").tap();
+  await page.waitForTimeout(520);
+  await button(page, "Lock the screen").tap();
+  await page.waitForTimeout(520);
+  await button(page, "Unlock the screen").tap();
+  await page.evaluate(() => window.history.back());
+  await page.waitForTimeout(300);
+  await expect(viewer(page, "wide-video.mp4")).toBeVisible();
 });

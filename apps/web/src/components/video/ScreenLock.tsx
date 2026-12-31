@@ -101,11 +101,12 @@ export function ScreenLock({
   // unlocked, it would close what was just being watched.
   const [backQuiet, setBackQuiet] = useState(false);
   useEffect(() => {
-    if (!locked) return undefined;
-    setBackQuiet(true);
-    return () => {
-      setTimeout(() => setBackQuiet(false), BACK_QUIET_MS);
-    };
+    if (locked) {
+      setBackQuiet(true);
+      return undefined;
+    }
+    const timer = setTimeout(() => setBackQuiet(false), BACK_QUIET_MS);
+    return () => clearTimeout(timer);
   }, [locked]);
   useBackDismiss({
     open: locked || backQuiet,

@@ -104,7 +104,7 @@ export function useSidewaysGestures(
     const fingers = new Set<number>();
     let quietUntil = 0;
     let tapTimer: ReturnType<typeof setTimeout> | undefined;
-    let lastTap = { at: Number.NEGATIVE_INFINITY, x: 0 };
+    let lastTap = { at: Number.NEGATIVE_INFINITY, x: 0, acted: false };
     let frame = 0;
 
     const local = (event: PointerEvent) =>
@@ -299,13 +299,19 @@ export function useSidewaysGestures(
         Math.abs(x - lastTap.x) < DOUBLE_TAP_PX
       ) {
         clearTimeout(tapTimer);
-        lastTap = { at, x };
+        // The first had acted as a single one: the buttons go back.
+        if (lastTap.acted) now.onTap();
+        lastTap = { at, x, acted: false };
         now.onSeekTap(side);
         return;
       }
-      lastTap = { at, x };
+      const first = { at, x, acted: false };
+      lastTap = first;
       clearTimeout(tapTimer);
-      tapTimer = setTimeout(() => latest.current.onTap(), TAP_WAIT_MS);
+      tapTimer = setTimeout(() => {
+        first.acted = true;
+        latest.current.onTap();
+      }, TAP_WAIT_MS);
     };
 
     const onUp = (event: PointerEvent) => {

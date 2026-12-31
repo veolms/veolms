@@ -28,7 +28,7 @@ import type { BubbleContext } from "./MessageBubble";
 import { mediaKey, MediaThumb } from "./MediaThumb";
 import { MediaViewerBar, type ViewerAction } from "./MediaViewerBar";
 import { MessageText } from "./MessageText";
-import { SidewaysViewer } from "./SidewaysViewer";
+import { SidewaysViewer, type KeptSettings } from "./SidewaysViewer";
 import { usePhoneLayout } from "./usePhoneLayout";
 import { useLandscape, usePhone } from "../components/video/usePhone";
 import { useViewerFullscreen } from "./useViewerFullscreen";
@@ -116,17 +116,20 @@ export function MediaViewer({
     // Locked, it stays as it is whichever way the phone is held.
     (landscape || screen.turned || locked);
   const [controller, setController] = useState<PlayerController | null>(null);
+  const keptSettingsRef = useRef<KeptSettings>({});
   const sidewaysKeys = useRef<((event: KeyboardEvent) => boolean) | null>(null);
   // On a phone the player's full screen button fills the screen with the
   // viewer, not with the video alone.
   const { enter: enterFullscreen, enteredBy, leave: leaveFullscreen } = screen;
   useEffect(() => {
     if (!controller || !isPhone) return undefined;
-    controller.setFullscreenRequestHandler(
-      () => void enterFullscreen("button"),
-    );
+    // The player does not know it is full screen: asked again (F), it leaves.
+    controller.setFullscreenRequestHandler(() => {
+      if (enteredBy === "button") leaveFullscreen();
+      else void enterFullscreen("button");
+    });
     return () => controller.setFullscreenRequestHandler(null);
-  }, [controller, enterFullscreen, isPhone]);
+  }, [controller, enteredBy, enterFullscreen, isPhone, leaveFullscreen]);
   // Turned upright, the browser's bars come back with today's viewer; a
   // document is never shown turned.
   const isDocument = item?.kind === "file";
@@ -527,6 +530,7 @@ export function MediaViewer({
             locked={locked}
             onLockedChange={setLocked}
             keys={sidewaysKeys}
+            keptRef={keptSettingsRef}
           />
         ) : null}
       </FullScreenLayer>

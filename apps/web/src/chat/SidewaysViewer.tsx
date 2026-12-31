@@ -104,6 +104,15 @@ const clamp = (value: number, from: number, to: number) =>
   Math.min(to, Math.max(from, value));
 const isSilent = (muted: boolean, volume: number) => muted || volume <= 0;
 
+/** Sound and brightness, for the next video, while the viewer is open. */
+export interface KeptSettings {
+  muted?: boolean;
+  volume?: number;
+  /** The volume before it was pulled down to nothing. */
+  loud?: number;
+  brightness?: number;
+}
+
 /**
  * The chat's viewer on a phone held sideways ("Swipe up 2", approved 29 Dec
  * 2026): the photo or video fills the screen and nothing stands around it.
@@ -130,6 +139,7 @@ export function SidewaysViewer({
   locked,
   onLockedChange,
   keys,
+  keptRef,
 }: {
   items: ViewableMedia[];
   index: number;
@@ -149,6 +159,8 @@ export function SidewaysViewer({
   onLockedChange: (locked: boolean) => void;
   /** The viewer's keys go here first; true: taken. */
   keys: RefObject<((event: KeyboardEvent) => boolean) | null>;
+  /** Held by the viewer: a document in between ends this part of it. */
+  keptRef: RefObject<KeptSettings>;
 }) {
   const item = items[index]!;
   const isVideo = item.kind === "video";
@@ -250,11 +262,6 @@ export function SidewaysViewer({
   };
 
   // ---- sound and brightness, kept from one file to the next
-  const kept = useRef<{
-    muted?: boolean;
-    volume?: number;
-    brightness?: number;
-  }>({});
   const seen = useRef<PlayerController | null>(null);
   useEffect(() => {
     if (!controller || seen.current === controller) return;
@@ -263,45 +270,47 @@ export function SidewaysViewer({
     const { media, ui } = controller.getSnapshot();
     // The player that was there before the phone was turned.
     if (first && media.lifecycle === "ready") {
-      kept.current = {
+      keptRef.current = {
+        ...keptRef.current,
         muted: media.muted,
         volume: controller.getUserVolume(),
         brightness: ui.brightness,
       };
       return;
     }
-    const { muted, volume, brightness } = kept.current;
+    const { muted, volume, brightness } = keptRef.current;
     // The phone's own volume stays by itself.
     if (volume !== undefined && !controller.usesSystemVolume())
       controller.setVolume(volume);
     if (muted !== undefined) controller.setMuted(muted);
     if (brightness !== undefined) controller.setBrightness(brightness);
-  }, [controller]);
+  }, [controller, keptRef]);
 
   // Upright there is nothing to make a dark picture bright again.
   useEffect(
     () => () => {
-      if (kept.current.brightness !== undefined) seen.current?.setBrightness(1);
+      if (keptRef.current.brightness !== undefined)
+        seen.current?.setBrightness(1);
     },
-    [],
+    [keptRef],
   );
 
-  const loudEnough = useRef(1);
   const toggleSound = () => {
     if (!controller) return;
     const { media } = controller.getSnapshot();
     const volume = controller.getUserVolume();
     if (!isSilent(media.muted, volume)) {
-      kept.current.muted = true;
+      keptRef.current.muted = true;
       controller.setMuted(true);
       return;
     }
     // Drawn down to nothing: sound means the loudness it had before.
     if (volume <= 0) {
-      kept.current.volume = loudEnough.current;
-      controller.setUserVolume(loudEnough.current);
+      const loud = keptRef.current.loud ?? 1;
+      keptRef.current.volume = loud;
+      controller.setUserVolume(loud);
     }
-    kept.current.muted = false;
+    keptRef.current.muted = false;
     controller.setMuted(false);
   };
 
@@ -379,7 +388,7 @@ export function SidewaysViewer({
       if (kind === "brightness") return controller.getSnapshot().ui.brightness;
       // What the sound button brings back after a pull down to nothing.
       if (controller.getUserVolume() > 0)
-        loudEnough.current = controller.getUserVolume();
+        keptRef.current.loud = controller.getUserVolume();
       // Muted, it is pulled up from silence.
       return controller.getSnapshot().media.muted
         ? 0
@@ -392,11 +401,11 @@ export function SidewaysViewer({
           clamp(value, kind === "brightness" ? MIN_BRIGHTNESS : 0, 1) * 100,
         ) / 100;
       if (kind === "brightness") {
-        kept.current.brightness = level;
+        keptRef.current.brightness = level;
         controller.setBrightness(level);
       } else {
-        kept.current.volume = level;
-        if (level > 0) kept.current.muted = false;
+        keptRef.current.volume = level;
+        if (level > 0) keptRef.current.muted = false;
         controller.setUserVolume(level);
       }
       levelRef.current?.({ kind, value: level });
