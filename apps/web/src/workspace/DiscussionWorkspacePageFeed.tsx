@@ -1,5 +1,16 @@
-import { useEffect, useRef, type ReactNode, type RefObject } from "react";
-import { getApplicationScrollElement } from "../shell/applicationScroll";
+import {
+  startTransition,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type ReactNode,
+  type RefObject,
+} from "react";
+import {
+  getApplicationScrollElement,
+  readApplicationScrollPosition,
+} from "../shell/applicationScroll";
 import type { DiscussionWorkspaceCard } from "./discussions-workspace.adapter";
 
 /** A row's key: its kind and id (a comment and a note may share an id). */
@@ -14,6 +25,55 @@ interface DiscussionWorkspacePageFeedProps {
   renderCard: (card: DiscussionWorkspaceCard) => ReactNode;
   /** The row kept on screen (the discussion open beside the list). */
   focusKey?: string | null;
+  /** A discussion is open: its row can be any of them and is looked for at
+   * once. */
+  hasOpenItem: boolean;
+}
+
+/** No row is lower than this. */
+const ROW_MIN_HEIGHT = 160;
+/** Such a list may be returned to at its old place, which has to exist. */
+let anyListLeftScrolled = false;
+
+/**
+ * The rows on screen first and the others right after the first picture: on a
+ * phone, building all of them held the change to this page for half a second.
+ */
+function useRowsOnScreenFirst(
+  cards: readonly DiscussionWorkspaceCard[],
+  allAtOnce: boolean,
+) {
+  const [first] = useState(() => ({
+    cards,
+    count:
+      allAtOnce || anyListLeftScrolled
+        ? Infinity
+        : Math.ceil(window.innerHeight / ROW_MIN_HEIGHT),
+  }));
+  const [all, setAll] = useState(first.count >= cards.length);
+  const [inTwoSteps] = useState(!all);
+  useEffect(() => {
+    if (all) return undefined;
+    let timer = 0;
+    const frame = requestAnimationFrame(() => {
+      timer = window.setTimeout(() => startTransition(() => setAll(true)));
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      window.clearTimeout(timer);
+    };
+  }, [all]);
+  useLayoutEffect(
+    () => () => {
+      if (readApplicationScrollPosition().top > 0) anyListLeftScrolled = true;
+    },
+    [],
+  );
+  return {
+    rows: all ? cards : cards.slice(0, first.count),
+    /** The list is a live region: the rest of the same list is no news. */
+    quiet: inTwoSteps && all && cards === first.cards,
+  };
 }
 
 /**
@@ -29,18 +89,21 @@ export function DiscussionWorkspacePageFeed({
   cards,
   renderCard,
   focusKey,
+  hasOpenItem,
 }: DiscussionWorkspacePageFeedProps) {
   const feedRef = useRef<HTMLDivElement>(null);
   useKeepFocusedRowInView(feedRef, focusKey);
+  const { rows, quiet } = useRowsOnScreenFirst(cards, hasOpenItem);
 
   return (
     <div
       ref={feedRef}
       data-discussion-workspace-page-feed
       data-discussion-entry-count={cards.length}
+      aria-live={quiet ? "off" : undefined}
       className="w-full"
     >
-      {cards.map((card) => {
+      {rows.map((card) => {
         const itemKey = getDiscussionWorkspaceItemKey(card);
         return (
           <div

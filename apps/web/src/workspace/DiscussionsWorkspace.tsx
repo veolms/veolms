@@ -3256,6 +3256,7 @@ export function DiscussionsWorkspace({
                                   ? steppedPanelKey
                                   : null
                               }
+                              hasOpenItem={Boolean(openPanelUrlKey)}
                               renderCard={renderDiscussionCard}
                             />
                           ) : (
