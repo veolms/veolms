@@ -234,6 +234,44 @@ test("a quiz is not open again when the app closes the moment it is handed in", 
   expect(await triesOnServer(again, assignmentId)).toEqual([["graded", true]]);
 });
 
+test("a quiz is said to wait only once it is on the device, also when that is slow", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const { assignmentId } = await downloadedCourse(page, academy);
+  const reconnect = await cutTheLine(context);
+  await openQuiz(page);
+  await pick(page, "const");
+  await expect(page.getByText("Saved on this device")).toBeVisible();
+  // A busy device: what waits takes three seconds to be written.
+  await page.evaluate(() => {
+    const transaction = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (names, mode, options) {
+      const tx = transaction.call(this, names, mode, options);
+      if (mode === "readwrite" && [names].flat().includes("actions")) {
+        const until = Date.now() + 3_000;
+        const stay = () => {
+          if (Date.now() > until) return;
+          tx.objectStore("actions").count().onsuccess = stay;
+        };
+        stay();
+      }
+      return tx;
+    };
+  });
+  await submit(page);
+  await expect(page.getByText(WAITING)).toBeVisible();
+  await page.close();
+  await reconnect();
+
+  const again = await context.newPage();
+  await again.goto("/");
+  await expect
+    .poll(() => triesOnServer(again, assignmentId), { timeout: 45_000 })
+    .toEqual([["graded", true]]);
+});
+
 test("a quiz begun without internet goes on where it was, and signing out asks about it", async ({
   page,
   context,

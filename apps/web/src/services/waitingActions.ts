@@ -55,6 +55,8 @@ interface Waiter {
 interface Known extends WaitingAction {
   /** On this device's disk; one that is not lives only in this tab. */
   onDisk: boolean;
+  /** Still being written there: not said to wait before the app may close. */
+  isWriting: boolean;
   waiters: Waiter[];
   onFile?: OnFile;
   /** Brought back from the disk: no screen knows it was still to be sent. */
@@ -88,7 +90,7 @@ const listeners = new Set<() => void>();
 
 function publish() {
   snapshot = [...known.values()]
-    .filter((action) => action.waiting || action.refused)
+    .filter((action) => !action.isWriting && (action.waiting || action.refused))
     .sort((a, b) => a.at - b.at);
   for (const listener of listeners) listener();
 }
@@ -143,6 +145,7 @@ function signedInAs(userId: string | null) {
 /** Only what belongs on the disk: no functions, no state of this tab. */
 function toKeep({
   onDisk: _onDisk,
+  isWriting: _isWriting,
   waiters: _waiters,
   onFile: _onFile,
   resumed: _resumed,
@@ -205,6 +208,7 @@ export async function runAction<T>(
     account: userId,
     at: last,
     onDisk: false,
+    isWriting: true,
     waiters: [],
     resumed: false,
     waiting: isOffline(),
@@ -226,6 +230,8 @@ export async function runAction<T>(
     known.set(action.id, action);
     publish();
     action.onDisk = await keepAction(toKeep(action));
+    action.isWriting = false;
+    publish();
     // Signed out while it was being written.
     if (account !== userId) void dropAction(action.id);
   } else {
@@ -266,6 +272,7 @@ export async function resumeWaitingActions(): Promise<void> {
     known.set(action.id, {
       ...action,
       onDisk: true,
+      isWriting: false,
       waiters: [],
       resumed: true,
       waiting: true,
@@ -358,6 +365,7 @@ async function leaveToOther(action: Known) {
     const taken = known.get(newer.id) ?? {
       ...newer,
       onDisk: true,
+      isWriting: false,
       waiters: [],
       resumed: true,
       waiting: action.waiting,
