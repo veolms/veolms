@@ -82,6 +82,8 @@ export interface DownloadObjectOptions {
 export interface GetObjectOptions {
   /** Optional inclusive HTTP byte range, for example `bytes=0-31`. */
   range?: string;
+  /** Gives up the request, and closes its connection, when aborted. */
+  signal?: AbortSignal;
 }
 
 export interface StorageUploadItem {
@@ -908,6 +910,7 @@ export class S3StorageService {
           Key: key,
           Range: options?.range,
         }),
+        { abortSignal: options?.signal },
       );
       const body = response.Body as Readable | undefined;
       if (!body) return null;

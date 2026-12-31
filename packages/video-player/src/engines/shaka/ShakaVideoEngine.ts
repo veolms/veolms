@@ -1071,6 +1071,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   readonly #audioTracks = new Map<string, ShakaAudioTrackLike>();
   readonly #textTracks = new Map<string, ShakaTextTrackLike>();
   #runtime: ShakaRuntimeLike | null = null;
+  #attachTurn = 0;
   #player: ShakaPlayerLike | null = null;
   #requestFilter: ReturnType<
     typeof createShakaNetworkingFilters
@@ -3722,6 +3723,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   }
 
   protected override async onAttached(media: HTMLMediaElement): Promise<void> {
+    const turn = ++this.#attachTurn;
     const preloadSession = await waitForEarlyShakaPreloadSession();
     const runtime =
       this.#runtime ?? resolveShakaRuntime(await this.#runtimeLoader());
@@ -3759,8 +3761,13 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       if (getEarlyShakaPreloadSession()) {
         await abandonEarlyShakaPreloadSession({ destroyPlayer: true });
       }
-      this.#player = new runtime.Player();
-      this.bindShakaEvents(this.#player);
+      // Meanwhile a newer attach may have taken over: this one then makes
+      // no player, or the element would be given to two.
+      if (turn !== this.#attachTurn || this.mediaElement !== media) return;
+      if (!this.#player) {
+        this.#player = new runtime.Player();
+        this.bindShakaEvents(this.#player);
+      }
     }
     this.#player.setVideoContainer?.(subtitleLayerFor(media));
     try {
