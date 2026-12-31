@@ -160,6 +160,8 @@ export function useSetSupportRoute(category: SupportTicketCategory) {
     UpdateSupportRouteRequest
   >({
     mutationFn: (people) => supportService.setRoute(category, people),
+    // One after the other: each says what it was picked from.
+    scope: { id: `support-route-${category}` },
     // Waited for, so the picked names stay shown until the list has them.
     onSettled: () =>
       queryClient.invalidateQueries({ queryKey: supportKeys.routes() }),

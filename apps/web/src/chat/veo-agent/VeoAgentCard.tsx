@@ -388,9 +388,12 @@ function useBefore(until: string | null): boolean {
  */
 export function VeoAgentCard({
   card,
+  paused = false,
   onError,
 }: {
   card: Card;
+  /** Someone from the team answers here: only Undo works meanwhile. */
+  paused?: boolean;
   onError: (message: string) => void;
 }) {
   const roomId = card.roomId;
@@ -403,6 +406,7 @@ export function VeoAgentCard({
   const [editing, setEditing] = useState(false);
   const canUndo = useBefore(card.undoUntil);
   const busy =
+    (paused && card.state !== "confirmed") ||
     confirm.isPending ||
     cancel.isPending ||
     undo.isPending ||

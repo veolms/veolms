@@ -606,7 +606,11 @@ export function Conversation({
       }),
     knownPerson,
     ...(isAgentRoom
-      ? { agentCards: agentCards.bySeq, onAgentError: onToast }
+      ? {
+          agentCards: agentCards.bySeq,
+          agentPaused: Boolean(agent.data?.takenOver),
+          onAgentError: onToast,
+        }
       : {}),
     ...(isAssistantRoom
       ? {

@@ -140,7 +140,11 @@ function Area({
     .map((member) => member.name);
   const change = (userIds: string[], backupId: string | null) =>
     save.mutate(
-      { userIds, backupId },
+      {
+        userIds,
+        backupId,
+        seen: { userIds: owners, backupId: backup ?? null },
+      },
       { onError: (error) => setNotice?.(getApiError(error).message) },
     );
   return (

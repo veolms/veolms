@@ -129,6 +129,11 @@ test("a team member takes a learner's chat over, answers and hands it back", asy
   ).toBeVisible();
 
   await box.fill("Which browser do you use?");
+  // Looking elsewhere for a moment keeps what was typed.
+  await page.goBack();
+  await expect(box).toHaveCount(0);
+  await page.goForward();
+  await expect(box).toHaveValue("Which browser do you use?");
   await box.press("Enter");
   await expect(
     chat.getByRole("article", { name: "Admin (team)" }),

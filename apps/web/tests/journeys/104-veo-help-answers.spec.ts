@@ -37,6 +37,24 @@ test("an admin approves a help answer and switches it on", async ({
     }
     await route.fulfill(answer({ features }));
   });
+  // Answered too: a part that finds the agent off leaves the page, which moves
+  // the rest up, and a list that is open closes with that.
+  await page.route(/\/veo-agent\/overview/, (route) =>
+    route.fulfill(
+      answer({
+        days: 7,
+        tickets: 0,
+        unanswered: 0,
+        corrections: 0,
+        failed: 0,
+        costUsd: 0,
+        trialCostUsd: 0,
+      }),
+    ),
+  );
+  await page.route(/\/veo-agent\/corrections/, (route) =>
+    route.fulfill(answer({ waiting: [], waitingTotal: 0, approved: [] })),
+  );
   const answers: Array<Record<string, unknown>> = [];
   await page.route(/\/veo-agent\/help-answers/, async (route) => {
     const request = route.request();
@@ -80,7 +98,7 @@ test("an admin approves a help answer and switches it on", async ({
   // Scrolled to first: a list that is open closes when the page scrolls.
   const help = page.getByRole("button", { name: "Send help answers: Off" });
   await help.scrollIntoViewIfNeeded();
-  await expect(help).toBeInViewport({ ratio: 0.9 });
+  await expect(help).toBeInViewport({ ratio: 0.99 });
   await help.click();
   await page.getByRole("option", { name: "On for everyone" }).click();
   await expect(

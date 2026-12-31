@@ -90,7 +90,11 @@ export function VeoConversationView({
       </div>
       <OpenCards cards={cards} />
       {conversation.takenOver?.mine ? (
-        <ReplyBox roomId={roomId} name={conversation.person.name} />
+        <ReplyBox
+          roomId={roomId}
+          name={conversation.person.name}
+          draftKey={`${roomId}:${conversation.takenOver.since}`}
+        />
       ) : null}
     </div>
   );
@@ -237,9 +241,26 @@ function OpenCards({ cards }: { cards: VeoAgentCard[] }) {
   );
 }
 
-function ReplyBox({ roomId, name }: { roomId: string; name: string }) {
+/** What is typed and not sent, while they look at another chat. */
+const drafts = new Map<string, string>();
+
+function ReplyBox({
+  roomId,
+  name,
+  draftKey,
+}: {
+  roomId: string;
+  name: string;
+  /** One takeover: nobody finds the words of whoever had the chat before. */
+  draftKey: string;
+}) {
   const reply = useReplyInVeoConversation(roomId);
-  const [text, setText] = useState("");
+  const [text, setText] = useState(() => drafts.get(draftKey) ?? "");
+  const keep = (next: string) => {
+    if (next) drafts.set(draftKey, next);
+    else drafts.delete(draftKey);
+    setText(next);
+  };
   // The same words tried again are the same message.
   const attempt = useRef<{ body: string; clientId: string } | null>(null);
   const box = useRef<HTMLTextAreaElement>(null);
@@ -253,7 +274,8 @@ function ReplyBox({ roomId, name }: { roomId: string; name: string }) {
     reply.mutate(attempt.current, {
       onSuccess: () => {
         attempt.current = null;
-        setText((now) => (now.trim() === body ? "" : now));
+        // They may have typed on, here or after opening another chat.
+        if ((drafts.get(draftKey) ?? "").trim() === body) keep("");
       },
     });
   };
@@ -273,7 +295,7 @@ function ReplyBox({ roomId, name }: { roomId: string; name: string }) {
           value={text}
           rows={2}
           maxLength={4000}
-          onChange={(event) => setText(event.target.value)}
+          onChange={(event) => keep(event.target.value)}
           onKeyDown={(event) => {
             if (
               event.key === "Enter" &&
