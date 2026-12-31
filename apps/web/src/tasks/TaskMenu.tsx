@@ -60,15 +60,24 @@ export function TaskMenu<Value extends string>({
   const popup = useRef<HTMLDivElement>(null);
   // Typing a date changes it digit by digit: taken on Enter or on leaving.
   const [typedDay, setTypedDay] = useState<string | null>(null);
+  const [pastDay, setPastDay] = useState(false);
   const needle = query.trim().toLowerCase();
   const shown = needle
     ? options.filter((option) => option.label.toLowerCase().includes(needle))
     : options;
 
   const takeDay = (next: string) => {
+    // A day gone by stays in the field, with the reason under it.
+    // The day it already has is not a new choice.
+    if (next && next !== day?.value && next < dayFromToday()) {
+      // The next pick in the date picker is a choice again, not typing.
+      setTypedDay(null);
+      setPastDay(true);
+      return;
+    }
     setTypedDay(null);
     setOpen(false);
-    if (next && next >= dayFromToday()) day?.onPick(next);
+    if (next) day?.onPick(next);
   };
 
   return (
@@ -88,6 +97,7 @@ export function TaskMenu<Value extends string>({
         if (next && resting) return;
         if (next) setQuery("");
         setTypedDay(null);
+        setPastDay(false);
         setOpen(next);
       }}
     >
@@ -185,7 +195,9 @@ export function TaskMenu<Value extends string>({
                 else if (event.key !== "Tab")
                   setTypedDay((now) => now ?? day.value);
               }}
+              aria-invalid={pastDay || undefined}
               onChange={(event) => {
+                setPastDay(false);
                 if (typedDay === null) takeDay(event.target.value);
                 else setTypedDay(event.target.value);
               }}
@@ -195,6 +207,14 @@ export function TaskMenu<Value extends string>({
               className="h-9 rounded-lg border-0 bg-(--surface-strong) px-2 text-base text-(--text) [color-scheme:light] min-[781px]:text-sm! [:root[data-theme=dark]_&]:[color-scheme:dark]"
             />
           </label>
+        ) : null}
+        {pastDay ? (
+          <p
+            role="alert"
+            className="m-0 px-2.5 pb-1 text-xs font-medium text-rose-500"
+          >
+            Pick today or later.
+          </p>
         ) : null}
       </DropdownMenuContent>
     </DropdownMenu>

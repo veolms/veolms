@@ -483,6 +483,17 @@ test("a comment being edited waits through a reload, until saved, cancelled or d
   await expect(box).toHaveCount(0);
 });
 
+/** A new task with this title, open in its panel. */
+async function openNewTask(page: Page, title: string) {
+  const made = await page.request.post(`${API}/tasks`, { data: { title } });
+  const id = (await made.json()).data.task.id as string;
+  await page.goto(`/tasks/${id}`);
+  await expect(page.getByRole("heading", { name: title })).toBeVisible({
+    timeout: 60_000,
+  });
+  return id;
+}
+
 test("a tag written in a comment is shown as typed, never run", async ({
   page,
   academy,
@@ -534,4 +545,31 @@ test("with larger text the tasks still show their titles", async ({
   await expect(page.getByText(title, { exact: true })).toBeVisible({
     timeout: 60_000,
   });
+});
+
+test("a day gone by is refused at the date field, which stays open", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  await openNewTask(page, `past ${Date.now().toString(36)}`);
+  const due = page
+    .getByRole("complementary")
+    .getByRole("button", { name: /^Due: /u });
+  await due.click();
+  // The menu takes the keyboard once it is open: typing waits for that.
+  await expect(
+    page.getByRole("menuitem").and(page.locator(":focus")),
+  ).toHaveCount(1);
+  const field = page.getByLabel("Another day");
+  await field.focus();
+  await page.keyboard.type("01012020");
+  await page.keyboard.press("Enter");
+  await expect(page.getByRole("alert")).toHaveText("Pick today or later.");
+  await expect(field).toBeVisible();
+  await expect(due).toHaveAccessibleName("Due: No due day");
+  // The next choice from the picker is taken.
+  const later = new Date(Date.now() + 10 * 86_400_000);
+  await field.fill(later.toISOString().slice(0, 10));
+  await expect(due).not.toHaveAccessibleName("Due: No due day");
 });
