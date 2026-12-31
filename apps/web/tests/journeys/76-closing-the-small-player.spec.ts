@@ -192,6 +192,46 @@ test("after signing out, a refresh does not bring the small player back", async 
   await expectNoSmallPlayerToCome(page);
 });
 
+test("the next lesson says so when it is refused after signing out", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse();
+  const learner = await academy.signedInLearner("signed_out_next");
+  await academy.giveCourse(learner, course);
+  await openLesson(page, course, 2);
+  await expectVideoToPlay(page);
+  await page.getByRole("link", { name: "Home", exact: true }).click();
+  const small = page.locator("[data-learning-mini-player]");
+  await expect(small).toBeVisible();
+  // Brought back by a refresh, it has no lesson page behind it.
+  await page.reload();
+  await expect(small).toBeVisible({ timeout: 60_000 });
+
+  await page
+    .getByRole("button", {
+      name: new RegExp(`^${learner.displayName}, .*Open profile menu$`, "u"),
+    })
+    .click();
+  await page.getByRole("menuitem", { name: "Logout" }).click();
+  await page
+    .getByRole("dialog", { name: "Sign out?" })
+    .getByRole("button", { name: "Sign out" })
+    .click();
+  await expect(
+    page.getByRole("button", { name: /^Login, help and more/u }),
+  ).toBeVisible();
+
+  await small.hover();
+  await small.getByRole("button", { name: "Next lesson" }).click();
+  await expect(
+    small.getByText("You can't watch this lesson right now"),
+  ).toBeVisible();
+  await expect(small).toHaveAccessibleName(/Lesson 3/u);
+  await page.reload();
+  await expectNoSmallPlayerToCome(page);
+});
+
 /**
  * The page just loaded gets no small player. One can take a long while to
  * come here, longer than a test can wait for nothing, so it is asked whether
