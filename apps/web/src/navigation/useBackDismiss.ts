@@ -75,6 +75,8 @@ interface ItemStep {
 }
 /** The item's step the tab stands on (or a layer over it), and its search. */
 let itemStep: (ItemStep & { search: string }) | null = null;
+/** This very step back went from an item to its list. */
+let itemLeft = false;
 
 export const getItemStep = (state: unknown): ItemStep | undefined =>
   (state as { usr?: Record<string, ItemStep | undefined> } | null)?.usr?.[
@@ -189,7 +191,8 @@ export const handAddressDownFromLayers = () => {
     const index = getHistoryIndex();
     const left = itemStep;
     noteItemStep();
-    if (left && index === left.index - 1) {
+    itemLeft = left !== null && index === left.index - 1;
+    if (left && itemLeft) {
       writtenAbove = null;
       returnToList(left);
       return;
@@ -332,7 +335,7 @@ const handlePopState = (event: PopStateEvent) => {
       if (topmostLayer.dismiss() === false) {
         // Back may have landed on a lower layer's entry, or on a closed
         // one's: the layer that stays takes its own again either way.
-        scheduleActiveLayerRestoration();
+        if (!itemLeft) scheduleActiveLayerRestoration();
         return;
       }
       activeLayers.delete(topmostEntryId);
@@ -344,7 +347,9 @@ const handlePopState = (event: PopStateEvent) => {
   // one visible layer and never leaves an invisible stop in the history stack.
   if (nextEntryId !== null && !activeLayers.has(nextEntryId))
     scheduleStaleEntryCleanup();
-  else if (nextEntryId === null && activeLayers.size > 0)
+  // Not for the sheet of an item just left: it is about to go, and its new
+  // entry was one more stop, where a quick Back seemed to do nothing.
+  else if (nextEntryId === null && activeLayers.size > 0 && !itemLeft)
     scheduleActiveLayerRestoration();
   // Last: a stale entry found above is one more step still to be taken.
   endClosingStep();
