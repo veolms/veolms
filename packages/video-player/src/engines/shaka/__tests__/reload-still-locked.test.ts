@@ -638,6 +638,124 @@ describe("the picture of a locked lesson kept while it is loaded again", () => {
       });
     }
 
+    describe("told by Shaka's error event, not by the load", () => {
+      const refused = { category: 6, severity: 2, code: 6003, data: [] };
+      const event = (
+        shaka: ReturnType<typeof createFakeShaka>,
+        detail: object,
+      ) => shaka.players[1]!.listeners.get("error")?.({ detail });
+      const listening = async () => {
+        const playing = await reloading();
+        const told: unknown[] = [];
+        playing.engine.on("error", ({ error }) => told.push(error.code));
+        return { ...playing, told };
+      };
+
+      it("the event first, then the load's own failure", async () => {
+        const { shaka, started, loading, finish, told } = await listening();
+        const before = started();
+        event(shaka, refused);
+        await sleep(20);
+        assert.equal(started(), before + 1, "no plain repeat");
+        await finish(refused);
+        await finish();
+        await loading;
+        await sleep(20);
+        assert.deepEqual(told, [], "an error card where the repeat was meant");
+        assert.equal(started(), before + 1, "repeated more than once");
+        assert.equal(secondElement.refused, true);
+      });
+
+      it("the load's failure first, then the event", async () => {
+        const { engine, shaka, started, loading, finish, told } =
+          await listening();
+        const before = started();
+        await finish(refused);
+        await sleep(20);
+        event(shaka, refused);
+        await sleep(20);
+        assert.equal(started(), before + 1);
+        await finish();
+        await loading;
+        assert.deepEqual(told, []);
+        assert.equal(engine.getSnapshot().error, null);
+      });
+
+      it("the event alone, after the load", async () => {
+        const { engine, shaka, started, loading, finish, told } =
+          await listening();
+        await finish();
+        await loading;
+        const before = started();
+        event(shaka, refused);
+        await finish();
+        await sleep(30);
+        assert.equal(started(), before + 1);
+        assert.deepEqual(told, []);
+        assert.equal(engine.getSnapshot().error, null);
+      });
+
+      it("a refused licence and the network stay what they were", async () => {
+        const { shaka, started, loading, finish, told } = await listening();
+        await finish();
+        await loading;
+        const before = started();
+        event(shaka, { category: 1, severity: 1, code: 1002, data: [] });
+        event(shaka, { category: 6, severity: 2, code: 6007, data: [{}, 403] });
+        await sleep(30);
+        assert.equal(started(), before, "repeated for it");
+        assert.ok(told.includes("SHAKA_6007"), "the refusal was not shown");
+        assert.equal(secondElement.refused, false);
+      });
+    });
+
+    describe("a seek made while the second element loads", () => {
+      /** Where each load of the second element's player was told to start. */
+      const places = (shaka: ReturnType<typeof createFakeShaka>) => {
+        const player = shaka.players[1]!;
+        const seen: unknown[] = [];
+        const load = player.load;
+        Object.assign(player, {
+          load(this: unknown, asset: unknown, startTime: unknown) {
+            seen.push(startTime);
+            return load.call(this as typeof player, asset);
+          },
+        });
+        return seen;
+      };
+
+      it("is where the plain repeat starts after a media error", async () => {
+        const { engine, shaka, finish } = await reloading();
+        const seen = places(shaka);
+        engine.seek(40);
+        report(engine);
+        await finish();
+        await finish();
+        await sleep(30);
+        assert.deepEqual(seen, [40]);
+      });
+
+      it("is where it starts after a failed load", async () => {
+        const { engine, shaka, loading, finish } = await reloading();
+        const seen = places(shaka);
+        engine.seek(40);
+        await finish(refusal);
+        await finish();
+        await loading;
+        assert.deepEqual(seen, [40]);
+      });
+
+      it("without one it starts where the reload was to start", async () => {
+        const { engine, shaka, finish } = await reloading();
+        const seen = places(shaka);
+        report(engine);
+        await finish();
+        await finish();
+        await sleep(30);
+        assert.deepEqual(seen, [12]);
+      });
+    });
+
     describe("no frame and no error within the limit", () => {
       /** Reloading in the second element, the limit's timer in hand. */
       const stalled = async (t: {

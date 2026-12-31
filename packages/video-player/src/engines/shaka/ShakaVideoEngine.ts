@@ -1356,6 +1356,11 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
    * may be the second decoder refused (see `secondElementOnTrial`).
    */
   #secondTrial: HTMLMediaElement | null = null;
+  /**
+   * The code of the load failure the second element was left for, until
+   * the plain repeat is loaded: Shaka's error event may tell of it again.
+   */
+  #leftSecondWith: string | null = null;
   #selectedTextTrackId: string | null = null;
   #browserSupported: boolean | null = null;
 
@@ -3775,8 +3780,17 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
         networkFailureKind(normalized) === null &&
         normalized.code !== "SHAKA_6007"
       ) {
+        const startTime = this.placeAfterSecondElement(media);
         this.leaveSecondElement(normalized);
-        return this.loadOnce(source, options, attempt, interruptions, clean);
+        // Shaka may tell of it once more, with its error event.
+        this.#leftSecondWith = normalized.code;
+        return this.loadOnce(
+          source,
+          { ...options, startTime },
+          attempt,
+          interruptions,
+          clean,
+        );
       }
       this.revealVideo();
       // A failure on the network is not shown yet: `load` tries again
@@ -5083,6 +5097,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     // A load does not wait for the key. Given up meanwhile, the lesson is
     // loaded and not ready: the key's error is its state until it is
     // loaded again, or plays after all.
+    this.#leftSecondWith = null;
     const keyFailure = this.#keyFailure;
     const { error } = this.getSnapshot();
     const told = error === keyFailure;
@@ -6487,7 +6502,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     media: HTMLMediaElement,
     source: VideoSource,
   ): void {
-    const startTime = this.#lastLoad?.options.startTime ?? media.currentTime;
+    const startTime = this.placeAfterSecondElement(media);
     const wasPlaying = !media.paused;
     const rate = this.desiredPlaybackRate;
     this.leaveSecondElement(error);
@@ -6518,6 +6533,20 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
         endPreserve();
       }
     })();
+  }
+
+  /**
+   * Where the plain repeat starts: where the learner sought to since the
+   * reload began, else where that reload was to start. Never the new
+   * element's own time, which is 0 until its video is in.
+   */
+  private placeAfterSecondElement(media: HTMLMediaElement): number {
+    return (
+      this.#learnerSeek?.target ??
+      this.#lastLoad?.options.startTime ??
+      this.#lastGoodTime ??
+      media.currentTime
+    );
   }
 
   private leaveSecondElement(error: VideoEngineError): void {
@@ -6837,6 +6866,30 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
         ) {
           this.reloadAfterInterruption(error);
         }
+        return;
+      }
+      // The failure the second element was left for, told a second time
+      // (Shaka rejects the load and sends the event): once is enough.
+      if (this.#player === player && this.#leftSecondWith === error.code) {
+        this.#leftSecondWith = null;
+        return;
+      }
+      // In the second element, before its first frame: it may be the second
+      // locked decoder refused, however Shaka tells of it. Not the
+      // network's failure, nor a licence refused, nor a load cut off.
+      const onTrial = this.mediaElement;
+      const trialSource = this.getSnapshot().source;
+      if (
+        this.#player === player &&
+        onTrial &&
+        trialSource &&
+        this.secondElementOnTrial(onTrial) &&
+        error.fatal &&
+        networkFailureKind(error) === null &&
+        error.code !== "SHAKA_6007" &&
+        !isInterruptedLoadCode(error.code)
+      ) {
+        this.repeatWithoutSecondElement(error, onTrial, trialSource);
         return;
       }
       if (isKeyFailure(error) && this.#player === player) {
