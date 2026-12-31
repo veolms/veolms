@@ -631,12 +631,8 @@ test("a waiting recording whose Send is pressed twice is sent", async ({
   await expect(waitingIn(page)).toHaveCount(0);
 });
 
-test("a waiting recording is sent though the browser refuses its lock", async ({
-  page,
-  context,
-  academy,
-}) => {
-  await keepChatFiles(context);
+/** The browser refuses the locks that keep a recording to one tab. */
+async function refuseRecordingLocks(context: BrowserContext) {
   await context.addInitScript(() => {
     const request = LockManager.prototype.request as (
       ...args: unknown[]
@@ -650,6 +646,15 @@ test("a waiting recording is sent though the browser refuses its lock", async ({
         : request.apply(this, args);
     } as typeof LockManager.prototype.request;
   });
+}
+
+test("a waiting recording is sent though the browser refuses its lock", async ({
+  page,
+  context,
+  academy,
+}) => {
+  await keepChatFiles(context);
+  await refuseRecordingLocks(context);
   const roomId = await openGroupChat(page, academy);
   await leaveWhileRecording(page, 1.5);
   await recordingKept(page);
@@ -945,6 +950,7 @@ test("Undo of a voice message for later never costs a newer recording", async ({
   academy,
 }) => {
   await keepChatFiles(context);
+  await refuseRecordingLocks(context);
   const roomId = await openGroupChat(page, academy);
   const box = page.getByRole("textbox", { name: "Type a message" });
   const time = page.getByRole("dialog", { name: "When should it go out?" });
@@ -1003,6 +1009,10 @@ test("Undo of a voice message for later never costs a newer recording", async ({
   await undo.click();
   await expect(waitingIn(page)).toBeVisible();
   await expect(record).toHaveCount(0);
+  // Nor is it sent from here while its message may still go out.
+  await page.getByRole("button", { name: "Send voice message" }).click();
+  await page.waitForTimeout(1_000);
+  expect(await serverVoiceMessages(page, roomId)).toHaveLength(1);
   answer();
   await expect(time).toBeVisible();
   await expect(waitingIn(page)).toBeVisible();

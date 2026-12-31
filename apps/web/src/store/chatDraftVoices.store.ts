@@ -109,6 +109,9 @@ function forget({ roomId, clientId }: DraftVoice) {
   return writing;
 }
 
+/** Recordings Undo put back whose message may still go out (by id). */
+const comingBack = new Set<string>();
+
 /** Recordings this tab is sending, each with how to let go of it. */
 const claims = new Map<string, () => void>();
 
@@ -148,6 +151,7 @@ function letGo(clientId: string) {
 async function take(voice: DraftVoice): Promise<boolean> {
   const account = accountId();
   if (!account || voices.get(voice.roomId) !== voice) return false;
+  if (comingBack.has(voice.clientId)) return false;
   await writing;
   const claimed = await claim(voice.clientId);
   // Pressed twice (the first press takes it off the screen), or another tab is
@@ -180,9 +184,12 @@ function putBack(
   set(roomId, recording);
   const voice = voices.get(roomId);
   if (!voice) return null;
+  comingBack.add(voice.clientId);
+  // For the other tabs.
   const claimed = claim(voice.clientId);
   return async (stays: boolean) => {
     if (!stays && hide(voice)) void forget(voice);
+    comingBack.delete(voice.clientId);
     await claimed;
     letGo(voice.clientId);
   };
