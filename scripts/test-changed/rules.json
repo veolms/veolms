@@ -66,7 +66,8 @@
         "apps/web/tests/journeys/75-course-lock-screen-picture.spec.ts",
         "apps/web/tests/journeys/98-video-access-renewed.spec.ts",
         "apps/web/tests/journeys/104-lock-the-screen.spec.ts",
-        "apps/web/tests/journeys/108-player-errors.spec.ts"
+        "apps/web/tests/journeys/108-player-errors.spec.ts",
+        "apps/web/tests/journeys/110-republished-video-leaves-the-device.spec.ts"
       ]
     },
     {
@@ -92,7 +93,12 @@
       "journeys": [
         "apps/web/tests/journeys/10-comment-composer.spec.ts",
         "apps/web/tests/journeys/11-comment-tap-gestures.spec.ts",
-        "apps/web/tests/journeys/14-comment-timestamps.spec.ts"
+        "apps/web/tests/journeys/14-comment-timestamps.spec.ts",
+        "apps/web/tests/journeys/97-comment-edit-files.spec.ts",
+        "apps/web/tests/journeys/98-mention-usernames.spec.ts",
+        "apps/web/tests/journeys/99-mention-opens-the-reply.spec.ts",
+        "apps/web/tests/journeys/99-thread-keeps-full-screen.spec.ts",
+        "apps/web/tests/journeys/99-thread-wide-content-swipe.spec.ts"
       ]
     },
     {
@@ -145,7 +151,8 @@
         "apps/web/tests/journeys/39-lesson-quiz-counts.spec.ts",
         "apps/web/tests/journeys/45-open-in-editor.spec.ts",
         "apps/web/tests/journeys/84-late-answers.spec.ts",
-        "apps/web/tests/journeys/98-video-access-renewed.spec.ts"
+        "apps/web/tests/journeys/98-video-access-renewed.spec.ts",
+        "apps/web/tests/journeys/110-republished-video-leaves-the-device.spec.ts"
       ]
     },
     {
@@ -286,6 +293,29 @@
         "apps/web/tests/journeys/75-answers-stay-with-their-learner.spec.ts",
         "apps/web/tests/journeys/80-coding-practice-shared-computer.spec.ts"
       ]
+    },
+    {
+      "name": "discussions page",
+      "paths": ["apps/web/src/workspace/**"],
+      "flows": [],
+      "journeys": [
+        "apps/web/tests/journeys/99-discussion-panel-off-list.spec.ts",
+        "apps/web/tests/journeys/99-discussions-remember.spec.ts"
+      ]
+    },
+    {
+      "name": "coding challenge",
+      "paths": [
+        "apps/web/src/coding-challenge/**",
+        "apps/web/src/services/coding-challenge/**",
+        "apps/web/src/routes/challenge/**"
+      ],
+      "flows": [
+        "apps/api/test/flows/92-coding-challenge.flow.test.ts",
+        "apps/api/test/flows/94-question-posts.flow.test.ts",
+        "apps/api/test/flows/95-challenge-first-stage.flow.test.ts"
+      ],
+      "journeys": ["apps/web/tests/journeys/78-coding-challenge.spec.ts"]
     },
     {
       "name": "edit lesson page",
@@ -752,6 +782,38 @@
       "paths": ["apps/web/src/navigation/SwipeableTabPanel*"],
       "flows": [],
       "journeys": ["apps/web/tests/journeys/96-settings-slight-swipe.spec.ts"]
+    },
+    {
+      "name": "without internet",
+      "paths": [
+        "apps/web/src/lib/connection.ts",
+        "apps/web/src/lib/offline-data.ts",
+        "apps/web/src/lib/waitingActionsDb.ts",
+        "apps/web/src/lib/chatOutboxDb.ts",
+        "apps/web/src/components/OfflineLine.tsx",
+        "apps/web/src/components/NeedsInternet.tsx",
+        "apps/web/src/components/nothingKept.ts",
+        "apps/web/src/downloads/**",
+        "apps/web/src/lib/api-client.ts",
+        "apps/web/src/services/auth/**",
+        "apps/web/src/services/learning-interactions/**",
+        "apps/web/src/services/offlinePageCopies.ts",
+        "apps/web/src/services/unsent.ts",
+        "apps/web/src/services/waitingActions.ts",
+        "apps/web/src/settings/StorageSettingsCard.tsx",
+        "apps/web/src/shell/WaitingActions.tsx",
+        "apps/web/src/shell/useNeedsInternet.ts",
+        "apps/web/src/store/accountBrowserState.ts",
+        "packages/web-core/src/contributions.ts"
+      ],
+      "flows": [],
+      "journeys": [
+        "apps/web/tests/journeys/103-offline-is-said.spec.ts",
+        "apps/web/tests/journeys/104-done-offline-is-sent.spec.ts",
+        "apps/web/tests/journeys/105-quiz-done-offline.spec.ts",
+        "apps/web/tests/journeys/106-pages-open-offline.spec.ts",
+        "apps/web/tests/journeys/26-chat-safe-sending.spec.ts"
+      ]
     }
   ]
 }

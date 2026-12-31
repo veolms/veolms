@@ -65,7 +65,7 @@ export const CODING_LIMITS = {
   maxTestTimeoutMs: 5_000,
   /** Failed submissions per learner per lesson that keep their code. */
   keptFailedSubmissions: 5,
-  submitsPerHour: 30,
+  submitsPerHour: 60,
   /** Sealed editor attempts per learner per hour. */
   attemptsPerHour: 120,
   /** Editor attempts per learner per lesson that keep their code. */
@@ -144,21 +144,84 @@ export const codingEntrySchema = z.strictObject({
     .optional(),
 });
 
-/** One row of a `function` exercise's table: call with args, expect a value. */
-export const codingTestCaseSchema = z.strictObject({
-  id: shortId,
-  name: z.string().trim().min(1).max(160),
-  args: z.array(z.unknown()).max(20),
-  expected: z.unknown(),
-  compare: codingCompareSchema.default("deepEqual"),
-  hidden: z.boolean().default(false),
-  timeoutMs: z
+/**
+ * An input too big to write in the table: our server calls this function of
+ * a hidden file with the seed and the size, and it returns the arguments.
+ */
+export const codingGeneratedInputSchema = z.strictObject({
+  file: codingFilePathSchema,
+  name: z
+    .string()
+    .trim()
+    .max(80)
+    .regex(/^[A-Za-z_$][A-Za-z0-9_$]*$/, "Not a valid JavaScript name."),
+  seed: z
     .number()
     .int()
-    .min(CODING_LIMITS.minTestTimeoutMs)
-    .max(CODING_LIMITS.maxTestTimeoutMs)
-    .optional(),
+    .min(0)
+    .max(2 ** 31 - 1),
+  size: z.number().int().min(1).max(10_000_000),
 });
+
+/** One row of a `function` exercise's table: call with args, expect a value. */
+export const codingTestCaseSchema = z
+  .strictObject({
+    id: shortId,
+    name: z.string().trim().min(1).max(160),
+    /** `[]` for a generated case. */
+    args: z.array(z.unknown()).max(20),
+    /** `null` for a generated case. */
+    expected: z.unknown(),
+    compare: codingCompareSchema.default("deepEqual"),
+    hidden: z.boolean().default(false),
+    timeoutMs: z
+      .number()
+      .int()
+      .min(CODING_LIMITS.minTestTimeoutMs)
+      .max(CODING_LIMITS.maxTestTimeoutMs)
+      .optional(),
+    /** Makes this a generated case: only our server runs it. */
+    generate: codingGeneratedInputSchema.optional(),
+    /**
+     * A generated case's right answer, from the author's solution. Set by the
+     * API at publish; a long answer is kept as its hash.
+     */
+    answer: z
+      .union([
+        z.strictObject({ value: z.unknown() }),
+        z.strictObject({ hash: z.string().regex(/^[0-9a-f]{64}$/) }),
+      ])
+      .optional(),
+  })
+  .superRefine((test, ctx) => {
+    if (!test.generate) {
+      if (test.answer !== undefined)
+        ctx.addIssue({
+          code: "custom",
+          path: ["answer"],
+          message: "Only a generated case has a stored answer.",
+        });
+      return;
+    }
+    if (test.args.length > 0)
+      ctx.addIssue({
+        code: "custom",
+        path: ["args"],
+        message: "A generated case takes its inputs from its generator.",
+      });
+    if (test.expected !== null)
+      ctx.addIssue({
+        code: "custom",
+        path: ["expected"],
+        message: "The answer of a generated case is worked out at publish.",
+      });
+    if (!test.hidden)
+      ctx.addIssue({
+        code: "custom",
+        path: ["hidden"],
+        message: "A generated case is always hidden.",
+      });
+  });
 
 /** A test the page found in a script suite (names it, says if hidden). */
 export const codingScriptTestSchema = z.strictObject({
@@ -189,6 +252,10 @@ export const codingTestsSchema = z.discriminatedUnion("format", [
       .optional(),
   }),
 ]);
+
+/** Stands in a hint for a text the learner has not been sent yet. */
+export const HINT_NOT_SENT =
+  "This hint is open now. Reload the page to read it.";
 
 export const codingHintSchema = z.strictObject({
   id: shortId,
@@ -239,6 +306,12 @@ export const codingExerciseVersionSchema = z.strictObject({
   settings: codingSettingsSchema,
   /** How the answer works (Markdown); learners see it by the solution policy. */
   editorial: z.string(),
+  /**
+   * A right but slow answer. A lab with generated cases needs one: it must
+   * run out of time on at least one of them. Only there when it has files: an
+   * editor opened before this key existed refuses an answer that names it.
+   */
+  slowSolutionFiles: codingFilesSchema.optional(),
   suiteHash: z.string(),
   validatedAt: z.string().nullable(),
   publishedAt: z.string().nullable(),
@@ -343,6 +416,7 @@ export const updateCodingExerciseRequestSchema = z.strictObject({
   hints: z.array(codingHintSchema).max(CODING_LIMITS.maxHints).optional(),
   settings: codingSettingsSchema.optional(),
   editorial: z.string().max(CODING_LIMITS.maxEditorialChars).optional(),
+  slowSolutionFiles: codingFilesSchema.optional(),
   topics: codingTopicsSchema.optional(),
   /** When learners may open the editorial and answer (every lecture it is on). */
   solutionPolicy: codingSolutionPolicySchema.optional(),
@@ -428,6 +502,14 @@ export const codingLessonSchema = z.strictObject({
     supportFiles: codingFilesSchema,
     entry: codingEntrySchema,
     tests: codingTestsSchema,
+    /** Big-input tests that only our server runs, on submit. */
+    serverCases: z
+      .array(z.strictObject({ id: shortId, name: z.string() }))
+      .optional(),
+    /**
+     * All of them, in order. One that needs more failed submits says only
+     * that: its text stays on the server.
+     */
     hints: z.array(codingHintSchema),
     settings: codingSettingsSchema,
     suiteHash: z.string(),
@@ -449,6 +531,15 @@ export const codingLessonSchema = z.strictObject({
    * saved or recorded.
    */
   preview: z.boolean().optional(),
+  /** Set while it is in the learner's quick check: hints and answer wait. */
+  quickCheck: z
+    .strictObject({ slug: z.string(), title: z.string() })
+    .optional(),
+});
+
+/** The hints again after a failed submit: more of them may be open now. */
+export const codingHintsResponseSchema = z.strictObject({
+  hints: z.array(codingHintSchema),
 });
 
 /** Seconds of coding since the last save (tab visible, recently typed). */
@@ -765,6 +856,7 @@ export type CodingSolutionPolicy = z.infer<typeof codingSolutionPolicySchema>;
 export type CodingCompare = z.infer<typeof codingCompareSchema>;
 export type CodingFile = z.infer<typeof codingFileSchema>;
 export type CodingEntry = z.infer<typeof codingEntrySchema>;
+export type CodingGeneratedInput = z.infer<typeof codingGeneratedInputSchema>;
 export type CodingTestCase = z.infer<typeof codingTestCaseSchema>;
 export type CodingScriptTest = z.infer<typeof codingScriptTestSchema>;
 export type CodingTests = z.infer<typeof codingTestsSchema>;
@@ -796,6 +888,7 @@ export type PublishCodingExerciseRequest = z.infer<
 export type CodingLanguage = z.infer<typeof codingLanguageSchema>;
 export type CodingLearnerState = z.infer<typeof codingLearnerStateSchema>;
 export type CodingLesson = z.infer<typeof codingLessonSchema>;
+export type CodingHintsResponse = z.infer<typeof codingHintsResponseSchema>;
 export type SaveCodingDraftRequest = z.infer<
   typeof saveCodingDraftRequestSchema
 >;

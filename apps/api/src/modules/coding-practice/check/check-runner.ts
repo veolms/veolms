@@ -1,6 +1,6 @@
 import type { FastifyBaseLogger } from "fastify";
 import type { CodingTestResult } from "@veolms/contracts";
-import type { CheckInput } from "@veolms/code-checker";
+import type { CheckInput, CheckReport } from "@veolms/code-checker";
 import type { ServerConfig } from "@veolms/config";
 import { inProcessRunner } from "./in-process-runner.ts";
 import { createLambdaRunner, lambdaClientFor } from "./lambda-runner.ts";
@@ -17,6 +17,8 @@ export interface CheckRun {
 export interface CodeCheckRunner {
   readonly kind: "trust" | "in-process" | "lambda";
   check(input: CheckInput, client: CodingTestResult[]): Promise<CheckRun>;
+  /** The checker's whole report, for publishing. Absent when no code is run. */
+  report?(input: CheckInput): Promise<CheckReport>;
 }
 
 /** The check could not run (Lambda down, timeout): try again later, do not call it a fail. */
@@ -29,11 +31,11 @@ export function retryDelayMs(tries: number): number {
 
 export function createCodeCheckRunner(
   config: ServerConfig,
-  logger: FastifyBaseLogger,
+  logger?: FastifyBaseLogger,
 ): CodeCheckRunner {
   switch (config.CODE_CHECK_RUNNER) {
     case "lambda":
-      logger.info("Lab code is re-checked by Lambda.");
+      logger?.info("Lab code is re-checked by Lambda.");
       return createLambdaRunner(
         lambdaClientFor(config),
         config.CODE_CHECK_LAMBDA_NAME!,
@@ -58,7 +60,7 @@ let created: CodeCheckRunner | null = null;
 
 export function getCodeCheckRunner(
   config: ServerConfig,
-  logger: FastifyBaseLogger,
+  logger?: FastifyBaseLogger,
 ): CodeCheckRunner {
   return (
     slot[TEST_RUNNER] ?? (created ??= createCodeCheckRunner(config, logger))

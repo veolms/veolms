@@ -36,13 +36,17 @@ function publicThreads(
   courseId: string,
   lessonId: string,
 ) {
-  return database
-    .selectFrom("learning_threads")
-    .where("course_id", "=", courseId)
-    .where("lesson_id", "=", lessonId)
-    .where("status", "=", "active")
-    .where("visibility", "=", "public")
-    .where("kind", "in", [...KINDS]);
+  return (
+    database
+      .selectFrom("learning_threads")
+      .where("course_id", "=", courseId)
+      .where("lesson_id", "=", lessonId)
+      // A post about one coding problem can hold its solution.
+      .where("question_assignment_id", "is", null)
+      .where("status", "=", "active")
+      .where("visibility", "=", "public")
+      .where("kind", "in", [...KINDS])
+  );
 }
 
 /** A lecture's comments, the most liked and answered first, then the newest. */

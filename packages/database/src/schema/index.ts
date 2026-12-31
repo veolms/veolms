@@ -36,6 +36,7 @@ export * from "./image-uploads.schema.ts";
 export * from "./chat.schema.ts";
 export * from "./editor-tokens.schema.ts";
 export * from "./coding-practice.schema.ts";
+export * from "./coding-challenge.schema.ts";
 export * from "./ai.schema.ts";
 export * from "./veo-ai.schema.ts";
 export * from "./question-generation.schema.ts";
@@ -297,6 +298,16 @@ import type {
   ChatUploadTable,
   ChatUserBlockTable,
 } from "./chat.schema.ts";
+import type {
+  CodingChallengeCompletionTable,
+  CodingChallengeEnrolmentTable,
+  CodingChallengeItemTable,
+  CodingChallengeMockStartTable,
+  CodingChallengePickTable,
+  CodingQuickCheckTable,
+  CodingChallengeSolveTable,
+  CodingChallengeTable,
+} from "./coding-challenge.schema.ts";
 import type {
   CodingAssignmentTable,
   CodingDraftTable,
@@ -577,6 +588,14 @@ export interface Database {
   coding_drafts: CodingDraftTable;
   coding_submissions: CodingSubmissionTable;
   coding_learner_states: CodingLearnerStateTable;
+  coding_challenges: CodingChallengeTable;
+  coding_challenge_items: CodingChallengeItemTable;
+  coding_challenge_enrolments: CodingChallengeEnrolmentTable;
+  coding_challenge_completions: CodingChallengeCompletionTable;
+  coding_challenge_mock_starts: CodingChallengeMockStartTable;
+  coding_challenge_solves: CodingChallengeSolveTable;
+  coding_challenge_picks: CodingChallengePickTable;
+  coding_quick_checks: CodingQuickCheckTable;
 
   // AI features (shared settings and the usage ledger)
   ai_settings: AiSettingsTable;

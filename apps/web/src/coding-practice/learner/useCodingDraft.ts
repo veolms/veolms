@@ -8,6 +8,7 @@ import type {
 import { useCurrentUser } from "../../services/auth";
 import { authKeys } from "../../services/auth/auth.keys";
 import { codingPracticeService } from "../../services/coding-practice";
+import { authStore } from "../../store/auth.store";
 import { deviceKey, readDeviceDraft, writeDeviceDraft } from "./deviceStore";
 import type { ActiveTime } from "./useActiveTime";
 import type { SaveStatus } from "./WorkspaceHeaderParts";
@@ -60,8 +61,10 @@ export function useCodingDraft(lesson: CodingLesson, activeTime?: ActiveTime) {
   const queryClient = useQueryClient();
   const isMine = useCallback(
     () =>
+      // The store hears of another account first, before the cached answer.
+      authStore.getLastSignedInUserId() === owner &&
       queryClient.getQueryData<CurrentUserResponse>(authKeys.me())?.id ===
-      owner,
+        owner,
     [queryClient, owner],
   );
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { getServerEntityId } from "../services/learning-interactions/interaction-entities";
 import type { CommentReply } from "./CommentCard";
 import { createDiscussionDraft } from "./discussion-editor/types";
@@ -23,6 +23,12 @@ export function useKeptReplyEdit(reply: CommentReply) {
   // give this one's editor a new identity, once the typing there has rested.
   const held = useRef(text);
   const [editor, setEditor] = useState({ round: 0, focus: true });
+  // Only once the new editor stands: a key pressed in the old one before that
+  // is still typed over older words.
+  useLayoutEffect(() => {
+    held.current = text;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- the words the new editor mounted with
+  }, [editor.round]);
   useEffect(() => {
     if (text === held.current) return undefined;
     if (text === null || held.current === null) {
@@ -31,7 +37,6 @@ export function useKeptReplyEdit(reply: CommentReply) {
       return undefined;
     }
     const timer = window.setTimeout(() => {
-      held.current = text;
       setEditor(({ round }) => ({ round: round + 1, focus: false }));
     }, OTHER_FORM_REST_MS);
     return () => window.clearTimeout(timer);
@@ -49,7 +54,6 @@ export function useKeptReplyEdit(reply: CommentReply) {
   const typeEdit = (next: string) =>
     setText((now) => {
       if (now === null || now === held.current) return (held.current = next);
-      held.current = now;
       setEditor(({ round }) => ({ round: round + 1, focus: true }));
       return now;
     });

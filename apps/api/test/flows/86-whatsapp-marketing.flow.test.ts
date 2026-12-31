@@ -173,6 +173,8 @@ const sender = createWhatsAppCampaignSender(
   }),
 );
 const admin = await signedInAdmin(flow);
+// Codes the tests before this one sent count towards the 40 above.
+await flow.database.deleteFrom("whatsapp_messages").execute();
 
 const BASE = "/v1/marketing/whatsapp";
 

@@ -378,7 +378,11 @@ export function DiscussionWorkspaceRow({
               <a
                 href={destination}
                 draggable={false}
-                title="Open lesson"
+                title={
+                  card.workspaceItem.codingAssignmentId
+                    ? "Open problem"
+                    : "Open lesson"
+                }
                 onClick={(event) => {
                   event.stopPropagation();
                   if (

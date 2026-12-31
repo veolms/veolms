@@ -12,6 +12,7 @@ export interface ThreadNotificationContext {
   plainText: string;
   lessonId: string | null;
   lessonTitle: string | null;
+  codingAssignmentId: string | null;
   courseTitle: string;
   courseSlug: string;
 }
@@ -30,6 +31,7 @@ export async function findThreadNotificationContext(
       "t.visibility",
       "t.plain_text",
       "t.lesson_id",
+      "t.question_assignment_id",
       "l.title as lesson_title",
       "c.title as course_title",
       "c.slug as course_slug",
@@ -44,6 +46,7 @@ export async function findThreadNotificationContext(
     plainText: row.plain_text,
     lessonId: row.lesson_id,
     lessonTitle: row.lesson_title,
+    codingAssignmentId: row.question_assignment_id,
     courseTitle: row.course_title,
     courseSlug: row.course_slug,
   };

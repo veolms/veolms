@@ -31,9 +31,6 @@ const defaultEqual = <TValue>(left: TValue, right: TValue) => {
   }
 };
 
-const browserIsOnline = () =>
-  typeof navigator === "undefined" ? true : navigator.onLine;
-
 const toErrorMessage = (error: unknown) => {
   if (error && typeof error === "object" && "message" in error) {
     return String(error.message);
@@ -150,9 +147,7 @@ export function useAutosync<TValue, TServerValue = TValue>({
     clearTimers();
     if (!enabledRef.current || heldRef.current) return;
 
-    const online = browserIsOnline();
-    onlineManager.setOnline(online);
-    const isOffline = !online || !getAutosyncOnlineState();
+    const isOffline = !getAutosyncOnlineState();
 
     // Waited for before anything else is judged: a save still on its way
     // can carry a value the learner has since changed back.
@@ -216,13 +211,7 @@ export function useAutosync<TValue, TServerValue = TValue>({
         }
       })
       .catch((requestError: unknown) => {
-        const onlineNow = browserIsOnline();
-        if (!onlineNow) {
-          onlineManager.setOnline(false);
-          setStatus("offline");
-        } else {
-          setStatus("error");
-        }
+        setStatus(getAutosyncOnlineState() ? "error" : "offline");
         setError(toErrorMessage(requestError));
         throw requestError;
       })
@@ -296,7 +285,7 @@ export function useAutosync<TValue, TServerValue = TValue>({
 
       keep(nextValue);
       markAutosyncDraftDirty(keyRef.current);
-      setStatus(browserIsOnline() ? "pending" : "offline");
+      setStatus(getAutosyncOnlineState() ? "pending" : "offline");
       scheduleRef.current();
     },
     [clearTimers, keep, setError, setStatus, setValueInternally],
@@ -351,7 +340,7 @@ export function useAutosync<TValue, TServerValue = TValue>({
       }
       keep(nextValue);
       markAutosyncDraftDirty(keyRef.current);
-      setStatus(browserIsOnline() ? "pending" : "offline");
+      setStatus(getAutosyncOnlineState() ? "pending" : "offline");
       scheduleRef.current(0);
     },
     [keep, setBaseline, setStatus, setValueInternally],
@@ -367,7 +356,7 @@ export function useAutosync<TValue, TServerValue = TValue>({
     holdCopy(false);
     keep(valueRef.current);
     markAutosyncDraftDirty(keyRef.current);
-    setStatus(browserIsOnline() ? "pending" : "offline");
+    setStatus(getAutosyncOnlineState() ? "pending" : "offline");
     scheduleRef.current(0);
   }, [holdCopy, keep, setStatus]);
 
@@ -442,7 +431,7 @@ export function useAutosync<TValue, TServerValue = TValue>({
           setStatus("idle");
         } else {
           markAutosyncDraftDirty(keyRef.current);
-          setStatus(browserIsOnline() ? "pending" : "offline");
+          setStatus(getAutosyncOnlineState() ? "pending" : "offline");
           scheduleRef.current(0);
         }
       } else if (draft) {
@@ -473,7 +462,6 @@ export function useAutosync<TValue, TServerValue = TValue>({
   ]);
 
   useEffect(() => {
-    onlineManager.setOnline(browserIsOnline());
     return onlineManager.subscribe((online) => {
       // A held copy is not on its way anywhere, with or without a connection.
       if (heldRef.current) return;

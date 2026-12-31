@@ -8,6 +8,7 @@ import {
   toggleFollowResponseSchema,
   toggleLikeRequestSchema,
   toggleLikeResponseSchema,
+  wantedStateRequestSchema,
   userAutocompleteQuerySchema,
   userAutocompleteResponseSchema,
   type ToggleLikeRequest,
@@ -16,6 +17,7 @@ import { errorResponse } from "../../../../lib/errors.ts";
 import { jsonResponse } from "../../../../lib/responses.ts";
 import type { RoutePlugin } from "../../../../lib/route-plugin.ts";
 import { createDiscussionPermissions } from "../shared/discussion.permissions.ts";
+import { createRouteDiscussionAccess } from "../shared/question-discussion-access.ts";
 import { editorOnLabThreadsOnly } from "../shared/editor-lab-posts.ts";
 import { createNotesRepository } from "../notes/notes.repository.ts";
 import { createRepliesRepository } from "../replies/replies.repository.ts";
@@ -36,6 +38,7 @@ const engagementsRoutes: RoutePlugin = async (app, options) => {
     repliesRepo,
     notesRepo,
     engagementsRepo,
+    courseAccess: createRouteDiscussionAccess(options),
   });
   const controller = createEngagementsController({
     database: options.database,
@@ -104,6 +107,7 @@ const engagementsRoutes: RoutePlugin = async (app, options) => {
         tags: ["Learning Engagements"],
         summary: "Save or unsave a discussion thread",
         params: z.object({ threadId: z.uuid() }),
+        body: wantedStateRequestSchema,
         response: {
           200: jsonResponse(
             "Bookmark state toggled",
@@ -128,6 +132,7 @@ const engagementsRoutes: RoutePlugin = async (app, options) => {
         tags: ["Learning Engagements"],
         summary: "Save or unsave a learning note",
         params: z.object({ noteId: z.uuid() }),
+        body: wantedStateRequestSchema,
         response: {
           200: jsonResponse(
             "Bookmark state toggled",
@@ -152,6 +157,7 @@ const engagementsRoutes: RoutePlugin = async (app, options) => {
         tags: ["Learning Engagements"],
         summary: "Follow or unfollow updates for a discussion thread",
         params: z.object({ threadId: z.uuid() }),
+        body: wantedStateRequestSchema,
         response: {
           200: jsonResponse("Follow state toggled", toggleFollowResponseSchema),
           401: errorResponse("Unauthorized"),

@@ -4,7 +4,8 @@
  *
  * What this device keeps of a question (the code, the opened hints, the
  * timer) belongs to the learner who made it: the next one to sign in starts
- * from the question's own code. Leaving stops the run, and a stopped run says
+ * from the question's own code. The timer leaves out a long time away from
+ * the tab. Leaving stops the run, and a stopped run says
  * nothing about the code: it is not recorded as a failed try.
  */
 import type { Page } from "@playwright/test";
@@ -146,6 +147,35 @@ test("the next learner on a shared computer gets none of the last one's work, an
     ).toBeVisible();
     await expect(hint).toHaveAttribute("aria-expanded", "true");
   });
+});
+
+test("ten minutes in another tab are not counted as time on the question", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(300_000);
+  const { course, path } = await createQuestion(academy);
+  const learner = await academy.signedInLearner("awaytab");
+  await academy.giveCourse(learner, course);
+  await page.clock.install();
+  await openQuestion(page, path);
+  await writeCode(page, "function double(n) {\n  return n + 1;\n}");
+  const timer = page.getByRole("button", { name: /^Timer .*Options$/u });
+  await expect(timer).toBeVisible();
+
+  const show = (state: "hidden" | "visible") =>
+    page.evaluate((value) => {
+      Object.defineProperty(document, "visibilityState", {
+        configurable: true,
+        get: () => value,
+      });
+      document.dispatchEvent(new Event("visibilitychange"));
+    }, state);
+  await show("hidden");
+  await page.clock.runFor("10:00");
+  await show("visible");
+  await page.clock.runFor(2_000);
+  await expect(timer).toHaveAccessibleName(/^Timer 0:/u);
 });
 
 test("code this browser kept without saying whose it was is shown to nobody", async ({
@@ -452,4 +482,155 @@ test("the newest code comes back from the server when this browser is full", asy
 
   await openQuestion(page, path);
   await expect(editor(page)).toContainText("// newer");
+});
+
+/** The answers of coding questions this page sends. */
+function sentAnswers(page: Page) {
+  const sent: { activeSeconds?: number; files: { content: string }[] }[] = [];
+  page.on("request", (request) => {
+    if (
+      request.method() === "POST" &&
+      /\/coding-assignments\/[^/]+\/submissions$/u.test(request.url())
+    )
+      sent.push(request.postDataJSON() as (typeof sent)[number]);
+  });
+  return sent;
+}
+
+test("an answer sent again and again without internet counts as one try", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(300_000);
+  const { course, path } = await createQuestion(academy);
+  const learner = await academy.signedInLearner("pressesagain");
+  await academy.giveCourse(learner, course);
+  const submits = sentAnswers(page);
+  await openQuestion(page, path);
+  const submit = page.getByRole("button", { name: "Submit", exact: true });
+  const waits = page.getByText("will be sent when you are back online");
+
+  await page.context().setOffline(true);
+  await writeCode(page, "function double(n) {\n  return n;\n}");
+  await submit.click();
+  await expect(waits.first()).toBeVisible({ timeout: 60_000 });
+  // As if this first answer had taken ten minutes.
+  await page.evaluate(() => {
+    const key = Object.keys(localStorage).find((name) =>
+      name.startsWith("veolms:coding-submit:"),
+    )!;
+    const kept = JSON.parse(localStorage.getItem(key)!) as object;
+    localStorage.setItem(key, JSON.stringify({ ...kept, activeSeconds: 600 }));
+  });
+  await submit.click();
+  await expect(submit).toBeEnabled({ timeout: 60_000 });
+  await writeCode(page, "function double(n) {\n  return n * 2;\n}");
+  await submit.click();
+  await expect(page.getByText("Passed on this device.").first()).toBeVisible({
+    timeout: 60_000,
+  });
+
+  await page.context().setOffline(false);
+  await expect.poll(() => submits.length, { timeout: 60_000 }).toBe(1);
+  // The older ones do not follow the newest.
+  await page.waitForTimeout(3_000);
+  expect(submits).toHaveLength(1);
+  // The coding time of the ones it replaced goes with it.
+  expect(submits[0]!.activeSeconds).toBeGreaterThanOrEqual(600);
+  await openQuestion(page, path);
+  await page.getByRole("tab", { name: "Submissions" }).click();
+  await expect(page.getByText(/^\d\/2$/u)).toHaveText(["2/2"]);
+});
+
+test("an answer sent later from another page leaves the newer code in its place", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(300_000);
+  const { course, path } = await createQuestion(academy);
+  const learner = await academy.signedInLearner("wroteon");
+  await academy.giveCourse(learner, course);
+  await openQuestion(page, path);
+
+  // Only answers are refused: the code itself is still saved.
+  const answers = /\/coding-assignments\/[^/]+\/submissions$/u;
+  await page.route(answers, (route) =>
+    route.request().method() === "POST"
+      ? route.fulfill({ status: 503, json: {} })
+      : route.fallback(),
+  );
+  await writeCode(page, "function double(n) {\n  return n * 2; // sent\n}");
+  await page.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect(page.getByText("Passed on this device.").first()).toBeVisible({
+    timeout: 60_000,
+  });
+  const saved = draftSaved(page);
+  await writeCode(page, "function double(n) {\n  return n + n; // newer\n}");
+  expect((await saved).ok()).toBe(true);
+
+  await page.goto("/");
+  const submits = sentAnswers(page);
+  const savedAgain = draftSaved(page);
+  await page.unroute(answers);
+  await expect.poll(() => submits.length, { timeout: 90_000 }).toBe(1);
+  expect(submits[0]!.files[0]!.content).toContain("// sent");
+  expect((await savedAgain).ok()).toBe(true);
+
+  await openQuestion(page, path);
+  await expect(editor(page)).toContainText("// newer");
+  await page.getByRole("tab", { name: "Submissions" }).click();
+  await expect(page.getByText(/^\d\/2$/u)).toHaveText(["2/2"]);
+});
+
+test("an answer that passed without internet is not lost to a later one that fails", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(300_000);
+  const { course, path } = await createQuestion(academy);
+  const learner = await academy.signedInLearner("breaksitagain");
+  await academy.giveCourse(learner, course);
+  const submits = sentAnswers(page);
+  await openQuestion(page, path);
+  const submit = page.getByRole("button", { name: "Submit", exact: true });
+
+  await page.context().setOffline(true);
+  await writeCode(page, "function double(n) {\n  return n * 2; // right\n}");
+  await submit.click();
+  await expect(page.getByText("Passed on this device.").first()).toBeVisible({
+    timeout: 60_000,
+  });
+  await writeCode(page, "function double(n) {\n  return n; // broken\n}");
+  await submit.click();
+  await expect(
+    page.getByText("Your earlier answer passed on this device.").first(),
+  ).toBeVisible({ timeout: 60_000 });
+
+  await page.context().setOffline(false);
+  await expect.poll(() => submits.length, { timeout: 60_000 }).toBe(1);
+  expect(submits[0]!.files[0]!.content).toContain("// right");
+  // The earlier one counts; the result on the screen stays the newer code's.
+  await expect(
+    page.getByText("Your earlier answer passed, so this one is solved."),
+  ).toBeVisible({ timeout: 60_000 });
+  await expect(
+    page
+      .getByRole("tabpanel", { name: "Result", exact: true })
+      .getByRole("heading", { name: "Wrong Answer", exact: true }),
+  ).toBeVisible();
+  for (const words of [
+    "All 2 tests passed",
+    "Accepted",
+    "Not sent yet",
+    "Sending…",
+  ])
+    await expect(page.getByText(words)).toHaveCount(0);
+  await page.waitForTimeout(3_000);
+  expect(submits).toHaveLength(1);
+
+  // Solved, and the newer code is still what the learner typed last.
+  await openQuestion(page, path);
+  await expect(editor(page)).toContainText("// broken");
+  await page.getByRole("tab", { name: "Submissions" }).click();
+  await expect(page.getByText(/^\d\/2$/u)).toHaveText(["2/2"]);
 });

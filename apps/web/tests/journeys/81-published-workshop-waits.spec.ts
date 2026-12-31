@@ -377,8 +377,9 @@ test("a new day whose answer got lost is not added twice", async ({
   await saveButton(page).click();
   const count = async () => (await read()).sessions.length;
   await expect.poll(count, { timeout: 30_000 }).toBe(2);
-  await page.unroute(saves);
   await expect(page.getByRole("alert").filter({ hasText: /./u })).toBeVisible();
+  // Only now: taken away while it still held the answer, it broke itself.
+  await page.unroute(saves);
   // Pressed again: it finds the day there already.
   await saveButton(page).click();
   await expect(page.getByText(/is added\./u)).toBeHidden();

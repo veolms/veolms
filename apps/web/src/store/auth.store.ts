@@ -8,6 +8,7 @@ import {
   readSessionPresence,
   writeSessionPresence,
 } from "./sessionPresence";
+import { claimChatDrafts } from "./chatDrafts.store";
 import type { LoginResponse, UserProfileResponse } from "@veolms/contracts";
 
 export type AuthUser = UserProfileResponse | LoginResponse["user"];
@@ -192,6 +193,8 @@ export const authStore = {
     const sameAccount = (state.user?.id ?? null) === (user?.id ?? null);
     if (!(options?.refresh && sameAccount)) writeGeneration += 1;
     if (user) {
+      // Typed and not sent: it goes with its writer, as at sign-out.
+      claimChatDrafts(user.id);
       lastSignedInUserId = user.id;
       // The lessons this browser remembers stay with the account that
       // opened them; another account signing in does not inherit them.

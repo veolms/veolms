@@ -126,9 +126,11 @@ export function useReactToMessage() {
       previous: string | null;
       /** Your reaction before this one on the message: they go in order. */
       after: Promise<void>;
+      /** Who reacted: another account may be signed in once it is sent. */
+      account: string | null;
     }) => {
       await v.after;
-      return chatService.react(v.roomId, v.seq, v.emoji);
+      return chatService.react(v.roomId, v.seq, v.emoji, v.account);
     },
     // Shows at once, like WhatsApp; the answer (and the event) correct it.
     onMutate: (v) => {

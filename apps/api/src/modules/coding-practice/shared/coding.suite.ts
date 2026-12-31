@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { canonicalJson } from "@veolms/code-checker";
 import type {
   CodingEntry,
   CodingExerciseKind,
@@ -20,6 +21,8 @@ export interface CodingContent {
   settings: CodingSettings;
   /** How the answer works (Markdown). Not part of grading. */
   editorial: string;
+  /** The right but slow answer a lab with big tests needs. Not part of grading. */
+  slowSolutionFiles?: CodingFile[];
 }
 
 /** Settings every version starts with (older rows lack the newer keys). */
@@ -30,19 +33,6 @@ export const DEFAULT_CODING_SETTINGS: CodingSettings = {
   mode: "practice",
   timeLimitMinutes: null,
 };
-
-/** JSON with object keys sorted, so equal content always hashes equal. */
-function canonicalJson(value: unknown): string {
-  if (value === undefined) return "null";
-  if (value === null || typeof value !== "object") return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
-  const entries = Object.entries(value as Record<string, unknown>)
-    .filter(([, item]) => item !== undefined)
-    .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
-  return `{${entries
-    .map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`)
-    .join(",")}}`;
-}
 
 /**
  * The fingerprint of what grading depends on: the kind, the entry, the
@@ -77,6 +67,56 @@ export function expectedTests(tests: CodingTests) {
         hidden: test.hidden,
       }))
     : tests.tests;
+}
+
+/** The tests a learner's own run reports: only our server runs generated cases. */
+export function clientTests(tests: CodingTests) {
+  if (tests.format !== "cases") return expectedTests(tests);
+  return expectedTests({
+    ...tests,
+    cases: tests.cases.filter((test) => !test.generate),
+  });
+}
+
+/**
+ * The hidden files a learner's device gets to run the tests: all but the
+ * generators, which would show how a big input is built.
+ */
+export function learnerSupportFiles(
+  content: Pick<CodingContent, "starterFiles" | "tests">,
+) {
+  const generators = new Set(
+    content.tests.format === "cases"
+      ? content.tests.cases.flatMap((test) => test.generate?.file ?? [])
+      : [],
+  );
+  return content.starterFiles.filter(
+    (file) => file.hidden && !generators.has(file.path),
+  );
+}
+
+/** The tests without the stored answers, which never leave the server. */
+export function withoutAnswers(tests: CodingTests): CodingTests {
+  if (tests.format !== "cases") return tests;
+  return {
+    ...tests,
+    cases: tests.cases.map(({ answer: _answer, ...test }) => test),
+  };
+}
+
+/**
+ * A learner's tests: generated cases are left out and named in `serverCases`,
+ * a key that is only there when it has some (older extensions parse strictly).
+ */
+export function learnerTests(tests: CodingTests) {
+  if (tests.format !== "cases" || !tests.cases.some((test) => test.generate))
+    return { tests };
+  return {
+    tests: { ...tests, cases: tests.cases.filter((test) => !test.generate) },
+    serverCases: tests.cases
+      .filter((test) => test.generate)
+      .map(({ id, name }) => ({ id, name })),
+  };
 }
 
 /** Whether the author wrote any tests (practice without tests is allowed). */

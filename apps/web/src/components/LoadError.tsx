@@ -1,8 +1,14 @@
 import { ArrowClockwise } from "@phosphor-icons/react/ArrowClockwise";
 import { WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import { getApiError } from "../lib/api-error";
+import { useOnlineStatus } from "../lib/useOnlineStatus";
 import { Button } from "./Button";
 import { LoadingSpinnerIcon } from "./LoadingSpinner";
+import { useSaysNothingKept } from "./nothingKept";
+
+/** What failed for lack of a network is asked for again as it returns. */
+export const OFFLINE_MESSAGE =
+  "You're offline. This loads by itself once you're back online.";
 
 /**
  * What a page, panel or list shows when it could not be loaded: what
@@ -11,6 +17,7 @@ import { LoadingSpinnerIcon } from "./LoadingSpinner";
  */
 export function LoadError({
   subject,
+  title,
   message = "Something went wrong on our side or with your connection.",
   error,
   compact = false,
@@ -22,6 +29,8 @@ export function LoadError({
 }: {
   /** What failed to load, as it reads in a sentence: "the discussion". */
   subject: string;
+  /** In place of "We couldn't load …", when nothing went wrong. */
+  title?: string;
   /** The line under it, when there is something more useful to say. */
   message?: string;
   /** The failed request's error: a refusal (4xx) says why in its own words. */
@@ -48,6 +57,8 @@ export function LoadError({
    */
   named?: boolean;
 }) {
+  const online = useOnlineStatus();
+  useSaysNothingKept(!online && !compact);
   const refusal = error ? getApiError(error) : null;
   const refused =
     refusal !== null && refusal.status >= 400 && refusal.status < 500;
@@ -87,14 +98,20 @@ export function LoadError({
         </span>
       )}
       <p className={`font-semibold text-(--text) ${compact ? "text-sm" : ""}`}>
-        We couldn&rsquo;t {missing ? "find" : "load"} {subject}
+        {title ?? (
+          <>
+            We couldn&rsquo;t {missing ? "find" : "load"} {subject}
+          </>
+        )}
       </p>
       <p className="mx-auto mt-1 max-w-md text-sm leading-6 text-(--muted)">
         {missing
           ? "The link may be wrong, or it was deleted."
           : refused
             ? refusal.message
-            : message}
+            : online
+              ? message
+              : OFFLINE_MESSAGE}
       </p>
       {onRetry && !missing ? (
         <Button

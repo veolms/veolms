@@ -123,6 +123,9 @@ async function findProblem(address, expectedBuild, timeoutMs, result) {
         ? `The page still loads /assets/${older}, of another build than the site's player-build.txt names.`
         : `The page's files do not lead to ${result.build}, which its player-build.txt names, so the build is not proven.`;
     }
+    if (older) {
+      return `The page still loads /assets/${older} beside ${result.build}, which its player-build.txt names: two builds' player files at once.`;
+    }
   }
   if (expectedBuild && !result.build) {
     return "The site has no player-build.txt, so its build cannot be compared.";

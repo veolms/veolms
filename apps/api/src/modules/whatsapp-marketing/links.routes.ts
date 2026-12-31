@@ -2,12 +2,14 @@ import { whatsAppCampaignVariablesSchema } from "@veolms/contracts";
 import type { DatabaseExecutor } from "@veolms/database";
 import { z } from "zod";
 
+import { config } from "../../config.ts";
 import type { RoutePlugin } from "../../lib/route-plugin.ts";
 import {
   isPreviewBot,
   utmWord,
   withSource,
 } from "../campaign-tracking/index.ts";
+import { isFromWebsiteWorker } from "../links/index.ts";
 import { findLinkTarget } from "./campaign-link-target.ts";
 import { linkKey, readLinkToken } from "./campaign-links.ts";
 import * as repository from "./campaigns.repository.ts";
@@ -64,7 +66,15 @@ const linksRoutes: RoutePlugin = async (app, options) => {
   app.get(
     "/whatsapp/c/:token",
     {
-      config: { rateLimit: { max: 120, timeWindow: "1 minute" } },
+      config: {
+        rateLimit: {
+          max: 120,
+          timeWindow: "1 minute",
+          // It asks for everyone who taps, from the same few addresses.
+          allowList: (request) =>
+            isFromWebsiteWorker(request, config.SHORT_LINKS_VISIT_KEY),
+        },
+      },
       schema: {
         operationId: "openWhatsAppLink",
         tags: ["WhatsApp marketing"],
