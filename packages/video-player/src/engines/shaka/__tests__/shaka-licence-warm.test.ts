@@ -135,6 +135,32 @@ it("makes the licence a real one when the page opening the lesson takes the prel
   assert.deepEqual(await send(player, LICENSE), [LICENCE_URL]);
 });
 
+it("asks with a real request when a warm-up's try after the opening is made", async () => {
+  await startEarlyShakaPreload(lesson(6), {
+    runtimeLoader,
+    speculative: true,
+    warmLicence: true,
+  });
+  const player = preloadPlayer();
+  for (const address of [
+    LICENCE_URL,
+    `${LICENCE_URL}?scope=media`,
+    `${LICENCE_URL}?scope=media#part`,
+  ]) {
+    // Shaka sends one request through the filters again for every try.
+    const request = { uris: [address] };
+    const attempt = async () => {
+      for (const filter of player.filters) await filter(LICENSE, request);
+      return request.uris[0];
+    };
+    const session = getEarlyShakaPreloadSession();
+    session!.licenceWarm!.released = false;
+    assert.match((await attempt())!, /[?&]warm=1/);
+    releaseEarlyShakaLicence(lesson(6));
+    assert.equal(await attempt(), address);
+  }
+});
+
 it("does not mark the licence of a next lesson preloaded to play", async () => {
   await startEarlyShakaPreload(lesson(7), {
     runtimeLoader,

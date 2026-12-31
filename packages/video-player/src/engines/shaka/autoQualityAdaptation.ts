@@ -205,48 +205,7 @@ export function nextLowerAutoHeight(
   return uniqueDescending.find((h) => h < ceiling) ?? null;
 }
 
-const KEPT_LIMIT_KEY = "veolms.autoQualityLimit";
-
-export interface KeptAutoLimit {
-  codec: string;
-  height: number;
-  /** The speed it was lowered at. */
-  rate: number;
-}
-
-/**
- * Keeps Auto's lowered limit for this browser session, so the next lesson
- * and a reloaded page do not strain the computer down to it again. For one
- * codec: what is too much in AV1 may play well in H.264. Null forgets it.
- */
-export function keepAutoLimit(limit: KeptAutoLimit | null): void {
-  try {
-    if (limit === null) globalThis.sessionStorage?.removeItem(KEPT_LIMIT_KEY);
-    else {
-      globalThis.sessionStorage?.setItem(KEPT_LIMIT_KEY, JSON.stringify(limit));
-    }
-  } catch {
-    // Storage is blocked or full: kept for this lesson only.
-  }
-}
-
-/** The limit kept in this browser session, if any. */
-export function keptAutoLimit(): KeptAutoLimit | null {
-  try {
-    const kept = JSON.parse(
-      globalThis.sessionStorage?.getItem(KEPT_LIMIT_KEY) ?? "null",
-    ) as Partial<KeptAutoLimit> | null;
-    return typeof kept?.codec === "string" &&
-      typeof kept.height === "number" &&
-      kept.height > 0 &&
-      typeof kept.rate === "number" &&
-      kept.rate > 0
-      ? { codec: kept.codec, height: kept.height, rate: kept.rate }
-      : null;
-  } catch {
-    return null;
-  }
-}
+export { keepAutoLimit, keptAutoLimit } from "./start-limit";
 
 /**
  * The limit to hold Auto to when the picture strains: the one it already
