@@ -53,6 +53,8 @@ export function useChallengeBasics(
     ...READ,
     queryKey: challengeKeys.basics(slug ?? "none"),
     queryFn: () => codingChallengeService.getBasics(slug!),
+    // The learner may come back from joining that course.
+    refetchOnMount: "always",
     enabled: Boolean(slug) && (options?.enabled ?? true),
   });
 }

@@ -102,6 +102,14 @@ function setup() {
       Object.assign(stored, { status, published_at, updated_at });
       return [{ id }];
     }
+    if (sql.includes("->>'courseId'"))
+      return challenges.filter(
+        (row) =>
+          row.status === "published" &&
+          (row.course_id === parameters[2] ||
+            (row.definition as typeof withBefore).prerequisite?.courseId ===
+              parameters[1]),
+      );
     if (sql.includes('from "coding_challenges"')) {
       const column = sql.includes('"slug" = $1') ? "slug" : "course_id";
       // Copies, as a database gives them.
@@ -464,6 +472,34 @@ void test("a first course the person does not manage reads as one that does not 
   assert.match(missing.report.errors[0]!.message, /does not exist/);
   assert.deepEqual(theirs, missing);
   assert.deepEqual(publishing, missing);
+});
+
+void test("a challenge that starts with another challenge's course is not published", async () => {
+  const { service, challenges } = setup();
+  await service.importChallenge(staff, COURSE, withBefore);
+  challenges.push({
+    id: "other",
+    course_id: BEFORE,
+    status: "published",
+    definition: def,
+  });
+  const chained = await service.publishChallenge(staff, COURSE);
+  assert.equal(chained.saved, false);
+  assert.equal(chained.report.errors[0]!.path, "/prerequisite/courseId");
+  // The other way round: a published one starts with this course.
+  challenges.length = 0;
+  await service.importChallenge(staff, COURSE, def);
+  challenges.push({
+    id: "other",
+    course_id: BEFORE,
+    status: "published",
+    definition: { ...withBefore, prerequisite: { courseId: COURSE } },
+  });
+  const started = await service.publishChallenge(staff, COURSE);
+  assert.equal(started.saved, false);
+  assert.match(started.report.errors[0]!.message, /starts with this course/);
+  challenges[1]!.status = "draft";
+  assert.equal((await service.publishChallenge(staff, COURSE)).saved, true);
 });
 
 void test("the pattern warning reads test names and the files learners see, not the answer", async () => {

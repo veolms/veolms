@@ -172,13 +172,18 @@ export function PracticeQuestionPage() {
   // Counted with the pop-ups over it: a lock on the body as well as theirs
   // on the root broke sticky headers.
   useLockPageScroll();
-  // Nor can the keyboard reach what this page covers: the menu, the page it
-  // was opened from and a small video.
+  // Nor can the keyboard reach what this page covers: the menu and the page
+  // it was opened from. A small video lies over it and stays usable.
   useEffect(() => {
     const covered = [
       ...(document.querySelector(".courses-app")?.parentElement?.children ??
         []),
-    ].filter((element) => !element.hasAttribute("inert"));
+    ].filter(
+      (element) =>
+        !element.matches(
+          "[inert], [data-learning-persistent-player], [data-learning-mini-player]",
+        ),
+    );
     for (const element of covered) element.setAttribute("inert", "");
     return () => {
       for (const element of covered) element.removeAttribute("inert");

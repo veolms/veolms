@@ -314,6 +314,30 @@ export async function isCourseOfChallenge(
   return Boolean(row);
 }
 
+/**
+ * Whether publishing would chain two challenges: one that starts with the
+ * course of the other. The other one's items are not held back by the first
+ * one's quick check, and its doors could close the check's own questions.
+ */
+export async function findChainedChallenge(
+  db: DatabaseExecutor,
+  courseId: string,
+  prerequisiteId: string | undefined,
+) {
+  return await db
+    .selectFrom("coding_challenges")
+    .select("course_id")
+    .where("status", "=", "published")
+    .where((eb) =>
+      eb.or([
+        eb(sql<string>`definition->'prerequisite'->>'courseId'`, "=", courseId),
+        ...(prerequisiteId ? [eb("course_id", "=", prerequisiteId)] : []),
+      ]),
+    )
+    .limit(1)
+    .executeTakeFirst();
+}
+
 /* ------------------------------------------------------------ learner facts */
 
 /** What the learner has done on each item of the challenge. */

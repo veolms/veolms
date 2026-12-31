@@ -287,21 +287,29 @@ export function createChallengeStaffService({
   ): Promise<ChallengeImportReport> {
     const labs = namedLabs(def);
     const heldBack = heldBackLabs(def);
-    const [facts, sameSlug, taken, started, picked, twice] = await Promise.all([
-      courseFacts(actor, course, def),
-      repo.findChallengeBySlug(database, def.slug),
-      repo.listTakenAssignments(
-        database,
-        course.id,
-        labs.map((lab) => lab.assignmentId),
-      ),
-      repo.listStartedPhaseKeys(database, course.id),
-      repo.listPickedPatternKeys(database, course.id),
-      repo.listLabsPlacedTwice(
-        database,
-        heldBack.map((lab) => lab.assignmentId),
-      ),
-    ]);
+    const [facts, sameSlug, taken, started, picked, twice, chained] =
+      await Promise.all([
+        courseFacts(actor, course, def),
+        repo.findChallengeBySlug(database, def.slug),
+        repo.listTakenAssignments(
+          database,
+          course.id,
+          labs.map((lab) => lab.assignmentId),
+        ),
+        repo.listStartedPhaseKeys(database, course.id),
+        repo.listPickedPatternKeys(database, course.id),
+        repo.listLabsPlacedTwice(
+          database,
+          heldBack.map((lab) => lab.assignmentId),
+        ),
+        options.publishing
+          ? repo.findChainedChallenge(
+              database,
+              course.id,
+              def.prerequisite?.courseId,
+            )
+          : undefined,
+      ]);
     const report = checkChallengeDefinition(def, facts, options);
     for (const key of started)
       if (!def.phases.some((phase) => phase.key === key))
@@ -316,6 +324,20 @@ export function createChallengeStaffService({
           path: "/patterns",
           message: `Learners have already picked the pattern "${key}" right, so it cannot be removed or renamed. Keep a pattern with the key "${key}"; its name may change.`,
         });
+    if (chained)
+      report.errors.push(
+        chained.course_id === def.prerequisite?.courseId
+          ? {
+              path: "/prerequisite/courseId",
+              message:
+                "This course has a published challenge of its own, so its hints and answers would stay open during the quick check. Unpublish that challenge first, or choose another course.",
+            }
+          : {
+              path: "/",
+              message:
+                "Another published challenge starts with this course, so this course cannot have a published challenge of its own. Unpublish the other one first.",
+            },
+      );
     if (sameSlug && sameSlug.course_id !== course.id)
       report.errors.push(slugTaken);
     for (const lab of labs)
