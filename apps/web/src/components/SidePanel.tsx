@@ -86,6 +86,9 @@ export interface SidePanelProps {
 
 interface SidePanelContextValue {
   variant: SidePanelVariant;
+  /** False while a phone's sheet is still sliding in: what is heavy to build
+   * and can wait is built after that. */
+  settled: boolean;
   close: () => void;
   /** Puts a phone's sheet up to its full height; nothing elsewhere. */
   raise: () => void;
@@ -211,6 +214,9 @@ export function SidePanel(props: SidePanelProps) {
   const variantRef = useRef(variant);
   variantRef.current = variant;
 
+  const [slidIn, setSlidIn] = useState(false);
+  if (!itemId && slidIn) setSlidIn(false);
+
   // What the panel holds stays mounted while the frame around it changes.
   const body = useMovablePanelBody(layer, Boolean(itemId));
   // On the sheet each item arrives as a new one; elsewhere the page's own
@@ -246,6 +252,7 @@ export function SidePanel(props: SidePanelProps) {
           raiseRef={sheetRaiseRef}
           lowerRef={sheetLowerRef}
           variantRef={variantRef}
+          onSlidIn={() => setSlidIn(true)}
         />
       )}
       {itemId &&
@@ -256,6 +263,7 @@ export function SidePanel(props: SidePanelProps) {
             itemId={itemId}
             value={{
               variant,
+              settled: variant !== "phone" || slidIn,
               close:
                 variant === "phone" ? () => sheetCloseRef.current?.() : close,
               raise,
@@ -613,11 +621,13 @@ function PhonePanel({
   raiseRef,
   lowerRef,
   variantRef,
+  onSlidIn,
 }: PanelFrameProps & {
   closeRef: Ref<() => void>;
   raiseRef: Ref<() => void>;
   lowerRef: Ref<() => void>;
   variantRef: RefObject<SidePanelVariant>;
+  onSlidIn: () => void;
 }) {
   const [open, setOpen] = useState(true);
   const [stop, setStop] = useState<number | null>(PHONE_REST);
@@ -668,6 +678,7 @@ function PhonePanel({
         close();
       }}
       onOpenChangeComplete={(nextOpen) => {
+        if (nextOpen) onSlidIn();
         if (nextOpen || leaving.current) return;
         closingAt.current = null;
         onClose();
