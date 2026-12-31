@@ -984,6 +984,58 @@ test("a reply edited in the list and in its thread at once has one text", async 
   await expect(forms).toBeFocused();
 });
 
+test("words typed in one reply form are not lost to a key in the other as it takes them over", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse();
+  const learner = await academy.signedInLearner("two_forms_key");
+  await academy.giveCourse(learner, course);
+  const threadId = await postComment(page, course, "Open in two places");
+  const answered = await page.request.post(
+    `${API}/threads/${threadId}/replies`,
+    { data: { content: "My answer" } },
+  );
+  expect(answered.ok(), await answered.text()).toBe(true);
+
+  await openLesson(page, course, 1);
+  await commentWith(page, "Open in two places")
+    .getByRole("button", { name: "View 1 reply" })
+    .click();
+  const more = page
+    .locator('article[id^="discussion-entry-"]', { hasText: "My answer" })
+    .last()
+    .getByRole("button", { name: /^More actions for/u });
+  await more.scrollIntoViewIfNeeded();
+  await more.click();
+  await page.getByRole("menuitem", { name: "Edit" }).click();
+  const forms = page.getByRole("textbox", { name: /^Edit reply by/u });
+  await expect(forms).toHaveCount(1);
+  await openThread(page, "Open in two places");
+  await expect(forms).toHaveCount(2);
+  await forms.last().click();
+  await page.keyboard.press("ControlOrMeta+End");
+
+  // The other form takes the words over once the typing has rested for 400 ms.
+  // A key lands in it right then, before its new editor is on the page.
+  const other = await forms.first().elementHandle();
+  await page.evaluate((box) => {
+    const start = window.setTimeout.bind(window);
+    window.setTimeout = ((run: () => void, wait?: number) =>
+      start(() => {
+        run();
+        if (wait !== 400 || !box?.isConnected) return;
+        (box as HTMLElement).focus();
+        document.execCommand("insertText", false, "!");
+        document.documentElement.dataset.keyLanded = "true";
+      }, wait)) as typeof window.setTimeout;
+  }, other);
+  await page.keyboard.insertText(", from the thread");
+  await expect(page.locator("html[data-key-landed]")).toHaveCount(1);
+  for (const form of [forms.first(), forms.last()])
+    await expect(form).toContainText("My answer, from the thread");
+});
+
 test("a refused reply does not land beside a file chosen for the next one", async ({
   page,
   academy,
