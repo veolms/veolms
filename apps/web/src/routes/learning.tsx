@@ -224,6 +224,7 @@ export default function LearningRoute() {
   const [chosenLesson, setChosenLesson] = useState<{
     locationKey: string;
     lessonId: number;
+    view: CoursePlayerView | undefined;
   } | null>(null);
   const chosenLessonId =
     chosenLesson?.locationKey === location.key ? chosenLesson.lessonId : null;
@@ -410,7 +411,11 @@ export default function LearningRoute() {
     return `?${kept}`;
   }, [location.search, quizLessonIsGone]);
   // The quiz (`?view=quiz`) or the notes (`?view=notes`) in the video's place.
-  const requestedLessonView = getCoursePlayerView(lessonSearch);
+  // A lesson chosen by hand brings its own: the address still has the link's.
+  const requestedLessonView =
+    chosenLessonId === null
+      ? getCoursePlayerView(lessonSearch)
+      : chosenLesson?.view;
   // Until the address has the lesson's number, only this lesson may play.
   const awaitedLessonUuid =
     isLessonUuidResolutionPending || resolvedFromUuid ? storedLessonUuid : null;
@@ -588,7 +593,11 @@ export default function LearningRoute() {
     (nextLessonId: number, view?: CoursePlayerView) => {
       if (!courseSlug) return;
       if (namedLessonUuid) {
-        setChosenLesson({ locationKey: location.key, lessonId: nextLessonId });
+        setChosenLesson({
+          locationKey: location.key,
+          lessonId: nextLessonId,
+          view,
+        });
       }
       const isSameLesson = nextLessonId === lessonId;
       const noteId = isSameLesson ? getCoursePlayerNote(location.search) : null;

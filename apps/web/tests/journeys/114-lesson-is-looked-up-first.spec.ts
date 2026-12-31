@@ -6,6 +6,7 @@
  * up a try), and the learner's place in the course stays as it was.
  */
 import type { Page } from "@playwright/test";
+import type { CoursePublicCurriculum } from "@veolms/contracts";
 
 import { PORTS } from "./support/ports";
 import {
@@ -21,28 +22,29 @@ import {
 
 const API = `http://127.0.0.1:${PORTS.api}/v1`;
 
-interface CourseList {
-  version: string;
-  sections: { lessons: { id: string }[] }[];
-}
-
 /** The course's lessons as the server lists them now. */
-async function listNow(page: Page, course: TestCourse): Promise<CourseList> {
+async function listNow(
+  page: Page,
+  course: TestCourse,
+): Promise<CoursePublicCurriculum> {
   const response = await page.request.get(
     `${API}/courses/${course.slug}/curriculum`,
   );
   expect(response.ok()).toBe(true);
-  return ((await response.json()) as { data: CourseList }).data;
+  return ((await response.json()) as { data: CoursePublicCurriculum }).data;
 }
 
 /** The list from before this lesson was added. */
-function listWithout(list: CourseList, lessonId: string): CourseList {
+function listWithout(
+  list: CoursePublicCurriculum,
+  lessonId: string,
+): CoursePublicCurriculum {
   return {
     ...list,
     version: "before-the-change",
     sections: list.sections.map((section) => ({
       ...section,
-      lessons: section.lessons.filter(({ id }) => id !== lessonId),
+      lessons: section.lessons?.filter(({ id }) => id !== lessonId),
     })),
   };
 }
@@ -54,7 +56,7 @@ function listWithout(list: CourseList, lessonId: string): CourseList {
 async function openWithOlderList(
   page: Page,
   course: TestCourse,
-  older: CourseList,
+  older: CoursePublicCurriculum,
 ) {
   let serverAnswers = () => {};
   const held = new Promise<void>((resolve) => (serverAnswers = resolve));
@@ -401,6 +403,27 @@ test("a lesson that is not found in time leaves the page with one that is", asyn
   await expect(
     next.getByRole("region", { name: "Lesson video player for Boxes" }),
   ).toBeVisible();
+});
+
+test("a video chosen while a quiz link is looked up plays, and starts no quiz", async ({
+  page,
+  academy,
+}) => {
+  const course = await courseOf(academy, 3);
+  await quizOn(academy, course, 2, "Floats");
+  const started = triesStarted(page);
+  const older = listWithout(await listNow(page, course), course.lessons[2]!.id);
+  await openWithOlderList(page, course, older);
+  await page.goto(
+    `/learn/${course.slug}?lessonId=${course.lessons[2]!.id}&view=quiz`,
+  );
+  await lessonInList(page, 2).click();
+  await expect(page).toHaveURL(at(course, 2));
+  await expect(
+    page.getByRole("region", { name: "Lesson video player for Floats" }),
+  ).toBeVisible();
+  await settled(page);
+  expect(started).toEqual([]);
 });
 
 test("a quiz link whose list of the course never comes ends in an open lesson, and starts no quiz", async ({
