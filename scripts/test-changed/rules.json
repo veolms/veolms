@@ -21,6 +21,12 @@
     ".claude/**",
     "**/*.md"
   ],
+  "sharedWeb": [
+    "apps/web/tests/journeys/01-sign-in.spec.ts",
+    "apps/web/tests/journeys/02-watching-lessons.spec.ts",
+    "apps/web/tests/journeys/04-learning-progress.spec.ts",
+    "apps/web/tests/journeys/09-students-search.spec.ts"
+  ],
   "areas": [
     {
       "name": "sign-in",
@@ -72,7 +78,16 @@
         "apps/web/src/learning/*.ts",
         "apps/web/src/learning/*.tsx",
         "apps/web/src/learning/workspace/**",
-        "apps/web/src/learning/upgrade/**"
+        "apps/web/src/learning/upgrade/**",
+        "apps/web/src/learning/*.css",
+        "apps/web/src/routes/learning*",
+        "apps/web/src/shell/academyRouteChunkUrls.ts",
+        "apps/web/src/components/SplitFramePane.tsx",
+        "apps/web/src/components/splitFrame*",
+        "apps/web/src/components/split-frame*",
+        "apps/web/vite.config.ts",
+        "apps/web/react-router.config.ts",
+        "apps/web/scripts/**"
       ],
       "flows": [],
       "journeys": [
