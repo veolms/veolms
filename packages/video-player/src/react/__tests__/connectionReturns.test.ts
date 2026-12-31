@@ -136,6 +136,10 @@ describe("a lesson whose connection returns", () => {
         assert.equal(test.error()?.category, "NETWORK");
         assert.equal(media.paused, true);
       },
+      show(state: "hidden" | "visible") {
+        page.visibilityState = state;
+        page.dispatchEvent(new Event("visibilitychange"));
+      },
       async lineBack() {
         net.line = true;
         window.dispatchEvent(new Event("online"));
@@ -284,6 +288,16 @@ describe("a lesson whose connection returns", () => {
     assert.equal(test.starts.at(-1), 5000);
   });
 
+  it("plays by Try again after the page was hidden under the card", async () => {
+    const test = await opened();
+    await test.cut();
+    test.show("hidden");
+    test.show("visible");
+    test.net.line = true;
+    await test.controller.play();
+    assert.equal(test.media.paused, false);
+  });
+
   describe("stays paused", () => {
     for (const line of [true, false]) {
       it(`opened by its address, ${line ? "loaded" : "not loaded"} and never started`, async () => {
@@ -293,6 +307,25 @@ describe("a lesson whose connection returns", () => {
         assert.equal(test.media.paused, true);
       });
     }
+
+    it("page hidden under the card, the line back meanwhile", async () => {
+      const test = await opened();
+      await test.cut();
+      test.show("hidden");
+      await test.lineBack();
+      assert.equal(test.media.paused, true);
+    });
+
+    it("page hidden under the card, the line back before its return", async () => {
+      const test = await opened();
+      await test.cut();
+      test.show("hidden");
+      test.net.line = true;
+      test.show("visible");
+      await pass(500);
+      assert.equal(test.error(), null);
+      assert.equal(test.media.paused, true);
+    });
 
     it("paused before the failure", async () => {
       const test = await opened();

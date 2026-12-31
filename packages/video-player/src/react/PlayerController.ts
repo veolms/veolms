@@ -427,15 +427,19 @@ export class PlayerController {
    * down) is loaded again where it was the moment the network is back, or
    * the page is looked at again: the viewer should never have to find the
    * Try again button for a failure that has passed. It plays on when it was
-   * to play, in a hidden tab too. A failure that will not pass (a broken
-   * file, no access) stays, with its message.
+   * to play, also in a tab hidden before it failed. A failure that will not
+   * pass (a broken file, no access) stays, with its message.
    */
   private readonly handleOnline = (): void => {
     this.retryPassingFailure();
   };
 
   private readonly handleVisibilityChange = (): void => {
-    if (document.visibilityState !== "visible") return;
+    if (document.visibilityState !== "visible") {
+      // Put away with the card up: not to start aloud when the line returns.
+      if (this.#snapshot.media.error) this.#playWanted = false;
+      return;
+    }
     this.retryPassingFailure();
   };
 
