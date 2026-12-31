@@ -19,6 +19,11 @@ import {
   test,
 } from "./support/test";
 
+const NAMED_LESSONS = [
+  { title: "Variables and types", preview: true },
+  { title: "Arrays in depth", preview: true },
+];
+
 test("a visitor watches the free preview lesson, and the other lessons show as locked", async ({
   page,
   academy,
@@ -196,6 +201,29 @@ test("one learner's course does not open it for another learner", async ({
   await expectNoVideo(page);
 });
 
+test("the next and previous buttons say which lesson they open, and open it", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse({ lessons: NAMED_LESSONS });
+  await openLesson(page, course, 1);
+
+  const next = page.getByRole("button", {
+    name: "Next lesson: Arrays in depth",
+  });
+  await next.hover();
+  await expect(next.getByText("Arrays in depth")).toBeVisible();
+  await next.click();
+
+  await expect(page).toHaveURL(/lecture-2/u);
+  await expect(
+    page.getByRole("button", { name: "Previous lesson: Variables and types" }),
+  ).toBeEnabled();
+  await expect(
+    page.getByRole("button", { name: "Next lesson", exact: true }),
+  ).toBeDisabled();
+});
+
 test("a lesson whose video is still being prepared says so, instead of a broken player", async ({
   page,
   academy,
@@ -332,6 +360,19 @@ test.describe("on a phone", () => {
       page.getByRole("button", { name: "Pause", exact: true }),
     ).toBeVisible();
     await expectVideoToPlay(page);
+  });
+
+  test("the next button shows the name of the lesson it opens, without pointing at it", async ({
+    page,
+    academy,
+  }) => {
+    const course = await academy.createCourse({ lessons: NAMED_LESSONS });
+    await openLesson(page, course, 1);
+    await expect(
+      page
+        .getByRole("button", { name: "Next lesson: Arrays in depth" })
+        .getByText("Arrays in depth"),
+    ).toBeVisible();
   });
 });
 

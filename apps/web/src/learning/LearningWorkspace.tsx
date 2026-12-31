@@ -758,6 +758,10 @@ export function LearningWorkspace({
       nextLessonId,
       courseThumbnail,
       nextLessonInfo,
+      previousLessonTitle:
+        previousLessonId === undefined
+          ? undefined
+          : curriculumLessonsById.get(previousLessonId)?.[1],
       shortPlayer,
       seekTimeOnly,
       selectedLessonRecord,
