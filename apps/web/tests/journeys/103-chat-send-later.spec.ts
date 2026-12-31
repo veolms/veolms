@@ -723,3 +723,72 @@ test("a change that was still on its way when its sender signed out leaves nothi
   expect(data.messages.map((one) => one.body)).toEqual(["Shared computer"]);
   await other.request.delete(`${API}/chat/scheduled/${data.messages[0]!.id}`);
 });
+
+for (const moment of ["asks again", "hears of the change"] as const) {
+  test(`on a shared computer, a message changed before the server ${moment} keeps its change for the person who wrote it`, async ({
+    page,
+    context,
+    academy,
+  }) => {
+    const { roomId, title } = await openCourseChat(page, academy);
+    const next = await academy.createLearner("nextperson");
+    const scheduled = `${API}/chat/scheduled`;
+
+    // The server has it, but its answer is lost; then its words are changed.
+    await page.route(scheduled, async (route) => {
+      if (route.request().method() === "POST") await route.fetch();
+      await route.abort();
+    });
+    await messageBox(page).fill("Bring a pen /schedule");
+    await messageBox(page).press("Enter");
+    await expect(
+      page.getByRole("dialog", { name: "When should it go out?" }),
+    ).toBeVisible();
+    await messageBox(page).press("Enter");
+    await expect.poll(() => waiting(page)).toEqual(["Bring a pen"]);
+    await openInList(page, title);
+    await page
+      .getByRole("textbox", { name: "Message", exact: true })
+      .fill("Bring two pens");
+    // The page asks again at once, and that answer is lost too.
+    const lost = page.waitForEvent("requestfailed", (request) =>
+      Boolean(request.postData()?.includes("Bring two pens")),
+    );
+    await page.getByRole("button", { name: "Save", exact: true }).click();
+    await lost;
+
+    // Someone else signs in; this page has not heard of it yet.
+    if (moment === "asks again") {
+      await academy.signInAs(next);
+      await page.unrouteAll();
+    } else {
+      await page.unrouteAll();
+      await page.route(scheduled, async (route) => {
+        if (route.request().method() !== "POST") return route.fallback();
+        const answer = await route.fetch();
+        await academy.signInAs(next);
+        await route.fulfill({ response: answer });
+      });
+    }
+    const refused = page.waitForResponse(
+      (response) =>
+        response.url().startsWith(scheduled) && response.status() === 409,
+    );
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await refused;
+    // The page is now the next person's, without the other one's message.
+    await expect(page.getByText("Bring two pens")).toHaveCount(0);
+    await page.close();
+
+    // Its writer is back: the change is still there and reaches the server.
+    await academy.signInAsAdmin();
+    const again = await context.newPage();
+    await again.goto(`/chat/${roomId}`);
+    await expect.poll(() => waiting(again)).toEqual(["Bring two pens"]);
+    expect(await serverMessages(again, roomId)).toEqual([]);
+    await messageBox(again).fill("/scheduled");
+    await messageBox(again).press("Enter");
+    await deleteInList(again, title);
+    await expect.poll(() => waiting(again)).toEqual([]);
+  });
+}

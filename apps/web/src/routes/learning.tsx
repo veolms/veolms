@@ -27,6 +27,9 @@ import {
   rememberLessonsWithoutVideo,
 } from "../learning/learningHlsBootstrap";
 import { findCurriculumLesson } from "../learning/staticLessonPage";
+import { NeedsInternet } from "../components/NeedsInternet";
+import { OfflineLine } from "../components/OfflineLine";
+import { useOnlineStatus } from "../lib/useOnlineStatus";
 import { resolveLessonIdentifier } from "../learning/courseContent";
 import { LEARNING_PLAYER_HOST_CHUNK_URL_PLACEHOLDER } from "../routing/routeChunkPreloads";
 import { LEARNING_PLAYER_HOST_JS_URLS } from "../shell/academyRouteChunkUrls";
@@ -199,6 +202,7 @@ export default function LearningRoute() {
     data: courseOverview,
     isComplete: isCourseOverviewComplete,
     isLoading: isCourseOverviewLoading,
+    isError: isCourseOverviewError,
     isFetching: isCourseOverviewFetching,
   } = useLearningCourse(courseSlug, {
     enabled: Boolean(courseSlug),
@@ -648,6 +652,17 @@ export default function LearningRoute() {
       playerReturnPath,
     ],
   );
+
+  const online = useOnlineStatus();
+  if (!online && isCourseOverviewError && !courseOverview) {
+    // One message: without the course there is no list, no player, no text.
+    return (
+      <div className="grid min-h-dvh content-start p-3">
+        <OfflineLine />
+        <NeedsInternet />
+      </div>
+    );
+  }
 
   // No Suspense boundary here: nothing in the workspace suspends (its lazy
   // parts have their own), and a boundary is hydrated in a pass of its own

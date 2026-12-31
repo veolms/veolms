@@ -1,4 +1,5 @@
 import type {
+  MarkAllNotificationsReadRequest,
   EmailUnsubscribeParams,
   NotificationListQuery,
   NotificationQuietHoursOverride,
@@ -90,8 +91,10 @@ export function createNotificationController({
     return await service.markUnread(request.user!.id, request.params.id);
   }
 
-  async function markAllRead(request: FastifyRequest) {
-    return await service.markAllRead(request.user!.id);
+  async function markAllRead(
+    request: FastifyRequest<{ Body: MarkAllNotificationsReadRequest }>,
+  ) {
+    return await service.markAllRead(request.user!.id, request.body?.ageMs);
   }
 
   async function archive(request: FastifyRequest<{ Params: { id: string } }>) {

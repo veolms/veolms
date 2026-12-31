@@ -11,6 +11,8 @@ import { holdPageReloadWhile } from "../lib/chunk-reload";
 const STORAGE_KEY = "veolms.chat.drafts";
 /** Who was picked with "@" in a draft: chat id -> [person id, name]. */
 const MENTIONS_KEY = "veolms.chat.draftMentions";
+/** Whose drafts are stored: they are never another account's. */
+const OWNER_KEY = "veolms.chat.draftsOwner";
 const MAX_DRAFTS = 50;
 /** WhatsApp's message length: a draft up to this is always stored whole. */
 const ALWAYS_STORED = 65_536;
@@ -25,20 +27,29 @@ const WRITE_DELAY_MS = 400;
 let writeDue = false;
 let writeFailed = false;
 
+/** The account last signed in on this page: what is typed here is theirs. */
+let owner: string | null = null;
 let drafts: Map<string, string> | null = null;
 let timer: ReturnType<typeof setTimeout> | undefined;
 const listeners = new Set<() => void>();
 /** Open message boxes, told of text moved into their chat's draft. */
 const arrivals = new Map<string, (text: string) => void>();
 
+/** Nothing when another account's: a tab still open as them may have saved. */
+function stored(key: string): string | null {
+  const by = window.localStorage.getItem(OWNER_KEY);
+  return owner && by && by !== owner ? null : window.localStorage.getItem(key);
+}
+
 function load(): Map<string, string> {
   if (drafts) return drafts;
   drafts = new Map();
   if (typeof window === "undefined") return drafts;
   try {
-    const saved = JSON.parse(
-      window.localStorage.getItem(STORAGE_KEY) ?? "{}",
-    ) as Record<string, unknown>;
+    const saved = JSON.parse(stored(STORAGE_KEY) ?? "{}") as Record<
+      string,
+      unknown
+    >;
     for (const [roomId, text] of Object.entries(saved)) {
       if (typeof text === "string" && text) drafts.set(roomId, text);
     }
@@ -55,9 +66,10 @@ function loadMentions(): Map<string, [string, string][]> {
   mentioned = new Map();
   if (typeof window === "undefined") return mentioned;
   try {
-    const saved = JSON.parse(
-      window.localStorage.getItem(MENTIONS_KEY) ?? "{}",
-    ) as Record<string, [string, string][]>;
+    const saved = JSON.parse(stored(MENTIONS_KEY) ?? "{}") as Record<
+      string,
+      [string, string][]
+    >;
     mentioned = new Map(Object.entries(saved));
   } catch {
     // Unreadable or blocked storage: kept for this visit.
@@ -111,11 +123,14 @@ function writeDrafts() {
       return [roomId, shorten(text)];
     })
     .reverse();
-  const write = (entries: [string, string][]) =>
+  const write = (entries: [string, string][]) => {
+    // Another tab may have stored another account's name.
+    if (owner) window.localStorage.setItem(OWNER_KEY, owner);
     window.localStorage.setItem(
       STORAGE_KEY,
       JSON.stringify(Object.fromEntries(entries)),
     );
+  };
   writeFailed = true;
   try {
     write(stored);
@@ -235,6 +250,24 @@ export const chatDrafts = {
   },
 };
 
+/**
+ * The account signed in. Drafts of another one are forgotten, also those a
+ * closed page left on this device. Stored before owners were: this one's.
+ */
+export function claimChatDrafts(accountId: string) {
+  try {
+    const by = window.localStorage.getItem(OWNER_KEY);
+    if ([owner, by].some((id) => id && id !== accountId)) {
+      forgetChatDrafts();
+    }
+    window.localStorage.setItem(OWNER_KEY, accountId);
+  } catch {
+    // Blocked storage: only this visit's drafts are there.
+    if (owner && owner !== accountId) forgetChatDrafts();
+  }
+  owner = accountId;
+}
+
 export function forgetChatDrafts() {
   clearTimeout(timer);
   drafts = new Map();
@@ -247,6 +280,7 @@ export function forgetChatDrafts() {
   try {
     window.localStorage.removeItem(STORAGE_KEY);
     window.localStorage.removeItem(MENTIONS_KEY);
+    window.localStorage.removeItem(OWNER_KEY);
   } catch {
     // Nothing kept to forget.
   }

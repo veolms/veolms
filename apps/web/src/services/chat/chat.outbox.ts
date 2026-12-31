@@ -10,6 +10,7 @@ import {
   type StorageErrorCode,
 } from "@veolms/contracts";
 
+import { CHAT_OTHER_ACCOUNT } from "@veolms/contracts/chat-account";
 import {
   getApiError,
   isClientError,
@@ -26,6 +27,7 @@ import {
   updateOutgoing,
   type StoredOutgoing,
 } from "../../lib/chatOutboxDb";
+import { forgetIfAgreed } from "../../lib/waitingActionsDb";
 import { storageKeys } from "../storage";
 import {
   applyMessages,
@@ -401,16 +403,17 @@ async function editedCopy(
  * An upload a closed tab left half done: if the file did arrive, the
  * server finishes it; otherwise it starts again from the beginning.
  */
-async function finishEarlierUpload(file: OutgoingFile) {
+async function finishEarlierUpload(file: OutgoingFile, account: string | null) {
   if (!file.uploadId) return null;
   try {
     const { attachment } = await chatService.completeUpload(
       file.uploadId,
       file.storageUploadId,
+      account,
     );
     return attachment;
   } catch (error) {
-    if (isConnectionError(error)) throw error;
+    if (isConnectionError(error) || isOtherAccount(error)) throw error;
     file.uploadId = undefined;
     file.storageUploadId = undefined;
     return null;
@@ -423,7 +426,7 @@ async function uploadFile(
   file: OutgoingFile,
 ): Promise<ChatAttachment> {
   if (file.attachment) return file.attachment;
-  const earlier = await finishEarlierUpload(file);
+  const earlier = await finishEarlierUpload(file, message.account);
   if (earlier) {
     file.attachment = earlier;
     file.progress = 1;
@@ -452,16 +455,20 @@ async function uploadFile(
     file.preparing = undefined;
     update(roomId, message.clientId, { files: [...message.files] });
   }
-  const start = await chatService.startUpload(roomId, {
-    kind: file.kind,
-    name: file.name,
-    mimeType: file.mimeType,
-    size: file.file.size,
-    ...(file.width ? { width: file.width } : {}),
-    ...(file.height ? { height: file.height } : {}),
-    ...(file.durationMs !== undefined ? { durationMs: file.durationMs } : {}),
-    ...(file.waveform ? { waveform: file.waveform } : {}),
-  });
+  const start = await chatService.startUpload(
+    roomId,
+    {
+      kind: file.kind,
+      name: file.name,
+      mimeType: file.mimeType,
+      size: file.file.size,
+      ...(file.width ? { width: file.width } : {}),
+      ...(file.height ? { height: file.height } : {}),
+      ...(file.durationMs !== undefined ? { durationMs: file.durationMs } : {}),
+      ...(file.waveform ? { waveform: file.waveform } : {}),
+    },
+    message.account,
+  );
   file.uploadId = start.uploadId;
   file.storageUploadId = start.multipart?.storageUploadId;
   save(find(roomId, message.clientId));
@@ -483,6 +490,7 @@ async function uploadFile(
   const { attachment } = await chatService.completeUpload(
     start.uploadId,
     start.multipart?.storageUploadId,
+    message.account,
   );
   file.attachment = attachment;
   file.progress = 1;
@@ -605,6 +613,10 @@ function isConnectionError(error: unknown): boolean {
   const { code } = getApiError(error);
   return code === "ERR_NETWORK" || code === "ECONNABORTED";
 }
+
+/** Someone else signed in meanwhile: it waits for the person who wrote it. */
+const isOtherAccount = (error: unknown) =>
+  getApiError(error).code === CHAT_OTHER_ACCOUNT;
 
 /**
  * What a learner reads under a message that did not go: never a code or a
@@ -767,19 +779,23 @@ async function sendOne(
         next = find(roomId, next.clientId) ?? next;
         save(next);
       }
-      const { message } = await chatService.send(roomId, {
-        clientId: next.clientId,
-        body: next.body,
-        ...(quoted ? { replyToSeq: quoted } : {}),
-        ...(quoted && next.replyTo?.roomId
-          ? { replyToRoomId: next.replyTo.roomId }
-          : {}),
-        ...(next.mentions.length > 0 ? { mentions: next.mentions } : {}),
-        ...(next.mentionAll ? { mentionAll: true } : {}),
-        ...(attachments.length > 0
-          ? { attachmentIds: attachments.map((a) => a.id) }
-          : {}),
-      });
+      const { message } = await chatService.send(
+        roomId,
+        {
+          clientId: next.clientId,
+          body: next.body,
+          ...(quoted ? { replyToSeq: quoted } : {}),
+          ...(quoted && next.replyTo?.roomId
+            ? { replyToRoomId: next.replyTo.roomId }
+            : {}),
+          ...(next.mentions.length > 0 ? { mentions: next.mentions } : {}),
+          ...(next.mentionAll ? { mentionAll: true } : {}),
+          ...(attachments.length > 0
+            ? { attachmentIds: attachments.map((a) => a.id) }
+            : {}),
+        },
+        next.account,
+      );
       sentSeqs.set(next.clientId, message.seq);
       // Not after a sign-out meanwhile (this tab's queue was emptied).
       if (outbox.get(roomId)?.some((m) => m.clientId === next.clientId)) {
@@ -839,7 +855,7 @@ const HOLD_EVERY_MS = (CHAT_SCHEDULED_HOLD_SECONDS / 2) * 1000;
 /** Keeps a waiting message from going out while `work` adds files to it. */
 async function whileHeld<T>(
   roomId: string,
-  { clientId, schedule }: OutgoingMessage,
+  { account, clientId, schedule }: OutgoingMessage,
   work: () => Promise<T>,
 ): Promise<T> {
   const edit = schedule?.edit;
@@ -847,7 +863,7 @@ async function whileHeld<T>(
   const hold = () =>
     inTurn(edit.id, async () => {
       if (!find(roomId, clientId)) return;
-      await chatService.updateScheduled(edit.id, { uploading: true });
+      await chatService.updateScheduled(edit.id, { uploading: true }, account);
     });
   await hold();
   const timer = setInterval(() => {
@@ -928,13 +944,17 @@ async function saveForLater(
       // Undone or changed again while it waited for its turn.
       if (!wanted()) return "saved";
       try {
-        const { scheduled: one } = await chatService.updateScheduled(edit.id, {
-          ...(edit.sameText ? {} : { body: next.body }),
-          attachmentIds: [...edit.keepIds, ...attachmentIds],
-          uploading: false,
-        });
+        const { scheduled: one } = await chatService.updateScheduled(
+          edit.id,
+          {
+            ...(edit.sameText ? {} : { body: next.body }),
+            attachmentIds: [...edit.keepIds, ...attachmentIds],
+            uploading: false,
+          },
+          next.account,
+        );
         if (!wanted()?.schedule?.edit?.thenSend) return done(one);
-        await chatService.sendScheduledNow(edit.id);
+        await chatService.sendScheduledNow(edit.id, next.account);
         return done();
       } catch (error) {
         if (getApiError(error).code !== "CHAT_SCHEDULED_GONE") throw error;
@@ -948,30 +968,36 @@ async function saveForLater(
   update(roomId, next.clientId, { schedule: { sendAt, asked: asked ?? {} } });
   save(wanted());
   try {
-    ({ scheduled: one } = await chatService.schedule({
-      clientId: next.clientId,
-      roomId,
-      sendAt,
-      body: next.body,
-      ...(quoted ? { replyToSeq: quoted } : {}),
-      ...(quoted && next.replyTo?.roomId
-        ? { replyToRoomId: next.replyTo.roomId }
-        : {}),
-      ...(next.mentions.length > 0 ? { mentions: next.mentions } : {}),
-      ...(next.mentionAll ? { mentionAll: true } : {}),
-      attachmentIds,
-    }));
+    ({ scheduled: one } = await chatService.schedule(
+      {
+        clientId: next.clientId,
+        roomId,
+        sendAt,
+        body: next.body,
+        ...(quoted ? { replyToSeq: quoted } : {}),
+        ...(quoted && next.replyTo?.roomId
+          ? { replyToRoomId: next.replyTo.roomId }
+          : {}),
+        ...(next.mentions.length > 0 ? { mentions: next.mentions } : {}),
+        ...(next.mentionAll ? { mentionAll: true } : {}),
+        attachmentIds,
+      },
+      next.account,
+    ));
   } catch (error) {
     const { code, status } = getApiError(error);
     // Sent, or deleted on another device.
     if (code === "CHAT_SCHEDULED_GONE") return done();
     const now = wanted();
     // Refused: the server has nothing of it. After a lost answer only when it
-    // looked, which it does after these two (not allowed, too many at once).
+    // looked, which it does after these three (not allowed, too many at once,
+    // someone else signed in).
     const schedule = now?.schedule && { sendAt: now.schedule.sendAt };
     if (
       schedule &&
-      (asked ? isFinalRefusal(status) && status !== 403 : isClientError(error))
+      (asked
+        ? isFinalRefusal(status) && status !== 403 && !isOtherAccount(error)
+        : isClientError(error))
     ) {
       update(roomId, next.clientId, { schedule });
       save(wanted());
@@ -1000,7 +1026,7 @@ async function saveForLater(
     for (;;) {
       const now = wanted();
       if (!now) {
-        await chatService.deleteScheduled(one.id);
+        await chatService.deleteScheduled(one.id, next.account);
         return done();
       }
       const { asked: changed, sendAt: at = one.sendAt } = now.schedule ?? {};
@@ -1016,16 +1042,20 @@ async function saveForLater(
           : {};
       const patch = { ...body, ...time };
       if (Object.keys(patch).length > 0) {
-        const { scheduled } = await chatService.updateScheduled(one.id, patch);
+        const { scheduled } = await chatService.updateScheduled(
+          one.id,
+          patch,
+          next.account,
+        );
         one = { ...scheduled, ...body };
       } else if (over) {
-        await chatService.sendScheduledNow(one.id);
+        await chatService.sendScheduledNow(one.id, next.account);
         return done();
       } else return done(one);
     }
   } catch (error) {
     if (getApiError(error).code === "CHAT_SCHEDULED_GONE") return done();
-    if (isConnectionError(error)) throw error;
+    if (isConnectionError(error) || isOtherAccount(error)) throw error;
     // Refused: it waits there as it was, and its sender hears why.
     await tell(sendErrorText(error));
     return done(one);
@@ -1109,7 +1139,7 @@ async function deliverQueue(
           break;
         }
       } catch (error) {
-        if (isConnectionError(error)) {
+        if (isConnectionError(error) || isOtherAccount(error)) {
           // This one and every later one of the chat wait together, so
           // they still arrive in the order they were sent.
           for (const message of outbox.get(roomId) ?? []) {
@@ -1405,6 +1435,7 @@ let resuming: Promise<void> | null = null;
 export function resumeOutbox(client: QueryClient, viewerId: string) {
   signedInAs(client, viewerId);
   resuming ??= (async () => {
+    forgetIfAgreed();
     const rooms = new Set<string>();
     for (const { message: stored, files } of await listOutgoing(viewerId)) {
       if (find(stored.roomId, stored.clientId)) continue;

@@ -87,7 +87,10 @@ export interface NotificationService {
     userId: string,
     notificationId: string,
   ): Promise<NotificationReadState>;
-  markAllRead(userId: string): Promise<{ updatedCount: number }>;
+  markAllRead(
+    userId: string,
+    ageMs?: number,
+  ): Promise<{ updatedCount: number }>;
   archive(userId: string, notificationId: string): Promise<{ archived: true }>;
   getPreferences(
     userId: string,
@@ -542,10 +545,11 @@ export function createNotificationService({
     return presentReadState(row);
   }
 
-  async function markAllRead(userId: string) {
+  async function markAllRead(userId: string, ageMs = 0) {
     const updatedCount = await notificationRepository.markAllRead(
       database,
       userId,
+      new Date(Date.now() - ageMs),
     );
     if (updatedCount > 0) signalChanged(userId);
     return { updatedCount };

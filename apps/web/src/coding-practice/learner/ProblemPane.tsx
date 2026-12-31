@@ -33,7 +33,10 @@ import {
   MONO,
   PanelTabs,
 } from "../shared/ui";
+import { serverCasesOf } from "../runner/ServerCases";
 import { PracticeMarkdown } from "../shared/PracticeMarkdown";
+import { hintIsOpen } from "./hints";
+import { HintText } from "./HintText";
 import { readOpenedHints, writeOpenedHints } from "./deviceStore";
 import { useDeviceKey } from "./useDeviceKey";
 import {
@@ -156,8 +159,7 @@ function DescriptionExtras({ lesson }: { lesson: CodingLesson }) {
         </Disclosure>
       ) : null}
       {hints.map((hint, index) => {
-        const unlocked =
-          failed >= hint.unlockAfterFailedSubmits || lesson.state.passed;
+        const unlocked = hintIsOpen(hint, lesson.state);
         const left = hint.unlockAfterFailedSubmits - failed;
         return (
           <Disclosure
@@ -172,7 +174,7 @@ function DescriptionExtras({ lesson }: { lesson: CodingLesson }) {
                 : `after ${left} more failed submit${left === 1 ? "" : "s"}`
             }
           >
-            <PracticeMarkdown text={hint.body} label={`Hint ${index + 1}`} />
+            <HintText lesson={lesson} hint={hint} label={`Hint ${index + 1}`} />
           </Disclosure>
         );
       })}
@@ -180,7 +182,13 @@ function DescriptionExtras({ lesson }: { lesson: CodingLesson }) {
   );
 }
 
-function FileViewer({ files, label }: { files: CodingFile[]; label: string }) {
+export function FileViewer({
+  files,
+  label,
+}: {
+  files: CodingFile[];
+  label: string;
+}) {
   const [active, setActive] = useState(files[0]?.path ?? "");
   const file = files.find((item) => item.path === active) ?? files[0];
   if (!file) return null;
@@ -216,6 +224,7 @@ function FileViewer({ files, label }: { files: CodingFile[]; label: string }) {
 }
 
 function lockedReason(lesson: CodingLesson) {
+  if (lesson.quickCheck) return "It opens once your quick check is over.";
   const { solutionPolicy, solutionAfterFailedSubmits } = lesson.assignment;
   if (solutionPolicy === "never")
     return "The instructor keeps the answer to this question private.";
@@ -288,8 +297,15 @@ function EditorialPanel({ lesson }: { lesson: CodingLesson }) {
  * Runtime as the result card counts it: the tests' own time (the whole
  * run, start-up included, for older rows without per-test times).
  */
-function runtimeOf(submission: CodingSubmissionSummary): number | null {
-  const timed = submission.results.filter((result) => result.ms !== undefined);
+function runtimeOf(
+  submission: CodingSubmissionSummary,
+  lesson: CodingLesson,
+): number | null {
+  // A big test has no time to show: the server does not send its real one.
+  const big = serverCasesOf(lesson.exercise).map((test) => test.id);
+  const timed = submission.results.filter(
+    (result) => result.ms !== undefined && !big.includes(result.id),
+  );
   if (timed.length)
     return timed.reduce((sum, result) => sum + (result.ms ?? 0), 0);
   return submission.durationMs;
@@ -311,22 +327,31 @@ function rowVerdict(
   };
 }
 
-function SubmissionDetail({
+export function SubmissionDetail({
   submission,
   lesson,
+  words,
   onBack,
   onLoadCode,
 }: {
   submission: CodingSubmissionSummary;
+  /** The challenge's own words for the way back and the verdict. */
+  words?: { back: string; verdict: string };
   lesson: CodingLesson;
   onBack: () => void;
   onLoadCode: (files: CodingFile[]) => void;
 }) {
   const names = new Map(
-    (lesson.exercise.tests.format === "cases"
-      ? lesson.exercise.tests.cases
-      : lesson.exercise.tests.tests
-    ).map((test) => [test.id, test]),
+    [
+      ...(lesson.exercise.tests.format === "cases"
+        ? lesson.exercise.tests.cases
+        : lesson.exercise.tests.tests),
+      // Named even though hidden: what the server says of them is safe.
+      ...serverCasesOf(lesson.exercise).map((test) => ({
+        ...test,
+        hidden: false,
+      })),
+    ].map((test) => [test.id, test]),
   );
   const failed = submission.results.filter((result) => !result.passed);
   return (
@@ -337,11 +362,11 @@ function SubmissionDetail({
         className={`-ml-1 inline-flex w-fit cursor-pointer items-center gap-1 rounded text-sm! font-semibold! text-(--text-secondary) hover:text-(--text) ${FOCUS_RING}`}
       >
         <ArrowLeft size={14} weight="bold" aria-hidden="true" />
-        All submissions
+        {words?.back ?? "All submissions"}
       </button>
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <h3 className={`text-lg font-bold ${rowVerdict(submission).className}`}>
-          {rowVerdict(submission).text}
+          {words?.verdict ?? rowVerdict(submission).text}
         </h3>
         <span className="text-sm text-(--text-secondary)">
           {submission.passedCount} / {submission.totalCount} tests passed
@@ -352,11 +377,11 @@ function SubmissionDetail({
         />
       </div>
       <dl className="grid grid-cols-2 gap-2 text-sm sm:grid-cols-3">
-        {runtimeOf(submission) !== null ? (
+        {runtimeOf(submission, lesson) !== null ? (
           <div className="rounded-lg bg-[color-mix(in_srgb,var(--text)_4%,transparent)] px-3 py-2">
             <dt className="text-xs text-(--muted)">Runtime</dt>
             <dd className="font-semibold text-(--text)">
-              {runtimeOf(submission)} ms
+              {runtimeOf(submission, lesson)} ms
             </dd>
           </div>
         ) : null}
@@ -485,9 +510,9 @@ function SubmissionsList({
             <span className="text-xs text-(--text-secondary) tabular-nums">
               {row.passedCount}/{row.totalCount}
             </span>
-            {runtimeOf(row) !== null ? (
+            {runtimeOf(row, lesson) !== null ? (
               <span className="text-xs text-(--muted) tabular-nums">
-                {runtimeOf(row)} ms
+                {runtimeOf(row, lesson)} ms
               </span>
             ) : null}
             <TimeAgo
@@ -737,7 +762,14 @@ export function ProblemPane({
                 too.
               </p>
             ) : null}
-            <DescriptionExtras lesson={lesson} />
+            {lesson.quickCheck ? (
+              <p className="mt-6 text-sm text-(--muted)">
+                It is in your quick check, so hints and the answer wait until
+                that is over.
+              </p>
+            ) : (
+              <DescriptionExtras lesson={lesson} />
+            )}
           </article>
         ) : null}
         {tab === "editorial" ? <EditorialPanel lesson={lesson} /> : null}

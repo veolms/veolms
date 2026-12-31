@@ -76,7 +76,8 @@ export type LabModel = {
     code?: boolean;
     busy?: boolean;
     error?: string;
-    posted?: { threadId: string };
+    /** With `assignmentId` it is among the problem's own posts. */
+    posted?: { threadId: string; assignmentId?: string };
   };
   /** "Try it": what the learner typed and what came back. The server's fields are for a lab that is one. */
   request?: {
@@ -294,7 +295,7 @@ function askPage(m: LabModel, a: NonNullable<LabModel["ask"]>): string {
     `<div class="scroll" id="askPage" data-from="${clue ? "clue" : "ask"}"><div class="col">${acts(back)}${inner}</div></div>`;
   if (a.posted)
     return page(
-      `<div class="won">${svg("pass", 34, "pass")}${title("Your question is posted")}</div><p class="sec">Answers come on this lesson's discussion on ${name}.</p><div class="card"><p class="pre">${esc(a.text)}</p></div>${acts(press('data-type="askOpen"', "btn white", "See it on the website"))}`,
+      `<div class="won">${svg("pass", 34, "pass")}${title("Your question is posted")}</div><p class="sec">Answers come on this ${a.posted.assignmentId ? "problem" : "lesson"}'s discussion on ${name}.</p><div class="card"><p class="pre">${esc(a.text)}</p></div>${acts(press('data-type="askOpen"', "btn white", "See it on the website"))}`,
     );
   // The website shows code as it is.
   const files = `${(a.files ?? []).join(", ")}${m.clues ? ". In VS Code it stays covered until someone opens it." : ""}`;
@@ -332,7 +333,7 @@ function helpPane(m: LabModel): string {
   const list = hints
     .map((h) =>
       h.body === undefined
-        ? lockedRow(lockedHint(h))
+        ? lockedRow(h.waiting ? `Hint ${h.n} (not loaded yet)` : lockedHint(h))
         : `<div class="card hint-card">${svg("signpost", 26, "hint")}<div><b>Hint ${h.n}</b><p class="sec pre">${esc(plainTask(h.body, Infinity))}</p></div></div>`,
     )
     .join("");

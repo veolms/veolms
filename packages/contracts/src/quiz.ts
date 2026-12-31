@@ -371,6 +371,27 @@ export const learnerQuizAttemptSchema = z.strictObject({
   /** Null on a first try, and on a try opened before last tries were kept. */
   lastTry: learnerQuizLastTrySchema.nullable(),
 });
+/**
+ * A quiz to take without internet. `attempt` is the learner's open try, or
+ * the one they would start now: it is not stored and uses up no try until it
+ * is handed in under its id. Null for a quiz with a time limit, which only
+ * the server can keep.
+ */
+export const quizCopySchema = z.strictObject({
+  assignmentId: uuid,
+  quizVersionId: uuid,
+  timeLimitSeconds: z.number().int().positive().nullable(),
+  attempt: learnerQuizAttemptSchema.nullable(),
+});
+export type QuizCopy = z.infer<typeof quizCopySchema>;
+/** A copy's answers, handed in: the same `attemptId` again is the same try. */
+export const handInQuizCopyRequestSchema = z.strictObject({
+  attemptId: uuid,
+  quizVersionId: uuid,
+  answers: bulkQuizAnswersRequestSchema.shape.answers,
+  allowIncomplete: z.boolean().optional(),
+});
+export type HandInQuizCopyRequest = z.infer<typeof handInQuizCopyRequestSchema>;
 /** Why a question counted as incomplete when the quiz was submitted. */
 export const quizIncompleteReasonSchema = z.enum(["not_answered", "too_short"]);
 export type QuizIncompleteReason = z.infer<typeof quizIncompleteReasonSchema>;

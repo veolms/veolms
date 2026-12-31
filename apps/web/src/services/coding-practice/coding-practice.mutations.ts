@@ -19,17 +19,21 @@ import type {
   UpdateCodingAssignmentPlacementRequest,
   UpdateCodingExerciseRequest,
 } from "@veolms/contracts";
-import {
-  readPendingSubmit,
-  sameSubmit,
-  writePendingSubmit,
-} from "../../coding-practice/learner/deviceStore";
-import { getApiError, isFinalRefusal } from "../../lib/api-error";
+import { openSubmitScreens } from "../../coding-practice/learner/deviceStore";
+import { hintIsOpen } from "../../coding-practice/learner/hints";
+import { getApiError } from "../../lib/api-error";
 import { useCurrentUser } from "../auth";
 import { lessonNotesKeys } from "../lesson-notes";
+import { challengeKeys } from "../coding-challenge";
 import { codingKeys } from "./coding-practice.keys";
 import { serverChecksLab } from "./coding-practice.kinds";
 import { codingPracticeService } from "./coding-practice.service";
+import {
+  forgetPendingSubmit,
+  isRefusedForGood,
+  settleKeptSubmit,
+  submitKeyOf,
+} from "./keptSubmits";
 
 const courseListPrefix = [...codingKeys.all, "course-exercises"] as const;
 
@@ -161,6 +165,7 @@ export function useRestoreCodingExercise() {
 
 /** What changes for the learner once a submit has an answer. */
 function refreshAfterAnswer(qc: QueryClient, lesson: CodingLesson) {
+  void qc.invalidateQueries({ queryKey: challengeKeys.all });
   void qc.invalidateQueries({ queryKey: [...codingKeys.all, "stats"] });
   void qc.invalidateQueries({ queryKey: codingKeys.practiceCourses() });
   void qc.invalidateQueries({
@@ -175,11 +180,41 @@ function refreshAfterAnswer(qc: QueryClient, lesson: CodingLesson) {
   });
 }
 
+/** Whether this answer opens a hint: the server sends its text only then. */
+const opensHint = (
+  { exercise, state: before }: CodingLesson,
+  now: CodingLesson["state"],
+) =>
+  exercise.hints.some(
+    (hint) => !hintIsOpen(hint, before) && hintIsOpen(hint, now),
+  );
+
+async function refreshHints(qc: QueryClient, lesson: CodingLesson) {
+  const { hints } = await codingPracticeService.getHints(lesson.assignment.id);
+  qc.setQueryData<CodingLesson>(
+    codingKeys.practice(lesson.assignment.id),
+    (current) =>
+      current && { ...current, exercise: { ...current.exercise, hints } },
+  );
+}
+
+/** Asks for the hints again, for one whose text has not arrived. */
+export function useCodingHints(lesson: CodingLesson) {
+  const qc = useQueryClient();
+  return useMutation({
+    // Offline it fails at once, with a way to try again.
+    networkMode: "always",
+    mutationFn: () => refreshHints(qc, lesson),
+  });
+}
+
 /** Records a submit; the learner's state goes into the practice cache. */
 export function useSubmitCoding(lesson: CodingLesson | undefined) {
   const qc = useQueryClient();
   const userId = useCurrentUser().data?.id;
   return useMutation({
+    mutationKey: submitKeyOf(lesson?.assignment.id ?? ""),
+    meta: { userId },
     mutationFn: (payload: SubmitCodingRequest) =>
       codingPracticeService.submit(lesson!.assignment.id, payload),
     // The list shows the new status at once. For a node or function lab
@@ -205,42 +240,35 @@ export function useSubmitCoding(lesson: CodingLesson | undefined) {
     },
     onSuccess: (data, payload) => {
       if (!lesson) return;
-      forgetPendingSubmit(userId, lesson.assignment.id, payload);
+      // Here, not only in the submit screen: it may be gone by now.
+      void settleKeptSubmit(userId, lesson.assignment.id, payload);
       qc.setQueryData<CodingLesson>(
         codingKeys.practice(lesson.assignment.id),
         (current) => (current ? { ...current, state: data.state } : current),
       );
+      // Lost, it is asked for again when the hint is opened.
+      if (opensHint(lesson, data.state))
+        refreshHints(qc, lesson).catch(() => {});
       refreshAfterAnswer(qc, lesson);
     },
     // A final refusal will not change on a retry; a timeout, a signed-out
     // session or "too many requests" keep the submit for later.
     onError: (error, payload) => {
-      const { status, code } = getApiError(error);
+      const refused = getApiError(error);
+      const { status, code } = refused;
       // An API from before attempt ids refuses the id: the submit stays, and
       // goes out without it (by the screen, or on the next visit).
       const unknownId =
         status === 400 &&
         code === "REQUEST_VALIDATION_FAILED" &&
         Boolean(payload.attemptId);
-      if (lesson && isFinalRefusal(status) && !unknownId)
+      // With its question no longer on screen nobody would hear of it: the
+      // answer stays for `sendKeptSubmits`, which tells the learner.
+      const seen = lesson && openSubmitScreens.has(lesson.assignment.id);
+      if (seen && isRefusedForGood(refused) && !unknownId)
         forgetPendingSubmit(userId, lesson.assignment.id, payload);
     },
   });
-}
-
-/**
- * The submit kept on the device is dropped once the server has answered it.
- * Done here, not only in the submit screen, because the answer can arrive
- * after the screen is gone; only the answered submit is dropped, not a newer one.
- */
-function forgetPendingSubmit(
-  userId: string | undefined,
-  assignmentId: string,
-  answered: SubmitCodingRequest,
-) {
-  const saved = readPendingSubmit(userId, assignmentId);
-  if (saved && sameSubmit(saved, answered))
-    writePendingSubmit(userId, assignmentId, null);
 }
 
 /**

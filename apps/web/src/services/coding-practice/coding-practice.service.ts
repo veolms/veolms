@@ -8,6 +8,7 @@ import {
   type GenerateCodingExerciseRequest,
   type ReviseCodingExerciseRequest,
   codingExerciseSchema,
+  codingHintsResponseSchema,
   codingLessonSchema,
   codingSolutionResponseSchema,
   codingSubmissionsResponseSchema,
@@ -28,6 +29,7 @@ import {
   type UpdateCodingExerciseRequest,
 } from "@veolms/contracts";
 import { api, getApiError, getApiRequestUrl } from "../../lib/api-client";
+import { getDeviceTimeZone } from "../../lib/device-time-zone";
 
 const id = encodeURIComponent;
 
@@ -216,9 +218,17 @@ export const codingPracticeService = {
   /** `preview`: staff open the newest version, as a student sees it. */
   getPractice: async (assignmentId: string, preview = false) =>
     codingLessonSchema.parse(
-      await api.get<unknown>(
-        `/coding-assignments/${id(assignmentId)}${preview ? "?preview=1" : ""}`,
-      ),
+      await api.get<unknown>(`/coding-assignments/${id(assignmentId)}`, {
+        params: {
+          timeZone: getDeviceTimeZone(),
+          preview: preview ? "1" : undefined,
+        },
+      }),
+    ),
+  /** The hints again: more of them may be open after a failed submit. */
+  getHints: async (assignmentId: string) =>
+    codingHintsResponseSchema.parse(
+      await api.get<unknown>(`/coding-assignments/${id(assignmentId)}/hints`),
     ),
   saveDraft: async (assignmentId: string, payload: SaveCodingDraftRequest) =>
     saveCodingDraftResponseSchema.parse(
