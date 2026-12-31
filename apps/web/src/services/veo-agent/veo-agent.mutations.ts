@@ -160,11 +160,12 @@ export const useRemoveVeoAgentAvatar = () =>
     veoAgentService.removeAvatarPhoto(),
   );
 
-/** Opens (or finds) your private chat with the agent. */
+/** Opens (or finds) your private chat with the agent; true: notice seen. */
 export function useOpenVeoAgent() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: () => veoAgentService.openConversation(),
+    mutationFn: (noticeSeen: boolean | void) =>
+      veoAgentService.openConversation(noticeSeen === true),
     onSuccess: async () => {
       await Promise.all([
         client.invalidateQueries({ queryKey: veoAgentKeys.info() }),

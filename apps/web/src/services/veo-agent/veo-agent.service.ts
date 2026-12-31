@@ -58,8 +58,12 @@ export const veoAgentService = {
   removeHelp: (id: string) =>
     api.delete<VeoHelpAnswersResponse>(`${HELP}/${id}`),
 
-  openConversation: () =>
-    api.post<{ roomId: string }>("/veo-agent/conversation", {}),
+  /** `noticeSeen`: they were told here that the team may read the chat. */
+  openConversation: (noticeSeen?: boolean) =>
+    api.post<{ roomId: string }>(
+      "/veo-agent/conversation",
+      noticeSeen ? { noticeSeen: true } : {},
+    ),
 
   listCards: (roomId: string) =>
     api.get<VeoAgentCardListResponse>(

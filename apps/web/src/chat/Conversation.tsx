@@ -78,6 +78,7 @@ import { useBackDismiss } from "../navigation/useBackDismiss";
 import { AssistantWelcome } from "./assistant/AssistantWelcome";
 import { useAgentReads } from "./veo-agent/useAgentReads";
 import { VeoAgentWelcome } from "./veo-agent/VeoAgentWelcome";
+import { VeoTeamNotice } from "./veo-agent/VeoTeamNotice";
 import {
   useVeoAgentCards,
   useVeoAgentInfo,
@@ -223,7 +224,10 @@ export function Conversation({
     Boolean(agent.data?.roomId) && agent.data?.roomId === room.id;
   const agentCards = useVeoAgentCards(isAgentRoom ? room.id : null);
   const agentReads = useAgentReads(
-    isAgentRoom ? thread.data?.messages.at(-1) : undefined,
+    // Quiet while a team member answers: nothing is being read.
+    isAgentRoom && !agent.data?.takenOver
+      ? thread.data?.messages.at(-1)
+      : undefined,
     viewerId,
   );
   // Its messages are written and edited as a card changes: load the cards
@@ -238,6 +242,8 @@ export function Conversation({
   useEffect(() => {
     if (!agentSignature) return;
     void client.invalidateQueries({ queryKey: veoAgentKeys.cards(room.id) });
+    // Someone from the team may have joined, or left.
+    void client.invalidateQueries({ queryKey: veoAgentKeys.info() });
   }, [agentSignature, room.id, client]);
   // Cards for every reply loaded, back to the oldest message here.
   const oldestLoadedSeq = useMemo(() => {
@@ -1459,6 +1465,8 @@ export function Conversation({
           <ChatThreadSkeleton />
         )}
       </div>
+
+      {isAgentRoom && agent.data ? <VeoTeamNotice info={agent.data} /> : null}
 
       {isRequestForMe ? (
         <div className="flex flex-col items-center gap-3 border-t border-solid border-(--chat-line) bg-(--chat-panel) px-4 pt-4 pb-[max(1rem,var(--app-inset-bottom))] min-[641px]:[:root[data-content-layout=framed]_&]:pb-4">

@@ -7,6 +7,7 @@ import { RobotIcon as Robot } from "@phosphor-icons/react/Robot";
 import { TextTIcon as TextT } from "@phosphor-icons/react/TextT";
 import { TicketIcon as Ticket } from "@phosphor-icons/react/Ticket";
 import type { VeoAgentFeatureId, VeoAgentFeatureMode } from "@veolms/contracts";
+import { Link } from "react-router";
 
 import { getApiError } from "../lib/api-error";
 import {
@@ -143,6 +144,15 @@ export function VeoAgentAiSection({
           onRetry={() => void query.refetch()}
         />
       )}
+      <p className="mt-4 text-sm text-(--muted)">
+        <Link
+          to="/support-inbox/veo"
+          className="font-semibold text-(--accent-ink,var(--accent))"
+        >
+          Read learners&rsquo; chats with Veo
+        </Link>{" "}
+        and take one over to answer yourself.
+      </p>
       <VeoHelpAnswers setNotice={setNotice} />
       <VeoAreas setNotice={setNotice} />
     </section>

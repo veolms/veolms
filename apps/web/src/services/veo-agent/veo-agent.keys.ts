@@ -3,6 +3,9 @@ export const veoAgentKeys = {
   info: () => [...veoAgentKeys.all, "info"] as const,
   features: () => [...veoAgentKeys.all, "features"] as const,
   help: () => [...veoAgentKeys.all, "help"] as const,
+  conversations: () => [...veoAgentKeys.all, "conversations"] as const,
+  conversation: (roomId: string) =>
+    [...veoAgentKeys.all, "conversation", roomId] as const,
   prefill: (cardId: string) =>
     [...veoAgentKeys.all, "support-prefill", cardId] as const,
   cards: (roomId: string) => [...veoAgentKeys.all, "cards", roomId] as const,

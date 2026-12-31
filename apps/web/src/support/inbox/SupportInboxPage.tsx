@@ -1,3 +1,4 @@
+import { ChatsCircleIcon as ChatsCircle } from "@phosphor-icons/react/ChatsCircle";
 import { LifebuoyIcon as Lifebuoy } from "@phosphor-icons/react/Lifebuoy";
 import { ShieldWarningIcon as ShieldWarning } from "@phosphor-icons/react/ShieldWarning";
 import { SmileyIcon as Smiley } from "@phosphor-icons/react/Smiley";
@@ -21,6 +22,7 @@ import {
   useStaffSupportTickets,
   useSupportTeam,
 } from "../../services/support";
+import { useVeoAgentInfo } from "../../services/veo-agent";
 import { useItemNavigate } from "../../navigation/useItemNavigate";
 import { getNavigationIconColor } from "../../shell/navigation";
 import { fullId, shortId } from "../../components/addressIds";
@@ -31,6 +33,7 @@ import {
   supportInboxPageClasses,
 } from "../supportLayout";
 import { FeedbackSummary } from "./FeedbackSummary";
+import { VeoConversationsPage } from "../veo/VeoConversationsPage";
 import { ListNotice, type ListNoticeMessage } from "./ListNotice";
 import { StaffTicketPanel } from "./StaffTicketPanel";
 import { SupportFiltersBar } from "./SupportFiltersBar";
@@ -64,6 +67,14 @@ export function SupportInboxPage() {
   const kind: SupportTicketKind =
     inboxTab === "feedback" ? "feedback" : "problem";
   if (capabilities.isLoading) return <InboxSkeleton kind={kind} />;
+  if (inboxTab === "veo") {
+    return capabilities.can("support.manage") ||
+      capabilities.can("platform.settings.update") ? (
+      <VeoConversationsPage />
+    ) : (
+      <AccessDenied />
+    );
+  }
   if (!capabilities.can("support.read")) return <AccessDenied />;
   return (
     // Two pages: each starts with its own filters.
@@ -120,6 +131,7 @@ function SupportInbox({
   const members = team.data?.members;
   const options = useTicketFieldOptions(kind, members);
   const { can } = useCapabilities();
+  const veo = useVeoAgentInfo(canManage);
   const {
     filters,
     setFilters,
@@ -262,14 +274,27 @@ function SupportInbox({
           {/* In a narrow list the filters are one button here. */}
           {narrow ? filterBar : null}
         </div>
-        {canManage && can("platform.settings.update") ? (
-          <Link
-            to="/platform/ai#veo-areas"
-            className={`${filterTriggerClasses} no-underline max-[359px]:justify-self-start`}
-          >
-            <UsersThree size={17} weight="duotone" aria-hidden="true" />
-            Auto-assign
-          </Link>
+        {canManage ? (
+          <div className="flex gap-2.5 max-[359px]:justify-self-start">
+            {veo.data ? (
+              <Link
+                to="/support-inbox/veo"
+                className={`${filterTriggerClasses} no-underline`}
+              >
+                <ChatsCircle size={17} weight="duotone" aria-hidden="true" />
+                Veo chats
+              </Link>
+            ) : null}
+            {can("platform.settings.update") ? (
+              <Link
+                to="/platform/ai#veo-areas"
+                className={`${filterTriggerClasses} no-underline`}
+              >
+                <UsersThree size={17} weight="duotone" aria-hidden="true" />
+                Auto-assign
+              </Link>
+            ) : null}
+          </div>
         ) : null}
       </div>
 

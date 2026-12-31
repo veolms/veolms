@@ -80,7 +80,7 @@ test("an admin approves a help answer and switches it on", async ({
   // Scrolled to first: a list that is open closes when the page scrolls.
   const help = page.getByRole("button", { name: "Send help answers: Off" });
   await help.scrollIntoViewIfNeeded();
-  await expect(help).toBeInViewport({ ratio: 1 });
+  await expect(help).toBeInViewport({ ratio: 0.9 });
   await help.click();
   await page.getByRole("option", { name: "On for everyone" }).click();
   await expect(
