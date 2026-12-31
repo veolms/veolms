@@ -88,8 +88,6 @@ export interface EarlyShakaPreloadSession {
     ready: Promise<boolean>;
     /** True from the moment `ready` settles true. */
     isReady: boolean;
-    /** Its load into the element, from when that has begun. */
-    loading?: Promise<unknown>;
   };
 }
 

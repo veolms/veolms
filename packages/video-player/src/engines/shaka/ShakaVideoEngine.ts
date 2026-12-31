@@ -6160,11 +6160,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     const ready = new Promise<boolean>((resolve) => {
       resolveReady = resolve;
     });
-    const prepared: NonNullable<EarlyShakaPreloadSession["standby"]> = {
-      media: standby,
-      ready,
-      isReady: false,
-    };
+    const prepared = { media: standby, ready, isReady: false };
     const settle = (isReady: boolean) => {
       prepared.isReady = isReady;
       resolveReady(isReady);
@@ -6187,8 +6183,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       standby.muted = true;
       player.setVideoContainer?.(subtitleLayerFor(standby));
       await player.attach(standby);
-      prepared.loading = player.load(manager, session.startTime ?? 0);
-      await prepared.loading;
+      await player.load(manager, session.startTime ?? 0);
       if (!this.isStandbyCurrent(session, standby)) {
         settle(false);
         return;
@@ -6248,9 +6243,6 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
    * this source that did not get ready is dropped, so the load starts clean.
    * Not while its key is on its way, nor in the wait in which the key came
    * and its picture is still to come: a fresh load would ask for it again.
-   * Nor one still loading when the wait is over (a slow line): it is taken
-   * over as it is, where a fresh load fetched its unfinished pieces again
-   * from their start (`preparedLessonKept`).
    */
   private async readyStandbyFor(
     source: VideoSource,
@@ -6285,15 +6277,6 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       coming = this.keyRequestUnderWay(Date.now());
     } while (coming || before);
     if (ready && this.isStandbyCurrent(session, standby)) return session;
-    if (
-      ready === null &&
-      session.standby.loading &&
-      source.streaming?.preparedLessonKept !== false &&
-      this.isStandbyCurrent(session, standby)
-    ) {
-      markPlayback("standby-taken-over");
-      return session;
-    }
     markPlayback("standby-not-used", { ready });
     if (getEarlyShakaPreloadSession() === session) {
       await abandonEarlyShakaPreloadSession({ destroyPlayer: true });
@@ -6359,12 +6342,6 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     generation: number,
   ): Promise<void> {
     const player = this.requirePlayer();
-    if (!session.standby?.isReady) {
-      // Taken over while it loads (see readyStandbyFor): a failure is this
-      // load's own from here, as of any lesson that is opened.
-      await session.standby?.loading;
-      if (!this.isCurrentOperation(generation)) return;
-    }
     // As for any preload: buffering and quality stay as they are until the
     // first frame has played, or the fetched segments are dropped.
     if (
