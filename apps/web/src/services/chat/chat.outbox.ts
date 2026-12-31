@@ -27,6 +27,7 @@ import {
   updateOutgoing,
   type StoredOutgoing,
 } from "../../lib/chatOutboxDb";
+import { forgetIfAgreed } from "../../lib/waitingActionsDb";
 import { storageKeys } from "../storage";
 import {
   applyMessages,
@@ -1434,6 +1435,7 @@ let resuming: Promise<void> | null = null;
 export function resumeOutbox(client: QueryClient, viewerId: string) {
   signedInAs(client, viewerId);
   resuming ??= (async () => {
+    forgetIfAgreed();
     const rooms = new Set<string>();
     for (const { message: stored, files } of await listOutgoing(viewerId)) {
       if (find(stored.roomId, stored.clientId)) continue;

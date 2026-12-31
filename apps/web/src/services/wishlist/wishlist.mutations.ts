@@ -22,11 +22,11 @@ interface WishlistChange {
 }
 
 /**
- * Wishlist requests of one learner run one after another. Each answers with
- * the whole list, so two in flight together would have the older answer
- * undo what the newer click showed.
+ * Wishlist changes of one learner are sent one after another
+ * (services/waitingActions.ts). Each answers with the whole list, so only
+ * the last one's answer is shown: an older one would undo the newer click.
  */
-const wishlistMutationScope = { id: "wishlist" };
+const wishlistChanges = ["wishlist"];
 
 function findWishlistItem(
   items: readonly WishlistItem[],
@@ -56,7 +56,8 @@ export function useToggleWishlistItem(userId: string | undefined) {
     WishlistChange,
     { previous: WishlistResponse | undefined }
   >({
-    scope: wishlistMutationScope,
+    mutationKey: wishlistChanges,
+    networkMode: "always",
     mutationFn: ({ course, saved }) => {
       if (saved) {
         // The item as the list has it now: one clicked off before its save
@@ -96,9 +97,11 @@ export function useToggleWishlistItem(userId: string | undefined) {
       return { previous };
     },
     onSuccess: (wishlist) => {
+      if (queryClient.isMutating({ mutationKey: wishlistChanges }) > 1) return;
       queryClient.setQueryData(queryKey, wishlist);
     },
     onError: (_error, _change, context) => {
+      if (queryClient.isMutating({ mutationKey: wishlistChanges }) > 1) return;
       queryClient.setQueryData(queryKey, context?.previous);
       void queryClient.invalidateQueries({ queryKey });
     },
@@ -124,7 +127,7 @@ export function useImportWishlistCourses(
   const queryKey = wishlistKeys.items(userId ?? "");
 
   return useMutation<WishlistResponse, ApiError, string[]>({
-    scope: wishlistMutationScope,
+    mutationKey: wishlistChanges,
     mutationFn: wishlistService.importCourses,
     onSuccess: async (wishlist, courses) => {
       onImported?.(courses);

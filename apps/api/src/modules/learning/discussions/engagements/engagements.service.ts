@@ -57,18 +57,21 @@ export interface EngagementsService {
     db: DatabaseExecutor,
     actor: DiscussionActor,
     threadId: string,
+    wanted?: boolean,
   ): Promise<ToggleBookmarkResponse>;
 
   toggleNoteBookmark(
     db: DatabaseExecutor,
     actor: DiscussionActor,
     noteId: string,
+    wanted?: boolean,
   ): Promise<ToggleBookmarkResponse>;
 
   toggleFollow(
     db: DatabaseExecutor,
     actor: DiscussionActor,
     threadId: string,
+    wanted?: boolean,
   ): Promise<ToggleFollowResponse>;
 
   lockThread(
@@ -282,7 +285,7 @@ export function createEngagementsService({
       );
     },
 
-    async toggleBookmark(db, actor, threadId) {
+    async toggleBookmark(db, actor, threadId, wanted) {
       const thread = await threadsRepo.findThreadById(db, threadId);
       if (!thread) {
         throw httpError(404, "THREAD_NOT_FOUND", "Discussion thread not found");
@@ -303,6 +306,7 @@ export function createEngagementsService({
         threadId,
       );
 
+      if (wanted === Boolean(alreadyBookmarked)) return { bookmarked: wanted };
       if (alreadyBookmarked) {
         await engagementsRepo.removeBookmark(db, actor.userId, threadId);
         return { bookmarked: false };
@@ -312,7 +316,7 @@ export function createEngagementsService({
       }
     },
 
-    async toggleNoteBookmark(db, actor, noteId) {
+    async toggleNoteBookmark(db, actor, noteId, wanted) {
       const note = await notesRepo.findNoteAccessTarget(db, noteId);
       if (!note) {
         throw httpError(404, "NOTE_NOT_FOUND", "Learning note not found");
@@ -332,6 +336,7 @@ export function createEngagementsService({
         noteId,
       );
 
+      if (wanted === Boolean(alreadyBookmarked)) return { bookmarked: wanted };
       if (alreadyBookmarked) {
         await engagementsRepo.removeNoteBookmark(db, actor.userId, noteId);
         return { bookmarked: false };
@@ -341,7 +346,7 @@ export function createEngagementsService({
       }
     },
 
-    async toggleFollow(db, actor, threadId) {
+    async toggleFollow(db, actor, threadId, wanted) {
       return withWriteTransaction(db, async (trx) => {
         // Lock the root thread before reading the relationship. This keeps
         // concurrent toggle requests deterministic without changing the
@@ -387,6 +392,7 @@ export function createEngagementsService({
           threadId,
         );
 
+        if (wanted === Boolean(alreadyFollowed)) return { following: wanted };
         if (alreadyFollowed) {
           await engagementsRepo.removeFollow(trx, actor.userId, threadId);
           return { following: false };

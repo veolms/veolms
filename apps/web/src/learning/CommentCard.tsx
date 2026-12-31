@@ -81,7 +81,8 @@ import {
   flattenReplyPages,
   getReplyTotalCount,
 } from "../services/learning-interactions/reply-pagination";
-import { TimeAgo } from "../components/TimeAgo";
+import { WaitingTime } from "../components/WaitingTime";
+import { useIsWaiting } from "../services/waitingActions";
 import type { CreatorHeart, DiscussionReactionType } from "@veolms/contracts";
 import { CreatorHeartButton, PinnedLabel } from "./CreatorHeartButton";
 import { useCommentTapGestures } from "./useCommentTapGestures";
@@ -433,6 +434,8 @@ export const CommentCard = React.memo(function CommentCard({
     clientId,
     serverId,
   );
+  // Drawn again when a change of it starts to wait: it may be edited then.
+  useIsWaiting(serverId);
   const isEditing = optimisticEditCoordinator.isEditing(
     isNote ? "note" : "thread",
     clientId,
@@ -935,7 +938,8 @@ export const CommentCard = React.memo(function CommentCard({
                   </span>
                   {/* The date alone is shown; the pointer brings up the
                       full moment it was written, to the second. */}
-                  <TimeAgo
+                  <WaitingTime
+                    clientId={comment.clientId}
                     value={comment.createdAt}
                     label={comment.time}
                     className="text-[0.8125rem] text-(--muted)"
@@ -1650,7 +1654,8 @@ function ReplyCard({
                   >
                     ·
                   </span>
-                  <TimeAgo
+                  <WaitingTime
+                    clientId={reply.clientId}
                     value={reply.createdAt}
                     label={reply.time}
                     className="text-[0.8125rem] text-(--muted)"

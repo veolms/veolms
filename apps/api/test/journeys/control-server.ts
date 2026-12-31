@@ -556,14 +556,21 @@ export function startControlServer(
     // and the options not shuffled. The tries allowed are the API default
     // (one) unless `maxAttempts` is given.
     "POST /quizzes": async (_url, request) => {
-      const { courseId, lessonId, title, questions, maxAttempts } =
-        (await readJson(request)) as {
-          courseId: string;
-          lessonId: string;
-          title?: string;
-          maxAttempts?: number;
-          questions: CreateQuizQuestionRequest[];
-        };
+      const {
+        courseId,
+        lessonId,
+        title,
+        questions,
+        maxAttempts,
+        timeLimitSeconds,
+      } = (await readJson(request)) as {
+        courseId: string;
+        lessonId: string;
+        title?: string;
+        maxAttempts?: number;
+        timeLimitSeconds?: number;
+        questions: CreateQuizQuestionRequest[];
+      };
       const author = await staff();
 
       const created = await author.post<Quiz>("/v1/quizzes/complete", {
@@ -602,6 +609,7 @@ export function startControlServer(
           feedbackMode: "after_submit",
           shuffleOptions: false,
           ...(maxAttempts === undefined ? {} : { maxAttempts }),
+          ...(timeLimitSeconds === undefined ? {} : { timeLimitSeconds }),
         },
       );
       if (assigned.status !== 201 || !assigned.body.data) {

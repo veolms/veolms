@@ -780,6 +780,36 @@
       "paths": ["apps/web/src/navigation/SwipeableTabPanel*"],
       "flows": [],
       "journeys": ["apps/web/tests/journeys/96-settings-slight-swipe.spec.ts"]
+    },
+    {
+      "name": "without internet",
+      "paths": [
+        "apps/web/src/lib/connection.ts",
+        "apps/web/src/lib/offline-data.ts",
+        "apps/web/src/lib/waitingActionsDb.ts",
+        "apps/web/src/lib/chatOutboxDb.ts",
+        "apps/web/src/components/OfflineLine.tsx",
+        "apps/web/src/components/NeedsInternet.tsx",
+        "apps/web/src/components/nothingKept.ts",
+        "apps/web/src/downloads/**",
+        "apps/web/src/lib/api-client.ts",
+        "apps/web/src/services/auth/**",
+        "apps/web/src/services/learning-interactions/**",
+        "apps/web/src/services/offlinePageCopies.ts",
+        "apps/web/src/services/waitingActions.ts",
+        "apps/web/src/shell/WaitingActions.tsx",
+        "apps/web/src/shell/useNeedsInternet.ts",
+        "apps/web/src/store/accountBrowserState.ts",
+        "packages/web-core/src/contributions.ts"
+      ],
+      "flows": [],
+      "journeys": [
+        "apps/web/tests/journeys/103-offline-is-said.spec.ts",
+        "apps/web/tests/journeys/104-done-offline-is-sent.spec.ts",
+        "apps/web/tests/journeys/105-quiz-done-offline.spec.ts",
+        "apps/web/tests/journeys/106-pages-open-offline.spec.ts",
+        "apps/web/tests/journeys/26-chat-safe-sending.spec.ts"
+      ]
     }
   ]
 }

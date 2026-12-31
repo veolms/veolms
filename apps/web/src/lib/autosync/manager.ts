@@ -1,18 +1,14 @@
 import { onlineManager } from "@tanstack/react-query";
+import { isOffline } from "../connection";
 import { queryClient } from "../query-client";
 import { getAutosyncKey } from "./keys";
 import { getDirtyAutosyncDrafts } from "./registry";
 import { AutosyncSyncError } from "./types";
 import type { AutosyncKey, AutosyncRegistration } from "./types";
 
-const getOnlineState = () => {
-  if (typeof navigator === "undefined") return true;
-  const online = navigator.onLine;
-  onlineManager.setOnline(online);
-  return online;
-};
+const getOnlineState = () => !isOffline();
 
-const awaitFlushUntilSettledOrOffline = async (
+export const awaitFlushUntilSettledOrOffline = async (
   flush: () => Promise<void>,
 ): Promise<void> => {
   if (!getOnlineState()) return;

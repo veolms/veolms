@@ -17,6 +17,7 @@ import {
   hasActiveLessonVideoUpload,
   noteNewBuildWaiting,
 } from "../store/lessonVideoUploads";
+import { answeredLately, isOffline, testConnection } from "./connection";
 import { LESSON_PLAYERS, lessonVideoPlaying } from "./lesson-playing";
 
 const RELOAD_MARK_KEY = "veolms-chunk-reload-at";
@@ -213,11 +214,20 @@ export function takeWaitingBuild(): void {
  */
 export function reloadOnceForNewBuild(request?: ReloadRequest): boolean {
   if (typeof window === "undefined") return false;
+  // The browser can say online with no internet behind it. A reload would
+  // then trade the app for the browser's own error page.
+  if (!isOffline() && !answeredLately()) {
+    void testConnection().then(() => {
+      if (isOffline()) noteNewBuild();
+      else if (answeredLately()) reloadOnceForNewBuild(request);
+    });
+    return false;
+  }
   // The upload tray says a new version is ready instead.
   if (hasActiveLessonVideoUpload()) noteNewBuildWaiting();
   // Offline, a file fails for want of a connection, and a reload can lose the
   // app: the build waits for a change of page once back online.
-  if (navigator.onLine === false || !isPageReloadSafe(request)) {
+  if (isOffline() || !isPageReloadSafe(request)) {
     noteNewBuild();
     return false;
   }

@@ -29,6 +29,8 @@ import { ChatFrame } from "./ChatFrame";
 import { ChatHome } from "./ChatHome";
 import { ChatList, type ListPanel } from "./ChatList";
 import { ChatSettingsPanel } from "./ChatSettingsPanel";
+import { NeedsInternet } from "../components/NeedsInternet";
+import { useOnlineStatus } from "../lib/useOnlineStatus";
 import { ChatThreadSkeleton } from "./ChatSkeletons";
 import { Conversation } from "./Conversation";
 import { DraftConversation, useDraftRoom } from "./DraftConversation";
@@ -106,6 +108,7 @@ export function ChatPage() {
 
   const rooms = useChatRooms(Boolean(viewerId));
   const room = useChatRoom(roomId);
+  const offline = !useOnlineStatus();
   const myState = useUpdateMyChatState();
   const [panel, setPanel] = useState<ListPanel>("chats");
   const [drawer, setDrawer] = useState<Drawer | null>(null);
@@ -557,6 +560,19 @@ export function ChatPage() {
               onOpened={openedFromDraft}
               onToast={setToast}
             />
+          ) : roomId && offline ? (
+            <div className="flex flex-1 flex-col items-center justify-center gap-3 bg-(--chat-bg) p-4">
+              <div className="flex">
+                <NeedsInternet />
+              </div>
+              <button
+                type="button"
+                onClick={() => open(null)}
+                className="cursor-pointer border-0 bg-transparent font-semibold text-(--accent-ink) underline"
+              >
+                Back to chats
+              </button>
+            </div>
           ) : roomId && room.isError ? (
             <div className="flex flex-1 flex-col items-center justify-center gap-3 bg-(--chat-bg) p-8 text-center text-(--muted)">
               <p className="m-0">{getApiError(room.error).message}</p>
