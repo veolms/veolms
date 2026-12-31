@@ -25,7 +25,6 @@ import {
   pickerTriggerIdleClassName,
   pickerTriggerOpenClassName,
 } from "./ThemedDateTimePicker";
-import { movedSince } from "./lib/movedSince";
 import { dropClickOnListRow } from "./lib/pressOnListRow";
 
 /** Two calendar days, `YYYY-MM-DD`, the first not after the last. */
@@ -346,10 +345,9 @@ export function ThemedDateRangePicker({
       closePicker();
     };
     const reposition = () => setPosition(calculatePosition(monthsShown));
-    const triggerMoved = movedSince(triggerRef.current);
     const closeOnScroll = (event: Event) => {
       if (contentRef.current?.contains(event.target as Node)) return;
-      if (triggerMoved()) closePicker();
+      closePicker();
     };
     // Escape closes the calendar only, wherever the focus is: it stays on
     // the field as the calendar opens.

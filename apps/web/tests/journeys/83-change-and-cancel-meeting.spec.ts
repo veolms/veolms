@@ -116,61 +116,6 @@ test("a moved and then cancelled meeting tells its guest once each time", async 
   await theirs.context.close();
 });
 
-test("a calendar opened as the form comes to rest stays open, and closes when the form scrolls on", async ({
-  page,
-  academy,
-}) => {
-  await academy.signInAsAdmin();
-  // Low enough for the form to scroll.
-  await page.setViewportSize({ width: 1440, height: 420 });
-  await page.goto("/workshops");
-  await page.getByRole("button", { name: "New meeting" }).first().click();
-  await page.getByRole("button", { name: /^When/u }).click();
-  await page.getByRole("menuitem", { name: "On a day you pick" }).click();
-  const starts = page.getByRole("button", { name: /^Day:/u });
-  // Not while the panel still slides in.
-  let last = "";
-  await expect
-    .poll(
-      async () => {
-        const before = last;
-        last = JSON.stringify(await starts.boundingBox());
-        return last === before;
-      },
-      { intervals: [300] },
-    )
-    .toBe(true);
-  /** Scrolls the form by `distance`, and then presses the field if asked. */
-  const scrollForm = (distance: number, press: boolean) =>
-    starts.evaluate(
-      (button: HTMLElement, options) => {
-        let form = button.parentElement!;
-        while (
-          form.scrollHeight <= form.clientHeight ||
-          getComputedStyle(form).overflowY !== "auto"
-        ) {
-          form = form.parentElement!;
-        }
-        const before = form.scrollTop;
-        form.scrollTop +=
-          before >= options.distance ? -options.distance : options.distance;
-        if (options.press) button.click();
-        return form.scrollTop !== before;
-      },
-      { distance, press },
-    );
-  // The form's last scroll is told only after the press.
-  expect(await scrollForm(1, true)).toBe(true);
-  const calendar = page.getByRole("dialog", { name: "Day", exact: true });
-  await expect(calendar).toBeVisible();
-  // Long enough for that scroll to have been told.
-  await page.waitForTimeout(500);
-  await expect(calendar).toBeVisible();
-
-  expect(await scrollForm(40, false)).toBe(true);
-  await expect(calendar).toHaveCount(0);
-});
-
 /** Plans a meeting and opens it in the panel. */
 async function openMeeting(page: Page, title: string, startsAt: Date) {
   await page.setViewportSize({ width: 1440, height: 900 });

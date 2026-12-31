@@ -19,7 +19,6 @@ import { useBackDismiss } from "./navigation/useBackDismiss";
 // The field tokens the trigger draws with (also read by the range picker).
 import "./components/lesson-editor/field-tokens.css";
 import { keepTabIn } from "./components/layers/useModalLayer";
-import { movedSince } from "./lib/movedSince";
 import { dropClickOnListRow } from "./lib/pressOnListRow";
 
 export interface ThemedDateTimePickerProps {
@@ -340,10 +339,9 @@ export function ThemedDateTimePicker({
       const pos = calculatePosition();
       if (pos) setPosition(pos);
     };
-    const triggerMoved = movedSince(triggerRef.current);
     const handleScroll = (event: Event) => {
       if (contentRef.current?.contains(event.target as Node)) return;
-      if (triggerMoved()) closePicker();
+      closePicker();
     };
 
     // Escape closes the calendar only, wherever the focus is: it stays on
