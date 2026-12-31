@@ -5,6 +5,7 @@ import { sql } from "kysely";
 import type { CheckoutReminderFacts } from "./checkout-reminder-decision.ts";
 import type { checkoutReminderPlan } from "./checkout-reminder-schedule.ts";
 import { activeEnrollment } from "./marketing-audience.ts";
+import { markerOf } from "./marketing-optout-markers.ts";
 import type {
   ClaimedRecipient,
   MarketingEmailRow,
@@ -65,10 +66,17 @@ export async function loadCheckoutReminderFacts(
           or u.is_deleted
           or u.email is null
           or u.email_verified_at is null
-          or exists (
-            select 1 from notification_preferences p
-            where p.user_id = u.id and p.notification_type = 'marketing.email'
-              and p.channel = 'email' and p.enabled = false
+          or not coalesce(
+            (select p.enabled from notification_preferences p
+              where p.user_id = u.id and p.notification_type = 'marketing.email'
+                and p.channel = 'email'),
+            not exists (
+              select 1 from marketing_email_optouts out
+              where out.email = lower(u.email)
+            ) and not exists (
+              select 1 from marketing_optout_markers m
+              where m.email_hash = ${markerOf(sql`u.email`)}
+            )
           ) then 'opted_out'
         else 'ok'
       end as audience,
