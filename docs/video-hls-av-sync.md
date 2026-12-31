@@ -202,6 +202,9 @@ decision.
   hardly ever dropped a piece too big for a line that got slower. An
   automatic change of quality drops the piece under way only when it would
   come too late and the other one sooner.
+  Since 31 Dec 2026 also a fix for locked lessons that Shaka decrypts itself
+  (Apple browsers): it damaged pictures with several protected ranges, as
+  AV1 has with several tiles. Fixed in Shaka 5.3.0: drop it when upgrading.
 - `packages/video-player/src/engines/shaka/ShakaVideoEngine.ts`:
   `selectStepDownVariant` cuts at a piece start (fix C).
 - Tests: `__tests__/step-down-variant.test.ts` (cut position),
