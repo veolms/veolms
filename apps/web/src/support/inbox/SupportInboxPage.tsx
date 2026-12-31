@@ -342,7 +342,9 @@ function SupportInbox({
                 className={`${filterTriggerClasses} no-underline`}
               >
                 <ChatsCircle size={17} weight="duotone" aria-hidden="true" />
-                Veo chats
+                <span className="group-data-narrow/support:sr-only">
+                  Veo chats
+                </span>
               </Link>
             ) : null}
             {can("platform.settings.update") ? (
@@ -351,7 +353,9 @@ function SupportInbox({
                 className={`${filterTriggerClasses} no-underline`}
               >
                 <UsersThree size={17} weight="duotone" aria-hidden="true" />
-                Auto-assign
+                <span className="group-data-narrow/support:sr-only">
+                  Auto-assign
+                </span>
               </Link>
             ) : null}
           </div>

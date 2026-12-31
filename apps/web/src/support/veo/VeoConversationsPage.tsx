@@ -75,6 +75,7 @@ export function VeoConversationsPage() {
             <ThemedSelect<State>
               id="veo-conversations-state"
               ariaLabel="Which chats"
+              triggerClassName="min-h-11! rounded-xl! border! border-(--border)! bg-(--card-surface)! px-3.5! text-sm! hover:bg-(--hover)!"
               value={state}
               options={STATES}
               onValueChange={setState}

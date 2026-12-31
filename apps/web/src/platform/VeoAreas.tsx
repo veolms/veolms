@@ -35,6 +35,9 @@ const HEADING =
 const COLUMNS =
   "grid grid-cols-1 items-center gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1.2fr)] sm:gap-3";
 const NOBODY = "";
+/** A phone has no column headings: each field says what it is. */
+const FIELD = "flex min-w-0 items-center gap-3 *:last:min-w-0 *:last:flex-1";
+const CAPTION = "w-14 shrink-0 text-xs text-(--muted) sm:hidden";
 
 type Notify = ((message: string) => void) | undefined;
 
@@ -159,45 +162,55 @@ function Area({
         />
         {info.label}
       </span>
-      <MultiSelectFilter
-        name={`${info.label}: owner`}
-        buttonLabel={names.join(", ") || "Nobody"}
-        noun="people"
-        groups={[
-          {
-            id: "team",
-            options: members.map((member) => ({
-              id: member.id,
-              label: member.name,
-              leading: <AssigneeAvatar person={member} size={20} />,
-            })),
-          },
-        ]}
-        value={{ selected: owners, mode: "include" }}
-        defaultValue={{ selected: [], mode: "include" }}
-        onChange={({ selected }) =>
-          // An owner is not the backup too.
-          change(
-            [...selected],
-            backup && !selected.includes(backup) ? backup : null,
-          )
-        }
-        allowExclude={false}
-        triggerClassName="w-full not-data-open:not-hover:bg-(--surface-strong)! not-data-open:border-[color-mix(in_srgb,var(--text)_10%,transparent)]!"
-      />
-      <ThemedSelect
-        ariaLabel={`${info.label}: backup`}
-        triggerClassName="w-full"
-        value={backup ?? NOBODY}
-        disabled={save.isPending}
-        options={[
-          [NOBODY, "No backup"],
-          ...members
-            .filter((member) => !owners.includes(member.id))
-            .map((member) => [member.id, member.name] as const),
-        ]}
-        onValueChange={(next) => change([...owners], next || null)}
-      />
+      <div className={FIELD}>
+        <span aria-hidden="true" className={CAPTION}>
+          Owner
+        </span>
+        <MultiSelectFilter
+          name={`${info.label}: owner`}
+          buttonLabel={names.join(", ") || "Nobody"}
+          noun="people"
+          groups={[
+            {
+              id: "team",
+              options: members.map((member) => ({
+                id: member.id,
+                label: member.name,
+                leading: <AssigneeAvatar person={member} size={20} />,
+              })),
+            },
+          ]}
+          value={{ selected: owners, mode: "include" }}
+          defaultValue={{ selected: [], mode: "include" }}
+          onChange={({ selected }) =>
+            // An owner is not the backup too.
+            change(
+              [...selected],
+              backup && !selected.includes(backup) ? backup : null,
+            )
+          }
+          allowExclude={false}
+          triggerClassName="w-full not-data-open:not-hover:bg-(--surface-strong)! not-data-open:border-[color-mix(in_srgb,var(--text)_10%,transparent)]!"
+        />
+      </div>
+      <div className={FIELD}>
+        <span aria-hidden="true" className={CAPTION}>
+          Backup
+        </span>
+        <ThemedSelect
+          ariaLabel={`${info.label}: backup`}
+          triggerClassName="min-h-11! w-full! rounded-xl! border! border-[color-mix(in_srgb,var(--text)_10%,transparent)]! bg-(--surface-strong)! px-3.5! text-sm! hover:bg-(--hover)!"
+          value={backup ?? NOBODY}
+          disabled={save.isPending}
+          options={[
+            [NOBODY, "No backup"],
+            ...members
+              .filter((member) => !owners.includes(member.id))
+              .map((member) => [member.id, member.name] as const),
+          ]}
+          onValueChange={(next) => change([...owners], next || null)}
+        />
+      </div>
     </li>
   );
 }
