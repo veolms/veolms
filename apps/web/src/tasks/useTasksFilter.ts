@@ -11,6 +11,7 @@ import {
   writeSelection,
 } from "../components/useAddressFilters";
 import type { TaskFilters } from "../services/tasks";
+import { useAuthStore } from "../store/auth.store";
 
 export const STATUS_CHOICES = [
   "todo",
@@ -65,10 +66,13 @@ export function useTasksFilter({
   canSeeTeam: boolean;
 }) {
   const [address, setAddress] = useAddressFilters(ADDRESS_NAMES, returnTo);
+  const named = fullId(address.assignee);
+  // An old or shared link to your own name in the team is "My tasks".
+  const viewerId = useAuthStore((state) => state.user?.id);
   const view: TaskScope =
     address.view === "given"
       ? "given"
-      : address.view === "team" && canSeeTeam
+      : address.view === "team" && canSeeTeam && named !== viewerId
         ? "team"
         : "mine";
   // "N open tasks" in a chat opens the list of that chat's tasks.
@@ -92,7 +96,6 @@ export function useTasksFilter({
     TASK_SORTS.find(([id]) => id === address.sort)?.[0] ?? "newest";
   // One person of the team, whoever is in the list to choose from; "none" is
   // nobody.
-  const named = fullId(address.assignee);
   const assignee =
     view === "team" && (named === "none" || isUuid(named)) ? named : undefined;
 

@@ -396,3 +396,113 @@ test.describe("on a phone", () => {
     expect(await serverVoiceMessages(page, roomId)).toEqual([]);
   });
 });
+
+/** A text message sent while nothing gets through; `reconnect` brings it back. */
+async function writeWithoutInternet(
+  page: Page,
+  context: BrowserContext,
+  text: string,
+) {
+  const reconnect = await cutTheLine(context);
+  await page.getByRole("textbox", { name: "Type a message" }).fill(text);
+  await page.keyboard.press("Enter");
+  await expect(waiting(page)).toBeVisible({ timeout: 30_000 });
+  return reconnect;
+}
+
+const textsOnServer = async (page: Page, roomId: string) =>
+  (await serverMessages(page, roomId)).map((message) => message.body);
+
+test("signing out asks about a chat message that is not sent, and keeps it when that fails", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const { roomId } = await openGroupChat(page, academy);
+  const reconnect = await writeWithoutInternet(page, context, "Not lost");
+  await page
+    .getByRole("button", { name: /Open profile menu$/u })
+    .first()
+    .click();
+  await page.getByRole("menuitem", { name: "Logout" }).click();
+  await expect(
+    page
+      .getByRole("dialog", { name: "Sign out?" })
+      .getByText("1 thing you did here is not sent yet"),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Sign out and delete" }).click();
+  await expect(page.getByText(/still signed in/iu).first()).toBeVisible();
+
+  await page.close();
+  await reconnect();
+  const again = await openAppAgain(context);
+  await expect
+    .poll(() => textsOnServer(again, roomId), { timeout: 45_000 })
+    .toContain("Not lost");
+});
+
+test("a chat message that waits outlives a session that ran out", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const { roomId } = await openGroupChat(page, academy);
+  const reconnect = await writeWithoutInternet(page, context, "Still mine");
+  await context.clearCookies();
+  await reconnect();
+  await page.reload();
+  await expect(
+    page.getByRole("textbox", { name: "Type a message" }),
+  ).toHaveCount(0);
+
+  await academy.signInAsAdmin();
+  const again = await openAppAgain(context);
+  await expect
+    .poll(() => textsOnServer(again, roomId), { timeout: 45_000 })
+    .toContain("Still mine");
+});
+
+test("a chat message that waits is deleted when another account signs in", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const { roomId } = await openGroupChat(page, academy);
+  const reconnect = await writeWithoutInternet(page, context, "Not for them");
+  await page.close();
+  await reconnect();
+  await academy.signedInLearner("chat_next_person");
+  const other = await openAppAgain(context);
+  await expect
+    .poll(
+      () =>
+        other.evaluate(
+          () =>
+            new Promise<number>((resolve) => {
+              const open = indexedDB.open("veolms-chat-outbox");
+              open.onsuccess = () => {
+                const db = open.result;
+                if (!db.objectStoreNames.contains("messages")) {
+                  db.close();
+                  return resolve(0);
+                }
+                const count = db
+                  .transaction("messages")
+                  .objectStore("messages")
+                  .count();
+                count.onsuccess = () => {
+                  db.close();
+                  resolve(count.result);
+                };
+              };
+            }),
+        ),
+      { timeout: 30_000 },
+    )
+    .toBe(0);
+
+  await academy.signInAsAdmin();
+  const again = await openAppAgain(context);
+  await again.waitForTimeout(5_000);
+  expect(await textsOnServer(again, roomId)).not.toContain("Not for them");
+});

@@ -6,6 +6,7 @@ import {
   chatCacheGetMany,
   chatCacheSetMany,
 } from "../../lib/chatCacheDb";
+import { authStore } from "../../store/auth.store";
 import type { ChatThread } from "./chat.cache";
 import { chatKeys } from "./chat.keys";
 import type { ChatRoomList } from "./chat.service";
@@ -130,6 +131,12 @@ export function startChatCachePersistence(
 
   function flush() {
     timer = undefined;
+    // Signed out (or another account) since these changed: writing now would
+    // put them back on the device after it was wiped.
+    if (authStore.getState().user?.id !== userId) {
+      dirty.clear();
+      return;
+    }
     const entries: Array<readonly [string, unknown]> = [];
     for (const read of dirty.values()) {
       const entry = read();

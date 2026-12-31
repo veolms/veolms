@@ -137,6 +137,7 @@ export function StaffQuizRow({
   return (
     <li
       ref={ref}
+      data-quiz={quiz.id}
       data-open={open ? "" : undefined}
       className={`item-look relative border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] first:border-t-0 ${openRowLineClasses} ${
         compact

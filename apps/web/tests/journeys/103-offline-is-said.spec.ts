@@ -17,12 +17,12 @@ import {
 const INTERNET = new RegExp(
   `^http://127\\.0\\.0\\.1:${PORTS.api}/|/robots\\.txt\\?connection`,
 );
-const OFFLINE = "You're offline";
+const OFFLINE = "No internet. Showing what is saved on this device.";
 const WAITING = "No answer yet, still trying";
-const COURSE_FAILED = "We couldn’t open this course just now";
+const NEEDS_INTERNET = "This needs the internet";
 
 const says = (page: Page, text: string) =>
-  page.getByRole("status").filter({ hasText: new RegExp(`^${text}$`, "u") });
+  page.getByRole("status").getByText(text, { exact: true });
 
 /**
  * One course page open, with a link to another course this page never
@@ -61,7 +61,7 @@ test("no network: the app and the page say so within 2 seconds, and carry on by 
   await context.setOffline(true);
   await expect(says(page, OFFLINE)).toBeVisible({ timeout: 2_000 });
   await goInApp(page, next);
-  await expect(page.getByText(COURSE_FAILED)).toBeVisible({ timeout: 2_000 });
+  await expect(page.getByText(NEEDS_INTERNET)).toBeVisible({ timeout: 2_000 });
 
   await context.setOffline(false);
   await expect(says(page, "Back online")).toBeVisible();
@@ -100,7 +100,7 @@ test("online without an answer: said within seconds, then given up on", async ({
   await goInApp(page, next);
   await expect(says(page, WAITING)).toBeVisible({ timeout: 3_000 });
   await expect(says(page, OFFLINE)).toBeVisible();
-  await expect(page.getByText(COURSE_FAILED)).toBeVisible({ timeout: 3_000 });
+  await expect(page.getByText(NEEDS_INTERNET)).toBeVisible({ timeout: 3_000 });
 
   await page.unroute(INTERNET);
   await opened(page, next);
@@ -118,7 +118,7 @@ test("a very slow connection is not called offline, and the page opens", async (
   await page.evaluate((offline) => {
     new MutationObserver(() => {
       const bars = [...document.querySelectorAll("[role=status]")];
-      if (bars.some((bar) => bar.textContent === offline)) {
+      if (bars.some((bar) => bar.textContent?.includes(offline))) {
         (window as unknown as { saidOffline: () => void }).saidOffline();
       }
     }).observe(document.body, { childList: true, subtree: true });

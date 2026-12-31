@@ -1,6 +1,10 @@
 import { ArrowsDownUpIcon as ArrowsDownUp } from "@phosphor-icons/react/ArrowsDownUp";
 import { BookOpenIcon as BookOpen } from "@phosphor-icons/react/BookOpen";
 import { CircleHalfIcon as CircleHalf } from "@phosphor-icons/react/CircleHalf";
+import { ClockIcon as Clock } from "@phosphor-icons/react/Clock";
+import { TextAaIcon as TextAa } from "@phosphor-icons/react/TextAa";
+import { TrendDownIcon as TrendDown } from "@phosphor-icons/react/TrendDown";
+import { UsersIcon as Users } from "@phosphor-icons/react/Users";
 import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import { XIcon as X } from "@phosphor-icons/react/X";
 import type { ComponentType, Ref } from "react";
@@ -57,7 +61,16 @@ const statusGroups = [
     })),
   },
 ];
-const sortOptions = QUIZ_SORTS.map(([id, label]) => ({ id, label }));
+const SORT_ICON = {
+  recent: Clock,
+  pass: TrendDown,
+  tried: Users,
+  name: TextAa,
+};
+const sortOptions = QUIZ_SORTS.map(([id, label]) => {
+  const SortIcon = SORT_ICON[id];
+  return { id, label, leading: <SortIcon size={18} aria-hidden="true" /> };
+});
 
 function chosenText(
   { selected, mode }: MultiSelectValue,
@@ -135,7 +148,6 @@ function Controls({
       <StudentChoiceFilter
         name="Order"
         note="Showing the selected order"
-        closeOnPick
         buttonText={sortName}
         buttonLeading={lead(ArrowsDownUp, asLines ? "Order" : undefined)}
         options={
@@ -186,6 +198,10 @@ export function StaffQuizFiltersBar({
             value={filter.searchBox.text}
             maxLength={200}
             onChange={(event) => filter.searchBox.type(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && !event.currentTarget.value)
+                event.currentTarget.blur();
+            }}
             placeholder="Search quizzes"
             aria-label="Search quizzes"
             aria-keyshortcuts={SEARCH_SHORTCUT_ARIA_KEYSHORTCUTS}

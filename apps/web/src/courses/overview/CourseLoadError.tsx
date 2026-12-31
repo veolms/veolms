@@ -2,6 +2,7 @@ import { ArrowClockwise } from "@phosphor-icons/react/ArrowClockwise";
 import { CloudSlash } from "@phosphor-icons/react/CloudSlash";
 import { Button } from "../../components/Button";
 import { OFFLINE_MESSAGE } from "../../components/LoadError";
+import { useSaysNothingKept } from "../../components/nothingKept";
 import { useOnlineStatus } from "../../lib/useOnlineStatus";
 import { quietButtonClasses } from "./overviewStyles";
 
@@ -23,6 +24,7 @@ export function CourseLoadError({
   backLabel?: string;
 }) {
   const online = useOnlineStatus();
+  useSaysNothingKept(!online);
   return (
     <div
       role="alert"

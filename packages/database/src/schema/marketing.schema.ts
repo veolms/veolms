@@ -101,6 +101,11 @@ export interface MarketingEmailOptoutTable {
   opted_out_at: Generated<Date>;
 }
 
+/** The same for people whose account was deleted: a keyed hash, no address. */
+export interface MarketingOptoutMarkerTable {
+  email_hash: string;
+}
+
 /** One person's copy of a marketing email: the send queue and the report. */
 export interface MarketingEmailRecipientTable {
   id: Generated<string>;

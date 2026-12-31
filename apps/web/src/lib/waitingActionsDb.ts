@@ -12,6 +12,7 @@
  * nobody asked them about unsent work.
  */
 
+import { forgetChatOutbox } from "./chatOutboxDb";
 import type { LocalComposerAttachment } from "../services/learning-interactions/attachment-model";
 
 const DB = "veolms-waiting-actions";
@@ -91,7 +92,7 @@ export async function inStore<T>(
   work: (store: IDBObjectStore) => IDBRequest<T> | null,
   name: Store = ACTIONS,
 ): Promise<T> {
-  if (!isSigningOut && isToBeForgotten()) forgetWaitingActions();
+  forgetIfAgreed();
   const db = await openDb();
   if (!db) return failed;
   return new Promise((resolve) => {
@@ -186,9 +187,15 @@ export function setSigningOut(value: boolean): void {
   }
 }
 
-/** Signed out: everything kept is deleted. */
+/** A page closed while signing out left the deleting to this one. */
+export function forgetIfAgreed(): void {
+  if (!isSigningOut && isToBeForgotten()) forgetWaitingActions();
+}
+
+/** Signed out: everything not sent is deleted, chat messages too. */
 export function forgetWaitingActions(): void {
   setSigningOut(false);
+  forgetChatOutbox();
   if (typeof indexedDB === "undefined") return;
   const pending = opening;
   opening = null;

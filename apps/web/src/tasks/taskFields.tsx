@@ -1,3 +1,6 @@
+import { CalendarBlankIcon as CalendarBlank } from "@phosphor-icons/react/CalendarBlank";
+import { CircleHalfIcon as CircleHalf } from "@phosphor-icons/react/CircleHalf";
+import { UserIcon as User } from "@phosphor-icons/react/User";
 import { UserPlusIcon as UserPlus } from "@phosphor-icons/react/UserPlus";
 import type { TaskPerson, TaskPriority, TaskStatus } from "@veolms/contracts";
 
@@ -5,6 +8,7 @@ import { StudentAvatar } from "../students/StudentAvatar";
 import {
   dayFromToday,
   dueLabel,
+  PriorityBars,
   TASK_PRIORITIES,
   TASK_STATUS_ORDER,
   TASK_STATUSES,
@@ -20,6 +24,7 @@ const PRIORITIES: readonly TaskPriority[] = ["urgent", "high", "medium", "low"];
 
 export const statusMenu = {
   heading: "Where is it now?",
+  headingIcon: <CircleHalf size={17} />,
   options: TASK_STATUS_ORDER.map((status): TaskMenuOption<TaskStatus> => ({
     value: status,
     label: TASK_STATUSES[status].label,
@@ -30,6 +35,7 @@ export const statusMenu = {
 
 export const priorityMenu = {
   heading: "How urgent is it?",
+  headingIcon: <PriorityBars size={17} />,
   options: PRIORITIES.map((priority): TaskMenuOption<TaskPriority> => ({
     value: priority,
     label: TASK_PRIORITIES[priority].label,
@@ -69,6 +75,7 @@ export function personMenu(
 ) {
   return {
     heading: "Who does this?",
+    headingIcon: <User size={17} />,
     options: [
       ...team.map((person): TaskMenuOption<string> => ({
         value: person.id,
@@ -89,6 +96,7 @@ export function dueMenu(dueOn: string | null) {
   const near = [dayFromToday(), dayFromToday(1)];
   return {
     heading: "When must it be done?",
+    headingIcon: <CalendarBlank size={17} />,
     value: dueOn ?? NOBODY,
     options: [
       { value: NOBODY, label: "No due day" },

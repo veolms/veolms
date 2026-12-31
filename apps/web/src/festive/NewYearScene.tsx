@@ -1,4 +1,5 @@
 import type { CSSProperties } from "react";
+import { PAUSED_WHILE_SCROLLING } from "../lib/page-scrolling";
 import type { FestiveRowProps } from "./festiveThemes";
 import { burstSize, FireworkBurst } from "./FireworkBurst";
 import { MidnightClock } from "./MidnightClock";
@@ -58,9 +59,8 @@ const starLayers: readonly {
   },
 ];
 
-/** Stars that sit still while a lesson plays or motion is not wanted. */
-const standsStill =
-  "motion-reduce:animate-none [:root[data-rendering=software]_&]:animate-none [:root[data-lesson-playing]_&]:animate-none";
+/** Stars that sit still while a lesson plays, the page scrolls or motion is not wanted. */
+const standsStill = `motion-reduce:animate-none [:root[data-rendering=software]_&]:animate-none [:root[data-lesson-playing]_&]:animate-none ${PAUSED_WHILE_SCROLLING}`;
 
 /**
  * New Year's sky: stars sinking and twinkling, one that falls across them
@@ -92,7 +92,7 @@ export function Sky() {
         <span key={color} className="absolute size-0" style={{ left, top }}>
           <FireworkBurst
             style={{ ...burstSize(size), animationDelay: delay, color }}
-            className="absolute -translate-1/2 animate-[new-year-burst_9s_cubic-bezier(.15,.7,.3,1)_infinite] overflow-visible opacity-0 motion-reduce:hidden [:root[data-lesson-playing]_&]:hidden [:root[data-rendering=software]_&]:hidden"
+            className={`absolute -translate-1/2 animate-[new-year-burst_9s_cubic-bezier(.15,.7,.3,1)_infinite] overflow-visible opacity-0 motion-reduce:hidden [:root[data-lesson-playing]_&]:hidden [:root[data-rendering=software]_&]:hidden ${PAUSED_WHILE_SCROLLING}`}
           />
         </span>
       ))}

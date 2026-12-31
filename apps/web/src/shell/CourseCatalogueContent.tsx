@@ -5,7 +5,11 @@ import {
   type DefinedUseInfiniteQueryResult,
   type InfiniteData,
 } from "@tanstack/react-query";
-import type { CourseSummary } from "@veolms/contracts";
+import type { CourseSummary, EnrolledCourse } from "@veolms/contracts";
+import { hasStartedCourse } from "@veolms/contracts/learner-home-plan";
+import { NeedsInternet } from "../components/NeedsInternet";
+import { getVisibleCourses } from "../courses/catalogue";
+import { useOnlineStatus } from "../lib/useOnlineStatus";
 import type { ToastMessage } from "../ToastNotification";
 import type { LearningCourse } from "../StudentPages";
 import type { CourseQuickFilterCounts } from "../courses/catalogue";
@@ -91,6 +95,30 @@ export interface CourseCatalogueContentProps {
   deletingCourseIds: Set<string>;
 }
 
+/** A kept enrolment as a catalogue card: no price, nothing to buy. */
+function toOwnCourse(course: EnrolledCourse): Course {
+  return {
+    id: course.courseId,
+    slug: course.courseSlug,
+    title: course.courseTitle,
+    description: "",
+    // Cards show neither.
+    level: "Beginner",
+    category: "Development",
+    sections: course.totalSections,
+    lectures: course.totalLessons,
+    progress: course.progress,
+    started: hasStartedCourse(course),
+    enrolled: true,
+    duration: "",
+    students: 0,
+    thumbnail: course.courseThumbnailUrl ?? "",
+    lifecycleStatus: "published",
+    isApi: true,
+    accessExpiresAt: course.accessExpiresAt,
+  };
+}
+
 export function CourseCatalogueContent({
   effectiveRole,
   surfaceActiveSection,
@@ -152,6 +180,26 @@ export function CourseCatalogueContent({
       : null),
     ...(isUnknown(wishlist) ? { wishlist: undefined } : null),
   };
+  // Without the internet: the learner's own courses, from what was kept.
+  // Nothing to buy, since a kept price may be old. A catalogue already on
+  // screen when the connection dropped stays.
+  const ownOnly =
+    !useOnlineStatus() &&
+    effectiveRole === "student" &&
+    totalCoursesCount === 0;
+  const own = enrolments.data?.courses;
+  if (ownOnly && !own?.length) return <NeedsInternet />;
+  const offlineCourses = ownOnly
+    ? getVisibleCourses((own ?? []).map(toOwnCourse), {
+        wishlisted,
+        role: effectiveRole,
+        enrollmentFilter: "all",
+        statusFilter,
+        search,
+        sort,
+      })
+    : null;
+
   // prettier-ignore
   return (
     <Suspense
@@ -167,13 +215,17 @@ export function CourseCatalogueContent({
       ))}
       <ChunkStylesheets hrefs={CATALOGUE_CSS_URLS} />
       <CourseCatalogue
+        ownOnly={ownOnly}
         activeSection={surfaceActiveSection}
         role={effectiveRole}
         isAdmin={isAdmin}
         signedOut={authUserFetched && !activeUser}
-        isLoading={isLoadingCourses || (isTabUnknown && tabList.isFetching)}
+        isLoading={
+          !ownOnly && (isLoadingCourses || (isTabUnknown && tabList.isFetching))
+        }
         hasLoadError={
-          isCourseCatalogueLoadError || (isTabUnknown && tabList.isError)
+          !ownOnly &&
+          (isCourseCatalogueLoadError || (isTabUnknown && tabList.isError))
         }
         onRetryLoad={() => {
           if (effectiveRole === "student") {
@@ -190,7 +242,7 @@ export function CourseCatalogueContent({
         preloadFirstCourseImage={Boolean(initialPublishedCoursePage)}
         wishlisted={wishlisted}
         quickFilterCounts={knownCounts}
-        enrollmentFilter={enrollmentFilter}
+        enrollmentFilter={ownOnly ? "all" : enrollmentFilter}
         onEnrollmentFilterChange={handleEnrollmentFilterChange}
         statusFilter={statusFilter}
         onStatusFilterChange={setStatusFilter}
@@ -198,9 +250,13 @@ export function CourseCatalogueContent({
         onSearchChange={setSearch}
         sort={sort}
         onSortChange={setSort}
-        visibleCourses={visibleCourses}
-        totalCoursesCount={totalCoursesCount}
-        hasNextPage={!needsCompleteCourseList && pagedCourseQuery.hasNextPage}
+        visibleCourses={offlineCourses ?? visibleCourses}
+        totalCoursesCount={own && ownOnly ? own.length : totalCoursesCount}
+        hasNextPage={
+          !ownOnly &&
+          !needsCompleteCourseList &&
+          pagedCourseQuery.hasNextPage
+        }
         isFetchingNextPage={pagedCourseQuery.isFetchingNextPage}
         onLoadMore={() => void pagedCourseQuery.fetchNextPage()}
         loadMoreFailed={pagedCourseQuery.isFetchNextPageError}

@@ -24,6 +24,7 @@ import { containerUnitFallbackPlugin } from "./scripts/containerUnitFallbackPlug
 import { unusedIconWeightPlugin } from "./scripts/unusedIconWeightPlugin.ts";
 import { fasterPreloadHelperPlugin } from "./scripts/fasterPreloadHelperPlugin.ts";
 import { unusedContractsPlugin } from "./scripts/unusedContractsPlugin.ts";
+import { swiperRootRulePlugin } from "./scripts/swiperRootRulePlugin.ts";
 import { playerBuildMarkPlugin } from "./scripts/playerBuildMarkPlugin.ts";
 import { editorSiteInfoPlugin } from "./scripts/editorSiteInfoPlugin.ts";
 import { legacyStylesheetsDevPlugin } from "./scripts/legacyStylesheetsDevPlugin.ts";
@@ -1119,6 +1120,7 @@ export default defineConfig(async ({ command, mode }): Promise<UserConfig> => {
       containerUnitFallbackPlugin(),
       unusedIconWeightPlugin(),
       unusedContractsPlugin(),
+      swiperRootRulePlugin(),
       fasterPreloadHelperPlugin(),
       playerBuildMarkPlugin(),
       legacyStylesheetsDevPlugin(),

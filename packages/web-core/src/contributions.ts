@@ -129,6 +129,29 @@ export interface OfflineDataProvider {
     lessonNumber: number,
     resourceId: string,
   ): Promise<{ blob: Blob; fileName: string } | null>;
+
+  // Kept page answers, so a learner's pages open as last seen. How many, how
+  // long and for whom is the provider's choice. An answer kept again under
+  // its key takes the earlier one's place; `value: null` empties it.
+
+  keepPageAnswers?(
+    userId: string,
+    answers: readonly OfflinePageAnswer[],
+  ): Promise<void>;
+  readPageAnswers?(userId: string): Promise<readonly OfflinePageAnswer[]>;
+  /**
+   * The session ended: forget the kept answers and who was signed in. Must
+   * work without the internet, so without loading more code.
+   */
+  forgetPageAnswers?(): Promise<void>;
+}
+
+/** One answer core's pages drew from, as kept on the device. */
+export interface OfflinePageAnswer {
+  key: string;
+  value: unknown;
+  /** When the server gave it, epoch milliseconds. */
+  savedAt: number;
 }
 
 /** Where the copy of a lesson kept on this device stands. */

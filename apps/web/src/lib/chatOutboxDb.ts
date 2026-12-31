@@ -7,9 +7,11 @@
  * again (services/chat/chat.outbox.ts).
  *
  * Every message carries the account it belongs to and is only ever sent
- * for that account. Everything is deleted when the session ends
- * (`forgetAccountBrowserState`), like the chat drafts. Kept here, apart from
- * the chat code, so signing out can delete it without loading chat.
+ * for that account. It goes the way of everything else done here and not
+ * sent (lib/waitingActionsDb.ts): deleted once the learner, who is asked, is
+ * signed out, or when another account signs in; a session that runs out
+ * keeps it for when they are back. Kept here, apart from the chat code, so
+ * signing out can delete it without loading chat.
  *
  * Two stores: `messages` (small, rewritten as a message changes) and
  * `files` (each file's bytes, written once).
@@ -205,12 +207,37 @@ export async function countOutgoing(account: string): Promise<number> {
   return (await listOutgoing(account)).length;
 }
 
-/** Deletes everything kept (the session ended). */
-export function forgetChatOutbox() {
-  // Messages on their way in this tab go too (chat.outbox.ts listens).
+/** Deletes what any other account left here. */
+export async function dropOutgoingOfOthers(account: string): Promise<void> {
+  await write([MESSAGES, FILES], (tx) => {
+    const messages = tx.objectStore(MESSAGES);
+    const all = messages.getAll() as IDBRequest<StoredOutgoing[]>;
+    all.onsuccess = () => {
+      for (const message of all.result) {
+        if (message.account === account) continue;
+        messages.delete(message.clientId);
+        tx.objectStore(FILES).delete(
+          IDBKeyRange.bound(
+            fileKey(message.clientId, ""),
+            fileKey(message.clientId, "\uffff"),
+          ),
+        );
+      }
+    };
+  });
+}
+
+/** This tab lets go of its messages (the session ended). */
+export function leaveChatOutbox() {
+  // chat.outbox.ts listens.
   if (typeof window !== "undefined") {
     window.dispatchEvent(new Event(CHAT_OUTBOX_FORGOTTEN));
   }
+}
+
+/** Deletes everything kept (the learner signed out). */
+export function forgetChatOutbox() {
+  leaveChatOutbox();
   if (typeof indexedDB === "undefined") return;
   const pending = opening;
   opening = null;

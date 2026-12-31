@@ -53,7 +53,6 @@ import {
 } from "./store/lessonVideoUploads";
 import { getCurrentUserHeadStartScript } from "./services/auth/currentUserHeadStart";
 import { ReadingModeEffects } from "./reading-mode/ReadingModeEffects";
-import { ConnectionBar } from "./shell/ConnectionBar";
 import { EditorTheme } from "./shell/EditorTheme";
 import { WaitingActions } from "./shell/WaitingActions";
 import { getSessionPresenceBootstrapScript } from "./store/sessionPresence";
@@ -80,6 +79,7 @@ import { getCurriculumEarlyScrollScript } from "./learning/curriculumEarlyScroll
 import { getLessonPageEarlyStateScript } from "./learning/lessonPageEarlyState";
 import { getApiBaseUrl } from "./lib/api-client";
 import { markLessonPlaying } from "./lib/lesson-playing";
+import { markPageScrolling } from "./lib/page-scrolling";
 import { markSoftwareRendering } from "./lib/software-rendering";
 import { getReadingModeBootstrapScript } from "./reading-mode/readingModePreferences";
 import {
@@ -551,11 +551,13 @@ function HydrationMarker() {
     registerSegmentCacheReclaimer();
     const cancelRenderingCheck = markSoftwareRendering(root);
     const stopMarkingLessonPlaying = markLessonPlaying(root);
+    const stopMarkingPageScrolling = markPageScrolling(root);
     // What "the app opens as it was left" kept on this device: no more.
     forgetDeviceCopies();
 
     return () => {
       stopMarkingLessonPlaying();
+      stopMarkingPageScrolling();
       cancelRenderingCheck();
       removeChunkReloadHandler();
       removeTabFocusListeners();
@@ -681,7 +683,6 @@ export default function Root() {
         <NotificationTapHandler />
         <SystemBarsSync />
         <EditorTheme />
-        <ConnectionBar />
         <WaitingActions />
         <Outlet />
       </SessionInitializer>

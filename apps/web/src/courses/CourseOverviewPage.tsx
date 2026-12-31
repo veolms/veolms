@@ -82,6 +82,8 @@ import {
 import { useCoursePageData } from "./overview/useCoursePageData";
 import { CurriculumIntentContext } from "./overview/curriculumIntent";
 import type { CourseCurriculumPreview } from "./staticCurriculum";
+import { NeedsInternet } from "../components/NeedsInternet";
+import { useOnlineStatus } from "../lib/useOnlineStatus";
 import { getApiError } from "../lib/api-error";
 import { trackAnalyticsEvent } from "../lib/analytics-track";
 import {
@@ -2261,6 +2263,7 @@ export function CourseOverviewPage(props: CourseOverviewPageProps) {
     authUser?.displayName || authUser?.username || "Instructor";
 
   const awaitsAccess = Boolean(authUser) && props.role !== "creator";
+  const offline = !useOnlineStatus();
   const {
     overview: apiOverview,
     isLoading: isOverviewLoading,
@@ -2358,6 +2361,7 @@ export function CourseOverviewPage(props: CourseOverviewPageProps) {
   // dropped connection or a server error told people a course they own
   // had been removed.
   if (!courseWithEnrollment && overviewError && overviewError.status !== 404) {
+    if (offline) return <NeedsInternet />;
     return (
       <CourseLoadError
         onRetry={() => void refetchOverview()}
