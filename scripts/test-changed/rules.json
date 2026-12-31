@@ -220,7 +220,8 @@
         "apps/web/tests/journeys/44-chat-message-person.spec.ts",
         "apps/web/tests/journeys/76-chat-double-tap.spec.ts",
         "apps/web/tests/journeys/103-chat-send-later.spec.ts",
-        "apps/web/tests/journeys/105-chat-viewer-sideways.spec.ts"
+        "apps/web/tests/journeys/105-chat-viewer-sideways.spec.ts",
+        "apps/web/tests/journeys/107-chat-search.spec.ts"
       ]
     },
     {

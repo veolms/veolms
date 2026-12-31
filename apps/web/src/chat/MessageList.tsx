@@ -85,8 +85,9 @@ function topRow(box: HTMLElement): { seq: number; offset: number } | null {
  * the guess, then at their real size (a video message 470px, not 56), and
  * everything above slid up by hundreds of pixels (production, 15 Nov). From
  * `start` (the bottom when null) about two screens of rows are drawn now;
- * two frames later they go back to being skipped when off screen, with
- * their real size remembered.
+ * each goes back to being skipped when off screen once it is off screen,
+ * with its real size remembered. Given back while on screen, Chrome counted
+ * the row as having jumped there.
  */
 function drawRowsNow(box: HTMLElement, start: HTMLElement | null) {
   const rows = [...box.querySelectorAll<HTMLElement>('[id^="chat-message-"]')];
@@ -105,6 +106,8 @@ function drawRowsNow(box: HTMLElement, start: HTMLElement | null) {
   const drawn: HTMLElement[] = [];
   const draw = (row: HTMLElement) => {
     row.style.contentVisibility = "visible";
+    // As `auto` has it: drawn from a whole pixel, not a fraction beside.
+    row.style.contain = "layout style paint";
     drawn.push(row);
     return row.offsetHeight;
   };
@@ -125,11 +128,19 @@ function drawRowsNow(box: HTMLElement, start: HTMLElement | null) {
       height += draw(rows[i]!);
     }
   }
-  requestAnimationFrame(() =>
-    requestAnimationFrame(() => {
-      for (const row of drawn) row.style.contentVisibility = "";
-    }),
+  const observer = new IntersectionObserver(
+    (entries) => {
+      for (const { isIntersecting, target } of entries) {
+        if (isIntersecting) continue;
+        const { style } = target as HTMLElement;
+        style.contentVisibility = "";
+        style.contain = "";
+        observer.unobserve(target);
+      }
+    },
+    { root: box },
   );
+  for (const row of drawn) observer.observe(row);
 }
 
 /** Puts a message in the middle of the list. */

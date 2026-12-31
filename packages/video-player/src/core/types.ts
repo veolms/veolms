@@ -300,6 +300,20 @@ export interface VideoStreamingConfiguration {
    * off should it misbehave.
    */
   silentPlaylistAskedAgain?: boolean;
+
+  /**
+   * A lesson prepared before it is opened is kept: the next lesson's is not
+   * given up for one the pointer rests on, and a mouse press on a lesson has
+   * its first pieces fetched (the web app's part).
+   * On unless `false`: the switch to turn all of it off should it misbehave.
+   */
+  preparedLessonKept?: boolean;
+
+  /**
+   * Whether the last picture stays on screen while the same lesson is
+   * loaded again as a repair (see reload-still.ts). On unless false.
+   */
+  keepPictureOnReload?: boolean;
 }
 
 export interface VideoSource {

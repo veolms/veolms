@@ -34,6 +34,12 @@ import {
   StarvedNudgeTracker,
 } from "./playbackRecovery";
 import {
+  keepsPictureOnReload,
+  ReloadStill,
+  secondElement,
+  showsPicture,
+} from "./reload-still";
+import {
   AV1_CODEC_PREFIX,
   H264_CODEC_PREFIX,
   deviceVideoCodec,
@@ -198,6 +204,11 @@ const STANDBY_BUFFERING_GOAL_SECONDS = 6;
 const STANDBY_READY_WAIT_MS = 6_000;
 /** A standby without a decoded first frame by then is given up. */
 const STANDBY_FIRST_FRAME_TIMEOUT_MS = 8_000;
+/**
+ * How long the second element may take to be free and to get its player
+ * (see `moveToSecondElement`); past it the lesson loads again the old way.
+ */
+const SECOND_ELEMENT_WAIT_MS = 1_000;
 /** `HTMLMediaElement.HAVE_CURRENT_DATA`: a frame is decoded and showable. */
 const HAVE_CURRENT_DATA = 2;
 /**
@@ -1338,6 +1349,18 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   #holdReleaseFilter: ShakaResponseFilterLike | null = null;
   /** The element whose picture `hideOutgoingVideo` hid, until revealed. */
   #hiddenMedia: HTMLMediaElement | null = null;
+  readonly #still = new ReloadStill();
+  /**
+   * The second element, from the moment a locked lesson was moved into it
+   * to load again until its first frame or a later load: a failure there
+   * may be the second decoder refused (see `secondElementOnTrial`).
+   */
+  #secondTrial: HTMLMediaElement | null = null;
+  /**
+   * The code of the load failure the second element was left for, until
+   * the plain repeat is loaded: Shaka's error event may tell of it again.
+   */
+  #leftSecondWith: string | null = null;
   #selectedTextTrackId: string | null = null;
   #browserSupported: boolean | null = null;
 
@@ -1403,6 +1426,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
 
   setStandbyMedia(media: HTMLMediaElement | null): void {
     if (this.#standbyMedia === media) return;
+    // It may be the element holding the kept picture.
+    this.#still.drop();
     const previous = this.#standbyMedia;
     this.assignStandbyMedia(media);
     if (previous) void this.dropStandbyPreparedIn(previous);
@@ -1495,6 +1520,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       this.#streamCapabilityChecks.clear();
     }
     this.forgetTallerLoaded();
+    this.#secondTrial = null;
     this.#lastLoad = { src: source.src, options };
     this.#stuckShown = false;
     // A hovered lesson's preload asks for its licence as a warm-up (counted at
@@ -1962,6 +1988,12 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   protected override recoverFromMediaFailure(error: VideoEngineError): boolean {
     const media = this.mediaElement;
     const source = this.getSnapshot().source;
+    // In the second element, before its first frame: that says nothing
+    // about the lesson, the place or the quality.
+    if (media && source && this.secondElementOnTrial(media)) {
+      this.repeatWithoutSecondElement(error, media, source);
+      return true;
+    }
     // Shaka's word (3016) on an error of the video element, which tells of it
     // itself: during a load it is late, about the failure being mended.
     if (
@@ -3351,11 +3383,21 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     error: VideoEngineError,
     setErrorState = true,
   ): void {
+    this.#still.drop();
     if (this.#stuckShown && error.code !== "MEDIA_STUCK") return;
     // The key is what is missing: whatever the waiting picture brings on
     // after that is not the video's fault, and does not take its place.
     if (isKeyFailure(this.getSnapshot().error) && !isKeyFailure(error)) return;
     super.emitError(error, setErrorState);
+  }
+
+  /** No kept picture under a failure or a wait for the line. */
+  protected override emit<Type extends keyof VideoEngineEventMap>(
+    type: Type,
+    event: VideoEngineEventMap[Type],
+  ): void {
+    if (type === "error" || type === "streamingretry") this.#still.drop();
+    super.emit(type, event);
   }
 
   /** Whether `position` is where the last recovery reloaded the video. */
@@ -3503,7 +3545,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     interruptions = 0,
     clean = false,
   ): Promise<void> {
-    const media = this.requireMedia();
+    let media = this.requireMedia();
     let player = this.requirePlayer();
     const runtime = this.requireRuntime();
     const generation = this.beginOperation();
@@ -3512,7 +3554,24 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     this.#sourceOnPlayer = false;
     this.#keyFailure = null;
     this.stopWaitingForLine();
-    this.hideOutgoingVideo(media);
+    const keepPicture =
+      // Not on a later try: a message about the wait may be up by then.
+      attempt + interruptions === 0 &&
+      keepsPictureOnReload(source, this.getSnapshot());
+    // A locked lesson cannot be drawn into a canvas: its element stays as
+    // the picture, and the lesson loads into the second one.
+    const second =
+      keepPicture &&
+      !clean &&
+      (source.drm || (media as HTMLVideoElement).mediaKeys)
+        ? this.freeSecondElement(media)
+        : null;
+    if (second) {
+      this.#still.drop();
+      media.pause();
+    } else {
+      this.hideOutgoingVideo(media, keepPicture && !source.drm);
+    }
     this.startLoading(source);
     this.#selectedTextTrackId = null;
     this.#autoQuality = isShakaAutoQuality(source);
@@ -3556,7 +3615,23 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
 
       // From here on the element on screen is used again.
       await this.#teardown;
+      // After the second element let a reload down: its old player first.
+      if (secondElement.refused) {
+        await Promise.race([
+          this.#standbyReleased,
+          delay(SECOND_ELEMENT_WAIT_MS),
+        ]);
+      }
       if (!this.isCurrentOperation(generation)) return;
+      if (second) {
+        media = await this.moveToSecondElement(
+          media,
+          second,
+          runtime,
+          generation,
+        );
+        if (!this.isCurrentOperation(generation)) return;
+      }
 
       const speculativeSession = clean
         ? null
@@ -3686,18 +3761,38 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
         return;
       }
 
-      this.revealVideo();
+      this.revealVideo(true);
       await this.finishLoad(player, source, generation);
     } catch (error) {
       if (!this.isCurrentOperation(generation)) {
         return;
       }
 
-      this.revealVideo();
       const existing = this.getSnapshot().error;
       const normalized =
         existing ??
         this.normalizeShakaError(error, "SHAKA_LOAD_FAILED", "SOURCE");
+      // Not the network's failure, nor a licence refused: it may be the
+      // second element's. Once more, the old way, before anything is said.
+      if (
+        !existing &&
+        this.secondElementOnTrial(media) &&
+        networkFailureKind(normalized) === null &&
+        normalized.code !== "SHAKA_6007"
+      ) {
+        const startTime = this.placeAfterSecondElement(media);
+        this.leaveSecondElement(normalized);
+        // Shaka may tell of it once more, with its error event.
+        this.#leftSecondWith = normalized.code;
+        return this.loadOnce(
+          source,
+          { ...options, startTime },
+          attempt,
+          interruptions,
+          clean,
+        );
+      }
+      this.revealVideo();
       // A failure on the network is not shown yet: `load` tries again
       // (the error event during a load leaves such failures to this path,
       // see bindShakaEvents).
@@ -3786,6 +3881,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     this.requireMedia();
     const player = this.requirePlayer();
     const generation = this.beginOperation();
+    this.#still.drop();
     this.stopWaitingForLine();
     forgetAdoptedShakaPreload(this);
     this.updateSnapshot({ lifecycle: "unloading" });
@@ -4184,6 +4280,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   protected override async onDestroying(
     _media: HTMLMediaElement | null,
   ): Promise<void> {
+    this.#still.drop();
     forgetAdoptedShakaPreload(this);
     if (typeof window !== "undefined") {
       window.removeEventListener("online", this.handleOnline);
@@ -4924,16 +5021,26 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
    * that switches to a ready standby swaps the elements in the same moment,
    * so nothing is seen of this.
    */
-  private hideOutgoingVideo(media: HTMLMediaElement): void {
+  private hideOutgoingVideo(
+    media: HTMLMediaElement,
+    keepPicture = false,
+  ): void {
+    this.#still.drop();
     if (media.readyState === 0 && !media.currentSrc) return;
     media.pause();
     if (this.#hiddenMedia !== media) this.revealVideo();
+    if (keepPicture) this.#still.take(media);
     this.#hiddenMedia = media;
     media.style.visibility = "hidden";
   }
 
-  /** Shows the element `hideOutgoingVideo` hid, if any. */
-  private revealVideo(): void {
+  /**
+   * Shows the element `hideOutgoingVideo` hid, if any. A picture kept over
+   * it goes too, at once; with `loaded`, at the new video's first frame.
+   */
+  private revealVideo(loaded = false): void {
+    if (loaded) this.#still.release();
+    else this.#still.drop();
     const media = this.#hiddenMedia;
     if (!media) return;
     this.#hiddenMedia = null;
@@ -4990,6 +5097,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     // A load does not wait for the key. Given up meanwhile, the lesson is
     // loaded and not ready: the key's error is its state until it is
     // loaded again, or plays after all.
+    this.#leftSecondWith = null;
     const keyFailure = this.#keyFailure;
     const { error } = this.getSnapshot();
     const told = error === keyFailure;
@@ -6304,14 +6412,34 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     consumeEarlyShakaPreloadSession(session);
     this.#adoptedPreloadSession = null;
 
-    const previous = this.#player;
-    this.takeNetworkingFilters();
-    if (previous) this.unbindShakaEvents(previous);
-    this.#player = player;
+    const previous = this.playIn(player, standby, previousMedia);
     if (session.networkingFilters) {
       this.#requestFilter = session.networkingFilters.requestFilter;
       this.#responseFilter = session.networkingFilters.responseFilter;
     }
+    // The element that was playing is the hidden standby now.
+    this.revealVideo();
+    // After any teardown of this element, so it is empty before it is used
+    // as the standby again.
+    this.#standbyReleased = this.#teardown.then(() =>
+      previous?.destroy().catch(() => undefined),
+    );
+  }
+
+  /**
+   * The two elements change roles: `standby`, with `player` attached, is
+   * the one this engine plays in, and `previousMedia` the standby, paused.
+   * Gives back the player that played in it, for the caller to destroy.
+   */
+  private playIn(
+    player: ShakaPlayerLike,
+    standby: HTMLMediaElement,
+    previousMedia: HTMLMediaElement,
+  ): ShakaPlayerLike | null {
+    const previous = this.#player;
+    this.takeNetworkingFilters();
+    if (previous) this.unbindShakaEvents(previous);
+    this.#player = player;
     this.bindShakaEvents(player);
 
     standby.volume = previousMedia.volume;
@@ -6324,13 +6452,228 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     previousMedia.pause();
     this.assignStandbyMedia(previousMedia);
     this.replaceMediaElement(standby, previousMedia);
-    // The element that was playing is the hidden standby now.
-    this.revealVideo();
-    // After any teardown of this element, so it is empty before it is used
-    // as the standby again.
-    this.#standbyReleased = this.#teardown.then(() =>
-      previous?.destroy().catch(() => undefined),
+    return previous;
+  }
+
+  /**
+   * The second element, when the lesson in `media` can be loaded again in
+   * it while `media` goes on showing its last picture: that picture is in
+   * the page, and the second element holds nothing. Not on Apple's
+   * browsers, where a play with sound belongs to the element that was
+   * tapped.
+   */
+  private freeSecondElement(media: HTMLMediaElement): HTMLMediaElement | null {
+    const second = this.#standbyMedia;
+    if (
+      !second ||
+      secondElement.refused ||
+      !showsPicture(media) ||
+      getEarlyShakaPreloadSession()?.standby?.media === second ||
+      globalThis.navigator?.vendor?.includes("Apple") ||
+      // Phones and tablets: many hardware decoders give out one locked
+      // session only, and none has been tried with two yet. Until one has,
+      // they reload the old way.
+      isHandheldDevice()
+    ) {
+      return null;
+    }
+    return second;
+  }
+
+  /**
+   * Whether `media` is the second element a locked lesson was moved into
+   * to load again, still without a frame of it: a failure now may be the
+   * browser refusing a second locked decoder, which nothing tells apart
+   * from a damaged video.
+   */
+  private secondElementOnTrial(media: HTMLMediaElement): boolean {
+    return this.#secondTrial === media;
+  }
+
+  /**
+   * The second element let the reload down: the old picture and its player
+   * go, and no reload on this page uses the second element again. The
+   * caller then loads the lesson once more the old way (that load waits for
+   * the old player to be gone, so one decoder is left): no step down in
+   * quality or codec, nothing remembered for the lesson.
+   */
+  private repeatWithoutSecondElement(
+    error: VideoEngineError,
+    media: HTMLMediaElement,
+    source: VideoSource,
+  ): void {
+    const startTime = this.placeAfterSecondElement(media);
+    const wasPlaying = !media.paused;
+    const rate = this.desiredPlaybackRate;
+    this.leaveSecondElement(error);
+    void (async () => {
+      const endPreserve = this.beginPreservingPlaybackRate();
+      try {
+        await this.load(source, { startTime });
+        if (this.getSnapshot().source?.src !== source.src) return;
+        // What the learner had set, as after any repair.
+        const restore = this.#recoveryState.buildRestoreSnapshot({
+          startTime,
+          fallbackPlaying: wasPlaying,
+          currentDesiredRate: this.desiredPlaybackRate,
+          fallbackRate: rate,
+        });
+        if (restore.rate !== this.desiredPlaybackRate) {
+          this.setPlaybackRate(restore.rate);
+        } else {
+          this.applyDesiredPlaybackRate();
+        }
+        if (restore.qualityMode === "manual" && restore.manualHeight !== null) {
+          this.reselectManualQuality(restore.manualHeight);
+        }
+        if (restore.playing) void this.play().catch(() => undefined);
+      } catch {
+        // The load showed its own failure.
+      } finally {
+        endPreserve();
+      }
+    })();
+  }
+
+  /**
+   * Where the plain repeat starts: where the learner sought to since the
+   * reload began, else where that reload was to start. Never the new
+   * element's own time, which is 0 until its video is in.
+   */
+  private placeAfterSecondElement(media: HTMLMediaElement): number {
+    return (
+      this.#learnerSeek?.target ??
+      this.#lastLoad?.options.startTime ??
+      this.#lastGoodTime ??
+      media.currentTime
     );
+  }
+
+  private leaveSecondElement(error: VideoEngineError): void {
+    markPlayback("reload-in-second-element-failed", { code: error.code });
+    this.#secondTrial = null;
+    secondElement.refused = true;
+    this.#still.drop();
+  }
+
+  /**
+   * Loads a locked lesson again without a black moment: `shown` stays on
+   * screen, paused, with the player that holds its picture, and a new
+   * player in `second` becomes this engine's. The load then runs as any
+   * other, in an element that is hidden; `#still` takes the old element
+   * away and shows the new one at its first frame, or at once for every
+   * reason a canvas still goes. Gives back the element the load goes into:
+   * `shown` itself, hidden as always, when the second one cannot be had.
+   */
+  private async moveToSecondElement(
+    shown: HTMLMediaElement,
+    second: HTMLMediaElement,
+    runtime: ShakaRuntimeLike,
+    generation: number,
+  ): Promise<HTMLMediaElement> {
+    const give = (): HTMLMediaElement => {
+      if (this.isCurrentOperation(generation)) this.hideOutgoingVideo(shown);
+      return shown;
+    };
+    // Taken since this load began (another reload, the next lesson)?
+    if (this.freeSecondElement(shown) !== second) return give();
+    // Reserved from here on: whoever wants the element next (a reload after
+    // this one, the next lesson's preparation) waits for `released`.
+    const before = this.#standbyReleased;
+    let released: () => void = () => undefined;
+    this.#standbyReleased = new Promise<void>((resolve) => {
+      released = resolve;
+    });
+    const player = new runtime.Player();
+    player.setVideoContainer?.(subtitleLayerFor(second));
+    const attached = await Promise.race([
+      before
+        .then(() => player.attach(second))
+        .then(
+          () => true,
+          () => false,
+        ),
+      delay(SECOND_ELEMENT_WAIT_MS).then(() => false),
+    ]);
+    if (
+      !attached ||
+      !this.isCurrentOperation(generation) ||
+      this.mediaElement !== shown ||
+      this.freeSecondElement(shown) !== second
+    ) {
+      // The element is the next one's only when this player has let go.
+      void before
+        .then(() => player.destroy())
+        .catch(() => undefined)
+        .then(released);
+      return give();
+    }
+    markPlayback("reload-in-second-element");
+    const previous = this.#player;
+    // The host's classes hide whichever element is the standby.
+    shown.style.visibility = "visible";
+    shown.style.opacity = "1";
+    second.style.visibility = "hidden";
+    // Before the elements change roles: whatever fails from here on, the
+    // old picture has its way out.
+    this.#still.keep(
+      second,
+      () => {
+        shown.style.visibility = "";
+        shown.style.opacity = "";
+        second.style.visibility = "";
+        void this.#teardown
+          .then(() => previous?.destroy())
+          .catch(() => undefined)
+          .then(released);
+      },
+      {
+        hidden: true,
+        onLimit: () => {
+          secondElement.refused = true;
+          // Loaded, no key or line waited for, and still no frame and no
+          // error: a second decoder that gives nothing. The old way now,
+          // not an empty element.
+          const source = this.getSnapshot().source;
+          if (
+            source &&
+            this.secondElementOnTrial(second) &&
+            this.getSnapshot().lifecycle === "ready" &&
+            !this.keyRequestUnderWay(Date.now())
+          ) {
+            this.repeatWithoutSecondElement(
+              new VideoEngineError({
+                category: "MEDIA",
+                code: "SECOND_ELEMENT_NO_PICTURE",
+                message: "No picture in the second element within the limit.",
+              }),
+              second,
+              source,
+            );
+          }
+        },
+      },
+    );
+    this.playIn(player, second, shown);
+    this.#secondTrial = second;
+    second.addEventListener(
+      "loadeddata",
+      () => {
+        if (this.#secondTrial === second) this.#secondTrial = null;
+      },
+      { once: true },
+    );
+    try {
+      // It only holds its picture now: nothing more is fetched for it. A
+      // request under way ends by itself; Shaka has no way to stop the
+      // fetching and keep the picture (unload and detach take it).
+      previous?.getNetworkingEngine()?.registerRequestFilter(() => {
+        throw new Error("only the picture is kept");
+      });
+    } catch {
+      // It is going away anyway.
+    }
+    return second;
   }
 
   /** The rest of a load switched to a standby: its settings and tracks. */
@@ -6523,6 +6866,30 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
         ) {
           this.reloadAfterInterruption(error);
         }
+        return;
+      }
+      // The failure the second element was left for, told a second time
+      // (Shaka rejects the load and sends the event): once is enough.
+      if (this.#player === player && this.#leftSecondWith === error.code) {
+        this.#leftSecondWith = null;
+        return;
+      }
+      // In the second element, before its first frame: it may be the second
+      // locked decoder refused, however Shaka tells of it. Not the
+      // network's failure, nor a licence refused, nor a load cut off.
+      const onTrial = this.mediaElement;
+      const trialSource = this.getSnapshot().source;
+      if (
+        this.#player === player &&
+        onTrial &&
+        trialSource &&
+        this.secondElementOnTrial(onTrial) &&
+        error.fatal &&
+        networkFailureKind(error) === null &&
+        error.code !== "SHAKA_6007" &&
+        !isInterruptedLoadCode(error.code)
+      ) {
+        this.repeatWithoutSecondElement(error, onTrial, trialSource);
         return;
       }
       if (isKeyFailure(error) && this.#player === player) {
