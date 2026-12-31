@@ -482,3 +482,38 @@ test("a comment being edited waits through a reload, until saved, cancelled or d
   });
   await expect(box).toHaveCount(0);
 });
+
+test("a tag written in a comment is shown as typed, never run", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const made = await page.request.post(`${API}/tasks`, {
+    data: { title: `tags ${Date.now().toString(36)}` },
+  });
+  const id = (await made.json()).data.task.id as string;
+  for (const content of [
+    "wrap it in <div> please, not the <script> tag",
+    "<section>",
+    '<img src=x onerror="window.ran = 1">',
+    "<script>window.ran = 1</script>",
+    "[press](javascript:window.ran=1)",
+  ])
+    await page.request.post(`${API}/tasks/${id}/comments`, {
+      data: { content },
+    });
+
+  await page.goto(`/tasks/${id}`);
+  const panel = page.getByRole("complementary");
+  for (const typed of [
+    "wrap it in <div> please, not the <script> tag",
+    "<section>",
+    '<img src=x onerror="window.ran = 1">',
+    "<script>window.ran = 1</script>",
+  ])
+    await expect(panel.getByText(typed, { exact: true })).toBeVisible({
+      timeout: 60_000,
+    });
+  await panel.getByText("press", { exact: true }).click();
+  expect(await page.evaluate(() => "ran" in window)).toBe(false);
+});

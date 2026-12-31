@@ -765,6 +765,7 @@ function TaskView({
           </h3>
           {detail.description ? (
             <DiscussionMarkdown
+              typedByPeople
               content={createDiscussionDraft(detail.description)}
               preserveSoftBreaks
               label="Task details"

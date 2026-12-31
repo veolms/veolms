@@ -224,6 +224,8 @@ interface DiscussionMarkdownProps {
   chapterDeclarations?: readonly DescriptionChapterDeclaration[];
   /** Render Markdown soft breaks as visible line breaks for lesson descriptions only. */
   preserveSoftBreaks?: boolean;
+  /** A comment, message or reply: tags in it show as typed. */
+  typedByPeople?: boolean;
   className?: string;
 }
 
@@ -770,6 +772,20 @@ function remarkNoUnderlinedHeadings(this: {
   ];
 }
 
+/**
+ * For what people write: "<div>" is a word about a tag, not a tag. It is read
+ * as ordinary text, so it shows as typed and never becomes markup.
+ */
+function remarkTagsAsText(this: {
+  data(): { micromarkExtensions?: unknown[] };
+}) {
+  const data = this.data();
+  data.micromarkExtensions = [
+    ...(data.micromarkExtensions ?? []),
+    { disable: { null: ["htmlFlow", "htmlText"] } },
+  ];
+}
+
 const MARKDOWN_PLUGINS = [
   remarkGfm,
   remarkNoUnderlinedHeadings,
@@ -790,6 +806,7 @@ export function DiscussionMarkdown({
   onSeekToTimestamp,
   chapterDeclarations,
   preserveSoftBreaks = false,
+  typedByPeople = false,
   className = "",
 }: DiscussionMarkdownProps) {
   const markdown = textDiagramsToCodeBlocks(
@@ -819,9 +836,10 @@ export function DiscussionMarkdown({
   // The text is parsed again only when it (or the search) changes, not on
   // every render of the comment around it.
   const renderedMarkdown = useMemo(() => {
-    const plugins = preserveSoftBreaks
+    const base = preserveSoftBreaks
       ? MARKDOWN_SOFT_BREAK_PLUGINS
       : MARKDOWN_PLUGINS;
+    const plugins = typedByPeople ? [...base, remarkTagsAsText] : base;
     return (
       <ReactMarkdown
         remarkPlugins={
@@ -836,7 +854,7 @@ export function DiscussionMarkdown({
         {chapterMarkdown}
       </ReactMarkdown>
     );
-  }, [chapterMarkdown, preserveSoftBreaks, searchQuery]);
+  }, [chapterMarkdown, preserveSoftBreaks, searchQuery, typedByPeople]);
 
   return (
     <div
