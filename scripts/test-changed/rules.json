@@ -70,6 +70,15 @@
       ]
     },
     {
+      "name": "player changes turned off",
+      "paths": [
+        "apps/web/src/learning/videoPlaybackBootstrap.ts",
+        "packages/contracts/src/player-switches.ts"
+      ],
+      "flows": [],
+      "journeys": ["apps/web/tests/journeys/108-player-errors.spec.ts"]
+    },
+    {
       "name": "lesson comments",
       "paths": [
         "apps/web/src/learning/discussion/**",

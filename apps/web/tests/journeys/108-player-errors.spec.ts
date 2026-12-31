@@ -91,8 +91,11 @@ async function connectionReturns(page: Page) {
   await page.context().setOffline(false);
 }
 
-/** Where the video stands once it is loaded again: where it was, `before`. */
-async function expectSamePlace(page: Page, before: number) {
+/**
+ * Where the video stands once it is loaded again: where it was, `before`, or
+ * up to `playedOn` seconds further when it may already be playing.
+ */
+async function expectSamePlace(page: Page, before: number, playedOn = 3) {
   await expect(tryAgain(page)).toHaveCount(0);
   let place = 0;
   await expect
@@ -103,6 +106,7 @@ async function expectSamePlace(page: Page, before: number) {
     })
     .toBeGreaterThan(0);
   expect(place, "it is where it was").toBeGreaterThan(before - 1);
+  expect(place, "nothing was skipped").toBeLessThan(before + playedOn);
   return place;
 }
 
@@ -169,7 +173,7 @@ test("a lesson the learner had paused is there again when the connection returns
 
   await line.bringBack();
   await connectionReturns(page);
-  const place = await expectSamePlace(page, before);
+  const place = await expectSamePlace(page, before, 0.5);
   // Nothing to wait for: it must not start in this time.
   await page.waitForTimeout(3_000);
   expect(await videoPosition(page), "it stays paused").toBe(place);
@@ -334,7 +338,7 @@ test("a protected lesson whose key comes late says it is unlocking, and plays wi
   await expect(unlocking).toBeVisible({ timeout: 30_000 });
   release();
   await expect(unlocking).toHaveCount(0, { timeout: 40_000 });
-  await expectVideoToPlay(page);
+  await expectToPlayByItself(page, 1);
   expect(keys.asked).toBe(1);
 });
 
