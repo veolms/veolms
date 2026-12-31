@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { FocusEvent, PointerEvent } from "react";
 import {
+  LESSON_HOVER_PRELOAD_DELAY_MS,
   scheduleLessonHoverPreload,
   warmLessonPlayback,
 } from "./earlyHlsPreload";
+import { currentPlayerSwitches } from "./player/playerSwitches";
 import { canAffordSecondPlayer } from "./player/playbackHeadroom";
 import { prepareLessonStart } from "./player/prepareLessonStart";
 
@@ -24,7 +26,10 @@ export interface LessonHoverPreloadHandlers {
  * with) at once, before the click: a click quicker than the hover's wait
  * found nothing on its way. The press also has the CDN get the lesson's
  * start ready, which a hover no longer does (a weak guess); the click's own
- * warm-up then leaves out the files already asked for. That answer decides when the video can start:
+ * warm-up then leaves out the files already asked for. A press also starts
+ * the hover's preparation at once when its wait is not over yet (a click
+ * within 0.12 s of reaching the row found only the answer;
+ * `preparedLessonKept` off: as before). That answer decides when the video can start:
  * held back 0.3 s, the first frame of a switched lesson came 0.35 s later
  * (medians of 7, 2 Dec 2026). Touch is left out: a finger landing on a row
  * is as often a scroll of the list as a tap, and asking then sent a request
@@ -41,17 +46,27 @@ export function useLessonHoverPreload(
 ): LessonHoverPreloadHandlers | undefined {
   const cancelRef = useRef<(() => void) | null>(null);
   const touchedRef = useRef(false);
+  /** When the hover's preparation starts (`performance.now()`). */
+  const dueRef = useRef(0);
 
   const cancel = useCallback(() => {
     cancelRef.current?.();
     cancelRef.current = null;
   }, []);
 
-  const schedule = useCallback(() => {
-    if (!courseKey) return;
-    cancelRef.current?.();
-    cancelRef.current = scheduleLessonHoverPreload(courseKey, lessonNumber);
-  }, [courseKey, lessonNumber]);
+  const schedule = useCallback(
+    (delayMs = LESSON_HOVER_PRELOAD_DELAY_MS) => {
+      if (!courseKey) return;
+      cancelRef.current?.();
+      dueRef.current = performance.now() + delayMs;
+      cancelRef.current = scheduleLessonHoverPreload(
+        courseKey,
+        lessonNumber,
+        delayMs,
+      );
+    },
+    [courseKey, lessonNumber],
+  );
 
   const press = useCallback(
     (event: PointerEvent<HTMLElement>) => {
@@ -59,8 +74,16 @@ export function useLessonHoverPreload(
       if (!courseKey) return;
       if (event.pointerType !== "mouse" || event.button !== 0) return;
       void warmLessonPlayback(courseKey, lessonNumber);
+      // One already started is left alone: begun again, it would fetch its
+      // unfinished pieces from their start.
+      if (
+        currentPlayerSwitches().preparedLessonKept !== false &&
+        (!cancelRef.current || performance.now() < dueRef.current)
+      ) {
+        schedule(0);
+      }
     },
-    [courseKey, lessonNumber],
+    [courseKey, lessonNumber, schedule],
   );
 
   const open = useCallback(() => {
