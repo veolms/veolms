@@ -1986,17 +1986,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     // In the second element, before its first frame: that says nothing
     // about the lesson, the place or the quality.
     if (media && source && this.secondElementOnTrial(media)) {
-      const startTime = this.#lastLoad?.options.startTime ?? media.currentTime;
-      const playing =
-        !media.paused || Boolean(this.#recoveryState.desiredPlaying);
-      this.leaveSecondElement(error);
-      void (async () => {
-        await this.load(source, { startTime });
-        if (playing && this.getSnapshot().source?.src === source.src) {
-          await this.play();
-        }
-        // The load showed its own failure.
-      })().catch(() => undefined);
+      this.repeatWithoutSecondElement(error, media, source);
       return true;
     }
     // Shaka's word (3016) on an error of the video element, which tells of it
@@ -6492,6 +6482,44 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
    * the old player to be gone, so one decoder is left): no step down in
    * quality or codec, nothing remembered for the lesson.
    */
+  private repeatWithoutSecondElement(
+    error: VideoEngineError,
+    media: HTMLMediaElement,
+    source: VideoSource,
+  ): void {
+    const startTime = this.#lastLoad?.options.startTime ?? media.currentTime;
+    const wasPlaying = !media.paused;
+    const rate = this.desiredPlaybackRate;
+    this.leaveSecondElement(error);
+    void (async () => {
+      const endPreserve = this.beginPreservingPlaybackRate();
+      try {
+        await this.load(source, { startTime });
+        if (this.getSnapshot().source?.src !== source.src) return;
+        // What the learner had set, as after any repair.
+        const restore = this.#recoveryState.buildRestoreSnapshot({
+          startTime,
+          fallbackPlaying: wasPlaying,
+          currentDesiredRate: this.desiredPlaybackRate,
+          fallbackRate: rate,
+        });
+        if (restore.rate !== this.desiredPlaybackRate) {
+          this.setPlaybackRate(restore.rate);
+        } else {
+          this.applyDesiredPlaybackRate();
+        }
+        if (restore.qualityMode === "manual" && restore.manualHeight !== null) {
+          this.reselectManualQuality(restore.manualHeight);
+        }
+        if (restore.playing) void this.play().catch(() => undefined);
+      } catch {
+        // The load showed its own failure.
+      } finally {
+        endPreserve();
+      }
+    })();
+  }
+
   private leaveSecondElement(error: VideoEngineError): void {
     markPlayback("reload-in-second-element-failed", { code: error.code });
     this.#secondTrial = null;
@@ -6574,6 +6602,26 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
         hidden: true,
         onLimit: () => {
           secondElement.refused = true;
+          // Loaded, no key or line waited for, and still no frame and no
+          // error: a second decoder that gives nothing. The old way now,
+          // not an empty element.
+          const source = this.getSnapshot().source;
+          if (
+            source &&
+            this.secondElementOnTrial(second) &&
+            this.getSnapshot().lifecycle === "ready" &&
+            !this.keyRequestUnderWay(Date.now())
+          ) {
+            this.repeatWithoutSecondElement(
+              new VideoEngineError({
+                category: "MEDIA",
+                code: "SECOND_ELEMENT_NO_PICTURE",
+                message: "No picture in the second element within the limit.",
+              }),
+              second,
+              source,
+            );
+          }
         },
       },
     );

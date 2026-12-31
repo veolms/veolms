@@ -12,6 +12,7 @@ import { afterEach, describe, it } from "node:test";
 
 import { VideoEngineError } from "../../../core/errors";
 import { secondElement } from "../reload-still";
+import { shakaLicenceWait, type ShakaPlayerLike } from "../shaka-internal";
 import {
   getEarlyShakaPreloadSession,
   setEarlyShakaPreloadSessionForTests,
@@ -32,6 +33,11 @@ class ScreenMedia extends FakeMedia {
   offsetHeight = 360;
   isConnected = true;
   pauses = 0;
+  plays = 0;
+  override async play(): Promise<void> {
+    this.plays += 1;
+    this.paused = false;
+  }
   override pause(): void {
     this.pauses += 1;
     this.paused = true;
@@ -67,6 +73,14 @@ const isPlain = (media: FakeMedia) =>
 /** A player showing locked lesson 1, whose next loads wait for `finish`. */
 async function playingLesson({ secondElement = true } = {}) {
   const shaka = createFakeShaka();
+  shaka.tracks.push(
+    ...[360, 720, 1080].map((height, index) => ({
+      id: index + 1,
+      height,
+      bandwidth: height * 2_000,
+      active: height === 1080,
+    })),
+  );
   const engine = new ShakaVideoEngine({
     runtimeLoader: shaka.runtimeLoader(),
   });
@@ -81,8 +95,12 @@ async function playingLesson({ secondElement = true } = {}) {
     playsIn = media as unknown as FakeMedia;
   });
   const waiting: ((failure?: unknown) => void)[] = [];
-  shaka.hooks.load = () =>
+  let started = 0;
+  let loader: unknown = null;
+  shaka.hooks.load = (player) =>
     new Promise<void>((resolve, reject) => {
+      started += 1;
+      loader = player;
       waiting.push((failure) => (failure ? reject(failure) : resolve()));
     });
   return {
@@ -91,6 +109,10 @@ async function playingLesson({ secondElement = true } = {}) {
     first,
     second,
     playsIn: () => playsIn,
+    /** The loads begun since the lesson first played. */
+    started: () => started,
+    /** The player of the newest load, as the engine holds it. */
+    loader: () => loader as ShakaPlayerLike,
     /** The players that still hold something. */
     alive: () => shaka.players.filter((player) => !player.dead),
     /** The same lesson again, as the player's own repairs load it. */
@@ -564,6 +586,139 @@ describe("the picture of a locked lesson kept while it is loaded again", () => {
       assert.deepEqual(told, []);
       assert.equal(marks(), marked, "the lesson's own repairs ran");
       await oldWayFromNowOn(playing);
+    });
+
+    const decodeError = () =>
+      new VideoEngineError({
+        category: "MEDIA",
+        code: "MEDIA_ERR_DECODE",
+        message: "decode",
+        fatal: true,
+      });
+    const report = (engine: ShakaVideoEngine) =>
+      (
+        engine as unknown as {
+          recoverFromMediaFailure(error: VideoEngineError): boolean;
+        }
+      ).recoverFromMediaFailure(decodeError());
+    const loads = (shaka: ReturnType<typeof createFakeShaka>) =>
+      shaka.log.filter((line) => line.startsWith("load")).length;
+
+    for (const paused of [false, true]) {
+      it(`the plain repeat keeps the quality picked by hand and the speed${paused ? ", and a pause" : ""}`, async () => {
+        const playing = await start();
+        const { engine, shaka, second, reload, finish } = playing;
+        const picked = engine
+          .getQualities()
+          .find(({ height }) => height === 720);
+        assert.ok(picked);
+        engine.selectQuality(picked.id);
+        engine.setPlaybackRate(1.5);
+        await engine.play();
+        const loading = reload();
+        await sleep(20);
+        const picks: unknown[] = [];
+        Object.assign(shaka.players[1]!, {
+          selectVariantTrack: (track: { height: number }) =>
+            picks.push(track.height),
+        });
+        await finish();
+        await loading;
+        if (paused) engine.pause();
+        else await engine.play();
+        second.playbackRate = 1;
+        const plays = second.plays;
+
+        assert.equal(report(engine), true);
+        await finish();
+        await sleep(30);
+        assert.deepEqual(picks.at(-1), 720, "the picked quality was lost");
+        assert.equal(second.playbackRate, 1.5, "the speed was lost");
+        assert.equal(second.plays > plays, !paused);
+      });
+    }
+
+    describe("no frame and no error within the limit", () => {
+      /** Reloading in the second element, the limit's timer in hand. */
+      const stalled = async (t: {
+        mock: { method: (...a: never[]) => unknown };
+      }) => {
+        const playing = await start();
+        const limits: (() => void)[] = [];
+        const { setTimeout } = window;
+        (t.mock.method as (...a: unknown[]) => unknown)(window, "setTimeout", ((
+          run: () => void,
+          ms: number,
+        ) =>
+          ms === 10_000
+            ? limits.push(run)
+            : setTimeout(run, ms)) as unknown as typeof window.setTimeout);
+        const loading = playing.reload();
+        await sleep(20);
+        return {
+          ...playing,
+          loading,
+          limit: () => limits.forEach((run) => run()),
+        };
+      };
+
+      it("is loaded once more the old way, and once only", async (t) => {
+        const { engine, shaka, first, second, loading, finish, limit } =
+          await stalled(t);
+        const told: unknown[] = [];
+        engine.on("error", ({ error }) => told.push(error.code));
+        await finish();
+        await loading;
+        const before = loads(shaka);
+        second.currentSrc = "blob:";
+        limit();
+        assert.ok(isPlain(first));
+        assert.ok(isHidden(second), "the empty element was left on screen");
+        // The watchdog reports the same stall.
+        report(engine);
+        await finish();
+        await sleep(30);
+        assert.equal(loads(shaka), before + 1);
+        assert.deepEqual(
+          told.filter((code) => code !== "MEDIA_ERR_DECODE"),
+          [],
+        );
+        assert.equal(secondElement.refused, true);
+      });
+
+      it("not twice when the watchdog reported first", async (t) => {
+        const { engine, shaka, loading, finish, limit } = await stalled(t);
+        await finish();
+        await loading;
+        const before = loads(shaka);
+        report(engine);
+        limit();
+        await finish();
+        await sleep(30);
+        assert.equal(loads(shaka), before + 1);
+      });
+
+      it("not for a load still on its way", async (t) => {
+        const { second, started, loading, finish, limit } = await stalled(t);
+        const before = started();
+        limit();
+        assert.ok(isPlain(second), "black as an old reload, not loaded anew");
+        await sleep(30);
+        assert.equal(started(), before, "the load was started over");
+        await finish();
+        await loading;
+      });
+
+      it("not while the key is on its way", async (t) => {
+        const { loader, started, loading, finish, limit } = await stalled(t);
+        await finish();
+        await loading;
+        const before = started();
+        shakaLicenceWait(loader()).askedAt = Date.now();
+        limit();
+        await sleep(30);
+        assert.equal(started(), before);
+      });
     });
 
     it("the same error after its first frame is the lesson's own", async () => {
