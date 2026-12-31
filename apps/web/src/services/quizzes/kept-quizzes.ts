@@ -172,13 +172,13 @@ const keepAnswers = (
   );
 
 /** The learner's quizzes; without internet, those kept on this device. */
-export async function listMyQuizzes(): ReturnType<
-  typeof quizzesService.listMineAssignments
-> {
+export async function listMyQuizzes(
+  asked: ReturnType<typeof quizzesService.listMineAssignments>,
+): ReturnType<typeof quizzesService.listMineAssignments> {
   const reading = keptQuizzes();
-  let list: Awaited<ReturnType<typeof quizzesService.listMineAssignments>>;
+  let list: Awaited<typeof asked>;
   try {
-    list = await quizzesService.listMineAssignments();
+    list = await asked;
   } catch (error) {
     // Only when it is sure: a list that merely failed may not hide a try.
     const kept = isNetworkFailure(error) && isOffline() ? await reading : [];

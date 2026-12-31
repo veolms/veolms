@@ -19,7 +19,7 @@ import type {
 } from "@veolms/contracts";
 import { courseKeys } from "../courses";
 import { lessonNotesKeys } from "../lesson-notes";
-import { handInFromHere, startQuiz } from "./kept-quizzes";
+import { handInFromHere, startQuiz } from "./on-this-device";
 import { quizKeys } from "./quizzes.keys";
 import { quizzesService } from "./quizzes.service";
 import { trackAnalyticsEvent } from "../../lib/analytics-track";

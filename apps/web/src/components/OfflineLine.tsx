@@ -1,15 +1,21 @@
-import { CloudCheckIcon as CloudCheck } from "@phosphor-icons/react/CloudCheck";
-import { CloudSlashIcon as CloudSlash } from "@phosphor-icons/react/CloudSlash";
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState, type ComponentType } from "react";
 import { getOfflineDataProvider } from "@veolms/web-core";
 import { formatTimeAgo } from "../lib/timeAgo";
 import { useConnectionState } from "../lib/useOnlineStatus";
 import { cn } from "../lib/utils";
 import { useAuthStore } from "../store/auth.store";
+import { prepareNeedsInternet } from "./NeedsInternet";
 import { useNothingKept } from "./nothingKept";
+
+const loadIcons = (): Promise<{
+  default: ComponentType<{ isBack: boolean }>;
+}> => import("./OfflineLineIcon").catch(() => ({ default: () => null }));
+const OfflineLineIcon = lazy(loadIcons);
 
 /** How long "Back online" stays. */
 const BACK_ONLINE_MS = 3000;
+/** What a page without internet needs is loaded this long after it opened. */
+const PREPARE_MS = 5000;
 
 const wordsClasses =
   "flex items-center justify-center gap-2 rounded-lg border border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[color-mix(in_srgb,var(--accent)_8%,var(--surface))] px-3 py-1.5 text-center text-xs leading-5 font-medium text-(--text)";
@@ -49,7 +55,15 @@ export function OfflineLine({
     return () => window.clearTimeout(timer);
   }, [isBack]);
 
-  const Icon = isBack ? CloudCheck : CloudSlash;
+  // Nothing can be loaded once it is needed; but not while the page opens.
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      void loadIcons();
+      prepareNeedsInternet();
+    }, PREPARE_MS);
+    return () => window.clearTimeout(timer);
+  }, []);
+
   return (
     // Always there: a screen reader may not announce a live region that
     // appears together with its text.
@@ -59,12 +73,9 @@ export function OfflineLine({
     >
       {wasOffline ? (
         <p data-offline-line="" className={cn(wordsClasses, className)}>
-          <Icon
-            size={16}
-            weight="bold"
-            className="shrink-0 text-(--muted)"
-            aria-hidden="true"
-          />
+          <Suspense fallback={null}>
+            <OfflineLineIcon isBack={isBack} />
+          </Suspense>
           <span>
             {isBack
               ? "Back online"

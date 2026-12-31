@@ -10,8 +10,7 @@ import { authStore } from "../store/auth.store";
 import { readSessionPresence } from "../store/sessionPresence";
 import { isOfflineCopy } from "./accountSessionCopies";
 import { courseKeys } from "./courses/courses.keys";
-import { enrollmentKeys } from "./enrollments/enrollments.keys";
-import { enrolledCoursesQueryOptions } from "./enrollments/enrollments.queries";
+import { enrolledCoursesQueryOptions, enrollmentKeys } from "./enrollments";
 
 /**
  * What a learner's pages are drawn from, kept on the device by the offline

@@ -5,7 +5,11 @@ import {
 } from "@tanstack/react-query";
 import type { ApiError } from "../../lib/api-error";
 import { OFFLINE_FALLBACK_META } from "../../lib/offline-data";
-import { getQuizAttempt, isOnThisDevice, listMyQuizzes } from "./kept-quizzes";
+import {
+  getQuizAttempt,
+  isOnThisDevice,
+  listMyQuizzes,
+} from "./on-this-device";
 import { quizKeys } from "./quizzes.keys";
 import { quizzesService, type StaffQuizParams } from "./quizzes.service";
 export function useMyQuizzes(options?: { enabled?: boolean }) {
