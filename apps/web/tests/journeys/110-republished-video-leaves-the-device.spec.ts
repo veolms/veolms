@@ -137,9 +137,23 @@ test("a lesson published again while it is open in another tab: its old video st
   await pauseVideo(open);
 
   videos.publishAgain(course, 1);
+  // The second tab asks the others first, and removes what no tab answers for
+  // a second later: 5 s after the question the old video would be gone.
+  const asked = open.evaluate(
+    (name) =>
+      new Promise<void>((resolve) => {
+        new BroadcastChannel("veolms-video-segments").addEventListener(
+          "message",
+          ({ data }) => {
+            if (data?.inUse?.includes(name)) resolve();
+          },
+        );
+      }),
+    old,
+  );
   const second = await watch(context, course, 1, videos.folder(course, 1));
-  // Past the moment the old video would have gone.
-  await second.waitForTimeout(25_000);
+  await asked;
+  await second.waitForTimeout(5_000);
   expect((await keptOf(second, old)).held).toBeGreaterThan(2);
   await second.close();
   await open.close();
@@ -172,4 +186,42 @@ test("a lesson that takes another one's number leaves that one's video on the de
     .poll(() => keptOf(page, old), { timeout: TIDIED_UP_MS })
     .toEqual(NOTHING);
   expect((await keptOf(page, first)).held).toBeGreaterThan(2);
+});
+
+test("a tab closed while the old video is being removed leaves the rest to the next opening", async ({
+  context,
+  academy,
+}) => {
+  test.slow();
+  const course = await twoOpenLessons(academy);
+  const videos = await publishedFolders(context);
+  const old = videos.folder(course, 1);
+  const first = await watch(context, course, 1, old);
+  const before = (await keptOf(first, old)).held;
+  await first.close();
+
+  videos.publishAgain(course, 1);
+  // This tab gets no further than one piece.
+  const second = await context.newPage();
+  await second.addInitScript(() => {
+    const remove = Cache.prototype.delete;
+    let calls = 0;
+    Cache.prototype.delete = function (...args) {
+      calls += 1;
+      return calls === 1 ? remove.apply(this, args) : new Promise(() => {});
+    };
+  });
+  await openLesson(second, course, 1);
+  await expectVideoToPlay(second);
+  await expect
+    .poll(async () => (await keptOf(second, old)).held, {
+      timeout: TIDIED_UP_MS,
+    })
+    .toBe(before - 1);
+  await second.close();
+
+  const third = await watch(context, course, 1, videos.folder(course, 1));
+  await expect
+    .poll(() => keptOf(third, old), { timeout: TIDIED_UP_MS })
+    .toEqual(NOTHING);
 });
