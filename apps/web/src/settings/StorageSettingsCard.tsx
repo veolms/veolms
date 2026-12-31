@@ -56,7 +56,7 @@ function StorageRow({
       <span className="settings-learning-toggle-row__copy">
         <strong>
           {label}
-          <span className="ml-2 font-semibold text-(--text-secondary) tabular-nums">
+          <span className="ml-2 font-semibold whitespace-nowrap text-(--text-secondary) tabular-nums">
             {size === null ? "…" : formatStorageSize(size)}
           </span>
         </strong>
@@ -197,7 +197,7 @@ export function StorageSettingsCard() {
         ))}
       </div>
       {unsent > 0 ? (
-        <p className="m-0 mt-3 text-sm text-(--text-secondary)">
+        <p className="m-0 mt-3 text-xs leading-5 text-(--text-secondary)">
           <strong className="text-(--text)">
             {unsent === 1
               ? "1 thing you did here is not sent yet."
@@ -207,7 +207,7 @@ export function StorageSettingsCard() {
         </p>
       ) : null}
       {mayBeEmptiedByBrowser() ? (
-        <p className="m-0 mt-3 text-sm text-(--text-secondary)">
+        <p className="m-0 mt-3 text-xs leading-5 text-(--text-secondary)">
           The browser may delete everything kept here after 7 days without a
           visit. To avoid that, tap Share, then Add to Home Screen, and open the
           app from there.
