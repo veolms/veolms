@@ -1045,7 +1045,7 @@ function CancelWindow({
               onSuccess: () => {
                 onClose();
                 say(
-                  paid && refunds
+                  paid && refunds && workshop.registrationCount > 0
                     ? "Workshop cancelled. Refunds are on their way"
                     : "Workshop cancelled",
                 );
