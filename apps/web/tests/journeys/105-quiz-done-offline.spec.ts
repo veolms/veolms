@@ -422,12 +422,15 @@ test("a quiz with a time limit says that it needs the internet", async ({
   expect(await triesOnServer(page, assignmentId)).toEqual([]);
 });
 
-test("another account on the same device finds nothing of the quiz", async ({
+test("another account on the same device finds nothing of the quiz, which is graded once the learner is back", async ({
   page,
   context,
   academy,
 }) => {
-  const { course, assignmentId } = await downloadedCourse(page, academy);
+  const { course, learner, assignmentId } = await downloadedCourse(
+    page,
+    academy,
+  );
   const reconnect = await cutTheLine(context);
   await openQuiz(page);
   await pick(page, "const");
@@ -450,4 +453,12 @@ test("another account on the same device finds nothing of the quiz", async ({
   expect(await triesOnServer(again, assignmentId)).toEqual([
     ["in_progress", false],
   ]);
+  await again.close();
+
+  await academy.signInAs(learner);
+  const back = await context.newPage();
+  await back.goto("/");
+  await expect
+    .poll(() => triesOnServer(back, assignmentId), { timeout: 45_000 })
+    .toEqual([["graded", true]]);
 });

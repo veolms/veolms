@@ -5,7 +5,7 @@ import { countActions, inStore } from "./waitingActionsDb";
 /**
  * A quiz of a downloaded course, kept on this device to be taken without
  * internet (services/quizzes/kept-quizzes.ts). In the database of what waits
- * to be sent, so it goes when that goes: signing out, or another account.
+ * to be sent, so it goes when that goes: signing out.
  */
 export interface KeptQuiz {
   /** The assignment's id. */
@@ -24,7 +24,7 @@ export interface KeptQuiz {
   keptAt: number;
 }
 
-/** The account's kept quizzes. Those of any other account are deleted. */
+/** The account's kept quizzes; never those of another account. */
 export async function listKeptQuizzes(account: string): Promise<KeptQuiz[]> {
   const all = await inStore<KeptQuiz[]>(
     "readonly",
@@ -32,9 +32,6 @@ export async function listKeptQuizzes(account: string): Promise<KeptQuiz[]> {
     (store) => store.getAll(),
     "quizzes",
   );
-  for (const quiz of all) {
-    if (quiz.account !== account) void changeKeptQuiz(quiz.id, () => null);
-  }
   return all.filter((quiz) => quiz.account === account);
 }
 

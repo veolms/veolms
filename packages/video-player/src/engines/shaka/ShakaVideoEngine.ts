@@ -209,6 +209,12 @@ const STANDBY_FIRST_FRAME_TIMEOUT_MS = 8_000;
  * (see `moveToSecondElement`); past it the lesson loads again the old way.
  */
 const SECOND_ELEMENT_WAIT_MS = 1_000;
+/**
+ * How long a detach or destroy waits for a player whose attach has not
+ * ended (see `endOrAbandon`). An attach is the browser opening a media
+ * source: milliseconds, when it opens at all.
+ */
+const STUCK_ATTACH_WAIT_MS = 1_000;
 /** `HTMLMediaElement.HAVE_CURRENT_DATA`: a frame is decoded and showable. */
 const HAVE_CURRENT_DATA = 2;
 /**
@@ -1134,6 +1140,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   readonly #textTracks = new Map<string, ShakaTextTrackLike>();
   #runtime: ShakaRuntimeLike | null = null;
   #attachTurn = 0;
+  /** The player whose attach has not ended yet (see `endOrAbandon`). */
+  #attachingPlayer: ShakaPlayerLike | null = null;
   #player: ShakaPlayerLike | null = null;
   #requestFilter: ReturnType<
     typeof createShakaNetworkingFilters
@@ -1148,6 +1156,14 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   #standbyReleased: Promise<void> = Promise.resolve();
   /** A stopped or replaced player still letting go of the element. */
   #teardown: Promise<void> = Promise.resolve();
+  /**
+   * `#teardown` up to the old player's end, without the new player's attach
+   * that follows it: a detach or destroy waits for this much only, and
+   * `endOrAbandon` sees to an attach that never ends.
+   */
+  #oldPlayerGone: Promise<void> = Promise.resolve();
+  /** Players `endOrAbandon` gave up on. */
+  readonly #givenUp = new WeakSet<ShakaPlayerLike>();
   /** Streaming failures retried in a row (see `retryFailedStreaming`). */
   #streamingRetries = 0;
   /** The generation of the load most recently started (see `load`). */
@@ -3528,7 +3544,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       media.load();
     }
     next.setVideoContainer?.(subtitleLayerFor(media));
-    await next.attach(media).catch(() => undefined);
+    await this.attachPlayer(next, media).catch(() => undefined);
     markPlayback("player-rebuilt");
   }
 
@@ -3858,7 +3874,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     this.finishUnloading();
 
     const earlier = this.#teardown;
-    this.#teardown = (async () => {
+    this.#oldPlayerGone = (async () => {
       await earlier;
       if (adoptedSession && !adoptedSession.consumed) {
         consumeEarlyShakaPreloadSession(adoptedSession);
@@ -3869,12 +3885,16 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
         media.removeAttribute("src");
         media.load();
       }
-      // Switched to the standby, or stopped again, meanwhile.
-      if (this.#player !== next) return;
-      next.setVideoContainer?.(subtitleLayerFor(media));
-      await next.attach(media);
-      if (this.isCurrentOperation(generation)) this.revealVideo();
     })().catch(() => undefined);
+    this.#teardown = this.#oldPlayerGone
+      .then(async () => {
+        // Switched to the standby, or stopped again, meanwhile.
+        if (this.#player !== next) return;
+        next.setVideoContainer?.(subtitleLayerFor(media));
+        await this.attachPlayer(next, media);
+        if (this.isCurrentOperation(generation)) this.revealVideo();
+      })
+      .catch(() => undefined);
   }
 
   async unload(): Promise<void> {
@@ -4196,6 +4216,10 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       });
     }
 
+    // Overtaken while it waited (the element was taken away, or a newer
+    // attach has begun): the element is not this attach's to touch, and
+    // the player is the newer one's.
+    if (turn !== this.#attachTurn || this.mediaElement !== media) return;
     if (
       !this.#player &&
       preloadSession?.player &&
@@ -4225,7 +4249,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     }
     this.#player.setVideoContainer?.(subtitleLayerFor(media));
     try {
-      await this.#player.attach(media);
+      await this.attachPlayer(this.#player, media);
     } catch (error) {
       const adopted = this.#adoptedPreloadSession;
       if (!adopted) throw error;
@@ -4239,22 +4263,93 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       const previous = this.#player;
       this.takeNetworkingFilters();
       this.unbindShakaEvents(previous);
-      this.#adoptedPreloadSession = null;
-      if (!adopted.consumed) {
-        consumeEarlyShakaPreloadSession(adopted);
-        await discardEarlyShakaPreloadManager(adopted);
-      }
+      // Not this engine's player any longer: a detach or a newer attach
+      // meanwhile must not be handed a player that is being destroyed.
+      this.#player = null;
+      await this.discardAdoptedPreload();
       await previous.destroy().catch(() => undefined);
+      // Let go of, overtaken or closed meanwhile: no player for nobody.
+      if (turn !== this.#attachTurn || this.mediaElement !== media) return;
       this.#player = new runtime.Player();
       this.bindShakaEvents(this.#player);
       this.#player.setVideoContainer?.(subtitleLayerFor(media));
-      await this.#player.attach(media);
+      await this.attachPlayer(this.#player, media);
+    }
+  }
+
+  /** A preload is only its own player's: no other player may load it. */
+  private async discardAdoptedPreload(): Promise<void> {
+    const adopted = this.#adoptedPreloadSession;
+    this.#adoptedPreloadSession = null;
+    if (!adopted || adopted.consumed) return;
+    consumeEarlyShakaPreloadSession(adopted);
+    await discardEarlyShakaPreloadManager(adopted);
+  }
+
+  private async attachPlayer(
+    player: ShakaPlayerLike,
+    media: HTMLMediaElement,
+  ): Promise<void> {
+    this.#attachingPlayer = player;
+    try {
+      await player.attach(media);
+    } finally {
+      if (this.#attachingPlayer === player) this.#attachingPlayer = null;
+    }
+  }
+
+  /**
+   * Waits for `end`, the detach or destroy of `player`. Not for good when
+   * its attach has not ended: a media source the browser never opens (seen
+   * once) leaves Shaka's attach waiting, and its detach, unload and destroy
+   * wait their turn behind it, so "Try again" and closing the player did
+   * nothing. Past the wait the player is left to itself and the next attach
+   * makes a new one. The element is emptied here: its media source can then
+   * never open late and let the old player empty an element given onward.
+   */
+  private async endOrAbandon(
+    player: ShakaPlayerLike,
+    end: () => Promise<unknown>,
+    media: HTMLMediaElement | null,
+  ): Promise<void> {
+    if (player !== this.#attachingPlayer) {
+      await end();
+      return;
+    }
+    const ending = end();
+    const ended = await Promise.race([
+      ending.then(() => true),
+      delay(STUCK_ATTACH_WAIT_MS).then(() => false),
+    ]);
+    // Given up by another call meanwhile (a detach, then a destroy).
+    if (ended || this.#givenUp.has(player)) return;
+    // The attach has ended meanwhile: this player will finish, and, given
+    // up, would later empty an element that a new player may have by then.
+    if (this.#attachingPlayer !== player) {
+      await ending;
+      return;
+    }
+    markPlayback("attach-never-ended");
+    this.#givenUp.add(player);
+    this.#attachingPlayer = null;
+    // A stop's teardown that waited for this attach waits no longer.
+    this.#teardown = Promise.resolve();
+    this.unbindShakaEvents(player);
+    if (this.#player === player) this.#player = null;
+    void this.discardAdoptedPreload().catch(() => undefined);
+    void player.destroy().catch(() => undefined);
+    if (media && (media.currentSrc || media.hasAttribute("src"))) {
+      media.removeAttribute("src");
+      media.load();
     }
   }
 
   protected override async onDetaching(
     _media: HTMLMediaElement,
   ): Promise<void> {
+    // An attach still waiting is overtaken from here on (see onAttached):
+    // the element stays this engine's until the detach is through.
+    this.#attachTurn += 1;
     this.stopWatchdog();
     this.stopWaitingForLine();
     this.setBufferingHold(false);
@@ -4268,10 +4363,12 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     rememberShakaBandwidthEstimate(this.#player);
     const filters = this.takeNetworkingFilters();
     this.clearTrackMaps();
-    await this.#teardown;
+    await this.#oldPlayerGone;
     const player = this.#player;
     try {
-      await player?.detach();
+      if (player) {
+        await this.endOrAbandon(player, () => player.detach(), _media);
+      }
     } finally {
       unregisterShakaNetworkingFilters(player, filters);
     }
@@ -4280,6 +4377,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   protected override async onDestroying(
     _media: HTMLMediaElement | null,
   ): Promise<void> {
+    // As in onDetaching: the element is the engine's until this is through.
+    this.#attachTurn += 1;
     this.#still.drop();
     forgetAdoptedShakaPreload(this);
     if (typeof window !== "undefined") {
@@ -4299,7 +4398,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     if (this.#standbyMedia)
       await this.dropStandbyPreparedIn(this.#standbyMedia);
     this.assignStandbyMedia(null);
-    await this.#teardown;
+    await this.#oldPlayerGone;
     const player = this.#player;
     const adoptedSession = this.#adoptedPreloadSession;
     this.#adoptedPreloadSession = null;
@@ -4317,7 +4416,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     }
     if (player) {
       this.unbindShakaEvents(player);
-      await player.destroy();
+      await this.endOrAbandon(player, () => player.destroy(), _media);
     }
     this.#player = null;
     this.#runtime = null;
@@ -6768,6 +6867,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     if (previous) {
       this.unbindShakaEvents(previous);
       this.#teardown = previous.destroy().catch(() => undefined);
+      this.#oldPlayerGone = this.#teardown;
       await this.#teardown;
     }
     // A stop meanwhile put a new player on the element: it is that one's now.
@@ -6784,7 +6884,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     this.bindShakaEvents(preloadedPlayer);
     try {
       preloadedPlayer.setVideoContainer?.(subtitleLayerFor(media));
-      await preloadedPlayer.attach(media);
+      await this.attachPlayer(preloadedPlayer, media);
     } catch (error) {
       await discardEarlyShakaPreloadManager(session);
       throw error;

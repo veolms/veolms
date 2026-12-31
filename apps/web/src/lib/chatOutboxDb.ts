@@ -9,8 +9,8 @@
  * Every message carries the account it belongs to and is only ever sent
  * for that account. It goes the way of everything else done here and not
  * sent (lib/waitingActionsDb.ts): deleted once the learner, who is asked, is
- * signed out, or when another account signs in; a session that runs out
- * keeps it for when they are back. Kept here, apart from the chat code, so
+ * signed out; a session that runs out keeps it for when they are back, also
+ * when somebody else signs in meanwhile. Kept here, apart from the chat code, so
  * signing out can delete it without loading chat.
  *
  * Two stores: `messages` (small, rewritten as a message changes) and
@@ -211,26 +211,6 @@ export async function listOutgoing(account: string): Promise<
 /** How many of the account's messages the server does not have. */
 export async function countOutgoing(account: string): Promise<number> {
   return (await listOutgoing(account)).length;
-}
-
-/** Deletes what any other account left here. */
-export async function dropOutgoingOfOthers(account: string): Promise<void> {
-  await write([MESSAGES, FILES], (tx) => {
-    const messages = tx.objectStore(MESSAGES);
-    const all = messages.getAll() as IDBRequest<StoredOutgoing[]>;
-    all.onsuccess = () => {
-      for (const message of all.result) {
-        if (message.account === account) continue;
-        messages.delete(message.clientId);
-        tx.objectStore(FILES).delete(
-          IDBKeyRange.bound(
-            fileKey(message.clientId, ""),
-            fileKey(message.clientId, "\uffff"),
-          ),
-        );
-      }
-    };
-  });
 }
 
 /** This tab lets go of its messages (the session ended). */

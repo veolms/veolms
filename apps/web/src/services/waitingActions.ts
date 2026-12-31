@@ -6,7 +6,6 @@ import {
 } from "@veolms/contracts/chat-account";
 import { api } from "../lib/api-client";
 import { getApiError, isNetworkFailure, type ApiError } from "../lib/api-error";
-import { dropOutgoingOfOthers } from "../lib/chatOutboxDb";
 import { holdPageReloadWhile } from "../lib/chunk-reload";
 import {
   getConnectionState,
@@ -263,7 +262,6 @@ export async function resumeWaitingActions(): Promise<void> {
   const userId = authStore.getState().user?.id;
   if (!userId) return;
   signedInAs(userId);
-  void dropOutgoingOfOthers(userId);
   const kept = await listActions(userId);
   if (account !== userId) return;
   for (const action of kept) {

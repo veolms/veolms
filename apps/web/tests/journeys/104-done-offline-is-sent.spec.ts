@@ -333,12 +333,12 @@ test("a reply to a comment that is gone meanwhile comes back with its words", as
   await expect(notice).toBeHidden();
 });
 
-test("another account on this device neither sees nor sends what the first one wrote", async ({
+test("another account on this device neither sees nor sends what the first one wrote, and it goes once they are back", async ({
   page,
   context,
   academy,
 }) => {
-  const { course } = await learnerInLesson(page, academy);
+  const { course, learner } = await learnerInLesson(page, academy);
   const reconnect = await cutTheLine(context);
   await writeComment(page, "Not for others");
   await expect(
@@ -355,33 +355,20 @@ test("another account on this device neither sees nor sends what the first one w
   await expect(
     again.getByRole("button", { name: "Open discussion composer" }),
   ).toBeVisible();
-  await expect
-    .poll(
-      () =>
-        again.evaluate(
-          () =>
-            new Promise<number>((resolve) => {
-              const open = indexedDB.open("veolms-waiting-actions");
-              open.onsuccess = () => {
-                const db = open.result;
-                if (!db.objectStoreNames.contains("actions"))
-                  return resolve(-1);
-                const count = db
-                  .transaction("actions")
-                  .objectStore("actions")
-                  .count();
-                count.onsuccess = () => {
-                  db.close();
-                  resolve(count.result);
-                };
-              };
-            }),
-        ),
-      { timeout: 30_000 },
-    )
-    .toBe(0);
+  // Long enough for the app to take up what waits.
+  await again.waitForTimeout(8_000);
   await expect(again.getByText("Not for others")).toHaveCount(0);
   expect(await onServer(again, course)).toEqual([]);
+  await again.close();
+
+  await academy.signInAs(learner);
+  const back = await context.newPage();
+  await back.goto("/");
+  await expect
+    .poll(async () => (await onServer(back, course)).length, {
+      timeout: 45_000,
+    })
+    .toBe(1);
 });
 
 test("what waits in a page still open does not go out as the person who signed in meanwhile", async ({

@@ -416,6 +416,33 @@ test("on a shared computer, words typed but not sent are gone from the box once 
   await expect(box).toHaveValue("");
 });
 
+test("on a shared computer, words typed but not sent stay with their writer when the page is opened again as someone else", async ({
+  page,
+  academy,
+}) => {
+  const { roomId, course } = await openGroupChat(page, academy);
+  await letEveryoneWrite(page, roomId);
+  const next = await academy.createLearner("nextperson");
+  await academy.giveCourse(next, course);
+  const box = page.getByRole("textbox", { name: "Type a message" });
+  await box.fill("only typed by the first person");
+  await expect
+    .poll(() => page.evaluate(() => JSON.stringify({ ...localStorage })))
+    .toContain("only typed by the first person");
+
+  // The same person opens the page again: the words are still there.
+  await page.reload();
+  await expect(box).toHaveValue("only typed by the first person");
+
+  // Someone else is signed in when it opens; nobody signed out here.
+  await academy.signInAs(next);
+  const opened = page.waitForResponse(`${API}/auth/me`);
+  await page.reload();
+  expect(await (await opened).text()).toContain(next.userId);
+  await expect(box).toBeVisible();
+  await expect(box).toHaveValue("");
+});
+
 test("the menu opened on a message while it is being sent stays open once it is sent", async ({
   page,
   academy,
@@ -538,47 +565,33 @@ test("a chat message that waits outlives a session that ran out", async ({
     .toContain("Still mine");
 });
 
-test("a chat message that waits is deleted when another account signs in", async ({
+test("a chat message that waits is neither seen nor sent by another account, and goes once its writer is back", async ({
   page,
   context,
   academy,
 }) => {
-  const { roomId } = await openGroupChat(page, academy);
+  const { roomId, course } = await openGroupChat(page, academy);
+  await letEveryoneWrite(page, roomId);
+  const next = await academy.createLearner("chat_next_person");
+  await academy.giveCourse(next, course);
   const reconnect = await writeWithoutInternet(page, context, "Not for them");
   await page.close();
   await reconnect();
-  await academy.signedInLearner("chat_next_person");
-  const other = await openAppAgain(context);
-  await expect
-    .poll(
-      () =>
-        other.evaluate(
-          () =>
-            new Promise<number>((resolve) => {
-              const open = indexedDB.open("veolms-chat-outbox");
-              open.onsuccess = () => {
-                const db = open.result;
-                if (!db.objectStoreNames.contains("messages")) {
-                  db.close();
-                  return resolve(0);
-                }
-                const count = db
-                  .transaction("messages")
-                  .objectStore("messages")
-                  .count();
-                count.onsuccess = () => {
-                  db.close();
-                  resolve(count.result);
-                };
-              };
-            }),
-        ),
-      { timeout: 30_000 },
-    )
-    .toBe(0);
+  await academy.signInAs(next);
+  const other = await context.newPage();
+  await other.goto(`/chat/${roomId}`);
+  await expect(
+    other.getByRole("textbox", { name: "Type a message" }),
+  ).toBeVisible();
+  // Long enough for the app to take up what waits.
+  await other.waitForTimeout(8_000);
+  await expect(other.getByText("Not for them")).toHaveCount(0);
+  expect(await textsOnServer(other, roomId)).not.toContain("Not for them");
+  await other.close();
 
   await academy.signInAsAdmin();
   const again = await openAppAgain(context);
-  await again.waitForTimeout(5_000);
-  expect(await textsOnServer(again, roomId)).not.toContain("Not for them");
+  await expect
+    .poll(() => textsOnServer(again, roomId), { timeout: 45_000 })
+    .toEqual(["Not for them"]);
 });

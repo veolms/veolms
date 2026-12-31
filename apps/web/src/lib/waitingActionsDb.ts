@@ -7,9 +7,9 @@
  * The quizzes of downloaded courses are kept beside it, under the same rules.
  *
  * Every action carries its account and is only ever sent for that account.
- * All of them go when the learner signs out or another account signs in. A
- * session that only ran out keeps them, for when the same learner is back:
- * nobody asked them about unsent work.
+ * All of them go when a learner signs out. A session that only ran out keeps
+ * them, also when somebody else signs in meanwhile, for when the same learner
+ * is back: nobody asked them about unsent work.
  */
 
 import type { BulkQuizAnswersRequest } from "@veolms/contracts";
@@ -178,14 +178,11 @@ export const dropAction = (id: string) =>
 export const isActionKept = async (id: string) =>
   (await inStore<number>("readonly", 0, (store) => store.count(id))) > 0;
 
-/** The account's actions in order. Those of any other account are deleted. */
+/** The account's actions in order; never those of another account. */
 export async function listActions(account: string): Promise<WaitingAction[]> {
   const all = await inStore<WaitingAction[]>("readonly", [], (store) =>
     store.getAll(),
   );
-  for (const action of all) {
-    if (action.account !== account) void dropAction(action.id);
-  }
   return all
     .filter((action) => action.account === account)
     .sort((a, b) => a.at - b.at);
