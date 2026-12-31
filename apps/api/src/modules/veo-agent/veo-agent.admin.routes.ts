@@ -5,36 +5,33 @@ import {
   veoCorrectionsResponseSchema,
   veoOverviewQuerySchema,
   veoOverviewResponseSchema,
-  type VeoCorrectionApproveRequest,
-  type VeoOverviewDays,
-  type VeoOverviewResponse,
 } from "@veolms/contracts";
 import type {
   FastifyInstance,
-  FastifyRequest,
   preHandlerAsyncHookHandler,
   RouteShorthandOptions,
 } from "fastify";
 
 import { errorResponse } from "../../lib/errors.ts";
 import { jsonResponse } from "../../lib/responses.ts";
-import type { VeoCorrections } from "./veo-agent.corrections.ts";
+import type {
+  CorrectionApproval,
+  CorrectionReview,
+  OverviewOf,
+  VeoAdminController,
+} from "./veo-agent.admin.controller.ts";
 
-type One = { Params: { correctionId: string } };
-type Review = One & { Body: { version: number } };
 type RateLimit = NonNullable<RouteShorthandOptions["config"]>;
 
 /** For admins: how the agent does, and what it may learn from the team. */
 export function registerVeoAdminRoutes(
   app: FastifyInstance,
   {
-    corrections,
-    overview,
+    controller,
     preHandler,
     limit,
   }: {
-    corrections: VeoCorrections;
-    overview: (days: VeoOverviewDays) => Promise<VeoOverviewResponse>;
+    controller: VeoAdminController;
     preHandler: preHandlerAsyncHookHandler[];
     limit: RateLimit;
   },
@@ -61,7 +58,7 @@ export function registerVeoAdminRoutes(
     },
   });
 
-  app.get(
+  app.get<OverviewOf>(
     "/veo-agent/overview",
     {
       preHandler,
@@ -76,9 +73,7 @@ export function registerVeoAdminRoutes(
         },
       },
     },
-    async (
-      request: FastifyRequest<{ Querystring: { days: VeoOverviewDays } }>,
-    ) => await overview(request.query.days),
+    controller.overview,
   );
 
   app.get(
@@ -90,10 +85,10 @@ export function registerVeoAdminRoutes(
         "What the team changed on the agent's tickets",
       ),
     },
-    async () => await corrections.list(),
+    controller.list,
   );
 
-  app.post(
+  app.post<CorrectionApproval>(
     `${PATH}/:correctionId/approve`,
     {
       config: limit,
@@ -104,15 +99,7 @@ export function registerVeoAdminRoutes(
         body: veoCorrectionApproveRequestSchema,
       },
     },
-    async (
-      request: FastifyRequest<One & { Body: VeoCorrectionApproveRequest }>,
-    ) => {
-      const { correctionId } = request.params;
-      const { version, example } = request.body;
-      const userId = request.user!.id;
-      request.log.info({ userId, correctionId }, "veo correction approved");
-      return await corrections.approve(userId, correctionId, version, example);
-    },
+    controller.approve,
   );
 
   const review = (
@@ -120,7 +107,7 @@ export function registerVeoAdminRoutes(
     operationId: string,
     summary: string,
   ) =>
-    app.post(
+    app.post<CorrectionReview>(
       `${PATH}/:correctionId/${action}`,
       {
         config: limit,
@@ -131,12 +118,7 @@ export function registerVeoAdminRoutes(
           body: veoCorrectionReviewRequestSchema,
         },
       },
-      async (request: FastifyRequest<Review>) =>
-        await corrections[action](
-          request.user!.id,
-          request.params.correctionId,
-          request.body.version,
-        ),
+      controller[action],
     );
   review("reject", "rejectVeoCorrection", "Don't use it as an example");
   review("withdraw", "withdrawVeoCorrection", "Stop using it as an example");

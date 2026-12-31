@@ -44,6 +44,10 @@ const namesOf = (row: repo.CorrectionRow) =>
     row.changer_name,
     row.old_owner_name,
     row.new_owner_name,
+    row.learner_username,
+    row.changer_username,
+    row.old_owner_username,
+    row.new_owner_username,
   ].filter((name) => name !== null);
 
 /** The ticket's title to start from, without what is personal in it. */
@@ -137,12 +141,22 @@ export function createVeoCorrections(database: Kysely<Database>) {
       }
       assertAnonymous(example, namesOf(row));
       orConflict(
-        await database.transaction().execute((trx) =>
-          repo.review(trx, id, version, "pending", "approved", {
+        await database.transaction().execute(async (trx) => {
+          const ticket = await repo.holdTicket(trx, id);
+          if (ticket?.category !== row.new_category) return false;
+          // All of them can be seen on the page, and taken back there.
+          if ((await repo.countApproved(trx)) >= LISTED.approved) {
+            throw httpError(
+              409,
+              "VEO_EXAMPLES_FULL",
+              `Veo has ${LISTED.approved} examples already. Stop using one first.`,
+            );
+          }
+          return await repo.review(trx, id, version, "pending", "approved", {
             userId,
             example,
-          }),
-        ),
+          });
+        }),
       );
       return await list();
     },

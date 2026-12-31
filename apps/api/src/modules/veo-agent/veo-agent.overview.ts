@@ -22,10 +22,17 @@ export async function readVeoOverview(
       .executeTakeFirstOrThrow(),
     // A message is one question, however often it was read.
     database
-      .selectFrom("veo_agent_audit")
-      .select(sql<string>`count(distinct (room_id, source_seq))`.as("count"))
-      .where("action", "=", "unanswered")
-      .where("at", ">=", since)
+      .selectFrom("veo_agent_audit as audit")
+      .innerJoin("veo_agent_proposals as card", "card.id", "audit.proposal_id")
+      .select(
+        sql<string>`count(distinct (audit.room_id, audit.source_seq))`.as(
+          "count",
+        ),
+      )
+      .where("audit.action", "=", "unanswered")
+      .where("audit.at", ">=", since)
+      // Never written into the chat: nobody was left without an answer.
+      .where("card.message_seq", "is not", null)
       .executeTakeFirstOrThrow(),
     // Taken back before anyone looked at it: nothing was corrected.
     database

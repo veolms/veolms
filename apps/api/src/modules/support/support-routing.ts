@@ -1,6 +1,7 @@
 import type { DatabaseExecutor } from "@veolms/database";
 import { sql } from "kysely";
 
+import { httpError } from "../../lib/errors.ts";
 import { listPlatformPermissionHolders } from "../authorization/index.ts";
 
 /** One support person as routing sees them. */
@@ -102,6 +103,7 @@ export const supportRoutingRepository = {
     category: string,
     userIds: readonly string[],
     backupId: string | null | undefined,
+    seen?: { userIds: readonly string[]; backupId: string | null },
   ) {
     // Two people saving the same category wait for each other.
     await sql`
@@ -112,6 +114,20 @@ export const supportRoutingRepository = {
       .where("category", "=", category)
       .returning(["user_id", "backup"])
       .execute();
+    const owners = before.filter((row) => !row.backup);
+    if (
+      seen &&
+      (owners.length !== new Set(seen.userIds).size ||
+        owners.some((row) => !seen.userIds.includes(row.user_id)) ||
+        (before.find((row) => row.backup)?.user_id ?? null) !== seen.backupId)
+    ) {
+      // Thrown inside the transaction: what was there stays.
+      throw httpError(
+        409,
+        "SUPPORT_ROUTE_CHANGED",
+        "Someone else has just changed this. Look at it again.",
+      );
+    }
     const backup =
       backupId === undefined
         ? before.find((row) => row.backup)?.user_id
@@ -199,16 +215,31 @@ const MANY_MINUTES = 10;
 
 /**
  * How many people, this one included, reported nearly the same in a category
- * in the last minutes. From `MANY` on, `window` names the stretch of time its
- * one notification is for; every report is still a ticket of its own.
+ * in the last minutes. From `MANY` on, `outage` names what its one
+ * notification is for: this problem, in this stretch of time. Every report is
+ * still a ticket of its own.
  */
 export async function manyLikeIt(
   database: DatabaseExecutor,
   ticket: { id: string; userId: string; category: string; title: string },
-  now: Date,
-): Promise<{ people: number; window: number } | null> {
-  const result = await sql<{ people: string }>`
-    select count(distinct user_id) as people
+): Promise<{ people: number; outage: string } | null> {
+  // Reports sent at once are counted one after the other.
+  await sql`
+    select pg_advisory_xact_lock(hashtextextended(${`support_many:${ticket.category}`}, 0))
+  `.execute(database);
+  const stretch = sql`floor(extract(epoch from now()) / ${MANY_MINUTES * 60}::int)`;
+  const result = await sql<{
+    people: string;
+    first: string | null;
+    stretch: string;
+  }>`
+    select
+      count(distinct user_id) as people,
+      ${stretch}::text as stretch,
+      (array_agg(id order by created_at, id) filter (
+        where floor(extract(epoch from created_at) / ${MANY_MINUTES * 60}::int)
+          = ${stretch}
+      ))[1] as first
     from support_tickets
     where kind = 'problem'
       and category = ${ticket.category}
@@ -217,8 +248,9 @@ export async function manyLikeIt(
       and created_at > now() - make_interval(mins => ${MANY_MINUTES}::int)
       and similarity(lower(title), lower(${ticket.title})) >= 0.4
   `.execute(database);
-  const people = Number(result.rows[0]?.people ?? 0) + 1;
+  const row = result.rows[0];
+  const people = Number(row?.people ?? 0) + 1;
   return people < MANY
     ? null
-    : { people, window: Math.floor(now.getTime() / (MANY_MINUTES * 60_000)) };
+    : { people, outage: `${row?.stretch}:${row?.first ?? ticket.id}` };
 }

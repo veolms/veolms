@@ -526,6 +526,13 @@ export const supportRouteParamsSchema = z.object({
 export const updateSupportRouteRequestSchema = z.strictObject({
   userIds: z.array(z.uuid()).max(20),
   backupId: z.uuid().nullable().optional(),
+  /** Who was set when this was picked: refused when it changed meanwhile. */
+  seen: z
+    .strictObject({
+      userIds: z.array(z.uuid()).max(20),
+      backupId: z.uuid().nullable(),
+    })
+    .optional(),
 });
 export type UpdateSupportRouteRequest = z.infer<
   typeof updateSupportRouteRequestSchema

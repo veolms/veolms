@@ -89,6 +89,7 @@ async function told(ids: readonly string[]) {
         ticketId: string;
         reports?: number;
         nobodyThere?: boolean;
+        recipientUserIds?: string[];
       }),
     }))
     .filter(({ ticketId }) => ids.includes(ticketId));
@@ -121,6 +122,63 @@ test("only an admin sets owners, a backup and who is away", async () => {
   assert.deepEqual(ok(await setRoute("video", { userIds: [owner.userId] })), {
     routes: [{ category: "video", ...people }],
   });
+});
+
+const settingsAdmin = await signedUpLearner(flow, "ob_settings");
+{
+  const id = crypto.randomUUID();
+  await flow.database
+    .insertInto("roles")
+    .values({ id, name: `settings_${Date.now()}` })
+    .execute();
+  const permission = await flow.database
+    .selectFrom("permissions")
+    .select("id")
+    .where("permission_key", "=", "platform.settings.update")
+    .executeTakeFirstOrThrow();
+  await flow.database
+    .insertInto("role_permissions")
+    .values({ role_id: id, permission_id: permission.id, effect: "allow" })
+    .execute();
+  await flow.database
+    .insertInto("user_roles")
+    .values({ user_id: settingsAdmin.userId, role_id: id })
+    .execute();
+}
+
+test("an admin outside support sets owners, and a stale screen changes nothing", async () => {
+  const { client } = settingsAdmin;
+  assert.equal((await client.get("/v1/support/admin/team")).status, 200);
+  assert.equal((await client.get(ROUTE)).status, 200);
+  assert.equal(
+    (
+      await client.get(
+        "/v1/support/admin/tickets?kind=problem&limit=20&offset=0",
+      )
+    ).status,
+    403,
+  );
+  assert.equal((await learner.client.get(ROUTE)).status, 403);
+
+  const seen = { userIds: [owner.userId], backupId: backup.userId };
+  ok(
+    await client.put(`${ROUTE}/video`, {
+      userIds: [owner.userId],
+      backupId: null,
+      seen,
+    }),
+  );
+  // Another admin still sees the backup, and changes the owner.
+  const stale = await setRoute("video", {
+    userIds: [backup.userId],
+    backupId: null,
+    seen,
+  });
+  assert.equal(stale.status, 409);
+  assert.deepEqual(ok(await admin.get<Routes>(ROUTE)).routes, [
+    { category: "video", userIds: [owner.userId] },
+  ]);
+  ok(await setRoute("video", { ...seen, seen: { ...seen, backupId: null } }));
 });
 
 test("the backup takes a ticket only while the owner is away", async () => {
@@ -156,6 +214,8 @@ test("with both gone the ticket has no owner, and the team is told why", async (
     events.map(({ type, nobodyThere }) => [type, nobodyThere]),
     [["support.ticket_created", true]],
   );
+  // Whoever can set somebody else hears of it too.
+  assert.ok(events[0]?.recipientUserIds?.includes(settingsAdmin.userId));
   await flow.database
     .insertInto("user_roles")
     .values({ user_id: backup.userId, role_id: roleId })
@@ -181,6 +241,18 @@ test("an outage many people report makes every ticket and one notification", asy
   // Two when the ten minutes turn over in between.
   assert.ok(grouped.length >= 1 && grouped.length <= 2);
   assert.equal(grouped[0]!.reports, 3);
+  // A second outage in the same minutes has a notification of its own.
+  const second: string[] = [];
+  for (let number = 1; number <= 3; number += 1) {
+    const person = await signedUpLearner(flow, `ob_two${number}`);
+    const { id } = await report(
+      person.client,
+      "UPI money was taken twice",
+      "payment",
+    );
+    second.push(id);
+  }
+  assert.ok((await told(second)).some(({ reports }) => reports === 3));
   // Another problem in the same minutes is told of as usual.
   const other = await report(
     learner.client,

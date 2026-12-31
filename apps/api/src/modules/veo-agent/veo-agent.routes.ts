@@ -47,9 +47,11 @@ import { getChatRuntime } from "../chat/shared/chat.runtime.ts";
 import { createSupportService } from "../support/support.service.ts";
 import { createTaskChatSync } from "../tasks/tasks.chat-sync.ts";
 import { createTasksService } from "../tasks/tasks.service.ts";
+import { createVeoAdminController } from "./veo-agent.admin.controller.ts";
 import { registerVeoAdminRoutes } from "./veo-agent.admin.routes.ts";
 import { createVeoAgentController } from "./veo-agent.controller.ts";
 import { createVeoConversations } from "./veo-agent.conversations.ts";
+import { createVeoConversationsController } from "./veo-agent.conversations.controller.ts";
 import { registerVeoConversationRoutes } from "./veo-agent.conversations.routes.ts";
 import { createVeoCorrections } from "./veo-agent.corrections.ts";
 import { createVeoAgentFeatures } from "./veo-agent.features.ts";
@@ -545,18 +547,22 @@ const veoAgentRoutes: RoutePlugin = async (app, options) => {
   );
 
   registerVeoAdminRoutes(app, {
-    corrections: createVeoCorrections(options.database),
-    overview: (days) => readVeoOverview(options.database, days),
+    controller: createVeoAdminController({
+      corrections: createVeoCorrections(options.database),
+      overview: (days) => readVeoOverview(options.database, days),
+    }),
     preHandler: forAdmins,
     limit: helpLimit,
   });
 
   registerVeoConversationRoutes(app, {
-    service: createVeoConversations({
-      database: options.database,
-      chat,
-      logger: app.log,
-    }),
+    controller: createVeoConversationsController(
+      createVeoConversations({
+        database: options.database,
+        chat,
+        logger: app.log,
+      }),
+    ),
     preHandler: [
       ...requires(["support.manage", "platform.settings.update"], "academy"),
       requireVeoAgentEnabled,

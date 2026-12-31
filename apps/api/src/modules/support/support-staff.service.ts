@@ -19,7 +19,7 @@ import { createOutboxService } from "../../events/outbox.service.ts";
 import { httpError } from "../../lib/errors.ts";
 import { listPlatformPermissionHolders } from "../authorization/index.ts";
 import { displayAvatarUrl } from "../avatars/index.ts";
-import { noteCorrection } from "../veo-agent/veo-agent.corrections.repository.ts";
+import { noteCorrection } from "../veo-agent/index.ts";
 import * as staffRepository from "./support-staff.repository.ts";
 import { areRepeats } from "./support-repeats.ts";
 import { supportRoutingRepository } from "./support-routing.ts";
@@ -237,6 +237,19 @@ export function createSupportStaffService({
         return null;
       }
 
+      if (categoryChanged || assigneeChanged) {
+        for (const one of tickets) {
+          await noteCorrection(trx, one, {
+            category: body.category ?? one.category,
+            assigneeId:
+              body.assigneeId === undefined ? one.assignee_id : body.assigneeId,
+            by: staffId,
+            at: now,
+            undo: Boolean(body.undo),
+          });
+        }
+      }
+
       for (const id of ids) {
         const log = (type: SupportEventType, data: Record<string, unknown>) =>
           staffRepository.insertEvent(trx, {
@@ -278,18 +291,6 @@ export function createSupportStaffService({
           await log("category_changed", {
             from: ticket.category,
             to: body.category,
-          });
-        }
-      }
-      if (categoryChanged || assigneeChanged) {
-        for (const one of tickets) {
-          await noteCorrection(trx, one, {
-            category: body.category ?? one.category,
-            assigneeId:
-              body.assigneeId === undefined ? one.assignee_id : body.assigneeId,
-            by: staffId,
-            at: now,
-            undo: Boolean(body.undo),
           });
         }
       }
@@ -374,7 +375,7 @@ export function createSupportStaffService({
 
   async function setRoute(
     category: SupportTicketCategory,
-    { userIds, backupId }: UpdateSupportRouteRequest,
+    { userIds, backupId, seen }: UpdateSupportRouteRequest,
   ): Promise<SupportRoutesResponse> {
     const ids = [...new Set(userIds)];
     await assertOnTeam(backupId ? [...ids, backupId] : ids);
@@ -388,7 +389,13 @@ export function createSupportStaffService({
     await database
       .transaction()
       .execute((trx) =>
-        supportRoutingRepository.replaceRoute(trx, category, ids, backupId),
+        supportRoutingRepository.replaceRoute(
+          trx,
+          category,
+          ids,
+          backupId,
+          seen,
+        ),
       );
     return await listRoutes();
   }

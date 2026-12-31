@@ -52,7 +52,9 @@ export async function noteCorrection(
     ? waiting.old_owner_id
     : ticket.assigned_by === VEO_AGENT_USER_ID
       ? ticket.assignee_id
-      : null;
+      : ticket.assignee_id === null && change.assigneeId !== null
+        ? await agentsOwner(trx, ticket.id)
+        : null;
   // With nobody in their place, the owner was not corrected.
   const newOwner = oldOwner && (change.assigneeId ?? oldOwner);
   const differs = oldCategory !== change.category || oldOwner !== newOwner;
@@ -84,6 +86,32 @@ export async function noteCorrection(
   }
 }
 
+/** Whom the agent chose, when nobody but it chose one so far. */
+async function agentsOwner(database: DatabaseExecutor, ticketId: string) {
+  const events = await database
+    .selectFrom("support_events")
+    .select(["actor_id", "data"])
+    .where("ticket_id", "=", ticketId)
+    .where("type", "=", "assigned")
+    .orderBy("seq")
+    .limit(2)
+    .execute();
+  const [first, ...others] = events;
+  return first?.actor_id === VEO_AGENT_USER_ID && others.length === 0
+    ? ((first.data as { assigneeId?: string } | null)?.assigneeId ?? null)
+    : null;
+}
+
+/** The learner took the ticket back: there is nothing to learn from it. */
+export async function dropCorrections(trx: DatabaseExecutor, ticketId: string) {
+  await trx
+    .updateTable("veo_agent_corrections")
+    .set({ status: "superseded", version: VERSION_UP })
+    .where("ticket_id", "=", ticketId)
+    .where("status", "in", ["pending", "approved"])
+    .execute();
+}
+
 const corrections = (database: DatabaseExecutor) =>
   database
     .selectFrom("veo_agent_corrections as correction")
@@ -98,6 +126,10 @@ const corrections = (database: DatabaseExecutor) =>
       "ticket.title",
       "ticket.kind",
       "learner.display_name as learner_name",
+      "learner.username as learner_username",
+      "changer.username as changer_username",
+      "before.username as old_owner_username",
+      "after.username as new_owner_username",
       "changer.display_name as changer_name",
       "before.display_name as old_owner_name",
       "after.display_name as new_owner_name",
@@ -131,6 +163,37 @@ export async function find(database: DatabaseExecutor, id: string) {
   return await corrections(database)
     .where("correction.id", "=", id)
     .executeTakeFirst();
+}
+
+/**
+ * Holds the correction's ticket, as every change of a ticket does first, so
+ * its category stays what it is until the example is saved.
+ */
+export async function holdTicket(database: DatabaseExecutor, id: string) {
+  return await database
+    .selectFrom("support_tickets as ticket")
+    .select("ticket.category")
+    .where("ticket.id", "=", (eb) =>
+      eb
+        .selectFrom("veo_agent_corrections")
+        .select("ticket_id")
+        .where("id", "=", id),
+    )
+    .forUpdate()
+    .executeTakeFirst();
+}
+
+export async function countApproved(database: DatabaseExecutor) {
+  // One approval at a time counts them.
+  await sql`
+    select pg_advisory_xact_lock(hashtextextended('veo_agent_examples', 0))
+  `.execute(database);
+  const row = await database
+    .selectFrom("veo_agent_corrections")
+    .select((eb) => eb.fn.countAll<string>().as("count"))
+    .where("status", "=", "approved")
+    .executeTakeFirstOrThrow();
+  return Number(row.count);
 }
 
 /** False: it changed since `version` was read, or was dealt with. */
@@ -185,6 +248,7 @@ export async function findExamples(
       "ticket.kind",
     ])
     .where("correction.status", "=", "approved")
+    .whereRef("ticket.category", "=", "correction.new_category")
     .where(alike, ">=", options.alike)
     .orderBy(alike, "desc")
     .orderBy("correction.reviewed_at", "desc")

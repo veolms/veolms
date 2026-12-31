@@ -1138,14 +1138,20 @@ const notificationHandlers: Record<string, NotificationHandler> = {
   },
   "veo_agent.takeover": async (payload, dependencies) => {
     const event = veoAgentTakeoverEventSchema.parse(payload);
+    const holders = async (permission: string) =>
+      (await dependencies.listPermissionHolderUserIds?.(permission)) ?? [];
+    const [admins, managers] = await Promise.all([
+      holders("platform.settings.update"),
+      holders("support.manage"),
+    ]);
+    // Whoever may no longer read these chats is told nothing of them: the
+    // learner still waits, so the admins are.
     const recipientUserIds =
-      event.reason === "idle_admins"
-        ? ((await dependencies.listPermissionHolderUserIds?.(
-            "platform.settings.update",
-          )) ?? [])
-        : event.takenBy
-          ? [event.takenBy]
-          : [];
+      event.reason !== "idle_admins" &&
+      event.takenBy &&
+      [...admins, ...managers].includes(event.takenBy)
+        ? [event.takenBy]
+        : admins;
     return recipientUserIds.map((recipientUserId) => ({
       recipientUserId,
       type: "veo_agent.takeover",

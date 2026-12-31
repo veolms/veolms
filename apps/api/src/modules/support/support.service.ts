@@ -43,6 +43,7 @@ import {
   isAllowedExtensionForMimeType,
 } from "../discussion-uploads/index.ts";
 import { createStorageGuard } from "../storage/index.ts";
+import { dropCorrections } from "../veo-agent/index.ts";
 import { veoAgentName } from "../veo-agent/veo-agent.profile.ts";
 import * as staffRepository from "./support-staff.repository.ts";
 import { markRepeatsRead, playerReportText } from "./support-repeats.ts";
@@ -372,11 +373,7 @@ export function createSupportService({
     // An outage many report is told of once, not once a report.
     const many =
       kind === "problem"
-        ? await manyLikeIt(
-            trx,
-            { id, userId, category: body.category, title },
-            now,
-          )
+        ? await manyLikeIt(trx, { id, userId, category: body.category, title })
         : null;
     const reports = many ? { reports: many.people } : {};
     if (routed || options.priority) {
@@ -408,7 +405,7 @@ export function createSupportService({
           type: "support.assigned",
           version: 1,
           dedupeKey: many
-            ? `support.assigned:many:${body.category}:${routed.id}:${many.window}`
+            ? `support.assigned:many:${routed.id}:${many.outage}`
             : `support.assigned:${id}:${routed.id}:auto`,
           occurredAt: now,
           payload: {
@@ -424,15 +421,25 @@ export function createSupportService({
       }
     }
     // The assignee already hears of it through `support.assigned`.
-    const recipientUserIds = (
-      await listPlatformPermissionHolders(trx, "support.manage", 200)
-    ).filter((holder) => holder !== routed?.id);
+    const recipientUserIds = [
+      ...new Set([
+        ...(await listPlatformPermissionHolders(trx, "support.manage", 200)),
+        // Only an admin can set somebody else for the area.
+        ...(nobodyThere
+          ? await listPlatformPermissionHolders(
+              trx,
+              "platform.settings.update",
+              200,
+            )
+          : []),
+      ]),
+    ].filter((holder) => holder !== routed?.id);
     if (recipientUserIds.length > 0) {
       await outbox.publish(trx, {
         type: "support.ticket_created",
         version: 1,
         dedupeKey: many
-          ? `support.ticket_created:many:${body.category}:${many.window}`
+          ? `support.ticket_created:many:${many.outage}`
           : `support.ticket_created:${id}`,
         occurredAt: new Date(),
         payload: {
@@ -505,6 +512,7 @@ export function createSupportService({
           "The team has already answered this, so it can't be taken back.",
         );
       }
+      await dropCorrections(trx, ticketId);
       const finished = ticket.kind === "problem" ? "resolved" : "planned";
       if (ticket.status === finished) return;
       await staffRepository.updateTicketFields(trx, ticketId, {

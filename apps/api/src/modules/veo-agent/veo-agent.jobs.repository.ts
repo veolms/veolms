@@ -7,6 +7,7 @@ import { sql, type Kysely, type Selectable } from "kysely";
 
 import type { ProposalRow } from "./veo-agent.cards.ts";
 import { isStillApproved } from "./veo-agent.help.repository.ts";
+import { assertNotTaken } from "./veo-agent.quiet.ts";
 import * as repo from "./veo-agent.repository.ts";
 
 export type JobRow = Selectable<VeoAgentJobTable>;
@@ -382,6 +383,9 @@ export async function saveAnswer(
 ): Promise<ProposalRow[] | "changed" | "stale" | "lost"> {
   try {
     return await database.transaction().execute(async (trx) => {
+      // Before the job and the cards, as taking over does it.
+      const roomId = (job ?? answer.replaces ?? answer.closes)?.room_id;
+      if (roomId) await assertNotTaken(trx, roomId, { hold: true });
       if (job) {
         const held = await trx
           .updateTable("veo_agent_jobs")

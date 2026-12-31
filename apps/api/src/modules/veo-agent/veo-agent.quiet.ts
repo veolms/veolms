@@ -7,18 +7,30 @@ import { httpError } from "../../lib/errors.ts";
  * a person wrote may still go out under its name, nothing else.
  */
 
-const fromPeople = new Set<string>();
+/** What must still be true when a message under the agent's name is saved. */
+type Condition =
+  /** A person wrote it, to be sent whoever answers in the chat. */
+  | { type: "person" }
+  /** This team member still has the chat. */
+  | { type: "operator"; userId: string }
+  /** The line about joining or leaving still fits. */
+  | { type: "line"; handoff: number; taken: boolean }
+  /** The agent's own: this server still holds the message it answers. */
+  | { type: "job"; id: string; lease: string };
 
-/** Sends what a person wrote, or was told to say, under the agent's name. */
-export async function asPerson<T>(
+const conditions = new Map<string, Condition>();
+
+/** Sends under the agent's name, as long as `condition` holds. */
+export async function speakIf<T>(
+  condition: Condition,
   clientId: string,
   send: () => Promise<T>,
 ): Promise<T> {
-  fromPeople.add(clientId);
+  conditions.set(clientId, condition);
   try {
     return await send();
   } finally {
-    fromPeople.delete(clientId);
+    if (conditions.get(clientId) === condition) conditions.delete(clientId);
   }
 }
 
@@ -27,6 +39,13 @@ export const takenOver = () =>
     409,
     "VEO_TAKEN_OVER",
     "Someone from the team is answering here. Write to them in this chat.",
+  );
+
+export const notYours = () =>
+  httpError(
+    409,
+    "VEO_CONVERSATION_NOT_YOURS",
+    "Take over this chat first to answer in it.",
   );
 
 /** With `hold`, nobody takes the chat over before this transaction ends. */
@@ -52,7 +71,39 @@ export async function assertMaySpeak(
   database: DatabaseExecutor,
   message: { roomId: string; clientId: string },
 ) {
-  if (!fromPeople.has(message.clientId)) {
-    await assertNotTaken(database, message.roomId);
+  const condition = conditions.get(message.clientId);
+  if (condition?.type === "person") return;
+  const chat = await database
+    .selectFrom("veo_agent_conversations")
+    .select(["taken_by", "taken_at", "handoff"])
+    .where("room_id", "=", message.roomId)
+    .executeTakeFirst();
+  if (condition?.type === "operator") {
+    if (!chat?.taken_at || chat.taken_by !== condition.userId) {
+      throw notYours();
+    }
+    return;
+  }
+  if (condition?.type === "line") {
+    if (
+      chat?.handoff !== condition.handoff ||
+      Boolean(chat.taken_at) !== condition.taken
+    ) {
+      throw takenOver();
+    }
+    return;
+  }
+  if (chat?.taken_at) throw takenOver();
+  // Taking over ends the lease: handed back since, it stays unsaid.
+  if (
+    condition?.type === "job" &&
+    !(await database
+      .selectFrom("veo_agent_jobs")
+      .select("id")
+      .where("id", "=", condition.id)
+      .where("lease_token", "=", condition.lease)
+      .executeTakeFirst())
+  ) {
+    throw takenOver();
   }
 }

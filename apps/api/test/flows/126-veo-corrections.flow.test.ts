@@ -122,8 +122,10 @@ async function veoTicket(words: string) {
       version: card.version,
     }),
   );
+  lastCard = card.id;
   return made.card.result!.id;
 }
+let lastCard = "";
 
 test("what the team changes is one correction, and none once it is taken back", async () => {
   const ticketId = await veoTicket("The money left my bank but nothing opened");
@@ -259,6 +261,48 @@ test("a new owner alone says that the category was right", async () => {
   assert.deepEqual((await read()).waiting, []);
 });
 
+test("nobody in between still makes it a correction of the owner", async () => {
+  const ticketId = await veoTicket("The speed button does nothing at all");
+  await change(ticketId, { assigneeId: null });
+  assert.deepEqual((await read()).waiting, []);
+  await change(ticketId, { assigneeId: colleague.userId });
+  const [one] = (await read()).waiting;
+  assert.deepEqual(one?.owner, { from: "Asha Rao", to: "Vikram Shah" });
+  ok(await review("reject", one!));
+});
+
+test("nothing is learned from a ticket taken back, or from words that no longer fit", async () => {
+  const { username } = await flow.database
+    .selectFrom("users")
+    .select("username")
+    .where("id", "=", learner.userId)
+    .executeTakeFirstOrThrow();
+  const ticketId = await veoTicket("The invoice shows a wrong amount");
+  await change(ticketId, { category: "payment" });
+  const [one] = (await read()).waiting;
+  assert.equal(
+    (await review("approve", one!, `Account ${username} has a wrong invoice`))
+      .status,
+    400,
+  );
+  // The category changes in the moment an admin approves it.
+  const setCategory = async (category: "payment" | "access") =>
+    await flow.database
+      .updateTable("support_tickets")
+      .set({ category })
+      .where("id", "=", ticketId)
+      .execute();
+  await setCategory("access");
+  const example = "The invoice shows a wrong amount";
+  assert.equal((await review("approve", one!, example)).status, 409);
+  await setCategory("payment");
+  assert.equal(ok(await review("approve", one!, example)).approved.length, 1);
+
+  ok(await onCard(learner.client, `${lastCard}/undo`));
+  const after = await read();
+  assert.deepEqual([after.waiting, after.approved], [[], []]);
+});
+
 test("the totals count tickets, unanswered questions, corrections and cost", async () => {
   const totals = async (days = 7) =>
     ok(
@@ -268,8 +312,8 @@ test("the totals count tickets, unanswered questions, corrections and cost", asy
     );
   const before = await totals();
   assert.equal(before.unanswered, 0);
-  // Two were approved or rejected, one made of an approved one's change.
-  assert.equal(before.corrections, 3);
+  // Each one an admin dealt with.
+  assert.equal(before.corrections, 5);
   assert.equal(before.failed, 0);
   assert.ok(before.costUsd > 0);
   assert.equal(before.trialCostUsd, 0);
@@ -280,12 +324,19 @@ test("the totals count tickets, unanswered questions, corrections and cost", asy
     room,
     "Which philosophy book do you like",
   );
-  await cardFor(learner.client, room, seq);
+  const offer = await cardFor(learner.client, room, seq);
   await veoTicket("The video freezes at ten seconds");
   const after = await totals(30);
   assert.equal(after.unanswered, 1);
   assert.equal(after.tickets, before.tickets + 1);
   assert.equal(after.corrections, before.corrections);
+  // An offer that never got into the chat was not made.
+  await flow.database
+    .updateTable("veo_agent_proposals")
+    .set({ message_seq: null })
+    .where("id", "=", offer.id)
+    .execute();
+  assert.equal((await totals()).unanswered, 0);
 
   await flow.database
     .updateTable("support_tickets")

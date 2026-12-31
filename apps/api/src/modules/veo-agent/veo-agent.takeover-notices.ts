@@ -42,7 +42,7 @@ export async function tellWhoAnswers(
   if (!chat?.taken_by || chat.user_id !== message.senderId) return;
   await publish(
     trx as Transaction<Database>,
-    String(Math.floor(Date.now() / 60_000)),
+    `${chat.taken_by}:${chat.handoff}:${Math.floor(Date.now() / 60_000)}`,
     {
       reason: "message",
       roomId: message.roomId,

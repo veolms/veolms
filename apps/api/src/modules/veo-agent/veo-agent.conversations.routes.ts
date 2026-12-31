@@ -6,32 +6,35 @@ import {
   veoConversationResponseSchema,
   veoConversationsQuerySchema,
   veoConversationsResponseSchema,
-  type VeoConversationReply,
-  type VeoConversationsQuery,
 } from "@veolms/contracts";
 import type {
   FastifyInstance,
-  FastifyRequest,
   preHandlerAsyncHookHandler,
   RouteShorthandOptions,
 } from "fastify";
 
 import { errorResponse } from "../../lib/errors.ts";
 import { jsonResponse } from "../../lib/responses.ts";
-import type { VeoConversations } from "./veo-agent.conversations.ts";
+import type {
+  Room,
+  RoomFile,
+  RoomList,
+  RoomPage,
+  RoomReply,
+  VeoConversationsController,
+} from "./veo-agent.conversations.controller.ts";
 
-type Room = { Params: { roomId: string } };
 type RateLimit = NonNullable<RouteShorthandOptions["config"]>;
 
 /** Chats with the agent, for admins and support managers. */
 export function registerVeoConversationRoutes(
   app: FastifyInstance,
   {
-    service,
+    controller,
     preHandler,
     limit,
   }: {
-    service: VeoConversations;
+    controller: VeoConversationsController;
     preHandler: preHandlerAsyncHookHandler[];
     limit: RateLimit;
   },
@@ -57,7 +60,7 @@ export function registerVeoConversationRoutes(
   const PATH = "/veo-agent/conversations";
   const ONE = `${PATH}/:roomId`;
 
-  app.get(
+  app.get<RoomList>(
     PATH,
     {
       preHandler,
@@ -72,11 +75,10 @@ export function registerVeoConversationRoutes(
         },
       },
     },
-    async (request: FastifyRequest<{ Querystring: VeoConversationsQuery }>) =>
-      await service.list(request.user!.id, request.query),
+    controller.list,
   );
 
-  app.get(
+  app.get<RoomPage>(
     ONE,
     {
       preHandler,
@@ -85,14 +87,7 @@ export function registerVeoConversationRoutes(
         querystring: veoConversationMessagesQuerySchema,
       },
     },
-    async (
-      request: FastifyRequest<Room & { Querystring: { before?: number } }>,
-    ) =>
-      await service.get(
-        request.user!.id,
-        request.params.roomId,
-        request.query.before,
-      ),
+    controller.get,
   );
 
   app.post<Room>(
@@ -102,8 +97,7 @@ export function registerVeoConversationRoutes(
       preHandler,
       schema: schema("takeOverVeoConversation", "Answer in the agent's place"),
     },
-    async (request) =>
-      await service.takeOver(request.user!.id, request.params.roomId),
+    controller.takeOver,
   );
 
   app.post<Room>(
@@ -113,11 +107,10 @@ export function registerVeoConversationRoutes(
       preHandler,
       schema: schema("handBackVeoConversation", "Let the agent answer again"),
     },
-    async (request) =>
-      await service.handBack(request.user!.id, request.params.roomId),
+    controller.handBack,
   );
 
-  app.post(
+  app.post<RoomReply>(
     `${ONE}/messages`,
     {
       config: limit,
@@ -127,15 +120,10 @@ export function registerVeoConversationRoutes(
         body: veoConversationReplySchema,
       },
     },
-    async (request: FastifyRequest<Room & { Body: VeoConversationReply }>) =>
-      await service.reply(
-        request.user!.id,
-        request.params.roomId,
-        request.body,
-      ),
+    controller.reply,
   );
 
-  app.get(
+  app.get<RoomFile>(
     `${ONE}/files/:uploadId`,
     {
       preHandler,
@@ -147,30 +135,6 @@ export function registerVeoConversationRoutes(
         response: errors,
       },
     },
-    async (
-      request: FastifyRequest<{ Params: { roomId: string; uploadId: string } }>,
-      reply,
-    ) => {
-      const file = await service.file(
-        request.user!.id,
-        request.params.roomId,
-        request.params.uploadId,
-      );
-      const name = file.name.replace(/[^\x20-\x7e]|["\\]/g, "_");
-      return await reply
-        .header(
-          "Content-Type",
-          file.shown ? file.mimeType : "application/octet-stream",
-        )
-        .header("Content-Length", String(file.size))
-        .header(
-          "Content-Disposition",
-          `${file.shown ? "inline" : "attachment"}; filename="${name}"`,
-        )
-        .header("X-Content-Type-Options", "nosniff")
-        .header("Content-Security-Policy", "default-src 'none'; sandbox")
-        .header("Cache-Control", "private, no-store")
-        .send(file.stream);
-    },
+    controller.file,
   );
 }

@@ -123,7 +123,10 @@ import type { ChatMessageSaving } from "../chat/shared/chat.runtime.ts";
 import { pageOf, type FromPage } from "./veo-agent.pages.ts";
 import { createReplyDrafts } from "./veo-agent.reply-drafts.ts";
 import { isStillApproved } from "./veo-agent.help.repository.ts";
-import { noteNotice } from "./veo-agent.conversations.repository.ts";
+import {
+  keepTeamChatPrivate,
+  noteNotice,
+} from "./veo-agent.conversations.repository.ts";
 import { stableId } from "./veo-agent.ids.ts";
 import * as jobs from "./veo-agent.jobs.repository.ts";
 import {
@@ -133,7 +136,7 @@ import {
   type Reply,
 } from "./veo-agent.jobs.repository.ts";
 import { teamMessageText } from "./veo-agent.notify-text.ts";
-import { asPerson, assertMaySpeak, assertNotTaken } from "./veo-agent.quiet.ts";
+import { assertMaySpeak, assertNotTaken, speakIf } from "./veo-agent.quiet.ts";
 import * as repo from "./veo-agent.repository.ts";
 import { tellWhoAnswers } from "./veo-agent.takeover-notices.ts";
 import {
@@ -318,10 +321,29 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
 
   // ---------------------------------------------------------------- chat
 
+  /** Says it as the agent; for a job, only while that is still held. */
+  const speak = async (
+    job: HeldJob | undefined,
+    roomId: string,
+    message: { clientId: string; body: string; replyToSeq: number },
+  ) => {
+    const send = () => chat.send(VEO_AGENT_USER_ID, roomId, message);
+    return job
+      ? await speakIf(
+          { type: "job", id: job.id, lease: job.lease_token },
+          message.clientId,
+          send,
+        )
+      : await send();
+  };
+
   /** The agent's chat message for a card: written once, edited as it changes. */
-  async function writeCard(row: ProposalRow): Promise<ProposalRow> {
+  async function writeCard(
+    row: ProposalRow,
+    job?: HeldJob,
+  ): Promise<ProposalRow> {
     if (row.message_seq === null) {
-      const sent = await chat.send(VEO_AGENT_USER_ID, row.room_id, {
+      const sent = await speak(job, row.room_id, {
         clientId: row.id,
         body: renderBody(row),
         replyToSeq: Number(row.source_seq),
@@ -351,8 +373,8 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       return row;
     });
 
-  const writeReply = async (roomId: string, reply: Reply) =>
-    await chat.send(VEO_AGENT_USER_ID, roomId, {
+  const writeReply = async (roomId: string, reply: Reply, job?: HeldJob) =>
+    await speak(job, roomId, {
       clientId: reply.id,
       body: reply.body,
       replyToSeq: reply.replyTo,
@@ -373,12 +395,13 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     row: ProposalRow,
     patch: repo.ProposalPatch,
   ): Promise<ProposalRow | null> {
-    const next = await repo.updateProposal(
-      database,
-      row.id,
-      patch,
-      row.version,
-    );
+    const next = await database.transaction().execute(async (trx) => {
+      // Taken over while this was worked out. What was made can be undone.
+      if (row.state !== "confirmed") {
+        await assertNotTaken(trx, row.room_id, { hold: true });
+      }
+      return await repo.updateProposal(trx, row.id, patch, row.version);
+    });
     return next ? await showCard(next) : null;
   }
 
@@ -2174,6 +2197,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       await assertMaySpeak(trx, message);
       return false;
     }
+    await keepTeamChatPrivate(trx, message.roomId, message.senderId);
     if (!config.VEO_AGENT_ENABLED) return false;
     const { body } = message;
     const quick =
@@ -2259,14 +2283,14 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     }
     if (answer.closed) await showCard(answer.closed);
     for (const reply of answer.replies) {
-      if (reply.first) await writeReply(job.room_id, reply);
+      if (reply.first) await writeReply(job.room_id, reply, job);
     }
     for (const card of answer.cards) {
-      if (card.message_seq === null) await writeCard(card);
+      if (card.message_seq === null) await writeCard(card, job);
       else if (job.changes > 0) await showCard(card);
     }
     for (const reply of answer.replies) {
-      if (!reply.first) await writeReply(job.room_id, reply);
+      if (!reply.first) await writeReply(job.room_id, reply, job);
     }
     // Nobody waits for these, not even the chat's next message.
     for (const trial of trials) {
@@ -2286,6 +2310,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         seq,
         `Something went wrong and I couldn't read that. Send it again, or write to the team here: ${supportForm()}`,
       ),
+      job,
     );
   }
 
@@ -3379,7 +3404,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     ]);
     await repo.insertConversation(database, { roomId, userId: draft.to.id });
     const clientId = stableId(`message-${row.id}`);
-    const sent = await asPerson(clientId, () =>
+    const sent = await speakIf({ type: "person" }, clientId, () =>
       chat.send(VEO_AGENT_USER_ID, roomId, {
         clientId,
         body: teamMessageText(who.display_name, brand.name, draft.text),

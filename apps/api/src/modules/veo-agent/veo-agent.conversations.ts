@@ -22,7 +22,7 @@ import * as conversations from "./veo-agent.conversations.repository.ts";
 import type { ConversationRow } from "./veo-agent.conversations.repository.ts";
 import { stableId } from "./veo-agent.ids.ts";
 import { teamMessageText } from "./veo-agent.notify-text.ts";
-import { asPerson } from "./veo-agent.quiet.ts";
+import { notYours, speakIf } from "./veo-agent.quiet.ts";
 import * as repo from "./veo-agent.repository.ts";
 
 const notFound = () =>
@@ -121,9 +121,15 @@ export function createVeoConversations({
     ).display_name ?? "The team";
 
   /** Joining and leaving are saved already: the line in the chat may fail. */
-  const announce = async (roomId: string, key: string, body: string) => {
-    const clientId = stableId(key);
-    await asPerson(clientId, () =>
+  const announce = async (
+    roomId: string,
+    { handoff, taken }: { handoff: number; taken: boolean },
+    body: string,
+  ) => {
+    const clientId = stableId(
+      `${taken ? "joined" : "left"}-${roomId}-${handoff}`,
+    );
+    await speakIf({ type: "line", handoff, taken }, clientId, () =>
       chat.send(VEO_AGENT_USER_ID, roomId, { clientId, body }),
     ).catch((error) => {
       logger.warn({ err: error, roomId }, "veo conversation line failed");
@@ -165,9 +171,16 @@ export function createVeoConversations({
       before ?? null,
       VEO_CONVERSATION_LIMITS.messages,
     );
+    const earlier = await conversations.withEarlierWords(
+      database,
+      row.room_id,
+      from,
+      page.messages.map((message) => message.seq),
+    );
     const readable = page.messages.filter(
       (message) =>
         message.seq >= from &&
+        !earlier.has(message.seq) &&
         // An answer to an earlier message may repeat its words.
         (message.sender?.id !== VEO_AGENT_USER_ID ||
           message.replyTo === null ||
@@ -262,7 +275,7 @@ export function createVeoConversations({
       if (taken.isNew) {
         await announce(
           row.room_id,
-          `joined-${roomId}-${taken.handoff}`,
+          { handoff: taken.handoff, taken: true },
           `${await nameOf(viewerId)} from the team is here now and will answer you. I'll stay quiet until they are done.`,
         );
         await audit(viewerId, roomId, "staff_take_over");
@@ -272,7 +285,7 @@ export function createVeoConversations({
 
     /** Admins may end a colleague's too: that person may be gone. */
     async handBack(viewerId: string, roomId: string) {
-      await open(roomId);
+      const row = await open(roomId);
       const back = await conversations.handBack(
         database,
         roomId,
@@ -294,33 +307,39 @@ export function createVeoConversations({
       if (back.isNew) {
         await announce(
           roomId,
-          `left-${roomId}-${back.handoff}`,
+          { handoff: back.handoff, taken: false },
           "The team is done here, so I'm back. Tell me if you need anything else.",
         );
         await audit(viewerId, roomId, "staff_hand_back");
       }
-      return await detail(viewerId, await open(roomId));
+      // Not read again: one its learner cleared is no longer listed now.
+      return await detail(viewerId, {
+        ...row,
+        taken_by: null,
+        taken_at: null,
+        taken_name: null,
+      });
     },
 
     async reply(viewerId: string, roomId: string, reply: VeoConversationReply) {
       const row = await open(roomId);
       if (!row.taken_at || row.taken_by !== viewerId) {
-        throw httpError(
-          409,
-          "VEO_CONVERSATION_NOT_YOURS",
-          "Take over this chat first to answer in it.",
-        );
+        throw notYours();
       }
       const [name, brand] = await Promise.all([
         nameOf(viewerId),
         createAcademyBrandService({ database }).getBrand(),
       ]);
       const clientId = stableId(`staff-${viewerId}-${reply.clientId}`);
-      const sent = await asPerson(clientId, () =>
-        chat.send(VEO_AGENT_USER_ID, roomId, {
-          clientId,
-          body: teamMessageText(name, brand.name, reply.body),
-        }),
+      // It may have been handed back, or to a colleague, just now.
+      const sent = await speakIf(
+        { type: "operator", userId: viewerId },
+        clientId,
+        () =>
+          chat.send(VEO_AGENT_USER_ID, roomId, {
+            clientId,
+            body: teamMessageText(name, brand.name, reply.body),
+          }),
       );
       await repo.insertTeamMessage(database, {
         roomId,

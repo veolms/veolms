@@ -278,7 +278,11 @@ const supportRoutes: RoutePlugin = async (app, options) => {
   app.get(
     "/support/admin/team",
     {
-      preHandler: requires("support.manage"),
+      // Also read by admins who set the owners.
+      preHandler: requires(
+        ["support.manage", "platform.settings.update"],
+        "academy",
+      ),
       schema: {
         operationId: "listSupportTeam",
         tags,
@@ -298,7 +302,11 @@ const supportRoutes: RoutePlugin = async (app, options) => {
   app.get(
     "/support/admin/routes",
     {
-      preHandler: requires("support.manage"),
+      // Also read by admins who set the owners.
+      preHandler: requires(
+        ["support.manage", "platform.settings.update"],
+        "academy",
+      ),
       schema: {
         operationId: "listSupportRoutes",
         tags,

@@ -13,16 +13,47 @@ const WORDS_FROM = 3;
 /** From here on the team may read: not what came before, or was cleared. */
 const FROM = sql`greatest(c.staff_from_seq, coalesce(cm.cleared_seq, 0) + 1)`;
 
+/** A card with words or files from before `from` in it. */
+const holdsEarlier = (from: RawBuilder<unknown>) => sql`(
+  p.source_seq < ${from}
+  or exists (
+    select 1 from jsonb_array_elements_text(
+      coalesce(p.draft -> 'wordSeqs', '[]'::jsonb)
+        || coalesce(p.draft -> 'extraSeqs', '[]'::jsonb)
+    ) as word(seq)
+    where word.seq::bigint < ${from}
+  )
+)`;
+
 /**
  * A message the team may read. An answer of the agent to an earlier message
- * may repeat its words: it is left out too.
+ * may repeat its words, and so may a card: they are left out too.
  */
 const READABLE = sql`
   m.room_id = c.room_id
   and m.seq >= ${FROM}
   and (m.sender_id is distinct from ${VEO_AGENT_USER_ID}::uuid
-    or m.reply_to_seq is null or m.reply_to_seq >= ${FROM})
+    or ((m.reply_to_seq is null or m.reply_to_seq >= ${FROM})
+      and not exists (
+        select 1 from veo_agent_proposals p
+        where p.room_id = m.room_id and p.message_seq = m.seq
+          and ${holdsEarlier(FROM)}
+      )))
 `;
+
+/** On the team: any role for the whole platform but a learner's. */
+const IS_TEAM = sql`(
+  exists (
+    select 1 from user_roles ur join roles ro on ro.id = ur.role_id
+    where ur.user_id = c.user_id and ro.name <> 'student'
+  )
+  or exists (
+    select 1 from role_assignments ra join roles ro on ro.id = ra.role_id
+    where ra.user_id = c.user_id and ra.scope_type = 'platform'
+      and (ra.expires_at is null or ra.expires_at > now())
+      and ro.name <> 'student'
+  )
+)`;
 
 /**
  * Chats of learners who were told that the team may read here. Those of team
@@ -31,10 +62,7 @@ const READABLE = sql`
 const VISIBLE = sql`
   c.staff_from_seq is not null
   and not u.is_deleted
-  and not exists (
-    select 1 from user_roles ur join roles ro on ro.id = ur.role_id
-    where ur.user_id = c.user_id and ro.name <> 'student'
-  )
+  and not ${IS_TEAM}
 `;
 
 export interface ConversationRow {
@@ -61,7 +89,8 @@ const select = (where: RawBuilder<unknown>, rest: RawBuilder<unknown>) =>
       u.avatar_data_url as avatar, ${FROM} as from_seq,
       c.taken_by, c.taken_at, taker.display_name as taken_name, c.handoff,
       r.last_message_at::text as active_at,
-      left(last.body, 200) as last_body, last.created_at as last_at,
+      coalesce(left(last.body, 200), '') as last_body,
+      coalesce(last.created_at, r.last_message_at, c.taken_at) as last_at,
       last.sender_id as last_sender,
       exists (
         select 1 from veo_agent_team_messages t
@@ -74,12 +103,14 @@ const select = (where: RawBuilder<unknown>, rest: RawBuilder<unknown>) =>
     left join users taker on taker.id = c.taken_by
     left join chat_members cm
       on cm.room_id = c.room_id and cm.user_id = c.user_id
-    join lateral (
+    left join lateral (
       select m.seq, m.body, m.created_at, m.sender_id from chat_messages m
       where ${READABLE} and m.deleted_at is null
       order by m.seq desc limit 1
     ) last on true
     where ${VISIBLE} and ${where}
+      -- Cleared by the learner: still there for whoever answers in it.
+      and (last.seq is not null or c.taken_at is not null)
     ${rest}
   `;
 
@@ -103,10 +134,10 @@ export async function listConversations(
         )`;
   const conditions = [
     // Only the welcome: nobody to read yet.
-    sql`exists (
+    sql`(c.taken_at is not null or exists (
       select 1 from chat_messages m
       where ${READABLE} and m.sender_id = c.user_id
-    )`,
+    ))`,
     filter.q ? sql`(u.display_name ilike ${like} or ${words})` : sql`true`,
     filter.state === "all"
       ? sql`true`
@@ -171,6 +202,23 @@ export async function hasReadLately(
   return Boolean(row);
 }
 
+/** Which of these messages show a card with words from before `fromSeq`. */
+export async function withEarlierWords(
+  database: DatabaseExecutor,
+  roomId: string,
+  fromSeq: number,
+  seqs: readonly number[],
+): Promise<Set<number>> {
+  if (seqs.length === 0) return new Set();
+  const { rows } = await sql<{ seq: string }>`
+    select p.message_seq as seq from veo_agent_proposals p
+    where p.room_id = ${roomId}::uuid
+      and p.message_seq in (${sql.join(seqs.map(String))})
+      and ${holdsEarlier(sql`${fromSeq}::bigint`)}
+  `.execute(database);
+  return new Set(rows.map((row) => Number(row.seq)));
+}
+
 /** Drafts and questions still open, from messages the team may read. */
 export async function openCards(
   database: DatabaseExecutor,
@@ -178,10 +226,10 @@ export async function openCards(
   fromSeq: number,
 ) {
   return await database
-    .selectFrom("veo_agent_proposals")
+    .selectFrom("veo_agent_proposals as p")
     .selectAll()
     .where("room_id", "=", roomId)
-    .where("source_seq", ">=", String(fromSeq))
+    .where(sql<boolean>`not ${holdsEarlier(sql`${fromSeq}::bigint`)}`)
     .where("message_seq", "is not", null)
     .where("state", "in", ["pending", "needs_input", "failed"])
     .orderBy("created_at")
@@ -218,17 +266,34 @@ export async function noteNotice(
     await lockRoom(trx, roomId);
     await sql`
       update veo_agent_conversations c
-      set staff_from_seq = case
-        when exists (
-          select 1 from chat_messages m
-          where m.room_id = c.room_id and m.sender_id = c.user_id
-        ) then (select last_seq + 1 from chat_rooms where id = c.room_id)
-        else 1 end
+      set staff_from_seq =
+        (select last_seq + 1 from chat_rooms where id = c.room_id)
       where c.room_id = ${roomId}::uuid
         and c.user_id = ${userId}::uuid
         and c.staff_from_seq is null
     `.execute(trx);
   });
+}
+
+/**
+ * Someone on the team writes in their own chat: it is theirs alone, also if
+ * they are a learner again one day, who is then told anew. In the
+ * transaction that saves the message, which holds the chat.
+ */
+export async function keepTeamChatPrivate(
+  database: DatabaseExecutor,
+  roomId: string,
+  userId: string,
+) {
+  await sql`
+    update veo_agent_conversations c
+    set staff_from_seq = null,
+        taken_by = null, taken_at = null, last_staff_at = null
+    where c.room_id = ${roomId}::uuid
+      and c.user_id = ${userId}::uuid
+      and c.staff_from_seq is not null
+      and ${IS_TEAM}
+  `.execute(database);
 }
 
 /** Always before the conversation's own row: a message being saved has it. */
@@ -337,7 +402,7 @@ export async function findTaken(database: DatabaseExecutor, roomId: string) {
   return await database
     .selectFrom("veo_agent_conversations as c")
     .innerJoin("users as u", "u.id", "c.user_id")
-    .select(["c.user_id", "c.taken_by", "u.display_name"])
+    .select(["c.user_id", "c.taken_by", "c.handoff", "u.display_name"])
     .where("c.room_id", "=", roomId)
     .where("c.taken_at", "is not", null)
     .executeTakeFirst();
