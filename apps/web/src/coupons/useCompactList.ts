@@ -6,13 +6,21 @@ import { useSidePanelVariant } from "../components/useSidePanelVariant";
 /** Under this width of the list itself, not the window, all of it is as on a phone. */
 const COMPACT_LIST_PX = 700;
 
+const rootTextPx = () =>
+  typeof document === "undefined"
+    ? 16
+    : parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+
 /**
  * Whether the page takes the phone's layout. While a filter menu is open it
  * stays as it is: the other layout has other buttons, and the menu would
  * close with what was just ticked in it.
  */
 export function useCompactList() {
-  const { ref, narrow } = useNarrowColumn(COMPACT_LIST_PX);
+  // Columns are in rem: with larger text they need that much more room.
+  const { ref, narrow } = useNarrowColumn(
+    (COMPACT_LIST_PX / 16) * rootTextPx(),
+  );
   const phone = useSidePanelVariant() === "phone";
   const [filterBar, filterBarRef] = useState<HTMLElement | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
