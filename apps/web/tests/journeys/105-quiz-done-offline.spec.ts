@@ -192,6 +192,48 @@ test("a quiz handed in without internet is sent also after the app was closed, o
   expect(await triesOnServer(again, assignmentId)).toEqual([["graded", true]]);
 });
 
+test("a quiz is not open again when the app closes the moment it is handed in", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const { course, assignmentId } = await downloadedCourse(page, academy);
+  const reconnect = await cutTheLine(context);
+  await openQuiz(page);
+  await pick(page, "const");
+  await expect(page.getByText("Saved on this device")).toBeVisible();
+  // Nothing more is written once what waits is on the device: closed there.
+  await page.evaluate(() => {
+    const transaction = IDBDatabase.prototype.transaction;
+    let closed = false;
+    IDBDatabase.prototype.transaction = function (names, mode, options) {
+      if (closed) throw new Error("The app is closed");
+      const tx = transaction.call(this, names, mode, options);
+      if (mode === "readwrite" && [names].flat().includes("actions")) {
+        closed = true;
+        tx.addEventListener("complete", () => {
+          document.title = "Handed in and closed";
+        });
+      }
+      return tx;
+    };
+  });
+  await submit(page);
+  await expect(page).toHaveTitle("Handed in and closed");
+  await page.close();
+  await reconnect();
+
+  const again = await context.newPage();
+  await again.goto("/");
+  await expect
+    .poll(() => triesOnServer(again, assignmentId), { timeout: 45_000 })
+    .toEqual([["graded", true]]);
+  await openLesson(again, course, 1);
+  await openQuiz(again);
+  await expect(again.getByText("Best try")).toBeVisible();
+  expect(await triesOnServer(again, assignmentId)).toEqual([["graded", true]]);
+});
+
 test("a quiz begun without internet goes on where it was, and signing out asks about it", async ({
   page,
   context,

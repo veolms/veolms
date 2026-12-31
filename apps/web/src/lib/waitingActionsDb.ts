@@ -12,7 +12,10 @@
  * nobody asked them about unsent work.
  */
 
+import type { BulkQuizAnswersRequest } from "@veolms/contracts";
+
 import { forgetChatOutbox } from "./chatOutboxDb";
+import type { KeptQuiz } from "./keptQuizzesDb";
 import type { LocalComposerAttachment } from "../services/learning-interactions/attachment-model";
 
 const DB = "veolms-waiting-actions";
@@ -85,20 +88,24 @@ function openDb(): Promise<IDBDatabase | null> {
   return opening;
 }
 
-/** What `work` asked for; `failed` when this browser keeps nothing. */
+/**
+ * What `work` asked for; `failed` when this browser keeps nothing. It is
+ * given the first of several stores, and reaches the others from there.
+ */
 export async function inStore<T>(
   mode: IDBTransactionMode,
   failed: T,
   work: (store: IDBObjectStore) => IDBRequest<T> | null,
-  name: Store = ACTIONS,
+  name: Store | readonly [Store, ...Store[]] = ACTIONS,
 ): Promise<T> {
   forgetIfAgreed();
   const db = await openDb();
   if (!db) return failed;
   return new Promise((resolve) => {
     try {
-      const tx = db.transaction(name, mode);
-      const request = work(tx.objectStore(name));
+      const names = typeof name === "string" ? ([name] as const) : name;
+      const tx = db.transaction([...names], mode);
+      const request = work(tx.objectStore(names[0]));
       tx.oncomplete = () => resolve(request ? request.result : failed);
       tx.onerror = () => resolve(failed);
       tx.onabort = () => resolve(failed);
@@ -108,12 +115,43 @@ export async function inStore<T>(
   });
 }
 
+/** Marks the quiz an action hands in, with the answers that are sent. */
+function markHandedIn(
+  quizzes: IDBObjectStore,
+  { written, body }: WaitingAction,
+) {
+  const all = quizzes.getAll() as IDBRequest<KeptQuiz[]>;
+  all.onsuccess = () => {
+    const quiz = all.result.find(
+      ({ attempt }) => attempt && attempt.id === written?.clientId,
+    );
+    if (!quiz?.attempt) return;
+    const answers = body?.answers as BulkQuizAnswersRequest["answers"];
+    quizzes.put({
+      ...quiz,
+      attempt: {
+        ...quiz.attempt,
+        answers: Object.fromEntries(
+          answers.map((item) => [item.questionId, item.responseValue]),
+        ),
+      },
+      begun: true,
+      handedIn: true,
+    } satisfies KeptQuiz);
+  };
+}
+
 /**
  * Keeps an action in place of an earlier one with its key, also one another
- * tab put there. True once it is on disk.
+ * tab put there. True once it is on disk. The quiz it hands in is marked in
+ * the same step: the app may be closed right after, and one sent but not
+ * marked would look like it is still to be handed in.
  */
 export async function keepAction(action: WaitingAction): Promise<boolean> {
-  const key = await inStore<IDBValidKey | null>("readwrite", null, (store) => {
+  const work = (store: IDBObjectStore) => {
+    if (action.written?.kind === "quiz" && !action.refused) {
+      markHandedIn(store.transaction.objectStore(QUIZZES), action);
+    }
     if (action.key !== undefined) {
       const all = store.getAll() as IDBRequest<WaitingAction[]>;
       all.onsuccess = () => {
@@ -128,7 +166,8 @@ export async function keepAction(action: WaitingAction): Promise<boolean> {
       };
     }
     return store.put(action) as IDBRequest<IDBValidKey | null>;
-  });
+  };
+  const key = await inStore("readwrite", null, work, [ACTIONS, QUIZZES]);
   return key !== null;
 }
 

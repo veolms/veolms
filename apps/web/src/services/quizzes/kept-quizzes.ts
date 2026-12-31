@@ -153,7 +153,6 @@ const keepAnswers = (
   id: string,
   attemptId: string,
   answers: BulkQuizAnswersRequest["answers"],
-  handedIn = false,
 ) =>
   changeKeptQuiz(id, (quiz) =>
     quiz?.attempt?.id === attemptId
@@ -165,8 +164,6 @@ const keepAnswers = (
               answers.map((item) => [item.questionId, item.responseValue]),
             ),
           },
-          begun: quiz.begun || handedIn,
-          handedIn: quiz.handedIn || handedIn,
         }
       : undefined,
   );
@@ -249,6 +246,7 @@ export async function handInFromHere(
     answers,
     ...(allowIncomplete ? { allowIncomplete } : {}),
   };
+  // Marks the quiz as handed in too (lib/waitingActionsDb.ts).
   const handingIn = runAction<unknown>({
     lane: actionKey(id),
     key: actionKey(id),
@@ -261,8 +259,6 @@ export async function handInFromHere(
       clientId: attemptId,
     },
   });
-  // Known to wait before it is marked, or it would look like it was sent.
-  await keepAnswers(id, attemptId, answers, true);
   try {
     return quizResultSchema.parse(await handingIn);
   } finally {
