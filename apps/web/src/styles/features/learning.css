@@ -1406,11 +1406,9 @@ html[data-app-hydrated="false"] .learning-workspace__main {
   }
 
   /* The title is pressed anywhere between the description and a little
-     below the video (the 10px its header stands below it, the discussion
-     area's top padding or the header's own until the page knows it is on
-     a phone, keep it clear of the timeline), out to the screen's edges,
-     and lights up all of that, with as much room above the title as
-     below it. */
+     below the video (its header's 10px at the top keep it clear of the
+     timeline), out to the screen's edges, and lights up all of that, with
+     as much room above the title as below it. */
   .learning-workspace__lesson-heading {
     margin-top: 0;
   }

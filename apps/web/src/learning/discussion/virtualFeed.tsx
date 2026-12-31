@@ -308,10 +308,7 @@ function useDiscussionPhoneVirtualFeedScrollMargin(
 
   useLayoutEffect(() => {
     const scrollport = viewportRef.current;
-    const header = scrollport?.querySelector<HTMLElement>(
-      "[data-discussion-scroll-header]",
-    );
-    if (!scrollport || !header) return undefined;
+    if (!scrollport) return undefined;
 
     const syncScrollMargin = () => {
       measuredRef.current = true;
@@ -332,13 +329,13 @@ function useDiscussionPhoneVirtualFeedScrollMargin(
     }
 
     const resizeObserver = new ResizeObserver(syncScrollMargin);
-    resizeObserver.observe(header);
-    // The video scrolls in the same column above the list, and resizing it
-    // moves the list as much as the header does.
-    const videoSlot = scrollport.querySelector<HTMLElement>(
-      ".learning-workspace__player-wrap",
-    );
-    if (videoSlot) resizeObserver.observe(videoSlot);
+    // What scrolls in the same column above the list: a change of its
+    // height moves the list.
+    scrollport
+      .querySelectorAll(
+        ".learning-workspace__player-wrap, .learning-workspace__lesson-header, [data-discussion-above-list]",
+      )
+      .forEach((above) => resizeObserver.observe(above));
     return () => {
       resizeObserver.disconnect();
     };

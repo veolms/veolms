@@ -1,3 +1,4 @@
+import { ClockIcon as Clock } from "@phosphor-icons/react/Clock";
 import { PaperPlaneRightIcon as PaperPlaneRight } from "@phosphor-icons/react/PaperPlaneRight";
 import { PauseIcon as Pause } from "@phosphor-icons/react/Pause";
 import { PlayIcon as Play } from "@phosphor-icons/react/Play";
@@ -16,11 +17,14 @@ const FLAT = Array.from({ length: 64 }, () => 30);
 export function WaitingVoice({
   voice,
   iconButton,
+  planning = false,
   onDelete,
   onSend,
 }: {
   voice: DraftVoice;
   iconButton: string;
+  /** A time is being chosen: it is scheduled, not sent. */
+  planning?: boolean;
   onDelete: () => void;
   onSend: () => void;
 }) {
@@ -113,10 +117,14 @@ export function WaitingVoice({
       <button
         type="button"
         onClick={onSend}
-        aria-label="Send voice message"
+        aria-label={planning ? "Schedule voice message" : "Send voice message"}
         className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-(--accent) text-(--on-accent) hover:bg-(--accent-hover)"
       >
-        <PaperPlaneRight size={20} weight="fill" />
+        {planning ? (
+          <Clock size={20} weight="fill" />
+        ) : (
+          <PaperPlaneRight size={20} weight="fill" />
+        )}
       </button>
     </div>
   );

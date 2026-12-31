@@ -11,6 +11,7 @@ import {
 } from "react";
 import { showOriginalThumbnail } from "../../courses/courseMedia";
 import { isSlowOrMeteredConnection } from "../../lib/scheduleWarmUp";
+import { notePlayerSwitchesOff } from "../../learning/player/playerSwitches";
 import { homeService } from "../../services/home";
 import { heroLaptopDrawnSizeClasses } from "./HeroLaptopScreen";
 import {
@@ -37,7 +38,10 @@ function prepareHeroVideo(): Promise<HeroVideoPlayback> {
     const promise = Promise.all([
       homeService.getHeroVideoPlayback(),
       loadHeroVideoPlayer(),
-    ]).then(([playback]) => playback);
+    ]).then(([playback]) => {
+      notePlayerSwitchesOff(playback.playerSwitchesOff);
+      return playback;
+    });
     prepared = promise;
     promise.catch(() => {
       if (prepared === promise) prepared = null;
