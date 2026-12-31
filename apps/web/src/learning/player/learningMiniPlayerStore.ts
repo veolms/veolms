@@ -64,13 +64,10 @@ export function syncStoredLearningMiniPlayerLesson(lesson: {
 }): void {
   const session = getLearningMiniPlayerSnapshot();
   // Compared with the stored copy: back on the lesson that was minimized,
-  // storage still names the one played in between.
-  if (
-    !session ||
-    readLearningMiniPlayerSession()?.mediaKey === lesson.mediaKey
-  ) {
-    return;
-  }
+  // storage still names the one played in between. Without one, the visitor
+  // has signed out.
+  const stored = readLearningMiniPlayerSession();
+  if (!session || !stored || stored.mediaKey === lesson.mediaKey) return;
   const { manifestUrl, readingArticle, ...fields } = lesson;
   writeLearningMiniPlayerSession({
     ...session,
