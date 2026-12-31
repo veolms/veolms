@@ -13,6 +13,7 @@ import {
   type SupportAdminListResponse,
   type SupportAdminStatsResponse,
   type SupportAttachment,
+  type SupportTicketCategory,
   type SupportTicketDetail,
   type SupportTicketKind,
   type SupportTicketListResponse,
@@ -52,7 +53,7 @@ import {
   markRepeatsRead,
   playerReportText,
 } from "./support-repeats.ts";
-import { manyLikeIt, routeTicket } from "./support-routing.ts";
+import { areaPeople, manyLikeIt, routeTicket } from "./support-routing.ts";
 import * as supportRepository from "./support.repository.ts";
 import { insertEvent } from "./support-staff.repository.ts";
 import {
@@ -1396,6 +1397,11 @@ export function createSupportService({
     deleteMessage,
     listTeam: staff.listTeam,
     listRoutes: staff.listRoutes,
+    /** Who takes the work of an area now, its backup too, for a task. */
+    areaPeople: async (
+      category: SupportTicketCategory,
+      executor?: DatabaseExecutor | null,
+    ) => (await areaPeople(executor ?? database, category)).there,
     setAway: staff.setAway,
     setRoute: staff.setRoute,
     listForStaff,

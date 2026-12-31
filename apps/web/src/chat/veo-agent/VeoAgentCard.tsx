@@ -46,6 +46,13 @@ const PRIORITIES: readonly TaskPriority[] = ["urgent", "high", "medium", "low"];
 const NOBODY = "none";
 const NO_TICKET = "none";
 
+/** Why a task that names nobody goes where it goes. */
+const ASSIGNED_AS = {
+  owner: "Owner of this area",
+  backup: "Backup, the owner is away",
+  nobody: "This area's owner is away or not set",
+} as const;
+
 const titleCase = (value: string) =>
   value.charAt(0).toUpperCase() + value.slice(1);
 
@@ -115,6 +122,12 @@ function Fields({ card, draft }: { card: Card; draft: Card["draft"] }) {
       <dl className="m-0 flex flex-col gap-1">
         <Row label="For" check={draft.unsure.includes("assignee")}>
           {draft.assignee?.name ?? "Nobody yet"}
+          {draft.assignedAs ? (
+            <span className="text-(--muted)">
+              {" "}
+              · {ASSIGNED_AS[draft.assignedAs]}
+            </span>
+          ) : null}
         </Row>
         <Row label="Type" check={draft.unsure.includes("category")}>
           {titleCase(draft.category)}
@@ -122,7 +135,9 @@ function Fields({ card, draft }: { card: Card; draft: Card["draft"] }) {
         <Row label="Priority" check={draft.unsure.includes("priority")}>
           {QUEUE_PRIORITIES[draft.priority].label}
         </Row>
-        <Row label="Due">{draft.dueOn ? dueLabel(draft.dueOn) : "No date"}</Row>
+        <Row label="Due" check={draft.unsure.includes("dueOn")}>
+          {draft.dueOn ? dueLabel(draft.dueOn) : "No date"}
+        </Row>
         {draft.attachmentCount > 0 ? (
           <Row label="Files">
             {draft.attachmentCount} attached

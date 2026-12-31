@@ -44,7 +44,6 @@ export const SURE = {
   reach: 0.6,
   /** This sure a reply is about something else than what was asked. */
   newSubject: 0.7,
-  who: 0.7,
   /** This sure it is about a ticket they sent before: added to that one. */
   ticket: 0.85,
   /** This sure an approved help answer is what they ask for: it is sent. */
@@ -264,22 +263,6 @@ export function buildQuestions(options: {
   };
 }
 
-/** "Who is the work for?", when the message names several people. */
-export function buildWhoQuestion(
-  people: ReadonlyArray<{ id: string; name: string }>,
-): Record<string, AiDecisionQuestion> {
-  return {
-    who: {
-      type: "choice",
-      instructions:
-        "Who is the person that has to DO the work (not the one who is asked to pass it on, or only mentioned)?",
-      options: Object.fromEntries(
-        people.map((person) => [person.id, `${person.name} does the work.`]),
-      ),
-    },
-  };
-}
-
 /**
  * The words of a message, as Jev reads them: without personal details, and
  * never anything of a file, not even its name.
@@ -346,6 +329,10 @@ export interface Understanding {
   reach?: Reach | null;
   /** A reply about something else than what was asked. */
   newSubject?: boolean;
+  /** A team member's report of something broken, made a task. */
+  report?: boolean;
+  /** They pressed "Send to support". */
+  toSupport?: boolean;
   /** Which of the tickets it was shown the words are about. */
   ticket?: number;
   /** Which of the help answers it was shown they ask for. */
@@ -479,17 +466,26 @@ export function withReach(
   };
 }
 
-/** Reads the answer to `buildWhoQuestion`: a person, or null when unsure. */
-export function pickWho(
-  answers: Record<string, AiDecisionAnswer>,
-  people: ReadonlyArray<{ id: string }>,
-): string | null {
-  const who = choiceOf(answers["who"]);
-  if (!who) return null;
-  const sure = (who.probabilities[who.choice] ?? 0) >= SURE.who;
-  return sure && people.some((person) => person.id === who.choice)
-    ? who.choice
-    : null;
+/** "Raise a ticket", "send this to support": they say where it goes. */
+const TO_SUPPORT =
+  /\b(?:(?:raise|create|open|make|file|log|add)\s+(?:\S+\s+){0,3}ticket|(?:to|with|tell|ask|inform)\s+(?:the\s+)?support)\b/i;
+
+/**
+ * Something broken that a team member reports is work for whoever fixes it: a
+ * task. Theirs only when Jev is sure of the kind, and they did not ask for
+ * support by name.
+ */
+export function withTeamBug(u: Understanding, text: string): Understanding {
+  return u.intent === "support" &&
+    u.ticketKind === "problem" &&
+    u.ticketCategory === "bug" &&
+    !u.unsure.includes("category") &&
+    !u.reach &&
+    !u.meaningless &&
+    !u.toSupport &&
+    !TO_SUPPORT.test(text)
+    ? { ...u, intent: "task", taskCategory: "bug", report: true }
+    : u;
 }
 
 /** The language to answer in: Hindi letters say it, Hinglish is asked. */

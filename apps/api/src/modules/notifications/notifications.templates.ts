@@ -620,6 +620,12 @@ export function renderNotificationTemplate(
         body: stringValue(data, "taskTitle"),
       };
       break;
+    case "task.unassigned":
+      inApp = {
+        title: "A new task has nobody to do it",
+        body: `${stringValue(data, "taskTitle")}. Its area has no owner or backup who is there now.`,
+      };
+      break;
     case "task.reminder": {
       const count = Number(data.openCount);
       const late = Number(data.overdueCount ?? 0);

@@ -255,6 +255,13 @@ export const taskDoneEventSchema = z.strictObject({
   deepLink: internalDeepLink,
 });
 
+/** A task was for the owner of an area, and nobody is there to take it. */
+export const taskUnassignedEventSchema = z.strictObject({
+  recipientUserId: z.uuid(),
+  taskTitle: z.string().min(1).max(255),
+  deepLink: internalDeepLink,
+});
+
 /** The daily 10:00 note: tasks to do, and how many are late. */
 export const taskReminderEventSchema = z.strictObject({
   recipientUserId: z.uuid(),

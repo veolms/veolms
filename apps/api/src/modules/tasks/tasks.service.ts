@@ -29,6 +29,7 @@ import type { Kysely, Transaction } from "kysely";
 
 import { config } from "../../config.ts";
 import { httpError } from "../../lib/errors.ts";
+import { listPlatformPermissionHolders } from "../authorization/index.ts";
 import type { AppServices } from "../../services/index.ts";
 import {
   DISCUSSION_DEFAULT_EXTENSION_FOR_MIME,
@@ -126,6 +127,8 @@ export interface NewTask {
   assigneeId: string | null;
   /** The chat messages it comes from, the one it belongs to first. */
   from?: { roomId: string; seqs: readonly number[] };
+  /** It was for the owner of an area, and none is there: admins are told. */
+  nobodyThere?: boolean;
 }
 
 /**
@@ -345,6 +348,17 @@ export function createTasksService({
         actorId: userId,
         kind: "assigned",
         to: people.get(assigneeId)?.name ?? null,
+      });
+    }
+    if (task.nobodyThere && !assigneeId) {
+      await taskNotes.nobodyThere(trx, {
+        taskId: id,
+        title,
+        recipientIds: await listPlatformPermissionHolders(
+          trx,
+          "platform.settings.update",
+          200,
+        ),
       });
     }
     for (const seq of from?.seqs ?? []) {
@@ -1234,6 +1248,8 @@ export function createTasksService({
     announceCreated,
     createFromMessage,
     similarOpen,
+    leastBusy: async (userIds: readonly string[]) =>
+      await repository.findLeastBusy(database, userIds),
     isTeamMember,
     uploadAttachment,
     openAttachment,

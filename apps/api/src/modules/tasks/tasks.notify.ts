@@ -42,6 +42,26 @@ export const taskNotes = {
     });
   },
 
+  /** Whoever can set an owner hears that a task has nobody. */
+  async nobodyThere(
+    db: Transaction<Database>,
+    note: { taskId: string; title: string; recipientIds: readonly string[] },
+  ) {
+    for (const recipientUserId of new Set(note.recipientIds)) {
+      await outbox.publish(db, {
+        type: "task.unassigned",
+        version: 1,
+        dedupeKey: `task.unassigned:${note.taskId}:${recipientUserId}`,
+        occurredAt: new Date(),
+        payload: {
+          recipientUserId,
+          taskTitle: clip(note.title) || "Task",
+          deepLink: linkTo(note.taskId),
+        },
+      });
+    }
+  },
+
   /** Everyone with a stake in the task but the commenter. */
   async commented(
     db: Transaction<Database>,

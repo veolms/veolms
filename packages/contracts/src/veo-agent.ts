@@ -69,7 +69,12 @@ export const veoAgentTaskDraftSchema = z.object({
   dueOn: z.string().nullable(),
   attachmentCount: z.number().int(),
   /** Said when the agent was not sure; the person checks these. */
-  unsure: z.array(z.enum(["category", "priority", "assignee"])),
+  unsure: z.array(z.enum(["category", "priority", "assignee", "dueOn"])),
+  /**
+   * Nobody was named, so it goes to the area's owner, or to the backup while
+   * the owner is away. "nobody": neither is there.
+   */
+  assignedAs: z.enum(["owner", "backup", "nobody"]).optional(),
   duplicate: veoAgentDuplicateSchema.nullable(),
 });
 export type VeoAgentTaskDraft = z.infer<typeof veoAgentTaskDraftSchema>;

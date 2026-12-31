@@ -77,11 +77,10 @@ import {
   PROMPT_VERSION,
   buildInput,
   buildQuestions,
-  buildWhoQuestion,
   languageOf,
-  pickWho,
   understand,
   withReach,
+  withTeamBug,
   type Intent,
   type Understanding,
 } from "./veo-agent.decisions.ts";
@@ -105,7 +104,6 @@ import {
   type HelpLanguage,
   type HelpOption,
 } from "./veo-agent.help.ts";
-import { MEANS_SELF, searchNames } from "./veo-agent.people.ts";
 import { canEditVeoAgent, veoAgentName } from "./veo-agent.profile.ts";
 import {
   UNKNOWN_QUESTION,
@@ -140,16 +138,20 @@ import { assertMaySpeak, assertNotTaken, speakIf } from "./veo-agent.quiet.ts";
 import * as repo from "./veo-agent.repository.ts";
 import { tellWhoAnswers } from "./veo-agent.takeover-notices.ts";
 import {
-  findDueDate,
   makeTitle,
   isCommand,
   messageRequest,
   splitItems,
   withoutCommand,
   withoutIntro,
-  withoutSpan,
   type MessageItems,
 } from "./veo-agent.text.ts";
+import {
+  answersTask,
+  createTaskPlanner,
+  type Chosen,
+  type TaskReading,
+} from "./veo-agent.tasks.ts";
 import { createVeoWriter } from "./veo-agent.writer.ts";
 
 const MB = 1024 * 1024;
@@ -233,6 +235,14 @@ interface Follow {
   content?: string;
   /** The question and the reply to it: absent when there was none. */
   reply?: { question: string; text: string };
+  /** For a task: what was settled, and what they answered now. */
+  chosen?: Chosen | undefined;
+  before?: Chosen | undefined;
+  answer?: TaskReading["answer"];
+  /** The draft these words were made into was a report of a bug. */
+  report?: boolean;
+  /** They said that it goes to support. */
+  toSupport?: boolean | undefined;
 }
 
 interface Item {
@@ -267,6 +277,9 @@ const isReachProblem = (u: Understanding) =>
   u.intent === "support" &&
   u.ticketKind === "problem" &&
   ["payment", "access", "account"].includes(u.ticketCategory);
+
+/** The owner on a task's card is not there any more. */
+const OWNER_CHANGED = "VEO_TASK_OWNER_CHANGED";
 
 /** A task that belongs to a chat message, whose files come along. */
 const bringsFiles = (draft: StoredTask) =>
@@ -311,6 +324,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
 
   const writer = createVeoWriter(ai);
   const writeTexts = createCardTexts({ writer, features, audit });
+  const planner = createTaskPlanner({ tasks, support, now });
   const replyDrafts = createReplyDrafts({
     writer,
     features,
@@ -880,29 +894,12 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     return `${label} from ${turn.senderName}`;
   };
 
-  const peopleQuestion = (
-    text: string,
-    people: TaskPerson[],
-    withSelf: boolean,
-  ): VeoAgentQuestion => ({
-    text,
-    options: [
-      ...people.slice(0, 6).map((person) => ({
-        id: person.id,
-        label: person.name,
-        hint: person.username ? `@${person.username}` : null,
-      })),
-      ...(withSelf ? [{ id: "me", label: "Me", hint: null }] : []),
-      { id: "nobody", label: "Nobody yet", hint: null },
-    ].slice(0, 8),
-  });
-
   /** From the words and the decisions to a card (or one more question). */
   async function resolve(
     turn: Turn,
     item: Item,
     u: Understanding,
-    picked: { assignee?: TaskPerson | null },
+    reading: TaskReading,
   ): Promise<Outcome> {
     const full = item.preamble ? `${item.preamble}\n${item.text}` : item.text;
     const intent = u.intent;
@@ -916,105 +913,22 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       });
     }
 
-    const base = {
-      understanding: u,
-      itemText: item.text,
-      preamble: item.preamble,
-      itemIndex: item.index,
-      people: [] as TaskPerson[],
-    };
-
     if (intent === "task") {
-      let assignee: TaskPerson | null | undefined = picked.assignee;
-      let unsure = u.unsure.filter(
-        (one): one is "category" | "priority" => one !== undefined,
-      ) as StoredTask["unsure"];
-      let span: string | null = null;
-      if (assignee === undefined) {
-        const found = searchNames(full, turn.directory, turn.userId);
-        if (found.kind === "one") {
-          assignee = found.person;
-          span = found.mention.span;
-          if (found.mention.fuzzy) unsure = [...unsure, "assignee"];
-        } else if (found.kind === "none") {
-          assignee = selfOf(turn);
-        } else if (found.kind === "ambiguous") {
-          const people = found.mention.people.slice(0, 8);
-          return {
-            type: "ask",
-            ask: { kind: "ask", awaiting: "assignee", ...base, people },
-            question: peopleQuestion(
-              `Which ${found.mention.span} do you mean?`,
-              people,
-              false,
-            ),
-          };
-        } else if (found.kind === "several") {
-          const people = [
-            ...new Map(
-              found.mentions
-                .flatMap((mention) => mention.people)
-                .map((person) => [person.id, person]),
-            ).values(),
-          ].slice(0, 8);
-          const who = await decide(turn, full, buildWhoQuestion(people)).then(
-            (result) => pickWho(result.answers, people),
-            () => null,
-          );
-          const person = people.find((one) => one.id === who);
-          if (person) {
-            assignee = person;
-            span = found.mentions[0]?.span ?? null;
-          } else {
-            return {
-              type: "ask",
-              ask: { kind: "ask", awaiting: "assignee", ...base, people },
-              question: peopleQuestion("Who should do this?", people, true),
-            };
-          }
-        } else {
-          return {
-            type: "ask",
-            ask: { kind: "ask", awaiting: "assignee_name", ...base },
-            question: peopleQuestion(
-              `I couldn't find "${found.name}" on the team. Who should get this?`,
-              [],
-              true,
-            ),
-          };
-        }
-      }
-      if (MEANS_SELF.test(full) && assignee === undefined) {
-        assignee = selfOf(turn);
-      }
-      let cleaned = withoutCommand(item.text);
-      if (span) cleaned = withoutSpan(cleaned, span);
-      const title = makeTitle(cleaned) || fallbackTitle(turn);
-      const dueOn = findDueDate(full, indiaClock(now()).date);
-      const duplicate = await tasks
-        .similarOpen(turn.userId, assignee?.id ?? null, title)
-        .then((found) =>
-          found
-            ? { id: found.id, title: found.title, path: `/tasks/${found.id}` }
-            : null,
-        )
-        .catch(() => null);
-      return {
-        type: "draft",
-        draft: {
-          kind: "task",
-          title,
-          description: full.trim().slice(0, VEO_AGENT_LIMITS.textMax),
-          assignee: assignee ?? null,
-          category: u.taskCategory,
-          priority: u.priority,
-          dueOn,
-          unsure,
-          duplicate,
-          withFiles: item.first && turn.attachments.length > 0,
-          attachmentCount: item.first ? turn.attachments.length : 0,
+      return await planner.plan(
+        {
+          userId: turn.userId,
+          isTeam: turn.isTeam,
+          self: selfOf(turn),
+          directory: turn.directory,
+          text: item.text,
+          preamble: item.preamble,
+          itemIndex: item.index,
+          files: item.first ? turn.attachments.length : 0,
+          fallbackTitle: fallbackTitle(turn),
         },
-      };
+        u,
+        reading,
+      );
     }
 
     // Support: everyone, for themselves.
@@ -1211,9 +1125,9 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       ? asked === 0
         ? "I didn't understand that. What do you need help with?"
         : "I still can't read that. Tell me in a few words what is wrong."
-      : u.intent === "task"
+      : u.intent === "task" && !u.report
         ? "What should the task say? Tell me a bit more."
-        : u.ticketKind === "feedback"
+        : u.ticketKind === "feedback" && u.intent !== "task"
           ? "What would you like to be able to do?"
           : asked === 0
             ? "What happens, and where do you see it?"
@@ -1305,7 +1219,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       complete: true,
     };
     return withContent(
-      await resolve(turn, item, u, {}),
+      await resolve(turn, item, u, { asked: MAX_QUESTIONS }),
       helpTranscript(ask.itemText, ask.help?.answered ?? ""),
     );
   }
@@ -1394,6 +1308,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         }
         u = withReach(u, u.reach ?? plainReach(full));
         if (!u.meaningless && isReachProblem(u)) u = { ...u, complete: true };
+        if (follow.toSupport) u = { ...u, toSupport: true };
       }
       // The questions are used up: what is still unclear is offered to the
       // team as it is written, never asked about again.
@@ -1404,6 +1319,12 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
           (u.intent === "chat" && pickTopic(answers) === "other"))
       ) {
         u = { ...u, intent: "support" };
+      }
+      // Replying to someone, or more about a ticket that is there, stays one.
+      if (follow.report) {
+        u = { ...u, intent: "task", taskCategory: "bug", report: true };
+      } else if (turn.isTeam && !about && !turn.answers) {
+        u = withTeamBug(u, full);
       }
       await audit({
         userId: turn.userId,
@@ -1526,7 +1447,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         }
       }
       const outcome = withContent(
-        await resolve(turn, item, u, {}),
+        await resolve(turn, item, u, follow),
         follow.content,
       );
       place(turn, item.index, outcome, { model });
@@ -1551,7 +1472,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
           { ...understand({}, { canMakeTasks: false }), intent: "support" },
           reach,
         );
-        const outcome = await resolve(turn, item, u, {});
+        const outcome = await resolve(turn, item, u, { asked });
         place(turn, item.index, outcome, { model: null });
         return outcome;
       }
@@ -1890,6 +1811,14 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
                 : undefined,
     };
     follow.asked = Math.max(0, follow.asked);
+    if (kinds.size === 1) {
+      follow.toSupport = draft.kind === "ticket";
+      if (draft.kind === "task") {
+        follow.report = draft.report ?? false;
+        follow.before = draft.chosen;
+      }
+      if (draft.kind === "ask") follow.before = draft.chosen;
+    }
     // Answers to a question belong to one request, whatever their form.
     const oneRequest = seqs.length > 1 + job.with_seqs.length;
     await planAll(
@@ -2014,7 +1943,9 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         openDraft?.kind === "ask" &&
         (openDraft.awaiting === "details" ||
           openDraft.awaiting === "help" ||
-          openDraft.awaiting === "assignee_name"),
+          openDraft.awaiting === "assignee_name" ||
+          openDraft.awaiting === "assignee" ||
+          openDraft.awaiting === "due_date"),
       readMessage: (one) => readMessage(roomId, one),
     });
     if (
@@ -2036,25 +1967,53 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     let text = words;
     let follow: Follow | undefined;
     let earlierSeqs: number[] = [];
+    // Who it is for, or when it is due, typed instead of pressed.
+    const answering =
+      openDraft?.kind === "ask" && words && !repliesElsewhere
+        ? openDraft.awaiting === "due_date"
+          ? "due_date"
+          : openDraft.awaiting === "assignee" ||
+              openDraft.awaiting === "assignee_name"
+            ? "assignee"
+            : null
+        : null;
+    const settles =
+      answering !== null &&
+      answersTask(
+        answering,
+        words,
+        (await turnOf(userId, message, words, out)).directory,
+        userId,
+        indiaClock(now()).date,
+      );
     if (
       open &&
       openDraft?.kind === "ask" &&
-      (((openDraft.awaiting === "details" || openDraft.awaiting === "help") &&
-        (words || hasFiles)) ||
+      (settles ||
+        ((openDraft.awaiting === "details" || openDraft.awaiting === "help") &&
+          (words || hasFiles)) ||
         (openDraft.awaiting === "assignee_name" && words))
     ) {
       // The reply and what it is about, read as one request.
-      text = (
-        meaningfulText([openDraft.preamble, openDraft.itemText, words]) ||
-        words ||
-        openDraft.itemText
-      ).slice(0, VEO_AGENT_LIMITS.textMax);
+      const earlier = [openDraft.preamble, openDraft.itemText];
+      text = // A name or a day is no part of what there is to do.
+        (
+          meaningfulText(settles ? earlier : [...earlier, words]) ||
+          words ||
+          openDraft.itemText
+        ).slice(0, VEO_AGENT_LIMITS.textMax);
       follow = {
         asked: openDraft.questionsAsked ?? 1,
         // Words that meant nothing said nothing about what to make.
         intent: openDraft.understanding?.meaningless
           ? undefined
           : openDraft.understanding?.intent,
+        report: openDraft.understanding?.report ?? false,
+        toSupport: openDraft.understanding?.toSupport,
+        chosen: openDraft.chosen,
+        ...(settles && answering
+          ? { answer: { awaiting: answering, text: words } }
+          : {}),
         reply: {
           question: (open.question as VeoAgentQuestion | null)?.text ?? "",
           text: words,
@@ -2065,6 +2024,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         text = words;
         follow.asked = MAX_QUESTIONS;
         follow.intent = "support";
+        follow.toSupport = true;
         follow.content = helpTranscript(
           helped.itemText,
           helped.help?.answered ?? "",
@@ -2587,8 +2547,17 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
           );
         }
         next.category = body.category as StoredTask["category"];
+        // Nobody was named: it goes to the owner of the area it is in now.
+        if (next.auto && body.assigneeId === undefined) {
+          const { people } = await tasks.team(userId);
+          Object.assign(next, await planner.ownerOf(next.category, people));
+        }
+      }
+      if (body.dueOn !== undefined) {
+        next.chosen = { ...next.chosen, dueOn: body.dueOn };
       }
       if (body.assigneeId !== undefined) {
+        delete next.auto;
         if (body.assigneeId === null) next.assignee = null;
         else {
           const person = (await tasks.team(userId)).people.find(
@@ -2603,21 +2572,16 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
           }
           next.assignee = person;
         }
+        next.chosen = { ...next.chosen, assignee: next.assignee };
       }
       next.unsure = next.unsure.filter(
         (one) =>
           !(one === "category" && body.category !== undefined) &&
           !(one === "priority" && body.priority !== undefined) &&
-          !(one === "assignee" && body.assigneeId !== undefined),
+          !(one === "assignee" && body.assigneeId !== undefined) &&
+          !(one === "dueOn" && body.dueOn !== undefined),
       );
-      next.duplicate = await tasks
-        .similarOpen(userId, next.assignee?.id ?? null, next.title)
-        .then((found) =>
-          found
-            ? { id: found.id, title: found.title, path: `/tasks/${found.id}` }
-            : null,
-        )
-        .catch(() => null);
+      next.duplicate = await planner.similar(userId, next.assignee, next.title);
     } else {
       if (
         body.title !== undefined ||
@@ -2787,7 +2751,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       first: ask.itemIndex === 0,
     };
     let u = ask.understanding;
-    let picked: { assignee?: TaskPerson | null } = {};
+    let chosen: Chosen = { ...ask.chosen };
     if (ask.awaiting === "intent" && u) {
       if (
         optionId !== "task" &&
@@ -2806,20 +2770,28 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       ) {
         throw httpError(403, "VEO_AGENT_FORBIDDEN", "You can't do that.");
       }
-      u = { ...u, intent: optionId };
+      u = {
+        ...u,
+        intent: optionId,
+        ...(optionId === "support" ? { toSupport: true } : {}),
+      };
+    } else if (u && ask.awaiting === "due_date") {
+      chosen = { ...chosen, dueOn: optionId === "no_date" ? null : optionId };
+      u = { ...u, intent: "task" };
     } else if (u && ask.awaiting !== "recipient") {
-      picked = {
+      chosen = {
+        ...chosen,
         assignee:
           optionId === "me"
             ? selfOf(turn)
-            : optionId === "nobody"
-              ? null
+            : optionId === "area"
+              ? "area"
               : (ask.people.find((person) => person.id === optionId) ?? null),
       };
       u = { ...u, intent: "task" };
     }
     if (!u) throw conflict("This was already answered.");
-    const chosen = ask.people.find((person) => person.id === optionId);
+    const recipient = ask.people.find((person) => person.id === optionId);
     // "Send to support" says where it goes, not what it is about.
     const needed =
       ask.awaiting === "intent" && u.intent !== "message"
@@ -2841,10 +2813,13 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       : ask.awaiting === "recipient"
         ? await resolveMessage(turn, item, u, {
             name: "",
-            to: chosen ?? null,
+            to: recipient ?? null,
             text: ask.message?.text ?? "",
           })
-        : await resolve(turn, item, u, picked);
+        : await resolve(turn, item, u, {
+            asked: ask.questionsAsked ?? 1,
+            chosen,
+          });
     return respond(userId, await changeTo(turn, row, outcome, extra));
   }
 
@@ -3068,6 +3043,11 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       if (errorCode(error) === "SUPPORT_TICKET_CHANGED") {
         await showTicketAsItIs(userId, card);
       }
+      if (errorCode(error) === OWNER_CHANGED && waiting?.kind === "task") {
+        const { people } = await tasks.team(userId);
+        const owner = await planner.ownerOf(waiting.category, people);
+        await tryChange(card, { draft: { ...waiting, ...owner } });
+      }
       if (making) {
         await audit({
           userId,
@@ -3259,6 +3239,16 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     row: ProposalRow,
     draft: StoredTask,
   ): Promise<StoredResult & { routing?: undefined }> {
+    if (draft.auto) {
+      const { people } = await tasks.team(userId);
+      if (!(await planner.stillOwner(trx, draft, people))) {
+        throw httpError(
+          409,
+          OWNER_CHANGED,
+          "Who has this area has just changed. Look at it again.",
+        );
+      }
+    }
     const id = await tasks.createIn(trx, userId, {
       title: draft.title,
       description: draft.description,
@@ -3266,6 +3256,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       dueOn: draft.dueOn,
       priority: draft.priority,
       category: draft.category,
+      nobodyThere: Boolean(draft.auto) && !draft.assignee,
       ...(bringsFiles(draft)
         ? {
             from: {

@@ -12,6 +12,7 @@ import {
   taskAssignedEventSchema,
   taskCommentedEventSchema,
   taskDoneEventSchema,
+  taskUnassignedEventSchema,
   taskReminderEventSchema,
   chatTaskReminderEventSchema,
   chatPlatformRestrictionEventSchema,
@@ -620,6 +621,22 @@ const notificationHandlers: Record<string, NotificationHandler> = {
         },
         channels: ["in_app"] as const,
         mandatory: false,
+        deepLink: event.deepLink,
+      },
+    ];
+  },
+  "task.unassigned": async (payload) => {
+    const event = taskUnassignedEventSchema.parse(payload);
+    return [
+      {
+        recipientUserId: event.recipientUserId,
+        type: "task.unassigned",
+        category: "transactional",
+        templateKey: "task.unassigned",
+        templateData: { taskTitle: event.taskTitle },
+        channels: ["in_app"] as const,
+        // Work that waits for somebody; not a preference.
+        mandatory: true,
         deepLink: event.deepLink,
       },
     ];

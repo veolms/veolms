@@ -171,6 +171,21 @@ export const supportRoutingRepository = {
 };
 
 /**
+ * The people set for a category, and those of them who still hold
+ * `support.manage` and are not away.
+ */
+export async function areaPeople(database: DatabaseExecutor, category: string) {
+  const [holders, people] = await Promise.all([
+    listPlatformPermissionHolders(database, "support.manage", 200),
+    supportRoutingRepository.routePeople(database, category),
+  ]);
+  return {
+    people,
+    there: people.filter(({ id, away }) => !away && holders.includes(id)),
+  };
+}
+
+/**
  * Category-wise routing among the people set for the ticket's category who
  * still hold `support.manage` and are not away: its owners by
  * `chooseAssignee`, else its backup. Null when there is none: the ticket
@@ -181,11 +196,7 @@ export async function routeTicket(
   database: DatabaseExecutor,
   category: string,
 ): Promise<{ routed: RoutingChoice | null; nobodyThere: boolean }> {
-  const [holders, people] = await Promise.all([
-    listPlatformPermissionHolders(database, "support.manage", 200),
-    supportRoutingRepository.routePeople(database, category),
-  ]);
-  const there = people.filter(({ id, away }) => !away && holders.includes(id));
+  const { there, people } = await areaPeople(database, category);
   const owners = there.filter(({ backup }) => !backup);
   const rows = await supportRoutingRepository.workloads(
     database,

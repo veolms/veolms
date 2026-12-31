@@ -43,6 +43,7 @@ export type NotificationTemplateKey =
   | "task.commented"
   | "task.done"
   | "task.reminder"
+  | "task.unassigned"
   | "quiz.attempt_passed"
   | "quiz.attempt_failed_final"
   | "quiz.assigned"

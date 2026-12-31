@@ -15,6 +15,7 @@ import type { VeoAgentProposalTable } from "@veolms/database";
 
 import type { Intent, Understanding } from "./veo-agent.decisions.ts";
 import type { FromPage } from "./veo-agent.pages.ts";
+import type { Chosen } from "./veo-agent.tasks.ts";
 
 /**
  * What a card keeps while it waits. The columns hold it as JSON; it is not
@@ -29,7 +30,13 @@ export interface StoredTask {
   category: TaskCategory;
   priority: TaskPriority;
   dueOn: string | null;
-  unsure: Array<"category" | "priority" | "assignee">;
+  unsure: Array<"category" | "priority" | "assignee" | "dueOn">;
+  /** Nobody was named: it goes to whoever has this area. */
+  auto?: { area: SupportTicketCategory; backup: boolean };
+  /** What was settled about it, kept for when its words are edited. */
+  chosen?: Chosen;
+  /** Made of a report of what is wrong, not of an order. */
+  report?: boolean;
   duplicate: VeoAgentDuplicate | null;
   /** Whether the chat message's own files come along (the first item). */
   withFiles: boolean;
@@ -106,6 +113,7 @@ export interface StoredAsk {
     | "intent"
     | "assignee"
     | "assignee_name"
+    | "due_date"
     | "details"
     | "ticket"
     | "help"
@@ -138,6 +146,8 @@ export interface StoredAsk {
   tickets?: TicketTarget[];
   /** Option id -> the person, for an "assignee" question. */
   people: TaskPerson[];
+  /** What they already said about a task: who, or when. */
+  chosen?: Chosen;
 }
 
 export type StoredDraft = StoredTask | StoredTicket | StoredMessage | StoredAsk;
@@ -217,6 +227,15 @@ export function presentCard(
       dueOn: draft.dueOn,
       attachmentCount: draft.attachmentCount,
       unsure: draft.unsure,
+      ...(draft.auto
+        ? {
+            assignedAs: !draft.assignee
+              ? ("nobody" as const)
+              : draft.auto.backup
+                ? ("backup" as const)
+                : ("owner" as const),
+          }
+        : {}),
       duplicate: draft.duplicate,
     };
   } else if (draft?.kind === "message") {

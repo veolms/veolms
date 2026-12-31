@@ -937,6 +937,23 @@ export async function copyChatFilesToTask(
   `.execute(database);
 }
 
+/** Of these people the one with the fewest open tasks, then longest without. */
+export async function findLeastBusy(
+  database: DatabaseExecutor,
+  userIds: readonly string[],
+): Promise<string | null> {
+  const result = await sql<{ id: string }>`
+    select person.id
+    from unnest(${[...userIds]}::uuid[]) as person (id)
+    left join tasks t on t.assignee_id = person.id
+    group by person.id
+    order by count(t.id) filter (where t.status <> 'done'),
+      max(t.created_at) nulls first, person.id
+    limit 1
+  `.execute(database);
+  return result.rows[0]?.id ?? null;
+}
+
 /**
  * An open task of this person made in the last two weeks whose title is
  * nearly the same (trigram similarity), newest first.

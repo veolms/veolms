@@ -19,6 +19,16 @@ export interface Mention<T extends DirectoryPerson = DirectoryPerson> {
   fuzzy: boolean;
 }
 
+/** A mention and where in the message it stands. */
+export interface PlacedMention<
+  T extends DirectoryPerson = DirectoryPerson,
+> extends Mention<T> {
+  at: number;
+  end: number;
+  /** Written as a username: "@rahul". */
+  tagged: boolean;
+}
+
 export type NameSearch<T extends DirectoryPerson = DirectoryPerson> =
   /** No name in the message: the sender means themselves, or nobody. */
   | { kind: "none" }
@@ -165,63 +175,82 @@ const MARKED_NAME =
   /\b(?:(?:task|todo|reminder)\s+for|assign(?:ed)?(?:\s+(?:this|it))?\s+to|give(?:\s+(?:this|it))?\s+to|ask|tell)\s+@?([A-Za-z]{3,})\b/gi;
 
 /**
- * Looks through a message for names of people in `directory`. Longest run of
- * words first (a whole name beats a first name), left to right, no word
- * used twice.
+ * Every run of words that can be somebody in `directory`, whatever it stands
+ * for in the message. Longest run of words first (a whole name beats a first
+ * name), left to right, no word used twice.
  */
-export function searchNames<T extends DirectoryPerson>(
+export function findMentions<T extends DirectoryPerson>(
   text: string,
   directory: readonly T[],
-  selfId: string,
-): NameSearch<T> {
+): PlacedMention<T>[] {
   const candidates = candidatesOf(directory);
   const tokens = [...text.matchAll(/@?[\p{L}\p{N}][\p{L}\p{N}'.-]*/gu)].map(
-    (match) => ({ raw: match[0].replace(/^@/, ""), at: match.index ?? 0 }),
+    (match) => ({
+      raw: match[0].replace(/^@/, ""),
+      at: match.index,
+      end: match.index + match[0].replace(/['.-]+$/, "").length,
+      tagged: match[0].startsWith("@"),
+    }),
   );
-  const mentions: Mention<T>[] = [];
+  const mentions: PlacedMention<T>[] = [];
   let i = 0;
   while (i < tokens.length) {
-    let found: Mention<T> | null = null;
     let used = 1;
-    for (
-      let size = Math.min(3, tokens.length - i);
-      size >= 1 && !found;
-      size -= 1
-    ) {
+    for (let size = Math.min(3, tokens.length - i); size >= 1; size -= 1) {
       const slice = tokens.slice(i, i + size);
       const words = slice.flatMap((token) => wordsOf(token.raw));
       if (words.length !== size) continue;
       const hit = peopleFor(words, candidates);
       if (hit) {
-        found = {
+        mentions.push({
           span: slice.map((token) => token.raw).join(" "),
           people: hit.people,
           fuzzy: hit.fuzzy,
-        };
+          at: slice[0]!.at,
+          end: slice.at(-1)!.end,
+          tagged: slice[0]!.tagged,
+        });
         used = size;
+        break;
       }
     }
-    if (found) {
-      mentions.push(found);
-      i += used;
-    } else {
-      i += 1;
-    }
+    i += used;
   }
-  // Naming yourself ("me", or your own name) is no one else.
-  const others = mentions.filter(
-    (mention) =>
-      !(mention.people.length === 1 && mention.people[0]!.id === selfId),
-  );
-  if (others.length === 0) {
-    const named = [...text.matchAll(MARKED_NAME)]
+  return mentions;
+}
+
+/** "assign to Zorbo": a name after such words that nobody here has. */
+export function unknownNameIn(
+  text: string,
+  directory: readonly DirectoryPerson[],
+): string | null {
+  const candidates = candidatesOf(directory);
+  return (
+    [...text.matchAll(MARKED_NAME)]
       .map((match) => match[1]!)
       // A name is written with a capital: "task for Zorbo", not "task for later".
       .filter((name) => /^[A-Z]/.test(name))
       .find(
         (name) =>
           !STOP.has(fold(name)) && !peopleFor(wordsOf(name), candidates),
-      );
+      ) ?? null
+  );
+}
+
+/** Looks through a message for names of people in `directory`. */
+export function searchNames<T extends DirectoryPerson>(
+  text: string,
+  directory: readonly T[],
+  selfId: string,
+): NameSearch<T> {
+  const mentions: Mention<T>[] = findMentions(text, directory);
+  // Naming yourself ("me", or your own name) is no one else.
+  const others = mentions.filter(
+    (mention) =>
+      !(mention.people.length === 1 && mention.people[0]!.id === selfId),
+  );
+  if (others.length === 0) {
+    const named = unknownNameIn(text, directory);
     if (named && mentions.length === 0) return { kind: "unknown", name: named };
     return { kind: "none" };
   }
@@ -244,6 +273,3 @@ export function searchNames<T extends DirectoryPerson>(
   }
   return { kind: "several", mentions: others };
 }
-
-/** "me", "myself", "my own": the sender means themselves. */
-export const MEANS_SELF = /\b(?:me|myself|mine|my own|self)\b/i;
