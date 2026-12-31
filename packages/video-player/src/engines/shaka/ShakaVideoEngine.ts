@@ -33,7 +33,11 @@ import {
   PlaybackRecoveryStateManager,
   StarvedNudgeTracker,
 } from "./playbackRecovery";
-import { keepsPictureOnReload, ReloadStill } from "./reload-still";
+import {
+  keepsPictureOnReload,
+  ReloadStill,
+  showsPicture,
+} from "./reload-still";
 import {
   AV1_CODEC_PREFIX,
   H264_CODEC_PREFIX,
@@ -199,6 +203,11 @@ const STANDBY_BUFFERING_GOAL_SECONDS = 6;
 const STANDBY_READY_WAIT_MS = 6_000;
 /** A standby without a decoded first frame by then is given up. */
 const STANDBY_FIRST_FRAME_TIMEOUT_MS = 8_000;
+/**
+ * How long the second element may take to be free and to get its player
+ * (see `moveToSecondElement`); past it the lesson loads again the old way.
+ */
+const SECOND_ELEMENT_WAIT_MS = 1_000;
 /** `HTMLMediaElement.HAVE_CURRENT_DATA`: a frame is decoded and showable. */
 const HAVE_CURRENT_DATA = 2;
 /**
@@ -1405,6 +1414,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
 
   setStandbyMedia(media: HTMLMediaElement | null): void {
     if (this.#standbyMedia === media) return;
+    // It may be the element holding the kept picture.
+    this.#still.drop();
     const previous = this.#standbyMedia;
     this.assignStandbyMedia(media);
     if (previous) void this.dropStandbyPreparedIn(previous);
@@ -3515,7 +3526,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     interruptions = 0,
     clean = false,
   ): Promise<void> {
-    const media = this.requireMedia();
+    let media = this.requireMedia();
     let player = this.requirePlayer();
     const runtime = this.requireRuntime();
     const generation = this.beginOperation();
@@ -3524,12 +3535,24 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     this.#sourceOnPlayer = false;
     this.#keyFailure = null;
     this.stopWaitingForLine();
-    this.hideOutgoingVideo(
-      media,
+    const keepPicture =
       // Not on a later try: a message about the wait may be up by then.
       attempt + interruptions === 0 &&
-        keepsPictureOnReload(source, this.getSnapshot()),
-    );
+      keepsPictureOnReload(source, this.getSnapshot());
+    // A locked lesson cannot be drawn into a canvas: its element stays as
+    // the picture, and the lesson loads into the second one.
+    const second =
+      keepPicture &&
+      !clean &&
+      (source.drm || (media as HTMLVideoElement).mediaKeys)
+        ? this.freeSecondElement(media)
+        : null;
+    if (second) {
+      this.#still.drop();
+      media.pause();
+    } else {
+      this.hideOutgoingVideo(media, keepPicture && !source.drm);
+    }
     this.startLoading(source);
     this.#selectedTextTrackId = null;
     this.#autoQuality = isShakaAutoQuality(source);
@@ -3574,6 +3597,15 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       // From here on the element on screen is used again.
       await this.#teardown;
       if (!this.isCurrentOperation(generation)) return;
+      if (second) {
+        media = await this.moveToSecondElement(
+          media,
+          second,
+          runtime,
+          generation,
+        );
+        if (!this.isCurrentOperation(generation)) return;
+      }
 
       const speculativeSession = clean
         ? null
@@ -6333,14 +6365,34 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     consumeEarlyShakaPreloadSession(session);
     this.#adoptedPreloadSession = null;
 
-    const previous = this.#player;
-    this.takeNetworkingFilters();
-    if (previous) this.unbindShakaEvents(previous);
-    this.#player = player;
+    const previous = this.playIn(player, standby, previousMedia);
     if (session.networkingFilters) {
       this.#requestFilter = session.networkingFilters.requestFilter;
       this.#responseFilter = session.networkingFilters.responseFilter;
     }
+    // The element that was playing is the hidden standby now.
+    this.revealVideo();
+    // After any teardown of this element, so it is empty before it is used
+    // as the standby again.
+    this.#standbyReleased = this.#teardown.then(() =>
+      previous?.destroy().catch(() => undefined),
+    );
+  }
+
+  /**
+   * The two elements change roles: `standby`, with `player` attached, is
+   * the one this engine plays in, and `previousMedia` the standby, paused.
+   * Gives back the player that played in it, for the caller to destroy.
+   */
+  private playIn(
+    player: ShakaPlayerLike,
+    standby: HTMLMediaElement,
+    previousMedia: HTMLMediaElement,
+  ): ShakaPlayerLike | null {
+    const previous = this.#player;
+    this.takeNetworkingFilters();
+    if (previous) this.unbindShakaEvents(previous);
+    this.#player = player;
     this.bindShakaEvents(player);
 
     standby.volume = previousMedia.volume;
@@ -6353,13 +6405,87 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     previousMedia.pause();
     this.assignStandbyMedia(previousMedia);
     this.replaceMediaElement(standby, previousMedia);
-    // The element that was playing is the hidden standby now.
-    this.revealVideo();
-    // After any teardown of this element, so it is empty before it is used
-    // as the standby again.
-    this.#standbyReleased = this.#teardown.then(() =>
-      previous?.destroy().catch(() => undefined),
-    );
+    return previous;
+  }
+
+  /**
+   * The second element, when the lesson in `media` can be loaded again in
+   * it while `media` goes on showing its last picture: that picture is in
+   * the page, and the second element holds nothing. Not on Apple's
+   * browsers, where a play with sound belongs to the element that was
+   * tapped.
+   */
+  private freeSecondElement(media: HTMLMediaElement): HTMLMediaElement | null {
+    const second = this.#standbyMedia;
+    if (
+      !second ||
+      !showsPicture(media) ||
+      getEarlyShakaPreloadSession()?.standby?.media === second ||
+      globalThis.navigator?.vendor?.includes("Apple")
+    ) {
+      return null;
+    }
+    return second;
+  }
+
+  /**
+   * Loads a locked lesson again without a black moment: `shown` stays on
+   * screen, paused, with the player that holds its picture, and a new
+   * player in `second` becomes this engine's. The load then runs as any
+   * other, in an element that is hidden; `#still` takes the old element
+   * away and shows the new one at its first frame, or at once for every
+   * reason a canvas still goes. Gives back the element the load goes into:
+   * `shown` itself, hidden as always, when the second one cannot be had.
+   */
+  private async moveToSecondElement(
+    shown: HTMLMediaElement,
+    second: HTMLMediaElement,
+    runtime: ShakaRuntimeLike,
+    generation: number,
+  ): Promise<HTMLMediaElement> {
+    const player = new runtime.Player();
+    player.setVideoContainer?.(subtitleLayerFor(second));
+    const attached = await Promise.race([
+      this.#standbyReleased
+        .then(() => player.attach(second))
+        .then(
+          () => true,
+          () => false,
+        ),
+      delay(SECOND_ELEMENT_WAIT_MS).then(() => false),
+    ]);
+    if (
+      !attached ||
+      !this.isCurrentOperation(generation) ||
+      this.mediaElement !== shown ||
+      this.freeSecondElement(shown) !== second
+    ) {
+      void player.destroy().catch(() => undefined);
+      if (this.isCurrentOperation(generation)) this.hideOutgoingVideo(shown);
+      return shown;
+    }
+    markPlayback("reload-in-second-element");
+    // The host's classes hide whichever element is the standby.
+    shown.style.visibility = "visible";
+    shown.style.opacity = "1";
+    second.style.visibility = "hidden";
+    const previous = this.playIn(player, second, shown);
+    // It only holds its picture now: nothing more is fetched for it.
+    previous?.configure({ streaming: { bufferingGoal: 0 } });
+    let released: () => void = () => undefined;
+    this.#standbyReleased = new Promise<void>((resolve) => {
+      released = resolve;
+    });
+    this.#still.keep(second, () => {
+      shown.style.visibility = "";
+      shown.style.opacity = "";
+      second.style.visibility = "";
+      void this.#teardown
+        .then(() => previous?.destroy())
+        .catch(() => undefined)
+        .then(released);
+    });
+    return second;
   }
 
   /** The rest of a load switched to a standby: its settings and tracks. */
