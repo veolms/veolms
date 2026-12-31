@@ -40,6 +40,8 @@ export interface CodingExerciseVersionTable {
   suite_hash: string;
   /** How the answer works, in Markdown; shown by the solution policy. */
   editorial: Generated<string>;
+  /** A right but too slow answer; labs with generated inputs need one. */
+  slow_solution_files: Generated<Json>;
   validated_at: Date | null;
   published_at: Date | null;
   created_at: Generated<Date>;

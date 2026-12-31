@@ -9,14 +9,18 @@ import { ApiError, WrongAccountError, type Api } from "./api.ts";
 import type { Attempt } from "./attempts.ts";
 import {
   answerState,
-  failedCount,
   hintRows,
   labPassed,
   type AnswerState,
   type HintRow,
 } from "./lab-help.ts";
 import { LabFilesError } from "./lab-read.ts";
-import { pickKnown, type KnownState, type LabSuite } from "./lab-suite.ts";
+import {
+  pickKnown,
+  type HintsAt,
+  type KnownState,
+  type LabSuite,
+} from "./lab-suite.ts";
 
 export type AnswerResult =
   | {
@@ -114,20 +118,23 @@ export function createHelp(deps: HelpDeps) {
     model(input: {
       help: LabSuite["help"];
       hints: CodingHint[];
+      hintsAt?: HintsAt;
       attempts: Pick<Attempt, "passed" | "total" | "status" | "server">[];
       known?: KnownState;
     }): { hints: HintRow[]; answer: AnswerState } {
       const passed = labPassed(input.attempts, input.known);
+      const failed = input.known?.failedAttempts ?? 0;
       return {
+        // Hints and the answer follow the server's count: only then is the text there.
         hints: hintRows(
           input.hints,
-          failedCount(input.attempts, input.known),
-          passed,
+          failed,
+          input.known?.passed === true,
+          input.hintsAt,
         ),
-        // The answer route counts the server's failed attempts only, so the button waits for the same.
         answer: answerState(
           input.help,
-          input.known?.failedAttempts ?? 0,
+          failed,
           passed,
           input.known,
           deps.online(),

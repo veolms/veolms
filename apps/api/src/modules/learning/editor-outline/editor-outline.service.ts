@@ -8,6 +8,7 @@ import type { Kysely } from "kysely";
 
 import { AppError } from "../../../lib/errors.ts";
 import type { AccessService } from "../../access/index.ts";
+import { isCourseOfChallenge } from "../../coding-practice/challenge/challenge.repository.ts";
 import type { CodingLearnerService } from "../../coding-practice/learner/learner.service.ts";
 import { hasAcademyPermission } from "../../authorization/index.ts";
 import {
@@ -192,11 +193,14 @@ export function createEditorOutlineService({
     return {
       course: { id: course.id, title: course.title, slug: course.slug },
       sections,
-      // No settings row means allowed, as posting decides it.
-      labPosts: {
-        comments: content.settings?.allow_comments !== false,
-        questions: content.settings?.allow_qa !== false,
-      },
+      // A challenge's labs have posts of their own on the website.
+      ...(!(await isCourseOfChallenge(database, course.id)) && {
+        // No settings row means allowed, as posting decides it.
+        labPosts: {
+          comments: content.settings?.allow_comments !== false,
+          questions: content.settings?.allow_qa !== false,
+        },
+      }),
     };
   }
 

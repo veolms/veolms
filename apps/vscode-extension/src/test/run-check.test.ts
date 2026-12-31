@@ -544,6 +544,21 @@ describe("run & check", () => {
     assert.deepEqual(asked, [`/coding-assignments/${ID}`]);
   });
 
+  it("a lab saved during a quick check is read again at Run, so its hints come back", async () => {
+    const t = setup();
+    const asked: string[] = [];
+    const { api, suites } = t.deps as any;
+    api.get = async (_s: string, path: string) => {
+      asked.push(path);
+      throw new ApiError(0, "offline");
+    };
+    suites.read = async () => ({ ...suiteOf("function"), quickCheck: true });
+    await createRunCheck(t.deps).run(lab("function"), "/f");
+    assert.deepEqual(asked, [`/coding-assignments/${ID}`]);
+    // Offline the saved copy still runs.
+    assert.equal(t.attemptsAdded.length, 1);
+  });
+
   it("the results show before the site has answered, and a pass is not called passed yet", async () => {
     const t = setup();
     const rc = createRunCheck(t.deps);
@@ -1241,6 +1256,30 @@ describe("what the server says about hints and the answer", () => {
     assert.deepEqual(t.refreshed, []);
     await rc.answer(keyOf(ID), "gone", reply, "acct-A");
     assert.deepEqual(t.refreshed, [keyOf(ID)]);
+  });
+  it("an answer that opens a hint fetches the hints once, then redraws", async () => {
+    const t = setup();
+    const deps = t.deps as any;
+    let stored: LabSuite = {
+      ...suiteOf("function"),
+      hints: [{ id: "h1", body: "placeholder", unlockAfterFailedSubmits: 3 }],
+      hintsAt: { failedAttempts: 0, passed: false },
+    };
+    deps.suites.read = async () => stored;
+    deps.suites.write = async (_k: string, s: LabSuite) => void (stored = s);
+    const asked: string[] = [];
+    deps.api.get = async (_s: string, path: string) => {
+      asked.push(path);
+      return { hints: [{ ...stored.hints[0]!, body: "Use +" }] };
+    };
+    const rc = createRunCheck(t.deps);
+    const reply = answerOf("gone", { agreed: false, state: known });
+    await rc.answer(keyOf(ID), "gone", reply, "acct-A");
+    await rc.answer(keyOf(ID), "gone", reply, "acct-A");
+    await new Promise((r) => setTimeout(r, 20));
+    assert.deepEqual(asked, [`/coding-assignments/${ID}/hints`]);
+    assert.equal(stored.hints[0]!.body, "Use +");
+    assert.equal(t.refreshed.length, 3);
   });
   it("nobody signed in: nothing is stored", async () => {
     const t = await run({ author: null });

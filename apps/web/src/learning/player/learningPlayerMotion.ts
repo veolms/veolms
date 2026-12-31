@@ -1,6 +1,7 @@
 import {
   getMobileNavigation,
   getMobileNavigationRestingTop,
+  getPageBarTop,
   isMobileNavigationUnderMiniPlayer,
 } from "./mobileNavigationFollow";
 import {
@@ -667,6 +668,14 @@ export const getLearningMiniPlayerBottomEdge = (
     if (navigationTop < viewportBottom && navigationTop > viewport.top) {
       return navigationTop - LEARNING_MINI_PLAYER_MARGIN;
     }
+  }
+  const pageBarTop = getPageBarTop();
+  if (
+    pageBarTop !== null &&
+    pageBarTop < viewportBottom &&
+    pageBarTop > viewport.top
+  ) {
+    return pageBarTop - LEARNING_MINI_PLAYER_MARGIN;
   }
   return viewportBottom - LEARNING_MINI_PLAYER_MARGIN;
 };
