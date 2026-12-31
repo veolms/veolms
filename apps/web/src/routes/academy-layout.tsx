@@ -1572,7 +1572,9 @@ export default function AcademyLayout() {
 
   const openPersistentPlayerLogin = useCallback(() => {
     const returnPath =
-      persistentPlayerRef.current?.lessonPath ?? locationPathRef.current;
+      persistentPlayerRef.current?.lessonPath ??
+      getLearningMiniPlayerSnapshot()?.lessonPath ??
+      locationPathRef.current;
     navigateTo(buildLoginPath(returnPath), { exact: true });
   }, [navigateTo]);
 
@@ -2377,6 +2379,7 @@ export default function AcademyLayout() {
               <LearningMiniPlayer
                 session={learningMiniPlayer}
                 onClose={closeLearningMiniPlayer}
+                onLogin={openPersistentPlayerLogin}
                 onRestore={restoreLearningMiniPlayer}
                 onOpenCourseOverview={openStandaloneMiniPlayerCourseOverview}
               />

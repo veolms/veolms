@@ -100,6 +100,8 @@ const RESUME_PERSIST_INTERVAL_MS = 5_000;
 export interface LearningMiniPlayerProps {
   session: LearningMiniPlayerSession;
   onClose: () => void;
+  /** Asks for a login that comes back to this lesson. */
+  onLogin: () => void;
   onPrepared?: () => void;
   onRestore: () => void;
   onOpenCourseOverview?: () => void;
@@ -109,6 +111,7 @@ export interface LearningMiniPlayerProps {
 export function LearningMiniPlayer({
   session,
   onClose,
+  onLogin,
   onPrepared,
   onRestore,
   onOpenCourseOverview,
@@ -785,12 +788,20 @@ export function LearningMiniPlayer({
         </div>
       ) : settledBootstrap?.refused ? (
         // The stored source would only be refused again. The lesson's own
-        // page says why, and what opens it.
+        // page says why, and what opens it. Signed out, that page leads Home.
         <div className="relative aspect-video w-full bg-black" role="alert">
           <VideoPlayerNotice
             className="z-20"
-            title="You can't watch this lesson right now"
-            action={{ label: "Open lesson", onSelect: handleRestore }}
+            title={
+              userId
+                ? "You can't watch this lesson right now"
+                : "Log in to dive in"
+            }
+            action={
+              userId
+                ? { label: "Open lesson", onSelect: handleRestore }
+                : { label: "Log in", onSelect: onLogin }
+            }
           />
           <PlayerThemeProvider theme={MINI_PLAYER_THEME}>
             <MiniPlayerWindowControls
