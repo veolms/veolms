@@ -156,3 +156,50 @@ describe("released player check", () => {
     assert.equal((await run()).code, 1);
   });
 });
+
+describe("released player check, a page that loads two builds' player files", () => {
+  const OLDER = "/assets/lessonProgress-00000000.js";
+  let server: Server;
+  let site: string;
+
+  /** A whole small site of its own: every file the page leads to is served. */
+  const serve = async (manifestImports: string[]) => {
+    const files: Record<string, string> = {
+      "/": `<!DOCTYPE html><script type="module">import "/assets/manifest-aaaaaaa1.js";</script>`,
+      "/assets/manifest-aaaaaaa1.js": `window.m={"imports":${JSON.stringify(["/assets/shaka-early-preload-aaaaaaa1.js", ...manifestImports])}}`,
+      "/assets/shaka-early-preload-aaaaaaa1.js": `m.f=["assets/shaka-player-aaaaaaa1.js"]`,
+      "/assets/shaka-player-aaaaaaa1.js": PATCHED,
+      [BUILD]: "0;",
+      [OLDER]: "0;",
+      "/player-build.txt": BUILD,
+    };
+    server = createServer((request, response) => {
+      const body = files[request.url ?? ""];
+      response.statusCode = body === undefined ? 404 : 200;
+      response.end(body);
+    });
+    server.listen(0, "127.0.0.1");
+    await once(server, "listening");
+    site = `http://127.0.0.1:${(server.address() as AddressInfo).port}/`;
+  };
+  afterEach(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+
+  it("says when an older build's player file is loaded beside the current one", async () => {
+    await serve([BUILD, OLDER]);
+    const { build, problem } = await checkReleasedPlayer(site, BUILD);
+    assert.equal(build, BUILD);
+    assert.match(
+      problem ?? "",
+      /page still loads .*lessonProgress-00000000\.js/u,
+    );
+    assert.match(problem ?? "", /beside/u);
+  });
+
+  it("passes the same site when only the current build's file is loaded", async () => {
+    await serve([BUILD]);
+    assert.equal((await checkReleasedPlayer(site, BUILD)).problem, undefined);
+  });
+});
