@@ -9,9 +9,10 @@ import {
 import type { VideoPlaybackBootstrap } from "@veolms/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "../learning-feature.css";
-import type {
-  LearningMiniPlayerSession,
-  LearningPlayerPlaybackSnapshot,
+import {
+  isPlayWanted,
+  type LearningMiniPlayerSession,
+  type LearningPlayerPlaybackSnapshot,
 } from "./learningMiniPlayerTypes";
 import {
   clearResumePosition,
@@ -24,6 +25,7 @@ import {
   getLearningMiniPlayerSnapshot,
   openLearningMiniPlayerSession,
   registerLearningMiniPlayerRuntime,
+  storeLearningMiniPlayerPlayback,
 } from "./learningMiniPlayerStore";
 import {
   getCachedVideoPlaybackBootstrap,
@@ -155,7 +157,7 @@ export function LearningMiniPlayer({
       currentTime: snapshot?.currentTime ?? currentTimeRef.current,
       muted: snapshot?.muted ?? session.muted,
       playbackRate: snapshot?.playbackRate ?? session.playbackRate,
-      playing: snapshot?.playing ?? session.playing,
+      playing: snapshot ? isPlayWanted(snapshot) : session.playing,
       volume: snapshot?.volume ?? session.volume,
     };
   }, [session.muted, session.playbackRate, session.playing, session.volume]);
@@ -178,7 +180,7 @@ export function LearningMiniPlayer({
   const handleRestore = useCallback(() => {
     const snapshot = playerRef.current?.getSnapshot();
     persistCurrentTime();
-    writeMiniPlayerRestore(session.mediaKey, snapshot?.media.playing ?? false);
+    writeMiniPlayerRestore(session.mediaKey, isPlayWanted(snapshot?.media));
     onRestore();
   }, [onRestore, persistCurrentTime, session.mediaKey]);
 
@@ -570,14 +572,23 @@ export function LearningMiniPlayer({
     [persistCurrentTime],
   );
 
-  // The last few seconds before the page goes away (reload, closed tab).
+  // The last few seconds before the page goes away (reload, closed tab), and
+  // whether it was playing. A phone drops a hidden tab without a `pagehide`.
   useEffect(() => {
-    const persistOnPageHide = () => {
+    const persist = () => {
       persistCurrentTime();
+      storeLearningMiniPlayerPlayback(session.mediaKey, getPlaybackSnapshot());
     };
-    window.addEventListener("pagehide", persistOnPageHide);
-    return () => window.removeEventListener("pagehide", persistOnPageHide);
-  }, [persistCurrentTime]);
+    const persistWhenHidden = () => {
+      if (document.visibilityState === "hidden") persist();
+    };
+    window.addEventListener("pagehide", persist);
+    document.addEventListener("visibilitychange", persistWhenHidden);
+    return () => {
+      window.removeEventListener("pagehide", persist);
+      document.removeEventListener("visibilitychange", persistWhenHidden);
+    };
+  }, [getPlaybackSnapshot, persistCurrentTime, session.mediaKey]);
 
   // A session read back from storage after a reload has lost the part of its
   // source that authorises each video request (a function cannot be stored),

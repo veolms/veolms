@@ -2,14 +2,17 @@
  * Minimizing a lesson steps back to the page it was opened from, which takes
  * a moment on a slow phone. Closing the small player in that moment used to
  * bring the lesson back instead, and it showed again later on other pages.
- * Closed stays closed.
+ * Closed stays closed. And small stays small: the page loaded again shows it
+ * as it was, however it became small.
  */
 import {
   expect,
   expectVideoToPlay,
   openCoursePage,
+  openLesson,
   pauseVideo,
   test,
+  videoPosition,
 } from "./support/test";
 
 test("the small player closed right after minimizing stays closed", async ({
@@ -92,4 +95,71 @@ test("a small player the browser does not start answers the next press", async (
   await expect(
     small.getByRole("button", { name: "Pause lesson" }).first(),
   ).toBeVisible();
+});
+
+test("a lesson left through the menu is still small after a refresh, playing or paused as it was", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse();
+  const learner = await academy.signedInLearner("refresher");
+  await academy.giveCourse(learner, course);
+  await openLesson(page, course, 2);
+  await expectVideoToPlay(page);
+
+  await page.getByRole("link", { name: "Home", exact: true }).click();
+  const small = page.locator("[data-learning-mini-player]");
+  await expect(small).toBeVisible();
+  // Not from its beginning: from where it was, further than its first start.
+  await expect.poll(() => videoPosition(page)).toBeGreaterThan(3);
+  await small.hover();
+  await small.getByRole("button", { name: "Pause lesson" }).first().click();
+  const left = await videoPosition(page);
+
+  await page.reload();
+  await expect(small).toBeVisible();
+  await expect(small).toHaveAccessibleName(/Lesson 2/u);
+  await expect
+    .poll(async () => Math.abs((await videoPosition(page)) - left))
+    .toBeLessThan(1);
+  // Long enough for a video that starts by itself to have moved.
+  await page.waitForTimeout(2_000);
+  expect(Math.abs((await videoPosition(page)) - left)).toBeLessThan(1);
+
+  await small.hover();
+  await small.getByRole("button", { name: "Play lesson" }).first().click();
+  await expect.poll(() => videoPosition(page)).toBeGreaterThan(left + 1);
+  await page.reload();
+  await expect(small).toBeVisible();
+  await expect.poll(() => videoPosition(page)).toBeGreaterThan(left + 1);
+
+  // Closed is closed, also after a refresh.
+  await small.hover();
+  await small.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(small).toHaveCount(0);
+  await page.reload();
+  await expect(
+    page.getByRole("link", { name: "Home", exact: true }),
+  ).toBeVisible();
+  await page.waitForTimeout(1_500);
+  await expect(small).toHaveCount(0);
+});
+
+test("a lesson without a video leaves no small player behind", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse({
+    lessons: [{ title: "Only words", video: "none" }],
+  });
+  const learner = await academy.signedInLearner("reader");
+  await academy.giveCourse(learner, course);
+  await openLesson(page, course, 1);
+  await expect(page.getByText("This lesson has no video.")).toBeVisible();
+
+  await page.getByRole("link", { name: "Home", exact: true }).click();
+  await expect(page).toHaveURL(/\/$/u);
+  // Long enough for a small player to have appeared.
+  await page.waitForTimeout(1_500);
+  await expect(page.locator("[data-learning-mini-player]")).toHaveCount(0);
 });

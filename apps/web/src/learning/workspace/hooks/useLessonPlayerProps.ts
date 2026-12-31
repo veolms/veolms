@@ -18,6 +18,7 @@ import {
   warmLessonPlayback,
 } from "../../earlyHlsPreload";
 import { warmOpenedLesson } from "../../player/cdnWarm";
+import { endOtherPreparations } from "../../player/prepareLessonStart";
 import type { VideoPlaybackBootstrap } from "@veolms/contracts";
 import type { CourseLesson } from "@veolms/contracts";
 import type { LessonAudioSource } from "./useLessonStagePlan";
@@ -230,6 +231,11 @@ export function useLessonPlayerProps({
     },
     [courseSlug, nextLessonId, selectedLesson, showingQuiz],
   );
+
+  // For a lesson opened by a link or Back; a press has said so already.
+  useEffect(() => {
+    if (courseSlug) endOtherPreparations(courseSlug, selectedLesson);
+  }, [courseSlug, selectedLesson]);
 
   // The open lesson's start, asked for as soon as its answer is in, however
   // it was opened (a page load has asked already; see earlyHlsPreload.ts).

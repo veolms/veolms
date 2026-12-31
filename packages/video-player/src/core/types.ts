@@ -267,6 +267,11 @@ export interface VideoStreamingConfiguration {
   videoCodecs?: readonly string[];
   /** Sound codecs, best first ("opus", "mp4a"). Left out: Opus, then AAC. */
   audioCodecs?: readonly string[];
+  /**
+   * Show the loader over a video that should be playing and stands still
+   * (`VideoEngineSnapshot.frozen`). On unless set to false.
+   */
+  loaderOnFreeze?: boolean;
 }
 
 export interface VideoSource {
