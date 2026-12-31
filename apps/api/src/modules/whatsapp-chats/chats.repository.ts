@@ -8,27 +8,31 @@ import { sql } from "kysely";
 
 import { containsPattern } from "../../lib/like-pattern.ts";
 import { exactCursorTimestamp } from "../../lib/keyset.ts";
-import { stoppedOffers } from "../whatsapp/whatsapp-optout-markers.ts";
+import { phoneMarkerOf, STOPPED } from "../whatsapp/whatsapp-optout-markers.ts";
 
 interface Place {
   at: Date;
   id: string;
 }
 
-/** `k`, because that is what `stoppedOffers` reads. */
+/** `k`, because that is what `STOPPED` reads. */
 const contacts = (database: DatabaseExecutor) =>
   database.selectFrom("whatsapp_contacts as k");
 
 const chatRows = (database: DatabaseExecutor) =>
-  contacts(database).select([
-    "k.id",
-    "k.phone_no",
-    "k.profile_name",
-    "k.last_incoming_at",
-    "k.last_message_at",
-    "k.unread_count",
-    stoppedOffers(sql`k.phone_no`).as("stopped"),
-  ]);
+  contacts(database)
+    .leftJoin("whatsapp_optout_markers as w", (join) =>
+      join.on("w.phone_hash", "=", phoneMarkerOf(sql.ref("k.phone_no"))),
+    )
+    .select([
+      "k.id",
+      "k.phone_no",
+      "k.profile_name",
+      "k.last_incoming_at",
+      "k.last_message_at",
+      "k.unread_count",
+      STOPPED.as("stopped"),
+    ]);
 
 export type ChatRow = Awaited<ReturnType<typeof listChats>>[number];
 

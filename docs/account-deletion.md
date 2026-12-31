@@ -81,7 +81,7 @@ The key is made from `SESSION_SECRET`. If that secret changes, the codes no long
 
 The same for a mobile number, with a key of its own, so the two kinds can't be compared. The code is written for the confirmed number, when their last word was to stop offers: in their settings, by a message such as STOP, or in WhatsApp itself. A stop in a delivery that still waits to be processed is read first (`settleWaitingChoices`), as it would go with the delivery.
 
-Only their own yes removes it: offers turned on in a new account, or START. Turning offers back on in WhatsApp removes it too, but is not a yes to offers. The yes an academy gives for a list never counts for such a number. Until then the number counts as "stopped" wherever a stop is read (`stoppedOffers` in `whatsapp-optout-markers.ts`). It stops offers only: codes, order messages and replies still go out.
+Only their own yes removes it: offers turned on in a new account, or START. Turning offers back on in WhatsApp removes it too, but is not a yes to offers. The yes an academy gives for a list never counts for such a number. Until then the number counts as "stopped" wherever a stop is read (`STOPPED` in `whatsapp-optout-markers.ts`). It stops offers only: codes, order messages and replies still go out.
 
 A changed `SESSION_SECRET` loses these codes as well.
 

@@ -13,7 +13,7 @@ import { isCursorUuid } from "../../lib/keyset.ts";
 import {
   forgetWhatsAppStops,
   phoneMarkerOf,
-  stoppedOffers,
+  STOPPED,
 } from "./whatsapp-optout-markers.ts";
 
 /**
@@ -703,11 +703,10 @@ export async function findOffersConsent(
   const row = await database
     .selectFrom("users as u")
     .leftJoin("whatsapp_contacts as k", "k.phone_no", "u.phone_no")
-    .select([
-      "u.phone_no",
-      "k.marketing_opted_in_at",
-      stoppedOffers(sql`u.phone_no`).as("stopped"),
-    ])
+    .leftJoin("whatsapp_optout_markers as w", (join) =>
+      join.on("w.phone_hash", "=", phoneMarkerOf(sql.ref("u.phone_no"))),
+    )
+    .select(["u.phone_no", "k.marketing_opted_in_at", STOPPED.as("stopped")])
     .where("u.id", "=", userId)
     .where("u.phone_verified_at", "is not", null)
     .executeTakeFirst();

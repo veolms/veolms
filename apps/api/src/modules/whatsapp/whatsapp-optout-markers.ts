@@ -10,18 +10,18 @@ import { optoutMarker } from "../marketing/marketing-optout-markers.ts";
  */
 export const phoneMarkerOf = optoutMarker("whatsapp-optout-marker");
 
-const isMarked = (phoneNo: RawBuilder<unknown>) => sql<boolean>`exists (
-  select 1 from whatsapp_optout_markers w
-  where w.phone_hash = ${phoneMarkerOf(phoneNo)})`;
-
 /** Said stop, and not yes again since. `k` is `whatsapp_contacts`. */
 const SAID_STOP = sql<boolean>`coalesce(k.marketing_opted_out_at is not null
   and (k.marketing_opted_in_at is null
     or k.marketing_opted_out_at >= k.marketing_opted_in_at), false)`;
 
-/** Wants no offers. `k` is the number's `whatsapp_contacts`, if it has one. */
-export const stoppedOffers = (phoneNo: RawBuilder<unknown>) =>
-  sql<boolean>`(${SAID_STOP} or ${isMarked(phoneNo)})`;
+/** What `STOPPED` reads: a number's contact `k` and its marker `w`, if any. */
+export const stopFacts = (phoneNo: RawBuilder<unknown>) => sql`
+  left join whatsapp_contacts k on k.phone_no = ${phoneNo}
+  left join whatsapp_optout_markers w on w.phone_hash = ${phoneMarkerOf(phoneNo)}`;
+
+/** Wants no offers. */
+export const STOPPED = sql<boolean>`(${SAID_STOP} or w.phone_hash is not null)`;
 
 /** Before a chat is erased: keeps the stop, if that is their last word. */
 export async function keepWhatsAppStop(
