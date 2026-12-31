@@ -78,6 +78,11 @@ export function CodeSide({
             if (!tabbedHere.current) setWayOut(true);
             tabbedHere.current = false;
           }}
+          // Not the editor's own notice: a quick way in and out sends none.
+          onBlur={() => {
+            setWayOut(false);
+            tabbedHere.current = false;
+          }}
         >
           <p
             role="status"
@@ -101,12 +106,7 @@ export function CodeSide({
               label={`Code editor, ${activeFile.path}${activeFile.readOnly ? ", read-only" : ""}`}
               onRun={() => void work.run("visible")}
               onSubmit={() => void work.submit()}
-              onFocusChange={(focused) => {
-                work.setEditorFocused(focused);
-                if (focused) return;
-                setWayOut(false);
-                tabbedHere.current = false;
-              }}
+              onFocusChange={work.setEditorFocused}
               errorLine={work.errorLine}
               handleRef={(handle) => {
                 editorRef.current = handle;
