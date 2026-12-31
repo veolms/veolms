@@ -430,10 +430,16 @@ export const chatService = {
       : api.delete<{ message: ChatMessage }>(
           `/chat/rooms/${roomId}/messages/${seq}/pin`,
         ),
-  react: (roomId: string, seq: number, emoji: string | null) =>
+  react: (
+    roomId: string,
+    seq: number,
+    emoji: string | null,
+    account: string | null,
+  ) =>
     api.put<{ message: ChatMessage }>(
       `/chat/rooms/${roomId}/messages/${seq}/reaction`,
       { emoji },
+      ofAccount(account),
     ),
   star: (roomId: string, seq: number, starred: boolean) =>
     starred

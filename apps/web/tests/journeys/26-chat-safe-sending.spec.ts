@@ -34,6 +34,14 @@ async function openGroupChat(page: Page, academy: Academy) {
   return { roomId, title, course };
 }
 
+async function letEveryoneWrite(page: Page, roomId: string) {
+  const open = await page.request.patch(
+    `${API}/chat/rooms/${roomId}/settings`,
+    { data: { postingPolicy: "everyone" } },
+  );
+  expect(open.ok(), await open.text()).toBe(true);
+}
+
 /** A tick on a message in the open chat (not in the chat list). */
 const tick = (page: Page, title: string, name: "Sending" | "Sent") =>
   page
@@ -346,17 +354,17 @@ test("on a shared computer, a message of the page still open does not go out as 
   academy,
 }) => {
   const { roomId, course } = await openGroupChat(page, academy);
-  const open = await page.request.patch(
-    `${API}/chat/rooms/${roomId}/settings`,
-    {
-      data: { postingPolicy: "everyone" },
-    },
-  );
-  expect(open.ok(), await open.text()).toBe(true);
+  await letEveryoneWrite(page, roomId);
   const next = await academy.createLearner("nextperson");
   await academy.giveCourse(next, course);
+  // Someone else signs in; this page hears of it only after the message.
+  let hear = () => {};
+  const sending = new Promise<void>((resolve) => (hear = resolve));
+  await page.route(`${API}/auth/me`, async (route) => {
+    await sending;
+    await route.fallback();
+  });
   await academy.signInAs(next);
-  // Someone else signed in; this page has not heard of it yet.
   const answered = page.waitForResponse(
     (response) =>
       response.request().method() === "POST" &&
@@ -367,6 +375,7 @@ test("on a shared computer, a message of the page still open does not go out as 
   await box.press("Enter");
   await answered;
   expect(await serverMessages(page, roomId)).toEqual([]);
+  hear();
   // The page is now the next person's, without the other one's message.
   await expect(page.getByText("from the first person")).toHaveCount(0);
   await page.close();
@@ -382,6 +391,29 @@ test("on a shared computer, a message of the page still open does not go out as 
   const [sent] = await serverMessages(again, roomId);
   expect(sent!.body).toBe("from the first person");
   expect(sent!.sender!.id).not.toBe(next.userId);
+});
+
+test("on a shared computer, words typed but not sent are gone from the box once someone else is signed in", async ({
+  page,
+  academy,
+}) => {
+  const { roomId, course } = await openGroupChat(page, academy);
+  await letEveryoneWrite(page, roomId);
+  const next = await academy.createLearner("nextperson");
+  await academy.giveCourse(next, course);
+  const box = page.getByRole("textbox", { name: "Type a message" });
+  await box.fill("only typed by the first person");
+
+  await academy.signInAs(next);
+  const heard = page.waitForResponse(`${API}/auth/me`);
+  // As another tab of this browser tells it.
+  await page.evaluate(() => window.dispatchEvent(new StorageEvent("storage")));
+  await heard;
+  await expect(box).toHaveValue("");
+  // Nor do they come back from what this device keeps.
+  await page.reload();
+  await expect(box).toBeVisible();
+  await expect(box).toHaveValue("");
 });
 
 test("the menu opened on a message while it is being sent stays open once it is sent", async ({
