@@ -324,3 +324,27 @@ export async function restoreOfflinePages(
     query.invalidate();
   }
 }
+
+/** What the kept answers take on this device; `null` when none are kept here. */
+export async function getSavedPagesSize(
+  userId: string,
+): Promise<number | null> {
+  const provider = getOfflineDataProvider();
+  if (!provider?.readPageAnswers || !provider.keepPageAnswers) return null;
+  const answers = await provider.readPageAnswers(userId).catch(() => []);
+  const kept = answers.filter(({ value }) => value !== null);
+  return kept.length > 0 ? new Blob([JSON.stringify(kept)]).size : 0;
+}
+
+/**
+ * Empties the kept answers one by one: `forgetPageAnswers` would also forget
+ * who is signed in, and downloads would not open without the internet.
+ */
+export async function clearSavedPages(userId: string): Promise<void> {
+  const provider = getOfflineDataProvider();
+  const answers = (await provider?.readPageAnswers?.(userId)) ?? [];
+  await provider?.keepPageAnswers?.(
+    userId,
+    answers.map(({ key }) => ({ key, value: null, savedAt: Date.now() })),
+  );
+}
