@@ -107,21 +107,23 @@ test("a lesson left through the menu is still small after a refresh, playing or 
   await academy.giveCourse(learner, course);
   await openLesson(page, course, 2);
   await expectVideoToPlay(page);
+  // The slowest speed: the short test video is to outlast all of this.
+  for (let step = 0; step < 3; step += 1) {
+    await page.keyboard.press("Shift+Comma");
+  }
 
   await page.getByRole("link", { name: "Home", exact: true }).click();
   const small = page.locator("[data-learning-mini-player]");
   await expect(small).toBeVisible();
   // Not from its beginning: from where it was, further than its first start.
-  await expect.poll(() => videoPosition(page)).toBeGreaterThan(3);
+  await expect
+    .poll(() => videoPosition(page), { timeout: 60_000 })
+    .toBeGreaterThan(3);
   await small.hover();
   await small.getByRole("button", { name: "Pause lesson" }).first().click();
   await expect(
     small.getByRole("button", { name: "Play lesson" }).first(),
   ).toBeVisible();
-  // The test video is short: enough of it has to be left to play on.
-  await page.evaluate(() => {
-    document.querySelector("video")!.currentTime = 4;
-  });
   const left = await videoPosition(page);
 
   // A page loaded again takes a while here to get its small player.
@@ -136,6 +138,7 @@ test("a lesson left through the menu is still small after a refresh, playing or 
   await page.waitForTimeout(2_000);
   expect(Math.abs((await videoPosition(page)) - left)).toBeLessThan(1);
 
+  // Still paused: its button offers to play.
   await small.hover();
   await small.getByRole("button", { name: "Play lesson" }).first().click();
   await expect.poll(() => videoPosition(page)).toBeGreaterThan(left + 1);
