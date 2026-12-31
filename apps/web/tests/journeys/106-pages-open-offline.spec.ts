@@ -7,6 +7,7 @@
  * Keeping itself is a plugin's: `support/keptPages.ts` stands in for it.
  */
 import type { Page, Route } from "@playwright/test";
+import type { LearningThreadsListResponse } from "@veolms/contracts";
 
 import { API } from "./support/chatFiles";
 import {
@@ -251,4 +252,50 @@ test("signing out leaves nothing of the learner's pages, and staff pages are nev
       (key) => !/enrollments|learning-goals|resume-context/u.test(key),
     ),
   ).toEqual([]);
+});
+
+test("clearing the saved pages leaves what is not sent yet, and who is signed in", async ({
+  page,
+  academy,
+}) => {
+  const { course } = await learnerOnTheMove(page, academy);
+  await page.route(INTERNET, (route) => route.abort("connectionfailed"));
+  await page.getByRole("button", { name: "Open discussion composer" }).click();
+  await page.getByRole("textbox", { name: "Write a comment" }).click();
+  await page.keyboard.type("Not sent yet");
+  await page.keyboard.press("Enter");
+  await expect(page.getByText("Waiting for internet").first()).toBeVisible();
+
+  await page.goto("/settings/learning");
+  await expect(
+    page.getByText("1 thing you did here is not sent yet."),
+  ).toBeVisible();
+  const clear = page.getByRole("button", { name: "Clear saved pages" });
+  await clear.click();
+  await expect(clear).toBeDisabled();
+  await expect.poll(() => keptAnswers(page)).toEqual({});
+
+  // Still the learner's app, though nothing answers and no page is kept.
+  await page.reload();
+  await expect(
+    page.getByRole("complementary", { name: "Student navigation" }),
+  ).toBeVisible();
+
+  await page.unroute(INTERNET);
+  await expect
+    .poll(
+      async () => {
+        const answer = await page.request.get(
+          `${API}/courses/${course.id}/lessons/${course.lessons[0]!.id}/threads`,
+        );
+        const { data } = (await answer.json()) as {
+          data: LearningThreadsListResponse;
+        };
+        return data.threads.map((thread) => thread.plainText).sort();
+      },
+      { timeout: 45_000 },
+    )
+    .toEqual(["Not sent yet", "Written before the tunnel"]);
+  // Said no longer, without leaving the page.
+  await expect(page.getByText("not sent yet.")).toHaveCount(0);
 });

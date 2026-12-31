@@ -1,28 +1,7 @@
-import { useEffect, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { SignOutIcon as SignOut } from "@phosphor-icons/react/SignOut";
-import { countOutgoing } from "../lib/chatOutboxDb";
-import { countUnsent } from "../lib/keptQuizzesDb";
-import { useAuthStore } from "../store/auth.store";
+import { useUnsentCount } from "../services/unsent";
 import { ConfirmActionModal } from "./ConfirmActionModal";
-
-/** What signing out would delete: things done here the server does not have. */
-function useUnsent(isOpen: boolean): number {
-  const userId = useAuthStore((state) => state.user?.id);
-  const [unsent, setUnsent] = useState(0);
-  useEffect(() => {
-    if (!isOpen || !userId) return undefined;
-    let closed = false;
-    void Promise.all([countUnsent(userId), countOutgoing(userId)]).then(
-      ([actions, messages]) => {
-        if (!closed) setUnsent(actions + messages);
-      },
-    );
-    return () => {
-      closed = true;
-    };
-  }, [isOpen, userId]);
-  return unsent;
-}
 
 const LOGOUT_DESCRIPTION =
   "You'll need to sign in again to get back to your courses.";
@@ -43,7 +22,7 @@ export function LogoutConfirmModal({
   onConfirm,
   notice,
 }: LogoutConfirmModalProps) {
-  const unsent = useUnsent(isOpen);
+  const unsent = useUnsentCount(isOpen);
   return (
     <ConfirmActionModal
       id="logout-modal"

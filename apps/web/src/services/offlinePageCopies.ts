@@ -157,12 +157,19 @@ async function forgetLostCourses(userId: string, now: unknown) {
   if (emptied.length > 0) await provider?.keepPageAnswers?.(userId, emptied);
 }
 
+/** Lets go of what is not written yet; settles once nothing is being written. */
+let dropUnwritten = (): Promise<unknown> => Promise.resolve();
+
 /** Keeps the answers as the server gives them. Returns the unsubscriber. */
 export function startOfflinePageCopies(client: QueryClient): () => void {
   let fresh = new Map<string, OfflinePageAnswer>();
   let owner: string | null = null;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let writing = Promise.resolve();
+  dropUnwritten = () => {
+    fresh.clear();
+    return writing;
+  };
 
   const flush = () => {
     timer = undefined;
@@ -323,4 +330,39 @@ export async function restoreOfflinePages(
     // However new, it is asked again once the server can be.
     query.invalidate();
   }
+}
+
+/** What the kept answers take on this device; `null` when none are kept here. */
+export async function getSavedPagesSize(
+  userId: string,
+): Promise<number | null> {
+  const provider = getOfflineDataProvider();
+  if (!provider?.readPageAnswers || !provider.keepPageAnswers) return null;
+  const answers = await provider.readPageAnswers(userId).catch(() => null);
+  if (!answers) return null;
+  const kept = answers.filter(({ value }) => value !== null);
+  return kept.length > 0 ? new Blob([JSON.stringify(kept)]).size : 0;
+}
+
+/**
+ * Empties the kept answers one by one: `forgetPageAnswers` would also forget
+ * who is signed in, and downloads would not open without the internet.
+ */
+export async function clearSavedPages(
+  client: QueryClient,
+  userId: string,
+): Promise<void> {
+  await dropUnwritten();
+  const provider = getOfflineDataProvider();
+  const answers = (await provider?.readPageAnswers?.(userId)) ?? [];
+  await provider?.keepPageAnswers?.(
+    userId,
+    answers.map(({ key }) => ({ key, value: null, savedAt: Date.now() })),
+  );
+  // Asked for again when next opened, and so kept again.
+  await client.invalidateQueries({
+    predicate: ({ queryKey, state }) =>
+      Boolean(keptKind(queryKey)) || isOfflineCopy(queryKey, state.data),
+    refetchType: "none",
+  });
 }
