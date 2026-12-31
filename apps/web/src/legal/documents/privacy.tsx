@@ -297,7 +297,8 @@ export const privacyDocument: LegalDocument = {
             <strong>To send marketing, with your consent:</strong> emails,
             WhatsApp messages to your verified number, and, in the app, push
             notifications about new courses, offers, and sales. You can opt out
-            at any time (see section 9).
+            at any time (see section 9). By creating an account, you agree to
+            get offers and course updates on WhatsApp.
           </li>
           <li>
             <strong>To keep the Services safe:</strong> detect and prevent
@@ -363,7 +364,7 @@ export const privacyDocument: LegalDocument = {
               <tr>
                 <td>Meta Platforms (WhatsApp Business Platform)</td>
                 <td>
-                  Sending one-time codes on WhatsApp and, if you agree, offers
+                  Sending one-time codes, offers and course updates on WhatsApp
                 </td>
                 <td>
                   Mobile number, the code or message content, and the message’s
