@@ -92,6 +92,25 @@ export function isWaitingForMedia(
 }
 
 /**
+ * With `loaderUntilPicture` off: play has been asked for and nothing is
+ * buffered to play from, which the loader of a newly opened video waited for
+ * before it waited for the picture.
+ */
+export function isStartPending(
+  media: VideoEngineSnapshot,
+  scrubbing: boolean,
+): boolean {
+  return (
+    media.source?.streaming?.loaderUntilPicture === false &&
+    media.error === null &&
+    !scrubbing &&
+    !media.paused &&
+    !media.ended &&
+    !isCurrentPositionBuffered(media)
+  );
+}
+
+/**
  * A seek to a place not yet fetched: the picture there is still to come.
  * The play button in the middle is away for it from the moment the finger
  * leaves the timeline; the loader follows if it takes longer than its delay.

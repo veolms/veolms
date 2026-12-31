@@ -20,6 +20,9 @@ import type {
   ChatRestrictionType,
   ChatRoomDetail,
   ChatRoomSummary,
+  ChatScheduledListResponse,
+  ChatScheduledResponse,
+  ChatScheduleMessageRequest,
   ChatSenderRole,
   ChatSettingsResponse,
   ChatSpeechOutput,
@@ -27,6 +30,7 @@ import type {
   ChatSpeechStatus,
   ChatTypingActivity,
   ChatUploadKind,
+  ChatUpdateScheduledRequest,
   ChatUpdateSettingsRequest,
 } from "@veolms/contracts";
 import { CHAT_ACCOUNT_HEADER } from "@veolms/contracts/chat-account";
@@ -321,6 +325,35 @@ export const chatService = {
       timeout: 45_000,
       ...(signal ? { signal } : {}),
     }),
+  /** Your messages that are sent later, all chats together. */
+  listScheduled: () => api.get<ChatScheduledListResponse>("/chat/scheduled"),
+  schedule: (message: ChatScheduleMessageRequest, account: string | null) =>
+    api.post<ChatScheduledResponse>(
+      "/chat/scheduled",
+      message,
+      ofAccount(account),
+    ),
+  updateScheduled: (
+    id: string,
+    patch: ChatUpdateScheduledRequest,
+    account?: string | null,
+  ) =>
+    api.patch<ChatScheduledResponse>(
+      `/chat/scheduled/${id}`,
+      patch,
+      ofAccount(account),
+    ),
+  deleteScheduled: (id: string, account?: string | null) =>
+    api.delete<{ ok: true }>(`/chat/scheduled/${id}`, ofAccount(account)),
+  /** Undo after a delete. */
+  restoreScheduled: (id: string) =>
+    api.post<ChatScheduledResponse>(`/chat/scheduled/${id}/restore`),
+  sendScheduledNow: (id: string, account?: string | null) =>
+    api.post<{ ok: true }>(
+      `/chat/scheduled/${id}/send`,
+      undefined,
+      ofAccount(account),
+    ),
   listRooms: () => api.get<ChatRoomList>("/chat/rooms"),
   getProfile: () => api.get<ChatProfile>("/chat/me/profile"),
   updateProfile: (patch: Partial<ChatProfile>) =>

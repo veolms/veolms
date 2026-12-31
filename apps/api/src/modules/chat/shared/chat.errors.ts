@@ -190,6 +190,41 @@ export const ChatErrors = {
       "CHAT_TOO_MANY_STARS",
       `You can star up to ${max} messages. Unstar some first.`,
     ),
+  scheduleNotAllowed: () =>
+    new AppError(
+      403,
+      "CHAT_SCHEDULE_NOT_ALLOWED",
+      "You can't send messages later in this chat.",
+    ),
+  scheduleTimeOver: () =>
+    new AppError(400, "CHAT_SCHEDULE_TIME_OVER", "This time is already over."),
+  scheduleTooFar: () =>
+    new AppError(
+      400,
+      "CHAT_SCHEDULE_TOO_FAR",
+      "Choose a time within the next year.",
+    ),
+  scheduleLimit: (limit: number, waiting: number) =>
+    new AppError(
+      409,
+      "CHAT_SCHEDULE_LIMIT",
+      waiting > limit
+        ? `Only ${limit} can wait, you have ${waiting}`
+        : `All ${limit} are waiting already`,
+    ),
+  /** The row goes in the same step as the send, so gone means one of these. */
+  scheduledGone: () =>
+    new AppError(
+      404,
+      "CHAT_SCHEDULED_GONE",
+      "This message was already sent or deleted.",
+    ),
+  scheduledSending: () =>
+    new AppError(
+      409,
+      "CHAT_SCHEDULED_SENDING",
+      "This message is being sent right now.",
+    ),
   uploadNotReady: () =>
     new AppError(
       400,

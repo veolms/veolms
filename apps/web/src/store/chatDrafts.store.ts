@@ -200,11 +200,15 @@ export const chatDrafts = {
   move(from: string, to: string) {
     const typed = this.get(from);
     if (!typed) return;
-    const there = this.get(to);
-    const joined = there ? `${there}\n${typed}` : typed;
-    this.set(to, joined);
+    this.add(to, typed);
     this.delete(from);
-    arrivals.get(to)?.(joined);
+  },
+  /** Puts text into a chat's draft, after what is there. */
+  add(roomId: string, text: string) {
+    const there = this.get(roomId);
+    const joined = there ? `${there}\n${text}` : text;
+    this.set(roomId, joined);
+    arrivals.get(roomId)?.(joined);
   },
   onArrival(roomId: string, listener: (text: string) => void) {
     arrivals.set(roomId, listener);

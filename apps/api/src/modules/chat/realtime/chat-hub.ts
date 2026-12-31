@@ -174,6 +174,7 @@ export function createChatHub({
       peek.kind !== "a" &&
       peek.kind !== "o" &&
       peek.kind !== "l" &&
+      peek.kind !== "w" &&
       !byRoom.has(peek.roomId)
     ) {
       return;
@@ -253,6 +254,9 @@ export function createChatHub({
         return;
       case "opened":
         void joinReaders(event.roomId);
+        return;
+      case "scheduled":
+        sendToUser(event.userId, Buffer.from(sse("chat.scheduled", "{}")));
         return;
       case "assistant_card":
         if (event.json) {

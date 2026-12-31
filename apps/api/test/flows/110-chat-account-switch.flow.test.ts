@@ -86,6 +86,41 @@ await test("nor are a file, a forward and a first private message", async () => 
   }
 });
 
+await test("a message for later is not saved, changed, sent or deleted by a page of someone else", async () => {
+  const later = (body: string) => ({
+    ...message(body),
+    roomId,
+    sendAt: new Date(Date.now() + 86_400_000).toISOString(),
+  });
+  const saved = await admin.post<{ scheduled: { id: string } }>(
+    "/v1/chat/scheduled",
+    later("tomorrow"),
+  );
+  assert.equal(saved.status, 201);
+  const one = `/v1/chat/scheduled/${saved.body.data!.scheduled.id}`;
+  const requests: ["POST" | "PATCH" | "DELETE", string, unknown][] = [
+    ["POST", "/v1/chat/scheduled", later("by the first")],
+    ["PATCH", one, { body: "changed" }],
+    ["POST", `${one}/send`, undefined],
+    ["DELETE", one, undefined],
+  ];
+  for (const [method, url, payload] of requests) {
+    const refused = await admin.request(method, url, payload, {
+      "x-chat-account": first.userId,
+    });
+    assert.equal(refused.status, 409, `${method} ${url}`);
+    assert.equal(codeOf(refused), "CHAT_OTHER_ACCOUNT", `${method} ${url}`);
+  }
+  const list = await admin.get<{ messages: { body: string }[] }>(
+    "/v1/chat/scheduled",
+  );
+  assert.deepEqual(
+    list.body.data!.messages.map(({ body }) => body),
+    ["tomorrow"],
+  );
+  assert.deepEqual(await bodies(), []);
+});
+
 await test("a page of the person signed in sends, and so does an app that does not say", async () => {
   const url = `/v1/chat/rooms/${roomId}/messages`;
   const own = await from(second.client, second.userId, url, message("own"));

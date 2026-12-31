@@ -1,27 +1,40 @@
 import type { QueryClient } from "@tanstack/react-query";
 import {
+  CHAT_SCHEDULED_HOLD_SECONDS,
   isStorageErrorCode,
   type ChatAttachment,
   type ChatMessage,
   type ChatRoomDetail,
+  type ChatScheduledMessage,
   type ChatUploadKind,
   type StorageErrorCode,
 } from "@veolms/contracts";
 
 import { CHAT_OTHER_ACCOUNT } from "@veolms/contracts/chat-account";
-import { getApiError } from "../../lib/api-error";
+import {
+  getApiError,
+  isClientError,
+  isFinalRefusal,
+  type ApiError,
+} from "../../lib/api-error";
 import { holdPageReload, holdPageReloadWhile } from "../../lib/chunk-reload";
 import {
   CHAT_OUTBOX_FORGOTTEN,
   dropOutgoing,
-  isOutgoingKept,
   keepOutgoing,
   listOutgoing,
+  readOutgoing,
   updateOutgoing,
   type StoredOutgoing,
 } from "../../lib/chatOutboxDb";
 import { storageKeys } from "../storage";
-import { applyMessages, applyToRoomList, markRoomRead } from "./chat.cache";
+import {
+  applyMessages,
+  applyScheduled,
+  applyToRoomList,
+  hasLeft,
+  markRoomRead,
+} from "./chat.cache";
 import { chatKeys } from "./chat.keys";
 import { chatService } from "./chat.service";
 import { getChatPrefs } from "../../store/chatPrefs.store";
@@ -122,12 +135,39 @@ export interface OutgoingMessage {
    */
   errorCode?: StorageErrorCode | null;
   createdAt: string;
+  /**
+   * Sent later (`/schedule`): its files go up now, then it waits on the
+   * server for its time. Shown in the list of what waits, not in the chat.
+   */
+  schedule?: {
+    sendAt: string;
+    /**
+     * The server was asked to save it and no answer has come: it may have
+     * it. Marked is what was changed here since, which it has to hear.
+     */
+    asked?: { body?: true; sendAt?: true };
+    /**
+     * New files for a message that already waits there, and the files of it
+     * that stay. `thenSend`: Send now was pressed with them. `sameText`: its
+     * words were not changed here, so they stay as the server has them.
+     */
+    edit?: {
+      id: string;
+      keepIds: string[];
+      thenSend?: boolean;
+      sameText?: boolean;
+    };
+  } | null;
 }
 
 const outbox = new Map<string, OutgoingMessage[]>();
 const listeners = new Set<() => void>();
 const running = new Set<string>();
 let snapshot = new Map<string, OutgoingMessage[]>();
+/** Those for later, all chats together: not among a chat's messages. */
+let scheduled: OutgoingMessage[] = [];
+/** Being sent by this tab now, from either queue of its chat. */
+const inFlight = new Map<string, Promise<unknown>>();
 
 /** Who sends, for messages resumed without a screen asking (see `wake`). */
 let lastClient: QueryClient | null = null;
@@ -194,19 +234,28 @@ function nowSafe(clientId: string) {
   safeListeners.delete(clientId);
 }
 
+/** The list drawn before, when nothing in it changed. */
+function sameOr(before: OutgoingMessage[] | undefined, now: OutgoingMessage[]) {
+  return before?.length === now.length &&
+    before.every((message, index) => message === now[index])
+    ? before
+    : now;
+}
+
 function publish() {
   const before = snapshot;
   snapshot = new Map(
-    [...outbox].map(([roomId, list]) => {
-      const kept = before.get(roomId);
-      return [
-        roomId,
-        kept?.length === list.length &&
-        kept.every((message, index) => message === list[index])
-          ? kept
-          : [...list],
-      ];
-    }),
+    [...outbox].map(([roomId, all]) => [
+      roomId,
+      sameOr(
+        before.get(roomId),
+        all.filter((message) => !message.schedule),
+      ),
+    ]),
+  );
+  scheduled = sameOr(
+    scheduled,
+    [...outbox.values()].flat().filter((message) => message.schedule),
   );
   for (const listener of listeners) listener();
 }
@@ -218,6 +267,11 @@ export function subscribeOutbox(listener: () => void) {
 
 export function getOutboxSnapshot() {
   return snapshot;
+}
+
+/** Messages for later whose files still go up. */
+export function getScheduledUploads() {
+  return scheduled;
 }
 
 function find(roomId: string, clientId: string) {
@@ -261,7 +315,7 @@ type StoredFile = ReturnType<typeof storedFile>;
  * Writes the message's state (status, uploads done) over what is kept.
  * The files' picked names and types stay those of the bytes kept.
  */
-function save(message: OutgoingMessage | undefined) {
+async function save(message: OutgoingMessage | undefined) {
   if (!message) return;
   const stored = kept.get(message.clientId);
   if (!stored) return;
@@ -279,15 +333,19 @@ function save(message: OutgoingMessage | undefined) {
   const next: StoredOutgoing = {
     ...stored,
     files,
+    body: message.body,
+    mentions: message.mentions,
+    mentionAll: message.mentionAll,
     status: message.status,
     error: message.error,
     errorCode: message.errorCode ?? null,
+    schedule: message.schedule ?? null,
   };
   kept.set(message.clientId, next);
-  void updateOutgoing(next);
+  await updateOutgoing(next);
 }
 
-function remove(roomId: string, clientId: string) {
+async function remove(roomId: string, clientId: string) {
   const list = outbox.get(roomId);
   if (!list) return;
   const message = list.find((m) => m.clientId === clientId);
@@ -307,11 +365,11 @@ function remove(roomId: string, clientId: string) {
   );
   kept.delete(clientId);
   nowSafe(clientId);
-  void dropOutgoing(
+  publish();
+  await dropOutgoing(
     clientId,
     (message?.files ?? []).map((file) => file.localId),
   );
-  publish();
 }
 
 /**
@@ -579,26 +637,92 @@ function sendErrorText(error: unknown): string {
   return getApiError(error).message;
 }
 
+const sendLock = (clientId: string) => `veolms-chat-send:${clientId}`;
+
+/**
+ * Per message on its way: whether it is this tab that sends it. Known once it
+ * has the lock and what other tabs made of the message.
+ */
+const sendsHere = new Map<string, Promise<boolean>>();
+
 /**
  * Runs `work` while this tab holds the message's lock; false (and nothing
  * run) when another tab is sending it. Without Web Locks, just runs it.
  */
 async function whileSending(
+  roomId: string,
   clientId: string,
   work: () => Promise<void>,
 ): Promise<boolean> {
   const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
-  if (!locks) {
-    await work();
+  let tell = (_here: boolean) => {};
+  sendsHere.set(clientId, new Promise((resolve) => (tell = resolve)));
+  const send = async () => {
+    const wasKept = kept.has(clientId);
+    await catchUp(roomId, clientId);
+    tell(true);
+    // Sent from another tab meanwhile (it is no longer kept): it arrives
+    // through the chat; nothing to send here.
+    if (!wasKept || find(roomId, clientId)) await work();
     return true;
+  };
+  try {
+    if (!locks) return await send();
+    return await locks.request(
+      sendLock(clientId),
+      { ifAvailable: true },
+      (lock) => (lock ? send() : false),
+    );
+  } finally {
+    tell(false);
+    sendsHere.delete(clientId);
   }
+}
+
+/**
+ * Takes over what another tab made of a message: gone when it was sent or
+ * discarded there, and one for later with its text and time of now.
+ */
+async function catchUp(roomId: string, clientId: string) {
+  if (!kept.has(clientId)) return;
+  const row = await readOutgoing(clientId);
+  if (row === null) void remove(roomId, clientId);
+  else if (row && find(roomId, clientId)?.schedule) {
+    kept.set(clientId, row);
+    const { body, mentions, mentionAll, schedule } =
+      row as unknown as OutgoingMessage;
+    update(roomId, clientId, { body, mentions, mentionAll, schedule });
+  }
+}
+
+/** In the shape of the server's refusals: its words are shown as they are. */
+const SENT_ELSEWHERE: ApiError = {
+  status: 409,
+  code: "CHAT_SENT_ELSEWHERE",
+  message: "Its files go up in another tab. Change it there.",
+};
+
+/**
+ * Changes or takes back a message for later. Not while another tab puts its
+ * files up: that tab would go on with the message as it knows it.
+ */
+export async function whileOurs<T>(
+  roomId: string,
+  clientId: string,
+  work: () => Promise<T>,
+): Promise<T> {
+  const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
+  if ((await sendsHere.get(clientId)) || !locks || !kept.has(clientId))
+    return work();
   return locks.request(
-    `veolms-chat-send:${clientId}`,
+    sendLock(clientId),
     { ifAvailable: true },
     async (lock) => {
-      if (!lock) return false;
-      await work();
-      return true;
+      if (!lock) {
+        throw SENT_ELSEWHERE;
+      }
+      await catchUp(roomId, clientId);
+      return work();
     },
   );
 }
@@ -611,30 +735,49 @@ async function sendOne(
   next: OutgoingMessage,
   quoted: number | null,
 ) {
-  // Sent from another tab meanwhile (it is no longer kept): it arrives
-  // through the chat; nothing to send here.
-  if (kept.has(next.clientId) && !(await isOutgoingKept(next.clientId))) {
-    remove(roomId, next.clientId);
-    return;
-  }
+  next = find(roomId, next.clientId) ?? next;
   const handover = await photoHandover(next);
   for (let attempt = 1; ; attempt += 1) {
     const attachments: ChatAttachment[] = [];
     // Files on their way up: the page is not reloaded under them.
     const release = next.files.length > 0 ? holdPageReload() : undefined;
     try {
-      for (const file of next.files) {
-        attachments.push(await uploadFile(roomId, next, file));
+      await whileHeld(roomId, next, async () => {
+        for (const file of next.files) {
+          // Deleted or changed meanwhile: its other files need not go up.
+          if (next.schedule && !find(roomId, next.clientId)) return;
+          attachments.push(await uploadFile(roomId, next, file));
+        }
+      });
+    } catch (error) {
+      if (
+        next.schedule?.edit &&
+        getApiError(error).code === "CHAT_SCHEDULED_GONE"
+      ) {
+        await leftBehind(client, roomId, next.clientId);
+        return;
       }
+      throw error;
     } finally {
       release?.();
     }
     const keepPhotos = handOverPhotos(next, handover);
-    // Deleted (discarded) while its files went up: not sent after all.
-    if (!outbox.get(roomId)?.some((m) => m.clientId === next.clientId)) {
-      return;
-    }
+    // Deleted (discarded) while its files went up: not sent after all. One
+    // for later may also have another text or time by now, or go at once.
+    const now = find(roomId, next.clientId);
+    if (!now) return;
+    next = now;
     try {
+      if (next.schedule) {
+        const ids = attachments.map((a) => a.id);
+        const done = await saveForLater(client, roomId, next, ids, quoted);
+        if (done === "saved") return;
+        // From here on it is a message like any other (a retry too), with
+        // the words it has by now.
+        update(roomId, next.clientId, { schedule: null });
+        next = find(roomId, next.clientId) ?? next;
+        save(next);
+      }
       const { message } = await chatService.send(
         roomId,
         {
@@ -686,28 +829,282 @@ async function sendOne(
   }
 }
 
-async function deliver(
+const turns = new Map<string, Promise<void>>();
+
+/**
+ * Changes to one waiting message, one after another: an answer that is slow
+ * never puts back what a later change (or Undo) replaced.
+ */
+export function inTurn<T>(id: string, work: () => Promise<T>): Promise<T> {
+  const run = (turns.get(id) ?? Promise.resolve()).then(work);
+  const over = run.then(
+    () => {},
+    () => {},
+  );
+  turns.set(id, over);
+  void over.then(() => {
+    if (turns.get(id) === over) turns.delete(id);
+  });
+  return run;
+}
+
+/** While new files go up for a message that waits, it is held this often. */
+const HOLD_EVERY_MS = (CHAT_SCHEDULED_HOLD_SECONDS / 2) * 1000;
+
+/** Keeps a waiting message from going out while `work` adds files to it. */
+async function whileHeld<T>(
+  roomId: string,
+  { account, clientId, schedule }: OutgoingMessage,
+  work: () => Promise<T>,
+): Promise<T> {
+  const edit = schedule?.edit;
+  if (!edit) return work();
+  const hold = () =>
+    inTurn(edit.id, async () => {
+      if (!find(roomId, clientId)) return;
+      await chatService.updateScheduled(edit.id, { uploading: true }, account);
+    });
+  await hold();
+  const timer = setInterval(() => {
+    // Taken back: nothing is added any more, so it goes at its time.
+    if (find(roomId, clientId)) void hold().catch(() => {});
+    else clearInterval(timer);
+  }, HOLD_EVERY_MS);
+  try {
+    return await work();
+  } finally {
+    clearInterval(timer);
+  }
+}
+
+/**
+ * New files for a message that no longer waits: it went out without them, or
+ * was deleted on another device. They are let go, and their sender hears it.
+ */
+async function leftBehind(
+  client: QueryClient,
+  roomId: string,
+  clientId: string,
+) {
+  const wanted = Boolean(find(roomId, clientId));
+  remove(roomId, clientId);
+  void client.invalidateQueries({ queryKey: chatKeys.scheduled() });
+  // Not "without them": the answer that they were added may have been lost.
+  if (wanted) await tell("It no longer waits, check the chat for its files");
+}
+
+async function tell(text: string) {
+  const { showScheduleNote } =
+    await import("../../chat/schedule/scheduleNote.store");
+  showScheduleNote({ icon: "clock", text });
+}
+
+/** The same for new files that did not go up, once the list is here. */
+export function dropLeftBehind(
+  client: QueryClient,
+  waiting: readonly { id: string }[],
+  /** Those that were here when the list was asked for: it is about them. */
+  before: readonly { clientId: string }[],
+) {
+  for (const { roomId, clientId, status, schedule } of scheduled) {
+    const id = schedule?.edit?.id;
+    if (!before.some((one) => one.clientId === clientId)) continue;
+    if (status === "failed" && id && !waiting.some((one) => one.id === id)) {
+      void leftBehind(client, roomId, clientId);
+    }
+  }
+}
+
+/**
+ * A message for later whose files are up: from here it waits on the server.
+ * `send`: its time passed while the files went up, so it goes out now, with
+ * the same client id.
+ */
+async function saveForLater(
+  client: QueryClient,
+  roomId: string,
+  next: OutgoingMessage,
+  attachmentIds: string[],
+  quoted: number | null,
+): Promise<"saved" | "send"> {
+  const { sendAt, edit, asked } = next.schedule!;
+  const wanted = () => find(roomId, next.clientId);
+  // Between the last look at what is wanted and `remove` nothing is waited
+  // for: a change or Undo finds the message here, or in the list.
+  const done = (put?: ChatScheduledMessage) => {
+    // Not in the list of another account that signed in meanwhile.
+    if (put && next.account === lastViewer) applyScheduled(client, { put });
+    remove(roomId, next.clientId);
+    void client.invalidateQueries({ queryKey: chatKeys.scheduled() });
+    return "saved" as const;
+  };
+  if (edit) {
+    return inTurn(edit.id, async () => {
+      // Undone or changed again while it waited for its turn.
+      if (!wanted()) return "saved";
+      try {
+        const { scheduled: one } = await chatService.updateScheduled(
+          edit.id,
+          {
+            ...(edit.sameText ? {} : { body: next.body }),
+            attachmentIds: [...edit.keepIds, ...attachmentIds],
+            uploading: false,
+          },
+          next.account,
+        );
+        if (!wanted()?.schedule?.edit?.thenSend) return done(one);
+        await chatService.sendScheduledNow(edit.id, next.account);
+        return done();
+      } catch (error) {
+        if (getApiError(error).code !== "CHAT_SCHEDULED_GONE") throw error;
+        await leftBehind(client, roomId, next.clientId);
+        return "saved";
+      }
+    });
+  }
+
+  let one: ChatScheduledMessage;
+  update(roomId, next.clientId, { schedule: { sendAt, asked: asked ?? {} } });
+  save(wanted());
+  try {
+    ({ scheduled: one } = await chatService.schedule(
+      {
+        clientId: next.clientId,
+        roomId,
+        sendAt,
+        body: next.body,
+        ...(quoted ? { replyToSeq: quoted } : {}),
+        ...(quoted && next.replyTo?.roomId
+          ? { replyToRoomId: next.replyTo.roomId }
+          : {}),
+        ...(next.mentions.length > 0 ? { mentions: next.mentions } : {}),
+        ...(next.mentionAll ? { mentionAll: true } : {}),
+        attachmentIds,
+      },
+      next.account,
+    ));
+  } catch (error) {
+    const { code, status } = getApiError(error);
+    // Sent, or deleted on another device.
+    if (code === "CHAT_SCHEDULED_GONE") return done();
+    const now = wanted();
+    // Refused: the server has nothing of it. After a lost answer only when it
+    // looked, which it does after these three (not allowed, too many at once,
+    // someone else signed in).
+    const schedule = now?.schedule && { sendAt: now.schedule.sendAt };
+    if (
+      schedule &&
+      (asked
+        ? isFinalRefusal(status) && status !== 403 && !isOtherAccount(error)
+        : isClientError(error))
+    ) {
+      update(roomId, next.clientId, { schedule });
+      save(wanted());
+    }
+    if (code === "CHAT_SCHEDULE_TIME_OVER") {
+      if (!now) return "saved";
+      // Moved to a later time meanwhile: that one counts.
+      return schedule &&
+        schedule.sendAt !== sendAt &&
+        +new Date(schedule.sendAt) > Date.now()
+        ? saveForLater(
+            client,
+            roomId,
+            { ...now, schedule },
+            attachmentIds,
+            quoted,
+          )
+        : "send";
+    }
+    throw error;
+  }
+  // Undone or changed since it was first asked: the server hears it. For the
+  // rest its copy counts, which can be newer when an answer was lost and it
+  // was changed on another device since.
+  try {
+    for (;;) {
+      const now = wanted();
+      if (!now) {
+        await chatService.deleteScheduled(one.id, next.account);
+        return done();
+      }
+      const { asked: changed, sendAt: at = one.sendAt } = now.schedule ?? {};
+      const { mentions, mentionAll } = now;
+      const body =
+        changed?.body && now.body !== one.body
+          ? { body: now.body, mentions, mentionAll }
+          : {};
+      const over = changed?.sendAt && +new Date(at) <= Date.now();
+      const time =
+        changed?.sendAt && !over && +new Date(at) !== +new Date(one.sendAt)
+          ? { sendAt: at }
+          : {};
+      const patch = { ...body, ...time };
+      if (Object.keys(patch).length > 0) {
+        const { scheduled } = await chatService.updateScheduled(
+          one.id,
+          patch,
+          next.account,
+        );
+        one = { ...scheduled, ...body };
+      } else if (over) {
+        await chatService.sendScheduledNow(one.id, next.account);
+        return done();
+      } else return done(one);
+    }
+  } catch (error) {
+    if (getApiError(error).code === "CHAT_SCHEDULED_GONE") return done();
+    if (isConnectionError(error) || isOtherAccount(error)) throw error;
+    // Refused: it waits there as it was, and its sender hears why.
+    await tell(sendErrorText(error));
+    return done(one);
+  }
+}
+
+/** Both queues of a chat: what goes now, and what waits for its time. */
+function deliver(client: QueryClient, viewerId: string | null, roomId: string) {
+  void deliverQueue(client, viewerId, roomId, false);
+  // On its own: a big file for tomorrow never holds up what is sent now.
+  void deliverQueue(client, viewerId, roomId, true);
+}
+
+async function deliverQueue(
   client: QueryClient,
   viewerId: string | null,
   roomId: string,
+  later: boolean,
 ) {
-  if (running.has(roomId)) return;
-  running.add(roomId);
+  const queue = later ? `${roomId}:later` : roomId;
+  const isMine = (message: OutgoingMessage) =>
+    message.status === "sending" &&
+    Boolean(message.schedule) === later &&
+    !inFlight.has(message.clientId);
+  if (running.has(queue)) return;
+  running.add(queue);
   /** Failed messages sent again ahead of a reply to them, this round. */
   const retriedFirst = new Set<string>();
   try {
     for (;;) {
-      // Only this account's own: never another person's, on a shared tab.
+      // Only this account's own: never another person's, on a shared tab. A
+      // screen that waited for an answer may still be the person's before.
       const next = outbox
         .get(roomId)
-        ?.find((m) => m.status === "sending" && m.account === viewerId);
+        ?.find(
+          (m) => isMine(m) && m.account === viewerId && !hasLeft(viewerId),
+        );
       if (!next) break;
       try {
         const quoted = next.replyTo ? replySeq(roomId, next.replyTo) : null;
+        const first = next.replyTo?.clientId;
+        if (quoted === "waiting" && (later || (first && inFlight.has(first)))) {
+          // The chat's other queue is sending that one: looked at again soon.
+          update(roomId, next.clientId, { status: "waiting" });
+          wakeLater();
+          continue;
+        }
         if (quoted === "waiting") {
           // The message it replies to did not go (it failed): that one is
           // sent again first, once, then this one follows it.
-          const first = next.replyTo?.clientId;
           if (first && !retriedFirst.has(first)) {
             retriedFirst.add(first);
             update(roomId, first, {
@@ -721,14 +1118,16 @@ async function deliver(
             "Not sent: the message you replied to didn’t send. Tap Retry.",
           );
         }
-        const sentHere = await whileSending(next.clientId, () =>
+        const sending = whileSending(roomId, next.clientId, () =>
           sendOne(client, viewerId, roomId, next, quoted),
-        );
+        ).finally(() => inFlight.delete(next.clientId));
+        inFlight.set(next.clientId, sending);
+        const sentHere = await sending;
         if (!sentHere) {
           // Another tab of this browser is sending it: this tab waits, with
           // the chat's later ones (kept in order), and looks again later.
           for (const message of outbox.get(roomId) ?? []) {
-            if (message.status === "sending") {
+            if (isMine(message)) {
               update(roomId, message.clientId, {
                 status: "waiting",
                 error: null,
@@ -743,7 +1142,8 @@ async function deliver(
           // This one and every later one of the chat wait together, so
           // they still arrive in the order they were sent.
           for (const message of outbox.get(roomId) ?? []) {
-            if (message.status !== "sending") continue;
+            if (!isMine(message) && message.clientId !== next.clientId)
+              continue;
             update(roomId, message.clientId, {
               status: "waiting",
               error: null,
@@ -769,7 +1169,7 @@ async function deliver(
       }
     }
   } finally {
-    running.delete(roomId);
+    running.delete(queue);
   }
 }
 
@@ -792,7 +1192,7 @@ function wake() {
       any = true;
       update(roomId, message.clientId, { status: "sending" });
     }
-    if (any) void deliver(client, lastViewer, roomId);
+    if (any) deliver(client, lastViewer, roomId);
   }
 }
 
@@ -833,14 +1233,27 @@ export async function enqueueMessage(
    */
   onSafe?: () => void,
 ) {
+  const clientId = draft.clientId ?? crypto.randomUUID();
+  // An answer came after the sign-out: nothing of theirs is kept or sent.
+  if (hasLeft(viewerId)) return clientId;
   signedInAs(client, viewerId);
   const message: OutgoingMessage = {
     ...draft,
-    clientId: draft.clientId ?? crypto.randomUUID(),
+    clientId,
     account: viewerId,
     status: "sending",
     error: null,
     createdAt: new Date().toISOString(),
+    // Its sounds can be played in the list while they go up.
+    ...(draft.schedule
+      ? {
+          files: draft.files.map((file) =>
+            file.kind === "audio" && !file.previewUrl
+              ? { ...file, previewUrl: URL.createObjectURL(file.file) }
+              : file,
+          ),
+        }
+      : {}),
   };
   // Already on its way in this tab: safe once that one is kept.
   if (find(draft.roomId, message.clientId)) {
@@ -874,6 +1287,7 @@ export async function enqueueMessage(
       status: message.status,
       error: null,
       errorCode: null,
+      schedule: message.schedule ?? null,
       files: message.files.map(storedFile),
     };
     const keeping = keepOutgoing(
@@ -901,7 +1315,7 @@ export async function enqueueMessage(
         }
       });
   }
-  void deliver(client, viewerId, draft.roomId);
+  deliver(client, viewerId, draft.roomId);
   return message.clientId;
 }
 
@@ -915,11 +1329,99 @@ export function retryMessage(
   signedInAs(client, viewerId);
   update(roomId, clientId, { status: "sending", error: null, errorCode: null });
   save(find(roomId, clientId));
-  void deliver(client, viewerId, roomId);
+  deliver(client, viewerId, roomId);
 }
 
 export function discardMessage(roomId: string, clientId: string) {
-  remove(roomId, clientId);
+  return remove(roomId, clientId);
+}
+
+/** Waits for the answer when the server is being asked to save this one. */
+export async function saveAnswered(roomId: string, clientId: string) {
+  // Not while its files still go up: the server knows nothing of it then.
+  if (!find(roomId, clientId)?.schedule?.asked) return;
+  // A failure is told by the queue; what counts here is that it is over.
+  await inFlight.get(clientId)?.catch(() => {});
+}
+
+/** Who is still mentioned once the message says `body`. */
+export function mentionsLeft(message: OutgoingMessage, body: string) {
+  return {
+    mentions: message.mentions.filter((id) =>
+      message.mentioned?.some(
+        (one) => one.id === id && body.includes(`@${one.name}`),
+      ),
+    ),
+    mentionAll: message.mentionAll && /(^|\s)@everyone\b/.test(body),
+  };
+}
+
+/**
+ * Another text or time for a message for later whose files still go up;
+ * `sendAt: null` sends it with the chat's other messages. False: it is not
+ * here any more.
+ */
+export async function changeScheduledUpload(
+  client: QueryClient,
+  viewerId: string | null,
+  message: OutgoingMessage,
+  change: {
+    body?: string;
+    /** With an earlier `body` that comes back. */
+    mentions?: string[];
+    mentionAll?: boolean;
+    sendAt?: string | null;
+    thenSend?: boolean;
+  },
+) {
+  const { roomId, clientId } = message;
+  const before = await whileOurs(roomId, clientId, async () => {
+    const now = find(roomId, clientId);
+    if (!now?.schedule) return null;
+    const body = change.body ?? now.body;
+    const { asked, edit } = now.schedule;
+    update(roomId, clientId, {
+      body,
+      ...mentionsLeft(now, body),
+      // An earlier text that comes back has those of then.
+      ...(change.mentions ? { mentions: change.mentions } : {}),
+      ...(change.mentionAll ? { mentionAll: true } : {}),
+      schedule:
+        change.sendAt === null && !asked
+          ? null
+          : {
+              sendAt:
+                change.sendAt === null
+                  ? // The server may have it: it is sent from there.
+                    new Date().toISOString()
+                  : (change.sendAt ?? now.schedule.sendAt),
+              ...(asked
+                ? {
+                    asked: {
+                      ...asked,
+                      ...(body !== now.body ? { body: true } : {}),
+                      ...(change.sendAt !== undefined ? { sendAt: true } : {}),
+                    },
+                  }
+                : {}),
+              ...(edit
+                ? {
+                    edit: {
+                      ...edit,
+                      ...(change.thenSend ? { thenSend: true } : {}),
+                    },
+                  }
+                : {}),
+            },
+    });
+    await save(find(roomId, clientId));
+    return now;
+  });
+  if (!before) return false;
+  if (before.status === "failed") {
+    retryMessage(client, viewerId, roomId, clientId);
+  } else deliver(client, viewerId, roomId);
+  return true;
 }
 
 let resuming: Promise<void> | null = null;
@@ -971,6 +1473,7 @@ export function resumeOutbox(client: QueryClient, viewerId: string) {
             ? ((stored.error as string | null) ?? "Not sent.")
             : null,
         errorCode: (stored.errorCode as StorageErrorCode | null) ?? null,
+        schedule: (stored.schedule as OutgoingMessage["schedule"]) ?? null,
         createdAt: stored.createdAt,
       };
       kept.set(stored.clientId, stored);
@@ -981,7 +1484,7 @@ export function resumeOutbox(client: QueryClient, viewerId: string) {
       if (message.status === "sending") rooms.add(stored.roomId);
     }
     publish();
-    for (const roomId of rooms) void deliver(client, viewerId, roomId);
+    for (const roomId of rooms) deliver(client, viewerId, roomId);
   })().finally(() => {
     resuming = null;
   });

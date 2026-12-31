@@ -7,6 +7,7 @@ import {
   keptStartHeight,
   type KeptQuality,
 } from "@veolms/video-player/start-limit";
+import { currentPlayerSwitches } from "./playerSwitches";
 import { getLesson, renditionHeight } from "./segmentCacheIndex";
 
 /**
@@ -110,5 +111,6 @@ export function cachedStartHeight(manifestUrl: string): number | undefined {
     lesson.kept,
     preferredVideoCodecs(lesson.codecKey),
     lesson.manifest,
+    currentPlayerSwitches().stepDownReachesScreen !== false,
   );
 }

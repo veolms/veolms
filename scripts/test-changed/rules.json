@@ -208,6 +208,7 @@
         "apps/web/tests/journeys/26-chat-safe-sending.spec.ts",
         "apps/web/tests/journeys/44-chat-message-person.spec.ts",
         "apps/web/tests/journeys/76-chat-double-tap.spec.ts",
+        "apps/web/tests/journeys/103-chat-send-later.spec.ts",
         "apps/web/tests/journeys/105-chat-viewer-sideways.spec.ts"
       ]
     },
@@ -681,6 +682,7 @@
         "apps/web/tests/journeys/77-coupon-form.spec.ts",
         "apps/web/tests/journeys/79-panel-keeps-typing.spec.ts",
         "apps/web/tests/journeys/80-panel-follows-its-item.spec.ts",
+        "apps/web/tests/journeys/107-panel-leaves-the-search.spec.ts",
         "apps/web/tests/journeys/84-lists-and-their-panels.spec.ts",
         "apps/web/tests/journeys/90-one-back-after-a-panel.spec.ts",
         "apps/web/tests/journeys/96-staff-quizzes.spec.ts",

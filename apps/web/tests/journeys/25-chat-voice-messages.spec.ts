@@ -631,12 +631,8 @@ test("a waiting recording whose Send is pressed twice is sent", async ({
   await expect(waitingIn(page)).toHaveCount(0);
 });
 
-test("a waiting recording is sent though the browser refuses its lock", async ({
-  page,
-  context,
-  academy,
-}) => {
-  await keepChatFiles(context);
+/** The browser refuses the locks that keep a recording to one tab. */
+async function refuseRecordingLocks(context: BrowserContext) {
   await context.addInitScript(() => {
     const request = LockManager.prototype.request as (
       ...args: unknown[]
@@ -650,6 +646,15 @@ test("a waiting recording is sent though the browser refuses its lock", async ({
         : request.apply(this, args);
     } as typeof LockManager.prototype.request;
   });
+}
+
+test("a waiting recording is sent though the browser refuses its lock", async ({
+  page,
+  context,
+  academy,
+}) => {
+  await keepChatFiles(context);
+  await refuseRecordingLocks(context);
   const roomId = await openGroupChat(page, academy);
   await leaveWhileRecording(page, 1.5);
   await recordingKept(page);
@@ -937,4 +942,244 @@ test("a recording in a very quiet room does not wait for a louder sound", async 
   await expect(
     page.getByRole("button", { name: "Send voice message" }),
   ).toBeVisible();
+});
+
+test("Undo of a voice message for later never costs a newer recording", async ({
+  page,
+  context,
+  academy,
+}) => {
+  await keepChatFiles(context);
+  await refuseRecordingLocks(context);
+  const roomId = await openGroupChat(page, academy);
+  const box = page.getByRole("textbox", { name: "Type a message" });
+  const time = page.getByRole("dialog", { name: "When should it go out?" });
+  const record = page.getByRole("button", { name: "Record voice message" });
+  const undo = page.getByRole("button", { name: "Undo" });
+  const scheduled = async () => {
+    const answer = await page.request.get(`${API}/chat/scheduled`);
+    const { data } = (await answer.json()) as {
+      data: { messages: { id: string; roomId: string }[] };
+    };
+    return data.messages.filter((one) => one.roomId === roomId);
+  };
+
+  await box.fill("/schedule");
+  await box.press("Enter");
+  await expect(time).toBeVisible();
+  await record.click();
+  await expect(
+    page.getByRole("button", { name: "Schedule voice message" }),
+  ).toBeVisible();
+  await page.waitForTimeout(1_200);
+  await page.getByRole("button", { name: "Schedule voice message" }).click();
+  await expect.poll(scheduled).toHaveLength(1);
+
+  // While another one is recorded, Undo leaves both as they are.
+  await record.click();
+  await expect(
+    page.getByRole("button", { name: "Send voice message" }),
+  ).toBeVisible();
+  await page.waitForTimeout(1_200);
+  await undo.click();
+  await expect(
+    page.getByText("Send or delete the new recording first"),
+  ).toBeVisible();
+  expect(await scheduled()).toHaveLength(1);
+  await page.getByRole("button", { name: "Send voice message" }).click();
+  await expect
+    .poll(async () => (await serverVoiceMessages(page, roomId)).length)
+    .toBe(1);
+
+  // Scheduled once more. While the server is slow to take it back, its
+  // recording is in the box already, so no newer one can take its place.
+  await box.fill("/schedule");
+  await box.press("Enter");
+  await expect(time).toBeVisible();
+  await record.click();
+  await page.waitForTimeout(1_500);
+  await page.getByRole("button", { name: "Schedule voice message" }).click();
+  await expect.poll(scheduled).toHaveLength(2);
+  let answer = () => {};
+  const slow = new Promise<void>((resolve) => (answer = resolve));
+  await page.route(`${API}/chat/scheduled/*`, async (route) => {
+    if (route.request().method() === "DELETE") await slow;
+    await route.fallback();
+  });
+  await undo.click();
+  await expect(waitingIn(page)).toBeVisible();
+  await expect(record).toHaveCount(0);
+  // Nor is it sent from another tab while its message may still go out.
+  const other = await context.newPage();
+  await other.goto(`/chat/${roomId}`);
+  await other.getByRole("button", { name: "Send voice message" }).click();
+  await other.waitForTimeout(1_000);
+  expect(await serverVoiceMessages(page, roomId)).toHaveLength(1);
+  await expect(waitingIn(other)).toBeVisible();
+  // Nor from here.
+  await page.getByRole("button", { name: "Send voice message" }).click();
+  await page.waitForTimeout(1_000);
+  expect(await serverVoiceMessages(page, roomId)).toHaveLength(1);
+  answer();
+  await expect(time).toBeVisible();
+  await expect(waitingIn(page)).toBeVisible();
+  const left = await scheduled();
+  expect(left).toHaveLength(1);
+  expect(await serverVoiceMessages(page, roomId)).toHaveLength(1);
+  // Undo is done: the other tab sends it.
+  await other.getByRole("button", { name: "Send voice message" }).click();
+  await expect.poll(() => serverVoiceMessages(page, roomId)).toHaveLength(2);
+  await other.close();
+  // The team member is shared with other tests: nothing is left waiting.
+  await page.request.delete(`${API}/chat/scheduled/${left[0]!.id}`);
+});
+
+/**
+ * A voice message for later whose Undo waits for the server, in `page`, and
+ * the chat in another tab, which shows the recording that comes back.
+ */
+async function undoStillRunning(
+  page: Page,
+  context: BrowserContext,
+  academy: Academy,
+) {
+  await keepChatFiles(context);
+  const roomId = await openGroupChat(page, academy);
+  const box = page.getByRole("textbox", { name: "Type a message" });
+  await box.fill("/schedule");
+  await box.press("Enter");
+  await expect(
+    page.getByRole("dialog", { name: "When should it go out?" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Record voice message" }).click();
+  await page.waitForTimeout(1_500);
+  await page.getByRole("button", { name: "Schedule voice message" }).click();
+  // On the server: only then has Undo an answer to wait for.
+  await expect
+    .poll(async () => (await page.request.get(`${API}/chat/scheduled`)).text())
+    .toContain(roomId);
+
+  let refuse = () => {};
+  const slow = new Promise<void>((resolve) => (refuse = resolve));
+  await page.route(`${API}/chat/scheduled/*`, async (route) => {
+    if (route.request().method() !== "DELETE") return route.fallback();
+    await slow;
+    await route.fulfill({ status: 500, body: "{}" }).catch(() => {});
+  });
+  await page.getByRole("button", { name: "Undo" }).click();
+  await recordingKept(page);
+  const other = await context.newPage();
+  await other.goto(`/chat/${roomId}`);
+  await expect(waitingIn(other)).toBeVisible();
+  return {
+    roomId,
+    other,
+    /** The server's answer comes: the message was not taken back. */
+    refuse,
+    /** The other tab tries to send the recording, and may not. */
+    async notSentThere() {
+      await other.getByRole("button", { name: "Send voice message" }).click();
+      const said = other.getByText(
+        "That recording was already sent or deleted.",
+      );
+      await expect(said).toBeVisible();
+      expect(await serverVoiceMessages(other, roomId)).toHaveLength(0);
+    },
+    /** The team member is shared with other tests: nothing is left waiting. */
+    async cleanUp() {
+      const list = await other.request.get(`${API}/chat/scheduled`);
+      const { data } = (await list.json()) as {
+        data: { messages: { id: string }[] };
+      };
+      for (const { id } of data.messages)
+        await other.request.delete(`${API}/chat/scheduled/${id}`);
+    },
+  };
+}
+
+test("a recording Undo could not bring back is never sent from another tab, though a newer one took its place", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const { roomId, other, refuse, notSentThere, cleanUp } =
+    await undoStillRunning(page, context, academy);
+  await waitingIn(page)
+    .getByRole("button", { name: "Delete recording" })
+    .click();
+  await expect(waitingIn(page)).toHaveCount(0);
+  // Saving is slow from here on: what comes after the newer one waits for it.
+  await page.evaluate(() => {
+    const complete = Object.getOwnPropertyDescriptor(
+      IDBTransaction.prototype,
+      "oncomplete",
+    )!;
+    const saved = new Promise<void>((resolve) =>
+      Object.assign(window, { finishSaving: resolve }),
+    );
+    Object.defineProperty(IDBTransaction.prototype, "oncomplete", {
+      ...complete,
+      set(done: () => void) {
+        complete.set!.call(this, () => void saved.then(done));
+      },
+    });
+  });
+  await leaveWhileRecording(page, 1.5);
+  await recordingKept(page);
+  // The browser froze the tab with Undo: its time passed.
+  await other.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open("veolms-chat-cache");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction("entries", "readwrite");
+      const entries = tx.objectStore("entries");
+      const keys = entries.getAllKeys();
+      keys.onsuccess = () => {
+        for (const key of keys.result)
+          if (String(key).includes(":held-voice:")) entries.put(1, key);
+      };
+      tx.oncomplete = () => resolve();
+    });
+    db.close();
+  });
+  await notSentThere();
+  await expect(waitingIn(other)).toBeVisible();
+
+  const refused = page.waitForResponse(
+    (response) => response.request().method() === "DELETE",
+  );
+  refuse();
+  await refused;
+  // Not in the moment before "never" is saved, either.
+  await page.waitForTimeout(500);
+  await notSentThere();
+  await expect(waitingIn(other)).toBeVisible();
+  await page.evaluate(() =>
+    (window as unknown as { finishSaving: () => void }).finishSaving(),
+  );
+  await page.waitForTimeout(1_000);
+  await notSentThere();
+  await expect(waitingIn(other)).toHaveCount(0);
+  // Nor a moment later: one that was sent takes a while to arrive.
+  await other.waitForTimeout(4_000);
+  expect(await serverVoiceMessages(other, roomId)).toHaveLength(0);
+  await cleanUp();
+});
+
+test("a recording is not sent from another tab when the one with Undo is closed before its answer", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const { notSentThere, cleanUp } = await undoStillRunning(
+    page,
+    context,
+    academy,
+  );
+  await page.close();
+  await notSentThere();
+  await cleanUp();
 });
