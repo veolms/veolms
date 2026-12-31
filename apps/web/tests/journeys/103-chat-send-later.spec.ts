@@ -674,8 +674,11 @@ test("a change that was still on its way when its sender signed out leaves nothi
   let answer = () => {};
   const slow = new Promise<void>((resolve) => (answer = resolve));
   let answered = false;
+  let saved = (_ok: boolean) => {};
+  const changed = new Promise<boolean>((resolve) => (saved = resolve));
   await page.route(`${API}/chat/scheduled/*`, async (route) => {
     const response = await route.fetch();
+    if (route.request().method() === "PATCH") saved(response.ok());
     await slow;
     await route.fulfill({ response });
     answered = true;
@@ -685,12 +688,8 @@ test("a change that was still on its way when its sender signed out leaves nothi
     .locator('input[type="file"]')
     .last()
     .setInputFiles(textFile("private.txt"));
-  const changed = page.waitForRequest(
-    (request) =>
-      request.method() === "PATCH" && request.url().includes("/chat/scheduled"),
-  );
   await page.getByRole("button", { name: "Save", exact: true }).click();
-  await changed;
+  expect(await changed).toBe(true);
 
   const other = await context.newPage();
   await other.goto("/logout");
