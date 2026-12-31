@@ -89,6 +89,7 @@ import {
 } from "../learningPlayerPreferences";
 import {
   getLearningMiniPlayerRuntimeSnapshot,
+  storeLearningMiniPlayerPlayback,
   prepareLearningMiniPlayerPlaybackHandoff,
 } from "./learningMiniPlayerStore";
 import {
@@ -961,7 +962,13 @@ export function LessonVideoPlayer({
   // sends the account's positions to the server (useLearningProgress),
   // and that batch carries this very position.
   useEffect(() => {
-    const keepPosition = () => persistResumePosition(true);
+    const keepPosition = () => {
+      persistResumePosition(true);
+      const media = playerRef.current?.getSnapshot().media;
+      if (media) {
+        storeLearningMiniPlayerPlayback(activeMediaKeyRef.current, media);
+      }
+    };
     const onVisibilityChange = () => {
       if (document.visibilityState === "hidden") keepPosition();
     };

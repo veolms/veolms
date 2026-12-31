@@ -25,6 +25,7 @@ import {
   getLearningMiniPlayerSnapshot,
   openLearningMiniPlayerSession,
   registerLearningMiniPlayerRuntime,
+  storeLearningMiniPlayerPlayback,
 } from "./learningMiniPlayerStore";
 import {
   getCachedVideoPlaybackBootstrap,
@@ -570,14 +571,23 @@ export function LearningMiniPlayer({
     [persistCurrentTime],
   );
 
-  // The last few seconds before the page goes away (reload, closed tab).
+  // The last few seconds before the page goes away (reload, closed tab), and
+  // whether it was playing. A phone drops a hidden tab without a `pagehide`.
   useEffect(() => {
-    const persistOnPageHide = () => {
+    const persist = () => {
       persistCurrentTime();
+      storeLearningMiniPlayerPlayback(session.mediaKey, getPlaybackSnapshot());
     };
-    window.addEventListener("pagehide", persistOnPageHide);
-    return () => window.removeEventListener("pagehide", persistOnPageHide);
-  }, [persistCurrentTime]);
+    const persistWhenHidden = () => {
+      if (document.visibilityState === "hidden") persist();
+    };
+    window.addEventListener("pagehide", persist);
+    document.addEventListener("visibilitychange", persistWhenHidden);
+    return () => {
+      window.removeEventListener("pagehide", persist);
+      document.removeEventListener("visibilitychange", persistWhenHidden);
+    };
+  }, [getPlaybackSnapshot, persistCurrentTime, session.mediaKey]);
 
   // A session read back from storage after a reload has lost the part of its
   // source that authorises each video request (a function cannot be stored),

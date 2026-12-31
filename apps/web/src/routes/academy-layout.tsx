@@ -1334,7 +1334,13 @@ export default function AcademyLayout() {
           if (persistentRegistrationTokenRef.current !== token) return;
           const current = persistentPlayerRef.current;
           if (!current) return;
-          if (closePlayerOnLeaveRef.current) {
+          // A lesson with nothing to play or read has nothing to keep.
+          const { playbackAccessError: shown } = current.playerProps;
+          const isEmpty = shown?.kind === "notice" && !shown.article;
+          if (
+            closePlayerOnLeaveRef.current ||
+            (isEmpty && playerPresentationRef.current === "full")
+          ) {
             closePlayerOnLeaveRef.current = false;
             persistentRegistrationTokenRef.current = null;
             persistentPlayerRef.current = null;
@@ -1414,20 +1420,48 @@ export default function AcademyLayout() {
 
   // The in-page mini player changes lessons in place. The stored session is
   // kept on the lesson now playing, so a reload brings that lesson back
-  // rather than the one that was minimized.
+  // rather than the one that was minimized. A lesson that became small as its
+  // page was left, not by the minimize button, has none yet: it gets one.
   useEffect(() => {
     if (playerPresentation !== "mini" || !persistentPlayer) return;
     const selectedLesson = persistentPlayer.selectedLesson;
     if (selectedLesson === undefined) return;
-    syncStoredLearningMiniPlayerLesson({
+    const { playerProps } = persistentPlayer;
+    const lesson = {
       mediaKey: persistentPlayer.mediaKey,
       selectedLesson,
-      lessonTitle: persistentPlayer.playerProps.lessonTitle,
-      lessonIndex: persistentPlayer.playerProps.lessonIndex,
-      totalLessons: persistentPlayer.playerProps.totalLessons,
+      lessonTitle: playerProps.lessonTitle,
+      lessonIndex: playerProps.lessonIndex,
+      totalLessons: playerProps.totalLessons,
       lessonPath: persistentPlayer.lessonPath,
-      manifestUrl: persistentPlayer.playerProps.playbackBootstrap?.manifestUrl,
-      readingArticle: persistentPlayer.playerProps.playbackAccessError?.article,
+    };
+    const manifestUrl = playerProps.playbackBootstrap?.manifestUrl;
+    const readingArticle = playerProps.playbackAccessError?.article;
+    if (!getLearningMiniPlayerSnapshot()) {
+      // Its page is up: it is on its way to full size.
+      if (persistentPlayer.anchor) return;
+      // How it plays is stored as the page goes away.
+      openLearningMiniPlayerSession({
+        ...lesson,
+        courseTitle: playerProps.courseTitle,
+        courseSlug: persistentPlayer.courseSlug,
+        returnPath: persistentPlayer.returnPath,
+        currentTime: 0,
+        muted: false,
+        playbackRate: 1,
+        playing: false,
+        volume: 1,
+        source: { src: manifestUrl ?? "" },
+        reading: readingArticle
+          ? { article: readingArticle, frameWidth: 640, scrollTop: 0 }
+          : undefined,
+      });
+      return;
+    }
+    syncStoredLearningMiniPlayerLesson({
+      ...lesson,
+      manifestUrl,
+      readingArticle,
     });
   }, [persistentPlayer, playerPresentation]);
 

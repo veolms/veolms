@@ -63,7 +63,14 @@ export function syncStoredLearningMiniPlayerLesson(lesson: {
   readingArticle?: string;
 }): void {
   const session = getLearningMiniPlayerSnapshot();
-  if (!session || session.mediaKey === lesson.mediaKey) return;
+  // Compared with the stored copy: back on the lesson that was minimized,
+  // storage still names the one played in between.
+  if (
+    !session ||
+    readLearningMiniPlayerSession()?.mediaKey === lesson.mediaKey
+  ) {
+    return;
+  }
   const { manifestUrl, readingArticle, ...fields } = lesson;
   writeLearningMiniPlayerSession({
     ...session,
@@ -81,6 +88,31 @@ export function syncStoredLearningMiniPlayerLesson(lesson: {
       ...(manifestUrl ? { src: manifestUrl } : {}),
       startTime: 0,
     },
+  });
+}
+
+/**
+ * Keeps in the stored copy how the lesson plays now, for a page that reloads:
+ * paused stays paused, whatever it did when it became small. Only for the
+ * lesson that is stored; its place is kept apart (`writeResumePosition`).
+ */
+export function storeLearningMiniPlayerPlayback(
+  mediaKey: string,
+  {
+    muted,
+    playbackRate,
+    playing,
+    volume,
+  }: Omit<LearningPlayerPlaybackSnapshot, "currentTime">,
+): void {
+  const stored = readLearningMiniPlayerSession();
+  if (stored?.mediaKey !== mediaKey) return;
+  writeLearningMiniPlayerSession({
+    ...stored,
+    muted,
+    playbackRate,
+    playing,
+    volume,
   });
 }
 
