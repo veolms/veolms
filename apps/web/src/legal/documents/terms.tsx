@@ -119,12 +119,9 @@ export const termsDocument: LegalDocument = {
           do not share it or let others use your course access.
         </p>
         <p>
-          If you agree to WhatsApp offers, we may send messages about new
-          courses, offers, and sales to your verified mobile number. You can
-          agree by turning on WhatsApp offers in your notification settings or
-          by sending us START on WhatsApp. You can stop at any time by turning
-          the setting off or replying STOP. You do not need to agree to buy or
-          use a course.
+          By creating an account, you agree to get offers and course updates on
+          WhatsApp. Reply STOP at any time, or turn off WhatsApp offers in your
+          notification settings.
         </p>
         <p>
           If you think someone else has used your account, sign out of other
