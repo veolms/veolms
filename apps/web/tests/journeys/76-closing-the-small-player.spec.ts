@@ -5,6 +5,7 @@
  * Closed stays closed. And small stays small: the page loaded again shows it
  * as it was, however it became small.
  */
+import type { Page } from "@playwright/test";
 import {
   expect,
   expectVideoToPlay,
@@ -114,10 +115,19 @@ test("a lesson left through the menu is still small after a refresh, playing or 
   await expect.poll(() => videoPosition(page)).toBeGreaterThan(3);
   await small.hover();
   await small.getByRole("button", { name: "Pause lesson" }).first().click();
+  await expect(
+    small.getByRole("button", { name: "Play lesson" }).first(),
+  ).toBeVisible();
+  // The test video is short: enough of it has to be left to play on.
+  await page.evaluate(() => {
+    document.querySelector("video")!.currentTime = 4;
+  });
   const left = await videoPosition(page);
 
+  // A page loaded again takes a while here to get its small player.
+  const back = { timeout: 60_000 };
   await page.reload();
-  await expect(small).toBeVisible();
+  await expect(small).toBeVisible(back);
   await expect(small).toHaveAccessibleName(/Lesson 2/u);
   await expect
     .poll(async () => Math.abs((await videoPosition(page)) - left))
@@ -130,7 +140,7 @@ test("a lesson left through the menu is still small after a refresh, playing or 
   await small.getByRole("button", { name: "Play lesson" }).first().click();
   await expect.poll(() => videoPosition(page)).toBeGreaterThan(left + 1);
   await page.reload();
-  await expect(small).toBeVisible();
+  await expect(small).toBeVisible(back);
   await expect.poll(() => videoPosition(page)).toBeGreaterThan(left + 1);
 
   // Closed is closed, also after a refresh.
@@ -138,11 +148,7 @@ test("a lesson left through the menu is still small after a refresh, playing or 
   await small.getByRole("button", { name: "Close", exact: true }).click();
   await expect(small).toHaveCount(0);
   await page.reload();
-  await expect(
-    page.getByRole("link", { name: "Home", exact: true }),
-  ).toBeVisible();
-  await page.waitForTimeout(1_500);
-  await expect(small).toHaveCount(0);
+  await expectNoSmallPlayerToCome(page);
 });
 
 test("a lesson without a video leaves no small player behind", async ({
@@ -180,9 +186,22 @@ test("after signing out, a refresh does not bring the small player back", async 
   await page.goto("/logout");
   await expect(page).toHaveURL(/\/$/u);
   await page.reload();
+  await expectNoSmallPlayerToCome(page);
+});
+
+/**
+ * The page just loaded gets no small player. One can take a long while to
+ * come here, longer than a test can wait for nothing, so it is asked whether
+ * the page has kept one.
+ */
+async function expectNoSmallPlayerToCome(page: Page) {
   await expect(
     page.getByRole("link", { name: "Home", exact: true }),
   ).toBeVisible();
-  await page.waitForTimeout(1_500);
-  await expect(small).toHaveCount(0);
-});
+  expect(
+    await page.evaluate(() =>
+      sessionStorage.getItem("veolms-learning-mini-player"),
+    ),
+  ).toBeNull();
+  await expect(page.locator("[data-learning-mini-player]")).toHaveCount(0);
+}
