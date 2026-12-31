@@ -109,6 +109,53 @@ describe("an element whose media source never opens", () => {
     }
   });
 
+  it("closed while it is being let go of, the engine still closes", async () => {
+    const { engine } = await stuckEngine();
+    engine.detach().catch(() => undefined);
+    await sleep(300);
+    assert.equal(await within(engine.destroy(), 3_000), "done");
+    assert.equal(engine.getSnapshot().lifecycle, "destroyed");
+  });
+
+  describe("after a stop", () => {
+    /** A stopped engine whose new player never opens the element. */
+    const stopped = async () => {
+      const shaka = createFakeShaka();
+      const engine = new ShakaVideoEngine({
+        runtimeLoader: shaka.runtimeLoader(),
+      });
+      const media = new FakeMedia();
+      await engine.attach(media.asVideo());
+      await engine.load(lesson.source);
+      shaka.timing.neverOpens = true;
+      await engine.stop();
+      await sleep(30);
+      assert.equal(shaka.players.at(-1)?.stuck, true);
+      return { shaka, engine, media };
+    };
+
+    it("the element can be let go of and taken again", async () => {
+      const { shaka, engine, media } = await stopped();
+      assert.equal(await within(engine.detach(), 2_500), "done");
+      assert.equal(media.src, "");
+
+      shaka.timing.neverOpens = false;
+      const playing = engine
+        .attach(media.asVideo())
+        .then(() => engine.load(lesson.source));
+      assert.equal(await within(playing, 1_000), "done");
+      assert.equal(shaka.players.at(-1)?.loaded, lesson.source.src);
+      assert.equal(media.src, `blob:${shaka.players.at(-1)?.id}`);
+      await engine.destroy();
+    });
+
+    it("the engine can be closed", async () => {
+      const { engine } = await stopped();
+      assert.equal(await within(engine.destroy(), 2_500), "done");
+      assert.equal(engine.getSnapshot().lifecycle, "destroyed");
+    });
+  });
+
   describe("in the player", () => {
     beforeEach(() => mock.timers.enable({ apis: ["setInterval"] }));
     afterEach(() => mock.timers.reset());
