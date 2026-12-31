@@ -136,6 +136,8 @@ export function createFakeShaka() {
   /** Told of every load a player starts, for a test that answers it. */
   const hooks: {
     load?: (player: Player, asset: unknown) => void | Promise<void>;
+    /** Makes what a preload gives, for a test that follows it. */
+    preload?: (player: Player, src: string) => unknown;
   } = {};
   let count = 0;
 
@@ -186,6 +188,7 @@ export function createFakeShaka() {
       await sleep(timing.destroyMs);
     }
     async preload(src: string): Promise<unknown> {
+      if (hooks.preload) return hooks.preload(this, src);
       return { src, destroy: () => sleep(timing.destroyMs) };
     }
     configure(config: Record<string, unknown>): boolean {

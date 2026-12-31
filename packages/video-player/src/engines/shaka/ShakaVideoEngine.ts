@@ -79,6 +79,7 @@ import {
   discardEarlyShakaPreloadManager,
   earlyShakaPreloadMatches,
   getEarlyShakaPreloadSession,
+  isWarmLicenceFailure,
   noteEarlyShakaPreloadAdopted,
   noteShakaSourceLoading,
   forgetAdoptedShakaPreload,
@@ -3685,11 +3686,13 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       // see bindShakaEvents).
       // A load cut off inside the player: made again on a new player (see
       // INTERRUPTED_LOAD_RETRY_DELAYS_MS). Shaka's error event leaves these
-      // to this path while loading, so none is on the snapshot yet.
+      // to this path while loading, so none is on the snapshot yet. A refused
+      // warm-up likewise: the clean load asks for the key with a real request.
       if (
         !existing &&
         interruptions < INTERRUPTED_LOAD_RETRY_DELAYS_MS.length &&
-        isInterruptedLoadCode(normalized.code)
+        (isInterruptedLoadCode(normalized.code) ||
+          isWarmLicenceFailure(normalized))
       ) {
         throw new LoadRetry(normalized, true);
       }
@@ -6474,6 +6477,18 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       );
       if (error.code === "SHAKA_6007") {
         setShakaLicenceAskedAt(shakaLicenceWait(player), 0);
+      }
+      // The lesson was opened while its warm-up was still on its way: only a
+      // real request's failure is the learner's. `load` makes a load that
+      // fails with it again; a lesson already loaded is loaded once more.
+      if (isWarmLicenceFailure(error)) {
+        if (
+          this.#player === player &&
+          this.getSnapshot().lifecycle !== "loading"
+        ) {
+          this.reloadAfterInterruption(error);
+        }
+        return;
       }
       if (isKeyFailure(error) && this.#player === player) {
         // The lesson being left, its player still here while the next one
