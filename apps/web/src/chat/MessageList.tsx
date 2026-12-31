@@ -106,6 +106,8 @@ function drawRowsNow(box: HTMLElement, start: HTMLElement | null) {
   const drawn: HTMLElement[] = [];
   const draw = (row: HTMLElement) => {
     row.style.contentVisibility = "visible";
+    // As `auto` has it: drawn from a whole pixel, not a fraction beside.
+    row.style.contain = "layout style paint";
     drawn.push(row);
     return row.offsetHeight;
   };
@@ -130,7 +132,9 @@ function drawRowsNow(box: HTMLElement, start: HTMLElement | null) {
     (entries) => {
       for (const { isIntersecting, target } of entries) {
         if (isIntersecting) continue;
-        (target as HTMLElement).style.contentVisibility = "";
+        const { style } = target as HTMLElement;
+        style.contentVisibility = "";
+        style.contain = "";
         observer.unobserve(target);
       }
     },
