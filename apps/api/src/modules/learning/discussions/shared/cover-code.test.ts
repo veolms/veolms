@@ -96,6 +96,27 @@ await test("an inline span of exactly 60 characters stays", () => {
   assert.deepEqual(coverCode(content), { content, coveredParts: 0 });
 });
 
+await test("a post of nothing but opened tags is covered at once", () => {
+  // The longest a post may be. Each took from seconds to minutes.
+  for (const post of [
+    `<pre>${"<code".repeat(3_999)}`,
+    `a ${"<code>".repeat(3_333)}`,
+    `a ${"<code>".repeat(3_330)}</code>`,
+    `a ${"<pre>".repeat(3_999)}`,
+  ]) {
+    const started = performance.now();
+    coverCode(post);
+    assert.ok(performance.now() - started < 2_000);
+  }
+});
+
+await test("code that opens inside another's block and ends after it is covered whole", () => {
+  const out = coverCode(
+    `a <pre>x<code>y</pre> ${SECRET}${"x".repeat(60)}</code> b`,
+  );
+  assert.ok(!out.content.includes(SECRET));
+});
+
 await test("the prose around a block stays", () => {
   const out = coverCode(`before\n\n\`\`\`\n${SECRET}\n\`\`\`\n\nafter`);
   assert.equal(out.content, "before\n\n```covered\n```\n\nafter");

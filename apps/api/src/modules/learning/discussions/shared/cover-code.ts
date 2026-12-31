@@ -24,23 +24,36 @@ const FLOW_PARENTS = new Set(["root", "blockquote", "listItem"]);
 const isUpload = (url: string | undefined) =>
   Boolean(url?.includes("discussion-uploads"));
 
-/** `<pre>` and `<code>` in raw HTML, each to its closing tag or the end. */
-function htmlCode(source: string, from: number, to: number) {
+/**
+ * `<pre>` and `<code>` in raw HTML, each to its closing tag or the end.
+ * `judged` holds, per tag, where the last one ended: one that opens inside it
+ * ends there too and adds nothing. Without it a post of nothing but `<code`
+ * took minutes, for every reader.
+ */
+function htmlCode(
+  source: string,
+  from: number,
+  to: number,
+  judged: Map<string, number>,
+) {
   const found: { start: number; end: number }[] = [];
   for (const open of source.slice(from, to).matchAll(/<(pre|code)\b/gi)) {
     const start = from + open.index;
+    const tag = open[1]!.toLowerCase();
+    if (start < (judged.get(tag) ?? 0)) continue;
     const closing = new RegExp(`</${open[1]}\\s*>`, "i").exec(
       source.slice(start),
     );
     const end = closing
       ? start + closing.index + closing[0].length
       : source.length;
+    judged.set(tag, end);
     const text = source.slice(start, end);
     if (
-      open[1]!.toLowerCase() === "pre" ||
+      tag === "pre" ||
       text.includes("\n") ||
       // The tags themselves are not counted.
-      text.replace(/<[^>]*>/g, "").length > MAX_INLINE_CODE
+      text.replace(/<[^<>]*>/g, "").length > MAX_INLINE_CODE
     ) {
       found.push({ start, end });
     }
@@ -51,6 +64,7 @@ function htmlCode(source: string, from: number, to: number) {
 /** Where the code (and any picture of it) is, by the parser the page uses. */
 function codeRanges(source: string): Range[] {
   const ranges: Range[] = [];
+  const judged = new Map<string, number>();
 
   function visit(node: MarkdownNode, parent: string, anchor: number) {
     const start = node.position?.start.offset ?? 0;
@@ -79,7 +93,7 @@ function codeRanges(source: string): Range[] {
         return take(block);
       }
       // In a block of HTML the page draws nothing, so the whole block goes.
-      for (const found of htmlCode(source, start, end)) {
+      for (const found of htmlCode(source, start, end, judged)) {
         ranges.push({
           start: block ? start : found.start,
           end: block ? Math.max(found.end, end) : found.end,
