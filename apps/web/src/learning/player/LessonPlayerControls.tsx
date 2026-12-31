@@ -581,6 +581,8 @@ export interface LessonPlayerControlsProps {
   autoplayEnabled: boolean;
   showAutoplayControl?: boolean;
   circularSettingsControl?: boolean;
+  /** False leaves the settings button out (a chat's videos). */
+  showSettingsControl?: boolean;
   showLessonNavigation?: boolean;
   canGoNext: boolean;
   canGoPrevious: boolean;
@@ -1413,6 +1415,7 @@ export function LessonPlayerControls({
   autoplayEnabled,
   showAutoplayControl = true,
   circularSettingsControl = false,
+  showSettingsControl = true,
   showLessonNavigation: lessonNavigationOffered = true,
   canGoNext,
   canGoPrevious,
@@ -1935,79 +1938,81 @@ export function LessonPlayerControls({
           onEnabledChange={onAutoplayEnabledChange}
         />
       ) : null}
-      <SettingsMenu
-        includePictureInPicture={!audioOnly}
-        mobilePresentation={settingsPresentation}
-        forceSheet={desktopSettingsAsSheet}
-        mobileSheetPanelClassName={mobileSheetPanelClassName}
-        mobileSheetPortalTarget={mobileSheetPortalTarget}
-        // In full screen on a phone the sheet can be pulled up to fill the
-        // screen, so a long list can be shown in full.
-        mobileSheetExpandable={mobileFullscreen}
-        mobileSheetStyle={
-          desktopSettingsSheet && !mobileInteraction
-            ? {
-                // The theme fixes the panel radius from this variable.
-                ["--video-player-menu-radius" as string]:
-                  desktopSettingsSheet.bottomRadius,
-                bottom: desktopSettingsSheet.bottom,
-                left: desktopSettingsSheet.left,
-                right: "auto",
-                width: desktopSettingsSheet.width,
-              }
-            : undefined
-        }
-        triggerClassName={cn(
-          getPlayerIconPillClass(mobileInteraction, circularSettingsControl),
-          circularSettingsControl &&
-            "!inline-flex !size-9 !w-9 !items-center !justify-center !p-0 !rounded-full !leading-none [&>svg]:!block [&>svg]:!shrink-0",
-        )}
-        advanced={getAdvancedSettings({
-          preferences: layoutPreferences,
-          themed: playerTheme.id !== "youtube",
-          lessonsShortcut: getRightPanelShortcutLabel(shortcutPlatform),
-          hasLessons: Boolean(onCourseLessonsToggle),
-          hasChapters,
-          hasLessonNavigation: lessonNavigationOffered,
-          hasMinimize: Boolean(onMinimize),
-          icons: playerTheme.icons,
-          mobileInteraction,
-        })}
-        toggles={
-          autoplayInSettings || showAmbientControl
-            ? [
-                ...(autoplayInSettings
-                  ? [
-                      {
-                        id: "autoplay",
-                        label: "Autoplay",
-                        description: "Play the next lesson",
-                        icon: <AutoplayIcon size={20} active />,
-                        checked: autoplayEnabled,
-                        onCheckedChange: onAutoplayEnabledChange,
-                      },
-                    ]
-                  : []),
-                ...(showAmbientControl
-                  ? [
-                      {
-                        id: "ambient",
-                        label: "Ambient mode",
-                        description: "Glow around the player",
-                        icon: <AmbientModeIcon enabled={ambientEnabled} />,
-                        checked: ambientEnabled,
-                        onCheckedChange: onAmbientEnabledChange,
-                      },
-                    ]
-                  : []),
-              ]
-            : undefined
-        }
-        side={inBottomRow ? "top" : "bottom"}
-        onQualityChange={rememberQualityChoice}
-        onThemeChange={rememberThemeChoice}
-        onThemePreview={previewPlayerTheme}
-      />
+      {showSettingsControl ? (
+        <SettingsMenu
+          includePictureInPicture={!audioOnly}
+          mobilePresentation={settingsPresentation}
+          forceSheet={desktopSettingsAsSheet}
+          mobileSheetPanelClassName={mobileSheetPanelClassName}
+          mobileSheetPortalTarget={mobileSheetPortalTarget}
+          // In full screen on a phone the sheet can be pulled up to fill the
+          // screen, so a long list can be shown in full.
+          mobileSheetExpandable={mobileFullscreen}
+          mobileSheetStyle={
+            desktopSettingsSheet && !mobileInteraction
+              ? {
+                  // The theme fixes the panel radius from this variable.
+                  ["--video-player-menu-radius" as string]:
+                    desktopSettingsSheet.bottomRadius,
+                  bottom: desktopSettingsSheet.bottom,
+                  left: desktopSettingsSheet.left,
+                  right: "auto",
+                  width: desktopSettingsSheet.width,
+                }
+              : undefined
+          }
+          triggerClassName={cn(
+            getPlayerIconPillClass(mobileInteraction, circularSettingsControl),
+            circularSettingsControl &&
+              "!inline-flex !size-9 !w-9 !items-center !justify-center !p-0 !rounded-full !leading-none [&>svg]:!block [&>svg]:!shrink-0",
+          )}
+          advanced={getAdvancedSettings({
+            preferences: layoutPreferences,
+            themed: playerTheme.id !== "youtube",
+            lessonsShortcut: getRightPanelShortcutLabel(shortcutPlatform),
+            hasLessons: Boolean(onCourseLessonsToggle),
+            hasChapters,
+            hasLessonNavigation: lessonNavigationOffered,
+            hasMinimize: Boolean(onMinimize),
+            icons: playerTheme.icons,
+            mobileInteraction,
+          })}
+          toggles={
+            autoplayInSettings || showAmbientControl
+              ? [
+                  ...(autoplayInSettings
+                    ? [
+                        {
+                          id: "autoplay",
+                          label: "Autoplay",
+                          description: "Play the next lesson",
+                          icon: <AutoplayIcon size={20} active />,
+                          checked: autoplayEnabled,
+                          onCheckedChange: onAutoplayEnabledChange,
+                        },
+                      ]
+                    : []),
+                  ...(showAmbientControl
+                    ? [
+                        {
+                          id: "ambient",
+                          label: "Ambient mode",
+                          description: "Glow around the player",
+                          icon: <AmbientModeIcon enabled={ambientEnabled} />,
+                          checked: ambientEnabled,
+                          onCheckedChange: onAmbientEnabledChange,
+                        },
+                      ]
+                    : []),
+                ]
+              : undefined
+          }
+          side={inBottomRow ? "top" : "bottom"}
+          onQualityChange={rememberQualityChoice}
+          onThemeChange={rememberThemeChoice}
+          onThemePreview={previewPlayerTheme}
+        />
+      ) : null}
       {inBottomRow && !circularSettingsControl ? (
         <FullscreenButton
           className={getPlayerIconPillClass(mobileInteraction)}
@@ -2302,7 +2307,9 @@ export function LessonPlayerControls({
                   staticActionsPlacement ? STATIC_ACTIONS_TOP_CLASS : "contents"
                 }
               >
-                {renderPlayerActions(false)}
+                {showSettingsControl || autoplayInBar || mobileInteraction
+                  ? renderPlayerActions(false)
+                  : null}
               </span>
             )}
             {lockOffered ? (

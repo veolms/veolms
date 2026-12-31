@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { useCallback, useSyncExternalStore } from "react";
 
 /**
  * A phone, whichever way it is held: worked by touch, and its shorter side
@@ -9,15 +9,23 @@ import { useSyncExternalStore } from "react";
 const PHONE_QUERY =
   "(pointer: coarse) and (max-width: 500px), (pointer: coarse) and (max-height: 500px)";
 
-function subscribe(onChange: () => void) {
-  const query = window.matchMedia(PHONE_QUERY);
-  query.addEventListener("change", onChange);
-  return () => query.removeEventListener("change", onChange);
-}
-
-export const usePhone = (): boolean =>
-  useSyncExternalStore(
+function useMedia(text: string): boolean {
+  const subscribe = useCallback(
+    (onChange: () => void) => {
+      const query = window.matchMedia(text);
+      query.addEventListener("change", onChange);
+      return () => query.removeEventListener("change", onChange);
+    },
+    [text],
+  );
+  return useSyncExternalStore(
     subscribe,
-    () => window.matchMedia(PHONE_QUERY).matches,
+    () => window.matchMedia(text).matches,
     () => false,
   );
+}
+
+export const usePhone = (): boolean => useMedia(PHONE_QUERY);
+
+/** The screen is wider than it is high. */
+export const useLandscape = (): boolean => useMedia("(orientation: landscape)");

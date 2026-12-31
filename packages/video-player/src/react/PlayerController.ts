@@ -191,6 +191,7 @@ export class PlayerController {
   #settledMediaGeneration = 0;
   #mediaTransition: Promise<void> = Promise.resolve();
   #pendingMediaProperties: PendingMediaProperties = {};
+  #fullscreenRequestHandler: (() => void) | null = null;
   #activated = false;
   #destroyed = false;
   /** A reload of a failed video under way (see `retryPassingFailure`). */
@@ -436,6 +437,14 @@ export class PlayerController {
   setPresentationContainer(container: HTMLElement | null): void {
     this.#presentationContainer = container;
     this.#presentationContainerResolver = null;
+  }
+
+  /**
+   * Hands full screen to the page (a viewer that fills the screen with more
+   * than the player): asked for it, the player calls this instead.
+   */
+  setFullscreenRequestHandler(handler: (() => void) | null): void {
+    this.#fullscreenRequestHandler = handler;
   }
 
   setPresentationContainerResolver(
@@ -1379,6 +1388,10 @@ export class PlayerController {
   async enterFullscreen(
     options: { pageFallback?: boolean } = {},
   ): Promise<void> {
+    if (this.#fullscreenRequestHandler) {
+      this.#fullscreenRequestHandler();
+      return;
+    }
     const container =
       this.getPresentationContainer() as WebkitFullscreenElement | null;
     if (!container) return;

@@ -1,0 +1,278 @@
+/**
+ * The chat's viewer on a phone held sideways: the picture fills the screen,
+ * the other files come up from below, a finger at the sides changes the
+ * brightness and the loudness, and the lock keeps touches out.
+ */
+import type { Page } from "@playwright/test";
+
+import { drag, openChatWithFiles, viewerVideo } from "./support/chatViewer";
+import { expect, test } from "./support/test";
+
+const UPRIGHT = { width: 390, height: 844 };
+const SIDEWAYS = { width: 844, height: 390 };
+
+test.use({ viewport: UPRIGHT, hasTouch: true, isMobile: true });
+
+const viewer = (page: Page, name: string) => page.getByRole("dialog", { name });
+const button = (page: Page, name: string) =>
+  page.getByRole("dialog").getByRole("button", { name, exact: true });
+const plays = (page: Page) =>
+  expect
+    .poll(async () => (await viewerVideo(page)).playing, { timeout: 20_000 })
+    .toBe(true);
+
+/** Buttons that went by themselves are brought back with a tap. */
+async function press(page: Page, name: string) {
+  await expect(async () => {
+    if (!(await button(page, name).isVisible()))
+      await page.touchscreen.tap(422, 80);
+    await button(page, name).tap({ timeout: 1_000 });
+  }).toPass();
+}
+
+async function openWideVideo(page: Page) {
+  await page.getByRole("button", { name: "Play video wide-video.mp4" }).tap();
+  await expect(viewer(page, "wide-video.mp4")).toBeVisible();
+  await plays(page);
+}
+
+test("the video plays on when the phone is turned, and Back returns to the chat", async ({
+  page,
+  academy,
+}) => {
+  await openChatWithFiles(page, academy);
+  await openWideVideo(page);
+  await expect
+    .poll(async () => (await viewerVideo(page)).seconds)
+    .toBeGreaterThan(1);
+
+  await page.setViewportSize(SIDEWAYS);
+  await expect(button(page, "Lock the screen")).toBeVisible();
+  const turned = await viewerVideo(page);
+  expect(turned.seconds).toBeGreaterThan(1);
+  expect(turned.playing).toBe(true);
+  await expect(button(page, "Settings")).toHaveCount(0);
+
+  await page.setViewportSize(UPRIGHT);
+  await expect(button(page, "Lock the screen")).toHaveCount(0);
+  expect((await viewerVideo(page)).seconds).toBeGreaterThan(
+    turned.seconds - 0.1,
+  );
+
+  await page.setViewportSize(SIDEWAYS);
+  await press(page, "Back to the chat");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Play video wide-video.mp4" }),
+  ).toBeVisible();
+});
+
+test("taps show and hide the buttons, and two at a side jump ten seconds", async ({
+  page,
+  academy,
+}) => {
+  await openChatWithFiles(page, academy);
+  await openWideVideo(page);
+  await page.setViewportSize(SIDEWAYS);
+  await expect(button(page, "Mute")).toBeVisible();
+  // They go by themselves while it plays.
+  await expect(button(page, "Mute")).toBeHidden();
+  await page.touchscreen.tap(422, 90);
+  await expect(button(page, "Mute")).toBeVisible();
+  await page.touchscreen.tap(422, 90);
+  await expect(button(page, "Mute")).toBeHidden();
+
+  const before = (await viewerVideo(page)).seconds;
+  await page.touchscreen.tap(720, 200);
+  await page.touchscreen.tap(720, 200);
+  await expect
+    .poll(async () => (await viewerVideo(page)).seconds)
+    .toBeGreaterThan(before + 9);
+  expect((await viewerVideo(page)).playing).toBe(true);
+
+  await press(page, "Pause");
+  await expect(button(page, "Play")).toBeVisible();
+  await page.waitForTimeout(3_500);
+  await expect(button(page, "Play")).toBeVisible();
+
+  // The line: the video goes where the finger is.
+  await page.touchscreen.tap(36 + 772 / 2, 342);
+  await expect
+    .poll(async () => Math.round((await viewerVideo(page)).seconds))
+    .toBe(20);
+});
+
+test("sound and loudness carry over to the next file, and the last one is the end", async ({
+  page,
+  academy,
+}) => {
+  await openChatWithFiles(page, academy);
+  await openWideVideo(page);
+  await page.setViewportSize(SIDEWAYS);
+  await drag(page, [
+    { x: 760, y: 120 },
+    { x: 760, y: 276 },
+  ]);
+  expect((await viewerVideo(page)).volume).toBeCloseTo(0.5, 1);
+  await press(page, "Mute");
+  expect((await viewerVideo(page)).muted).toBe(true);
+
+  await press(page, "Next in this chat");
+  await expect(viewer(page, "upright-video.mp4")).toBeVisible();
+  await plays(page);
+  const next = await viewerVideo(page);
+  expect(next.muted).toBe(true);
+  expect(next.volume).toBeCloseTo(0.5, 1);
+
+  await press(page, "Next in this chat");
+  await expect(viewer(page, "last-photo.png")).toBeVisible();
+  await expect(button(page, "Next in this chat")).toBeDisabled();
+  await expect(button(page, "Mute")).toHaveCount(0);
+});
+
+test("the files come up with a pull, and one is picked by a tap or by sliding", async ({
+  page,
+  academy,
+}) => {
+  await openChatWithFiles(page, academy);
+  await openWideVideo(page);
+  await page.setViewportSize(SIDEWAYS);
+  const files = page.getByRole("group", { name: "All files in this chat" });
+  const file = (name: string) => files.getByRole("button", { name });
+  await drag(page, [
+    { x: 422, y: 250 },
+    { x: 422, y: 120 },
+  ]);
+  await expect(button(page, "Hide the files")).toBeVisible();
+  await expect(files.getByRole("button")).toHaveCount(4);
+
+  // A tap on the picture only puts them away.
+  await page.touchscreen.tap(422, 80);
+  await expect(button(page, "Show all files")).toBeVisible();
+  await press(page, "Show all files");
+  await file("upright-video.mp4").tap();
+  await expect(viewer(page, "upright-video.mp4")).toBeVisible();
+  await plays(page);
+
+  await press(page, "Show all files");
+  await expect(file("first-photo.png")).toBeInViewport();
+  await page.waitForTimeout(400);
+  const from = (await file("upright-video.mp4").boundingBox())!;
+  const to = (await file("wide-video.mp4").boundingBox())!;
+  const y = from.y + from.height / 2;
+  await drag(
+    page,
+    [
+      { x: from.x + from.width / 2, y },
+      { x: to.x + to.width / 2, y },
+    ],
+    { holdMs: 400, stepMs: 20 },
+  );
+  await expect(viewer(page, "wide-video.mp4")).toBeVisible();
+  await expect(button(page, "Hide the files")).toBeVisible();
+  await plays(page);
+  await press(page, "Hide the files");
+
+  // A photo: the same, and the files come up from anywhere on it.
+  await press(page, "Previous in this chat");
+  await expect(viewer(page, "first-photo.png")).toBeVisible();
+  await expect(button(page, "Previous in this chat")).toBeDisabled();
+  await drag(page, [
+    { x: 120, y: 250 },
+    { x: 120, y: 120 },
+  ]);
+  await expect(button(page, "Hide the files")).toBeVisible();
+  // The file itself is asked for, as it was sent (Chrome does not open the
+  // test storage's address, so it is answered here).
+  await page.route(/\/v1\/chat\/uploads\/[^/?]+\?.*download=/u, (route) =>
+    route.fulfill({
+      headers: {
+        "content-disposition": 'attachment; filename="first-photo.png"',
+      },
+      body: "",
+    }),
+  );
+  const download = page.waitForEvent("download");
+  await page.getByRole("dialog").getByRole("link", { name: "Download" }).tap();
+  expect((await download).suggestedFilename()).toBe("first-photo.png");
+  await expect(viewer(page, "first-photo.png")).toBeVisible();
+});
+
+test("the lock keeps every touch out until it is opened", async ({
+  page,
+  academy,
+}) => {
+  await openChatWithFiles(page, academy);
+  await openWideVideo(page);
+  await page.setViewportSize(SIDEWAYS);
+  await press(page, "Lock the screen");
+  await expect(button(page, "Mute")).toBeHidden();
+  await page.touchscreen.tap(422, 195);
+  await drag(page, [
+    { x: 422, y: 250 },
+    { x: 422, y: 120 },
+  ]);
+  await drag(page, [
+    { x: 760, y: 120 },
+    { x: 760, y: 276 },
+  ]);
+  const locked = await viewerVideo(page);
+  expect(locked.playing).toBe(true);
+  expect(locked.volume).toBe(1);
+  await expect(button(page, "Hide the files")).toHaveCount(0);
+  await page.goBack();
+  await expect(viewer(page, "wide-video.mp4")).toBeVisible();
+
+  await expect(async () => {
+    await page.touchscreen.tap(422, 195);
+    await button(page, "Unlock the screen").tap({ timeout: 1_000 });
+  }).toPass();
+  await expect(button(page, "Lock the screen")).toBeVisible();
+  await press(page, "Back to the chat");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("the full screen button of an upright phone opens the same viewer", async ({
+  page,
+  academy,
+}) => {
+  await openChatWithFiles(page, academy);
+  await openWideVideo(page);
+  await expect(async () => {
+    if (!(await button(page, "Toggle fullscreen").isVisible()))
+      await page.touchscreen.tap(195, 422);
+    await button(page, "Toggle fullscreen").tap({ timeout: 1_000 });
+  }).toPass();
+  await expect(button(page, "Lock the screen")).toBeVisible();
+  await plays(page);
+  await expect(async () => {
+    if (!(await button(page, "Leave full screen").isVisible()))
+      await page.touchscreen.tap(195, 260);
+    await button(page, "Leave full screen").tap({ timeout: 1_000 });
+  }).toPass();
+  await expect(button(page, "Lock the screen")).toHaveCount(0);
+  await expect(viewer(page, "wide-video.mp4")).toBeVisible();
+  expect(await page.evaluate(() => document.fullscreenElement === null)).toBe(
+    true,
+  );
+});
+
+test("the keys work in it too", async ({ page, academy }) => {
+  await openChatWithFiles(page, academy);
+  await openWideVideo(page);
+  await page.setViewportSize(SIDEWAYS);
+  await expect(button(page, "Mute")).toBeVisible();
+  await page.keyboard.press("m");
+  await expect.poll(async () => (await viewerVideo(page)).muted).toBe(true);
+  await page.keyboard.press("ArrowUp");
+  await expect(
+    page
+      .getByRole("group", { name: "All files in this chat" })
+      .getByRole("button", { name: "wide-video.mp4" }),
+  ).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(button(page, "Hide the files")).toHaveCount(0);
+  await expect(viewer(page, "wide-video.mp4")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+});
