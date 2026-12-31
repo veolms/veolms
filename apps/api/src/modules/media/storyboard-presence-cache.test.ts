@@ -292,3 +292,130 @@ await describe("media service multi-bucket storyboard lookup", async () => {
     assert.equal(missingStoryboardPlayback.storyboardUrl, undefined);
   });
 });
+
+const FILE_FOLDER = "transcoded/new-layout-test";
+
+/** A lesson start whose storage answers `getObject` with `answer`. */
+function lessonStart(
+  mediaId: string,
+  answer: () => Promise<unknown>,
+  jobStatus = "completed",
+) {
+  const rows: Record<string, unknown> = {
+    courses: {
+      id: "c1",
+      slug: "course",
+      status: "published",
+      creator_id: "owner",
+    },
+    course_lessons: {
+      course_id: "c1",
+      course_slug: "course",
+      course_status: "published",
+      course_creator_id: "owner",
+      lesson_id: "l1",
+      lesson_title: "Lesson",
+      section_id: "s1",
+      content_media_id: mediaId,
+      content_type: "video",
+      is_published: true,
+      media_type: "video",
+      media_status: "ready",
+      media_storage_key: `${FILE_FOLDER}/${mediaId}`,
+    },
+    video_outputs: {
+      id: `output-${mediaId}`,
+      master_playlist_path: `${FILE_FOLDER}/${mediaId}/manifest.mpd`,
+    },
+    video_jobs: { status: jobStatus },
+  };
+  const database = {
+    selectFrom(table: string) {
+      const query: unknown = new Proxy(
+        {},
+        {
+          get: (_target, name) =>
+            name === "executeTakeFirst"
+              ? async () => rows[table]
+              : name === "execute"
+                ? async () => []
+                : () => query,
+        },
+      );
+      return query;
+    },
+  };
+  const service = createMediaService({
+    database: database as never,
+    services: {
+      config: {},
+      storage: {
+        getBucket: (key?: string) => (key ? "bucket-two" : "bucket-one"),
+        getObject: answer,
+        getCdnObjectUrl: (key: string) => `https://cdn.example/${key}`,
+        isCdnPublicKey: () => true,
+      },
+    } as never,
+  });
+  const lines: Array<{ level: string; text: string }> = [];
+  const write = (level: string) => (details: unknown, message: string) =>
+    lines.push({ level, text: JSON.stringify({ details, message }) });
+  const logger = {
+    debug: () => undefined,
+    info: write("info"),
+    warn: write("warn"),
+  };
+  return {
+    lines,
+    start: () =>
+      service.getPlaybackBootstrap(
+        "course",
+        1,
+        { id: "owner" },
+        { storyboard: true, logger: logger as never },
+      ),
+  };
+}
+
+/** What the storage client throws, with a secret in its message. */
+function storageError(name: string, httpStatusCode?: number) {
+  return Object.assign(new Error("secret-token at https://signed.example"), {
+    name,
+    $metadata: { httpStatusCode },
+  });
+}
+
+await describe("a storyboard index that cannot be read", async () => {
+  await it("is logged once, without secrets, and the answer still names the folder's index", async () => {
+    const { lines, start } = lessonStart("video-refused", async () => {
+      throw storageError("AccessDenied", 403);
+    });
+    const first = await start();
+    const second = await start();
+
+    assert.equal(
+      first.storyboardUrl,
+      `https://cdn.example/${FILE_FOLDER}/video-refused/storyboard/index.json`,
+    );
+    assert.deepEqual(second, first);
+    assert.equal(lines.length, 1);
+    assert.equal(lines[0]!.level, "warn");
+    assert.deepEqual(JSON.parse(lines[0]!.text).details, {
+      file: "storyboard index",
+      storage: "second",
+      errorName: "AccessDenied",
+      statusCode: 403,
+      mediaId: "video-refused",
+    });
+    assert.doesNotMatch(lines[0]!.text, /secret|https|transcoded|bucket-/u);
+  });
+
+  await it("is no warning when the video has none", async () => {
+    const { lines, start } = lessonStart("video-without", async () => null);
+    assert.equal((await start()).storyboardUrl, undefined);
+    assert.deepEqual(
+      lines.map((line) => line.level),
+      ["info"],
+    );
+  });
+});
