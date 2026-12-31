@@ -34,7 +34,7 @@ import {
   type DiscussionFormattingState,
 } from "./commands";
 import { selectDiscussionAttachment } from "./attachments";
-import { createSubmitKeymap } from "./submitKeymap";
+import { createEscapeKeymap, createSubmitKeymap } from "./submitKeymap";
 import { createDiscussionDraft, type DiscussionDraft } from "./types";
 import "./atomic-editor.css";
 import { DISCUSSION_ATTACHMENTS_ENABLED } from "./image-storage";
@@ -124,11 +124,15 @@ export interface DiscussionEditorProps {
   onFormattingStateChange?: (state: DiscussionFormattingState) => void;
   onAttachmentError?: (message: string | null) => void;
   onAttachmentSelected?: (attachment: LocalComposerAttachment) => void;
+  /** Also take audio files. Discussions do not: their server refuses them. */
+  audioAttachments?: boolean;
   /**
    * Posts from the keyboard: Enter (Shift+Enter for a new line) and
    * Ctrl/⌘+Enter. See `submitKeymap.ts` for when Enter adds a line instead.
    */
   onSubmitShortcut?: () => void;
+  /** Escape, once it has no name list to put away. */
+  onEscape?: () => void;
 }
 
 export function DiscussionEditorImpl({
@@ -153,12 +157,17 @@ export function DiscussionEditorImpl({
   onFormattingStateChange,
   onAttachmentError,
   onAttachmentSelected,
+  audioAttachments = false,
   onSubmitShortcut,
+  onEscape,
 }: DiscussionEditorProps) {
+  const audioAttachmentsRef = useLatest(audioAttachments);
   const onSubmitShortcutRef = useLatest(onSubmitShortcut);
+  const onEscapeRef = useLatest(onEscape);
   // Whether the keys post at all is fixed for the editor's life; what they
   // post is read when pressed.
   const [submitsFromKeyboard] = useState(() => Boolean(onSubmitShortcut));
+  const [takesEscape] = useState(() => Boolean(onEscape));
   const editorStyle =
     maxHeight === undefined
       ? undefined
@@ -188,7 +197,9 @@ export function DiscussionEditorImpl({
           onAttachmentErrorRef.current?.(message);
           return { accepted: false, message };
         }
-        const result = await selectDiscussionAttachment(file);
+        const result = await selectDiscussionAttachment(file, {
+          audio: audioAttachmentsRef.current,
+        });
         onAttachmentErrorRef.current?.(result.message);
         if (result.accepted && result.attachment) {
           onAttachmentSelectedRef.current?.(result.attachment);
@@ -196,7 +207,12 @@ export function DiscussionEditorImpl({
         return result;
       },
     }),
-    [commands, onAttachmentErrorRef, onAttachmentSelectedRef],
+    [
+      commands,
+      audioAttachmentsRef,
+      onAttachmentErrorRef,
+      onAttachmentSelectedRef,
+    ],
   );
 
   const mentionExtensions = useMemo(() => {
@@ -248,6 +264,9 @@ export function DiscussionEditorImpl({
       ...(submitsFromKeyboard
         ? [createSubmitKeymap(() => onSubmitShortcutRef.current?.())]
         : []),
+      ...(takesEscape
+        ? [createEscapeKeymap(() => onEscapeRef.current?.())]
+        : []),
       ...(DISCUSSION_ATTACHMENTS_ENABLED
         ? [
             createDiscussionClipboardExtension({
@@ -288,10 +307,12 @@ export function DiscussionEditorImpl({
       label,
       mentionExtensions,
       onControllerChangeRef,
+      onEscapeRef,
       onFormattingStateChangeRef,
       onSubmitShortcutRef,
       placeholderText,
       submitsFromKeyboard,
+      takesEscape,
     ],
   );
 
@@ -339,7 +360,7 @@ export function DiscussionEditorImpl({
 
   useEffect(() => {
     if (!autoFocus) return undefined;
-    const timer = window.setTimeout(() => {
+    const takeCursor = () => {
       // A reopened composer rebuilds the editor from the saved draft, and a
       // new editor state starts with the cursor at 0; put it after the text.
       const view = viewRef.current;
@@ -347,7 +368,12 @@ export function DiscussionEditorImpl({
         view.dispatch({ selection: { anchor: view.state.doc.length } });
       }
       atomicHandleRef.current?.focus();
-    }, 0);
+    };
+    // At once: letters typed right after the press run before any timer, and
+    // went to the page and its one-letter shortcuts.
+    takeCursor();
+    // And once more, for a menu that takes the focus back as it closes.
+    const timer = window.setTimeout(takeCursor, 0);
     return () => window.clearTimeout(timer);
   }, [autoFocus, documentId]);
 

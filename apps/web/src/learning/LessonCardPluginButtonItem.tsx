@@ -37,6 +37,7 @@ export function LessonCardPluginButtonItem({
   const slotRef = useRef<HTMLSpanElement>(null);
   const [label, setLabel] = useState("");
   const [empty, setEmpty] = useState(false);
+  const [disabled, setDisabled] = useState(false);
   const onEmptyChangeRef = useRef(onEmptyChange);
   useLayoutEffect(() => {
     onEmptyChangeRef.current = onEmptyChange;
@@ -57,6 +58,7 @@ export function LessonCardPluginButtonItem({
       }
       const words = buttonLabel(button);
       setLabel(words);
+      setDisabled(Boolean(button?.matches(":disabled")));
       setEmpty(!words && !slot.querySelector("svg, img"));
     };
     sync();
@@ -67,7 +69,7 @@ export function LessonCardPluginButtonItem({
       childList: true,
       characterData: true,
       attributes: true,
-      attributeFilter: ["aria-label", "title"],
+      attributeFilter: ["aria-label", "title", "disabled"],
     });
     return () => observer.disconnect();
   }, []);
@@ -90,7 +92,7 @@ export function LessonCardPluginButtonItem({
       onClick={pressButton}
       aria-label={label || undefined}
       hidden={empty}
-      disabled={empty}
+      disabled={empty || disabled}
     >
       <span ref={slotRef} aria-hidden="true" className="contents">
         <Action {...actionProps} />

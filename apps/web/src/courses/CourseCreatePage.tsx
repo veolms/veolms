@@ -14,6 +14,7 @@ import {
 } from "./course-editor/pricingState";
 import "../styles/features/course-wizard.css";
 import { createPortal } from "react-dom";
+import { useParams } from "react-router";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
 import { CourseStaticPageRefreshNotice } from "./CourseStaticPageRefreshNotice";
 
@@ -42,6 +43,7 @@ import {
 } from "../services/courses";
 import { CourseBannerUpload } from "./course-editor/CourseBannerUpload";
 import { CourseCoverArtUpload } from "./course-editor/CourseCoverArtUpload";
+import { CourseEditorStatusBarSpace } from "./course-editor/CourseEditorStatusBarSpace";
 import type { CoursePictureSave } from "./course-editor/CoursePictureUpload";
 import { isBasicsMetaEqual } from "./course-editor/basicsState";
 import { useCourseThumbnailUpload } from "./course-edit/useCourseThumbnailUpload";
@@ -208,7 +210,12 @@ export interface CourseCreatePageProps {
  * makes the course).
  */
 export function CourseCreatePage(props: CourseCreatePageProps) {
-  const [keptCourseId, setKeptCourseId] = useState<string>(NEW_COURSE);
+  // An existing course from the first render: starting as "new" writes to the
+  // drafts database, and on a slow disk reading kept work waits behind that.
+  const { courseId: routeCourseId } = useParams<{ courseId?: string }>();
+  const [keptCourseId, setKeptCourseId] = useState<string>(
+    routeCourseId ?? NEW_COURSE,
+  );
   return (
     <EditorDraftsProvider
       page="course"
@@ -2349,6 +2356,7 @@ function CourseEditorPage({
       className="relative flex w-full flex-1 flex-col min-h-full p-0 text-[--text] box-border"
       data-course-wizard
     >
+      <CourseEditorStatusBarSpace />
       {thumbnailAdjustDialog}
       <CourseStaticPageRefreshNotice
         courseId={followsPageRefresh ? currentCourseId : null}

@@ -7,12 +7,17 @@ import {
 } from "../shared/quiz.types.ts";
 import { AppError } from "../../../lib/errors.ts";
 import * as repo from "../shared/quiz.repository.ts";
-import { presentQuizSubmission } from "./submission.presenter.ts";
+import {
+  isBeingChecked,
+  presentQuizSubmission,
+} from "./submission.presenter.ts";
+import { displayAvatarUrl } from "../../avatars/index.ts";
 
 type AnalyticsRow = Awaited<
   ReturnType<typeof repo.listAnalyticsAttempts>
 >[number];
-type StudentStatus = "passed" | "failed" | "in_progress" | "not_attempted";
+type StudentStatus =
+  "passed" | "failed" | "in_progress" | "being_checked" | "not_attempted";
 
 function pct(value: number, total: number) {
   return total ? (value / total) * 100 : 0;
@@ -104,15 +109,22 @@ export function createAnalyticsService(options: QuizServiceOptions) {
     const students = studentIds.map((studentId) => {
       const records = grouped.get(studentId) ?? [];
       const latest = records[0];
+      // Handed in with a written answer nobody has scored: no result yet.
+      const waiting = Boolean(latest && isBeingChecked(latest));
       const status: StudentStatus =
         latest?.status === "in_progress"
           ? "in_progress"
-          : latest && ["graded", "submitted", "expired"].includes(latest.status)
-            ? Number(latest.scorePercentage ?? 0) >=
-              Number(assignment.pass_percentage)
-              ? "passed"
-              : "failed"
-            : "not_attempted";
+          : waiting
+            ? "being_checked"
+            : latest &&
+                ["graded", "submitted", "expired"].includes(latest.status)
+              ? // No score did not pass, even with a pass mark of 0.
+                latest.scorePercentage !== null &&
+                Number(latest.scorePercentage) >=
+                  Number(assignment.pass_percentage)
+                ? "passed"
+                : "failed"
+              : "not_attempted";
       return {
         studentId,
         attemptCount: records.length,
@@ -124,7 +136,7 @@ export function createAnalyticsService(options: QuizServiceOptions) {
         // The latest score as marks out of the quiz total ("6 / 21"), the
         // way the course team reads it. None until an attempt is closed.
         latestMarks:
-          latest && isClosed(latest.status)
+          latest && isClosed(latest.status) && !waiting
             ? {
                 obtained: Number(latest.scoreObtained ?? 0),
                 max: totalOf(latest),
@@ -159,6 +171,9 @@ export function createAnalyticsService(options: QuizServiceOptions) {
       attempted: students.filter((student) => student.attemptCount > 0).length,
       passed: students.filter((student) => student.status === "passed").length,
       failed: students.filter((student) => student.status === "failed").length,
+      beingChecked: students.filter(
+        (student) => student.status === "being_checked",
+      ).length,
       notAttempted: students.filter(
         (student) => student.status === "not_attempted",
       ).length,
@@ -167,6 +182,7 @@ export function createAnalyticsService(options: QuizServiceOptions) {
         : 0,
       highestScore: scores.length ? Math.max(...scores) : 0,
       lowestScore: scores.length ? Math.min(...scores) : 0,
+      scoredAttempts: scores.length,
       students,
     };
   }
@@ -196,8 +212,15 @@ export function createAnalyticsService(options: QuizServiceOptions) {
           )
       ).map((user) => [user.id, user]),
     );
+    const avatars = new Map(
+      (await options.authService.listUserCardsByIds(studentIds)).map((user) => [
+        user.id,
+        displayAvatarUrl(user.avatar_data_url),
+      ]),
+    );
     const students = report.students.map((student) => ({
       ...student,
+      avatarUrl: avatars.get(student.studentId) ?? null,
       studentName:
         people.get(student.studentId)?.display_name ?? student.studentId,
       studentEmail: people.get(student.studentId)?.email ?? null,
@@ -256,6 +279,7 @@ export function createAnalyticsService(options: QuizServiceOptions) {
       0,
     );
     const passed = reports.reduce((sum, report) => sum + report.passed, 0);
+    const failed = reports.reduce((sum, report) => sum + report.failed, 0);
     const totalSlots = assignments.length * studentIds.length;
     return {
       totalQuizzes: assignments.length,
@@ -265,7 +289,7 @@ export function createAnalyticsService(options: QuizServiceOptions) {
         ? scores.reduce((sum, value) => sum + value, 0) / scores.length
         : 0,
       quizCompletionRate: pct(attempted, totalSlots),
-      passRate: pct(passed, attempted),
+      passRate: pct(passed, passed + failed),
       quizzes: assignments.map((item, index) => {
         const report = reports[index]!;
         return {
@@ -273,7 +297,7 @@ export function createAnalyticsService(options: QuizServiceOptions) {
           quizTitle: quizById.get(item.quiz_id)?.title ?? "Quiz",
           averageScore: report.averageScore,
           completionRate: pct(report.attempted, report.assignedStudents),
-          passRate: pct(report.passed, report.attempted),
+          passRate: pct(report.passed, report.passed + report.failed),
         };
       }),
     };
@@ -286,7 +310,7 @@ export function createAnalyticsService(options: QuizServiceOptions) {
         ? { academyId: await requireAcademyId(options) }
         : { creatorId: actor.id },
     );
-    const quizTitles = new Map(quizzes.map((quiz) => [quiz.id, quiz.title]));
+    const quizById = new Map(quizzes.map((quiz) => [quiz.id, quiz]));
     const assignments = await repo.listAssignmentRefsForQuizzes(
       database,
       quizzes.map((quiz) => quiz.id),
@@ -297,7 +321,35 @@ export function createAnalyticsService(options: QuizServiceOptions) {
       studentId,
       assignments.map((assignment) => assignment.id),
     );
-    const items = assignments.map((assignment) => {
+    // Which courses' results the caller may read, and the student is in.
+    const lessons = new Set(
+      (
+        await repo.listLessonsByIds(database, [
+          ...new Set(assignments.map((item) => item.lesson_id)),
+        ])
+      ).map((lesson) => lesson.id),
+    );
+    const readable = new Set<string>();
+    const enrolled = new Set<string>();
+    for (const courseId of new Set(assignments.map((item) => item.course_id))) {
+      const course = await courseService.findCourseById(courseId);
+      if (
+        !course ||
+        !(await canManageCourse(database, actor, course, "submission.read"))
+      )
+        continue;
+      readable.add(courseId);
+      if (
+        await accessService.hasActiveAccess(database, studentId, courseId, {
+          grantsOnly: true,
+        })
+      )
+        enrolled.add(courseId);
+    }
+    // Only these open on this student: another quiz page would lose them.
+    const opens = (assignment: (typeof assignments)[number]) =>
+      readable.has(assignment.course_id) && lessons.has(assignment.lesson_id);
+    const all = assignments.map((assignment) => {
       const records = attempts.filter(
         (attempt) => attempt.assignment_id === assignment.id,
       );
@@ -308,14 +360,20 @@ export function createAnalyticsService(options: QuizServiceOptions) {
       const status: StudentStatus =
         latest?.status === "in_progress"
           ? "in_progress"
-          : latest && ["graded", "submitted", "expired"].includes(latest.status)
-            ? latest.is_passed
-              ? "passed"
-              : "failed"
-            : "not_attempted";
+          : latest && isBeingChecked(latest)
+            ? "being_checked"
+            : latest &&
+                ["graded", "submitted", "expired"].includes(latest.status)
+              ? latest.is_passed
+                ? "passed"
+                : "failed"
+              : "not_attempted";
       return {
         assignmentId: assignment.id,
-        quizTitle: quizTitles.get(assignment.quiz_id) ?? "Quiz",
+        // Left out when there is no page to open; the history stays.
+        ...(opens(assignment) ? { quizId: assignment.quiz_id } : {}),
+        courseId: assignment.course_id,
+        quizTitle: quizById.get(assignment.quiz_id)?.title ?? "Quiz",
         attempts: records.length,
         bestScore: scores.length ? Math.max(...scores) : null,
         latestScore:
@@ -326,6 +384,14 @@ export function createAnalyticsService(options: QuizServiceOptions) {
         status,
       };
     });
+    // Untaken ones only when the student could be on their page.
+    const items = all.filter(
+      (item, index) =>
+        item.attempts > 0 ||
+        (opens(assignments[index]!) &&
+          enrolled.has(item.courseId) &&
+          quizById.get(assignments[index]!.quiz_id)?.status === "published"),
+    );
     const completed = items.filter(
       (item) => item.status === "passed" || item.status === "failed",
     );

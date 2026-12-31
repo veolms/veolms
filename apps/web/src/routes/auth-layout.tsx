@@ -14,6 +14,7 @@ import {
   normalizeAppPath,
   resolveAuthenticatedDestination,
   resolveSessionAccess,
+  SETUP_PATH,
 } from "../routing/routeAccess";
 import { authKeys, currentUserQueryOptions } from "../services/auth";
 import { authStore } from "../store/auth.store";
@@ -24,7 +25,8 @@ export async function clientLoader({ request }: Route.ClientLoaderArgs) {
 
   // OAuth must be allowed to establish a new session before we inspect the
   // current session. The callback route owns that exchange.
-  if (path === "/auth/callback") {
+  // Setup signs the owner in part way and stays on its own page.
+  if (path === "/auth/callback" || path === SETUP_PATH) {
     return null;
   }
 

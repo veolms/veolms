@@ -25,10 +25,11 @@
 
    That search only finds a pane the browser has read, and the pane comes
    after the whole lesson in the document: painted before that, the frame
-   was drawn at its full width and then jumped to make room (a layout shift
-   of 0.4 on a reload). So on a document known to bring one the script writes
-   the mark as `awaited`, and until the app has started the boxes have their
-   split shape without looking for the pane. After that a page may be shown
+   was drawn at its full width and then split. Even the frame comes after
+   the sidebar's markup, and the shell's outline jumped when only that had
+   been read. So on a document known to bring a pane the script writes the
+   mark as `awaited`, and until the app has started the boxes have their
+   split shape without looking for anything. After that a page may be shown
    with no pane (theater mode, another page), so only the search counts.
 
    The width, and why none of the properties below is inherited. A width
@@ -53,38 +54,6 @@
    given back too, so the page's card ends up at its full width; the gutter
    itself does not shrink: the pane keeps its 12px distance from the page's
    card and slides out past the window's edge instead (its `right`). */
-@property --split-frame-drag-width {
-  syntax: "*";
-  inherits: false;
-}
-
-@property --split-frame-target-width {
-  syntax: "*";
-  inherits: false;
-}
-
-/* `none` until an element is given a width, and a width cannot be animated
-   from `none`. The shell and its frame are on screen before a page's pane
-   is; with a length here they would slide from it to the real width as the
-   pane arrives, instead of starting there. */
-@property --split-frame-width {
-  syntax: "<length> | none";
-  inherits: false;
-  initial-value: none;
-}
-
-@property --split-frame-gap {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 12px;
-}
-
-/* The room the pane takes from the page's card: its width and the gutter. */
-@property --split-frame-space {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
 
 @media (min-width: 1024px) {
   /* Everything sized from the width takes its own copy of it and animates
@@ -338,6 +307,86 @@
       justify-content: center;
       cursor: e-resize;
       touch-action: none;
+    }
+  }
+}
+
+/* Edge to edge, the shell's frame has no box (`display: contents`) and the
+   window scrolls, so the page itself makes the room and the pane is a card
+   fixed beside it. The lesson page's course content is a column of its own
+   there (learning.css). */
+@media (min-width: 1024px) {
+  :root[data-content-layout="edge-to-edge"]
+    .courses-main-frame[data-split-frame]
+    > .courses-main:not(.courses-main--learning) {
+    /* Written on the frame, which passes nothing on by itself. */
+    --split-frame-drag-width: inherit;
+    --split-frame-target-width: inherit;
+    margin-right: calc(var(--split-frame-space) + var(--app-inset-right));
+
+    &,
+    & [data-split-frame-pane] {
+      --split-frame-width: var(
+        --split-frame-drag-width,
+        var(--split-frame-target-width, 0px)
+      );
+      --split-frame-gap: min(12px, var(--split-frame-width));
+      --split-frame-space: calc(
+        var(--split-frame-width) + var(--split-frame-gap)
+      );
+      transition: --split-frame-width 280ms cubic-bezier(0.16, 1, 0.3, 1);
+    }
+
+    & [data-split-frame-pane] {
+      position: fixed;
+      z-index: 40;
+      top: max(12px, var(--app-inset-top));
+      right: calc(var(--split-frame-gap) + var(--app-inset-right));
+      bottom: max(12px, var(--app-inset-bottom));
+      width: var(--split-frame-width);
+      border-radius: 18px;
+      background: color-mix(in srgb, var(--surface) 91%, var(--canvas));
+      box-shadow: var(--application-frame-shadow, var(--card-shadow));
+    }
+
+    & [data-split-frame-pane]::after {
+      content: "";
+      position: absolute;
+      z-index: 13;
+      inset: 0;
+      border-radius: inherit;
+      pointer-events: none;
+      box-shadow: var(
+        --application-frame-edge-shadow,
+        var(--surface-depth-edge-shadow, none)
+      );
+    }
+
+    & [data-split-frame-gutter] {
+      position: absolute;
+      z-index: 12;
+      top: 0;
+      bottom: 0;
+      left: -14px;
+      display: flex;
+      width: 16px;
+      align-items: center;
+      justify-content: center;
+      cursor: e-resize;
+      touch-action: none;
+    }
+  }
+
+  /* As the pointer has it, and at once from one pane to the next. */
+  :root[data-content-layout="edge-to-edge"]
+    .courses-main-frame:is(
+      [data-split-frame-resizing],
+      [data-split-frame-instant]
+    )
+    > .courses-main:not(.courses-main--learning) {
+    &,
+    & [data-split-frame-pane] {
+      transition: none !important;
     }
   }
 }

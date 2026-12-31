@@ -64,6 +64,9 @@ export type SignedOutListener = (event: { site: string }) => void;
 
 const TIMEOUT_MS = 15_000;
 
+/** How many tagged answers are kept in memory; the oldest goes first. */
+const REMEMBERED = 100;
+
 /**
  * `work`, or a rejection once `signal` aborts. VS Code's own fetch can hang
  * and ignore its signal when the editor's network layer is stuck; without
@@ -86,6 +89,14 @@ export function untilAborted<T>(
 /** The one way the extension talks to a site: its API, with that site's bearer. */
 export function createApi({ fetch, tokens, notify, apiBase }: ApiDeps) {
   const listeners = new Set<SignedOutListener>();
+  /**
+   * Answers the site tagged (ETag), by token, site and path. A token is one
+   * account's, so no account is ever answered with another's.
+   */
+  const remembered = new Map<
+    string,
+    { etag: string; schema: z.ZodType; data: unknown }
+  >();
 
   async function send(
     site: string,
@@ -115,6 +126,8 @@ export function createApi({ fetch, tokens, notify, apiBase }: ApiDeps) {
     signal?: AbortSignal,
     /** Only with the token of this account (see `accountOf`); otherwise nothing is sent. */
     account?: string,
+    /** Headers that depend on which token is sent. */
+    tokenHeaders?: (token: string) => Record<string, string> | undefined,
   ): Promise<Response> {
     const stored = await tokens.get(site);
     if (!stored) throw new ApiError(401, `Not signed in to ${site}.`);
@@ -127,6 +140,7 @@ export function createApi({ fetch, tokens, notify, apiBase }: ApiDeps) {
         ...init,
         headers: {
           ...(init.headers as Record<string, string> | undefined),
+          ...tokenHeaders?.(stored.token),
           authorization: `Bearer ${stored.token}`,
         },
       },
@@ -134,6 +148,7 @@ export function createApi({ fetch, tokens, notify, apiBase }: ApiDeps) {
     );
     if (response.status === 401) {
       // No retry: the token is dead. Only the call that removes it speaks.
+      remembered.clear();
       if (await tokens.dropIfSame(site, stored.token)) {
         notify(`Signed out of ${site}`);
         for (const listener of listeners) listener({ site });
@@ -188,7 +203,34 @@ export function createApi({ fetch, tokens, notify, apiBase }: ApiDeps) {
     /** Read only if the site is signed in as this account. */
     account?: string,
   ): Promise<z.infer<S>> {
-    return read(site, await authed(site, path, {}, undefined, account), schema);
+    let key = "";
+    let known: { etag: string; data: unknown } | undefined;
+    const response = await authed(
+      site,
+      path,
+      {},
+      undefined,
+      account,
+      (token) => {
+        key = `${token} ${site}${path}`;
+        const found = remembered.get(key);
+        // Read with another contract, it was cut to another shape: ask in full.
+        known = found?.schema === schema ? found : undefined;
+        return known && { "if-none-match": known.etag };
+      },
+    );
+    // Nothing changed, so the site sent no body. A copy: callers may edit theirs.
+    if (response.status === 304 && known)
+      return structuredClone(known.data) as z.infer<S>;
+    const data = await read(site, response, schema);
+    const etag = response.headers.get("etag");
+    remembered.delete(key);
+    if (etag) {
+      remembered.set(key, { etag, schema, data: structuredClone(data) });
+      if (remembered.size > REMEMBERED)
+        remembered.delete(remembered.keys().next().value!);
+    }
+    return data;
   }
 
   async function put<S extends z.ZodType>(
@@ -294,6 +336,7 @@ export function createApi({ fetch, tokens, notify, apiBase }: ApiDeps) {
       // Offline: the local sign-out still happens.
     }
     await tokens.delete(site);
+    remembered.clear();
   }
 
   return {

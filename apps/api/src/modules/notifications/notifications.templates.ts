@@ -6,12 +6,12 @@ import {
 import {
   discussionMentionEmail,
   discussionReplyEmail,
-  escapeHtml,
   type EmailContent,
 } from "@veolms/services/email";
 
 import { config } from "../../config.ts";
 import { clampText } from "../../lib/text.ts";
+import { noticeEmailHtml } from "./notice-email-layout.ts";
 
 /** Limits of `notificationSchema` in @veolms/contracts. */
 export const NOTIFICATION_TITLE_MAX = 255;
@@ -117,16 +117,18 @@ function emailContent(
   const actionUrl = absoluteUrl(deepLink);
   const actionLabel = `Open ${brand.name}`;
   const action = actionUrl ? `\n\n${actionLabel}: ${actionUrl}` : "";
-  const actionHtml = actionUrl
-    ? `<p style="margin-top: 20px;"><a href="${escapeHtml(actionUrl)}">${escapeHtml(actionLabel)}</a></p>`
-    : "";
   const settingsUrl = settingsPageUrl();
   const footer = `\n\nManage which emails you receive: ${settingsUrl}`;
-  const footerHtml = `<p style="margin-top: 28px; font-size: 12px; color: #777;">You can choose which emails you receive in your <a href="${escapeHtml(settingsUrl)}" style="color: #777;">notification settings</a>.</p>`;
   return {
     subject,
     text: `${body}${action}${footer}`,
-    html: `<div style="font-family: sans-serif; line-height: 1.5; color: #222;"><h2>${escapeHtml(subject)}</h2><p>${escapeHtml(body)}</p>${actionHtml}${footerHtml}</div>`,
+    html: noticeEmailHtml({
+      brand,
+      subject,
+      lines: [body],
+      action: actionUrl ? { url: actionUrl, label: actionLabel } : null,
+      settingsUrl,
+    }),
   };
 }
 
@@ -261,17 +263,16 @@ function workshopRegisteredEmail(
   ]
     .filter((line): line is string => Boolean(line))
     .join("\n");
-  const html = `<div style="font-family: sans-serif; line-height: 1.5; color: #222;"><h2>${escapeHtml(subject)}</h2>${lines
-    .map((line) => `<p>${escapeHtml(line)}</p>`)
-    .join("")}${
-    pageUrl
-      ? `<p style="margin-top: 20px;"><a href="${escapeHtml(pageUrl)}">${escapeHtml(openLabel)}</a></p>`
-      : ""
-  }${
-    calendarUrl
-      ? `<p><a href="${escapeHtml(calendarUrl)}">Add to Google Calendar</a></p>`
-      : ""
-  }<p style="margin-top: 28px; font-size: 12px; color: #777;">You can choose which emails you receive in your <a href="${escapeHtml(settingsUrl)}" style="color: #777;">notification settings</a>.</p></div>`;
+  const html = noticeEmailHtml({
+    brand,
+    subject,
+    lines,
+    action: pageUrl ? { url: pageUrl, label: openLabel } : null,
+    link: calendarUrl
+      ? { url: calendarUrl, label: "Add to Google Calendar" }
+      : null,
+    settingsUrl,
+  });
   return { subject, text, html };
 }
 
@@ -282,6 +283,7 @@ function workshopRegisteredEmail(
 function workshopAnnouncedEmail(
   data: NotificationTemplateData,
   deepLink: string | null,
+  brand: NotificationEmailBrand,
 ): EmailContent {
   const title = stringValue(data, "workshopTitle");
   const summary = optionalString(data, "summary");
@@ -334,17 +336,16 @@ function workshopAnnouncedEmail(
   ]
     .filter((line): line is string => Boolean(line))
     .join("\n");
-  const html = `<div style="font-family: sans-serif; line-height: 1.5; color: #222;"><h2>${escapeHtml(subject)}</h2>${lines
-    .map((line) => `<p>${escapeHtml(line)}</p>`)
-    .join("")}${
-    pageUrl
-      ? `<p style="margin-top: 20px;"><a href="${escapeHtml(pageUrl)}">Open the workshop</a></p>`
-      : ""
-  }${
-    calendarUrl
-      ? `<p><a href="${escapeHtml(calendarUrl)}">Add to Google Calendar</a></p>`
-      : ""
-  }<p style="margin-top: 28px; font-size: 12px; color: #777;">You can choose which emails you receive in your <a href="${escapeHtml(settingsUrl)}" style="color: #777;">notification settings</a>.</p></div>`;
+  const html = noticeEmailHtml({
+    brand,
+    subject,
+    lines,
+    action: pageUrl ? { url: pageUrl, label: "Open the workshop" } : null,
+    link: calendarUrl
+      ? { url: calendarUrl, label: "Add to Google Calendar" }
+      : null,
+    settingsUrl,
+  });
   return { subject, text, html };
 }
 
@@ -381,14 +382,18 @@ function workshopReminderEmail(
   ]
     .filter((line): line is string => Boolean(line))
     .join("\n");
-  const html = `<div style="font-family: sans-serif; line-height: 1.5; color: #222;"><h2>${escapeHtml(subject)}</h2>${lines
-    .map((line) => `<p>${escapeHtml(line)}</p>`)
-    .join("")}${
-    pageUrl
-      ? `<p style="margin-top: 20px;"><a href="${escapeHtml(pageUrl)}">${window === "now" ? "Join now" : "Open the workshop"}</a></p>`
-      : ""
-  }<p style="margin-top: 28px; font-size: 12px; color: #777;">You can choose which emails you receive in your <a href="${escapeHtml(settingsUrl)}" style="color: #777;">notification settings</a>.</p></div>`;
-  void brand;
+  const html = noticeEmailHtml({
+    brand,
+    subject,
+    lines,
+    action: pageUrl
+      ? {
+          url: pageUrl,
+          label: window === "now" ? "Join now" : "Open the workshop",
+        }
+      : null,
+    settingsUrl,
+  });
   return { subject, text, html };
 }
 
@@ -460,6 +465,20 @@ export function renderNotificationTemplate(
       inApp = {
         title: "Passkey added",
         body: `A new passkey was added to your ${config.ACADEMY_NAME} account.`,
+      };
+      break;
+    case "auth.ai_app_connected": {
+      const host = stringValue(data, "returnHost");
+      inApp = {
+        title: "An AI app was connected",
+        body: `${host ? `An app that calls itself "${stringValue(data, "appName")}" (${host})` : `A personal key named "${stringValue(data, "appName")}"`} was connected to your ${config.ACADEMY_NAME} account. If this was not you, sign out everywhere: that disconnects it.`,
+      };
+      break;
+    }
+    case "ai.confirm_asked":
+      inApp = {
+        title: `${stringValue(data, "appName") || "Your AI"} asks you to confirm`,
+        body: stringValue(data, "summary"),
       };
       break;
     case "auth.session_revoked":
@@ -809,6 +828,19 @@ export function renderNotificationTemplate(
       };
       break;
     }
+    case "webhook.held": {
+      const why = {
+        failing: "it has not accepted a message for 5 days",
+        gone: "it says this address is no longer in use",
+        secret_unreadable:
+          "its saved address or secret can no longer be read on this server",
+      }[stringValue(data, "reason")];
+      inApp = {
+        title: `Webhook "${stringValue(data, "name")}" stopped`,
+        body: `We stopped sending to ${stringValue(data, "host")}: ${why}. New events are kept for 30 days. Check the connection, then turn the webhook on again.`,
+      };
+      break;
+    }
     case "learning.reminder": {
       const streakDays = numberValue(data, "streakDays");
       inApp =
@@ -853,7 +885,7 @@ export function renderNotificationTemplate(
           : templateKey === "workshop.reminder"
             ? workshopReminderEmail(data, deepLink, brand)
             : templateKey === "workshop.announced"
-              ? workshopAnnouncedEmail(data, deepLink)
+              ? workshopAnnouncedEmail(data, deepLink, brand)
               : emailContent(inApp.title, inApp.body, deepLink, brand),
   };
 }

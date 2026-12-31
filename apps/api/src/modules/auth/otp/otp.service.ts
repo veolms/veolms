@@ -482,6 +482,7 @@ export function createOtpService({
     const placeholderId = crypto.randomUUID();
 
     await database.transaction().execute(async (transaction) => {
+      await otpRepository.holdRequester(transaction, requester.userId);
       await sql`select pg_advisory_xact_lock(hashtext(${`veolms:otp-send:${identifierType}:${purpose}:${identifier}`}))`.execute(
         transaction,
       );
@@ -545,6 +546,7 @@ export function createOtpService({
     // together each passed the resend check before any of them had stored a
     // code, leaving several live codes and several times the guesses.
     await database.transaction().execute(async (transaction) => {
+      await otpRepository.holdRequester(transaction, requester.userId);
       await sql`select pg_advisory_xact_lock(hashtext(${`veolms:otp-send:${identifierType}:${purpose}:${identifier}`}))`.execute(
         transaction,
       );

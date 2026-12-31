@@ -31,6 +31,7 @@ import {
 import { useSidePanelVariant } from "../components/useSidePanelVariant";
 import { Drawer, DrawerContent, DrawerTitle } from "../components/ui/drawer";
 import { getApiError } from "../lib/api-error";
+import { useBackDismiss } from "../navigation/useBackDismiss";
 import { buildLoginPath } from "../routing/routeAccess";
 import { ToastNotification } from "../ToastNotification";
 import { useCurrentUser } from "../services/auth";
@@ -63,7 +64,12 @@ import { loadLiveStreamPlayer, LiveStreamPlayer } from "./LiveStreamPlayer";
 import { useLiveRoom } from "./useLiveRoom";
 
 import { LIVE_WORKSHOPS_PATH as WORKSHOPS_PATH } from "./liveClassLink";
-import { forgetOnCall, recallOnCall, rememberOnCall } from "./liveRejoinMemory";
+import {
+  forgetOnCall,
+  liveDeviceId,
+  recallOnCall,
+  rememberOnCall,
+} from "./liveRejoinMemory";
 import { FullScreenLayer } from "../components/layers/FullScreenLayer";
 
 type Dialog =
@@ -267,8 +273,11 @@ export function LiveClassPage() {
       };
       setBusy(true);
       try {
+        const deviceId = await liveDeviceId();
         const access: LiveJoinResponse = await withRetry(() =>
-          liveClassService.join(workshopId, sessionId),
+          liveClassService.join(workshopId, sessionId, {
+            deviceId,
+          }),
         );
         if (access.state !== "live" || !access.serverUrl || !access.token) {
           stopPreview();
@@ -472,6 +481,18 @@ export function LiveClassPage() {
   );
 
   const closeDialog = useCallback(() => setDialog(null), []);
+
+  // Back (a phone's button or swipe, or the browser's) never walks out of a
+  // call. An open panel or menu closes first, as each holds its own history
+  // entry; then a dialog; and with nothing open it asks before leaving.
+  useBackDismiss({
+    open: phase === "call",
+    // `false`: Back never closes the call itself.
+    onDismiss: () => {
+      setDialog((current) => (current ? null : { kind: "leave" }));
+      return false;
+    },
+  });
 
   if (!sessionId || !workshopSlug) return null;
 

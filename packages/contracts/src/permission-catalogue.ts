@@ -244,6 +244,18 @@ export const permissionCatalogue: readonly PermissionCatalogueGroup[] = [
         ["student.read"],
       ),
       entry(
+        "student.deactivate",
+        "Deactivate student accounts",
+        "Close a student's account and restore it later. While closed they can't sign in.",
+        ["student.read"],
+      ),
+      entry(
+        "student.delete",
+        "Delete students permanently",
+        "Erase a student and their data for good. Payment records stay without their name.",
+        ["student.read"],
+      ),
+      entry(
         "student.access.manage",
         "Manage course access",
         "Grant or remove a student's access to courses.",
@@ -534,6 +546,12 @@ export const permissionCatalogue: readonly PermissionCatalogueGroup[] = [
         "marketing.manage",
         "Send marketing emails",
         "Write and send emails to students, run automations and see their results.",
+      ),
+      entry(
+        "webhook.manage",
+        "Manage webhooks",
+        "Send what happens in the academy, with students' names and contact details, to other tools such as Zapier.",
+        ["platform.settings.read"],
       ),
     ],
   },

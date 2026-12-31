@@ -222,6 +222,124 @@ test("a photo sent with no connection waits and goes by itself when the connecti
   await expect(waiting(page)).toHaveCount(0);
 });
 
+test("a press on Send as the photo editor finishes opening still sends the photo", async ({
+  page,
+  context,
+  academy,
+}) => {
+  await keepChatFiles(context);
+  // The editor's code comes late, as on a slow connection.
+  const editor = "/src/chat/media-editor/index.ts";
+  let arrive = () => {};
+  const late = new Promise<void>((resolve) => (arrive = resolve));
+  await page.route(`**${editor}*`, async (route) => {
+    await late;
+    await route.continue();
+  });
+  const { roomId } = await openGroupChat(page, academy);
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Attach" }).click();
+  await page.getByRole("menuitem", { name: "Photos & videos" }).click();
+  await (
+    await chooser
+  ).setFiles({
+    name: "dot.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+      "base64",
+    ),
+  });
+  await expect(
+    page.getByRole("status", { name: "Opening the preview" }),
+  ).toBeVisible();
+
+  // The button goes down, the editor is ready, and only then it comes up.
+  await page.getByRole("button", { name: "Send", exact: true }).hover();
+  await page.mouse.down();
+  arrive();
+  await page.evaluate(async (code) => {
+    await import(code);
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }, editor);
+  await page.mouse.up();
+
+  await expect(page.getByRole("region", { name: "Files to send" })).toHaveCount(
+    0,
+  );
+  await expect
+    .poll(
+      async () =>
+        (await serverMessages(page, roomId)).filter((message) =>
+          message.attachments.some((file) => file.kind === "image"),
+        ).length,
+      { timeout: 45_000 },
+    )
+    .toBe(1);
+});
+
+test("a press on Send that waits while the page is busy opening the photo editor still sends the photo", async ({
+  page,
+  context,
+  academy,
+}) => {
+  await keepChatFiles(context);
+  // The editor's code comes late, and keeps the page busy as it starts, until
+  // a press is waiting (Chrome can tell).
+  let arrive = () => {};
+  const late = new Promise<void>((resolve) => (arrive = resolve));
+  await page.route("**/src/chat/media-editor/index.ts*", async (route) => {
+    await late;
+    const response = await route.fetch();
+    const busy = `
+      console.log("busy");
+      const until = performance.now() + 10_000;
+      while (!navigator.scheduling.isInputPending() && performance.now() < until);
+    `;
+    await route.fulfill({ response, body: (await response.text()) + busy });
+  });
+  const { roomId } = await openGroupChat(page, academy);
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Attach" }).click();
+  await page.getByRole("menuitem", { name: "Photos & videos" }).click();
+  await (
+    await chooser
+  ).setFiles({
+    name: "dot.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+      "base64",
+    ),
+  });
+  await expect(
+    page.getByRole("status", { name: "Opening the preview" }),
+  ).toBeVisible();
+
+  // The button goes down while the page is busy, so the page hears of the
+  // press only once the editor is ready.
+  await page.getByRole("button", { name: "Send", exact: true }).hover();
+  const busy = page.waitForEvent("console", (said) => said.text() === "busy");
+  arrive();
+  await busy;
+  await page.mouse.down();
+  await page.waitForTimeout(500);
+  await page.mouse.up();
+
+  await expect(page.getByRole("region", { name: "Files to send" })).toHaveCount(
+    0,
+  );
+  await expect
+    .poll(
+      async () =>
+        (await serverMessages(page, roomId)).filter((message) =>
+          message.attachments.some((file) => file.kind === "image"),
+        ).length,
+      { timeout: 45_000 },
+    )
+    .toBe(1);
+});
+
 test("the menu opened on a message while it is being sent stays open once it is sent", async ({
   page,
   academy,

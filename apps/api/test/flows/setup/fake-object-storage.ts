@@ -5,11 +5,13 @@
  * Asking whether a file is there answers from what was uploaded; nothing
  * reaches a real bucket.
  */
+import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
 
 import type { S3StorageService } from "@veolms/storage";
 
 interface StoredObject {
+  etag?: string;
   contentType: string;
   contentLength?: number;
 }
@@ -79,6 +81,13 @@ export class FakeObjectStorage {
         this.#files.delete(key);
         this.#objects.delete(key);
       },
+      deletePrefix: async (prefix: string) => {
+        for (const key of this.#objects.keys()) {
+          if (!key.startsWith(prefix)) continue;
+          this.#files.delete(key);
+          this.#objects.delete(key);
+        }
+      },
       // The chat's clean-up deletes files in batches.
       deleteObjects: async (keys: string[]) => {
         for (const key of keys) {
@@ -98,7 +107,11 @@ export class FakeObjectStorage {
   /** Puts a file in the bucket as it would be after its upload. */
   put(key: string, bytes: Buffer, contentType: string): void {
     this.#files.set(key, bytes);
-    this.#objects.set(key, { contentType, contentLength: bytes.length });
+    this.#objects.set(key, {
+      contentType,
+      contentLength: bytes.length,
+      etag: createHash("md5").update(bytes).digest("hex"),
+    });
   }
 
   /**
@@ -116,6 +129,7 @@ export class FakeObjectStorage {
     this.#objects.set(signed.key, {
       contentType: signed.contentType,
       contentLength: signed.contentLength,
+      etag: "as-signed",
     });
   }
 

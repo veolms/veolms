@@ -44,7 +44,7 @@ export function LoginHeading({
   subtitle,
   centered = false,
 }: {
-  title: string;
+  title: ReactNode;
   subtitle: ReactNode;
   centered?: boolean;
 }) {

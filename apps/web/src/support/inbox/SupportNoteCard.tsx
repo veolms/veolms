@@ -6,7 +6,7 @@ import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSi
 import { PushPinIcon as PushPin } from "@phosphor-icons/react/PushPin";
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
 import type { SupportMessage } from "@veolms/contracts/support";
-import { useState, type KeyboardEvent } from "react";
+import { useContext, useState, type KeyboardEvent } from "react";
 
 import { TimeAgo } from "../../components/TimeAgo";
 import {
@@ -17,13 +17,17 @@ import {
   DropdownMenuTrigger,
 } from "../../components/ui/dropdown-menu";
 import { copyTextToClipboard } from "../../lib/clipboard";
+import { shortId } from "../../components/addressIds";
 import { useSupportMessageAction } from "../../services/support";
 import { SupportMessageBody } from "../SupportConversation";
 import {
   SupportDeleteConfirm,
   SupportMessageEditor,
+  useEditWaiting,
 } from "./SupportMessageEditing";
-import { AssigneeAvatar } from "./supportQueueCatalog";
+import { CardActionBar } from "./CardActionBar";
+import { SaySupport } from "./ListNotice";
+import { AssigneeAvatar, clearMutedClasses } from "./supportQueueCatalog";
 
 const barButton =
   "grid size-7 place-items-center rounded-md text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent) disabled:opacity-40";
@@ -32,13 +36,13 @@ const barButton =
 export function noteLink(ticketId: string, messageId: string): string {
   const url = new URL(window.location.href);
   url.search = "";
-  url.searchParams.set("ticket", ticketId);
-  url.searchParams.set("note", messageId);
+  url.searchParams.set("ticket", shortId(ticketId));
+  url.searchParams.set("note", shortId(messageId));
   return url.toString();
 }
 
 /**
- * An internal note: amber, with a lock, for the team only. On hover (or
+ * A team note: amber, with a lock, for the team only. On hover (or
  * focus) its actions appear: edit, pin, copy link, and a menu with hand off
  * and delete. Edited in place; deleted after a confirmation inside it.
  */
@@ -61,22 +65,20 @@ export function SupportNoteCard({
   onHandOff: () => void;
 }) {
   const action = useSupportMessageAction(ticketId);
-  const [mode, setMode] = useState<"view" | "edit" | "delete">("view");
-  const [copied, setCopied] = useState(false);
+  const editWaiting = useEditWaiting(note.id);
+  const [mode, setMode] = useState<"view" | "edit" | "delete">(
+    canChange && editWaiting ? "edit" : "view",
+  );
+  const say = useContext(SaySupport);
 
   const startEdit = () => setMode("edit");
   const save = (content: string) =>
-    action.mutate(
-      { type: "edit", messageId: note.id, content },
-      { onSuccess: () => setMode("view") },
-    );
+    action.mutateAsync({ type: "edit", messageId: note.id, content });
   const togglePin = () =>
     action.mutate({ type: "pin", messageId: note.id, pinned: !note.pinned });
   const copyLink = async () => {
-    if (await copyTextToClipboard(noteLink(ticketId, note.id))) {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    }
+    if (await copyTextToClipboard(noteLink(ticketId, note.id)))
+      say("Link copied");
   };
   // E edits and P pins while the note has the keyboard.
   const onCardKeyDown = (event: KeyboardEvent<HTMLLIElement>) => {
@@ -99,7 +101,7 @@ export function SupportNoteCard({
       className={`group relative flex gap-3 rounded-2xl p-3.5 ring-1 ring-inset transition-shadow outline-none ${
         deleting
           ? "bg-rose-500/8 ring-rose-500/35"
-          : "bg-amber-400/8 ring-amber-400/30"
+          : `bg-amber-400/8 ring-amber-400/30 ${clearMutedClasses}`
       } ${highlighted ? "ring-2 ring-amber-400/70" : ""}`}
     >
       <AssigneeAvatar person={note.author} size={28} />
@@ -110,7 +112,7 @@ export function SupportNoteCard({
           </span>
           <span className="inline-flex items-center gap-1 font-semibold text-amber-600 [:root[data-theme=dark]_&]:text-amber-300">
             <LockSimple size={12} weight="fill" aria-hidden="true" />
-            Internal note
+            Team note
           </span>
           {note.pinned ? (
             <span className="inline-flex items-center gap-1 text-(--muted)">
@@ -120,7 +122,7 @@ export function SupportNoteCard({
           ) : null}
           <span className="text-(--muted)">
             <TimeAgo value={note.createdAt} />
-            {note.editedAt ? " (edited)" : ""}
+            {note.editedAt ? ", edited" : ""}
           </span>
         </div>
 
@@ -132,14 +134,14 @@ export function SupportNoteCard({
             note
             saving={action.isPending}
             onSave={save}
-            onCancel={() => setMode("view")}
+            onClose={() => setMode("view")}
           />
         ) : (
           <div className={`mt-1 ${deleting ? "opacity-60" : ""}`}>
             <SupportMessageBody
               content={note.content}
               attachments={note.attachments}
-              label={`Internal note from ${note.author.name}`}
+              label={`Team note from ${note.author.name}`}
             />
           </div>
         )}
@@ -147,12 +149,17 @@ export function SupportNoteCard({
         {deleting ? (
           <SupportDeleteConfirm
             title="Delete this note?"
-            text="Delete this note? Only your team can see it; this can't be undone."
+            text="Delete this note? This cannot be undone."
             confirmLabel="Delete note"
             pending={action.isPending}
             onCancel={() => setMode("view")}
             onConfirm={() =>
-              action.mutate({ type: "delete", messageId: note.id })
+              void action
+                .mutateAsync({ type: "delete", messageId: note.id })
+                .then(
+                  () => say("Deleted"),
+                  () => undefined,
+                )
             }
           />
         ) : null}
@@ -167,98 +174,99 @@ export function SupportNoteCard({
       {mode === "view" ? (
         // Shown on hover or focus; always on a touch screen, which has no
         // hover. A phone has room only for the menu, which holds them all.
-        <div className="absolute top-2.5 right-2.5 flex items-center gap-0.5 rounded-lg bg-(--surface) p-0.5 opacity-0 shadow-sm ring-1 ring-[color-mix(in_srgb,var(--text)_10%,transparent)] transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 has-data-popup-open:opacity-100 pointer-coarse:opacity-100 max-sm:opacity-100">
-          {canChange ? (
-            <button
-              type="button"
-              onClick={startEdit}
-              aria-label="Edit note"
-              title="Edit (E)"
-              className={`${barButton} max-sm:hidden`}
-            >
-              <PencilSimple size={15} aria-hidden="true" />
-            </button>
-          ) : null}
-          {canPin ? (
-            <button
-              type="button"
-              onClick={togglePin}
-              disabled={action.isPending}
-              aria-label={note.pinned ? "Unpin note" : "Pin to top"}
-              aria-pressed={note.pinned}
-              title={note.pinned ? "Unpin (P)" : "Pin to top (P)"}
-              className={`${barButton} max-sm:hidden`}
-            >
-              <PushPin
-                size={15}
-                weight={note.pinned ? "fill" : "regular"}
-                aria-hidden="true"
-              />
-            </button>
-          ) : null}
-          <button
-            type="button"
-            onClick={() => void copyLink()}
-            aria-label="Copy link"
-            title={copied ? "Link copied" : "Copy link"}
-            className={`${barButton} max-sm:hidden`}
-          >
-            <LinkSimple size={15} aria-hidden="true" />
-          </button>
-          <DropdownMenu>
-            <DropdownMenuTrigger aria-label="More" className={barButton}>
-              <DotsThree size={16} weight="bold" aria-hidden="true" />
-            </DropdownMenuTrigger>
-            <DropdownMenuContent className="min-w-48">
+        <CardActionBar>
+          {(onMenuOpenChange) => (
+            <>
               {canChange ? (
-                <DropdownMenuItem onClick={startEdit}>
+                <button
+                  type="button"
+                  onClick={startEdit}
+                  aria-label="Edit note"
+                  title="Edit (E)"
+                  className={`${barButton} max-sm:hidden`}
+                >
                   <PencilSimple size={15} aria-hidden="true" />
-                  <span className="flex-1">Edit note</span>
-                  <kbd className="font-sans text-[0.68rem] text-(--muted) pointer-coarse:hidden">
-                    E
-                  </kbd>
-                </DropdownMenuItem>
+                </button>
               ) : null}
               {canPin ? (
-                <DropdownMenuItem onClick={togglePin}>
-                  <PushPin size={15} aria-hidden="true" />
-                  <span className="flex-1">
-                    {note.pinned ? "Unpin" : "Pin to top"}
-                  </span>
-                  <kbd className="font-sans text-[0.68rem] text-(--muted) pointer-coarse:hidden">
-                    P
-                  </kbd>
-                </DropdownMenuItem>
+                <button
+                  type="button"
+                  onClick={togglePin}
+                  disabled={action.isPending}
+                  aria-label={note.pinned ? "Unpin note" : "Pin to top"}
+                  aria-pressed={note.pinned}
+                  title={note.pinned ? "Unpin (P)" : "Pin to top (P)"}
+                  className={`${barButton} max-sm:hidden`}
+                >
+                  <PushPin
+                    size={15}
+                    weight={note.pinned ? "fill" : "regular"}
+                    aria-hidden="true"
+                  />
+                </button>
               ) : null}
-              <DropdownMenuItem onClick={() => void copyLink()}>
+              <button
+                type="button"
+                onClick={() => void copyLink()}
+                aria-label="Copy link"
+                title="Copy link"
+                className={`${barButton} max-sm:hidden`}
+              >
                 <LinkSimple size={15} aria-hidden="true" />
-                Copy link
-              </DropdownMenuItem>
-              {canPin ? (
-                <DropdownMenuItem onClick={onHandOff}>
-                  <ArrowBendUpRight size={15} aria-hidden="true" />
-                  Hand off to…
-                </DropdownMenuItem>
-              ) : null}
-              {canChange ? (
-                <>
-                  <DropdownMenuSeparator />
-                  <DropdownMenuItem
-                    onClick={() => setMode("delete")}
-                    className="text-rose-500 data-highlighted:text-rose-500"
-                  >
-                    <Trash size={15} aria-hidden="true" />
-                    Delete note
+              </button>
+              <DropdownMenu onOpenChange={onMenuOpenChange}>
+                <DropdownMenuTrigger aria-label="More" className={barButton}>
+                  <DotsThree size={16} weight="bold" aria-hidden="true" />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent className="min-w-48">
+                  {canChange ? (
+                    <DropdownMenuItem onClick={startEdit}>
+                      <PencilSimple size={15} aria-hidden="true" />
+                      <span className="flex-1">Edit note</span>
+                      <kbd className="[font-family:inherit] text-[0.68rem] text-(--muted) pointer-coarse:hidden">
+                        E
+                      </kbd>
+                    </DropdownMenuItem>
+                  ) : null}
+                  {canPin ? (
+                    <DropdownMenuItem onClick={togglePin}>
+                      <PushPin size={15} aria-hidden="true" />
+                      <span className="flex-1">
+                        {note.pinned ? "Unpin" : "Pin to top"}
+                      </span>
+                      <kbd className="[font-family:inherit] text-[0.68rem] text-(--muted) pointer-coarse:hidden">
+                        P
+                      </kbd>
+                    </DropdownMenuItem>
+                  ) : null}
+                  <DropdownMenuItem onClick={() => void copyLink()}>
+                    <LinkSimple size={15} aria-hidden="true" />
+                    Copy link
                   </DropdownMenuItem>
-                </>
-              ) : null}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
+                  {canPin ? (
+                    <DropdownMenuItem onClick={onHandOff}>
+                      <ArrowBendUpRight size={15} aria-hidden="true" />
+                      Hand off to…
+                    </DropdownMenuItem>
+                  ) : null}
+                  {canChange ? (
+                    <>
+                      <DropdownMenuSeparator />
+                      <DropdownMenuItem
+                        onClick={() => setMode("delete")}
+                        className="text-rose-500 data-highlighted:text-rose-500"
+                      >
+                        <Trash size={15} aria-hidden="true" />
+                        Delete note
+                      </DropdownMenuItem>
+                    </>
+                  ) : null}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </>
+          )}
+        </CardActionBar>
       ) : null}
-      <span aria-live="polite" className="sr-only">
-        {copied ? "Link copied" : ""}
-      </span>
     </li>
   );
 }

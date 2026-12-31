@@ -1,8 +1,10 @@
 import { ShieldWarningIcon as ShieldWarning } from "@phosphor-icons/react/ShieldWarning";
 import { SlidersHorizontalIcon as SlidersHorizontal } from "@phosphor-icons/react/SlidersHorizontal";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { StatusBarBand } from "../components/StatusBarBand";
 import { Button } from "../components/Button";
 import { PageHeading } from "../components/PageHeading";
+import { PanelSlotContext } from "../components/PanelSlot";
 import { PageUnsavedGuard } from "../editing/PageUnsaved";
 import { AcademyBrandSection } from "../home-page-settings/AcademyBrandSection";
 import { HomePageSettingsEditor } from "../home-page-settings/HomePageSettingsEditor";
@@ -25,6 +27,7 @@ import { PlatformInvoiceTab } from "./PlatformInvoiceTab";
 import { PlatformLearningTab } from "./PlatformLearningTab";
 import { PlatformLegalPagesTab } from "./legal-pages/PlatformLegalPagesTab";
 import { PlatformSecurityTab } from "./PlatformSecurityTab";
+import { PlatformWebhooksTab } from "./webhooks/PlatformWebhooksTab";
 import { StaticSiteRebuildSection } from "./StaticSiteRebuildSection";
 import {
   PLATFORM_TAB_DEFINITIONS,
@@ -98,6 +101,8 @@ const PlatformTabContent = memo(function PlatformTabContent({
       return <PlatformLegalPagesTab setNotice={setNotice} />;
     case "ai":
       return <PlatformAiTab setNotice={setNotice} />;
+    case "webhooks":
+      return <PlatformWebhooksTab setNotice={setNotice} />;
   }
 });
 
@@ -134,11 +139,14 @@ export function PlatformPage({
 }: PlatformPageProps) {
   if (!canManage) return <AccessDenied onNavigatePage={onNavigatePage} />;
   return (
-    <PlatformSettings
-      tab={tab}
-      onNavigatePage={onNavigatePage}
-      setNotice={setNotice}
-    />
+    <>
+      <StatusBarBand />
+      <PlatformSettings
+        tab={tab}
+        onNavigatePage={onNavigatePage}
+        setNotice={setNotice}
+      />
+    </>
   );
 }
 
@@ -195,6 +203,7 @@ function PlatformSettings({
     : (visibleTabs[0] ?? requestedTab);
   const activeTabIndex = visibleTabs.indexOf(activeTab);
   const tabListRef = useRef<HTMLElement>(null);
+  const [panelSlot, setPanelSlot] = useState<HTMLElement | null>(null);
   // Read as the page opens, so the Appearance and Security tabs are ready
   // when they are opened.
   usePlatformSettings();
@@ -308,14 +317,20 @@ function PlatformSettings({
         >
           {(panelTab) =>
             panelTab === activeTab || preparedTabs.has(panelTab) ? (
-              <PlatformTabContent
-                tab={panelTab}
-                pluginTab={pluginTabs.find((t) => t.id === panelTab)}
-                setNotice={setNotice}
-              />
+              // A tab kept ready out of sight shows no panel.
+              <PanelSlotContext
+                value={panelTab === activeTab ? panelSlot : null}
+              >
+                <PlatformTabContent
+                  tab={panelTab}
+                  pluginTab={pluginTabs.find((t) => t.id === panelTab)}
+                  setNotice={setNotice}
+                />
+              </PanelSlotContext>
             ) : null
           }
         </SwipeableTabPanel>
+        <div ref={setPanelSlot} className="contents" />
       </div>
     </PageUnsavedGuard>
   );

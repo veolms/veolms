@@ -3,14 +3,15 @@ import { describe, it } from "node:test";
 
 import { editorOutlineSchema, type EditorOutline } from "@veolms/contracts";
 
+import type { BarCourse } from "../labs-list.ts";
 import {
-  continueAtClick,
   createContinue,
   createRemember,
-  continueTarget,
   createLastOpened,
+  type LastOpened,
 } from "../last-opened.ts";
 
+const SITE = "https://learn.example.com";
 const uuid = () => crypto.randomUUID();
 const lab = (title: string, done = false) => ({
   assignmentId: uuid(),
@@ -45,105 +46,6 @@ const outlineOf = (...lessons: ReturnType<typeof lesson>[]): EditorOutline =>
     sections: [{ id: uuid(), title: "S", lessons }],
   });
 
-describe("continueTarget", () => {
-  it("keeps an unfinished lab, moves on from a done one", () => {
-    const a = lab("A");
-    const b = lab("B");
-    const l = lesson("1", [a, b]);
-    const o = outlineOf(l);
-    const last = {
-      kind: "lab" as const,
-      courseId: o.course.id,
-      lessonId: l.id,
-      assignmentId: a.assignmentId,
-      title: "A",
-      at: 1,
-    };
-    assert.equal(continueTarget(last, o)?.assignmentId, a.assignmentId);
-    const o2 = outlineOf({ ...l, labs: [{ ...a, done: true }, b] });
-    assert.equal(continueTarget(last, o2)?.assignmentId, b.assignmentId);
-  });
-  it("falls back when the course differs or the quiz is gone", () => {
-    const l = lesson("1", [lab("A")]);
-    const z = lesson("2", [lab("Z")]);
-    const o = outlineOf(l, z);
-    const base = { courseId: o.course.id, lessonId: l.id, title: "Q", at: 1 };
-    assert.equal(
-      continueTarget({ ...base, kind: "notes", courseId: uuid() }, o)?.title,
-      "Z",
-    );
-    assert.equal(
-      continueTarget({ ...base, kind: "quiz", assignmentId: uuid() }, o)?.kind,
-      "lab",
-    );
-    assert.equal(
-      continueTarget(
-        { ...base, kind: "quiz", assignmentId: l.quizAssignmentId },
-        o,
-      )?.kind,
-      "quiz",
-    );
-  });
-  it("gives the next lab, or nothing, when the lesson is locked", () => {
-    const a = lab("A");
-    const l = lesson("1", [a], { locked: true });
-    const z = lesson("2", [lab("Z")]);
-    const last = {
-      kind: "lab" as const,
-      courseId: "c",
-      lessonId: l.id,
-      assignmentId: a.assignmentId,
-      title: "A",
-      at: 1,
-    };
-    assert.equal(continueTarget(last, outlineOf(l, z))?.title, "Z");
-    assert.equal(continueTarget(last, outlineOf(l)), undefined);
-    assert.equal(continueTarget(last, undefined), undefined);
-  });
-  it("before anything was opened, gives the first unfinished unlocked lab", () => {
-    const shut = lesson("0", [lab("Shut")], { locked: true });
-    const one = lesson("1", [lab("Done", true), lab("Add two numbers")]);
-    const two = lesson("2", [lab("Z")]);
-    assert.equal(
-      continueTarget(undefined, outlineOf(shut, one, two))?.title,
-      "Add two numbers",
-    );
-    const allDone = outlineOf(lesson("1", [lab("A", true)]));
-    assert.equal(continueTarget(undefined, allDone), undefined);
-    assert.equal(continueTarget(undefined, undefined), undefined);
-  });
-  it("quiz: passed moves on, unknown stays; notes: done lesson moves on", () => {
-    const l = lesson("1", []);
-    const z = lesson("2", [lab("Z")]);
-    const o = outlineOf(l, z);
-    const quiz = {
-      kind: "quiz" as const,
-      courseId: o.course.id,
-      lessonId: l.id,
-      assignmentId: l.quizAssignmentId,
-      title: "Q",
-      at: 1,
-    };
-    assert.equal(continueTarget(quiz, o, true)?.title, "Z");
-    assert.equal(continueTarget(quiz, o, undefined)?.kind, "quiz");
-    assert.equal(continueTarget(quiz, o, false)?.kind, "quiz");
-    const notes = {
-      kind: "notes" as const,
-      courseId: o.course.id,
-      lessonId: l.id,
-      title: "N",
-      at: 1,
-    };
-    assert.equal(continueTarget(notes, o)?.kind, "notes");
-    const o2 = outlineOf({ ...l, done: true }, z);
-    assert.equal(
-      continueTarget({ ...notes, lessonId: o2.sections[0]!.lessons[0]!.id }, o2)
-        ?.title,
-      "Z",
-    );
-  });
-});
-
 describe("createLastOpened", () => {
   it("keeps accounts apart", async () => {
     const store = new Map<string, unknown>();
@@ -153,7 +55,7 @@ describe("createLastOpened", () => {
     };
     const l = createLastOpened(memento, () => 7);
     await l.set("s", "A", {
-      kind: "notes",
+      kind: "lab",
       courseId: "c",
       lessonId: "x",
       title: "N",
@@ -164,286 +66,262 @@ describe("createLastOpened", () => {
   });
 });
 
-describe("continueAtClick and createContinue", () => {
-  const SITE = "https://lms.test";
-  const setup = () => {
-    const a = lab("A");
-    const l = lesson("1", [a]);
-    const o = outlineOf(l);
-    const last = {
-      kind: "lab" as const,
-      courseId: o.course.id,
-      lessonId: l.id,
-      assignmentId: a.assignmentId,
-      title: "A",
-      at: 1,
-    };
-    return { a, l, o, last };
-  };
-  it("a lab continues with openLab and its args", () => {
-    const { a, l, o, last } = setup();
-    assert.deepEqual(continueAtClick(last, o, undefined, SITE), {
-      command: "openLab",
-      args: {
-        site: SITE,
-        courseId: o.course.id,
-        lessonId: l.id,
-        assignmentId: a.assignmentId,
-      },
+describe("createContinue", () => {
+  const outline = (courseId: string, ...lessons: ReturnType<typeof lesson>[]) =>
+    ({
+      ...outlineOf(...lessons),
+      course: { ...outlineOf().course, id: courseId },
+    }) as EditorOutline;
+  const barLab = (
+    lessonId: string,
+    l: ReturnType<typeof lab>,
+    online = false,
+  ) => ({
+    lessonId,
+    assignmentId: l.assignmentId,
+    title: l.title,
+    done: l.done,
+    here: false,
+    online,
+  });
+  /** The bar's courses for some outlines, over the same labs it lists. */
+  const barOf = (outlines: EditorOutline[]): BarCourse[] =>
+    outlines.map((o) => {
+      const lessons = o.sections.flatMap((s) => s.lessons);
+      const labs = lessons.flatMap((l) =>
+        (l.locked ? [] : (l.labs ?? [])).map((x) =>
+          barLab(l.id, x as never, x.kind === "web"),
+        ),
+      );
+      return {
+        id: o.course.id,
+        title: "C",
+        open: true,
+        done: labs.filter((x) => x.done).length,
+        total: labs.length,
+        lectures: [{ title: "L", labs }],
+      };
     });
-  });
-  it("a quiz and notes use their own commands", () => {
-    const { l, o, last } = setup();
-    const quiz = continueAtClick(
-      { ...last, kind: "quiz", assignmentId: l.quizAssignmentId },
-      o,
-      false,
-      SITE,
-    );
-    assert.equal(quiz?.command, "openQuiz");
-    assert.deepEqual(quiz?.args, {
-      site: SITE,
-      courseId: o.course.id,
-      lessonId: l.id,
-      kind: "quiz",
-      quizAssignmentId: l.quizAssignmentId,
-    });
-    const notes = continueAtClick(
-      { ...last, kind: "notes" },
-      o,
-      undefined,
-      SITE,
-    );
-    assert.equal(notes?.command, "openNotes");
-    assert.equal((notes?.args as { kind: string }).kind, "notes");
-  });
-  it("the lesson locked between render and click opens nothing", () => {
-    const { a, l, o, last } = setup();
-    const locked = outlineOf({ ...l, locked: true, labs: [{ ...a }] });
-    assert.equal(continueAtClick(last, locked, undefined, SITE), undefined);
-  });
-  it("nothing stored opens the first lab; no outline gives nothing", () => {
-    const { a, o, last } = setup();
-    const first = continueAtClick(undefined, o, undefined, SITE);
-    assert.equal(first?.command, "openLab");
-    assert.equal(
-      (first?.args as { assignmentId: string }).assignmentId,
-      a.assignmentId,
-    );
-    assert.equal(continueAtClick(last, undefined, undefined, SITE), undefined);
-  });
 
-  const build = (o: EditorOutline, last: ReturnType<typeof setup>["last"]) => {
-    let account = "A";
+  function build(
+    drawn: EditorOutline[],
+    last?: LastOpened,
+    now: EditorOutline[] = drawn,
+    complete = true,
+  ) {
+    let account: string | undefined = "A";
     let switchTo: string | undefined;
     const asked: string[] = [];
     const c = createContinue({
       who: async () => account,
       last: (_s, acc) => (acc === "A" ? last : undefined),
-      cachedOutline: async () => {
-        asked.push("cached");
+      bar: async () => barOf(drawn),
+      complete: () => complete,
+      outline: async (_s, courseId) => {
+        asked.push(courseId);
         if (switchTo) account = switchTo;
-        return o;
+        const found = now.find((o) => o.course.id === courseId);
+        if (!found) throw new Error("could not load");
+        return found;
       },
-      outline: async (_s, _c, fresh) => {
-        asked.push(fresh ? "fresh" : "read");
-        if (switchTo) account = switchTo;
-        return o;
-      },
-      quizPassed: async () => undefined,
-      onlyCourse: async () => o.course.id,
     });
     return {
       c,
       asked,
       switchOnRead: (acc: string) => (switchTo = acc),
-      signIn: (acc: string) => (account = acc),
+      signIn: (acc?: string) => (account = acc),
     };
-  };
-  it("the row shows the title; the click re-reads the outline", async () => {
-    const { o, last } = setup();
-    const t = build(o, last);
-    assert.deepEqual(await t.c.row(SITE), { title: "A", start: false });
-    assert.equal((await t.c.click(SITE))?.command, "openLab");
-    assert.ok(t.asked.includes("fresh"));
-  });
-  it("an account switch while reading shows and opens nothing", async () => {
-    const { o, last } = setup();
-    const t = build(o, last);
-    t.switchOnRead("B");
-    assert.equal(await t.c.row(SITE), undefined);
-    // Signed back in, so the switch happens during the click's own read too.
-    t.signIn("A");
-    assert.equal(await t.c.click(SITE), undefined);
-  });
-  it("the row never asks the server; with nothing known it shows no row", async () => {
-    const { last } = setup();
-    let requests = 0;
-    const c = createContinue({
-      who: async () => "A",
-      last: () => last,
-      cachedOutline: async () => undefined,
-      outline: async () => {
-        requests++;
-        throw new Error("no");
-      },
-      quizPassed: async () => {
-        requests++;
-        return undefined;
-      },
-      onlyCourse: async () => {
-        requests++;
-        return undefined;
-      },
-    });
-    assert.equal(await c.row(SITE), undefined);
-    assert.equal(requests, 0);
-  });
-  it("a read that fails gives nothing", async () => {
-    const { last } = setup();
-    const c = createContinue({
-      who: async () => "A",
-      last: () => last,
-      cachedOutline: async () => {
-        throw new Error("offline");
-      },
-      outline: async () => {
-        throw new Error("offline");
-      },
-      quizPassed: async () => undefined,
-      onlyCourse: async () => undefined,
-    });
-    assert.equal(await c.row(SITE), undefined);
-  });
-
-  /** A learner who has opened nothing yet: no saved outline either. */
-  const first = (
-    onlyCourse: () => Promise<string | undefined>,
-    who: () => string = () => "A",
-  ) => {
-    const { o, a } = setup();
-    const asked: string[] = [];
-    const c = createContinue({
-      who: async () => who(),
-      last: () => undefined,
-      cachedOutline: async () => undefined,
-      outline: async (_s, courseId, fresh) => {
-        asked.push(`${fresh ? "fresh" : "read"} ${courseId}`);
-        return o;
-      },
-      quizPassed: async () => undefined,
-      onlyCourse,
-    });
-    return { c, a, asked };
-  };
-
-  it("before anything was opened, offers to start the only course's first lab", async () => {
-    const t = first(async () => "only");
-    // The course list on screen hands the row its only course.
-    assert.deepEqual(await t.c.row(SITE, "only"), { title: "A", start: true });
-    assert.deepEqual(t.asked, ["read only"]);
+  }
+  const titleOf = async (t: ReturnType<typeof build>) => {
     const action = await t.c.click(SITE);
-    assert.equal(action?.command, "openLab");
-    assert.equal(
-      (action?.args as { assignmentId: string }).assignmentId,
-      t.a.assignmentId,
-    );
-    assert.deepEqual(t.asked, ["read only", "fresh only"]);
+    if (!action) return undefined;
+    assert.equal(action.command, "openLab");
+    return action.args.assignmentId;
+  };
+  const opened = (
+    courseId: string,
+    lessonId: string,
+    l: ReturnType<typeof lab>,
+    kind: LastOpened["kind"] = "lab",
+  ): LastOpened => ({
+    kind,
+    courseId,
+    lessonId,
+    assignmentId: l.assignmentId,
+    title: l.title,
+    at: 1,
   });
 
-  it("the row never reads the course list itself", async () => {
-    let lists = 0;
-    const t = first(async () => {
-      lists++;
-      return "only";
-    });
-    assert.equal(await t.c.row(SITE), undefined);
-    await t.c.row(SITE, "only");
-    assert.equal(lists, 0);
-  });
-
-  it("with no single course, or a list that fails, reads and offers nothing", async () => {
-    for (const onlyCourse of [
-      async () => undefined,
-      async () => {
-        throw new Error("offline");
+  it("keeps the last opened lab while it is unfinished, over the remembered outline", async () => {
+    const a = lab("A");
+    const b = lab("B");
+    const one = lesson("1", [a, b]);
+    const t = build([outline("c1", one)], opened("c1", one.id, b));
+    const action = await t.c.click(SITE);
+    assert.deepEqual(action, {
+      command: "openLab",
+      args: {
+        site: SITE,
+        courseId: "c1",
+        lessonId: one.id,
+        assignmentId: b.assignmentId,
       },
-    ]) {
-      const t = first(onlyCourse);
-      assert.equal(await t.c.row(SITE), undefined);
-      assert.equal(await t.c.click(SITE), undefined);
-      assert.deepEqual(t.asked, []);
+    });
+    assert.deepEqual(t.asked, ["c1"]);
+  });
+
+  it("after a passed last lab in a finished course, goes to the next course", async () => {
+    const a = lab("A", true);
+    const z = lab("Z");
+    const one = lesson("1", [a]);
+    const t = build(
+      [outline("c1", one), outline("c2", lesson("2", [z]))],
+      opened("c1", one.id, a),
+    );
+    assert.equal(await titleOf(t), z.assignmentId);
+    assert.deepEqual(t.asked, ["c2"]);
+  });
+
+  it("never offers a lab that runs on the website, last opened or next", async () => {
+    const a = lab("A", true);
+    const web = { ...lab("Web"), kind: "web" };
+    const b = lab("B");
+    const one = lesson("1", [a, web, b]);
+    const o = [outline("c1", one)];
+    assert.equal(
+      await titleOf(build(o, opened("c1", one.id, a))),
+      b.assignmentId,
+    );
+    assert.equal(
+      await titleOf(build(o, opened("c1", one.id, web))),
+      b.assignmentId,
+    );
+  });
+
+  it("before anything was opened, or after a quiz, offers the first unfinished lab", async () => {
+    const done = lab("Done", true);
+    const a = lab("A");
+    const one = lesson("1", [done, a]);
+    const o = [outline("c1", one)];
+    assert.equal(await titleOf(build(o)), a.assignmentId);
+    assert.equal(
+      await titleOf(build(o, opened("c1", one.id, lab("Quiz"), "quiz"))),
+      a.assignmentId,
+    );
+  });
+
+  it("keeps a lab that is not first as the target after notes and a quiz are opened", async () => {
+    const a = lab("A");
+    const b = lab("B");
+    const one = lesson("1", [a, b]);
+    const store = new Map<string, unknown>();
+    const last = createLastOpened(
+      {
+        get: <T>(k: string) => store.get(k) as T | undefined,
+        update: async (k: string, v: unknown) => void store.set(k, v),
+      },
+      () => 1,
+    );
+    await last.set(SITE, "A", opened("c1", one.id, b));
+    await last.set(SITE, "A", opened("c1", one.id, a, "notes"));
+    await last.set(SITE, "A", opened("c1", one.id, lab("Quiz"), "quiz"));
+    assert.equal(
+      await titleOf(build([outline("c1", one)], last.get(SITE, "A"))),
+      b.assignmentId,
+    );
+  });
+
+  it("opens nothing that was locked or passed since the list was drawn", async () => {
+    const a = lab("A");
+    const b = lab("B");
+    const one = lesson("1", [a]);
+    const two = lesson("2", [b]);
+    const drawn = [outline("c1", one, two)];
+    const last = opened("c1", one.id, a);
+    const locked = [outline("c1", { ...one, locked: true, labs: [] }, two)];
+    assert.equal(await titleOf(build(drawn, last, locked)), b.assignmentId);
+    const passed = [
+      outline("c1", { ...one, labs: [{ ...a, done: true }] }, two),
+    ];
+    assert.equal(await titleOf(build(drawn, last, passed)), b.assignmentId);
+    const all = [outline("c1", { ...one, locked: true, labs: [] })];
+    assert.equal(await titleOf(build(drawn, last, all)), undefined);
+  });
+
+  it("opens nothing across an account switch, signed out, or when a read fails", async () => {
+    const a = lab("A");
+    const t = build([outline("c1", lesson("1", [a]))]);
+    t.switchOnRead("B");
+    assert.equal(await t.c.click(SITE), undefined);
+    t.signIn(undefined);
+    assert.equal(await t.c.click(SITE), undefined);
+    for (const failing of ["bar", "outline"] as const) {
+      const c = createContinue({
+        who: async () => "A",
+        last: () => undefined,
+        bar: async () => {
+          if (failing === "bar") throw new Error("offline");
+          return barOf([outline("c1", lesson("1", [a]))]);
+        },
+        complete: () => true,
+        outline: async () => {
+          throw new Error("offline");
+        },
+      });
+      assert.equal(await c.click(SITE), undefined);
     }
   });
 
-  it("an account switch while finding the only course offers nothing", async () => {
-    let account = "A";
-    const t = first(
-      async () => {
-        account = "B";
-        return "only";
-      },
-      () => account,
-    );
-    assert.equal(await t.c.row(SITE), undefined);
-    account = "A";
-    assert.equal(await t.c.click(SITE), undefined);
+  it("reads the last course itself when the list could not load it", async () => {
+    const a = lab("A");
+    const b = lab("B");
+    const one = lesson("1", [a, b]);
+    const other = outline("c2", lesson("2", [lab("Z")]));
+    const own = outline("c1", one);
+    const t = build([other], opened("c1", one.id, b), [own, other], false);
+    assert.equal(await titleOf(t), b.assignmentId);
   });
 
-  /** What Continue says when its click found nothing. */
-  const words = (
-    deps: {
-      account?: string;
-      last?: ReturnType<typeof setup>["last"];
-      only?: string;
-      outline?: () => Promise<EditorOutline>;
-    },
-    site: string | undefined = SITE,
-  ) =>
-    createContinue({
-      who: async () => deps.account,
-      last: () => deps.last,
-      cachedOutline: async () => undefined,
-      outline: deps.outline ?? (async () => setup().o),
-      quizPassed: async () => undefined,
-      onlyCourse: async () => deps.only,
-    }).nothingWords(site);
-  const course = (done: boolean) =>
-    editorOutlineSchema.parse({
-      course: { id: uuid(), title: "C", slug: "c" },
-      sections: [
-        { id: uuid(), title: "S", lessons: [lesson("a", [lab("A", done)])] },
-      ],
-    });
-
-  it("with nobody signed in, asks to sign in", async () => {
-    assert.equal(await words({}), "Sign in first.");
-    assert.equal(await words({ account: "A" }, ""), "Sign in first.");
+  it("goes nowhere else when that course cannot be read, and says so", async () => {
+    const a = lab("A");
+    const one = lesson("1", [a]);
+    for (const other of [lab("Z"), lab("Z", true)]) {
+      const drawn = [outline("c2", lesson("2", [other]))];
+      const t = build(drawn, opened("c1", one.id, a), drawn, false);
+      assert.equal(await t.c.click(SITE), undefined);
+      assert.equal(
+        await t.c.nothingWords(SITE),
+        "Could not load the course you were on. Try again.",
+      );
+    }
   });
 
-  it("with nothing opened yet, points at the course list", async () => {
-    const choose = "Choose a lesson in the course list.";
-    assert.equal(await words({ account: "A" }), choose);
-    const offline = async (): Promise<EditorOutline> => {
-      throw new Error("offline");
-    };
+  it("never says nothing is left while a course is missing", async () => {
+    const drawn = [outline("c1", lesson("1", [lab("A", true)]))];
+    const t = build(drawn, undefined, drawn, false);
     assert.equal(
-      await words({ account: "A", only: "c", outline: offline }),
-      choose,
-    );
-    const open = async () => course(false);
-    assert.equal(
-      await words({ account: "A", only: "c", outline: open }),
-      choose,
+      await t.c.nothingWords(SITE),
+      "Choose a lab in the list on the left.",
     );
   });
 
-  it("with every lab done, still says there is nothing left", async () => {
+  it("says what is left when a click found nothing", async () => {
+    const a = lab("A");
+    const passed = lab("A", true);
+    const web = { ...lab("Web"), kind: "web" };
+    const choose = "Choose a lab in the list on the left.";
     const left = "There is nothing left to continue.";
-    assert.equal(await words({ account: "A", last: setup().last }), left);
-    // Passed on the website: nothing was ever opened here.
-    const done = async () => course(true);
-    assert.equal(await words({ account: "A", only: "c", outline: done }), left);
+    const words = (drawn: EditorOutline[]) => build(drawn).c.nothingWords(SITE);
+    assert.equal(await words([]), choose);
+    assert.equal(await words([outline("c1", lesson("1", [a]))]), choose);
+    assert.equal(
+      await words([outline("c1", lesson("1", [passed, web]))]),
+      left,
+    );
+    const out = build([]);
+    assert.equal(await out.c.nothingWords(undefined), "Sign in first.");
+    out.signIn(undefined);
+    assert.equal(await out.c.nothingWords(SITE), "Sign in first.");
   });
 });
 

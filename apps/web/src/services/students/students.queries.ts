@@ -4,8 +4,9 @@ import {
   useQuery,
 } from "@tanstack/react-query";
 import type {
+  StudentDeletionPreview,
   StudentDetailResponse,
-  StudentListQuery,
+  StudentListParams,
   StudentListResponse,
 } from "@veolms/contracts";
 import type { ApiError } from "../../lib/api-error";
@@ -17,7 +18,7 @@ import { studentsService } from "./students.service";
  * Uses cursor-based pagination with a default of 50 lean items per page.
  */
 export function useStudents(
-  filter?: Omit<StudentListQuery, "cursor">,
+  filter?: Omit<StudentListParams, "cursor">,
   options?: { enabled?: boolean },
 ) {
   const limit = filter?.limit ?? 50;
@@ -55,5 +56,15 @@ export function useStudent(
     queryFn: () => studentsService.getStudentByUsername(username!),
     enabled: Boolean(username) && (options?.enabled ?? true),
     staleTime: 60 * 1000,
+  });
+}
+
+/** What deleting the student for good would erase; asked anew each time. */
+export function useStudentDeletion(username: string) {
+  return useQuery<StudentDeletionPreview, ApiError>({
+    queryKey: studentKeys.deletion(username),
+    queryFn: () => studentsService.getStudentDeletion(username),
+    staleTime: 0,
+    gcTime: 0,
   });
 }

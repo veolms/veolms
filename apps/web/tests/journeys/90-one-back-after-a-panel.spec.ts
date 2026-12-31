@@ -215,6 +215,132 @@ for (const [device, viewport] of [
       await oneBackLeaves(page);
     });
 
+    test("a deleted role leaves the address when the list comes back before the rest", async ({
+      page,
+      academy,
+    }) => {
+      await academy.signInAsAdmin();
+      const name = `Role ${Date.now().toString(36)}`;
+      const made = await page.request.post(`${API}/team/roles`, {
+        data: { name, permissions: ["course.read"] },
+      });
+      expect(made.ok(), await made.text()).toBe(true);
+      const role = page.getByRole("button", { name }).first();
+      await openPage(page, "/team/roles", role);
+      const from = await steps(page);
+      await role.click();
+      await page.getByRole("button", { name: "Edit permissions" }).click();
+      await page.getByRole("button", { name: "Delete", exact: true }).click();
+      let answer = () => {};
+      const listShown = new Promise<void>((resolve) => (answer = resolve));
+      let held = 0;
+      await page.route(/\/v1\/(me\/capabilities|auth\/me)$/u, async (route) => {
+        held++;
+        await listShown;
+        await route.continue();
+      });
+      await page
+        .getByRole("dialog", { name: `Delete ${name}?` })
+        .getByRole("button", { name: "Delete" })
+        .click();
+      await expect(panel(page)).toHaveCount(0);
+      expect(held).toBeGreaterThan(0);
+      answer();
+      await closedToList(page, "/team/roles", from);
+      await oneBackLeaves(page);
+    });
+
+    // On a phone the open sheet lies over the rows and their menus.
+    if (!phone)
+      test("someone removed from the team leaves the address, and no one else's panel closes", async ({
+        page,
+        academy,
+      }) => {
+        await academy.signInAsAdmin();
+        const send = async (
+          how: "post" | "put",
+          path: string,
+          data: object,
+        ) => {
+          const answer = await page.request[how](`${API}${path}`, { data });
+          expect(answer.ok(), await answer.text()).toBe(true);
+          return (await answer.json()).data;
+        };
+        const name = `Role ${Date.now().toString(36)}`;
+        const { id } = await send("post", "/team/roles", {
+          name,
+          permissions: ["course.read"],
+        });
+        const people = await Promise.all(
+          ["one", "two"].map((label) => academy.createLearner(label)),
+        );
+        for (const { userId } of people)
+          await send("put", `/team/members/${userId}/roles`, { roleIds: [id] });
+        const [one, two] = people.map(({ email }) => email);
+        const waiting = `waits-${Date.now().toString(36)}@flow.test`;
+        await send("post", "/team/invitations", {
+          emails: [waiting],
+          roleIds: [id],
+          kind: "preapproved",
+        });
+        const line = (email: string) =>
+          page.getByRole("listitem").filter({ hasText: email });
+        const remove = async (email: string) => {
+          await line(email)
+            .getByRole("button", { name: /^Actions/u })
+            .click();
+          await page
+            .getByRole("menuitem", { name: "Remove from team" })
+            .click();
+          await page
+            .getByRole("dialog", { name: /from the team\?$/u })
+            .getByRole("button", { name: "Remove", exact: true })
+            .click();
+          await expect(line(email)).toHaveCount(0);
+        };
+        await openPage(page, "/team/members", line(two!));
+        const from = await steps(page);
+        const open = async (email: string) => {
+          await line(email).getByRole("button").first().click();
+          await expect(panel(page)).toBeVisible();
+        };
+
+        // Another person is open: theirs stays.
+        await open(two!);
+        const address = addressOf(page);
+        await remove(one!);
+        await expect(panel(page)).toBeVisible();
+        expect(addressOf(page)).toBe(address);
+
+        // What was typed about them goes with them, unasked.
+        // The look-up by email waits: its answer would take the form away.
+        let answer = () => {};
+        const closed = new Promise<void>((resolve) => (answer = resolve));
+        let held = 0;
+        await page.route(
+          (url) =>
+            url.pathname.endsWith("/team/members") &&
+            [...url.searchParams.values()].includes(two!),
+          async (route) => {
+            held++;
+            await closed;
+            await route.continue();
+          },
+        );
+        await page.getByRole("textbox", { name: "Title" }).fill("Not saved");
+        await remove(two!);
+        await closedToList(page, "/team/members", from);
+        await expect(
+          page.getByRole("dialog", { name: "Leave without saving?" }),
+        ).toHaveCount(0);
+        expect(held).toBeGreaterThan(0);
+        answer();
+        await open(waiting);
+        await remove(waiting);
+        await closedToList(page, "/team/members", from);
+        await oneBackLeaves(page);
+      });
+
     test("a quiz, a new task and a new meeting close the same way", async ({
       page,
       academy,
@@ -274,7 +400,8 @@ for (const [device, viewport] of [
         () => page.keyboard.press("Escape"),
         () => page.goBack(),
       ]) {
-        await student.click();
+        // The middle of the row is the email, which copies.
+        await student.click({ position: { x: 8, y: 8 } });
         await expect(page).toHaveURL(
           new RegExp(`/students/${learner.username}\\?`, "u"),
         );
@@ -387,3 +514,138 @@ test("a filter chosen on a phone stays after a reload with the filter window sti
   await expect(filters).toHaveAccessibleName("Filters, 1 in use");
   await oneBackLeaves(page);
 });
+
+test("with the page edge to edge, a coupon is made and a task's form opens in sight, beside the list", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/settings/sidebar");
+  await page.getByText("Edge-to-edge", { exact: true }).click();
+  await expect(page.locator("html")).toHaveAttribute(
+    "data-content-layout",
+    "edge-to-edge",
+  );
+
+  // A press scrolls to what it presses, so only asking what is in sight finds
+  // a panel that opened beneath the list.
+  await page.goto("/coupons");
+  const create = page.getByRole("button", { name: "Create coupon" });
+  await create.first().click({ timeout: 60_000 });
+  await expect(panel(page)).toBeInViewport({ ratio: 1 });
+  await expect(create.first()).toBeInViewport({ ratio: 1 });
+  const code = `EDGE${Date.now().toString(36)}`.toUpperCase();
+  await codeField(page).fill(code);
+  await create.last().click();
+  await expect(panel(page)).toHaveCount(0);
+  await row(page, code).click();
+  await expect(panel(page)).toBeInViewport({ ratio: 1 });
+  await expect(codeField(page)).toHaveValue(code);
+
+  await page.goto("/tasks");
+  await page.getByRole("button", { name: "New task" }).first().click();
+  await expect(panel(page)).toBeInViewport({ ratio: 1 });
+});
+
+for (const [device, width] of [
+  ["a laptop, with a small window over the form", 1440],
+  ["a phone", 390],
+] as const) {
+  test(`Stay keeps the open coupon's address when the step forward is slow: ${device}`, async ({
+    page,
+    academy,
+  }) => {
+    // The router takes a stopped Back back by a step forward. Slow here, as on
+    // a busy computer, so that everything else comes before it.
+    await page.addInitScript(() => {
+      const { go } = History.prototype;
+      History.prototype.go = function (delta) {
+        if (delta && delta > 0) setTimeout(() => go.call(this, delta), 300);
+        else go.call(this, delta);
+      };
+    });
+    await page.setViewportSize({ width, height: 844 });
+    await academy.signInAsAdmin();
+    const { word, made } = await coupons(page, 1);
+    const { code } = made[0]!;
+    const list = `/coupons?q=${word}`;
+    const value = page.getByRole("spinbutton", { name: /Discount Value/u });
+    const question = page.getByRole("dialog", {
+      name: "Leave without saving?",
+    });
+    const cross = (times = 1) =>
+      panel(page).evaluate((button: HTMLElement, presses) => {
+        for (let n = 0; n < presses; n++)
+          setTimeout(() => button.click(), n * 150);
+      }, times);
+    await openPage(page, list, row(page, code));
+    const at = await steps(page);
+    let address = "";
+    const open = async () => {
+      await row(page, code).click();
+      await expect(codeField(page)).toHaveValue(code);
+      await value.fill("33");
+      await page.waitForTimeout(500);
+    };
+    const stay = async () => {
+      await question.getByRole("button", { name: "Stay" }).click();
+      await expect(question).toBeHidden();
+      await page.waitForTimeout(500);
+      expect(addressOf(page)).toBe(address);
+      await expect(value).toHaveValue("33");
+    };
+
+    await open();
+    address = addressOf(page);
+    for (const [way, close] of [
+      ["the cross", () => cross()],
+      ["the cross, twice", () => cross(2)],
+      ["Back", () => page.evaluate(() => history.back())],
+      // On a laptop only a window over the panel has a Back step of its own.
+      ...(width === 1440
+        ? ([
+            [
+              "the cross, with the calendar open",
+              async () => {
+                await page.getByRole("button", { name: /^Expires/u }).click();
+                await page.waitForFunction(
+                  () => "__veolmsOverlayHistoryEntry" in history.state,
+                );
+                await cross();
+              },
+            ],
+          ] as const)
+        : []),
+    ] as const)
+      await test.step(`${way}, then Stay`, async () => {
+        await close();
+        await stay();
+      });
+
+    await test.step("after a reload it is still open, and one Back closes it", async () => {
+      await page.reload();
+      await expect(codeField(page)).toHaveValue(code, { timeout: 60_000 });
+      await page.waitForTimeout(500);
+      await page.goBack();
+      await closedToList(page, list, at);
+    });
+
+    await test.step("Stay, then Leave, closes it without loading the page again", async () => {
+      await open();
+      await page.evaluate(() => {
+        document.documentElement.dataset.sameLoad = "yes";
+      });
+      await cross();
+      await stay();
+      await cross();
+      await question.getByRole("button", { name: "Leave" }).click();
+      await closedToList(page, list, at);
+      await expect(page.locator("html")).toHaveAttribute(
+        "data-same-load",
+        "yes",
+      );
+    });
+    await oneBackLeaves(page);
+  });
+}

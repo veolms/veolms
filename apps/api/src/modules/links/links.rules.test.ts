@@ -10,8 +10,10 @@ import {
   isPageDestination,
   collectOwnHosts,
   findStaticClash,
+  isPreviewAgent,
   randomShortPath,
   suggestAlternatives,
+  visitLocation,
 } from "./links.rules.ts";
 
 const appSegments = new Set(getAppPathSegments(getCoreRoutes()));
@@ -141,6 +143,64 @@ void describe("a page on this site as the destination", () => {
       "courses/js",
     ]) {
       assert.ok("problem" in checkPageDestination(value, app), value);
+    }
+  });
+});
+
+void describe("where a visit is sent", () => {
+  void it("keeps this site's page a path, with the link's id and the visitor's query", () => {
+    const location = (destination: string, query = "") =>
+      visitLocation({ id: "L1", destination }, query);
+    assert.equal(location("/courses/js"), "/courses/js?vl=L1");
+    assert.equal(
+      location("/courses/js?ref=tm&vl=old#buy", "?ref=x&utm_source=yt&vl=y"),
+      "/courses/js?ref=tm&vl=L1&utm_source=yt#buy",
+    );
+    assert.equal(
+      location("https://a.example/x", "?b=1"),
+      "https://a.example/x?b=1",
+    );
+  });
+});
+
+void describe("our own link preview fetcher", () => {
+  const agent = "VeoLMS-LinkPreview/1.0";
+
+  void it("is not a visit to the API", () => {
+    assert.equal(isPreviewAgent(agent), true);
+    assert.equal(isPreviewAgent("Mozilla/5.0"), false);
+  });
+
+  void it("is not a visit to the website Worker", async () => {
+    const { handleShortLink } =
+      // @ts-expect-error The Worker is plain JavaScript, with no types.
+      await import("../../../../web/cloudflare/short-links.js");
+    const asked: string[] = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: string | URL | Request) => {
+      asked.push(new URL(String(input)).pathname);
+      return Response.json({
+        link: { id: "L1", destination: "/courses", mode: "redirect" },
+      });
+    }) as typeof fetch;
+    const open = (userAgent: string) =>
+      handleShortLink(
+        new Request("https://site.invalid/yt", {
+          headers: { "user-agent": userAgent },
+        }),
+        {
+          LINKS_API_URL: "https://api.invalid/v1",
+          ASSETS: { fetch: async () => Response.json({ segments: [] }) },
+        },
+        { waitUntil: () => {} },
+      );
+    try {
+      assert.equal((await open(agent))?.status, 302);
+      assert.deepEqual(asked, ["/v1/links/resolve"]);
+      await open("Mozilla/5.0");
+      assert.equal(asked.at(-1), "/v1/links/visits");
+    } finally {
+      globalThis.fetch = realFetch;
     }
   });
 });

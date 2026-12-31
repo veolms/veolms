@@ -46,6 +46,8 @@ export interface LearningThreadTable {
   /** The creator's heart: when and by whom it was given. */
   hearted_at: Date | null;
   hearted_by_user_id: string | null;
+  /** The lab the post is about, if any. */
+  coding_assignment_id: string | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
 }

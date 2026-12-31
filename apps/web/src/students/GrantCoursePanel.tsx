@@ -1,36 +1,41 @@
 import { useState } from "react";
-import { Button } from "../components/Button";
-import { SidePanelHeader, UnsavedPanelGuard } from "../components/SidePanel";
-import { useSavedPanel } from "../components/useSavedPanel";
 import { useGrantCourseAccess } from "../services/access";
-import { secondaryButtonClassName } from "../team/TeamBits";
-import { accessEndFromInput, CourseAccessFields } from "./CourseAccessFields";
-
-const line = "border-(--border)";
+import {
+  accessEndFromInput,
+  CourseAccessFields,
+  NO_END_DATE,
+} from "./CourseAccessFields";
+import {
+  boxFooterClasses,
+  boxMainClasses,
+  boxQuietClasses,
+  StudentBox,
+} from "./StudentBox";
 
 /**
  * Staff open published courses for one student, lifetime or until a date.
  * Courses the student already holds, or lost and can get back with
- * Restore, are not offered. Drawn in the student's `SidePanel`, in place of
- * their details.
+ * Restore, are not offered. A box over the student's side panel.
  */
 export function GrantCoursePanel({
   userId,
   studentName,
   heldCourseIds,
-  onBack,
+  anchor,
+  onClose,
   onGranted,
 }: {
   userId: string;
   studentName: string;
   heldCourseIds: readonly string[];
-  /** Goes back to the student. */
-  onBack: () => void;
+  /** The button the box opens at. */
+  anchor: Element | null;
+  onClose: () => void;
   onGranted: (count: number) => void;
 }) {
-  const panel = useSavedPanel(onBack);
   const [courseIds, setCourseIds] = useState<string[]>([]);
-  const [accessEnd, setAccessEnd] = useState("");
+  const [accessEnd, setAccessEnd] = useState<string | null>(null);
+  const [dateError, setDateError] = useState<string>();
   const [error, setError] = useState<string | null>(null);
   const grant = useGrantCourseAccess();
   // A partly failed grant leaves some courses held: they are no longer picked.
@@ -42,12 +47,16 @@ export function GrantCoursePanel({
       return;
     }
     setError(null);
+    if (accessEnd === "") {
+      setDateError(NO_END_DATE);
+      return;
+    }
     grant.mutate(
       { userId, courseIds: picked, validUntil: accessEndFromInput(accessEnd) },
       {
         onSuccess: () => {
           onGranted(picked.length);
-          panel.done();
+          onClose();
         },
         onError: (cause) =>
           setError(cause.message || "Could not give access. Please try again."),
@@ -56,62 +65,44 @@ export function GrantCoursePanel({
   };
 
   return (
-    <>
-      <UnsavedPanelGuard
-        unsaved={picked.length > 0}
-        allows={panel.allows}
-        description="No course is granted yet. If you leave, what you picked is lost."
-      />
-      <SidePanelHeader title="Grant course access" />
+    <StudentBox title="Grant course access" anchor={anchor} onClose={onClose}>
       <form
         noValidate
-        className="flex min-h-0 flex-1 flex-col"
         onSubmit={(event) => {
           event.preventDefault();
           save();
         }}
       >
-        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto overscroll-contain p-5">
+        <div className="flex flex-col gap-3 px-4 py-3">
           <p className="m-0 text-xs text-(--muted)">
-            Open published courses for {studentName}. No payment is taken.
+            Pick courses for {studentName}. No payment is taken.
           </p>
           <CourseAccessFields
             selectedIds={picked}
             onSelectedIdsChange={setCourseIds}
             excludedIds={heldCourseIds}
             accessEnd={accessEnd}
-            onAccessEndChange={setAccessEnd}
+            onAccessEndChange={(value) => {
+              setAccessEnd(value);
+              setDateError(undefined);
+            }}
             error={error ?? undefined}
+            dateError={dateError}
           />
         </div>
-
-        <div
-          className={`flex shrink-0 items-center justify-between gap-3 border-t p-4 ${line}`}
-        >
-          <p className="min-w-0 truncate text-xs text-(--muted)">
-            {picked.length > 0
-              ? `${picked.length} course${picked.length === 1 ? "" : "s"} · ${accessEnd ? `until ${accessEnd}` : "lifetime"}`
-              : "Choose courses to open"}
-          </p>
-          <div className="flex shrink-0 gap-2">
-            <button
-              type="button"
-              className={secondaryButtonClassName}
-              onClick={panel.cancel}
-            >
-              Cancel
-            </button>
-            <Button
-              type="submit"
-              elevation="flat"
-              motion="static"
-              disabled={grant.isPending || picked.length === 0}
-            >
-              {grant.isPending ? "Granting…" : "Grant access"}
-            </Button>
-          </div>
+        <div className={boxFooterClasses}>
+          <button type="button" className={boxQuietClasses} onClick={onClose}>
+            Cancel
+          </button>
+          <button
+            type="submit"
+            className={boxMainClasses}
+            disabled={grant.isPending || picked.length === 0}
+          >
+            {grant.isPending ? "Granting…" : "Grant access"}
+          </button>
         </div>
       </form>
-    </>
+    </StudentBox>
   );
 }

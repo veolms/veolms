@@ -21,9 +21,9 @@ export interface KeptLinkOffer {
 const listeners = new Set<() => void>();
 // The coupon the open course page has applied, so the card can say so.
 let appliedCode: string | null = null;
-// Who shows a working offer on the open course list: the list itself, above
-// its courses, or the floating card (staff managing them). Null: not known yet.
-let listDisplay: "list" | "card" | null = null;
+// Who shows a working offer on the open course list or course page: the bar at
+// its top, or the floating card (staff managing it). Null: not known yet.
+let offerDisplay: "bar" | "card" | null = null;
 // Kept here for this page load when the browser refuses to store it.
 let unstoredOffer: KeptLinkOffer | null = null;
 let cachedRaw: string | null = null;
@@ -134,15 +134,15 @@ export function useKeptLinkOffer(): KeptLinkOffer | null {
   return kept;
 }
 
-export function setListOfferDisplay(display: "list" | "card" | null): void {
-  listDisplay = display;
+export function setOfferDisplay(display: "bar" | "card" | null): void {
+  offerDisplay = display;
   emit();
 }
 
-export function useListOfferDisplay(): "list" | "card" | null {
+export function useOfferDisplay(): "bar" | "card" | null {
   return useSyncExternalStore(
     subscribe,
-    () => listDisplay,
+    () => offerDisplay,
     () => null,
   );
 }

@@ -1,6 +1,8 @@
 import {
   authMfaEnabledEventSchema,
   authAccountDeactivatedEventSchema,
+  aiConfirmAskedEventSchema,
+  authAiAppConnectedEventSchema,
   authPasskeyAddedEventSchema,
   authSessionRevokedEventSchema,
   certificateGeneratedEventSchema,
@@ -43,6 +45,7 @@ import {
   workshopUpdatedEventSchema,
   workshopAnnouncedEventSchema,
   emailUnsubscribedEventSchema,
+  webhookHeldEventSchema,
 } from "../../events/domain-event.schemas.ts";
 import type { Json } from "@veolms/database";
 
@@ -240,6 +243,46 @@ const notificationHandlers: Record<string, NotificationHandler> = {
       },
     ];
   },
+  "auth.ai_app_connected": async (payload) => {
+    const event = authAiAppConnectedEventSchema.parse(payload);
+    return [
+      {
+        recipientUserId: event.recipientUserId,
+        type: "auth.ai_app_connected",
+        category: "system",
+        templateKey: "auth.ai_app_connected",
+        templateData: {
+          // The app's own claim, and as long as it likes.
+          appName: event.appName.slice(0, 60).replace(/\p{Cs}$/u, ""),
+          returnHost: event.returnHost ?? "",
+        },
+        channels: commonChannels,
+        mandatory: true,
+        // shortcut: the Connected apps page is not built yet, point there
+        // once its screens are.
+        deepLink: "/settings/security",
+      },
+    ];
+  },
+  "ai.confirm_asked": async (payload) => {
+    const event = aiConfirmAskedEventSchema.parse(payload);
+    return [
+      {
+        recipientUserId: event.recipientUserId,
+        type: "ai.confirm_asked",
+        category: "system",
+        templateKey: "ai.confirm_asked",
+        templateData: {
+          // The app's own claim, and as long as it likes.
+          appName: event.appName?.slice(0, 60) ?? "",
+          summary: event.summary,
+        },
+        channels: ["in_app"] as const,
+        mandatory: true,
+        deepLink: `/confirm/${event.confirmId}`,
+      },
+    ];
+  },
   "auth.session_revoked": async (payload) => {
     const event = authSessionRevokedEventSchema.parse(payload);
     return [
@@ -313,10 +356,15 @@ const notificationHandlers: Record<string, NotificationHandler> = {
   },
   // Not a notification: a finished lesson may complete the share a course's
   // certificate asks for; the certificate is then issued, and its own
-  // event (certificate.generated) tells the learner.
+  // event (certificate.generated) tells the learner. It may also be the
+  // course's last. Neither stops the other, and what failed is tried again.
   "learning.lesson_completed": async (payload, dependencies) => {
     const event = learningLessonCompletedEventSchema.parse(payload);
-    await dependencies.autoIssueCertificate?.(event.userId, event.courseId);
+    const [issued] = await Promise.allSettled([
+      dependencies.autoIssueCertificate?.(event.userId, event.courseId),
+    ]);
+    await dependencies.noteCourseCompletion?.(event.userId, event.courseId);
+    if (issued.status === "rejected") throw issued.reason;
     return [];
   },
   "discussion.reply_created": async (payload) => {
@@ -1016,6 +1064,27 @@ const notificationHandlers: Record<string, NotificationHandler> = {
           ? `/students/${encodeURIComponent(event.username)}`
           : "/students",
       }));
+  },
+  "webhook.held": async (payload, dependencies) => {
+    const event = webhookHeldEventSchema.parse(payload);
+    const recipientUserIds =
+      (await dependencies.listPermissionHolderUserIds?.("webhook.manage")) ??
+      [];
+    return recipientUserIds.map((recipientUserId) => ({
+      recipientUserId,
+      type: "webhook.held",
+      category: "system" as const,
+      templateKey: "webhook.held" as const,
+      templateData: {
+        name: event.name,
+        host: event.host,
+        reason: event.reason,
+      },
+      channels: commonChannels,
+      // Messages wait until somebody acts; not a preference.
+      mandatory: true,
+      deepLink: "/platform/webhooks",
+    }));
   },
   "learning.reminder": async (payload) => {
     const event = learningReminderEventSchema.parse(payload);

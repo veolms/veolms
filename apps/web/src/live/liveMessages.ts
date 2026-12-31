@@ -43,7 +43,7 @@ export type LiveMessage =
    * for themselves only (their raised hand, their request to join), and a
    * host sends the chat so far.
    */
-  | { t: "sync"; userId?: string }
+  | { t: "sync"; userId?: string; identity?: string }
   /**
    * A host turned off someone's mic or camera through the server (or every
    * learner's, with no userId): tells them who did it.
@@ -168,10 +168,15 @@ export function decodeLiveMessage(payload: Uint8Array): LiveMessage | null {
         ? (message as LiveMessage)
         : null;
     case "sync":
-      // Viewers are hidden, so the asker says who they are for the answer.
-      return text("userId", 64)
-        ? { t: "sync", userId: message["userId"] as string }
-        : { t: "sync" };
+      // Viewers are hidden, so the asker says who they are, and where in
+      // the room the answer goes (left out by pages from before that).
+      return {
+        t: "sync",
+        ...(text("userId", 64) ? { userId: message["userId"] as string } : {}),
+        ...(text("identity", 128)
+          ? { identity: message["identity"] as string }
+          : {}),
+      };
     case "ask-answer":
       return text("userId", 64) && typeof message["admitted"] === "boolean"
         ? (message as LiveMessage)

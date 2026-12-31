@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 
+import { isItemClosing } from "../navigation/useBackDismiss";
 import { useSidePanel } from "./SidePanel";
 
 /**
@@ -9,9 +10,13 @@ import { useSidePanel } from "./SidePanel";
  * goes back to that instead.
  */
 export function useSavedPanel(onBack?: () => void) {
-  const { close, unsavedRef } = useSidePanel();
+  const { close, letGo, unsavedRef } = useSidePanel();
   const savedRef = useRef(false);
   const goneRef = useRef(false);
+  const addressRef = useRef("");
+  useEffect(() => {
+    addressRef.current = window.location.href;
+  });
   useEffect(() => {
     goneRef.current = false;
     return () => {
@@ -21,11 +26,16 @@ export function useSavedPanel(onBack?: () => void) {
   return {
     allows: () => savedRef.current,
     cancel: onBack ?? close,
-    /** A slow save ended after the panel moved on: nobody sees the form. */
-    gone: () => goneRef.current,
+    /** A slow save ended after the panel moved on, or while a phone's sheet
+     * slides away: nobody sees the form. */
+    gone: () => goneRef.current || isItemClosing(),
     done: () => {
-      // What is open by then is another item: it stays open.
-      if (goneRef.current) return;
+      if (goneRef.current) {
+        // Another item, or the list, by then: that stays. Still its own
+        // address: the item was deleted, and took the panel with it.
+        if (window.location.href === addressRef.current) letGo();
+        return;
+      }
       savedRef.current = true;
       unsavedRef.current = false;
       (onBack ?? close)();

@@ -139,12 +139,24 @@ test("a replacement for a processing video remains attached after reopening", as
   );
   await page.getByRole("button", { name: "Upload video", exact: true }).click();
   await attachment;
-  const editor = page.waitForResponse(
+  // Listen only once the new page has taken over: the old page reads the
+  // editor again after saving, and the reload throws that answer away.
+  await page.reload({ waitUntil: "commit" });
+  const editor = await page.waitForResponse(
     (response) =>
       response.url().includes(`/courses/${course.id}/editor`) && response.ok(),
   );
-  await page.reload();
-  expect(JSON.stringify(await (await editor).json())).toContain(newId);
+  const body = await editor.json();
+  expect(JSON.stringify(body)).toContain(newId);
+  // The second lesson holds this file too, so look at the first one's own.
+  const replaced = body.data.sections
+    .flatMap(
+      (section: {
+        lessons?: { id: string; contentMediaId?: string | null }[];
+      }) => section.lessons ?? [],
+    )
+    .find((item: { id: string }) => item.id === course.lessons[0]!.id);
+  expect(replaced?.contentMediaId).toBe(newId);
   const reopenSection = page.getByRole("button", { name: "Expand section" });
   if (await reopenSection.count()) await reopenSection.first().click();
   const collapsed = page.getByRole("button", {

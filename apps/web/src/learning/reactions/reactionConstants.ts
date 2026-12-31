@@ -1,20 +1,8 @@
-import type { ComponentType } from "react";
 import type { DiscussionReactionType } from "@veolms/contracts";
-import { ThumbsUpIcon as ThumbsUp } from "@phosphor-icons/react/ThumbsUp";
-import { HandsClappingIcon as HandsClapping } from "@phosphor-icons/react/HandsClapping";
-import { HandshakeIcon as Handshake } from "@phosphor-icons/react/Handshake";
-import { HeartIcon as Heart } from "@phosphor-icons/react/Heart";
-import { LightbulbIcon as Lightbulb } from "@phosphor-icons/react/Lightbulb";
-import { SmileyIcon as Smiley } from "@phosphor-icons/react/Smiley";
 
 export interface ReactionConfig {
   type: DiscussionReactionType;
   label: string;
-  icon: ComponentType<{
-    size?: number;
-    weight?: "regular" | "fill" | "bold";
-    className?: string;
-  }>;
   colorClass: string;
   badgeColorClass: string;
   emoji: string;
@@ -25,55 +13,55 @@ export const REACTION_CONFIGS: Record<DiscussionReactionType, ReactionConfig> =
     like: {
       type: "like",
       label: "Like",
-      icon: ThumbsUp,
-      colorClass: "text-[var(--reaction-like)]",
+      colorClass:
+        "text-[color-mix(in_srgb,var(--reaction-like)_56%,var(--text))]",
       badgeColorClass:
-        "bg-[color-mix(in_srgb,var(--reaction-like)_16%,transparent)] text-[var(--reaction-like)]",
+        "bg-[color-mix(in_srgb,var(--reaction-like)_16%,transparent)] text-[color-mix(in_srgb,var(--reaction-like)_56%,var(--text))]",
       emoji: "👍",
     },
     celebrate: {
       type: "celebrate",
       label: "Celebrate",
-      icon: HandsClapping,
-      colorClass: "text-[var(--reaction-celebrate)]",
+      colorClass:
+        "text-[color-mix(in_srgb,var(--reaction-celebrate)_56%,var(--text))]",
       badgeColorClass:
-        "bg-[color-mix(in_srgb,var(--reaction-celebrate)_16%,transparent)] text-[var(--reaction-celebrate)]",
+        "bg-[color-mix(in_srgb,var(--reaction-celebrate)_16%,transparent)] text-[color-mix(in_srgb,var(--reaction-celebrate)_56%,var(--text))]",
       emoji: "👏",
     },
     support: {
       type: "support",
       label: "Support",
-      icon: Handshake,
-      colorClass: "text-[var(--reaction-support)]",
+      colorClass:
+        "text-[color-mix(in_srgb,var(--reaction-support)_56%,var(--text))]",
       badgeColorClass:
-        "bg-[color-mix(in_srgb,var(--reaction-support)_16%,transparent)] text-[var(--reaction-support)]",
+        "bg-[color-mix(in_srgb,var(--reaction-support)_16%,transparent)] text-[color-mix(in_srgb,var(--reaction-support)_56%,var(--text))]",
       emoji: "🤝",
     },
     love: {
       type: "love",
       label: "Love",
-      icon: Heart,
-      colorClass: "text-[var(--reaction-love)]",
+      colorClass:
+        "text-[color-mix(in_srgb,var(--reaction-love)_56%,var(--text))]",
       badgeColorClass:
-        "bg-[color-mix(in_srgb,var(--reaction-love)_16%,transparent)] text-[var(--reaction-love)]",
+        "bg-[color-mix(in_srgb,var(--reaction-love)_16%,transparent)] text-[color-mix(in_srgb,var(--reaction-love)_56%,var(--text))]",
       emoji: "❤️",
     },
     insightful: {
       type: "insightful",
       label: "Insightful",
-      icon: Lightbulb,
-      colorClass: "text-[var(--reaction-insightful)]",
+      colorClass:
+        "text-[color-mix(in_srgb,var(--reaction-insightful)_56%,var(--text))]",
       badgeColorClass:
-        "bg-[color-mix(in_srgb,var(--reaction-insightful)_16%,transparent)] text-[var(--reaction-insightful)]",
+        "bg-[color-mix(in_srgb,var(--reaction-insightful)_16%,transparent)] text-[color-mix(in_srgb,var(--reaction-insightful)_56%,var(--text))]",
       emoji: "💡",
     },
     funny: {
       type: "funny",
       label: "Funny",
-      icon: Smiley,
-      colorClass: "text-[var(--reaction-funny)]",
+      colorClass:
+        "text-[color-mix(in_srgb,var(--reaction-funny)_56%,var(--text))]",
       badgeColorClass:
-        "bg-[color-mix(in_srgb,var(--reaction-funny)_16%,transparent)] text-[var(--reaction-funny)]",
+        "bg-[color-mix(in_srgb,var(--reaction-funny)_16%,transparent)] text-[color-mix(in_srgb,var(--reaction-funny)_56%,var(--text))]",
       emoji: "😂",
     },
   };

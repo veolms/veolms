@@ -139,7 +139,7 @@ export async function listQuizTitles(
 ) {
   let query = database
     .selectFrom("quizzes")
-    .select(["id", "title"])
+    .select(["id", "title", "status"])
     .where("deleted_at", "is", null);
   query =
     "creatorId" in scope
@@ -1178,7 +1178,14 @@ export async function listAttemptsForAssignments(
   if (assignmentIds.length === 0) return [];
   return await database
     .selectFrom("quiz_attempts")
-    .select(["id", "assignment_id", "status", "score_percentage", "is_passed"])
+    .select([
+      "id",
+      "assignment_id",
+      "status",
+      "score_percentage",
+      "is_passed",
+      "grading_next_at",
+    ])
     .where("user_id", "=", userId)
     .where("assignment_id", "in", [...assignmentIds])
     .orderBy("created_at", "desc")
@@ -1709,6 +1716,7 @@ export async function listAnalyticsAttempts(
       "score_percentage as scorePercentage",
       "created_at as createdAt",
       "submitted_at as submittedAt",
+      "grading_next_at",
     ])
     .where("assignment_id", "=", assignmentId)
     .orderBy("created_at", "desc")
@@ -2105,4 +2113,76 @@ export async function countLessonQuizzes(
     .where("q.deleted_at", "is", null)
     .executeTakeFirst();
   return row?.count ?? 0;
+}
+
+/**
+ * Each assignment's outcomes from each student's latest attempt: who tried,
+ * who passed and who did not. An attempt still open, or waiting for its
+ * score, is neither; one closed without a score (out of time) did not pass,
+ * whatever the pass mark, as the panel and the student's report have it.
+ */
+export async function countLatestOutcomes(
+  database: DatabaseExecutor,
+  assignmentIds: readonly string[],
+) {
+  if (assignmentIds.length === 0) return [];
+  return await database
+    .with("latest", (db) =>
+      db
+        .selectFrom("quiz_attempts")
+        .distinctOn(["assignment_id", "user_id"])
+        .select([
+          "assignment_id",
+          "status",
+          "score_percentage",
+          // What passing is judged on: none while open or being checked; -1,
+          // below every pass mark, when closed without a score.
+          sql<string | null>`case
+            when status = 'in_progress'
+              or (status = 'submitted' and grading_next_at is not null)
+            then null
+            else coalesce(score_percentage, -1)
+          end`.as("outcome"),
+        ])
+        .where("assignment_id", "in", [...assignmentIds])
+        .orderBy("assignment_id")
+        .orderBy("user_id")
+        .orderBy("created_at", "desc"),
+    )
+    .selectFrom("latest")
+    .innerJoin("quiz_assignments as a", "a.id", "latest.assignment_id")
+    .select([
+      "latest.assignment_id as assignmentId",
+      sql<string>`count(*)`.as("attempted"),
+      sql<string>`count(*) filter (where latest.outcome >= a.pass_percentage)`.as(
+        "passed",
+      ),
+      sql<string>`count(*) filter (where latest.outcome < a.pass_percentage)`.as(
+        "failed",
+      ),
+      sql<string | null>`sum(latest.score_percentage)`.as("latestSum"),
+      sql<string>`count(latest.score_percentage)`.as("latestCount"),
+    ])
+    .groupBy("latest.assignment_id")
+    .execute();
+}
+
+/** Each assignment's graded scores, summed, for an average over them all. */
+export async function sumGradedScores(
+  database: DatabaseExecutor,
+  assignmentIds: readonly string[],
+) {
+  if (assignmentIds.length === 0) return [];
+  return await database
+    .selectFrom("quiz_attempts")
+    .select([
+      "assignment_id as assignmentId",
+      sql<string>`sum(score_percentage)`.as("total"),
+      sql<string>`count(*)`.as("count"),
+    ])
+    .where("assignment_id", "in", [...assignmentIds])
+    .where("status", "=", "graded")
+    .where("score_percentage", "is not", null)
+    .groupBy("assignment_id")
+    .execute();
 }

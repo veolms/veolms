@@ -224,6 +224,7 @@ describe("lab sync", () => {
       getError: undefined as Error | undefined,
       /** Held PUTs wait here: lets a test change a file while one is in flight. */
       putGate: undefined as Promise<void> | undefined,
+      saveTyped: async (_folder: string): Promise<boolean> => false,
       askImpl: undefined as
         | ((message: string, choices: string[]) => Promise<string | undefined>)
         | undefined,
@@ -286,6 +287,7 @@ describe("lab sync", () => {
       },
       compare: async (_folder, pairs) => void compares.push(pairs),
       showError: (m) => void errors.push(m),
+      saveTyped: (folder) => h.saveTyped(folder),
       active: {
         take: () => {
           const taken = h.seconds;
@@ -304,7 +306,11 @@ describe("lab sync", () => {
   it("check pull: the draft text replaces the file, state follows, no backup, no question", async () => {
     const dir = await labFolder("A");
     const h = harness({ draft: { text: "C", at: LATER } });
+    assert.equal(h.sync.pulls(dir), 0);
     assert.equal(await h.sync.check(dir, { wait: true }), "pulled");
+    assert.equal(h.sync.pulls(dir), 1); // files read before this are old
+    assert.equal(await h.sync.check(dir, { wait: true }), "none");
+    assert.equal(h.sync.pulls(dir), 1);
     assert.equal(await readFile(join(dir, "index.js"), "utf8"), "C");
     const state = await stateOf(dir);
     assert.equal(state.syncedAt, LATER);
@@ -321,7 +327,6 @@ describe("lab sync", () => {
     const h = harness();
     h.who = "B";
     assert.equal(await h.sync.check(dir, { wait: true }), "signed-out");
-    assert.equal(await h.sync.flush(dir), "failed");
     assert.equal(h.gets, 0);
     assert.deepEqual(h.puts, []);
     assert.equal(await readFile(join(dir, "index.js"), "utf8"), "A's work");
@@ -494,14 +499,38 @@ describe("lab sync", () => {
     assert.equal(h.c.pending.size, 1);
   });
 
-  it("flush that opens a question returns blocked and uploads nothing", async () => {
-    const dir = await labFolder("B");
+  it("typing that is not saved yet is never replaced by online code: it is saved first, then asked about", async () => {
+    const dir = await labFolder("A");
     const h = harness({ draft: { text: "C", at: LATER } });
-    let answer!: (v: string | undefined) => void;
-    h.askImpl = () => new Promise((r) => (answer = r));
-    assert.equal(await h.sync.flush(dir), "blocked");
-    assert.deepEqual(h.puts, []);
-    answer(undefined);
+    let typed: string | undefined = "typed here";
+    h.saveTyped = async (folder) => {
+      if (typed === undefined) return false;
+      await writeFile(join(folder, "index.js"), typed);
+      typed = undefined;
+      return true;
+    };
+    h.answers.push(KEEP_LOCAL);
+    assert.equal(await h.sync.check(dir, { wait: true }), "resolved");
+    assert.equal(h.questions.length, 1);
+    assert.equal(await readFile(join(dir, "index.js"), "utf8"), "typed here");
+    assert.equal(h.puts[0]!.body.files[0].content, "typed here");
+  });
+
+  it("an ordinary upload does not save what is still being typed", async () => {
+    const dir = await labFolder("B");
+    const h = harness();
+    h.saveTyped = async () => assert.fail("nothing to save for an upload");
+    assert.equal(await h.sync.check(dir, { wait: true }), "pushed");
+  });
+
+  it("tells from this computer alone whether a lab was changed since it was synced", async () => {
+    const h = harness();
+    assert.equal(await h.sync.changedHere(await labFolder("A")), false);
+    assert.equal(await h.sync.changedHere(await labFolder("B")), true);
+    const gone = await labFolder("A");
+    await rm(join(gone, "index.js"));
+    assert.equal(await h.sync.changedHere(gone), true);
+    assert.equal(h.gets, 0);
   });
 
   it("wait:false with a conflict returns blocked at once, the question stays open and is asked once", async () => {
@@ -686,7 +715,6 @@ describe("lab sync", () => {
       assert.equal(await h.sync.check(dir, { wait: false }), "signed-out");
       assert.deepEqual(h.errors, []);
       assert.equal(h.c.pending.size, 0);
-      assert.equal(await h.sync.flush(dir), "failed");
     });
 
     it("check says error, not failed, when this computer's files could not be read", async () => {
@@ -763,16 +791,19 @@ describe("lab sync", () => {
       }
     });
 
-    it("flush uploads now and returns uploaded; a 429 returns failed without throwing", async () => {
+    it("a check uploads what was marked, so it is not uploaded again; a 429 is tried again later", async () => {
       const dir = await labFolder("B");
       const h = harness();
       h.sync.markDirty(dir);
-      assert.equal(await h.sync.flush(dir), "uploaded");
+      assert.equal(await h.sync.check(dir, { wait: true }), "pushed");
+      h.c.fire();
+      await new Promise((r) => setTimeout(r, 20));
+      assert.equal(h.gets, 1);
       assert.equal(h.puts.length, 1);
       await writeFile(join(dir, "index.js"), "B2");
       h.putError = new ApiError(429, "slow down");
-      assert.equal(await h.sync.flush(dir), "failed");
-      assert.equal(await h.sync.flush(await labFolder("A")), "nothing");
+      assert.equal(await h.sync.check(dir, { wait: true }), "offline");
+      assert.equal(h.c.pending.size, 1);
     });
 
     it("dispose clears the waiting timer", async () => {

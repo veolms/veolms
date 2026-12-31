@@ -41,6 +41,7 @@ import {
   installChunkReloadHandler,
   isChunkLoadError,
   reloadOnceForNewBuild,
+  takeWaitingBuild,
 } from "./lib/chunk-reload";
 import { QueryProvider } from "./providers/query-provider";
 import { forgetDeviceCopies } from "./store/accountBrowserState";
@@ -59,6 +60,7 @@ import { getCutoutSideScript } from "./shell/cutoutSide";
 import { getLegacyBrowserSupportScript } from "./shell/legacyBrowserSupport";
 import { getIosViewportScaleScript } from "./shell/iosViewportScale";
 import { getNavigationOriginBootstrapScript } from "./routing/navigationOriginEarlyState";
+import { opensLessonPlayer } from "./routing/routeAccess";
 import { getLessonMenuSectionBootstrapScript } from "./shell/lessonMenuEarlyState";
 import { getCourseCardsEarlyStateBootstrapScript } from "./courses/courseCardEarlyState";
 import { getCoursePricesEarlyBootstrapScript } from "./courses/coursePricesEarlyState";
@@ -74,6 +76,7 @@ import { getCurriculumEarlyScrollScript } from "./learning/curriculumEarlyScroll
 import { getLessonPageEarlyStateScript } from "./learning/lessonPageEarlyState";
 import { getApiBaseUrl } from "./lib/api-client";
 import { markLessonPlaying } from "./lib/lesson-playing";
+import { markPageScrolling } from "./lib/page-scrolling";
 import { markSoftwareRendering } from "./lib/software-rendering";
 import { getReadingModeBootstrapScript } from "./reading-mode/readingModePreferences";
 import {
@@ -109,6 +112,9 @@ import { getLoginDialogSnapshotScript } from "./auth/loginDialogSnapshot";
 import { getOauthPopupHandoffScript } from "./auth/oauthPopup";
 import { AppLoadingScreen } from "./bootstrap/AppLoadingScreen";
 import { getAppearanceBootstrapScript } from "./store/appearanceDefaults";
+import { getCustomThemeBootstrapScript } from "./custom-themes/customThemeBootstrap";
+import { getAppFontBootstrapScript } from "./settings/appFont";
+import { APP_FONT_FILES } from "./settings/appFontFiles";
 import {
   ACADEMY_THEME_VERSION,
   DEFAULT_ACADEMY_THEME,
@@ -147,6 +153,7 @@ const appearanceBootstrapScript = getAppearanceBootstrapScript({
   firstThemeId: DEFAULT_ACADEMY_THEME,
   themeVersion: ACADEMY_THEME_VERSION,
 });
+const customThemeBootstrapScript = getCustomThemeBootstrapScript();
 
 const DEFAULT_ROOT_ATTRIBUTES: Record<string, string> = {
   lang: "en",
@@ -376,6 +383,14 @@ export function Layout({ children }: LayoutProps) {
           dangerouslySetInnerHTML={{ __html: appearanceBootstrapScript }}
         />
         <script
+          dangerouslySetInnerHTML={{ __html: customThemeBootstrapScript }}
+        />
+        <script
+          dangerouslySetInnerHTML={{
+            __html: getAppFontBootstrapScript(APP_FONT_FILES),
+          }}
+        />
+        <script
           dangerouslySetInnerHTML={{ __html: getReadingModeBootstrapScript() }}
         />
         <script
@@ -533,11 +548,13 @@ function HydrationMarker() {
     registerSegmentCacheReclaimer();
     const cancelRenderingCheck = markSoftwareRendering(root);
     const stopMarkingLessonPlaying = markLessonPlaying(root);
+    const stopMarkingPageScrolling = markPageScrolling(root);
     // What "the app opens as it was left" kept on this device: no more.
     forgetDeviceCopies();
 
     return () => {
       stopMarkingLessonPlaying();
+      stopMarkingPageScrolling();
       cancelRenderingCheck();
       removeChunkReloadHandler();
       removeTabFocusListeners();
@@ -629,6 +646,25 @@ export function ErrorBoundary() {
   );
 }
 
+/**
+ * A new build that waited (see chunk-reload.ts) is loaded right after a
+ * change of page, when nothing would be lost by it.
+ */
+function NewBuildOnPageChange() {
+  const { pathname } = useLocation();
+  const shownRef = useRef(pathname);
+  useEffect(() => {
+    if (shownRef.current === pathname) return undefined;
+    shownRef.current = pathname;
+    // Not on the way into a lesson: its video is not there yet to be seen.
+    if (opensLessonPlayer(pathname)) return undefined;
+    // After the new page has taken over (a lesson leaves for its mini player).
+    const timer = window.setTimeout(takeWaitingBuild, 0);
+    return () => window.clearTimeout(timer);
+  }, [pathname]);
+  return null;
+}
+
 export default function Root() {
   // Whatever the app cuts off with an ellipsis shows in full on hover.
   useTruncatedTextTitles();
@@ -636,6 +672,7 @@ export default function Root() {
   return (
     <QueryProvider>
       <HydrationMarker />
+      <NewBuildOnPageChange />
       <SessionInitializer>
         <GlobalGoogleOneTap />
         <AnalyticsPageViews />

@@ -1,9 +1,14 @@
 import { createDatabase } from "@veolms/database";
 import { S3StorageService } from "@veolms/storage";
 import { config } from "../config.ts";
+import {
+  loadSavedStorage,
+  stderrLogger,
+} from "../modules/auth/setup/setup-storage.ts";
 import { createCourseDeletionService } from "../modules/courses/lifecycle/course-deletion.service.ts";
 
 const database = createDatabase(config.DATABASE_URL);
+await loadSavedStorage(database, stderrLogger);
 const storage = new S3StorageService({
   endpoint: config.STORAGE_ENDPOINT,
   requireVisibilityPrefix: true,

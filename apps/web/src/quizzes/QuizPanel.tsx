@@ -1,7 +1,7 @@
-import { lazy, Suspense } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 
 import { LoadError } from "../components/LoadError";
-import { SidePanelHeader, useSidePanel } from "../components/SidePanel";
+import { useSidePanel } from "../components/SidePanel";
 import { EditorDraftsProvider, KeptWorkNotice } from "../editing/drafts";
 import { beneathBackEntry } from "../navigation/useBackDismiss";
 import { useQuiz } from "../services/quizzes";
@@ -27,13 +27,16 @@ function afterMenuBackEntry(then: () => void) {
   window.addEventListener("popstate", finish);
 }
 
-/** One quiz, edited in the side panel of the Quizzes page. */
+/** One quiz's editor, in the side panel of the Quizzes page. */
 export function QuizPanel({
   quizId,
   onSelectQuiz,
+  header,
 }: {
   quizId: string;
   onSelectQuiz: (quizId: string) => void;
+  /** The panel's top row and what leads back. */
+  header: ReactNode;
 }) {
   const { close } = useSidePanel();
   const quiz = useQuiz(quizId);
@@ -47,7 +50,7 @@ export function QuizPanel({
       courseId="quizzes"
       lessonId={quizId}
     >
-      <SidePanelHeader title="Quiz" />
+      {header}
       <KeptWorkNotice thing="quiz" />
       <div className="@container/quiz-panel min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pt-5 pb-6 max-sm:px-2.5">
         {quiz.isError && !quiz.data ? (

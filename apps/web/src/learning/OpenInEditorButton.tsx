@@ -4,16 +4,14 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu";
-import { useHydrated } from "../courses/viewerCourseState";
 import { EditorLogo } from "../editor/EditorLogo";
 import {
   buildEditorOpenLink,
   EDITORS,
   type EditorApp,
 } from "../editor/editorLink";
-import { useEmbedMode } from "../shell/embedMode";
 import { LESSON_CARD_ACTION_CLASS } from "./lessonCardAction";
-import { useLessonEditorTarget } from "./lessonEditorTarget";
+import { useShownLessonEditorTarget } from "./lessonEditorTarget";
 
 const BUTTON_CLASS = `${LESSON_CARD_ACTION_CLASS} bg-[color-mix(in_srgb,var(--text)_10%,var(--canvas))] text-(--text-secondary) hover:bg-[color-mix(in_srgb,var(--text)_16%,var(--canvas))] hover:text-(--text) data-popup-open:bg-[color-mix(in_srgb,var(--text)_20%,var(--canvas))] data-popup-open:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent)`;
 
@@ -51,9 +49,7 @@ function EditorLink({
  * "Open in VS Code" beside the open lesson's Notes and Quiz buttons: one
  * button, two choices (VS Code or Antigravity), each a link to the extension
  * that opens what the learner is looking at. `kind` is that: the quiz while
- * the quiz is open, otherwise the notes. Not drawn inside the editor's own
- * panel, or before the page has hydrated, or where the lesson's ids are not
- * known.
+ * the quiz is open, otherwise the notes.
  */
 export function OpenInEditorButton({
   kind,
@@ -62,10 +58,8 @@ export function OpenInEditorButton({
   kind: "notes" | "quiz";
   lessonTitle: string;
 }) {
-  const target = useLessonEditorTarget();
-  const embedded = useEmbedMode();
-  const hydrated = useHydrated();
-  if (!target || embedded || !hydrated) return null;
+  const target = useShownLessonEditorTarget();
+  if (!target) return null;
   return (
     <DropdownMenu>
       <DropdownMenuTrigger

@@ -109,6 +109,9 @@ export function editorReturnLabel(path: string): {
   if (pathname === "/courses" || pathname.startsWith("/courses/")) {
     return { label: "Courses", name: "Back to Courses" };
   }
+  if (pathname === "/quizzes") {
+    return { label: "Quizzes", name: "Back to Quizzes" };
+  }
   if (pathname === "/" || pathname === "/home") {
     return { label: "Home", name: "Back to Home" };
   }

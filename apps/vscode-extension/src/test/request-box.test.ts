@@ -32,10 +32,10 @@ const spyFetch = () => {
 };
 
 describe("parseRequestInput", () => {
-  it("accepts GET and POST only, keeps body empty for GET", () => {
+  it("accepts GET and POST only, keeps the typed body for both", () => {
     assert.deepEqual(
       parseRequestInput({ method: "GET", path: "/a", body: "x" }),
-      { method: "GET", path: "/a", body: "" },
+      { method: "GET", path: "/a", body: "x" },
     );
     assert.deepEqual(
       parseRequestInput({ method: "POST", path: "/a", body: "{}" }),
@@ -45,6 +45,12 @@ describe("parseRequestInput", () => {
       parseRequestInput({ method: "DELETE", path: "/a", body: "" }),
       undefined,
     );
+  });
+  it("keeps the code to try, up to its limit", () => {
+    const base = { method: "GET", path: "/", body: "" };
+    assert.equal(parseRequestInput({ ...base, text: "f(1)" })?.text, "f(1)");
+    for (const text of ["x".repeat(20_001), 5])
+      assert.equal(parseRequestInput({ ...base, text }), undefined);
   });
   it("refuses bad shapes and sizes", () => {
     assert.equal(parseRequestInput(null), undefined);
@@ -200,6 +206,19 @@ describe("sendRequest against a real server", () => {
       body: "plain words",
     })) as { body: string };
     assert.equal(JSON.parse(t.body).ct, "text/plain");
+  });
+  it("a GET sends none of the typed body", async () => {
+    const port = await listen((q, s) => {
+      let b = "";
+      q.on("data", (c) => (b += c));
+      q.on("end", () => s.end(`${q.method} [${b}]`));
+    });
+    const r = (await sendRequest({ fetch }, port, {
+      method: "GET",
+      path: "/",
+      body: "kept for POST",
+    })) as { body: string };
+    assert.equal(r.body, "GET []");
   });
   it("a 404 is a reply, not an error", async () => {
     const port = await listen((_q, s) => {

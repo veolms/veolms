@@ -15,6 +15,7 @@ import {
   type ReachedPerson,
 } from "./marketing-channel.ts";
 import { leadsQuery } from "./marketing-leads.ts";
+import { markerOf } from "./marketing-optout-markers.ts";
 
 /**
  * Who a campaign goes to, as SQL (creator-features/34 §2), for email and
@@ -64,8 +65,14 @@ export const canReceiveMarketing = () => sql`
   )
   -- Nor unsubscribed before they had an account, unless they turned it on.
   and (
-    not exists (
-      select 1 from marketing_email_optouts o where o.email = lower(u.email)
+    (
+      not exists (
+        select 1 from marketing_email_optouts o where o.email = lower(u.email)
+      )
+      and not exists (
+        select 1 from marketing_optout_markers m
+        where m.email_hash = ${markerOf(sql`u.email`)}
+      )
     )
     or exists (
       select 1 from notification_preferences p
@@ -87,6 +94,7 @@ export const EMAIL: MarketingChannel = {
   facts: sql`
     left join email_suppressions s on s.email = lower(c.contact)
     left join marketing_email_optouts o on o.email = lower(c.contact)
+    left join marketing_optout_markers m on m.email_hash = ${markerOf(sql`c.contact`)}
     left join notification_preferences pref on pref.user_id = p.user_id
       and pref.notification_type = 'marketing.email' and pref.channel = 'email'
   `,
@@ -94,7 +102,7 @@ export const EMAIL: MarketingChannel = {
     when c.contact is null then 'no_address'
     when s.email is not null then 'bounced'
     -- What they chose in their account counts over an earlier unsubscribe.
-    when not coalesce(pref.enabled, o.email is null) then 'unsubscribed'
+    when not coalesce(pref.enabled, o.email is null and m.email_hash is null) then 'unsubscribed'
     when u.email_verified_at is null and p.person_id is null then 'not_confirmed'
   end`,
 };

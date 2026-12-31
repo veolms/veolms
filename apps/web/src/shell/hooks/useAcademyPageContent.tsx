@@ -61,7 +61,6 @@ import {
   CouponsPage,
   NotificationsPage,
   QuizAnalyticsPage,
-  QuizBuilderPage,
   QuizDirectAttemptPage,
   StudentsPage,
   ProgressPage,
@@ -791,16 +790,6 @@ export function useAcademyPageContent({
         </Suspense>
       );
     }
-    if (surfacePage === "quiz-builder" && !quizId) {
-      if (effectiveRole !== "creator") {
-        return null;
-      }
-      return (
-        <Suspense fallback={<AcademyRouteSkeleton page="quiz-builder" />}>
-          <QuizBuilderPage onNavigatePage={onNavigatePage} />
-        </Suspense>
-      );
-    }
     if (surfacePage === "quiz-attempt") {
       return (
         <Suspense fallback={<AcademyPageFallback />}>
@@ -838,6 +827,7 @@ export function useAcademyPageContent({
       return (
         <Suspense fallback={<AcademyRouteSkeleton page="students" />}>
           <StudentsPage
+            sidebarPreferences={sidebarPreferences}
             openUsername={
               surfacePage === "student-details"
                 ? (surfaceUsername ?? null)
@@ -888,6 +878,7 @@ export function useAcademyPageContent({
           context={
             {
               onNavigateBack: showPageBackButton ? onNavigateBack : undefined,
+              sidebarPreferences,
             } satisfies ExtensionPageOutletContext
           }
         />

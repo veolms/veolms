@@ -135,6 +135,31 @@ export class Academy {
     await this.signInAs(await this.adminSession());
   }
 
+  /**
+   * An instructor with an authenticator app, signed in in this browser, in
+   * an academy that lets AI apps in.
+   */
+  async signedInAiAppStaff(
+    label = "aistaff",
+  ): Promise<TestLearner & { secret: string }> {
+    const person = await callTestServer<TestLearner & { secret: string }>(
+      "POST",
+      "/ai-app-staff",
+      { label },
+    );
+    await this.signInAs(person);
+    return person;
+  }
+
+  /** The 6 digits the authenticator app shows now. */
+  async authenticatorCode({ secret }: { secret: string }): Promise<string> {
+    const { code } = await callTestServer<{ code: string }>(
+      "GET",
+      `/authenticator-code?secret=${secret}`,
+    );
+    return code;
+  }
+
   /** The 6-digit code in the last email sent to `email`. */
   async emailedCode(email: string): Promise<string> {
     const { code } = await callTestServer<{ code: string }>(
@@ -162,6 +187,14 @@ export class Academy {
     return callTestServer("POST", "/revocations", {
       userId: learner.userId,
       courseId: course.id,
+    });
+  }
+
+  /** Staff unpublish lesson N: the lessons after it move up one number. */
+  unpublishLesson(course: TestCourse, lessonNumber: number) {
+    return callTestServer("POST", "/unpublished-lessons", {
+      courseId: course.id,
+      lessonId: course.lessons[lessonNumber - 1]!.id,
     });
   }
 
@@ -356,13 +389,21 @@ function lessonVideo(page: Page): Promise<VideoState | null> {
 export async function expectVideoToPlay(page: Page, seconds = 2) {
   const player = page.getByRole("region", { name: /^Lesson video player/u });
   await expect(player).toBeVisible();
-  // The player's own button: "Play" while paused, "Pause" while playing.
-  const playOrPause = page.getByRole("button", {
-    name: /^(Play|Pause)$/u,
-  });
-  await expect(playOrPause).toBeVisible();
-  const pause = page.getByRole("button", { name: "Pause", exact: true });
-  if ((await pause.count()) === 0) await playOrPause.click();
+  // A video that starts by itself hides the player's buttons about a second
+  // later, so a playing video is asked first and the button only when it waits.
+  const play = page.getByRole("button", { name: "Play", exact: true });
+  const isPlaying = async () => (await lessonVideo(page))?.playing === true;
+  await expect
+    .poll(async () => (await isPlaying()) || (await play.isVisible()), {
+      message: "the video plays, or its Play button shows",
+    })
+    .toBe(true);
+  if (!(await isPlaying())) {
+    await play.click({ timeout: 5_000 }).catch(async (error: unknown) => {
+      // It started by itself in that moment, and there is no Play to press.
+      if (!(await isPlaying())) throw error;
+    });
+  }
 
   await expect
     .poll(

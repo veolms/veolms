@@ -55,6 +55,20 @@ export const authPasskeyAddedEventSchema = z.strictObject({
   passkeyId: z.uuid(),
 });
 
+export const authAiAppConnectedEventSchema = z.strictObject({
+  recipientUserId: z.uuid(),
+  connectionId: z.uuid(),
+  appName: z.string(),
+  returnHost: z.string().nullable(),
+});
+
+export const aiConfirmAskedEventSchema = z.strictObject({
+  recipientUserId: z.uuid(),
+  confirmId: z.uuid(),
+  appName: z.string().nullable(),
+  summary: z.string(),
+});
+
 export const authSessionRevokedEventSchema = z.strictObject({
   recipientUserId: z.uuid(),
   sessionId: z.uuid(),
@@ -444,6 +458,14 @@ export const workshopUpdatedEventSchema = z.strictObject({
     .optional(),
   /** Set for a meeting: worded as one, not as a workshop. */
   meeting: z.boolean().optional(),
+});
+
+/** An outgoing webhook was stopped, and waits for someone to look at it. */
+export const webhookHeldEventSchema = z.strictObject({
+  webhookId: z.uuid(),
+  name: z.string().min(1),
+  host: z.string().min(1),
+  reason: z.enum(["failing", "gone", "secret_unreadable"]),
 });
 
 /** Someone turned off a group of emails from an email's unsubscribe link. */

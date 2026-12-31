@@ -1,5 +1,12 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { usePlayerController } from "../react/context";
+import {
+  handOverLoaderWait,
+  LOADER_DELAY_MS,
+  loaderDelayLeft,
+  loaderWaitStart,
+  useLoaderDue,
+} from "../react/loadingWait";
 import { setLoaderVisible } from "../react/loaderVisibility";
 import { useAwaitingFirstFrame } from "../react/useAwaitingFirstFrame";
 import { usePlayerState } from "../react/usePlayerState";
@@ -12,9 +19,8 @@ import {
 export interface BufferingIndicatorProps {
   delay?: number;
   /**
-   * Shows the spinner immediately during startup and play/resume waits.
-   * Defaults to true. A requested play that is waiting for a newly loaded
-   * video's first frame shows it immediately either way.
+   * Shows the spinner at once during startup and play/resume waits, without
+   * the delay every other wait has. Off by default.
    */
   immediatePlayWaits?: boolean;
 }
@@ -42,6 +48,15 @@ export const VideoLoadingSpinner = memo(function VideoLoadingSpinner({
   );
 });
 
+/**
+ * The spinner of a waiting surface drawn in the player's place: like the
+ * player's own, it is seen only once the wait has lasted long enough, and
+ * one takes over the other's wait (useLoaderDue).
+ */
+export function DelayedVideoLoadingSpinner(props: VideoLoadingSpinnerProps) {
+  return useLoaderDue() ? <VideoLoadingSpinner {...props} /> : null;
+}
+
 function isInitialLoadingLifecycle(lifecycle: string): boolean {
   return (
     lifecycle === "idle" ||
@@ -51,16 +66,9 @@ function isInitialLoadingLifecycle(lifecycle: string): boolean {
   );
 }
 
-/**
- * How long a mid-play wait lasts before the spinner shows: as soon as a
- * freeze is noticeable (YouTube shows its own after about 0.5 s), while a
- * blip shorter than that does not flash it.
- */
-const BUFFERING_SPINNER_DELAY_MS = 500;
-
 export function BufferingIndicator({
-  delay = BUFFERING_SPINNER_DELAY_MS,
-  immediatePlayWaits = true,
+  delay = LOADER_DELAY_MS,
+  immediatePlayWaits = false,
 }: BufferingIndicatorProps) {
   const controller = usePlayerController();
   const awaitingFirstFrame = useAwaitingFirstFrame(controller);
@@ -116,17 +124,26 @@ export function BufferingIndicator({
       left.startPending === right.startPending &&
       left.waitingForMedia === right.waitingForMedia,
   );
-  // A newly opened video waiting for its first frame: a black frame with
-  // no spinner reads as broken, however short the wait.
+  // A newly opened video waiting for its first frame. It waits out the delay
+  // like any other (most are over before it); the play button is away for
+  // all of it (isLoaderUp), so the black frame never shows a play icon.
   const firstFrameWait = awaitingFirstFrame && startPending;
   const waiting = waitingForMedia || firstFrameWait;
   const immediate =
-    delay <= 0 ||
-    firstFrameWait ||
-    (immediatePlayWaits && (initialLoading || playInFlight));
+    delay <= 0 || (immediatePlayWaits && (initialLoading || playInFlight));
   const [visible, setVisible] = useState(() => waiting && immediate);
   const visibleRef = useRef(visible);
   const holdForFirstFrameRef = useRef(false);
+  // When the wait going on began, null while there is none.
+  const waitStartRef = useRef<number | null>(null);
+  useLayoutEffect(
+    () => () => {
+      if (waitStartRef.current !== null) {
+        handOverLoaderWait(waitStartRef.current);
+      }
+    },
+    [],
+  );
   // Declared before the effect below, so on every commit it has already
   // run when that effect reads these refs.
   useEffect(() => {
@@ -142,13 +159,18 @@ export function BufferingIndicator({
 
   useEffect(() => {
     if (waiting) {
+      const startedAt = (waitStartRef.current ??= loaderWaitStart());
       if (visibleRef.current || immediate) {
         setVisible(true);
         return;
       }
-      const showTimer = window.setTimeout(() => setVisible(true), delay);
+      const showTimer = window.setTimeout(
+        () => setVisible(true),
+        loaderDelayLeft(startedAt, delay),
+      );
       return () => window.clearTimeout(showTimer);
     }
+    waitStartRef.current = null;
 
     if (!visibleRef.current) {
       return undefined;

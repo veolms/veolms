@@ -5,6 +5,8 @@ import { runBackgroundScopes } from "@veolms/api-core";
 import { config } from "./config.ts";
 import type { AppServices } from "./services/index.ts";
 import { systemClock, type Clock } from "./lib/clock.ts";
+import { removeFilesOfDeletedAccounts } from "./modules/account-closing/account-deletion-files.ts";
+import { followSavedStorage } from "./modules/auth/setup/setup-storage.ts";
 import {
   createAuthService,
   createSessionService,
@@ -21,7 +23,10 @@ import { liveServiceFor } from "./modules/live/live.factory.ts";
 import { WorkshopReminderWorker } from "./modules/workshops/workshop-reminder.worker.ts";
 import { createWorkshopsService } from "./modules/workshops/workshops.service.ts";
 import { createMarketingSender } from "./modules/marketing/marketing-sender.ts";
-import { createMediaService } from "./modules/media/media.service.ts";
+import {
+  createMediaService,
+  type MediaService,
+} from "./modules/media/media.service.ts";
 import { createAuthorizationService } from "./modules/authorization/authorization.service.ts";
 import { createWorkshopInviteBuilder } from "./modules/workshops/workshop-invites.ts";
 import {
@@ -67,6 +72,13 @@ import { createAuthContext } from "./modules/auth/shared/auth.context.ts";
 import { createAccessService } from "./modules/access/access.service.ts";
 import { createCourseService } from "./modules/courses/course/course.service.ts";
 import { createLearningActivityCredit } from "./modules/learning-progress/index.ts";
+import {
+  noteCourseCompletion,
+  startCourseCompletionFill,
+} from "./modules/learning-progress/course-completions.ts";
+import { webhookAddressCheck } from "./modules/outgoing-webhooks/webhook-address.ts";
+import { getOutgoingWebhookGauge } from "./modules/outgoing-webhooks/webhook-upkeep.repository.ts";
+import { createWebhookWorker } from "./modules/outgoing-webhooks/webhook-worker.ts";
 import type { RoutePluginOptions } from "./lib/route-plugin.ts";
 import { getYoutubeImportTools } from "./modules/media/youtube-import/youtube-import.tools.ts";
 import { getHeroVideoReadyWatch } from "./modules/home/home-hero-video-ready.ts";
@@ -141,9 +153,12 @@ export function registerBackgroundJobs(
   });
   learningReminderWorker.start();
 
+  const mediaService = createMediaService({ database, services });
+  const stopVideoCheck = startVideoCheck(app, mediaService);
+
   const workshopsService = createWorkshopsService({
     database,
-    mediaService: createMediaService({ database, services }),
+    mediaService,
     authorization: createAuthorizationService(database),
     paymentGateways: services.paymentGateways,
   });
@@ -197,6 +212,12 @@ export function registerBackgroundJobs(
       : null;
 
   const stopVisitCleanup = startVisitCleanup(app, database);
+
+  const stopDeletedAccountFiles = startDeletedAccountFiles(
+    app,
+    database,
+    services,
+  );
 
   // "Import from YouTube": off unless an operator turns it on, because it
   // downloads and packages video on this host.
@@ -267,7 +288,32 @@ export function registerBackgroundJobs(
     );
   });
 
+  const stopFollowingStorage = followSavedStorage({
+    database,
+    storage: services.storage,
+    logger: app.log,
+  });
+
+  const stopCourseCompletionFill = startCourseCompletionFill({
+    database,
+    logger: app.log,
+  });
+
+  const webhookWorker = createWebhookWorker({
+    database,
+    logger: app.log,
+    addressCheck: webhookAddressCheck(
+      config.OUTGOING_WEBHOOKS_ALLOW_PRIVATE_NETWORK,
+    ),
+    intervalSeconds: config.OUTGOING_WEBHOOKS_INTERVAL_SECONDS,
+    sends: config.OUTGOING_WEBHOOKS_ENABLED,
+  });
+  if (config.OUTGOING_WEBHOOKS_INTERVAL_SECONDS > 0) webhookWorker.start();
+
   app.addHook("onClose", async () => {
+    // Asked first: it needs its few seconds while the others stop.
+    const webhooksStopped = webhookWorker.stop();
+    stopFollowingStorage();
     heroVideoReadyWatch.stop();
     await paymentEventQueue.stop?.();
     // Awaited so an in-flight reconciliation cycle finishes before the
@@ -277,21 +323,64 @@ export function registerBackgroundJobs(
     await workshopReminderWorker.stop();
     await stopNotificationLoop?.();
     await stopDiscussionUploadPurge?.();
-    await stopInvoicePdfJob?.();
+    await stopInvoicePdfJob();
     await stopChatRetention?.();
     await stopChatTaskReminders?.();
     await stopStorageRecount?.();
     await stopVisitCleanup();
+    await stopDeletedAccountFiles();
+    await stopVideoCheck();
     await stopWhatsAppSweep?.();
     await stopWhatsAppCampaigns?.();
     await stopYoutubeImportWorker?.();
     await stopQuestionJobsWorker();
     await stopWrittenGradingWorker();
     await codeCheckWorker.stop();
+    await stopCourseCompletionFill();
+    await webhooksStopped;
     stopHeartbeat?.();
   });
 
   return paymentEventQueue;
+}
+
+const VIDEO_CHECK_INTERVAL_MS = 2 * 60_000;
+
+/** Lesson videos whose "ready" from Veo Media never arrived. */
+function startVideoCheck(
+  app: FastifyInstance,
+  mediaService: MediaService,
+): () => Promise<void> {
+  const stopping = new AbortController();
+  let activeCycle: Promise<void> | null = null;
+  const timer = setInterval(() => {
+    if (activeCycle) return;
+    activeCycle = mediaService
+      .checkWaitingVeoMediaVideos({ logger: app.log, signal: stopping.signal })
+      .then((moved) => {
+        if (moved > 0) {
+          app.log.info(
+            { job: "veo-media-check", moved },
+            "Videos updated without their Veo Media event",
+          );
+        }
+      })
+      .catch((error: unknown) => {
+        app.log.error(
+          { err: error, job: "veo-media-check" },
+          "Checking videos at Veo Media failed",
+        );
+      })
+      .finally(() => {
+        activeCycle = null;
+      });
+  }, VIDEO_CHECK_INTERVAL_MS);
+  timer.unref();
+  return async () => {
+    stopping.abort();
+    clearInterval(timer);
+    await activeCycle;
+  };
 }
 
 const WHATSAPP_SWEEP_JOB = "whatsapp-webhook-sweep";
@@ -464,6 +553,53 @@ function startChatRetention(
   return async () => {
     stopped = true;
     clearTimeout(first);
+    clearInterval(timer);
+    await activeCycle;
+  };
+}
+
+const DELETED_ACCOUNT_FILES_JOB = "deleted-account-files";
+const DELETED_ACCOUNT_FILES_INTERVAL_MS = 60 * 1000;
+
+/** Every minute: files of accounts deleted for good are removed. */
+function startDeletedAccountFiles(
+  app: FastifyInstance,
+  database: Kysely<Database>,
+  services: AppServices,
+): () => Promise<void> {
+  let stopped = false;
+  let activeCycle: Promise<void> | null = null;
+
+  const runCycle = () => {
+    if (stopped || activeCycle) return;
+    activeCycle = (async () => {
+      try {
+        const result = await removeFilesOfDeletedAccounts(
+          database,
+          services.storage,
+        );
+        if (result.failed > 0) {
+          app.log.warn(
+            { job: DELETED_ACCOUNT_FILES_JOB, ...result },
+            "Some files of deleted accounts are still there; trying again",
+          );
+        }
+      } catch (error) {
+        app.log.error(
+          { err: error, job: DELETED_ACCOUNT_FILES_JOB },
+          "Removing files of deleted accounts failed",
+        );
+      }
+    })().finally(() => {
+      activeCycle = null;
+    });
+  };
+
+  const timer = setInterval(runCycle, DELETED_ACCOUNT_FILES_INTERVAL_MS);
+  timer.unref();
+
+  return async () => {
+    stopped = true;
     clearInterval(timer);
     await activeCycle;
   };
@@ -651,23 +787,27 @@ const INVOICE_PDF_RETRY_MAX_MS = 60 * 60 * 1000;
  * Each API instance runs its own timer. That is safe: an order made twice
  * at once is the same file written to the same place.
  *
- * Returns an async stop function that waits for a run under way, or null
- * when there is no object storage to keep invoices in.
+ * Without object storage a run does nothing; it can be connected later.
+ *
+ * Returns an async stop function that waits for a run under way.
  */
 function startInvoicePdfJob(
   app: FastifyInstance,
   database: Kysely<Database>,
   services: AppServices,
-): (() => Promise<void>) | null {
-  const storage = invoiceStorage(services.storage);
-  if (!storage) {
+): () => Promise<void> {
+  if (!invoiceStorage(services.storage)) {
     app.log.info(
       { job: INVOICE_PDF_JOB },
       "Invoice PDFs are not stored: no object storage credentials; each download makes the PDF instead",
     );
-    return null;
   }
-  const invoices = createInvoiceService({ database, storage });
+  const invoices = createInvoiceService({
+    database,
+    get storage() {
+      return invoiceStorage(services.storage);
+    },
+  });
   let stopped = false;
   let activeCycle: Promise<void> | null = null;
   // An order whose PDF failed waits before it is tried again, longer after
@@ -754,28 +894,13 @@ const HOUR_MS = 60 * 60 * 1000;
  * timer. That is safe: an upload's row is marked removed first, and only
  * while it is still unattached, so two instances cannot both take one.
  *
- * Returns an async stop function that waits for a run under way, or null
- * when the job was not started.
+ * Returns an async stop function that waits for a run under way.
  */
 function startDiscussionUploadPurge(
   app: FastifyInstance,
   database: Kysely<Database>,
   services: AppServices,
-): (() => Promise<void>) | null {
-  // As in the script: without storage credentials the upload store works on
-  // the local disk only, and a deployment would record uploads as removed
-  // while their files stayed in the bucket.
-  if (
-    config.NODE_ENV === "production" &&
-    !(config.STORAGE_ACCESS_KEY_ID && config.STORAGE_SECRET_ACCESS_KEY)
-  ) {
-    app.log.warn(
-      { job: DISCUSSION_UPLOAD_PURGE_JOB },
-      "Discussion upload purge not started: it needs the object storage credentials (STORAGE_ACCESS_KEY_ID, STORAGE_SECRET_ACCESS_KEY)",
-    );
-    return null;
-  }
-
+): () => Promise<void> {
   const attachments = createAttachmentsService(
     createAttachmentsRepository(),
     createDiscussionUploadStore(services.storage),
@@ -785,9 +910,26 @@ function startDiscussionUploadPurge(
   const retentionDays = config.DISCUSSION_UPLOAD_ORPHAN_RETENTION_DAYS;
   let stopped = false;
   let activeCycle: Promise<void> | null = null;
+  let warnedNoStorage = false;
 
   const runCycle = () => {
     if (stopped || activeCycle) return;
+    // As in the script: without storage credentials the upload store works on
+    // the local disk only, and a deployment would record uploads as removed
+    // while their files stayed in the bucket. Storage may be connected later.
+    if (
+      config.NODE_ENV === "production" &&
+      !(config.STORAGE_ACCESS_KEY_ID && config.STORAGE_SECRET_ACCESS_KEY)
+    ) {
+      if (!warnedNoStorage) {
+        app.log.warn(
+          { job: DISCUSSION_UPLOAD_PURGE_JOB },
+          "Discussion upload purge skipped: it needs the object storage credentials (STORAGE_ACCESS_KEY_ID, STORAGE_SECRET_ACCESS_KEY)",
+        );
+        warnedNoStorage = true;
+      }
+      return;
+    }
     const cycle = (async () => {
       try {
         const result = await attachments.purgeAbandonedUploads(database, {
@@ -855,12 +997,13 @@ function startOpsHeartbeat(
     if (running) return;
     running = true;
     try {
-      const [webhookQueue, outbox, emailBacklog, pushBacklog] =
+      const [webhookQueue, outbox, emailBacklog, pushBacklog, webhooks] =
         await Promise.all([
           webhookRepo.getWebhookQueueDepth(database),
           outboxRepo.getOutboxDepth(database),
           notificationRepo.getEmailDeliveryBacklog(database),
           getPushDeliveryBacklog(database),
+          getOutgoingWebhookGauge(database),
         ]);
       app.log.info(
         {
@@ -871,6 +1014,7 @@ function startOpsHeartbeat(
           outbox,
           emailBacklog,
           pushBacklog,
+          outgoingWebhooks: webhooks,
         },
         "Ops heartbeat",
       );
@@ -921,7 +1065,9 @@ function startInlineNotificationLoop(
     invoices: createInvoiceAttachmentResolver(
       createInvoiceService({
         database,
-        storage: invoiceStorage(services.storage),
+        get storage() {
+          return invoiceStorage(services.storage);
+        },
       }),
     ),
   });
@@ -957,6 +1103,8 @@ function startInlineNotificationLoop(
         audience.listActiveUserIdsForCourse(courseId),
       // A finished lesson may complete a course's certificate share.
       autoIssueCertificate: certificateHooks.autoIssueCertificate,
+      noteCourseCompletion: (userId, courseId) =>
+        noteCourseCompletion(database, userId, courseId),
       quizNotificationsEnabled: async (courseId) =>
         (
           await database

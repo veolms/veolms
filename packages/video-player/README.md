@@ -29,9 +29,10 @@ The package is deliberately split into four layers:
    keyboard arbitration.
 
 The engine snapshot and UI snapshot are intentionally separate. Playback state
-such as `currentTime`, buffering, selected tracks, and errors comes from the
-engine; settings-menu state, scrubbing, fullscreen, picture-in-picture,
-theater mode, and HUD state belongs to the player controller.
+such as `currentTime`, buffering, a play the browser refused (`playBlocked`,
+shown as "Tap to play"), selected tracks, and errors comes from the engine;
+settings-menu state, scrubbing, fullscreen, picture-in-picture, theater mode,
+and HUD state belongs to the player controller.
 
 ## Consumer setup
 

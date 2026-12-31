@@ -11,7 +11,8 @@
     "apps/api/test/journeys/**",
     "apps/web/tests/journeys/support/**",
     "apps/web/playwright.config.ts",
-    "scripts/test-changed/**"
+    "scripts/test-changed/**",
+    ".github/workflows/tests.yml"
   ],
   "noTests": [
     "docs/**",
@@ -20,6 +21,12 @@
     ".claude/**",
     "**/*.md"
   ],
+  "sharedWeb": [
+    "apps/web/tests/journeys/01-sign-in.spec.ts",
+    "apps/web/tests/journeys/02-watching-lessons.spec.ts",
+    "apps/web/tests/journeys/04-learning-progress.spec.ts",
+    "apps/web/tests/journeys/09-students-search.spec.ts"
+  ],
   "areas": [
     {
       "name": "sign-in",
@@ -27,7 +34,8 @@
       "flows": [],
       "journeys": [
         "apps/web/tests/journeys/01-sign-in.spec.ts",
-        "apps/web/tests/journeys/06-active-sessions.spec.ts"
+        "apps/web/tests/journeys/06-active-sessions.spec.ts",
+        "apps/web/tests/journeys/101-staff-change-signs-out.spec.ts"
       ]
     },
     {
@@ -41,9 +49,16 @@
         "apps/web/tests/journeys/14-comment-timestamps.spec.ts",
         "apps/web/tests/journeys/24-chat-upright-video.spec.ts",
         "apps/web/tests/journeys/28-lesson-thumbnail.spec.ts",
+        "apps/web/tests/journeys/75-release-after-a-lesson-was-left.spec.ts",
+        "apps/web/tests/journeys/76-closing-the-small-player.spec.ts",
+        "apps/web/tests/journeys/77-pinch-to-fill-full-screen.spec.ts",
+        "apps/web/tests/journeys/97-tap-to-play.spec.ts",
         "apps/web/tests/journeys/43-wake-lock-and-swipe-adjustments.spec.ts",
         "apps/web/tests/journeys/44-fullscreen-swipe.spec.ts",
-        "apps/web/tests/journeys/69-editor-video-cannot-open.spec.ts"
+        "apps/web/tests/journeys/69-editor-video-cannot-open.spec.ts",
+        "apps/web/tests/journeys/72-release-while-lesson-plays.spec.ts",
+        "apps/web/tests/journeys/75-course-lock-screen-picture.spec.ts",
+        "apps/web/tests/journeys/98-video-access-renewed.spec.ts"
       ]
     },
     {
@@ -64,12 +79,44 @@
       ]
     },
     {
+      "name": "discussions",
+      "paths": [
+        "apps/web/src/learning/discussion/**",
+        "apps/web/src/learning/discussion-editor/**",
+        "apps/web/src/learning/Discussion*",
+        "apps/web/src/learning/ThreadReply*",
+        "apps/web/src/learning/useThreadSwipeAxisLock.ts",
+        "apps/web/src/workspace/**",
+        "apps/web/src/services/learning-interactions/**"
+      ],
+      "flows": [],
+      "journeys": [
+        "apps/web/tests/journeys/97-comment-edit-files.spec.ts",
+        "apps/web/tests/journeys/98-mention-usernames.spec.ts",
+        "apps/web/tests/journeys/99-discussion-panel-off-list.spec.ts",
+        "apps/web/tests/journeys/99-discussions-remember.spec.ts",
+        "apps/web/tests/journeys/99-mention-opens-the-reply.spec.ts",
+        "apps/web/tests/journeys/99-reply-words-are-kept.spec.ts",
+        "apps/web/tests/journeys/99-thread-keeps-full-screen.spec.ts",
+        "apps/web/tests/journeys/99-thread-wide-content-swipe.spec.ts"
+      ]
+    },
+    {
       "name": "lesson page",
       "paths": [
         "apps/web/src/learning/*.ts",
         "apps/web/src/learning/*.tsx",
         "apps/web/src/learning/workspace/**",
-        "apps/web/src/learning/upgrade/**"
+        "apps/web/src/learning/upgrade/**",
+        "apps/web/src/learning/*.css",
+        "apps/web/src/routes/learning*",
+        "apps/web/src/shell/academyRouteChunkUrls.ts",
+        "apps/web/src/components/SplitFramePane.tsx",
+        "apps/web/src/components/splitFrame*",
+        "apps/web/src/components/split-frame*",
+        "apps/web/vite.config.ts",
+        "apps/web/react-router.config.ts",
+        "apps/web/scripts/**"
       ],
       "flows": [],
       "journeys": [
@@ -79,8 +126,16 @@
         "apps/web/tests/journeys/18-lesson-card-menu.spec.ts",
         "apps/web/tests/journeys/28-edit-lesson-ways-in.spec.ts",
         "apps/web/tests/journeys/39-lesson-quiz-counts.spec.ts",
-        "apps/web/tests/journeys/45-open-in-editor.spec.ts"
+        "apps/web/tests/journeys/45-open-in-editor.spec.ts",
+        "apps/web/tests/journeys/84-late-answers.spec.ts",
+        "apps/web/tests/journeys/98-video-access-renewed.spec.ts"
       ]
+    },
+    {
+      "name": "small player",
+      "paths": ["apps/web/src/routes/academy-layout.tsx"],
+      "flows": [],
+      "journeys": ["apps/web/tests/journeys/98-video-access-renewed.spec.ts"]
     },
     {
       "name": "buying",
@@ -119,7 +174,13 @@
       "name": "support",
       "paths": ["apps/web/src/support/**"],
       "flows": [],
-      "journeys": ["apps/web/tests/journeys/08-support-queue.spec.ts"]
+      "journeys": [
+        "apps/web/tests/journeys/08-support-queue.spec.ts",
+        "apps/web/tests/journeys/74-typed-work-is-kept.spec.ts",
+        "apps/web/tests/journeys/84-support-from-the-list.spec.ts",
+        "apps/web/tests/journeys/87-support-remembers.spec.ts",
+        "apps/web/tests/journeys/104-support-reply-first-letters.spec.ts"
+      ]
     },
     {
       "name": "chat",
@@ -132,9 +193,11 @@
         "apps/web/tests/journeys/22-chat-emoticons.spec.ts",
         "apps/web/tests/journeys/23-chat-media-editor.spec.ts",
         "apps/web/tests/journeys/24-chat-upright-video.spec.ts",
+        "apps/web/tests/journeys/78-chat-mov-video.spec.ts",
         "apps/web/tests/journeys/25-chat-voice-messages.spec.ts",
         "apps/web/tests/journeys/26-chat-safe-sending.spec.ts",
-        "apps/web/tests/journeys/44-chat-message-person.spec.ts"
+        "apps/web/tests/journeys/44-chat-message-person.spec.ts",
+        "apps/web/tests/journeys/76-chat-double-tap.spec.ts"
       ]
     },
     {
@@ -161,7 +224,11 @@
         "apps/web/tests/journeys/67-rename-shown-elsewhere-asked-at-save.spec.ts",
         "apps/web/tests/journeys/68-quiz-first-touch-and-take-off.spec.ts",
         "apps/web/tests/journeys/70-quiz-try-again.spec.ts",
-        "apps/web/tests/journeys/71-quiz-try-again-edges.spec.ts"
+        "apps/web/tests/journeys/71-quiz-try-again-edges.spec.ts",
+        "apps/web/tests/journeys/75-answers-stay-with-their-learner.spec.ts",
+        "apps/web/tests/journeys/84-late-answers.spec.ts",
+        "apps/web/tests/journeys/96-staff-quizzes.spec.ts",
+        "apps/web/tests/journeys/103-quizzes-remember.spec.ts"
       ]
     },
     {
@@ -190,7 +257,9 @@
       "journeys": [
         "apps/web/tests/journeys/26-coding-lab-run-submit.spec.ts",
         "apps/web/tests/journeys/46-editor-lab-run.spec.ts",
-        "apps/web/tests/journeys/51-every-lab-saved.spec.ts"
+        "apps/web/tests/journeys/51-every-lab-saved.spec.ts",
+        "apps/web/tests/journeys/75-answers-stay-with-their-learner.spec.ts",
+        "apps/web/tests/journeys/80-coding-practice-shared-computer.spec.ts"
       ]
     },
     {
@@ -238,7 +307,8 @@
         "apps/web/tests/journeys/66-delete-quiz-says-what-uses-it.spec.ts",
         "apps/web/tests/journeys/67-rename-shown-elsewhere-asked-at-save.spec.ts",
         "apps/web/tests/journeys/68-quiz-first-touch-and-take-off.spec.ts",
-        "apps/web/tests/journeys/69-editor-video-cannot-open.spec.ts"
+        "apps/web/tests/journeys/69-editor-video-cannot-open.spec.ts",
+        "apps/web/tests/journeys/84-late-answers.spec.ts"
       ]
     },
     {
@@ -292,12 +362,14 @@
         "apps/web/tests/journeys/66-delete-quiz-says-what-uses-it.spec.ts",
         "apps/web/tests/journeys/67-rename-shown-elsewhere-asked-at-save.spec.ts",
         "apps/web/tests/journeys/68-quiz-first-touch-and-take-off.spec.ts",
-        "apps/web/tests/journeys/69-editor-video-cannot-open.spec.ts"
+        "apps/web/tests/journeys/69-editor-video-cannot-open.spec.ts",
+        "apps/web/tests/journeys/84-late-answers.spec.ts"
       ]
     },
     {
       "name": "edit course page",
       "paths": [
+        "apps/web/src/courses/CourseCreatePage.tsx",
         "apps/web/src/courses/course-edit/**",
         "apps/web/src/courses/course-editor/**",
         "apps/web/src/courses/includes/**",
@@ -312,14 +384,24 @@
         "apps/web/tests/journeys/36-course-edit-preview-pictures.spec.ts",
         "apps/web/tests/journeys/37-certificate-pass-mark-dial.spec.ts",
         "apps/web/tests/journeys/41-editor-back.spec.ts",
-        "apps/web/tests/journeys/42-course-edit-parts.spec.ts"
+        "apps/web/tests/journeys/42-course-edit-parts.spec.ts",
+        "apps/web/tests/journeys/75-course-lock-screen-picture.spec.ts"
       ]
     },
     {
       "name": "live classes",
       "paths": ["apps/web/src/live/**", "apps/web/src/workshops/**"],
       "flows": [],
-      "journeys": ["apps/web/tests/journeys/29-live-class.spec.ts"]
+      "journeys": [
+        "apps/web/tests/journeys/29-live-class.spec.ts",
+        "apps/web/tests/journeys/73-release-during-live-class.spec.ts",
+        "apps/web/tests/journeys/74-release-while-recording-plays.spec.ts",
+        "apps/web/tests/journeys/77-new-workshop-is-left.spec.ts",
+        "apps/web/tests/journeys/81-published-workshop-waits.spec.ts",
+        "apps/web/tests/journeys/83-change-and-cancel-meeting.spec.ts",
+        "apps/web/tests/journeys/92-live-remember.spec.ts",
+        "apps/web/tests/journeys/97-live-keeps-what-you-made.spec.ts"
+      ]
     },
     {
       "name": "public profile",
@@ -333,7 +415,8 @@
       "flows": [],
       "journeys": [
         "apps/web/tests/journeys/06-active-sessions.spec.ts",
-        "apps/web/tests/journeys/43-settings-json.spec.ts"
+        "apps/web/tests/journeys/43-settings-json.spec.ts",
+        "apps/web/tests/journeys/96-settings-slight-swipe.spec.ts"
       ]
     },
     {
@@ -346,6 +429,288 @@
         "apps/web/tests/journeys/45-open-in-editor.spec.ts",
         "apps/web/tests/journeys/46-editor-lab-run.spec.ts"
       ]
+    },
+    {
+      "name": "coupons",
+      "paths": ["apps/web/src/coupons/**", "apps/web/src/services/coupons/**"],
+      "flows": [],
+      "journeys": [
+        "apps/web/tests/journeys/72-back-then-stay.spec.ts",
+        "apps/web/tests/journeys/77-coupon-form.spec.ts",
+        "apps/web/tests/journeys/78-coupon-list.spec.ts",
+        "apps/web/tests/journeys/88-coupons-remember.spec.ts",
+        "apps/web/tests/journeys/94-short-links.spec.ts"
+      ]
+    },
+    {
+      "name": "short links",
+      "paths": [
+        "apps/web/src/page-links/**",
+        "apps/web/src/services/page-links/**",
+        "apps/web/src/routes/short-link.tsx"
+      ],
+      "flows": [],
+      "journeys": ["apps/web/tests/journeys/94-short-links.spec.ts"]
+    },
+    {
+      "name": "campaign links",
+      "paths": [
+        "apps/web/src/settings/links/**",
+        "apps/web/src/services/links/**",
+        "apps/web/src/campaign/**",
+        "apps/web/src/courses/overview/checkoutLinkParams.ts"
+      ],
+      "flows": [],
+      "journeys": [
+        "apps/web/tests/journeys/79-campaign-links.spec.ts",
+        "apps/web/tests/journeys/80-panel-follows-its-item.spec.ts"
+      ]
+    },
+    {
+      "name": "marketing",
+      "paths": [
+        "apps/web/src/marketing/**",
+        "apps/web/src/services/marketing/**"
+      ],
+      "flows": [],
+      "journeys": [
+        "apps/web/tests/journeys/75-marketing-kept-on-device.spec.ts"
+      ]
+    },
+    {
+      "name": "tasks",
+      "paths": ["apps/web/src/tasks/**", "apps/web/src/services/tasks/**"],
+      "flows": [],
+      "journeys": [
+        "apps/web/tests/journeys/76-back-after-a-closed-form.spec.ts",
+        "apps/web/tests/journeys/78-comment-on-its-way.spec.ts",
+        "apps/web/tests/journeys/91-tasks-remember.spec.ts",
+        "apps/web/tests/journeys/96-tasks-changes.spec.ts"
+      ]
+    },
+    {
+      "name": "orders",
+      "paths": ["apps/web/src/orders/**", "apps/web/src/services/orders/**"],
+      "flows": [],
+      "journeys": [
+        "apps/web/tests/journeys/86-partial-refund-keeps-access.spec.ts",
+        "apps/web/tests/journeys/89-one-back-after-filters.spec.ts"
+      ]
+    },
+    {
+      "name": "students",
+      "paths": [
+        "apps/web/src/students/**",
+        "apps/web/src/services/students/**"
+      ],
+      "flows": [],
+      "journeys": [
+        "apps/web/tests/journeys/79-panel-keeps-typing.spec.ts",
+        "apps/web/tests/journeys/93-students-remember.spec.ts",
+        "apps/web/tests/journeys/95-students-money-and-access.spec.ts",
+        "apps/web/tests/journeys/97-students-leave-panel.spec.ts",
+        "apps/web/tests/journeys/101-staff-change-signs-out.spec.ts",
+        "apps/web/tests/journeys/102-close-a-learner-account.spec.ts"
+      ]
+    },
+    {
+      "name": "team",
+      "paths": ["apps/web/src/team/**", "apps/web/src/services/team/**"],
+      "flows": [],
+      "journeys": ["apps/web/tests/journeys/84-lists-and-their-panels.spec.ts"]
+    },
+    {
+      "name": "analytics",
+      "paths": [
+        "apps/web/src/analytics/**",
+        "apps/web/src/services/analytics/**"
+      ],
+      "flows": [],
+      "journeys": ["apps/web/tests/journeys/89-one-back-after-filters.spec.ts"]
+    },
+    {
+      "name": "legal page editor",
+      "paths": [
+        "apps/web/src/platform/legal-pages/**",
+        "apps/web/src/services/legal-pages/**"
+      ],
+      "flows": [],
+      "journeys": ["apps/web/tests/journeys/74-typed-work-is-kept.spec.ts"]
+    },
+    {
+      "name": "home page editor",
+      "paths": [
+        "apps/web/src/home-page-settings/**",
+        "apps/web/src/services/home/**"
+      ],
+      "flows": [],
+      "journeys": ["apps/web/tests/journeys/85-home-page-editor.spec.ts"]
+    },
+    {
+      "name": "webhooks",
+      "paths": [
+        "apps/web/src/platform/webhooks/**",
+        "apps/web/src/services/webhooks/**"
+      ],
+      "flows": [],
+      "journeys": ["apps/web/tests/journeys/97-webhooks.spec.ts"]
+    },
+    {
+      "name": "letting an AI app in",
+      "paths": [
+        "apps/web/src/ai-connections/**",
+        "apps/web/src/services/ai-connections/**",
+        "apps/web/src/routes/connect.tsx",
+        "apps/api/src/modules/auth/ai-connections/**",
+        "apps/api/src/modules/auth/oauth-server/**"
+      ],
+      "flows": [],
+      "journeys": ["apps/web/tests/journeys/77-allow-ai-app.spec.ts"]
+    },
+    {
+      "name": "course page banner",
+      "paths": [
+        "apps/web/src/courses/overview/CourseOverviewHero.tsx",
+        "apps/web/src/courses/overview/CourseHeroArtwork.tsx",
+        "apps/web/src/courses/overview/CourseOverviewSkeleton.tsx",
+        "apps/web/src/courses/overview/overviewStyles.ts"
+      ],
+      "flows": [],
+      "journeys": ["apps/web/tests/journeys/77-course-page-banner.spec.ts"]
+    },
+    {
+      "name": "lock screen player",
+      "paths": ["apps/web/src/native-bridge/nowPlaying.ts"],
+      "flows": [],
+      "journeys": [
+        "apps/web/tests/journeys/75-course-lock-screen-picture.spec.ts"
+      ]
+    },
+    {
+      "name": "reload after a release",
+      "paths": [
+        "apps/web/src/bootstrap/bootWatchdog.ts",
+        "apps/web/src/lib/chunk-reload.ts",
+        "apps/web/src/lib/lazy-part.tsx",
+        "apps/web/src/lib/lesson-playing.ts",
+        "apps/web/src/learning/player/usePlayerBuildRefresh.ts"
+      ],
+      "flows": [],
+      "journeys": [
+        "apps/web/tests/journeys/72-release-while-lesson-plays.spec.ts",
+        "apps/web/tests/journeys/73-release-during-live-class.spec.ts",
+        "apps/web/tests/journeys/74-release-while-recording-plays.spec.ts",
+        "apps/web/tests/journeys/75-answers-stay-with-their-learner.spec.ts",
+        "apps/web/tests/journeys/97-page-start-recovers.spec.ts"
+      ]
+    },
+    {
+      "name": "menu and list addresses",
+      "paths": [
+        "apps/web/src/routing/sectionReturn.ts",
+        "apps/web/src/routing/tabSessionState.ts",
+        "apps/web/src/components/useAddressFilters.ts",
+        "apps/web/src/store/accountBrowserState.ts"
+      ],
+      "flows": [],
+      "journeys": [
+        "apps/web/tests/journeys/86-menu-returns-as-left.spec.ts",
+        "apps/web/tests/journeys/87-support-remembers.spec.ts",
+        "apps/web/tests/journeys/88-coupons-remember.spec.ts",
+        "apps/web/tests/journeys/89-one-back-after-filters.spec.ts",
+        "apps/web/tests/journeys/91-tasks-remember.spec.ts",
+        "apps/web/tests/journeys/92-live-remember.spec.ts",
+        "apps/web/tests/journeys/93-students-remember.spec.ts"
+      ]
+    },
+    {
+      "name": "Back and leave questions",
+      "paths": [
+        "apps/web/src/navigation/useBackDismiss.ts",
+        "apps/web/src/navigation/useItemNavigate.ts",
+        "apps/web/src/editing/LeaveGuard.tsx"
+      ],
+      "flows": [],
+      "journeys": [
+        "apps/web/tests/journeys/72-back-then-stay.spec.ts",
+        "apps/web/tests/journeys/76-back-after-a-closed-form.spec.ts",
+        "apps/web/tests/journeys/89-one-back-after-filters.spec.ts",
+        "apps/web/tests/journeys/90-one-back-after-a-panel.spec.ts",
+        "apps/web/tests/journeys/96-staff-quizzes.spec.ts",
+        "apps/web/tests/journeys/103-quizzes-remember.spec.ts",
+        "apps/web/tests/journeys/97-students-leave-panel.spec.ts"
+      ]
+    },
+    {
+      "name": "side panels beside lists",
+      "paths": [
+        "apps/web/src/components/SidePanel.tsx",
+        "apps/web/src/components/usePanelItem.ts",
+        "apps/web/src/components/useSavedPanel.ts",
+        "apps/web/src/components/useMovablePanelBody.ts",
+        "apps/web/src/components/useSidePanel*"
+      ],
+      "flows": [],
+      "journeys": [
+        "apps/web/tests/journeys/77-coupon-form.spec.ts",
+        "apps/web/tests/journeys/79-panel-keeps-typing.spec.ts",
+        "apps/web/tests/journeys/80-panel-follows-its-item.spec.ts",
+        "apps/web/tests/journeys/84-lists-and-their-panels.spec.ts",
+        "apps/web/tests/journeys/90-one-back-after-a-panel.spec.ts",
+        "apps/web/tests/journeys/96-staff-quizzes.spec.ts",
+        "apps/web/tests/journeys/103-quizzes-remember.spec.ts",
+        "apps/web/tests/journeys/97-students-leave-panel.spec.ts"
+      ]
+    },
+    {
+      "name": "what controls tell a screen reader",
+      "paths": [
+        "apps/web/src/components/SplitFramePane.tsx",
+        "apps/web/src/learning/player/LessonPlayerHeightHandle.tsx",
+        "apps/web/src/shell/SidebarAppearanceDock.tsx",
+        "apps/web/src/shell/MobileSheetAppearance.tsx"
+      ],
+      "flows": [],
+      "journeys": [
+        "apps/web/tests/journeys/101-controls-tell-their-state.spec.ts"
+      ]
+    },
+    {
+      "name": "bottom drawer: the Lessons list and a discussion on a phone, and the short set",
+      "paths": [
+        "apps/web/src/components/ui/drawer*",
+        "apps/web/src/components/ui/useMountWhenSettled.ts",
+        "apps/web/src/lib/page-scrolling.ts"
+      ],
+      "flows": [],
+      "journeys": [
+        "apps/web/tests/journeys/01-sign-in.spec.ts",
+        "apps/web/tests/journeys/02-watching-lessons.spec.ts",
+        "apps/web/tests/journeys/04-learning-progress.spec.ts",
+        "apps/web/tests/journeys/09-students-search.spec.ts",
+        "apps/web/tests/journeys/99-thread-keeps-full-screen.spec.ts",
+        "apps/web/tests/journeys/99-thread-wide-content-swipe.spec.ts"
+      ]
+    },
+    {
+      "name": "phone menu",
+      "paths": [
+        "apps/web/src/learning/workspace/CourseLessonsDrawerContent.tsx",
+        "apps/web/src/shell/hooks/useShellKeyboardEffects.ts",
+        "apps/web/src/shell/mobileBottomNavHidden.ts",
+        "apps/web/src/shell/MobileBottomNavigation.tsx"
+      ],
+      "flows": [],
+      "journeys": [
+        "apps/web/tests/journeys/100-phone-menu-first-scroll.spec.ts",
+        "apps/web/tests/journeys/103-lessons-drawer-keeps-the-menu.spec.ts"
+      ]
+    },
+    {
+      "name": "swipe between tabs",
+      "paths": ["apps/web/src/navigation/SwipeableTabPanel*"],
+      "flows": [],
+      "journeys": ["apps/web/tests/journeys/96-settings-slight-swipe.spec.ts"]
     }
   ]
 }

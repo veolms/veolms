@@ -1,5 +1,5 @@
 import { useId, type ReactNode } from "react";
-import { AnimatePresence, motion, useReducedMotion } from "motion/react";
+import { motion, useReducedMotion } from "motion/react";
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { CircleNotchIcon as CircleNotch } from "@phosphor-icons/react/CircleNotch";
 import { ClockCountdownIcon as ClockCountdown } from "@phosphor-icons/react/ClockCountdown";
@@ -29,7 +29,8 @@ function waitingWords(waiting: number): string {
 /**
  * The page's save state in words: "Saving…", "All saved", "Save failed" or
  * "N changes waiting for you" (money changes waiting for their own Save).
- * The words cross-fade (150 ms) when they change.
+ * New words replace the old ones at once and fade in (150 ms). No exit fade:
+ * with AnimatePresence mode="wait" a change during it left old words on screen.
  */
 export function SaveStateWords({
   status,
@@ -51,34 +52,31 @@ export function SaveStateWords({
   const words =
     status === "waiting" ? waitingWords(waiting) : SAVE_WORDS[status];
   return (
-    <AnimatePresence mode="wait" initial={false}>
-      <motion.span
-        key={words}
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        transition={{ duration: reduced ? 0 : 0.15 }}
-        className={`inline-flex items-center gap-1.5 text-[calc(0.8125rem*var(--le-scale,1))] font-semibold whitespace-nowrap ${
-          status === "failed"
-            ? "text-(--danger)"
-            : status === "waiting"
-              ? "text-(--status-changes)"
-              : "text-(--text-secondary)"
-        }`}
-      >
-        <Glyph
-          size={14}
-          weight="bold"
-          aria-hidden="true"
-          className={
-            status === "saving"
-              ? "animate-spin motion-reduce:animate-none"
-              : undefined
-          }
-        />
-        {words}
-      </motion.span>
-    </AnimatePresence>
+    <motion.span
+      key={words}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: reduced ? 0 : 0.15 }}
+      className={`inline-flex items-center gap-1.5 text-[calc(0.8125rem*var(--le-scale,1))] font-semibold whitespace-nowrap ${
+        status === "failed"
+          ? "text-(--danger)"
+          : status === "waiting"
+            ? "text-(--status-changes)"
+            : "text-(--text-secondary)"
+      }`}
+    >
+      <Glyph
+        size={14}
+        weight="bold"
+        aria-hidden="true"
+        className={
+          status === "saving"
+            ? "animate-spin motion-reduce:animate-none"
+            : undefined
+        }
+      />
+      {words}
+    </motion.span>
   );
 }
 

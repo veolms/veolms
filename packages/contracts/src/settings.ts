@@ -19,6 +19,11 @@ export const SETTINGS_DOCUMENT_MAX_BYTES = 96 * 1024;
 /** The envelope, methods, theme, tokens and variant add depth to a theme. */
 export const SETTINGS_DOCUMENT_MAX_DEPTH = 12;
 
+/** History lists this many revisions, the newest ones. */
+export const SETTINGS_REVISION_LIST_MAX = 100;
+
+export const SETTINGS_REVISION_NAME_MAX = 80;
+
 /**
  * The account id the client started a settings request for. The API only uses
  * this as a precondition against the authenticated session's account; it never
@@ -88,6 +93,65 @@ export type SettingsJsonSchemaResponse = z.infer<
 >;
 
 let cached: Record<string, unknown> | undefined;
+
+export const settingsRevisionSummarySchema = z.strictObject({
+  id: z.string().uuid(),
+  sequence: z.number().int().positive(),
+  displayName: z.string().nullable(),
+  createdAt: z.iso.datetime(),
+  themeName: z.string(),
+  availableModes: z.array(z.enum(["light", "dark"])).min(1),
+});
+
+export const settingsRevisionParamsSchema = z.strictObject({
+  id: z.string().uuid(),
+});
+
+export type SettingsRevisionParams = z.infer<
+  typeof settingsRevisionParamsSchema
+>;
+
+export const renameSettingsRevisionRequestSchema = z.strictObject({
+  name: z.string().max(SETTINGS_REVISION_NAME_MAX),
+});
+
+export type RenameSettingsRevisionRequest = z.infer<
+  typeof renameSettingsRevisionRequestSchema
+>;
+
+export type SettingsRevisionSummary = z.infer<
+  typeof settingsRevisionSummarySchema
+>;
+
+export const settingsRevisionRecordSchema = z.strictObject({
+  id: z.string().uuid(),
+  sequence: z.number().int().positive(),
+  settings: settingsDocumentSchema,
+  settingsVersion: z.number().int().positive(),
+  createdAt: z.iso.datetime(),
+});
+
+export type SettingsRevisionRecord = z.infer<
+  typeof settingsRevisionRecordSchema
+>;
+
+export const settingsRevisionListResponseSchema = z.strictObject({
+  revisions: z
+    .array(settingsRevisionSummarySchema)
+    .max(SETTINGS_REVISION_LIST_MAX),
+});
+
+export type SettingsRevisionListResponse = z.infer<
+  typeof settingsRevisionListResponseSchema
+>;
+
+export const settingsRevisionDetailResponseSchema = z.strictObject({
+  revision: settingsRevisionRecordSchema,
+});
+
+export type SettingsRevisionDetailResponse = z.infer<
+  typeof settingsRevisionDetailResponseSchema
+>;
 
 /** The settings.json schema, generated from the schema used to parse it. */
 export function getSettingsJsonSchema(): Record<string, unknown> {

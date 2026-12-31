@@ -1,3 +1,5 @@
+import { CHAT_UPLOAD_MIME_TYPES } from "@veolms/contracts/chat";
+
 import {
   createLocalComposerAttachment,
   type LocalComposerAttachment,
@@ -99,8 +101,10 @@ export function getClipboardMediaFiles(
 
 export async function selectDiscussionAttachment(
   file: File,
+  /** `audio`: also take the audio files chat takes (support does). */
+  { audio = false }: { audio?: boolean } = {},
 ): Promise<DiscussionAttachmentResult> {
-  const validationMessage = validateAttachment(file);
+  const validationMessage = validateAttachment(file, audio);
   if (validationMessage) return { accepted: false, message: validationMessage };
 
   return {
@@ -132,9 +136,16 @@ function withTypeFromExtension(file: File): File {
   });
 }
 
-function validateAttachment(file: File): string | null {
+function validateAttachment(file: File, audio: boolean): string | null {
   const ext = getExtension(file);
   const mimeType = file.type.toLowerCase();
+
+  const audioTypes: readonly string[] = CHAT_UPLOAD_MIME_TYPES.audio;
+  if (audio && audioTypes.includes(mimeType.split(";")[0]!.trim())) {
+    return file.size > MAX_ATTACHMENT_BYTES
+      ? "Files must be smaller than 50 MB."
+      : null;
+  }
 
   const isMimeAllowed = ALLOWED_MIME_PATTERNS.includes(mimeType);
   const isExtAllowed = ALLOWED_EXTENSIONS.includes(ext);

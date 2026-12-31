@@ -2,9 +2,10 @@
 
 A self-hosted academy signs its **first administrator** in with Google through a
 service run by VeoLMS (default `https://id.veolms.org`, set with `VEOLMS_ID_URL`).
-The academy side is built and tested (`apps/api/test/flows/84-first-admin-google`,
-which plays this service with a fake). This service is **not built yet**; it
-belongs in the cloud repository, not here.
+The academy's setup page at `/setup` starts it; the installer does not call it.
+The academy side is tested in `apps/api/test/flows/84-first-admin-google`, which
+plays this service with a fake. The service's code is in the cloud repository;
+it is **not live yet** at `id.veolms.org`.
 
 ## What it must do
 
@@ -12,8 +13,8 @@ Three endpoints. All JSON, HTTPS only.
 
 ### `GET /v1/self-host/status`
 
-`200` when the service is up. The installer checks this first and falls back to an
-email code when it is not `200` (5 second timeout).
+`200` when the service is up. The academy's API checks it with a 2 second timeout,
+and the setup page hides the Google button when it is not `200`.
 
 ### `GET /v1/self-host/google?return=<url>&state=<state>`
 
@@ -25,6 +26,7 @@ browser to:
 <return>?state=<state>&ticket=<ticket>
 ```
 
+- After the callback the browser returns to the academy's `/setup` page.
 - `return` is the academy's `https://<domain>/v1/auth/setup/google/callback`. Only
   redirect to an `https` URL whose host is a plain domain (no IP, no `localhost`).
 - `state` is opaque to the service: hand it back unchanged.
@@ -58,9 +60,10 @@ anything else.
   that is older than 15 minutes, so a ticket can't be pushed at an academy that
   never asked.
 - Tickets are single use and bound to the academy's domain.
-- The academy locks setup the moment the owner exists, so a second ticket does nothing.
+- A second ticket can't make a second account (`ADMIN_EXISTS`). Setup started on the
+  setup page stays open after the owner exists, until storage is done or skipped.
 
 ## Not covered here
 
 Learners signing in with Google through VeoLMS, and the VeoLMS email service, are
-separate pieces. The installer lists them as "coming soon".
+separate pieces and not available yet.

@@ -47,6 +47,15 @@ pages that have a built file never reach it. Before its app shell fallback:
 4. Unknown paths fall through to the app as before (a profile at
    `/<username>`, or the not-found page).
 
+### Without the Worker (Docker)
+
+The Docker install has no Worker. Its web server (`deploy/Caddyfile`) asks the
+API `GET /v1/links/open/<path>` for an address that is no built file: a link
+answers with its redirect and is counted there, anything else opens the app.
+A rewrite link redirects to its destination instead of being proxied. The
+address answers 404 when `SHORT_LINKS_VISIT_KEY` is set, as the Worker then
+opens and counts links.
+
 ## Rewrite mode, and its limits
 
 Showing another site's page under our address means its HTML and scripts run

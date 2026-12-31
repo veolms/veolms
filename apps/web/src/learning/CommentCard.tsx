@@ -29,7 +29,12 @@ import type {
   DiscussionEntryKind,
   DiscussionVisibility,
 } from "./discussion-editor/types";
+import { editFilesToSend, type EditFiles } from "./editFiles";
 import { useKeptReplyEdit } from "./useKeptReplyEdit";
+import {
+  isKeepingEntryCentered,
+  keepEntryCentered,
+} from "./discussion/keepEntryCentered";
 import {
   createDiscussionDraft,
   createEmptyDiscussionDraft,
@@ -39,6 +44,7 @@ import {
 import { DiscussionMarkdown } from "./discussion-editor/DiscussionMarkdown";
 import { DiscussionEditor } from "./discussion-editor/DiscussionEditor";
 import { NoteDocBodyLazy } from "./note-doc/NoteDocBodyLazy";
+import { AttachmentComposerPreview } from "./discussion-attachments/AttachmentComposerPreview";
 import { attachmentsBesidesPictures } from "./note-doc/notePictures";
 import { copyTextToClipboard } from "../lib/clipboard";
 import { canOpenShareSheet } from "../lib/share";
@@ -80,6 +86,7 @@ import { CreatorHeartButton, PinnedLabel } from "./CreatorHeartButton";
 import { useCommentTapGestures } from "./useCommentTapGestures";
 import { useReplyHeartMutation } from "../services/learning-interactions/thread-marks";
 import { useThreadStaffActions } from "./useThreadStaffActions";
+import { askToDiscard } from "../shell/askFirst";
 import { cheerLike } from "../components/likeFeedback";
 import {
   ReactionButton,
@@ -253,6 +260,8 @@ export interface LinkedCommentHighlight {
   /** A reply in the comment that the link points at, if any. */
   replyId: string | null;
   viaEmail: boolean;
+  /** Whether the visitor has scrolled, tapped or typed since the link. */
+  hasVisitorActed: () => boolean;
   /** Takes the highlights off the comment and the reply. */
   onClear: () => void;
 }
@@ -539,6 +548,7 @@ export const CommentCard = React.memo(function CommentCard({
     wantedRepliesMissing,
   ]);
   const scrolledToLinkedReplyRef = useRef<string | null>(null);
+  const hasVisitorActed = linkedHighlight?.hasVisitorActed;
   useEffect(() => {
     if (
       !linkedReplyId ||
@@ -547,12 +557,24 @@ export const CommentCard = React.memo(function CommentCard({
     ) {
       return undefined;
     }
+    let late: ReturnType<typeof keepEntryCentered> | undefined;
     const frame = window.requestAnimationFrame(() => {
       const target = document.getElementById(
         `discussion-entry-${linkedReplyId}`,
       );
       if (!target) return;
       scrolledToLinkedReplyRef.current = linkedReplyId;
+      // A reply that arrives late leaves a page the visitor has moved.
+      if (hasVisitorActed?.()) return;
+      // On a phone opened by a link, `keepEntryCentered` places it under
+      // the video; this would be a second, different scroll. A reply that
+      // arrives after it has stopped looking gets its own.
+      if (document.querySelector("[data-learning-player-held]")) {
+        if (!isKeepingEntryCentered()) {
+          late = keepEntryCentered(target.id, 8);
+        }
+        return;
+      }
       target.scrollIntoView({
         block: "center",
         behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -560,8 +582,11 @@ export const CommentCard = React.memo(function CommentCard({
           : "smooth",
       });
     });
-    return () => window.cancelAnimationFrame(frame);
-  }, [linkedReplyFound, linkedReplyId]);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      late?.stop();
+    };
+  }, [hasVisitorActed, linkedReplyFound, linkedReplyId]);
 
   useEffect(() => {
     if (!isBackendMode) {
@@ -604,6 +629,7 @@ export const CommentCard = React.memo(function CommentCard({
   const handleEditReply = async (
     replyId: string | number,
     draft: DiscussionDraft,
+    addedFiles: EditFiles,
     onRefused?: () => void,
   ): Promise<boolean> => {
     if (isBackendEntity) {
@@ -612,6 +638,10 @@ export const CommentCard = React.memo(function CommentCard({
       );
       const serverReplyId = reply ? getServerEntityId(reply) : undefined;
       if (!reply || !serverReplyId) return false;
+      const files = editFilesToSend(addedFiles, reply.attachments, {
+        courseId: courseId ?? "",
+        lessonId: comment.lessonId ?? "",
+      });
       try {
         const request = updateReplyMutation.mutateAsync({
           replyId: serverReplyId,
@@ -624,12 +654,15 @@ export const CommentCard = React.memo(function CommentCard({
             baseline: {
               content: reply.content?.markdown ?? reply.text,
               plainText: reply.content?.plainText ?? reply.text,
+              ...files?.baseline,
             },
             optimistic: {
               content: draft.markdown || draft.plainText.trim(),
               plainText: draft.plainText,
+              ...files?.optimistic,
             },
           },
+          ...files?.upload,
         });
         void request.catch(() => {
           onRefused?.();
@@ -1407,6 +1440,7 @@ interface ReplyCardProps {
   onEdit: (
     replyId: string | number,
     draft: DiscussionDraft,
+    addedFiles: EditFiles,
     onRefused?: () => void,
   ) => Promise<boolean> | void;
   onDelete: (replyId: string | number) => Promise<boolean> | void;
@@ -1469,8 +1503,13 @@ function ReplyCard({
     editUnsaved,
     editorRound,
     editorFocus,
+    editFiles,
+    addEditFile,
+    removeEditFile,
     setEditText,
     typeEdit,
+    closeSentEdit,
+    cancelEdit,
     putEditBack,
   } = useKeptReplyEdit(reply);
   const [editError, setEditError] = useState("");
@@ -1517,12 +1556,12 @@ function ReplyCard({
     if (!hasDiscussionDraftContent(editDraft)) return;
     setEditError("");
     const submitted = editDraft.markdown || editDraft.plainText.trim();
-    const result = await onEdit(reply.id, editDraft, () => {
-      putEditBack(submitted);
+    const result = await onEdit(reply.id, editDraft, editFiles, () => {
+      putEditBack(submitted, editFiles);
       setEditError("Failed to update reply. Please try again.");
     });
     if (result !== false) {
-      setEditText(null);
+      closeSentEdit(editFiles);
     } else {
       setEditError("Failed to update reply. Please try again.");
     }
@@ -1654,8 +1693,13 @@ function ReplyCard({
                     courseId={courseId}
                     mentionsEnabled={true}
                     onChange={(value) => typeEdit(value.markdown)}
+                    files={editFiles}
+                    onAddFile={addEditFile}
+                    onRemoveFile={removeEditFile}
+                    onFileError={(message) => setEditError(message ?? "")}
+                    unsaved={editUnsaved}
                     onCancel={() => {
-                      setEditText(null);
+                      cancelEdit();
                       setEditError("");
                     }}
                     onSave={saveEdit}
@@ -1789,6 +1833,13 @@ interface InlineEditFormProps {
   mentionsEnabled?: boolean;
   autoFocus?: boolean;
   onChange: (value: DiscussionDraft) => void;
+  /** Files added to the edit, by pasting or dropping them in. */
+  files: EditFiles;
+  onAddFile: (file: EditFiles[number]) => void;
+  onRemoveFile: (id: string) => void;
+  onFileError: (message: string | null) => void;
+  /** Whether cancelling would lose something: then it is asked about first. */
+  unsaved: boolean;
   onCancel: () => void;
   onSave: () => void;
 }
@@ -1801,9 +1852,15 @@ export function InlineEditForm({
   mentionsEnabled = true,
   autoFocus = true,
   onChange,
+  files,
+  onAddFile,
+  onRemoveFile,
+  onFileError,
+  unsaved,
   onCancel,
   onSave,
 }: InlineEditFormProps) {
+  const cancel = () => (unsaved ? askToDiscard(onCancel) : onCancel());
   const formRef = useRef<HTMLDivElement>(null);
   // The last reply's form opens below the edge, behind the reply box.
   useEffect(() => {
@@ -1815,9 +1872,12 @@ export function InlineEditForm({
       className="mt-2 max-w-2xl"
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;
-        event.preventDefault();
+        // Never the thread's around it. Pressed while writing, the editor
+        // has taken it already: for its name list, or to cancel.
         event.stopPropagation();
-        onCancel();
+        if (event.defaultPrevented || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        cancel();
       }}
     >
       <div className="min-h-18 overflow-hidden rounded-lg border bg-(--surface) [border-color:color-mix(in_srgb,var(--text)_18%,transparent)] focus-within:[border-color:color-mix(in_srgb,var(--accent)_70%,transparent)]">
@@ -1831,12 +1891,19 @@ export function InlineEditForm({
           courseId={courseId}
           mentionsEnabled={mentionsEnabled}
           onChange={onChange}
+          onAttachmentError={onFileError}
+          onAttachmentSelected={onAddFile}
+          onEscape={cancel}
+        />
+        <AttachmentComposerPreview
+          attachments={files}
+          onRemove={onRemoveFile}
         />
       </div>
       <div className="mt-2 flex justify-end gap-2">
         <button
           type="button"
-          onClick={onCancel}
+          onClick={cancel}
           className="h-9 rounded-lg px-3 text-xs font-semibold text-(--text-secondary) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent)"
         >
           Cancel

@@ -110,6 +110,10 @@ await test("noteDocColumns refuses an empty note with NOTE_EMPTY", () => {
     () => noteDocColumns(doc(para("  "))),
     (e: AppError) => e.code === "NOTE_EMPTY",
   );
+  assert.throws(
+    () => noteDocColumns(doc(para("\u200B"))),
+    (e: AppError) => e.code === "NOTE_EMPTY",
+  );
 });
 
 await test("noteDocColumns keeps the words within 50,000 characters", () => {

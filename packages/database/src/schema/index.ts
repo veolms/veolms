@@ -15,6 +15,7 @@ export * from "./media.schema.ts";
 export * from "./commerce.schema.ts";
 export * from "./learning-interactions.schema.ts";
 export * from "./webhooks.schema.ts";
+export * from "./outgoing-webhooks.schema.ts";
 export * from "./notifications.schema.ts";
 export * from "./json.schema.ts";
 export * from "./quizzes.schema.ts";
@@ -36,6 +37,7 @@ export * from "./chat.schema.ts";
 export * from "./editor-tokens.schema.ts";
 export * from "./coding-practice.schema.ts";
 export * from "./ai.schema.ts";
+export * from "./veo-ai.schema.ts";
 export * from "./question-generation.schema.ts";
 export * from "./assistant.schema.ts";
 export * from "./veo-agent.schema.ts";
@@ -112,6 +114,7 @@ import type {
   OrderTable,
   InvoiceNumberCounterTable,
   OrderItemTable,
+  RefundHeldAccessTable,
   OrderItemCourseTable,
   PaymentTable,
   PaymentAttemptTable,
@@ -144,6 +147,14 @@ import type {
   OutboxEventTable,
 } from "./webhooks.schema.ts";
 import type {
+  CourseCompletionFillTable,
+  CourseCompletionTable,
+  OutgoingWebhookAttemptTable,
+  OutgoingWebhookDeliveryTable,
+  OutgoingWebhookEndpointTable,
+  OutgoingWebhookEventTable,
+} from "./outgoing-webhooks.schema.ts";
+import type {
   NotificationTable,
   NotificationDeliveryTable,
   NotificationQuietHoursScheduleTable,
@@ -171,6 +182,7 @@ import type {
 import type {
   LearningDailyActivityTable,
   LearningDailyCourseActivityTable,
+  LearningWatchAllowanceTable,
   UserLearningSettingsTable,
   UserLearningStreakTable,
 } from "./learning-goals.schema.ts";
@@ -179,6 +191,7 @@ import type { PlatformSettingsTable } from "./platform-settings.schema.ts";
 import type { LegalPageTable } from "./legal-pages.schema.ts";
 import type { QuoteTable } from "./quotes.schema.ts";
 import type { PageLinkTable, ShortLinkTable } from "./short-links.schema.ts";
+import type { SelfHostStorageSettingsTable } from "./storage-settings.schema.ts";
 import type {
   OrderSourceTable,
   SiteVisitTable,
@@ -213,8 +226,13 @@ import type {
   StaffAuditEventTable,
   TaAccountTable,
 } from "./ta-accounts.schema.ts";
+import type {
+  AccountDeactivationTable,
+  AccountDeletionFileTable,
+} from "./account-closing.schema.ts";
 import type { UserThemeTable } from "./user-themes.schema.ts";
 import type { UserSettingsTable } from "./user-settings.schema.ts";
+import type { UserSettingsRevisionTable } from "./user-settings-revisions.schema.ts";
 import type { WishlistItemTable } from "./wishlist.schema.ts";
 import type {
   CertificateAcademySettingsTable,
@@ -250,6 +268,7 @@ import type {
 } from "./workshops.schema.ts";
 import type {
   MarketingEmailOptoutTable,
+  MarketingOptoutMarkerTable,
   MarketingEmailRecipientTable,
   MarketingEmailTable,
   MarketingEmailTemplateTable,
@@ -291,6 +310,17 @@ import type {
   AiSettingsTable,
   AiUsageTable,
 } from "./ai.schema.ts";
+import type {
+  LessonConfusionSummaryTable,
+  VeoAiToolCallTable,
+  LearnerCodeTable,
+  PendingActionTable,
+  VeoAiDraftTable,
+  AiAuthCodeTable,
+  AiClientTable,
+  AiConnectionTable,
+  AiConnectionTokenTable,
+} from "./veo-ai.schema.ts";
 import type {
   QuestionGenerationItemTable,
   QuestionGenerationJobTable,
@@ -361,6 +391,7 @@ export interface Database {
   invoice_number_counters: InvoiceNumberCounterTable;
   order_items: OrderItemTable;
   order_item_courses: OrderItemCourseTable;
+  refund_held_access: RefundHeldAccessTable;
   payments: PaymentTable;
   payment_attempts: PaymentAttemptTable;
   refunds: RefundTable;
@@ -388,6 +419,10 @@ export interface Database {
   webhook_events: WebhookEventTable;
   callback_inbox: CallbackInboxTable;
   outbox_events: OutboxEventTable;
+  outgoing_webhook_endpoints: OutgoingWebhookEndpointTable;
+  outgoing_webhook_events: OutgoingWebhookEventTable;
+  outgoing_webhook_deliveries: OutgoingWebhookDeliveryTable;
+  outgoing_webhook_attempts: OutgoingWebhookAttemptTable;
 
   // Notifications
   notifications: NotificationTable;
@@ -415,6 +450,9 @@ export interface Database {
   learning_daily_activity: LearningDailyActivityTable;
   learning_daily_course_activity: LearningDailyCourseActivityTable;
   learning_progress: LearningProgressTable;
+  learning_watch_allowances: LearningWatchAllowanceTable;
+  course_completions: CourseCompletionTable;
+  course_completion_fill: CourseCompletionFillTable;
   lesson_playback_records: LessonPlaybackRecordTable;
   user_learning_settings: UserLearningSettingsTable;
   user_learning_streaks: UserLearningStreakTable;
@@ -480,11 +518,18 @@ export interface Database {
   ta_accounts: TaAccountTable;
   staff_audit_events: StaffAuditEventTable;
 
+  // Closing a learner's account
+  account_deactivations: AccountDeactivationTable;
+  account_deletion_files: AccountDeletionFileTable;
+
   // Learners' custom themes (per-owner, private)
   user_themes: UserThemeTable;
 
   // One settings.json per learner (the theme method is stored inside it)
   user_settings: UserSettingsTable;
+
+  // Immutable theme settings snapshots, one per explicit Apply
+  user_settings_revisions: UserSettingsRevisionTable;
 
   // Workshops
   workshops: WorkshopTable;
@@ -496,6 +541,7 @@ export interface Database {
   marketing_email_recipients: MarketingEmailRecipientTable;
   marketing_email_templates: MarketingEmailTemplateTable;
   marketing_email_optouts: MarketingEmailOptoutTable;
+  marketing_optout_markers: MarketingOptoutMarkerTable;
   // People from outside the academy, for email and WhatsApp campaigns
   marketing_lists: MarketingListTable;
   marketing_list_people: MarketingListPersonTable;
@@ -535,6 +581,18 @@ export interface Database {
   ai_usage: AiUsageTable;
   ai_provider_keys: AiProviderKeyTable;
   ai_custom_models: AiCustomModelTable;
+  // VeoAI: what confuses each lecture's learners
+  lesson_confusion_summaries: LessonConfusionSummaryTable;
+  // VeoAI: every tool call, for the audit and the per-teacher limit
+  veo_ai_tool_calls: VeoAiToolCallTable;
+  learner_codes: LearnerCodeTable;
+  pending_actions: PendingActionTable;
+  veo_ai_drafts: VeoAiDraftTable;
+  // VeoAI: staff's own AI apps, connected by a browser sign-in or a key
+  ai_clients: AiClientTable;
+  ai_auth_codes: AiAuthCodeTable;
+  ai_connections: AiConnectionTable;
+  ai_connection_tokens: AiConnectionTokenTable;
   // AI runs that write draft questions for a whole course
   question_generation_jobs: QuestionGenerationJobTable;
   question_generation_items: QuestionGenerationItemTable;
@@ -544,6 +602,9 @@ export interface Database {
 
   // Subtitle tracks for lesson videos
   lesson_subtitles: LessonSubtitleTable;
+
+  // Self-host web setup storage config
+  self_host_storage_settings: SelfHostStorageSettingsTable;
 }
 
 export type PurchaseTable = OrderTable;

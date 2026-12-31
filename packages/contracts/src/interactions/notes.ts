@@ -8,11 +8,13 @@ import {
 import {
   discussionVisibilitySchema,
   learningThreadAttachmentSummarySchema,
+  writtenContentSchema,
 } from "./threads.ts";
 
 /**
- * The longest a note's `content` and `plainText` may be. A note written in
- * the notes editor keeps its Markdown digest and its words cut to this.
+ * The longest `content` and `plainText` a note is written with. A note
+ * written in the notes editor keeps its Markdown digest and its words cut to
+ * this.
  */
 export const LEARNING_NOTE_CONTENT_MAX_LENGTH = 50_000;
 
@@ -34,9 +36,10 @@ export const learningNoteSchema = z.object({
   courseId: z.uuid(),
   lessonId: z.uuid(),
   timestampSeconds: z.number().int().nonnegative().nullable().optional(),
-  title: z.string().max(255).nullable().optional(),
-  content: z.string().min(1).max(LEARNING_NOTE_CONTENT_MAX_LENGTH),
-  plainText: z.string().max(LEARNING_NOTE_CONTENT_MAX_LENGTH),
+  // No length cap on what is sent back, as for a thread.
+  title: z.string().nullable().optional(),
+  content: z.string().min(1),
+  plainText: z.string(),
   /**
    * The note's document when it was written in the notes editor (`content`
    * is then its Markdown digest), or null for a note written in Markdown.
@@ -92,7 +95,7 @@ export const createLearningNoteFieldsSchema = z.object({
   courseId: z.uuid(),
   lessonId: z.uuid(),
   title: z.string().max(255).optional(),
-  content: z.string().min(1).max(LEARNING_NOTE_CONTENT_MAX_LENGTH).optional(),
+  content: writtenContentSchema(LEARNING_NOTE_CONTENT_MAX_LENGTH).optional(),
   /**
    * A note written in the notes editor.
    *
@@ -122,7 +125,7 @@ export type CreateLearningNoteRequest = z.infer<
 /** The fields of a note's change, without the at-most-one-body rule. */
 export const updateLearningNoteFieldsSchema = z.object({
   title: z.string().max(255).nullable().optional(),
-  content: z.string().min(1).max(LEARNING_NOTE_CONTENT_MAX_LENGTH).optional(),
+  content: writtenContentSchema(LEARNING_NOTE_CONTENT_MAX_LENGTH).optional(),
   /**
    * Only for a note written in the notes editor.
    *

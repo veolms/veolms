@@ -65,6 +65,7 @@ const EXTENSIONS: Record<string, string> = {
   "video/mp4": ".mp4",
   "video/webm": ".webm",
   "video/quicktime": ".mov",
+  "video/x-matroska": ".mkv",
   "audio/webm": ".weba",
   "audio/ogg": ".ogg",
   "audio/mp4": ".m4a",
@@ -222,6 +223,7 @@ export function createUploadsService(
     height: number | null;
     duration_ms: number | null;
     waveform: number[] | null;
+    transcript?: string | null;
   }): ChatAttachment {
     return {
       id: upload.id,
@@ -233,6 +235,7 @@ export function createUploadsService(
       height: upload.height,
       durationMs: upload.duration_ms,
       waveform: upload.waveform,
+      transcript: upload.transcript ?? null,
       url: chatUploadUrl(upload.id),
     };
   }

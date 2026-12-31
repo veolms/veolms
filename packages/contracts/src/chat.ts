@@ -131,7 +131,7 @@ export const CHAT_VOICE_MAX_SECONDS = 15 * 60;
 /** Types a browser may upload, by kind. No SVG/HTML: they can run script. */
 export const CHAT_UPLOAD_MIME_TYPES = {
   image: ["image/jpeg", "image/png", "image/webp", "image/gif"],
-  video: ["video/mp4", "video/webm", "video/quicktime"],
+  video: ["video/mp4", "video/webm", "video/quicktime", "video/x-matroska"],
   audio: [
     "audio/webm",
     "audio/ogg",
@@ -212,6 +212,11 @@ export const chatAttachmentSchema = z.object({
   height: z.number().int().nullable(),
   durationMs: z.number().int().nullable(),
   waveform: z.array(z.number().int()).nullable(),
+  /**
+   * The words of a voice message sent to the Veo Agent; null for any other
+   * file, and until they have been worked out.
+   */
+  transcript: z.string().nullable().optional(),
   /** Read with the session cookie (redirects to a signed URL). */
   url: z.string(),
   /**
@@ -305,7 +310,7 @@ export const chatSenderSchema = chatPersonSchema.extend({
 });
 
 /** Chat tasks (CHAT_TASKS_PLAN_V2.md): where a task stands. */
-export const chatTaskStatusSchema = z.enum(["todo", "doing", "done"]);
+export const chatTaskStatusSchema = z.enum(["todo", "doing", "review", "done"]);
 export type ChatTaskStatus = z.infer<typeof chatTaskStatusSchema>;
 /** A day, as `yyyy-mm-dd`. */
 const taskDaySchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
