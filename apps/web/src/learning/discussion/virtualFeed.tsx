@@ -333,12 +333,13 @@ function useDiscussionPhoneVirtualFeedScrollMargin(
 
     const resizeObserver = new ResizeObserver(syncScrollMargin);
     resizeObserver.observe(header);
-    // The video scrolls in the same column above the list, and resizing it
-    // moves the list as much as the header does.
-    const videoSlot = scrollport.querySelector<HTMLElement>(
-      ".learning-workspace__player-wrap",
-    );
-    if (videoSlot) resizeObserver.observe(videoSlot);
+    // The video and the lesson's title scroll in the same column above the
+    // list, and a change of their height moves the list as much.
+    scrollport
+      .querySelectorAll(
+        ".learning-workspace__player-wrap, .learning-workspace__lesson-header",
+      )
+      .forEach((above) => resizeObserver.observe(above));
     return () => {
       resizeObserver.disconnect();
     };

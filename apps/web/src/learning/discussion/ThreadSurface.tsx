@@ -69,7 +69,6 @@ interface ThreadSurfaceProps {
   scrollMemoryKey?: string;
   lessonDescription?: string | null;
   isLessonDescriptionLoading?: boolean;
-  mobileLessonHeader?: React.ReactNode;
   draft: DiscussionDraft;
   /** Changes when a failed post's draft is put back into the composer. */
   draftRestoreToken?: number;
@@ -294,7 +293,6 @@ export function ThreadSurface({
   scrollMemoryKey,
   lessonDescription,
   isLessonDescriptionLoading = false,
-  mobileLessonHeader,
   draft,
   draftRestoreToken = 0,
   entryKind,
@@ -916,7 +914,7 @@ export function ThreadSurface({
 
     if (isPhone) {
       return (
-        <div className="mt-2.5 flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <div
             ref={attachDiscussionViewport}
             data-discussion-scroll-viewport
@@ -926,7 +924,6 @@ export function ThreadSurface({
               data-discussion-scroll-header
               className="min-w-0 max-w-full shrink-0"
             >
-              {mobileLessonHeader}
               {discussionDescription}
             </div>
             {accessStateMessage}
@@ -946,7 +943,7 @@ export function ThreadSurface({
   if (isAllDisabled) {
     if (isPhone) {
       return (
-        <div className="mt-2.5 flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <div
             ref={attachDiscussionViewport}
             data-discussion-scroll-viewport
@@ -956,7 +953,6 @@ export function ThreadSurface({
               data-discussion-scroll-header
               className="min-w-0 max-w-full shrink-0"
             >
-              {mobileLessonHeader}
               {discussionDescription}
             </div>
             {disabledMessage}
@@ -1368,13 +1364,12 @@ export function ThreadSurface({
             // edges instead of being clipped at the padding. It does not
             // scroll itself: the lesson column around the video does (see
             // attachDiscussionViewport).
-            className="-mx-(--learning-lesson-content-inset) flex min-w-0 flex-1 flex-col touch-pan-y overflow-x-clip px-(--learning-lesson-content-inset) pt-2.5 pb-5.5"
+            className="-mx-(--learning-lesson-content-inset) flex min-w-0 flex-1 flex-col touch-pan-y overflow-x-clip px-(--learning-lesson-content-inset) pb-5.5"
           >
             <div
               data-discussion-scroll-header
               className="min-w-0 max-w-full shrink-0"
             >
-              {mobileLessonHeader}
               {discussionDescription}
               {discussionFilters}
               {discussionToolbar}
