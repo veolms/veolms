@@ -12,7 +12,7 @@ import {
   rememberShakaBandwidthEstimate,
   resetShakaBandwidthEstimateForTests,
 } from "../shaka-internal";
-import { measureLinkBandwidth } from "../start-need";
+import { measureLinkBandwidth, recentDownloadsCarry } from "../start-need";
 
 /** A segment of `kb` kilobytes whose body took `bodyMs`, ending at `end`. */
 const fetched = (
@@ -108,5 +108,77 @@ describe("what the connection is known to carry", () => {
     assert.equal(getKnownLinkBandwidth(), 640_000);
     entries = [fetched(1_500, 6_000, performance.now() + 10_000)];
     assert.equal(getKnownLinkBandwidth(), 2_000_000);
+  });
+});
+
+describe("whether the newest downloads carry a picked quality", () => {
+  const NEEDED = 1_500_000;
+  /** 1,000 kB in half a second: 13 Mbps, the wait included. */
+  const fast = (end: number) => fetched(1_000, 500, end);
+  const PICTURE = "https://cdn.test/v/h264/e01/1080/seg-00001.m4s?t=abc";
+  const SOUND = "https://cdn.test/v/audio/opus/e01/seg-00001.m4s?t=abc";
+  const carries = (entries: ReturnType<typeof fetched>[], now: number) =>
+    recentDownloadsCarry(entries, now, NEEDED, new Set([PICTURE]));
+
+  it("follows a line that falls: what came before it fell is forgotten", () => {
+    const before = [1_000, 2_000, 3_000, 4_000, 5_000, 6_000].map(fast);
+    assert.equal(carries(before, 10_000), true);
+    // 130 kbps: 100 kB took over 6 s, the next one is still coming.
+    assert.equal(
+      carries([...before, fetched(100, 6_150, 40_000)], 41_000),
+      false,
+    );
+  });
+
+  it("is no without a download that ended in the last 30 seconds", () => {
+    assert.equal(carries([], 10_000), false);
+    assert.equal(carries([fast(5_000)], 35_000), true);
+    assert.equal(carries([fast(5_000)], 35_001), false);
+  });
+
+  it("goes by when a download ended, not by the order they started in", () => {
+    // The browser lists them by start: the first took 40 s.
+    const entries = [fetched(400, 40_000, 45_000), fetched(400, 100, 6_000)];
+    assert.equal(carries(entries, 50_000), false);
+  });
+
+  it("counts the small pieces of an AV1 lesson, but nothing of 20 kB or less", () => {
+    const small = (kb: number) =>
+      [1_000, 2_000, 3_000].map((end) => fetched(kb, 50, end));
+    assert.equal(carries(small(60), 5_000), true);
+    assert.equal(carries(small(20), 5_000), false);
+  });
+
+  it("counts the wait for a piece, and goes by the middle one", () => {
+    // 400 kB: 21 Mbps once it comes, 1.4 Mbps with the 2.1 s waited for it.
+    const waited = fetched(400, 150, 9_000, { requestStart: 6_750 });
+    assert.equal(carries([waited], 10_000), false);
+    assert.equal(carries([fast(4_000), fast(5_000), waited], 10_000), true);
+    assert.equal(carries([fast(4_000), waited, waited], 10_000), false);
+  });
+
+  it("goes by the picture's pieces: sound is mostly waiting", () => {
+    // 200 Mbps with half a second of waiting for each: sound at 1 Mbps.
+    const sound = (end: number) =>
+      fetched(72, 3, end, { name: SOUND, requestStart: end - 503 });
+    const picture = (end: number) =>
+      fetched(2_250, 90, end, { requestStart: end - 590 });
+    const mixed = [
+      sound(1_000),
+      picture(1_100),
+      sound(2_000),
+      sound(3_000),
+      picture(3_100),
+      sound(4_000),
+    ];
+    assert.equal(carries(mixed, 5_000), true);
+    assert.equal(carries([sound(1_000)], 5_000), false);
+  });
+
+  it("leaves out what the network did not carry", () => {
+    assert.equal(
+      carries([fetched(1_000, 5, 3_000, { transferSize: 0 })], 5_000),
+      false,
+    );
   });
 });
