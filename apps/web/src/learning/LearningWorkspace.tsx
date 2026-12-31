@@ -74,6 +74,8 @@ interface LearningWorkspaceProps {
    * `awaitedLessonUuid`, but opening it is the learner's wish to play it.
    */
   linkedLessonUuid?: string | null;
+  /** The lesson the address names by id, whether the course has it or not. */
+  targetLessonUuid?: string | null;
   deepLinkLessonUuid?: string | null;
   isDiscussionDeepLink?: boolean;
   deepLinkRouteSettled?: boolean;
@@ -110,6 +112,7 @@ export function LearningWorkspace({
   lessonId,
   awaitedLessonUuid = null,
   linkedLessonUuid = null,
+  targetLessonUuid = null,
   deepLinkLessonUuid = null,
   isDiscussionDeepLink = false,
   deepLinkRouteSettled = true,
@@ -301,6 +304,14 @@ export function LearningWorkspace({
     selectedLesson,
   });
   const heldLessonUuid = awaitedLessonUuid ?? linkedLessonUuid;
+  const lookingUpLesson = Boolean(
+    heldLessonUuid && heldLessonUuid !== currentLessonUuid,
+  );
+  // An opened quiz starts a try by itself: only the wanted lesson's may open.
+  const quizLessonUuid = awaitedLessonUuid ?? targetLessonUuid;
+  const quizWaitsForLesson = Boolean(
+    quizLessonUuid && quizLessonUuid !== currentLessonUuid,
+  );
   // An error does not say which lesson it is about.
   const playbackBootstrapError = heldLessonUuid ? null : requestError;
   const {
@@ -648,6 +659,7 @@ export function LearningWorkspace({
     courseSlug,
     selectedLesson,
     currentLessonUuid,
+    lookingUpLesson,
     lessonDrawer,
     courseContentDrawerViewport,
     curriculumWidth,
@@ -934,7 +946,9 @@ export function LearningWorkspace({
             showingNotes={notesStageShown}
             lessonTitle={currentLesson[1]}
             onNotesAccessRefused={refuseNotesForSelectedLesson}
-            currentQuizAssignment={currentQuizAssignment}
+            currentQuizAssignment={
+              quizWaitsForLesson ? null : currentQuizAssignment
+            }
             currentLessonUuid={currentLessonUuid}
             selectedLesson={selectedLesson}
             courseId={courseId}
@@ -943,7 +957,7 @@ export function LearningWorkspace({
             updateSelectedLessonProgress={updateSelectedLessonProgress}
             nextLessonId={nextLessonId}
             onSelectLesson={onSelectLesson}
-            quizAssignmentLoading={quizAssignmentLoading}
+            quizAssignmentLoading={quizAssignmentLoading || quizWaitsForLesson}
             quizAssignmentsAnswered={quizAssignments !== null}
             quizAssignmentsFailed={quizAssignmentsFailed}
             onRetryQuizAssignments={onRetryQuizAssignments}

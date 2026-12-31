@@ -249,7 +249,9 @@ export function useLessonNavigation({
       } else {
         resumeLessonVideoPlayback();
       }
-      if (lessonNumber === selectedLesson) return;
+      // Chosen while another lesson is looked up, the shown one is a choice
+      // too: its own address ends the look-up.
+      if (lessonNumber === selectedLesson && !heldLessonUuid) return;
       // The lesson's bootstrap is asked for at the click, not once the page
       // has rendered for the new lesson (0.3-0.75 s later on production);
       // the player's own request for it shares this one.
@@ -274,6 +276,7 @@ export function useLessonNavigation({
       courseSlug,
       curriculumLessonsById,
       hasLessonQuiz,
+      heldLessonUuid,
       onSelectLesson,
       resumeLessonVideoPlayback,
       selectedLesson,
@@ -299,21 +302,13 @@ export function useLessonNavigation({
           `${url.pathname}${url.search}${url.hash}`,
         );
       }
-      if (lessonNumber !== selectedLesson) {
-        selectLesson(lessonNumber, "quiz");
-      }
+      selectLesson(lessonNumber, "quiz");
       // Not read from the sheet's state: a handler that changed with it
       // drew every lesson card again as the sheet opened. Shutting a
       // closed sheet changes nothing.
       if (phoneLessonDrawer) setLessonDrawer(false);
     },
-    [
-      phoneLessonDrawer,
-      selectLesson,
-      selectedLesson,
-      setActiveLessonView,
-      setLessonDrawer,
-    ],
+    [phoneLessonDrawer, selectLesson, setActiveLessonView, setLessonDrawer],
   );
 
   const handleOpenLessonNotes = useCallback(
@@ -425,6 +420,8 @@ export function useLessonNavigation({
       pendingLessonSelectionRef.current = null;
     }
 
+    // A list without the lesson being looked up can be an older one.
+    if (heldLessonUuid && !curriculumLessonsById.has(lessonId)) return;
     const requestedLessonId = lessonId;
     const nextLessonId = curriculumLessonsById.has(requestedLessonId)
       ? requestedLessonId
@@ -438,6 +435,7 @@ export function useLessonNavigation({
     awaitedLessonUuid,
     curriculumLessonsById,
     firstCurriculumLessonId,
+    heldLessonUuid,
     lessonId,
     onSelectLesson,
     selectedLesson,
