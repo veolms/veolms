@@ -23,7 +23,7 @@ import {
 import { readLearningPreferences } from "../../settings/settingsPreferences";
 import {
   getLearningMiniPlayerSnapshot,
-  openLearningMiniPlayerSession,
+  changeLearningMiniPlayerSession,
   registerLearningMiniPlayerRuntime,
   storeLearningMiniPlayerPlayback,
 } from "./learningMiniPlayerStore";
@@ -313,7 +313,7 @@ export function LearningMiniPlayer({
         if (!readLearningPreferences().resumeFromLastPosition) {
           clearResumePosition(mediaKey);
         }
-        openLearningMiniPlayerSession({
+        changeLearningMiniPlayerSession({
           ...session,
           lessonTitle: newLesson[1],
           lessonIndex: lessonIndex >= 0 ? lessonIndex + 1 : undefined,
@@ -342,18 +342,25 @@ export function LearningMiniPlayer({
 
       // Lessons only play from their API manifest, so switch once it is known
       // instead of starting the new lesson with a placeholder source.
-      void getVideoPlaybackBootstrap({ courseSlug, lessonNumber })
-        .then((bootstrap) => {
-          const current = getLearningMiniPlayerSnapshot();
-          if (
-            current &&
-            current.courseSlug === courseSlug &&
-            requestedLessonRef.current === lessonNumber
-          ) {
-            openLesson(bootstrap.manifestUrl, bootstrap.mediaKey);
-          }
-        })
-        .catch(() => undefined);
+      const openIfStillAsked = (manifestUrl: string, mediaKey: string) => {
+        if (
+          getLearningMiniPlayerSnapshot()?.courseSlug === courseSlug &&
+          requestedLessonRef.current === lessonNumber
+        ) {
+          openLesson(manifestUrl, mediaKey);
+        }
+      };
+      void getVideoPlaybackBootstrap({ courseSlug, lessonNumber }).then(
+        (bootstrap) =>
+          openIfStillAsked(bootstrap.manifestUrl, bootstrap.mediaKey),
+        // Refused, or no answer: it opens without a video, asks once more,
+        // and says so when that fails too.
+        () =>
+          openIfStillAsked(
+            "",
+            `${encodeURIComponent(courseSlug)}-lesson-${lessonNumber}`,
+          ),
+      );
     },
     [adaptedCurriculum, curriculumLessonsById, lessonSequence, session],
   );
@@ -613,6 +620,7 @@ export function LearningMiniPlayer({
     refused?: boolean;
   } | null>(null);
   const sessionMediaKey = session.mediaKey;
+  const storedSrc = session.source.src;
   useEffect(() => {
     if (
       !needsPlaybackBootstrap ||
@@ -633,12 +641,12 @@ export function LearningMiniPlayer({
       },
       (error: unknown) => {
         // Could not be fetched: fall back to the stored source, which still
-        // plays a lesson that needs no token.
+        // plays a lesson that needs no token. Without one, nothing can play.
         if (!cancelled) {
           setFetchedBootstrap({
             mediaKey: sessionMediaKey,
             bootstrap: null,
-            refused: isPlaybackAccessRefusal(error),
+            refused: isPlaybackAccessRefusal(error) || !storedSrc,
           });
         }
       },
@@ -647,6 +655,7 @@ export function LearningMiniPlayer({
       cancelled = true;
     };
   }, [
+    storedSrc,
     needsPlaybackBootstrap,
     playbackCourseSlug,
     playbackLessonNumber,

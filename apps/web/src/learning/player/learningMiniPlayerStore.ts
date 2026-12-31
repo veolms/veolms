@@ -45,6 +45,18 @@ export function openLearningMiniPlayerSession(
 }
 
 /**
+ * Puts another lesson in the open session. Without a stored copy the visitor
+ * has signed out, and gets none: a refresh would bring it back.
+ */
+export function changeLearningMiniPlayerSession(
+  session: LearningMiniPlayerSession,
+): void {
+  currentSession = session;
+  if (readLearningMiniPlayerSession()) writeLearningMiniPlayerSession(session);
+  emitChange();
+}
+
+/**
  * Keeps the stored copy of the session on the lesson that is now playing.
  * The in-page mini player changes lessons without opening a new session, so
  * the stored one went on naming the lesson that was minimized, and a reload
