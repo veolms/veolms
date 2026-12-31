@@ -72,7 +72,6 @@ export interface UsePlayerCourseLessonsArgs {
   selectLesson: (lessonNumber: number, view?: "video" | "quiz") => void;
   handleOpenLessonQuiz: (lessonNumber: number) => void;
   closeFullscreenLessonPanel: () => void;
-  curriculumShortcutLabel: string;
   curriculumToggleGesture: ReturnType<
     typeof useSecondPressHold<HTMLButtonElement>
   >;
@@ -151,7 +150,6 @@ export function usePlayerCourseLessons({
   selectLesson,
   handleOpenLessonQuiz,
   closeFullscreenLessonPanel,
-  curriculumShortcutLabel,
   curriculumToggleGesture,
 }: UsePlayerCourseLessonsArgs): UsePlayerCourseLessonsResult {
   const curriculumAccessibleWidth = Math.max(
@@ -215,15 +213,12 @@ export function usePlayerCourseLessons({
           quizLessonNumbers={curriculumQuizLessonNumbers}
           activeQuizLesson={showingQuiz ? selectedLesson : null}
           onOpenLessonQuiz={handleOpenLessonQuiz}
-          onHide={closeFullscreenLessonPanel}
-          hideShortcutLabel={curriculumShortcutLabel}
         />
       </FullscreenLandscapeCurriculumPanel>
     ),
     [
       coursePersistenceKey,
       closeFullscreenLessonPanel,
-      curriculumShortcutLabel,
       courseNavigationActionLabel,
       courseThumbnail,
       courseThumbnailSrcSet,
