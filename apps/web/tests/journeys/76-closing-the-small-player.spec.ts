@@ -102,6 +102,8 @@ test("a lesson left through the menu is still small after a refresh, playing or 
   page,
   academy,
 }) => {
+  // Three page loads, each with its own wait for the small player.
+  test.setTimeout(240_000);
   const course = await academy.createCourse();
   const learner = await academy.signedInLearner("refresher");
   await academy.giveCourse(learner, course);
