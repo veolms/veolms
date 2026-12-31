@@ -267,8 +267,13 @@ test("a like that waits in one tab does not undo a later choice made in another"
     });
   await expect(likeIn(page)).toBeVisible();
   const second = await context.newPage();
+  // A tab with internet also sends what waits from other tabs, once it is
+  // ready: past that, only the learner's own later choice is left to send.
+  const looked = second.waitForResponse(/NotSentNotice/u);
   await openLesson(second, course, 1);
   await expect(likeIn(second)).toBeVisible();
+  await looked;
+  await second.waitForTimeout(2_000);
   const likes = async () => (await onServer(page, course))[0]!.likesCount;
 
   // Only the first tab has no internet.
@@ -418,6 +423,76 @@ test("signing out asks first while something is not sent, and then deletes it", 
   expect(await onServer(again, course)).toEqual([]);
 });
 
+test("signing out that fails without internet deletes nothing", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const { course, learner } = await learnerInLesson(page, academy);
+  const reconnect = await cutTheLine(context);
+  await writeComment(page, "Still wanted");
+  await expect(
+    commentWith(page, "Still wanted").getByText(WAITING),
+  ).toBeVisible();
+  await page
+    .getByRole("complementary", { name: "Student navigation" })
+    .getByRole("button", {
+      name: new RegExp(`^${learner.displayName}, .*Open profile menu$`, "u"),
+    })
+    .click();
+  await page.getByRole("menuitem", { name: "Logout" }).click();
+  await page.getByRole("button", { name: "Sign out and delete" }).click();
+  await expect(page.getByText(/still signed in/iu).first()).toBeVisible();
+  await reconnect();
+  await page.close();
+  const again = await openAppAgain(context);
+  await expect
+    .poll(() => wordsOnServer(again, course), { timeout: 45_000 })
+    .toEqual(["Still wanted"]);
+});
+
+test("what signing out deletes stays deleted when the page closes before the server answers", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const { course, learner } = await learnerInLesson(page, academy);
+  const reconnect = await cutTheLine(context);
+  await writeComment(page, "Deleted on the way out");
+  await expect(
+    commentWith(page, "Deleted on the way out").getByText(WAITING),
+  ).toBeVisible();
+  await context.route(POSTS, (route) =>
+    route.fulfill({ status: 503, json: { success: false } }),
+  );
+  await reconnect();
+  // The session ends, but the page never hears of it.
+  let ended = false;
+  await context.route(/\/v1\/auth\/logout$/u, async (route) => {
+    await route.fetch();
+    ended = true;
+  });
+  await page.goto("/");
+  const menu = page.getByRole("complementary", { name: "Student navigation" });
+  await menu
+    .getByRole("button", {
+      name: new RegExp(`^${learner.displayName}, .*Open profile menu$`, "u"),
+    })
+    .click();
+  await page.getByRole("menuitem", { name: "Logout" }).click();
+  await page.getByRole("button", { name: "Sign out and delete" }).click();
+  await expect(menu.getByRole("button", { name: /^Login/u })).toBeVisible();
+  await expect.poll(() => ended).toBe(true);
+  await page.close();
+
+  await context.unroute(POSTS);
+  await academy.signInAs(await academy.onAnotherDevice(learner));
+  const again = await context.newPage();
+  await openLesson(again, course, 1);
+  await again.waitForTimeout(8_000);
+  expect(await onServer(again, course)).toEqual([]);
+});
+
 test("a notification setting changed offline is kept and saved later", async ({
   page,
   context,
@@ -448,4 +523,149 @@ test("a notification setting changed offline is kept and saved later", async ({
     "aria-checked",
     before!,
   );
+});
+
+/** A lesson with one note of the learner's, asked for and changed beside the page. */
+async function learnerWithNote(page: Page, academy: Academy, content: string) {
+  const { course } = await learnerInLesson(page, academy);
+  const lessonId = course.lessons[0]!.id;
+  const made = await page.request.post(`${API}/notes`, {
+    data: { courseId: course.id, lessonId, content },
+  });
+  expect(made.ok(), await made.text()).toBe(true);
+  const { id } = ((await made.json()) as { data: { id: string } }).data;
+  const notes = async (tab: Page) => {
+    const answer = await tab.request.get(
+      `${API}/notes?mine=true&lessonId=${lessonId}`,
+    );
+    expect(answer.ok(), await answer.text()).toBe(true);
+    return (
+      (await answer.json()) as {
+        data: { notes: { id: string; plainText: string }[] };
+      }
+    ).data.notes;
+  };
+  return {
+    course,
+    /** The words of the note itself. */
+    words: async (tab = page) =>
+      (await notes(tab)).find((note) => note.id === id)?.plainText,
+    otherVersions: async (tab = page) =>
+      (await notes(tab))
+        .filter((note) => note.id !== id)
+        .map(({ plainText }) => plainText),
+    changeElsewhere: async (words: string) => {
+      const answer = await page.request.patch(`${API}/notes/${id}`, {
+        data: { content: words },
+      });
+      expect(answer.ok(), await answer.text()).toBe(true);
+    },
+  };
+}
+
+async function editNote(page: Page, words: string) {
+  await page
+    .getByRole("button", { name: /^More actions for / })
+    .first()
+    .click();
+  await page.getByRole("menuitem", { name: "Edit note" }).click();
+  const editor = page.getByRole("textbox", { name: "Edit note" });
+  await editor.click();
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.type(words);
+  await expect(editor).toContainText(words);
+  await page.keyboard.press("Enter");
+}
+
+test("a note changed offline, twice, is sent with its last words", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const { course, words, otherVersions } = await learnerWithNote(
+    page,
+    academy,
+    "Before the tunnel",
+  );
+  await openLesson(page, course, 1);
+  await expect(page.getByText("Before the tunnel")).toBeVisible();
+  const reconnect = await cutTheLine(context);
+  await editNote(page, "In the tunnel");
+  await expect(
+    commentWith(page, "In the tunnel").getByText(WAITING),
+  ).toBeVisible();
+  await editNote(page, "Still in the tunnel");
+  await expect(
+    commentWith(page, "Still in the tunnel").getByText(WAITING),
+  ).toBeVisible();
+  expect(await words()).toBe("Before the tunnel");
+
+  await page.close();
+  await reconnect();
+  const again = await openAppAgain(context);
+  await openLesson(again, course, 1);
+  await expect(again.getByText("Still in the tunnel")).toBeVisible();
+  await expect(again.getByText(WAITING)).toHaveCount(0, { timeout: 45_000 });
+  expect(await words(again)).toBe("Still in the tunnel");
+  expect(await otherVersions(again)).toEqual([]);
+});
+
+test("a note changed offline and on another device: the newest is shown, the other one is kept", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const { course, words, otherVersions, changeElsewhere } =
+    await learnerWithNote(page, academy, "The first words");
+  await openLesson(page, course, 1);
+  await expect(page.getByText("The first words")).toBeVisible();
+  const reconnect = await cutTheLine(context);
+  await editNote(page, "Written on the train");
+  await expect(
+    commentWith(page, "Written on the train").getByText(WAITING),
+  ).toBeVisible();
+  await changeElsewhere("Written later on the laptop");
+
+  await reconnect();
+  await expect(page.getByText("Written later on the laptop")).toBeVisible({
+    timeout: 45_000,
+  });
+  // The other one can be opened and read, and says what it is.
+  await expect(
+    commentWith(page, "The other version of a note").getByText(
+      "Written on the train",
+    ),
+  ).toBeVisible();
+  expect(await words()).toBe("Written later on the laptop");
+  expect(await otherVersions()).toHaveLength(1);
+});
+
+test("a note changed offline on the Discussions page closes its editor and is sent later", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const { words } = await learnerWithNote(page, academy, "On the big list");
+  await page.goto("/discussions/notes");
+  await page.getByText("On the big list").first().click();
+  const panel = page.getByRole("complementary", { name: "Discussion details" });
+  await expect(panel.getByText("On the big list")).toBeVisible();
+  const reconnect = await cutTheLine(context);
+  await panel.getByRole("button", { name: /^More actions for / }).click();
+  await page.getByRole("menuitem", { name: "Edit note" }).click();
+  const editor = page.getByRole("textbox", { name: "Edit note" });
+  await editor.click();
+  await page.keyboard.press("ControlOrMeta+A");
+  await page.keyboard.type("Changed from the list");
+  await panel.getByRole("button", { name: /^Save/u }).click();
+  await expect(editor).toBeHidden();
+  await expect(panel.getByText("Changed from the list")).toBeVisible();
+  await expect(panel.getByText(WAITING)).toBeVisible();
+  expect(await words()).toBe("On the big list");
+
+  await reconnect();
+  await expect
+    .poll(() => words(), { timeout: 45_000 })
+    .toBe("Changed from the list");
+  await expect(panel.getByText(WAITING)).toBeHidden();
 });

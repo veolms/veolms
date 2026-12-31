@@ -22,6 +22,7 @@ import {
   type DiscussionAttachmentUploadContext,
 } from "./learning-interactions.service";
 import { notePlainText } from "@veolms/lesson-notes";
+import type { WaitingAction } from "../../lib/waitingActionsDb";
 import { runAction } from "../waitingActions";
 import { requireServerEntityId } from "./interaction-entities";
 import { interactionCreationCoordinator } from "./interaction-creation-coordinator";
@@ -69,7 +70,7 @@ function beginOptimisticEdit(
     meta.serverId,
     meta.optimistic,
   );
-  return { ...meta, kind };
+  return { ...meta, baseline: record.baseline, kind };
 }
 
 function confirmOptimisticEdit(
@@ -562,41 +563,97 @@ export function useCreateNote() {
   });
 }
 
-type UpdateNoteMutationInput =
-  | ({
-      noteId?: string;
-      payload: UpdateLearningNoteRequest;
-      __optimistic?: OptimisticEditMutationMeta;
-    } & LocalAttachmentEditMeta)
-  | UpdateLearningNoteRequest;
+/** Changed on another device too: the version not shown is a note of its own. */
+function showOtherVersion(
+  queryClient: ReturnType<typeof useQueryClient>,
+  { otherVersionId }: LearningNote,
+) {
+  if (!otherVersionId) return;
+  void queryClient.invalidateQueries({ queryKey: learningInteractionKeys.all });
+}
 
-export function useUpdateNote(noteId?: string) {
+/** A change to a note that waited on the device is shown on the note again. */
+export function resumeNoteEdit(
+  queryClient: ReturnType<typeof useQueryClient>,
+  action: WaitingAction,
+): void {
+  const { noteId = "", text } = action.written!;
+  if (optimisticEditCoordinator.get("note", noteId)) return;
+  const { content, doc, basedOn } = action.body as UpdateLearningNoteRequest;
+  const context = beginOptimisticEdit(queryClient, "note", {
+    clientId: noteId,
+    serverId: noteId,
+    baseline: { content: basedOn },
+    optimistic: { content: content ?? text, ...(doc ? { doc } : null) },
+  });
+  runAction<LearningNote>(action).then(
+    (note) => {
+      confirmOptimisticEdit(queryClient, note, context);
+      showOtherVersion(queryClient, note);
+    },
+    () => {
+      optimisticEditCoordinator.fail("note", noteId);
+      void queryClient.invalidateQueries({
+        queryKey: learningInteractionKeys.all,
+      });
+    },
+  );
+}
+
+type UpdateNoteMutationInput = {
+  noteId: string;
+  /** `otherVersionId` is also the id this change is kept under. */
+  payload: UpdateLearningNoteRequest & { otherVersionId: string };
+  __optimistic: OptimisticEditMutationMeta;
+} & LocalAttachmentEditMeta;
+
+export function useUpdateNote() {
   const queryClient = useQueryClient();
   return useMutation<
-    any,
+    LearningNote,
     ApiError,
     UpdateNoteMutationInput,
-    OptimisticEditMutationContext | undefined
+    OptimisticEditMutationContext
   >({
-    mutationFn: async (variables) => {
-      if ("payload" in variables) {
-        const id = variables.noteId ?? noteId;
-        if (!id) throw new Error("noteId is required to update note");
-        return learningInteractionsService.updateNote(
-          id,
-          await withUploadedAttachments(variables.payload, variables),
-        );
-      }
-      if (!noteId) throw new Error("noteId is required to update note");
-      return learningInteractionsService.updateNote(noteId, variables);
+    // Offline too: it is kept on the device, and sent when that is possible.
+    networkMode: "always",
+    mutationFn: ({
+      noteId,
+      payload,
+      __optimistic: { clientId, baseline },
+      __localAttachments,
+      __uploadContext,
+    }) => {
+      const id = requireServerEntityId(noteId);
+      return runAction<LearningNote>({
+        id: payload.otherVersionId,
+        lane: `note:${id}`,
+        key: `note:${id}`,
+        method: "PATCH",
+        path: `/notes/${id}`,
+        body: {
+          ...payload,
+          basedOn:
+            optimisticEditCoordinator.get("note", clientId)?.baseline.content ??
+            baseline.content,
+        },
+        tellsAge: true,
+        files: __localAttachments,
+        written: {
+          kind: "note",
+          text:
+            payload.content ?? (payload.doc ? notePlainText(payload.doc) : ""),
+          clientId,
+          noteId: id,
+          ...__uploadContext,
+        },
+      });
     },
-    onMutate: (variables) => {
-      if (!("payload" in variables) || !variables.__optimistic)
-        return undefined;
-      return beginOptimisticEdit(queryClient, "note", variables.__optimistic);
-    },
+    onMutate: ({ __optimistic }) =>
+      beginOptimisticEdit(queryClient, "note", __optimistic),
     onSuccess: (data, variables, context) => {
-      if (context) confirmOptimisticEdit(queryClient, data, context);
+      confirmOptimisticEdit(queryClient, data, context);
+      showOtherVersion(queryClient, data);
       releaseSentPreviews(variables);
     },
     onError: (_error, _variables, context) => {

@@ -23,7 +23,10 @@ import {
   type LocalComposerAttachment,
 } from "./attachment-model";
 import { interactionCreationCoordinator } from "./interaction-creation-coordinator";
-import type { useCreateReply } from "./learning-interactions.mutations";
+import {
+  resumeNoteEdit,
+  type useCreateReply,
+} from "./learning-interactions.mutations";
 
 /** The post is gone, or this learner may not open it any more. */
 const isPostGone = (error: unknown) =>
@@ -171,7 +174,9 @@ export function useWaitingInLesson(courseId?: string, lessonId?: string) {
           written.lessonId === lessonId,
       );
       for (const action of here) {
-        if (action.written!.kind === "note") restoreNote(queryClient, action);
+        if (action.written!.noteId) resumeNoteEdit(queryClient, action);
+        else if (action.written!.kind === "note")
+          restoreNote(queryClient, action);
         else restoreThread(queryClient, action);
       }
     });

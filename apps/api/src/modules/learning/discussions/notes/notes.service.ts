@@ -91,6 +91,34 @@ function writtenDoc(input: unknown): {
   return { doc, ...noteDocColumns(doc) };
 }
 
+const OTHER_VERSION =
+  "The other version of a note that was changed in two places:";
+
+/** What a kept version is stored as: it says itself what it is. */
+function asOtherVersion(version: {
+  doc: LessonNoteDoc | null;
+  content: string;
+}): { doc: LessonNoteDoc | null; content: string; plainText: string } {
+  if (version.doc) {
+    const doc: LessonNoteDoc = {
+      ...version.doc,
+      blocks: [
+        {
+          type: "paragraph",
+          content: [
+            { type: "text", text: OTHER_VERSION, marks: [{ type: "italic" }] },
+          ],
+        },
+        ...version.doc.blocks,
+      ],
+    };
+    const { content, plainText } = noteDocColumns(doc);
+    return { doc, content, plainText };
+  }
+  const content = `*${OTHER_VERSION}*\n\n${version.content}`;
+  return { doc: null, content, plainText: extractPlainText(content) };
+}
+
 /** A note written in Markdown, stored as it always was. */
 function writtenMarkdown(content: string | undefined): {
   doc: null;
@@ -516,6 +544,31 @@ export function createNotesService(
     });
   }
 
+  /** Keeps the version of a note that is not shown, as a private note. */
+  async function keepOtherVersion(
+    trx: Transaction<Database>,
+    id: string,
+    note: NoteRow,
+    version: { doc: LessonNoteDoc | null; content: string },
+    attachmentIds: string[],
+  ): Promise<void> {
+    await notesRepo.createNote(trx, {
+      id,
+      academyId: await resolveAcademyId(trx),
+      userId: note.userId,
+      courseId: note.courseId,
+      lessonId: note.lessonId,
+      timestampSeconds: note.timestampSeconds ?? null,
+      title: note.title ?? null,
+      ...asOtherVersion(version),
+      tags: note.tags || [],
+      visibility: "private",
+    });
+    // shortcut: a picture both versions hold stays with the note, as an
+    // upload belongs to one note; copy the upload if learners miss it.
+    await linkOwnedAttachments(notesRepo, trx, attachmentIds, note.userId, id);
+  }
+
   return {
     createNote(db, input) {
       return createOnce({
@@ -741,6 +794,52 @@ export function createNotesService(
 
       const addsFiles = (updates.attachmentIds?.length ?? 0) > 0;
       return withWriteTransaction(db, async (trx) => {
+        const { basedOn, otherVersionId, ageMs = 0 } = updates;
+        const sentDoc = "doc" in written ? written.doc : null;
+        const sentWords =
+          "content" in written ? written.content : updates.content;
+        // The version on the server this change was not made to, if any.
+        let replaced: NoteRow | null = null;
+        if (
+          basedOn !== undefined &&
+          otherVersionId !== undefined &&
+          sentWords !== undefined
+        ) {
+          await notesRepo.lockNoteDoc(trx, noteId);
+          const current = await notesRepo.findNoteById(trx, noteId);
+          if (!current) {
+            throw httpError(404, "NOTE_NOT_FOUND", "Learning note not found");
+          }
+          const kept = await notesRepo.findNoteById(trx, otherVersionId);
+          if (kept && kept.userId !== actor.userId) {
+            throw httpError(
+              409,
+              "ID_IN_USE",
+              "This could not be saved. Try again.",
+            );
+          }
+          const changedElsewhere =
+            current.content !== basedOn && current.content !== sentWords;
+          const isOlder =
+            toDate(current.updatedAt).getTime() > Date.now() - ageMs;
+          if (!kept && changedElsewhere && isOlder) {
+            await keepOtherVersion(
+              trx,
+              otherVersionId,
+              current,
+              { doc: sentDoc, content: sentWords },
+              [...pictureIds, ...(updates.attachmentIds ?? [])],
+            );
+          }
+          // Sent again after a lost answer, or older than what is there.
+          if (kept || (changedElsewhere && isOlder)) {
+            const [saved] = await presentNotes(trx, actor.userId, [current]);
+            return { ...saved!, otherVersionId };
+          }
+          if (changedElsewhere) replaced = current;
+        }
+
+        let letGo: string[] = [];
         if (updates.doc !== undefined || addsFiles) {
           // The row stays locked until this edit is saved: a second edit
           // of the note waits, then reads the pictures this one left.
@@ -765,6 +864,7 @@ export function createNotesService(
           }
           if (updates.doc !== undefined) {
             await notesRepo.unlinkAttachmentsFromNote(trx, removed, noteId);
+            letGo = removed;
             await linkNotePictures(notesRepo, trx, {
               pictureIds,
               keepIds,
@@ -772,6 +872,16 @@ export function createNotesService(
               noteId,
             });
           }
+        }
+
+        if (replaced) {
+          await keepOtherVersion(
+            trx,
+            otherVersionId!,
+            replaced,
+            replaced,
+            letGo,
+          );
         }
 
         await notesRepo.updateNote(trx, noteId, {
@@ -832,13 +942,16 @@ export function createNotesService(
           notesRepo.findNoteBookmark(trx, actor.userId, noteId),
         ]);
 
-        return mapNoteRow(
-          updated,
-          actor.userId,
-          attachments,
-          Boolean(likeRow),
-          Boolean(bookmarkRow),
-        );
+        return {
+          ...mapNoteRow(
+            updated,
+            actor.userId,
+            attachments,
+            Boolean(likeRow),
+            Boolean(bookmarkRow),
+          ),
+          ...(replaced ? { otherVersionId } : {}),
+        };
       });
     },
 

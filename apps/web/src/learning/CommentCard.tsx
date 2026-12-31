@@ -81,6 +81,7 @@ import {
   getReplyTotalCount,
 } from "../services/learning-interactions/reply-pagination";
 import { WaitingTime } from "../components/WaitingTime";
+import { useIsWaiting } from "../services/waitingActions";
 import type { CreatorHeart, DiscussionReactionType } from "@veolms/contracts";
 import { CreatorHeartButton, PinnedLabel } from "./CreatorHeartButton";
 import { useCommentTapGestures } from "./useCommentTapGestures";
@@ -422,6 +423,8 @@ export const CommentCard = React.memo(function CommentCard({
     clientId,
     serverId,
   );
+  // Drawn again when a change of it starts to wait: it may be edited then.
+  useIsWaiting(serverId);
   const isEditing = optimisticEditCoordinator.isEditing(
     isNote ? "note" : "thread",
     clientId,

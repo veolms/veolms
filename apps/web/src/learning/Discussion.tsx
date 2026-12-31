@@ -1317,6 +1317,7 @@ function DiscussionInner({
     if (open && open.serverId !== refused.serverId)
       writeKept(asideKey(refused), refused);
   };
+  const latestNoteEditRef = useRef<string | null>(null);
   const [editOpenRequest, setEditOpenRequest] = useState(0);
   const editFilesName = (edit: Pick<EditingEntry, "id" | "serverId">) =>
     `veolms-lesson-post-edit-${edit.serverId ?? edit.id}`;
@@ -2121,12 +2122,16 @@ function DiscussionInner({
           ...editingEntry,
           draft: activeDraft,
         };
+        const otherVersionId = crypto.randomUUID();
+        latestNoteEditRef.current = otherVersionId;
         try {
           const request = updateNoteMutation.mutateAsync({
             noteId: noteServerId,
-            payload: doc
-              ? { doc, visibility: activeVisibility }
-              : { content: activeDraft.markdown, visibility: activeVisibility },
+            payload: {
+              ...(doc ? { doc } : { content: activeDraft.markdown }),
+              visibility: activeVisibility,
+              otherVersionId,
+            },
             __optimistic: {
               clientId: noteClientId,
               serverId: noteServerId,
@@ -2139,14 +2144,23 @@ function DiscussionInner({
           setEditFiles(editFilesName(submittedEdit), []);
           setNotice("");
           onLocallyAccepted?.();
-          await request;
+          const saved = await request;
           setStorageRefusal(null);
+          if (saved.otherVersionId) {
+            setNotice(
+              "This note was also changed on another device. The older version is kept as a private note.",
+            );
+          }
           return true;
         } catch (error) {
+          // Changed again while it waited: the later change is refused too,
+          // and that one goes back in the editor.
+          if (latestNoteEditRef.current !== otherVersionId) return false;
           // The editor closed when the edit was sent: a refused edit goes
           // back in the editor as it was sent.
           keepRefusedEdit(submittedEdit);
           putEditFilesBack(editFilesName(submittedEdit), editFiles);
+          void discardAction(otherVersionId);
           const refusal = storageRefusalOf(error);
           if (refusal) {
             setStorageRefusal(refusal);

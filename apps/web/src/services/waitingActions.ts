@@ -105,15 +105,18 @@ export const useWaitingActions = () =>
     () => NOTHING,
   );
 
-/** Whether the entry shown under this client id waits to be sent. */
-export const useIsWaiting = (clientId: string | undefined) =>
+/** Whether the entry with this client or server id waits to be sent. */
+export const isEntryWaiting = (id: string | undefined) =>
+  Boolean(id) &&
+  snapshot.some(
+    ({ refused, written }) =>
+      !refused && (written?.clientId === id || written?.noteId === id),
+  );
+
+export const useIsWaiting = (id: string | undefined) =>
   useSyncExternalStore(
     subscribeWaitingActions,
-    () =>
-      Boolean(clientId) &&
-      snapshot.some(
-        (action) => !action.refused && action.written?.clientId === clientId,
-      ),
+    () => isEntryWaiting(id),
     () => false,
   );
 

@@ -61,6 +61,11 @@ export const learningNoteSchema = z.object({
     .default([]),
   createdAt: z.string(),
   updatedAt: z.string(),
+  /**
+   * Only in the answer to a change: the note was changed elsewhere meanwhile,
+   * and the older of the two versions is kept as this private note.
+   */
+  otherVersionId: z.uuid().optional(),
 });
 export type LearningNote = z.infer<typeof learningNoteSchema>;
 
@@ -147,6 +152,17 @@ export const updateLearningNoteFieldsSchema = z.object({
     .array(z.uuid())
     .max(LEARNING_NOTE_MAX_ATTACHMENTS)
     .optional(),
+  /**
+   * The note's `content` this change was made to. When the note has other
+   * words by now (changed on another device), the newest of the two is the
+   * note and the other one is kept as a private note, `otherVersionId`.
+   * Without both of these the change replaces what is there.
+   */
+  basedOn: z.string().optional(),
+  /** The id the app chose for that other note, so it is made only once. */
+  otherVersionId: z.uuid().optional(),
+  /** How long ago it was written, when it waited for a connection. */
+  ageMs: z.number().int().nonnegative().optional(),
 });
 
 export const updateLearningNoteRequestSchema =

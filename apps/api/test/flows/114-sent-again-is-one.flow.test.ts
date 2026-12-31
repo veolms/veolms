@@ -136,6 +136,122 @@ await test("saved and followed twice stays so; without the wanted state it switc
   }
 });
 
+/** A note changed on this device while it also changed elsewhere. */
+async function noteChangedTwice() {
+  const client = await learner();
+  const first = "The first words";
+  const note = await post(client, "/v1/notes", {
+    courseId: course.id,
+    lessonId,
+    content: first,
+  });
+  const path = `/v1/notes/${note.id}`;
+  const change = async (body: object) => {
+    const answer = await client.patch<Entry & { otherVersionId?: string }>(
+      path,
+      body,
+    );
+    assert.equal(answer.status, 200, JSON.stringify(answer.body.error));
+    return answer.body.data!;
+  };
+  const otherVersionId = randomUUID();
+  await change({ content: "Changed on the laptop" });
+  const mine = {
+    content: "Changed on the train",
+    basedOn: first,
+    otherVersionId,
+  };
+  const other = async () =>
+    (
+      await client.get<Entry & { visibility: string }>(
+        `/v1/notes/${otherVersionId}`,
+      )
+    ).body.data;
+  return { client, note, path, change, mine, other, otherVersionId, first };
+}
+
+await test("a note changed offline after it changed elsewhere: the newest is shown, the other one kept", async () => {
+  const { change, mine, other, otherVersionId } = await noteChangedTwice();
+  const saved = await change({ ...mine, ageMs: 0 });
+  assert.equal(saved.content, "Changed on the train");
+  assert.equal(saved.otherVersionId, otherVersionId);
+  const kept = await other();
+  assert.match(kept!.content, /Changed on the laptop/u);
+  assert.equal(kept!.visibility, "private");
+  // The answer was lost: sent again it makes no second one.
+  await change({ ...mine, ageMs: 5_000 });
+  assert.equal(await countOf("learning_notes", otherVersionId), 1);
+  assert.match((await other())!.content, /Changed on the laptop/u);
+});
+
+await test("a note changed offline before it changed elsewhere: the newer one stays, what was written offline is kept", async () => {
+  const { change, mine, other } = await noteChangedTwice();
+  const saved = await change({ ...mine, ageMs: 3_600_000 });
+  assert.equal(saved.content, "Changed on the laptop");
+  assert.match((await other())!.content, /Changed on the train/u);
+});
+
+await test("a note nobody else changed makes no other version, also when it is sent again", async () => {
+  const { client, change, note, otherVersionId } = await noteChangedTwice();
+  const mine = {
+    content: "Changed on the train",
+    basedOn: "Changed on the laptop",
+    otherVersionId,
+    ageMs: 0,
+  };
+  // Hearts and who may see it are no change of its words.
+  await change({ visibility: "unlisted" });
+  assert.equal((await change(mine)).otherVersionId, undefined);
+  assert.equal((await change(mine)).content, "Changed on the train");
+  assert.equal(await countOf("learning_notes", otherVersionId), 0);
+});
+
+await test("an id of another learner's note is refused as the other version", async () => {
+  const { client, path, mine } = await noteChangedTwice();
+  const stranger = await learner();
+  const id = randomUUID();
+  await post(stranger, "/v1/notes", {
+    id,
+    courseId: course.id,
+    lessonId,
+    content: "Only the stranger's",
+  });
+  const answer = await client.patch(path, {
+    ...mine,
+    ageMs: 0,
+    otherVersionId: id,
+  });
+  assert.equal(answer.status, 409);
+});
+
+await test("a note from the notes editor keeps its other version as a document", async () => {
+  const client = await learner();
+  const doc = (text: string) => ({
+    schemaVersion: 1,
+    blocks: [{ type: "paragraph", content: [{ type: "text", text }] }],
+  });
+  const note = await post(client, "/v1/notes", {
+    courseId: course.id,
+    lessonId,
+    doc: doc("First"),
+  });
+  const path = `/v1/notes/${note.id}`;
+  await client.patch(path, { doc: doc("Laptop") });
+  const otherVersionId = randomUUID();
+  const answer = await client.patch<Entry>(path, {
+    doc: doc("Train"),
+    basedOn: note.content,
+    otherVersionId,
+    ageMs: 0,
+  });
+  assert.equal(answer.status, 200, JSON.stringify(answer.body.error));
+  const kept = await client.get<{ doc: object | null; plainText: string }>(
+    `/v1/notes/${otherVersionId}`,
+  );
+  assert.ok(kept.body.data?.doc);
+  assert.match(kept.body.data.plainText, /Laptop/u);
+});
+
 await test("mark all read, sent an hour later, leaves what came meanwhile unread", async () => {
   const { client, userId } = await signedUpLearner(flow);
   const minutesAgo = (minutes: number) =>
