@@ -102,7 +102,7 @@ describe("the browser's log while a lesson plays", () => {
     ["avc1.640028", 1],
     ["avc1.640028", 2],
   ] as const) {
-    it(`gets at most one warning a lesson (${codec} at ${rate}x)`, async () => {
+    it(`gets at most one warning a minute of steady play (${codec} at ${rate}x)`, async () => {
       const asked = await askedInAMinute(codec, rate);
       assert.ok(asked <= 1, `asked for the manifest ${asked} times a minute`);
     });
