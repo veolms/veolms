@@ -20,7 +20,8 @@ import type { ChatThread, OutgoingMessage } from "../services/chat";
 import { StorageFullNotice } from "../storage/StorageFullNotice";
 import { useHasMouse } from "./useHasMouse";
 import { dayLabel, sameDay } from "./chatFormat";
-import { LOST_PHOTO } from "./ChatImage";
+import { asAttachment } from "./outgoingAttachment";
+import { FlyAway } from "./schedule/FlyAway";
 import { DAY_PILL } from "./chatTheme";
 import { useFloatingDayChip } from "./useFloatingDayChip";
 import { FailedMark } from "./BubbleMeta";
@@ -182,23 +183,9 @@ function asMessage(
     mentioned: outgoing.mentioned ?? [],
     mentionAll: outgoing.mentionAll,
     reactions: {},
-    attachments: outgoing.files.map((file) => ({
-      id: file.localId,
-      kind: file.kind,
-      name: file.name,
-      mimeType: file.mimeType,
-      size: file.file.size,
-      width: file.width ?? null,
-      height: file.height ?? null,
-      durationMs: file.durationMs ?? null,
-      waveform: file.waveform ?? null,
-      transcript: null,
-      url:
-        file.previewUrl ??
-        (file.kind === "image" && outgoing.status === "failed"
-          ? LOST_PHOTO
-          : "blob:pending"),
-    })),
+    attachments: outgoing.files.map((file) =>
+      asAttachment(file, outgoing.status === "failed"),
+    ),
     pinned: false,
     createdAt: outgoing.createdAt,
     editedAt: null,
@@ -804,8 +791,10 @@ export function MessageList({
                       ? pending.find((p) => p.message.id === message.id)
                           ?.outgoing
                       : undefined;
+                  // Scheduled a moment ago: seen here once, then gone.
+                  const Frame = pendingInfo?.schedule ? FlyAway : Fragment;
                   return (
-                    <Fragment key={rowKey(message)}>
+                    <Frame key={rowKey(message)}>
                       {showUnread ? (
                         <div
                           data-unread-divider
@@ -828,14 +817,14 @@ export function MessageList({
                         onJumpTo={calls.onJumpTo}
                         onFollow={calls.onFollow}
                       />
-                      {pendingInfo ? (
+                      {pendingInfo && !pendingInfo.schedule ? (
                         <PendingStatus
                           outgoing={pendingInfo}
                           onRetry={() => onRetry(pendingInfo.clientId)}
                           onDiscard={() => onDiscard(pendingInfo.clientId)}
                         />
                       ) : null}
-                    </Fragment>
+                    </Frame>
                   );
                 })}
             </section>

@@ -540,19 +540,23 @@ export function createUploadsService(
 
     /** Removes files nobody can read any more (retention job). */
     async purge(limit = 500) {
+      const neverSentCutoff = new Date(Date.now() - DAY_MS);
+      const deletedCutoff = new Date(Date.now() - CHAT_RESTORE_DAYS * DAY_MS);
       const rows = await repository.listRemovableUploads(
         database,
-        new Date(Date.now() - DAY_MS),
-        new Date(Date.now() - CHAT_RESTORE_DAYS * DAY_MS),
+        neverSentCutoff,
+        deletedCutoff,
         limit,
       );
       if (rows.length === 0) return 0;
       // The rows go first; a stored object goes only when no row (a
       // forwarded copy) uses it any more, decided in the same transaction.
       const unused = await database.transaction().execute((trx) =>
-        repository.deleteUploadsKeepingShared(
+        repository.deleteRemovableUploads(
           trx,
           rows.map((row) => row.id),
+          neverSentCutoff,
+          deletedCutoff,
         ),
       );
       if (hasObjectStorage()) {

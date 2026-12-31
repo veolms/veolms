@@ -518,6 +518,34 @@ export async function eraseChat(
     delete from chat_reactions where user_id = ${userId} returning room_id, seq
   `.execute(trx);
 
+  // What others are still to send (`/schedule`) names them no more either. The
+  // chats are held first, as a send does: one going out right now is among
+  // the messages below, and one a server has taken but not sent is taken back.
+  // Those of the messages below too, in one order: two deletions at once never
+  // wait for each other.
+  await sql`
+    select id from chat_rooms where id in (
+      select room_id from chat_scheduled_messages
+        where mentions @> array[${userId}::uuid] and sender_id <> ${userId}
+      union
+      select room_id from chat_messages
+        where sender_id = ${userId} or mentions @> array[${userId}::uuid]
+      union
+      select unnest(${uuids(reacted.rows.map((row) => row.room_id))})
+    ) order by id for update
+  `.execute(trx);
+  await sql`
+    update chat_scheduled_messages set
+      body = regexp_replace(
+        regexp_replace(body, ${mentionOf(names.displayName)}, '@Deleted user', 'gi'),
+        ${mentionOf(names.username)}, '@Deleted user', 'gi'),
+      mentions = array_remove(mentions, ${userId}::uuid),
+      claim_token = null,
+      claimed_until = null,
+      updated_at = now()
+    where mentions @> array[${userId}::uuid] and sender_id <> ${userId}
+  `.execute(trx);
+
   await sql`
     with theirs as (
       select room_id, seq, true as said from chat_messages

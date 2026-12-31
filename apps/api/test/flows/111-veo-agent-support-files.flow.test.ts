@@ -327,4 +327,21 @@ await test("the support page's report and reply go without a file that is gone",
   assert.equal(staff.status, 400);
 });
 
+await test("a file held for a message that is sent later still counts after a day", async () => {
+  const counted = async (status: string, exempt: boolean) =>
+    Number(
+      (
+        await sql<{ bytes: string }>`
+          select storage_chat_upload_bytes(
+            false, false, ${status}::text, now() - interval '2 days',
+            100::bigint, ${exempt}::boolean
+          ) as bytes`.execute(flow.database)
+      ).rows[0]!.bytes,
+    );
+  assert.equal(await counted("waiting", false), 100);
+  assert.equal(await counted("attached", false), 100);
+  assert.equal(await counted("ready", false), 0, "never sent");
+  assert.equal(await counted("attached", true), 0, "sent to Veo");
+});
+
 await flow.close();

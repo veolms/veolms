@@ -23,6 +23,12 @@ import { PREFERRED_AUDIO_CODECS, preferredVideoCodecs } from "./codec-choice";
 import { notifyShakaRuntimeLoaded } from "./shaka-runtime-hooks";
 import { measureLinkBandwidth } from "./start-need";
 import {
+  askAgainIfSilent,
+  installSilentPlaylistAsk,
+  type ShakaAbortableLike,
+  type ShakaSchemePluginLike,
+} from "./silent-playlist";
+import {
   measureLineAtStart,
   type QualityChooserLike,
 } from "./start-line-speed";
@@ -259,9 +265,24 @@ export interface ShakaRuntimeLike {
   net?: {
     NetworkingEngine?: {
       RequestType?: Record<string, number>;
+      registerScheme?(
+        scheme: string,
+        plugin: ShakaSchemePluginLike,
+        priority?: number,
+        progressSupport?: boolean,
+      ): void;
+      PluginPriority?: { PREFERRED?: number };
+    };
+    HttpFetchPlugin?: {
+      parse?: ShakaSchemePluginLike;
+      isSupported?(): boolean;
     };
   };
   util?: {
+    AbortableOperation?: new (
+      promise: Promise<unknown>,
+      onAbort: () => Promise<unknown>,
+    ) => ShakaAbortableLike;
     Error?: {
       Category?: Record<string, number>;
       Severity?: Record<string, number>;
@@ -815,12 +836,26 @@ export async function importAgainOnFailure<T>(
   }
 }
 
+/**
+ * What the default loader does with the runtime it loaded: the player's own
+ * change to Shaka's requests first, then the extensions' (they get the
+ * runtime before the caller creates a player from it).
+ */
+export function prepareShakaRuntime(runtimeModule: unknown): void {
+  try {
+    const record = runtimeModule as { default?: unknown } | null;
+    installSilentPlaylistAsk((record?.default ?? record) as ShakaRuntimeLike);
+  } catch {
+    // Playback does not depend on it.
+  }
+  notifyShakaRuntimeLoaded(runtimeModule);
+}
+
 export async function defaultShakaRuntimeLoader(): Promise<unknown> {
   const runtimeModule = await importAgainOnFailure(
     () => import("shaka-player"),
   );
-  // Extensions get the runtime before the caller creates a player from it.
-  notifyShakaRuntimeLoaded(runtimeModule);
+  prepareShakaRuntime(runtimeModule);
   return runtimeModule;
 }
 
@@ -1521,6 +1556,11 @@ export function createShakaNetworkingFilters(
   const onRequestFailed = source.networking?.onRequestFailed;
   const requestTypes = runtime.net?.NetworkingEngine?.RequestType;
   const answerFromInlinedManifest = createInlinedManifestRequestRewrite(source);
+  // Once per playlist: one that is read again and again (a live lesson's)
+  // would otherwise be asked twice each time the server is slow.
+  const playlistsAsked = new Set<string>();
+  const askSilentPlaylistAgain =
+    source.streaming?.silentPlaylistAskedAgain !== false;
   const filters: ShakaNetworkingFilters = {
     requestFilter: null,
     responseFilter: null,
@@ -1557,6 +1597,13 @@ export function createShakaNetworkingFilters(
       }
       // Served from memory: no token, cache query or refresh applies.
       if (kind === "manifest" && answerFromInlinedManifest?.(request)) return;
+      if (kind === "manifest" && askSilentPlaylistAgain) {
+        const playlist = manifestIdentity(request.uris[0] ?? "");
+        if (playlist && !playlistsAsked.has(playlist)) {
+          playlistsAsked.add(playlist);
+          askAgainIfSilent(request, playlistsAsked);
+        }
+      }
       if (onRequestFailed) {
         failureReports.set(request, (uris, status) =>
           onRequestFailed({ type: kind, uris, status }),

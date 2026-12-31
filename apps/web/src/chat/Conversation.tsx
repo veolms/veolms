@@ -105,6 +105,7 @@ import type { ViewerAction } from "./MediaViewerBar";
 import { viewableMediaOf, type ViewableMedia } from "./MessageAttachments";
 import type { BubbleContext } from "./MessageBubble";
 import { MessageList, type MessageFocus } from "./MessageList";
+import { useFlyingMessage } from "./schedule/flyingMessage.store";
 import { PersonCard, type CardPerson } from "./PersonCard";
 import { ForwardDialog } from "./ForwardDialog";
 import { SelectionBar } from "./SelectionBar";
@@ -184,6 +185,7 @@ export function Conversation({
   onOpenInfo,
   onOpenMessageInfo,
   onOpenSearch,
+  onOpenScheduled,
   onOpenTasks,
   jumpRequest,
   mediaRequest,
@@ -200,6 +202,8 @@ export function Conversation({
   onOpenInfo: () => void;
   onOpenMessageInfo: (message: ChatMessage) => void;
   onOpenSearch: () => void;
+  /** `/scheduled`: the messages that wait. */
+  onOpenScheduled: () => void;
   onOpenTasks: () => void;
   jumpRequest: { seq: number; token: number } | null;
   /** A photo or video tapped in the chat's info: open the viewer at it. */
@@ -294,7 +298,12 @@ export function Conversation({
     (seq: number) => messagesBySeq.get(seq),
     [messagesBySeq],
   );
-  const outgoing = useOutgoingMessages(room.id);
+  const onTheirWay = useOutgoingMessages(room.id);
+  const flying = useFlyingMessage(room.id);
+  const outgoing = useMemo(
+    () => (flying ? [...onTheirWay, flying] : onTheirWay),
+    [onTheirWay, flying],
+  );
   const typing = useTypingNames(room.id);
   const recording = useIsRecording(room.id);
   const stars = useStarredMessages(true);
@@ -1528,12 +1537,14 @@ export function Conversation({
           replyTo={replyTo}
           replyGroupName={privateReplyGroup}
           onCancelReply={() => setReplyTo(null)}
+          onReplyAgain={setReplyTo}
           editing={editing}
           onDoneEditing={() => setEditing(null)}
           onEditLast={editLast}
           onError={onToast}
           mediaSlot={mediaSlot}
           assistant={isAssistantRoom}
+          onOpenScheduled={onOpenScheduled}
         />
       )}
 
@@ -1541,6 +1552,7 @@ export function Conversation({
           box included; files dropped on it still land above it. */}
       <div
         ref={setMediaSlot}
+        data-chat-media-slot=""
         className="pointer-events-none absolute inset-0 z-35"
       />
 

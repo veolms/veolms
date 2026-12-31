@@ -2832,6 +2832,10 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     }
     const question = row.question as VeoAgentQuestion | null;
     if (!question?.options.some((option) => option.id === optionId)) {
+      // Answered on another device: this is its next question, to be written.
+      if (!question?.options.length) {
+        throw conflict("This was already answered.");
+      }
       throw httpError(
         400,
         "VEO_AGENT_ANSWER_INVALID",

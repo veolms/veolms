@@ -15,6 +15,7 @@ import { cn } from "../lib/utils";
 import { useCurrentUser } from "../services/auth";
 import {
   flushReceipts,
+  getScheduledUploads,
   isRoomMuted,
   prefetchChat,
   syncWithRoomList,
@@ -34,6 +35,9 @@ import { DraftConversation, useDraftRoom } from "./DraftConversation";
 import { CourseGroupsPanel } from "./CourseGroupsPanel";
 import { MessageInfoPanel } from "./MessageInfoPanel";
 import { MessageSearchPanel } from "./MessageSearchPanel";
+import { ScheduledPanel } from "./schedule/ScheduledPanel";
+import { dropOldNote } from "./schedule/scheduleNote.store";
+import type { AskBeforeLeaving } from "./schedule/UnsavedEditGuard";
 import { RoomInfoPanel } from "./RoomInfoPanel";
 import { useChatShortcuts } from "./useChatShortcuts";
 import { isSlowOrMeteredConnection } from "../lib/scheduleWarmUp";
@@ -61,10 +65,16 @@ function whenIdle(work: () => void): () => void {
   return () => clearTimeout(id);
 }
 
+/** Beside the chat (a wide screen), not over it: see its classes below. */
+const drawerIsDocked = (drawer: HTMLElement | null) =>
+  drawer !== null && getComputedStyle(drawer).position === "static";
+
 type Drawer =
   | { kind: "info" }
   | { kind: "search" }
-  | { kind: "message"; message: ChatMessage };
+  | { kind: "message"; message: ChatMessage }
+  /** `/scheduled`; `editing` is the message that is open in it. */
+  | { kind: "scheduled"; editing: string | null };
 
 /**
  * Chats, laid out like WhatsApp Web and filling the app's main area edge
@@ -99,6 +109,22 @@ export function ChatPage() {
   const myState = useUpdateMyChatState();
   const [panel, setPanel] = useState<ListPanel>("chats");
   const [drawer, setDrawer] = useState<Drawer | null>(null);
+  // A message that waits is open with changes that are not saved: whatever
+  // takes its place asks first.
+  const askRef = useRef<AskBeforeLeaving>(null);
+  const showDrawer = (next: Drawer | null) => {
+    const show = () => setDrawer(next);
+    if (askRef.current) askRef.current(show);
+    else show();
+  };
+  useEffect(() => {
+    const drop = () =>
+      dropOldNote((clientId) =>
+        getScheduledUploads().some((one) => one.clientId === clientId),
+      );
+    drop();
+    return drop;
+  }, []);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   // A file, photo or video saved from a chat: the browser often shows
   // nothing for a moment (a phone none at all), so say it has started.
@@ -247,11 +273,20 @@ export function ChatPage() {
 
   // "Info" from a profile photo: open the chat with its info showing.
   const infoForRef = useRef<string | null>(null);
+  const drawerRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (roomId && infoForRef.current === roomId) {
       setDrawer({ kind: "info" });
     } else {
-      setDrawer(null);
+      // What waits is of all chats together: the list stays beside the next
+      // chat, unless it lies over it.
+      setDrawer((open) =>
+        roomId &&
+        open?.kind === "scheduled" &&
+        drawerIsDocked(drawerRef.current)
+          ? { kind: "scheduled", editing: null }
+          : null,
+      );
     }
     infoForRef.current = null;
   }, [roomId]);
@@ -280,14 +315,21 @@ export function ChatPage() {
     if (next) open(next.id);
   }
 
+  /** The box takes the caret back, except on a phone (its keyboard). */
+  function closeScheduled() {
+    setDrawer(null);
+    if (!phone) {
+      document.getElementById("chat-composer")?.focus({ preventScroll: true });
+    }
+  }
+
   useChatShortcuts({
     showShortcuts: () => setShortcutsOpen(true),
     newChat: () => setPanel("new"),
     previousChat: () => step(-1),
     nextChat: () => step(1),
     info: () =>
-      current &&
-      setDrawer((d) => (d?.kind === "info" ? null : { kind: "info" })),
+      current && showDrawer(drawer?.kind === "info" ? null : { kind: "info" }),
     archive: () =>
       current &&
       myState.mutate({
@@ -309,6 +351,11 @@ export function ChatPage() {
         patch: { pinned: !current.me.pinned },
       }),
     escape: () => {
+      if (drawer?.kind === "scheduled") {
+        if (drawer.editing) showDrawer({ kind: "scheduled", editing: null });
+        else closeScheduled();
+        return true;
+      }
       if (drawer) {
         setDrawer(null);
         return true;
@@ -413,7 +460,7 @@ export function ChatPage() {
         onSelect={(id) => open(id)}
         onOpenInfo={(id) => {
           if (id === roomId) {
-            setDrawer({ kind: "info" });
+            showDrawer({ kind: "info" });
             return;
           }
           infoForRef.current = id;
@@ -470,11 +517,14 @@ export function ChatPage() {
               room={current}
               viewerId={viewerId}
               onBack={backToList}
-              onOpenInfo={() => setDrawer({ kind: "info" })}
+              onOpenInfo={() => showDrawer({ kind: "info" })}
               onOpenMessageInfo={(message) =>
-                setDrawer({ kind: "message", message })
+                showDrawer({ kind: "message", message })
               }
-              onOpenSearch={() => setDrawer({ kind: "search" })}
+              onOpenSearch={() => showDrawer({ kind: "search" })}
+              onOpenScheduled={() =>
+                showDrawer({ kind: "scheduled", editing: null })
+              }
               onOpenTasks={() =>
                 void navigate(
                   `/tasks?room=${current.id}${canSeeTeam ? "&view=team" : ""}`,
@@ -544,6 +594,7 @@ export function ChatPage() {
     >
       {(roomId ? current : draftRoom) && drawer ? (
         <div
+          ref={drawerRef}
           // Part of the open chat's window, as above.
           data-sidebar-swipe-ignore=""
           className={cn(
@@ -571,6 +622,21 @@ export function ChatPage() {
                   token: (current?.token ?? 0) + 1,
                 }))
               }
+            />
+          ) : drawer.kind === "scheduled" ? (
+            <ScheduledPanel
+              viewerId={viewerId}
+              editing={drawer.editing}
+              askRef={askRef}
+              onEdit={(editing) => setDrawer({ kind: "scheduled", editing })}
+              onLeaveEdit={() =>
+                showDrawer({ kind: "scheduled", editing: null })
+              }
+              onClose={closeScheduled}
+              onOpenChat={(id) => {
+                if (!drawerIsDocked(drawerRef.current)) setDrawer(null);
+                if (id !== roomId) open(id);
+              }}
             />
           ) : !roomId || !current ? null : drawer.kind === "search" ? (
             <MessageSearchPanel

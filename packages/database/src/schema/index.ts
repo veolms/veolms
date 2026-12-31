@@ -299,6 +299,7 @@ import type {
   ChatTaskReminderRunTable,
   ChatTaskEventTable,
   ChatTaskTable,
+  ChatScheduledMessageTable,
   ChatUploadTable,
   ChatUserBlockTable,
 } from "./chat.schema.ts";
@@ -568,6 +569,7 @@ export interface Database {
   chat_members: ChatMemberTable;
   chat_messages: ChatMessageTable;
   chat_uploads: ChatUploadTable;
+  chat_scheduled_messages: ChatScheduledMessageTable;
   chat_profiles: ChatProfileTable;
   chat_receipt_marks: ChatReceiptMarkTable;
   chat_reactions: ChatReactionTable;

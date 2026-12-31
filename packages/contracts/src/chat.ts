@@ -501,6 +501,8 @@ export const chatRoomSummarySchema = z.object({
     readReceipts: z.boolean().nullable().optional(),
     lastReadSeq: z.number().int(),
     canPost: z.boolean(),
+    /** You may send messages later here (`/schedule`): the team only. */
+    canSchedule: z.boolean().optional(),
     /** Why posting is off, for the bar that replaces the message box. */
     cannotPostReason: z
       .enum([
@@ -678,6 +680,87 @@ export const chatSendMessageResponseSchema = z.object({
   /** The same client id was sent before: this is the stored message. */
   duplicate: z.boolean(),
 });
+
+// ------------------------------------------------------------- send later
+/** The most an admin may let one person have waiting. */
+export const CHAT_SCHEDULED_LIMIT_MAX = 100;
+/** While new files go up for a waiting message, it is held this long. */
+export const CHAT_SCHEDULED_HOLD_SECONDS = 120;
+
+export const chatScheduledMessageSchema = z.object({
+  id: z.uuid(),
+  /** The id its sender's device gave it. */
+  clientId: z.uuid(),
+  roomId: z.uuid(),
+  room: chatRoomSummarySchema.pick({
+    title: true,
+    kind: true,
+    iconUrl: true,
+    iconDirectUrl: true,
+    peer: true,
+  }),
+  body: z.string(),
+  mentions: z.array(z.uuid()),
+  mentionAll: z.boolean(),
+  attachments: z.array(chatAttachmentSchema),
+  sendAt: isoDate,
+  /** Why it was not sent, in one plain sentence; null while it waits. */
+  problem: z.string().nullable(),
+});
+export type ChatScheduledMessage = z.infer<typeof chatScheduledMessageSchema>;
+
+export const chatScheduledListResponseSchema = z.object({
+  /** The soonest first. */
+  messages: z.array(chatScheduledMessageSchema),
+  /** How many may wait per person. */
+  limit: z.number().int(),
+});
+export type ChatScheduledListResponse = z.infer<
+  typeof chatScheduledListResponseSchema
+>;
+
+export const chatScheduleMessageRequestSchema = z
+  .strictObject({
+    ...chatSendMessageRequestSchema.shape,
+    roomId: z.uuid(),
+    sendAt: z.iso.datetime({ offset: true }),
+  })
+  .refine(
+    (value) => value.body.length > 0 || (value.attachmentIds?.length ?? 0) > 0,
+    { message: "A message needs text or a file", path: ["body"] },
+  );
+export type ChatScheduleMessageRequest = z.infer<
+  typeof chatScheduleMessageRequestSchema
+>;
+
+export const chatUpdateScheduledRequestSchema = z
+  .strictObject({
+    body: z.string().trim().max(CHAT_BODY_MAX_CHARS).optional(),
+    /** With another `body`; not named: those whose "@name" is still in it. */
+    mentions: chatSendMessageRequestSchema.shape.mentions,
+    mentionAll: chatSendMessageRequestSchema.shape.mentionAll,
+    sendAt: z.iso.datetime({ offset: true }).optional(),
+    /** All of its files, in order: those it keeps and new ones. */
+    attachmentIds: z
+      .array(z.uuid())
+      .max(CHAT_MAX_ATTACHMENTS_PER_MESSAGE)
+      .optional(),
+    /**
+     * New files are still going up: it is not sent for the next 2 minutes;
+     * `false`: they are there, or taken back.
+     */
+    uploading: z.boolean().optional(),
+  })
+  .refine((value) => Object.keys(value).length > 0, "Nothing to change");
+export type ChatUpdateScheduledRequest = z.infer<
+  typeof chatUpdateScheduledRequestSchema
+>;
+
+export const chatScheduledParamsSchema = z.strictObject({ id: z.uuid() });
+export const chatScheduledResponseSchema = z.object({
+  scheduled: chatScheduledMessageSchema,
+});
+export type ChatScheduledResponse = z.infer<typeof chatScheduledResponseSchema>;
 
 export const chatEditMessageRequestSchema = z.strictObject({
   body: z.string().trim().min(1).max(CHAT_BODY_MAX_CHARS),
@@ -1058,6 +1141,8 @@ export const chatSettingsSchema = z.object({
   speechMinutesPerDay: z.number().int(),
   /** Names and words the speech service should spell right (ProCodrr, Claude…). */
   speechKeyterms: z.array(z.string()),
+  /** Send later: how many messages may wait per person, all chats together. */
+  maxScheduledPerPerson: z.number().int(),
 });
 export type ChatSettings = z.infer<typeof chatSettingsSchema>;
 export const chatUpdateSettingsRequestSchema = z
@@ -1076,6 +1161,12 @@ export const chatUpdateSettingsRequestSchema = z
     speechKeyterms: z
       .array(speechKeytermSchema)
       .max(CHAT_SPEECH_KEYTERMS_MAX)
+      .optional(),
+    maxScheduledPerPerson: z
+      .number()
+      .int()
+      .min(1)
+      .max(CHAT_SCHEDULED_LIMIT_MAX)
       .optional(),
   })
   .refine((value) => Object.keys(value).length > 0, "Nothing to change");
@@ -1103,6 +1194,8 @@ export const chatStreamEventNames = [
   "chat.room_updated",
   "chat.room_added",
   "chat.removed",
+  /** Your messages that are sent later changed (on any of your devices). */
+  "chat.scheduled",
   "resync",
   "notifications.changed",
 ] as const;

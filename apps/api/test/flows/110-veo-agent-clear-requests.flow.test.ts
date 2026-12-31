@@ -247,6 +247,16 @@ await test("two devices answering one question make one draft", async () => {
   assert.deepEqual(answers.map((one) => one.status).sort(), [200, 409, 409]);
 });
 
+await test("a second device that answers late hears that it was answered already", async () => {
+  const chat = await learnerChat("vclate");
+  const ask = await send(chat, "Is the weather nice?");
+  const answer = () =>
+    onCard(chat.client, `${ask.id}/answer`, { optionId: "support" });
+  // The card moves on to its next question, which has no such choice.
+  assert.equal(ok(await answer()).card.state, "needs_input");
+  assert.equal((await answer()).status, 409);
+});
+
 await test("after two questions an unclear request is offered as it is, not asked about again", async () => {
   const chat = await learnerChat("vcthird");
   assert.equal((await send(chat, "asdf")).kind, "ask");

@@ -173,7 +173,9 @@ export async function up(database: Kysely<unknown>): Promise<void> {
     as $fn$
       select case
         when not p_exempt and not p_is_copy and not p_message_deleted
-          and (p_status = 'attached' or p_created_at > now() - interval '1 day')
+          -- "waiting": held by a message that is sent later (20261231010000).
+          and (p_status in ('attached', 'waiting')
+            or p_created_at > now() - interval '1 day')
         then p_size else 0
       end
     $fn$

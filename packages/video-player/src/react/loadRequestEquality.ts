@@ -96,6 +96,7 @@ function ignoringNextLoadSettings<T extends Pick<VideoSource, "streaming">>(
     stepDownReachesScreen: _stepDown,
     autoKeepsAllQualities: _allQualities,
     loaderUntilPicture: _loader,
+    silentPlaylistAskedAgain: _silentPlaylist,
     ...streaming
   } = source.streaming;
   return { ...source, streaming };
