@@ -15,6 +15,8 @@ export const PLAYER_SWITCHES = [
   "silentPlaylistAskedAgain",
   /** A lesson's preparation is kept (the next lesson's) and a press fetches its first pieces. */
   "preparedLessonKept",
+  /** The last picture stays while the same lesson is loaded again. */
+  "keepPictureOnReload",
 ] as const;
 
 export type PlayerSwitch = (typeof PLAYER_SWITCHES)[number];
