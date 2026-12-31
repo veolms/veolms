@@ -25,8 +25,8 @@ interface DiscussionWorkspacePageFeedProps {
   renderCard: (card: DiscussionWorkspaceCard) => ReactNode;
   /** The row kept on screen (the discussion open beside the list). */
   focusKey?: string | null;
-  /** A discussion is open: its row can be any of them and is looked for at
-   * once. */
+  /** A discussion is open, or about to be from the address: its row can be
+   * any of them and has to be there at once. */
   hasOpenItem: boolean;
 }
 
