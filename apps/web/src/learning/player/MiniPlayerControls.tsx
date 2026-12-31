@@ -472,7 +472,7 @@ export function MiniPlayerControls({
         <Timeline
           ariaLabel="Mini player timeline"
           showPreview={true}
-          className="pointer-events-none group-hover/mini-player:[&_[role=slider]]:pointer-events-auto [:where([data-learning-mini-player-controls-ready]):has(:focus-visible)_&]:[&_[role=slider]]:pointer-events-auto [:where([data-learning-mini-player-controls-ready]):has([data-tapped-open=true])_&]:[&_[role=slider]]:pointer-events-auto [&_[data-timeline-buffered-range]]:rounded-none [&_[data-timeline-progress]]:rounded-none [&_[data-timeline-track]]:bottom-0 [&_[data-timeline-track]]:top-auto [&_[data-timeline-track]]:h-0.5 [&_[data-timeline-track]]:translate-y-0 [&_[data-timeline-track]]:rounded-none [&_[data-timeline-thumb]]:!hidden"
+          className="pointer-events-none group-hover/mini-player:[&_[role=slider]]:pointer-events-auto [:where([data-learning-mini-player-controls-ready]):has(:focus-visible)_&]:[&_[data-video-player-timeline]]:pointer-events-auto [:where([data-learning-mini-player-controls-ready]):has([data-tapped-open=true])_&]:[&_[data-video-player-timeline]]:pointer-events-auto [&_[data-timeline-buffered-range]]:rounded-none [&_[data-timeline-progress]]:rounded-none [&_[data-timeline-track]]:bottom-0 [&_[data-timeline-track]]:top-auto [&_[data-timeline-track]]:h-0.5 [&_[data-timeline-track]]:translate-y-0 [&_[data-timeline-track]]:rounded-none [&_[data-timeline-thumb]]:!hidden"
         />
       </div>
 

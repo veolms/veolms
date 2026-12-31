@@ -777,6 +777,7 @@ function AutoplayToggle({
       role="switch"
       aria-checked={shownEnabled}
       aria-label="Autoplay next lesson"
+      data-player-part="autoplay"
       title={shownEnabled ? "Autoplay is on" : "Autoplay is off"}
       data-player-control=""
       className={`group/autoplay relative inline-flex h-8 w-auto shrink-0 items-center justify-center px-2 text-white !shadow-none drop-shadow-none max-sm:hover:!bg-transparent max-sm:active:!bg-white/14 max-sm:focus-visible:!bg-transparent sm:h-9 sm:px-3 ${PLAYER_INNER_CONTROL_CLASS} ${mobileInteraction ? "sm:!h-8 sm:!px-2 sm:hover:!bg-transparent sm:active:!bg-white/14 sm:focus-visible:!bg-transparent" : ""}`}
@@ -845,6 +846,7 @@ function ThemedAutoplayToggle({
       role="switch"
       aria-checked={enabled}
       aria-label="Autoplay next lesson"
+      data-player-part="autoplay"
       title={enabled ? "Autoplay is on" : "Autoplay is off"}
       data-player-control=""
       data-autoplay-style={style}
