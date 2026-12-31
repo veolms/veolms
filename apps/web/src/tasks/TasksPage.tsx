@@ -24,6 +24,7 @@ import {
 
 import { Button } from "../components/Button";
 import { ElevatedCard } from "../components/ElevatedCard";
+import { filterControlClasses } from "../components/FilterBar";
 import { InfiniteListEnd } from "../components/InfiniteListEnd";
 import { PageHeading } from "../components/PageHeading";
 import { StatBoxes } from "../components/StatBoxes";
@@ -180,14 +181,6 @@ function Tasks({
     filter.assignee,
   );
   const color = getNavigationIconColor("Tasks", sidebarPreferences);
-  const stat = [
-    ["To do", stats.data?.todo, Circle, "var(--text)", "bold"],
-    ["Doing", stats.data?.doing, CircleHalf, "#f5b83d", "fill"],
-    ["Manual review", stats.data?.review, Eye, "#a78bfa", "fill"],
-    ["Overdue", stats.data?.overdue, Clock, "#fb7185", "fill"],
-    ["Stuck", stats.data?.stuck, PauseCircle, "#fb923c", "fill"],
-  ] as const;
-
   // A sheet or slide-over shuts the page off, to a screen reader too: the
   // message, and its Undo, then go inside it.
   const covered = useSidePanelVariant() !== "desktop" && Boolean(taskId);
@@ -219,43 +212,9 @@ function Tasks({
         className={`@container ${tasksPageClasses} gap-0!`}
         aria-labelledby="tasks-title"
       >
-        <div className="mb-4 flex items-start justify-between gap-4">
-          <PageHeading
-            id="tasks-title"
-            copyClassName="min-w-0 flex-1 @max-[27rem]:[&>p]:hidden"
-            title="Tasks"
-            icon={
-              <ListChecks
-                size={28}
-                weight="fill"
-                aria-hidden="true"
-                style={{ color }}
-                className="shrink-0"
-              />
-            }
-            description="What is given to you, what you gave, and how it is going."
-          />
-          <Button
-            motion="static"
-            elevation="flat"
-            className="rounded-xl! text-sm! font-semibold!"
-            data-new-task=""
-            onClick={() => select(NEW_TASK)}
-          >
-            <Plus size={16} weight="bold" aria-hidden="true" />
-            New task
-          </Button>
-        </div>
+        <TasksHeading color={color} onNewTask={() => select(NEW_TASK)} />
 
-        <StatBoxes
-          stats={stat.map(([label, value, icon, tint, weight]) => ({
-            label,
-            value,
-            icon,
-            weight,
-            color: tint,
-          }))}
-        />
+        <StatBoxes stats={taskStatBoxes(stats.data)} />
 
         {roomId ? (
           <p className="m-0 mb-3 flex flex-wrap items-center gap-2 text-sm text-(--muted)">
@@ -421,6 +380,62 @@ function Tasks({
   );
 }
 
+function taskStatBoxes(counts: ReturnType<typeof useTaskStats>["data"]) {
+  const stats = [
+    ["To do", counts?.todo, Circle, "var(--text)", "bold"],
+    ["Doing", counts?.doing, CircleHalf, "#f5b83d", "fill"],
+    ["Manual review", counts?.review, Eye, "#a78bfa", "fill"],
+    ["Overdue", counts?.overdue, Clock, "#fb7185", "fill"],
+    ["Stuck", counts?.stuck, PauseCircle, "#fb923c", "fill"],
+  ] as const;
+  return stats.map(([label, value, icon, color, weight]) => ({
+    label,
+    value,
+    icon,
+    weight,
+    color,
+  }));
+}
+
+/** Without `onNewTask` the button only keeps its place. */
+function TasksHeading({
+  color,
+  onNewTask,
+}: {
+  color: string;
+  onNewTask?: () => void;
+}) {
+  return (
+    <div className="mb-4 flex items-start justify-between gap-4">
+      <PageHeading
+        id="tasks-title"
+        copyClassName="min-w-0 flex-1 @max-[27rem]:[&>p]:hidden"
+        title="Tasks"
+        icon={
+          <ListChecks
+            size={28}
+            weight="fill"
+            aria-hidden="true"
+            style={{ color }}
+            className="shrink-0"
+          />
+        }
+        description="What is given to you, what you gave, and how it is going."
+      />
+      <Button
+        motion="static"
+        elevation="flat"
+        className={`rounded-xl! text-sm! font-semibold! ${onNewTask ? "" : "invisible"}`}
+        data-new-task={onNewTask ? "" : undefined}
+        onClick={onNewTask}
+      >
+        <Plus size={16} weight="bold" aria-hidden="true" />
+        New task
+      </Button>
+    </div>
+  );
+}
+
 /** Stepped to with the panel's arrows: brought to the middle of the list when not fully in view. */
 function revealInList(item: HTMLElement | null) {
   if (!item) return;
@@ -439,30 +454,41 @@ function revealInList(item: HTMLElement | null) {
   });
 }
 
+/** The list while it loads: its card, with rows as high as the real ones. */
 function ListSkeleton() {
   return (
-    <div className="flex flex-col gap-2.5" aria-hidden="true">
-      {[0, 1, 2, 3].map((row) => (
-        <ElevatedCard
+    <ElevatedCard as="div" className="overflow-clip" aria-hidden="true">
+      <div className="h-10 border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] @max-[699px]:hidden" />
+      {[0, 1, 2, 3, 4, 5].map((row) => (
+        <div
           key={row}
-          as="div"
-          className="flex items-start gap-3 px-4 py-4"
+          className="flex h-19 items-center gap-3 border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-5 last:border-b-0 @max-[699px]:h-28 @max-[699px]:items-start @max-[699px]:px-3.5 @max-[699px]:pt-3"
         >
-          <span className="size-5 rounded-full bg-(--surface-strong)" />
+          <span className="size-11 shrink-0 rounded-full bg-(--surface-strong)" />
           <span className="flex-1">
             <span className="block h-3.5 w-1/2 rounded bg-(--surface-strong)" />
             <span className="mt-2 block h-3 w-1/3 rounded bg-(--surface-strong)" />
           </span>
-        </ElevatedCard>
+        </div>
       ))}
-    </div>
+    </ElevatedCard>
   );
 }
 
+/**
+ * Before it is known what this person may do: heading, numbers and filters
+ * where the page puts them, so the list does not jump down under them.
+ */
 function PageSkeleton() {
   return (
-    <main className={tasksPageClasses} aria-busy="true">
-      <span className="block h-9 w-40 rounded-lg bg-(--surface-strong)" />
+    <main
+      className={`@container ${tasksPageClasses} gap-0!`}
+      aria-busy="true"
+      aria-label="Tasks"
+    >
+      <TasksHeading color="var(--muted)" />
+      <StatBoxes stats={taskStatBoxes(undefined)} />
+      <div className={`${filterControlClasses} mb-4`} />
       <ListSkeleton />
     </main>
   );
