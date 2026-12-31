@@ -1025,6 +1025,31 @@ for (const width of [1440, 390])
     await expect(button(page, "Close panel")).toBeHidden();
   });
 
+test("on a phone, a small window is there for a screen reader after Back and Forward too", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const title = `reader${Date.now().toString(36)}`;
+  await draft(page, title, [48]);
+  await page.goto(`/workshops?kind=workshops&q=${title}`);
+  const list = page.getByRole("searchbox", { name: "Search workshops" });
+  await button(page, title).click({ timeout: 60_000 });
+  await expect(more(page)).toBeVisible();
+  await page.goBack();
+  await expect(more(page)).toBeHidden();
+  await expect(list).toBeVisible();
+  await page.goForward();
+  await more(page).click();
+  await page.getByRole("menuitem", { name: "Delete workshop" }).click();
+  // By role: what is hidden from a screen reader is not found.
+  const asked = page.getByRole("dialog", { name: "Delete this workshop?" });
+  await expect(asked).toBeVisible();
+  await expect(list).toHaveCount(0);
+  await asked.getByRole("button", { name: "Keep it" }).click();
+  await expect(asked).toHaveCount(0);
+  await expect(more(page)).toBeVisible();
+});
+
 test("a meeting goes to a calendar from a second menu", async ({ page }) => {
   const title = `cal${Date.now().toString(36)}`;
   const { workshop } = await meet(page, title, { startsAt: at(48) });

@@ -38,6 +38,9 @@ function stayingLayer(): HTMLElement {
   if (there) return there;
   const layer = document.createElement("div");
   layer.id = "staying-windows";
+  // The phone's sheet hides all beside it from screen readers, but leaves
+  // these alone.
+  layer.setAttribute("aria-live", "off");
   layer.className = "relative z-240";
   return document.body.appendChild(layer);
 }
