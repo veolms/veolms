@@ -19,12 +19,7 @@ import type {
   UpdateCodingAssignmentPlacementRequest,
   UpdateCodingExerciseRequest,
 } from "@veolms/contracts";
-import {
-  openSubmitScreens,
-  readPendingSubmit,
-  sameSubmit,
-  writePendingSubmit,
-} from "../../coding-practice/learner/deviceStore";
+import { openSubmitScreens } from "../../coding-practice/learner/deviceStore";
 import { hintIsOpen } from "../../coding-practice/learner/hints";
 import { getApiError } from "../../lib/api-error";
 import { useCurrentUser } from "../auth";
@@ -33,7 +28,12 @@ import { challengeKeys } from "../coding-challenge";
 import { codingKeys } from "./coding-practice.keys";
 import { serverChecksLab } from "./coding-practice.kinds";
 import { codingPracticeService } from "./coding-practice.service";
-import { isRefusedForGood, submitKeyOf } from "./keptSubmits";
+import {
+  forgetPendingSubmit,
+  isRefusedForGood,
+  settleKeptSubmit,
+  submitKeyOf,
+} from "./keptSubmits";
 
 const courseListPrefix = [...codingKeys.all, "course-exercises"] as const;
 
@@ -240,7 +240,8 @@ export function useSubmitCoding(lesson: CodingLesson | undefined) {
     },
     onSuccess: (data, payload) => {
       if (!lesson) return;
-      forgetPendingSubmit(userId, lesson.assignment.id, payload);
+      // Here, not only in the submit screen: it may be gone by now.
+      void settleKeptSubmit(userId, lesson.assignment.id, payload);
       qc.setQueryData<CodingLesson>(
         codingKeys.practice(lesson.assignment.id),
         (current) => (current ? { ...current, state: data.state } : current),
@@ -268,21 +269,6 @@ export function useSubmitCoding(lesson: CodingLesson | undefined) {
         forgetPendingSubmit(userId, lesson.assignment.id, payload);
     },
   });
-}
-
-/**
- * The submit kept on the device is dropped once the server has answered it.
- * Done here, not only in the submit screen, because the answer can arrive
- * after the screen is gone; only the answered submit is dropped, not a newer one.
- */
-function forgetPendingSubmit(
-  userId: string | undefined,
-  assignmentId: string,
-  answered: SubmitCodingRequest,
-) {
-  const saved = readPendingSubmit(userId, assignmentId);
-  if (saved && sameSubmit(saved, answered))
-    writePendingSubmit(userId, assignmentId, null);
 }
 
 /**

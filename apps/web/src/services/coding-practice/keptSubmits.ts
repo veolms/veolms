@@ -1,9 +1,14 @@
 import type { QueryClient } from "@tanstack/react-query";
+import type { SubmitCodingRequest } from "@veolms/contracts";
 import {
+  deviceKey,
   openSubmitScreens,
+  pendingSubmitGivenAt,
   pendingSubmitIds,
+  readDeviceDraft,
   readPendingSubmit,
   sameSubmit,
+  writeDeviceDraft,
   writePendingSubmit,
 } from "../../coding-practice/learner/deviceStore";
 import {
@@ -11,6 +16,7 @@ import {
   isFinalRefusal,
   type ApiError,
 } from "../../lib/api-error";
+import { authStore } from "../../store/auth.store";
 import { challengeKeys, getChallengeError } from "../coding-challenge";
 import { codingKeys } from "./coding-practice.keys";
 import { codingPracticeService } from "./coding-practice.service";
@@ -61,6 +67,67 @@ export function dropWaitingSubmits(
     cache.remove(waiting);
 }
 
+/**
+ * The submit kept on the device is dropped once the server has answered it;
+ * only the answered one, not a newer one.
+ */
+export function forgetPendingSubmit(
+  userId: string | undefined,
+  assignmentId: string,
+  answered: SubmitCodingRequest,
+) {
+  const saved = readPendingSubmit(userId, assignmentId);
+  if (saved && sameSubmit(saved, answered))
+    writePendingSubmit(userId, assignmentId, null);
+}
+
+const codeOf = (files: readonly { path: string; content: string }[]) =>
+  JSON.stringify(files.map(({ path, content }) => [path, content]));
+
+/**
+ * For a submit the server just took. It takes that code for the learner's
+ * newest, but one that waited on this device may be older than what they wrote
+ * since: that is saved again, so the question opens with it.
+ *
+ * shortcut: knows only this device's code; code written since on another
+ * device needs the time of writing sent with the submit.
+ */
+export async function settleKeptSubmit(
+  userId: string | undefined,
+  assignmentId: string,
+  sent: SubmitCodingRequest,
+) {
+  const saved = readPendingSubmit(userId, assignmentId);
+  if (!saved || !sameSubmit(saved, sent)) return;
+  const givenAt = pendingSubmitGivenAt(userId, assignmentId);
+  writePendingSubmit(userId, assignmentId, null);
+  const key = deviceKey(userId, assignmentId);
+  const draft = readDeviceDraft(key);
+  if (
+    !draft ||
+    // Older than the submit: its code came from another device.
+    !(givenAt !== undefined && draft.savedAt > givenAt) ||
+    codeOf(draft.files) === codeOf(sent.files) ||
+    // Never into the account of whoever signed in meanwhile.
+    authStore.getLastSignedInUserId() !== userId
+  )
+    return;
+  try {
+    const { savedAt } = await codingPracticeService.saveDraft(assignmentId, {
+      versionId: draft.versionId,
+      files: draft.files.map(({ path, content }) => ({ path, content })),
+    });
+    const now = readDeviceDraft(key);
+    if (now)
+      writeDeviceDraft(key, {
+        ...now,
+        serverAt: Math.max(now.serverAt ?? 0, Date.parse(savedAt) || 0),
+      });
+  } catch {
+    /* the code is still on the device and in the learner's submits */
+  }
+}
+
 // A refusal that may pass later is not asked again before the next visit.
 const refusedNow = new Set<string>();
 let waitUntil = 0;
@@ -90,14 +157,10 @@ export async function sendKeptSubmits(
         queryClient.isMutating({ mutationKey: submitKeyOf(assignmentId) })
       )
         continue;
-      const forget = () => {
-        const saved = readPendingSubmit(userId, assignmentId);
-        if (saved && sameSubmit(saved, kept))
-          writePendingSubmit(userId, assignmentId, null);
-      };
+      const forget = () => forgetPendingSubmit(userId, assignmentId, kept);
       try {
         await codingPracticeService.submit(assignmentId, kept);
-        forget();
+        await settleKeptSubmit(userId, assignmentId, kept);
         void queryClient.invalidateQueries({ queryKey: codingKeys.all });
         void queryClient.invalidateQueries({ queryKey: challengeKeys.all });
       } catch (caught) {

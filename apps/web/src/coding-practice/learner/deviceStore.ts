@@ -156,14 +156,28 @@ export function pendingSubmitIds(userId: string): string[] {
 /** Questions open on this page: their own screen sends what they kept. */
 export const openSubmitScreens = new Set<string>();
 
+/** `givenAt`: when the learner submitted it, by this device's clock. */
+type KeptSubmit = SubmitCodingRequest & { givenAt?: number };
+
+const readKeptSubmit = (
+  userId: string | null | undefined,
+  assignmentId: string,
+) => (userId ? readJson<KeptSubmit>(submitKey(userId, assignmentId)) : null);
+
 export function readPendingSubmit(
   userId: string | null | undefined,
   assignmentId: string,
-) {
-  return userId
-    ? readJson<SubmitCodingRequest>(submitKey(userId, assignmentId))
-    : null;
+): SubmitCodingRequest | null {
+  const kept = readKeptSubmit(userId, assignmentId);
+  if (!kept) return null;
+  const { givenAt: _, ...payload } = kept;
+  return payload;
 }
+
+export const pendingSubmitGivenAt = (
+  userId: string | null | undefined,
+  assignmentId: string,
+) => readKeptSubmit(userId, assignmentId)?.givenAt;
 
 export function writePendingSubmit(
   userId: string | null | undefined,
@@ -171,11 +185,19 @@ export function writePendingSubmit(
   payload: SubmitCodingRequest | null,
 ) {
   if (!userId) return;
+  const kept = readPendingSubmit(userId, assignmentId);
   try {
     if (payload)
       storage()?.setItem(
         submitKey(userId, assignmentId),
-        JSON.stringify(payload),
+        JSON.stringify({
+          ...payload,
+          // Written again on every retry: the time stays the first one's.
+          givenAt:
+            kept && sameSubmit(kept, payload)
+              ? pendingSubmitGivenAt(userId, assignmentId)
+              : Date.now(),
+        } satisfies KeptSubmit),
       );
     else storage()?.removeItem(submitKey(userId, assignmentId));
   } catch {
