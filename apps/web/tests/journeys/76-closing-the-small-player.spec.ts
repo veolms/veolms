@@ -203,7 +203,7 @@ test("after signing out, a refresh does not bring the small player back", async 
   await expectNoSmallPlayerToCome(page);
 });
 
-test("the next lesson says so when it is refused after signing out", async ({
+test("the next lesson asks for a login after signing out", async ({
   page,
   academy,
 }) => {
@@ -236,10 +236,14 @@ test("the next lesson says so when it is refused after signing out", async ({
   await small.hover();
   await small.getByRole("button", { name: "Next lesson" }).click();
   await expect(
-    small.getByText("You can't watch this lesson right now"),
+    small.getByRole("heading", { name: "Log in to dive in" }),
   ).toBeVisible();
   await expect(small).toHaveAccessibleName(/Lesson 3/u);
-  await page.reload();
+  await small.getByRole("button", { name: "Log in" }).click();
+  await expect(
+    page.getByRole("dialog").getByRole("textbox", { name: "Email" }),
+  ).toBeVisible();
+  await page.goto("/");
   await expectNoSmallPlayerToCome(page);
 });
 
