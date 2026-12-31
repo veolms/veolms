@@ -208,17 +208,19 @@ const isVideoRendition = (name: string) => renditionHeight(name) !== null;
 
 /**
  * Removes a replaced folder: from the cache first, then from the list, so
- * that a tab closed half-way leaves nothing unlisted and the next opening
- * does it again.
+ * that after a tab closed half-way the next opening does it again. The cache
+ * itself says what it holds: a tab closed between keeping a piece and
+ * listing it left one that is on no list.
  */
 async function dropReplaced(lesson: LessonRow, cache: Cache): Promise<void> {
   const deleteAll = (urls: readonly string[]) =>
     Promise.all(urls.map((url) => cache.delete(url)));
-  const rows = await listLessonSegments(lesson.lessonKey);
-  const listed = new Set(rows.map((row) => row.url));
-  await deleteAll([...listed]);
+  const held = (await cache.keys())
+    .map((request) => request.url)
+    .filter((url) => url.startsWith(lesson.lessonKey));
+  await deleteAll(held);
   const removed = await removeLesson(lesson.lessonKey);
-  await deleteAll(removed.filter((url) => !listed.has(url)));
+  await deleteAll(removed.filter((url) => !held.includes(url)));
   noteBytesFreed(lesson.bytes || 0);
 }
 
