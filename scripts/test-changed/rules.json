@@ -195,6 +195,7 @@
       "journeys": [
         "apps/web/tests/journeys/106-veo-chats.spec.ts",
         "apps/web/tests/journeys/102-veo-ticket-follow-up.spec.ts",
+        "apps/web/tests/journeys/108-veo-separate-reports.spec.ts",
         "apps/web/tests/journeys/103-veo-support-form.spec.ts",
         "apps/web/tests/journeys/15-assistant.spec.ts",
         "apps/web/tests/journeys/16-chat-mentions.spec.ts",

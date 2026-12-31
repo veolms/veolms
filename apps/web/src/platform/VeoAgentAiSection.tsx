@@ -1,4 +1,5 @@
 import type { Icon } from "@phosphor-icons/react";
+import { ArrowsSplitIcon as ArrowsSplit } from "@phosphor-icons/react/ArrowsSplit";
 import { ChatsCircleIcon as ChatsCircle } from "@phosphor-icons/react/ChatsCircle";
 import { ChatTextIcon as ChatText } from "@phosphor-icons/react/ChatText";
 import { GraduationCapIcon as GraduationCap } from "@phosphor-icons/react/GraduationCap";
@@ -64,6 +65,11 @@ const PARTS: Record<
     label: "Learn from corrections",
     note: "Veo sorts a message with the help of the examples you approved below. It never picks a person from them.",
     icon: GraduationCap,
+  },
+  separate_problems: {
+    label: "Find separate problems",
+    note: "When one message holds two different problems, Veo makes a card for each. The person sees the split and can keep them together. A list of steps always stays one.",
+    icon: ArrowsSplit,
   },
 };
 

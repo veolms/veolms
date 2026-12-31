@@ -150,7 +150,12 @@ export interface StoredAsk {
   chosen?: Chosen;
 }
 
-export type StoredDraft = StoredTask | StoredTicket | StoredMessage | StoredAsk;
+export type StoredDraft = (
+  StoredTask | StoredTicket | StoredMessage | StoredAsk
+) & {
+  /** Its place among the cards one message was split into. */
+  group?: { number: number; of: number };
+};
 
 export type ProposalRow = Selectable<VeoAgentProposalTable>;
 
@@ -315,6 +320,7 @@ export function presentCard(
         : null,
     version: row.version,
     createdAt: row.created_at.toISOString(),
+    ...(draft?.group ? { group: draft.group } : {}),
   };
 }
 

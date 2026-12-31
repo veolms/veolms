@@ -190,6 +190,14 @@ export function createVeoAgentController({
     draftReply: async (
       request: FastifyRequest<{ Params: { ticketId: string } }>,
     ) => await service.draftReply(request.user!.id, request.params.ticketId),
+    async keepTogether(
+      request: FastifyRequest<CardParams>,
+      reply: FastifyReply,
+    ) {
+      await reply.send(
+        await service.keepTogether(request.user!.id, request.params.cardId),
+      );
+    },
     async retry(request: FastifyRequest<CardParams>, reply: FastifyReply) {
       await reply.send(
         await service.retry(request.user!.id, request.params.cardId),

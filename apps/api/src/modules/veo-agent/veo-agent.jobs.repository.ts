@@ -172,6 +172,55 @@ export async function readAgain(
   return Number(result.numAffectedRows ?? 0) > 0;
 }
 
+/**
+ * They said that the cards of this job are one request: it is read again as
+ * one. False when one of them was used already, or there is only one.
+ */
+export async function keepTogether(
+  database: Kysely<Database>,
+  jobId: string,
+): Promise<boolean> {
+  return await database.transaction().execute(async (trx) => {
+    const job = await trx
+      .selectFrom("veo_agent_jobs")
+      .select(["status", "keep_together"])
+      .where("id", "=", jobId)
+      .forUpdate()
+      .executeTakeFirst();
+    if (job?.status !== "done" || job.keep_together) return false;
+    const cards = await trx
+      .selectFrom("veo_agent_proposals")
+      .select("state")
+      .where("job_id", "=", jobId)
+      .forUpdate()
+      .execute();
+    if (
+      cards.length < 2 ||
+      !cards.every(({ state }) =>
+        ["pending", "needs_input", "failed"].includes(state),
+      )
+    ) {
+      return false;
+    }
+    await trx
+      .updateTable("veo_agent_jobs")
+      .set((eb) => ({
+        keep_together: true,
+        changes: eb("changes", "+", 1),
+        status: "queued",
+        available_at: sql<Date>`clock_timestamp()`,
+        attempts: 0,
+        answered_at: null,
+        replies: "[]",
+        finished_at: null,
+        error_code: null,
+      }))
+      .where("id", "=", jobId)
+      .execute();
+    return true;
+  });
+}
+
 /** A message this card was made from has changed, and is not read yet. */
 export async function isReadingAgain(
   database: DatabaseExecutor,

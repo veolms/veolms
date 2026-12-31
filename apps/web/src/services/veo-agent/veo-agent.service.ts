@@ -81,6 +81,12 @@ export const veoAgentService = {
   undo: (cardId: string) =>
     api.post<VeoAgentCardResponse>(`/veo-agent/cards/${cardId}/undo`, {}),
 
+  keepTogether: (cardId: string) =>
+    api.post<VeoAgentCardResponse>(
+      `/veo-agent/cards/${cardId}/keep-together`,
+      {},
+    ),
+
   retry: (cardId: string) =>
     api.post<VeoAgentCardResponse>(`/veo-agent/cards/${cardId}/retry`, {}),
 

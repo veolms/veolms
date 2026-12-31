@@ -1,36 +1,9 @@
 /**
- * What the agent reads from a message without any AI: the items in it, a
- * title, a due day. Jev answers closed questions only (it
+ * What the agent reads from a message without any AI: its order, a title, a
+ * due day. Jev answers closed questions only (it
  * writes no text), so wording the title is plain code, and the person can
  * edit it on the card before anything is made.
  */
-
-const BULLET = /^\s*(?:[-*•]|\d{1,2}[.)])\s+(.*\S)\s*$/;
-
-export interface MessageItems {
-  /** Lines before the first bullet ("Tasks for Rahul:"). Shared by all items. */
-  preamble: string;
-  items: string[];
-  /** There were more items than the agent takes in one message. */
-  truncated: boolean;
-}
-
-/** A list of two or more bullet or numbered lines is several items. */
-export function splitItems(text: string, max: number): MessageItems {
-  const lines = text.split(/\r?\n/);
-  const firstBullet = lines.findIndex((line) => BULLET.test(line));
-  const bullets = lines
-    .map((line) => BULLET.exec(line)?.[1] ?? null)
-    .filter((line): line is string => line !== null);
-  if (firstBullet === -1 || bullets.length < 2) {
-    return { preamble: "", items: [text.trim()], truncated: false };
-  }
-  return {
-    preamble: lines.slice(0, firstBullet).join("\n").trim(),
-    items: bullets.slice(0, max),
-    truncated: bullets.length > max,
-  };
-}
 
 const LEADING: RegExp[] = [
   /^(?:hey|hi|hello|hii|namaste)\b[\s,!.:-]*/i,
@@ -152,4 +125,5 @@ export function makeTitle(text: string, max = 90): string {
   return cut.charAt(0).toUpperCase() + cut.slice(1);
 }
 
+export { splitItems, type MessageItems } from "./veo-agent.split.ts";
 export { findDueDate } from "./veo-agent.dates.ts";

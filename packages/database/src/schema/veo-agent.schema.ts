@@ -78,6 +78,8 @@ export interface VeoAgentJobTable {
   with_seqs: Generated<string[]>;
   /** The address of the page they were on before. */
   from_page: string | null;
+  /** They said it is one request, whatever it looks like. */
+  keep_together: Generated<boolean>;
   /** How often a message it was read from was edited or deleted. */
   changes: Generated<number>;
   status: Generated<VeoAgentJobStatus>;

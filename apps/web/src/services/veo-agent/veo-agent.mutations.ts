@@ -57,6 +57,10 @@ export const useUndoVeoAgentCard = (roomId: string) =>
   useCardAction(roomId, (cardId: string) => veoAgentService.undo(cardId));
 export const useRetryVeoAgentCard = (roomId: string) =>
   useCardAction(roomId, (cardId: string) => veoAgentService.retry(cardId));
+export const useKeepVeoAgentCardsTogether = (roomId: string) =>
+  useCardAction(roomId, (cardId: string) =>
+    veoAgentService.keepTogether(cardId),
+  );
 export const useAnswerVeoAgentCard = (roomId: string) =>
   useCardAction(roomId, (input: { cardId: string; optionId: string }) =>
     veoAgentService.answer(input.cardId, input.optionId),

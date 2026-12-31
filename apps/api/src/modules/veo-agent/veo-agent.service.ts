@@ -141,11 +141,18 @@ import {
   makeTitle,
   isCommand,
   messageRequest,
-  splitItems,
   withoutCommand,
   withoutIntro,
-  type MessageItems,
 } from "./veo-agent.text.ts";
+import {
+  hasList,
+  numbered,
+  partQuestions,
+  partsOf,
+  readParts,
+  splitItems,
+  type MessageItems,
+} from "./veo-agent.split.ts";
 import {
   answersTask,
   createTaskPlanner,
@@ -173,6 +180,8 @@ export interface VeoAgentDeps {
   now?: () => Date;
   /** Speech-to-text for voice messages; null when it is not set up. */
   transcriber?: () => TranscriptionProvider | null;
+  /** A message waits to be read again. */
+  wake?: () => void;
 }
 
 /** What a message's voice recordings said. */
@@ -1614,11 +1623,56 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     );
   }
 
-  const itemsOf = (turn: Turn, from: string): MessageItems =>
+  /** The requests in a message. What is not surely several stays one. */
+  async function itemsOf(
+    turn: Turn,
+    job: HeldJob,
+    from: string,
+  ): Promise<MessageItems> {
+    const one = { preamble: "", items: [from.trim()], truncated: false };
     // A message to send stays whole, lists and all.
-    turn.canMessage && messageRequest(from)
-      ? { preamble: "", items: [from.trim()], truncated: false }
-      : splitItems(from, VEO_AGENT_LIMITS.itemsPerMessage);
+    if (job.keep_together || (turn.canMessage && messageRequest(from))) {
+      return one;
+    }
+    const split = splitItems(from, VEO_AGENT_LIMITS.itemsPerMessage);
+    if (split.items.length > 1) return split;
+    const parts = partsOf(from, VEO_AGENT_LIMITS.itemsPerMessage);
+    if (!parts) return split;
+    const use = (await features.usesFor(turn.isTeam)).separate_problems;
+    if (use === "off") return split;
+    const askJev = async (feature: "agent.decide" | "agent.trial") => {
+      const { answers, model } = await decide(
+        turn,
+        numbered(parts),
+        partQuestions(parts),
+        { feature },
+      );
+      const read = readParts(parts, answers);
+      await audit({
+        userId: turn.userId,
+        roomId: turn.roomId,
+        sourceSeq: turn.seq,
+        action: "split",
+        model,
+        promptVersion: PROMPT_VERSION,
+        detail: {
+          parts: parts.items.length,
+          separate: read.items.length,
+          ...(use === "trial" ? { trial: true } : {}),
+        },
+      });
+      return read.items.length > 1 ? read : one;
+    };
+    if (use === "trial") {
+      turn.out.trials.push(async () => void (await askJev("agent.trial")));
+      return split;
+    }
+    // Without an answer it is one request, as it is while this is off.
+    return await askJev("agent.decide").catch((error) => {
+      logger.warn({ code: errorCode(error) }, "veo-agent split failed");
+      return split;
+    });
+  }
 
   /**
    * Every item of a message, each to its card, or one short reply when it is
@@ -1643,6 +1697,16 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       if (outcome.type === "new_subject") return false;
       if ("topic" in outcome && outcome.topic) topic ??= outcome.topic;
       else made += 1;
+    }
+    // Each card says that it is one of several, before anything is made.
+    const { cards } = turn.out;
+    if (cards.length > 1) {
+      for (const [index, { card }] of cards.entries()) {
+        card.draft = {
+          ...(card.draft as StoredDraft),
+          group: { number: index + 1, of: cards.length },
+        } as StoredDraft;
+      }
     }
     if (topic && made === 0) {
       await audit({
@@ -1825,7 +1889,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       turn,
       oneRequest
         ? { preamble: "", items: [text], truncated: false }
-        : itemsOf(turn, text),
+        : await itemsOf(turn, job, text),
       follow,
       `chat-${roomId}-${first.source_seq}-${job.changes}`,
     );
@@ -2128,7 +2192,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       turn,
       follow?.reply
         ? { preamble: "", items: [text.trim()], truncated: false }
-        : itemsOf(turn, text),
+        : await itemsOf(turn, job, text),
       follow,
       chatId,
     );
@@ -2141,7 +2205,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         wordSeqs: seqs,
         page: pageOf(job.from_page) ?? undefined,
       };
-      await planAll(turn, itemsOf(turn, words), undefined, chatId);
+      await planAll(turn, await itemsOf(turn, job, words), undefined, chatId);
     }
   }
 
@@ -2167,7 +2231,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       !simpleTopic(body) &&
       !isOnlyEmoji(body) &&
       !isCommand(body) &&
-      splitItems(body, 2).items.length === 1;
+      !hasList(body);
     if (!(await jobs.enqueue(trx, { ...message, quick }))) {
       await tellWhoAnswers(trx, message);
       return false;
@@ -2455,6 +2519,34 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     return respond(userId, done);
   }
 
+  /** "Keep together": what one message was split into is one request. */
+  async function keepTogether(userId: string, cardId: string) {
+    const row = await workingCard(userId, cardId);
+    const hourAgo = new Date(now().getTime() - 3_600_000);
+    if (
+      (await repo.countTurnsSince(database, userId, hourAgo)) >=
+      config.VEO_AGENT_TURNS_PER_HOUR
+    ) {
+      throw httpError(
+        429,
+        "VEO_AGENT_LIMIT",
+        "You've sent me a lot in the last hour. Please try again a little later.",
+      );
+    }
+    if (!row.job_id || !(await jobs.keepTogether(database, row.job_id))) {
+      throw conflict("These can no longer be put together.");
+    }
+    await audit({
+      userId,
+      roomId: row.room_id,
+      proposalId: row.id,
+      sourceSeq: Number(row.source_seq),
+      action: "keep_together",
+    });
+    deps.wake?.();
+    return respond(userId, row);
+  }
+
   /** "Different problem": the words become a new ticket, once they say it. */
   async function asNewTicket(row: ProposalRow, body: VeoAgentEditRequest) {
     const draft = storedDraftOf(row);
@@ -2470,6 +2562,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       ...(draft.extraSeqs ? { extraSeqs: draft.extraSeqs } : {}),
       ...(draft.wordSeqs ? { wordSeqs: draft.wordSeqs } : {}),
       ...(draft.page ? { page: draft.page } : {}),
+      ...(draft.group ? { group: draft.group } : {}),
     };
     if (saysStill(draft.content)) {
       const { ask, question } = askWhatIsWrong(draft.content, 1);
@@ -2734,6 +2827,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       ...(extraSeqs.length > 0 ? { extraSeqs } : {}),
       ...(ask.wordSeqs ? { wordSeqs: ask.wordSeqs } : {}),
       ...(ask.page ? { page: ask.page } : {}),
+      ...(ask.group ? { group: ask.group } : {}),
     };
     if (ask.awaiting === "ticket" || ask.awaiting === "help") {
       const target = ask.tickets?.find((one) => one.id === optionId);
@@ -2864,6 +2958,12 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       },
       { asked: failed.questionsAsked ?? 0, intent: failed.answering },
     );
+    const { group } = failed;
+    if (group) {
+      for (const { card } of out.cards) {
+        card.draft = { ...(card.draft as StoredDraft), group } as StoredDraft;
+      }
+    }
     await addTexts(userId, row.room_id, Number(row.source_seq), since, out);
     if ("topic" in outcome && outcome.topic) {
       const { topic } = outcome;
@@ -3472,6 +3572,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     edit,
     answer,
     cancel,
+    keepTogether,
     confirm,
     undo,
     retry,

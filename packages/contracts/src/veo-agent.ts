@@ -179,6 +179,10 @@ export const veoAgentCardSchema = z.object({
   undoUntil: z.string().nullable(),
   version: z.number().int(),
   createdAt: z.string(),
+  /** One of several cards made of one message, counted from 1. */
+  group: z
+    .object({ number: z.number().int(), of: z.number().int() })
+    .optional(),
 });
 export type VeoAgentCard = z.infer<typeof veoAgentCardSchema>;
 
@@ -296,6 +300,7 @@ export const VEO_AGENT_FEATURES = [
   "written_questions",
   "draft_replies",
   "correction_examples",
+  "separate_problems",
 ] as const;
 export const veoAgentFeatureIdSchema = z.enum(VEO_AGENT_FEATURES);
 export type VeoAgentFeatureId = z.infer<typeof veoAgentFeatureIdSchema>;

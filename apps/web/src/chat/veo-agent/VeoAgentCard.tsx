@@ -41,6 +41,7 @@ import {
 } from "../../support/supportCatalog";
 import { QUEUE_PRIORITIES } from "../../support/inbox/supportQueueCatalog";
 import { SupportSelect } from "../../support/SupportSelect";
+import { SplitNote } from "./SplitNote";
 
 const PRIORITIES: readonly TaskPriority[] = ["urgent", "high", "medium", "low"];
 const NOBODY = "none";
@@ -503,6 +504,8 @@ export function VeoAgentCard({
           {heading}
         </h3>
       </header>
+
+      <SplitNote card={card} disabled={busy} onError={fail} />
 
       {card.state === "needs_input" && card.question ? (
         <>

@@ -118,6 +118,7 @@ const veoAgentRoutes: RoutePlugin = async (app, options) => {
             baseUrl: config.SONIOX_API_URL,
           })
         : null,
+    wake: () => worker.wake(),
   });
   // A person's message in their own chat with the agent is saved together
   // with the job to read it; any server then reads it, in the chat's order.
@@ -399,6 +400,27 @@ const veoAgentRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.answer,
+  );
+
+  app.post(
+    "/veo-agent/cards/:cardId/keep-together",
+    {
+      config: { rateLimit: perUser(20, "1 minute") },
+      preHandler,
+      schema: {
+        operationId: "keepVeoAgentCardsTogether",
+        tags,
+        summary: "Make one card of those a message was split into",
+        params,
+        response: {
+          200: card("The card, until the message is read again"),
+          409: errorResponse("One of them was used already"),
+          429: errorResponse("Too many messages in the last hour"),
+          ...common,
+        },
+      },
+    },
+    controller.keepTogether,
   );
 
   // Its settings are for admins only, to read as well as to change.
