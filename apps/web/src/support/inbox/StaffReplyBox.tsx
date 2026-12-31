@@ -94,7 +94,7 @@ export function StaffReplyBox({
         <button
           type="button"
           onClick={() => write("reply")}
-          className="h-11.5 min-w-0 flex-1 truncate rounded-2xl bg-(--canvas) px-3.5 text-left text-[0.9375rem]! text-(--muted) ring-1 ring-[color-mix(in_srgb,var(--text)_14%,transparent)] ring-inset focus-visible:outline-2 focus-visible:outline-(--accent)"
+          className="h-11.5 min-w-0 flex-1 truncate rounded-2xl bg-(--surface-strong) px-3.5 text-left text-[0.9375rem]! text-(--muted) ring-1 ring-[color-mix(in_srgb,var(--text)_14%,transparent)] ring-inset focus-visible:outline-2 focus-visible:outline-(--accent)"
         >
           Reply to {firstName}…
         </button>
@@ -169,9 +169,7 @@ export function StaffReplyBox({
         onSend={() => void submit()}
         minHeightClassName="min-h-14"
         className={`${editorCursorClasses} ${
-          note
-            ? `bg-amber-400/8! ring-amber-400/45 ${clearMutedClasses}`
-            : "bg-(--canvas)!"
+          note ? `bg-amber-400/8! ring-amber-400/45 ${clearMutedClasses}` : ""
         }`}
         actions={
           <>
