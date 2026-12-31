@@ -1110,13 +1110,30 @@ export class PlayerController {
     this.notify();
   }
 
-  setControlsVisible(controlsVisible: boolean): void {
+  setControlsVisible(visible: boolean): void {
+    // Nothing brings the controls up over a locked screen.
+    const controlsVisible = visible && !this.#snapshot.ui.screenLocked;
     if (this.#snapshot.ui.controlsVisible === controlsVisible) return;
     this.updateUi({ controlsVisible });
     this.emit({
       type: "controlsvisibilitychange",
       detail: { visible: controlsVisible },
     });
+  }
+
+  /**
+   * The viewer locked the screen against stray touches: the controls go and
+   * stay away until it is unlocked. (`setControlsLocked` is the opposite: it
+   * keeps the controls up.) The page draws the lock and blocks the input.
+   */
+  setScreenLocked(screenLocked: boolean): void {
+    if (this.#snapshot.ui.screenLocked === screenLocked) return;
+    if (screenLocked) {
+      this.setSettingsView("closed");
+      this.setControlsVisible(false);
+    }
+    this.updateUi({ screenLocked });
+    if (!screenLocked) this.setControlsVisible(true);
   }
 
   /**
@@ -1679,6 +1696,14 @@ export class PlayerController {
       ...this.#snapshot,
       ui: { ...this.#snapshot.ui, ...update },
     };
+    // Some updates bring the controls with them (a scrub, a menu).
+    const { ui } = this.#snapshot;
+    if (ui.screenLocked && ui.controlsVisible) {
+      this.#snapshot = {
+        ...this.#snapshot,
+        ui: { ...ui, controlsVisible: false },
+      };
+    }
     this.notify();
   }
 
