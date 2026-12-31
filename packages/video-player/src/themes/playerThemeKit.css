@@ -989,8 +989,11 @@
 [data-player-theme="veo-player"][data-video-player-menu-panel]
   [data-settings-group] {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.25rem;
-  overflow: visible;
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
   border-radius: 0;
   background: transparent;
 }
@@ -998,6 +1001,8 @@
 [data-player-theme="veo-player"][data-video-player-menu-panel]
   [data-settings-group]
   > * {
+  width: 100%;
+  min-width: 0;
   border-radius: 0.875rem;
   background-color: rgb(255 255 255 / 0.06);
   box-shadow:
