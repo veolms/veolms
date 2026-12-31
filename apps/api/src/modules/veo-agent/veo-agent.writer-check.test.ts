@@ -16,6 +16,7 @@ await test("a text that only says it in other words is kept", () => {
     ["title", "Refund not received", "where is my refund"],
     ["title", "Kal se video nahi chal raha", "kal se video chal nahi rahi"],
     ["title", "Error 403 on the quiz page", "quiz page says error 403"],
+    ["title", "Video stops after 2 minutes", "video 2 minute ke baad ruk jata"],
     ["question", "Which lesson do you see this in?", "it does not play"],
     ["question", "Kaunse lesson mein aisa hota hai?", "video nahi chalta"],
     ["question", "यह किस पाठ में हो रहा है?", "वीडियो नहीं चलता"],

@@ -21,7 +21,7 @@ export const aiProviderSchema = z.enum([
   "gemini",
   "xai",
   "typesafe",
-  "fireworks",
+  "deepseek",
 ]);
 export type AiProvider = z.infer<typeof aiProviderSchema>;
 
@@ -69,11 +69,11 @@ export const AI_PROVIDERS = [
     hasWorkspace: false,
   },
   {
-    id: "fireworks",
+    id: "deepseek",
     label: "DeepSeek",
-    company: "Fireworks",
-    keyPlaceholder: "fw_…",
-    keyHelp: "app.fireworks.ai → API keys",
+    company: "DeepSeek",
+    keyPlaceholder: "sk-…",
+    keyHelp: "platform.deepseek.com → API keys",
     hasWorkspace: false,
   },
 ] as const satisfies readonly {
@@ -308,14 +308,15 @@ export const AI_MODELS = [
     kind: "score",
   },
   {
-    id: "accounts/fireworks/models/deepseek-v4p1-flash-1214",
-    provider: "fireworks",
+    id: "deepseek-flash",
+    provider: "deepseek",
     label: "DeepSeek V4.1 Flash",
     note: "Writes the Veo Agent's short texts. Very cheap.",
-    inputUsdPerMillion: 0.15,
-    outputUsdPerMillion: 0.6,
-    // Fireworks names no lower price for it: counted as fresh input.
-    cacheReadUsdPerMillion: 0.15,
+    // Its price on weekdays 6:30-9:30 and 11:30-15:30 in India; half of it
+    // at other times. The dearer one, so a budget is never overrun.
+    inputUsdPerMillion: 0.3,
+    outputUsdPerMillion: 1.2,
+    cacheReadUsdPerMillion: 0.006,
     effort: false,
   },
 ] as const satisfies readonly AiModelInfo[];
@@ -340,8 +341,7 @@ export const DEFAULT_GRADING_MODEL = "jev-1.14.0";
  */
 export const DEFAULT_DECISION_MODEL = DEFAULT_GRADING_MODEL;
 /** The model that words the Veo Agent's titles, summaries and questions. */
-export const DEFAULT_WRITING_MODEL =
-  "accounts/fireworks/models/deepseek-v4p1-flash-1214";
+export const DEFAULT_WRITING_MODEL = "deepseek-flash";
 
 /** A model an admin added (a newer model, or another price). */
 export const aiCustomModelRequestSchema = z.strictObject({

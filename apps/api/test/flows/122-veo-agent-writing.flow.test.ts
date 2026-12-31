@@ -219,7 +219,7 @@ test("the person's calls to Veo run out for texts before they do for reading", a
       Array.from({ length: 14 }, () => ({
         user_id: chat.userId,
         feature: "agent.write",
-        provider: "fireworks",
+        provider: "deepseek",
         model: "m",
         status: "ok" as const,
         cost_usd: "0",

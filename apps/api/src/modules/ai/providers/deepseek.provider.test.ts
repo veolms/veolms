@@ -1,14 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createFireworksProvider } from "./fireworks.provider.ts";
+import { createDeepSeekProvider } from "./deepseek.provider.ts";
 import { AiProviderError } from "./provider.ts";
 
 const credentials = {
-  apiKey: "fw-test-key-00000000000001234",
+  apiKey: "sk-test-key-00000000000001234",
   workspaceId: null,
 };
 const request = {
-  model: "accounts/fireworks/models/deepseek-v4p1-flash-1214",
+  model: "deepseek-flash",
   system: "Write a title.",
   user: "The video stops",
   schema: {
@@ -20,7 +20,7 @@ const request = {
   effort: null,
 };
 
-/** Fireworks streams its answer as server-sent events. */
+/** DeepSeek streams its answer as server-sent events. */
 function fakeFetch(status: number, chunks: object[] | object) {
   const calls: { url: string; init: RequestInit }[] = [];
   const impl = ((url: string | URL | Request, init?: RequestInit) => {
@@ -62,13 +62,13 @@ const usage = {
   },
 };
 
-await test("Fireworks: the schema is enforced and shown, usage is counted", async () => {
+await test("DeepSeek: the schema is shown, it does not think first, usage is counted", async () => {
   const { impl, calls } = fakeFetch(200, [
     said('{"title":"Video stops",'),
     said('"summary":null}', "stop"),
     usage,
   ]);
-  const result = await createFireworksProvider(credentials, impl).generateJson(
+  const result = await createDeepSeekProvider(credentials, impl).generateJson(
     request,
   );
   assert.deepEqual(JSON.parse(result.text), { title: "Video stops" });
@@ -79,33 +79,31 @@ await test("Fireworks: the schema is enforced and shown, usage is counted", asyn
     cacheReadTokens: 100,
     cacheWriteTokens: 0,
   });
-  assert.equal(
-    calls[0]!.url,
-    "https://api.fireworks.ai/inference/v1/chat/completions",
-  );
+  assert.equal(calls[0]!.url, "https://api.deepseek.com/chat/completions");
   const body = JSON.parse(String(calls[0]!.init.body)) as {
     model: string;
     messages: Array<{ role: string; content: string }>;
-    response_format: { type: string; json_schema: { schema: object } };
+    response_format: { type: string };
+    thinking: { type: string };
   };
   assert.equal(body.model, request.model);
-  assert.equal(body.response_format.type, "json_schema");
+  assert.equal(body.response_format.type, "json_object");
+  assert.equal(body.thinking.type, "disabled");
   assert.match(body.messages[0]!.content, /JSON Schema/);
   assert.equal(body.messages[1]!.content, request.user);
 });
 
-await test("Fireworks: an answer that stops half way is not used as whole", async () => {
+await test("DeepSeek: an answer that stops half way is not used as whole", async () => {
   for (const end of ["length", null]) {
     const { impl } = fakeFetch(200, [said('{"title":"Vid', end)]);
-    const result = await createFireworksProvider(
-      credentials,
-      impl,
-    ).generateJson(request);
+    const result = await createDeepSeekProvider(credentials, impl).generateJson(
+      request,
+    );
     assert.equal(result.ending, "cut_off");
   }
 });
 
-await test("Fireworks: errors are named, and the key is in none of them", async () => {
+await test("DeepSeek: errors are named, and the key is in none of them", async () => {
   for (const [status, code] of [
     [401, "invalid_key"],
     [429, "rate_limited"],
@@ -114,7 +112,7 @@ await test("Fireworks: errors are named, and the key is in none of them", async 
   ] as const) {
     const { impl, calls } = fakeFetch(status, { error: { message: "no" } });
     await assert.rejects(
-      createFireworksProvider(credentials, impl).generateJson(request),
+      createDeepSeekProvider(credentials, impl).generateJson(request),
       (error: unknown) =>
         error instanceof AiProviderError &&
         error.code === code &&

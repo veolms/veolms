@@ -551,7 +551,7 @@ function ProviderRows({
       <SettingRow
         className={ROW_CLASS}
         icon={Key}
-        label={`${meta.label} · ${meta.company}`}
+        label={[...new Set([meta.label, meta.company])].join(" · ")}
         note={status}
       >
         <form

@@ -75,6 +75,9 @@ const ASKS_SECRET = new RegExp(
 const HINDI = /\p{Script=Devanagari}/u;
 
 const numbersIn = (text: string) => text.match(/\d+(?:[.,]\d+)*/g) ?? [];
+/** "2 minute" and "2 minutes" are the same time. */
+const daysIn = (text: string) =>
+  (text.match(DAY) ?? []).map((day) => day.replace(/^(hour|minute)s$/, "$1"));
 
 /**
  * `words`: what the learner wrote about this one thing, redacted. A reply
@@ -107,8 +110,8 @@ export function checkWritten(
   if (numbersIn(mine).some((number) => !known.has(number))) {
     return { problem: "number" };
   }
-  const days = new Set(said.match(DAY) ?? []);
-  if ((mine.match(DAY) ?? []).some((day) => !days.has(day))) {
+  const days = new Set(daysIn(said));
+  if (daysIn(mine).some((day) => !days.has(day))) {
     return { problem: "day" };
   }
   if (REFUND.test(mine) && !REFUND.test(said)) return { problem: "refund" };

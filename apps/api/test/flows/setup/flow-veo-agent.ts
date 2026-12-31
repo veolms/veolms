@@ -140,8 +140,8 @@ export async function switchAiOn(admin: FlowClient) {
 /** DeepSeek's key too: it writes texts once its switches are on. */
 export async function connectWriter(admin: FlowClient) {
   ok(
-    await admin.put("/v1/platform/ai-providers/fireworks", {
-      apiKey: "fw_flow-test-key-0000000000000122",
+    await admin.put("/v1/platform/ai-providers/deepseek", {
+      apiKey: "sk-flow-test-key-0000000000000122",
     }),
   );
 }

@@ -903,8 +903,8 @@ const serverConfigSchema = z.object({
       typeof value === "string" && value.trim() === "" ? undefined : value,
     z.string().trim().min(20).optional(),
   ),
-  /** Fireworks' key for DeepSeek, which writes the Veo Agent's texts. */
-  FIREWORKS_API_KEY: z.preprocess(
+  /** DeepSeek's key: it writes the Veo Agent's texts. */
+  DEEPSEEK_API_KEY: z.preprocess(
     (value) =>
       typeof value === "string" && value.trim() === "" ? undefined : value,
     z.string().trim().min(20).optional(),

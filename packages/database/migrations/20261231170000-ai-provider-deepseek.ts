@@ -1,8 +1,7 @@
 import { sql, type Kysely } from "kysely";
 
 /**
- * Fireworks (DeepSeek, which words the Veo Agent's texts) joins the
- * providers a key or an added model may be for.
+ * DeepSeek, which words the Veo Agent's texts, joins the providers a key or an added model may be for.
  */
 const TABLES = [
   ["ai_provider_keys", "ai_provider_keys_provider_valid"],
@@ -25,14 +24,14 @@ async function allowProviders(
 }
 
 export async function up(database: Kysely<unknown>): Promise<void> {
-  await allowProviders(database, [...BEFORE, "fireworks"]);
+  await allowProviders(database, [...BEFORE, "deepseek"]);
 }
 
 export async function down(database: Kysely<unknown>): Promise<void> {
   // Its key and models would break the old check: they go first.
   for (const [table] of TABLES) {
     await sql`
-      delete from ${sql.table(table)} where provider = 'fireworks'
+      delete from ${sql.table(table)} where provider = 'deepseek'
     `.execute(database);
   }
   await allowProviders(database, BEFORE);

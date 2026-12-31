@@ -34,7 +34,7 @@ import type { AuthService } from "../auth/index.ts";
 import { guarded } from "./ai.guard.ts";
 import * as repo from "./ai.repository.ts";
 import { createAnthropicProvider } from "./providers/anthropic.provider.ts";
-import { createFireworksProvider } from "./providers/fireworks.provider.ts";
+import { createDeepSeekProvider } from "./providers/deepseek.provider.ts";
 import { createGeminiProvider } from "./providers/gemini.provider.ts";
 import { createTypesafeProvider } from "./providers/typesafe.provider.ts";
 import {
@@ -220,8 +220,8 @@ function environmentKey(provider: string): string | null {
       return config.XAI_API_KEY ?? null;
     case "typesafe":
       return config.TYPESAFE_API_KEY ?? null;
-    case "fireworks":
-      return config.FIREWORKS_API_KEY ?? null;
+    case "deepseek":
+      return config.DEEPSEEK_API_KEY ?? null;
     default:
       return null;
   }
@@ -243,8 +243,8 @@ function realProvider(
       return createXaiProvider(credentials);
     case "typesafe":
       return createTypesafeProvider(credentials);
-    case "fireworks":
-      return createFireworksProvider(credentials);
+    case "deepseek":
+      return createDeepSeekProvider(credentials);
     default:
       throw new AppError(
         503,
