@@ -27,6 +27,8 @@ export interface LeaveGuardProps {
   confirmLabel?: string;
   /** Must be answered before going on: `alertdialog`. */
   alert?: boolean;
+  /** Above what is being left, when that is a pop-up itself. */
+  overlayClassName?: string;
 }
 
 /** The move the question stopped, to make again as the same kind. */
@@ -92,6 +94,7 @@ export function LeaveGuard({
   description,
   confirmLabel = "Leave",
   alert = false,
+  overlayClassName = "z-250",
 }: LeaveGuardProps) {
   const navigate = useNavigate();
   const { pathname, key } = useLocation();
@@ -233,7 +236,7 @@ export function LeaveGuard({
       pendingLabel="Leave"
       tone="danger"
       emphasis="cancel"
-      overlayClassName="z-250"
+      overlayClassName={overlayClassName}
     />
   );
 }

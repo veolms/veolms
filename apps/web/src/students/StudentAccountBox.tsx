@@ -42,7 +42,13 @@ export function DeactivateStudentBox({
   const [reason, setReason] = useState("");
   const deactivate = useDeactivateStudent(username);
   return (
-    <StudentBox title="Deactivate account" anchor={anchor} onClose={onClose}>
+    <StudentBox
+      title="Deactivate account"
+      anchor={anchor}
+      onClose={onClose}
+      unsaved={reason !== ""}
+      sending={deactivate.isPending}
+    >
       <form
         onSubmit={(event) => {
           event.preventDefault();

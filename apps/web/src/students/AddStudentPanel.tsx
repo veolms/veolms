@@ -86,6 +86,15 @@ export function AddStudentPanel({
       accessEnd !== null,
   );
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
+  // A field's red words go once that field is changed.
+  const settle = (field: Field) =>
+    setErrors((now) =>
+      now[field] ? { ...now, [field]: undefined, form: undefined } : now,
+    );
+  useEffect(() => settle("displayName"), [displayName]);
+  useEffect(() => settle("email"), [email]);
+  useEffect(() => settle("phoneNo"), [phoneNo]);
+  useEffect(() => settle("courseIds"), [courseIds, accessEnd]);
   const createStudent = useCreateStudent();
   const [coursesField, setCoursesField] = useState<HTMLElement | null>(null);
   const [choosing, setChoosing] = useState(false);

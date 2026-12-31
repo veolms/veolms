@@ -35,6 +35,7 @@ import {
 } from "../profiles/ProfileLink";
 import { getNavigationIconColor } from "../shell/navigation";
 import { CopyButton } from "./CopyButton";
+import { BoxQuestion } from "./StudentBox";
 import { StudentAvatar } from "./StudentAvatar";
 import { fullDate } from "./studentDates";
 import { downloadInvoice, StudentInvoiceBox } from "./StudentInvoiceBox";
@@ -123,10 +124,14 @@ export function StudentDetails({
   onDeleted,
 }: StudentDetailsProps) {
   // A phone sheet is put away before another page opens.
-  const { leave } = useSidePanel();
+  const { leave, close, unsavedRef } = useSidePanel();
+  // Another form in the panel takes the open box, and its words, away.
+  const [pendingSwap, setPendingSwap] = useState<(() => void) | null>(null);
+  const swapPanel = (swap: () => void) =>
+    unsavedRef.current ? setPendingSwap(() => swap) : swap();
   const onNavigatePage: NavigateTo = (...to) =>
     leave(() => navigatePage?.(...to));
-  const { data, isLoading, isError, refetch } = useStudent(username);
+  const { data, isLoading, isError, error, refetch } = useStudent(username);
   // A learner's day-by-day progress is theirs to share; staff who see every
   // student (student.read for every course, as an admin has) can open it
   // either way. Anyone else here would only be told it is private.
@@ -169,7 +174,7 @@ export function StudentDetails({
   } | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   // What the boxes open at.
-  const [grantButton, setGrantButton] = useState<Element | null>(null);
+  const [grantRow, setGrantRow] = useState<Element | null>(null);
   const [actions, setActions] = useState<Element | null>(null);
   const navigateTo = useContext(ProfileNavigationContext);
   const [accessChange, setAccessChange] =
@@ -296,6 +301,14 @@ export function StudentDetails({
 
   return (
     <>
+      <BoxQuestion
+        open={pendingSwap !== null}
+        onStay={() => setPendingSwap(null)}
+        onLeave={() => {
+          pendingSwap?.();
+          setPendingSwap(null);
+        }}
+      />
       <SidePanelHeader
         title={
           <>
@@ -325,9 +338,15 @@ export function StudentDetails({
         ) : isError || !student ? (
           <div className="py-10 text-center text-sm">
             <p role="alert" className="m-0 mb-4 text-(--text)">
-              This student could not be loaded.
+              {error?.status === 404
+                ? "This student does not exist."
+                : "This student could not be loaded."}
             </p>
-            <Button onClick={() => void refetch()}>Try again</Button>
+            {error?.status === 404 ? (
+              <Button onClick={close}>Back to the list</Button>
+            ) : (
+              <Button onClick={() => void refetch()}>Try again</Button>
+            )}
           </div>
         ) : (
           <div className="flex flex-col gap-4">
@@ -398,7 +417,8 @@ export function StudentDetails({
               </div>
             ) : null}
 
-            <div className="flex gap-2">
+            {/* The Grant course box opens at the whole row, inside the panel. */}
+            <div ref={setGrantRow} className="flex gap-2">
               {closed ? (
                 canDeactivate ? (
                   <button
@@ -447,7 +467,6 @@ export function StudentDetails({
               )}
               {canManageAccess ? (
                 <button
-                  ref={setGrantButton}
                   type="button"
                   onClick={() => setGrantingCourses(true)}
                   aria-haspopup="dialog"
@@ -499,21 +518,23 @@ export function StudentDetails({
                       <MenuAction
                         Icon={UserPlus}
                         label="Make team member"
-                        onClick={() => setMakingTeamMember(true)}
+                        onClick={() =>
+                          swapPanel(() => setMakingTeamMember(true))
+                        }
                       />
                     ) : null}
                     {canSeeTa ? (
                       <MenuAction
                         Icon={ChalkboardTeacher}
                         label={`TA account${taAccount?.status === "suspended" ? " (suspended)" : ""} · Manage`}
-                        onClick={() => setTaPanel("manage")}
+                        onClick={() => swapPanel(() => setTaPanel("manage"))}
                       />
                     ) : null}
                     {canMakeTa ? (
                       <MenuAction
                         Icon={ChalkboardTeacher}
                         label="Make TA"
-                        onClick={() => setTaPanel("make")}
+                        onClick={() => swapPanel(() => setTaPanel("make"))}
                       />
                     ) : null}
                     {canDeactivate && !closed ? (
@@ -644,7 +665,9 @@ export function StudentDetails({
                       onRestoreAccess={(target) =>
                         setAccessChange({ action: "restore", course: target })
                       }
-                      onExtendValidity={setExtendingCourse}
+                      onExtendValidity={(course) =>
+                        swapPanel(() => setExtendingCourse(course))
+                      }
                       setNotice={setNotice}
                     />
                   ))}
@@ -709,7 +732,7 @@ export function StudentDetails({
                     course.enrollmentSource !== "partial_access",
                 )
                 .map((course) => course.courseId)}
-              anchor={grantButton}
+              anchor={grantRow}
               onClose={() => setGrantingCourses(false)}
               onGranted={(count) =>
                 setNotice?.(

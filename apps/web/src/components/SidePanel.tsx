@@ -837,12 +837,15 @@ export function UnsavedPanelGuard({
   allows,
   title = "Leave without saving?",
   description,
+  overlayClassName,
 }: {
   unsaved: boolean;
   allows?: () => boolean;
   /** Other words, for something else that leaving stops: an upload. */
   title?: string;
   description?: string;
+  /** When what was typed in is a pop-up above the panel. */
+  overlayClassName?: string;
 }) {
   const { noun, unsavedRef, onStay } = useSidePanel();
   useEffect(() => {
@@ -864,6 +867,7 @@ export function UnsavedPanelGuard({
         Boolean(allows?.())
       }
       title={title}
+      overlayClassName={overlayClassName}
       description={
         description ??
         `Your changes to this ${noun} are not saved yet. If you leave, they are lost.`
