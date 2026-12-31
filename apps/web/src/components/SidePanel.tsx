@@ -620,8 +620,8 @@ function TabletPanel({
       }}
       className={
         onTablet === "narrow"
-          ? "max-w-[min(480px,calc(100vw-3rem))]"
-          : "max-w-[min(560px,calc(100vw-3rem))]"
+          ? "max-w-[min(30rem,calc(100vw-3rem))]"
+          : "max-w-[min(35rem,calc(100vw-3rem))]"
       }
       // A light dim, no blur: the list stays readable behind the panel.
       backdropClassName="bg-black/35"
