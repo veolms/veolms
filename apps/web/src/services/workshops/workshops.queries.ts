@@ -1,4 +1,8 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useQuery,
+} from "@tanstack/react-query";
 import type {
   WorkshopStandingsResponse,
   WorkshopCourseSectionsResponse,
@@ -7,6 +11,8 @@ import type {
   WorkshopAdmin,
   WorkshopAdminListResponse,
   WorkshopAdminTab,
+  WorkshopTimelineQuery,
+  WorkshopTimelineResponse,
   WorkshopPublishCheck,
   WorkshopPublic,
   WorkshopPublicListResponse,
@@ -34,26 +40,34 @@ export function workshopRefetchInterval(
   return near ? 30_000 : false;
 }
 
-export function useWorkshopsAdminList(options: {
-  tab: WorkshopAdminTab;
-  search?: string;
-  enabled?: boolean;
-}) {
-  const search = options.search?.trim() || undefined;
-  return useQuery<WorkshopAdminListResponse, ApiError>({
-    queryKey: workshopKeys.adminList({
-      tab: options.tab,
-      ...(search ? { search } : {}),
-    }),
-    queryFn: () =>
-      workshopsService.listAdmin({
-        tab: options.tab,
-        ...(search ? { search } : {}),
-      }),
-    enabled: options.enabled ?? true,
-    staleTime: 30 * 1000,
-    // Switching tabs keeps the old rows on screen until the new ones arrive.
-    placeholderData: keepPreviousData,
+/** The staff Live page's list of one kind. */
+export function useWorkshopTimeline({
+  enabled = true,
+  ...filters
+}: Omit<WorkshopTimelineQuery, "offset"> & { enabled?: boolean }) {
+  const { kind } = filters;
+  return useInfiniteQuery<
+    WorkshopTimelineResponse,
+    ApiError,
+    { pages: WorkshopTimelineResponse[] },
+    readonly unknown[],
+    number
+  >({
+    queryKey: workshopKeys.timeline(filters),
+    queryFn: ({ pageParam }) =>
+      workshopsService.timeline({ ...filters, offset: pageParam }),
+    initialPageParam: 0,
+    getNextPageParam: (page) => page.nextOffset ?? undefined,
+    enabled,
+    staleTime: 30_000,
+    // Colleagues plan, start and end things while the page stands open.
+    refetchInterval: 60_000,
+    // Typing in the search keeps the rows on screen; the other kind's rows
+    // never stand under this one's name.
+    placeholderData: (previous, query) =>
+      (query?.queryKey.at(-1) as typeof filters | undefined)?.kind === kind
+        ? previous
+        : undefined,
   });
 }
 
@@ -126,20 +140,34 @@ export function useWorkshopViewer(
   });
 }
 
+/** Who is in a workshop, a page at a time, newest first. */
 export function useWorkshopRegistrants(
-  workshopId: string | null | undefined,
-  options: { page?: number; search?: string } = {},
+  workshopId: string,
+  filters: {
+    search?: string;
+    sources?: readonly string[];
+    exclude?: boolean;
+  },
 ) {
-  const page = options.page ?? 1;
-  const search = options.search?.trim() || undefined;
-  return useQuery<WorkshopRegistrantsResponse, ApiError>({
-    queryKey: [
-      ...workshopKeys.registrants(workshopId ?? ""),
-      { page, search: search ?? "" },
-    ],
-    queryFn: () =>
-      workshopsService.listRegistrants(workshopId!, { page, search }),
-    enabled: Boolean(workshopId),
+  return useInfiniteQuery<
+    WorkshopRegistrantsResponse,
+    ApiError,
+    { pages: WorkshopRegistrantsResponse[] },
+    readonly unknown[],
+    number
+  >({
+    queryKey: [...workshopKeys.registrants(workshopId), filters],
+    queryFn: ({ pageParam }) =>
+      workshopsService.listRegistrants(workshopId, {
+        ...filters,
+        page: pageParam,
+      }),
+    initialPageParam: 1,
+    getNextPageParam: (_last, pages, page) =>
+      pages.reduce((sum, { items }) => sum + items.length, 0) <
+      (pages.at(-1)?.total ?? 0)
+        ? page + 1
+        : undefined,
     placeholderData: keepPreviousData,
     staleTime: 15 * 1000,
   });

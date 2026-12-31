@@ -1,15 +1,19 @@
 import crypto from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 
 import {
   WORKSHOP_DEFAULT_CURRENCY,
   WORKSHOP_REGISTRANTS_PAGE_SIZE,
   workshopSessionState,
+  workshopSessionsReadSchema,
   workshopSlugSchema,
   type CreateWorkshopRequest,
   type UpdateWorkshopRequest,
   type WorkshopAdmin,
   type WorkshopAdminListQuery,
   type WorkshopAdminListResponse,
+  type WorkshopTimelineQuery,
+  type WorkshopTimelineResponse,
   type HeroVideoPlayback,
   type WorkshopPublic,
   type WorkshopPublicListResponse,
@@ -54,6 +58,11 @@ import {
 } from "./workshops.presenter.ts";
 import * as repository from "./workshops.repository.ts";
 import { createRegistration } from "./workshop-orders.ts";
+import {
+  countTimeline,
+  listTimeline,
+  presentTimelineItem,
+} from "./workshop-timeline.ts";
 import type { WorkshopCourseLessons } from "./workshop-course-lessons.ts";
 import { audienceOf, lessonPathOf, sessionStateOf } from "./workshop-links.ts";
 
@@ -84,6 +93,8 @@ export interface WorkshopsServiceDependencies {
 
 export interface WorkshopsService {
   list(query: WorkshopAdminListQuery): Promise<WorkshopAdminListResponse>;
+  /** The staff Live page: one kind by time, a page at a time. */
+  timeline(query: WorkshopTimelineQuery): Promise<WorkshopTimelineResponse>;
   getAdmin(workshopId: string): Promise<WorkshopAdmin>;
   create(
     actorUserId: string,
@@ -174,10 +185,14 @@ export interface WorkshopsService {
   ): Promise<VideoPlaybackToken>;
   listRegistrants(
     workshopId: string,
-    query?: { page?: number; search?: string },
+    viewerId: string,
+    query?: Omit<repository.RegistrantsFilter, "withoutEmails"> & {
+      page?: number;
+    },
   ): Promise<WorkshopRegistrantsResponse>;
   registrantsCsv(
     workshopId: string,
+    viewerId: string,
   ): Promise<{ filename: string; csv: string }>;
   /** Register the account with this email (source admin); 404 when none. */
   addRegistrant(
@@ -395,6 +410,26 @@ export function createWorkshopsService({
     return { items, counts };
   }
 
+  async function timeline(
+    query: WorkshopTimelineQuery,
+  ): Promise<WorkshopTimelineResponse> {
+    const now = new Date();
+    const [rows, { total, counts }] = await Promise.all([
+      listTimeline(database, { ...query, now }),
+      countTimeline(database, { ...query, now }),
+    ]);
+    const invited = await invitedCounts(rows);
+    const end = query.offset + rows.length;
+    return {
+      items: rows.map((row, index) =>
+        presentTimelineItem(row, invited[index] ?? 0, now),
+      ),
+      nextOffset: rows.length > 0 && end < total ? end : null,
+      total,
+      counts,
+    };
+  }
+
   async function create(
     actorUserId: string,
     input: CreateWorkshopRequest,
@@ -516,6 +551,20 @@ export function createWorkshopsService({
       }
       if (input.sessions) {
         const before = await repository.listSessions(trx, workshopId);
+        if (input.sessionsBefore) {
+          const read = workshopSessionsReadSchema.parse(
+            before.map((session) =>
+              presentSession(session, joinUrlOf(session), now),
+            ),
+          );
+          if (!isDeepStrictEqual(read, input.sessionsBefore)) {
+            throw new AppError(
+              409,
+              "WORKSHOP_DAYS_CHANGED",
+              "Someone else changed the days meanwhile. Check them, then save again.",
+            );
+          }
+        }
         const known = new Set(before.map((session) => session.id));
         const writes = toSessionWrites(input.sessions, known);
         await repository.replaceSessions(trx, workshopId, writes, now);
@@ -1298,29 +1347,60 @@ export function createWorkshopsService({
     };
   }
 
+  /** The emails of a meeting's guests are for whoever may manage workshops. */
+  async function hidesEmails(
+    row: { kind: string },
+    viewerId: string,
+  ): Promise<boolean> {
+    if (row.kind !== "meeting") return false;
+    const manages = await authorization.check({
+      userId: viewerId,
+      permission: "workshop.manage",
+    });
+    return !manages.allowed;
+  }
+
   async function listRegistrants(
     workshopId: string,
-    query: { page?: number; search?: string } = {},
+    /** Null after a change, which only whoever may manage workshops makes. */
+    viewerId: string | null,
+    query: Omit<repository.RegistrantsFilter, "withoutEmails"> & {
+      page?: number;
+    } = {},
   ): Promise<WorkshopRegistrantsResponse> {
-    await load(workshopId);
+    const row = await load(workshopId);
+    const withoutEmails =
+      viewerId !== null && (await hidesEmails(row, viewerId));
     const page = Math.max(1, query.page ?? 1);
-    const { rows, total } = await repository.listRegistrantsPage(
+    const { rows, total, sources } = await repository.listRegistrantsPage(
       database,
       workshopId,
       {
         offset: (page - 1) * WORKSHOP_REGISTRANTS_PAGE_SIZE,
         limit: WORKSHOP_REGISTRANTS_PAGE_SIZE,
-        ...(query.search ? { search: query.search } : {}),
+        search: query.search,
+        sources: query.sources,
+        exceptSources: query.exceptSources,
+        withoutEmails,
       },
     );
-    return { items: rows.map(presentRegistrant), total };
+    const items = rows.map(presentRegistrant);
+    return {
+      items: withoutEmails
+        ? items.map((item) => ({ ...item, email: null }))
+        : items,
+      total,
+      sources,
+    };
   }
 
   /** The registrants as a spreadsheet: one row each, sessions as columns. */
   async function registrantsCsv(
     workshopId: string,
+    viewerId: string,
   ): Promise<{ filename: string; csv: string }> {
     const row = await load(workshopId);
+    const withoutEmails = await hidesEmails(row, viewerId);
     const [registrants, sessions] = await Promise.all([
       repository.listRegistrants(database, workshopId),
       repository.listSessions(database, workshopId),
@@ -1353,7 +1433,7 @@ export function createWorkshopsService({
       [
         registrant.display_name,
         registrant.username ?? "",
-        registrant.email ?? "",
+        withoutEmails ? "" : registrant.email,
         new Date(registrant.registered_at).toISOString(),
         sourceLabel[registrant.source],
         registrant.order_id ?? "",
@@ -1409,7 +1489,7 @@ export function createWorkshopsService({
         });
       });
     }
-    return await listRegistrants(workshopId);
+    return await listRegistrants(workshopId, null);
   }
 
   /**
@@ -1497,7 +1577,7 @@ export function createWorkshopsService({
       added += 1;
     }
 
-    const { items } = await listRegistrants(workshopId);
+    const { items } = await listRegistrants(workshopId, null);
     return { added, accountsCreated, alreadyRegistered, skipped, items };
   }
 
@@ -1513,7 +1593,7 @@ export function createWorkshopsService({
       userId,
       new Date(),
     );
-    return await listRegistrants(workshopId);
+    return await listRegistrants(workshopId, null);
   }
 
   // --- Recordings ---
@@ -1776,6 +1856,7 @@ export function createWorkshopsService({
 
   return {
     list,
+    timeline,
     getAdmin,
     create,
     update,

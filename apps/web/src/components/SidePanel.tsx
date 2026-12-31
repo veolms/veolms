@@ -56,6 +56,8 @@ export interface SidePanelProps {
   /** Where the width the person dragged is remembered. */
   storageKey: string;
   onClose: () => void;
+  /** Asked before unsaved typing is lost, the person chose to stay. */
+  onStay?: () => void;
   /** The desktop gutter was dragged or double-clicked open: show this item
    * again (the last one shown). */
   onReopen: (itemId: string) => void;
@@ -100,6 +102,7 @@ interface SidePanelContextValue {
   step?: SidePanelStep;
   noun: string;
   leave: DrawerDismissThen;
+  onStay?: () => void;
   /** Something typed here is not saved: the question comes before the panel
    * is put away, so staying keeps the typing. */
   unsavedRef: RefObject<boolean>;
@@ -282,6 +285,7 @@ export function SidePanel(props: SidePanelProps) {
               noun,
               leave: overPage ? leave : leaveAtOnce,
               unsavedRef,
+              onStay: props.onStay,
             }}
           >
             {children}
@@ -765,17 +769,20 @@ export const sidePanelIconButtonClasses =
 export function SidePanelHeader({
   title,
   actions,
+  onClose,
 }: {
   title?: ReactNode;
   actions?: ReactNode;
+  /** What X does instead of closing the panel (a form goes back). */
+  onClose?: () => void;
 }) {
   const { close, step, noun } = useSidePanel();
   return (
     <div className="flex h-14 shrink-0 items-center gap-1 border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-2.5">
       <button
         type="button"
-        onClick={close}
-        aria-label="Close panel"
+        onClick={onClose ?? close}
+        aria-label={onClose ? "Close" : "Close panel"}
         title="Close (Esc)"
         className={sidePanelIconButtonClasses}
       >
@@ -837,7 +844,7 @@ export function UnsavedPanelGuard({
   title?: string;
   description?: string;
 }) {
-  const { noun, unsavedRef } = useSidePanel();
+  const { noun, unsavedRef, onStay } = useSidePanel();
   useEffect(() => {
     unsavedRef.current = unsaved;
     return () => {
@@ -847,6 +854,7 @@ export function UnsavedPanelGuard({
   return (
     <LeaveGuard
       id="side-panel-unsaved"
+      onStay={onStay}
       active={unsaved}
       allows={({ currentLocation, nextLocation, historyAction }) =>
         // Filtering the list beside the form leaves nothing.

@@ -321,6 +321,42 @@ test("a person kept in the Forward window cannot be sent to once they have the t
   await expect(send).toBeDisabled();
 });
 
+for (const width of [1440, 390]) {
+  test(`at ${width}, a press on empty space keeps the Forward window, Escape closes only it, another control closes it`, async ({
+    page,
+    academy,
+  }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await academy.signInAsAdmin();
+    const title = `window ${Date.now().toString(36)}`;
+    const made = await page.request.post(`${API}/tasks`, { data: { title } });
+    await page.goto(`/tasks/${(await made.json()).data.task.id}`);
+    const forward = page.getByRole("button", { name: "Forward", exact: true });
+    const window = page.getByRole("dialog", { name: "Forward this task" });
+    const heading = page.getByRole("heading", { name: title });
+
+    await forward.click({ timeout: 60_000 });
+    await expect(window).toBeVisible();
+    await heading.click();
+    // Long enough for the window to be gone, had the press closed it.
+    await page.waitForTimeout(500);
+    await expect(window).toBeVisible();
+
+    await page.keyboard.press("Escape");
+    await expect(window).toHaveCount(0);
+    await page.waitForTimeout(500);
+    await expect(heading).toBeVisible();
+
+    await forward.click();
+    await expect(window).toBeVisible();
+    await page
+      .getByRole("textbox", { name: "Comment" })
+      .or(page.getByRole("button", { name: "Write a comment…" }))
+      .click();
+    await expect(window).toHaveCount(0);
+  });
+}
+
 test("a half-made new task is still there after a reload, until Cancel", async ({
   page,
   academy,

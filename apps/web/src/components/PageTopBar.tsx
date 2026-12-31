@@ -8,20 +8,25 @@ import type { ReactNode } from "react";
  */
 export function PageTopBar({
   live,
+  onCall = false,
   onClose,
   children,
 }: {
   /** It is happening now: tinted red instead of the accent colour. */
   live: boolean;
+  /** The person is in it, in another tab: green. */
+  onCall?: boolean;
   onClose: () => void;
   children: ReactNode;
 }) {
   return (
     <div
       className={`flex h-13 min-w-0 items-center gap-2 border-b border-[color-mix(in_srgb,var(--text)_10%,transparent)] pr-2 pl-1.5 sm:gap-3 sm:pr-4 sm:pl-3 ${
-        live
-          ? "bg-[color-mix(in_srgb,#e11d48_10%,var(--surface))]"
-          : "bg-[color-mix(in_srgb,var(--accent)_8%,var(--surface))]"
+        onCall
+          ? "bg-[color-mix(in_srgb,#059669_14%,var(--surface))]"
+          : live
+            ? "bg-[color-mix(in_srgb,#e11d48_10%,var(--surface))]"
+            : "bg-[color-mix(in_srgb,var(--accent)_8%,var(--surface))]"
       }`}
     >
       <button
