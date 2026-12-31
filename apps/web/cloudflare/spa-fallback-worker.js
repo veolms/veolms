@@ -14,6 +14,7 @@ import {
   withCertificateMeta,
 } from "./certificate-meta.js";
 import { handleShortLink, mayBecomeShortLink } from "./short-links.js";
+import { handleWhatsAppLink } from "./whatsapp-links.js";
 import {
   allowEditorFraming,
   forbidFraming,
@@ -54,6 +55,9 @@ export default {
     // A certificate's old address, /certificate/<code>: now /verify/<code>.
     const moved = oldCertificateRedirect(request);
     if (moved) return moved;
+
+    const whatsAppLink = await handleWhatsAppLink(request, env);
+    if (whatsAppLink) return whatsAppLink;
 
     // A short link at this address (docs/short-links.md). Never for the
     // app's own pages; see short-links.js.
