@@ -177,6 +177,8 @@ const fieldClass = `${inputClass} h-11! rounded-xl text-sm!`;
 // The date fields take the other fields' colours (inputClass).
 const dateFieldClass =
   "h-11 rounded-xl! text-sm! [--le-field:color-mix(in_srgb,var(--canvas)_75%,var(--surface))] [--le-field-line:color-mix(in_srgb,var(--text)_12%,transparent)]";
+// A box around an input shows the input's focus, as the other fields do.
+const boxedFieldClass = `${fieldClass} flex w-full items-center gap-2 has-[input:focus]:border-(--accent) has-[input:focus]:ring-2 has-[input:focus]:ring-(--accent)/20`;
 const lineClass =
   "border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)]";
 
@@ -757,7 +759,7 @@ export function CouponForm({
               <FieldLabel htmlFor="coupon-code" required>
                 Coupon Code
               </FieldLabel>
-              <div className={`${fieldClass} flex w-full items-center gap-2`}>
+              <div className={boxedFieldClass}>
                 <input
                   id="coupon-code"
                   type="text"
@@ -822,7 +824,7 @@ export function CouponForm({
                 <FieldLabel htmlFor="coupon-discount-value" required>
                   Discount Value
                 </FieldLabel>
-                <div className={`${fieldClass} flex w-full items-center gap-2`}>
+                <div className={boxedFieldClass}>
                   <input
                     id="coupon-discount-value"
                     type="number"

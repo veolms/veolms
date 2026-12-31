@@ -391,7 +391,7 @@ for (const [device, viewport] of [
       await academy.signInAsAdmin();
       const list = `/students?q=${learner.username}`;
       const student = page.getByRole("row", {
-        name: `View profile of ${learner.displayName}`,
+        name: `Open ${learner.displayName}`,
       });
       await openPage(page, list, student, "/coupons");
       const at = await steps(page);

@@ -466,7 +466,7 @@ export function StudentDetails({
                     dismissOnScroll
                     className="relative z-30 shrink-0"
                     triggerClassName="size-11"
-                    triggerVisualClassName="size-11 rounded-xl bg-(--surface-strong)"
+                    triggerVisualClassName="size-11 rounded-xl bg-(--surface-strong) group-focus-visible/action:outline-2 group-focus-visible/action:outline-(--accent)"
                   >
                     {canEditContact ? (
                       <MenuAction

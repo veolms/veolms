@@ -13,7 +13,7 @@ type Person = { username: string; displayName: string };
 
 const rowOf = (page: Page, person: Person) =>
   page.getByRole("row", {
-    name: `View profile of ${person.displayName}`,
+    name: `Open ${person.displayName}`,
     exact: true,
   });
 

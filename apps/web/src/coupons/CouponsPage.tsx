@@ -5,6 +5,7 @@ import type { CouponListItem } from "@veolms/contracts";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { Button } from "../components/Button";
 import { LoadError } from "../components/LoadError";
+import { focusAfterClear } from "../lib/focusAfterClear";
 import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
 import { useCurrentUser } from "../services/auth";
 import { useAuthStore } from "../store/auth.store";
@@ -217,7 +218,10 @@ export function CouponsPage({
             savingIds={pendingStatus}
             isLoading={isLoading}
             isFiltered={(summary?.totalCount ?? 0) > 0}
-            onClearFilters={clearAll}
+            onClearFilters={() => {
+              focusAfterClear("coupons-search-input");
+              clearAll();
+            }}
             hasNextPage={hasNextPage}
             isFetchingNextPage={isFetchingNextPage}
             isFetchNextPageError={isFetchNextPageError}
