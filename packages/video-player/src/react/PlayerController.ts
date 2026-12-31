@@ -204,8 +204,11 @@ export class PlayerController {
   #fullscreenRequestHandler: (() => void) | null = null;
   #activated = false;
   #destroyed = false;
-  /** A reload of a failed video under way (see `retryPassingFailure`). */
-  #passingFailureRetry: Promise<void> | null = null;
+  /**
+   * The video plays or was asked to, and nobody paused it since. Not the
+   * element's word: every load pauses it, also one that then fails.
+   */
+  #playWanted = false;
   #loadGeneration = 0;
   #playRequestGeneration = 0;
   /** Settles once the last `stop` is done; a load waits for it. */
@@ -311,6 +314,15 @@ export class PlayerController {
     }
 
     this.#engineUnsubscribers.push(
+      this.engine.on("play", () => {
+        this.#playWanted = true;
+      }),
+      this.engine.on("pause", () => {
+        // A load pauses the video it replaces: nobody's wish.
+        if (this.engine.getSnapshot().lifecycle !== "loading") {
+          this.#playWanted = false;
+        }
+      }),
       this.engine.on("playbackstrain", ({ playbackRate, cause }) =>
         this.showStrainNotice(playbackRate, cause),
       ),
@@ -399,8 +411,9 @@ export class PlayerController {
    * A video that failed on the network (the connection gone, a server
    * down) is loaded again where it was the moment the network is back, or
    * the page is looked at again: the viewer should never have to find the
-   * Try again button for a failure that has passed. A failure that will not
-   * pass (a broken file, no access) stays, with its message.
+   * Try again button for a failure that has passed. It plays on when it was
+   * to play, in a hidden tab too. A failure that will not pass (a broken
+   * file, no access) stays, with its message.
    */
   private readonly handleOnline = (): void => {
     this.retryPassingFailure();
@@ -412,15 +425,13 @@ export class PlayerController {
   };
 
   private retryPassingFailure(): void {
-    if (this.#destroyed || this.#passingFailureRetry) return;
+    if (this.#destroyed) return;
     const { error, source } = this.#snapshot.media;
     if (!error || !source || networkFailureKind(error) !== "transient") return;
     if (typeof navigator !== "undefined" && navigator.onLine === false) return;
-    this.#passingFailureRetry = this.reload()
-      .catch(() => undefined)
-      .finally(() => {
-        this.#passingFailureRetry = null;
-      });
+    void (this.#playWanted ? this.play() : this.reload()).catch(
+      () => undefined,
+    );
   }
 
   readonly subscribe = (listener: SnapshotListener): (() => void) => {
@@ -547,6 +558,7 @@ export class PlayerController {
     this.resetZoom();
     this.#clearScrubFrame();
     const generation = ++this.#loadGeneration;
+    this.#playWanted = autoPlay;
     // A pause asked for while the video loads holds: it used to be dropped
     // (nothing is ready to pause yet) and the load's autoplay started the
     // video anyway, a lesson being left among them.
@@ -576,6 +588,7 @@ export class PlayerController {
     // A drag of the video being left does not play the next one when it ends.
     this.#resumeAfterScrub = false;
     this.#loadGeneration += 1;
+    this.#playWanted = false;
     this.#media?.pause();
     // No load is wanted any more: nothing waits for the element, and
     // nothing is said about a wait that ended.
@@ -610,6 +623,7 @@ export class PlayerController {
     const { error, source } = this.#snapshot.media;
     if (error && !source) return;
     const generation = ++this.#playRequestGeneration;
+    this.#playWanted = true;
     // A player that has failed has nothing to play. Asked to anyway (a press
     // on the picture, the play button, a shortcut), it used to drop the
     // failure and wait for media that was never coming, so it showed
@@ -668,6 +682,7 @@ export class PlayerController {
 
   pause(): void {
     this.#playRequestGeneration += 1;
+    this.#playWanted = false;
     if (!this.isMediaReady()) return;
     this.engine.pause();
   }
