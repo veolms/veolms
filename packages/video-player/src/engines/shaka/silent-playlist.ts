@@ -12,7 +12,10 @@
  * plugin), so filters run once, and Shaka's time limit and its abort when a
  * lesson is left end both.
  */
-import type { ShakaRuntimeLike } from "./shaka-internal";
+import type {
+  ShakaNetworkRequestLike,
+  ShakaRuntimeLike,
+} from "./shaka-internal";
 
 /** Playlists are answered in well under a second; a wait this long is rare. */
 export const SILENT_PLAYLIST_MS = 2000;
@@ -51,6 +54,39 @@ export function askAgainIfSilent(request: object, load: object): void {
   marked.set(request, load);
 }
 
+/**
+ * `request` sent as Shaka's fetch plugin sends it, but past the browser's
+ * cache: Chrome holds a request for an address back while another for the
+ * same address has no answer (measured: 20 s), and the plugin has no way to
+ * say so. Only its good answer is used, so only that has Shaka's shape.
+ */
+function fetchPastCache(
+  uri: string,
+  request: ShakaNetworkRequestLike,
+): { promise: Promise<unknown>; abort(): void } {
+  const stop = new AbortController();
+  const promise = fetch(uri, {
+    method: request.method,
+    headers: request.headers,
+    body: (request.body as BodyInit | null | undefined) || undefined,
+    credentials: request.allowCrossSiteCredentials ? "include" : undefined,
+    cache: "no-store",
+    signal: stop.signal,
+  }).then(async (response) => {
+    if (!response.ok || response.status === 202) throw response.status;
+    return {
+      uri: response.url || uri,
+      originalUri: uri,
+      data: await response.arrayBuffer(),
+      status: response.status,
+      headers: Object.fromEntries(response.headers),
+      fromCache: false,
+      originalRequest: request,
+    };
+  });
+  return { promise, abort: () => stop.abort() };
+}
+
 const INSTALLED = Symbol.for("veolms.video-player.silent-playlist");
 
 /**
@@ -83,7 +119,7 @@ export function installSilentPlaylistAsk(runtime: ShakaRuntimeLike): void {
     const load = marked.get(request);
     marked.delete(request);
     if (!load || Date.now() < restUntil) return first;
-    let second: ShakaAbortableLike | undefined;
+    let second: ReturnType<typeof fetchPastCache> | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let secondTaken = false;
     let endedFromOutside = false;
@@ -91,7 +127,7 @@ export function installSilentPlaylistAsk(runtime: ShakaRuntimeLike): void {
       const firstEnded = () => {
         clearTimeout(timer);
         if (!second || secondTaken) return;
-        void second.abort();
+        second.abort();
         if (endedFromOutside || counted.has(load)) return;
         counted.add(load);
         noGain += 1;
@@ -113,7 +149,7 @@ export function installSilentPlaylistAsk(runtime: ShakaRuntimeLike): void {
       timer = setTimeout(() => {
         if (globalThis.navigator?.onLine === false) return;
         // Its headers are not announced: Shaka does that for the answer taken.
-        second = base(uri, request, type, progress, () => undefined, config);
+        second = fetchPastCache(uri, request as ShakaNetworkRequestLike);
         second.promise.then(
           (response) => {
             secondTaken = true;
@@ -128,7 +164,8 @@ export function installSilentPlaylistAsk(runtime: ShakaRuntimeLike): void {
     return new Operation(promise, async () => {
       endedFromOutside = true;
       clearTimeout(timer);
-      await Promise.all([first.abort(), second?.abort()]);
+      second?.abort();
+      await first.abort();
     });
   };
   fetchPlugin.parse = plugin;

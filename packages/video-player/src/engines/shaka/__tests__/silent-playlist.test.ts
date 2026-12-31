@@ -61,6 +61,11 @@ interface Sent {
   at: number;
   aborted: boolean;
   headersTold: boolean;
+  /** The fetch cache mode it went out with; Shaka's own requests name none. */
+  cache: string | undefined;
+  headers: unknown;
+  method: unknown;
+  credentials: unknown;
 }
 
 type Plugin = (
@@ -99,47 +104,92 @@ function createPage(
       schemes.set(scheme, { priority, plugin });
     }
   };
+  /** The network both Shaka's fetch plugin and the page's `fetch` reach. */
+  const network = (
+    uri: string,
+    how: Pick<Sent, "cache" | "headers" | "method" | "credentials">,
+    headersReceived?: (headers: Record<string, string>) => void,
+  ) => {
+    const call: Sent = {
+      uri,
+      at: Date.now(),
+      aborted: false,
+      headersTold: false,
+      ...how,
+    };
+    sent.push(call);
+    const { after, status = 200 } = answer(sent.length, uri);
+    let fail: (error: unknown) => void = () => undefined;
+    const promise = new Promise<number>((resolve, reject) => {
+      fail = reject;
+      if (after === null) return;
+      setTimeout(() => {
+        if (call.aborted) return;
+        if (status === 200 && headersReceived) {
+          headersReceived({});
+          call.headersTold = true;
+        }
+        resolve(status);
+      }, after);
+    });
+    const abort = () => {
+      call.aborted = true;
+      fail({ code: 7001 });
+    };
+    return { promise, abort };
+  };
   const fetchPlugin = {
     parse: (
       uri: string,
-      _request: unknown,
+      request: unknown,
       _type: number,
       _progress: unknown,
       headersReceived: (headers: Record<string, string>) => void,
     ) => {
-      const call: Sent = {
-        uri,
-        at: Date.now(),
-        aborted: false,
-        headersTold: false,
+      const asked = request as {
+        headers: unknown;
+        method: unknown;
+        allowCrossSiteCredentials?: boolean;
       };
-      sent.push(call);
-      const { after, status = 200 } = answer(sent.length, uri);
-      let fail: (error: unknown) => void = () => undefined;
-      const promise = new Promise((resolve, reject) => {
-        fail = reject;
-        if (after === null) return;
-        setTimeout(() => {
-          if (call.aborted) return;
+      const { promise, abort } = network(
+        uri,
+        {
+          cache: undefined,
+          headers: { ...(asked.headers as object) },
+          method: asked.method,
+          credentials: asked.allowCrossSiteCredentials ? "include" : undefined,
+        },
+        headersReceived,
+      );
+      return new Operation(
+        promise.then((status) => {
           if (status === 200) {
-            headersReceived({});
-            call.headersTold = true;
-            resolve({ uri, originalUri: uri, data: new ArrayBuffer(8) });
-          } else {
-            reject({
-              code: 1001,
-              severity: RECOVERABLE,
-              data: [uri, status],
-            });
+            return { uri, originalUri: uri, data: new ArrayBuffer(8) };
           }
-        }, after);
-      });
-      return new Operation(promise, async () => {
-        call.aborted = true;
-        fail({ code: 7001 });
-      });
+          throw { code: 1001, severity: RECOVERABLE, data: [uri, status] };
+        }),
+        async () => abort(),
+      );
     },
   };
+  Object.assign(globalThis, {
+    fetch: (uri: string, init: RequestInit = {}) => {
+      const { promise, abort } = network(uri, {
+        cache: init.cache,
+        headers: init.headers,
+        method: init.method,
+        credentials: init.credentials,
+      });
+      init.signal?.addEventListener("abort", abort);
+      return promise.then((status) => ({
+        ok: status === 200,
+        status,
+        url: uri,
+        headers: new Headers({ "content-type": "application/x-mpegurl" }),
+        arrayBuffer: async () => new ArrayBuffer(8),
+      }));
+    },
+  });
   const runtime = {
     net: {
       HttpFetchPlugin: fetchPlugin,
@@ -251,6 +301,8 @@ function createPage(
 const silentThenQuick = (nth: number): Answer =>
   nth === 1 ? { after: null } : { after: 200 };
 
+const realFetch = globalThis.fetch;
+
 describe("a playlist request that gets no answer", () => {
   beforeEach(() => {
     mock.timers.enable({ apis: ["setTimeout", "Date"] });
@@ -258,6 +310,7 @@ describe("a playlist request that gets no answer", () => {
   afterEach(() => {
     mock.timers.reset();
     Reflect.deleteProperty(globalThis, "navigator");
+    globalThis.fetch = realFetch;
   });
 
   it("switched off: the learner waits 10 s and the second try brings it", async () => {
@@ -270,6 +323,46 @@ describe("a playlist request that gets no answer", () => {
       page.sent.map((call) => call.at),
       [0, 11_000],
     );
+  });
+
+  it("the second request goes past the browser's cache, with nothing else changed", async () => {
+    // Chrome holds a request for an address back while another for the same
+    // address has no answer, unless it is told not to use the cache.
+    const page = createPage(silentThenQuick);
+    const filters = createShakaNetworkingFilters(
+      {
+        ...ON,
+        networking: {
+          requestFilter: (request) => {
+            request.uris = [`${request.uris[0]}?t=token`];
+            request.headers.authorization = "Bearer learner";
+            request.allowCrossSiteCredentials = true;
+          },
+        },
+      },
+      page.runtime,
+    );
+    const { result } = page.request(filters, MANIFEST, MEDIA);
+    page.request(filters, SEGMENT, "https://cdn.test/v/720/1.m4s");
+    page.request(filters, LICENSE, "https://keys.test/licence");
+    await wait(5);
+    assert.deepEqual(result, { status: "ok", seconds: 2.2 });
+    const how = (call: Sent) => ({
+      ...call,
+      at: 0,
+      aborted: 0,
+      headersTold: 0,
+    });
+    const [first, segment, licence, second] = page.sent;
+    assert.deepEqual(
+      [first!.cache, segment!.cache, licence!.cache],
+      [undefined, undefined, undefined],
+    );
+    assert.equal(page.sent.length, 4);
+    assert.deepEqual(how(second!), { ...how(first!), cache: "no-store" });
+    assert.equal(second!.uri, `${MEDIA}?t=token`);
+    assert.deepEqual(second!.headers, { authorization: "Bearer learner" });
+    assert.equal(second!.credentials, "include");
   });
 
   it("is asked again after 2 s, and the answer to that is taken", async () => {
