@@ -379,7 +379,9 @@ export async function listActiveUserIdsForCourse(
   const now = new Date();
   const rows = await database
     .selectFrom("access_grants")
+    .innerJoin("users", "users.id", "access_grants.user_id")
     .select("user_id")
+    .where("users.is_deleted", "=", false)
     .where("course_id", "=", courseId)
     .where("status", "=", "active")
     .where((eb) =>
@@ -387,6 +389,19 @@ export async function listActiveUserIdsForCourse(
     )
     .execute();
   return rows.map((row) => row.user_id);
+}
+
+/** Staff give no access to a closed account: it is restored first. */
+export async function isAccountOpen(
+  database: Executor,
+  userId: string,
+): Promise<boolean> {
+  const user = await database
+    .selectFrom("users")
+    .select("is_deleted")
+    .where("id", "=", userId)
+    .executeTakeFirst();
+  return user?.is_deleted === false;
 }
 
 /** The learner and course a manual grant names, as far as the grant cares. */

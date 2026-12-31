@@ -19,7 +19,7 @@ export const studentSortOptions = [
   ["progress", "Highest Progress", "Lowest Progress"],
 ] as const;
 export type StudentSort = (typeof studentSortOptions)[number][0];
-export type StudentType = "all" | "free" | "paid";
+export type StudentType = "all" | "free" | "paid" | "deactivated";
 
 export interface StudentFilters {
   course: MultiSelectValue;
@@ -54,12 +54,15 @@ export function useStudentsFilter({
   openUsername,
   courseIds,
   showsType,
+  showsDeactivated,
 }: {
   openUsername: string | null;
   /** The courses that can be chosen; undefined until they are known. */
   courseIds: readonly string[] | undefined;
   /** Whether this person may see who paid. */
   showsType: boolean;
+  /** Whether this person may see and restore deactivated accounts. */
+  showsDeactivated: boolean;
 }) {
   // Search, courses, type and order are kept in the address: Back, a reload, a
   // shared link and the menu bring the same list back.
@@ -84,7 +87,8 @@ export function useStudentsFilter({
       ? { ...chosen, selected: chosen.selected.slice(0, MAX_STUDENT_COURSES) }
       : chosen,
     type:
-      showsType && (address.type === "free" || address.type === "paid")
+      (showsType && (address.type === "free" || address.type === "paid")) ||
+      (showsDeactivated && address.type === "deactivated")
         ? address.type
         : "all",
     sortBy: sortBy ?? "recent",
@@ -100,7 +104,9 @@ export function useStudentsFilter({
     search: cleanSearch || undefined,
     courseIds: courses || undefined,
     courseMode: excluding ? "exclude" : undefined,
-    studentType: filters.type === "all" ? undefined : filters.type,
+    ...(filters.type === "deactivated"
+      ? { status: "deactivated" as const }
+      : { studentType: filters.type === "all" ? undefined : filters.type }),
     sortBy: filters.sortBy,
     reverse: filters.reverse ? "true" : undefined,
     limit: 50,

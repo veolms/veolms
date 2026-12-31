@@ -2,6 +2,8 @@ import type { LessonPracticeMarks } from "../coding-practice/learner/useLessonPr
 import type { LessonNotesMarks } from "./CurriculumLessonRows";
 import { OctopusIllustration } from "../components/OctopusIllustration";
 import { ImageIcon as Image } from "@phosphor-icons/react/Image";
+import { SidebarSimpleIcon as SidebarSimple } from "@phosphor-icons/react/SidebarSimple";
+import { XIcon as X } from "@phosphor-icons/react/X";
 import {
   memo,
   useCallback,
@@ -18,6 +20,7 @@ import type { ReactNode, Ref, RefObject } from "react";
 import type { LessonResource } from "@veolms/contracts";
 import { DEFAULT_DEBOUNCE_DELAY_MS, useDebounce } from "../hooks/useDebounce";
 import { ExpandableSearch } from "../ExpandableSearch";
+import { COURSE_CONTENT_SHORTCUT_ARIA } from "../keyboardShortcuts";
 import { fuzzyMatches } from "../lib/fuzzySearch";
 import { ContextMenu, ContextMenuTrigger } from "../components/ui/context-menu";
 import { ElasticScroller } from "../components/elastic-scroller";
@@ -126,7 +129,18 @@ const JUMP_CHIP_DIVIDER_CLASS =
 const JUMP_CHIP_RIPPLE_CLASS =
   "overflow-hidden after:pointer-events-none after:absolute after:inset-y-0 after:w-1/4 after:opacity-0 after:content-[''] motion-reduce:after:animate-none!";
 const JUMP_CHIP_FIRST_CLASS = `${JUMP_CHIP_DIVIDER_CLASS} ${JUMP_CHIP_RIPPLE_CLASS} [border-start-start-radius:calc(8px_+_(var(--curriculum-top-radius,16px)_-_8px)_*_var(--bar-stick,0))] before:right-0 after:right-0 after:origin-right after:bg-[linear-gradient(to_right,color-mix(in_srgb,var(--accent)_55%,white),color-mix(in_srgb,var(--accent)_30%,transparent)_45%,transparent)] [[data-collision]>&]:after:animate-[curriculum-seam-ripple-start_720ms_cubic-bezier(0.2,0.7,0.3,1)_both]`;
-const JUMP_CHIP_LAST_CLASS = `${JUMP_CHIP_DIVIDER_CLASS} ${JUMP_CHIP_RIPPLE_CLASS} [border-start-end-radius:calc(8px_+_(var(--curriculum-top-radius,16px)_-_8px)_*_var(--bar-stick,0))] before:left-0 after:left-0 after:origin-left after:bg-[linear-gradient(to_left,color-mix(in_srgb,var(--accent)_55%,white),color-mix(in_srgb,var(--accent)_30%,transparent)_45%,transparent)] [[data-collision]>&]:after:animate-[curriculum-seam-ripple-end_720ms_cubic-bezier(0.2,0.7,0.3,1)_both]`;
+const JUMP_CHIP_LAST_CLASS = `${JUMP_CHIP_DIVIDER_CLASS} ${JUMP_CHIP_RIPPLE_CLASS} before:left-0 after:left-0 after:origin-left after:bg-[linear-gradient(to_left,color-mix(in_srgb,var(--accent)_55%,white),color-mix(in_srgb,var(--accent)_30%,transparent)_45%,transparent)] [[data-collision]>&]:after:animate-[curriculum-seam-ripple-end_720ms_cubic-bezier(0.2,0.7,0.3,1)_both]`;
+
+/** The bar's last button rounds out into the panel's top right corner. */
+const BAR_END_CORNER_CLASS =
+  "[border-start-end-radius:calc(8px_+_(var(--curriculum-top-radius,16px)_-_8px)_*_var(--bar-stick,0))]";
+/**
+ * The button that hides the list, at the end of the bar: always in sight,
+ * however far the list is scrolled (it opens at the lesson being played,
+ * with the panel's head out of view). It grows with the chips, in their
+ * measures, and a thin line parts it from them once joined.
+ */
+const HIDE_BUTTON_CLASS = `relative inline-flex shrink-0 cursor-pointer items-center justify-center border-0 p-0 text-(--text) [background-color:color-mix(in_srgb,color-mix(in_srgb,var(--accent)_14%,var(--canvas))_calc(var(--bar-stick,0)_*_100%),color-mix(in_srgb,var(--text)_4%,transparent))] [border-radius:calc(8px_*_(1_-_var(--bar-stick,0)))] [height:calc(32px_+_24px_*_var(--bar-stick,0))] [width:calc(36px_+_12px_*_var(--bar-stick,0))] transition-colors duration-150 before:pointer-events-none before:absolute before:inset-y-4 before:left-0 before:w-px before:bg-[color-mix(in_srgb,var(--text)_18%,transparent)] before:opacity-(--bar-stick,0) before:content-[''] hover:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] active:bg-[color-mix(in_srgb,var(--text)_12%,transparent)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent) ${BAR_END_CORNER_CLASS}`;
 
 /**
  * The bar of chips: whatever scrolls up passes behind it. As the list
@@ -180,6 +194,15 @@ interface CurriculumProps {
   courseThumbnail?: string;
   courseThumbnailSrcSet?: string;
   onClose?: () => void;
+  /** Puts the list away: a button for it ends the bar of chips. */
+  onHide?: () => void;
+  /** The keys that do the same, for the button's hint. */
+  hideShortcutLabel?: string;
+  /**
+   * The list lies over the page (the Lessons sheet) instead of beside the
+   * lesson: its button is a cross, not the side panel it folds away.
+   */
+  overPage?: boolean;
   onLessonSearchOpen?: () => void;
   focusRequest?: number;
   persistenceKey: string;
@@ -311,6 +334,9 @@ export const Curriculum = memo(function Curriculum({
   courseThumbnail = "",
   courseThumbnailSrcSet,
   onClose,
+  onHide,
+  hideShortcutLabel,
+  overPage = false,
   onLessonSearchOpen,
   focusRequest = 0,
   persistenceKey,
@@ -1254,6 +1280,9 @@ export const Curriculum = memo(function Curriculum({
             <div className="mt-2.5 flex gap-1.5">
               <div className={`h-8 flex-1 rounded-lg ${SKELETON_BAR}`} />
               <div className={`h-8 flex-1 rounded-lg ${SKELETON_BAR}`} />
+              {onHide ? (
+                <div className={`h-8 w-9 rounded-lg ${SKELETON_BAR}`} />
+              ) : null}
             </div>
           </div>
         ) : null}
@@ -1446,7 +1475,7 @@ export const Curriculum = memo(function Curriculum({
             <button
               type="button"
               data-fixed-radius
-              className={`${JUMP_CHIP_CLASS} ${JUMP_CHIP_LAST_CLASS}`}
+              className={`${JUMP_CHIP_CLASS} ${JUMP_CHIP_LAST_CLASS} ${onHide ? "" : BAR_END_CORNER_CLASS}`}
               aria-label={`Go to current chapter, Chapter ${selectedLessonDisplayNumber}: ${currentLesson[1]}`}
               title={`Lesson ${selectedLessonDisplayNumber}: ${currentLesson[1]}`}
               onClick={() => {
@@ -1467,6 +1496,29 @@ export const Curriculum = memo(function Curriculum({
                 {currentLesson[1]}
               </span>
             </button>
+            {onHide ? (
+              <button
+                type="button"
+                data-fixed-radius
+                className={HIDE_BUTTON_CLASS}
+                aria-label="Hide lessons"
+                aria-keyshortcuts={
+                  hideShortcutLabel ? COURSE_CONTENT_SHORTCUT_ARIA : undefined
+                }
+                title={
+                  hideShortcutLabel
+                    ? `Hide lessons (${hideShortcutLabel})`
+                    : "Hide lessons"
+                }
+                onClick={onHide}
+              >
+                {overPage ? (
+                  <X size={18} aria-hidden="true" />
+                ) : (
+                  <SidebarSimple size={18} mirrored aria-hidden="true" />
+                )}
+              </button>
+            ) : null}
           </div>
         ) : null}
 

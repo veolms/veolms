@@ -14,6 +14,8 @@ import {
   updateWorkshopRequestSchema,
   workshopAdminListQuerySchema,
   workshopAdminListResponseSchema,
+  workshopTimelineQuerySchema,
+  workshopTimelineResponseSchema,
   workshopAdminSchema,
   workshopDeletedResponseSchema,
   workshopIdParamsSchema,
@@ -138,6 +140,27 @@ const workshopsRoutes: RoutePlugin = async (app, options) => {
     controller.list,
   );
 
+  app.get(
+    "/workshops/admin/timeline",
+    {
+      preHandler: reads,
+      schema: {
+        operationId: "listWorkshopTimeline",
+        tags,
+        summary: "Meetings or workshops by time, what is over last",
+        querystring: workshopTimelineQuerySchema,
+        response: {
+          200: jsonResponse(
+            "Soonest first; what is over last, newest first.",
+            workshopTimelineResponseSchema,
+          ),
+          ...common,
+        },
+      },
+    },
+    controller.timeline,
+  );
+
   app.post(
     "/workshops/admin",
     {
@@ -196,7 +219,9 @@ const workshopsRoutes: RoutePlugin = async (app, options) => {
           400: errorResponse("Invalid request"),
           ...common,
           404: errorResponse("Workshop or course not found"),
-          409: errorResponse("Address in use, or locked once published"),
+          409: errorResponse(
+            "Address in use or locked once published, or the sessions changed meanwhile",
+          ),
         },
       },
     },

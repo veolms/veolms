@@ -64,6 +64,16 @@ interface LearningWorkspaceProps {
   courseSlug: string | undefined;
   userId?: string;
   lessonId: number;
+  /**
+   * The lesson the page is opening, while its number is not certain yet:
+   * nothing of another lesson plays or counts as opened meanwhile.
+   */
+  awaitedLessonUuid?: string | null;
+  /**
+   * A link's lesson, while its number is being found: held like
+   * `awaitedLessonUuid`, but opening it is the learner's wish to play it.
+   */
+  linkedLessonUuid?: string | null;
   deepLinkLessonUuid?: string | null;
   isDiscussionDeepLink?: boolean;
   deepLinkRouteSettled?: boolean;
@@ -98,6 +108,8 @@ export function LearningWorkspace({
   courseSlug,
   userId,
   lessonId,
+  awaitedLessonUuid = null,
+  linkedLessonUuid = null,
   deepLinkLessonUuid = null,
   isDiscussionDeepLink = false,
   deepLinkRouteSettled = true,
@@ -140,7 +152,6 @@ export function LearningWorkspace({
     isInteractionCapabilitiesLoading,
     interactionCapabilities,
     isLessonAvailable,
-    lessonStorageKey,
   } = useLearningCourseData({
     courseSlug,
   });
@@ -267,7 +278,7 @@ export function LearningWorkspace({
     curriculumLessonsById,
     firstCurriculumLessonId,
     currentLesson,
-    playbackBootstrapError,
+    playbackBootstrapError: requestError,
     setPlaybackBootstrapError,
     courseAccessRefused,
     courseQuizAssignments,
@@ -290,6 +301,9 @@ export function LearningWorkspace({
     courseOverview,
     selectedLesson,
   });
+  const heldLessonUuid = awaitedLessonUuid ?? linkedLessonUuid;
+  // An error does not say which lesson it is about.
+  const playbackBootstrapError = heldLessonUuid ? null : requestError;
   const {
     protectedPlayback,
     playbackRequestKey,
@@ -300,6 +314,7 @@ export function LearningWorkspace({
     refreshPlaybackToken,
     retryPlaybackBootstrap,
   } = usePlaybackBootstrapState({
+    awaitedLessonUuid: heldLessonUuid,
     courseSlug,
     isAuthenticated,
     selectedLesson,
@@ -337,6 +352,7 @@ export function LearningWorkspace({
     retryAudioSource,
     audioSourcePending,
   } = useLessonStagePlan({
+    awaitedLessonUuid: heldLessonUuid,
     courseSlug,
     onUnlockCourse: unlockCourse,
     onOpenLogin,
@@ -428,6 +444,7 @@ export function LearningWorkspace({
     courseThumbnailSrcSet,
     nextLessonInfo,
   } = useLessonProgressState({
+    awaitedLessonUuid: heldLessonUuid,
     courseSlug,
     userId,
     isApiRoute,
@@ -505,6 +522,8 @@ export function LearningWorkspace({
     updateSelectedLessonProgress,
     handleLessonEnded,
   } = useLessonNavigation({
+    awaitedLessonUuid,
+    heldLessonUuid,
     lessonId,
     courseSlug,
     onSelectLesson,
@@ -627,8 +646,9 @@ export function LearningWorkspace({
     toggleCurriculumFromResizeRail,
     curriculumToggleGesture,
   } = useCurriculumResize({
-    lessonStorageKey,
+    courseSlug,
     selectedLesson,
+    currentLessonUuid,
     lessonDrawer,
     courseContentDrawerViewport,
     curriculumWidth,
@@ -697,6 +717,7 @@ export function LearningWorkspace({
     courseThumbnailSrcSet,
     selectLesson,
     handleOpenLessonQuiz,
+    curriculumShortcutLabel,
     closeFullscreenLessonPanel,
     curriculumToggleGesture,
   });
@@ -759,6 +780,10 @@ export function LearningWorkspace({
       courseThumbnail,
       coverArtUrl: getCourseCoverArtUrl(courseOverview?.course),
       nextLessonInfo,
+      previousLessonTitle:
+        previousLessonId === undefined
+          ? undefined
+          : curriculumLessonsById.get(previousLessonId)?.[1],
       shortPlayer,
       seekTimeOnly,
       selectedLessonRecord,
@@ -803,6 +828,11 @@ export function LearningWorkspace({
       };
     };
   }, [getLessonUuid, lessonEditHrefOf, onOpenEditor]);
+
+  const hideCurriculum = useCallback(
+    () => setCurriculumCollapsed(true),
+    [setCurriculumCollapsed],
+  );
 
   // Opened inside the app, the page draws the video first and the parts
   // below and beside it a frame later.
@@ -988,6 +1018,7 @@ export function LearningWorkspace({
           curriculumWidth={curriculumWidth}
           handleCurriculumResizeKeyDown={handleCurriculumResizeKeyDown}
           toggleCurriculumFromResizeRail={toggleCurriculumFromResizeRail}
+          hideCurriculum={hideCurriculum}
           startCurriculumResize={startCurriculumResize}
           moveCurriculumResize={moveCurriculumResize}
           endCurriculumResize={endCurriculumResize}

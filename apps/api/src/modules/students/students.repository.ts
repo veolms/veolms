@@ -1,5 +1,6 @@
 import { sql } from "kysely";
 import type { ExpressionBuilder } from "kysely";
+import type { StudentListQuery } from "@veolms/contracts";
 import type { Database, DatabaseExecutor } from "@veolms/database";
 import { exactCursorTimestamp, isCursorUuid } from "../../lib/keyset.ts";
 import { escapeLikePattern } from "../../lib/like-pattern.ts";
@@ -145,7 +146,7 @@ export interface ListStudentsOptions {
   courseId?: string | string[];
   courseMode?: "include" | "exclude";
   studentType?: "free" | "paid";
-  status?: "all" | "active" | "completed" | "inactive";
+  status?: StudentListQuery["status"];
   sortBy?: "recent" | "enrolled" | "name" | "courses" | "progress";
   reverse?: boolean;
   /** Restrict to learners of this creator's courses (non-admin callers). */
@@ -159,7 +160,7 @@ export interface StudentCountOptions {
   courseMode?: "include" | "exclude";
   studentType?: "free" | "paid";
   search?: string;
-  status?: "all" | "active" | "completed" | "inactive";
+  status?: StudentListQuery["status"];
   /** Only those who have a course (the "enrolled" order lists no others). */
   withCourse?: boolean;
   /** Restrict to learners of this creator's courses (non-admin callers). */
@@ -303,7 +304,7 @@ function matchingStudents(
 ) {
   let query = database
     .selectFrom("users as u")
-    .where("u.is_deleted", "=", false)
+    .where("u.is_deleted", "=", options.status === "deactivated")
     // Filter to users that are students (either have student role in
     // user_roles/role_assignments, or have an enrollment). Expressed as a
     // semi-join against a UNION rather than OR-of-three-EXISTS: the OR form
@@ -785,8 +786,13 @@ export async function listAvatarsForUserIds(
 export async function findStudentByUsername(
   database: StudentsExecutor,
   username: string,
-  creatorId?: string,
+  options: {
+    creatorId?: string | undefined;
+    /** Deactivated accounts too, for those who may restore them. */
+    closedToo?: boolean;
+  } = {},
 ) {
+  const { creatorId } = options;
   const cleanUsername = username.replace(/^@+/, "").trim();
   let query = database
     .selectFrom("users as u")
@@ -799,6 +805,7 @@ export async function findStudentByUsername(
       "u.avatar_data_url",
       "u.bio",
       "u.created_at",
+      "u.is_deleted",
       "u.github_url",
       "u.github_public",
       "u.linkedin_url",
@@ -812,9 +819,9 @@ export async function findStudentByUsername(
         eb(sql`LOWER(u.username)`, "=", cleanUsername.toLowerCase()),
       ]),
     )
-    .where("u.is_deleted", "=", false)
     .where("u.id", "in", isStudentUserIds);
 
+  if (!options.closedToo) query = query.where("u.is_deleted", "=", false);
   if (creatorId) {
     query = query.where((eb) => eb.exists(userEnrollments(eb, { creatorId })));
   }

@@ -18,6 +18,7 @@ import {
   warmLessonPlayback,
 } from "../../earlyHlsPreload";
 import { warmOpenedLesson } from "../../player/cdnWarm";
+import { endOtherPreparations } from "../../player/prepareLessonStart";
 import type { VideoPlaybackBootstrap } from "@veolms/contracts";
 import type { CourseLesson } from "@veolms/contracts";
 import type { LessonAudioSource } from "./useLessonStagePlan";
@@ -87,6 +88,7 @@ export interface UseLessonPlayerPropsArgs {
   /** The picture for the phone's media controls (getCourseCoverArtUrl). */
   coverArtUrl: string | undefined;
   nextLessonInfo: NextLessonInfo | undefined;
+  previousLessonTitle: string | undefined;
   shortPlayer: boolean;
   seekTimeOnly: boolean;
   selectedLessonRecord: CourseLesson | null;
@@ -158,6 +160,7 @@ export function useLessonPlayerProps({
   courseThumbnail,
   coverArtUrl,
   nextLessonInfo,
+  previousLessonTitle,
   shortPlayer,
   seekTimeOnly,
   selectedLessonRecord,
@@ -228,6 +231,11 @@ export function useLessonPlayerProps({
     },
     [courseSlug, nextLessonId, selectedLesson, showingQuiz],
   );
+
+  // For a lesson opened by a link or Back; a press has said so already.
+  useEffect(() => {
+    if (courseSlug) endOtherPreparations(courseSlug, selectedLesson);
+  }, [courseSlug, selectedLesson]);
 
   // The open lesson's start, asked for as soon as its answer is in, however
   // it was opened (a page load has asked already; see earlyHlsPreload.ts).
@@ -344,6 +352,8 @@ export function useLessonPlayerProps({
       playbackSuspended: showingQuiz,
       canGoNext: nextLessonId !== undefined,
       canGoPrevious: previousLessonId !== undefined,
+      nextLessonTitle: nextLessonInfo?.title,
+      previousLessonTitle,
       nextLessonInfo,
       courseComplete,
       courseLessonsOpen: playerCourseLessonsOpen,
@@ -436,6 +446,7 @@ export function useLessonPlayerProps({
       playerCourseLessonsSidePanel,
       phoneLessonDrawer,
       previousLessonId,
+      previousLessonTitle,
       selectedLesson,
       selectedLessonRecord?.id,
       selectedLessonDescription,

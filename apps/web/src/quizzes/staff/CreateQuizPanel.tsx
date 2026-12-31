@@ -2,7 +2,7 @@ import { BookOpenIcon as BookOpen } from "@phosphor-icons/react/BookOpen";
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
 import { ListBulletsIcon as ListBullets } from "@phosphor-icons/react/ListBullets";
 import type { FormEvent, ReactNode } from "react";
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { useQueries } from "@tanstack/react-query";
 
 import {
@@ -41,6 +41,17 @@ export const EMPTY_DRAFT: NewQuizDraft = {
   lessonId: "",
   title: "",
   typed: false,
+};
+
+/** What the tab kept is checked before the form takes it. */
+export const isNewQuizDraft = (value: unknown): value is NewQuizDraft => {
+  const draft = value as Partial<NewQuizDraft> | null;
+  return (
+    typeof draft?.courseId === "string" &&
+    typeof draft.lessonId === "string" &&
+    typeof draft.title === "string" &&
+    typeof draft.typed === "boolean"
+  );
 };
 
 type Missing = "course" | "lesson" | "title";
@@ -134,6 +145,25 @@ export function CreateQuizPanel({
     (editor.isError || assignments.isError),
   );
 
+  // A kept course that is gone by now is let go; the typed title stays.
+  const gone = Boolean(
+    draft.courseId && courses.data && !courses.isFetching && !course,
+  );
+  useEffect(() => {
+    if (gone) onDraft({ ...draft, courseId: "", lessonId: "" });
+  }, [gone, draft, onDraft]);
+
+  // Nothing to choose a lesson from: the button cannot be pressed.
+  const noLesson = !failed && (!loaded || free.length === 0);
+
+  // The keyboard starts on the first choice.
+  useEffect(() => {
+    const frame = requestAnimationFrame(() =>
+      document.getElementById("new-quiz-course")?.focus(),
+    );
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (looking) return;
@@ -145,6 +175,13 @@ export function CreateQuizPanel({
           ? "title"
           : null;
     setMissing(gap);
+    // A greyed-out button takes no keyboard: the course is what to change.
+    if (gap)
+      document
+        .getElementById(
+          `new-quiz-${gap === "lesson" && noLesson ? "course" : gap}`,
+        )
+        ?.focus();
     // The earlier quiz keeps its own name.
     if (!gap) onCreate({ ...draft, title: earlier ? "" : draft.title.trim() });
   };
@@ -284,7 +321,7 @@ export function CreateQuizPanel({
                 <button
                   id="new-quiz-lesson"
                   type="button"
-                  disabled={!failed && (!loaded || free.length === 0)}
+                  disabled={noLesson}
                   className={picker}
                 >
                   <ListBullets size={17} aria-hidden="true" />

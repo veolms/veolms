@@ -535,6 +535,9 @@ export function createRoomsService(runtime: ChatRuntime) {
       ) {
         throw ChatErrors.userNotFound();
       }
+      if (helper && (await repository.isAccountClosed(database, memberId))) {
+        throw ChatErrors.userNotFound();
+      }
       const member = await repository.findMember(database, roomId, memberId);
       if (helper && member?.room_role !== "moderator") {
         const settings = await repository.getSettings(database);

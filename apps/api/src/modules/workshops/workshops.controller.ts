@@ -9,6 +9,7 @@ import type {
   SetWorkshopRecordingRequest,
   UpdateWorkshopRequest,
   WorkshopAdminListQuery,
+  WorkshopTimelineQuery,
 } from "@veolms/contracts";
 import type { FastifyReply, FastifyRequest } from "fastify";
 
@@ -30,6 +31,12 @@ export function createWorkshopsController({
     request: FastifyRequest<{ Querystring: WorkshopAdminListQuery }>,
   ) {
     return await service.list(request.query);
+  }
+
+  async function timeline(
+    request: FastifyRequest<{ Querystring: WorkshopTimelineQuery }>,
+  ) {
+    return await service.timeline(request.query);
   }
 
   async function getOne(request: FastifyRequest<WorkshopParams>) {
@@ -209,17 +216,26 @@ export function createWorkshopsController({
       WorkshopParams & { Querystring: WorkshopRegistrantsQuery }
     >,
   ) {
-    return await service.listRegistrants(request.params.workshopId, {
-      page: request.query.page,
-      ...(request.query.search ? { search: request.query.search } : {}),
-    });
+    return await service.listRegistrants(
+      request.params.workshopId,
+      request.user!.id,
+      {
+        page: request.query.page,
+        ...(request.query.search ? { search: request.query.search } : {}),
+        sources: request.query.source,
+        exceptSources: request.query.sourceMode === "exclude",
+      },
+    );
   }
 
   async function registrantsCsv(
     request: FastifyRequest<WorkshopParams>,
     reply: FastifyReply,
   ) {
-    const file = await service.registrantsCsv(request.params.workshopId);
+    const file = await service.registrantsCsv(
+      request.params.workshopId,
+      request.user!.id,
+    );
     return reply
       .type("text/csv; charset=utf-8")
       .header(
@@ -286,6 +302,7 @@ export function createWorkshopsController({
 
   return {
     list,
+    timeline,
     getOne,
     create,
     update,

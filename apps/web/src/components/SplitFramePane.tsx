@@ -618,9 +618,9 @@ export function useSplitFrameWidth({
     setCollapsed,
     gutterProps: {
       resizing,
-      "aria-valuemin": SPLIT_FRAME_MIN_WIDTH,
+      "aria-valuemin": collapsed ? 0 : SPLIT_FRAME_MIN_WIDTH,
       "aria-valuemax": SPLIT_FRAME_MAX_WIDTH,
-      "aria-valuenow": collapsed ? undefined : Math.round(width),
+      "aria-valuenow": collapsed ? 0 : Math.round(width),
       "aria-valuetext": splitFrameValueText(
         width,
         collapsed,

@@ -9,6 +9,8 @@ import "./setup/flow-env.ts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
+import { clearAllCaches } from "@veolms/api-core";
+
 import {
   signedInAdmin,
   signedUpLearner,
@@ -144,6 +146,8 @@ const settingsAdmin = await signedUpLearner(flow, "ob_settings");
     .insertInto("user_roles")
     .values({ user_id: settingsAdmin.userId, role_id: id })
     .execute();
+  // Written past the app, which may have read their roles a moment ago.
+  clearAllCaches();
 }
 
 test("an admin outside support sets owners, and a stale screen changes nothing", async () => {

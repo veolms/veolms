@@ -11,6 +11,7 @@ interface QuizStageMessageProps {
   title?: string;
   children?: ReactNode;
   actions?: ReactNode;
+  /** `status` while loading, and only then. */
   role?: "status" | "alert";
   label?: string;
 }
@@ -37,6 +38,7 @@ export function QuizStageMessage({
         onBackToVideo={onBackToVideo}
         backLabel={backLabel}
         context={lessonBadge}
+        loading={role === "status"}
       />
       <QuizStageBody
         width="narrow"

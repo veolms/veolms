@@ -20,7 +20,6 @@ import type { PickerOption } from "./PropertyPicker";
 import {
   AssigneeAvatar,
   NO_PRIORITY,
-  NoAssigneeIcon,
   PRIORITY_ORDER,
   PriorityIcon,
   QUEUE_PRIORITIES,
@@ -56,6 +55,9 @@ export function CategoryIcon({
   );
 }
 
+/** 1 to 9 pick from the top; what stands lower has no key. */
+const keyFor = (index: number) => (index < 9 ? String(index + 1) : undefined);
+
 /** What each field can be set to: the same in a row and in the open report. */
 export function useTicketFieldOptions(
   kind: SupportTicketKind,
@@ -71,23 +73,24 @@ export function useTicketFieldOptions(
           label: SUPPORT_STATUSES[status].staffLabel,
           description: QUEUE_STATUSES[status].description,
           icon: <StatusIcon status={status} size={17} />,
-          shortcut: String(index + 1),
+          shortcut: keyFor(index),
         }),
       ),
       assignee: [
         {
           value: UNASSIGNED,
           label: "Not assigned",
-          icon: <NoAssigneeIcon size={22} />,
-          shortcut: "0",
+          icon: <AssigneeAvatar person={null} size={22} />,
+          shortcut: "1",
         },
-        ...(members ?? []).map((member) => ({
+        ...(members ?? []).map((member, index) => ({
           value: member.id,
           label: member.name,
           note: member.id === viewerId ? "(you)" : undefined,
           description: `${member.roleLabel} · ${isProblem ? `${member.openReports} open` : `${member.openFeedback} feedback`}`,
           icon: <AssigneeAvatar person={member} size={22} />,
           group: member.id === viewerId ? undefined : "Team",
+          shortcut: keyFor(index + 1),
         })),
       ],
       priority: PRIORITY_ORDER.map((priority, index) => ({
@@ -99,15 +102,16 @@ export function useTicketFieldOptions(
             size={17}
           />
         ),
-        shortcut: String(index),
+        shortcut: keyFor(index),
       })),
       category: (isProblem
         ? PROBLEM_CATEGORY_ORDER
         : FEEDBACK_CATEGORY_ORDER
-      ).map((category) => ({
+      ).map((category, index) => ({
         value: category,
         label: SUPPORT_CATEGORIES[category].label,
         icon: <CategoryIcon category={category} />,
+        shortcut: keyFor(index),
       })),
     };
   }, [kind, members, viewerId]);

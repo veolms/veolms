@@ -46,9 +46,15 @@ import { createStorageGuard } from "../storage/index.ts";
 import { dropCorrections } from "../veo-agent/index.ts";
 import { veoAgentName } from "../veo-agent/veo-agent.profile.ts";
 import * as staffRepository from "./support-staff.repository.ts";
-import { markRepeatsRead, playerReportText } from "./support-repeats.ts";
+import {
+  areRepeats,
+  listRepeats,
+  markRepeatsRead,
+  playerReportText,
+} from "./support-repeats.ts";
 import { manyLikeIt, routeTicket } from "./support-routing.ts";
 import * as supportRepository from "./support.repository.ts";
+import { insertEvent } from "./support-staff.repository.ts";
 import {
   createSupportStaffService,
   isFinishedStatus,
@@ -581,11 +587,14 @@ export function createSupportService({
         isStaff ? "staff" : "user",
       );
     }
-    const [messages, attachments, staffSection] = await Promise.all([
+    const [messages, attachments, staffSection, repeats] = await Promise.all([
       supportRepository.listMessages(database, ticketId, isStaff),
       supportRepository.listTicketAttachments(database, ticketId),
       // The assignee, priority and Activity are the team's alone.
       isStaff ? staff.staffSection(ticket, viewerId) : null,
+      isStaff && playerReportText(ticket.content)
+        ? listRepeats(database, ticket)
+        : [],
     ]);
 
     const visibleMessageIds = new Set(
@@ -663,7 +672,7 @@ export function createSupportService({
         attachments: byMessage.get(message.id) ?? [],
       })),
       viewerIsStaff: isStaff,
-      staff: staffSection,
+      staff: staffSection && { ...staffSection, repeats },
     };
   }
 
@@ -699,6 +708,9 @@ export function createSupportService({
     const content = body.content.trim();
     const plainText = markdownToPlainText(content);
     const attachmentIds = [...new Set(body.attachmentIds ?? [])];
+    const repeatIds = body.status
+      ? [...new Set(body.repeatIds ?? [])].filter((id) => id !== ticketId)
+      : [];
     const messageId = crypto.randomUUID();
     const now = new Date();
     let finished = false;
@@ -706,10 +718,32 @@ export function createSupportService({
     await database.transaction().execute(async (trx) => {
       // The status as it stands now, held until this reply is saved, so a
       // change made meanwhile by the team is not missed.
-      const currentStatus = await supportRepository.lockTicketStatus(
-        trx,
-        ticketId,
-      );
+      // Always locked in the same order, so two changes cannot block each
+      // other.
+      let currentStatus: SupportTicketStatus | undefined;
+      for (const id of [ticketId, ...repeatIds].sort()) {
+        const status = await supportRepository.lockTicketStatus(trx, id);
+        if (id === ticketId) currentStatus = status;
+      }
+      // Before the message is in: it makes this one a row of its own.
+      if (
+        repeatIds.length > 0 &&
+        !(await areRepeats(trx, [ticketId, ...repeatIds]))
+      ) {
+        throw httpError(
+          409,
+          "SUPPORT_REPEATS_CHANGED",
+          "These reports have just changed. Look at the list again.",
+        );
+      }
+      // Repeats have the same status: what is true of one is true of each.
+      if (body.status && body.seen && body.seen.status !== currentStatus) {
+        throw httpError(
+          409,
+          "SUPPORT_TICKET_CHANGED",
+          "Someone else has just changed the status. Look at it and send again.",
+        );
+      }
       // A learner answering a report that was waiting on them, or that was
       // closed, opens it again.
       const nextStatus: SupportTicketStatus | undefined = isStaff
@@ -759,6 +793,23 @@ export function createSupportService({
             ? { userUnread: true, lastMessageAt: now }
             : { staffUnread: true, lastMessageAt: now }),
       });
+      if (nextStatus && nextStatus !== currentStatus) {
+        // The sender is one person with one problem: told once, below.
+        for (const id of repeatIds) {
+          await supportRepository.updateTicket(trx, id, {
+            status: nextStatus,
+            resolvedAt: nextStatus === "resolved" ? now : null,
+          });
+        }
+        for (const id of [ticketId, ...repeatIds]) {
+          await insertEvent(trx, {
+            ticketId: id,
+            actorId: viewerId,
+            type: "status_changed",
+            data: { from: currentStatus, to: nextStatus },
+          });
+        }
+      }
       if (isStaff && !internal) {
         await outbox.publish(trx, {
           type: "support.reply_posted",
@@ -1089,6 +1140,7 @@ export function createSupportService({
       })),
       nextCursor: rows.length > limit && last ? encodeCursor(last) : null,
       totalCount,
+      moreRows: Number(rows[0]?.rows_left ?? 0) - page.length,
     };
   }
 

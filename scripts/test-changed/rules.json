@@ -21,6 +21,12 @@
     ".claude/**",
     "**/*.md"
   ],
+  "sharedWeb": [
+    "apps/web/tests/journeys/01-sign-in.spec.ts",
+    "apps/web/tests/journeys/02-watching-lessons.spec.ts",
+    "apps/web/tests/journeys/04-learning-progress.spec.ts",
+    "apps/web/tests/journeys/09-students-search.spec.ts"
+  ],
   "areas": [
     {
       "name": "sign-in",
@@ -28,7 +34,8 @@
       "flows": [],
       "journeys": [
         "apps/web/tests/journeys/01-sign-in.spec.ts",
-        "apps/web/tests/journeys/06-active-sessions.spec.ts"
+        "apps/web/tests/journeys/06-active-sessions.spec.ts",
+        "apps/web/tests/journeys/101-staff-change-signs-out.spec.ts"
       ]
     },
     {
@@ -45,6 +52,7 @@
         "apps/web/tests/journeys/75-release-after-a-lesson-was-left.spec.ts",
         "apps/web/tests/journeys/76-closing-the-small-player.spec.ts",
         "apps/web/tests/journeys/77-pinch-to-fill-full-screen.spec.ts",
+        "apps/web/tests/journeys/97-tap-to-play.spec.ts",
         "apps/web/tests/journeys/43-wake-lock-and-swipe-adjustments.spec.ts",
         "apps/web/tests/journeys/44-fullscreen-swipe.spec.ts",
         "apps/web/tests/journeys/69-editor-video-cannot-open.spec.ts",
@@ -99,7 +107,16 @@
         "apps/web/src/learning/*.ts",
         "apps/web/src/learning/*.tsx",
         "apps/web/src/learning/workspace/**",
-        "apps/web/src/learning/upgrade/**"
+        "apps/web/src/learning/upgrade/**",
+        "apps/web/src/learning/*.css",
+        "apps/web/src/routes/learning*",
+        "apps/web/src/shell/academyRouteChunkUrls.ts",
+        "apps/web/src/components/SplitFramePane.tsx",
+        "apps/web/src/components/splitFrame*",
+        "apps/web/src/components/split-frame*",
+        "apps/web/vite.config.ts",
+        "apps/web/react-router.config.ts",
+        "apps/web/scripts/**"
       ],
       "flows": [],
       "journeys": [
@@ -167,7 +184,8 @@
         "apps/web/tests/journeys/101-support-files.spec.ts",
         "apps/web/tests/journeys/103-veo-support-form.spec.ts",
         "apps/web/tests/journeys/105-veo-draft-reply.spec.ts",
-        "apps/web/tests/journeys/106-veo-chats.spec.ts"
+        "apps/web/tests/journeys/106-veo-chats.spec.ts",
+        "apps/web/tests/journeys/104-support-reply-first-letters.spec.ts"
       ]
     },
     {
@@ -218,7 +236,9 @@
         "apps/web/tests/journeys/71-quiz-try-again-edges.spec.ts",
         "apps/web/tests/journeys/75-answers-stay-with-their-learner.spec.ts",
         "apps/web/tests/journeys/84-late-answers.spec.ts",
-        "apps/web/tests/journeys/96-staff-quizzes.spec.ts"
+        "apps/web/tests/journeys/96-staff-quizzes.spec.ts",
+        "apps/web/tests/journeys/103-quizzes-remember.spec.ts",
+        "apps/web/tests/journeys/106-quiz-student-leaves-the-search.spec.ts"
       ]
     },
     {
@@ -359,6 +379,7 @@
     {
       "name": "edit course page",
       "paths": [
+        "apps/web/src/courses/CourseCreatePage.tsx",
         "apps/web/src/courses/course-edit/**",
         "apps/web/src/courses/course-editor/**",
         "apps/web/src/courses/includes/**",
@@ -388,7 +409,8 @@
         "apps/web/tests/journeys/77-new-workshop-is-left.spec.ts",
         "apps/web/tests/journeys/81-published-workshop-waits.spec.ts",
         "apps/web/tests/journeys/83-change-and-cancel-meeting.spec.ts",
-        "apps/web/tests/journeys/92-live-remember.spec.ts"
+        "apps/web/tests/journeys/92-live-remember.spec.ts",
+        "apps/web/tests/journeys/97-live-keeps-what-you-made.spec.ts"
       ]
     },
     {
@@ -496,7 +518,9 @@
         "apps/web/tests/journeys/79-panel-keeps-typing.spec.ts",
         "apps/web/tests/journeys/93-students-remember.spec.ts",
         "apps/web/tests/journeys/95-students-money-and-access.spec.ts",
-        "apps/web/tests/journeys/97-students-leave-panel.spec.ts"
+        "apps/web/tests/journeys/97-students-leave-panel.spec.ts",
+        "apps/web/tests/journeys/101-staff-change-signs-out.spec.ts",
+        "apps/web/tests/journeys/102-close-a-learner-account.spec.ts"
       ]
     },
     {
@@ -575,6 +599,7 @@
     {
       "name": "reload after a release",
       "paths": [
+        "apps/web/src/bootstrap/bootWatchdog.ts",
         "apps/web/src/lib/chunk-reload.ts",
         "apps/web/src/lib/lazy-part.tsx",
         "apps/web/src/lib/lesson-playing.ts",
@@ -585,7 +610,8 @@
         "apps/web/tests/journeys/72-release-while-lesson-plays.spec.ts",
         "apps/web/tests/journeys/73-release-during-live-class.spec.ts",
         "apps/web/tests/journeys/74-release-while-recording-plays.spec.ts",
-        "apps/web/tests/journeys/75-answers-stay-with-their-learner.spec.ts"
+        "apps/web/tests/journeys/75-answers-stay-with-their-learner.spec.ts",
+        "apps/web/tests/journeys/97-page-start-recovers.spec.ts"
       ]
     },
     {
@@ -621,6 +647,7 @@
         "apps/web/tests/journeys/89-one-back-after-filters.spec.ts",
         "apps/web/tests/journeys/90-one-back-after-a-panel.spec.ts",
         "apps/web/tests/journeys/96-staff-quizzes.spec.ts",
+        "apps/web/tests/journeys/103-quizzes-remember.spec.ts",
         "apps/web/tests/journeys/97-students-leave-panel.spec.ts"
       ]
     },
@@ -641,19 +668,52 @@
         "apps/web/tests/journeys/84-lists-and-their-panels.spec.ts",
         "apps/web/tests/journeys/90-one-back-after-a-panel.spec.ts",
         "apps/web/tests/journeys/96-staff-quizzes.spec.ts",
+        "apps/web/tests/journeys/103-quizzes-remember.spec.ts",
         "apps/web/tests/journeys/97-students-leave-panel.spec.ts"
+      ]
+    },
+    {
+      "name": "what controls tell a screen reader",
+      "paths": [
+        "apps/web/src/components/SplitFramePane.tsx",
+        "apps/web/src/learning/player/LessonPlayerHeightHandle.tsx",
+        "apps/web/src/shell/SidebarAppearanceDock.tsx",
+        "apps/web/src/shell/MobileSheetAppearance.tsx"
+      ],
+      "flows": [],
+      "journeys": [
+        "apps/web/tests/journeys/101-controls-tell-their-state.spec.ts"
+      ]
+    },
+    {
+      "name": "bottom drawer: the Lessons list and a discussion on a phone, and the short set",
+      "paths": [
+        "apps/web/src/components/ui/drawer*",
+        "apps/web/src/components/ui/useMountWhenSettled.ts",
+        "apps/web/src/lib/page-scrolling.ts"
+      ],
+      "flows": [],
+      "journeys": [
+        "apps/web/tests/journeys/01-sign-in.spec.ts",
+        "apps/web/tests/journeys/02-watching-lessons.spec.ts",
+        "apps/web/tests/journeys/04-learning-progress.spec.ts",
+        "apps/web/tests/journeys/09-students-search.spec.ts",
+        "apps/web/tests/journeys/99-thread-keeps-full-screen.spec.ts",
+        "apps/web/tests/journeys/99-thread-wide-content-swipe.spec.ts"
       ]
     },
     {
       "name": "phone menu",
       "paths": [
+        "apps/web/src/learning/workspace/CourseLessonsDrawerContent.tsx",
         "apps/web/src/shell/hooks/useShellKeyboardEffects.ts",
         "apps/web/src/shell/mobileBottomNavHidden.ts",
         "apps/web/src/shell/MobileBottomNavigation.tsx"
       ],
       "flows": [],
       "journeys": [
-        "apps/web/tests/journeys/100-phone-menu-first-scroll.spec.ts"
+        "apps/web/tests/journeys/100-phone-menu-first-scroll.spec.ts",
+        "apps/web/tests/journeys/103-lessons-drawer-keeps-the-menu.spec.ts"
       ]
     },
     {

@@ -287,7 +287,9 @@ export async function listActiveUserIdsByCourseId(
 ) {
   const rows = await database
     .selectFrom("enrollments")
+    .innerJoin("users", "users.id", "enrollments.user_id")
     .select("user_id")
+    .where("users.is_deleted", "=", false)
     .where("course_id", "=", courseId)
     .where("status", "=", "active")
     .where((expression) =>

@@ -277,7 +277,11 @@ export function MobileSheetAppearance({
               aria-label={`Reading mode. Hold for its settings`}
               aria-pressed={readingModeEnabled}
               title={`Reading mode - ${readingModeEnabled ? "on" : "off"} (hold for settings)`}
-              aria-controls="mobile-reading-mode-quick-settings"
+              aria-controls={
+                readingModeMenu === "mobile"
+                  ? "mobile-reading-mode-quick-settings"
+                  : undefined
+              }
               // A tap turns reading mode on and off. Its menu opens on a long
               // press (the tap that ends a long press is swallowed, so it
               // does not also switch it).

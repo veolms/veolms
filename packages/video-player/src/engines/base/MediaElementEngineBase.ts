@@ -176,6 +176,8 @@ export abstract class MediaElementEngineBase implements VideoEngine {
   #media: HTMLMediaElement | null = null;
   #snapshot = createInitialVideoEngineSnapshot();
   #operationGeneration = 0;
+  /** The newest attach: an older one that ends late leaves the element to it. */
+  #attachOperation = 0;
   #loadTimeout: ReturnType<typeof setTimeout> | null = null;
   #desiredPlaybackRate = 1;
   #hasDesiredPlaybackRate = false;
@@ -193,6 +195,7 @@ export abstract class MediaElementEngineBase implements VideoEngine {
     }
 
     const generation = this.beginOperation();
+    this.#attachOperation = generation;
     this.#media = media;
     if (
       !this.#hasDesiredPlaybackRate &&
@@ -211,7 +214,7 @@ export abstract class MediaElementEngineBase implements VideoEngine {
       if (!this.isCurrentOperation(generation)) {
         if (this.#snapshot.lifecycle === "destroyed") {
           await this.onDestroying(null);
-        } else {
+        } else if (this.#attachOperation === generation) {
           await this.onDetaching(media);
         }
         throw new VideoEngineError({
@@ -229,6 +232,9 @@ export abstract class MediaElementEngineBase implements VideoEngine {
         code: "ATTACH_FAILED",
       });
       if (this.isCurrentOperation(generation)) {
+        // Kept, the element made the next attach of it do nothing.
+        this.unbindMediaEvents(media);
+        this.#media = null;
         this.emitError(normalized);
       }
       throw normalized;
@@ -300,6 +306,7 @@ export abstract class MediaElementEngineBase implements VideoEngine {
 
   async play(): Promise<void> {
     const media = this.requireMedia();
+    const generation = this.#operationGeneration;
     try {
       await media.play();
     } catch (error) {
@@ -314,6 +321,11 @@ export abstract class MediaElementEngineBase implements VideoEngine {
       // replacing usable video with the blocking error overlay.
       if (!isExpectedPlayInterruption(error)) {
         this.emitError(normalized, false);
+      } else if (
+        (error as DOMException).name === "NotAllowedError" &&
+        this.isCurrentOperation(generation)
+      ) {
+        this.updateSnapshot({ playBlocked: true });
       }
       throw normalized;
     }
@@ -321,6 +333,7 @@ export abstract class MediaElementEngineBase implements VideoEngine {
 
   pause(): void {
     this.requireMedia().pause();
+    if (this.#snapshot.playBlocked) this.updateSnapshot({ playBlocked: false });
   }
 
   seek(time: number): void {
@@ -686,6 +699,7 @@ export abstract class MediaElementEngineBase implements VideoEngine {
       source,
       error: null,
       ended: false,
+      playBlocked: false,
       buffering: false,
       bufferingHold: false,
       currentTime: 0,
@@ -906,7 +920,12 @@ export abstract class MediaElementEngineBase implements VideoEngine {
     };
 
     listen("play", () => {
-      this.updateSnapshot({ paused: false, ended: false, error: null });
+      this.updateSnapshot({
+        paused: false,
+        ended: false,
+        playBlocked: false,
+        error: null,
+      });
       this.#strain.reset(performance.now());
       this.#events.emit("play", undefined);
     });
@@ -937,7 +956,13 @@ export abstract class MediaElementEngineBase implements VideoEngine {
     });
     listen("ended", () => {
       this.stopWatchingStrain();
-      this.updateSnapshot({ paused: true, playing: false, ended: true });
+      // Dragged there while refused: the end screen asks now, not the prompt.
+      this.updateSnapshot({
+        paused: true,
+        playing: false,
+        ended: true,
+        playBlocked: false,
+      });
       this.#events.emit("ended", undefined);
     });
     listen("timeupdate", () => {

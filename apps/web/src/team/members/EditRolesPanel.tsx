@@ -61,6 +61,7 @@ export function EditRolesPanel({
   details,
   onSaved,
   onCancel,
+  leaves,
   setNotice,
 }: {
   member: RolesHolder;
@@ -71,6 +72,8 @@ export function EditRolesPanel({
   onSaved?: () => void;
   /** Goes back to what the panel showed before; left out, there is no Cancel. */
   onCancel?: () => void;
+  /** True while the panel closes without asking about unsaved changes. */
+  leaves?: () => boolean;
   setNotice?: (message: ToastMessage) => void;
 }) {
   const savedRoles = idList(member.roles.map((role) => role.id));
@@ -131,7 +134,10 @@ export function EditRolesPanel({
 
   return (
     <>
-      <UnsavedPanelGuard unsaved={rolesChanged || titleChanged} />
+      <UnsavedPanelGuard
+        unsaved={rolesChanged || titleChanged}
+        allows={leaves}
+      />
       <SidePanelHeader
         title={
           heading ?? (member.userId ? "Edit roles and title" : "Change roles")

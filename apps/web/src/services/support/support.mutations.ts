@@ -52,6 +52,7 @@ function useStoreTicket() {
 }
 
 export function usePostSupportMessage(ticketId: string, asStaff = false) {
+  const queryClient = useQueryClient();
   const storeTicket = useStoreTicket();
   return useMutation<
     SupportTicketDetail,
@@ -60,27 +61,25 @@ export function usePostSupportMessage(ticketId: string, asStaff = false) {
   >({
     mutationFn: (body) => supportService.postMessage(ticketId, body, asStaff),
     onSuccess: storeTicket,
+    onSettled: (_ticket, error, { repeatIds }) => {
+      if (!repeatIds?.length && !error) return;
+      // The other reports of the row may be kept, as they were before.
+      void queryClient.invalidateQueries({
+        queryKey: [...supportKeys.all, "ticket"],
+      });
+      // Refused as it has changed: sent again, it goes by what is so now.
+      if (error)
+        void queryClient.invalidateQueries({
+          queryKey: supportKeys.staffLists(),
+        });
+    },
   });
 }
 
-/** Status, assignee, priority or category. The team's counts move too. */
-export function useUpdateSupportTicket(ticketId: string) {
-  const queryClient = useQueryClient();
-  const storeTicket = useStoreTicket();
-  return useMutation<SupportTicketDetail, ApiError, UpdateSupportTicketRequest>(
-    {
-      mutationFn: (body) => supportService.updateTicket(ticketId, body),
-      onSuccess: (ticket) => {
-        storeTicket(ticket);
-        void queryClient.invalidateQueries({ queryKey: supportKeys.team() });
-      },
-    },
-  );
-}
-
 /**
- * The same from a row of the list. Resolves once the list is up to date, so
- * the page can say when the row left it.
+ * Status, assignee, priority or category, from a row or the open report.
+ * Resolves once the list is up to date, so the page can say when the row
+ * left it.
  */
 export function useChangeSupportRow() {
   const queryClient = useQueryClient();
@@ -124,6 +123,11 @@ export function useChangeSupportRow() {
   >({
     mutationFn: ({ ticketId, body }) =>
       supportService.updateTicket(ticketId, body),
+    onSuccess: (ticket) => {
+      const key = [...supportKeys.ticket(ticket.id, true), account];
+      // Shown at once where it is open; one never opened is not kept.
+      if (queryClient.getQueryData(key)) queryClient.setQueryData(key, ticket);
+    },
     onSettled: refresh,
   });
   return {

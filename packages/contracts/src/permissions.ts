@@ -164,6 +164,10 @@ export const permissions = [
   // Webhooks (Platform > Webhooks): sends learners' details to addresses
   // outside the academy, so only administrators have it by default.
   "webhook.manage",
+
+  // Closing a learner's account: for a while (and restoring it), or for good.
+  "student.deactivate",
+  "student.delete",
 ] as const;
 
 /** Every key that opens a section of the Analytics page. */

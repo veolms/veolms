@@ -232,6 +232,10 @@ import type {
   StaffAuditEventTable,
   TaAccountTable,
 } from "./ta-accounts.schema.ts";
+import type {
+  AccountDeactivationTable,
+  AccountDeletionFileTable,
+} from "./account-closing.schema.ts";
 import type { UserThemeTable } from "./user-themes.schema.ts";
 import type { UserSettingsTable } from "./user-settings.schema.ts";
 import type { UserSettingsRevisionTable } from "./user-settings-revisions.schema.ts";
@@ -270,6 +274,7 @@ import type {
 } from "./workshops.schema.ts";
 import type {
   MarketingEmailOptoutTable,
+  MarketingOptoutMarkerTable,
   MarketingEmailRecipientTable,
   MarketingEmailTable,
   MarketingEmailTemplateTable,
@@ -527,6 +532,10 @@ export interface Database {
   ta_accounts: TaAccountTable;
   staff_audit_events: StaffAuditEventTable;
 
+  // Closing a learner's account
+  account_deactivations: AccountDeactivationTable;
+  account_deletion_files: AccountDeletionFileTable;
+
   // Learners' custom themes (per-owner, private)
   user_themes: UserThemeTable;
 
@@ -546,6 +555,7 @@ export interface Database {
   marketing_email_recipients: MarketingEmailRecipientTable;
   marketing_email_templates: MarketingEmailTemplateTable;
   marketing_email_optouts: MarketingEmailOptoutTable;
+  marketing_optout_markers: MarketingOptoutMarkerTable;
   // People from outside the academy, for email and WhatsApp campaigns
   marketing_lists: MarketingListTable;
   marketing_list_people: MarketingListPersonTable;

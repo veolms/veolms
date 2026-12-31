@@ -16,6 +16,7 @@ import {
 } from "../../videoPlaybackBootstrap";
 
 export interface UsePlaybackBootstrapStateArgs {
+  awaitedLessonUuid: string | null;
   courseSlug: string | undefined;
   isAuthenticated: boolean;
   selectedLesson: number;
@@ -36,6 +37,7 @@ export interface UsePlaybackBootstrapStateResult {
 }
 
 export function usePlaybackBootstrapState({
+  awaitedLessonUuid,
   courseSlug,
   isAuthenticated,
   selectedLesson,
@@ -79,7 +81,7 @@ export function usePlaybackBootstrapState({
       }),
     [lessonKey],
   );
-  const playbackBootstrap =
+  const lessonBootstrap =
     storedBootstrap.lessonKey === lessonKey
       ? storedBootstrap.bootstrap
       : courseSlug
@@ -88,19 +90,33 @@ export function usePlaybackBootstrapState({
             lessonNumber: selectedLesson,
           })
         : null;
-  const [playbackBootstrapAttempt, setPlaybackBootstrapAttempt] = useState(0);
-  const playbackRequestKeyRef = useRef<string | null>(null);
   // Read when a new token is asked for, so that the callback stays the same
   // one: with another, the player would be given a new source.
   const playingLessonRef = useRef<
     { key: string; id: VideoPlaybackBootstrap["lessonId"] } | undefined
   >(undefined);
+  // Asked for by its number at once, and used once it is the lesson meant: the
+  // answer names its lesson, so nothing waits for the course's list. A lesson
+  // the player already has keeps its video until the selection moves on:
+  // taken away for that moment, the player was closed and built again.
+  const playbackBootstrap =
+    awaitedLessonUuid &&
+    lessonBootstrap &&
+    String(lessonBootstrap.lessonId) !== awaitedLessonUuid &&
+    playingLessonRef.current?.key !== lessonKey
+      ? null
+      : lessonBootstrap;
+  const [playbackBootstrapAttempt, setPlaybackBootstrapAttempt] = useState(0);
+  const playbackRequestKeyRef = useRef<string | null>(null);
   useEffect(() => {
     if (playbackBootstrap) {
       playingLessonRef.current = {
         key: lessonKey,
         id: playbackBootstrap.lessonId,
       };
+    } else if (playingLessonRef.current?.key !== lessonKey) {
+      // A lesson without a video was opened since: the player let go of it.
+      playingLessonRef.current = undefined;
     }
   }, [lessonKey, playbackBootstrap]);
   const refreshPlaybackToken = useCallback(async () => {

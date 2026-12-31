@@ -347,3 +347,40 @@ test("the totals count tickets, unanswered questions, corrections and cost", asy
   assert.equal((await totals(30)).tickets, after.tickets);
   assert.equal((await admin.get("/v1/veo-agent/overview?days=9")).status, 400);
 });
+
+test("deleting a learner takes what was learned from their tickets with them", async () => {
+  const ticketId = await veoTicket("The receipt has the wrong address");
+  await change(ticketId, { category: "payment" });
+  const [one] = (await read()).waiting;
+  ok(await review("approve", one!, "A receipt has the wrong address"));
+  // The team answered it, so the ticket itself stays, without the person.
+  const answered = await admin.post(
+    `/v1/support/tickets/${ticketId}/messages`,
+    { content: "We are on it" },
+  );
+  assert.equal(answered.status, 201);
+  const { username } = await flow.database
+    .selectFrom("users")
+    .select("username")
+    .where("id", "=", learner.userId)
+    .executeTakeFirstOrThrow();
+  const deleted = await admin.post(`/v1/students/${username}/delete`, {
+    studentId: learner.userId,
+    confirmUsername: username,
+  });
+  assert.ok(deleted.status < 300);
+
+  assert.deepEqual((await read()).approved, []);
+  const { title } = await flow.database
+    .selectFrom("support_tickets")
+    .select("title")
+    .where("id", "=", ticketId)
+    .executeTakeFirstOrThrow();
+  assert.equal(title, "Removed");
+  const left = await flow.database
+    .selectFrom("veo_agent_jobs")
+    .select("id")
+    .where("user_id", "=", learner.userId)
+    .execute();
+  assert.deepEqual(left, []);
+});
