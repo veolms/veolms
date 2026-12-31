@@ -7,6 +7,7 @@ import {
   meaningfulText,
   plainReach,
 } from "./veo-agent.clarity.ts";
+import { withTeamBug, type Understanding } from "./veo-agent.decisions.ts";
 
 void test("keyboard mashing and empty punctuation are noise", () => {
   for (const text of [
@@ -100,4 +101,29 @@ void test("questions about payments and other talk are not taken for problems", 
   ]) {
     assert.equal(plainReach(text), null, text);
   }
+});
+
+void test("something broken that the team reports is a bug, whatever it is about", () => {
+  const read: Understanding = {
+    intent: "support",
+    closest: ["support", "task"],
+    complete: true,
+    priority: "medium",
+    ticketKind: "problem",
+    ticketCategory: "payment",
+    taskCategory: "bug",
+    unsure: [],
+  };
+  const words = "The coupon field on checkout is broken";
+  assert.equal(withTeamBug(read, words).intent, "task");
+  // Work about payments, or money that a learner waits for, stays a ticket.
+  assert.equal(
+    withTeamBug({ ...read, taskCategory: "payments" }, words).intent,
+    "support",
+  );
+  assert.equal(
+    withTeamBug({ ...read, reach: "payment" }, words).intent,
+    "support",
+  );
+  assert.equal(withTeamBug(read, "Raise a ticket: it broke").intent, "support");
 });

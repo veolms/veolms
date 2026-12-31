@@ -27,7 +27,7 @@ import { topicQuestion } from "./veo-agent.replies.ts";
  */
 
 /** Recorded with every turn so a decision can be traced to its questions. */
-export const PROMPT_VERSION = "veo-agent-decisions-2026-12-31.1";
+export const PROMPT_VERSION = "veo-agent-decisions-2026-12-31.2";
 
 export const SURE = {
   /** The winning intent must reach this probability... */
@@ -120,18 +120,19 @@ export function buildQuestions(options: {
             }
           : {}),
         support:
-          "They report a problem with the platform, their account, a course, a video or a payment, ask the support team for help, or send feedback or an idea about the platform.",
+          "They report a problem with the platform, their account, a course, a video or a payment, ask the support team for help, or send feedback: an idea, or praise or criticism of a course, a lesson or the platform.",
         chat: "A greeting, thanks, a test, small talk, a question about how to do something, about their own requests or about you, or wanting to talk to a person.",
       },
     },
     complete: {
       type: "choice",
       instructions:
-        "Does the message say clearly what the work is, or what the problem or feedback is, so that someone could act on it without asking anything?",
+        "Does the message name what it is about, and what is wrong with it or wanted for it? One short sentence can be enough: how, why, the exact error or the device may be missing.",
       options: {
-        clear: "Yes: it says what the work, problem or feedback is.",
+        clear:
+          "Yes: it names a thing (a page, button, video, lesson, quiz, person, piece of work) and what is wrong with it, wanted or liked.",
         vague:
-          "No: it is too short or too vague to act on; someone would have to ask what is meant.",
+          "No: it does not say what it is about, or only that something is wrong ('it is not working', 'I have an issue', 'fix it').",
       },
     },
     meaning: {
@@ -148,11 +149,11 @@ export function buildQuestions(options: {
       instructions:
         "Does the person report that they themselves are held up by one of these problems now? A question about how something works is not a report.",
       options: {
-        none: "None of these, or only a question about how something works.",
+        none: "None of these, or only a question about how something works. Also when one video does not play, has no sound or keeps loading.",
         payment:
           "Their money: charged wrongly or twice, a payment that failed or is stuck, or a refund that has not come.",
         access:
-          "They paid for or joined a course and cannot open it or its lessons.",
+          "They paid for or joined a course, and it is locked, missing or not opened to them.",
         account:
           "They cannot sign in, or a sign-in code (OTP) or password does not work.",
       },
@@ -472,14 +473,15 @@ const TO_SUPPORT =
 
 /**
  * Something broken that a team member reports is work for whoever fixes it: a
- * task. Theirs only when Jev is sure of the kind, and they did not ask for
+ * task. Theirs only when Jev is sure of the kind (as a problem, or as work: a
+ * broken coupon field is about payments, and a bug), and they did not ask for
  * support by name.
  */
 export function withTeamBug(u: Understanding, text: string): Understanding {
   return u.intent === "support" &&
     u.ticketKind === "problem" &&
-    u.ticketCategory === "bug" &&
-    !u.unsure.includes("category") &&
+    ((u.ticketCategory === "bug" && !u.unsure.includes("category")) ||
+      u.taskCategory === "bug") &&
     !u.reach &&
     !u.meaningless &&
     !u.toSupport &&
