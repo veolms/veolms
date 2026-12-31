@@ -28,6 +28,9 @@ const NO_INTERNET = "No internet. Showing what is saved on this device.";
 const NEEDS_INTERNET = "This needs the internet";
 const WAITING = "No answer yet, still trying";
 
+// Each opens most of the learner's pages, twice.
+test.setTimeout(180_000);
+
 const says = (page: Page, text: string | RegExp) =>
   page.getByRole("status").getByText(text);
 
@@ -200,7 +203,12 @@ test("no price of a course to buy is kept, and a course taken away leaves nothin
   ).toEqual([]);
 
   await academy.takeCourseAway(learner, course);
+  // Their courses are asked again as they come back to the tab.
   await page.goto("/courses/enrolled");
+  await expect(page.getByRole("heading", { name: "Courses" })).toBeVisible();
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange", { bubbles: true })),
+  );
   await expect
     .poll(async () =>
       Object.entries(await keptAnswers(page))

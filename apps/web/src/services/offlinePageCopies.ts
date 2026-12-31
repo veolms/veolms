@@ -11,6 +11,7 @@ import { readSessionPresence } from "../store/sessionPresence";
 import { isOfflineCopy } from "./accountSessionCopies";
 import { courseKeys } from "./courses/courses.keys";
 import { enrollmentKeys } from "./enrollments/enrollments.keys";
+import { enrolledCoursesQueryOptions } from "./enrollments/enrollments.queries";
 
 /**
  * What a learner's pages are drawn from, kept on the device by the offline
@@ -172,6 +173,7 @@ export function startOfflinePageCopies(client: QueryClient): () => void {
     // Presence is shared by the tabs: signed out in another one, too.
     if (!user || !readSessionPresence()) return;
     const answers: OfflinePageAnswer[] = [];
+    let unknownCourse = false;
     for (const [key, answer] of fresh) {
       const queryKey = JSON.parse(key) as QueryKey;
       if (!isOfflineCopy(queryKey, answer.value)) {
@@ -180,7 +182,10 @@ export function startOfflinePageCopies(client: QueryClient): () => void {
         // A course's page is there for anyone, with its price.
         if (queryKey[0] === courseKeys.all[0]) {
           const has = hasCourse(client, queryKey[2]);
-          if (has === undefined) continue;
+          if (has === undefined) {
+            unknownCourse = true;
+            continue;
+          }
           if (!has) {
             fresh.delete(key);
             continue;
@@ -189,6 +194,11 @@ export function startOfflinePageCopies(client: QueryClient): () => void {
       }
       fresh.delete(key);
       answers.push(answer);
+    }
+    // A lesson's page alone does not ask for their courses. The answer comes
+    // by here again, with those that wait for it.
+    if (unknownCourse) {
+      void client.prefetchQuery(enrolledCoursesQueryOptions());
     }
     if (answers.length === 0) return;
     const courses = answers.find((answer) => answer.key === enrolledKey);
@@ -306,10 +316,12 @@ export async function restoreOfflinePages(
     if (state?.data !== undefined && state.dataUpdatedAt >= answer.savedAt) {
       continue;
     }
-    client
+    const query = client
       .getQueryCache()
       // Stays in memory: without the internet nothing could bring it back.
-      .build(client, { queryKey, gcTime: Infinity })
-      .setData(answer.value, { updatedAt: answer.savedAt, manual: true });
+      .build(client, { queryKey, gcTime: Infinity });
+    query.setData(answer.value, { updatedAt: answer.savedAt, manual: true });
+    // However new, it is asked again once the server can be.
+    query.invalidate();
   }
 }
