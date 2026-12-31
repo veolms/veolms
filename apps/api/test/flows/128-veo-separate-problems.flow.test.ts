@@ -214,3 +214,25 @@ test("tested silently, the split is only noted", async () => {
   }
   assert.fail("nothing was noted");
 });
+
+test("at the day's limit nothing is put together, and nothing is lost", async () => {
+  const chat = await chatOf("sp_limit");
+  const [first] = await chat.say(
+    "I have two problems:\n- lesson 8 has no sound\n- lesson 9 has none",
+  );
+  const earlier = new Date(Date.now() - 2 * 3_600_000);
+  await flow.database
+    .insertInto("veo_agent_audit")
+    .values(
+      Array.from({ length: 200 }, () => ({
+        user_id: chat.userId,
+        room_id: chat.room,
+        action: "turn",
+        at: earlier,
+      })),
+    )
+    .execute();
+  const refused = await onCard(chat.client, `${first!.id}/keep-together`);
+  assert.equal(refused.status, 429);
+  assert.equal((await chat.open()).length, 2);
+});

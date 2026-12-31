@@ -41,7 +41,7 @@ import {
 } from "../../support/supportCatalog";
 import { QUEUE_PRIORITIES } from "../../support/inbox/supportQueueCatalog";
 import { SupportSelect } from "../../support/SupportSelect";
-import { SplitNote } from "./SplitNote";
+import { SplitNote, useBeingJoined } from "./SplitNote";
 
 const PRIORITIES: readonly TaskPriority[] = ["urgent", "high", "medium", "low"];
 const NOBODY = "none";
@@ -421,7 +421,9 @@ export function VeoAgentCard({
   const edit = useEditVeoAgentCard(roomId);
   const [editing, setEditing] = useState(false);
   const canUndo = useBefore(card.undoUntil);
+  const joining = useBeingJoined(card);
   const busy =
+    joining ||
     (paused && card.state !== "confirmed") ||
     confirm.isPending ||
     cancel.isPending ||
@@ -505,7 +507,7 @@ export function VeoAgentCard({
         </h3>
       </header>
 
-      <SplitNote card={card} disabled={busy} onError={fail} />
+      <SplitNote card={card} disabled={busy} joining={joining} onError={fail} />
 
       {card.state === "needs_input" && card.question ? (
         <>

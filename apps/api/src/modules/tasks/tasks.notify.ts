@@ -42,12 +42,19 @@ export const taskNotes = {
     });
   },
 
-  /** Whoever can set an owner hears that a task has nobody. */
+  /**
+   * Whoever can set an owner hears that a task has nobody. Who may not open
+   * the task is not told what it is, and is led to where owners are set.
+   */
   async nobodyThere(
     db: Transaction<Database>,
-    note: { taskId: string; title: string; recipientIds: readonly string[] },
+    note: {
+      taskId: string;
+      title: string;
+      recipients: ReadonlyArray<{ id: string; maySee: boolean }>;
+    },
   ) {
-    for (const recipientUserId of new Set(note.recipientIds)) {
+    for (const { id: recipientUserId, maySee } of note.recipients) {
       await outbox.publish(db, {
         type: "task.unassigned",
         version: 1,
@@ -55,8 +62,8 @@ export const taskNotes = {
         occurredAt: new Date(),
         payload: {
           recipientUserId,
-          taskTitle: clip(note.title) || "Task",
-          deepLink: linkTo(note.taskId),
+          taskTitle: maySee ? clip(note.title) || "Task" : "A task",
+          deepLink: maySee ? linkTo(note.taskId) : "/platform/ai",
         },
       });
     }

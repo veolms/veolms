@@ -120,6 +120,8 @@ export function VeoAgentAiSection({
       {query.data ? (
         <div className="settings-row-list">
           {query.data.features.map(({ id, mode }) => {
+            // A server newer than this page has a part it does not know.
+            if (!Object.hasOwn(PARTS, id)) return null;
             const { label, note, icon } = PARTS[id];
             return (
               <SettingRow

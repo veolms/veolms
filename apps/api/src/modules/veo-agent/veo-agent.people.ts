@@ -1,3 +1,5 @@
+import { findMentions as tagsIn } from "@veolms/contracts";
+
 /**
  * Finding the person a message names, in code: exact, then close spellings.
  * The caller passes only people the sender may give work to, so a name that
@@ -175,6 +177,32 @@ const MARKED_NAME =
   /\b(?:(?:task|todo|reminder)\s+for|assign(?:ed)?(?:\s+(?:this|it))?\s+to|give(?:\s+(?:this|it))?\s+to|ask|tell)\s+@?([A-Za-z]{3,})\b/gi;
 
 /**
+ * A username written in full: "@priya_dev", or "priya_dev" without the "@"
+ * where no name is written like that. It is that person and nobody else.
+ */
+function byUsername<T extends DirectoryPerson>(
+  token: { raw: string; at: number; tagged: boolean },
+  candidates: readonly Candidate<T>[],
+): PlacedMention<T> | null {
+  if (!token.tagged && !/[\d._-]/.test(token.raw)) return null;
+  const readings = tagsIn(`@${token.raw}`)[0]?.candidates ?? [];
+  for (const username of readings) {
+    if (!token.tagged && !/[\d._-]/.test(username)) continue;
+    const person = candidates.find((one) => one.username === username)?.person;
+    if (!person) continue;
+    return {
+      span: token.raw.slice(0, username.length),
+      people: [person],
+      fuzzy: false,
+      at: token.at,
+      end: token.at + (token.tagged ? 1 : 0) + username.length,
+      tagged: token.tagged,
+    };
+  }
+  return null;
+}
+
+/**
  * Every run of words that can be somebody in `directory`, whatever it stands
  * for in the message. Longest run of words first (a whole name beats a first
  * name), left to right, no word used twice.
@@ -184,7 +212,7 @@ export function findMentions<T extends DirectoryPerson>(
   directory: readonly T[],
 ): PlacedMention<T>[] {
   const candidates = candidatesOf(directory);
-  const tokens = [...text.matchAll(/@?[\p{L}\p{N}][\p{L}\p{N}'.-]*/gu)].map(
+  const tokens = [...text.matchAll(/@?[\p{L}\p{N}][\p{L}\p{N}'._-]*/gu)].map(
     (match) => ({
       raw: match[0].replace(/^@/, ""),
       at: match.index,
@@ -195,6 +223,12 @@ export function findMentions<T extends DirectoryPerson>(
   const mentions: PlacedMention<T>[] = [];
   let i = 0;
   while (i < tokens.length) {
+    const handle = byUsername(tokens[i]!, candidates);
+    if (handle) {
+      mentions.push(handle);
+      i += 1;
+      continue;
+    }
     let used = 1;
     for (let size = Math.min(3, tokens.length - i); size >= 1; size -= 1) {
       const slice = tokens.slice(i, i + size);

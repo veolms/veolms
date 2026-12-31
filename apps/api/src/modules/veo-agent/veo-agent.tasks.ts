@@ -87,7 +87,8 @@ export function answersTask(
   }
   return (
     words.length <= 60 &&
-    (NO_DATE.test(words) || dueDayIn(words, today).kind !== "none")
+    (NO_DATE.test(words) ||
+      dueDayIn(words, today, { answer: true }).kind !== "none")
   );
 }
 
@@ -152,14 +153,18 @@ export function createTaskPlanner({
   async function peopleOf(
     database: DatabaseExecutor | null,
     area: SupportTicketCategory,
-    directory: readonly TaskPerson[],
   ) {
-    const people = (await support.areaPeople(area, database)).filter(({ id }) =>
-      directory.some((one) => one.id === id),
+    const there = await support.areaPeople(area, database);
+    // Asked of each: a list of the team is cut short in a large academy.
+    const team = await tasks.assignable(
+      there.map(({ id }) => id),
+      database ?? undefined,
     );
-    const owners = people.filter(({ backup }) => !backup);
+    const isOwner = (person: TaskPerson) =>
+      there.some(({ id, backup }) => id === person.id && !backup);
+    const owners = team.filter(isOwner);
     return {
-      ids: (owners.length > 0 ? owners : people).map(({ id }) => id),
+      people: owners.length > 0 ? owners : team,
       backup: owners.length === 0,
     };
   }
@@ -167,12 +172,11 @@ export function createTaskPlanner({
   /** Who gets work of this kind when nobody is named. */
   async function ownerOf(
     category: TaskCategory,
-    directory: readonly TaskPerson[],
   ): Promise<Pick<StoredTask, "assignee" | "auto">> {
     const area = TASK_AREAS[category];
-    const { ids, backup } = await peopleOf(null, area, directory);
-    const id = await tasks.leastBusy(ids);
-    const assignee = directory.find((one) => one.id === id) ?? null;
+    const { people, backup } = await peopleOf(null, area);
+    const id = await tasks.leastBusy(people.map((one) => one.id));
+    const assignee = people.find((one) => one.id === id) ?? null;
     return { assignee, auto: { area, backup: assignee !== null && backup } };
   }
 
@@ -183,11 +187,12 @@ export function createTaskPlanner({
   async function stillOwner(
     database: DatabaseExecutor,
     draft: StoredTask,
-    directory: readonly TaskPerson[],
   ): Promise<boolean> {
     if (!draft.auto) return true;
-    const { ids } = await peopleOf(database, draft.auto.area, directory);
-    return draft.assignee ? ids.includes(draft.assignee.id) : ids.length === 0;
+    const { people } = await peopleOf(database, draft.auto.area);
+    return draft.assignee
+      ? people.some((one) => one.id === draft.assignee!.id)
+      : people.length === 0;
   }
 
   const similar = async (
@@ -215,6 +220,9 @@ export function createTaskPlanner({
       ? `${words.preamble}\n${words.text}`
       : words.text;
     const picked: Chosen = { ...chosen };
+    // Only what they chose or answered outlives an edit of their words; what
+    // was read from the words is read from them again.
+    const settled: Chosen = { ...chosen };
     const unsure: StoredTask["unsure"] = [...u.unsure];
     const ask = (
       awaiting: "assignee" | "assignee_name" | "due_date",
@@ -231,7 +239,7 @@ export function createTaskPlanner({
         itemIndex: words.itemIndex,
         people,
         questionsAsked: asked + 1,
-        ...(Object.keys(picked).length > 0 ? { chosen: picked } : {}),
+        ...(Object.keys(settled).length > 0 ? { chosen: settled } : {}),
       },
       question,
     });
@@ -257,6 +265,7 @@ export function createTaskPlanner({
             people.some((one) => one.id === earlier.id))
         ) {
           picked.assignee = earlier;
+          settled.assignee = earlier;
         } else if (asked >= MAX_QUESTIONS) {
           // Nobody is guessed: they see that it is open.
           picked.assignee = null;
@@ -272,13 +281,14 @@ export function createTaskPlanner({
           );
         }
       }
+      if (answer?.awaiting === "assignee") settled.assignee = picked.assignee;
     }
 
     if (picked.dueOn === undefined) {
       const today = indiaClock(now()).date;
       const due: DueDay =
         answer?.awaiting === "due_date"
-          ? dueDayIn(answer.text, today)
+          ? dueDayIn(answer.text, today, { answer: true })
           : dueDayIn(full, today, { report });
       if (due.kind === "on") {
         picked.dueOn = due.day;
@@ -289,12 +299,14 @@ export function createTaskPlanner({
         (before.dueOn === null || due.days.includes(before.dueOn))
       ) {
         picked.dueOn = before.dueOn;
+        settled.dueOn = before.dueOn;
       } else if (asked >= MAX_QUESTIONS) {
         picked.dueOn = null;
         unsure.push("dueOn");
       } else {
         return ask("due_date", dueQuestion(due.days, today));
       }
+      if (answer?.awaiting === "due_date") settled.dueOn = picked.dueOn;
     }
 
     let cleaned = withoutCommand(withoutIntro(words.text));
@@ -312,7 +324,7 @@ export function createTaskPlanner({
     const title = makeTitle(cleaned) || words.fallbackTitle;
     const owner =
       picked.assignee === "area"
-        ? await ownerOf(u.taskCategory, directory)
+        ? await ownerOf(u.taskCategory)
         : { assignee: picked.assignee ?? null };
     return {
       type: "draft",
@@ -330,7 +342,7 @@ export function createTaskPlanner({
         duplicate: await similar(userId, owner.assignee, title),
         withFiles: words.files > 0,
         attachmentCount: words.files,
-        chosen: picked,
+        chosen: settled,
         ...(report ? { report } : {}),
       },
     };

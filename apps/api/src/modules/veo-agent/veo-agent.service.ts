@@ -254,6 +254,14 @@ interface Follow {
   toSupport?: boolean | undefined;
 }
 
+/** What a card that failed keeps of it, so that a retry loses no answer. */
+const retryOf = (follow: Follow): Pick<StoredAsk, "retry"> => {
+  const { asked: _asked, intent: _intent, ...rest } = follow;
+  return Object.values(rest).some((one) => one !== undefined)
+    ? { retry: rest }
+    : {};
+};
+
 interface Item {
   text: string;
   preamble: string;
@@ -1503,6 +1511,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
           people: [],
           questionsAsked: asked,
           ...(follow.intent ? { answering: follow.intent } : {}),
+          ...retryOf(follow),
           ...(turn.extraSeqs.length > 0 && item.first
             ? { extraSeqs: turn.extraSeqs }
             : {}),
@@ -1682,7 +1691,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
   async function planAll(
     turn: Turn,
     split: MessageItems,
-    follow: Follow | undefined,
+    follow: Follow | undefined | ((index: number) => Follow),
     replyId: string,
   ): Promise<boolean> {
     const { userId, roomId, wordsSeq } = turn;
@@ -1692,7 +1701,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       const outcome = await planItem(
         turn,
         { text: itemText, preamble: split.preamble, index, first: index === 0 },
-        follow,
+        typeof follow === "function" ? follow(index) : follow,
       );
       if (outcome.type === "new_subject") return false;
       if ("topic" in outcome && outcome.topic) topic ??= outcome.topic;
@@ -1828,7 +1837,11 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       );
       return;
     }
-    if (!(await mayRead(job, say))) return;
+    if (!(await mayRead(job, say))) {
+      // Not read again: the drafts stay as they are.
+      out.rewrites = [];
+      return;
+    }
 
     const draft = drafts[0]!;
     const about = await followUps.find({
@@ -1875,22 +1888,35 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
                 : undefined,
     };
     follow.asked = Math.max(0, follow.asked);
-    if (kinds.size === 1) {
-      follow.toSupport = draft.kind === "ticket";
-      if (draft.kind === "task") {
-        follow.report = draft.report ?? false;
-        follow.before = draft.chosen;
-      }
-      if (draft.kind === "ask") follow.before = draft.chosen;
-    }
     // Answers to a question belong to one request, whatever their form.
     const oneRequest = seqs.length > 1 + job.with_seqs.length;
+    const split = oneRequest
+      ? { preamble: "", items: [text], truncated: false }
+      : await itemsOf(turn, job, text);
+    // What was chosen on a card stays with its request, while the message
+    // still holds as many.
+    const same = split.items.length === (draft.group?.of ?? 1);
+    const followOf = (index: number): Follow => {
+      const row = same ? old.find((one) => one.item === index) : undefined;
+      const mine = row ? storedDraftOf(row) : null;
+      if (!mine) return { ...follow };
+      return {
+        ...follow,
+        ...(kinds.size === 1 ? { toSupport: mine.kind === "ticket" } : {}),
+        ...(mine.kind === "task"
+          ? {
+              intent: "task",
+              report: mine.report ?? false,
+              before: mine.chosen,
+            }
+          : {}),
+        ...(mine.kind === "ask" ? { before: mine.chosen } : {}),
+      };
+    };
     await planAll(
       turn,
-      oneRequest
-        ? { preamble: "", items: [text], truncated: false }
-        : await itemsOf(turn, job, text),
-      follow,
+      split,
+      followOf,
       `chat-${roomId}-${first.source_seq}-${job.changes}`,
     );
   }
@@ -1929,7 +1955,14 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       .slice(0, VEO_AGENT_LIMITS.textMax);
 
     // An answer to a question: what it said so far plus this.
-    const open = await repo.findOpenQuestion(database, roomId, userId);
+    // They may reply to one question of several.
+    const repliedTo = message.replyTo
+      ? await repo.findProposalByMessage(database, roomId, message.replyTo.seq)
+      : undefined;
+    const open =
+      repliedTo?.user_id === userId && repliedTo.state === "needs_input"
+        ? repliedTo
+        : await repo.findOpenQuestion(database, roomId, userId);
     const openDraft = open ? storedDraftOf(open) : null;
     // A spoken name is written with a full stop after it.
     const answer =
@@ -2030,6 +2063,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     }
     let text = words;
     let follow: Follow | undefined;
+    let shared = "";
     let earlierSeqs: number[] = [];
     // Who it is for, or when it is due, typed instead of pressed.
     const answering =
@@ -2060,9 +2094,13 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     ) {
       // The reply and what it is about, read as one request.
       const earlier = [openDraft.preamble, openDraft.itemText];
+      // What its item shared with others ("Tasks:") is no part of its title.
+      if (settles) shared = openDraft.preamble;
       text = // A name or a day is no part of what there is to do.
         (
-          meaningfulText(settles ? earlier : [...earlier, words]) ||
+          meaningfulText(
+            settles ? [openDraft.itemText] : [...earlier, words],
+          ) ||
           words ||
           openDraft.itemText
         ).slice(0, VEO_AGENT_LIMITS.textMax);
@@ -2191,7 +2229,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     const read = await planAll(
       turn,
       follow?.reply
-        ? { preamble: "", items: [text.trim()], truncated: false }
+        ? { preamble: shared, items: [text.trim()], truncated: false }
         : await itemsOf(turn, job, text),
       follow,
       chatId,
@@ -2522,15 +2560,24 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
   /** "Keep together": what one message was split into is one request. */
   async function keepTogether(userId: string, cardId: string) {
     const row = await workingCard(userId, cardId);
-    const hourAgo = new Date(now().getTime() - 3_600_000);
-    if (
-      (await repo.countTurnsSince(database, userId, hourAgo)) >=
-      config.VEO_AGENT_TURNS_PER_HOUR
-    ) {
+    const since = (hours: number) =>
+      repo.countTurnsSince(
+        database,
+        userId,
+        new Date(now().getTime() - hours * 3_600_000),
+      );
+    if ((await since(1)) >= config.VEO_AGENT_TURNS_PER_HOUR) {
       throw httpError(
         429,
         "VEO_AGENT_LIMIT",
         "You've sent me a lot in the last hour. Please try again a little later.",
+      );
+    }
+    if ((await since(24)) >= config.VEO_AGENT_TURNS_PER_DAY) {
+      throw httpError(
+        429,
+        "VEO_AGENT_LIMIT",
+        "That's the most I can read for you today. Please try again tomorrow.",
       );
     }
     if (!row.job_id || !(await jobs.keepTogether(database, row.job_id))) {
@@ -2642,8 +2689,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         next.category = body.category as StoredTask["category"];
         // Nobody was named: it goes to the owner of the area it is in now.
         if (next.auto && body.assigneeId === undefined) {
-          const { people } = await tasks.team(userId);
-          Object.assign(next, await planner.ownerOf(next.category, people));
+          Object.assign(next, await planner.ownerOf(next.category));
         }
       }
       if (body.dueOn !== undefined) {
@@ -2653,9 +2699,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         delete next.auto;
         if (body.assigneeId === null) next.assignee = null;
         else {
-          const person = (await tasks.team(userId)).people.find(
-            (one) => one.id === body.assigneeId,
-          );
+          const [person] = await tasks.assignable([body.assigneeId]);
           if (!person) {
             throw httpError(
               400,
@@ -2956,7 +3000,11 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         index: failed.itemIndex,
         first: failed.itemIndex === 0,
       },
-      { asked: failed.questionsAsked ?? 0, intent: failed.answering },
+      {
+        ...(failed.retry as Omit<Follow, "asked"> | undefined),
+        asked: failed.questionsAsked ?? 0,
+        intent: failed.answering,
+      },
     );
     const { group } = failed;
     if (group) {
@@ -3144,8 +3192,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         await showTicketAsItIs(userId, card);
       }
       if (errorCode(error) === OWNER_CHANGED && waiting?.kind === "task") {
-        const { people } = await tasks.team(userId);
-        const owner = await planner.ownerOf(waiting.category, people);
+        const owner = await planner.ownerOf(waiting.category);
         await tryChange(card, { draft: { ...waiting, ...owner } });
       }
       if (making) {
@@ -3340,8 +3387,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     draft: StoredTask,
   ): Promise<StoredResult & { routing?: undefined }> {
     if (draft.auto) {
-      const { people } = await tasks.team(userId);
-      if (!(await planner.stillOwner(trx, draft, people))) {
+      if (!(await planner.stillOwner(trx, draft))) {
         throw httpError(
           409,
           OWNER_CHANGED,

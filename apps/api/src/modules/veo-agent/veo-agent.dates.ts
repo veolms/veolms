@@ -22,6 +22,12 @@ const MONTH = `(?:${MONTHS.join("|")}|sept|${MONTHS.map((name) => name.slice(0, 
 /** Right before a day: it is a deadline. */
 const DEADLINE =
   /\b(?:by|before|due(?:\s+date)?(?:\s+(?:is|on|by))?|until|till|deadline(?:\s+is)?|latest)\s*:?\s*(?:the\s+)?$/i;
+/** Right after a day: "Friday tak", "Monday se pehle". */
+const DEADLINE_AFTER = /^\s*(?:tak|(?:se\s+)?pehle)\b/i;
+/** "kal tak chal raha tha": until when it still worked. */
+const WAS_FINE = /\b(?:tha|thi)\b/i;
+/** Between two days that are both meant: "by Monday or Tuesday". */
+const OR = /^\s*(?:,|or|and|ya|aur|\/)\s*(?:(?:by|before|on)\s+)?(?:the\s+)?$/i;
 /** Right before a day: a day is meant, maybe not a deadline. */
 const DAY_FOLLOWS = /\b(?:on|for|date(?:\s+is)?)\s*:?\s*(?:the\s+)?$/i;
 /** Right before a day: when something began, or how often it happens. */
@@ -163,26 +169,45 @@ function daysIn(text: string, today: string): Found[] {
 export function dueDayIn(
   text: string,
   today: string,
-  { report = false }: { report?: boolean } = {},
+  {
+    report = false,
+    answer = false,
+  }: {
+    report?: boolean;
+    /** They were asked when it is due: any day in the words is that day. */
+    answer?: boolean;
+  } = {},
 ): DueDay {
-  const meant = daysIn(text, today)
-    .map((one) => {
-      const before = text.slice(0, one.at);
-      return {
-        ...one,
-        deadline: DEADLINE.test(before),
-        follows: DAY_FOLLOWS.test(before),
-        out: NOT_DUE.test(before) || /^['’]s\b/.test(text.slice(one.end)),
-      };
-    })
-    .filter(
-      (one) =>
-        !one.out &&
-        (one.deadline ||
-          (!report &&
-            (one.needs === undefined ||
-              (one.needs === "context" && one.follows)))),
-    );
+  const read: Array<
+    Found & { deadline: boolean; follows: boolean; out: boolean }
+  > = [];
+  for (const one of daysIn(text, today).sort((a, b) => a.at - b.at)) {
+    const before = text.slice(0, one.at);
+    const after = text.slice(one.end);
+    const until =
+      /\btak$/i.test(text.slice(one.at, one.end)) || DEADLINE_AFTER.test(after);
+    const last = read.at(-1);
+    const goesOn =
+      last !== undefined && !last.out && OR.test(text.slice(last.end, one.at));
+    read.push({
+      ...one,
+      deadline:
+        answer || DEADLINE.test(before) || until || (goesOn && last.deadline),
+      follows: DAY_FOLLOWS.test(before) || (goesOn && last.follows),
+      out:
+        NOT_DUE.test(before) ||
+        /^['’]s\b/.test(after) ||
+        (until && WAS_FINE.test(after.split(/[.!?\n]/)[0]!)),
+    });
+  }
+  const meant = read.filter(
+    (one) =>
+      !one.out &&
+      (one.deadline ||
+        (!report &&
+          (one.needs === undefined ||
+            (one.needs === "context" && one.follows)))),
+  );
   // "Monday's class: slides by Friday": the deadline is the one.
   const deadlines = meant.filter((one) => one.deadline);
   const used = deadlines.length > 0 ? deadlines : meant;

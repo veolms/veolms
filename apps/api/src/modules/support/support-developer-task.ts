@@ -85,7 +85,6 @@ export async function tellTicketOwner(
   trx: Transaction<Database>,
   done: {
     taskId: string;
-    title: string;
     /** The entry of this change in the task's log. */
     eventId: string;
     actorId: string;
@@ -96,16 +95,15 @@ export async function tellTicketOwner(
     .selectFrom("support_tickets")
     .select(["id", "number", "kind", "status", "assignee_id"])
     .where("developer_task_id", "=", done.taskId)
+    // Who has it does not change until this is saved. The task is locked
+    // before its ticket, as when a task is deleted.
+    .forShare()
     .executeTakeFirst();
   // The learner has their answer already.
   if (!ticket || ticket.status === "resolved") return [];
-  const holders = await listPlatformPermissionHolders(
-    trx,
-    "support.manage",
-    200,
-  );
   const people =
-    ticket.assignee_id && holders.includes(ticket.assignee_id)
+    ticket.assignee_id &&
+    (await hasAcademyPermission(trx, ticket.assignee_id, "support.manage"))
       ? [ticket.assignee_id]
       : await listPlatformPermissionHolders(
           trx,
@@ -122,7 +120,8 @@ export async function tellTicketOwner(
       payload: {
         recipientUserId,
         ticketNumber: Number(ticket.number),
-        taskTitle: done.title.slice(0, 255),
+        // Its own title may be more than they may read of the task.
+        taskTitle: `Support ticket #${ticket.number}`,
         actorName: done.actorName.slice(0, 255) || "Someone",
         deepLink: pathOf(ticket),
       },
@@ -137,15 +136,13 @@ export function createDeveloperTasks({
   tasks,
 }: {
   database: Kysely<Database>;
-  tasks: Pick<TasksService, "createIn" | "isTeamMember" | "leastBusy">;
+  tasks: Pick<TasksService, "createIn" | "assignable" | "leastBusy">;
 }) {
   /** Who has bugs now, or the backup; null when neither is there. */
   async function developer(): Promise<string | null> {
     const { there } = await areaPeople(database, "bug");
-    const able: typeof there = [];
-    for (const one of there) {
-      if (await tasks.isTeamMember(one.id)) able.push(one);
-    }
+    const team = await tasks.assignable(there.map(({ id }) => id));
+    const able = there.filter(({ id }) => team.some((one) => one.id === id));
     const owners = able.filter(({ backup }) => !backup);
     return await tasks.leastBusy(
       (owners.length > 0 ? owners : able).map(({ id }) => id),

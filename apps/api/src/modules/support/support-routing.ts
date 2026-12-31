@@ -174,9 +174,12 @@ export const supportRoutingRepository = {
  * The people set for a category, and those of them who still hold
  * `support.manage` and are not away.
  */
+/** An owner of an area must not fall off the end of a long list. */
+const EVERYONE = 100_000;
+
 export async function areaPeople(database: DatabaseExecutor, category: string) {
   const [holders, people] = await Promise.all([
-    listPlatformPermissionHolders(database, "support.manage", 200),
+    listPlatformPermissionHolders(database, "support.manage", EVERYONE),
     supportRoutingRepository.routePeople(database, category),
   ]);
   return {

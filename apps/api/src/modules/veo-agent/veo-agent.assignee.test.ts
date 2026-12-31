@@ -108,3 +108,45 @@ void test("an answer to who it is for", () => {
   assert.equal(answered("Zorbo"), "unknown");
   assert.equal(answered("whoever has time for this today"), "none");
 });
+
+void test("a username is that person, whatever else is in it", () => {
+  const people = [
+    person("rai", "Priya Rai", "priya"),
+    person("john", "John Smith", "priya_dev"),
+    person("dot", "Asha Nair", "asha.n"),
+  ];
+  const who = (text: string) => {
+    const found = assigneeIn(text, people, "me");
+    return found.kind === "one" ? found.person.id : found.kind;
+  };
+  assert.equal(who("Task for @priya_dev: publish results"), "john");
+  assert.equal(who("assign to priya_dev"), "john");
+  assert.equal(who("Task for @asha.n: publish results"), "dot");
+  assert.equal(who("Assign this to @asha.n."), "dot");
+  assert.equal(who("Task for @priya: publish results"), "rai");
+  assert.deepEqual(assigneeIn("assign to @priya_ops", people, "me"), {
+    kind: "unknown",
+    name: "@priya_ops",
+  });
+});
+
+void test("not them, them or me, and a name that only has the trouble", () => {
+  assert.equal(summary("Don't assign this to Rahul"), "maybe: ");
+  assert.equal(summary("Rahul ko assign mat karo"), "maybe: ");
+  assert.equal(summary("Assign to Rahul or me"), "several: rahul");
+  assert.equal(summary("Assign to me or Rahul"), "several: rahul");
+  assert.equal(
+    read("Rahul ko player mein black screen dikh rahi hai", true).kind,
+    "none",
+  );
+  assert.equal(
+    summary("Rahul ko player mein black screen dikh rahi hai"),
+    "none",
+  );
+  assert.equal(
+    summary("Player crash karta hai, Rahul ko assign karo"),
+    "rahul",
+  );
+  assert.equal(summary("Rahul ko login theek karna hai"), "rahul");
+  assert.equal(summary("Task for Rahul, not Mark: fix login"), "rahul");
+});

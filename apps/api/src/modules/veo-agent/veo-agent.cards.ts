@@ -140,6 +140,16 @@ export interface StoredAsk {
   questionsAsked?: number;
   /** What was being made, on a card that failed while reading a reply. */
   answering?: Intent;
+  /** What a reply had settled, on such a card: kept for "Try again". */
+  retry?: {
+    chosen?: Chosen | undefined;
+    before?: Chosen | undefined;
+    answer?: { awaiting: "assignee" | "due_date"; text: string } | undefined;
+    reply?: { question: string; text: string } | undefined;
+    content?: string | undefined;
+    report?: boolean | undefined;
+    toSupport?: boolean | undefined;
+  };
   /** The help answer that was sent, for "Did this solve it?". */
   help?: { id: string; answered: string; solved?: boolean };
   /** Option id -> the ticket, for a "ticket" question. */

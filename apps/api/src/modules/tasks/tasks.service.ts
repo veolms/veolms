@@ -11,6 +11,7 @@ import {
   type TaskFromMessageRequest,
   type TaskListQuery,
   type TaskListResponse,
+  type TaskPerson,
   type TaskPriority,
   type TaskStatsResponse,
   type TaskSavedChange,
@@ -44,7 +45,7 @@ import {
 } from "../discussion-uploads/index.ts";
 import { createStorageGuard } from "../storage/index.ts";
 import { markdownToPlainText, snippetFrom } from "../support/support.text.ts";
-import { createTasksAccess } from "./tasks.access.ts";
+import { createTasksAccess, type TasksAccess } from "./tasks.access.ts";
 import { assertRealDay, indiaClock } from "./tasks.dates.ts";
 import {
   STATUS_WORDS,
@@ -241,9 +242,12 @@ export function createTasksService({
   }
 
   /** The assignee must be on the team (or nobody). */
-  async function assertAssignable(assigneeId: string | null | undefined) {
+  async function assertAssignable(
+    assigneeId: string | null | undefined,
+    on: TasksAccess = access,
+  ) {
     if (!assigneeId) return;
-    if (!(await access.isTeamMember(assigneeId))) {
+    if (!(await on.isTeamMember(assigneeId))) {
       throw httpError(
         400,
         "TASK_ASSIGNEE_NOT_TEAM",
@@ -357,15 +361,20 @@ export function createTasksService({
       });
     }
     if (task.nobodyThere && !assigneeId) {
-      await taskNotes.nobodyThere(trx, {
-        taskId: id,
-        title,
-        recipientIds: await listPlatformPermissionHolders(
-          trx,
-          "platform.settings.update",
-          200,
-        ),
-      });
+      const can = createTasksAccess(trx);
+      const admins = await listPlatformPermissionHolders(
+        trx,
+        "platform.settings.update",
+        200,
+      );
+      const recipients = [];
+      for (const adminId of admins) {
+        recipients.push({
+          id: adminId,
+          maySee: adminId === userId || (await can.canReadAll(adminId)),
+        });
+      }
+      await taskNotes.nobodyThere(trx, { taskId: id, title, recipients });
     }
     for (const seq of from?.seqs ?? []) {
       await repository.copyChatFilesToTask(trx, id, from!.roomId, seq);
@@ -392,9 +401,11 @@ export function createTasksService({
     userId: string,
     task: NewTask,
   ): Promise<string> {
-    if (!(await access.isTeamMember(userId))) throw forbidden();
+    // Asked on the caller's connection: it holds one already.
+    const within = createTasksAccess(trx);
+    if (!(await within.isTeamMember(userId))) throw forbidden();
     assertRealDay(task.dueOn);
-    await assertAssignable(task.assigneeId);
+    await assertAssignable(task.assigneeId, within);
     if (task.from) {
       const { roomId, seqs } = task.from;
       const seq = seqs[0]!;
@@ -774,7 +785,6 @@ export function createTasksService({
       if (patch.status === "done") {
         const told = await tellTicketOwner(trx, {
           taskId,
-          title: task.title,
           eventId,
           actorId: userId,
           actorName,
@@ -1243,14 +1253,37 @@ export function createTasksService({
     };
   }
 
-  /** An open task of the assignee that looks like `title` (the agent's duplicate check). */
+  /**
+   * An open task of the assignee that looks like `title` and that this
+   * person may open (the agent's duplicate check).
+   */
   async function similarOpen(
     userId: string,
     assigneeId: string | null,
     title: string,
   ): Promise<{ id: string; title: string } | null> {
     if (!(await access.isTeamMember(userId))) throw forbidden();
-    return await repository.findSimilarOpen(database, assigneeId, title);
+    return await repository.findSimilarOpen(
+      database,
+      assigneeId,
+      title,
+      (await access.canReadAll(userId)) ? null : userId,
+    );
+  }
+
+  /** Those of these people who may be given tasks, in the same order. */
+  async function assignable(
+    userIds: readonly string[],
+    executor: DatabaseExecutor = database,
+  ): Promise<TaskPerson[]> {
+    const team = createTasksAccess(executor);
+    const rows = await repository.getPeople(executor, userIds);
+    const people: TaskPerson[] = [];
+    for (const id of userIds) {
+      const row = rows.find((one) => one.id === id && !one.is_deleted);
+      if (row && (await team.isTeamMember(id))) people.push(presentPerson(row));
+    }
+    return people;
   }
 
   /** Whether this person is on the team (may make and be given tasks). */
@@ -1264,6 +1297,7 @@ export function createTasksService({
     announceCreated,
     createFromMessage,
     similarOpen,
+    assignable,
     leastBusy: async (userIds: readonly string[]) =>
       await repository.findLeastBusy(database, userIds),
     isTeamMember,

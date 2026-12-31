@@ -96,3 +96,42 @@ void test("a list is a list, whatever it holds", () => {
   assert.equal(hasList("1. Open it\n2. Press play"), true);
   assert.equal(hasList("- one thing"), false);
 });
+
+void test("steps that end in what was seen stay one, in Hindi too", () => {
+  for (const text of [
+    "Login issues:\n1. Open the app\n2. Click login\n3. Screen goes blank",
+    "1. Upload an image\n2. Save changes\n3. The editor crashes",
+    "1. App kholo\n2. Login par click karo\n3. White screen aa jati hai",
+    "एक दिक्कत है:\n1. ऐप खोलें\n2. लॉगिन पर क्लिक करें\n3. स्क्रीन खाली दिखती है",
+    "1. ऐप खोलें\n2. लॉगिन पर क्लिक करें\n3. स्क्रीन खाली दिखती है",
+  ]) {
+    assert.deepEqual(itemsOf(text), [text]);
+    assert.equal(partsOf(text, 5), null);
+  }
+  // Work to do, and troubles of their own, are still several.
+  for (const text of [
+    "1. Add a dark mode\n2. Create a coupon\n3. Fix the crash in the editor",
+    "Tasks for Rahul:\n1. Upload the video\n2. Save a backup\n3. Tell me what fails",
+    "Issues:\n1. Login fails\n2. Play button does nothing",
+  ]) {
+    assert.ok(itemsOf(text).length > 1, text);
+  }
+});
+
+void test("only plain thanks after a list are left out", () => {
+  const preamble = (tail: string) =>
+    splitItems(`Tasks:\n- fix login\n- write docs\n\n${tail}`, 5).preamble;
+  assert.equal(preamble("Thanks a lot!"), "Tasks:");
+  assert.equal(
+    preamble("Thanks! Please assign both to Priya by Friday"),
+    "Tasks:\nThanks! Please assign both to Priya by Friday",
+  );
+});
+
+void test("short sentences that each tell of a trouble may be two matters", () => {
+  assert.deepEqual(partsOf("Payment fails. Videos are blank.", 5)?.items, [
+    "Payment fails.",
+    "Videos are blank.",
+  ]);
+  assert.equal(partsOf("The video stops. I use Chrome.", 5), null);
+});

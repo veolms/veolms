@@ -21,10 +21,13 @@ import { veoAgentService } from "./veo-agent.service";
 function useCardAction<Input>(
   roomId: string,
   run: (input: Input) => Promise<VeoAgentCardResponse>,
+  /** For an action that other cards wait for as well. */
+  mutationKey?: readonly string[],
 ) {
   const client = useQueryClient();
   return useMutation<VeoAgentCardResponse, ApiError, Input>({
     mutationFn: run,
+    ...(mutationKey ? { mutationKey } : {}),
     onSuccess: async ({ card }) => {
       client.setQueryData<{ cards: (typeof card)[] } | undefined>(
         veoAgentKeys.cards(roomId),
@@ -58,8 +61,10 @@ export const useUndoVeoAgentCard = (roomId: string) =>
 export const useRetryVeoAgentCard = (roomId: string) =>
   useCardAction(roomId, (cardId: string) => veoAgentService.retry(cardId));
 export const useKeepVeoAgentCardsTogether = (roomId: string) =>
-  useCardAction(roomId, (cardId: string) =>
-    veoAgentService.keepTogether(cardId),
+  useCardAction(
+    roomId,
+    (cardId: string) => veoAgentService.keepTogether(cardId),
+    veoAgentKeys.keepTogether(roomId),
   );
 export const useAnswerVeoAgentCard = (roomId: string) =>
   useCardAction(roomId, (input: { cardId: string; optionId: string }) =>

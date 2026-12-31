@@ -83,3 +83,34 @@ void test("a day reads short", () => {
   assert.equal(dayLabel("2026-12-21", TODAY), "Mon 21 Dec");
   assert.equal(dayLabel("2027-12-12", TODAY), "Sun 12 Dec 2027");
 });
+
+void test("two deadlines are asked about", () => {
+  assert.deepEqual(read("fix by Monday or Tuesday"), {
+    kind: "unclear",
+    days: ["2026-12-21", "2026-12-22"],
+  });
+  assert.deepEqual(read("by 5/1 or 6/1"), {
+    kind: "unclear",
+    days: ["2027-01-05", "2027-01-06"],
+  });
+});
+
+void test("an answer to 'When is it due?' is a day, however short", () => {
+  assert.deepEqual(dueDayIn("5/1", TODAY, { answer: true }), {
+    kind: "on",
+    day: "2027-01-05",
+  });
+  assert.deepEqual(read("5/1"), { kind: "none" });
+});
+
+void test("'tak' is a deadline in a report, unless it tells how long it worked", () => {
+  for (const text of [
+    "login crash, kal tak fix karo",
+    "Sunday tak theek karo",
+  ]) {
+    assert.deepEqual(read(text, true), { kind: "on", day: "2026-12-20" }, text);
+  }
+  assert.deepEqual(read("kal tak chal raha tha, aaj nahi", true), {
+    kind: "none",
+  });
+});

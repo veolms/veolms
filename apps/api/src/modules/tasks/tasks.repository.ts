@@ -956,12 +956,14 @@ export async function findLeastBusy(
 
 /**
  * An open task of this person made in the last two weeks whose title is
- * nearly the same (trigram similarity), newest first.
+ * nearly the same (trigram similarity), the closest first. `seenBy`: only
+ * one this person is on; null for who may read every task.
  */
 export async function findSimilarOpen(
   database: DatabaseExecutor,
   assigneeId: string | null,
   title: string,
+  seenBy: string | null,
 ) {
   const result = await sql<{ id: string; title: string }>`
     select id::text as id, title
@@ -969,6 +971,10 @@ export async function findSimilarOpen(
     where status <> 'done'
       and created_at > now() - interval '14 days'
       and assignee_id is not distinct from ${assigneeId}::uuid
+      and (
+        ${seenBy}::uuid is null
+        or ${seenBy}::uuid in (assignee_id, created_by, assigned_by, forwarded_by)
+      )
       and similarity(lower(title), lower(${title})) >= 0.6
     order by similarity(lower(title), lower(${title})) desc, id desc
     limit 1

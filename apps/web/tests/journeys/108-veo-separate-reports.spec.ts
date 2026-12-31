@@ -114,6 +114,13 @@ test("a learner sees that a message became two reports, and keeps them together"
     page.getByRole("button", { name: "Putting together…" }),
   ).toBeDisabled();
   expect(joined).toBe(1);
+  // Nothing else is done with either of them meanwhile.
+  for (const confirm of await page
+    .getByRole("button", { name: /^(?:Confirm|Create ticket|Send)/u })
+    .all()) {
+    if (/Send$/u.test((await confirm.innerText()).trim())) continue;
+    await expect(confirm).toBeDisabled();
+  }
 
   const { group: _none, ...one } = cardOf(1, "No sound, and a refund");
   cards = [{ ...one, version: 2 }, cardOf(2, "Refund missing", "cancelled")];
