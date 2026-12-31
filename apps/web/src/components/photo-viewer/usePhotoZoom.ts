@@ -23,7 +23,14 @@ interface PhotoZoomOptions {
    * media viewer).
    */
   wheelZoomsWhenZoomed?: boolean;
+  /**
+   * A place on the screen in the viewer's own axes, where the viewer can
+   * stand a quarter turn to the screen (keep it the same function).
+   */
+  toLocal?: (clientX: number, clientY: number) => { x: number; y: number };
 }
+
+const asOnScreen = (x: number, y: number) => ({ x, y });
 
 /**
  * Zoom for the photo in a full-screen viewer (the chat's, WhatsApp's): pinch with two
@@ -43,7 +50,7 @@ export function usePhotoZoom(
   stage: RefObject<HTMLElement | null>,
   photo: RefObject<HTMLElement | null>,
   resetKey: string,
-  { wheelZoomsWhenZoomed = false }: PhotoZoomOptions = {},
+  { wheelZoomsWhenZoomed = false, toLocal = asOnScreen }: PhotoZoomOptions = {},
 ) {
   const stepRef = useRef<((factor: number) => void) | null>(null);
   const [limits, setLimits] = useState({ atMin: true, atMax: false });
@@ -140,23 +147,20 @@ export function usePhotoZoom(
           : `translate3d(${view.x}px, ${view.y}px, 0) scale(${view.scale})`;
       area.style.cursor = view.scale > 1 ? "grab" : "";
     };
-    /** Zooms to `scale` keeping the point under (clientX, clientY) still. */
-    const zoomAt = (
-      scale: number,
-      clientX: number,
-      clientY: number,
-      from = view,
-    ) => {
+    /** Zooms to `scale` keeping the point under (atX, atY) still. */
+    const zoomAt = (scale: number, atX: number, atY: number, from = view) => {
       const box = target.getBoundingClientRect();
       // The point in the photo's own (unscaled) coordinates.
-      const originLeft = box.left - from.x;
-      const originTop = box.top - from.y;
-      const px = (clientX - originLeft - from.x) / from.scale;
-      const py = (clientY - originTop - from.y) / from.scale;
+      const start = toLocal(box.left, box.top);
+      const end = toLocal(box.right, box.bottom);
+      const originLeft = Math.min(start.x, end.x) - from.x;
+      const originTop = Math.min(start.y, end.y) - from.y;
+      const px = (atX - originLeft - from.x) / from.scale;
+      const py = (atY - originTop - from.y) / from.scale;
       return {
         scale,
-        x: clientX - originLeft - px * scale,
-        y: clientY - originTop - py * scale,
+        x: atX - originLeft - px * scale,
+        y: atY - originTop - py * scale,
       };
     };
 
@@ -172,7 +176,8 @@ export function usePhotoZoom(
           ? Math.max(-20, Math.min(20, event.deltaY))
           : event.deltaY;
         const factor = Math.exp(-delta * 0.01);
-        apply(zoomAt(view.scale * factor, event.clientX, event.clientY));
+        const at = toLocal(event.clientX, event.clientY);
+        apply(zoomAt(view.scale * factor, at.x, at.y));
         return;
       }
       if (view.scale > 1) {
@@ -194,14 +199,14 @@ export function usePhotoZoom(
     };
 
     const onPointerDown = (event: PointerEvent) => {
-      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      const at = toLocal(event.clientX, event.clientY);
+      pointers.set(event.pointerId, at);
       if (pointers.size === 2) {
         pan = null;
         pinch = { distance: distanceOf(), view, mid: midOf() };
       } else if (pointers.size === 1) {
         pan = {
-          x: event.clientX,
-          y: event.clientY,
+          ...at,
           view,
           moved: false,
           onPhoto:
@@ -224,7 +229,8 @@ export function usePhotoZoom(
 
     const onPointerMove = (event: PointerEvent) => {
       if (!pointers.has(event.pointerId)) return;
-      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+      const at = toLocal(event.clientX, event.clientY);
+      pointers.set(event.pointerId, at);
       if (pinch && pointers.size === 2) {
         hold(event.pointerId);
         const mid = midOf();
@@ -243,8 +249,8 @@ export function usePhotoZoom(
         return;
       }
       if (pan) {
-        const dx = event.clientX - pan.x;
-        const dy = event.clientY - pan.y;
+        const dx = at.x - pan.x;
+        const dy = at.y - pan.y;
         if (!pan.moved && Math.hypot(dx, dy) < TAP_SLOP_PX) return;
         pan.moved = true;
         if (view.scale > 1) {
@@ -275,22 +281,22 @@ export function usePhotoZoom(
         return;
       }
       const now = performance.now();
+      const at = toLocal(event.clientX, event.clientY);
       if (
         lastTap &&
         now - lastTap.at < DOUBLE_TAP_MS &&
-        Math.hypot(event.clientX - lastTap.x, event.clientY - lastTap.y) <
-          DOUBLE_TAP_PX
+        Math.hypot(at.x - lastTap.x, at.y - lastTap.y) < DOUBLE_TAP_PX
       ) {
         lastTap = null;
         apply(
           view.scale > 1
             ? { scale: 1, x: 0, y: 0 }
-            : zoomAt(DOUBLE_TAP_SCALE, event.clientX, event.clientY),
+            : zoomAt(DOUBLE_TAP_SCALE, at.x, at.y),
           true,
         );
         return;
       }
-      lastTap = { at: now, x: event.clientX, y: event.clientY };
+      lastTap = { at: now, ...at };
     };
 
     const onPointerCancel = (event: PointerEvent) => {
@@ -313,14 +319,11 @@ export function usePhotoZoom(
     // The bar's buttons zoom about the middle of the stage.
     stepRef.current = (factor) => {
       const box = area.getBoundingClientRect();
-      apply(
-        zoomAt(
-          view.scale * factor,
-          box.left + box.width / 2,
-          box.top + box.height / 2,
-        ),
-        true,
+      const middle = toLocal(
+        box.left + box.width / 2,
+        box.top + box.height / 2,
       );
+      apply(zoomAt(view.scale * factor, middle.x, middle.y), true);
     };
     setLimits({ atMin: true, atMax: false });
 
@@ -351,7 +354,7 @@ export function usePhotoZoom(
       target.style.willChange = "";
       area.style.cursor = "";
     };
-  }, [photo, resetKey, stage, wheelZoomsWhenZoomed]);
+  }, [photo, resetKey, stage, toLocal, wheelZoomsWhenZoomed]);
 
   return {
     zoomIn: () => stepRef.current?.(BUTTON_STEP),

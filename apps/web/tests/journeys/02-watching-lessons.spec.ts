@@ -8,7 +8,7 @@
  * past 2 seconds. "No video" means the page has no player at all, and the
  * CDN was never asked for that lesson's video.
  */
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import {
   type Academy,
@@ -294,6 +294,30 @@ test("a learner hides the lesson list from the list itself, and brings it back f
   await expect(hide).toBeInViewport();
 });
 
+/** Pulls down with a real finger, in the middle of the screen: from the height of `from` to near the bottom. */
+async function pullDown(page: Page, from: Locator) {
+  const box = await from.boundingBox();
+  const screen = page.viewportSize();
+  if (!box || !screen) throw new Error("nothing on the screen to pull");
+  const x = screen.width / 2;
+  const top = box.y + box.height / 2;
+  const bottom = screen.height - 20;
+  const cdp = await page.context().newCDPSession(page);
+  const send = (type: "touchStart" | "touchMove" | "touchEnd", y?: number) =>
+    cdp.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints: y === undefined ? [] : [{ x, y, id: 1 }],
+    });
+  await send("touchStart", top);
+  const steps = 12;
+  for (let step = 1; step <= steps; step += 1) {
+    await send("touchMove", top + ((bottom - top) * step) / steps);
+    await page.waitForTimeout(16);
+  }
+  await send("touchEnd");
+  await cdp.detach();
+}
+
 test.describe("on a phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
 
@@ -311,6 +335,38 @@ test.describe("on a phone", () => {
     await expect(hide).toBeInViewport();
     await hide.click();
     await expect(lessonInList(page, 1)).not.toBeInViewport();
+  });
+
+  test("a learner pulls the lesson list down with a finger, and goes on with the lesson", async ({
+    page,
+    academy,
+  }) => {
+    const course = await academy.createCourse({
+      lessons: [{ preview: true }, { preview: true }],
+    });
+    await openLesson(page, course, 1);
+    const openLessons = page.getByRole("button", { name: "Open lessons" });
+    await openLessons.click();
+    await expect(lessonInList(page, 1)).toBeInViewport();
+    const hide = page.getByRole("button", { name: "Hide lessons" });
+    await expect(hide).toBeInViewport();
+
+    // From the list's top bar: a pull let go before halfway stays open.
+    await pullDown(page, hide);
+    await expect(lessonInList(page, 1)).not.toBeInViewport();
+
+    // Nothing of the list is left over the page: what it covered takes a tap,
+    // and the list opens again and leads to another lesson, which plays.
+    await page
+      .getByRole("button", { name: "Show more of the lesson description" })
+      .click();
+    await expect(
+      page.getByRole("button", { name: "Show less of the lesson description" }),
+    ).toBeVisible();
+    await openLessons.click();
+    await lessonInList(page, 2).click();
+    await expect(page).toHaveURL(/\/lecture-2$/u);
+    await expectVideoToPlay(page);
   });
 
   test("a learner who taps their course on the home page sees the lesson opening at once, then watches it", async ({
@@ -926,6 +982,124 @@ test("a lesson plays on when the page is given another answer for it on the way 
   );
 });
 
+test("a course started with a press plays by itself, also when its page has to be drawn a second time", async ({
+  page,
+  academy,
+}) => {
+  const course = await startableCourse(academy);
+  // React may throw away a page it has begun to draw and begin again. That
+  // happens by chance, so here the first drawing is made to wait once.
+  await page.route(/\/useLessonSelectionState\.ts/u, async (route) => {
+    const response = await route.fetch();
+    const code = await response.text();
+    await route.fulfill({
+      response,
+      body: code.replace(
+        "export function useLessonSelectionState(",
+        `export function useLessonSelectionState(args) {
+          const state = drawnState(args);
+          if (!window.drawnAgain) {
+            window.drawnAgain = true;
+            throw new Promise((resolve) => setTimeout(resolve, 50));
+          }
+          return state;
+        }
+        function drawnState(`,
+      ),
+    });
+  });
+
+  // Only the learner's own: the page of all courses shows 24 at first.
+  await page.goto("/courses/enrolled");
+  await page.getByRole("button", { name: `Start ${course.title}` }).click();
+  await expect
+    .poll(() => videoSeconds(page), {
+      message: "the video plays with no other press",
+      timeout: 25_000,
+    })
+    .toBeGreaterThan(1);
+  expect(
+    await page.evaluate(() => "drawnAgain" in window),
+    "the page was drawn a second time",
+  ).toBe(true);
+});
+
+test("a course entered from the home page plays by itself, also before the page knows its lesson", async ({
+  page,
+  academy,
+}) => {
+  const course = await startableCourse(academy);
+  // The answers that name the lesson to carry on with never come.
+  let held = 0;
+  await page.route(/\/resume-context/u, () => {
+    held += 1;
+  });
+  await page.route(/\/home\/learner(\?|$)/u, (route) => route.abort());
+
+  await page.goto("/");
+  await page
+    .getByRole("link", { name: `Enter ${course.title}`, exact: true })
+    .click();
+  expect(held, "the page waits for the lesson").toBeGreaterThan(0);
+  await expect
+    .poll(() => videoSeconds(page), {
+      message: "the video plays with no other press",
+      timeout: 25_000,
+    })
+    .toBeGreaterThan(1);
+});
+
+test("a lesson come back to stays paused, right after a press had started it", async ({
+  page,
+  academy,
+}) => {
+  const course = await startableCourse(academy);
+  // Only the learner's own: the page of all courses shows 24 at first.
+  await page.goto("/courses/enrolled");
+  // The page's clock stands still: a press still remembered would not have
+  // grown too old to count, however long the way back takes here.
+  await page.clock.setFixedTime(new Date());
+  await page.getByRole("button", { name: `Start ${course.title}` }).click();
+  await expect
+    .poll(() => videoSeconds(page), { timeout: 25_000 })
+    .toBeGreaterThan(0);
+
+  await page.getByRole("button", { name: "Minimize" }).click();
+  const small = page.getByRole("complementary", { name: /^Mini player/u });
+  await small.hover();
+  await small.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(small).toHaveCount(0);
+  await expect(page).toHaveURL(/\/courses\/enrolled$/u);
+  // The address changes a moment before the lesson page is gone.
+  await expect(
+    page.getByRole("complementary", { name: "Course curriculum" }),
+  ).toHaveCount(0);
+
+  await page.evaluate(() => {
+    const seen = window as unknown as { startedByItself: boolean };
+    seen.startedByItself = false;
+    document.addEventListener(
+      "play",
+      () => {
+        seen.startedByItself = true;
+      },
+      true,
+    );
+  });
+  await page.goForward();
+  await expect(
+    page.getByRole("button", { name: /elapsed of 0:12/u }),
+  ).toBeVisible();
+  // Long enough for a video starting by itself to have started.
+  await page.waitForTimeout(4_000);
+  expect(
+    await page.evaluate(
+      () => (window as unknown as { startedByItself: boolean }).startedByItself,
+    ),
+    "the video started by itself",
+  ).toBe(false);
+});
+
 /** What the lesson's video did in the next `seconds`, looked at all along. */
 function watchPlaybackFor(page: Page, seconds: number) {
   return page.evaluate(async (duration) => {
@@ -947,6 +1121,14 @@ function watchPlaybackFor(page: Page, seconds: number) {
     }
     return { interrupted };
   }, seconds);
+}
+
+/** A course the learner has, with a title of its own to press Start on. */
+async function startableCourse(academy: Academy) {
+  const title = `Started Course ${Date.now()}`;
+  const course = await academy.createCourse({ title });
+  await academy.giveCourse(await academy.signedInLearner(), course);
+  return { ...course, title };
 }
 
 /** How far the lesson's video has played, in seconds. */

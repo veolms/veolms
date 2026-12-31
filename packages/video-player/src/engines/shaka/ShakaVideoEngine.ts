@@ -85,18 +85,25 @@ import {
   createShakaConfiguration,
   createShakaNetworkingFilters,
   defaultShakaRuntimeLoader,
+  forgetPlayingShakaPlayer,
   getShakaMeasuredBandwidth,
   getShakaStartupBandwidthEstimate,
   isShakaAutoQuality,
+  keepsAllQualities,
   isShakaStreamingChunks,
+  measuredShakaBandwidth,
   noteAssumedShakaBandwidthEstimate,
+  notePlayingShakaPlayer,
   normalizeShakaAudioTrack,
   PREFERRED_QUALITY_START_BANDWIDTH,
   normalizeShakaQuality,
   normalizeShakaTextTrack,
   registerShakaNetworkingFilters,
+  setShakaLicenceAskedAt,
+  shakaLicenceWait,
   rememberShakaBandwidthEstimate,
   SHAKA_ABR_DEFAULTS,
+  SHAKA_LICENSE_RETRY_DEFAULTS,
   resolveShakaLoadMimeType,
   resolveShakaRuntime,
   shakaDrmServers,
@@ -106,6 +113,7 @@ import {
   shakaPreferredVideoHeight,
   shakaStartVideoHeight,
   unregisterShakaNetworkingFilters,
+  type ShakaLicenceWait,
   type ShakaNetworkingFilters,
   withoutPreferredVideoHeight,
   withoutStartVideoHeight,
@@ -311,6 +319,20 @@ const WATCHDOG_INTERVAL_MS = 1_000;
 const WATCHDOG_BUFFERED_AHEAD_SECONDS = 2;
 const WATCHDOG_FROZEN_PLAYHEAD_MS = 8_000;
 const WATCHDOG_WAITING_FOR_KEY_MS = 8_000;
+/**
+ * While a lesson's first key is being fetched, a picture that stands still
+ * is waiting for it: reloaded as a freeze after 8 s, the lesson asked for
+ * its key again and dropped the answer that was on its way. Every try
+ * starts the wait again (see `ShakaLicenceWait`), so it lasts as long as
+ * one try can, and a little: Shaka does not always tell of a key it gave
+ * up (of two keys' requests, only the last to fail is reported).
+ */
+const KEY_REQUEST_ALIVE_MS =
+  SHAKA_LICENSE_RETRY_DEFAULTS.connectionTimeout +
+  SHAKA_LICENSE_RETRY_DEFAULTS.stallTimeout +
+  3_000;
+/** A key awaited for this long is told to the page (`awaitingKey`). */
+const KEY_WAIT_NOTICE_MS = 3_000;
 const WATCHDOG_NO_FRAMES_MS = 6_000;
 /** Safe forward buffer kept when Auto quality steps down cleanly mid-playback. */
 const AUTO_ADAPT_SAFE_MARGIN_SECONDS = 1.5;
@@ -1069,6 +1091,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   readonly #audioTracks = new Map<string, ShakaAudioTrackLike>();
   readonly #textTracks = new Map<string, ShakaTextTrackLike>();
   #runtime: ShakaRuntimeLike | null = null;
+  #attachTurn = 0;
   #player: ShakaPlayerLike | null = null;
   #requestFilter: ReturnType<
     typeof createShakaNetworkingFilters
@@ -1178,6 +1201,9 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   #lastFrameCount = -1;
   #framesStillSince = 0;
   #waitingForKeySince = 0;
+  /** The licence request of the player the lesson is loaded on. */
+  #keyWait: ShakaLicenceWait | null = null;
+  #keyNoticeTimer: ReturnType<typeof setTimeout> | null = null;
   /** Starved with nothing ahead since (see WATCHDOG_STARVED_MS); 0 if not. */
   #starvedSince = 0;
   /** When the starved stream was nudged in the current episode; 0 if not. */
@@ -3320,6 +3346,9 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
             streaming: createShakaConfiguration(source, runtime).streaming,
             abr: this.abrConfiguration(source, runtime),
           });
+          // The dropped preload's key does not count for this load.
+          this.forgetKeyWait();
+          this.watchKeyWait(player);
         }
         const stopPreferring = this.startAtPreferredQuality(player, source);
         // A start height caps the first variant until the first frame.
@@ -3561,10 +3590,62 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     }
   }
 
+  /**
+   * The better variant Auto is switched to early when it comes back from a
+   * quality picked by hand, or null. It is the one Shaka takes by itself as
+   * soon as Auto is on (the best within `bandwidthDowngradeTarget` of its
+   * own measure of the line, under the height cap), so the two agree; and
+   * only when the line carries it with room to spare at the speed played.
+   * Without that room Auto is only turned on and what is loaded is kept.
+   * Null as well while Shaka has measured nothing, with the line down, and
+   * where Shaka's list held that variant before too (heights of one codec
+   * string, most H.264 lessons).
+   */
+  private variantAutoStepsUpTo(
+    player: ShakaPlayerLike,
+    abr: Record<string, unknown>,
+  ): ShakaVariantTrackLike | null {
+    if (browserOffline() || this.#networkTrouble !== null) return null;
+    // Pieces read from the browser's cache can make a poor line look fast.
+    const estimate = measuredShakaBandwidth(player);
+    if (estimate === null) return null;
+    const candidates = variantsForSelectedAudio(
+      player.getVariantTracks(),
+      player.getAudioTracks(),
+    );
+    const active = candidates.find((track) => track.active);
+    if (!active) return null;
+    const maxHeight = Number(
+      (abr.restrictions as { maxHeight?: unknown } | undefined)?.maxHeight ??
+        Infinity,
+    );
+    const kept =
+      estimate *
+      (Number(abr.bandwidthDowngradeTarget) ||
+        SHAKA_ABR_DEFAULTS.bandwidthDowngradeTarget);
+    let taken = active;
+    for (const track of candidates) {
+      if (
+        (track.height ?? 0) <= maxHeight &&
+        (track.bandwidth ?? Infinity) <= kept &&
+        isLowerQuality(taken, track)
+      ) {
+        taken = track;
+      }
+    }
+    if (taken.videoCodec === active.videoCodec) return null;
+    const needed =
+      (taken.bandwidth ?? Infinity) *
+      CHOSEN_QUALITY_LINK_HEADROOM *
+      Math.max(1, this.desiredPlaybackRate);
+    return estimate >= needed ? taken : null;
+  }
+
   override enableAutoQuality(options: { fallback?: boolean } = {}): void {
     const player = this.requirePlayer();
     const runtime = this.#runtime;
     const source = this.getSnapshot().source;
+    const wasPicked = this.#qualityChoice === "manual";
     this.#qualityChoice = "auto";
     this.#recoveryState.setQualityChoice("auto", null);
     this.#heldHeight = null;
@@ -3575,12 +3656,23 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       });
     }
     this.stopWatchingForHoldRelease();
-    player.configure({
-      abr:
-        runtime && source
-          ? this.abrConfiguration(source, runtime)
-          : { enabled: true },
-    });
+    const abr =
+      runtime && source
+        ? this.abrConfiguration(source, runtime)
+        : { enabled: true };
+    // Auto fetches the better picture only after what is buffered (up to a
+    // minute of the lower one). Not when the picked quality was given up
+    // for waiting, nor while Shaka's list is still the picked height alone.
+    const better =
+      wasPicked &&
+      !options.fallback &&
+      runtime &&
+      source &&
+      keepsAllQualities(source, runtime)
+        ? this.variantAutoStepsUpTo(player, abr)
+        : null;
+    if (better) this.switchQualitySmoothly(player, better);
+    player.configure({ abr });
     this.#autoQuality = true;
     this.refreshTracks(false);
     const active =
@@ -3657,6 +3749,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   }
 
   protected override async onAttached(media: HTMLMediaElement): Promise<void> {
+    const turn = ++this.#attachTurn;
     const preloadSession = await waitForEarlyShakaPreloadSession();
     const runtime =
       this.#runtime ?? resolveShakaRuntime(await this.#runtimeLoader());
@@ -3694,8 +3787,13 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       if (getEarlyShakaPreloadSession()) {
         await abandonEarlyShakaPreloadSession({ destroyPlayer: true });
       }
-      this.#player = new runtime.Player();
-      this.bindShakaEvents(this.#player);
+      // Meanwhile a newer attach may have taken over: this one then makes
+      // no player, or the element would be given to two.
+      if (turn !== this.#attachTurn || this.mediaElement !== media) return;
+      if (!this.#player) {
+        this.#player = new runtime.Player();
+        this.bindShakaEvents(this.#player);
+      }
     }
     this.#player.setVideoContainer?.(subtitleLayerFor(media));
     try {
@@ -4614,6 +4712,54 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     });
   };
 
+  /** Follows the licence request of `player` (see `shakaLicenceWait`). */
+  private watchKeyWait(player: ShakaPlayerLike): void {
+    const wait = shakaLicenceWait(player);
+    // A prepared lesson's request that failed before it was opened.
+    if (Date.now() - wait.askedAt >= KEY_REQUEST_ALIVE_MS) wait.askedAt = 0;
+    this.#keyWait = wait;
+    wait.changed = () => {
+      if (this.#keyWait === wait) this.showKeyWait();
+    };
+    this.showKeyWait();
+  }
+
+  /** The lesson is over: its request goes with it, unanswered. */
+  private forgetKeyWait(): void {
+    if (this.#keyWait) {
+      this.#keyWait.askedAt = 0;
+      this.#keyWait.answered = false;
+    }
+    this.#keyWait = null;
+    this.showKeyWait();
+  }
+
+  private showKeyWait(): void {
+    if (this.#keyNoticeTimer !== null) clearTimeout(this.#keyNoticeTimer);
+    this.#keyNoticeTimer = null;
+    const askedAt = this.#keyWait?.askedAt ?? 0;
+    if (!this.keyRequestUnderWay(Date.now())) {
+      this.setAwaitingKey(false);
+      return;
+    }
+    this.#keyNoticeTimer = setTimeout(
+      () => {
+        this.setAwaitingKey(true);
+        // Said no longer than the try can last.
+        this.#keyNoticeTimer = setTimeout(
+          () => this.showKeyWait(),
+          askedAt + KEY_REQUEST_ALIVE_MS - Date.now(),
+        );
+      },
+      Math.max(0, askedAt + KEY_WAIT_NOTICE_MS - Date.now()),
+    );
+  }
+
+  private keyRequestUnderWay(now: number): boolean {
+    const askedAt = this.#keyWait?.askedAt ?? 0;
+    return askedAt !== 0 && now - askedAt < KEY_REQUEST_ALIVE_MS;
+  }
+
   private readonly handleWaitingForKey = (): void => {
     if (this.#waitingForKeySince === 0) {
       this.#waitingForKeySince = Date.now();
@@ -4662,6 +4808,19 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       this.#recoveryState.lastRecoveryPosition === null
     ) {
       this.#skippedPast = false;
+    }
+    // The key is on its way and the picture waits for it: nothing here is
+    // frozen, starved or too much for the device.
+    if (playRequested && !starvedMoved && this.keyRequestUnderWay(now)) {
+      if (this.#waitingForKeySince !== 0) this.#waitingForKeySince = now;
+      this.#playheadStillSince = 0;
+      this.#framesStillSince = 0;
+      this.#starvedSince = 0;
+      this.#starvedNudgedAt = 0;
+      this.#tracksApartSince = 0;
+      this.#tracksApartLagging = null;
+      this.#chosenQualityWaitSince = 0;
+      return;
     }
     // A seek into such a place never ends (no sound to land on), so a
     // seeking video is looked at too; a slow link is told apart below.
@@ -5684,6 +5843,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   }
 
   private bindShakaEvents(player: ShakaPlayerLike): void {
+    notePlayingShakaPlayer(player);
     const listen = (type: string, listener: ShakaListener): void => {
       this.#shakaListeners.set(type, listener);
       player.addEventListener(type, listener);
@@ -5695,6 +5855,9 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
         "SHAKA_ERROR",
         "UNKNOWN",
       );
+      if (error.code === "SHAKA_6007") {
+        setShakaLicenceAskedAt(shakaLicenceWait(player), 0);
+      }
       if (this.retryFailedStreaming(player, error)) return;
       if (
         error.fatal &&
@@ -5855,6 +6018,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   }
 
   private unbindShakaEvents(player: ShakaPlayerLike): void {
+    forgetPlayingShakaPlayer(player);
     for (const [type, listener] of this.#shakaListeners) {
       player.removeEventListener(type, listener);
     }
@@ -5960,6 +6124,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     const runtime = this.requireRuntime();
     const filters = createShakaNetworkingFilters(source, runtime);
     registerShakaNetworkingFilters(player, filters);
+    this.watchKeyWait(player);
     this.#requestFilter = filters.requestFilter;
     this.#responseFilter = filters.responseFilter;
     if (this.#heldHeight !== null && this.#qualityChoice === null) {
@@ -5983,6 +6148,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
    */
   private takeNetworkingFilters(): ShakaNetworkingFilters {
     this.stopWatchingForHoldRelease();
+    this.forgetKeyWait();
     const filters = {
       requestFilter: this.#requestFilter,
       responseFilter: this.#responseFilter,

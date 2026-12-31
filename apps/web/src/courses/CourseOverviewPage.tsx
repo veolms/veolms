@@ -63,7 +63,10 @@ import { readCheckoutLinkParams } from "./overview/checkoutLinkParams";
 import { formatPlainDescription } from "./overview/formatPlainDescription";
 import { useCourseWishlisted, useToggleWishlistCourse } from "../wishlist";
 import type { CourseSection } from "../learning/courseContent";
-import { getCoursePlayerPath } from "../learning/coursePlayerNavigation";
+import {
+  getCourseOpeningPath,
+  getCoursePlayerPath,
+} from "../learning/coursePlayerNavigation";
 import { useLearningProgressResumeContext } from "../services/learning-progress";
 import {
   useLessonListOpenIntent,
@@ -2769,7 +2772,7 @@ function CourseOverviewContent({
     if (isReadOnlyPreview || !onNavigatePage) return;
     const courseKey = getCourseRouteKey(course);
     learnerIntent.open((lessonNumber) =>
-      onNavigatePage(getCoursePlayerPath(courseKey, lessonNumber)),
+      onNavigatePage(getCourseOpeningPath(courseKey, lessonNumber)),
     );
   };
   // What a visitor can watch before buying: the lessons a paid course marks

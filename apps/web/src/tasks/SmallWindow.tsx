@@ -1,5 +1,7 @@
 import type { Icon } from "@phosphor-icons/react";
 import {
+  useEffect,
+  useRef,
   useState,
   type ReactElement,
   type ReactNode,
@@ -20,7 +22,28 @@ const onEmptySpace = ({ reason, event }: { reason: string; event: Event }) =>
     ? !(event.target as Element | null)?.closest?.(
         "button, a, input, textarea, [role=menuitem]",
       )
-    : reason === "focus-out" && !(event as FocusEvent).relatedTarget;
+    : reason === "focus-out" &&
+      isNoControl((event as FocusEvent).relatedTarget);
+
+/** On such a press the panel itself, no control in it, takes the keyboard. */
+const isNoControl = (target: EventTarget | null) =>
+  !target || (target as Element).hasAttribute("data-side-panel");
+
+/**
+ * Where a window that stays open is drawn: over the phone's sheet (z-180),
+ * under the questions that can come over it (z-250). Menus are above both.
+ */
+function stayingLayer(): HTMLElement {
+  const there = document.getElementById("staying-windows");
+  if (there) return there;
+  const layer = document.createElement("div");
+  layer.id = "staying-windows";
+  // The phone's sheet hides all beside it from screen readers, but leaves
+  // these alone.
+  layer.setAttribute("aria-live", "off");
+  layer.className = "relative z-240";
+  return document.body.appendChild(layer);
+}
 
 /**
  * A small window (Forward, Edit, Delete): a round icon, a title and one line,
@@ -36,6 +59,7 @@ export function SmallWindow({
   title,
   line,
   danger = false,
+  busy = false,
   anchor,
   stays = false,
   children,
@@ -48,6 +72,8 @@ export function SmallWindow({
   title: string;
   line: string;
   danger?: boolean;
+  /** Something is being sent, which closing would not stop: it stays open. */
+  busy?: boolean;
   anchor?: RefObject<HTMLElement | null>;
   /** A press outside does not close it: only its buttons and Escape. */
   stays?: boolean;
@@ -55,6 +81,7 @@ export function SmallWindow({
 }) {
   const phone = useSidePanelVariant() === "phone";
   const [own, setOwn] = useState(false);
+  const bodyRef = useRef<HTMLDivElement>(null);
   const open = openProp ?? own;
   // A trigger marked `aria-disabled` rests: it does not open the window.
   const resting = Boolean(
@@ -65,13 +92,42 @@ export function SmallWindow({
     setOwn(next);
     onOpenChange?.(next);
   };
+  // After a press beside it the keyboard is in the panel behind: Escape still
+  // puts away this window first, not the panel.
+  useEffect(() => {
+    if (!open || !(stays || anchor)) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      const popup = target?.closest(
+        "[role=menu], [role=listbox], [role=dialog], [role=alertdialog], dialog",
+      );
+      if (
+        event.key !== "Escape" ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        // In this window, or in one over it: theirs.
+        (popup && !popup.querySelector("[data-side-panel]"))
+      )
+        return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (!busy) setOpen(false);
+    };
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
+  });
   const body = (
     // A press or a key in here is not one on the row behind.
     <div
+      ref={bodyRef}
+      data-small-window
       className="flex min-h-0 flex-col gap-3.5 overflow-y-auto overscroll-contain p-4"
       onClick={(event) => event.stopPropagation()}
     >
-      <div className="flex shrink-0 items-start gap-3">
+      <div
+        // On Live a line parts the title, the content and the buttons.
+        className="-mx-4 flex shrink-0 items-start gap-3 border-0 border-solid border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-4 [[data-small-window]:has([data-window-foot])>&:not(:has(+[data-window-foot]))]:border-b [[data-small-window]:has([data-window-foot])>&:not(:has(+[data-window-foot]))]:pb-3.5"
+      >
         <span
           aria-hidden="true"
           className={`grid size-10 shrink-0 place-items-center rounded-full ${taskCircleClasses} ${danger ? "text-rose-500" : "text-(--muted)"}`}
@@ -99,7 +155,13 @@ export function SmallWindow({
         >
           {trigger}
         </span>
-        <Drawer open={open} onOpenChange={setOpen} showSwipeHandle>
+        <Drawer
+          open={open}
+          onOpenChange={(next, details) =>
+            !next && busy ? details.cancel() : setOpen(next)
+          }
+          showSwipeHandle
+        >
           <DrawerContent
             aria-label={title}
             className="bg-(--surface) data-[swipe-axis=y]:[--drawer-content-max-height:calc(100dvh-2.5rem)]"
@@ -117,13 +179,29 @@ export function SmallWindow({
     <Popover
       open={open}
       onOpenChange={(next, details) => {
-        // A press on empty space also moves the focus away.
+        if (!next && busy) return details.cancel();
+        const { event, reason } = details;
         if (
-          stays &&
           !next &&
-          (details.reason === "outside-press" || details.reason === "focus-out")
+          stays &&
+          (reason === "outside-press" || reason === "focus-out")
         )
-          return;
+          return details.cancel();
+        // Pressed in a window that opened over this one (a date's calendar, a
+        // question): that one takes the press, and Escape.
+        const at =
+          event instanceof FocusEvent ? event.relatedTarget : event.target;
+        const over = at instanceof Element ? at.closest("[role=dialog]") : null;
+        if (
+          !next &&
+          anchor?.current &&
+          over &&
+          !over.contains(anchor.current) &&
+          !over.contains(bodyRef.current)
+        ) {
+          details.allowPropagation();
+          return details.cancel();
+        }
         // Inside the open task a press on empty space keeps the window: only
         // another control (a row, a menu) closes it.
         if (!next && anchor && onEmptySpace(details)) return;
@@ -135,6 +213,9 @@ export function SmallWindow({
         onClick={(event) => event.stopPropagation()}
       />
       <PopoverContent
+        portalContainer={
+          stays && typeof document !== "undefined" ? stayingLayer() : undefined
+        }
         anchor={anchor}
         align={anchor ? "start" : "end"}
         collisionAvoidance={anchor ? { side: "none" } : undefined}

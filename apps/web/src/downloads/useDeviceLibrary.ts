@@ -11,7 +11,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { resolveLessonIdentifier } from "../learning/courseContent";
+import { getStoredCourseLesson } from "../learning/coursePlayerNavigation";
 import { readLearningProgress } from "../learning/learningProgressStorage";
 import { useAuthIdentityHint, useAuthStore } from "../store/auth.store";
 import {
@@ -35,18 +35,6 @@ export function useOfflineLibrarySnapshot(library: OfflineLibrary) {
     () => library.getSnapshot(),
     () => UNREAD,
   );
-}
-
-function readLastLesson(courseSlug: string): number | null {
-  try {
-    return resolveLessonIdentifier(
-      window.localStorage.getItem(
-        `veolms-last-lesson-${encodeURIComponent(courseSlug)}`,
-      ),
-    );
-  } catch {
-    return null;
-  }
 }
 
 async function readSavedCourse(
@@ -139,7 +127,7 @@ export function useDeviceCourses(library: OfflineLibrary) {
           {
             ...kept,
             progress: readLearningProgress(userId, slug).items,
-            lastLesson: readLastLesson(slug),
+            lastLesson: getStoredCourseLesson(slug),
             signedIn: Boolean(userId),
           },
         ]),

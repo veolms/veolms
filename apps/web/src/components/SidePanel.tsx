@@ -56,6 +56,8 @@ export interface SidePanelProps {
   /** Where the width the person dragged is remembered. */
   storageKey: string;
   onClose: () => void;
+  /** Asked before unsaved typing is lost, the person chose to stay. */
+  onStay?: () => void;
   /** The desktop gutter was dragged or double-clicked open: show this item
    * again (the last one shown). */
   onReopen: (itemId: string) => void;
@@ -86,7 +88,13 @@ export interface SidePanelProps {
 
 interface SidePanelContextValue {
   variant: SidePanelVariant;
+  /** False while a phone's sheet is still sliding in: what is heavy to build
+   * and can wait is built after that. */
+  settled: boolean;
   close: () => void;
+  /** Takes the item out of the address when nothing is open any more: a
+   * deleted one can leave the list, and the panel, before its form is done. */
+  letGo: () => void;
   /** Puts a phone's sheet up to its full height; nothing elsewhere. */
   raise: () => void;
   /** Puts it back to where it opened. */
@@ -94,6 +102,7 @@ interface SidePanelContextValue {
   step?: SidePanelStep;
   noun: string;
   leave: DrawerDismissThen;
+  onStay?: () => void;
   /** Something typed here is not saved: the question comes before the panel
    * is put away, so staying keeps the typing. */
   unsavedRef: RefObject<boolean>;
@@ -198,6 +207,12 @@ export function SidePanel(props: SidePanelProps) {
         }
       : step;
 
+  const latestRef = useRef(props);
+  latestRef.current = props;
+  const letGo = useCallback(() => {
+    if (latestRef.current.itemId === null) latestRef.current.onClose();
+  }, []);
+
   const dismissThenRef = useRef<DrawerDismissThen | null>(null);
   const unsavedRef = useRef(false);
   const leave = useLeave(dismissThenRef, unsavedRef);
@@ -210,6 +225,9 @@ export function SidePanel(props: SidePanelProps) {
   // Read by a frame as it goes: closed, or only changed for another one?
   const variantRef = useRef(variant);
   variantRef.current = variant;
+
+  const [slidIn, setSlidIn] = useState(false);
+  if (!itemId && slidIn) setSlidIn(false);
 
   // What the panel holds stays mounted while the frame around it changes.
   const body = useMovablePanelBody(layer, Boolean(itemId));
@@ -246,6 +264,7 @@ export function SidePanel(props: SidePanelProps) {
           raiseRef={sheetRaiseRef}
           lowerRef={sheetLowerRef}
           variantRef={variantRef}
+          onSlidIn={() => setSlidIn(true)}
         />
       )}
       {itemId &&
@@ -256,14 +275,17 @@ export function SidePanel(props: SidePanelProps) {
             itemId={itemId}
             value={{
               variant,
+              settled: variant !== "phone" || slidIn,
               close:
                 variant === "phone" ? () => sheetCloseRef.current?.() : close,
+              letGo,
               raise,
               lower,
               step: steps,
               noun,
               leave: overPage ? leave : leaveAtOnce,
               unsavedRef,
+              onStay: props.onStay,
             }}
           >
             {children}
@@ -613,11 +635,13 @@ function PhonePanel({
   raiseRef,
   lowerRef,
   variantRef,
+  onSlidIn,
 }: PanelFrameProps & {
   closeRef: Ref<() => void>;
   raiseRef: Ref<() => void>;
   lowerRef: Ref<() => void>;
   variantRef: RefObject<SidePanelVariant>;
+  onSlidIn: () => void;
 }) {
   const [open, setOpen] = useState(true);
   const [stop, setStop] = useState<number | null>(PHONE_REST);
@@ -668,6 +692,7 @@ function PhonePanel({
         close();
       }}
       onOpenChangeComplete={(nextOpen) => {
+        if (nextOpen) onSlidIn();
         if (nextOpen || leaving.current) return;
         closingAt.current = null;
         onClose();
@@ -744,17 +769,20 @@ export const sidePanelIconButtonClasses =
 export function SidePanelHeader({
   title,
   actions,
+  onClose,
 }: {
   title?: ReactNode;
   actions?: ReactNode;
+  /** What X does instead of closing the panel (a form goes back). */
+  onClose?: () => void;
 }) {
   const { close, step, noun } = useSidePanel();
   return (
     <div className="flex h-14 shrink-0 items-center gap-1 border-b border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-2.5">
       <button
         type="button"
-        onClick={close}
-        aria-label="Close panel"
+        onClick={onClose ?? close}
+        aria-label={onClose ? "Close" : "Close panel"}
         title="Close (Esc)"
         className={sidePanelIconButtonClasses}
       >
@@ -816,7 +844,7 @@ export function UnsavedPanelGuard({
   title?: string;
   description?: string;
 }) {
-  const { noun, unsavedRef } = useSidePanel();
+  const { noun, unsavedRef, onStay } = useSidePanel();
   useEffect(() => {
     unsavedRef.current = unsaved;
     return () => {
@@ -826,6 +854,7 @@ export function UnsavedPanelGuard({
   return (
     <LeaveGuard
       id="side-panel-unsaved"
+      onStay={onStay}
       active={unsaved}
       allows={({ currentLocation, nextLocation, historyAction }) =>
         // Filtering the list beside the form leaves nothing.

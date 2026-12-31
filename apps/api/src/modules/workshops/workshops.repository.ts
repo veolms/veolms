@@ -9,7 +9,11 @@ import type {
   WorkshopStatus,
   WorkshopTable,
 } from "@veolms/database";
-import type { WorkshopAdminTab } from "@veolms/contracts";
+import {
+  workshopRegistrantSourceSchema,
+  type WorkshopAdminTab,
+  type WorkshopRegistrantSource,
+} from "@veolms/contracts";
 import { sql, type Kysely, type Selectable } from "kysely";
 
 export type WorkshopRow = Selectable<WorkshopTable>;
@@ -47,7 +51,7 @@ export interface WorkshopListRow extends WorkshopDetailRow {
 
 const ADMIN_LIST_LIMIT = 200;
 
-function withJoins(database: DatabaseExecutor) {
+export function withJoins(database: DatabaseExecutor) {
   return database
     .selectFrom("workshops")
     .innerJoin("users as host", "host.id", "workshops.host_user_id")
@@ -1140,12 +1144,29 @@ export async function countGuestsOutsideCourse(
   return new Map(rows.map((row) => [row.workshop_id, Number(row.total)]));
 }
 
-/** One page of the attendance list, with the total for the pager. */
+export interface RegistrantsFilter {
+  search?: string;
+  /** Only who came in one of these ways; none given is everybody. */
+  sources?: readonly WorkshopRegistrantSource[];
+  /** Everybody but those. */
+  exceptSources?: boolean;
+  /** The search does not look in emails: a hit would give one away. */
+  withoutEmails?: boolean;
+}
+
+/**
+ * One page of the attendance list, with the total for the pager and how many
+ * came in each way (within the search, whichever ways are chosen).
+ */
 export async function listRegistrantsPage(
   database: DatabaseExecutor,
   workshopId: string,
-  options: { offset: number; limit: number; search?: string },
-): Promise<{ rows: WorkshopRegistrantRow[]; total: number }> {
+  options: RegistrantsFilter & { offset: number; limit: number },
+): Promise<{
+  rows: WorkshopRegistrantRow[];
+  total: number;
+  sources: Record<WorkshopRegistrantSource, number>;
+}> {
   let base = database
     .selectFrom("workshop_registrations as r")
     .innerJoin("users", "users.id", "r.user_id")
@@ -1161,13 +1182,18 @@ export async function listRegistrantsPage(
     base = base.where((eb) =>
       eb.or([
         eb("users.display_name", "ilike", term),
-        eb("users.email", "ilike", term),
+        ...(options.withoutEmails ? [] : [eb("users.email", "ilike", term)]),
         eb("users.username", "ilike", term),
       ]),
     );
   }
-  const [rows, total] = await Promise.all([
-    base
+  const chosen = options.sources ?? [];
+  const listed =
+    chosen.length > 0
+      ? base.where("r.source", options.exceptSources ? "not in" : "in", chosen)
+      : base;
+  const [rows, counted] = await Promise.all([
+    listed
       .select([
         "r.id as registration_id",
         "r.user_id",
@@ -1182,16 +1208,28 @@ export async function listRegistrantsPage(
         "r.declined_at",
       ])
       .orderBy("r.registered_at", "desc")
+      // An imported list has one time for all: no page may repeat or miss one.
+      .orderBy("r.id")
       .offset(options.offset)
       .limit(options.limit)
       .execute(),
     base
-      .select((eb) => eb.fn.countAll<number>().as("total"))
-      .executeTakeFirst(),
+      .select((eb) => ["r.source", eb.fn.countAll<number>().as("total")])
+      .groupBy("r.source")
+      .execute(),
   ]);
+  const sources = { free: 0, order: 0, admin: 0, course: 0 };
+  for (const { source, total } of counted) sources[source] = Number(total);
+  const isListed = (source: WorkshopRegistrantSource) =>
+    chosen.length === 0 ||
+    chosen.includes(source) !== Boolean(options.exceptSources);
   return {
     rows: rows as WorkshopRegistrantRow[],
-    total: Number(total?.total ?? 0),
+    total: workshopRegistrantSourceSchema.options.reduce(
+      (sum, source) => sum + (isListed(source) ? sources[source] : 0),
+      0,
+    ),
+    sources,
   };
 }
 
@@ -1252,6 +1290,7 @@ export async function listMeetingInvitees(
     user_id: string;
     display_name: string | null;
     avatar_data_url: string | null;
+    email: string | null;
     declined_at: Date | null;
   }[]
 > {
@@ -1262,6 +1301,7 @@ export async function listMeetingInvitees(
       "r.user_id",
       "u.display_name",
       "u.avatar_data_url",
+      "u.email",
       "r.declined_at",
     ])
     .where("r.workshop_id", "=", workshopId)

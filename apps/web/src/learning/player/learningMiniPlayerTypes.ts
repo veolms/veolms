@@ -4,6 +4,7 @@ export interface LearningPlayerPlaybackSnapshot {
   currentTime: number;
   muted: boolean;
   playbackRate: number;
+  /** Play is wanted (see isPlayWanted), begun or not. */
   playing: boolean;
   volume: number;
 }
@@ -42,4 +43,15 @@ export interface LearningMiniPlayerRequest {
 export interface LearningMiniPlayerSession extends LearningMiniPlayerRequest {
   lessonPath: string;
   returnPath: string;
+}
+
+/**
+ * Whether the player handing over should go on playing in the other one.
+ * Not the player's `playing`: that comes only once the video moves, and a
+ * lesson minimized during a slow start would open paused.
+ */
+export function isPlayWanted(
+  media: { paused: boolean; ended: boolean } | undefined,
+): boolean {
+  return media !== undefined && !media.paused && !media.ended;
 }

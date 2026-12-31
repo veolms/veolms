@@ -24,6 +24,7 @@ import { prepareCachedStartHeight } from "./player/segmentCacheStart";
 import { canAffordSpeculativePlayback } from "./player/playbackHeadroom";
 import { cannotStreamLesson } from "./player/mediaSourceSupport";
 import { warmLikelyLesson, warmOpenedLesson } from "./player/cdnWarm";
+import { prepareLessonStart } from "./player/prepareLessonStart";
 
 // Before this module loads the player's runtime (see segmentCache.ts).
 installSegmentCache();
@@ -279,7 +280,8 @@ function mayReplacePreloadSession(): boolean {
  * bootstrap (kept for the click that follows) and, unless the connection is
  * asking to save data, a Shaka preload of its manifest and first segments,
  * from where the learner left off. `segments`: how many to fetch past the
- * start (one by default). `warmCdn: false` leaves the CDN's warm-up out (a
+ * start (one by default). `lessonId`: the lesson meant, whose number may be
+ * another's by now; the video of another is not fetched. `warmCdn: false` leaves the CDN's warm-up out (a
  * weak guess: see scheduleLessonHoverPreload). Every failure is silent;
  * opening the lesson then works as it always has.
  *
@@ -293,7 +295,12 @@ function mayReplacePreloadSession(): boolean {
 export async function preloadLessonPlayback(
   courseSlug: string,
   lessonNumber: number,
-  options: { segments?: number; warmCdn?: boolean; unlock?: boolean } = {},
+  options: {
+    segments?: number;
+    lessonId?: string;
+    warmCdn?: boolean;
+    unlock?: boolean;
+  } = {},
 ): Promise<void> {
   if (!courseSlug || !Number.isInteger(lessonNumber) || lessonNumber < 1) {
     return;
@@ -303,6 +310,12 @@ export async function preloadLessonPlayback(
   try {
     playbackBootstrap = await getVideoPlaybackBootstrap(requestMetadata);
   } catch {
+    return;
+  }
+  if (
+    options.lessonId &&
+    String(playbackBootstrap.lessonId) !== options.lessonId
+  ) {
     return;
   }
   // A few hundred bytes, whatever the connection (see cdnWarm.ts).
@@ -352,10 +365,11 @@ export function scheduleLessonHoverPreload(
   lessonNumber: number,
 ): () => void {
   if (typeof window === "undefined") return () => undefined;
-  // Its video only with room to spare (see canAffordSpeculativePlayback);
-  // otherwise only the start-up answer, which the click then finds.
+  // In a player only with room to spare (see canAffordSpeculativePlayback);
+  // otherwise the start-up answer, and the first pieces by fetching alone.
   const affordable = canAffordSpeculativePlayback();
   if (!affordable && prefersReducedData()) return () => undefined;
+  let dropPreparation: (() => void) | undefined;
   const timer = window.setTimeout(() => {
     if (affordable) {
       void preloadLessonPlayback(courseIdOrSlug, lessonNumber, {
@@ -366,7 +380,11 @@ export function scheduleLessonHoverPreload(
         courseSlug: courseIdOrSlug,
         lessonNumber,
       }).catch(() => undefined);
+      dropPreparation = prepareLessonStart(courseIdOrSlug, lessonNumber);
     }
   }, LESSON_HOVER_PRELOAD_DELAY_MS);
-  return () => window.clearTimeout(timer);
+  return () => {
+    window.clearTimeout(timer);
+    dropPreparation?.();
+  };
 }

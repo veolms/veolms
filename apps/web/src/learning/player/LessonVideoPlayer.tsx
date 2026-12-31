@@ -78,7 +78,10 @@ import {
   useLessonReadingFullscreen,
 } from "./LessonReadingControls";
 import { MiniPlayerWindowControls } from "./MiniPlayerControls";
-import type { LearningMiniPlayerRequest } from "./learningMiniPlayerTypes";
+import {
+  isPlayWanted,
+  type LearningMiniPlayerRequest,
+} from "./learningMiniPlayerTypes";
 import {
   DEFAULT_LEARNING_PLAYER_PREFERENCES,
   getInitialLearningPlayerPreferences,
@@ -102,6 +105,10 @@ import {
   readVolumeChange,
   writeVolumePreference,
 } from "./lessonPlayerPersistence";
+import {
+  followLessonForReload,
+  takeLessonPlayingAtReload,
+} from "./lessonAfterReload";
 import { createLearningLessonVideoSource } from "./lessonVideoSource";
 import { showOriginalThumbnail } from "../../courses/courseMedia";
 import { claimNumberKeysForVideo } from "../../keyboardShortcuts";
@@ -1081,6 +1088,21 @@ export function LessonVideoPlayer({
   useEffect(() => {
     effectiveLessonIdRef.current = effectiveLessonId;
   }, [effectiveLessonId]);
+  // Until it plays: from then on the learner decides.
+  const [lessonPlayingAtReload, setLessonPlayingAtReload] = useState(
+    takeLessonPlayingAtReload,
+  );
+  useLayoutEffect(
+    () =>
+      followLessonForReload(() => {
+        const media = playerRef.current?.getSnapshot().media;
+        const playingId = effectiveLessonIdRef.current;
+        return media && !media.paused && !media.ended && playingId !== null
+          ? String(playingId)
+          : null;
+      }),
+    [],
+  );
   // A tab open across a deploy moves onto the new player once no lesson is
   // open (never under one).
   usePlayerBuildRefresh();
@@ -1189,6 +1211,7 @@ export function LessonVideoPlayer({
       ) {
         setStreamingRetries(0);
       }
+      if (event.type === "playing") setLessonPlayingAtReload(null);
       if (event.type === "play" || event.type === "playing") {
         setStreamConflict(null);
         const courseKey = watchTimeCourseKeyRef.current;
@@ -1610,7 +1633,7 @@ export function LessonVideoPlayer({
       mediaKey,
       muted: snapshot?.media.muted ?? muted,
       playbackRate: snapshot?.media.playbackRate ?? 1,
-      playing: snapshot?.media.playing ?? false,
+      playing: isPlayWanted(snapshot?.media),
       source: { ...source, startTime: currentTime },
       volume: snapshot?.media.volume ?? 1,
       reading: playbackAccessError?.article
@@ -1622,7 +1645,7 @@ export function LessonVideoPlayer({
           currentTime: liveSnapshot?.currentTime ?? latestPositionRef.current,
           muted: liveSnapshot?.muted ?? muted,
           playbackRate: liveSnapshot?.playbackRate ?? 1,
-          playing: liveSnapshot?.playing ?? false,
+          playing: isPlayWanted(liveSnapshot),
           volume: liveSnapshot?.volume ?? 1,
         };
       },
@@ -2386,7 +2409,10 @@ export function LessonVideoPlayer({
       autoPlay={
         playbackPaused
           ? false
-          : autoPlayOnMediaChange || restoreAutoplayRef.current === true
+          : autoPlayOnMediaChange ||
+            restoreAutoplayRef.current === true ||
+            (lessonPlayingAtReload !== null &&
+              lessonPlayingAtReload === String(effectiveLessonId))
       }
       keyboardEnabled={presentation === "full" && !playbackPaused}
       zoomEnabled={presentation === "full"}

@@ -18,6 +18,8 @@ import {
 const DOUBLE_TAP_WINDOW_MS = 300;
 const LONG_PRESS_DELAY_MS = 500;
 const TOUCH_MOVE_TOLERANCE_PX = 12;
+/** Where the page drags over the picture itself (from 8px): not a hold. */
+const PAGE_DRAG_TOLERANCE_PX = 7;
 
 type SeekDirection = -1 | 1;
 
@@ -53,9 +55,12 @@ export interface PlayerGestureSurfaceProps {
    * What a single tap on the picture does. "responsive": shows or hides the
    * controls in the phone layout and for any tap made with a finger or pen
    * (a tablet or a touch screen laptop too), and plays or pauses for a
-   * mouse. A touch never pauses: that is left to the pause button.
+   * mouse. A touch never pauses: that is left to the pause button. "none":
+   * the page has its own answer to taps, double taps and drags over the
+   * picture; only holding it still (2x, or a scrub while paused) is left.
    */
-  emptyTapBehavior?: "responsive" | "toggle-controls" | "toggle-playback";
+  emptyTapBehavior?:
+    "none" | "responsive" | "toggle-controls" | "toggle-playback";
   /** Replaces what a single tap does; told which kind of pointer made it. */
   onEmptyTap?: (pointerType: string) => void;
   seekIntervalSeconds?: number;
@@ -383,6 +388,8 @@ export function PlayerGestureSurface({
       return;
     }
 
+    if (emptyTapBehavior === "none") return;
+
     const seeksOnDoubleTap =
       doubleTapSeek === "always" ||
       mobileInteraction ||
@@ -439,6 +446,11 @@ export function PlayerGestureSurface({
     };
   };
 
+  const moveTolerance =
+    emptyTapBehavior === "none"
+      ? PAGE_DRAG_TOLERANCE_PX
+      : TOUCH_MOVE_TOLERANCE_PX;
+
   const handlePointerDown = (event: PointerEvent<HTMLButtonElement>) => {
     event.currentTarget.setPointerCapture?.(event.pointerId);
     pointerPressRef.current = {
@@ -467,7 +479,7 @@ export function PlayerGestureSurface({
     }
     if (
       Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) <=
-      TOUCH_MOVE_TOLERANCE_PX
+      moveTolerance
     ) {
       return;
     }
@@ -530,7 +542,7 @@ export function PlayerGestureSurface({
     }
     if (
       Math.hypot(touch.clientX - gesture.x, touch.clientY - gesture.y) <=
-      TOUCH_MOVE_TOLERANCE_PX
+      moveTolerance
     ) {
       return;
     }
