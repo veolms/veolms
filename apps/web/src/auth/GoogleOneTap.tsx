@@ -8,7 +8,11 @@ import {
   useGoogleOneTapLogin,
 } from "../services/auth";
 import { useAuthStore } from "../store/auth.store";
-import { normalizeAppPath, sanitizeReturnTo } from "../routing/routeAccess";
+import {
+  normalizeAppPath,
+  sanitizeReturnTo,
+  SETUP_PATH,
+} from "../routing/routeAccess";
 import { resolvePostAuthPath } from "./postAuthNavigation";
 import { ToastNotification } from "../ToastNotification";
 import { GoogleBrandIcon } from "./SocialBrandIcons";
@@ -298,6 +302,8 @@ const EXCLUDED_ONE_TAP_PATHS = new Set([
   "/mfa-setup",
   "/auth/callback",
   "/logout",
+  // A One Tap sign-in here would make an account ahead of the owner.
+  SETUP_PATH,
 ]);
 
 /**

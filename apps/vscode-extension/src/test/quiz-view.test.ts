@@ -62,7 +62,6 @@ async function leaveAt(command: string) {
       },
       endQuiz: () => {},
     },
-    focus: { enter: async () => void did.push("enter focus") },
     tips: { for: () => undefined, done: async () => {} },
     terminal: { dispose: () => {} } as never,
     storageRoot: "",
@@ -73,8 +72,6 @@ async function leaveAt(command: string) {
   });
   onCommand = (c) => {
     if (c === command) press();
-    // What the extension registers for it ends the quiz first.
-    else if (c === id("leaveFocus")) view.end();
   };
   await view.openQuiz({
     kind: "quiz",
@@ -87,7 +84,7 @@ async function leaveAt(command: string) {
 }
 
 describe("quiz view: All lessons while the quiz is opening", () => {
-  it("before focus mode is asked for: it is not entered", async () => {
+  it("on the opening line: nothing more is opened", async () => {
     assert.deepEqual(await leaveAt("setContext"), ["show"]);
   });
 
@@ -96,7 +93,7 @@ describe("quiz view: All lessons while the quiz is opening", () => {
     "workbench.action.focusActiveEditorGroup",
   ])
     it(`during ${command}: the quiz is not read or started`, async () => {
-      assert.deepEqual(await leaveAt(command), ["show", "enter focus"]);
+      assert.deepEqual(await leaveAt(command), ["show"]);
     });
 });
 
@@ -156,7 +153,6 @@ async function openOne(
       },
       endQuiz: () => {},
     },
-    focus: { enter: async () => {} },
     tips,
     terminal: { dispose: () => void closed.output++ } as never,
     storageRoot: "",

@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import type { Database, Json } from "@veolms/database";
 import type { Kysely } from "kysely";
 import type { AccessService } from "../../access/access.service.ts";
+import { isAccountOpen } from "../../access/access.repository.ts";
 import { createAccessService } from "../../access/access.service.ts";
 import * as paymentRepo from "./payment.repository.ts";
 import * as orderRepo from "../orders/order.repository.ts";
@@ -13,6 +14,7 @@ import * as cartRepo from "../cart/cart.repository.ts";
 import { createCourseAccessService } from "../shared/course-access.service.ts";
 import { createOutboxService } from "../../../events/outbox.service.ts";
 import { skipCheckoutRemindersForPaidOrder } from "../../marketing/marketing.repository.ts";
+import { AppError } from "../../../lib/errors.ts";
 import { config } from "../../../config.ts";
 import * as refundRepo from "../refunds/refund.repository.ts";
 import { listHeldItemTitles } from "../shared/order-holdings.ts";
@@ -25,6 +27,7 @@ import {
   AUTO_REFUND_REASON,
   autoRefundKey,
   decideCapturedPayment,
+  describeExtraCaptureForClosedAccount,
   describeExtraCaptureForClosedOrder,
   describeExtraCaptureForHeldItems,
   describeExtraCaptureForLateOrder,
@@ -39,6 +42,7 @@ import {
   describeSurplusCapture,
   isOrderAlreadyPaid,
 } from "./surplus-payment.ts";
+import { recordPaymentCompleted } from "../../outgoing-webhooks/index.ts";
 
 export interface FinalizePaymentParams {
   /** Internal payment record id */
@@ -297,6 +301,7 @@ export function createPaymentReconciliationService({
         !isOrderAlreadyPaid(order.status)
           ? await listHeldItemTitles(trx, order, now)
           : [];
+      const buyerClosed = !(await isAccountOpen(trx, order.user_id));
       const decision = decideCapturedPayment({
         orderStatus: order.status,
         payment: claimed,
@@ -306,7 +311,26 @@ export function createPaymentReconciliationService({
           order.expires_at,
           capturedAt,
         ),
+        buyerClosed,
       });
+      if (buyerClosed && decision.kind === "not_fulfillable") {
+        // A no-cost order: no money to keep for staff, and nothing is given.
+        throw new AppError(
+          403,
+          "ACCOUNT_DEACTIVATED",
+          "This account has been deactivated.",
+        );
+      }
+      if (decision.kind === "extra" && decision.why === "account_closed") {
+        await recordExtraPayment(
+          claimed,
+          describeExtraCaptureForClosedAccount(order.order_number),
+          decision.refund,
+        );
+        await orderRepo.expirePendingOrders(trx, [order.id], now);
+        recordedAsExtra = true;
+        return;
+      }
       if (decision.kind === "extra" && decision.why === "already_held") {
         await recordExtraPayment(
           claimed,
@@ -531,6 +555,7 @@ export function createPaymentReconciliationService({
           itemTitles: orderItems.map((item) => item.title_snapshot),
         },
       });
+      await recordPaymentCompleted(trx, claimed, order, orderItems);
     });
 
     // If orderId was never set, the claim returned undefined → already captured

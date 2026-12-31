@@ -89,7 +89,7 @@ export interface MessageRow {
   task_seq?: string | null;
   task_row_id?: string | null;
   task_title?: string | null;
-  task_status?: "todo" | "doing" | "done" | null;
+  task_status?: "todo" | "doing" | "review" | "done" | null;
   task_due_on?: string | null;
   task_status_changed_at?: Date | null;
   task_assignee_id?: string | null;
@@ -610,7 +610,11 @@ export function createChatRepository() {
             .onRef("lm.room_id", "=", "r.id")
             .onRef("lm.seq", "=", "r.last_seq"),
         )
-        .leftJoin("users as lu", "lu.id", "lm.sender_id")
+        .leftJoin("users as lu", (join) =>
+          join
+            .onRef("lu.id", "=", "lm.sender_id")
+            .on("lu.is_deleted", "=", false),
+        )
         .leftJoin("courses as c", "c.id", "r.course_id")
         .selectAll("r")
         .select([
@@ -723,6 +727,8 @@ export function createChatRepository() {
       // for "read by everyone": nobody can tell whether they read it.
       return db
         .selectFrom("chat_members as cm")
+        .innerJoin("users as u", "u.id", "cm.user_id")
+        .where("u.is_deleted", "=", false)
         .leftJoin("chat_profiles as p", "p.user_id", "cm.user_id")
         .select([
           "cm.room_id",
@@ -1176,6 +1182,16 @@ export function createChatRepository() {
         .executeTakeFirst();
     },
 
+    /** Closed or gone: nobody writes to them, and they do nothing here. */
+    async isAccountClosed(db: Executor, userId: string): Promise<boolean> {
+      const user = await db
+        .selectFrom("users")
+        .select("is_deleted")
+        .where("id", "=", userId)
+        .executeTakeFirst();
+      return user?.is_deleted !== false;
+    },
+
     async listMembersOf(db: Executor, roomId: string) {
       return db
         .selectFrom("chat_members")
@@ -1482,6 +1498,8 @@ export function createChatRepository() {
     async countActiveMembers(db: Executor, roomId: string) {
       const row = await db
         .selectFrom("chat_members")
+        .innerJoin("users", "users.id", "chat_members.user_id")
+        .where("users.is_deleted", "=", false)
         .select(sql<string>`count(*)`.as("n"))
         .where("room_id", "=", roomId)
         .where("state", "=", "active")
@@ -2061,6 +2079,8 @@ export function createChatRepository() {
     async listActiveMemberIds(db: Executor, roomId: string) {
       const rows = await db
         .selectFrom("chat_members")
+        .innerJoin("users", "users.id", "chat_members.user_id")
+        .where("users.is_deleted", "=", false)
         .select("user_id")
         .where("room_id", "=", roomId)
         .where("state", "=", "active")

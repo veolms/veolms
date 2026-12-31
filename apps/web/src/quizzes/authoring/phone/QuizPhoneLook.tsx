@@ -6,11 +6,11 @@ import { StatusWord } from "../../../components/lesson-editor/chips";
 import { InnerListItem } from "../../../components/lesson-editor/InnerListItem";
 import { LESSON_EDITOR_HAIRLINE } from "../../../components/lesson-editor/partIdentity";
 import { QuizAuthoringLoadingSkeleton } from "../../QuizAuthoringLoadingSkeleton";
-import { QuizAiWriter } from "../../ai/QuizAiTools";
 import { QuizDetailsFields } from "../../part/QuizDetailsFields";
 import type { SheetQuestion } from "../../part/QuizReadingSheet";
 import { NOTE_QUESTION_TYPES, inputClass } from "../quizAuthoringModel";
 import type { EditableQuestion } from "../quizAuthoringModel";
+import { QuizAiWriterBlock } from "../QuizAiWriterBlock";
 import { QuizAlerts } from "../QuizAlerts";
 import type { QuizAuthoring } from "../useQuizAuthoring";
 import { PhoneSheet } from "./PhoneSheet";
@@ -234,18 +234,7 @@ export function QuizPhoneLook({
                   <Plus size={18} weight="bold" aria-hidden="true" />
                   Add a question
                 </button>
-                {authoring.aiAvailable &&
-                authoring.effectiveCourseId &&
-                authoring.effectiveLessonId ? (
-                  <QuizAiWriter
-                    courseId={authoring.effectiveCourseId}
-                    lessonId={authoring.effectiveLessonId}
-                    existingPrompts={authoring.editableQuestions.map(
-                      (question) => question.prompt,
-                    )}
-                    onResult={(result) => void authoring.addAiQuestions(result)}
-                  />
-                ) : null}
+                <QuizAiWriterBlock authoring={authoring} />
               </>
             ) : null}
           </>

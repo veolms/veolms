@@ -28,6 +28,8 @@
     "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
     "test": "node --test \"src/**/*.test.ts\"",
+    "ai-app:test-set": "node test/ai-apps/cli.ts",
+    "ai-app:benchmark": "node test/ai-apps/benchmark/cli.ts",
     "test:flows": "node test/flows/setup/prepare-database.ts && node --test --test-concurrency=1 \"test/flows/*.flow.test.ts\""
   },
   "dependencies": {
@@ -42,6 +44,7 @@
     "@fastify/swagger": "^9.9.5",
     "@fastify/swagger-ui": "^6.1.5",
     "@google/genai": "3.6.1",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@simplewebauthn/server": "^13.3.2",
     "@veolms/api-core": "workspace:*",
     "@veolms/code-checker": "workspace:*",
@@ -71,6 +74,7 @@
     "zod": "catalog:"
   },
   "devDependencies": {
+    "@fastify/compress": "^9.2.0",
     "@types/fontkit": "^2.0.9",
     "@types/jsdom": "^30.0.0",
     "@types/nodemailer": "^8.0.1",

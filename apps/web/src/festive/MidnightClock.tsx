@@ -1,3 +1,4 @@
+import { PAUSED_WHILE_SCROLLING } from "../lib/page-scrolling";
 import { useId } from "react";
 import "./new-year.css";
 
@@ -39,7 +40,9 @@ export function MidnightClock({ className = "" }: { className?: string }) {
         </g>
         <circle cx="20" cy="20" r="2" fill="#FFF4DA" />
       </svg>
-      <span className="absolute inset-0 animate-[new-year-second-hand_60s_steps(60)_infinite] motion-reduce:animate-none [:root[data-rendering=software]_&]:animate-none [:root[data-lesson-playing]_&]:animate-none">
+      <span
+        className={`absolute inset-0 animate-[new-year-second-hand_60s_steps(60)_infinite] motion-reduce:animate-none [:root[data-rendering=software]_&]:animate-none [:root[data-lesson-playing]_&]:animate-none ${PAUSED_WHILE_SCROLLING}`}
+      >
         <span className="absolute top-[20%] left-1/2 h-[38%] w-px -translate-x-1/2 rounded-full bg-[#FF8A8A]" />
       </span>
     </span>

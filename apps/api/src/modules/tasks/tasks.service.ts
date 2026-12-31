@@ -13,11 +13,18 @@ import {
   type TaskListResponse,
   type TaskPriority,
   type TaskStatsResponse,
+  type TaskSavedChange,
+  type TaskEventKind,
   type TaskStatus,
   type TaskTeamResponse,
   type TaskUpdateRequest,
 } from "@veolms/contracts";
-import type { Database, DatabaseExecutor } from "@veolms/database";
+import type {
+  Database,
+  DatabaseExecutor,
+  TaskGiving,
+  TaskStanding,
+} from "@veolms/database";
 import type { Kysely } from "kysely";
 
 import { config } from "../../config.ts";
@@ -194,14 +201,24 @@ export function createTasksService({
     options: { forUpdate?: boolean } = {},
   ) {
     const task = await repository.findTask(db, taskId, options);
-    if (!task) throw notFound();
-    if (
-      !access.isInvolved(viewerId, task) &&
-      !(await access.canReadAll(viewerId))
-    ) {
+    // On `db`: inside a transaction a second connection could be waited for.
+    if (!task || !(await createTasksAccess(db).canSee(viewerId, task))) {
       throw notFound();
     }
     return task;
+  }
+
+  /** Only these hear about a task: somebody who left the team does not. */
+  async function onTeam(
+    db: DatabaseExecutor,
+    userIds: readonly (string | null)[],
+  ) {
+    const { isTeamMember } = createTasksAccess(db);
+    const members: string[] = [];
+    for (const id of new Set(userIds)) {
+      if (id && (await isTeamMember(id))) members.push(id);
+    }
+    return members;
   }
 
   /** The assignee must be on the team (or nobody). */
@@ -337,28 +354,37 @@ export function createTasksService({
     if (query.scope === "team" && !(await access.canReadAll(userId))) {
       throw forbidden();
     }
+    // Off the team: the empty list a stranger gets.
+    if (!(await access.isTeamMember(userId))) {
+      return { items: [], total: 0, nextCursor: null };
+    }
     const now = new Date();
     const offset = decodeOffset(query.cursor);
     const limit = query.limit ?? TASKS_PAGE_SIZE;
-    const rows = await repository.listTasks(
-      database,
-      {
-        viewerId: userId,
-        scope: query.scope,
-        status: query.status,
-        assignee: query.assignee === "me" ? userId : query.assignee,
-        creatorId: query.creator,
-        priority: query.priority,
-        category: query.category,
-        roomId: query.roomId,
-        overdueBefore: query.overdue ? indiaClock(now).date : undefined,
-        stuckBefore: query.stuck ? stuckBefore(now) : undefined,
-        search: query.search || undefined,
-      },
-      query.sort,
-      offset,
-      limit,
-    );
+    const today = indiaClock(now).date;
+    const filters: repository.TaskFilters = {
+      viewerId: userId,
+      scope: query.scope,
+      // The contract lets only these words through.
+      statuses: query.status?.split(",") as repository.TaskFilters["statuses"],
+      exceptStatuses: Boolean(query.exceptStatus),
+      assignee: query.assignee === "me" ? userId : query.assignee,
+      creatorId: query.creator,
+      priorities: query.priority?.split(",") as TaskPriority[] | undefined,
+      exceptPriorities: Boolean(query.exceptPriority),
+      category: query.category,
+      roomId: query.roomId,
+      today,
+      stuckSince: stuckBefore(now),
+      overdueBefore: query.overdue ? today : undefined,
+      stuckBefore: query.stuck ? stuckBefore(now) : undefined,
+      search: query.search || undefined,
+    };
+    const [rows, total, manage] = await Promise.all([
+      repository.listTasks(database, filters, query.sort, offset, limit),
+      repository.countMatching(database, filters),
+      access.canManage(userId),
+    ]);
     const page = rows.slice(0, limit);
     const [people, roomTitles] = await Promise.all([
       peopleFor(database, peopleIn(page)),
@@ -371,7 +397,12 @@ export function createTasksService({
       ]),
     ]);
     return {
-      items: page.map((row) => presentSummary(row, people, roomTitles, now)),
+      // The same rule as `powers`, with the right asked once for the page.
+      items: page.map((row) => ({
+        ...presentSummary(row, people, roomTitles, now),
+        canChange: manage || access.isOwner(userId, row),
+      })),
+      total,
       nextCursor: rows.length > limit ? String(offset + limit) : null,
     };
   }
@@ -380,16 +411,26 @@ export function createTasksService({
     userId: string,
     scope: TaskListQuery["scope"],
     roomId?: string,
+    assignee?: string,
   ): Promise<TaskStatsResponse> {
     if (scope === "team" && !(await access.canReadAll(userId))) {
       throw forbidden();
+    }
+    if (!(await access.isTeamMember(userId))) {
+      return { todo: 0, doing: 0, review: 0, done: 0, overdue: 0, stuck: 0 };
     }
     const now = new Date();
     const today = indiaClock(now).date;
     const stuck = stuckBefore(now);
     const counts = await repository.countTasks(
       database,
-      { viewerId: userId, scope, roomId },
+      // Only the team's counts narrow to a person: the others are your own.
+      {
+        viewerId: userId,
+        scope,
+        roomId,
+        assignee: scope === "team" ? assignee : undefined,
+      },
       today,
       stuck,
     );
@@ -403,8 +444,11 @@ export function createTasksService({
       database,
       perPerson.map((row) => row.assignee_id),
     );
+    const unowned = perPerson.find((row) => !row.assignee_id);
     return {
       ...counts,
+      nobody:
+        (unowned?.todo ?? 0) + (unowned?.doing ?? 0) + (unowned?.review ?? 0),
       people: perPerson.flatMap((row) => {
         const person = row.assignee_id
           ? people.get(row.assignee_id)
@@ -415,12 +459,91 @@ export function createTasksService({
                 person,
                 todo: row.todo,
                 doing: row.doing,
+                review: row.review,
                 overdue: row.overdue,
                 stuck: row.stuck,
               },
             ]
           : [];
       }),
+    };
+  }
+
+  /**
+   * An Undo must not write over a newer change of the same kind, also when
+   * the value is the same again. Call under the task's lock.
+   */
+  async function assertNothingNewer(
+    database: DatabaseExecutor,
+    taskId: string,
+    undoes: string | undefined,
+    kinds: TaskEventKind[],
+  ) {
+    if (
+      undoes &&
+      (await repository.hasEventAfter(database, taskId, undoes, kinds))
+    ) {
+      throw httpError(
+        409,
+        "TASK_CHANGED_SINCE",
+        "This task was changed again since, so it was not undone.",
+      );
+    }
+  }
+
+  /** As it stands now, for the event of the change about to be made. */
+  function givingOf(task: {
+    assignee_id: string | null;
+    assigned_by: string | null;
+    forwarded_by: string | null;
+    forwarded_at: Date | null;
+  }): TaskGiving {
+    return {
+      assigneeId: task.assignee_id,
+      assignedBy: task.assigned_by,
+      forwardedBy: task.forwarded_by,
+      forwardedAt: task.forwarded_at?.toISOString() ?? null,
+    };
+  }
+
+  /**
+   * An Undo that gives the task back puts its giver and forwarder back too,
+   * from the event it takes back, never from the browser. Only one's own change
+   * is taken back, and only if one still sees the task afterwards. Nothing is
+   * put back for an older event, and somebody who has left the team stays out.
+   */
+  async function givingToRestore(
+    database: DatabaseExecutor,
+    userId: string,
+    task: { created_by: string | null },
+    taskId: string,
+    undoes: string | undefined,
+    assigneeId: string | null,
+  ) {
+    if (!undoes) return undefined;
+    const was = await repository.findGivingBefore(
+      database,
+      taskId,
+      undoes,
+      userId,
+    );
+    if (!was || was.assigneeId !== assigneeId) return undefined;
+    const still = async (id: string | null) =>
+      id && (await access.isTeamMember(id)) ? id : null;
+    const forwardedBy = await still(was.forwardedBy);
+    const assignedBy = await still(was.assignedBy);
+    const sees =
+      access.isInvolved(userId, {
+        assignee_id: assigneeId,
+        created_by: task.created_by,
+        assigned_by: assignedBy,
+        forwarded_by: forwardedBy,
+      }) || (await access.canReadAll(userId));
+    if (!sees) return undefined;
+    return {
+      assignedBy,
+      forwardedBy,
+      forwardedAt: forwardedBy ? was.forwardedAt : null,
     };
   }
 
@@ -432,14 +555,26 @@ export function createTasksService({
   ): Promise<TaskDetailResponse> {
     assertRealDay(body.dueOn);
     await assertAssignable(body.assigneeId);
+    let change: TaskSavedChange | undefined;
     await database.transaction().execute(async (trx) => {
       const task = await loadVisible(trx, userId, taskId, { forUpdate: true });
       const can = await powers(userId, task);
       if (!can.canChange) throw forbidden();
       if (body.assigneeId !== undefined && !can.canManage) throw forbidden();
+      await assertNothingNewer(trx, taskId, body.undoes, [
+        ...(body.status !== undefined ? ["status" as const] : []),
+        ...(body.priority !== undefined ? ["priority" as const] : []),
+        ...(body.dueOn !== undefined ? ["due" as const] : []),
+        ...(body.assigneeId !== undefined
+          ? ["assigned" as const, "forwarded" as const]
+          : []),
+      ]);
+      /** What this write goes over, for its Undo. */
+      const before: TaskSavedChange["before"] = {};
 
       const patch: repository.TaskPatch = {};
       const events: Parameters<typeof repository.addEvent>[1][] = [];
+      let stood: TaskStanding | undefined;
       const log = (
         kind: Parameters<typeof repository.addEvent>[1]["kind"],
         from: string | null,
@@ -447,8 +582,25 @@ export function createTasksService({
       ) => events.push({ taskId, actorId: userId, kind, from, to });
 
       if (body.status !== undefined && body.status !== task.status) {
+        before.status = task.status as TaskStatus;
         patch.status = body.status;
         patch.statusChangedBy = userId;
+        stood = {
+          statusChangedAt: task.status_changed_at.toISOString(),
+          statusChangedBy: task.status_changed_by,
+          doneAt: task.done_at?.toISOString() ?? null,
+          doneBy: task.done_by,
+        };
+        if (body.undoes) {
+          const earlier = await repository.findStandingBefore(
+            trx,
+            taskId,
+            body.undoes,
+            userId,
+          );
+          if (earlier?.from === STATUS_WORDS[body.status])
+            patch.standing = earlier.was;
+        }
         log(
           "status",
           STATUS_WORDS[task.status],
@@ -470,6 +622,7 @@ export function createTasksService({
       if (body.dueOn !== undefined) {
         const was = task.due_on ? String(task.due_on).slice(0, 10) : null;
         if (body.dueOn !== was) {
+          before.dueOn = was;
           patch.dueOn = body.dueOn;
           log("due", was, body.dueOn);
         }
@@ -478,6 +631,8 @@ export function createTasksService({
         patch.category = body.category;
       }
       if (body.priority !== undefined && body.priority !== task.priority) {
+        before.priority =
+          task.priority as TaskSavedChange["before"]["priority"];
         patch.priority = body.priority;
         log(
           "priority",
@@ -489,7 +644,16 @@ export function createTasksService({
         body.assigneeId !== undefined &&
         body.assigneeId !== task.assignee_id
       ) {
+        before.assigneeId = task.assignee_id;
         patch.assignee = { id: body.assigneeId, by: userId };
+        patch.restore = await givingToRestore(
+          trx,
+          userId,
+          task,
+          taskId,
+          body.undoes,
+          body.assigneeId,
+        );
         const people = await peopleFor(trx, [
           task.assignee_id,
           body.assigneeId,
@@ -502,9 +666,17 @@ export function createTasksService({
           body.assigneeId ? (people.get(body.assigneeId)?.name ?? null) : null,
         );
       }
-      if (events.length === 0) return;
+      if (Object.keys(patch).length === 0) return;
       await repository.updateTask(trx, taskId, patch);
-      for (const event of events) await repository.addEvent(trx, event);
+      let eventId = "";
+      for (const event of events) {
+        eventId = await repository.addEvent(trx, {
+          ...event,
+          ...(event.kind === "assigned" ? { was: givingOf(task) } : {}),
+          ...(event.kind === "status" ? { was: stood } : {}),
+        });
+      }
+      if (Object.keys(before).length) change = { id: eventId, before };
       const actorName =
         (await peopleFor(trx, [userId])).get(userId)?.name ?? "";
       if (patch.status === "done") {
@@ -513,7 +685,11 @@ export function createTasksService({
           title: task.title,
           actorId: userId,
           actorName,
-          recipientIds: [task.created_by, task.assigned_by, task.forwarded_by],
+          recipientIds: await onTeam(trx, [
+            task.created_by,
+            task.assigned_by,
+            task.forwarded_by,
+          ]),
         });
       }
       if (patch.assignee) {
@@ -527,7 +703,12 @@ export function createTasksService({
         });
       }
     });
-    return await announce("updated", await detail(userId, taskId), userId);
+    const done = await announce(
+      "updated",
+      await detail(userId, taskId),
+      userId,
+    );
+    return { ...done, change };
   }
 
   /**
@@ -541,10 +722,15 @@ export function createTasksService({
     body: TaskForwardRequest,
   ): Promise<TaskDetailResponse> {
     await assertAssignable(body.assigneeId);
+    let change: TaskSavedChange | undefined;
     await database.transaction().execute(async (trx) => {
       const task = await loadVisible(trx, userId, taskId, { forUpdate: true });
       const can = await powers(userId, task);
       if (!can.canForward) throw forbidden();
+      await assertNothingNewer(trx, taskId, body.undoes, [
+        "assigned",
+        "forwarded",
+      ]);
       if (task.assignee_id === body.assigneeId) {
         throw httpError(
           400,
@@ -555,16 +741,26 @@ export function createTasksService({
       const people = await peopleFor(trx, [task.assignee_id, body.assigneeId]);
       await repository.updateTask(trx, taskId, {
         forward: { to: body.assigneeId, by: userId },
+        restore: await givingToRestore(
+          trx,
+          userId,
+          task,
+          taskId,
+          body.undoes,
+          body.assigneeId,
+        ),
       });
-      await repository.addEvent(trx, {
+      const eventId = await repository.addEvent(trx, {
         taskId,
         actorId: userId,
         kind: "forwarded",
+        was: givingOf(task),
         from: task.assignee_id
           ? (people.get(task.assignee_id)?.name ?? null)
           : null,
         to: people.get(body.assigneeId)?.name ?? null,
       });
+      change = { id: eventId, before: { assigneeId: task.assignee_id } };
       await taskNotes.assigned(trx, {
         taskId,
         title: task.title,
@@ -583,9 +779,13 @@ export function createTasksService({
         });
       }
     });
-    return await announce("forwarded", await detail(userId, taskId), userId, {
-      assigneeId: body.assigneeId,
-    });
+    const done = await announce(
+      "forwarded",
+      await detail(userId, taskId),
+      userId,
+      { assigneeId: body.assigneeId },
+    );
+    return { ...done, change };
   }
 
   async function addComment(
@@ -618,12 +818,12 @@ export function createTasksService({
         actorId: userId,
         actorName: (await peopleFor(trx, [userId])).get(userId)?.name ?? "",
         snippet: snippetFrom(plainText, 120),
-        recipientIds: [
+        recipientIds: await onTeam(trx, [
           task.assignee_id,
           task.created_by,
           task.assigned_by,
           task.forwarded_by,
-        ],
+        ]),
       });
     });
     return await detail(userId, taskId);
@@ -920,8 +1120,8 @@ export function createTasksService({
     const file = await repository.findAttachment(database, attachmentId);
     if (!file) throw notFound404();
     const allowed = file.task_id
-      ? access.isInvolved(viewerId, file) || (await access.canReadAll(viewerId))
-      : file.owner_id === viewerId;
+      ? await access.canSee(viewerId, file)
+      : file.owner_id === viewerId && (await access.isTeamMember(viewerId));
     if (!allowed) throw notFound404();
     const disposition = getDiscussionAttachmentDisposition(
       file.mime_type,

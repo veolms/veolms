@@ -45,7 +45,7 @@ async function openTwoReports(
   await page.goto(`/support-inbox?ticket=${first.id}`);
   const panel = page.locator('[aria-label="Report details"]');
   const heading = (name: string) => panel.getByRole("heading", { name });
-  const note = panel.getByRole("textbox", { name: "Internal note" });
+  const note = panel.getByRole("textbox", { name: "Team note" });
   const open = (content: string) =>
     page
       .getByRole("button", { name: new RegExp(content, "u") })
@@ -67,7 +67,7 @@ test("a half-written note waits with its own report", async ({
     academy,
     "two_reports",
   );
-  await panel.getByRole("tab", { name: "Internal note" }).click();
+  await panel.getByRole("tab", { name: "Team note" }).click();
   await note.click();
   await page.keyboard.type(NOTE);
   await expect(note).toContainText(NOTE);
@@ -93,7 +93,9 @@ test("a half-written note waits with its own report", async ({
   await expect(heading(second.content)).toBeVisible();
   await open(first.content);
   await expect(heading(first.content)).toBeVisible();
-  await expect(note).not.toContainText(NOTE);
+  await expect(
+    panel.getByRole("textbox", { name: "Your reply" }),
+  ).not.toContainText(NOTE);
 });
 
 test("a note refused after its report was opened again comes back as a note", async ({
@@ -116,7 +118,7 @@ test("a note refused after its report was opened again comes back as a note", as
       return route.abort();
     },
   );
-  await panel.getByRole("tab", { name: "Internal note" }).click();
+  await panel.getByRole("tab", { name: "Team note" }).click();
   await note.click();
   await page.keyboard.type(NOTE);
   await panel.getByRole("button", { name: "Add note" }).click();
@@ -127,11 +129,13 @@ test("a note refused after its report was opened again comes back as a note", as
   await expect(heading(first.content)).toBeVisible();
 
   // The box stands ready for an answer to the student when the note returns.
-  await panel.getByRole("tab", { name: "Reply to student" }).click();
+  await panel.getByRole("tab", { name: "Reply" }).click();
   await expect(
     panel.getByRole("textbox", { name: "Your reply" }),
   ).not.toContainText(NOTE);
   refuse!();
+  await expect(panel.getByRole("alert")).toContainText("note is not sent yet");
+  await panel.getByRole("tab", { name: "Team note" }).click();
   await expect(note).toContainText(NOTE);
   await expect(panel.getByRole("button", { name: "Add note" })).toBeEnabled();
 });
@@ -183,12 +187,12 @@ test("refused words come back as what they were sent as, whatever was chosen mea
   };
 
   // A note, left with the other kind chosen: never a reply to the student.
-  await tab("Internal note").click();
+  await tab("Team note").click();
   await note.click();
   await page.keyboard.type(NOTE);
   await panel.getByRole("button", { name: "Add note" }).click();
   await sent();
-  await tab("Reply to student").click();
+  await tab("Reply").click();
   await away();
   await refuse();
   await back();
@@ -197,9 +201,11 @@ test("refused words come back as what they were sent as, whatever was chosen mea
   // The same with the report still open.
   await panel.getByRole("button", { name: "Add note" }).click();
   await sent();
-  await tab("Reply to student").click();
-  await expect(reply).toContainText(NOTE);
+  await tab("Reply").click();
+  await expect(reply).not.toContainText(NOTE);
   await refuse();
+  await expect(panel.getByRole("alert")).toContainText("note is not sent yet");
+  await tab("Team note").click();
   await expect(note).toContainText(NOTE);
 
   // Words half written while it is on its way keep their own kind.
@@ -207,7 +213,7 @@ test("refused words come back as what they were sent as, whatever was chosen mea
   await sent();
   await away();
   await back();
-  await tab("Reply to student").click();
+  await tab("Reply").click();
   await reply.click();
   await page.keyboard.type("Dear learner");
   await away();
@@ -219,16 +225,61 @@ test("refused words come back as what they were sent as, whatever was chosen mea
   // And a reply, left with the note chosen, is still a reply.
   await panel.getByRole("button", { name: "Send", exact: true }).click();
   await sent();
-  await tab("Internal note").click();
+  await tab("Team note").click();
   await away();
   await refuse();
   await back();
-  // The note refused before it waited longer: it is shown first.
+  await expect(reply).toContainText("Dear learner");
+  await expect(reply).not.toContainText(NOTE);
+  await tab("Team note").click();
   await expect(note).toContainText(NOTE);
   await expect(note).not.toContainText("Dear learner");
   await page.unroute(/\/support\/tickets\/[^/]+\/messages(?:\?|$)/u);
   await panel.getByRole("button", { name: "Add note" }).click();
+  await expect(note).not.toContainText(NOTE);
+  await tab("Reply").click();
   await expect(reply).toContainText("Dear learner");
+});
+
+test("a list opened as the page comes to rest stays open, and closes when the page scrolls on", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  await page.goto("/platform/legal");
+  const box = page.getByRole("button", { name: /^Page to edit/u });
+  // Not while the page still moves it by itself.
+  let last = "";
+  await expect
+    .poll(
+      async () => {
+        const before = last;
+        last = JSON.stringify(await box.boundingBox());
+        return last === before;
+      },
+      { intervals: [300] },
+    )
+    .toBe(true);
+  // The page's last scroll is told only after the press.
+  const scrolled = await box.evaluate((button: HTMLElement) => {
+    const main = document.querySelector("main")!;
+    const before = main.scrollTop;
+    main.scrollTop = before > 0 ? before - 1 : 1;
+    button.click();
+    return main.scrollTop !== before;
+  });
+  expect(scrolled).toBe(true);
+  const option = page.getByRole("option", { name: /Privacy/u });
+  await expect(option).toBeVisible();
+  // Long enough for that scroll to have been told.
+  await page.waitForTimeout(500);
+  await expect(option).toBeVisible();
+
+  await page.evaluate(() => {
+    const main = document.querySelector("main")!;
+    main.scrollTop += main.scrollTop >= 40 ? -40 : 40;
+  });
+  await expect(option).toHaveCount(0);
 });
 
 test("unsaved text of a legal page is asked about first", async ({

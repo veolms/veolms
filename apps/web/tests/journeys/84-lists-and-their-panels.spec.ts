@@ -546,3 +546,81 @@ test("a saved link opens a purchase further down than is loaded", async ({
       .first(),
   ).toBeVisible({ timeout: 60_000 });
 });
+
+test("a second press on the open task closes it", async ({ page, academy }) => {
+  await academy.signInAsAdmin();
+  const title = `Pressed twice ${unique()}`;
+  await post(page, "/tasks", { title });
+  await page.goto("/tasks");
+  const row = page.getByRole("button", { name: title, exact: true });
+  const close = page.getByRole("button", { name: "Close panel" });
+  await row.click({ timeout: 60_000 });
+  await expect(close).toBeVisible();
+  await row.click();
+  await expect(close).toHaveCount(0);
+  await expect(page).toHaveURL(/\/tasks(\?|$)/u);
+});
+
+test("Escape leaves a comment being written first, and closes the task next", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const title = `Escape twice ${unique()}`;
+  await post(page, "/tasks", { title });
+  await page.goto("/tasks");
+  const row = page.getByRole("button", { name: title, exact: true });
+  const close = page.getByRole("button", { name: "Close panel" });
+  await row.click({ timeout: 60_000 });
+  const comment = page
+    .getByRole("complementary", { name: "Task details" })
+    .getByRole("textbox")
+    .last();
+  await comment.click();
+  await page.keyboard.type("Half a comment");
+  await page.keyboard.press("Escape");
+  await expect(comment).not.toBeFocused();
+  await expect(comment).toContainText("Half a comment");
+  await expect(close).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(close).toHaveCount(0);
+});
+
+for (const { device, viewport } of [
+  { device: "a laptop", viewport: { width: 1440, height: 900 } },
+  { device: "a phone", viewport: { width: 390, height: 844 } },
+]) {
+  test(`on ${device} a task's row pressed right after closing opens it again`, async ({
+    page,
+    academy,
+  }) => {
+    await page.setViewportSize(viewport);
+    await academy.signInAsAdmin();
+    const title = `Opened again ${unique()}`;
+    await post(page, "/tasks", { title });
+    await page.goto("/tasks");
+    const row = page.getByRole("button", { name: title, exact: true });
+    const close = page.getByRole("button", { name: "Close panel" });
+    await row.click({ timeout: 60_000 });
+    await expect(close).toBeVisible();
+    const task = page.url();
+
+    // Both in one go, before the list is drawn without the open task.
+    await close.evaluate((button: HTMLElement, name) => {
+      const list = [...document.querySelectorAll("button")];
+      const pressed = list.find(
+        (one) => (one.ariaLabel ?? one.textContent)?.trim() === name,
+      );
+      button.click();
+      pressed?.click();
+    }, title);
+    // The first closing has ended by now, so it is not the old panel.
+    await page.waitForTimeout(1_000);
+    await expect(close).toBeVisible();
+    expect(page.url()).toBe(task);
+
+    await page.goBack();
+    await expect(close).toHaveCount(0);
+    await expect(page).toHaveURL(/\/tasks(\?|$)/u);
+  });
+}

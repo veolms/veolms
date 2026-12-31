@@ -10,10 +10,9 @@ import { StateButton } from "../../components/StateButton";
 import { StatusWord } from "../../components/lesson-editor/chips";
 import { DescribedSelect } from "../../components/lesson-editor/DescribedSelect";
 import { SettingsToggle } from "../../settings/SettingsControls";
-import { markdownToPlainText } from "../../learning/discussion-editor/types";
 import { useEditorPhone } from "../../components/lesson-editor/useEditorPhone";
 import { QuizAuthoringLoadingSkeleton } from "../QuizAuthoringLoadingSkeleton";
-import { QuizAiWriter } from "../ai/QuizAiTools";
+import { QuizAiWriterBlock } from "./QuizAiWriterBlock";
 import {
   AddQuestionChoices,
   QUESTION_TYPE_LABELS,
@@ -25,7 +24,11 @@ import { QuizReadingSheet } from "../part/QuizReadingSheet";
 import { QuizSummaryStrip } from "../part/QuizSummaryStrip";
 import { QuizSettingsBody } from "../part/QuizSettingsBody";
 import { QuizSwitcher } from "../part/QuizSwitcher";
-import { NOTE_QUESTION_TYPES, stripHtml } from "./quizAuthoringModel";
+import {
+  NOTE_QUESTION_TYPES,
+  questionPlainText,
+  questionTextParts,
+} from "./quizAuthoringModel";
 import { quizQuestionProblem } from "../quizBuilderDraft";
 import { AutoSaveIndicator } from "./AutoSaveIndicator";
 import { type QuizAuthoring } from "./useQuizAuthoring";
@@ -475,7 +478,8 @@ export function QuizPartLook({
   const sheetQuestions = authoring.editableQuestions.map((question, index) => ({
     id: question.id,
     number: index + 1,
-    prompt: markdownToPlainText(stripHtml(question.prompt)),
+    prompt: questionPlainText(question.prompt),
+    promptParts: questionTextParts(question.prompt),
     questionType: question.questionType,
     points: question.points,
     options: question.options.map((option, optIndex) => ({
@@ -510,9 +514,17 @@ export function QuizPartLook({
   const firstNeedingWork = sheetQuestions.find((q) => q.problem !== null);
   const mustKnow = sheetQuestions.filter((q) => q.category === "core").length;
 
-  // One Save page: the page's own Save says it, not the quiz.
+  // One Save page: the page's own Save says it, not the quiz. It reads
+  // "Saved" also while the quiz is on no lesson, where a reload would not
+  // show it again: that is said here.
   const saveStatus =
-    authoring.saveMode === "page" ? null : authoring.quizId ? (
+    authoring.saveMode === "page" ? (
+      draftFirst && authoring.editableQuestions.length ? (
+        <span role="status" className="font-medium text-(--status-changes)">
+          Not on this lesson yet: press Save as draft to keep it
+        </span>
+      ) : null
+    ) : authoring.quizId ? (
       <AutoSaveIndicator status={authoring.detailsSaveStatus} />
     ) : authoring.createSaveStatus ? (
       <AutoSaveIndicator status={authoring.createSaveStatus} />
@@ -703,18 +715,7 @@ export function QuizPartLook({
                 disabled={authoring.create.isPending}
                 onAdd={authoring.handleAddNewQuestion}
               >
-                {authoring.aiAvailable &&
-                authoring.effectiveCourseId &&
-                authoring.effectiveLessonId ? (
-                  <QuizAiWriter
-                    courseId={authoring.effectiveCourseId}
-                    lessonId={authoring.effectiveLessonId}
-                    existingPrompts={authoring.editableQuestions.map(
-                      (question) => question.prompt,
-                    )}
-                    onResult={(result) => void authoring.addAiQuestions(result)}
-                  />
-                ) : null}
+                <QuizAiWriterBlock authoring={authoring} />
               </AddQuestionChoices>
             ) : null}
           </>

@@ -212,7 +212,10 @@ export async function startEarlyHlsPreload(
     void warmOpenedLesson(playbackBootstrap);
     const refreshSegmentToken = playbackBootstrap.segmentToken
       ? async () => {
-          const token = await refreshVideoPlaybackToken(requestMetadata);
+          const token = await refreshVideoPlaybackToken({
+            ...requestMetadata,
+            lessonId: playbackBootstrap.lessonId,
+          });
           return {
             token: token.token,
             expiresAt: token.expiresAt,
@@ -266,6 +269,8 @@ let speculativeManifestUrl: string | undefined;
 function mayReplacePreloadSession(): boolean {
   const session = getEarlyShakaPreloadSession();
   if (!session || session.consumed) return true;
+  // The player is opening this one: a hover elsewhere must not destroy it.
+  if (session.speculative === false) return false;
   return session.manifestUrl === speculativeManifestUrl;
 }
 
@@ -306,7 +311,10 @@ export async function preloadLessonPlayback(
 
   const refreshSegmentToken = playbackBootstrap.segmentToken
     ? async () => {
-        const token = await refreshVideoPlaybackToken(requestMetadata);
+        const token = await refreshVideoPlaybackToken({
+          ...requestMetadata,
+          lessonId: playbackBootstrap.lessonId,
+        });
         return {
           token: token.token,
           expiresAt: token.expiresAt,

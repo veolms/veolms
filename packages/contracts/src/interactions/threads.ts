@@ -158,9 +158,11 @@ export const learningThreadSchema = z.object({
   lessonId: z.uuid().nullable().optional(),
   author: discussionAuthorSchema,
   kind: discussionEntryKindSchema,
-  title: z.string().max(255).nullable().optional(),
-  content: z.string().min(1).max(20000),
-  plainText: z.string().max(20000),
+  // No length cap on what is sent back: a stored entry may be longer than
+  // a request may carry (it once failed a whole list).
+  title: z.string().nullable().optional(),
+  content: z.string().min(1),
+  plainText: z.string(),
   timestampSeconds: z.number().int().nonnegative().nullable().optional(),
   visibility: discussionVisibilitySchema,
   isLocked: z.boolean().default(false),
@@ -183,11 +185,12 @@ export type LearningThread = z.infer<typeof learningThreadSchema>;
 /** What an edit returns: the fields an edit can change, and nothing else. */
 export const learningThreadEditResponseSchema = z.object({
   id: z.uuid(),
-  title: z.string().max(255).nullable(),
-  content: z.string().min(1).max(20000),
-  plainText: z.string().max(20000),
+  title: z.string().nullable(),
+  content: z.string().min(1),
+  plainText: z.string(),
   timestampSeconds: z.number().int().nonnegative().nullable(),
   visibility: discussionVisibilitySchema,
+  attachments: z.array(learningThreadAttachmentSummarySchema),
   updatedAt: z.string(),
 });
 export type LearningThreadEditResponse = z.infer<
@@ -198,6 +201,8 @@ export const createLearningThreadRequestSchema = z
   .object({
     courseId: z.uuid(),
     lessonId: z.uuid().optional(),
+    /** The lab this post is about; it must be in the same lesson. */
+    assignmentId: z.uuid().optional(),
     kind: discussionEntryKindSchema.default("comment"),
     title: z.string().max(255).optional(),
     content: writtenContentSchema(20000),
@@ -228,6 +233,8 @@ export const updateLearningThreadRequestSchema = z.object({
   content: writtenContentSchema(20000).optional(),
   timestampSeconds: z.number().int().nonnegative().nullable().optional(),
   visibility: discussionVisibilitySchema.optional(),
+  /** Uploads to add; the files the thread already has stay. */
+  attachmentIds: z.array(z.uuid()).max(50).optional(),
 });
 export type UpdateLearningThreadRequest = z.infer<
   typeof updateLearningThreadRequestSchema
@@ -255,6 +262,8 @@ export const listLearningThreadsQuerySchema = z.object({
     )
     .optional(),
   lessonId: z.uuid().optional(),
+  /** Only posts about this lab. */
+  assignmentId: z.uuid().optional(),
   search: z.string().trim().max(200).optional(),
   status: questionFilterStatusSchema.default("all"),
   visibility: discussionVisibilitySchema.optional(),

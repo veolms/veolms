@@ -1,10 +1,10 @@
-import type { ColumnType, Generated } from "kysely";
+import type { ColumnType, Generated, JSONColumnType } from "kysely";
 
 /** Task tables (migration 20261219100000-create-tasks). */
 
 type BigIntColumn = ColumnType<string, number | string, number | string>;
 
-export type TaskStatus = "todo" | "doing" | "done";
+export type TaskStatus = "todo" | "doing" | "review" | "done";
 export type TaskPriority = "low" | "medium" | "high" | "urgent";
 /** What kind of work a task is (null: not sorted yet). */
 export type TaskCategory =
@@ -66,6 +66,22 @@ export interface TaskTable {
   updated_at: Generated<Date>;
 }
 
+/** Who had a task and how it came to them; `forwardedAt` is an ISO time. */
+export interface TaskGiving {
+  assigneeId: string | null;
+  assignedBy: string | null;
+  forwardedBy: string | null;
+  forwardedAt: string | null;
+}
+
+/** Since when a task had stood in its status; times are ISO. */
+export interface TaskStanding {
+  statusChangedAt: string;
+  statusChangedBy: string | null;
+  doneAt: string | null;
+  doneBy: string | null;
+}
+
 /** What happened to a task, oldest first. */
 export interface TaskEventTable {
   id: Generated<string>;
@@ -75,6 +91,12 @@ export interface TaskEventTable {
   /** Status words, a person's name, a title or a day, as shown. */
   from_value: string | null;
   to_value: string | null;
+  /** Assigned, forwarded and status events: as it stood before, for Undo. */
+  was: JSONColumnType<
+    TaskGiving | TaskStanding | null,
+    string | null | undefined,
+    string | null
+  >;
   created_at: Generated<Date>;
 }
 

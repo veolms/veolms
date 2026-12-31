@@ -93,11 +93,12 @@ function DropdownMenuContent({
   keepMounted,
   side = "bottom",
   sideOffset = 6,
+  anchor,
   ...props
 }: MenuPrimitive.Popup.Props &
   Pick<
     MenuPrimitive.Positioner.Props,
-    "align" | "alignOffset" | "side" | "sideOffset"
+    "anchor" | "align" | "alignOffset" | "side" | "sideOffset"
   > & {
     portalContainer?: MenuPrimitive.Portal.Props["container"];
     /** Keeps the items in the page while the menu is closed (and hidden). */
@@ -122,6 +123,7 @@ function DropdownMenuContent({
         // Base UI's default margin, plus the screen's safe-area insets.
         collisionPadding={edgePadding}
         className="isolate z-1600 outline-none"
+        anchor={anchor}
         align={align}
         alignOffset={alignOffset}
         side={side}

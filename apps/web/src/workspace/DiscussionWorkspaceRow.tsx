@@ -1,4 +1,5 @@
 import {
+  memo,
   useEffect,
   useMemo,
   useRef,
@@ -219,8 +220,8 @@ export function DiscussionWorkspaceRow({
       // out through the tab panel's side padding to the frame's edges while its
       // content stays in line with the search bar, no corners, no dividers
       // (the gap between rows separates them). Marked as every
-      // list item is (`item-look`).
-      className={`group/row relative -ms-(--swipeable-tab-panel-inline-start) -me-(--swipeable-tab-panel-inline-end) flex cursor-pointer gap-4 ps-(--swipeable-tab-panel-inline-start) pe-(--swipeable-tab-panel-inline-end) py-5 item-look max-[48.75rem]:grid max-[48.75rem]:grid-cols-[2.5rem_minmax(0,1fr)] max-[48.75rem]:gap-x-3 max-[48.75rem]:gap-y-2`}
+      // list item is (`item-look`), but with no line at rest.
+      className={`group/row relative -ms-(--swipeable-tab-panel-inline-start) -me-(--swipeable-tab-panel-inline-end) flex cursor-pointer gap-4 ps-(--swipeable-tab-panel-inline-start) pe-(--swipeable-tab-panel-inline-end) py-5 item-look [--item-rest-line:0px] max-[48.75rem]:grid max-[48.75rem]:grid-cols-[2.5rem_minmax(0,1fr)] max-[48.75rem]:gap-x-3 max-[48.75rem]:gap-y-2`}
       data-tap-gesture=""
       style={tapGestures.style}
       onMouseDown={tapGestures.onMouseDown}
@@ -284,7 +285,8 @@ export function DiscussionWorkspaceRow({
             <ProfileLink
               username={username}
               variant="name"
-              className="w-fit max-w-full truncate text-[0.8125rem] text-(--muted)"
+              // Its room for a finger is all below: above is the name's button.
+              className="mt-0 -mb-1.5 w-fit max-w-full truncate pt-0 pb-1.5 text-[0.8125rem] text-(--muted)"
             >
               @<HighlightedText text={username} />
             </ProfileLink>
@@ -458,63 +460,67 @@ export function DiscussionWorkspaceRow({
 /**
  * A row as the list draws it: with its three-dot menu where there is a
  * pointer, and a long press that opens the action sheet on touch screens.
+ * Memoized: opening or closing the panel re-renders only the rows whose
+ * selection changes, not all of a long page.
  */
-export function DiscussionWorkspaceListRow({
-  card,
-  destination,
-  selected,
-  onOpen,
-  onClose,
-  onNavigatePage,
-  showActions,
-  onRequestMobileActions,
-  setNotice,
-  onEdit,
-  onReport,
-}: {
-  card: DiscussionWorkspaceCard;
-  destination: string | null;
-  selected: boolean;
-  onOpen: (card: DiscussionWorkspaceCard) => void;
-  onClose?: () => void;
-  onNavigatePage?: NavigateTo;
-  onEdit?: (card: DiscussionWorkspaceCard) => void;
-  onReport?: (card: DiscussionWorkspaceCard) => void;
-  showActions: boolean;
-  onRequestMobileActions?: (
-    card: DiscussionWorkspaceCard,
-    destination: string | null,
-  ) => void;
-  setNotice?: (message: string) => void;
-}) {
-  const { isPressed: _isPressed, ...longPressHandlers } =
-    useDiscussionWorkspaceCardLongPress({
-      enabled: Boolean(onRequestMobileActions),
-      onLongPress: () => onRequestMobileActions?.(card, destination),
-    });
+export const DiscussionWorkspaceListRow = memo(
+  function DiscussionWorkspaceListRow({
+    card,
+    destination,
+    selected,
+    onOpen,
+    onClose,
+    onNavigatePage,
+    showActions,
+    onRequestMobileActions,
+    setNotice,
+    onEdit,
+    onReport,
+  }: {
+    card: DiscussionWorkspaceCard;
+    destination: string | null;
+    selected: boolean;
+    onOpen: (card: DiscussionWorkspaceCard) => void;
+    onClose?: () => void;
+    onNavigatePage?: NavigateTo;
+    onEdit?: (card: DiscussionWorkspaceCard) => void;
+    onReport?: (card: DiscussionWorkspaceCard) => void;
+    showActions: boolean;
+    onRequestMobileActions?: (
+      card: DiscussionWorkspaceCard,
+      destination: string | null,
+    ) => void;
+    setNotice?: (message: string) => void;
+  }) {
+    const { isPressed: _isPressed, ...longPressHandlers } =
+      useDiscussionWorkspaceCardLongPress({
+        enabled: Boolean(onRequestMobileActions),
+        onLongPress: () => onRequestMobileActions?.(card, destination),
+      });
 
-  return (
-    <DiscussionWorkspaceRow
-      card={card}
-      destination={destination}
-      selected={selected}
-      onOpen={onOpen}
-      onClose={onClose}
-      setNotice={setNotice}
-      onNavigatePage={onNavigatePage}
-      onLongPressHandlers={longPressHandlers}
-      menu={
-        showActions ? (
-          <DiscussionWorkspaceActionMenu
-            card={card}
-            destination={destination}
-            setNotice={setNotice}
-            onNavigatePage={onNavigatePage}
-            onEdit={onEdit}
-            onReport={onReport}
-          />
-        ) : undefined
-      }
-    />
-  );
-}
+    return (
+      <DiscussionWorkspaceRow
+        card={card}
+        destination={destination}
+        selected={selected}
+        onOpen={onOpen}
+        onClose={onClose}
+        setNotice={setNotice}
+        onNavigatePage={onNavigatePage}
+        onLongPressHandlers={longPressHandlers}
+        menu={
+          showActions ? (
+            <DiscussionWorkspaceActionMenu
+              card={card}
+              destination={destination}
+              setNotice={setNotice}
+              onNavigatePage={onNavigatePage}
+              onEdit={onEdit}
+              onReport={onReport}
+            />
+          ) : undefined
+        }
+      />
+    );
+  },
+);

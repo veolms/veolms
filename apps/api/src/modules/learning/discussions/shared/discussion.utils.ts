@@ -29,6 +29,15 @@ export interface DiscussionListCursor {
 }
 
 /**
+ * Underscore emphasis, "_so_" or "__so__". As in Markdown, underscores inside
+ * a word are part of it (`my_file_name`), and here so are those of a username
+ * ("@john_doe", "@_john_"): without them it names nobody, or someone else.
+ * The length is bounded so that a post of unclosed underscores stays quick.
+ */
+const UNDERSCORE_EMPHASIS =
+  /(?<![\p{L}\p{N}_@])(__|_)(?=[^\s_])([^\n]{0,1000}?[^\s_])\1(?![\p{L}\p{N}_])/gu;
+
+/**
  * Discussion text parsing and serialization utilities
  */
 export function extractPlainText(content: string): string {
@@ -41,8 +50,9 @@ export function extractPlainText(content: string): string {
     .replace(/^#{1,6}\s+/gm, "")
     .replace(/```[\s\S]*?```/g, " ")
     .replace(/`([^`]+)`/g, "$1")
-    .replace(/(\*\*|__)(.*?)\1/g, "$2")
-    .replace(/(\*|_)(.*?)\1/g, "$2")
+    .replace(/\*\*(.*?)\*\*/g, "$1")
+    .replace(/\*(.*?)\*/g, "$1")
+    .replace(UNDERSCORE_EMPHASIS, "$2")
     .replace(/^>\s+/gm, "")
     .replace(/\s+/g, " ")
     .trim();

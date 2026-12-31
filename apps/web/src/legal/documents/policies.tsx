@@ -31,7 +31,7 @@ export const policiesDocument: LegalDocument = {
       <span
         id="refund-and-cancellation-policy"
         aria-hidden="true"
-        className="block scroll-mt-6"
+        className="block scroll-mt-[max(1.5rem,var(--app-inset-top))]"
       />
       <section id="refund-policy">
         <h2>

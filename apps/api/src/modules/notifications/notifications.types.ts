@@ -14,6 +14,8 @@ export type NotificationTemplateKey =
   | "video.processing_failed"
   | "auth.mfa_enabled"
   | "auth.passkey_added"
+  | "auth.ai_app_connected"
+  | "ai.confirm_asked"
   | "auth.session_revoked"
   | "auth.account_deactivated"
   | "user.mentioned"
@@ -27,6 +29,7 @@ export type NotificationTemplateKey =
   | "support.reply_posted"
   | "support.ticket_created"
   | "whatsapp.message_received"
+  | "webhook.held"
   | "access.validity_extended"
   | "support.assigned"
   | "chat.mentioned"
@@ -133,6 +136,11 @@ export interface NotificationHandlerDependencies {
    * the certificates module.
    */
   autoIssueCertificate?(userId: string, courseId: string): Promise<void>;
+  /**
+   * Notes that a learner finished the whole course, if they now have. From
+   * the learning progress module.
+   */
+  noteCourseCompletion?(userId: string, courseId: string): Promise<void>;
   /** False keeps course-wide notifications off phones. */
   courseWidePush?: boolean;
   /** Everyone registered for a workshop, for its reminders. */

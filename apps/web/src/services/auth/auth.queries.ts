@@ -1,4 +1,5 @@
 import {
+  useQueries,
   useQuery,
   useQueryClient,
   type QueryClient,
@@ -11,6 +12,7 @@ import type {
   PublicProfileResponse,
   SessionResponse,
   UserAvatarListResponse,
+  SetupStatusResponse,
 } from "@veolms/contracts";
 import type { ApiError } from "../../lib/api-error";
 import {
@@ -174,6 +176,17 @@ export function useAuthConfig() {
   });
 }
 
+/** Which setup step to show is the server's answer, asked again each visit. */
+export function useSetupStatus() {
+  return useQuery<SetupStatusResponse, ApiError>({
+    queryKey: authKeys.setupStatus(),
+    queryFn: () => authService.getSetupStatus(),
+    staleTime: Infinity,
+    gcTime: 0,
+    refetchOnReconnect: false,
+  });
+}
+
 export function useCurrentUser() {
   const queryClient = useQueryClient();
 
@@ -194,7 +207,7 @@ export function usePublicProfile(username?: string) {
 
 /**
  * Names asked about in the same moment go in one request (see
- * `useMemberUsername`), 25 at most per request.
+ * `useFirstMember`), 25 at most per request.
  */
 const MEMBER_LOOKUP_BATCH = 25;
 let pendingMemberLookups = new Map<
@@ -238,20 +251,27 @@ function isMemberUsername(username: string): Promise<boolean> {
 }
 
 /**
- * Whether a word after "@" in a post is a member's username. Every
+ * The first of `usernames` that is a member's: who an "@name" in a post
+ * means, given the names it can be read as (`findMentions`). Undefined until
+ * that is known, and when none is. Every
  * mention on screen is checked in one request that answers 200 whatever it
  * finds: looked up one profile at a time, each word that was not a member
  * came back 404, and a busy page ran into the profile lookup's rate limit.
  */
-export function useMemberUsername(username?: string) {
-  const name = username?.toLowerCase() ?? "";
-  return useQuery<boolean, ApiError>({
-    queryKey: authKeys.memberUsername(name),
-    queryFn: () => isMemberUsername(name),
-    enabled: Boolean(name),
-    staleTime: 5 * 60 * 1000,
-    retry: false,
+export function useFirstMember(
+  usernames: readonly string[],
+): string | undefined {
+  const answers = useQueries({
+    queries: usernames.map((name) => ({
+      queryKey: authKeys.memberUsername(name),
+      queryFn: () => isMemberUsername(name),
+      staleTime: 5 * 60 * 1000,
+      retry: false,
+    })),
   });
+  // A longer name not answered yet may still be the one.
+  const first = answers.findIndex((answer) => answer.data !== false);
+  return answers[first]?.data ? usernames[first] : undefined;
 }
 
 export function useSessions(options?: { enabled?: boolean; userId?: string }) {

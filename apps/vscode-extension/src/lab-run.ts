@@ -1,5 +1,7 @@
-import { extname, isAbsolute, relative, sep } from "node:path";
+import { readdir, readFile } from "node:fs/promises";
+import { extname, isAbsolute, join, relative, sep } from "node:path";
 
+import { sha256 } from "./local-fs.ts";
 import { NODE_LINK } from "./node-ready.ts";
 
 const RUNNABLE = new Set([".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"]);
@@ -17,6 +19,24 @@ export function nodeSupportsTs(version: string): boolean {
 
 export const isRunnable = (file: string): boolean =>
   RUNNABLE.has(extname(file).toLowerCase());
+
+/** The lab's program as it is on disk, as one hash: its code files and package.json, not what it writes or installs. */
+export async function codeStamp(folder: string): Promise<string> {
+  const parts: string[] = [];
+  const walk = async (dir: string) => {
+    const entries = await readdir(dir, { withFileTypes: true });
+    for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+      const path = join(dir, e.name);
+      if (e.isDirectory()) {
+        if (e.name !== "node_modules" && !e.name.startsWith("."))
+          await walk(path);
+      } else if (isRunnable(e.name) || e.name === "package.json")
+        parts.push(path, await readFile(path, "utf8"));
+    }
+  };
+  await walk(folder);
+  return sha256(parts.join("\0"));
+}
 
 // Letters, marks (Devanagari vowel signs), numbers, space, dot, dash, underscore, slash:
 // nothing a shell treats as syntax. Only a path that passes is sent to the terminal.
@@ -94,6 +114,23 @@ export async function checkNode(
     ok: false,
     message: `This file is TypeScript. Running it needs Node.js 22.18 or newer (or 23.6 or newer). ${own ? `You have ${own}.` : "Install it, then close and reopen VS Code."}`,
     link: NODE_LINK.url,
+  };
+}
+
+/**
+ * checkNode for one window: their `node --version` is asked once, not before every Run.
+ * No Node, a failed ask or a version that could not run the file is asked again next time.
+ */
+export function createNodeCheck(
+  exec: (command: string, args: string[]) => Promise<string>,
+  inside?: { node: string; version: string },
+) {
+  let known: Promise<string> | undefined;
+  return async (file: string): Promise<NodeCheck> => {
+    const asked = (known ??= exec("node", ["--version"]));
+    const check = await checkNode({ exec: () => asked, inside }, file);
+    if (!check.ok || check.node !== "node") known = undefined;
+    return check;
   };
 }
 

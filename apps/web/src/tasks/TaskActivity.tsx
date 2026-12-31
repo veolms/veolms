@@ -1,4 +1,5 @@
-import { PaperPlaneRightIcon as PaperPlaneRight } from "@phosphor-icons/react/PaperPlaneRight";
+import { ClockCounterClockwiseIcon as ClockCounterClockwise } from "@phosphor-icons/react/ClockCounterClockwise";
+import { DotsThreeIcon as DotsThree } from "@phosphor-icons/react/DotsThree";
 import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
 import type {
@@ -7,9 +8,17 @@ import type {
   TaskDetailResponse,
   TaskEvent,
 } from "@veolms/contracts";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
+import { useSidePanel } from "../components/SidePanel";
 import { TimeAgo } from "../components/TimeAgo";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "../components/ui/dropdown-menu";
+import { useSidePanelVariant } from "../components/useSidePanelVariant";
 import { DiscussionAvatar } from "../learning/DiscussionAvatar";
 import { DiscussionAttachmentsList } from "../learning/discussion-attachments/DiscussionAttachmentsList";
 import type { DiscussionAttachmentItem } from "../learning/discussion-attachments/types";
@@ -22,9 +31,15 @@ import {
   useTaskCommentAction,
 } from "../services/tasks";
 import { SupportComposer } from "../support/SupportComposer";
+import {
+  isKeptText,
+  useAccountKey,
+  useKeptWriting,
+} from "../learning/keptWriting";
 import { useAuthStore } from "../store/auth.store";
 import { useSupportDraft } from "../support/useSupportDraft";
 import { describeTaskEvent } from "./taskCatalog";
+import { TaskProfile } from "./TaskProfile";
 import {
   taskFieldClasses,
   taskIconButtonClasses,
@@ -61,9 +76,14 @@ type Entry =
  * What has happened, oldest first: moves, forwards and changes as one line
  * each, comments as cards, then a box to write a new one (with files).
  */
-export function TaskActivity({ detail }: { detail: TaskDetailResponse }) {
+export function TaskActivity({
+  detail,
+  say,
+}: {
+  detail: TaskDetailResponse;
+  say: (text: string) => void;
+}) {
   const { task } = detail;
-  const viewerId = useAuthStore((state) => state.user?.id);
   const entries = useMemo<Entry[]>(() => {
     // Comments and files have their own card; their event would repeat them.
     const lines: Entry[] = detail.events
@@ -81,9 +101,28 @@ export function TaskActivity({ detail }: { detail: TaskDetailResponse }) {
     );
   }, [detail.events, detail.comments]);
 
+  const section = useRef<HTMLElement>(null);
+  const deleted = () => {
+    say("Comment deleted");
+    section.current?.focus({ preventScroll: true });
+  };
+
   return (
-    <section aria-label="Activity" className="flex flex-col gap-3">
-      <h3 className="m-0 text-sm font-semibold text-(--text)">Activity</h3>
+    // Takes the keyboard when a comment it was on is deleted.
+    <section
+      ref={section}
+      tabIndex={-1}
+      aria-label="Activity"
+      className="flex flex-col gap-3 outline-none"
+    >
+      <h3 className="m-0 flex items-center gap-2 text-sm font-semibold text-(--text)">
+        <ClockCounterClockwise
+          size={16}
+          aria-hidden="true"
+          className="text-(--muted)"
+        />
+        Activity
+      </h3>
       <ol className="m-0 flex list-none flex-col gap-2.5 p-0">
         {entries.map((entry) =>
           entry.kind === "event" ? (
@@ -93,11 +132,11 @@ export function TaskActivity({ detail }: { detail: TaskDetailResponse }) {
               key={entry.comment.id}
               taskId={task.id}
               comment={entry.comment}
+              onDeleted={deleted}
             />
           ),
         )}
       </ol>
-      <CommentBox key={`${viewerId}:${task.id}`} taskId={task.id} />
     </section>
   );
 }
@@ -115,7 +154,10 @@ function EventLine({ event }: { event: TaskEvent }) {
         <span className="font-semibold text-(--text-secondary)">
           {event.actor?.name ?? "Someone"}
         </span>{" "}
-        {describeTaskEvent(event)} · <TimeAgo value={event.at} />
+        {describeTaskEvent(event)}
+      </span>
+      <span className="shrink-0 text-xs whitespace-nowrap">
+        <TimeAgo value={event.at} />
       </span>
     </li>
   );
@@ -124,59 +166,111 @@ function EventLine({ event }: { event: TaskEvent }) {
 function CommentCard({
   taskId,
   comment,
+  onDeleted,
 }: {
   taskId: string;
   comment: TaskComment;
+  onDeleted: () => void;
 }) {
   const action = useTaskCommentAction(taskId);
-  const [editing, setEditing] = useState(false);
-  const [text, setText] = useState(comment.content);
+  // Half made it waits, also through a reload, until saved or cancelled.
+  const [text, setText] = useKeptWriting(
+    `veolms-task-comment-edit-${comment.id}`,
+    isKeptText,
+  );
+  const editing = comment.canChange && text !== null;
+  const [deleting, setDeleting] = useState(false);
   return (
     <li className="flex gap-3 rounded-2xl bg-(--surface-strong) p-4">
-      <DiscussionAvatar
-        src={comment.author?.avatarUrl ?? null}
-        className="size-9"
-        width={36}
-        height={36}
-      />
+      {comment.author ? (
+        <TaskProfile person={comment.author} className="shrink-0 self-start">
+          <DiscussionAvatar
+            src={comment.author.avatarUrl}
+            className="size-9"
+            width={36}
+            height={36}
+          />
+        </TaskProfile>
+      ) : (
+        <DiscussionAvatar
+          src={null}
+          className="size-9"
+          width={36}
+          height={36}
+        />
+      )}
       <div className="min-w-0 flex-1">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="text-sm font-semibold text-(--text)">
-            {comment.author?.name ?? "Someone"}
-          </span>
+          {comment.author ? (
+            <TaskProfile
+              person={comment.author}
+              className="text-sm! font-semibold! text-(--text) hover:underline"
+            >
+              {comment.author.name}
+            </TaskProfile>
+          ) : (
+            <span className="text-sm font-semibold text-(--text)">Someone</span>
+          )}
           <span className="text-xs text-(--muted)">
             <TimeAgo value={comment.createdAt} />
-            {comment.editedAt ? " (edited)" : ""}
+            {comment.editedAt ? ", edited" : ""}
           </span>
           {comment.canChange && !editing ? (
-            <span className="ml-auto flex gap-0.5">
-              <button
-                type="button"
-                aria-label="Edit comment"
-                title="Edit"
-                onClick={() => {
-                  setText(comment.content);
-                  setEditing(true);
-                }}
-                className={taskIconButtonClasses}
-              >
-                <PencilSimple size={15} aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                aria-label="Delete comment"
-                title="Delete"
-                disabled={action.isPending}
-                onClick={() =>
-                  action.mutate({ type: "delete", commentId: comment.id })
+            <DropdownMenu>
+              <DropdownMenuTrigger
+                render={
+                  <button
+                    type="button"
+                    aria-label="More for this comment"
+                    className={`${taskIconButtonClasses} -my-1.5 ml-auto`}
+                  >
+                    <DotsThree size={18} weight="bold" aria-hidden="true" />
+                  </button>
                 }
-                className={taskIconButtonClasses}
-              >
-                <Trash size={15} aria-hidden="true" />
-              </button>
-            </span>
+              />
+              <DropdownMenuContent>
+                <DropdownMenuItem onClick={() => setText(comment.content)}>
+                  <PencilSimple aria-hidden="true" />
+                  Edit comment
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  className="text-rose-500! data-highlighted:text-rose-500!"
+                  onClick={() => setDeleting(true)}
+                >
+                  <Trash aria-hidden="true" />
+                  Delete comment
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           ) : null}
         </div>
+        {deleting ? (
+          <div className="mt-2 flex flex-wrap items-center gap-2 text-sm text-(--text)">
+            <span className="mr-auto">
+              Delete this comment? This cannot be undone.
+            </span>
+            <button
+              type="button"
+              className={taskQuietClasses}
+              onClick={() => setDeleting(false)}
+            >
+              Keep it
+            </button>
+            <button
+              type="button"
+              className={`${taskSendClasses} bg-rose-600! text-white!`}
+              disabled={action.isPending}
+              onClick={() =>
+                action.mutate(
+                  { type: "delete", commentId: comment.id },
+                  { onSuccess: onDeleted },
+                )
+              }
+            >
+              Delete comment
+            </button>
+          </div>
+        ) : null}
         {editing ? (
           <form
             className="mt-2 flex flex-col gap-2"
@@ -184,10 +278,15 @@ function CommentCard({
               event.preventDefault();
               const content = text.trim();
               if (!content || action.isPending) return;
-              action.mutate(
-                { type: "edit", commentId: comment.id, content },
-                { onSuccess: () => setEditing(false) },
-              );
+              // Also heard when the task was closed while it saved. Words
+              // typed since stay.
+              action
+                .mutateAsync({ type: "edit", commentId: comment.id, content })
+                .then(
+                  () =>
+                    setText((now) => (now?.trim() === content ? null : now)),
+                  () => {},
+                );
             }}
           >
             <textarea
@@ -201,7 +300,7 @@ function CommentCard({
               <button
                 type="button"
                 className={taskQuietClasses}
-                onClick={() => setEditing(false)}
+                onClick={() => setText(null)}
               >
                 Cancel
               </button>
@@ -240,36 +339,93 @@ function CommentCard({
   );
 }
 
-function CommentBox({ taskId }: { taskId: string }) {
-  const viewerId = useAuthStore((state) => state.user?.id);
+export function CommentBox({
+  taskId,
+  say,
+}: {
+  taskId: string;
+  say: (text: string) => void;
+}) {
   const draft = useSupportDraft(
     "",
     tasksService.uploadAttachment,
-    `${viewerId}:task:${taskId}`,
+    useAccountKey(`veolms-task-comment-${taskId}`),
   );
   const add = useAddTaskComment(taskId);
+  const phone = useSidePanelVariant() === "phone";
+  // On a phone the box waits as one line, unless something is written in it.
+  // "pressed": the line was pressed, so the cursor goes in. "used": a kept
+  // draft was touched.
+  const [opened, setOpened] = useState<"pressed" | "used" | null>(null);
+  const { raise, lower } = useSidePanel();
+  const box = useRef<HTMLDivElement>(null);
+  const empty =
+    !draft.hasText && !draft.uploading && draft.attachments.length === 0;
+  // Opened and left empty, a press on the task puts the one line back. Not on
+  // losing focus: the box's smiley, link, file and camera windows take that.
+  useEffect(() => {
+    if (!opened || !empty) return;
+    const fold = ({ target }: MouseEvent) => {
+      const own = box.current;
+      if (own?.contains(target as Node)) return;
+      if (!own?.parentElement?.contains(target as Node)) return;
+      setOpened(null);
+      lower();
+    };
+    // Before the press does its own thing, which may raise the sheet again.
+    document.addEventListener("click", fold, true);
+    return () => document.removeEventListener("click", fold, true);
+  }, [opened, empty, lower]);
   const canSend =
-    draft.hasText && !draft.uploading && !draft.failed && !add.isPending;
+    draft.hasText &&
+    !draft.uploading &&
+    !draft.failed &&
+    !add.isPending &&
+    !draft.sending;
   const send = () => {
     if (!canSend) return;
     // A promise: `onSuccess` is not called once the panel moved on.
-    draft.clearOnceSent(
-      add.mutateAsync({
-        content: draft.draft.markdown,
-        ...(draft.attachmentIds.length
-          ? { attachmentIds: draft.attachmentIds }
-          : {}),
-      }),
+    const sent = add.mutateAsync({
+      content: draft.draft.markdown,
+      ...(draft.attachmentIds.length
+        ? { attachmentIds: draft.attachmentIds }
+        : {}),
+    });
+    void draft.clearOnceSent(sent);
+    // A refusal shows under the box.
+    sent.then(
+      () => say("Comment added"),
+      () => {},
     );
   };
+  if (phone && !opened && !draft.hasText && draft.attachments.length === 0)
+    return (
+      <div className="shrink-0 border-t border-(--border) px-4 py-3">
+        <button
+          type="button"
+          onClick={() => {
+            setOpened("pressed");
+            raise();
+          }}
+          className="h-11 w-full rounded-xl border-0 bg-(--surface-strong) px-4 text-left text-base text-(--muted)"
+        >
+          Write a comment…
+        </button>
+      </div>
+    );
   return (
-    <div className="flex flex-col gap-2">
+    <div
+      ref={box}
+      className="flex shrink-0 flex-col gap-2 border-t border-(--border) p-3"
+      onFocus={() => setOpened((now) => now ?? "used")}
+    >
       <SupportComposer
+        autoFocus={opened === "pressed"}
         state={draft}
         documentId={`task-comment-${taskId}`}
         label="Comment"
-        placeholder="Write a comment, add a screenshot or a video…"
-        minHeightClassName="min-h-20"
+        placeholder="Write a comment…"
+        minHeightClassName="min-h-14"
         onSend={send}
         actions={
           <button
@@ -278,7 +434,6 @@ function CommentBox({ taskId }: { taskId: string }) {
             disabled={!canSend}
             onClick={send}
           >
-            <PaperPlaneRight size={17} weight="fill" aria-hidden="true" />
             {add.isPending ? "Sending…" : "Comment"}
           </button>
         }

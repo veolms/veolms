@@ -173,6 +173,27 @@ export async function deleteMediaAssets(
     .execute();
 }
 
+/** Whether an asset other than these has its file, or a size of it, in this folder. */
+export async function hasOtherMediaUnder(
+  database: DatabaseExecutor,
+  folder: string,
+  excludedIds: string[],
+) {
+  const row = await database
+    .selectFrom("media_assets")
+    .select("id")
+    .where("id", "not in", excludedIds)
+    .where((eb) =>
+      eb.or([
+        eb("storage_key", "like", `${folder}%`),
+        eb(sql<string>`metadata::text`, "like", `%${folder}%`),
+      ]),
+    )
+    .limit(1)
+    .executeTakeFirst();
+  return row !== undefined;
+}
+
 export async function insertMediaAsset(
   database: DatabaseExecutor,
   values: {
@@ -681,16 +702,36 @@ export async function findPlaybackCourseBySlug(
 }
 
 /**
+ * Whether the lesson is its course's first published one, in the same order
+ * the lesson numbers use: section position, then lesson position.
+ */
+const isFirstPublishedLesson = sql<boolean>`not exists (
+  select 1
+  from course_lessons earlier
+  join course_sections earlier_section
+    on earlier_section.id = earlier.section_id
+  where earlier.course_id = course_lessons.course_id
+    and earlier.deleted_at is null
+    and earlier.is_published = true
+    and earlier_section.deleted_at is null
+    and (earlier_section.position, earlier.position, earlier.id)
+      < (course_sections.position, course_lessons.position, course_lessons.id)
+)`;
+
+/**
  * Resolves the public, sequential lesson number used by the learning route to
  * the canonical course/lesson/media records. The web app deliberately keeps
  * database UUIDs out of learner URLs, so the ordering must match the course
  * overview adapter: section position, then lesson position.
+ *
+ * With `lessonId`, that lesson of the course is resolved instead, whatever
+ * number it has now.
  */
 export async function findPlaybackLessonContext(
   database: Kysely<Database>,
   courseIdOrSlug: string,
   lessonNumber: number,
-  options?: { includeUnpublished?: boolean },
+  options?: { includeUnpublished?: boolean; lessonId?: string },
 ) {
   const isUuid =
     /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
@@ -731,6 +772,8 @@ export async function findPlaybackLessonContext(
       "course_lessons.content_type as content_type",
       "course_lessons.is_preview as is_preview",
       "course_lessons.is_published as is_published",
+      "course_lessons.created_at as lesson_created_at",
+      "media_assets.created_at as media_created_at",
       // The lesson's media travels with it so playback does not read the
       // asset a second time.
       "media_assets.type as media_type",
@@ -753,7 +796,14 @@ export async function findPlaybackLessonContext(
     query = query.where("course_lessons.is_published", "=", true);
   }
 
-  return await query
+  if (options?.lessonId) {
+    return await query
+      .where("course_lessons.id", "=", options.lessonId)
+      .select(isFirstPublishedLesson.as("is_first_lesson"))
+      .executeTakeFirst();
+  }
+
+  const lesson = await query
     .orderBy("course_sections.position", "asc")
     .orderBy("course_lessons.position", "asc")
     .orderBy("course_lessons.id", "asc")
@@ -763,6 +813,9 @@ export async function findPlaybackLessonContext(
     .offset(lessonNumber - 1)
     .limit(1)
     .executeTakeFirst();
+  // Numbers count the published lessons in order for everyone the
+  // first-lesson rule applies to.
+  return lesson && { ...lesson, is_first_lesson: lessonNumber === 1 };
 }
 
 /** Resolves the lesson that owns a media asset for HLS request authorization. */
@@ -793,20 +846,7 @@ export async function findPlaybackMediaContext(
       "course_lessons.section_id as section_id",
       "course_lessons.is_preview as is_preview",
       "course_lessons.is_published as is_published",
-      // Whether this is the course's first published lesson, in the same
-      // order the lesson numbers use: section position, then lesson position.
-      sql<boolean>`not exists (
-        select 1
-        from course_lessons earlier
-        join course_sections earlier_section
-          on earlier_section.id = earlier.section_id
-        where earlier.course_id = course_lessons.course_id
-          and earlier.deleted_at is null
-          and earlier.is_published = true
-          and earlier_section.deleted_at is null
-          and (earlier_section.position, earlier.position, earlier.id)
-            < (course_sections.position, course_lessons.position, course_lessons.id)
-      )`.as("is_first_lesson"),
+      isFirstPublishedLesson.as("is_first_lesson"),
       "media_assets.type as media_type",
       "media_assets.status as media_status",
       "media_assets.storage_key as media_storage_key",

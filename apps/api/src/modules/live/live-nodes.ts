@@ -71,7 +71,20 @@ export function liveRoomName(sessionId: string): string {
   return `ws-${sessionId}`;
 }
 
-/** A participant identity: the user id, so a second device replaces the first. */
-export function liveIdentity(userId: string): string {
-  return userId;
+/** Not in a user id (a UUID), so it cleanly ends one. */
+const DEVICE_SEPARATOR = "~";
+
+/**
+ * A participant identity: the user id and which of their devices it is. The
+ * live server drops whoever holds an identity when another takes it, so two
+ * devices of one person must not share one.
+ */
+export function liveIdentity(userId: string, deviceId?: string): string {
+  return deviceId ? `${userId}${DEVICE_SEPARATOR}${deviceId}` : userId;
+}
+
+/** Whose participant an identity is. */
+export function liveUserId(identity: string): string {
+  const end = identity.indexOf(DEVICE_SEPARATOR);
+  return end < 0 ? identity : identity.slice(0, end);
 }

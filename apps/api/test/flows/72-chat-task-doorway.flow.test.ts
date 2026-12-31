@@ -103,6 +103,10 @@ await test("a message made a task shows its chip; the Tasks module's changes rea
   assert.equal((await chipOf(said.seq))?.status, "doing");
   assert.equal(await openCount(), 1);
 
+  ok(await bob.client.patch(`/v1/tasks/${made.task.id}`, { status: "review" }));
+  assert.equal((await chipOf(said.seq))?.status, "review");
+  assert.equal(await openCount(), 1, "a task to test is still open");
+
   ok(await bob.client.patch(`/v1/tasks/${made.task.id}`, { status: "done" }));
   assert.equal((await chipOf(said.seq))?.status, "done");
   assert.equal(await openCount(), 0, "a finished task is not counted");
@@ -375,11 +379,11 @@ await test("someone who left the team does not open their own request by forward
     201,
   );
   ok(await admin.put(`/v1/team/members/${from.userId}/roles`, { roleIds: [] }));
-  ok(
-    await from.client.post(`/v1/tasks/${made.task.id}/forward`, {
-      assigneeId: to.userId,
-    }),
-  );
+  // Off the team, the task is not theirs to forward any more.
+  const refused = await from.client.post(`/v1/tasks/${made.task.id}/forward`, {
+    assigneeId: to.userId,
+  });
+  assert.equal(refused.status, 404);
   assert.equal(await statusOf(roomId), "requested");
 });
 

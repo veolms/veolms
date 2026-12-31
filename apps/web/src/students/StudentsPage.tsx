@@ -1,6 +1,9 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
-import { useItemNavigate } from "../navigation/useItemNavigate";
+import {
+  isItemStillOpen,
+  useItemNavigate,
+} from "../navigation/useItemNavigate";
 import { ArrowCounterClockwiseIcon as ArrowCounterClockwise } from "@phosphor-icons/react/ArrowCounterClockwise";
 import { UsersIcon as Users } from "@phosphor-icons/react/Users";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
@@ -54,6 +57,7 @@ export function StudentsPage({
   const [searchParams, setSearchParams] = useSearchParams();
   const { can, isFetched: rightsKnown } = useCapabilities();
   const canSeePayments = can("billing.read");
+  const canSeeDeactivated = can("student.deactivate") || can("student.delete");
   const canAddStudents = can("student.create");
   // In the query, as any word after /students/ can be a username.
   const addingStudent =
@@ -98,6 +102,7 @@ export function StudentsPage({
     courseIds,
     // Until the rights are here the address is believed.
     showsType: !rightsKnown || canSeePayments,
+    showsDeactivated: !rightsKnown || canSeeDeactivated,
   });
   const { ref: listRef, filterBarRef, compact } = useCompactList();
 
@@ -126,9 +131,9 @@ export function StudentsPage({
   const totalCount = matchingCount ?? students.length;
 
   // The search stays in the address throughout: taken from what was typed, as
-  // a press right after typing comes before `searchParams` has the new one.
+  // a press right after typing comes before the address has the new one.
   const showStudent = (username: string | null) => {
-    const query = new URLSearchParams(searchParams);
+    const query = new URLSearchParams(window.location.search);
     // "Add student" gives way to the student opened.
     query.delete("student");
     const typed = searchText.trim();
@@ -148,6 +153,11 @@ export function StudentsPage({
       },
     );
   };
+  // For a student whose adding ends after the filters have changed.
+  const latestShow = useRef(showStudent);
+  useEffect(() => {
+    latestShow.current = showStudent;
+  });
   const openIndex = students.findIndex(
     (student) => student.username === openUsername,
   );
@@ -231,6 +241,7 @@ export function StudentsPage({
           coursesLoading={coursesLoading}
           onCoursesWanted={() => setCoursesWanted(true)}
           showsType={canSeePayments}
+          showsDeactivated={canSeeDeactivated}
           matchingCount={matchingCount}
           totalCount={totals?.learnersCount}
           narrowed={narrowed}
@@ -271,7 +282,14 @@ export function StudentsPage({
             <StudentsTable
               students={students}
               openUsername={openUsername}
-              onOpenStudent={showStudent}
+              // Pressed again, the open one closes.
+              onOpenStudent={(username) =>
+                showStudent(
+                  username === openUsername && isItemStillOpen("/students")
+                    ? null
+                    : username,
+                )
+              }
               compact={compact}
               sortBy={filters.sortBy}
               search={queryFilter.search ?? ""}
@@ -323,7 +341,7 @@ export function StudentsPage({
         onReopen={(id) =>
           id === NEW_STUDENT_ID ? showAdding(true) : showStudent(id)
         }
-        wideList
+        onTablet="narrow"
         step={
           addingStudent
             ? undefined
@@ -341,6 +359,7 @@ export function StudentsPage({
           <Suspense fallback={null}>
             <AddStudentPanel
               canGrantCourses={can("student.access.manage")}
+              onOpen={(student) => latestShow.current(student.username)}
               onCreated={(student) =>
                 setNotice?.(
                   student.welcomeEmailSent
@@ -357,6 +376,7 @@ export function StudentsPage({
             outsideList={!isLoading && !hasNextPage && openIndex < 0}
             onNavigatePage={onNavigatePage}
             setNotice={setNotice}
+            onDeleted={() => latestShow.current(null)}
           />
         ) : null}
       </SidePanel>

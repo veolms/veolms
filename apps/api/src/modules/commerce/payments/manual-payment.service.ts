@@ -10,6 +10,7 @@ import type {
   VerifyManualPaymentRequest,
 } from "@veolms/contracts";
 import { AppError } from "../../../lib/errors.ts";
+import { isAccountOpen } from "../../access/access.repository.ts";
 import { CommerceErrors } from "../shared/commerce.errors.ts";
 import { isUniqueViolation } from "../shared/db-errors.ts";
 import { listHeldItemTitles } from "../shared/order-holdings.ts";
@@ -29,6 +30,7 @@ import { createCourseAccessService } from "../shared/course-access.service.ts";
 import { createOutboxService } from "../../../events/outbox.service.ts";
 import { isOrderAlreadyPaid } from "./surplus-payment.ts";
 import { skipCheckoutRemindersForPaidOrder } from "../../marketing/marketing.repository.ts";
+import { recordPaymentCompleted } from "../../outgoing-webhooks/index.ts";
 
 export interface ManualPaymentService {
   submitManualPayment(
@@ -298,6 +300,13 @@ export function createManualPaymentService({
               `Order ${order.order_number} has already been paid another way, so this transfer cannot be verified. If the transfer arrived, return it outside the platform, then reject this request.`,
             );
           }
+          if (!(await isAccountOpen(trx, order.user_id))) {
+            throw new AppError(
+              409,
+              "ACCOUNT_DEACTIVATED",
+              "The buyer's account is closed, so nothing can be opened for this transfer. Restore the account first, or return the money outside the platform and reject this request.",
+            );
+          }
           // The buyer came to have what the order sells some other way: a
           // newer order of theirs was paid, they enrolled for free, or
           // staff gave them access. This order would be a second payment
@@ -399,6 +408,17 @@ export function createManualPaymentService({
               itemTitles: orderItems.map((item) => item.title_snapshot),
             },
           });
+          await recordPaymentCompleted(
+            trx,
+            {
+              id: paymentId,
+              amount: order.total_amount,
+              currency: order.currency,
+              gateway_provider: "manual",
+            },
+            order,
+            orderItems,
+          );
         })
         .catch((error: unknown) => {
           // Two requests with one reference verified at the same moment:

@@ -13,9 +13,11 @@ import {
   oldCertificateRedirect,
   withCertificateMeta,
 } from "./certificate-meta.js";
-import { handleShortLink } from "./short-links.js";
+import { handleShortLink, mayBecomeShortLink } from "./short-links.js";
 import {
   allowEditorFraming,
+  forbidFraming,
+  isConsentPage,
   isEditorEmbed,
 } from "../src/routing/securityHeaders.ts";
 
@@ -82,8 +84,15 @@ export default {
       status: response.ok ? 200 : response.status,
       headers: response.headers,
     });
+    // Allowing an AI app is never done inside a frame, the panel's included.
+    if (isConsentPage(url)) forbidFraming(shell.headers);
     // A page shown inside the VS Code extension's panel may be framed by it.
-    if (isEditorEmbed(url)) allowEditorFraming(shell.headers);
+    else if (isEditorEmbed(url)) allowEditorFraming(shell.headers);
+    // The app shows "not found" here until a link is made: not a page for the
+    // browser or an offline worker to keep and open again.
+    if (isPageNavigation && (await mayBecomeShortLink(request, env))) {
+      shell.headers.set("cache-control", "no-store");
+    }
     // A certificate's page gets its own title and link-preview tags.
     return isPageNavigation
       ? await withCertificateMeta(request, env, shell)

@@ -6,7 +6,7 @@ import { formatBadgeCount } from "./navCount";
  * corner (the collapsed sidebar's Chats), or half on the bell icon.
  */
 export const NAV_COUNT_BADGE_CLASS =
-  "pointer-events-none inline-grid h-5 min-w-5 place-items-center rounded-full bg-[#e5484d] px-1.5 text-[0.6875rem] leading-none font-semibold text-white not-italic tabular-nums";
+  "pointer-events-none inline-grid h-5 min-w-5 place-items-center rounded-full bg-[#d63b41] px-1.5 text-[0.6875rem] leading-none font-semibold text-white not-italic tabular-nums";
 
 /**
  * A red count on a navigation item, like an app icon's on a phone. Nothing

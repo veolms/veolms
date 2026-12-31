@@ -1,4 +1,4 @@
-import { useContext, useState, type ReactElement } from "react";
+import { useContext, useState, type ReactElement, type ReactNode } from "react";
 import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/ArrowRight";
 import { ChatCircleTextIcon as ChatCircleText } from "@phosphor-icons/react/ChatCircleText";
 
@@ -9,6 +9,7 @@ import {
   PopoverTrigger,
 } from "../components/ui/popover";
 import { useSidePanelVariant } from "../components/useSidePanelVariant";
+import { beneathBackEntry } from "../navigation/useBackDismiss";
 import {
   getPublicProfilePath,
   ProfileNavigationContext,
@@ -37,16 +38,27 @@ export function StudentProfilePopup({
   student,
   trigger,
   onMessage,
+  note,
 }: {
   student: ProfilePerson;
   /** The button that opens it: the row's picture and name. */
   trigger: ReactElement;
-  onMessage: (studentId: string) => void;
+  /** Left out: there is no Message button. */
+  onMessage?: (studentId: string) => void;
+  /** A line under the username: what this list knows about the person. */
+  note?: ReactNode;
 }) {
   const phone = useSidePanelVariant() === "phone";
   const navigateTo = useContext(ProfileNavigationContext);
   const [open, setOpen] = useState(false);
   const path = getPublicProfilePath(student.username);
+  // The pop-up's own step for Back goes first: gone later, it would take the
+  // page just opened with it.
+  const leave = (then: () => void) =>
+    beneathBackEntry(() => {
+      setOpen(false);
+      then();
+    });
   const contacts = [
     ["email", student.email],
     ["phone number", student.phoneNo],
@@ -69,6 +81,9 @@ export function StudentProfilePopup({
         <span className="max-w-full truncate text-sm text-(--muted)">
           @{student.username}
         </span>
+        {note ? (
+          <span className="mt-1.5 text-sm text-(--text)">{note}</span>
+        ) : null}
         <div className="mt-2 grid w-full grid-cols-1 justify-items-center">
           {contacts.map(([name, value]) =>
             value ? (
@@ -84,25 +99,23 @@ export function StudentProfilePopup({
           )}
         </div>
       </div>
-      <div className="grid grid-cols-2 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--text)_4%,transparent)]">
+      <div
+        className={`grid ${onMessage ? "grid-cols-2" : "grid-cols-1"} border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--text)_4%,transparent)]`}
+      >
+        {onMessage ? (
+          <button
+            type="button"
+            className={actionClasses}
+            onClick={() => leave(() => onMessage(student.id))}
+          >
+            <ChatCircleText size={17} aria-hidden="true" />
+            Message
+          </button>
+        ) : null}
         <button
           type="button"
-          className={actionClasses}
-          onClick={() => {
-            setOpen(false);
-            onMessage(student.id);
-          }}
-        >
-          <ChatCircleText size={17} aria-hidden="true" />
-          Message
-        </button>
-        <button
-          type="button"
-          className={`${actionClasses} border-l! border-[color-mix(in_srgb,var(--text)_8%,transparent)]!`}
-          onClick={() => {
-            setOpen(false);
-            if (path) navigateTo?.(path);
-          }}
+          className={`${actionClasses} ${onMessage ? "border-l! border-[color-mix(in_srgb,var(--text)_8%,transparent)]!" : ""}`}
+          onClick={() => leave(() => path && navigateTo?.(path))}
         >
           View profile
           <ArrowRight size={16} aria-hidden="true" />

@@ -3,7 +3,6 @@ import { CellSignalLowIcon as CellSignalLow } from "@phosphor-icons/react/CellSi
 import { CellSignalMediumIcon as CellSignalMedium } from "@phosphor-icons/react/CellSignalMedium";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { CircleIcon as Circle } from "@phosphor-icons/react/Circle";
-import { CircleDashedIcon as CircleDashed } from "@phosphor-icons/react/CircleDashed";
 import { CircleHalfIcon as CircleHalf } from "@phosphor-icons/react/CircleHalf";
 import { ClockIcon as Clock } from "@phosphor-icons/react/Clock";
 import { EyeIcon as Eye } from "@phosphor-icons/react/Eye";
@@ -36,44 +35,44 @@ export const QUEUE_STATUSES: Record<SupportTicketStatus, QueueStatusInfo> = {
   open: {
     icon: Circle,
     weight: "bold",
-    tone: "text-(--accent-ink,var(--accent))",
-    description: "New, nobody has looked at it yet",
+    tone: "text-(--text)",
+    description: "Needs a reply from us",
   },
   in_progress: {
     icon: CircleHalf,
     weight: "fill",
     tone: "text-amber-500 [:root[data-theme=dark]_&]:text-amber-300",
-    description: "A team member is working on it",
+    description: "We are working on it",
   },
   waiting: {
     icon: Clock,
     weight: "bold",
     tone: "text-violet-500 [:root[data-theme=dark]_&]:text-violet-300",
-    description: "You replied; waiting for their answer",
+    description: "We replied, now it is their turn",
   },
   resolved: {
     icon: CheckCircle,
     weight: "fill",
     tone: "text-emerald-500 [:root[data-theme=dark]_&]:text-emerald-300",
-    description: "Fixed or answered; the student is notified",
+    description: "Fixed or answered",
   },
   new: {
     icon: Circle,
     weight: "bold",
-    tone: "text-(--accent-ink,var(--accent))",
-    description: "Nobody has read it yet",
+    tone: "text-(--text)",
+    description: "The team has not read it yet",
   },
   reviewed: {
     icon: Eye,
     weight: "bold",
     tone: "text-violet-500 [:root[data-theme=dark]_&]:text-violet-300",
-    description: "Read and discussed by the team",
+    description: "The team has read it",
   },
   planned: {
     icon: CheckCircle,
     weight: "fill",
     tone: "text-emerald-500 [:root[data-theme=dark]_&]:text-emerald-300",
-    description: "On the roadmap",
+    description: "We will make this",
   },
 };
 
@@ -129,10 +128,10 @@ export const QUEUE_PRIORITIES: Record<
 
 export const PRIORITY_ORDER = [
   NO_PRIORITY,
-  "urgent",
-  "high",
-  "medium",
   "low",
+  "medium",
+  "high",
+  "urgent",
 ] as const;
 
 export function PriorityIcon({
@@ -154,6 +153,10 @@ export function PriorityIcon({
   );
 }
 
+/** On a tinted box that has this, the grey words inside stay easy to read. */
+export const clearMutedClasses =
+  "[--clear-muted:color-mix(in_srgb,var(--muted)_80%,var(--text))] *:[--muted:var(--clear-muted)]";
+
 /** First letters of a name, for an avatar without a picture. */
 function initials(name: string): string {
   return (
@@ -167,7 +170,7 @@ function initials(name: string): string {
 }
 
 /**
- * Who works on a ticket: their picture, or a dashed circle with a "+person"
+ * Who works on a ticket: their picture, or a soft grey circle with a "+person"
  * when nobody does.
  */
 export function AssigneeAvatar({
@@ -181,7 +184,7 @@ export function AssigneeAvatar({
   if (!person) {
     return (
       <span
-        className="grid shrink-0 place-items-center rounded-full border border-dashed border-[color-mix(in_srgb,var(--text)_28%,transparent)] text-(--muted)"
+        className="grid shrink-0 place-items-center rounded-full bg-[color-mix(in_srgb,var(--text)_14%,transparent)] text-(--text-secondary)"
         style={{ width: size, height: size }}
         aria-hidden="true"
       >
@@ -208,19 +211,6 @@ export function AssigneeAvatar({
       aria-hidden="true"
     >
       {initials(person.name)}
-    </span>
-  );
-}
-
-/** The dashed placeholder alone, for "No assignee" in a picker. */
-export function NoAssigneeIcon({ size = 20 }: { size?: number }) {
-  return (
-    <span
-      className="grid shrink-0 place-items-center rounded-full border border-dashed border-[color-mix(in_srgb,var(--text)_28%,transparent)] text-(--muted)"
-      style={{ width: size, height: size }}
-      aria-hidden="true"
-    >
-      <CircleDashed size={Math.round(size * 0.5)} weight="bold" />
     </span>
   );
 }

@@ -763,9 +763,11 @@ export function createNotificationService({
               continue;
             }
             // A deactivated account cannot sign in to change its settings,
-            // so it gets only what is mandatory (its deactivation notice) —
-            // not reminders, replies or course announcements.
-            if (recipient.isDeleted && !intent.mandatory) {
+            // so it gets nothing but its deactivation notice.
+            if (
+              recipient.isDeleted &&
+              intent.type !== "auth.account_deactivated"
+            ) {
               chunkSkipped += 1;
               continue;
             }

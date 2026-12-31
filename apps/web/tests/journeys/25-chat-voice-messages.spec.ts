@@ -13,9 +13,13 @@ import { Academy, expect, test } from "./support/test";
 
 test.use(FAKE_MICROPHONE);
 
-async function openGroupChat(page: Page, academy: Academy) {
+async function openGroupChat(
+  page: Page,
+  academy: Academy,
+  title = "Voice Course",
+) {
   const course = await academy.createCourse({
-    title: "Voice Course",
+    title,
     pricing: "free",
   });
   await academy.signInAsAdmin();
@@ -814,4 +818,123 @@ test("when a voice message ends, the next one plays by itself, past one that can
   );
   await expect(page.getByText("Can’t be played")).toBeVisible();
   await expect(voiceButtons.first()).toHaveAccessibleName("Play voice message");
+});
+
+test("a voice message plays from the device while it is still on its way", async ({
+  page,
+  context,
+  academy,
+}) => {
+  // Its upload never finishes: the message stays on its way.
+  const store = await keepChatFiles(context);
+  store.holdUploads = true;
+  await openGroupChat(page, academy);
+  await recordAndSend(page, 1.5);
+
+  // It said “Can’t be played” until it was sent (procodrr.com, 3 Dec 2026).
+  const play = page.getByRole("button", { name: "Play voice message" });
+  await expect(play).toHaveCount(1);
+  await play.click();
+  await expect(
+    page.getByRole("button", { name: "Pause voice message" }),
+  ).toHaveCount(1);
+  await expect(page.getByText("Can’t be played")).toHaveCount(0);
+});
+
+test("Back leaves a chat whose recording has stopped, and keeps it as the draft", async ({
+  page,
+  academy,
+}) => {
+  // A title of its own: the list holds the chats of the tests before.
+  const roomId = await openGroupChat(page, academy, "Draft Course");
+  // Into the chat from the list, so Back has the list to go to.
+  await page.goto("/chat");
+  const row = page
+    .getByRole("list", { name: "Chats" })
+    .getByText("Draft Course");
+  await row.first().click();
+  await expect(page).toHaveURL(new RegExp(roomId, "u"));
+  await page.getByRole("button", { name: "Record voice message" }).click();
+  const send = page.getByRole("button", { name: "Send voice message" });
+  await expect(send).toBeVisible();
+  await page.waitForTimeout(1_500);
+
+  // Leaving for another page stops it and keeps it.
+  await page
+    .getByRole("link", { name: "Courses", exact: true })
+    .first()
+    .click();
+  await expect(send).toHaveCount(0);
+  await page.goBack();
+  await expect(send).toBeVisible();
+
+  await page.goBack();
+  await expect(page).not.toHaveURL(new RegExp(roomId, "u"));
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await row.first().click();
+  await expect(send).toBeVisible();
+});
+
+test("a press on the microphone is answered at once, and a recording cancelled before it opens lets it go", async ({
+  page,
+  context,
+  academy,
+}) => {
+  await noteMicrophones(context, { handOverMs: 3_000 });
+  await openGroupChat(page, academy);
+  await page.getByRole("button", { name: "Record voice message" }).click();
+  await expect(page.getByText("Starting the microphone…")).toBeVisible();
+  // Nothing says "speak" yet.
+  const send = page.getByRole("button", { name: "Send voice message" });
+  await expect(send).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Cancel recording" }).click();
+  await expect(
+    page.getByRole("textbox", { name: "Type a message" }),
+  ).toBeVisible();
+  // The browser hands the microphone over now: it is given straight back.
+  await page.waitForFunction(
+    () =>
+      (window as unknown as { __microphones: MediaStream[] }).__microphones
+        .length === 1,
+  );
+  await expect.poll(() => microphonesOn(page)).toBe(0);
+  await expect(send).toHaveCount(0);
+});
+
+test("a recording starts though the phone's audio system never answers", async ({
+  page,
+  context,
+  academy,
+}) => {
+  await context.addInitScript(() => {
+    Object.defineProperty(AudioContext.prototype, "state", {
+      get: () => "suspended",
+    });
+    AudioContext.prototype.resume = () => new Promise(() => {});
+  });
+  await openGroupChat(page, academy);
+  await page.getByRole("button", { name: "Record voice message" }).click();
+  await expect(
+    page.getByRole("button", { name: "Send voice message" }),
+  ).toBeVisible();
+});
+
+test("a recording in a very quiet room does not wait for a louder sound", async ({
+  page,
+  context,
+  academy,
+}) => {
+  await context.addInitScript(() => {
+    AnalyserNode.prototype.getFloatTimeDomainData = (data) =>
+      void data.fill(0.00003);
+  });
+  await page.clock.install();
+  await openGroupChat(page, academy);
+  // No time goes by, so a wait of any length would never end.
+  await page.clock.pauseAt(Date.now() + 3_600_000);
+  await page.getByRole("button", { name: "Record voice message" }).click();
+  await expect(
+    page.getByRole("button", { name: "Send voice message" }),
+  ).toBeVisible();
 });

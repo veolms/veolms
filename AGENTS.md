@@ -16,8 +16,9 @@ This repository is a monorepo containing the following packages and applications
 
 ## Tests that guard features
 
-These sets of tests protect what learners and staff rely on. Run all of them with
-`pnpm test:all` before pushing to `dev`.
+These sets of tests protect what learners and staff rely on. GitHub runs them
+(`.github/workflows/tests.yml`): on a pull request the ones its change can break, every
+night all of them on `dev`.
 
 | Set            | Where                                            | Command                                   | Needs                          |
 | -------------- | ------------------------------------------------ | ----------------------------------------- | ------------------------------ |
@@ -36,7 +37,8 @@ area. Each folder's README lists what each file covers.
 Rules for agents:
 
 - **Fix rounds run only what changed.** During fix rounds run `pnpm test:changed`
-  after each fix; run `pnpm test:all` once before pushing to `dev`. See
+  after each fix. Do not run `pnpm test:all` on your own computer before a push (it
+  takes hours): "Tests" on the pull request must pass before it is merged. See
   `scripts/test-changed/README.md`.
 - **Ask every time a covered feature changes.** When a change touches a feature these
   tests cover, ask the user before finishing: "This changes <feature>. Should I also

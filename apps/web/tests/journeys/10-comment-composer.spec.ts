@@ -939,7 +939,11 @@ test("a reply edited in the list and in its thread at once has one text", async 
   const answer = page
     .locator('article[id^="discussion-entry-"]', { hasText: "My answer" })
     .last();
-  await answer.getByRole("button", { name: /^More actions for/u }).click();
+  const more = answer.getByRole("button", { name: /^More actions for/u });
+  // Scrolled to first: this menu closes when the page scrolls, and a click
+  // that scrolls by itself opens it before the page has heard of the scroll.
+  await more.scrollIntoViewIfNeeded();
+  await more.click();
   await page.getByRole("menuitem", { name: "Edit" }).click();
   const forms = page.getByRole("textbox", { name: /^Edit reply by/u });
   await expect(forms).toHaveCount(1);
@@ -1259,6 +1263,41 @@ test("whoever writes on as a refused reply comes back loses no letter", async ({
   await expect(replyBox(page)).toHaveText("My answer");
   await page.keyboard.type(", once more");
   await expect(replyBox(page)).toHaveText("My answer, once more");
+});
+
+test("a letter typed just as the lesson's reply editor takes over keeps its place", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse();
+  await academy.giveCourse(await academy.signedInLearner("quick_keys"), course);
+  await postComment(page, course, "Answer me quickly");
+  const letEditorCome = await holdEditorCode(page);
+  await openLesson(page, course, 1);
+  await commentWith(page, "Answer me quickly")
+    .getByRole("button", { name: "Reply", exact: true })
+    .first()
+    .click();
+  await replyBox(page).click();
+  await page.keyboard.type("Typed at onc");
+  // The next letter falls between the editor's arrival and its taking over,
+  // too short a moment to hit from outside the page.
+  await page.evaluate(() => {
+    const simpleBox = document.activeElement;
+    const arrival = new MutationObserver(() => {
+      if (!document.querySelector('[role="textbox"][aria-label^="Reply to"]'))
+        return;
+      arrival.disconnect();
+      if (document.activeElement === simpleBox)
+        document.execCommand("insertText", false, "e");
+    });
+    arrival.observe(document.body, { childList: true, subtree: true });
+  });
+  letEditorCome();
+  await expect(replyBox(page)).toHaveAttribute("contenteditable", "true");
+  await expect(replyBox(page)).toHaveText("Typed at once");
+  await page.keyboard.type(" and later");
+  await expect(replyBox(page)).toHaveText("Typed at once and later");
 });
 
 test("an edit written after the reply box was used gets every letter", async ({

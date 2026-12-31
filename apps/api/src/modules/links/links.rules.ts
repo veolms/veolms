@@ -241,7 +241,7 @@ export function collectOwnHosts(urls: readonly (string | undefined)[]) {
  * the two the same (apps/web/cloudflare/short-links.js, PREVIEW_AGENT).
  */
 const PREVIEW_AGENT =
-  /^whatsapp\/|facebookexternalhit|facebot|slack-imgproxy|skypeuripreview|bingpreview|(?<!cu)bot\b|crawler|spider/iu;
+  /^whatsapp\/|facebookexternalhit|facebot|slack-imgproxy|skypeuripreview|bingpreview|veolms-linkpreview|(?<!cu)bot\b|crawler|spider/iu;
 
 export function isPreviewAgent(userAgent: string | undefined): boolean {
   return PREVIEW_AGENT.test(userAgent ?? "");

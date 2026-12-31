@@ -33,7 +33,13 @@ export function createLabSetup({
     location: LabLocation,
     /** Asked as this account: a switch meanwhile throws WrongAccountError and nothing is written. */
     asked?: string,
-  ): Promise<{ folder: string; entryFile: string; skipped: string[] }> {
+  ): Promise<{
+    folder: string;
+    entryFile: string;
+    skipped: string[];
+    /** Its files came from the site just now: there is nothing to sync yet. */
+    made?: boolean;
+  }> {
     const account = asked ?? (await api.account?.(site));
     // The first folder that is free or already this lab's. One that holds
     // another lab (a title collision, or another site) or another account's
@@ -121,7 +127,12 @@ export function createLabSetup({
       readOnly,
       account,
     });
-    return { folder, entryFile: join(folder, data.entry.file), skipped };
+    return {
+      folder,
+      entryFile: join(folder, data.entry.file),
+      skipped,
+      made: true,
+    };
   }
 
   const ensureExamples = createExamples({ api });

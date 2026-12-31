@@ -148,6 +148,8 @@ export function selectTests({
     }
     if (webOnly && !areas.some((area) => area.journeys.length > 0)) {
       result.notCoveredByJourney.push(file);
+      for (const test of rules.sharedWeb ?? [])
+        add(test, `no rule covers ${file}, so the short set runs`);
     }
   }
   failedAgain();

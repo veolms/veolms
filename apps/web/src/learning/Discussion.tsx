@@ -1,5 +1,5 @@
 import React, {
-  lazy,
+  type ComponentProps,
   Suspense,
   useCallback,
   useDeferredValue,
@@ -44,8 +44,13 @@ import {
   entryOfEdit,
   writtenText,
 } from "./discussion/discussionEntries";
+import { editFilesToSend, useEditFiles } from "./editFiles";
 import { useNewEntryDraft } from "./discussion/useNewEntryDraft";
-import { keepEntryCentered } from "./discussion/keepEntryCentered";
+import {
+  keepEntryCentered,
+  watchVisitor,
+  releaseHeldPlayer,
+} from "./discussion/keepEntryCentered";
 import type {
   DiscussionProps,
   EditingEntry,
@@ -70,6 +75,7 @@ import {
   useKeptWriting,
   writeKept,
 } from "./keptWriting";
+import { lazyPart, PartNotLoadedDialog } from "../lib/lazy-part";
 export {
   threadEntriesShareIdentity,
   mergeDirectThreadCommentIdentity,
@@ -113,10 +119,19 @@ import {
 
 export type { InteractionCapabilities };
 const loadDiscussionThreadPanel = () => import("./DiscussionThreadPanel");
-const DiscussionThreadPanel = lazy(() =>
-  loadDiscussionThreadPanel().then((module) => ({
-    default: module.DiscussionThreadPanel,
-  })),
+const DiscussionThreadPanel = lazyPart<
+  ComponentProps<typeof import("./DiscussionThreadPanel").DiscussionThreadPanel>
+>(
+  () =>
+    loadDiscussionThreadPanel().then((module) => module.DiscussionThreadPanel),
+  ({ onOpenChange, onCloseComplete }) => (
+    <PartNotLoadedDialog
+      onClose={() => {
+        onOpenChange(false);
+        onCloseComplete?.();
+      }}
+    />
+  ),
 );
 import {
   createDiscussionDraft,
@@ -1241,9 +1256,22 @@ function DiscussionInner({
       writeKept(asideKey(refused), refused);
   };
   const [editOpenRequest, setEditOpenRequest] = useState(0);
+  const editFilesName = (edit: Pick<EditingEntry, "id" | "serverId">) =>
+    `veolms-lesson-post-edit-${edit.serverId ?? edit.id}`;
+  const {
+    files: editFiles,
+    set: setEditFiles,
+    discard: discardEditFiles,
+    putBack: putEditFilesBack,
+  } = useEditFiles(editingEntry && editFilesName(editingEntry));
+  const editUploadContext = {
+    courseId: courseId ?? "",
+    lessonId: lessonId ?? "",
+  };
   const editUnsaved =
     editingEntry !== null &&
-    writtenText(editingEntry.draft) !== editingEntry.original;
+    (editFiles.length > 0 ||
+      writtenText(editingEntry.draft) !== editingEntry.original);
   const [openThread, setOpenThread] = useState<OpenDiscussionThread | null>(
     null,
   );
@@ -1454,6 +1482,19 @@ function DiscussionInner({
   const spotlightEntryClientId = spotlightEntry
     ? getClientEntityId(spotlightEntry)
     : null;
+  // Watched from the moment of the link: a reply that loads late does not
+  // move a page the visitor has since scrolled, tapped or typed on.
+  const linkVisitorRef = useRef<ReturnType<typeof watchVisitor> | null>(null);
+  useEffect(() => {
+    if (!spotlightLink.threadId) return undefined;
+    const visitor = watchVisitor();
+    linkVisitorRef.current = visitor;
+    return visitor.stop;
+  }, [spotlightLink.threadId, spotlightLink.replyId]);
+  const hasVisitorActed = useCallback(
+    () => linkVisitorRef.current?.hasActed() ?? false,
+    [],
+  );
   // The hold keeps the reply a link points at in view, once it has loaded
   // inside the comment, rather than the comment around it.
   const spotlightReplyElementId =
@@ -1469,6 +1510,7 @@ function DiscussionInner({
   useEffect(
     () => () => {
       spotlightScrollRef.current?.stop();
+      releaseHeldPlayer();
       // Forget that the jump was made, so a re-run of the effects (which
       // React does in development, and on a remount) starts it again
       // instead of finding it "done" with its hold already stopped.
@@ -1563,6 +1605,10 @@ function DiscussionInner({
   // address change asks the app to leave the scroll position alone.
   useEffect(() => {
     if (!spotlightIdFromUrl || !isThreadDeepLinkReady) return;
+    // Back was pressed meanwhile: the bar already has the page gone back to,
+    // whose own address (a list's filters) this would empty.
+    const inBar = new URLSearchParams(window.location.search);
+    if (inBar.get("thread") !== spotlightIdFromUrl) return;
     setSearchParams(
       (prev) => {
         if (prev.get("thread") !== spotlightIdFromUrl) return prev;
@@ -1981,6 +2027,13 @@ function DiscussionInner({
         // digest stands in as `content` until the server answers. Its
         // pictures go with it, so one a paste brought in shows at once.
         const doc = activeDraft.noteDoc;
+        const files = doc
+          ? null
+          : editFilesToSend(
+              editFiles,
+              (note as Partial<Comment> | undefined)?.attachments,
+              editUploadContext,
+            );
         const baseline = {
           content: note?.content?.markdown ?? note?.text ?? "",
           plainText: note?.content?.plainText ?? note?.text ?? "",
@@ -1991,6 +2044,7 @@ function DiscussionInner({
                 attachments: [...(note?.content?.noteAttachments ?? [])],
               }
             : {}),
+          ...files?.baseline,
         };
         const optimistic = {
           content: activeDraft.markdown,
@@ -1999,6 +2053,7 @@ function DiscussionInner({
           ...(doc
             ? { doc, attachments: [...(activeDraft.noteAttachments ?? [])] }
             : {}),
+          ...files?.optimistic,
         };
         const submittedEdit: EditingEntry = {
           ...editingEntry,
@@ -2016,16 +2071,25 @@ function DiscussionInner({
               baseline,
               optimistic,
             },
+            ...files?.upload,
           });
           setEditingEntry(null);
+          setEditFiles(editFilesName(submittedEdit), []);
           setNotice("");
           onLocallyAccepted?.();
           await request;
+          setStorageRefusal(null);
           return true;
         } catch (error) {
           // The editor closed when the edit was sent: a refused edit goes
           // back in the editor as it was sent.
           keepRefusedEdit(submittedEdit);
+          putEditFilesBack(editFilesName(submittedEdit), editFiles);
+          const refusal = storageRefusalOf(error);
+          if (refusal) {
+            setStorageRefusal(refusal);
+            return false;
+          }
           setNotice(
             noteRefusalNotice(error) ??
               "Failed to update note. Please try again.",
@@ -2122,15 +2186,22 @@ function DiscussionInner({
           setNotice("This discussion entry is already being updated.");
           return false;
         }
+        const files = editFilesToSend(
+          editFiles,
+          (thread as Partial<Comment> | undefined)?.attachments,
+          editUploadContext,
+        );
         const baseline = {
           content: thread?.content?.markdown ?? thread?.text ?? "",
           plainText: thread?.content?.plainText ?? thread?.text ?? "",
           visibility: thread?.visibility,
+          ...files?.baseline,
         };
         const optimistic = {
           content: activeDraft.markdown,
           plainText: activeDraft.plainText,
           visibility: threadVisibility,
+          ...files?.optimistic,
         };
         const submittedEdit: EditingEntry = {
           ...editingEntry,
@@ -2149,14 +2220,23 @@ function DiscussionInner({
               baseline,
               optimistic,
             },
+            ...files?.upload,
           });
           setEditingEntry(null);
+          setEditFiles(editFilesName(submittedEdit), []);
           setNotice("");
           onLocallyAccepted?.();
           await request;
+          setStorageRefusal(null);
           return true;
         } catch (error) {
           keepRefusedEdit(submittedEdit);
+          putEditFilesBack(editFilesName(submittedEdit), editFiles);
+          const refusal = storageRefusalOf(error);
+          if (refusal) {
+            setStorageRefusal(refusal);
+            return false;
+          }
           setNotice("Failed to update discussion entry. Please try again.");
           return false;
         }
@@ -2862,6 +2942,7 @@ function DiscussionInner({
                 ? {
                     replyId: spotlightLink.replyId,
                     viaEmail: spotlightLink.viaEmail,
+                    hasVisitorActed,
                     onClear: clearSpotlightHighlight,
                   }
                 : null
@@ -2875,8 +2956,12 @@ function DiscussionInner({
             draftIsTooLong={draftIsTooLong}
             draftAttachmentCount={draftAttachmentCount}
             canSubmitDraft={canSubmitDraft}
-            attachments={composerAttachments}
-            onAttachmentsChange={setComposerAttachments}
+            attachments={editingEntry ? editFiles : composerAttachments}
+            onAttachmentsChange={(files) =>
+              editingEntry
+                ? setEditFiles(editFilesName(editingEntry), files)
+                : setComposerAttachments(files)
+            }
             isNotesLoading={
               isNotesLoading ||
               Boolean(
@@ -2959,6 +3044,7 @@ function DiscussionInner({
                 current?.id === editingEntry.id ? null : current,
               );
               writeKept(asideKey(editingEntry), null);
+              discardEditFiles(editFilesName(editingEntry));
             }}
             onEntryFilterChange={chooseEntryFilter}
             onFeedViewChange={chooseFeedView}

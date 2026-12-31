@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 
 import { chatCacheChange, chatCacheGetPrefixed } from "../lib/chatCacheDb";
+import { holdPageReloadWhile } from "../lib/chunk-reload";
 import { authStore } from "./auth.store";
 
 /**
@@ -29,6 +30,11 @@ let loadedFor: string | null = null;
 let changedRooms = new Set<string>();
 /** Recordings (by id) known to have reached the browser copy. */
 const stored = new Set<string>();
+// One not there yet (or refused there) is only in this tab: the app does not
+// reload itself over it.
+holdPageReloadWhile(() =>
+  [...voices.values()].some((voice) => !stored.has(voice.clientId)),
+);
 const listeners = new Set<() => void>();
 /** One write after another, in the order they were asked for. */
 let writing: Promise<void> = Promise.resolve();

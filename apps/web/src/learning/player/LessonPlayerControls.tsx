@@ -1,6 +1,7 @@
 import {
   isLoaderUp,
   useLoaderVisible,
+  useTapToPlay,
   usePlayerController,
   isPlaybackStalled,
   FullscreenButton,
@@ -45,6 +46,7 @@ import {
   LEARNING_PLAYER_MINIMIZE_LABEL,
   LEARNING_PLAYER_MINIMIZE_SHORTCUT,
   LEARNING_PLAYER_MINIMIZE_TITLE,
+  lessonNavigationLabel,
 } from "./learningPlayerShortcuts";
 import { FULLSCREEN_LESSONS_SIZED_CLASS } from "../fullscreenLessonsDrag";
 import {
@@ -580,6 +582,9 @@ export interface LessonPlayerControlsProps {
   showLessonNavigation?: boolean;
   canGoNext: boolean;
   canGoPrevious: boolean;
+  /** The lessons the two buttons open, by name. */
+  nextLessonTitle?: string;
+  previousLessonTitle?: string;
   controlsSuppressed?: boolean;
   /**
    * The end screen is over the video. The controls stay up over it, so the
@@ -589,6 +594,8 @@ export interface LessonPlayerControlsProps {
   endScreenOpen?: boolean;
   onEndScreenDismiss?: () => void;
   courseLessonsOpen?: boolean;
+  /** The lessons beside the video in full screen. */
+  courseLessonsFullscreenOpen?: boolean;
   courseLessonsDrawerOpen?: boolean;
   courseLessonsPanel?: ReactNode;
   courseLessonsSecondPressHold?: CourseLessonsSecondPressHoldProps;
@@ -1010,12 +1017,21 @@ function LessonTopTitle({
 function LessonNavigationButton({
   direction,
   disabled,
+  lessonTitle,
+  titleDisplay = "hover",
   className = PLAYER_INNER_CONTROL_CLASS,
   iconSize = 24,
   onClick,
 }: {
   direction: "next" | "previous";
   disabled: boolean;
+  /** The lesson the button opens. */
+  lessonTitle?: string;
+  /**
+   * Where its name shows: over the button while it is pointed at or focused,
+   * always under it (a finger cannot point), or only to a screen reader.
+   */
+  titleDisplay?: "hover" | "below" | "none";
   className?: string;
   iconSize?: number;
   onClick: () => void;
@@ -1023,15 +1039,39 @@ function LessonNavigationButton({
   const { icons } = usePlayerTheme();
   const Icon = direction === "previous" ? icons.previous : icons.next;
   const shortcut = direction === "previous" ? "Shift+P" : "Shift+N";
-  const label = `${direction === "previous" ? "Previous" : "Next"} lesson`;
+  const label = lessonNavigationLabel(direction, lessonTitle);
+  const hint = lessonTitle && titleDisplay === "hover";
   return (
     <PlayerIconButton
       label={label}
       aria-keyshortcuts={shortcut}
-      title={`${label} (${shortcut})`}
+      title={hint ? "" : `${label} (${shortcut})`}
       disabled={disabled}
-      className={className}
-      icon={<Icon size={iconSize} active />}
+      className={cn("group/lesson relative", className)}
+      icon={
+        <>
+          <Icon size={iconSize} active />
+          {hint ? (
+            <span
+              className="pointer-events-none absolute bottom-full left-0 z-50 mb-8 hidden max-w-72 items-center gap-1.5 rounded bg-black/90 px-2 py-1 text-xs font-medium whitespace-nowrap text-white shadow-lg group-hover/lesson:flex group-focus-visible/lesson:flex"
+              data-lesson-navigation-title=""
+            >
+              <span className="truncate">{lessonTitle}</span>
+              <kbd className="shrink-0 rounded bg-white/20 px-1 text-[10px] font-semibold">
+                {shortcut}
+              </kbd>
+            </span>
+          ) : null}
+          {lessonTitle && titleDisplay === "below" ? (
+            <span
+              className="pointer-events-none absolute top-full left-1/2 mt-1 line-clamp-2 w-24 -translate-x-1/2 text-center text-[0.6875rem] leading-3.5 font-medium text-white [text-shadow:0_1px_3px_rgb(0_0_0/0.9)]"
+              data-lesson-navigation-title=""
+            >
+              {lessonTitle}
+            </span>
+          ) : null}
+        </>
+      }
       onClick={onClick}
     />
   );
@@ -1045,10 +1085,14 @@ function LessonNavigationButton({
 export function CentralLessonNavigationButton({
   direction,
   disabled,
+  lessonTitle,
+  titleShown = true,
   onClick,
 }: {
   direction: "next" | "previous";
   disabled: boolean;
+  lessonTitle?: string;
+  titleShown?: boolean;
   onClick: () => void;
 }) {
   return (
@@ -1059,6 +1103,8 @@ export function CentralLessonNavigationButton({
       <LessonNavigationButton
         direction={direction}
         disabled={disabled}
+        lessonTitle={lessonTitle}
+        titleDisplay={titleShown ? "below" : "none"}
         className={`${MOBILE_INVISIBLE_HIT_SURFACE_CLASS} ${PLAYER_INNER_CONTROL_CLASS} !size-11.5`}
         iconSize={22}
         onClick={onClick}
@@ -1074,11 +1120,15 @@ export function CentralLessonNavigationButton({
 export function LessonNavigationPill({
   canGoNext,
   canGoPrevious,
+  nextLessonTitle,
+  previousLessonTitle,
   onGoNext,
   onGoPrevious,
 }: {
   canGoNext: boolean;
   canGoPrevious: boolean;
+  nextLessonTitle?: string;
+  previousLessonTitle?: string;
   onGoNext: () => void;
   onGoPrevious: () => void;
 }) {
@@ -1091,11 +1141,13 @@ export function LessonNavigationPill({
       <LessonNavigationButton
         direction="previous"
         disabled={!canGoPrevious}
+        lessonTitle={previousLessonTitle}
         onClick={onGoPrevious}
       />
       <LessonNavigationButton
         direction="next"
         disabled={!canGoNext}
+        lessonTitle={nextLessonTitle}
         onClick={onGoNext}
       />
     </PlayerControlSurface>
@@ -1362,10 +1414,13 @@ export function LessonPlayerControls({
   showLessonNavigation: lessonNavigationOffered = true,
   canGoNext,
   canGoPrevious,
+  nextLessonTitle,
+  previousLessonTitle,
   controlsSuppressed = false,
   endScreenOpen = false,
   onEndScreenDismiss,
   courseLessonsOpen = false,
+  courseLessonsFullscreenOpen = false,
   courseLessonsDrawerOpen = false,
   courseLessonsPanel,
   courseLessonsSecondPressHold,
@@ -1535,7 +1590,7 @@ export function LessonPlayerControls({
   // the row is tight (Lessons has had to move up), it opens 30px less far.
   const volumeOpenWidthClass =
     desktopLayout && desktopEndControlsStage >= 2
-      ? "hover:!w-24 focus-within:!w-24 [&:hover_.player-volume-slider]:!w-10.5 [&:focus-within_.player-volume-slider]:!w-10.5"
+      ? "hover:!w-24 focus-within:!w-24 [&:hover_.player-volume-slider]:!w-13.5 [&:focus-within_.player-volume-slider]:!w-13.5"
       : "hover:!w-31.5 focus-within:!w-31.5";
   // Fullscreen shows only the video shell, so the column host is off screen.
   const chaptersSideHost =
@@ -1556,7 +1611,9 @@ export function LessonPlayerControls({
   const fullscreenLessonsBeside =
     mobileLandscapeFullscreen || (fullscreen && desktopLayout);
   const fullscreenCoursePanelVisible =
-    fullscreenLessonsBeside && courseLessonsOpen && Boolean(courseLessonsPanel);
+    fullscreenLessonsBeside &&
+    courseLessonsFullscreenOpen &&
+    Boolean(courseLessonsPanel);
   const mobileTimelineGeometry = scrubbing
     ? "max-sm:[&_[data-timeline-track]]:!h-0.75"
     : "max-sm:[&_[data-timeline-track]]:!h-0.5";
@@ -1716,6 +1773,8 @@ export function LessonPlayerControls({
           <LessonNavigationPill
             canGoNext={canGoNext}
             canGoPrevious={canGoPrevious}
+            nextLessonTitle={nextLessonTitle}
+            previousLessonTitle={previousLessonTitle}
             onGoNext={onGoNext}
             onGoPrevious={onGoPrevious}
           />
@@ -1723,8 +1782,8 @@ export function LessonPlayerControls({
         {volumeKeyShown ? (
           <VolumeControl
             collapsible
-            className={`[@media(pointer:coarse)]:!hidden ${PLAYER_SURFACE_CLASS} relative isolate h-10.5 !w-10.5 shrink-0 rounded-full p-1 before:pointer-events-none before:absolute before:inset-0 before:z-0 before:rounded-full before:bg-transparent before:transition-colors before:duration-150 before:ease-out before:content-[''] ${volumeOpenWidthClass} hover:before:bg-(--video-player-control-surface-hover) focus-within:before:bg-(--video-player-control-surface-hover) [&>*]:relative [&>*]:z-10 [&_.player-volume-slider]:!h-8.5`}
-            muteButtonClassName={`${PLAYER_INNER_CONTROL_CLASS} ${MOBILE_INVISIBLE_HIT_SURFACE_CLASS} !size-8.5`}
+            className={`[@media(pointer:coarse)]:!hidden ${PLAYER_SURFACE_CLASS} relative isolate h-10.5 !w-10.5 shrink-0 rounded-full p-1 before:pointer-events-none before:absolute before:inset-0 before:z-0 before:rounded-full before:bg-transparent before:transition-colors before:duration-150 before:ease-out before:content-[''] ${volumeOpenWidthClass} hover:before:bg-(--video-player-control-surface-hover) focus-within:before:bg-(--video-player-control-surface-hover) [&>*]:relative [&>*]:z-10 [&_.player-volume-slider]:!-my-1 [&_.player-volume-slider]:!h-10.5`}
+            muteButtonClassName={`${PLAYER_INNER_CONTROL_CLASS} ${MOBILE_INVISIBLE_HIT_SURFACE_CLASS} !size-8.5 before:absolute before:-inset-1 before:content-['']`}
           />
         ) : null}
         {volumeKeyShown ? (
@@ -1732,11 +1791,11 @@ export function LessonPlayerControls({
           // where the desktop one does, but a tap opens the slider, as on a
           // phone, instead of muting.
           <span
-            className={`${PLAYER_SURFACE_CLASS} relative isolate hidden h-10.5 w-10.5 shrink-0 items-center overflow-hidden rounded-full p-1 transition-[width] duration-200 ease-out [@media(pointer:coarse)]:inline-flex [&:has([data-volume-pill=open])]:!w-31.5 [&_[data-volume-pill=open]]:!bg-transparent [&_[data-volume-pill=open]]:!shadow-none`}
+            className={`${PLAYER_SURFACE_CLASS} relative isolate hidden h-10.5 w-10.5 shrink-0 items-center rounded-full p-1 transition-[width] duration-200 ease-out [@media(pointer:coarse)]:inline-flex [&:has([data-volume-pill=open])]:!w-31.5 [&_[data-volume-pill=open]]:!bg-transparent [&_[data-volume-pill=open]]:!shadow-none`}
             data-tablet-volume-control=""
           >
             <LessonVolumePill
-              buttonClassName={`${PLAYER_INNER_CONTROL_CLASS} ${MOBILE_INVISIBLE_HIT_SURFACE_CLASS} !size-8.5`}
+              buttonClassName={`${PLAYER_INNER_CONTROL_CLASS} ${MOBILE_INVISIBLE_HIT_SURFACE_CLASS} !size-8.5 before:-inset-y-1.25 before:-right-0.5 before:-left-2`}
             />
           </span>
         ) : null}
@@ -1764,7 +1823,7 @@ export function LessonPlayerControls({
           <CourseLessonsButton
             open={
               mobileLandscapeFullscreen
-                ? courseLessonsOpen
+                ? courseLessonsFullscreenOpen
                 : courseLessonsDrawerOpen
             }
             onToggle={() =>
@@ -1849,7 +1908,7 @@ export function LessonPlayerControls({
           data-mobile-volume-control=""
         >
           <LessonVolumePill
-            buttonClassName={getPlayerIconPillClass(mobileInteraction)}
+            buttonClassName={`${getPlayerIconPillClass(mobileInteraction)} before:-inset-y-1.5 before:-right-0.5 before:-left-1`}
           />
         </span>
       ) : null}
@@ -1957,7 +2016,11 @@ export function LessonPlayerControls({
       >
         <CourseLessonsButton
           open={
-            courseLessonsSidePanel ? courseLessonsOpen : courseLessonsDrawerOpen
+            fullscreen
+              ? courseLessonsFullscreenOpen
+              : courseLessonsSidePanel
+                ? courseLessonsOpen
+                : courseLessonsDrawerOpen
           }
           onToggle={() =>
             onCourseLessonsToggle(courseLessonsSidePanel ? "side" : "drawer")
@@ -2265,6 +2328,8 @@ export function LessonPlayerControls({
 export interface LessonCentralControlsProps {
   canGoNext: boolean;
   canGoPrevious: boolean;
+  nextLessonTitle?: string;
+  previousLessonTitle?: string;
   showLessonNavigation?: boolean;
   controlsSuppressed?: boolean;
   /**
@@ -2287,6 +2352,8 @@ const SPINNER_SHOWN_HIDES_CLASS =
 export function LessonCentralControls({
   canGoNext,
   canGoPrevious,
+  nextLessonTitle,
+  previousLessonTitle,
   showLessonNavigation = true,
   controlsSuppressed = false,
   endScreenOpen = false,
@@ -2310,15 +2377,18 @@ export function LessonCentralControls({
       left.scrubbing === right.scrubbing,
   );
   const loading = mediaLoading || loaderVisible;
+  const tapToPlay = useTapToPlay();
   const mobileInteraction = usePlayerMobileInteraction();
   const { hiddenPlayerControls } = usePlayerLayoutPreferences();
   const lessonNavigationShown =
     showLessonNavigation && !hiddenPlayerControls.includes("lesson-navigation");
   // A drag on the timeline shows the moment over the whole picture; the
-  // play and lesson buttons in its middle step aside for it.
+  // play and lesson buttons in its middle step aside for it, and for "Tap
+  // to play", which stands in the same place.
   const visible =
     !controlsSuppressed &&
     !loading &&
+    !tapToPlay &&
     (controlsVisible || endScreenOpen) &&
     !scrubbing;
 
@@ -2345,6 +2415,8 @@ export function LessonCentralControls({
           <CentralLessonNavigationButton
             direction="previous"
             disabled={!canGoPrevious}
+            lessonTitle={previousLessonTitle}
+            titleShown={!endScreenOpen}
             onClick={onGoPrevious}
           />
         ) : null}
@@ -2362,6 +2434,8 @@ export function LessonCentralControls({
           <CentralLessonNavigationButton
             direction="next"
             disabled={!canGoNext}
+            lessonTitle={nextLessonTitle}
+            titleShown={!endScreenOpen}
             onClick={onGoNext}
           />
         ) : null}

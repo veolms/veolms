@@ -41,6 +41,7 @@ import {
   toIsoString,
 } from "../shared/discussion.presenters.ts";
 import {
+  listAttachmentsAfterEdit,
   listReadyAttachments,
   presentDiscussionAttachment,
   type DiscussionAttachmentRow,
@@ -54,6 +55,8 @@ import {
   createLessonDiscussionAccess,
   type LessonDiscussionAccess,
 } from "../shared/lesson-discussion-access.ts";
+import { findLabPlace } from "../../../coding-practice/learner/learner.service.ts";
+import type { CodingActor } from "../../../coding-practice/shared/coding.types.ts";
 import type {
   PublicPopularThreadRow,
   ThreadsRepository,
@@ -119,6 +122,7 @@ export interface ThreadsService {
       roles: readonly string[];
       courseId: string;
       lessonId?: string | null;
+      assignmentId?: string;
       kind: CreateLearningThreadRequest["kind"];
       title?: string;
       content: string;
@@ -180,9 +184,27 @@ export function createThreadsService(
   bookmarksRepo: BookmarksRepository = createBookmarksRepository(),
   lessonAccess: LessonDiscussionAccess = createLessonDiscussionAccess(),
   storage?: S3StorageService,
+  // Only the routes that take `assignmentId` pass it; without it, refused.
+  requireLabAccess: (
+    actor: CodingActor,
+    assignmentId: string,
+  ) => Promise<void> = () => Promise.reject(DiscussionErrors.threadNotFound()),
 ): ThreadsService {
   const outbox = createDiscussionOutbox();
   const discussionRepo = createDiscussionRepository();
+
+  // A course with only an uploaded thumbnail has no stored address. It is made
+  // here, from the API's media address, as the course lists do: the website's
+  // own setting is fixed when it is built and can point nowhere.
+  const withCoursePicture = (
+    course: DiscussionsWorkspaceResponse["courses"][number],
+  ): DiscussionsWorkspaceResponse["courses"][number] => {
+    if (course.thumbnailUrl || !course.thumbnailMediaId) return course;
+    const url = storage?.getPublicObjectUrl(
+      `public/thumbnails/${course.thumbnailMediaId}/160.webp`,
+    );
+    return url ? { ...course, thumbnailUrl: url } : course;
+  };
 
   const emptyAttachmentSummary = (): DiscussionAttachmentSummary => ({
     count: 0,
@@ -405,6 +427,21 @@ export function createThreadsService(
         }
       }
 
+      if (input.assignmentId) {
+        const lab = await findLabPlace(db, input.assignmentId);
+        if (
+          !lab ||
+          lab.course_id !== input.courseId ||
+          lab.lesson_id !== input.lessonId
+        ) {
+          throw httpError(
+            400,
+            "INVALID_LAB",
+            "This lab is not part of this lesson.",
+          );
+        }
+      }
+
       await courseAccess.assertNotSuspended(
         db,
         input.userId,
@@ -424,6 +461,7 @@ export function createThreadsService(
           academyId,
           courseId: input.courseId,
           lessonId: input.lessonId || null,
+          assignmentId: input.assignmentId,
           userId: input.userId,
           kind: threadKind,
           title: input.title || null,
@@ -548,6 +586,13 @@ export function createThreadsService(
           throw httpError(404, "COURSE_NOT_FOUND", "Course not found");
         }
         await courseAccess.assertCanAccessCourse(db, actor, query.courseId);
+      }
+      // A lab's posts are for those who can open the lab.
+      if (query.assignmentId) {
+        await requireLabAccess(
+          { id: actor.userId, roles: [...actor.roles] },
+          query.assignmentId,
+        );
       }
 
       const accessibleCourseIds = query.courseId
@@ -708,6 +753,20 @@ export function createThreadsService(
           });
         }
 
+        if (updates.attachmentIds?.length) {
+          await threadsRepo.attachOwnedUploads(trx, {
+            attachmentIds: updates.attachmentIds,
+            ownerId: actor.userId,
+            threadId,
+          });
+        }
+        const attachments = await listAttachmentsAfterEdit(
+          trx,
+          "thread",
+          threadId,
+          updates.attachmentIds,
+        );
+
         const updated = await threadsRepo.findThreadById(trx, threadId);
         if (!updated) {
           throw httpError(
@@ -723,6 +782,9 @@ export function createThreadsService(
           plainText: updated.plainText,
           timestampSeconds: updated.timestampSeconds ?? null,
           visibility: updated.visibility,
+          attachments: attachments.map((it) =>
+            presentDiscussionAttachment(it, storage),
+          ),
           updatedAt: toIsoString(updated.updatedAt),
         };
       });
@@ -906,10 +968,12 @@ export function createThreadsService(
         !query.cursor &&
         (accessibleCourseIds === "all" || accessibleCourseIds.length > 0)
       ) {
-        courses = await discussionRepo.listPublishedCourseTitles(
-          db,
-          accessibleCourseIds,
-        );
+        courses = (
+          await discussionRepo.listPublishedCourseTitles(
+            db,
+            accessibleCourseIds,
+          )
+        ).map(withCoursePicture);
       }
       // Several courses picked: every tab filters by this set (the filter
       // above still lists all the courses the actor reads).
@@ -1284,6 +1348,8 @@ export function createThreadsService(
 
       const threadOptions = {
         ...query,
+        // The workspace has no lab filter.
+        assignmentId: undefined,
         tab,
         status: effectiveStatus,
         mine: effectiveMine,

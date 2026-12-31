@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
-import api from "../lib/api-client";
+import api, { getApiError } from "../lib/api-client";
+import { isFinalRefusal } from "../lib/api-error";
 
 export interface ChatLinkPreview {
   url: string;
@@ -26,6 +27,8 @@ export function extractFirstPreviewUrl(text: string): string | null {
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
       return null;
     }
+    // A name or password in a link stays out of the request's address.
+    if (parsed.username || parsed.password) return null;
     return parsed.toString();
   } catch {
     return null;
@@ -44,8 +47,9 @@ function fetchPreview(url: string): Promise<ChatLinkPreview | null> {
       clientCache.set(url, value);
       return value;
     })
-    .catch(() => {
-      clientCache.set(url, null);
+    .catch((error: unknown) => {
+      // "Too many requests" or no connection passes: the next card asks again.
+      if (isFinalRefusal(getApiError(error).status)) clientCache.set(url, null);
       return null;
     })
     .finally(() => {
@@ -61,24 +65,25 @@ function fetchPreview(url: string): Promise<ChatLinkPreview | null> {
  */
 export function LinkPreviewCard({ text }: { text: string }) {
   const url = extractFirstPreviewUrl(text);
-  const [preview, setPreview] = useState<ChatLinkPreview | null>(() =>
-    url && clientCache.has(url) ? (clientCache.get(url) ?? null) : null,
-  );
+  // With the link it was read for: an edited message does not show the old
+  // link’s card over the new one.
+  const [read, setRead] = useState<{
+    url: string;
+    preview: ChatLinkPreview | null;
+  } | null>(null);
+  const preview = !url
+    ? null
+    : read?.url === url
+      ? read.preview
+      : (clientCache.get(url) ?? null);
   const [imageFailed, setImageFailed] = useState(false);
 
   useEffect(() => {
     setImageFailed(false);
-    if (!url) {
-      setPreview(null);
-      return;
-    }
-    if (clientCache.has(url)) {
-      setPreview(clientCache.get(url) ?? null);
-      return;
-    }
+    if (!url || clientCache.has(url)) return;
     let cancelled = false;
     void fetchPreview(url).then((next) => {
-      if (!cancelled) setPreview(next);
+      if (!cancelled) setRead({ url, preview: next });
     });
     return () => {
       cancelled = true;

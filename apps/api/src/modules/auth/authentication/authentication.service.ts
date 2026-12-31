@@ -26,14 +26,23 @@ import {
   USERNAME_SUFFIX_ATTEMPTS,
 } from "../shared/auth.constants.ts";
 import type { IdentifierType, SessionUser } from "../shared/auth.types.ts";
-import type { CreateUserInput } from "./authentication.types.ts";
+import type { AccountMadeBy, CreateUserInput } from "./authentication.types.ts";
 import type { SendContactNotice } from "../contact-change/contact-change.notice.ts";
 import * as oauthRepository from "../oauth/oauth.repository.ts";
 import * as userRepository from "./authentication.repository.ts";
 import type { OtpService } from "../otp/otp.service.ts";
 import { deleteUserOauthAccounts } from "../oauth/oauth.repository.ts";
-import { revokeOtherUserSessions } from "../session/session.repository.ts";
-import type { SessionService } from "../session/session.service.ts";
+import { takeConnectionTurn } from "../ai-connections/connection-turns.ts";
+import { closeContactChanges } from "../contact-change/contact-change.repository.ts";
+import { retireCodesOfAccount } from "../otp/otp.repository.ts";
+import {
+  lockUserForSignIn,
+  revokeOtherUserSessions,
+} from "../session/session.repository.ts";
+import {
+  assertSameAccount,
+  type SessionService,
+} from "../session/session.service.ts";
 import {
   normalizePhoneIdentifier,
   phoneNotRegistered,
@@ -58,6 +67,7 @@ import {
 import { createOutboxService } from "../../../events/outbox.service.ts";
 import { type SessionLocation } from "../shared/request-location.ts";
 import { isShortLinkPath } from "../../links/index.ts";
+import { recordWebhookEvents } from "../../outgoing-webhooks/index.ts";
 import { createTaSignInService } from "../../ta-accounts/index.ts";
 
 const AVATAR_VALIDATION_RANGE = "bytes=0-31";
@@ -92,10 +102,13 @@ const RESERVED_USERNAMES: ReadonlySet<string> = new Set([
   "coupons",
   "marketing",
   "home-page",
+  "confirm",
+  "connect",
   "logout",
   "login",
   "register",
   "mfa-setup",
+  "setup",
   "auth",
   "explore-courses",
   // Legal and Help and feedback pages.
@@ -164,6 +177,22 @@ export function usernamesToLookUp(names: readonly string[]): string[] {
         .filter((name) => isValidPublicProfileUsername(name)),
     ),
   ].slice(0, EXISTING_USERNAMES_MAX);
+}
+
+function emailTaken(): AppError {
+  return new AppError(
+    409,
+    "EMAIL_TAKEN",
+    "This email is already used by another account.",
+  );
+}
+
+function phoneTaken(): AppError {
+  return new AppError(
+    409,
+    "PHONE_TAKEN",
+    "This phone number is already used by another account.",
+  );
 }
 
 /** The address a code was sent to was replaced before the code was used. */
@@ -247,6 +276,11 @@ export function createAuthService({
   /** Bulk display-name lookup — one query instead of findUserById per row. */
   function listUserDisplayNamesByIds(userIds: readonly string[]) {
     return userRepository.listUserDisplayNamesByIds(database, userIds);
+  }
+
+  /** Usernames and display names, to take them out of text sent outside. */
+  function listUserNamesByIds(userIds: readonly string[]) {
+    return userRepository.listUserNamesByIds(database, userIds);
   }
 
   /** Bulk name and email lookup, for staff lists that search by either. */
@@ -334,14 +368,27 @@ export function createAuthService({
     );
   }
 
+  /**
+   * Links a provider's identity to `user`, as the caller read them: refused
+   * when the account changed since, or a link removed with its old email
+   * would be back.
+   */
   function linkOauthAccount(input: {
-    userId: string;
+    user: Pick<SessionUser, "id" | "email" | "phone_no">;
     provider: string;
     providerUserId: string;
   }): Promise<void> {
-    return oauthRepository.insertOauthAccount(database, {
-      id: crypto.randomUUID(),
-      ...input,
+    return database.transaction().execute(async (trx) => {
+      assertSameAccount(
+        input.user,
+        await lockUserForSignIn(trx, input.user.id),
+      );
+      await oauthRepository.insertOauthAccount(trx, {
+        id: crypto.randomUUID(),
+        userId: input.user.id,
+        provider: input.provider,
+        providerUserId: input.providerUserId,
+      });
     });
   }
 
@@ -886,7 +933,7 @@ export function createAuthService({
 
     const updatedUser = await userRepository.updateUserPhoneNumber(
       database,
-      userId,
+      currentUser,
       normalizedPhoneNo,
       new Date(),
     );
@@ -902,7 +949,11 @@ export function createAuthService({
         );
       }
       assertNotReplacingConfirmedPhone(now, normalizedPhoneNo);
-      throw new AppError(404, "USER_NOT_FOUND", "User account was not found.");
+      throw new AppError(
+        409,
+        "CONTACT_CHANGED_MEANWHILE",
+        "Your contact details changed in the meantime. Start again.",
+      );
     }
     forgetCachedAccount(userId);
     // A session was enough to get here, so the owner hears of a number that
@@ -923,20 +974,16 @@ export function createAuthService({
    * number (the email is required). Only what changed is written, and a
    * changed channel is saved unverified: the learner confirms it by code,
    * as when they change it themselves. The account's old email is told, and
-   * when something that signs in to the account changed (its email, or a
-   * confirmed number) it is signed out everywhere, `keepSessionId` aside
-   * (an admin changing their own). The caller checks the admin role.
+   * every real change signs the account out everywhere, `keepSessionId`
+   * aside (an admin changing their own): browsers, the editor, connected
+   * apps and pushes. Codes already sent and changes the learner had open
+   * stop working with it. The caller checks the admin role.
    */
   async function updateContactAsAdmin(
     userId: string,
     input: { email: string; phoneNo: string | null },
     keepSessionId: string | null = null,
   ): Promise<{ email: string; phoneNo: string | null }> {
-    const currentUser = await userRepository.findUserById(database, userId);
-    if (!currentUser || currentUser.is_deleted) {
-      throw new AppError(404, "USER_NOT_FOUND", "User account was not found.");
-    }
-
     const email = input.email.trim().toLowerCase();
     const phoneNo = input.phoneNo?.trim()
       ? normalizePhoneIdentifier(input.phoneNo)
@@ -949,55 +996,66 @@ export function createAuthService({
       );
     }
 
-    const emailChanged = email !== currentUser.email;
-    const phoneChanged = phoneNo !== currentUser.phone_no;
-    if (!emailChanged && !phoneChanged) return { email, phoneNo };
-    const signInChanged =
-      emailChanged || (phoneChanged && currentUser.phone_verified_at !== null);
-
-    // Deactivated accounts keep their email and number (both are unique
-    // columns), so they count as taken too.
-    if (emailChanged) {
-      const owner = await userRepository.findUserStatusByIdentifier(
-        database,
-        email,
-        "email",
-      );
-      if (owner && owner.id !== userId) {
-        throw new AppError(
-          409,
-          "EMAIL_TAKEN",
-          "This email is already used by another account.",
-        );
-      }
-    }
-    if (phoneChanged && phoneNo !== null) {
-      const owner = await userRepository.findUserStatusByIdentifier(
-        database,
-        phoneNo,
-        "phone",
-      );
-      if (owner && owner.id !== userId) {
-        throw new AppError(
-          409,
-          "PHONE_TAKEN",
-          "This phone number is already used by another account.",
-        );
-      }
-    }
-
-    let updated;
+    let changed;
     try {
-      updated = await database.transaction().execute(async (trx) => {
-        const row = await userRepository.updateUserContact(trx, userId, {
+      changed = await database.transaction().execute(async (trx) => {
+        // Before the account's row, as everything that takes both does.
+        await takeConnectionTurn(trx, userId);
+        // Held to the end: a sign-in at the same moment either finishes
+        // first and is ended below, or finds the account changed.
+        await lockUserForSignIn(trx, userId);
+        const before = await userRepository.findUserById(trx, userId);
+        if (!before) {
+          throw new AppError(
+            404,
+            "USER_NOT_FOUND",
+            "User account was not found.",
+          );
+        }
+        const emailChanged = email !== before.email;
+        // Saving the same number is no change, however it was stored.
+        const phoneChanged =
+          phoneNo !== before.phone_no &&
+          (before.phone_no === null ||
+            phoneNo !== normalizePhoneIdentifier(before.phone_no));
+        if (!emailChanged && !phoneChanged) return null;
+
+        // Deactivated accounts keep their email and number (both are unique
+        // columns), so they count as taken too.
+        if (emailChanged) {
+          const owner = await userRepository.findUserStatusByIdentifier(
+            trx,
+            email,
+            "email",
+          );
+          if (owner && owner.id !== userId) throw emailTaken();
+        }
+        if (phoneChanged && phoneNo !== null) {
+          const owner = await userRepository.findUserStatusByIdentifier(
+            trx,
+            phoneNo,
+            "phone",
+          );
+          if (owner && owner.id !== userId) throw phoneTaken();
+        }
+
+        await userRepository.updateUserContact(trx, userId, {
           ...(emailChanged ? { email } : {}),
           ...(phoneChanged ? { phoneNo } : {}),
         });
-        if (row && emailChanged) await deleteUserOauthAccounts(trx, userId);
-        if (row && signInChanged) {
-          await revokeOtherUserSessions(trx, userId, keepSessionId);
-        }
-        return row;
+        if (emailChanged) await deleteUserOauthAccounts(trx, userId);
+        const now = new Date();
+        // The change's row before its codes, as the learner's own steps do.
+        await closeContactChanges(trx, userId, now);
+        await retireCodesOfAccount(trx, {
+          userId,
+          identifiers: [before.email, before.phone_no].filter(
+            (value) => value !== null,
+          ),
+          now,
+        });
+        await revokeOtherUserSessions(trx, userId, keepSessionId, now);
+        return { before, emailChanged, phoneChanged };
       });
     } catch (error) {
       // Another account took the email or number between the check above
@@ -1007,43 +1065,33 @@ export function createAuthService({
           ? String((error as { constraint?: unknown }).constraint ?? "")
           : null;
       if (constraint === null) throw error;
-      throw constraint.includes("phone")
-        ? new AppError(
-            409,
-            "PHONE_TAKEN",
-            "This phone number is already used by another account.",
-          )
-        : new AppError(
-            409,
-            "EMAIL_TAKEN",
-            "This email is already used by another account.",
-          );
+      throw constraint.includes("phone") ? phoneTaken() : emailTaken();
     }
-    if (!updated) {
-      throw new AppError(404, "USER_NOT_FOUND", "User account was not found.");
-    }
+    if (!changed) return { email, phoneNo };
+
     // After the commit: this also drops the ended sessions.
     forgetCachedAccount(userId);
     const notice = {
-      account: currentUser,
-      kind: "changed_by_staff",
-      signedOut: signInChanged,
+      account: changed.before,
+      // Their own change leaves the device they use signed in.
+      kind: keepSessionId === null ? "changed_by_staff" : "changed",
+      signedOut: true,
     } as const;
-    if (emailChanged) {
+    if (changed.emailChanged) {
       await sendContactNotice?.({
         ...notice,
         channel: "email",
         newValue: email,
       });
     }
-    if (phoneChanged) {
+    if (changed.phoneChanged) {
       await sendContactNotice?.({
         ...notice,
         channel: "phone",
         newValue: phoneNo,
       });
     }
-    return { email: updated.email ?? email, phoneNo: updated.phone_no };
+    return { email, phoneNo };
   }
 
   async function getUserRoles(userId: string): Promise<string[]> {
@@ -1411,6 +1459,7 @@ export function createAuthService({
       transaction: DatabaseExecutor,
       userId: string,
     ) => Promise<void>,
+    madeBy: AccountMadeBy = "learner",
   ): Promise<string> {
     const userId = crypto.randomUUID();
     // A provider (Google/GitHub) photo is downloaded into R2 and used as the
@@ -1508,6 +1557,21 @@ export function createAuthService({
         await userRepository.assignRole(trx, userId, roleId);
 
         await withinTransaction?.(trx, userId);
+
+        if (!isFirstUser && madeBy !== "staff_as_ta") {
+          await recordWebhookEvents(trx, "user.registered", [
+            {
+              dedupeKey: `user.registered:${userId}`,
+              userId,
+              facts: {
+                source:
+                  madeBy === "staff"
+                    ? "added_by_staff"
+                    : (input.oauth?.provider ?? "self_signup"),
+              },
+            },
+          ]);
+        }
       });
     } catch (error) {
       if (providerAvatarStored && storage && input.avatarSource) {
@@ -1908,6 +1972,7 @@ export function createAuthService({
     findUserById,
     findUserByIdForNotification,
     listUserDisplayNamesByIds,
+    listUserNamesByIds,
     listUserNamesAndEmailsByIds,
     listUserCardsByIds,
     findUserCardByUsername,

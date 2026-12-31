@@ -1,7 +1,7 @@
-import type { SupportAdminListQuery } from "@veolms/contracts";
+import type { SupportAdminListQueryInput } from "@veolms/contracts";
 
 export type SupportAdminFilters = Omit<
-  SupportAdminListQuery,
+  SupportAdminListQueryInput,
   "cursor" | "limit"
 >;
 

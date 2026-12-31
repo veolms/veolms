@@ -32,18 +32,31 @@
 		}
 	}
 
-	# One-time first-administrator page (it stops working once setup is done).
-	handle_path /setup* {
-		root * /srv/setup
-		try_files {path} /index.html
-		file_server
-	}
-
 	# Built files never change under the same name.
 	handle /assets/* {
 		root * /srv/web
 		header Cache-Control "public, max-age=31536000, immutable"
 		file_server
+	}
+
+	# Connecting an AI app (MCP): its address, its sign-in, and the two files
+	# that say where to sign in.
+	handle /mcp {
+		reverse_proxy api:4000 {
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+
+	handle /oauth/* {
+		reverse_proxy api:4000 {
+			header_up X-Forwarded-For {client_ip}
+		}
+	}
+
+	handle /.well-known/oauth-* {
+		reverse_proxy api:4000 {
+			header_up X-Forwarded-For {client_ip}
+		}
 	}
 
 	handle /.well-known/* {
@@ -70,6 +83,12 @@
 	handle {
 		root * /srv/web
 		header Cache-Control "no-cache"
+		# Allowing an AI app is never done inside a frame.
+		@consent path /connect /connect/
+		header @consent {
+			X-Frame-Options "DENY"
+			Content-Security-Policy "frame-ancestors 'none'"
+		}
 		@page file {path} {path}.html {path}/index.html
 		handle @page {
 			rewrite * {file_match.relative}

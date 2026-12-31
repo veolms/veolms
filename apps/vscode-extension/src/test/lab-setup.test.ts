@@ -140,6 +140,7 @@ describe("lab setup", () => {
     assert.equal(out.folder, join(root, "node-js", "02-intro", "lab-sum"));
     assert.equal(out.entryFile, join(out.folder, "index.js"));
     assert.deepEqual(out.skipped, []);
+    assert.equal(out.made, true);
     const content = "function sum(a, b) {\n}\n";
     assert.equal(await readFile(out.entryFile, "utf8"), content);
     assert.equal(await readFile(join(out.folder, "spec.json"), "utf8"), "{}");
@@ -258,6 +259,7 @@ describe("lab setup", () => {
     const again = await ensureLab(SITE, root, location);
     assert.equal(ids.length, 1);
     assert.equal(again.entryFile, first.entryFile);
+    assert.ok(!again.made); // it may be behind the online draft
     assert.equal(await readFile(first.entryFile, "utf8"), "edited");
   });
 

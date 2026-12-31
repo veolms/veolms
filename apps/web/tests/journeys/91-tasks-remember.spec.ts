@@ -1,5 +1,5 @@
 /**
- * The Tasks page keeps its tab, search, status, priority, person, order and
+ * The Tasks page keeps its search, whose tasks, status, priority, order and
  * open task: over a reload, Back and Forward, a visit to another section by the
  * menu, and not for another account.
  */
@@ -11,19 +11,15 @@ import { expect, test } from "./support/test";
 
 const search = (page: Page) =>
   page.getByRole("searchbox", { name: "Search tasks" });
-const chip = (page: Page, name: string) =>
-  page
-    .getByRole("tablist", { name: "Filter by status" })
-    .getByRole("tab", { name: new RegExp(`^${name}`, "u") });
+const status = (page: Page) =>
+  page.getByRole("button", { name: /^Status filter/u });
 const priority = (page: Page) =>
-  // The list's filter comes first; an open task has a picker of its own.
-  page.getByRole("button", { name: /^Priority/u }).first();
-const sort = (page: Page) => page.getByRole("button", { name: /^Sort/u });
-const person = (page: Page) => page.getByRole("button", { name: /^Assignee/u });
+  page.getByRole("button", { name: /^Priorities filter/u });
+const sort = (page: Page) => page.getByRole("button", { name: /^Order:/u });
+const whose = (page: Page) =>
+  page.getByRole("button", { name: /^Whose tasks/u });
 const card = (page: Page, title: string) =>
-  page.getByRole("button", { name: title });
-const view = (page: Page, name: string) =>
-  page.getByRole("navigation", { name: "Tasks" }).getByRole("link", { name });
+  page.getByRole("button", { name: title, exact: true });
 const menu = (page: Page, name: string) =>
   page.getByRole("link", { name, exact: true }).first();
 const panel = (page: Page) => page.getByRole("button", { name: "Close panel" });
@@ -32,9 +28,15 @@ const addressOf = (page: Page) => {
   return `${pathname}${query}`;
 };
 
-async function choose(page: Page, filter: typeof sort, option: string) {
-  // An open menu has its own step for Back, and takes it away a moment after
-  // it closed: a reload or Back in the same instant would cross with that.
+/**
+ * Opens a filter, makes the choice in its menu and waits until it is shut: an
+ * open menu has its own step for Back, taken away a moment after it closed.
+ */
+async function inMenu(
+  page: Page,
+  filter: typeof sort,
+  choice: () => Promise<void>,
+) {
   const step = () =>
     page.evaluate(
       () =>
@@ -53,9 +55,39 @@ async function choose(page: Page, filter: typeof sort, option: string) {
     })
     .toBe(true);
   await filter(page).click();
-  await page.getByRole("option", { name: option, exact: true }).click();
+  await choice();
   await expect.poll(step).toBe(before);
 }
+
+const done = (page: Page) =>
+  page.getByRole("button", { name: "Done", exact: true }).click();
+
+/** Whose tasks: one press chooses and closes. Order: applied by Done. */
+const choose = (page: Page, filter: typeof sort, option: string) =>
+  inMenu(page, filter, async () => {
+    await page
+      .getByRole("radiogroup")
+      .getByText(option, { exact: true })
+      .click();
+    if (filter !== sort) return;
+    await done(page);
+    // Its window slides away on a phone, with its own Done.
+    await expect(page.getByRole("radiogroup")).toHaveCount(0);
+  });
+
+/** Status and Priorities: ticks, applied by Done. */
+const tick = (page: Page, filter: typeof sort, ...options: string[]) =>
+  inMenu(page, filter, async () => {
+    // The row, not the hidden box: on a phone the menu is still sliding up.
+    for (const option of options)
+      await page
+        .locator("label")
+        .filter({
+          has: page.getByRole("checkbox", { name: option, exact: true }),
+        })
+        .click();
+    await done(page);
+  });
 
 async function createTask(page: Page, data: object) {
   const response = await page.request.post(`${API}/tasks`, { data });
@@ -82,8 +114,9 @@ test("a tab, a search, filters, an order and an open task survive a reload, Back
 
   await search(page).pressSequentially(label, { delay: 40 });
   await expect.poll(() => addressOf(page)).toBe(`/tasks?q=${label}`);
-  await chip(page, "To do").click();
-  await choose(page, priority, "High");
+  // The list opens on what is open: To do, Doing and Manual review.
+  await tick(page, status, "Doing", "Manual review");
+  await tick(page, priority, "High");
   await choose(page, sort, "Oldest activity");
   const filters = `?q=${label}&status=todo&priority=high&sort=oldest`;
   await expect.poll(() => addressOf(page)).toBe(`/tasks${filters}`);
@@ -102,9 +135,11 @@ test("a tab, a search, filters, an order and an open task survive a reload, Back
 
   const asLeft = async (open: boolean) => {
     await expect(search(page)).toHaveValue(label, { timeout: 60_000 });
-    await expect(chip(page, "To do")).toHaveAttribute("aria-selected", "true");
-    await expect(priority(page)).toHaveAccessibleName("Priority: High");
-    await expect(sort(page)).toHaveAccessibleName("Sort: Oldest activity");
+    await expect(status(page)).toHaveAccessibleName("Status filter: To do");
+    await expect(priority(page)).toHaveAccessibleName(
+      "Priorities filter: High",
+    );
+    await expect(sort(page)).toHaveAccessibleName("Order: Oldest activity");
     await expect(card(page, `${label} two`)).toBeVisible();
     await expect(panel(page)).toHaveCount(open ? 1 : 0);
   };
@@ -151,54 +186,157 @@ test("a tab, a search, filters, an order and an open task survive a reload, Back
     await choose(page, sort, "Oldest activity");
   });
 
-  await test.step("another tab keeps search and order, not status and priority, and Back has them all", async () => {
-    await view(page, "Given by me").click();
+  await test.step("another list keeps search, filters and order, and Back has the first again", async () => {
+    await choose(page, whose, "Given by me");
     await expect
-      .poll(() => addressOf(page))
-      .toBe(`/tasks?view=given&q=${label}&sort=oldest`);
-    await expect(chip(page, "Open")).toHaveAttribute("aria-selected", "true");
-    await expect(priority(page)).toHaveAccessibleName(
-      "Priority: All priorities",
-    );
-    await page.goBack();
-    await asLeft(false);
+      .poll(() => new URL(page.url()).searchParams.get("view"))
+      .toBe("given");
+    await expect(search(page)).toHaveValue(label);
+    await expect(status(page)).toHaveAccessibleName("Status filter: To do");
+    await choose(page, whose, "My tasks");
+    await expect.poll(() => addressOf(page)).toBe(`/tasks${filters}`);
   });
 
   await test.step("the team's person", async () => {
-    await view(page, "Team").click();
-    await choose(page, person, "Nobody has it");
-    const nobody = `/tasks?view=team&q=${label}&sort=oldest&assignee=none`;
-    await expect.poll(() => addressOf(page)).toBe(nobody);
-    await page.reload();
-    await expect(person(page)).toHaveAccessibleName("Assignee: Nobody has it", {
-      timeout: 60_000,
-    });
-    await choose(page, person, "Assignee: Anyone");
+    await choose(page, whose, "Nobody has it");
     await expect
-      .poll(() => addressOf(page))
-      .toBe(`/tasks?view=team&q=${label}&sort=oldest`);
+      .poll(() => new URL(page.url()).searchParams.get("assignee"))
+      .toBe("none");
+    await page.reload();
+    await expect(whose(page)).toHaveAccessibleName(
+      "Whose tasks: Nobody has it",
+      { timeout: 60_000 },
+    );
+    await choose(page, whose, "Team");
+    await expect
+      .poll(() => new URL(page.url()).searchParams.get("assignee"))
+      .toBeNull();
   });
 
-  await test.step("a half-filled new task: filtering beside it does not ask, leaving does, and the menu does not reopen it", async () => {
+  await test.step("a half-filled new task: nothing asks on leaving, and it waits for the next time", async () => {
     await page.getByRole("button", { name: "New task" }).click();
     const title = page.getByRole("textbox", { name: "Title" });
     await title.fill("half typed");
-    await choose(page, priority, "Low");
-    await expect.poll(() => addressOf(page)).toContain("priority=low");
+    await tick(page, priority, "Low");
+    await expect.poll(() => addressOf(page)).toContain("low");
     await expect(title).toHaveValue("half typed");
     await menu(page, "Team").click();
-    await page.getByRole("button", { name: "Leave", exact: true }).click();
     await expect(page).toHaveURL(/\/team/u);
     await menu(page, "Tasks").click();
-    // The menu may give the parts in another order.
-    await expect
-      .poll(() => {
-        const query = new URL(page.url()).searchParams;
-        query.sort();
-        return query.toString();
-      })
-      .toBe(`priority=low&q=${label}&sort=oldest&view=team`);
+    await expect(search(page)).toHaveValue(label, { timeout: 60_000 });
+    await expect(panel(page)).toHaveCount(0);
+    await page.getByRole("button", { name: "New task" }).click();
+    await expect(title).toHaveValue("half typed");
+    await page.getByRole("button", { name: "Cancel", exact: true }).click();
+    await page.getByRole("button", { name: "New task" }).click();
+    await expect(title).toHaveValue("");
   });
+});
+
+test("going back to an order takes the server's places, not the ones it had before", async ({
+  page,
+  academy,
+}) => {
+  const label = `order${Date.now().toString(36)}`;
+  await academy.signInAsAdmin();
+  // The newer of two equal ones comes first by priority, too.
+  const first = await createTask(page, {
+    title: `First ${label}`,
+    priority: "low",
+  });
+  const second = await createTask(page, {
+    title: `Second ${label}`,
+    priority: "medium",
+  });
+  await page.goto(`/tasks?q=${label}`);
+  const titles = page.getByRole("button", { name: new RegExp(label, "u") });
+  await choose(page, sort, "Highest priority");
+  await expect(titles.first()).toHaveAccessibleName(`Second ${label}`);
+  await choose(page, sort, "Latest activity");
+
+  // Changed from somewhere else while another order is on the screen.
+  const changed = await page.request.patch(`${API}/tasks/${first}`, {
+    data: { priority: "urgent" },
+  });
+  expect(changed.ok(), await changed.text()).toBe(true);
+  await choose(page, sort, "Highest priority");
+  await expect(titles.first()).toHaveAccessibleName(`First ${label}`);
+
+  // Changed while the page itself is left: coming back shows the new places.
+  await menu(page, "Quizzes").click();
+  await expect(page).toHaveURL(/\/quizzes/u);
+  for (const [id, priority] of [
+    [first, "low"],
+    [second, "urgent"],
+  ] as const) {
+    const response = await page.request.patch(`${API}/tasks/${id}`, {
+      data: { priority },
+    });
+    expect(response.ok(), await response.text()).toBe(true);
+  }
+  await menu(page, "Tasks").click();
+  await expect(titles.first()).toHaveAccessibleName(`Second ${label}`);
+});
+
+test("Back and, at once, another task: the next Back still stays in the app", async ({
+  page,
+  academy,
+}) => {
+  const label = `back${Date.now().toString(36)}`;
+  await academy.signInAsAdmin();
+  await createTask(page, { title: `${label} one` });
+  const id = await createTask(page, { title: `${label} two` });
+  await page.goto("/team");
+  await menu(page, "Tasks").click();
+  await search(page).fill(label, { timeout: 60_000 });
+  await expect.poll(() => addressOf(page)).toBe(`/tasks?q=${label}`);
+  await card(page, `${label} one`).click();
+  await expect(panel(page)).toBeVisible();
+
+  // Pressed as soon as Back has happened, before the page has redrawn.
+  await card(page, `${label} two`).evaluate(
+    (other) =>
+      new Promise<void>((pressed) => {
+        window.addEventListener(
+          "popstate",
+          () => {
+            (other as HTMLElement).click();
+            pressed();
+          },
+          { once: true },
+        );
+        history.back();
+      }),
+  );
+  await expect.poll(() => addressOf(page)).toBe(`/tasks/${id}?q=${label}`);
+  await page.goBack();
+  await expect.poll(() => addressOf(page)).toBe(`/tasks?q=${label}`);
+  await expect(panel(page)).toHaveCount(0);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/team/u);
+});
+
+test("task addresses saved before this design still open their list", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  for (const [address, whoseName, statusName] of [
+    ["?view=given", "Given by me", "Status"],
+    ["?view=team&status=all", "Team", "Any status"],
+    ["?status=open", "My tasks", "Status"],
+    ["?status=done", "My tasks", "Done"],
+    ["?view=team&status=overdue", "Team", "Overdue"],
+  ] as const) {
+    await page.goto(`/tasks${address}`);
+    await expect(whose(page)).toHaveAccessibleName(
+      `Whose tasks: ${whoseName}`,
+      { timeout: 60_000 },
+    );
+    await expect(status(page)).toHaveAccessibleName(
+      `Status filter: ${statusName}`,
+    );
+  }
 });
 
 test.describe("on a phone", () => {
@@ -223,17 +361,33 @@ test.describe("on a phone", () => {
     await go("Tasks");
     await search(page).fill(label, { timeout: 60_000 });
     await expect.poll(() => addressOf(page)).toBe(`/tasks?q=${label}`);
-    await chip(page, "To do").click();
-    await choose(page, priority, "High");
-    await choose(page, sort, "Oldest activity");
+    const inWindow = async (choices: () => Promise<void>) => {
+      await inMenu(
+        page,
+        (p) => p.getByRole("button", { name: /^Filters/u }),
+        async () => {
+          await choices();
+          await done(page);
+        },
+      );
+    };
+    await inWindow(async () => {
+      await tick(page, status, "Doing", "Manual review");
+      await tick(page, priority, "High");
+      await choose(page, sort, "Oldest activity");
+    });
     const left = `/tasks?q=${label}&status=todo&priority=high&sort=oldest`;
     await expect.poll(() => addressOf(page)).toBe(left);
 
     await page.reload();
     await expect(search(page)).toHaveValue(label, { timeout: 60_000 });
-    await expect(chip(page, "To do")).toHaveAttribute("aria-selected", "true");
-    await expect(priority(page)).toHaveAccessibleName("Priority: High");
-    await expect(sort(page)).toHaveAccessibleName("Sort: Oldest activity");
+    await inWindow(async () => {
+      await expect(status(page)).toHaveAccessibleName("Status filter: To do");
+      await expect(sort(page)).toHaveAccessibleName("Order: Oldest activity");
+      await expect(priority(page)).toHaveAccessibleName(
+        "Priorities filter: High",
+      );
+    });
 
     await card(page, label).click();
     await expect(panel(page)).toBeVisible();
@@ -247,6 +401,21 @@ test.describe("on a phone", () => {
     await go("Tasks");
     await expect(search(page)).toHaveValue(label);
     await expect.poll(() => addressOf(page)).toBe(left);
+  });
+
+  test("Undo is reached with the open task's sheet up", async ({
+    page,
+    academy,
+  }) => {
+    await academy.signInAsAdmin();
+    const title = `Undo from the sheet ${Date.now().toString(36)}`;
+    await createTask(page, { title });
+    await page.goto("/tasks");
+    await page.getByRole("button", { name: title }).click();
+    await page.getByRole("button", { name: "Mark done" }).click();
+    // By role: what a screen reader is shut out of is not found.
+    await page.getByRole("button", { name: "Undo" }).click();
+    await expect(page.getByRole("button", { name: "Mark done" })).toBeVisible();
   });
 });
 
@@ -268,13 +437,13 @@ test("the next account in the tab does not get the last one's task filters", asy
   // An address saved before ids were short still works.
   const left = `/tasks?view=team&q=private&status=all&assignee=${next.userId}`;
   await page.goto(left);
-  await expect(person(page)).toHaveAccessibleName(
-    `Assignee: ${next.displayName}`,
+  await expect(whose(page)).toHaveAccessibleName(
+    `Whose tasks: ${next.displayName}`,
     { timeout: 60_000 },
   );
-  await expect(chip(page, "All")).toHaveAttribute("aria-selected", "true");
-  await choose(page, person, "Assignee: Anyone");
-  await choose(page, person, next.displayName);
+  await expect(status(page)).toHaveAccessibleName("Status filter: Any status");
+  await choose(page, whose, "Team");
+  await choose(page, whose, next.displayName);
   await menu(page, "Team").click();
   await expect(menu(page, "Tasks")).toHaveAttribute(
     "href",
@@ -324,15 +493,23 @@ test("a person of the overview who is not in the list to choose from still filte
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto(`/tasks?view=team&q=${label}`);
   await expect(card(page, `${label} mine`)).toBeVisible({ timeout: 60_000 });
-  await page
-    .getByRole("region", { name: "Who has what" })
-    .getByRole("button", { name: new RegExp(label, "u") })
-    .click();
+  await choose(page, whose, member.displayName);
   await expect(card(page, `${label} mine`)).toHaveCount(0);
   await expect(card(page, `${label} theirs`)).toBeVisible();
   // The menu says who, not an id.
-  await expect(person(page)).toHaveAccessibleName(new RegExp(label, "u"));
+  await expect(whose(page)).toHaveAccessibleName(new RegExp(label, "u"));
   await page.reload();
   await expect(card(page, `${label} theirs`)).toBeVisible({ timeout: 60_000 });
   await expect(card(page, `${label} mine`)).toHaveCount(0);
+});
+
+test("a saved link to yourself in the team view reads as My tasks", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const me = (await (await page.request.get(`${API}/auth/me`)).json()).data;
+  await page.goto(`/tasks?view=team&assignee=${shortId(me.user?.id ?? me.id)}`);
+  await whose(page).hover({ timeout: 60_000 });
+  await expect(whose(page)).toHaveAccessibleName("Whose tasks: My tasks");
 });

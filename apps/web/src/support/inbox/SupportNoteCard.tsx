@@ -6,7 +6,7 @@ import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSi
 import { PushPinIcon as PushPin } from "@phosphor-icons/react/PushPin";
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
 import type { SupportMessage } from "@veolms/contracts/support";
-import { useState, type KeyboardEvent } from "react";
+import { useContext, useState, type KeyboardEvent } from "react";
 
 import { TimeAgo } from "../../components/TimeAgo";
 import {
@@ -17,14 +17,17 @@ import {
   DropdownMenuTrigger,
 } from "../../components/ui/dropdown-menu";
 import { copyTextToClipboard } from "../../lib/clipboard";
+import { shortId } from "../../components/addressIds";
 import { useSupportMessageAction } from "../../services/support";
 import { SupportMessageBody } from "../SupportConversation";
 import {
   SupportDeleteConfirm,
   SupportMessageEditor,
+  useEditWaiting,
 } from "./SupportMessageEditing";
 import { CardActionBar } from "./CardActionBar";
-import { AssigneeAvatar } from "./supportQueueCatalog";
+import { SaySupport } from "./ListNotice";
+import { AssigneeAvatar, clearMutedClasses } from "./supportQueueCatalog";
 
 const barButton =
   "grid size-7 place-items-center rounded-md text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent) disabled:opacity-40";
@@ -33,13 +36,13 @@ const barButton =
 export function noteLink(ticketId: string, messageId: string): string {
   const url = new URL(window.location.href);
   url.search = "";
-  url.searchParams.set("ticket", ticketId);
-  url.searchParams.set("note", messageId);
+  url.searchParams.set("ticket", shortId(ticketId));
+  url.searchParams.set("note", shortId(messageId));
   return url.toString();
 }
 
 /**
- * An internal note: amber, with a lock, for the team only. On hover (or
+ * A team note: amber, with a lock, for the team only. On hover (or
  * focus) its actions appear: edit, pin, copy link, and a menu with hand off
  * and delete. Edited in place; deleted after a confirmation inside it.
  */
@@ -62,22 +65,20 @@ export function SupportNoteCard({
   onHandOff: () => void;
 }) {
   const action = useSupportMessageAction(ticketId);
-  const [mode, setMode] = useState<"view" | "edit" | "delete">("view");
-  const [copied, setCopied] = useState(false);
+  const editWaiting = useEditWaiting(note.id);
+  const [mode, setMode] = useState<"view" | "edit" | "delete">(
+    canChange && editWaiting ? "edit" : "view",
+  );
+  const say = useContext(SaySupport);
 
   const startEdit = () => setMode("edit");
   const save = (content: string) =>
-    action.mutate(
-      { type: "edit", messageId: note.id, content },
-      { onSuccess: () => setMode("view") },
-    );
+    action.mutateAsync({ type: "edit", messageId: note.id, content });
   const togglePin = () =>
     action.mutate({ type: "pin", messageId: note.id, pinned: !note.pinned });
   const copyLink = async () => {
-    if (await copyTextToClipboard(noteLink(ticketId, note.id))) {
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 1500);
-    }
+    if (await copyTextToClipboard(noteLink(ticketId, note.id)))
+      say("Link copied");
   };
   // E edits and P pins while the note has the keyboard.
   const onCardKeyDown = (event: KeyboardEvent<HTMLLIElement>) => {
@@ -100,7 +101,7 @@ export function SupportNoteCard({
       className={`group relative flex gap-3 rounded-2xl p-3.5 ring-1 ring-inset transition-shadow outline-none ${
         deleting
           ? "bg-rose-500/8 ring-rose-500/35"
-          : "bg-amber-400/8 ring-amber-400/30"
+          : `bg-amber-400/8 ring-amber-400/30 ${clearMutedClasses}`
       } ${highlighted ? "ring-2 ring-amber-400/70" : ""}`}
     >
       <AssigneeAvatar person={note.author} size={28} />
@@ -111,7 +112,7 @@ export function SupportNoteCard({
           </span>
           <span className="inline-flex items-center gap-1 font-semibold text-amber-600 [:root[data-theme=dark]_&]:text-amber-300">
             <LockSimple size={12} weight="fill" aria-hidden="true" />
-            Internal note
+            Team note
           </span>
           {note.pinned ? (
             <span className="inline-flex items-center gap-1 text-(--muted)">
@@ -121,7 +122,7 @@ export function SupportNoteCard({
           ) : null}
           <span className="text-(--muted)">
             <TimeAgo value={note.createdAt} />
-            {note.editedAt ? " (edited)" : ""}
+            {note.editedAt ? ", edited" : ""}
           </span>
         </div>
 
@@ -133,14 +134,14 @@ export function SupportNoteCard({
             note
             saving={action.isPending}
             onSave={save}
-            onCancel={() => setMode("view")}
+            onClose={() => setMode("view")}
           />
         ) : (
           <div className={`mt-1 ${deleting ? "opacity-60" : ""}`}>
             <SupportMessageBody
               content={note.content}
               attachments={note.attachments}
-              label={`Internal note from ${note.author.name}`}
+              label={`Team note from ${note.author.name}`}
             />
           </div>
         )}
@@ -148,12 +149,17 @@ export function SupportNoteCard({
         {deleting ? (
           <SupportDeleteConfirm
             title="Delete this note?"
-            text="Delete this note? Only your team can see it; this can't be undone."
+            text="Delete this note? This cannot be undone."
             confirmLabel="Delete note"
             pending={action.isPending}
             onCancel={() => setMode("view")}
             onConfirm={() =>
-              action.mutate({ type: "delete", messageId: note.id })
+              void action
+                .mutateAsync({ type: "delete", messageId: note.id })
+                .then(
+                  () => say("Deleted"),
+                  () => undefined,
+                )
             }
           />
         ) : null}
@@ -203,7 +209,7 @@ export function SupportNoteCard({
                 type="button"
                 onClick={() => void copyLink()}
                 aria-label="Copy link"
-                title={copied ? "Link copied" : "Copy link"}
+                title="Copy link"
                 className={`${barButton} max-sm:hidden`}
               >
                 <LinkSimple size={15} aria-hidden="true" />
@@ -217,7 +223,7 @@ export function SupportNoteCard({
                     <DropdownMenuItem onClick={startEdit}>
                       <PencilSimple size={15} aria-hidden="true" />
                       <span className="flex-1">Edit note</span>
-                      <kbd className="font-sans text-[0.68rem] text-(--muted) pointer-coarse:hidden">
+                      <kbd className="[font-family:inherit] text-[0.68rem] text-(--muted) pointer-coarse:hidden">
                         E
                       </kbd>
                     </DropdownMenuItem>
@@ -228,7 +234,7 @@ export function SupportNoteCard({
                       <span className="flex-1">
                         {note.pinned ? "Unpin" : "Pin to top"}
                       </span>
-                      <kbd className="font-sans text-[0.68rem] text-(--muted) pointer-coarse:hidden">
+                      <kbd className="[font-family:inherit] text-[0.68rem] text-(--muted) pointer-coarse:hidden">
                         P
                       </kbd>
                     </DropdownMenuItem>
@@ -261,9 +267,6 @@ export function SupportNoteCard({
           )}
         </CardActionBar>
       ) : null}
-      <span aria-live="polite" className="sr-only">
-        {copied ? "Link copied" : ""}
-      </span>
     </li>
   );
 }
