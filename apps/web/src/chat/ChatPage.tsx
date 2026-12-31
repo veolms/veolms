@@ -513,7 +513,8 @@ export function ChatPage() {
         <>
           {roomId && current ? (
             <Conversation
-              key={current.id}
+              // Another account signed in: nothing typed or picked is handed on.
+              key={`${viewerId}:${current.id}`}
               room={current}
               viewerId={viewerId}
               onBack={backToList}
@@ -545,7 +546,7 @@ export function ChatPage() {
             />
           ) : draftUserId ? (
             <DraftConversation
-              key={draftUserId}
+              key={`${viewerId}:${draftUserId}`}
               userId={draftUserId}
               viewerId={viewerId}
               person={
