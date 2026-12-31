@@ -54,6 +54,8 @@ export function withoutPathToken(uri: string): string {
 export interface KeptFolder {
   lessonKey: string;
   lessonId?: string;
+  /** When a page last began to use it. */
+  usedAt: number;
 }
 
 /** `…/t/<folder>.<viewer>/`: one video, kept apart for each viewer. */
@@ -63,16 +65,20 @@ const withoutViewer = (lessonKey: string) =>
 /**
  * The folders a lesson's video was in before it was published again into
  * `current`. By the lesson's id: its number moves when another lesson goes.
+ * A folder used since the server was asked (`askedAt`) may be the newer one:
+ * a page can sleep, or hold an answer fetched ahead, while it is published.
  */
 export function replacedFolders(
   kept: readonly KeptFolder[],
   lessonId: string,
   current: string,
+  askedAt: number,
 ): string[] {
   return kept
     .filter(
       (folder) =>
         folder.lessonId === lessonId &&
+        folder.usedAt < askedAt &&
         withoutViewer(folder.lessonKey) !== withoutViewer(current),
     )
     .map((folder) => folder.lessonKey);

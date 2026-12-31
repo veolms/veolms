@@ -36,16 +36,31 @@ export interface LessonRow {
   bytes: number;
   renditions: Record<string, number>;
   /**
-   * The lesson last played from this folder.
-   * shortcut: one lesson, so a video two lessons share goes with the one
-   * opened last and is fetched again for the other; keep a list when
-   * lessons often share videos.
+   * The lesson this folder was last played for.
+   * shortcut: one lesson, so a video two lessons share counts as the one's
+   * the server answered for last, goes when that one is published again,
+   * and is fetched again for the other; keep a list when lessons often
+   * share videos.
    */
   lessonId?: string;
 }
 
-/** Where the server last said each lesson's video is, by the lesson's id. */
-export const lessonManifests = new Map<string, string>();
+export interface LessonManifest {
+  manifestUrl: string;
+  /** Not later than when the server was asked. */
+  askedAt: number;
+}
+
+/**
+ * Where the server last said each lesson's video is, by the lesson's id;
+ * the lesson answered last comes last.
+ */
+export const lessonManifests = new Map<string, LessonManifest>();
+
+export function noteLessonManifest(lessonId: string, manifest: LessonManifest) {
+  lessonManifests.delete(lessonId);
+  lessonManifests.set(lessonId, manifest);
+}
 
 export interface SegmentAddress {
   lessonKey: string;

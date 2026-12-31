@@ -36,7 +36,7 @@ import {
   claimResumePosition,
 } from "./player/lessonPlayerPersistence";
 import { notePlayerSwitchesOff } from "./player/playerSwitches";
-import { lessonManifests } from "./player/segmentCacheIndex";
+import { noteLessonManifest } from "./player/segmentCacheIndex";
 import { prepareCachedStartHeight } from "./player/segmentCacheStart";
 
 const API_BASE_URL = getApiBaseUrl();
@@ -305,10 +305,13 @@ function rememberViewer(): (status: number) => boolean {
     (keptViewer() === askedBy || (status === 403 && askedBy === "guest"));
 }
 
-/** An answer, and whether the server gave it just now (not a kept copy). */
+/**
+ * An answer, and since when the server's word can be from: not later than it
+ * was asked. Null for a kept copy, which the server did not give just now.
+ */
 interface BootstrapAnswer {
   bootstrap: VideoPlaybackBootstrap;
-  fresh: boolean;
+  askedAt: number | null;
 }
 
 /** A lesson's answer as the head or this tab's copy already has it. */
@@ -345,7 +348,11 @@ async function takeEarlyAnswer(
     if (answer.status >= 200 && answer.status < 300) {
       const bootstrap = await parseBootstrap(data);
       if (!answer.kept) keepAnswer(options, data, askedBy);
-      return { bootstrap, fresh: !answer.kept };
+      // The document's head asked, at some moment since the page began.
+      return {
+        bootstrap,
+        askedAt: answer.kept ? null : performance.timeOrigin,
+      };
     }
     // A refusal is the server's answer as it would be to the page.
     if (answer.status === 401 || answer.status === 403) {
@@ -360,7 +367,7 @@ async function takeEarlyAnswer(
   const viewer = keptViewer();
   const kept = viewer ? readKeptPlaybackBootstrap(viewer, request) : null;
   const bootstrap = kept ? await parseBootstrap(kept).catch(() => null) : null;
-  return bootstrap ? { bootstrap, fresh: false } : null;
+  return bootstrap ? { bootstrap, askedAt: null } : null;
 }
 
 function keepAnswer(
@@ -393,8 +400,8 @@ async function requestBootstrap(
   // Asked as the visitor a sign-out has just made: sent once the server has
   // ended the session, or it is answered for the account (signOutInFlight.ts).
   await firstAnswerInTime(afterSignOut(), afterSignOut, onOverdue);
-  const { bootstrap, fresh } = await answerBootstrap(options, onOverdue);
-  if (fresh) notePlayerSwitchesOff(bootstrap.playerSwitchesOff);
+  const { bootstrap, askedAt } = await answerBootstrap(options, onOverdue);
+  if (askedAt !== null) notePlayerSwitchesOff(bootstrap.playerSwitchesOff);
   // The quality kept on this device, for the player to start at (a few ms).
   await prepareCachedStartHeight(bootstrap);
   // Where the learner left this lesson on any device, taken when it is
@@ -403,8 +410,11 @@ async function requestBootstrap(
   if (!options.mediaId) {
     // For the segment cache, which lets go of the folder the lesson had
     // before; a kept answer may still name that one.
-    if (fresh) {
-      lessonManifests.set(String(bootstrap.lessonId), bootstrap.manifestUrl);
+    if (askedAt !== null) {
+      noteLessonManifest(String(bootstrap.lessonId), {
+        manifestUrl: bootstrap.manifestUrl,
+        askedAt,
+      });
     }
     const mediaKey = `${encodeURIComponent(options.courseSlug)}-lesson-${options.lessonNumber}`;
     claimResumePosition(
@@ -412,7 +422,7 @@ async function requestBootstrap(
       String(bootstrap.lessonId),
       // A kept answer's position is as old as the copy: it says nothing
       // against what this browser has noted since.
-      fresh ? bootstrap.resumePosition?.seconds : 0,
+      askedAt !== null ? bootstrap.resumePosition?.seconds : 0,
     );
     if (bootstrap.resumePosition) {
       adoptAccountResumePosition(
@@ -474,6 +484,7 @@ async function answerBootstrap(
   const early = await takeEarlyAnswer(options, onOverdue);
   if (early) return early;
   const askedBy = keptViewer();
+  const askedAt = Date.now();
   let answer: Awaited<ReturnType<typeof askServer>>;
   try {
     answer = await firstAnswerInTime(
@@ -496,7 +507,7 @@ async function answerBootstrap(
         unavailable,
       );
     }
-    return { bootstrap: await parseBootstrap(kept), fresh: false };
+    return { bootstrap: await parseBootstrap(kept), askedAt: null };
   }
   const { response, payload, sameViewer } = answer;
   const data = unwrapResponseData(payload);
@@ -507,7 +518,7 @@ async function answerBootstrap(
 
   const bootstrap = await parseBootstrap(data);
   keepAnswer(options, data, askedBy);
-  return { bootstrap, fresh: true };
+  return { bootstrap, askedAt };
 }
 
 async function parseBootstrap(data: unknown): Promise<VideoPlaybackBootstrap> {

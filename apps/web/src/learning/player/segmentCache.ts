@@ -136,26 +136,34 @@ function noteLessonUsed(lessonKey: string) {
   notePlaying(lessonKey);
   if (touchedLessons.has(lessonKey)) return;
   touchedLessons.add(lessonKey);
-  const lessonId = lessonIdOf(lessonKey);
-  void touchLesson(lessonKey, lessonId);
-  if (lessonId) scheduleReplacedRemoval(lessonId, lessonKey);
+  const lesson = lessonOf(lessonKey);
+  void touchLesson(lessonKey, lesson?.lessonId);
+  if (lesson) {
+    scheduleReplacedRemoval(lesson.lessonId, lessonKey, lesson.askedAt);
+  }
 }
 
-/** The lesson the server said plays from this folder, if it did. */
-function lessonIdOf(lessonKey: string): string | undefined {
+/**
+ * The lesson the server said plays from this folder, and when it was asked;
+ * of two that share it, the one it answered for last.
+ */
+function lessonOf(
+  lessonKey: string,
+): { lessonId: string; askedAt: number } | undefined {
+  let found: { lessonId: string; askedAt: number } | undefined;
   try {
-    for (const [lessonId, manifestUrl] of lessonManifests) {
+    for (const [lessonId, { manifestUrl, askedAt }] of lessonManifests) {
       // Any file beside the manifest: a segment's address names the folder.
       const beside = new URL("_/_", new URL(manifestUrl, location.href));
       const key = segmentCacheKey(beside.href);
       if (key && parseSegmentAddress(key)?.lessonKey === lessonKey) {
-        return lessonId;
+        found = { lessonId, askedAt };
       }
     }
   } catch {
     // An address no segment sits beside.
   }
-  return undefined;
+  return found;
 }
 
 let channel: BroadcastChannel | null = null;
@@ -198,11 +206,19 @@ const totalBytes = (lessons: readonly LessonRow[]) =>
 /** A picture rendition (`360`, `stream_720p`, `h264/e01/1080`); audio is kept. */
 const isVideoRendition = (name: string) => renditionHeight(name) !== null;
 
-/** Removes a lesson's segments from the list and from the cache. */
-async function dropLesson(lesson: LessonRow, cache: Cache): Promise<void> {
-  const urls = await removeLesson(lesson.lessonKey);
-  touchedLessons.delete(lesson.lessonKey);
-  await Promise.all(urls.map((url) => cache.delete(url).catch(() => false)));
+/**
+ * Removes a replaced folder: from the cache first, then from the list, so
+ * that a tab closed half-way leaves nothing unlisted and the next opening
+ * does it again.
+ */
+async function dropReplaced(lesson: LessonRow, cache: Cache): Promise<void> {
+  const deleteAll = (urls: readonly string[]) =>
+    Promise.all(urls.map((url) => cache.delete(url)));
+  const rows = await listLessonSegments(lesson.lessonKey);
+  const listed = new Set(rows.map((row) => row.url));
+  await deleteAll([...listed]);
+  const removed = await removeLesson(lesson.lessonKey);
+  await deleteAll(removed.filter((url) => !listed.has(url)));
   noteBytesFreed(lesson.bytes || 0);
 }
 
@@ -219,9 +235,10 @@ const IN_USE_ANSWER_MS = 1_000;
 async function removeReplaced(
   lessonId: string,
   current: string,
+  askedAt: number,
 ): Promise<void> {
   const lessons = await listLessons();
-  const names = replacedFolders(lessons, lessonId, current);
+  const names = replacedFolders(lessons, lessonId, current, askedAt);
   if (!names.length) return;
   for (const name of names) openChannel()?.postMessage({ inUse: name });
   await new Promise((resolve) => setTimeout(resolve, IN_USE_ANSWER_MS));
@@ -230,14 +247,18 @@ async function removeReplaced(
     const { lessonKey } = lesson;
     if (!names.includes(lessonKey)) continue;
     if (inUse(lessonKey) || touchedLessons.has(lessonKey)) continue;
-    await dropLesson(lesson, cache);
+    await dropReplaced(lesson, cache);
   }
 }
 
-function scheduleReplacedRemoval(lessonId: string, current: string) {
+function scheduleReplacedRemoval(
+  lessonId: string,
+  current: string,
+  askedAt: number,
+) {
   setTimeout(() => {
     const run = () =>
-      void removeReplaced(lessonId, current).catch(() => undefined);
+      void removeReplaced(lessonId, current, askedAt).catch(() => undefined);
     if (typeof requestIdleCallback === "function") {
       requestIdleCallback(run, { timeout: 10_000 });
     } else {
@@ -292,9 +313,12 @@ async function evictTo(limit: number): Promise<number> {
 
   for (const lesson of oldestFirst) {
     if (total <= limit) break;
+    const urls = await removeLesson(lesson.lessonKey);
     total -= lesson.bytes || 0;
     stats.lessonsEvicted += 1;
-    await dropLesson(lesson, cache);
+    touchedLessons.delete(lesson.lessonKey);
+    await deleteAll(urls);
+    noteBytesFreed(lesson.bytes || 0);
   }
   return startTotal - total;
 }
