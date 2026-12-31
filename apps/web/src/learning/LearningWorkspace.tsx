@@ -64,6 +64,11 @@ interface LearningWorkspaceProps {
   courseSlug: string | undefined;
   userId?: string;
   lessonId: number;
+  /**
+   * The lesson the page is opening, while its number is not certain yet:
+   * nothing of another lesson plays or counts as opened meanwhile.
+   */
+  awaitedLessonUuid?: string | null;
   deepLinkLessonUuid?: string | null;
   isDiscussionDeepLink?: boolean;
   deepLinkRouteSettled?: boolean;
@@ -98,6 +103,7 @@ export function LearningWorkspace({
   courseSlug,
   userId,
   lessonId,
+  awaitedLessonUuid = null,
   deepLinkLessonUuid = null,
   isDiscussionDeepLink = false,
   deepLinkRouteSettled = true,
@@ -140,7 +146,6 @@ export function LearningWorkspace({
     isInteractionCapabilitiesLoading,
     interactionCapabilities,
     isLessonAvailable,
-    lessonStorageKey,
   } = useLearningCourseData({
     courseSlug,
   });
@@ -267,7 +272,7 @@ export function LearningWorkspace({
     curriculumLessonsById,
     firstCurriculumLessonId,
     currentLesson,
-    playbackBootstrapError,
+    playbackBootstrapError: requestError,
     setPlaybackBootstrapError,
     courseAccessRefused,
     courseQuizAssignments,
@@ -290,6 +295,8 @@ export function LearningWorkspace({
     courseOverview,
     selectedLesson,
   });
+  // An error does not say which lesson it is about.
+  const playbackBootstrapError = awaitedLessonUuid ? null : requestError;
   const {
     protectedPlayback,
     playbackRequestKey,
@@ -300,6 +307,7 @@ export function LearningWorkspace({
     refreshPlaybackToken,
     retryPlaybackBootstrap,
   } = usePlaybackBootstrapState({
+    awaitedLessonUuid,
     courseSlug,
     isAuthenticated,
     selectedLesson,
@@ -337,6 +345,7 @@ export function LearningWorkspace({
     retryAudioSource,
     audioSourcePending,
   } = useLessonStagePlan({
+    awaitedLessonUuid,
     courseSlug,
     onUnlockCourse: unlockCourse,
     onOpenLogin,
@@ -428,6 +437,7 @@ export function LearningWorkspace({
     courseThumbnailSrcSet,
     nextLessonInfo,
   } = useLessonProgressState({
+    awaitedLessonUuid,
     courseSlug,
     userId,
     isApiRoute,
@@ -505,6 +515,7 @@ export function LearningWorkspace({
     updateSelectedLessonProgress,
     handleLessonEnded,
   } = useLessonNavigation({
+    awaitedLessonUuid,
     lessonId,
     courseSlug,
     onSelectLesson,
@@ -627,8 +638,9 @@ export function LearningWorkspace({
     toggleCurriculumFromResizeRail,
     curriculumToggleGesture,
   } = useCurriculumResize({
-    lessonStorageKey,
+    courseSlug,
     selectedLesson,
+    currentLessonUuid,
     lessonDrawer,
     courseContentDrawerViewport,
     curriculumWidth,
