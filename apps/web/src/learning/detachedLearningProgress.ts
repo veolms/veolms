@@ -32,6 +32,7 @@ import {
   adoptProgressSyncInterval,
   getProgressSyncIntervalMs,
 } from "./progressSyncSchedule";
+import { notePlayerSwitchesOff } from "./player/playerSwitches";
 import { getApiError } from "../lib/api-client";
 import { queryClient } from "../lib/query-client";
 import { markCourseResumeStale } from "./courseResumeCache";
@@ -122,6 +123,10 @@ export async function syncDetachedLearningProgress(
       playing,
     });
     adoptProgressSyncInterval(response.nextSyncSeconds);
+    // Absent from an older API, which says nothing about them.
+    if (response.playerSwitchesOff) {
+      notePlayerSwitchesOff(response.playerSwitchesOff);
+    }
     if (response.synced) {
       writeLearningProgress(
         userId,

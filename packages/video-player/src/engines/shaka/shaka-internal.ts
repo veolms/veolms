@@ -1467,6 +1467,24 @@ export function reportDownloadFailure(event: ShakaEventLike): void {
   }
 }
 
+/** The mark of a warm-up's licence request (see `LicenceWarm`). */
+export const WARM_FLAG = /([?&])warm=1(&|(?=$|#))/;
+
+/** `uri` with `warm=1` in its query. */
+export function withWarmFlag(uri: string): string {
+  if (WARM_FLAG.test(uri)) return uri;
+  const hash = uri.indexOf("#");
+  const base = hash < 0 ? uri : uri.slice(0, hash);
+  const tail = hash < 0 ? "" : uri.slice(hash);
+  return `${base}${base.includes("?") ? "&" : "?"}warm=1${tail}`;
+}
+
+function withoutWarmFlag(uri: string): string {
+  return uri.replace(WARM_FLAG, (_flag, before: string, after: string) =>
+    after ? before : "",
+  );
+}
+
 export function createShakaNetworkingFilters(
   source: VideoSource,
   runtime: ShakaRuntimeLike,
@@ -1499,9 +1517,16 @@ export function createShakaNetworkingFilters(
           (request.attempt ?? 0) > 0 &&
           !source.networking?.licenseRetry
         ) {
-          request.retryParameters.connectionTimeout =
-            SHAKA_LICENSE_LATER_TRY_TIMEOUT;
+          // Shaka keeps the address of the try before. A warm-up's failure
+          // says nothing of a real request, which has a first try's time.
+          request.retryParameters.connectionTimeout = request.uris.some((uri) =>
+            WARM_FLAG.test(uri),
+          )
+            ? SHAKA_LICENSE_RETRY_DEFAULTS.connectionTimeout
+            : SHAKA_LICENSE_LATER_TRY_TIMEOUT;
         }
+        // Set again after this filter while the lesson is not opened.
+        request.uris = request.uris.map(withoutWarmFlag);
       }
       // Served from memory: no token, cache query or refresh applies.
       if (kind === "manifest" && answerFromInlinedManifest?.(request)) return;

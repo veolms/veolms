@@ -707,6 +707,7 @@ export abstract class MediaElementEngineBase implements VideoEngine {
           !(media.duration - media.currentTime < FREEZE_END_SECONDS) &&
           this.#snapshot.lifecycle === "ready" &&
           this.#snapshot.source?.streaming?.loaderOnFreeze !== false &&
+          this.loaderUntilPicture() &&
           // Sound only has no picture to stand still.
           Boolean((media as Partial<HTMLVideoElement>).videoWidth),
       });
@@ -749,7 +750,7 @@ export abstract class MediaElementEngineBase implements VideoEngine {
       source,
       error: null,
       ended: false,
-      playing: false,
+      playing: !this.loaderUntilPicture(source) && this.#snapshot.playing,
       playBlocked: false,
       buffering: false,
       bufferingHold: false,
@@ -768,6 +769,11 @@ export abstract class MediaElementEngineBase implements VideoEngine {
     this.#events.emit("loadstart", { source });
   }
 
+  /** Whether the loader waits for a picture (`streaming.loaderUntilPicture`). */
+  private loaderUntilPicture(source = this.#snapshot.source): boolean {
+    return source?.streaming?.loaderUntilPicture !== false;
+  }
+
   /**
    * See `VideoEngineSnapshot.awaitingPicture`. One callback for one frame,
    * not one a frame: nothing runs while the video plays.
@@ -776,6 +782,10 @@ export abstract class MediaElementEngineBase implements VideoEngine {
     this.#cancelPictureWait?.();
     this.#cancelPictureWait = null;
     this.#run = null;
+    if (!this.loaderUntilPicture()) {
+      this.pictureDrawn();
+      return;
+    }
     if (!this.#snapshot.awaitingPicture) {
       this.updateSnapshot({ awaitingPicture: true });
     }
@@ -1100,7 +1110,7 @@ export abstract class MediaElementEngineBase implements VideoEngine {
     // Another video is coming into the element (a load, or the streaming
     // engine rebuilding its media source): the picture there was is gone.
     listen("emptied", () => {
-      if (!this.#snapshot.source) return;
+      if (!this.#snapshot.source || !this.loaderUntilPicture()) return;
       if (this.#snapshot.playing) this.updateSnapshot({ playing: false });
       this.awaitPicture();
     });
@@ -1137,7 +1147,7 @@ export abstract class MediaElementEngineBase implements VideoEngine {
         if (isKeyFailure(this.#snapshot.error)) {
           this.updateSnapshot({ lifecycle: "ready", error: null });
         }
-        if (!this.#snapshot.playing) nowPlaying();
+        if (!this.#snapshot.playing && this.loaderUntilPicture()) nowPlaying();
         if (
           this.#snapshot.awaitingPicture &&
           (!this.reportsFrames(media) ||
@@ -1261,7 +1271,10 @@ export abstract class MediaElementEngineBase implements VideoEngine {
       paused: media.paused,
       // Not paused is not yet playing: play may be asked for long before
       // anything moves. Only `playing` or a moving playhead says so.
-      playing: this.#snapshot.playing && !media.paused && !media.ended,
+      playing:
+        (this.#snapshot.playing || !this.loaderUntilPicture()) &&
+        !media.paused &&
+        !media.ended,
       ended: media.ended,
       currentTime: finiteOrZero(media.currentTime),
       duration: finiteOrZero(media.duration),
