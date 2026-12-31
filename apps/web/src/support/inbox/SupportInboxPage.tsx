@@ -265,33 +265,43 @@ function SupportInbox({
           return;
         }
         if (listed === false) focusRow.current = { gone: ticket.id };
+        const onUndo = () => {
+          setNotice(null);
+          // The button goes: on to the row that comes back, or to the
+          // report that is open.
+          if (latestView.current.selectedId)
+            document
+              .querySelector<HTMLElement>("[data-side-panel]")
+              ?.focus({ preventScroll: true });
+          else focusRow.current = { back: ticket.id };
+          send(undo, body, true).then(
+            () => {
+              // Not in the list as it is now: nothing to wait for.
+              if (!isListed(latestView.current.query, ticket.id))
+                focusRow.current = null;
+              setNotice({
+                text: senderTold
+                  ? `Undone. ${ticket.requester.name.split(" ")[0]} was already told, in a chat message, that it was done.`
+                  : "Undone.",
+              });
+            },
+            (error: { message: string }) => {
+              focusRow.current = null;
+              setNotice({
+                text: error.message,
+                tone: "error",
+                // Still to be had once there is a network again.
+                ...(navigator.onLine ? {} : { onUndo }),
+              });
+            },
+          );
+        };
         setNotice({
           text:
             listed === null
               ? `${said ?? "Changed"}. The list could not be loaded again.`
               : `${said ?? "Changed"}. It left this list.`,
-          onUndo: () => {
-            setNotice(null);
-            // The button goes: on to the row that comes back, or to the
-            // report that is open.
-            if (latestView.current.selectedId)
-              document
-                .querySelector<HTMLElement>("[data-side-panel]")
-                ?.focus({ preventScroll: true });
-            else focusRow.current = { back: ticket.id };
-            send(undo, body, true).then(
-              () =>
-                setNotice({
-                  text: senderTold
-                    ? `Undone. ${ticket.requester.name.split(" ")[0]} was already told, in a chat message, that it was done.`
-                    : "Undone.",
-                }),
-              (error: { message: string }) => {
-                focusRow.current = null;
-                setNotice({ text: error.message, tone: "error" });
-              },
-            );
-          },
+          onUndo,
         });
       } catch (error) {
         setNotice({

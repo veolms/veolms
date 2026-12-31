@@ -149,6 +149,7 @@ function RecordingRow({
   const abortRef = useRef<AbortController | null>(null);
   const upload = useUploadVideo();
   const attach = useSetWorkshopRecording();
+  const attachUpload = useSetWorkshopRecording({ uploaded: true });
   const youtube = useYoutubeImportAvailability(true);
   const picksSection = inCourse && !session.recordingLessonId;
   const sections = useWorkshopCourseSections(workshop.id, {
@@ -163,9 +164,13 @@ function RecordingRow({
     return () => onUploading(session.id, false);
   }, [onUploading, session.id, uploading]);
 
-  const save = (next: string | null, onSaved?: () => void) => {
+  const save = (
+    next: string | null,
+    onSaved?: () => void,
+    { mutate } = attach,
+  ) => {
     setProblem(null);
-    attach.mutate(
+    mutate(
       {
         workshopId: workshop.id,
         sessionId: session.id,
@@ -195,7 +200,7 @@ function RecordingRow({
         signal: controller.signal,
       },
       {
-        onSuccess: (id) => save(id),
+        onSuccess: (id) => save(id, undefined, attachUpload),
         onError: (error) => {
           if (error.name !== "AbortError")
             setProblem(error.message || "The video could not be uploaded.");
@@ -272,7 +277,7 @@ function RecordingRow({
                 <FilmStrip key="none" size={20} aria-hidden="true" />,
                 "No recording yet",
               ];
-  const busy = uploading || attach.isPending;
+  const busy = uploading || attach.isPending || attachUpload.isPending;
 
   return (
     <li

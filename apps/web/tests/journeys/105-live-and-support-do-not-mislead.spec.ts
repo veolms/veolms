@@ -233,6 +233,17 @@ test("without a network an answer and a new status say so and are not sent later
   // Once it is back, the same press sends it.
   await panel.getByRole("button", { name: "Send", exact: true }).click();
   await expect(page.getByText(/^Sent to /u)).toBeVisible();
+
+  // An Undo that could not go out can be pressed again.
+  await panel.getByRole("button", { name: /^Status/u }).click();
+  await page.getByRole("option", { name: /Resolved/u }).click();
+  await expect(button(page, "Undo")).toBeVisible();
+  await context.setOffline(true);
+  await button(page, "Undo").click();
+  await expect(page.getByRole("status").getByText(OFFLINE)).toBeVisible();
+  await context.setOffline(false);
+  await button(page, "Undo").click();
+  await expect(page.getByText("Undone.")).toBeVisible();
 });
 
 test("a search too long and an address that names nothing are no fault of ours", async ({

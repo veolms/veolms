@@ -472,7 +472,7 @@ test("a deleted workshop is not shown again at its old address, and is not asked
   await expect(page).toHaveURL(/\/team/u);
   await page.goBack();
   await expect(page).toHaveURL(new RegExp(id, "u"));
-  await expect(page.getByText(/load this workshop/u)).toBeVisible();
+  await expect(page.getByText(/find this workshop/u)).toBeVisible();
   await expect(button(page, "Edit")).toHaveCount(0);
 });
 

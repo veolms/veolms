@@ -147,25 +147,29 @@ export function useUnregisterFromWorkshop() {
   });
 }
 
-/** Attach, replace or remove a session's recording. */
-export function useSetWorkshopRecording() {
+/**
+ * Attach, replace or remove a session's recording. A video that was just
+ * `uploaded` waits for the network: refused, it had to be uploaded again.
+ */
+export function useSetWorkshopRecording({ uploaded = false } = {}) {
   const refresh = useRefreshWorkshops();
-  return useMutation<
-    WorkshopAdmin,
-    ApiError,
-    {
-      workshopId: string;
-      sessionId: string;
-      mediaId: string | null;
-      sectionId?: string | null;
-    }
-  >({
-    ...nowOrNever(({ workshopId, sessionId, mediaId, sectionId }) =>
-      workshopsService.setRecording(workshopId, sessionId, {
-        mediaId,
-        ...(sectionId !== undefined ? { sectionId } : {}),
-      }),
-    ),
+  const set = ({
+    workshopId,
+    sessionId,
+    mediaId,
+    sectionId,
+  }: {
+    workshopId: string;
+    sessionId: string;
+    mediaId: string | null;
+    sectionId?: string | null;
+  }) =>
+    workshopsService.setRecording(workshopId, sessionId, {
+      mediaId,
+      ...(sectionId !== undefined ? { sectionId } : {}),
+    });
+  return useMutation<WorkshopAdmin, ApiError, Parameters<typeof set>[0]>({
+    ...(uploaded ? { mutationFn: set } : nowOrNever(set)),
     onSuccess: (workshop) => refresh(workshop),
   });
 }
