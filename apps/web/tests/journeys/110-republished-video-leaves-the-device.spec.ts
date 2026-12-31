@@ -188,7 +188,7 @@ test("a lesson that takes another one's number leaves that one's video on the de
   expect((await keptOf(page, first)).held).toBeGreaterThan(2);
 });
 
-test("a tab closed while the old video is being removed leaves the rest to the next opening", async ({
+test("a tab closed while it keeps or removes a piece leaves nothing behind after the next opening", async ({
   context,
   academy,
 }) => {
@@ -197,6 +197,13 @@ test("a tab closed while the old video is being removed leaves the rest to the n
   const videos = await publishedFolders(context);
   const old = videos.folder(course, 1);
   const first = await watch(context, course, 1, old);
+  // As a tab leaves it that is closed between keeping a piece and listing it.
+  await first.evaluate(async (name) => {
+    const cache = await caches.open("veolms-video-segments-v1");
+    const kept = (await cache.keys()).find(({ url }) => url.includes(name))!;
+    const unlisted = new URL("segment_099.m4s", kept.url);
+    await cache.put(unlisted, new Response("a piece"));
+  }, old);
   const before = (await keptOf(first, old)).held;
   await first.close();
 
