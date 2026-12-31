@@ -65,7 +65,8 @@
         "apps/web/tests/journeys/72-release-while-lesson-plays.spec.ts",
         "apps/web/tests/journeys/75-course-lock-screen-picture.spec.ts",
         "apps/web/tests/journeys/98-video-access-renewed.spec.ts",
-        "apps/web/tests/journeys/104-lock-the-screen.spec.ts"
+        "apps/web/tests/journeys/104-lock-the-screen.spec.ts",
+        "apps/web/tests/journeys/110-republished-video-leaves-the-device.spec.ts"
       ]
     },
     {
@@ -135,7 +136,8 @@
         "apps/web/tests/journeys/39-lesson-quiz-counts.spec.ts",
         "apps/web/tests/journeys/45-open-in-editor.spec.ts",
         "apps/web/tests/journeys/84-late-answers.spec.ts",
-        "apps/web/tests/journeys/98-video-access-renewed.spec.ts"
+        "apps/web/tests/journeys/98-video-access-renewed.spec.ts",
+        "apps/web/tests/journeys/110-republished-video-leaves-the-device.spec.ts"
       ]
     },
     {
