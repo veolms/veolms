@@ -19,19 +19,23 @@ export function requestLessonAutoplay(courseSlug: string) {
   request = { courseSlug, at: Date.now() };
 }
 
-/** Whether the lesson page of this course opens playing. Asked once. */
-export function consumeLessonAutoplayRequest(
+/**
+ * Whether the lesson page of this course opens playing. Only read here: React
+ * may throw a first render away and start again, and a request used up by the
+ * render thrown away left the lesson paused.
+ */
+export function isLessonAutoplayRequested(
   courseSlug: string | undefined,
 ): boolean {
-  const asked = request;
-  // Forgotten once this render is over (a development render asks twice).
-  queueMicrotask(() => {
-    if (request === asked) request = null;
-  });
   return Boolean(
-    asked &&
+    request &&
     courseSlug &&
-    asked.courseSlug === courseSlug &&
-    Date.now() - asked.at < REQUEST_LIFETIME_MS,
+    request.courseSlug === courseSlug &&
+    Date.now() - request.at < REQUEST_LIFETIME_MS,
   );
+}
+
+/** Called once a lesson page is really there: the request was for it alone. */
+export function forgetLessonAutoplayRequest() {
+  request = null;
 }
