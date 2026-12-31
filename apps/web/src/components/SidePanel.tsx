@@ -318,6 +318,10 @@ function revealOpenRow() {
 const WRITING_BOX =
   "input, textarea, select, [contenteditable=true], .cm-editor";
 
+/** Controls with arrow keys of their own: these never step to another item. */
+const ARROW_CONTROL =
+  "[role=tablist], [role=radiogroup], [role=slider], [role=toolbar], [role=grid], video, audio";
+
 const filledSearch = (target: Element) =>
   target instanceof HTMLInputElement && target.type === "search" && target.value
     ? target
@@ -432,6 +436,7 @@ function PanelBody({
       ].some((popup) => !popup.contains(bodyRef.current));
       if (covered) return;
       if (event.key === "Escape") close();
+      else if (target?.closest(ARROW_CONTROL)) return;
       else if (event.key === "ArrowLeft" && step?.hasPrev) step.onPrev();
       else if (event.key === "ArrowRight" && step?.hasNext) step.onNext();
     };

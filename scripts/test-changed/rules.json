@@ -179,7 +179,8 @@
         "apps/web/tests/journeys/74-typed-work-is-kept.spec.ts",
         "apps/web/tests/journeys/84-support-from-the-list.spec.ts",
         "apps/web/tests/journeys/87-support-remembers.spec.ts",
-        "apps/web/tests/journeys/104-support-reply-first-letters.spec.ts"
+        "apps/web/tests/journeys/104-support-reply-first-letters.spec.ts",
+        "apps/web/tests/journeys/105-live-and-support-do-not-mislead.spec.ts"
       ]
     },
     {
@@ -401,7 +402,8 @@
         "apps/web/tests/journeys/81-published-workshop-waits.spec.ts",
         "apps/web/tests/journeys/83-change-and-cancel-meeting.spec.ts",
         "apps/web/tests/journeys/92-live-remember.spec.ts",
-        "apps/web/tests/journeys/97-live-keeps-what-you-made.spec.ts"
+        "apps/web/tests/journeys/97-live-keeps-what-you-made.spec.ts",
+        "apps/web/tests/journeys/105-live-and-support-do-not-mislead.spec.ts"
       ]
     },
     {
