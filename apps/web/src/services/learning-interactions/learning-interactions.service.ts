@@ -54,6 +54,8 @@ export interface AttachmentUploadProgress {
 export interface DiscussionAttachmentUploadContext {
   courseId: string;
   lessonId: string;
+  /** Set for a post about this coding question. */
+  codingAssignmentId?: string;
 }
 
 export const learningInteractionsService = {
@@ -413,8 +415,7 @@ export const learningInteractionsService = {
       );
     }
     return this.initiateUpload({
-      courseId: context.courseId,
-      lessonId: context.lessonId,
+      ...context,
       fileName: file.name,
       mimeType: file.type || "application/octet-stream",
       fileSize: file.size,

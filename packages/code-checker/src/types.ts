@@ -1,4 +1,9 @@
-import type { CodingEntry, CodingFile, CodingTests } from "@veolms/contracts";
+import type {
+  CodingEntry,
+  CodingFile,
+  CodingTestCase,
+  CodingTests,
+} from "@veolms/contracts";
 
 /** Marks the harness's own stdout lines; learner console output is ignored. */
 export const PREFIX = "@@veo@@ ";
@@ -9,6 +14,11 @@ export interface CheckInput {
   files: CodingFile[];
   entry: CodingEntry;
   tests: CodingTests;
+  /**
+   * Publishing only, never built from a learner's request: a generated case is
+   * not judged; its answer comes back as `output`.
+   */
+  capture?: boolean;
 }
 
 /** A superset of `codingTestResultSchema`: {id, passed, ms, message} goes straight into submit. */
@@ -24,6 +34,12 @@ export interface CheckResult {
   call?: string;
   file?: string;
   line?: number;
+  /** Generated cases only: the call itself ran past the limit. */
+  timedOut?: boolean;
+  /** Not the learner's fault (the generator failed): this is no verdict. */
+  broken?: boolean;
+  /** A generated case's answer in capture mode; a long one as its hash. */
+  output?: { value?: unknown; hash?: string };
 }
 
 export interface CheckReport {
@@ -57,12 +73,15 @@ export interface CaseJob {
   dir: string;
   entry: CodingEntry;
   files: string[];
+  /** Generated cases: a longer answer is sent back as its hash. */
+  answerBytes?: number;
   test: {
     id: string;
     args: unknown[];
     expected: unknown;
     compare?: string;
     timeoutMs: number;
+    generate?: CodingTestCase["generate"];
   };
 }
 

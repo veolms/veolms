@@ -1,5 +1,6 @@
 import { DEFAULT_DAILY_GOAL_MINUTES } from "@veolms/contracts";
 import type { Database, DatabaseExecutor } from "@veolms/database";
+import type { FastifyRequest } from "fastify";
 import { sql, type Kysely } from "kysely";
 
 import { systemClock, type Clock } from "../../lib/clock.ts";
@@ -8,6 +9,7 @@ import {
   type PlatformSettingsService,
   type StreakThresholdPolicy,
 } from "../platform/index.ts";
+import { createDeviceTimeZone } from "./device-time-zone.ts";
 import * as learningProgressRepository from "./learning-progress.repository.ts";
 import {
   createLearningStreakService,
@@ -32,6 +34,8 @@ export function createLearningActivityCredit({
   platformSettings?: Pick<PlatformSettingsService, "getStreakThresholdPolicy">;
   streakService?: Pick<LearningStreakService, "rebuild">;
 }) {
+  const deviceTimeZone = createDeviceTimeZone(database);
+
   /**
    * Rebuilds the streak row from the ledger through the caller's executor.
    * Inside a transaction the rebuild runs under a savepoint: a failed rebuild
@@ -100,7 +104,16 @@ export function createLearningActivityCredit({
     async loadThresholdPolicy() {
       return await platformSettings.getStreakThresholdPolicy();
     },
-    /** The zone the learner's days are counted in (UTC until they set one). */
+    /**
+     * A preHandler for the reads a learner who only codes starts from: their
+     * device's zone (`?timeZone=`) becomes theirs if they have none yet, as a
+     * played video's report does it.
+     */
+    async rememberTimeZone(request: FastifyRequest) {
+      const { timeZone } = request.query as { timeZone?: string };
+      if (request.user) await deviceTimeZone.seed(request.user.id, timeZone);
+    },
+    /** The zone the learner's days are counted in (UTC until one is known). */
     async timeZone(executor: DatabaseExecutor, userId: string) {
       const settings =
         await learningProgressRepository.findUserLearningSettings(
