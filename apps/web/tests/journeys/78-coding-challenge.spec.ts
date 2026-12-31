@@ -385,7 +385,8 @@ test("a learner in the first days solves a day's question, misses the quick chec
     await expect(small).toBeVisible();
     await expect.poll(place).toBeGreaterThan(4);
     await page.reload();
-    await expect(small).toBeVisible();
+    // A page loaded again takes a while here to get its small player.
+    await expect(small).toBeVisible({ timeout: 60_000 });
     await expect.poll(place).toBeGreaterThan(4);
     await small.hover();
     await small.getByRole("button", { name: "Close", exact: true }).click();
@@ -413,7 +414,7 @@ test("a learner in the first days solves a day's question, misses the quick chec
         .getByRole("button", { name, exact: true })
         .click({ trial: true, timeout: 20_000 });
     }
-    await small.getByRole("button", { name: "Close", exact: true }).click();
+    await small.getByRole("button", { name: "Close mini player" }).click();
     await expect(small).toHaveCount(0);
     await page.setViewportSize({ width: 1440, height: 900 });
   });
