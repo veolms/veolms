@@ -10,7 +10,12 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
 
-import { setEarlyShakaPreloadSessionForTests } from "../shaka-early-preload";
+import { VideoEngineError } from "../../../core/errors";
+import { secondElement } from "../reload-still";
+import {
+  getEarlyShakaPreloadSession,
+  setEarlyShakaPreloadSessionForTests,
+} from "../shaka-early-preload";
 import { ShakaVideoEngine } from "../ShakaVideoEngine";
 import {
   createFakeShaka,
@@ -35,6 +40,10 @@ class ScreenMedia extends FakeMedia {
 
 installFakeElementClasses();
 const page = globalThis.document as unknown as Record<string, unknown>;
+// The page paints: the new video is shown at the next painting.
+Object.assign(window, {
+  requestAnimationFrame: (run: () => void) => setTimeout(run, 0),
+});
 // No canvas here: a clear lesson's still is another file's matter.
 page.createElement = () => ({ getContext: () => null });
 Object.assign(globalThis, {
@@ -117,6 +126,7 @@ describe("the picture of a locked lesson kept while it is loaded again", () => {
     await open?.engine.destroy().catch(() => undefined);
     open = null;
     setEarlyShakaPreloadSessionForTests(null);
+    secondElement.refused = false;
     delete page.pictureInPictureElement;
     delete page.fullscreenElement;
   });
@@ -244,7 +254,9 @@ describe("the picture of a locked lesson kept while it is loaded again", () => {
     const stillAtError: boolean[] = [];
     engine.on("error", () => stillAtError.push(isStill(first)));
 
-    await finish(new Error("the key is refused"));
+    // The first may be the second element's: tried once more the old way.
+    await finish(new Error("the lesson is refused"));
+    await finish(new Error("the lesson is refused"));
     await assert.rejects(loading);
     assert.deepEqual(stillAtError, [false]);
     assert.ok(isPlain(first));
@@ -342,7 +354,7 @@ describe("the picture of a locked lesson kept while it is loaded again", () => {
       await start();
     const [old] = shaka.players;
     assert.ok(old);
-    old.configure = () => {
+    old.getNetworkingEngine = () => {
       throw new Error("destroyed");
     };
     const loading = reload();
@@ -353,6 +365,251 @@ describe("the picture of a locked lesson kept while it is loaded again", () => {
     assert.ok(isPlain(second));
     await sleep(5);
     assert.equal(alive().length, 1);
+  });
+
+  it("needs no frame callback from the hidden new video", async () => {
+    const { first, second, loading, finish, firstFrame } = await reloading();
+    // Chrome calls back for no frame of a video that is out of sight.
+    second.requestVideoFrameCallback = () => 0;
+    await finish();
+    await loading;
+    await firstFrame(second);
+    assert.ok(isPlain(first), "the sound ran on under the old picture");
+    assert.ok(isPlain(second));
+  });
+
+  it("the old player fetches nothing more while its picture is kept", async () => {
+    const { shaka } = await reloading();
+    await assert.rejects(shaka.players[0]!.networking.requestHeaders());
+    await shaka.players[1]!.networking.requestHeaders();
+  });
+
+  describe("two that want the second element at once", () => {
+    /** Slow enough that the second comes while the first still attaches. */
+    const slow = async () => {
+      const playing = await start();
+      playing.shaka.timing.attachMs = 50;
+      playing.shaka.timing.destroyMs = 30;
+      playing.shaka.hooks.load = undefined;
+      return playing;
+    };
+    /** No element holds the video of a player that is gone, or of two. */
+    const sound = ({
+      shaka,
+      first,
+      second,
+    }: Awaited<ReturnType<typeof slow>>) => {
+      for (const media of [first, second]) {
+        const holders = shaka.players.filter(
+          (player) => !player.dead && player.media === media,
+        );
+        assert.ok(holders.length <= 1, "two players in one element");
+        const [holder] = holders;
+        if (holder) assert.equal(media.src, `blob:${holder.id}`);
+      }
+    };
+
+    it("a second reload while the first still attaches", async () => {
+      const playing = await slow();
+      const { reload, playsIn, alive, shaka } = playing;
+      reload().catch(() => undefined);
+      await sleep(20);
+      await reload();
+      assert.ok(playsIn().src.startsWith("blob:"), "it plays in nothing");
+      await playing.firstFrame(playsIn());
+      await sleep(1_300);
+      sound(playing);
+      const [last] = alive();
+      assert.equal(alive().length, 1);
+      assert.equal(playsIn().src, `blob:${last?.id}`, "its video was emptied");
+      assert.equal(last?.loaded, lesson(1).src);
+      assert.ok(shaka.players.length <= 3);
+    });
+
+    for (const order of ["after", "before"] as const) {
+      it(`the next lesson prepared just ${order} the reload takes it`, async () => {
+        const playing = await slow();
+        const { engine, shaka, second, reload, playsIn } = playing;
+        const loading = reload();
+        // "before": in the same turn, ahead of the reload reaching for it.
+        if (order === "after") await sleep(10);
+        const prepared = shaka.preload(lesson(2));
+        const session = getEarlyShakaPreloadSession();
+        void (
+          engine as unknown as { prepareStandby(session: unknown): unknown }
+        ).prepareStandby(session);
+        await sleep(100);
+        second.dispatchEvent(new Event("loadeddata"));
+        await loading;
+        await sleep(1_300);
+        sound(playing);
+        assert.equal(playsIn(), playing.first, "the reload took it anyway");
+        // (A reload the old way gives up the next lesson's preload, as ever.)
+        assert.equal(
+          shaka.players.filter((player) => !player.dead).length,
+          1,
+          "a player was left",
+        );
+        assert.ok(
+          !session?.standby?.isReady || second.src === `blob:${prepared.id}`,
+          "the next lesson counts as ready in an emptied element",
+        );
+      });
+    }
+  });
+
+  describe("when the second element lets the reload down", () => {
+    const refusal = { category: 3, severity: 2, code: 3016, data: [] };
+    /** The next reload is black, in the element that plays. */
+    const oldWayFromNowOn = async ({
+      shaka,
+      reload,
+      finish,
+      playsIn,
+    }: Awaited<ReturnType<typeof reloading>>) => {
+      const made = shaka.players.length;
+      const playedIn = playsIn();
+      playedIn.readyState = 4;
+      const again = reload();
+      assert.ok(isHidden(playedIn), "the second element was tried again");
+      await finish();
+      await again;
+      assert.equal(playsIn(), playedIn);
+      assert.equal(shaka.players.length, made);
+    };
+
+    it("a failed load there is made once more the old way, unsaid", async () => {
+      const playing = await reloading();
+      const { engine, shaka, first, second, loading, finish, alive } = playing;
+      const told: unknown[] = [];
+      engine.on("error", ({ error }) => told.push(error.code));
+      engine.on("streamingretry", () => told.push("wait"));
+
+      second.currentSrc = "blob:";
+      await finish(refusal);
+      await sleep(20);
+      assert.ok(isPlain(first), "the old picture stayed over the failure");
+      assert.ok(isHidden(second), "not black as an old reload is");
+      await finish();
+      await loading;
+      assert.deepEqual(told, [], "the learner was told of it");
+      assert.ok(isPlain(second));
+      assert.deepEqual(alive(), [shaka.players[1]]);
+      assert.equal(
+        shaka.log.filter((line) => line.startsWith("load")).length,
+        2,
+        "loaded more than once more",
+      );
+      await oldWayFromNowOn(playing);
+    });
+
+    it("a second failure is the lesson's own", async () => {
+      const { engine, loading, finish } = await reloading();
+      const told: unknown[] = [];
+      engine.on("error", ({ error }) => told.push(error.code));
+      await finish(refusal);
+      await finish(refusal);
+      await assert.rejects(loading);
+      assert.equal(told.length, 1);
+    });
+
+    it("a refused licence is not asked for again", async () => {
+      const { engine, shaka, loading, finish } = await reloading();
+      const told: unknown[] = [];
+      engine.on("error", ({ error }) => told.push(error.code));
+      await finish({ category: 6, severity: 2, code: 6007, data: [{}, 403] });
+      await assert.rejects(loading);
+      await sleep(20);
+      assert.deepEqual(told, ["SHAKA_6007"]);
+      assert.equal(shaka.players[1]?.loaded, lesson(1).src);
+      assert.equal(secondElement.refused, false);
+    });
+
+    it("a media error before its first frame: once more the old way, no ladder", async () => {
+      const playing = await reloading();
+      const { engine, shaka, first, second, loading, finish } = playing;
+      const told: unknown[] = [];
+      engine.on("error", ({ error }) => told.push(error.code));
+      await finish();
+      await loading;
+      assert.ok(isStill(first));
+      const loads = () =>
+        shaka.log.filter((line) => line.startsWith("load")).length;
+      const before = loads();
+      const marks = () =>
+        performance
+          .getEntriesByType("mark")
+          .filter(({ name }) => /^veo:(decode|media)-recovery/u.test(name))
+          .length;
+      const marked = marks();
+      second.currentSrc = "blob:";
+      const mended = (
+        engine as unknown as {
+          recoverFromMediaFailure(error: VideoEngineError): boolean;
+        }
+      ).recoverFromMediaFailure(
+        new VideoEngineError({
+          category: "MEDIA",
+          code: "MEDIA_ERR_DECODE",
+          message: "decode",
+          fatal: true,
+        }),
+      );
+      assert.equal(mended, true);
+      assert.ok(isPlain(first), "the old picture stayed");
+      assert.ok(isHidden(second));
+      await finish();
+      await sleep(20);
+      assert.equal(loads(), before + 1);
+      assert.deepEqual(told, []);
+      assert.equal(marks(), marked, "the lesson's own repairs ran");
+      await oldWayFromNowOn(playing);
+    });
+
+    it("the same error after its first frame is the lesson's own", async () => {
+      const { engine, second, loading, finish, firstFrame } = await reloading();
+      await finish();
+      await loading;
+      await firstFrame(second);
+      (
+        engine as unknown as {
+          recoverFromMediaFailure(error: VideoEngineError): boolean;
+        }
+      ).recoverFromMediaFailure(
+        new VideoEngineError({
+          category: "MEDIA",
+          code: "MEDIA_ERR_DECODE",
+          message: "decode",
+          fatal: true,
+        }),
+      );
+      assert.equal(secondElement.refused, false);
+    });
+
+    it("the ten second limit ends its use on this page", async (t) => {
+      const playing = await start();
+      const limits: (() => void)[] = [];
+      const { setTimeout } = window;
+      t.mock.method(window, "setTimeout", ((run: () => void, ms: number) =>
+        ms === 10_000
+          ? limits.push(run)
+          : setTimeout(run, ms)) as unknown as typeof window.setTimeout);
+      const loading = playing.reload();
+      await sleep(20);
+      limits.forEach((run) => run());
+      await playing.finish();
+      await loading;
+      await oldWayFromNowOn({ ...playing, loading });
+    });
+
+    it("a still taken away for another reason does not", async () => {
+      const { engine, finish, loading } = await reloading();
+      const next = engine.load(lesson(2));
+      await finish();
+      await finish();
+      await Promise.all([loading, next]);
+      assert.equal(secondElement.refused, false);
+    });
   });
 
   it("is kept again on the next reload, back in the first element", async () => {
@@ -438,6 +695,16 @@ describe("the picture of a locked lesson kept while it is loaded again", () => {
         configurable: true,
       });
       t.after(() => delete (navigator as { vendor?: string }).vendor);
+      await today(() => undefined);
+    });
+    it("on a phone or tablet", async (t) => {
+      Object.defineProperty(navigator, "userAgentData", {
+        value: { mobile: true },
+        configurable: true,
+      });
+      t.after(
+        () => delete (navigator as { userAgentData?: unknown }).userAgentData,
+      );
       await today(() => undefined);
     });
     it("when the next lesson is prepared in the second element", () =>

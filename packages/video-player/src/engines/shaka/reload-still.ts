@@ -22,6 +22,14 @@ const DRAWN_WAIT_MS = 250;
 const STILL_LIMIT_MS = 10_000;
 
 /**
+ * Set once the second element let a reload down (it failed there, or its
+ * picture did not come within the limit): a second locked decoder may be
+ * refused, and nothing says so beforehand. From then on, until the page is
+ * loaded again, locked lessons reload the old way.
+ */
+export const secondElement = { refused: false };
+
+/**
  * Whether a load of `source` is a reload of the lesson on screen, whose
  * picture may stay: the same id and the same video, still loaded and without
  * an error. The id alone is not enough: it is the lesson's place in the
@@ -114,8 +122,15 @@ export class ReloadStill {
   /**
    * Something else holds the old picture until `media` draws its new first
    * frame (or the still goes for another reason): `uncover` takes it away.
+   * With `hidden`, `media` is out of sight until then: Chrome calls back for
+   * no frame of such a video (measured), so the frame decoded is enough, and
+   * the next painting of the page shows it. `onLimit`: the limit ended it.
    */
-  keep(media: HTMLMediaElement, uncover: () => void): void {
+  keep(
+    media: HTMLMediaElement,
+    uncover: () => void,
+    { hidden = false, onLimit = (): void => undefined } = {},
+  ): void {
     this.drop();
     const video = media as HTMLVideoElement;
     const { offsetWidth, offsetHeight } = video;
@@ -133,10 +148,14 @@ export class ReloadStill {
     const whenDrawn = (): void => {
       if (!decoded || !shown) return;
       window.clearTimeout(timer);
-      if (typeof video.requestVideoFrameCallback !== "function") return drop();
-      // A paused video whose frame is drawn already never calls back.
+      const next = hidden
+        ? window.requestAnimationFrame?.bind(window)
+        : video.requestVideoFrameCallback?.bind(video);
+      if (typeof next !== "function") return drop();
+      // A paused video whose frame is drawn already never calls back, and a
+      // page in the background paints nothing.
       timer = window.setTimeout(drop, DRAWN_WAIT_MS);
-      video.requestVideoFrameCallback(drop);
+      next(drop);
     };
     // The old video sent this long ago: this one is the new video's.
     const onData = (): void => {
@@ -144,7 +163,10 @@ export class ReloadStill {
       whenDrawn();
     };
     video.addEventListener("loadeddata", onData);
-    let timer = window.setTimeout(drop, STILL_LIMIT_MS);
+    let timer = window.setTimeout(() => {
+      if (this.#drop === drop) onLimit();
+      drop();
+    }, STILL_LIMIT_MS);
     // Full screen, the small player, a turned phone: it no longer fits.
     const resized =
       typeof ResizeObserver === "undefined"
