@@ -393,6 +393,12 @@ export function applyStartedDirect(
 /** Who is signed in: an answer that comes after a change of account is not theirs. */
 export const chatAccount = () => authStore.getState().user?.id ?? null;
 
+/** Signed out here, or someone else signed in. Not: the page can't tell yet. */
+export const hasLeft = (viewerId: string | null) =>
+  viewerId !== null &&
+  authStore.getLastSignedInUserId() !== null &&
+  chatAccount() !== viewerId;
+
 /** Changes the list of your messages for later: one put in, or one gone. */
 export function applyScheduled(
   client: QueryClient,

@@ -31,7 +31,7 @@ import {
   applyMessages,
   applyScheduled,
   applyToRoomList,
-  chatAccount,
+  hasLeft,
   markRoomRead,
 } from "./chat.cache";
 import { chatKeys } from "./chat.keys";
@@ -1050,10 +1050,7 @@ async function deliverQueue(
       const next = outbox
         .get(roomId)
         ?.find(
-          (m) =>
-            isMine(m) &&
-            m.account === viewerId &&
-            viewerId === (chatAccount() ?? viewerId),
+          (m) => isMine(m) && m.account === viewerId && !hasLeft(viewerId),
         );
       if (!next) break;
       try {
@@ -1196,10 +1193,13 @@ export async function enqueueMessage(
    */
   onSafe?: () => void,
 ) {
+  const clientId = draft.clientId ?? crypto.randomUUID();
+  // An answer came after the sign-out: nothing of theirs is kept or sent.
+  if (hasLeft(viewerId)) return clientId;
   signedInAs(client, viewerId);
   const message: OutgoingMessage = {
     ...draft,
-    clientId: draft.clientId ?? crypto.randomUUID(),
+    clientId,
     account: viewerId,
     status: "sending",
     error: null,

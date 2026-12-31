@@ -293,11 +293,21 @@ test("words with /schedule after them never go out at once", async ({
   await expect(time).toBeVisible();
   await messageBox(page).press("Enter");
   await expect.poll(() => waiting(page)).toEqual(["Bring a pen"]);
-  await openInList(page, title);
+  await messageBox(page).fill("/scheduled");
+  await messageBox(page).press("Enter");
+  await expect(inList(page).getByText("Bring a pen")).toBeVisible();
+  const steps = () => page.evaluate(() => history.state.idx as number);
+  const inTheList = await steps();
+  await inList(page)
+    .getByRole("button", { name: `Change the message to ${title}` })
+    .click();
   await page
     .getByRole("textbox", { name: "Message", exact: true })
     .fill("Bring two pens");
   await page.getByRole("button", { name: "Save", exact: true }).click();
+  // It closes with a step back once the words are kept on this device, and a
+  // step back that comes later than the reload would cancel it.
+  await expect.poll(steps).toBe(inTheList);
   await page.unrouteAll();
   await page.reload();
   await expect.poll(() => waiting(page)).toEqual(["Bring two pens"]);
@@ -567,4 +577,74 @@ test("a message whose file goes up in one tab is not changed or deleted from ano
   await messageBox(next).fill("/scheduled");
   await messageBox(next).press("Enter");
   await deleteInList(next, title);
+});
+
+test("a change that was still on its way when its sender signed out leaves nothing on the device", async ({
+  page,
+  context,
+  academy,
+}) => {
+  await keepChatFiles(context);
+  const { title } = await openCourseChat(page, academy);
+  await messageBox(page).fill("Shared computer /schedule");
+  await messageBox(page).press("Enter");
+  await expect(
+    page.getByRole("dialog", { name: "When should it go out?" }),
+  ).toBeVisible();
+  await messageBox(page).press("Enter");
+  await expect.poll(() => waiting(page)).toEqual(["Shared computer"]);
+
+  // The server has the change, but its answer comes after the sign-out.
+  let answer = () => {};
+  const slow = new Promise<void>((resolve) => (answer = resolve));
+  let answered = false;
+  await page.route(`${API}/chat/scheduled/*`, async (route) => {
+    const response = await route.fetch();
+    await slow;
+    await route.fulfill({ response });
+    answered = true;
+  });
+  await openInList(page, title);
+  await page
+    .locator('input[type="file"]')
+    .last()
+    .setInputFiles(textFile("private.txt"));
+  const changed = page.waitForRequest(
+    (request) =>
+      request.method() === "PATCH" && request.url().includes("/chat/scheduled"),
+  );
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await changed;
+
+  const other = await context.newPage();
+  await other.goto("/logout");
+  await expect(messageBox(page)).toHaveCount(0);
+  answer();
+  await expect.poll(() => answered).toBe(true);
+  await page.waitForTimeout(1_500);
+  const left = await other.evaluate(async () => {
+    const name = "veolms-chat-outbox";
+    if (!(await indexedDB.databases()).some((one) => one.name === name))
+      return 0;
+    return new Promise<number>((resolve, reject) => {
+      const open = indexedDB.open(name);
+      open.onerror = () => reject(open.error);
+      open.onsuccess = () => {
+        const kept = open.result.transaction("messages");
+        const count = kept.objectStore("messages").count();
+        count.onsuccess = () => resolve(count.result);
+        count.onerror = () => reject(count.error);
+      };
+    });
+  });
+  expect(left).toBe(0);
+
+  // The team member is shared with other tests: nothing is left waiting.
+  await academy.signInAsAdmin();
+  const list = await other.request.get(`${API}/chat/scheduled`);
+  const { data } = (await list.json()) as {
+    data: { messages: { id: string; body: string }[] };
+  };
+  expect(data.messages.map((one) => one.body)).toEqual(["Shared computer"]);
+  await other.request.delete(`${API}/chat/scheduled/${data.messages[0]!.id}`);
 });
