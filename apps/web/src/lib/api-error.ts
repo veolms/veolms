@@ -68,6 +68,9 @@ function isTechnicalApiError(
 }
 
 function getSafeApiMessage(status: number, code: string, message: string) {
+  // No answer at all carries status 500; read a second time, its own words
+  // were taken for a server fault.
+  if (message === UNREACHABLE_API_ERROR_MESSAGE) return message;
   return isTechnicalApiError(status, code, message)
     ? GENERIC_API_ERROR_MESSAGE
     : message || GENERIC_API_ERROR_MESSAGE;

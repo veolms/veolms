@@ -714,6 +714,12 @@ export function CouponForm({
       <UnsavedPanelGuard
         unsaved={unsaved}
         allows={() => openingRef.current.finished}
+        // Sent already: leaving does not take it back, so no "it is lost".
+        {...(saving && {
+          title: "Leave while saving?",
+          description:
+            "This coupon is still being saved. Leaving does not stop that.",
+        })}
       />
       {header}
       <form

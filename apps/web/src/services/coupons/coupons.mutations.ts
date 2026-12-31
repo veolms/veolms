@@ -1,4 +1,8 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  useMutation,
+  useMutationState,
+  useQueryClient,
+} from "@tanstack/react-query";
 import type {
   Coupon,
   CreateCouponRequest,
@@ -8,10 +12,16 @@ import type { ApiError } from "../../lib/api-error";
 import { couponKeys } from "./coupons.keys";
 import { couponsService } from "./coupons.service";
 
+// A coupon's save never waits for the net: waiting, it was sent long after the
+// person had been told their typing was lost. Offline it fails at once.
+const networkMode = "always" as const;
+const statusKey = ["coupons", "status"] as const;
+
 export function useCreateCoupon() {
   const queryClient = useQueryClient();
 
   return useMutation<Coupon, ApiError, CreateCouponRequest>({
+    networkMode,
     mutationFn: (payload) => couponsService.createCoupon(payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: couponKeys.lists() });
@@ -27,6 +37,7 @@ export function useUpdateCoupon() {
     ApiError,
     { id: string; payload: UpdateCouponRequest }
   >({
+    networkMode,
     mutationFn: ({ id, payload }) => couponsService.updateCoupon(id, payload),
     onSuccess: (updatedCoupon) => {
       queryClient.invalidateQueries({ queryKey: couponKeys.lists() });
@@ -37,4 +48,34 @@ export function useUpdateCoupon() {
       }
     },
   });
+}
+
+type StatusChange = { id: string; isActive: boolean };
+
+/** The row switch: on or off, one press after the other in the order made. */
+export function useSetCouponActive() {
+  const queryClient = useQueryClient();
+
+  return useMutation<Coupon, ApiError, StatusChange>({
+    mutationKey: statusKey,
+    networkMode,
+    scope: { id: "coupon-status" },
+    mutationFn: ({ id, isActive }) =>
+      couponsService.updateCoupon(id, { isActive }),
+    // Waited for, so the switch does not fall back while the list is read.
+    onSuccess: (_, { id }) =>
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: couponKeys.lists() }),
+        queryClient.invalidateQueries({ queryKey: couponKeys.detail(id) }),
+      ]),
+  });
+}
+
+/** What each coupon was last asked to be, while that is still being saved. */
+export function usePendingCouponStatus() {
+  const changes = useMutationState({
+    filters: { mutationKey: statusKey, status: "pending" },
+    select: (mutation) => mutation.state.variables as StatusChange,
+  });
+  return new Map(changes.map(({ id, isActive }) => [id, isActive]));
 }
