@@ -12,13 +12,18 @@ import type {
   CodingTests,
   SubmitCodingResponse,
 } from "@veolms/contracts";
+import { HINT_NOT_SENT } from "@veolms/contracts";
 import type {
   CodingExerciseVersionTable,
   CodingLearnerStateTable,
   CodingSubmissionTable,
 } from "@veolms/database";
 import type { Selectable } from "kysely";
-import { DEFAULT_CODING_SETTINGS, type CodingContent } from "./coding.suite.ts";
+import {
+  DEFAULT_CODING_SETTINGS,
+  withoutAnswers,
+  type CodingContent,
+} from "./coding.suite.ts";
 
 export type VersionRow = Selectable<CodingExerciseVersionTable>;
 export type StateRow = Selectable<CodingLearnerStateTable>;
@@ -61,6 +66,7 @@ export function readContent(row: VersionRow): CodingContent {
     hints: json<CodingHint[]>(row.hints, []),
     settings: readSettings(row.settings),
     editorial: row.editorial ?? "",
+    slowSolutionFiles: readFiles(row.slow_solution_files),
   };
 }
 
@@ -77,11 +83,13 @@ export function readFiles(value: unknown): CodingFile[] {
 }
 
 export function presentVersion(row: VersionRow): CodingExerciseVersion {
-  const content = readContent(row);
+  const { slowSolutionFiles, ...content } = readContent(row);
   return {
     id: row.id,
     versionNumber: row.version_number,
     ...content,
+    tests: withoutAnswers(content.tests),
+    ...(slowSolutionFiles?.length ? { slowSolutionFiles } : {}),
     suiteHash: row.suite_hash,
     validatedAt: iso(row.validated_at),
     publishedAt: iso(row.published_at),
@@ -102,6 +110,27 @@ export function presentAssignment(row: AssignmentRow): CodingAssignment {
     solutionAfterFailedSubmits: row.solution_after_failed_submits,
   };
 }
+
+/** Whether the learner may read the hint: enough failed submits, or passed. */
+const hintOpen = (
+  hint: CodingHint,
+  state: Pick<StateRow, "first_passed_at" | "failed_attempts_count"> | null,
+) =>
+  Boolean(state?.first_passed_at) ||
+  (state?.failed_attempts_count ?? 0) >= hint.unlockAfterFailedSubmits;
+
+/**
+ * The hints as a learner gets them. A closed one keeps its place and says how
+ * many failed submits it needs; its own text never leaves the server. What
+ * stands there instead is only read by a page that did not ask again.
+ */
+export const learnerHints = (
+  hints: readonly CodingHint[],
+  state: Pick<StateRow, "first_passed_at" | "failed_attempts_count"> | null,
+): CodingHint[] =>
+  hints.map((hint) =>
+    hintOpen(hint, state) ? hint : { ...hint, body: HINT_NOT_SENT },
+  );
 
 /** Whether the learner may fetch the solution now. */
 export function solutionAllowed(

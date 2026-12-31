@@ -494,6 +494,7 @@ function getDiscussionThreadDestination(
     "itemType" in thread && thread.itemType === "reply"
       ? thread.parentThreadId
       : null;
+  const item = "workspaceItem" in thread ? thread.workspaceItem : undefined;
   // The lesson shows the comment at the top of its discussion and highlights
   // it, rather than opening it as a thread; a reply is highlighted within it.
   return discussionCommentPath({
@@ -501,6 +502,8 @@ function getDiscussionThreadDestination(
     lessonId: thread.lessonId,
     threadId: parentThreadId ?? thread.id,
     ...(parentThreadId ? { replyId: thread.id } : {}),
+    codingAssignmentId: item?.codingAssignmentId,
+    courseSlug: item?.courseSlug,
   });
 }
 

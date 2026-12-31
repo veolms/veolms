@@ -41,8 +41,8 @@ import { resetRegisteredInteractionState } from "../learning-interactions/intera
 export function forgetPreviousAccount(
   queryClient: QueryClient,
   userId: string,
+  previousUserId = authStore.getLastSignedInUserId(),
 ) {
-  const previousUserId = authStore.getLastSignedInUserId();
   if (previousUserId && previousUserId !== userId) {
     forgetOfflinePages();
     queryClient.removeQueries({
@@ -129,15 +129,22 @@ export function currentUserQueryOptions(queryClient: QueryClient) {
         // A logout/login write happened while this request was in flight.
         // Never let the old response restore a signed-out (or previous)
         // account. The mutation that changed auth state owns the cache now.
-        return (
-          queryClient.getQueryData<CurrentUserResponse>(authKeys.me()) ?? null
-        );
+        const cached =
+          queryClient.getQueryData<CurrentUserResponse>(authKeys.me()) ?? null;
+        // Unless the write was a check like this one, cancelled after it found
+        // another account: then the cache still holds the previous one.
+        const current = authStore.getState().user?.id;
+        return profile?.id === current && cached?.id !== current
+          ? profile
+          : cached;
       }
 
       if (profile) {
-        // Someone else may have signed in from another tab.
-        forgetPreviousAccount(queryClient, profile.id);
+        const previousUserId = authStore.getLastSignedInUserId();
         authStore.setUser(profile, { refresh: true });
+        // Another account signed in from another tab. After `setUser`: a page
+        // this takes down must not save its work as the new account's.
+        forgetPreviousAccount(queryClient, profile.id, previousUserId);
       } else {
         authStore.clearAuth();
         queryClient.removeQueries({ queryKey: authKeys.avatars() });

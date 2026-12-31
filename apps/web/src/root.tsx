@@ -46,6 +46,7 @@ import {
 import { onBackOnline } from "./lib/connection";
 import { useOnlineStatus } from "./lib/useOnlineStatus";
 import { QueryProvider } from "./providers/query-provider";
+import { KeptSubmits } from "./coding-practice/learner/KeptSubmits";
 import { forgetDeviceCopies } from "./store/accountBrowserState";
 import {
   hasActiveLessonVideoUpload,
@@ -684,6 +685,7 @@ export default function Root() {
         <SystemBarsSync />
         <EditorTheme />
         <WaitingActions />
+        <KeptSubmits />
         <Outlet />
       </SessionInitializer>
     </QueryProvider>

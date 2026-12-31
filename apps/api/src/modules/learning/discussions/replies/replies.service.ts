@@ -13,6 +13,7 @@ import { httpError } from "../../../../lib/errors.ts";
 import { DiscussionErrors } from "../shared/discussion.errors.ts";
 import {
   createDiscussionOutbox,
+  QUESTION_THREAD_LABEL,
   resolveActorName,
   resolveDeepLink,
   syncMentionsAndNotify,
@@ -27,6 +28,7 @@ import {
   toDate,
 } from "../shared/discussion.utils.ts";
 import {
+  coverPost,
   presentDiscussionAuthor,
   toIsoString,
 } from "../shared/discussion.presenters.ts";
@@ -38,10 +40,12 @@ import {
 } from "../shared/discussion-attachments.ts";
 import {
   createDiscussionAccess,
+  type DiscussionAccess,
   type DiscussionActor,
 } from "../shared/discussion.access.ts";
 import { createOnce } from "../shared/create-once.ts";
 import {
+  assertCanReadThread,
   createLessonDiscussionAccess,
   type LessonDiscussionAccess,
 } from "../shared/lesson-discussion-access.ts";
@@ -99,15 +103,16 @@ export function createRepliesService({
   threadsRepo,
   repliesRepo,
   lessonAccess = createLessonDiscussionAccess(),
+  courseAccess = createDiscussionAccess(),
   storage,
 }: {
   threadsRepo: ThreadsRepository;
   repliesRepo: RepliesRepository;
   lessonAccess?: LessonDiscussionAccess;
+  courseAccess?: DiscussionAccess;
   storage?: S3StorageService;
 }): RepliesService {
   const outbox = createDiscussionOutbox();
-  const courseAccess = createDiscussionAccess();
   const discussionRepo = createDiscussionRepository();
 
   function mapReplyRow(
@@ -163,22 +168,13 @@ export function createRepliesService({
         throw httpError(404, "THREAD_NOT_FOUND", "Discussion thread not found");
       }
 
-      await courseAccess.assertCanParticipateInCourse(
-        trx,
-        {
-          userId: input.userId,
-          roles: input.roles,
-        },
-        thread.courseId,
-      );
-      await courseAccess.assertCanAccessThread(
-        trx,
-        {
-          userId: input.userId,
-          roles: input.roles,
-        },
-        thread,
-      );
+      const actor = { userId: input.userId, roles: input.roles };
+      await courseAccess.assertCanParticipateInThread(trx, actor, thread);
+      const view = await courseAccess.assertCanAccessThread(trx, actor, thread);
+      // Their own thread stays readable then, but takes nothing new.
+      if (view === "closed") {
+        throw DiscussionErrors.questionDiscussionClosed();
+      }
       courseAccess.assertThreadIsActive(thread);
       courseAccess.assertThreadNotLocked(thread);
       await courseAccess.assertNotSuspended(
@@ -245,6 +241,7 @@ export function createRepliesService({
         threadId: input.threadId,
         plainText,
         replyToReplyId: targetReplyId,
+        access: courseAccess,
       });
 
       // Attach any verified, still-unattached attachments owned by the caller
@@ -302,46 +299,22 @@ export function createRepliesService({
         throw httpError(404, "THREAD_NOT_FOUND", "Discussion thread not found");
       }
 
-      const lessonReadAccess = thread.lessonId
-        ? await lessonAccess.assertCanReadLesson(db, {
-            courseId: thread.courseId,
-            lessonId: thread.lessonId,
-            actor,
-          })
-        : null;
-      if (lessonReadAccess?.canReadPrivateState) {
-        // The lesson check has already established course access.
-        courseAccess.assertThreadVisibleToMember(
-          actor!,
-          thread,
-          lessonReadAccess.canModerate,
-        );
-      } else if (lessonReadAccess) {
-        courseAccess.assertThreadIsActive(thread);
-        if (thread.visibility !== "public") {
-          throw httpError(
-            404,
-            "THREAD_NOT_FOUND",
-            "Discussion thread not found",
-          );
-        }
-      } else {
-        if (!actor) {
-          throw DiscussionErrors.unauthorized();
-        }
-        await courseAccess.assertCanAccessThread(db, actor!, thread);
-      }
-      const canReadPrivateState = lessonReadAccess
-        ? lessonReadAccess.canReadPrivateState
-        : Boolean(actor);
+      const { canReadPrivateState, view } = await assertCanReadThread(
+        db,
+        { lessonAccess, courseAccess },
+        actor,
+        thread,
+      );
+      const onlyUserId = view === "closed" ? actor!.userId : undefined;
 
       const pageCursor = decodeDiscussionCursor(query.cursor);
       const [rows, totalCount] = await Promise.all([
         repliesRepo.listRepliesByThreadId(db, threadId, {
           ...query,
           pageCursor,
+          onlyUserId,
         }),
-        repliesRepo.countRepliesByThreadId(db, threadId),
+        repliesRepo.countRepliesByThreadId(db, threadId, onlyUserId),
       ]);
       const { page, hasMore } = takePage(rows, query.limit);
 
@@ -380,7 +353,7 @@ export function createRepliesService({
 
       const last = page.at(-1);
       return {
-        replies,
+        replies: view === "covered" ? replies.map(coverPost) : replies,
         nextCursor:
           hasMore && last
             ? encodeDiscussionCursor({
@@ -408,12 +381,8 @@ export function createRepliesService({
             "Discussion thread not found",
           );
         }
-        await courseAccess.assertCanParticipateInCourse(
-          trx,
-          actor,
-          thread.courseId,
-        );
-        await courseAccess.assertCanAccessThread(trx, actor, thread);
+        await courseAccess.assertCanParticipateInThread(trx, actor, thread);
+        await courseAccess.assertCanAccessThread(trx, actor, thread, reply);
         courseAccess.assertThreadIsActive(thread);
         courseAccess.assertReplyIsActive(reply);
 
@@ -452,6 +421,7 @@ export function createRepliesService({
             threadId: reply.threadId,
             plainText,
             replyToReplyId: reply.replyToReplyId,
+            access: courseAccess,
           });
         }
 
@@ -500,12 +470,8 @@ export function createRepliesService({
             "Discussion thread not found",
           );
         }
-        await courseAccess.assertCanParticipateInCourse(
-          trx,
-          actor,
-          thread.courseId,
-        );
-        await courseAccess.assertCanAccessThread(trx, actor, thread);
+        await courseAccess.assertCanParticipateInThread(trx, actor, thread);
+        await courseAccess.assertCanAccessThread(trx, actor, thread, reply);
         courseAccess.assertThreadIsActive(thread);
         courseAccess.assertReplyIsActive(reply);
 
@@ -555,12 +521,8 @@ export function createRepliesService({
             "Discussion thread not found",
           );
         }
-        await courseAccess.assertCanParticipateInCourse(
-          trx,
-          actor,
-          thread.courseId,
-        );
-        await courseAccess.assertCanAccessThread(trx, actor, thread);
+        await courseAccess.assertCanParticipateInThread(trx, actor, thread);
+        await courseAccess.assertCanAccessThread(trx, actor, thread, reply);
         courseAccess.assertThreadIsActive(thread);
         courseAccess.assertReplyIsActive(reply);
         await courseAccess.assertNotSuspended(
@@ -620,10 +582,18 @@ export function createRepliesService({
 
           if (reply.userId !== actor.userId) {
             const actorName = await resolveActorName(trx, actor.userId);
+            const assignmentId = thread.codingAssignmentId;
             const deepLink = await resolveDeepLink(
               trx,
               thread.courseId,
-              thread.id,
+              assignmentId
+                ? {
+                    type: "question",
+                    assignmentId,
+                    threadId: thread.id,
+                    replyId,
+                  }
+                : thread.id,
             );
             await outbox.publish(trx, {
               type: "discussion.answer_accepted",
@@ -633,7 +603,9 @@ export function createRepliesService({
               payload: {
                 recipientUserId: reply.userId,
                 actorName,
-                threadTitle: thread.title || "Question",
+                threadTitle: assignmentId
+                  ? QUESTION_THREAD_LABEL
+                  : thread.title || "Question",
                 deepLink,
               },
             });

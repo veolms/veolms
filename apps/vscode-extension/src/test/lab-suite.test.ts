@@ -4,13 +4,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 
+import { HINT_NOT_SENT } from "@veolms/contracts";
+
 import { ApiError } from "../api.ts";
+import { hintRows } from "../lab-help.ts";
 import {
   NOT_DOWNLOADED,
   createSuiteStore,
   loadSealingKey,
   loadSuite,
   prefetchSuite,
+  refreshHints,
   type SuiteStore,
 } from "../lab-suite.ts";
 
@@ -259,6 +263,136 @@ describe("loadSuite: what opens the answer", () => {
       await rm(dir, { recursive: true, force: true });
     }
   });
+});
+
+const hint = (body: string, unlockAfterFailedSubmits: number) => ({
+  id: `h${unlockAfterFailedSubmits}`,
+  body,
+  unlockAfterFailedSubmits,
+});
+const closed = [hint("first", 0), hint(HINT_NOT_SENT, 2)];
+const open = [hint("first", 0), hint("second", 2)];
+const counts = (failedAttempts: number, passed = false) => ({
+  failedAttempts,
+  passed,
+  solutionAvailable: false,
+});
+
+async function withStore(run: (store: SuiteStore) => Promise<void>) {
+  const dir = await mkdtemp(join(tmpdir(), "procodrr-hints-"));
+  try {
+    await run(createSuiteStore(dir));
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+describe("hints the server keeps closed", () => {
+  const key = `${SITE}|${ID}`;
+  const served = (hints: unknown[], policy: string, failed = 0) => {
+    const l = lesson("v1") as any;
+    l.assignment = { solutionPolicy: policy, solutionAfterFailedSubmits: 3 };
+    l.exercise.hints = hints;
+    l.state = counts(failed);
+    return { get: async (_s: string, p: string) => lessonOnly(p, l) };
+  };
+
+  it("loadSuite rewrites when the hints or the policy change, and back", () =>
+    withStore(async (store) => {
+      await loadSuite({ api: served(closed, "always"), store }, SITE, ID);
+      assert.deepEqual((await store.read(key))?.hintsAt, {
+        failedAttempts: 0,
+        passed: false,
+      });
+      await loadSuite({ api: served(open, "always", 2), store }, SITE, ID);
+      assert.deepEqual((await store.read(key))?.hints, open);
+      // Every text is there: nothing left to fetch.
+      assert.equal((await store.read(key))?.hintsAt, undefined);
+      // A quick check: no hints and no answer; after it, both are back.
+      await loadSuite({ api: served([], "never", 2), store }, SITE, ID);
+      assert.deepEqual((await store.read(key))?.hints, []);
+      assert.equal((await store.read(key))?.help?.policy, "never");
+      await loadSuite({ api: served(open, "always", 2), store }, SITE, ID);
+      assert.deepEqual((await store.read(key))?.hints, open);
+      assert.equal((await store.read(key))?.help?.policy, "always");
+    }));
+
+  it("a copy from a quick check is marked, and the mark goes after it, also without hints", () =>
+    withStore(async (store) => {
+      const l = lesson("v1") as any;
+      const api = { get: async (_s: string, p: string) => lessonOnly(p, l) };
+      l.quickCheck = { slug: "days", title: "Days" };
+      await loadSuite({ api, store }, SITE, ID);
+      assert.equal((await store.read(key))?.quickCheck, true);
+      delete l.quickCheck;
+      await loadSuite({ api, store }, SITE, ID);
+      assert.equal((await store.read(key))?.quickCheck, undefined);
+    }));
+
+  it("refreshHints fetches only when a count opens another hint", () =>
+    withStore(async (store) => {
+      await loadSuite({ api: served(closed, "always"), store }, SITE, ID);
+      const asked: unknown[] = [];
+      const api = {
+        get: async (_s: string, path: string, _z: unknown, who?: unknown) => {
+          asked.push([path, who]);
+          return { hints: open } as never;
+        },
+      };
+      const refresh = (n: number) =>
+        refreshHints({ api, store }, SITE, ID, counts(n), "A");
+      assert.equal(await refresh(1), false);
+      assert.equal(await refresh(2), true);
+      assert.equal(await refresh(3), false);
+      assert.deepEqual(asked, [[`/coding-assignments/${ID}/hints`, "A"]]);
+      assert.deepEqual((await store.read(key))?.hints, open);
+      assert.equal((await store.read(key))?.hintsAt?.failedAttempts, 2);
+    }));
+
+  it("a failed hint fetch keeps what is stored and does not throw", () =>
+    withStore(async (store) => {
+      await loadSuite({ api: served(closed, "always"), store }, SITE, ID);
+      const api = apiFailing(new ApiError(0, "offline"));
+      assert.equal(
+        await refreshHints({ api, store }, SITE, ID, counts(0, true)),
+        false,
+      );
+      assert.deepEqual((await store.read(key))?.hints, closed);
+      assert.equal((await store.read(key))?.hintsAt?.passed, false);
+    }));
+
+  it("a server that sends every text has none left to fetch when a hint opens", () =>
+    withStore(async (store) => {
+      const suite = await loadSuite(
+        { api: served(open, "always"), store },
+        SITE,
+        ID,
+      );
+      const api = apiFailing(new Error("must not ask"));
+      assert.equal(
+        await refreshHints({ api, store }, SITE, ID, counts(2)),
+        false,
+      );
+      assert.deepEqual(hintRows(suite.hints, 2, false, suite.hintsAt), [
+        { n: 1, body: "first" },
+        { n: 2, body: "second" },
+      ]);
+    }));
+
+  it("a copy saved before the marker has its full text: nothing to fetch", () =>
+    withStore(async (store) => {
+      const old = await loadSuite(
+        { api: served(open, "always"), store },
+        SITE,
+        ID,
+      );
+      await store.write(key, { ...old, hintsAt: undefined });
+      const api = apiFailing(new Error("must not ask"));
+      assert.equal(
+        await refreshHints({ api, store }, SITE, ID, counts(9)),
+        false,
+      );
+    }));
 });
 
 describe("loadSuite and the sealing key", () => {

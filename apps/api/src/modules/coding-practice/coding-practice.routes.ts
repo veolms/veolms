@@ -6,6 +6,7 @@ import {
   codingAssignmentAnalyticsSchema,
   codingAssignmentSchema,
   codingExerciseSchema,
+  codingHintsResponseSchema,
   codingLessonSchema,
   codingPracticeStatsSchema,
   practiceCoursesResponseSchema,
@@ -15,6 +16,7 @@ import {
   codingSubmissionsResponseSchema,
   courseCodingExercisesResponseSchema,
   createCodingExerciseRequestSchema,
+  deviceTimeZoneSchema,
   lecturePracticeResponseSchema,
   publishCodingExerciseRequestSchema,
   restoreCodingExerciseRequestSchema,
@@ -43,6 +45,7 @@ import { learnerCheckOptions } from "./check/check-options.ts";
 import { createAnalyticsService } from "./analytics/analytics.service.ts";
 import { createAuthoringService } from "./authoring/authoring.service.ts";
 import { createCodingPracticeController } from "./coding-practice.controller.ts";
+import { submitLimit } from "./submit-limit.ts";
 import { createLearnerService } from "./learner/learner.service.ts";
 
 /** Per-user rate limit (per process), as on the support and chat routes. */
@@ -326,7 +329,10 @@ const codingPracticeRoutes: RoutePlugin = async (app, options) => {
         tags,
         params: assignmentParams,
         // Staff: the newest version, published or not, as a preview.
-        querystring: z.object({ preview: z.enum(["1"]).optional() }),
+        querystring: z.object({
+          preview: z.enum(["1"]).optional(),
+          timeZone: deviceTimeZoneSchema,
+        }),
         response: {
           200: jsonResponse("One practice exercise", codingLessonSchema),
           ...errors,
@@ -336,9 +342,30 @@ const codingPracticeRoutes: RoutePlugin = async (app, options) => {
       preHandler: [
         auth.middleware.authenticate,
         auth.middleware.requireUserOrEditor,
+        shared.activityCredit.rememberTimeZone,
       ],
     },
     controller.getPractice,
+  );
+  app.get(
+    "/coding-assignments/:assignmentId/hints",
+    {
+      schema: {
+        operationId: "getCodingHints",
+        tags,
+        summary: "The hints open to the learner now",
+        params: assignmentParams,
+        response: {
+          200: jsonResponse("The hints", codingHintsResponseSchema),
+          ...errors,
+        },
+      },
+      preHandler: [
+        auth.middleware.authenticate,
+        auth.middleware.requireUserOrEditor,
+      ],
+    },
+    controller.hints,
   );
   app.put(
     "/coding-assignments/:assignmentId/draft",
@@ -369,7 +396,12 @@ const codingPracticeRoutes: RoutePlugin = async (app, options) => {
   app.post(
     "/coding-assignments/:assignmentId/submissions",
     {
-      config: { rateLimit: perUser(CODING_LIMITS.submitsPerHour, "1 hour") },
+      config: {
+        rateLimit: {
+          ...perUser(CODING_LIMITS.submitsPerHour, "1 hour"),
+          ...submitLimit,
+        },
+      },
       schema: {
         operationId: "submitCodingExercise",
         tags,

@@ -137,11 +137,18 @@ function describeArgs(args: unknown[]) {
     .join(", ");
 }
 
+/** Only our server builds a big test's input: the device leaves those out. */
+function deviceCases(input: RunInput) {
+  return input.tests.format === "cases"
+    ? input.tests.cases.filter((test) => !test.generate)
+    : [];
+}
+
 /** The test rows a run starts with, before any result arrives. */
 function initialRows(input: RunInput): TestRow[] {
   const visible = (hidden: boolean) => input.scope === "all" || !hidden;
   if (input.tests.format === "cases") {
-    return input.tests.cases
+    return deviceCases(input)
       .filter((test) => visible(test.hidden))
       .map((test) => ({
         id: test.id,
@@ -416,7 +423,7 @@ export function createRunner(): Runner {
         : file.content;
     }
     if (input.tests.format !== "cases") return;
-    const cases = input.tests.cases
+    const cases = deviceCases(input)
       .filter((test) => input.scope === "all" || !test.hidden)
       .map((test) => ({
         id: test.id,

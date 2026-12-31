@@ -82,6 +82,8 @@ function isTechnicalApiError(
 }
 
 function getSafeApiMessage(status: number, code: string, message: string) {
+  // No answer came, so there is no fault of the server to report.
+  if (code === "ERR_NETWORK") return UNREACHABLE_API_ERROR_MESSAGE;
   return isTechnicalApiError(status, code, message)
     ? GENERIC_API_ERROR_MESSAGE
     : message || GENERIC_API_ERROR_MESSAGE;
@@ -135,10 +137,7 @@ export function getApiError(error: unknown): ApiError {
     return {
       status,
       code,
-      message:
-        !error.response && code === "ERR_NETWORK"
-          ? UNREACHABLE_API_ERROR_MESSAGE
-          : getSafeApiMessage(status, code, message),
+      message: getSafeApiMessage(status, code, message),
       details: data,
     };
   }

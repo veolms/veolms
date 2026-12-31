@@ -58,6 +58,8 @@ export interface DiscussionAttachmentUploadContext {
   lessonId: string;
   /** Whose files they are, when they waited on this device. */
   account?: string;
+  /** Set for a post about this coding question. */
+  codingAssignmentId?: string;
 }
 
 /** Pressed several times while it waits, the last press is what is sent. */
@@ -444,10 +446,10 @@ export const learningInteractionsService = {
         new Error("Course and lesson context are required for attachments."),
       );
     }
+    const { account, ...place } = context;
     return this.initiateUpload(
       {
-        courseId: context.courseId,
-        lessonId: context.lessonId,
+        ...place,
         fileName: file.name,
         mimeType: file.type || "application/octet-stream",
         fileSize: file.size,
@@ -456,7 +458,7 @@ export const learningInteractionsService = {
           ? { height: dimensions.height }
           : {}),
       },
-      context.account,
+      account,
     ).then(async (initiated) => {
       await mediaService.uploadFileToPresignedUrl(
         initiated.uploadUrl,

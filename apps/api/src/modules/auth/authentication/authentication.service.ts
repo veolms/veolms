@@ -97,6 +97,7 @@ const RESERVED_USERNAMES: ReadonlySet<string> = new Set([
   "purchase-history",
   "progress",
   "practice",
+  "challenge",
   "notifications",
   "settings",
   "coupons",

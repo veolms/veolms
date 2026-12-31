@@ -27,7 +27,12 @@ import {
   type CourseOpenOptions,
 } from "../courses/catalogue";
 import { getStudentCatalogueEnrollmentFilterFromPath } from "../courses/catalogueRoutes";
-import { authKeys, useCurrentUser, useSignOut } from "../services/auth";
+import {
+  authKeys,
+  onSignedOutHere,
+  useCurrentUser,
+  useSignOut,
+} from "../services/auth";
 import { useAuthStore } from "../store/auth.store";
 import { queryClient } from "../lib/query-client";
 import { takeWaitingBuild } from "../lib/chunk-reload";
@@ -84,6 +89,7 @@ const LearningMiniPlayer = lazy(() =>
     default: module.LearningMiniPlayer,
   })),
 );
+import { clearLearningMiniPlayerSession } from "../learning/player/learningMiniPlayerPersistence";
 import type { LearningMiniPlayerSession } from "../learning/player/learningMiniPlayerTypes";
 import {
   closeLearningMiniPlayerSession,
@@ -1345,7 +1351,13 @@ export default function AcademyLayout() {
           if (persistentRegistrationTokenRef.current !== token) return;
           const current = persistentPlayerRef.current;
           if (!current) return;
-          if (closePlayerOnLeaveRef.current) {
+          // A lesson with nothing to play or read has nothing to keep.
+          const { playbackAccessError: shown } = current.playerProps;
+          const isEmpty = shown?.kind === "notice" && !shown.article;
+          if (
+            closePlayerOnLeaveRef.current ||
+            (isEmpty && playerPresentationRef.current === "full")
+          ) {
             closePlayerOnLeaveRef.current = false;
             persistentRegistrationTokenRef.current = null;
             persistentPlayerRef.current = null;
@@ -1425,20 +1437,48 @@ export default function AcademyLayout() {
 
   // The in-page mini player changes lessons in place. The stored session is
   // kept on the lesson now playing, so a reload brings that lesson back
-  // rather than the one that was minimized.
+  // rather than the one that was minimized. A lesson that became small as its
+  // page was left, not by the minimize button, has none yet: it gets one.
   useEffect(() => {
     if (playerPresentation !== "mini" || !persistentPlayer) return;
     const selectedLesson = persistentPlayer.selectedLesson;
     if (selectedLesson === undefined) return;
-    syncStoredLearningMiniPlayerLesson({
+    const { playerProps } = persistentPlayer;
+    const lesson = {
       mediaKey: persistentPlayer.mediaKey,
       selectedLesson,
-      lessonTitle: persistentPlayer.playerProps.lessonTitle,
-      lessonIndex: persistentPlayer.playerProps.lessonIndex,
-      totalLessons: persistentPlayer.playerProps.totalLessons,
+      lessonTitle: playerProps.lessonTitle,
+      lessonIndex: playerProps.lessonIndex,
+      totalLessons: playerProps.totalLessons,
       lessonPath: persistentPlayer.lessonPath,
-      manifestUrl: persistentPlayer.playerProps.playbackBootstrap?.manifestUrl,
-      readingArticle: persistentPlayer.playerProps.playbackAccessError?.article,
+    };
+    const manifestUrl = playerProps.playbackBootstrap?.manifestUrl;
+    const readingArticle = playerProps.playbackAccessError?.article;
+    if (!getLearningMiniPlayerSnapshot()) {
+      // Its page is up: it is on its way to full size.
+      if (persistentPlayer.anchor) return;
+      // How it plays is stored as the page goes away.
+      openLearningMiniPlayerSession({
+        ...lesson,
+        courseTitle: playerProps.courseTitle,
+        courseSlug: persistentPlayer.courseSlug,
+        returnPath: persistentPlayer.returnPath,
+        currentTime: 0,
+        muted: false,
+        playbackRate: 1,
+        playing: false,
+        volume: 1,
+        source: { src: manifestUrl ?? "" },
+        reading: readingArticle
+          ? { article: readingArticle, frameWidth: 640, scrollTop: 0 }
+          : undefined,
+      });
+      return;
+    }
+    syncStoredLearningMiniPlayerLesson({
+      ...lesson,
+      manifestUrl,
+      readingArticle,
     });
   }, [persistentPlayer, playerPresentation]);
 
@@ -1457,6 +1497,10 @@ export default function AcademyLayout() {
     setPlayerPresentation("full");
     closeLearningMiniPlayerSession();
   }, []);
+
+  // Signed out, the small player stays and asks for a login, but its stored
+  // copy goes: a refresh would show it to whoever uses the browser next.
+  useEffect(() => onSignedOutHere(clearLearningMiniPlayerSession), []);
 
   /**
    * Closes the small player for good. Minimizing steps back through the
@@ -1539,7 +1583,9 @@ export default function AcademyLayout() {
 
   const openPersistentPlayerLogin = useCallback(() => {
     const returnPath =
-      persistentPlayerRef.current?.lessonPath ?? locationPathRef.current;
+      persistentPlayerRef.current?.lessonPath ??
+      getLearningMiniPlayerSnapshot()?.lessonPath ??
+      locationPathRef.current;
     navigateTo(buildLoginPath(returnPath), { exact: true });
   }, [navigateTo]);
 
@@ -2162,6 +2208,14 @@ export default function AcademyLayout() {
 
   const restoreLearningMiniPlayer = useCallback(() => {
     const activePlayer = persistentPlayerRef.current;
+    // Minimized on a challenge's day, which has a page of its own.
+    const challengeDay = activePlayer
+      ? undefined
+      : learningMiniPlayer?.lessonPath;
+    if (challengeDay?.startsWith("/challenge/")) {
+      navigateTo(challengeDay, { exact: true });
+      return;
+    }
     const lessonPath = resolveLearningMiniPlayerLessonPath({
       courseRouteKey:
         activePlayer?.courseRouteKey ?? learningMiniPlayer?.courseSlug,
@@ -2294,6 +2348,7 @@ export default function AcademyLayout() {
             learningMotionStageRef={learningMotionStageRef}
             onNavigatePage={navigateTo}
             onNavigateBack={navigateBackToOrigin}
+            onCloseMiniPlayer={dropPersistentPlayer}
             navigateBackPath={navigateBackPath}
             navigateBackSection={
               lessonReturnPath
@@ -2344,6 +2399,7 @@ export default function AcademyLayout() {
               <LearningMiniPlayer
                 session={learningMiniPlayer}
                 onClose={closeLearningMiniPlayer}
+                onLogin={openPersistentPlayerLogin}
                 onRestore={restoreLearningMiniPlayer}
                 onOpenCourseOverview={openStandaloneMiniPlayerCourseOverview}
               />
