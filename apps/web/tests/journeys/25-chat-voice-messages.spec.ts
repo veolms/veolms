@@ -1034,11 +1034,15 @@ test("Undo of a voice message for later never costs a newer recording", async ({
   await page.request.delete(`${API}/chat/scheduled/${left[0]!.id}`);
 });
 
-test("a recording Undo is still bringing back is not sent from another tab, though a newer one took its place", async ({
-  page,
-  context,
-  academy,
-}) => {
+/**
+ * A voice message for later whose Undo waits for the server, in `page`, and
+ * the chat in another tab, which shows the recording that comes back.
+ */
+async function undoStillRunning(
+  page: Page,
+  context: BrowserContext,
+  academy: Academy,
+) {
   await keepChatFiles(context);
   const roomId = await openGroupChat(page, academy);
   const box = page.getByRole("textbox", { name: "Type a message" });
@@ -1055,27 +1059,103 @@ test("a recording Undo is still bringing back is not sent from another tab, thou
     .poll(async () => (await page.request.get(`${API}/chat/scheduled`)).text())
     .toContain(roomId);
 
-  let answer = () => {};
-  const slow = new Promise<void>((resolve) => (answer = resolve));
+  let refuse = () => {};
+  const slow = new Promise<void>((resolve) => (refuse = resolve));
   await page.route(`${API}/chat/scheduled/*`, async (route) => {
-    if (route.request().method() === "DELETE") await slow;
-    await route.fallback();
+    if (route.request().method() !== "DELETE") return route.fallback();
+    await slow;
+    await route.fulfill({ status: 500, body: "{}" }).catch(() => {});
   });
   await page.getByRole("button", { name: "Undo" }).click();
   await recordingKept(page);
   const other = await context.newPage();
   await other.goto(`/chat/${roomId}`);
   await expect(waitingIn(other)).toBeVisible();
+  return {
+    roomId,
+    other,
+    /** The server's answer comes: the message was not taken back. */
+    refuse,
+    /** The other tab tries to send the recording, and may not. */
+    async notSentThere() {
+      await other.getByRole("button", { name: "Send voice message" }).click();
+      const said = other.getByText(
+        "That recording was already sent or deleted.",
+      );
+      await expect(said).toBeVisible();
+      expect(await serverVoiceMessages(other, roomId)).toHaveLength(0);
+    },
+    /** The team member is shared with other tests: nothing is left waiting. */
+    async cleanUp() {
+      const list = await other.request.get(`${API}/chat/scheduled`);
+      const { data } = (await list.json()) as {
+        data: { messages: { id: string }[] };
+      };
+      for (const { id } of data.messages)
+        await other.request.delete(`${API}/chat/scheduled/${id}`);
+    },
+  };
+}
 
+test("a recording Undo could not bring back is never sent from another tab, though a newer one took its place", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const { roomId, other, refuse, notSentThere, cleanUp } =
+    await undoStillRunning(page, context, academy);
   await waitingIn(page)
     .getByRole("button", { name: "Delete recording" })
     .click();
   await leaveWhileRecording(page, 1.5);
   await recordingKept(page);
-  await other.getByRole("button", { name: "Send voice message" }).click();
-  await expect(
-    other.getByText("That recording was already sent or deleted."),
-  ).toBeVisible();
-  expect(await serverVoiceMessages(page, roomId)).toHaveLength(0);
-  answer();
+  // The browser froze the tab with Undo: its time passed.
+  await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open("veolms-chat-cache");
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    await new Promise<void>((resolve) => {
+      const tx = db.transaction("entries", "readwrite");
+      const entries = tx.objectStore("entries");
+      const keys = entries.getAllKeys();
+      keys.onsuccess = () => {
+        for (const key of keys.result)
+          if (String(key).includes(":held-voice:")) entries.put(1, key);
+      };
+      tx.oncomplete = () => resolve();
+    });
+    db.close();
+  });
+  await notSentThere();
+  await expect(waitingIn(other)).toBeVisible();
+
+  const refused = page.waitForResponse(
+    (response) => response.request().method() === "DELETE",
+  );
+  refuse();
+  await refused;
+  await page.waitForTimeout(1_000);
+  await notSentThere();
+  await expect(waitingIn(other)).toHaveCount(0);
+  // Nor a moment later: one that was sent takes a while to arrive.
+  await other.waitForTimeout(4_000);
+  expect(await serverVoiceMessages(other, roomId)).toHaveLength(0);
+  await cleanUp();
+});
+
+test("a recording is not sent from another tab when the one with Undo is closed before its answer", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const { notSentThere, cleanUp } = await undoStillRunning(
+    page,
+    context,
+    academy,
+  );
+  await page.close();
+  await notSentThere();
+  await cleanUp();
 });

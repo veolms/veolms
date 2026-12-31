@@ -579,6 +579,82 @@ test("a message whose file goes up in one tab is not changed or deleted from ano
   await deleteInList(next, title);
 });
 
+test("a change saved just as the sending starts is the one that waits", async ({
+  page,
+  context,
+  academy,
+}) => {
+  await keepChatFiles(context);
+  // This device takes its time to read what it keeps of a message.
+  await page.addInitScript(() => {
+    const get = IDBObjectStore.prototype.get;
+    IDBObjectStore.prototype.get = function (key) {
+      const request = get.call(this, key);
+      if (this.name === "messages" && this.transaction.mode === "readonly")
+        Object.defineProperty(request, "onsuccess", {
+          set: (done: () => void) =>
+            request.addEventListener("success", () => setTimeout(done, 6_000)),
+        });
+      return request;
+    };
+  });
+  const uploads = await slowUploads(page);
+  const { title } = await openCourseChat(page, academy);
+  uploads.stop();
+  await scheduleFile(page, "plan.txt", "First words");
+  await openInList(page, title);
+  await page.getByRole("textbox", { name: "Caption" }).fill("Better words");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("textbox", { name: "Caption" })).toHaveCount(0, {
+    timeout: 15_000,
+  });
+  await page.waitForTimeout(6_000);
+  uploads.go();
+  await expect.poll(() => waiting(page)).toEqual(["Better words|plan.txt"]);
+  await deleteInList(page, title);
+});
+
+test("a message is not called deleted in a tab that does not know yet who sends it", async ({
+  page,
+  context,
+  academy,
+}) => {
+  await keepChatFiles(context);
+  const uploads = await slowUploads(page);
+  const { roomId, title } = await openCourseChat(page, academy);
+  uploads.stop();
+  await scheduleFile(page, "plan.txt", "Still going up");
+  await messageBox(page).fill("/scheduled");
+  await messageBox(page).press("Enter");
+
+  const other = await context.newPage();
+  await other.addInitScript(() => {
+    const request = navigator.locks.request.bind(navigator.locks) as (
+      ...asked: unknown[]
+    ) => Promise<unknown>;
+    navigator.locks.request = (async (...asked: unknown[]) => {
+      if (String(asked[0]).startsWith("veolms-chat-send:"))
+        await new Promise((resolve) => setTimeout(resolve, 8_000));
+      return request(...asked);
+    }) as typeof navigator.locks.request;
+  });
+  await other.goto(`/chat/${roomId}`);
+  await messageBox(other).fill("/scheduled");
+  await messageBox(other).press("Enter");
+  await inList(other)
+    .getByRole("button", { name: `More for ${title}` })
+    .click();
+  await other.getByRole("menuitem", { name: "Delete" }).click();
+  await expect(other.getByText("Its files go up in another tab")).toBeVisible({
+    timeout: 25_000,
+  });
+
+  uploads.go();
+  await expect.poll(() => waiting(page)).toEqual(["Still going up|plan.txt"]);
+  await other.close();
+  await deleteInList(page, title);
+});
+
 test("a change that was still on its way when its sender signed out leaves nothing on the device", async ({
   page,
   context,

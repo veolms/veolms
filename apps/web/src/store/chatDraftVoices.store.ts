@@ -121,14 +121,14 @@ function forget({ roomId, clientId }: DraftVoice) {
   return writing;
 }
 
-/** Keeps every tab from sending a recording for a while, or no longer. */
-function hold(clientId: string, held: boolean) {
+/** Keeps every tab from sending a recording for this long; 0: no longer. */
+function hold(clientId: string, ms: number) {
   const account = accountId();
   if (!account) return;
   writing = writing.then(async () => {
     if (accountId() !== account) return;
     await chatCacheChange<number>(heldKey(account, clientId), () =>
-      held ? Date.now() + COMES_BACK_MS : undefined,
+      ms ? Date.now() + ms : undefined,
     );
   });
 }
@@ -191,6 +191,8 @@ async function take(voice: DraftVoice): Promise<boolean> {
     heldKey(account, voice.clientId),
   );
   if ((held?.[0] ?? 0) > Date.now()) {
+    // Its message went out after all: another tab only still showed it.
+    if (held?.[0] === Infinity) hide(voice);
     letGo(voice.clientId);
     return false;
   }
@@ -213,17 +215,21 @@ function putBack(
   if (voices.has(roomId)) return null;
   const clientId = crypto.randomUUID();
   // Before its copy: another tab that finds that finds this too.
-  hold(clientId, true);
+  hold(clientId, COMES_BACK_MS);
   set(roomId, recording, clientId);
   const voice = voices.get(roomId);
   if (!voice) return null;
   comingBack.add(clientId);
-  const movesOn = setInterval(() => hold(clientId, true), MOVE_ON_MS);
+  // The time stands still in a tab the browser froze; its lock stays.
+  const claimed = claim(clientId);
+  const movesOn = setInterval(() => hold(clientId, COMES_BACK_MS), MOVE_ON_MS);
   return (stays: boolean) => {
     clearInterval(movesOn);
     comingBack.delete(clientId);
     if (!stays && hide(voice)) void forget(voice);
-    hold(clientId, false);
+    // Not back after all: a tab that still shows it never sends it.
+    hold(clientId, stays ? 0 : Infinity);
+    void claimed.then(() => letGo(clientId));
   };
 }
 

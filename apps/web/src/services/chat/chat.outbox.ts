@@ -629,27 +629,43 @@ function sendErrorText(error: unknown): string {
 const sendLock = (clientId: string) => `veolms-chat-send:${clientId}`;
 
 /**
+ * Per message on its way: whether it is this tab that sends it. Known once it
+ * has the lock and what other tabs made of the message.
+ */
+const sendsHere = new Map<string, Promise<boolean>>();
+
+/**
  * Runs `work` while this tab holds the message's lock; false (and nothing
  * run) when another tab is sending it. Without Web Locks, just runs it.
  */
 async function whileSending(
+  roomId: string,
   clientId: string,
   work: () => Promise<void>,
 ): Promise<boolean> {
   const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
-  if (!locks) {
-    await work();
+  let tell = (_here: boolean) => {};
+  sendsHere.set(clientId, new Promise((resolve) => (tell = resolve)));
+  const send = async () => {
+    const wasKept = kept.has(clientId);
+    await catchUp(roomId, clientId);
+    tell(true);
+    // Sent from another tab meanwhile (it is no longer kept): it arrives
+    // through the chat; nothing to send here.
+    if (!wasKept || find(roomId, clientId)) await work();
     return true;
+  };
+  try {
+    if (!locks) return await send();
+    return await locks.request(
+      sendLock(clientId),
+      { ifAvailable: true },
+      (lock) => (lock ? send() : false),
+    );
+  } finally {
+    tell(false);
+    sendsHere.delete(clientId);
   }
-  return locks.request(
-    sendLock(clientId),
-    { ifAvailable: true },
-    async (lock) => {
-      if (!lock) return false;
-      await work();
-      return true;
-    },
-  );
 }
 
 /**
@@ -685,7 +701,8 @@ export async function whileOurs<T>(
   work: () => Promise<T>,
 ): Promise<T> {
   const locks = typeof navigator !== "undefined" ? navigator.locks : undefined;
-  if (!locks || inFlight.has(clientId) || !kept.has(clientId)) return work();
+  if ((await sendsHere.get(clientId)) || !locks || !kept.has(clientId))
+    return work();
   return locks.request(
     sendLock(clientId),
     { ifAvailable: true },
@@ -707,13 +724,7 @@ async function sendOne(
   next: OutgoingMessage,
   quoted: number | null,
 ) {
-  // Sent from another tab meanwhile (it is no longer kept): it arrives
-  // through the chat; nothing to send here.
-  const wasKept = kept.has(next.clientId);
-  await catchUp(roomId, next.clientId);
-  const current = find(roomId, next.clientId);
-  if (wasKept && !current) return;
-  next = current ?? next;
+  next = find(roomId, next.clientId) ?? next;
   const handover = await photoHandover(next);
   for (let attempt = 1; ; attempt += 1) {
     const attachments: ChatAttachment[] = [];
@@ -1078,7 +1089,7 @@ async function deliverQueue(
             "Not sent: the message you replied to didn’t send. Tap Retry.",
           );
         }
-        const sending = whileSending(next.clientId, () =>
+        const sending = whileSending(roomId, next.clientId, () =>
           sendOne(client, viewerId, roomId, next, quoted),
         ).finally(() => inFlight.delete(next.clientId));
         inFlight.set(next.clientId, sending);
