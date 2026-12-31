@@ -263,6 +263,8 @@ test("the first tap on Unlock counts after the phone took a finger away", async 
   await page.setViewportSize(SIDEWAYS);
   await press(page, "Lock the screen");
   await expect(button(page, "Unlock the screen")).toBeVisible();
+  // Right after it, a second press on the button does not count.
+  await page.waitForTimeout(600);
   const cdp = await page.context().newCDPSession(page);
   const touch = (
     type: "touchStart" | "touchCancel" | "touchEnd",

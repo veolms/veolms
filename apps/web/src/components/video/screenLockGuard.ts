@@ -51,6 +51,12 @@ const handle = (event: Event) => {
   // edge), and the next finger has the same number.
   if (STARTS.includes(type)) heldBack.delete(pressId(event));
   if (!locked) {
+    if (type === "pointerdown") clickHeldBack = false;
+    // Pressed on the locked screen, let go after a key had unlocked it.
+    if (CLICKS.includes(type)) {
+      if (clickHeldBack && (event as MouseEvent).detail > 0) holdBack(event);
+      return;
+    }
     if (type === "keydown" && !(event as KeyboardEvent).repeat) {
       heldBack.delete(pressId(event));
       buttonKeys.delete(pressId(event));
