@@ -98,6 +98,10 @@ import {
   readVolumeChange,
   writeVolumePreference,
 } from "./lessonPlayerPersistence";
+import {
+  followLessonForReload,
+  takeLessonPlayingAtReload,
+} from "./lessonAfterReload";
 import { createLearningLessonVideoSource } from "./lessonVideoSource";
 import { claimNumberKeysForVideo } from "../../keyboardShortcuts";
 import {
@@ -1043,6 +1047,21 @@ export function LessonVideoPlayer({
   useEffect(() => {
     effectiveLessonIdRef.current = effectiveLessonId;
   }, [effectiveLessonId]);
+  // Until it plays: from then on the learner decides.
+  const [lessonPlayingAtReload, setLessonPlayingAtReload] = useState(
+    takeLessonPlayingAtReload,
+  );
+  useLayoutEffect(
+    () =>
+      followLessonForReload(() => {
+        const media = playerRef.current?.getSnapshot().media;
+        const playingId = effectiveLessonIdRef.current;
+        return media && !media.paused && !media.ended && playingId !== null
+          ? String(playingId)
+          : null;
+      }),
+    [],
+  );
   // A tab open across a deploy moves onto the new player once no lesson is
   // open (never under one).
   usePlayerBuildRefresh();
@@ -1150,6 +1169,7 @@ export function LessonVideoPlayer({
       ) {
         setStreamingRetries(0);
       }
+      if (event.type === "playing") setLessonPlayingAtReload(null);
       if (event.type === "play" || event.type === "playing") {
         setStreamConflict(null);
         const courseKey = watchTimeCourseKeyRef.current;
@@ -2344,7 +2364,10 @@ export function LessonVideoPlayer({
       autoPlay={
         playbackPaused
           ? false
-          : autoPlayOnMediaChange || restoreAutoplayRef.current === true
+          : autoPlayOnMediaChange ||
+            restoreAutoplayRef.current === true ||
+            (lessonPlayingAtReload !== null &&
+              lessonPlayingAtReload === String(effectiveLessonId))
       }
       keyboardEnabled={presentation === "full" && !playbackPaused}
       zoomEnabled={presentation === "full"}
