@@ -118,8 +118,10 @@ async function findProblem(address, expectedBuild, timeoutMs, result) {
     const older = names.find(
       (name) => name !== current && withoutHash(name) === withoutHash(current),
     );
-    if (older && !names.includes(current)) {
-      return `The page still loads /assets/${older}, of another build than the site's player-build.txt names.`;
+    if (!names.includes(current)) {
+      return older
+        ? `The page still loads /assets/${older}, of another build than the site's player-build.txt names.`
+        : `The page's files do not lead to ${result.build}, which its player-build.txt names, so the build is not proven.`;
     }
   }
   if (expectedBuild && !result.build) {

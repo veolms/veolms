@@ -111,6 +111,16 @@ describe("released player check", () => {
     );
   });
 
+  it("does not pass a page whose files do not show the reported build", async () => {
+    delete files["/assets/manifest-aaaaaaa1.js"];
+    files["/"] +=
+      `<script type="module" src="/assets/shaka-early-preload-aaaaaaa1.js"></script>`;
+    assert.match(
+      await problemOf(BUILD),
+      /do not lead to .*lessonProgress-aaaaaaa1\.js/u,
+    );
+  });
+
   it("says when a file is not served, and never takes a page for one", async () => {
     files["/assets/shaka-player-aaaaaaa1.js"] = files["/"]!;
     assert.match(await problemOf(), /not a script/u);
