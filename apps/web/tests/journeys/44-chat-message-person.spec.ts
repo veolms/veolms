@@ -57,7 +57,7 @@ async function setUpClassmates(academy: Academy, request: APIRequestContext) {
     clientId: crypto.randomUUID(),
     body: "Anyone stuck on lesson 2?",
   });
-  return { asha, ravi, group };
+  return { asha, ravi, group, course };
 }
 
 test("a learner messages a classmate from their card: the chat opens at once and the first message arrives", async ({
@@ -249,7 +249,7 @@ async function sendFirstAndHold(
   request: APIRequestContext,
   academy: Academy,
 ) {
-  const { asha, ravi, group } = await setUpClassmates(academy, request);
+  const { asha, ravi, group, course } = await setUpClassmates(academy, request);
   await academy.signInAs(asha);
   await page.goto(`/chat/${group.id}`);
   await page
@@ -273,7 +273,7 @@ async function sendFirstAndHold(
   await chat.getByRole("button", { name: "Send" }).click();
   await expect(messages.getByText("Are we studying today?")).toBeVisible();
   await expect(box).toHaveValue("");
-  return { ravi, box, messages, answer };
+  return { ravi, course, box, messages, answer };
 }
 
 test("text typed while a failing first message sends stays in the box", async ({
@@ -300,6 +300,43 @@ test("text typed while a failing first message sends stays in the box", async ({
   await expect(messages.getByText("Are we studying today?")).toBeHidden();
   await expect(box).toHaveValue("And tomorrow?");
   await expect(page).toHaveURL(/\/chat\?to=/u);
+});
+
+test("on a shared computer, a first message that fails does not come back in the box of who signed in meanwhile", async ({
+  page,
+  request,
+  academy,
+}) => {
+  const { course, box, messages, answer } = await sendFirstAndHold(
+    page,
+    request,
+    academy,
+  );
+  const next = await academy.createLearner("nextperson");
+  await academy.giveCourse(next, course);
+  await academy.signInAs(next);
+  const heard = page.waitForResponse(`${API}/auth/me`);
+  // As another tab of this browser tells it.
+  await page.evaluate(() => window.dispatchEvent(new StorageEvent("storage")));
+  expect(await (await heard).text()).toContain(next.userId);
+  await expect(messages.getByText("Are we studying today?")).toBeHidden();
+
+  const failed = page.waitForResponse("**/chat/direct");
+  answer((route) =>
+    route.fulfill({
+      status: 500,
+      contentType: "application/json",
+      body: JSON.stringify({ error: { message: "Something went wrong" } }),
+    }),
+  );
+  await failed;
+  await expect(page.getByText("Something went wrong")).toBeVisible();
+  await expect(box).toHaveValue("");
+  // Nor from what this device keeps (written a moment after).
+  await page.waitForTimeout(1_000);
+  await page.reload();
+  await expect(box).toBeVisible();
+  await expect(box).toHaveValue("");
 });
 
 test("text typed while the first message sends goes with it to the real chat", async ({

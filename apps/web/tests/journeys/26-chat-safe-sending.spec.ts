@@ -416,6 +416,33 @@ test("on a shared computer, words typed but not sent are gone from the box once 
   await expect(box).toHaveValue("");
 });
 
+test("on a shared computer, words typed but not sent stay with their writer when the page is opened again as someone else", async ({
+  page,
+  academy,
+}) => {
+  const { roomId, course } = await openGroupChat(page, academy);
+  await letEveryoneWrite(page, roomId);
+  const next = await academy.createLearner("nextperson");
+  await academy.giveCourse(next, course);
+  const box = page.getByRole("textbox", { name: "Type a message" });
+  await box.fill("only typed by the first person");
+  await expect
+    .poll(() => page.evaluate(() => JSON.stringify({ ...localStorage })))
+    .toContain("only typed by the first person");
+
+  // The same person opens the page again: the words are still there.
+  await page.reload();
+  await expect(box).toHaveValue("only typed by the first person");
+
+  // Someone else is signed in when it opens; nobody signed out here.
+  await academy.signInAs(next);
+  const opened = page.waitForResponse(`${API}/auth/me`);
+  await page.reload();
+  expect(await (await opened).text()).toContain(next.userId);
+  await expect(box).toBeVisible();
+  await expect(box).toHaveValue("");
+});
+
 test("the menu opened on a message while it is being sent stays open once it is sent", async ({
   page,
   academy,

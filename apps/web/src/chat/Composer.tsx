@@ -44,6 +44,7 @@ import { useBackDismiss } from "../navigation/useBackDismiss";
 import { fuzzyMatches } from "../lib/fuzzySearch";
 import { cn } from "../lib/utils";
 import {
+  chatAccount,
   chatService,
   enqueueMessage,
   useChatMembers,
@@ -918,7 +919,8 @@ export const Composer = forwardRef<
       drafts.set(room.id, leftover);
       void onSendFirst(body).then((sent) => {
         setSendingFirst(false);
-        if (sent) return;
+        // Signed out meanwhile: it is not the next person's.
+        if (sent || chatAccount() !== viewerId) return;
         // Not sent: the text is back in the box, unless something new was
         // typed meanwhile (that stays; the error says this one failed).
         if ((drafts.get(room.id) ?? "").trim() !== leftover.trim()) return;
