@@ -88,7 +88,13 @@ export interface SidePanelProps {
 
 interface SidePanelContextValue {
   variant: SidePanelVariant;
+  /** False while a phone's sheet is still sliding in: what is heavy to build
+   * and can wait is built after that. */
+  settled: boolean;
   close: () => void;
+  /** Takes the item out of the address when nothing is open any more: a
+   * deleted one can leave the list, and the panel, before its form is done. */
+  letGo: () => void;
   /** Puts a phone's sheet up to its full height; nothing elsewhere. */
   raise: () => void;
   /** Puts it back to where it opened. */
@@ -201,6 +207,12 @@ export function SidePanel(props: SidePanelProps) {
         }
       : step;
 
+  const latestRef = useRef(props);
+  latestRef.current = props;
+  const letGo = useCallback(() => {
+    if (latestRef.current.itemId === null) latestRef.current.onClose();
+  }, []);
+
   const dismissThenRef = useRef<DrawerDismissThen | null>(null);
   const unsavedRef = useRef(false);
   const leave = useLeave(dismissThenRef, unsavedRef);
@@ -213,6 +225,9 @@ export function SidePanel(props: SidePanelProps) {
   // Read by a frame as it goes: closed, or only changed for another one?
   const variantRef = useRef(variant);
   variantRef.current = variant;
+
+  const [slidIn, setSlidIn] = useState(false);
+  if (!itemId && slidIn) setSlidIn(false);
 
   // What the panel holds stays mounted while the frame around it changes.
   const body = useMovablePanelBody(layer, Boolean(itemId));
@@ -249,6 +264,7 @@ export function SidePanel(props: SidePanelProps) {
           raiseRef={sheetRaiseRef}
           lowerRef={sheetLowerRef}
           variantRef={variantRef}
+          onSlidIn={() => setSlidIn(true)}
         />
       )}
       {itemId &&
@@ -259,8 +275,10 @@ export function SidePanel(props: SidePanelProps) {
             itemId={itemId}
             value={{
               variant,
+              settled: variant !== "phone" || slidIn,
               close:
                 variant === "phone" ? () => sheetCloseRef.current?.() : close,
+              letGo,
               raise,
               lower,
               step: steps,
@@ -617,11 +635,13 @@ function PhonePanel({
   raiseRef,
   lowerRef,
   variantRef,
+  onSlidIn,
 }: PanelFrameProps & {
   closeRef: Ref<() => void>;
   raiseRef: Ref<() => void>;
   lowerRef: Ref<() => void>;
   variantRef: RefObject<SidePanelVariant>;
+  onSlidIn: () => void;
 }) {
   const [open, setOpen] = useState(true);
   const [stop, setStop] = useState<number | null>(PHONE_REST);
@@ -672,6 +692,7 @@ function PhonePanel({
         close();
       }}
       onOpenChangeComplete={(nextOpen) => {
+        if (nextOpen) onSlidIn();
         if (nextOpen || leaving.current) return;
         closingAt.current = null;
         onClose();
