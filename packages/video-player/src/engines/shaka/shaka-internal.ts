@@ -21,6 +21,7 @@ import {
 import { repairDuplicateCompositionTimes } from "./fmp4-composition-repair";
 import { PREFERRED_AUDIO_CODECS, preferredVideoCodecs } from "./codec-choice";
 import { notifyShakaRuntimeLoaded } from "./shaka-runtime-hooks";
+import { measureLinkBandwidth } from "./start-need";
 import {
   measureLineAtStart,
   type QualityChooserLike,
@@ -567,6 +568,27 @@ export function noteAssumedShakaBandwidthEstimate(
   assumedBandwidthEstimates.set(player, estimate);
 }
 
+/** What `player` measured the connection at, or null when it has not. */
+function measuredByPlayer(
+  player: Pick<ShakaPlayerLike, "getStats"> | null | undefined,
+): number | null {
+  let estimate: number | undefined;
+  try {
+    estimate = player?.getStats?.().estimatedBandwidth;
+  } catch {
+    return null;
+  }
+  if (typeof estimate !== "number" || !Number.isFinite(estimate)) return null;
+  if (estimate <= 0) return null;
+  // The start value a chosen quality sets (nothing measured yet).
+  if (estimate >= PREFERRED_QUALITY_START_BANDWIDTH) return null;
+  if (player && assumedBandwidthEstimates.get(player) === estimate) return null;
+  return Math.min(
+    MAX_REMEMBERED_BANDWIDTH,
+    Math.max(MIN_REMEMBERED_BANDWIDTH, estimate),
+  );
+}
+
 /**
  * The line's speed as Shaka measured it (bits per second), or null while its
  * estimate is still a value it was given: the start value of a picked
@@ -595,21 +617,9 @@ export function measuredShakaBandwidth(
 export function rememberShakaBandwidthEstimate(
   player: Pick<ShakaPlayerLike, "getStats"> | null | undefined,
 ): void {
-  let estimate: number | undefined;
-  try {
-    estimate = player?.getStats?.().estimatedBandwidth;
-  } catch {
-    return;
-  }
-  if (typeof estimate !== "number" || !Number.isFinite(estimate)) return;
-  if (estimate <= 0) return;
-  // The start value a chosen quality sets (nothing measured yet).
-  if (estimate >= PREFERRED_QUALITY_START_BANDWIDTH) return;
-  if (player && assumedBandwidthEstimates.get(player) === estimate) return;
-  lastEstimatedBandwidth = Math.min(
-    MAX_REMEMBERED_BANDWIDTH,
-    Math.max(MIN_REMEMBERED_BANDWIDTH, estimate),
-  );
+  const measured = measuredByPlayer(player);
+  if (measured === null) return;
+  lastEstimatedBandwidth = measured;
   try {
     globalThis.localStorage?.setItem(
       BANDWIDTH_STORAGE_KEY,
@@ -620,17 +630,38 @@ export function rememberShakaBandwidthEstimate(
   }
 }
 
+/** The player whose measurement the next video starts from. */
+let playingPlayer: Pick<ShakaPlayerLike, "getStats"> | null = null;
+
+export function notePlayingShakaPlayer(player: ShakaPlayerLike): void {
+  playingPlayer = player;
+}
+
+export function forgetPlayingShakaPlayer(player: ShakaPlayerLike): void {
+  if (playingPlayer === player) playingPlayer = null;
+}
+
+/**
+ * What `getShakaMeasuredBandwidth` will be once the video playing now is
+ * stopped for the next one: its measurement is remembered only then.
+ */
+export function getNextShakaMeasuredBandwidth(): number | null {
+  return measuredByPlayer(playingPlayer) ?? lastEstimatedBandwidth;
+}
+
 /**
  * The bandwidth to assume before the first segment: a conservative share of
  * the last measurement, or the cold-start default.
  */
-export function getShakaStartupBandwidthEstimate(): number {
-  if (lastEstimatedBandwidth === null) {
+export function getShakaStartupBandwidthEstimate(
+  measured = lastEstimatedBandwidth,
+): number {
+  if (measured === null) {
     return SHAKA_ABR_DEFAULTS.defaultBandwidthEstimate;
   }
   return Math.round(
     Math.min(
-      lastEstimatedBandwidth * WARM_START_BANDWIDTH_FRACTION,
+      measured * WARM_START_BANDWIDTH_FRACTION,
       MAX_WARM_START_BANDWIDTH,
     ),
   );
@@ -644,6 +675,24 @@ export function getShakaStartupBandwidthEstimate(): number {
  */
 export function getShakaMeasuredBandwidth(): number | null {
   return lastEstimatedBandwidth;
+}
+
+/**
+ * What the connection is known to carry, by the rule the engine limits a
+ * heavy opening with (`ShakaVideoEngine.knownBandwidth`): how fast the link
+ * carried the large segments just fetched, else the last measurement.
+ */
+export function getKnownLinkBandwidth(): number | null {
+  try {
+    const link = measureLinkBandwidth(
+      performance.getEntriesByType("resource") as PerformanceResourceTiming[],
+      performance.now(),
+    );
+    if (link !== null) return link;
+  } catch {
+    // No resource timing here: the last measurement stands.
+  }
+  return getNextShakaMeasuredBandwidth();
 }
 
 export function resetShakaBandwidthEstimateForTests(): void {
