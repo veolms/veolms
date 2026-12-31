@@ -953,7 +953,8 @@ test("a course started with a press plays by itself, also when its page has to b
     });
   });
 
-  await page.goto("/courses");
+  // Only the learner's own: the page of all courses shows 24 at first.
+  await page.goto("/courses/enrolled");
   await page.getByRole("button", { name: `Start ${course.title}` }).click();
   await expect
     .poll(() => videoSeconds(page), {
@@ -997,7 +998,8 @@ test("a lesson come back to stays paused, right after a press had started it", a
   academy,
 }) => {
   const course = await startableCourse(academy);
-  await page.goto("/courses");
+  // Only the learner's own: the page of all courses shows 24 at first.
+  await page.goto("/courses/enrolled");
   // The page's clock stands still: a press still remembered would not have
   // grown too old to count, however long the way back takes here.
   await page.clock.setFixedTime(new Date());
@@ -1011,7 +1013,7 @@ test("a lesson come back to stays paused, right after a press had started it", a
   await small.hover();
   await small.getByRole("button", { name: "Close", exact: true }).click();
   await expect(small).toHaveCount(0);
-  await expect(page).toHaveURL(/\/courses$/u);
+  await expect(page).toHaveURL(/\/courses\/enrolled$/u);
   // The address changes a moment before the lesson page is gone.
   await expect(
     page.getByRole("complementary", { name: "Course curriculum" }),
