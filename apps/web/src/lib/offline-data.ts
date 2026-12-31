@@ -2,6 +2,8 @@ import {
   getOfflineDataProvider,
   type OfflineDataProvider,
 } from "@veolms/web-core";
+import { hashKey } from "@tanstack/react-query";
+import { authKeys } from "../services/auth/auth.keys";
 import { isNetworkFailure } from "./api-error";
 import { onBackOnline } from "./connection";
 import { queryClient, retryQuery } from "./query-client";
@@ -19,7 +21,8 @@ export const noteAnsweredFromDevice = () => {
 };
 
 // What the device answered counts as fresh, and a query that failed for lack
-// of a network is not asked again by itself. Both are as it returns.
+// of a network is not asked again by itself. Both are as it returns, and so is
+// who is signed in: that may have ended meanwhile, here or in another tab.
 onBackOnline(() => {
   const fromDevice = answeredFromDevice;
   answeredFromDevice = false;
@@ -27,6 +30,7 @@ onBackOnline(() => {
     {
       predicate: (query) =>
         isNetworkFailure(query.state.error) ||
+        hashKey(query.queryKey) === hashKey(authKeys.me()) ||
         (fromDevice && query.meta?.offlineFallback === true),
     },
     // react-query may have asked already.
