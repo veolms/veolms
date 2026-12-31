@@ -376,13 +376,11 @@ export async function preloadLessonPlayback(
  * long enough, for lessons mostly never opened. So the CDN is not asked to
  * warm the lesson here (12 files, each a billed cache call, per row in a
  * test of 2 Dec 2026); a press does that (useLessonHoverPreload), a moment
- * before the click. `delayMs`: none for a press, which is a click a moment
- * later.
+ * before the click.
  */
 export function scheduleLessonHoverPreload(
   courseIdOrSlug: string,
   lessonNumber: number,
-  delayMs = LESSON_HOVER_PRELOAD_DELAY_MS,
 ): () => void {
   if (typeof window === "undefined") return () => undefined;
   // In a player only with room to spare (see canAffordSpeculativePlayback);
@@ -402,7 +400,7 @@ export function scheduleLessonHoverPreload(
       }).catch(() => undefined);
       dropPreparation = prepareLessonStart(courseIdOrSlug, lessonNumber);
     }
-  }, delayMs);
+  }, LESSON_HOVER_PRELOAD_DELAY_MS);
   return () => {
     window.clearTimeout(timer);
     dropPreparation?.();
