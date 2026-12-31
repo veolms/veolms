@@ -221,7 +221,7 @@ with the old key.
 | `CACHE_ENABLED`                           | true    | Every process-local cache; `false` sends every read to the database. See docs/caching.md.                                                                                                                                                                                                                                            |
 | `CACHE_BUS_ENABLED`                       | true    | Cross-process cache invalidation over Postgres LISTEN/NOTIFY (one connection per process).                                                                                                                                                                                                                                           |
 | `LEARNING_PROGRESS_SYNC_SECONDS`          | 60      | Seconds between lesson progress batches while a video plays (15–600); pauses, a lesson's end and leaving the page send at once. Raise it in a load spike: pages follow after an API reload.                                                                                                                                          |
-| `PLAYER_SWITCHES_OFF`                     | unset   | Player changes to turn off, comma-separated, after an API reload (every server), no deploy: `stepDownReachesScreen`, `autoKeepsAllQualities`, `loaderUntilPicture`, `silentPlaylistAskedAgain`, `preparedLessonKept`. Who gets it when: see below.                                                                                   |
+| `PLAYER_SWITCHES_OFF`                     | unset   | Player changes to turn off, comma-separated, after an API reload (every server), no deploy: `stepDownReachesScreen`, `autoKeepsAllQualities`, `loaderUntilPicture`, `silentPlaylistAskedAgain`, `preparedLessonKept`, `keepPictureOnReload`. Who gets it when: see below.                                                            |
 | `CAPACITY_CPU_FULL_PERCENT`               | 80      | `GET /v1/ready/capacity` answers 503 (full) from this whole-machine CPU use, 5 s average; the proxy in front sends new requests to another server. Lower on the database boss.                                                                                                                                                       |
 | `CAPACITY_CPU_ROOM_PERCENT`               | 65      | Room again only below this, so a server does not flip around one value.                                                                                                                                                                                                                                                              |
 | `CAPACITY_MEMORY_FULL_PERCENT`            | 85      | The same for memory in use (page cache not counted).                                                                                                                                                                                                                                                                                 |
@@ -265,6 +265,17 @@ pieces. The second one asks to go past caches (`Cache-Control: no-cache`), as
 the browser would otherwise hold it back; a CDN that obeys this takes it from
 storage. Turn the switch off if the CDN or storage shows playlist requests
 doubling while it is slow.
+
+`keepPictureOnReload`: when the player repairs itself by loading the lesson on
+screen again, the last picture stays until the new first frame. A clear lesson
+is drawn into a canvas. A locked one cannot be: its video element stays,
+paused, and the lesson loads into the player's second element, so for up to
+10 s the page holds two decoders, and the key is asked for once per reload as
+before. Only where the second element exists (not on a device short of memory
+or with 4 cores or fewer), and not on Apple's browsers, in picture-in-picture
+or when the video itself is full screen; there, and with the switch off, the
+screen is black during the reload as it was. Turn it off if a wrong or frozen
+picture is reported after a repair.
 
 ## Migration notes
 
