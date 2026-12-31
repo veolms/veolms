@@ -276,7 +276,8 @@ function mayReplacePreloadSession(): boolean {
  * bootstrap (kept for the click that follows) and, unless the connection is
  * asking to save data, a Shaka preload of its manifest and first segments,
  * from where the learner left off. `segments`: how many to fetch past the
- * start (one by default). `warmCdn: false` leaves the CDN's warm-up out (a
+ * start (one by default). `lessonId`: the lesson meant, whose number may be
+ * another's by now; the video of another is not fetched. `warmCdn: false` leaves the CDN's warm-up out (a
  * weak guess: see scheduleLessonHoverPreload). Every failure is silent;
  * opening the lesson then works as it always has.
  *
@@ -290,7 +291,12 @@ function mayReplacePreloadSession(): boolean {
 export async function preloadLessonPlayback(
   courseSlug: string,
   lessonNumber: number,
-  options: { segments?: number; warmCdn?: boolean; unlock?: boolean } = {},
+  options: {
+    segments?: number;
+    lessonId?: string;
+    warmCdn?: boolean;
+    unlock?: boolean;
+  } = {},
 ): Promise<void> {
   if (!courseSlug || !Number.isInteger(lessonNumber) || lessonNumber < 1) {
     return;
@@ -300,6 +306,12 @@ export async function preloadLessonPlayback(
   try {
     playbackBootstrap = await getVideoPlaybackBootstrap(requestMetadata);
   } catch {
+    return;
+  }
+  if (
+    options.lessonId &&
+    String(playbackBootstrap.lessonId) !== options.lessonId
+  ) {
     return;
   }
   // A few hundred bytes, whatever the connection (see cdnWarm.ts).

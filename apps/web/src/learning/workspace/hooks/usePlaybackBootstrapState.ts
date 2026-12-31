@@ -16,6 +16,7 @@ import {
 } from "../../videoPlaybackBootstrap";
 
 export interface UsePlaybackBootstrapStateArgs {
+  awaitedLessonUuid: string | null;
   courseSlug: string | undefined;
   isAuthenticated: boolean;
   selectedLesson: number;
@@ -36,6 +37,7 @@ export interface UsePlaybackBootstrapStateResult {
 }
 
 export function usePlaybackBootstrapState({
+  awaitedLessonUuid,
   courseSlug,
   isAuthenticated,
   selectedLesson,
@@ -79,7 +81,7 @@ export function usePlaybackBootstrapState({
       }),
     [lessonKey],
   );
-  const playbackBootstrap =
+  const lessonBootstrap =
     storedBootstrap.lessonKey === lessonKey
       ? storedBootstrap.bootstrap
       : courseSlug
@@ -88,6 +90,14 @@ export function usePlaybackBootstrapState({
             lessonNumber: selectedLesson,
           })
         : null;
+  // Asked for by its number at once, and used once it is the lesson meant: the
+  // answer names its lesson, so nothing waits for the course's list.
+  const playbackBootstrap =
+    awaitedLessonUuid &&
+    lessonBootstrap &&
+    String(lessonBootstrap.lessonId) !== awaitedLessonUuid
+      ? null
+      : lessonBootstrap;
   const [playbackBootstrapAttempt, setPlaybackBootstrapAttempt] = useState(0);
   const playbackRequestKeyRef = useRef<string | null>(null);
   // Read when a new token is asked for, so that the callback stays the same
