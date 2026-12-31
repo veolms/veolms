@@ -322,7 +322,8 @@ html[data-phone-video-leaving]
 }
 
 @media (max-width: 820px) {
-  .ambient-canvas--shell:not(.ambient-canvas--fullscreen-shell) {
+  .ambient-canvas--shell:not(.ambient-canvas--fullscreen-shell),
+  [data-ambient-inline-projection]:not(.ambient-canvas--visible) {
     display: none;
   }
 }
