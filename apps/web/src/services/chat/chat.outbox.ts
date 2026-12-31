@@ -1253,6 +1253,18 @@ export async function saveAnswered(roomId: string, clientId: string) {
   await inFlight.get(clientId)?.catch(() => {});
 }
 
+/** Who is still mentioned once the message says `body`. */
+export function mentionsLeft(message: OutgoingMessage, body: string) {
+  return {
+    mentions: message.mentions.filter((id) =>
+      message.mentioned?.some(
+        (one) => one.id === id && body.includes(one.name),
+      ),
+    ),
+    mentionAll: message.mentionAll && /(^|\s)@everyone\b/.test(body),
+  };
+}
+
 /**
  * Another text or time for a message for later whose files still go up;
  * `sendAt: null` sends it with the chat's other messages.
@@ -1277,13 +1289,10 @@ export function changeScheduledUpload(
   const { asked, edit } = now.schedule;
   update(roomId, clientId, {
     body,
-    mentions:
-      change.mentions ??
-      now.mentions.filter((id) =>
-        now.mentioned?.some((one) => one.id === id && body.includes(one.name)),
-      ),
-    mentionAll:
-      change.mentionAll ?? (now.mentionAll && /(^|\s)@everyone\b/.test(body)),
+    ...mentionsLeft(now, body),
+    // An earlier text that comes back has those of then.
+    ...(change.mentions ? { mentions: change.mentions } : {}),
+    ...(change.mentionAll ? { mentionAll: true } : {}),
     schedule:
       change.sendAt === null && !asked
         ? null

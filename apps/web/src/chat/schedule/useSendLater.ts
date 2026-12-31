@@ -86,7 +86,7 @@ export function useSendLater({
       }
       const account = chatAccount();
       const stopped = await stopWaiting();
-      await settle?.(stopped);
+      settle?.(stopped);
       // Signed out meanwhile: it is not the next person's.
       if (!stopped || chatAccount() !== account) return;
       giveBack(roomId, draft, at);

@@ -32,6 +32,15 @@ async function waiting(page: Page) {
   );
 }
 
+/** Whether everyone in the chat hears of the message that waits. */
+async function tellsEveryone(page: Page) {
+  const answer = await page.request.get(`${API}/chat/scheduled`);
+  const { data } = (await answer.json()) as {
+    data: { messages: { mentionAll: boolean }[] };
+  };
+  return data.messages.map((message) => message.mentionAll);
+}
+
 /** New words for the message that waits, as another device sends them. */
 const changeElsewhere = (page: Page, words: string) =>
   page.evaluate(
@@ -367,27 +376,35 @@ test("a message whose file still goes up can be changed, undone and sent now, an
   await save.click();
   await expect.poll(() => waiting(page)).toEqual(["The new plan|plan.txt"]);
 
-  // Another file in its place while it goes up, then Undo once it is there:
-  // the first one again, and not both.
+  // Another file in its place while it goes up, and nobody told by name any
+  // more, then Undo once it is there: the first one again, and not both.
   await deleteInList(page, title);
   await inList(page).getByRole("button", { name: "Close" }).click();
   uploads.stop();
-  await scheduleFile(page, "first.txt", "Swap");
+  await scheduleFile(page, "first.txt", "@everyone swap");
   await openInList(page, title);
   await page.getByRole("button", { name: /^Remove/ }).click();
   await page
     .locator('input[type="file"]')
     .last()
     .setInputFiles(textFile("second.txt"));
+  await caption.fill("Swap");
   await save.click();
   uploads.go();
   await expect.poll(() => waiting(page)).toEqual(["Swap|second.txt"]);
+  expect(await tellsEveryone(page)).toEqual([false]);
   await page.getByRole("button", { name: "Undo" }).click();
-  await expect.poll(() => waiting(page)).toEqual(["Swap|first.txt"]);
+  await expect.poll(() => waiting(page)).toEqual(["@everyone swap|first.txt"]);
+  expect(await tellsEveryone(page)).toEqual([true]);
 
   // Undo in the moment the new file is being put in: it stays out, however
   // late that answer comes. Only putting it in is slow, not taking it out.
   let changes = 0;
+  let answered = 0;
+  page.on("requestfinished", (request) => {
+    if (request.method() !== "PATCH") return;
+    if (request.postData()?.includes("attachmentIds")) answered += 1;
+  });
   let letIn = () => {};
   const slow = new Promise<void>((resolve) => (letIn = resolve));
   let putIn = () => {};
@@ -413,9 +430,8 @@ test("a message whose file still goes up can be changed, undone and sent now, an
   await page.getByRole("button", { name: "Undo" }).click();
   await page.waitForTimeout(500);
   letIn();
-  await expect.poll(() => changes).toBe(2);
-  await page.waitForTimeout(1_500);
-  expect(await waiting(page)).toEqual(["Swap|first.txt"]);
+  await expect.poll(() => answered).toBe(2);
+  expect(await waiting(page)).toEqual(["@everyone swap|first.txt"]);
   await page.unroute(`${API}/chat/scheduled/*`);
 
   // Send now with a new file and no words.

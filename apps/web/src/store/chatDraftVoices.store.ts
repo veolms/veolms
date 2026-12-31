@@ -21,7 +21,14 @@ export interface DraftVoice {
    * keeps one message per id, so it can only ever be sent once.
    */
   clientId: string;
+  /**
+   * Undo put it back and its message may still go out: no tab sends it before
+   * this time, or before Undo is done. A tab closed meanwhile never says so.
+   */
+  comesBackUntil?: number;
 }
+
+const COMES_BACK_MS = 60_000;
 
 let voices = new Map<string, DraftVoice>();
 /** The account whose recordings were read from this device. */
@@ -96,18 +103,26 @@ function hide(voice: DraftVoice) {
   return true;
 }
 
-/** Deletes the browser copy, unless another recording has its place by now. */
-function forget({ roomId, clientId }: DraftVoice) {
+/** Changes the browser copy, unless another recording has its place by now. */
+function changeCopy(
+  { roomId, clientId }: DraftVoice,
+  next: (kept: DraftVoice) => DraftVoice | undefined,
+) {
   const account = accountId();
   if (!account) return writing;
   writing = writing.then(async () => {
     if (accountId() !== account) return;
     await chatCacheChange<DraftVoice>(storageKey(account, roomId), (kept) =>
-      kept?.clientId === clientId ? undefined : kept,
+      kept?.clientId === clientId ? next(kept) : kept,
     );
   });
   return writing;
 }
+
+const forget = (voice: DraftVoice) => changeCopy(voice, () => undefined);
+/** Undo is done: any tab may send it. */
+const free = (voice: DraftVoice) =>
+  changeCopy(voice, (kept) => ({ ...kept, comesBackUntil: undefined }));
 
 /** Recordings Undo put back whose message may still go out (by id). */
 const comingBack = new Set<string>();
@@ -163,6 +178,11 @@ async function take(voice: DraftVoice): Promise<boolean> {
   // One that another tab recorded over was not sent by that: it still goes,
   // and the newer one stays.
   const available = !kept || kept.length > 0;
+  const copy = kept?.find((one) => one.clientId === voice.clientId);
+  if ((copy?.comesBackUntil ?? 0) > Date.now()) {
+    letGo(voice.clientId);
+    return false;
+  }
   // Pressed twice, or another account by now.
   const taken = accountId() === account && hide(voice) && available;
   if (!taken) letGo(voice.clientId);
@@ -171,9 +191,8 @@ async function take(voice: DraftVoice): Promise<boolean> {
 
 /**
  * Undo puts the recording of a message for later back before the server is
- * asked to let go of it, so no newer one takes its place meanwhile. It can't
- * be sent from here until the answer (`true`: it stays). Null: the chat has
- * another one.
+ * asked to let go of it, so no newer one takes its place meanwhile. Until the
+ * answer (`true`: it stays) no tab can send it. Null: the chat has another one.
  */
 function putBack(
   roomId: string,
@@ -181,17 +200,14 @@ function putBack(
 ) {
   load();
   if (voices.has(roomId)) return null;
-  set(roomId, recording);
+  set(roomId, { ...recording, comesBackUntil: Date.now() + COMES_BACK_MS });
   const voice = voices.get(roomId);
   if (!voice) return null;
   comingBack.add(voice.clientId);
-  // For the other tabs.
-  const claimed = claim(voice.clientId);
-  return async (stays: boolean) => {
-    if (!stays && hide(voice)) void forget(voice);
+  return (stays: boolean) => {
     comingBack.delete(voice.clientId);
-    await claimed;
-    letGo(voice.clientId);
+    if (stays) void free(voice);
+    else if (hide(voice)) void forget(voice);
   };
 }
 

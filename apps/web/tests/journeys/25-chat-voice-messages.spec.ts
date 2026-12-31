@@ -1009,7 +1009,14 @@ test("Undo of a voice message for later never costs a newer recording", async ({
   await undo.click();
   await expect(waitingIn(page)).toBeVisible();
   await expect(record).toHaveCount(0);
-  // Nor is it sent from here while its message may still go out.
+  // Nor is it sent from another tab while its message may still go out.
+  const other = await context.newPage();
+  await other.goto(`/chat/${roomId}`);
+  await other.getByRole("button", { name: "Send voice message" }).click();
+  await other.waitForTimeout(1_000);
+  expect(await serverVoiceMessages(page, roomId)).toHaveLength(1);
+  await expect(waitingIn(other)).toBeVisible();
+  // Nor from here.
   await page.getByRole("button", { name: "Send voice message" }).click();
   await page.waitForTimeout(1_000);
   expect(await serverVoiceMessages(page, roomId)).toHaveLength(1);
@@ -1019,6 +1026,10 @@ test("Undo of a voice message for later never costs a newer recording", async ({
   const left = await scheduled();
   expect(left).toHaveLength(1);
   expect(await serverVoiceMessages(page, roomId)).toHaveLength(1);
+  // Undo is done: the other tab sends it.
+  await other.getByRole("button", { name: "Send voice message" }).click();
+  await expect.poll(() => serverVoiceMessages(page, roomId)).toHaveLength(2);
+  await other.close();
   // The team member is shared with other tests: nothing is left waiting.
   await page.request.delete(`${API}/chat/scheduled/${left[0]!.id}`);
 });

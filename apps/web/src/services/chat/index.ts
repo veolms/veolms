@@ -9,6 +9,7 @@ export {
   enqueueMessage,
   getScheduledUploads,
   inTurn,
+  mentionsLeft,
   queuedFileId,
   retryMessage,
   sentFileId,

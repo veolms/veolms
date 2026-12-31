@@ -8,6 +8,7 @@ import {
   enqueueMessage,
   findScheduled,
   inTurn,
+  mentionsLeft,
   retryMessage,
   takeBackUpload,
   useChatRooms,
@@ -359,6 +360,7 @@ export function useScheduledChanges(viewerId: string | null) {
         if (!(await takeBack(item.roomId, upload.clientId))) return null;
         const clientId = queue(upload, {
           body,
+          ...mentionsLeft(upload, body),
           files: going,
           schedule: now ? null : { sendAt },
         });
