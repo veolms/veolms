@@ -313,12 +313,28 @@ for (const [device, viewport] of [
         expect(addressOf(page)).toBe(address);
 
         // What was typed about them goes with them, unasked.
+        // The look-up by email waits: its answer would take the form away.
+        let answer = () => {};
+        const closed = new Promise<void>((resolve) => (answer = resolve));
+        let held = 0;
+        await page.route(
+          (url) =>
+            url.pathname.endsWith("/team/members") &&
+            [...url.searchParams.values()].includes(two!),
+          async (route) => {
+            held++;
+            await closed;
+            await route.continue();
+          },
+        );
         await page.getByRole("textbox", { name: "Title" }).fill("Not saved");
         await remove(two!);
         await closedToList(page, "/team/members", from);
         await expect(
           page.getByRole("dialog", { name: "Leave without saving?" }),
         ).toHaveCount(0);
+        expect(held).toBeGreaterThan(0);
+        answer();
         await open(waiting);
         await remove(waiting);
         await closedToList(page, "/team/members", from);
