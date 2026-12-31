@@ -139,10 +139,14 @@ function lessonWith(options: {
     } as never,
   });
   const lines: Array<{ level: string; reason?: string; storage?: string }> = [];
+  const raw: string[] = [];
   const write =
     (level: string) =>
-    ({ reason, storage }: { reason?: string; storage?: string }) =>
+    (details: { reason?: string; storage?: string }, message: string) => {
+      const { reason, storage } = details;
       lines.push({ level, reason, storage });
+      raw.push(JSON.stringify({ ...details, message }));
+    };
   const logger = {
     debug: () => undefined,
     info: write("info"),
@@ -153,6 +157,7 @@ function lessonWith(options: {
     job,
     dispatched,
     lines,
+    raw,
     start: (storyboard = false) =>
       service.getPlaybackBootstrap(
         "course",
@@ -387,4 +392,142 @@ await test("a video kept in the second storage brings its playlist and its curre
     server.closeAllConnections();
     server.close();
   }
+});
+
+/**
+ * A real storage client for two made-up buckets on a local server. `answer`
+ * is the second one's: it has every playlist, or refuses. The first has none.
+ */
+async function twoBuckets(answer: "playlist" | "refused", settings: boolean) {
+  const asked: string[] = [];
+  const server = createServer((request, response) => {
+    const [, bucket] = (request.url ?? "").split("/");
+    asked.push(`${request.method} ${bucket}`);
+    if (bucket !== "bucket-two") {
+      response.statusCode = 404;
+      response.end("<Error><Code>NoSuchKey</Code></Error>");
+    } else if (answer === "refused") {
+      response.statusCode = 403;
+      response.end(
+        "<Error><Code>AccessDenied</Code><Message>secret-key-id</Message></Error>",
+      );
+    } else {
+      response.end(PLAYLIST);
+    }
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const { port } = server.address() as AddressInfo;
+  const storage = new S3StorageService({
+    endpoint: `http://127.0.0.1:${port}`,
+    forcePathStyle: true,
+    accessKeyId: "test",
+    secretAccessKey: "test",
+    publicBaseUrl: "https://cdn.example",
+    cdnPublicFolders: ["transcoded"],
+    bucket: "bucket-one",
+    ...(settings
+      ? {
+          secondaryBucket: "bucket-two",
+          secondaryBucketPrefixes: ["transcoded/new-"],
+        }
+      : {}),
+  });
+  // The first call starts the client, which can outlast the start's wait.
+  await storage.headObject("warm-up");
+  asked.length = 0;
+  return {
+    storage,
+    asked,
+    close() {
+      server.closeAllConnections();
+      server.close();
+    },
+  };
+}
+
+await test("a second storage that refuses the API leaves the start playable, without its playlist, with the folder's own storyboard address and one line for each file", async () => {
+  const { storage, asked, close } = await twoBuckets("refused", true);
+  try {
+    const folder = "transcoded/new-refused";
+    const { raw, start } = lessonWith({
+      jobStatus: "completed",
+      folder,
+      playlist: `${folder}/manifest.mpd`,
+      storage,
+    });
+    const answer = await start(true);
+    await start(true);
+
+    assert.equal(
+      answer.manifestUrl,
+      `https://cdn.example/${folder}/manifest.mpd`,
+    );
+    assert.equal(answer.inlinedMasterManifest, undefined);
+    assert.equal(
+      answer.storyboardUrl,
+      `https://cdn.example/${folder}/storyboard/index.json`,
+    );
+    // Two files, two starts: a refusal is not remembered.
+    assert.deepEqual(asked, Array(4).fill("GET bucket-two"));
+    assert.deepEqual(
+      raw
+        .map((line) => JSON.parse(line))
+        .sort((a, b) => (a.file < b.file ? -1 : 1)),
+      ["playlist", "storyboard index"].map((file) => ({
+        file,
+        storage: "second",
+        errorName: "AccessDenied",
+        statusCode: 403,
+        mediaId: VIDEO_ID,
+        message: "Lesson start file not read: not allowed by the storage.",
+      })),
+    );
+  } finally {
+    close();
+  }
+});
+
+await test("READY for a playlist in the second storage is turned away as not ready without that storage's settings, taken with them, and fails when it refuses", async () => {
+  const readyWith = async (
+    answer: "playlist" | "refused",
+    settings: boolean,
+    check: (
+      delivered: Promise<{ status: string }>,
+      job: Row,
+      asked: string[],
+    ) => Promise<void>,
+  ) => {
+    const { storage, asked, close } = await twoBuckets(answer, settings);
+    try {
+      const { job, deliver } = lessonWith({
+        jobStatus: "processing",
+        folder: "transcoded/new-webhook",
+        storage,
+      });
+      await check(deliver("READY"), job, asked);
+    } finally {
+      close();
+    }
+  };
+
+  await readyWith("playlist", false, async (delivered, job, asked) => {
+    await assert.rejects(delivered, { code: "MEDIA_NOT_READY" });
+    assert.equal(job.status, "processing");
+    assert.deepEqual(asked, ["HEAD bucket-one"]);
+  });
+  await readyWith("playlist", true, async (delivered, job, asked) => {
+    assert.equal((await delivered).status, "ready");
+    assert.equal(job.status, "ready");
+    assert.deepEqual(asked, ["HEAD bucket-two"]);
+  });
+  await readyWith("refused", true, async (delivered, job, asked) => {
+    await assert.rejects(
+      delivered,
+      (error: { code?: string; $metadata?: { httpStatusCode?: number } }) =>
+        error.code === undefined && error.$metadata?.httpStatusCode === 403,
+    );
+    assert.equal(job.status, "processing");
+    assert.deepEqual(asked, ["HEAD bucket-two"]);
+  });
 });

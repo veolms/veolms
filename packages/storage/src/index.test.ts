@@ -173,6 +173,60 @@ describe("S3StorageService secondary bucket routing", () => {
     );
   });
 
+  describe("deleting", () => {
+    const inSecond = "private/new-1/a.m4s";
+    const inFirst = "private/old-1/a.m4s";
+    /** Both files in both buckets, unless told otherwise. */
+    const setUp = (held = [inSecond, inFirst], heldInSecond = held) => {
+      const memory = createMemoryClient();
+      for (const key of held) {
+        memory.ensureBucket("one").set(key, Buffer.from("x"));
+      }
+      for (const key of heldInSecond) {
+        memory.ensureBucket("two").set(key, Buffer.from("x"));
+      }
+      const storage = new S3StorageService({
+        bucket: "one",
+        secondaryBucket: "two",
+        secondaryBucketPrefixes: ["private/new-"],
+        client: memory.client,
+      });
+      const left = () => ({
+        one: [...memory.ensureBucket("one").keys()],
+        two: [...memory.ensureBucket("two").keys()],
+      });
+      return { storage, left };
+    };
+
+    it("takes one file from the bucket its key belongs to", async () => {
+      const { storage, left } = setUp();
+      await storage.deleteObject(inSecond);
+      assert.deepEqual(left(), { one: [inSecond, inFirst], two: [inFirst] });
+      await storage.deleteObject(inFirst);
+      assert.deepEqual(left(), { one: [inSecond], two: [inFirst] });
+    });
+
+    it("takes a folder from the bucket the folder belongs to", async () => {
+      const { storage, left } = setUp([inFirst], [inSecond]);
+      await storage.deletePrefix("private/new-1/");
+      assert.deepEqual(left(), { one: [inFirst], two: [] });
+      await storage.deletePrefix("private/old-1/");
+      assert.deepEqual(left(), { one: [], two: [] });
+    });
+
+    it("lists a folder above the second bucket's prefix in the first bucket, but takes each file from the bucket its key belongs to", async () => {
+      const { storage, left } = setUp();
+      await storage.deletePrefix("private/");
+      assert.deepEqual(left(), { one: [inSecond], two: [inFirst] });
+    });
+
+    it("leaves the second bucket alone for a folder above its prefix when the first has no file under that prefix", async () => {
+      const { storage, left } = setUp([inFirst], [inSecond]);
+      await storage.deletePrefix("private/");
+      assert.deepEqual(left(), { one: [], two: [inSecond] });
+    });
+  });
+
   it("stays single-bucket when secondaryBucket or prefixes are absent", async () => {
     const memory = createMemoryClient();
     const v2Key = "transcoded/jsv2e-123/storyboard/index.json";
