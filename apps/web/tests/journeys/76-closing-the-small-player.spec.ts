@@ -126,6 +126,15 @@ test("a lesson left through the menu is still small after a refresh, playing or 
   await expect(
     small.getByRole("button", { name: "Play lesson" }).first(),
   ).toBeVisible();
+  // On a slow computer it is near its end by now: back to where enough is left.
+  await page.evaluate(
+    () =>
+      new Promise((done) => {
+        const video = document.querySelector("video")!;
+        video.addEventListener("seeked", done, { once: true });
+        video.currentTime = 4;
+      }),
+  );
   const left = await videoPosition(page);
 
   // A page loaded again takes a while here to get its small player.
