@@ -294,6 +294,12 @@ export interface VideoStreamingConfiguration {
    * of it off should it misbehave.
    */
   loaderUntilPicture?: boolean;
+  /**
+   * A playlist request that got no answer for 2 s is sent once more beside
+   * the first (silent-playlist.ts). On unless `false`: the switch to turn it
+   * off should it misbehave.
+   */
+  silentPlaylistAskedAgain?: boolean;
 }
 
 export interface VideoSource {

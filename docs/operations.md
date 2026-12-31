@@ -221,7 +221,7 @@ with the old key.
 | `CACHE_ENABLED`                           | true    | Every process-local cache; `false` sends every read to the database. See docs/caching.md.                                                                                                                                                                                                                                            |
 | `CACHE_BUS_ENABLED`                       | true    | Cross-process cache invalidation over Postgres LISTEN/NOTIFY (one connection per process).                                                                                                                                                                                                                                           |
 | `LEARNING_PROGRESS_SYNC_SECONDS`          | 60      | Seconds between lesson progress batches while a video plays (15–600); pauses, a lesson's end and leaving the page send at once. Raise it in a load spike: pages follow after an API reload.                                                                                                                                          |
-| `PLAYER_SWITCHES_OFF`                     | unset   | Player changes to turn off, comma-separated, after an API reload (every server), no deploy: `stepDownReachesScreen`, `autoKeepsAllQualities`, `loaderUntilPicture`. Who gets it when: see below.                                                                                                                                     |
+| `PLAYER_SWITCHES_OFF`                     | unset   | Player changes to turn off, comma-separated, after an API reload (every server), no deploy: `stepDownReachesScreen`, `autoKeepsAllQualities`, `loaderUntilPicture`, `silentPlaylistAskedAgain`. Who gets it when: see below.                                                                                                         |
 | `CAPACITY_CPU_FULL_PERCENT`               | 80      | `GET /v1/ready/capacity` answers 503 (full) from this whole-machine CPU use, 5 s average; the proxy in front sends new requests to another server. Lower on the database boss.                                                                                                                                                       |
 | `CAPACITY_CPU_ROOM_PERCENT`               | 65      | Room again only below this, so a server does not flip around one value.                                                                                                                                                                                                                                                              |
 | `CAPACITY_MEMORY_FULL_PERCENT`            | 85      | The same for memory in use (page cache not counted).                                                                                                                                                                                                                                                                                 |
@@ -258,6 +258,13 @@ next video a page loads, once the page has heard of it:
 `autoKeepsAllQualities` off also takes away the cut of
 `stepDownReachesScreen` at normal speed, which needs it. To find which of the
 two is at fault, turn `stepDownReachesScreen` off first.
+
+`silentPlaylistAskedAgain`: a playlist request without an answer for 2 s is
+sent a second time, once per playlist and lesson, never for keys or video
+pieces. The second one asks to go past caches (`Cache-Control: no-cache`), as
+the browser would otherwise hold it back; a CDN that obeys this takes it from
+storage. Turn the switch off if the CDN or storage shows playlist requests
+doubling while it is slow.
 
 ## Migration notes
 
