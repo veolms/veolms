@@ -153,28 +153,35 @@ function LessonVideoFrame({
   useEffect(() => {
     if (!started || lessonNumber === undefined) return undefined;
     let cancelled = false;
-    getVideoPlaybackBootstrap({ courseSlug, lessonNumber }).then(
-      (bootstrap) => {
-        if (!cancelled) setAnswer({ lessonNumber, bootstrap });
-      },
-      (error: unknown) => {
-        if (cancelled) return;
-        setAnswer({
-          lessonNumber,
-          status:
-            error instanceof VideoPlaybackBootstrapError ? error.status : 0,
-        });
-      },
-    );
+    const show = (asked: Promise<VideoPlaybackBootstrap>) => {
+      asked.then(
+        (bootstrap) => {
+          if (!cancelled) setAnswer({ lessonNumber, bootstrap });
+        },
+        (error: unknown) => {
+          if (cancelled) return;
+          const told = error instanceof VideoPlaybackBootstrapError;
+          setAnswer({ lessonNumber, status: told ? error.status : 0 });
+          // Too slow, not refused: it still opens when the answer comes.
+          if (told && error.late) show(error.late);
+        },
+      );
+    };
+    show(getVideoPlaybackBootstrap({ courseSlug, lessonNumber }));
     return () => {
       cancelled = true;
     };
   }, [courseSlug, lessonNumber, started]);
 
+  const playingLessonId = answer?.bootstrap?.lessonId;
   const refreshPlaybackToken = useCallback(
     () =>
-      refreshVideoPlaybackToken({ courseSlug, lessonNumber: lessonNumber! }),
-    [courseSlug, lessonNumber],
+      refreshVideoPlaybackToken({
+        courseSlug,
+        lessonNumber: lessonNumber!,
+        lessonId: playingLessonId,
+      }),
+    [courseSlug, lessonNumber, playingLessonId],
   );
   const media = useMemo(
     () =>
