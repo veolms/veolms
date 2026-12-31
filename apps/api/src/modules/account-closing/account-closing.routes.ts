@@ -100,7 +100,7 @@ const accountClosingRoutes: RoutePlugin = async (app, options) => {
         tags: ["Students"],
         summary: "Delete a student for good",
         description:
-          "Erases the student and everything of theirs, and frees their email and number. Payment records stay without their name. It can't be undone. Refused for team members, for owners of courses or other content, and while a payment or refund is open. `studentId` is the one the preview gave; `confirmUsername` is typed by the person who deletes.",
+          'Erases the student and everything of theirs, and frees their email and number. Payment records stay without their name, and a "no" to marketing email as a scrambled code of the address. It can\'t be undone. Refused for team members, for owners of courses or other content, and while a payment or refund is open. `studentId` is the one the preview gave; `confirmUsername` is typed by the person who deletes.',
         params: studentUsernameParamsSchema,
         body: studentDeleteRequestSchema,
         response: { 204: z.undefined(), ...refusals },

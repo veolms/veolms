@@ -6,6 +6,7 @@ import {
   methodWithoutPerson,
   withoutPerson,
 } from "../commerce/webhooks/webhook-person.ts";
+import { keepMarketingNo } from "../marketing/marketing-optout-markers.ts";
 import { markdownToPlainText } from "../support/support.text.ts";
 import { withoutWhatsAppNumber } from "../whatsapp/index.ts";
 import { assistantAndNoticesIds } from "./account-closing.repository.ts";
@@ -784,6 +785,7 @@ export async function eraseContactRecords(
       or identifier = ${phone}`.execute(trx);
   await sql`delete from team_invitations
     where accepted_user_id = ${id} or lower(email) = ${email}`.execute(trx);
+  if (email) await keepMarketingNo(trx, { id, email });
   await sql`delete from email_suppressions where lower(email) = ${email}`.execute(
     trx,
   );
