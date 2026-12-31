@@ -1,3 +1,4 @@
+import { challengeCompletedEventSchema } from "@veolms/contracts";
 import { z } from "zod";
 
 export const coursePublishedEventSchema = z.strictObject({
@@ -546,3 +547,7 @@ export const workshopAnnouncedEventSchema = z.strictObject({
   /** Sent again by staff (not the first publish). */
   resend: z.boolean().optional(),
 });
+
+/** A learner finished a phase of a coding challenge (once per phase). */
+export const codingChallengePhaseCompletedEventSchema =
+  challengeCompletedEventSchema;

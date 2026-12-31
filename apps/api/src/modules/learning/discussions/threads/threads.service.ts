@@ -2,6 +2,7 @@ import { cacheTags, createCache } from "@veolms/api-core";
 import type { DatabaseExecutor } from "@veolms/database";
 import type {
   CreateLearningThreadRequest,
+  CreateQuestionThreadRequest,
   DiscussionAttachmentSummary,
   DiscussionReactionType,
   DiscussionsWorkspaceResponse,
@@ -9,7 +10,9 @@ import type {
   LearningThreadEditResponse,
   LearningThreadsListResponse,
   ListLearningThreadsQuery,
+  ListQuestionThreadsQuery,
   PublicPopularDiscussionsResponse,
+  QuestionThreadsListResponse,
   UpdateLearningThreadRequest,
   WorkspaceDiscussionItem,
 } from "@veolms/contracts";
@@ -35,6 +38,7 @@ import {
   findFirstMatchingReplies,
 } from "../shared/discussion.utils.ts";
 import {
+  coverPost,
   presentDiscussionAuthor,
   presentWorkspaceAuthor,
   threadQaStatus,
@@ -52,9 +56,11 @@ import {
   type DiscussionActor,
 } from "../shared/discussion.access.ts";
 import {
+  assertCanReadThread,
   createLessonDiscussionAccess,
   type LessonDiscussionAccess,
 } from "../shared/lesson-discussion-access.ts";
+import { isCourseOfChallenge } from "../../../coding-practice/challenge/challenge.repository.ts";
 import { findLabPlace } from "../../../coding-practice/learner/learner.service.ts";
 import type { CodingActor } from "../../../coding-practice/shared/coding.types.ts";
 import type {
@@ -75,6 +81,12 @@ import type {
 import type { S3StorageService } from "@veolms/storage";
 
 const MENTIONS_WORKSPACE_SORT = "mentions";
+
+const QUESTION_SORTS = {
+  newest: "latest",
+  oldest: "oldest",
+  top: "popular",
+} as const;
 
 /**
  * The public popular discussions (the home page, the discussions page): the
@@ -129,8 +141,24 @@ export interface ThreadsService {
       timestampSeconds?: number | null;
       visibility?: CreateLearningThreadRequest["visibility"];
       attachmentIds?: string[];
+      /** A post about this coding question; course and lesson are its. */
+      codingAssignmentId?: string;
     },
   ): Promise<LearningThread>;
+
+  createQuestionThread(
+    db: DatabaseExecutor,
+    actor: DiscussionActor,
+    assignmentId: string,
+    input: CreateQuestionThreadRequest,
+  ): Promise<LearningThread>;
+
+  listQuestionThreads(
+    db: DatabaseExecutor,
+    actor: DiscussionActor,
+    assignmentId: string,
+    query: ListQuestionThreadsQuery,
+  ): Promise<QuestionThreadsListResponse>;
 
   getThread(
     db: DatabaseExecutor,
@@ -344,6 +372,9 @@ export function createThreadsService(
       id: row.id,
       courseId: row.courseId,
       lessonId: row.lessonId ?? null,
+      ...(row.codingAssignmentId
+        ? { codingAssignmentId: row.codingAssignmentId }
+        : {}),
       author: presentDiscussionAuthor(row),
       kind: row.kind,
       title: row.title ?? null,
@@ -369,7 +400,128 @@ export function createThreadsService(
     };
   }
 
+  /** A page of rows with what the viewer has done with each. */
+  async function presentThreads(
+    db: DatabaseExecutor,
+    page: readonly ThreadRowWithAuthor[],
+    userId: string | undefined,
+  ): Promise<LearningThread[]> {
+    const threadIds = page.map((row) => row.id);
+    const [
+      { likedThreadIds, threadReactions },
+      topReactions,
+      bookmarkedThreadIds,
+      followedThreadIds,
+      attachmentsByThreadId,
+    ] = await Promise.all([
+      listLikedThreadIds(db, userId, threadIds),
+      threadsRepo.listTopThreadReactions(db, threadIds),
+      listBookmarkedThreadIds(db, userId, threadIds),
+      listFollowedThreadIds(db, userId, threadIds),
+      listReadyAttachments(db, "thread", threadIds),
+    ]);
+
+    return page.map((row) =>
+      mapThreadRow(row, userId, attachmentsByThreadId.get(row.id), {
+        likedThreadIds,
+        threadReactions,
+        topReactions,
+        bookmarkedThreadIds,
+        followedThreadIds,
+      }),
+    );
+  }
+
+  function nextThreadCursor(
+    page: readonly ThreadRowWithAuthor[],
+    hasMore: boolean,
+    sort: string,
+  ): string | null {
+    const last = page.at(-1);
+    if (!hasMore || !last) return null;
+    return encodeDiscussionCursor({
+      id: last.id,
+      createdAt: toDate(last.createdAt),
+      sort,
+      updatedAt: last.updatedAt ? toDate(last.updatedAt) : undefined,
+      repliesCount: Number(last.repliesCount || 0),
+      engagement: Number(last.likesCount || 0) + Number(last.repliesCount || 0),
+    });
+  }
+
+  function threadPageCursor(cursor: string | undefined, sort: string) {
+    const pageCursor = decodeDiscussionCursor(cursor);
+    if (pageCursor?.sort && pageCursor.sort !== sort) {
+      throw httpError(
+        400,
+        "INVALID_CURSOR",
+        "The pagination cursor does not match the current sort.",
+      );
+    }
+    return pageCursor;
+  }
+
   const service: ThreadsService = {
+    async createQuestionThread(db, actor, assignmentId, input) {
+      const question = await courseAccess.assertCanPostAboutQuestion(
+        db,
+        actor,
+        assignmentId,
+      );
+      return service.createThread(db, {
+        ...input,
+        userId: actor.userId,
+        roles: actor.roles,
+        courseId: question.courseId,
+        lessonId: question.lessonId,
+        codingAssignmentId: assignmentId,
+      });
+    },
+
+    async listQuestionThreads(db, actor, assignmentId, query) {
+      const question = await courseAccess.questionDiscussion(
+        db,
+        actor,
+        assignmentId,
+      );
+      if (question.state === "closed") {
+        return {
+          access: { state: question.state, reason: question.reason },
+          threads: [],
+          nextCursor: null,
+          total: 0,
+        };
+      }
+      const sort = QUESTION_SORTS[query.sort];
+      const options = {
+        kind: "all" as const,
+        status: "all" as const,
+        sort,
+        limit: query.limit,
+        courseId: question.courseId,
+        codingAssignmentId: assignmentId,
+        currentUserId: actor.userId,
+        academyId: await resolveAcademyId(db),
+        pageCursor: threadPageCursor(query.cursor, sort),
+      };
+      const [rows, total] = await Promise.all([
+        threadsRepo.listThreads(db, options),
+        threadsRepo.countThreads(db, options),
+      ]);
+      const { page, hasMore } = takePage(rows, query.limit);
+      const threads = await addThreadMarks(
+        db,
+        await presentThreads(db, page, actor.userId),
+      );
+      return {
+        access: { state: question.state, reason: null },
+        threads:
+          question.state === "covered" ? threads.map(coverPost) : threads,
+        nextCursor: nextThreadCursor(page, hasMore, sort),
+        total,
+      };
+    },
+
     async createThread(db, input) {
       const academyId = await resolveAcademyId(db);
 
@@ -380,14 +532,17 @@ export function createThreadsService(
         throw httpError(404, "COURSE_NOT_FOUND", "Course not found");
       }
 
-      await courseAccess.assertCanParticipateInCourse(
-        db,
-        {
-          userId: input.userId,
-          roles: input.roles,
-        },
-        input.courseId,
-      );
+      // Whoever may practise a question posts there, joined or not.
+      if (!input.codingAssignmentId) {
+        await courseAccess.assertCanParticipateInCourse(
+          db,
+          {
+            userId: input.userId,
+            roles: input.roles,
+          },
+          input.courseId,
+        );
+      }
 
       const threadKind =
         input.kind === "qna" ? "question" : input.kind || "comment";
@@ -410,7 +565,7 @@ export function createThreadsService(
       );
 
       // Validate lesson hierarchy
-      if (input.lessonId) {
+      if (input.lessonId && !input.codingAssignmentId) {
         // A lesson that has been removed is not one to post under: the
         // post would be attached to something nobody can open.
         const lesson = await discussionRepo.findActiveLessonCourseId(
@@ -440,6 +595,9 @@ export function createThreadsService(
             "This lab is not part of this lesson.",
           );
         }
+        // A challenge's labs have posts of their own, with the code covered.
+        if (await isCourseOfChallenge(db, input.courseId))
+          throw DiscussionErrors.askAboutQuestionInstead();
       }
 
       await courseAccess.assertNotSuspended(
@@ -461,6 +619,7 @@ export function createThreadsService(
           academyId,
           courseId: input.courseId,
           lessonId: input.lessonId || null,
+          codingAssignmentId: input.codingAssignmentId,
           assignmentId: input.assignmentId,
           userId: input.userId,
           kind: threadKind,
@@ -484,6 +643,7 @@ export function createThreadsService(
             courseId: input.courseId,
             threadId: id,
             plainText,
+            access: courseAccess,
           });
         }
 
@@ -518,38 +678,12 @@ export function createThreadsService(
         throw httpError(404, "THREAD_NOT_FOUND", "Discussion thread not found");
       }
 
-      const lessonReadAccess = row.lessonId
-        ? await lessonAccess.assertCanReadLesson(db, {
-            courseId: row.courseId,
-            lessonId: row.lessonId,
-            actor,
-          })
-        : null;
-      if (lessonReadAccess?.canReadPrivateState) {
-        // The lesson check has already established course access.
-        courseAccess.assertThreadVisibleToMember(
-          actor!,
-          row,
-          lessonReadAccess.canModerate,
-        );
-      } else if (lessonReadAccess) {
-        courseAccess.assertThreadIsActive(row);
-        if (row.visibility !== "public") {
-          throw httpError(
-            404,
-            "THREAD_NOT_FOUND",
-            "Discussion thread not found",
-          );
-        }
-      } else {
-        if (!actor) {
-          throw DiscussionErrors.unauthorized();
-        }
-        await courseAccess.assertCanAccessThread(db, actor!, row);
-      }
-      const canReadPrivateState = lessonReadAccess
-        ? lessonReadAccess.canReadPrivateState
-        : Boolean(actor);
+      const { canReadPrivateState, view } = await assertCanReadThread(
+        db,
+        { lessonAccess, courseAccess },
+        actor,
+        row,
+      );
 
       const viewerUserId = actor && canReadPrivateState ? actor.userId : null;
       const [
@@ -566,13 +700,19 @@ export function createThreadsService(
         listFollowedThreadIds(db, viewerUserId, [threadId]),
       ]);
 
-      return mapThreadRow(row, actor?.userId, attachments.get(threadId), {
-        likedThreadIds,
-        threadReactions,
-        topReactions,
-        bookmarkedThreadIds,
-        followedThreadIds,
-      });
+      const thread = mapThreadRow(
+        row,
+        actor?.userId,
+        attachments.get(threadId),
+        {
+          likedThreadIds,
+          threadReactions,
+          topReactions,
+          bookmarkedThreadIds,
+          followedThreadIds,
+        },
+      );
+      return view === "covered" ? coverPost(thread) : thread;
     },
 
     async listThreads(db, query) {
@@ -593,6 +733,9 @@ export function createThreadsService(
           { id: actor.userId, roles: [...actor.roles] },
           query.assignmentId,
         );
+        const lab = await findLabPlace(db, query.assignmentId);
+        if (lab && (await isCourseOfChallenge(db, lab.course_id)))
+          return { threads: [], nextCursor: null };
       }
 
       const accessibleCourseIds = query.courseId
@@ -609,14 +752,7 @@ export function createThreadsService(
 
       const academyId = await resolveAcademyId(db);
       const sort = normalizeThreadSort(query.sort);
-      const pageCursor = decodeDiscussionCursor(query.cursor);
-      if (pageCursor?.sort && pageCursor.sort !== sort) {
-        throw httpError(
-          400,
-          "INVALID_CURSOR",
-          "The pagination cursor does not match the current sort.",
-        );
-      }
+      const pageCursor = threadPageCursor(query.cursor, sort);
 
       const listOptions = {
         ...query,
@@ -630,51 +766,10 @@ export function createThreadsService(
       const rows = await threadsRepo.listThreads(db, listOptions);
       const { page, hasMore } = takePage(rows, query.limit);
 
-      const threadIds = page.map((row) => row.id);
-      const [
-        { likedThreadIds, threadReactions },
-        topReactions,
-        bookmarkedThreadIds,
-        followedThreadIds,
-        attachmentsByThreadId,
-      ] = await Promise.all([
-        listLikedThreadIds(db, query.currentUserId, threadIds),
-        threadsRepo.listTopThreadReactions(db, threadIds),
-        listBookmarkedThreadIds(db, query.currentUserId, threadIds),
-        listFollowedThreadIds(db, query.currentUserId, threadIds),
-        listReadyAttachments(db, "thread", threadIds),
-      ]);
-
-      const threads = page.map((row) =>
-        mapThreadRow(
-          row,
-          query.currentUserId,
-          attachmentsByThreadId.get(row.id),
-          {
-            likedThreadIds,
-            threadReactions,
-            topReactions,
-            bookmarkedThreadIds,
-            followedThreadIds,
-          },
-        ),
-      );
-
-      const last = page.at(-1);
-      let nextCursor: string | null = null;
-      if (hasMore && last) {
-        nextCursor = encodeDiscussionCursor({
-          id: last.id,
-          createdAt: toDate(last.createdAt),
-          sort,
-          updatedAt: last.updatedAt ? toDate(last.updatedAt) : undefined,
-          repliesCount: Number(last.repliesCount || 0),
-          engagement:
-            Number(last.likesCount || 0) + Number(last.repliesCount || 0),
-        });
-      }
-
-      return { threads, nextCursor };
+      return {
+        threads: await presentThreads(db, page, query.currentUserId),
+        nextCursor: nextThreadCursor(page, hasMore, sort),
+      };
     },
 
     async updateThread(db, threadId, actor, updates) {
@@ -688,11 +783,7 @@ export function createThreadsService(
           );
         }
 
-        await courseAccess.assertCanParticipateInCourse(
-          trx,
-          actor,
-          row.courseId,
-        );
+        await courseAccess.assertCanParticipateInThread(trx, actor, row);
         await courseAccess.assertCanAccessThread(trx, actor, row);
         courseAccess.assertThreadIsActive(row);
 
@@ -750,6 +841,7 @@ export function createThreadsService(
             threadId,
             plainText,
             becamePublic,
+            access: courseAccess,
           });
         }
 
@@ -796,7 +888,7 @@ export function createThreadsService(
         throw httpError(404, "THREAD_NOT_FOUND", "Discussion thread not found");
       }
 
-      await courseAccess.assertCanParticipateInCourse(db, actor, row.courseId);
+      await courseAccess.assertCanParticipateInThread(db, actor, row);
       await courseAccess.assertCanAccessThread(db, actor, row);
       courseAccess.assertThreadIsActive(row);
 
@@ -937,6 +1029,9 @@ export function createThreadsService(
               severalCourses.every((id) => staffCourseIds.includes(id)))));
       const effectiveMine =
         isAuthorRestrictedTab && !hasStaffView ? true : query.mine;
+      // Where the staff view reads everyone's posts, those about coding
+      // questions are among them.
+      const staffQuestions = hasStaffView ? staffCourseIds : undefined;
 
       // Notes use the canonical course-access policy for every role.
       let accessibleCourseIds =
@@ -1118,6 +1213,7 @@ export function createThreadsService(
         const mentionOptions = {
           academyId,
           currentUserId: actor.userId,
+          staffCourseIds: staffQuestions,
           pageCursor,
           limit,
           offset,
@@ -1262,6 +1358,7 @@ export function createThreadsService(
           academyId,
           currentUserId: actor.userId,
           accessibleCourseIds,
+          staffCourseIds: staffQuestions,
           courseId: query.courseId,
           lessonId: query.lessonId,
           kind: query.kind,
@@ -1355,6 +1452,7 @@ export function createThreadsService(
         mine: effectiveMine,
         academyId,
         currentUserId: actor.userId,
+        staffCourseIds: staffQuestions,
         pageCursor,
         offset,
         ...(accessibleCourseIds !== "all" ? { accessibleCourseIds } : {}),
@@ -1490,6 +1588,7 @@ export function createThreadsService(
       author: { displayName: string; username: string | null };
     }[],
     search: string | undefined,
+    viewer: DiscussionActor,
   ) {
     const term = search?.trim().toLowerCase();
     if (!term) return new Map<string, never>();
@@ -1506,7 +1605,10 @@ export function createThreadsService(
       )
       .map((item) => item.id);
     if (threadIds.length === 0) return new Map<string, never>();
-    return findFirstMatchingReplies(db, threadIds, containsPattern(term));
+    return findFirstMatchingReplies(db, threadIds, containsPattern(term), {
+      userId: viewer.userId,
+      staffCourseIds: await courseAccess.listStaffReadableCourseIds(db, viewer),
+    });
   }
 
   const getDiscussionsWorkspaceItems = service.getDiscussionsWorkspace;
@@ -1521,7 +1623,9 @@ export function createThreadsService(
       ),
     ];
     const itemIds = response.items.map((item) => item.id);
-    const [likes, topReactionsMap, lessonNumbers] = await Promise.all([
+    const threadIdOf = (item: WorkspaceDiscussionItem) =>
+      item.itemType === "reply" ? item.parentThreadId : item.id;
+    const [likes, topReactionsMap, lessonNumbers, places] = await Promise.all([
       query.currentUserId && itemIds.length > 0
         ? threadsRepo.listViewerLikes(db, query.currentUserId, itemIds)
         : null,
@@ -1529,7 +1633,12 @@ export function createThreadsService(
         ? threadsRepo.listTopWorkspaceReactions(db, itemIds)
         : new Map<string, DiscussionReactionType[]>(),
       lessonIds.length > 0 ? threadsRepo.listLessonNumbers(db, lessonIds) : [],
+      threadsRepo.listQuestionThreadPlaces(
+        db,
+        response.items.flatMap((item) => threadIdOf(item) ?? []),
+      ),
     ]);
+    const placeByThread = new Map(places.map((place) => [place.id, place]));
     const liked = new Set(
       (likes ?? []).map((like) => `${like.target_type}:${like.target_id}`),
     );
@@ -1544,7 +1653,10 @@ export function createThreadsService(
     );
     const [marked, matchedReplies] = await Promise.all([
       addThreadMarks(db, response.items),
-      searchMatchedReplies(db, response.items, query.search),
+      searchMatchedReplies(db, response.items, query.search, {
+        userId: query.currentUserId || "",
+        roles: query.roles || [],
+      }),
     ]);
     return {
       ...response,
@@ -1557,6 +1669,7 @@ export function createThreadsService(
             : null;
         const top =
           topReactionsMap.get(item.id) ?? (item.likesCount > 0 ? ["like"] : []);
+        const place = placeByThread.get(threadIdOf(item) ?? "");
         return {
           ...item,
           ...(matchedReplies.has(item.id)
@@ -1567,6 +1680,16 @@ export function createThreadsService(
           lessonNumber: item.lessonId
             ? (numberByLesson.get(item.lessonId) ?? null)
             : null,
+          // The lesson's name may give a hidden pattern away, so a row about
+          // a question carries the problem's address instead.
+          ...(place
+            ? {
+                codingAssignmentId: place.codingAssignmentId!,
+                courseSlug: place.courseSlug,
+                lessonTitle: null,
+                lessonNumber: null,
+              }
+            : {}),
         };
       }),
     };

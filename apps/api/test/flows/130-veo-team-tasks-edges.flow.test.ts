@@ -234,9 +234,14 @@ test("a reply to one question answers that one, not the last", async () => {
   );
   const last = await write(flow, ann.client, room, "tomorrow");
   const other = await until("the second was not read", (cards) =>
-    cards.find((one) => one.messageSeq !== null && one.messageSeq > last),
+    cards.find(
+      (one) =>
+        // The first one's card may be posted only now.
+        one.id !== made.id && one.messageSeq !== null && one.messageSeq > last,
+    ),
   );
   assert.match(draftOf(other).title, /footer/);
+  assert.deepEqual(await questions(), []);
 });
 
 test("an answer is kept while the AI is down", async () => {

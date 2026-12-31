@@ -15,6 +15,7 @@ import {
   DISCUSSION_UPLOAD_LIMITS,
   DISCUSSION_UPLOAD_RATE_LIMIT,
 } from "../shared/discussion.constants.ts";
+import { createRouteDiscussionAccess } from "../shared/question-discussion-access.ts";
 import { createDiscussionPermissions } from "../shared/discussion.permissions.ts";
 import { createAttachmentsController } from "./attachments.controller.ts";
 import { createAttachmentsRepository } from "./attachments.repository.ts";
@@ -32,6 +33,7 @@ const attachmentsRoutes: RoutePlugin = async (app, options) => {
     repo,
     uploadStore,
     options.services.storage,
+    createRouteDiscussionAccess(options),
   );
   const controller = createAttachmentsController({
     database: options.database,

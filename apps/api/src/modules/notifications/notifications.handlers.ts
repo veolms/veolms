@@ -7,6 +7,7 @@ import {
   authSessionRevokedEventSchema,
   certificateGeneratedEventSchema,
   learningLessonCompletedEventSchema,
+  codingChallengePhaseCompletedEventSchema,
   chatMentionedEventSchema,
   chatTaskAssignedEventSchema,
   taskAssignedEventSchema,
@@ -370,6 +371,12 @@ const notificationHandlers: Record<string, NotificationHandler> = {
     ]);
     await dependencies.noteCourseCompletion?.(event.userId, event.courseId);
     if (issued.status === "rejected") throw issued.reason;
+    return [];
+  },
+  // Not a notification: the learner sees the finished phase on the challenge.
+  // An event with no handler is marked failed for good, so it has this one.
+  "coding_challenge.phase_completed": async (payload) => {
+    codingChallengePhaseCompletedEventSchema.parse(payload);
     return [];
   },
   "discussion.reply_created": async (payload) => {

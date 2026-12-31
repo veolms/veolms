@@ -13,6 +13,7 @@ import {
 } from "@codemirror/view";
 import {
   useEffect,
+  useContext,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -26,6 +27,7 @@ import {
   mentionCompletionOptionClass,
   renderMentionCompletionAddon,
 } from "./mentions";
+import { CodingQuestionContext } from "./codingQuestionContext";
 import { createDiscussionClipboardExtension } from "./clipboard";
 import { DISCUSSION_CODE_LANGUAGES } from "./code-languages";
 import {
@@ -232,6 +234,7 @@ export function DiscussionEditorImpl({
     ],
   );
 
+  const codingAssignmentId = useContext(CodingQuestionContext);
   const mentionExtensions = useMemo(() => {
     if (!courseId || mentionsEnabled === false) return [];
 
@@ -250,7 +253,7 @@ export function DiscussionEditorImpl({
     return [
       ...tooltipExtensions,
       autocompletion({
-        override: [createMentionCompletionSource(courseId)],
+        override: [createMentionCompletionSource(courseId, codingAssignmentId)],
         activateOnTyping: true,
         defaultKeymap: true,
         icons: false,
@@ -264,7 +267,7 @@ export function DiscussionEditorImpl({
       }),
       mentionCompletionLoadingExtension,
     ];
-  }, [courseId, mentionsEnabled]);
+  }, [courseId, codingAssignmentId, mentionsEnabled]);
 
   const extensions = useMemo(
     () => [

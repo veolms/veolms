@@ -635,7 +635,11 @@ export function DiscussionPanelContent({
   const createReply = useCreateReply(
     threadId,
     card.courseId && card.lessonId
-      ? { courseId: card.courseId, lessonId: card.lessonId }
+      ? {
+          courseId: card.courseId,
+          lessonId: card.lessonId,
+          codingAssignmentId: card.workspaceItem.codingAssignmentId,
+        }
       : undefined,
   );
   const updateThread = useUpdateThread(threadId);
@@ -872,6 +876,7 @@ export function DiscussionPanelContent({
         __uploadContext: {
           courseId: card.courseId ?? "",
           lessonId: card.lessonId ?? "",
+          codingAssignmentId: card.workspaceItem.codingAssignmentId,
         },
       };
       if (activeEditingReplyId) {
@@ -1303,6 +1308,9 @@ export function DiscussionPanelContent({
                         lessonId: card.lessonId,
                         threadId,
                         replyId: reply.id,
+                        codingAssignmentId:
+                          card.workspaceItem.codingAssignmentId,
+                        courseSlug: card.workspaceItem.courseSlug,
                       })
                     : undefined;
                 return (

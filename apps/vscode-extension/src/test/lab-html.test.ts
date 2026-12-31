@@ -615,6 +615,12 @@ describe("lab html: Help", () => {
     more: Partial<LabModel> = {},
   ) => pane(html({ help: { hints: [], ...over }, ...more }), "help");
 
+  it("an open hint that was not fetched says so, with no text", () => {
+    const out = help({ hints: [{ n: 2, waiting: true }] });
+    assert.match(out, /Hint 2 \(not loaded yet\)/);
+    assert.doesNotMatch(out, /opens after|hint-card/);
+  });
+
   it("open hints are cards, locked ones say what opens them", () => {
     const out = help({
       hints: [
@@ -803,6 +809,11 @@ describe("lab html: Ask the class", () => {
     assert.equal(
       textOf(button(out, 'data-type="askOpen"')),
       "See it on the website",
+    );
+    assert.match(out, /Answers come on this lesson's discussion/);
+    assert.match(
+      asking({ posted: { threadId: "t", assignmentId: "Q" } }),
+      /Answers come on this problem's discussion/,
     );
     assert.equal(
       textOf(button(out, 'data-type="askClose"')),

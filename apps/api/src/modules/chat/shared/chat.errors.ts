@@ -1,8 +1,16 @@
+import { CHAT_OTHER_ACCOUNT } from "@veolms/contracts";
+
 import { AppError } from "../../../lib/errors.ts";
 
 /** The errors chat answers with; codes are stable for the web app. */
 export const ChatErrors = {
   disabled: () => new AppError(404, "CHAT_DISABLED", "Chat is turned off."),
+  otherAccount: () =>
+    new AppError(
+      409,
+      CHAT_OTHER_ACCOUNT,
+      "Another account is signed in now. Reload the page.",
+    ),
   roomNotFound: () =>
     new AppError(404, "CHAT_ROOM_NOT_FOUND", "This chat does not exist."),
   messageNotFound: () =>

@@ -4,6 +4,8 @@ import { httpError } from "../../../../lib/errors.ts";
 const discussionAttachmentUploadContextSchema = z.object({
   courseId: z.uuid(),
   lessonId: z.uuid(),
+  /** Set for a post about this coding question. */
+  codingAssignmentId: z.uuid().optional(),
 });
 
 export type DiscussionAttachmentUploadContext = z.infer<
@@ -20,6 +22,7 @@ export function readDiscussionAttachmentUploadContext(
   const parsed = discussionAttachmentUploadContextSchema.safeParse({
     courseId: readMultipartText(record.courseId),
     lessonId: readMultipartText(record.lessonId),
+    codingAssignmentId: readMultipartText(record.codingAssignmentId),
   });
 
   if (!parsed.success) {

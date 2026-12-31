@@ -11,6 +11,8 @@ export interface ExtensionPageOutletContext {
   onNavigateBack: (() => void) | undefined;
   /** The menu's icon colours, for a heading that wears its page's icon. */
   sidebarPreferences?: SidebarPreferences | null;
+  /** Closes the small player, also a lesson carried over from its own page. */
+  onCloseMiniPlayer?: () => void;
 }
 
 export function useExtensionPageBack(): (() => void) | undefined {
@@ -21,4 +23,9 @@ export function useExtensionPageBack(): (() => void) | undefined {
 export function useExtensionPageSidebarPreferences() {
   return useOutletContext<ExtensionPageOutletContext | undefined>()
     ?.sidebarPreferences;
+}
+
+export function useExtensionPageMiniPlayerClose() {
+  return useOutletContext<ExtensionPageOutletContext | undefined>()
+    ?.onCloseMiniPlayer;
 }
