@@ -308,6 +308,12 @@ export interface VideoStreamingConfiguration {
    * On unless `false`: the switch to turn all of it off should it misbehave.
    */
   preparedLessonKept?: boolean;
+
+  /**
+   * Whether the last picture stays on screen while the same lesson is
+   * loaded again as a repair (see reload-still.ts). On unless false.
+   */
+  keepPictureOnReload?: boolean;
 }
 
 export interface VideoSource {

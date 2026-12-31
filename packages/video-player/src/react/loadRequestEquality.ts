@@ -98,6 +98,7 @@ function ignoringNextLoadSettings<T extends Pick<VideoSource, "streaming">>(
     loaderUntilPicture: _loader,
     silentPlaylistAskedAgain: _silentPlaylist,
     preparedLessonKept: _prepared,
+    keepPictureOnReload: _keptPicture,
     ...streaming
   } = source.streaming;
   return { ...source, streaming };

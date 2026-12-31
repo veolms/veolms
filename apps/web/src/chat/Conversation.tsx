@@ -1017,7 +1017,7 @@ export function Conversation({
             ? ["You", ...room.memberNames].join(", ") +
               ((room.memberCount ?? 0) > room.memberNames.length + 1 ? "…" : "")
             : "click here for group info";
-  const iconButton = chatIconButton;
+  const headerButton = cn(chatIconButton, "size-11 text-(--text)");
 
   return (
     <section
@@ -1176,156 +1176,163 @@ export function Conversation({
         onOpenInfo={onOpenInfo}
         hidden={!!selected}
       >
-        {/* On a phone the name and "last seen" need the room; Search
-            messages stays in the ⋮ menu. */}
-        <button
-          type="button"
-          className={cn(iconButton, "hidden @[480px]/chat:inline-flex")}
-          onClick={onOpenSearch}
-          aria-label="Search messages"
-          title="Search messages"
-        >
-          <MagnifyingGlass size={24} />
-        </button>
-        <DropdownMenu>
-          <DropdownMenuTrigger className={iconButton} aria-label="Menu">
-            <DotsThreeVertical size={24} />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent className="w-56 min-w-0">
-            <DropdownMenuGroup>
-              <DropdownMenuItem onClick={onOpenInfo}>
-                {room.kind === "direct" ? (
-                  <>
-                    <User size={18} aria-hidden="true" /> Contact info
-                  </>
-                ) : (
-                  <>
-                    <UsersThree size={18} aria-hidden="true" /> Group info
-                  </>
-                )}
-              </DropdownMenuItem>
-              <DropdownMenuItem onClick={onOpenSearch}>
-                <MagnifyingGlass size={18} aria-hidden="true" /> Search messages
-              </DropdownMenuItem>
-              {room.tasksEnabled ? (
-                <DropdownMenuItem dismissBeforeClick onClick={onOpenTasks}>
-                  <ListChecks size={18} aria-hidden="true" /> Tasks
+        {/* One pair, side by side, as the search button on the other pages. */}
+        <span className="-mr-1 flex shrink-0">
+          <button
+            type="button"
+            className={headerButton}
+            onClick={onOpenSearch}
+            aria-label="Search messages"
+            title="Search messages"
+          >
+            <MagnifyingGlass size={20} weight="bold" />
+          </button>
+          <DropdownMenu>
+            <DropdownMenuTrigger className={headerButton} aria-label="Menu">
+              <DotsThreeVertical size={24} weight="bold" />
+            </DropdownMenuTrigger>
+            <DropdownMenuContent className="w-56 min-w-0">
+              <DropdownMenuGroup>
+                <DropdownMenuItem onClick={onOpenInfo}>
+                  {room.kind === "direct" ? (
+                    <>
+                      <User size={18} aria-hidden="true" /> Contact info
+                    </>
+                  ) : (
+                    <>
+                      <UsersThree size={18} aria-hidden="true" /> Group info
+                    </>
+                  )}
                 </DropdownMenuItem>
-              ) : null}
-              <DropdownMenuItem
-                onClick={() =>
-                  isRoomMuted(room.me)
-                    ? myState.mutate(
-                        { roomId: room.id, patch: { muteFor: "off" } },
-                        { onError: fail },
-                      )
-                    : setDialog({ kind: "mute" })
-                }
-              >
-                {isRoomMuted(room.me) ? (
-                  <>
-                    <Bell size={18} aria-hidden="true" /> Unmute notifications
-                  </>
-                ) : (
-                  <>
-                    <BellSlash size={18} aria-hidden="true" /> Mute
-                    notifications
-                  </>
-                )}
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={() =>
-                  myState.mutate(
-                    { roomId: room.id, patch: { pinned: !room.me.pinned } },
-                    { onError: fail },
-                  )
-                }
-              >
-                {room.me.pinned ? (
-                  <>
-                    <PushPinSlash size={18} aria-hidden="true" /> Unpin chat
-                  </>
-                ) : (
-                  <>
-                    <PushPin size={18} aria-hidden="true" /> Pin chat
-                  </>
-                )}
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={() =>
-                  myState.mutate(
-                    { roomId: room.id, patch: { archived: !room.me.archived } },
-                    { onError: fail },
-                  )
-                }
-              >
-                {room.me.archived ? (
-                  <>
-                    <BoxArrowUp size={18} aria-hidden="true" /> Unarchive chat
-                  </>
-                ) : (
-                  <>
-                    <Archive size={18} aria-hidden="true" /> Archive chat
-                  </>
-                )}
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                onClick={() => setDialog({ kind: "clear-chat", mode: "clear" })}
-              >
-                <Broom size={18} aria-hidden="true" /> Clear chat
-              </DropdownMenuItem>
-              {room.kind === "direct" && !room.notices ? (
+                {room.tasksEnabled ? (
+                  <DropdownMenuItem dismissBeforeClick onClick={onOpenTasks}>
+                    <ListChecks size={18} aria-hidden="true" /> Tasks
+                  </DropdownMenuItem>
+                ) : null}
                 <DropdownMenuItem
-                  className="text-red-500"
                   onClick={() =>
-                    setDialog({ kind: "clear-chat", mode: "delete" })
+                    isRoomMuted(room.me)
+                      ? myState.mutate(
+                          { roomId: room.id, patch: { muteFor: "off" } },
+                          { onError: fail },
+                        )
+                      : setDialog({ kind: "mute" })
                   }
                 >
-                  <Trash size={18} aria-hidden="true" /> Delete chat
+                  {isRoomMuted(room.me) ? (
+                    <>
+                      <Bell size={18} aria-hidden="true" /> Unmute notifications
+                    </>
+                  ) : (
+                    <>
+                      <BellSlash size={18} aria-hidden="true" /> Mute
+                      notifications
+                    </>
+                  )}
                 </DropdownMenuItem>
-              ) : null}
-            </DropdownMenuGroup>
-            {/* The notices chat (sign-in codes) can't be blocked. */}
-            {room.kind === "direct" && room.peer && !room.notices ? (
-              <>
-                <DropdownMenuSeparator />
                 <DropdownMenuItem
-                  className="text-red-500"
-                  onClick={() => {
-                    const userId = room.peer!.id;
-                    const set = (blocked: boolean) =>
-                      block.mutate({ userId, blocked }, { onError: fail });
-                    if (room.me.cannotPostReason === "blocked") set(false);
-                    else
-                      askFirst(blockQuestion(room.peer!.name), () => set(true));
-                  }}
-                >
-                  <Prohibit size={18} aria-hidden="true" />{" "}
-                  {room.me.cannotPostReason === "blocked" ? "Unblock" : "Block"}{" "}
-                  {room.peer.name}
-                </DropdownMenuItem>
-              </>
-            ) : null}
-            {room.kind === "team" ? (
-              <>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem
-                  className="text-red-500"
                   onClick={() =>
-                    askFirst(leaveGroupQuestion(room.title), () =>
-                      leave.mutate(room.id, {
-                        onSuccess: onBack,
-                        onError: fail,
-                      }),
+                    myState.mutate(
+                      { roomId: room.id, patch: { pinned: !room.me.pinned } },
+                      { onError: fail },
                     )
                   }
                 >
-                  <SignOut size={18} aria-hidden="true" /> Exit group
+                  {room.me.pinned ? (
+                    <>
+                      <PushPinSlash size={18} aria-hidden="true" /> Unpin chat
+                    </>
+                  ) : (
+                    <>
+                      <PushPin size={18} aria-hidden="true" /> Pin chat
+                    </>
+                  )}
                 </DropdownMenuItem>
-              </>
-            ) : null}
-          </DropdownMenuContent>
-        </DropdownMenu>
+                <DropdownMenuItem
+                  onClick={() =>
+                    myState.mutate(
+                      {
+                        roomId: room.id,
+                        patch: { archived: !room.me.archived },
+                      },
+                      { onError: fail },
+                    )
+                  }
+                >
+                  {room.me.archived ? (
+                    <>
+                      <BoxArrowUp size={18} aria-hidden="true" /> Unarchive chat
+                    </>
+                  ) : (
+                    <>
+                      <Archive size={18} aria-hidden="true" /> Archive chat
+                    </>
+                  )}
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={() =>
+                    setDialog({ kind: "clear-chat", mode: "clear" })
+                  }
+                >
+                  <Broom size={18} aria-hidden="true" /> Clear chat
+                </DropdownMenuItem>
+                {room.kind === "direct" && !room.notices ? (
+                  <DropdownMenuItem
+                    className="text-red-500"
+                    onClick={() =>
+                      setDialog({ kind: "clear-chat", mode: "delete" })
+                    }
+                  >
+                    <Trash size={18} aria-hidden="true" /> Delete chat
+                  </DropdownMenuItem>
+                ) : null}
+              </DropdownMenuGroup>
+              {/* The notices chat (sign-in codes) can't be blocked. */}
+              {room.kind === "direct" && room.peer && !room.notices ? (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    className="text-red-500"
+                    onClick={() => {
+                      const userId = room.peer!.id;
+                      const set = (blocked: boolean) =>
+                        block.mutate({ userId, blocked }, { onError: fail });
+                      if (room.me.cannotPostReason === "blocked") set(false);
+                      else
+                        askFirst(blockQuestion(room.peer!.name), () =>
+                          set(true),
+                        );
+                    }}
+                  >
+                    <Prohibit size={18} aria-hidden="true" />{" "}
+                    {room.me.cannotPostReason === "blocked"
+                      ? "Unblock"
+                      : "Block"}{" "}
+                    {room.peer.name}
+                  </DropdownMenuItem>
+                </>
+              ) : null}
+              {room.kind === "team" ? (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    className="text-red-500"
+                    onClick={() =>
+                      askFirst(leaveGroupQuestion(room.title), () =>
+                        leave.mutate(room.id, {
+                          onSuccess: onBack,
+                          onError: fail,
+                        }),
+                      )
+                    }
+                  >
+                    <SignOut size={18} aria-hidden="true" /> Exit group
+                  </DropdownMenuItem>
+                </>
+              ) : null}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </span>
       </ChatHeader>
 
       {shownPin ? (
