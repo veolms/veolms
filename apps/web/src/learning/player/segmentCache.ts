@@ -212,12 +212,14 @@ const isVideoRendition = (name: string) => renditionHeight(name) !== null;
  * itself says what it holds: a tab closed between keeping a piece and
  * listing it left one that is on no list.
  */
-async function dropReplaced(lesson: LessonRow, cache: Cache): Promise<void> {
+async function dropReplaced(
+  lesson: LessonRow,
+  cache: Cache,
+  cachedUrls: readonly string[],
+): Promise<void> {
   const deleteAll = (urls: readonly string[]) =>
     Promise.all(urls.map((url) => cache.delete(url)));
-  const held = (await cache.keys())
-    .map((request) => request.url)
-    .filter((url) => url.startsWith(lesson.lessonKey));
+  const held = cachedUrls.filter((url) => url.startsWith(lesson.lessonKey));
   await deleteAll(held);
   const removed = await removeLesson(lesson.lessonKey);
   await deleteAll(removed.filter((url) => !held.includes(url)));
@@ -245,11 +247,12 @@ async function removeReplaced(
   for (const name of names) openChannel()?.postMessage({ inUse: name });
   await new Promise((resolve) => setTimeout(resolve, IN_USE_ANSWER_MS));
   const cache = await openCache();
+  const cachedUrls = (await cache.keys()).map((request) => request.url);
   for (const lesson of lessons) {
     const { lessonKey } = lesson;
     if (!names.includes(lessonKey)) continue;
     if (inUse(lessonKey) || touchedLessons.has(lessonKey)) continue;
-    await dropReplaced(lesson, cache);
+    await dropReplaced(lesson, cache, cachedUrls);
   }
 }
 

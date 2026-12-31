@@ -204,7 +204,6 @@ test("a tab closed while it keeps or removes a piece leaves nothing behind after
     const unlisted = new URL("segment_099.m4s", kept.url);
     await cache.put(unlisted, new Response("a piece"));
   }, old);
-  const before = (await keptOf(first, old)).held;
   await first.close();
 
   videos.publishAgain(course, 1);
@@ -219,6 +218,8 @@ test("a tab closed while it keeps or removes a piece leaves nothing behind after
     };
   });
   await openLesson(second, course, 1);
+  // Nobody adds to the old folder now, and tidying up is 10 s away.
+  const before = (await keptOf(second, old)).held;
   await expectVideoToPlay(second);
   await expect
     .poll(async () => (await keptOf(second, old)).held, {
