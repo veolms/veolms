@@ -126,6 +126,10 @@ function toWaveform(samples: number[]): number[] {
   return bars.map((bar) => Math.max(4, Math.round((bar / peak) * 100)));
 }
 
+/** Recordings running in this tab, or stopped and not handed over yet. */
+let underway = 0;
+export const isRecordingVoice = () => underway > 0;
+
 export function useVoiceRecorder({
   maxSeconds = CHAT_VOICE_MAX_SECONDS,
   onLimit,
@@ -203,8 +207,10 @@ export function useVoiceRecorder({
       ) {
         // Handed over a moment after the box has gone: no reload between.
         const letGo = holdPageReload();
+        underway += 1;
         resolveRef.current = (recording) => {
           if (recording) leave(recording);
+          underway -= 1;
           letGo();
         };
       }
@@ -213,6 +219,15 @@ export function useVoiceRecorder({
       busyRef.current = false;
     };
   }, [cleanup]);
+
+  const running = starting || state === "recording";
+  useEffect(() => {
+    if (!running) return undefined;
+    underway += 1;
+    return () => {
+      underway -= 1;
+    };
+  }, [running]);
 
   // Reloading or closing the page would lose it: the browser asks, and the
   // app does not reload itself for a new build.

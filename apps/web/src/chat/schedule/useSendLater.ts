@@ -13,6 +13,7 @@ import {
   useScheduledUploads,
 } from "../../services/chat";
 import { chatDraftVoices } from "../../store/chatDraftVoices.store";
+import { isRecordingVoice } from "../useVoiceRecorder";
 import { hideScheduleNote, showScheduleNote } from "./scheduleNote.store";
 import { giveBack, type ScheduledDraft } from "./scheduleUndo";
 import { firstChoice, rememberChosen, sendsText } from "./scheduleTime";
@@ -73,8 +74,13 @@ export function useSendLater({
     rememberChosen(at);
     setTime(null);
     async function undo(openChat: (roomId: string) => void) {
+      const { voice } = draft;
+      const settle =
+        voice && !isRecordingVoice()
+          ? chatDraftVoices.putBack(roomId, voice)
+          : null;
       // A chat keeps one recording: the newer one is not thrown away.
-      if (draft.voice && chatDraftVoices.has(roomId)) {
+      if (voice && !settle) {
         showScheduleNote({
           icon: "clock",
           text: "Send or delete the new recording first",
@@ -82,6 +88,15 @@ export function useSendLater({
         return;
       }
       const account = chatAccount();
+      const stopped = await stopWaiting();
+      await settle?.(stopped);
+      // Signed out meanwhile: it is not the next person's.
+      if (!stopped || chatAccount() !== account) return;
+      giveBack(roomId, draft, at);
+      openChat(roomId);
+    }
+    /** Whether it is not sent any more; a note says why it still is. */
+    async function stopWaiting() {
       try {
         if (getScheduledUploads().some((one) => one.clientId === clientId)) {
           await takeBackUpload(client, roomId, clientId);
@@ -89,20 +104,17 @@ export function useSendLater({
           const saved = await findScheduled(client, clientId);
           if (!saved) {
             showScheduleNote({ icon: "check", text: "It was already sent" });
-            return;
+            return false;
           }
           await chatService.deleteScheduled(saved.id);
         }
+        return true;
       } catch (error) {
         showScheduleNote({ icon: "clock", text: getApiError(error).message });
-        return;
+        return false;
       } finally {
         void client.invalidateQueries({ queryKey: chatKeys.scheduled() });
       }
-      // Signed out meanwhile: it is not the next person's.
-      if (chatAccount() !== account) return;
-      giveBack(roomId, draft, at);
-      openChat(roomId);
     }
     showScheduleNote({
       icon: "clock",

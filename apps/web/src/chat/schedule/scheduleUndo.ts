@@ -4,7 +4,6 @@ import { CHAT_OUTBOX_FORGOTTEN } from "../../lib/chatOutboxDb";
 import type { OutgoingFile } from "../../services/chat";
 import { chatDraftFiles } from "../../store/chatDraftFiles.store";
 import { chatDrafts } from "../../store/chatDrafts.store";
-import { chatDraftVoices } from "../../store/chatDraftVoices.store";
 import {
   chatMediaEdits,
   type MediaEditState,
@@ -64,7 +63,7 @@ export function onReturn(listener: () => void) {
   return () => void listeners.delete(listener);
 }
 
-/** Text, files and voice back in the box of their chat, as a draft. */
+/** Text and files back in the box of their chat; its voice is there already. */
 export function giveBack(roomId: string, draft: ScheduledDraft, at: Date) {
   for (const person of draft.mentioned) {
     chatDrafts.addMention(roomId, person.id, person.name);
@@ -85,7 +84,6 @@ export function giveBack(roomId: string, draft: ScheduledDraft, at: Date) {
       ...current,
     ]);
   }
-  if (draft.voice) chatDraftVoices.set(roomId, draft.voice);
   back = {
     roomId,
     at,

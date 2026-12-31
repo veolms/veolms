@@ -165,9 +165,32 @@ async function take(voice: DraftVoice): Promise<boolean> {
   return taken;
 }
 
+/**
+ * Undo puts the recording of a message for later back before the server is
+ * asked to let go of it, so no newer one takes its place meanwhile. It can't
+ * be sent from here until the answer (`true`: it stays). Null: the chat has
+ * another one.
+ */
+function putBack(
+  roomId: string,
+  recording: Omit<DraftVoice, "roomId" | "clientId">,
+) {
+  load();
+  if (voices.has(roomId)) return null;
+  set(roomId, recording);
+  const voice = voices.get(roomId);
+  if (!voice) return null;
+  const claimed = claim(voice.clientId);
+  return async (stays: boolean) => {
+    if (!stays && hide(voice)) void forget(voice);
+    await claimed;
+    letGo(voice.clientId);
+  };
+}
+
 export const chatDraftVoices = {
   set,
-  has: (roomId: string) => loadedFor === accountId() && voices.has(roomId),
+  putBack,
   delete: (voice: DraftVoice) => {
     if (hide(voice)) void forget(voice);
   },

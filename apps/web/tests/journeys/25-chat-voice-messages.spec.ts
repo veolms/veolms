@@ -938,3 +938,74 @@ test("a recording in a very quiet room does not wait for a louder sound", async 
     page.getByRole("button", { name: "Send voice message" }),
   ).toBeVisible();
 });
+
+test("Undo of a voice message for later never costs a newer recording", async ({
+  page,
+  context,
+  academy,
+}) => {
+  await keepChatFiles(context);
+  const roomId = await openGroupChat(page, academy);
+  const box = page.getByRole("textbox", { name: "Type a message" });
+  const time = page.getByRole("dialog", { name: "When should it go out?" });
+  const record = page.getByRole("button", { name: "Record voice message" });
+  const undo = page.getByRole("button", { name: "Undo" });
+  const scheduled = async () => {
+    const answer = await page.request.get(`${API}/chat/scheduled`);
+    const { data } = (await answer.json()) as {
+      data: { messages: { roomId: string }[] };
+    };
+    return data.messages.filter((one) => one.roomId === roomId).length;
+  };
+
+  await box.fill("/schedule");
+  await box.press("Enter");
+  await expect(time).toBeVisible();
+  await record.click();
+  await expect(
+    page.getByRole("button", { name: "Schedule voice message" }),
+  ).toBeVisible();
+  await page.waitForTimeout(1_200);
+  await page.getByRole("button", { name: "Schedule voice message" }).click();
+  await expect.poll(scheduled).toBe(1);
+
+  // While another one is recorded, Undo leaves both as they are.
+  await record.click();
+  await expect(
+    page.getByRole("button", { name: "Send voice message" }),
+  ).toBeVisible();
+  await page.waitForTimeout(1_200);
+  await undo.click();
+  await expect(
+    page.getByText("Send or delete the new recording first"),
+  ).toBeVisible();
+  expect(await scheduled()).toBe(1);
+  await page.getByRole("button", { name: "Send voice message" }).click();
+  await expect
+    .poll(async () => (await serverVoiceMessages(page, roomId)).length)
+    .toBe(1);
+
+  // Scheduled once more. While the server is slow to take it back, its
+  // recording is in the box already, so no newer one can take its place.
+  await box.fill("/schedule");
+  await box.press("Enter");
+  await expect(time).toBeVisible();
+  await record.click();
+  await page.waitForTimeout(1_500);
+  await page.getByRole("button", { name: "Schedule voice message" }).click();
+  await expect.poll(scheduled).toBe(2);
+  let answer = () => {};
+  const slow = new Promise<void>((resolve) => (answer = resolve));
+  await page.route(`${API}/chat/scheduled/*`, async (route) => {
+    if (route.request().method() === "DELETE") await slow;
+    await route.fallback();
+  });
+  await undo.click();
+  await expect(waitingIn(page)).toBeVisible();
+  await expect(record).toHaveCount(0);
+  answer();
+  await expect(time).toBeVisible();
+  await expect(waitingIn(page)).toBeVisible();
+  expect(await scheduled()).toBe(1);
+  expect(await serverVoiceMessages(page, roomId)).toHaveLength(1);
+});
