@@ -15,8 +15,10 @@ interface LockedScreen {
 }
 
 let locked: LockedScreen | null = null;
-/** Pointers and fingers put down on the locked screen: they lift unseen. */
+/** Pointers, fingers and keys put down on the locked screen: they lift unseen. */
 const heldBack = new Set<string>();
+/** Keys put down on the Unlock button itself: the page never hears of them. */
+const buttonKeys = new Set<string>();
 /** The last press was kept back: so is the click it ends with. */
 let clickHeldBack = false;
 
@@ -26,8 +28,9 @@ const ENDS = ["pointerup", "touchend", "mouseup"];
 const CLICKS = ["click", "dblclick", "contextmenu"];
 const KEYS = ["keydown", "keyup", "keypress"];
 
-/** A finger or pointer, named the same when it goes down and comes up. */
+/** A finger, pointer or key, named the same when it goes down and comes up. */
 const pressId = (event: Event): string => {
+  if (event.type.startsWith("key")) return (event as KeyboardEvent).code;
   if (event.type.startsWith("touch")) {
     return `touch ${(event as TouchEvent).changedTouches[0]?.identifier}`;
   }
@@ -45,9 +48,20 @@ const handle = (event: Event) => {
   const { type } = event;
   const ends = ENDS.includes(type);
   if (!locked) {
+    if (type === "keydown" && !(event as KeyboardEvent).repeat) {
+      heldBack.delete(pressId(event));
+      buttonKeys.delete(pressId(event));
+      return;
+    }
     // A press that began on the locked screen ends unseen, even if the
-    // screen was unlocked meanwhile.
-    if (ends && heldBack.delete(pressId(event))) holdBack(event);
+    // screen was unlocked meanwhile. A key still held down says no more.
+    const over = ends || type === "keyup";
+    const unseen = over
+      ? [heldBack, buttonKeys].filter((set) => set.delete(pressId(event)))
+          .length > 0
+      : type === "keydown" &&
+        (heldBack.has(pressId(event)) || buttonKeys.has(pressId(event)));
+    if (unseen) holdBack(event);
     return;
   }
 
@@ -56,10 +70,28 @@ const handle = (event: Event) => {
     event.target instanceof Node && Boolean(button?.contains(event.target));
 
   if (KEYS.includes(type)) {
-    const { key } = event as KeyboardEvent;
-    if (onButton && (key === "Enter" || key === " ")) return;
+    const { key, repeat } = event as KeyboardEvent;
+    const id = pressId(event);
+    if (type === "keydown" && !repeat) heldBack.delete(id);
+    if (onButton && (key === "Enter" || key === " ") && !heldBack.has(id)) {
+      // The browser presses the button; the player, which plays and pauses
+      // with the same key, is not told.
+      event.stopImmediatePropagation();
+      if (type === "keydown") buttonKeys.add(id);
+      else if (type === "keyup") buttonKeys.delete(id);
+      return;
+    }
+    if (type === "keyup") {
+      // The key's press was kept back, and moved the focus to the button:
+      // its end is kept back too. One down since before the lock still ends.
+      if (heldBack.delete(id)) holdBack(event);
+      return;
+    }
     holdBack(event);
-    if (type === "keydown") locked.onBlocked(event);
+    if (type === "keydown") {
+      heldBack.add(id);
+      locked.onBlocked(event);
+    }
     return;
   }
   if (STARTS.includes(type)) {

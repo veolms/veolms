@@ -1,6 +1,7 @@
 import { LockSimpleIcon as LockSimple } from "@phosphor-icons/react/LockSimple";
 import { LockSimpleOpenIcon as LockSimpleOpen } from "@phosphor-icons/react/LockSimpleOpen";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 
 import { cn } from "../../lib/utils";
 import { useHaptics } from "../../native-bridge";
@@ -77,10 +78,13 @@ export function ScreenLock({
   useEffect(() => {
     answer.current = (event) => {
       if (unlockShown) shake();
-      showUnlock();
-      // The keyboard is taken to the one button that answers it.
+      // The keyboard is taken to the one button that answers it, on screen
+      // first: a hidden one takes no focus.
       if (event?.type === "keydown") {
+        flushSync(showUnlock);
         buttonRef.current?.focus({ preventScroll: true });
+      } else {
+        showUnlock();
       }
     };
   }, [shake, showUnlock, unlockShown]);
@@ -134,14 +138,21 @@ export function ScreenLock({
         if (event.timeStamp - toggledAt.current < TAP_AGAIN_MS) return;
         toggledAt.current = event.timeStamp;
         haptic(locked ? "toggle-off" : "toggle-on", 12);
+        // Locked with a finger, the button does not keep the keyboard: the
+        // next Space would unlock.
+        if (event.detail > 0) event.currentTarget.blur();
         onLockedChange(!locked);
       }}
       className={cn(
-        "pointer-events-auto flex h-11.5 min-w-11.5 cursor-pointer touch-manipulation flex-row-reverse items-center rounded-full border-0 p-0 text-white transition-[opacity,visibility,background-color] duration-200 select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white motion-reduce:transition-none",
+        "pointer-events-auto flex h-11.5 min-w-11.5 cursor-pointer touch-manipulation flex-row-reverse items-center rounded-full border-0 p-0 text-white duration-200 select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white motion-reduce:transition-none",
         locked
           ? "bg-[rgb(12_18_28/0.72)] shadow-[inset_0_1px_3px_rgb(255_255_255/0.22),0_6px_20px_rgb(4_12_24/0.18)] hover:bg-[rgb(40_48_60/0.75)]"
           : "bg-transparent hover:bg-white/12 [&_svg]:drop-shadow-[0_1px_2px_rgb(0_0_0/0.5)]",
-        !shown && "pointer-events-none invisible opacity-0",
+        // There at once when shown (a button still turning visible takes no
+        // focus), gone once it has faded.
+        shown
+          ? "transition-[opacity,background-color]"
+          : "pointer-events-none invisible opacity-0 transition-[opacity,visibility,background-color]",
         className,
       )}
     >

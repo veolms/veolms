@@ -15,9 +15,11 @@ test.use({
 
 const video = (page: Page) =>
   page.evaluate(() => {
-    const element = [...document.querySelectorAll("video")].find(
+    // The next lesson's video waits beside the one that plays.
+    const videos = [...document.querySelectorAll("video")].filter(
       (candidate) => candidate.currentSrc !== "",
-    )!;
+    );
+    const element = videos.find((one) => !one.paused) ?? videos[0]!;
     return {
       playing: !element.paused && !element.ended,
       seconds: element.currentTime,
@@ -101,6 +103,7 @@ test("a learner locks a lesson held sideways, nothing touches it, and unlocks it
   await page.touchscreen.tap(780, 195);
   await swipe(page, { x: 800, y: 120 }, { x: 800, y: 330 });
   await swipe(page, { x: 422, y: 120 }, { x: 422, y: 330 });
+  await page.keyboard.press("Space");
   await page.keyboard.press("k");
   await page.keyboard.press("ArrowRight");
   await page.evaluate(() => window.history.back());
@@ -153,4 +156,42 @@ test("a phone that leaves full screen by itself is not left locked", async ({
     await pause.tap({ timeout: 1_000 });
   }).toPass({ timeout: 15_000 });
   await expect.poll(async () => (await video(page)).playing).toBe(false);
+});
+
+test("a locked lesson runs into the next one and stays locked", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse();
+  const learner = await academy.signedInLearner("screen_lock_end");
+  await academy.giveCourse(learner, course);
+  await openLesson(page, course, 1);
+  await watchSideways(page);
+  await lock(page);
+
+  // The lesson's end screen comes, but only "Unlock" answers over it.
+  const cancel = page.getByRole("button", { name: /Cancel/u });
+  await expect(cancel).toBeVisible({ timeout: 30_000 });
+  await page.keyboard.press("Escape");
+  const place = (await cancel.boundingBox())!;
+  await page.touchscreen.tap(
+    place.x + place.width / 2,
+    place.y + place.height / 2,
+  );
+  const unlock = page.getByRole("button", { name: "Unlock the screen" });
+  await expect(unlock).toBeVisible();
+  await expect(cancel).toBeVisible();
+
+  await expect(page).toHaveURL(/lecture-2$/u);
+  await expect.poll(async () => (await video(page)).playing).toBe(true);
+  // The keyboard unlocks too, and that key does nothing else: the first
+  // press brings the button, the second presses it.
+  await page.waitForTimeout(3_200);
+  await page.keyboard.press("Space");
+  await expect(unlock).toBeFocused();
+  await page.keyboard.press("Space");
+  await expect(
+    page.getByRole("button", { name: "Lock the screen" }),
+  ).toBeVisible();
+  expect((await video(page)).playing).toBe(true);
 });
