@@ -246,7 +246,7 @@ test("without a network an answer and a new status say so and are not sent later
   await expect(page.getByText("Undone.")).toBeVisible();
 });
 
-test("a search too long and an address that names nothing are no fault of ours", async ({
+test("a search too long finds nothing and is no fault of ours", async ({
   page,
   academy,
 }) => {
@@ -265,7 +265,11 @@ test("a search too long and an address that names nothing are no fault of ours",
     .fill(long, { timeout: 60_000 });
   await expect(page.getByText("No report matches")).toBeVisible();
   await expect(ours).toHaveCount(0);
+});
 
+test("an address that names nothing says so", async ({ page, academy }) => {
+  await academy.signInAsAdmin();
+  const ours = page.getByText(/Something went wrong/u);
   for (const [address, subject] of [
     ["/workshops?meeting=abc", "this meeting"],
     [`/workshops/${crypto.randomUUID()}/edit?kind=workshops`, "this workshop"],
