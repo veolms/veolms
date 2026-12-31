@@ -132,20 +132,26 @@ export function dropOutgoing(
   });
 }
 
-/** Whether a message is still kept (not sent by another tab meanwhile). */
-export async function isOutgoingKept(clientId: string): Promise<boolean> {
+/**
+ * A message as it is kept now, whichever tab wrote it. Null: sent or
+ * discarded by another tab. Undefined: this browser can't tell.
+ */
+export async function readOutgoing(
+  clientId: string,
+): Promise<StoredOutgoing | null | undefined> {
   const db = await openDb();
-  if (!db) return true;
+  if (!db) return undefined;
   return new Promise((resolve) => {
     try {
       const request = db
         .transaction(MESSAGES)
         .objectStore(MESSAGES)
-        .getKey(clientId);
-      request.onsuccess = () => resolve(request.result !== undefined);
-      request.onerror = () => resolve(true);
+        .get(clientId);
+      request.onsuccess = () =>
+        resolve((request.result as StoredOutgoing | undefined) ?? null);
+      request.onerror = () => resolve(undefined);
     } catch {
-      resolve(true);
+      resolve(undefined);
     }
   });
 }

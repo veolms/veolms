@@ -1,4 +1,5 @@
 import { CameraIcon as Camera } from "@phosphor-icons/react/Camera";
+import { ClockIcon as Clock } from "@phosphor-icons/react/Clock";
 import { FileTextIcon as FileText } from "@phosphor-icons/react/FileText";
 import { ImagesIcon as Images } from "@phosphor-icons/react/Images";
 import { MicrophoneIcon as Microphone } from "@phosphor-icons/react/Microphone";
@@ -107,6 +108,18 @@ import {
 } from "./assistant/assistantCommands";
 import { AssistantAttachmentTray } from "./assistant/AssistantAttachmentTray";
 import { AssistantOptionsBar } from "./assistant/AssistantOptionsBar";
+import { ComposerScheduleWindow } from "./schedule/ComposerScheduleWindow";
+import { flyMessage } from "./schedule/flyingMessage.store";
+import {
+  matchScheduleCommands,
+  readScheduleCommand,
+  ScheduleCommands,
+  type ScheduleCommand,
+} from "./schedule/ScheduleCommands";
+import { ScheduleNote } from "./schedule/ScheduleNote";
+import type { ScheduleWindowHandle } from "./schedule/ScheduleWindow";
+import { onReturn, rememberFiles, takeReturn } from "./schedule/scheduleUndo";
+import { useSendLater } from "./schedule/useSendLater";
 
 export interface ComposerHandle {
   addFiles: (files: File[]) => void;
@@ -167,6 +180,8 @@ export const Composer = forwardRef<
     /** "Reply privately": the group the quoted message is from. */
     replyGroupName?: string | null;
     onCancelReply: () => void;
+    /** Undo of a scheduled reply: what it quoted stands over the box again. */
+    onReplyAgain?: (message: ChatMessage) => void;
     editing: ChatMessage | null;
     onDoneEditing: () => void;
     onEditLast: () => void;
@@ -179,6 +194,8 @@ export const Composer = forwardRef<
      * hands the text here; false (it failed) puts the text back.
      */
     onSendFirst?: (body: string) => Promise<boolean>;
+    /** `/scheduled`: opens the list of what waits. */
+    onOpenScheduled?: () => void;
   }
 >(function Composer(
   {
@@ -187,6 +204,7 @@ export const Composer = forwardRef<
     replyTo,
     replyGroupName = null,
     onCancelReply,
+    onReplyAgain,
     editing,
     onDoneEditing,
     onEditLast,
@@ -194,6 +212,7 @@ export const Composer = forwardRef<
     mediaSlot,
     assistant = false,
     onSendFirst,
+    onOpenScheduled,
   },
   ref,
 ) {
@@ -264,6 +283,53 @@ export const Composer = forwardRef<
   const [commandsClosedFor, setCommandsClosedFor] = useState<string | null>(
     null,
   );
+  // Send later (`/schedule`): the window over the box, while a time is chosen.
+  const later = useSendLater({
+    enabled:
+      room.me.canSchedule === true &&
+      !assistant &&
+      !onSendFirst &&
+      onOpenScheduled !== undefined,
+    onSeeAll: seeScheduled,
+  });
+  const planning = later.time !== null;
+  const { close: closeLater, open: openLater } = later;
+  const scheduleRef = useRef<ScheduleWindowHandle>(null);
+  /** Where the caret is, for a command typed in the middle of the text. */
+  const [caretAt, setCaretAt] = useState(0);
+  /** Schedule was pressed with nothing written: the box says so. */
+  const [nothingWritten, setNothingWritten] = useState(false);
+  function seeScheduled() {
+    showSendScreen(false);
+    onOpenScheduled?.();
+  }
+  const replyAgainRef = useRef(onReplyAgain);
+  replyAgainRef.current = onReplyAgain;
+  // Undo gave a scheduled message back to this chat: its window opens again,
+  // once a sent message being changed is saved.
+  useEffect(() => {
+    if (editing) return undefined;
+    const take = () => {
+      const back = takeReturn(room.id);
+      if (!back) return;
+      setMentions(new Map(drafts.mentions(room.id)));
+      if (back.files) {
+        openSendScreens.add(room.id);
+        setSendScreenOpen(true);
+      }
+      const { replyTo: quoted } = back;
+      // After the chat that just opened has cleared its own.
+      if (quoted) queueMicrotask(() => replyAgainRef.current?.(quoted));
+      openLater(back.at);
+      textareaRef.current?.focus({ preventScroll: true });
+    };
+    take();
+    return onReturn(take);
+  }, [room.id, openLater, editing]);
+  // A sent message being changed is saved, not scheduled.
+  useEffect(() => {
+    if (editing) closeLater();
+  }, [editing, closeLater]);
   const [slowUntil, setSlowUntil] = useState(0);
   /** The draft chat's first message is on its way: one Send at a time. */
   const [sendingFirst, setSendingFirst] = useState(false);
@@ -334,8 +400,10 @@ export const Composer = forwardRef<
   function updateText(value: string, fromTyping = false) {
     setText(value);
     setCommandIndex(0);
+    setNothingWritten(false);
     if (!editing) drafts.set(room.id, value);
     const caret = textareaRef.current?.selectionStart ?? value.length;
+    setCaretAt(caret);
 
     if (!fromTyping || !isGroup) {
       clearMentionQuery();
@@ -368,6 +436,8 @@ export const Composer = forwardRef<
       room.kind !== "course" &&
       !onSendFirst &&
       value &&
+      // A command is no message: nobody sees "typing…" for it.
+      !(later.enabled && value.startsWith("/")) &&
       Date.now() - lastTypingRef.current > TYPING_EVERY_MS
     ) {
       lastTypingRef.current = Date.now();
@@ -756,7 +826,7 @@ export const Composer = forwardRef<
 
   // The latest send, for one that waits a moment for an edited photo.
   const finishingRef = useRef(false);
-  const sendRef = useRef<(finished?: boolean) => void>(() => {});
+  const sendRef = useRef<(finished?: boolean, at?: Date) => void>(() => {});
   sendRef.current = send;
   // Claude's chat: the spoken text goes as soon as it is in the box.
   useEffect(() => {
@@ -765,7 +835,51 @@ export const Composer = forwardRef<
     sendRef.current();
   }, [text]);
 
-  function send(finished = false) {
+  /** The window's Schedule: what is in the box, at that time. */
+  function schedule(at: Date) {
+    if (speech.phase !== "idle") return;
+    if (recorder.state === "recording") {
+      void recorder.stop().then((recording) => sendVoice(recording, at));
+    } else if (files.length === 0 && waitingVoice) {
+      void sendVoice(waitingVoice, at);
+    } else if (!text.trim() && files.length === 0) {
+      setNothingWritten(true);
+      const area = textareaRef.current;
+      area?.focus({ preventScroll: true });
+      if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        area?.closest("label")?.animate(
+          [
+            { opacity: 0, transform: "translateY(6px)" },
+            { opacity: 1, transform: "none" },
+          ],
+          { duration: 200, easing: "ease-out" },
+        );
+      }
+    } else send(false, at);
+  }
+
+  function runCommand(word: ScheduleCommand["word"], rest: string) {
+    updateText(rest);
+    if (word === "scheduled") seeScheduled();
+    else {
+      later.start();
+      textareaRef.current?.focus({ preventScroll: true });
+    }
+  }
+
+  /** `at`: goes to the list of what waits, for that time. */
+  function send(finished = false, at?: Date) {
+    // The window is open: Enter and the round button do what it does.
+    if (planning && !at) {
+      scheduleRef.current?.save();
+      return;
+    }
+    const command =
+      later.enabled && !editing && !at ? readScheduleCommand(text) : null;
+    if (command) {
+      runCommand(command.word, command.rest);
+      return;
+    }
     if (listening) dictation.stop();
     clearEmojiQuery();
     const body = text.trim();
@@ -839,7 +953,7 @@ export const Composer = forwardRef<
         )
         .then((ready) => {
           finishingRef.current = false;
-          if (ready) sendRef.current();
+          if (ready) sendRef.current(false, at);
         });
       return;
     }
@@ -848,10 +962,12 @@ export const Composer = forwardRef<
       finishingRef.current = true;
       void editor.finishPreviews(files).finally(() => {
         finishingRef.current = false;
-        sendRef.current(true);
+        sendRef.current(true, at);
       });
       return;
     }
+    // For Undo, before the edits are put on: what is in the box now.
+    const draft = rememberFiles(files);
     const outgoing = editor ? editor.takeEdited(files, sendQuality) : files;
     const mentioned = [...mentions]
       .filter(([id, name]) => id !== "everyone" && body.includes(`@${name}`))
@@ -859,10 +975,13 @@ export const Composer = forwardRef<
     // Off the screen now; their copy on this device goes once the message
     // has its own.
     const filesSafe = files.length > 0 ? chatDraftFiles.take(room.id) : null;
+    const clientId = crypto.randomUUID();
     void enqueueMessage(
       client,
       viewerId,
       {
+        clientId,
+        schedule: at ? { sendAt: at.toISOString() } : null,
         roomId: room.id,
         body,
         replyTo: replyTo
@@ -883,6 +1002,27 @@ export const Composer = forwardRef<
       },
       filesSafe ?? undefined,
     );
+    if (at) {
+      const message = { roomId: room.id, clientId };
+      later.scheduled(message, at, {
+        text: body,
+        mentioned,
+        voice: null,
+        replyTo,
+        ...draft,
+      });
+      flyMessage(
+        {
+          roomId: room.id,
+          body,
+          files: outgoing,
+          mentions: mentioned.map((person) => person.id),
+          mentioned,
+          mentionAll: false,
+        },
+        at,
+      );
+    }
     // The rest of a long Speak to text, ready for the next message.
     const leftover = speechLeftoverRef.current;
     speechLeftoverRef.current = "";
@@ -893,13 +1033,16 @@ export const Composer = forwardRef<
     setMentions(new Map());
     clearMentionQuery();
     onCancelReply();
-    if (room.slowModeSeconds > 0 && !room.me.canModerate) {
+    if (!at && room.slowModeSeconds > 0 && !room.me.canModerate) {
       setSlowUntil(Date.now() + room.slowModeSeconds * 1000);
       setNow(Date.now());
     }
   }
 
-  async function sendVoice(recording: VoiceRecording | DraftVoice | null) {
+  async function sendVoice(
+    recording: VoiceRecording | DraftVoice | null,
+    at?: Date,
+  ) {
     if (!recording) return;
     // A broken file is never sent as if it were fine: nobody could play it.
     if (!(await looksLikeAudioFile(recording.blob, recording.mimeType))) {
@@ -917,6 +1060,7 @@ export const Composer = forwardRef<
     const clientId = waited?.clientId ?? crypto.randomUUID();
     const message = {
       clientId,
+      schedule: at ? { sendAt: at.toISOString() } : null,
       roomId: room.id,
       body: "",
       replyTo: replyTo
@@ -953,6 +1097,16 @@ export const Composer = forwardRef<
       message,
       waited ? () => chatDraftVoices.handedOver(waited) : undefined,
     );
+    if (at) {
+      later.scheduled(message, at, {
+        text: "",
+        mentioned: [],
+        ...rememberFiles([]),
+        voice: recording,
+        replyTo,
+      });
+      flyMessage(message, at);
+    }
     onCancelReply();
   }
 
@@ -970,7 +1124,7 @@ export const Composer = forwardRef<
   const slowLeft = Math.max(0, Math.ceil((slowUntil - now) / 1000));
   const canSend =
     (text.trim().length > 0 || files.length > 0) &&
-    slowLeft === 0 &&
+    (slowLeft === 0 || planning) &&
     !sendingFirst;
   const iconButton =
     "inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-(--muted) hover:bg-(--chat-hover) hover:text-(--text) disabled:cursor-not-allowed disabled:opacity-40";
@@ -1011,6 +1165,24 @@ export const Composer = forwardRef<
     ? (commandOptions[Math.min(commandIndex, commandOptions.length - 1)] ??
       null)
     : null;
+  // "/schedule" and "/scheduled" (the team), in the same place.
+  const typedCommand =
+    later.enabled &&
+    !planning &&
+    !editing &&
+    !emojiOpen &&
+    mentionQuery === null &&
+    commandsClosedFor !== text
+      ? matchScheduleCommands(text, caretAt)
+      : null;
+  const scheduleCommand = typedCommand
+    ? (typedCommand.options[commandIndex] ?? typedCommand.options[0] ?? null)
+    : null;
+  function pickSchedule(command: ScheduleCommand) {
+    if (!typedCommand) return;
+    const { from, to } = typedCommand;
+    runCommand(command.word, (text.slice(0, from) + text.slice(to)).trim());
+  }
   function pickCommand(command: AssistantCommand) {
     const area = textareaRef.current;
     updateText(command.insert);
@@ -1069,6 +1241,42 @@ export const Composer = forwardRef<
   // What opens over the box: mentions, emoji, formatting.
   const pickers = (
     <>
+      {typedCommand ? (
+        <ScheduleCommands
+          id={commandListboxId}
+          options={typedCommand.options}
+          active={scheduleCommand}
+          full={later.limit}
+          onPick={pickSchedule}
+          className={staged ? "right-0 left-0" : undefined}
+        />
+      ) : null}
+      {later.time ? (
+        <ComposerScheduleWindow
+          windowRef={scheduleRef}
+          textareaRef={textareaRef}
+          value={later.time}
+          onChange={later.setTime}
+          onSave={schedule}
+          escapeTaken={emojiOpen || showMentionPicker || emoji.tray !== null}
+          onClose={() => {
+            closeLater();
+            setNothingWritten(false);
+            textareaRef.current?.focus({ preventScroll: true });
+          }}
+        />
+      ) : null}
+      {later.enabled ? (
+        <ScheduleNote
+          place="chat"
+          onSeeAll={seeScheduled}
+          className={cn(
+            "bottom-[calc(100%+14px)]",
+            // The list of commands stands in the same place.
+            typedCommand && "hidden",
+          )}
+        />
+      ) : null}
       {showCommands ? (
         <div
           id={commandListboxId}
@@ -1245,6 +1453,12 @@ export const Composer = forwardRef<
         rows={1}
         value={text}
         {...emoji.aria}
+        {...(scheduleCommand
+          ? {
+              "aria-controls": commandListboxId,
+              "aria-activedescendant": `${commandListboxId}-${scheduleCommand.word}`,
+            }
+          : {})}
         placeholder={
           listening
             ? "Listening… speak now"
@@ -1252,7 +1466,13 @@ export const Composer = forwardRef<
               ? `Message ${assistantName}, or type / for commands`
               : files.length > 0
                 ? "Add a caption"
-                : "Type a message"
+                : planning
+                  ? nothingWritten
+                    ? "Write the message first"
+                    : window.innerWidth < 360
+                      ? "Message"
+                      : "Text, file or voice"
+                  : "Type a message"
         }
         onChange={(event) => updateText(event.target.value, true)}
         onPaste={(event) => {
@@ -1270,15 +1490,20 @@ export const Composer = forwardRef<
         onSelect={(event) => {
           const area = event.currentTarget;
           setHasSelection(area.selectionStart !== area.selectionEnd);
+          setCaretAt(area.selectionStart);
           emoji.refresh(area);
         }}
-        onClick={(event) => emoji.refresh(event.currentTarget)}
+        onClick={(event) => {
+          if (later.enabled) setCommandsClosedFor(null);
+          emoji.refresh(event.currentTarget);
+        }}
         onCompositionStart={emoji.onCompositionStart}
         onCompositionEnd={(event) =>
           emoji.onCompositionEnd(event.currentTarget)
         }
         onBlur={() => {
           setHasSelection(false);
+          if (typedCommand) setCommandsClosedFor(text);
           clearMentionQuery();
           clearEmojiQuery();
         }}
@@ -1290,13 +1515,17 @@ export const Composer = forwardRef<
             applyFormat(format);
             return;
           }
-          if (activeCommand && !event.nativeEvent.isComposing) {
+          if (
+            (activeCommand || scheduleCommand) &&
+            !event.nativeEvent.isComposing
+          ) {
             if (event.key === "ArrowDown" || event.key === "ArrowUp") {
               event.preventDefault();
-              const at = commandOptions.indexOf(activeCommand);
+              const count =
+                typedCommand?.options.length ?? commandOptions.length;
               const step = event.key === "ArrowDown" ? 1 : -1;
               setCommandIndex(
-                (at + step + commandOptions.length) % commandOptions.length,
+                (Math.min(commandIndex, count - 1) + step + count) % count,
               );
               return;
             }
@@ -1305,7 +1534,8 @@ export const Composer = forwardRef<
               event.key === "Tab"
             ) {
               event.preventDefault();
-              pickCommand(activeCommand);
+              if (scheduleCommand) pickSchedule(scheduleCommand);
+              else if (activeCommand) pickCommand(activeCommand);
               return;
             }
             if (event.key === "Escape") {
@@ -1317,9 +1547,16 @@ export const Composer = forwardRef<
           }
           const area = event.currentTarget;
           if (emoji.onKeyDown(event)) return;
+          // With the window open, or on a command, Enter never makes a line,
+          // on a phone too.
+          const entersPlan =
+            planning ||
+            (later.enabled && !editing && readScheduleCommand(text) !== null);
           const sending =
             event.key === "Enter" &&
-            (enterToSend ? !event.shiftKey : event.ctrlKey || event.metaKey);
+            (enterToSend || entersPlan
+              ? !event.shiftKey
+              : event.ctrlKey || event.metaKey);
           // A new line in a list or quote carries it on.
           if (
             event.key === "Enter" &&
@@ -1350,11 +1587,7 @@ export const Composer = forwardRef<
           ) {
             event.preventDefault();
             insertMention(firstMentionOption);
-          } else if (
-            event.key === "Enter" &&
-            !event.nativeEvent.isComposing &&
-            (enterToSend ? !event.shiftKey : event.ctrlKey || event.metaKey)
-          ) {
+          } else if (sending && !event.nativeEvent.isComposing) {
             event.preventDefault();
             send();
           } else if (event.key === "Escape") {
@@ -1369,7 +1602,8 @@ export const Composer = forwardRef<
           } else if (
             event.key === "ArrowUp" &&
             text === "" &&
-            files.length === 0
+            files.length === 0 &&
+            !planning
           ) {
             event.preventDefault();
             onEditLast();
@@ -1380,9 +1614,17 @@ export const Composer = forwardRef<
     </label>
   );
   const showSend =
-    canSend || editing || slowLeft > 0 || files.length > 0 || onSendFirst;
+    canSend ||
+    editing ||
+    slowLeft > 0 ||
+    files.length > 0 ||
+    onSendFirst ||
+    planning;
   const canRecord =
-    !editing && !onSendFirst && slowLeft === 0 && files.length === 0;
+    !editing &&
+    !onSendFirst &&
+    (slowLeft === 0 || planning) &&
+    files.length === 0;
   const micButton = (
     <button
       type="button"
@@ -1429,20 +1671,26 @@ export const Composer = forwardRef<
       type="button"
       onClick={() => send()}
       // Files never go without the caption being spoken for them.
-      disabled={speaking || (editing ? !text.trim() : !canSend)}
+      disabled={speaking || (editing ? !text.trim() : !canSend && !planning)}
       aria-label={
         editing
           ? "Save"
-          : slowLeft > 0
-            ? `Slow mode: wait ${slowLeft} seconds`
-            : "Send"
+          : planning
+            ? staged
+              ? "Schedule files"
+              : "Schedule"
+            : slowLeft > 0
+              ? `Slow mode: wait ${slowLeft} seconds`
+              : "Send"
       }
       className={cn(
         staged ? "size-12" : "size-10",
         "inline-flex shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-(--accent) text-(--on-accent) hover:bg-(--accent-hover) disabled:cursor-not-allowed disabled:opacity-50",
       )}
     >
-      {slowLeft > 0 ? (
+      {planning ? (
+        <Clock size={staged ? 24 : 20} weight="fill" />
+      ) : slowLeft > 0 ? (
         <span className="text-[0.75rem] font-bold tabular-nums">
           {slowLeft}
         </span>
@@ -1513,6 +1761,8 @@ export const Composer = forwardRef<
               quality={quality}
               captionBusy={
                 emojiOpen ||
+                planning ||
+                typedCommand !== null ||
                 showEmojiSuggestions ||
                 mentionQuery !== null ||
                 editing !== null
@@ -1614,11 +1864,20 @@ export const Composer = forwardRef<
           )}
           <button
             type="button"
-            onClick={() => void recorder.stop().then(sendVoice)}
-            aria-label="Send voice message"
+            onClick={() => {
+              if (planning) scheduleRef.current?.save();
+              else void recorder.stop().then((made) => sendVoice(made));
+            }}
+            aria-label={
+              planning ? "Schedule voice message" : "Send voice message"
+            }
             className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-(--accent) text-(--on-accent) hover:bg-(--accent-hover)"
           >
-            <PaperPlaneRight size={20} weight="fill" />
+            {planning ? (
+              <Clock size={20} weight="fill" />
+            ) : (
+              <PaperPlaneRight size={20} weight="fill" />
+            )}
           </button>
         </div>
       ) : waitingVoice && !editing && files.length === 0 ? (
@@ -1626,7 +1885,11 @@ export const Composer = forwardRef<
           voice={waitingVoice}
           iconButton={iconButton}
           onDelete={() => chatDraftVoices.delete(waitingVoice)}
-          onSend={() => void sendVoice(waitingVoice)}
+          planning={planning}
+          onSend={() => {
+            if (planning) scheduleRef.current?.save();
+            else void sendVoice(waitingVoice);
+          }}
         />
       ) : staged ? (
         // Its place is kept, so the messages don't move under the screen.
@@ -1699,7 +1962,9 @@ export const Composer = forwardRef<
               <>
                 {/* A long message has the row under it to itself: a voice
                     message can still be recorded, and the text stays. */}
-                {isLongText && canRecord ? micButton : null}
+                {(isLongText || (planning && !text.trim())) && canRecord
+                  ? micButton
+                  : null}
                 {sendButton}
               </>
             ) : (

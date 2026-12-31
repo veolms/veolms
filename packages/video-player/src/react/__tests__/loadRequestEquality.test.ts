@@ -70,6 +70,16 @@ describe("areVideoSourcesLoadEquivalent", () => {
     );
   });
 
+  it("does not reload a playing video when asking a silent playlist again is turned off", () => {
+    const on = { ...source, streaming: { bufferingGoal: 60 } };
+    const off = {
+      ...source,
+      streaming: { bufferingGoal: 60, silentPlaylistAskedAgain: false },
+    };
+    assert.equal(areVideoSourcesLoadEquivalent(on, off), true);
+    assert.equal(areVideoSourcesLoadEquivalent(off, on), true);
+  });
+
   describe("with the playback token in the address", () => {
     const at = (
       token: string,
