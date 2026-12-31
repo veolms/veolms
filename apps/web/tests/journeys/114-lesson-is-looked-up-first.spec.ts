@@ -11,6 +11,7 @@ import { PORTS } from "./support/ports";
 import {
   type Academy,
   expect,
+  expectVideoToPlay,
   lessonInList,
   openLesson,
   test,
@@ -97,14 +98,17 @@ function quizOn(
   });
 }
 
-/** The quizzes the page has started a try of, as they start. */
+/** Which quizzes the page has started a try of, in the order they started. */
 function triesStarted(page: Page) {
   const started: string[] = [];
   page.on("request", (request) => {
     const quiz = /\/quiz-assignments\/([^/]+)\/attempts$/u.exec(
       new URL(request.url()).pathname,
-    );
-    if (quiz && request.method() === "POST") started.push(quiz[1]!);
+    )?.[1];
+    // Each quiz once: starting it again gives back the try that is open.
+    if (quiz && request.method() === "POST" && !started.includes(quiz)) {
+      started.push(quiz);
+    }
   });
   return started;
 }
@@ -397,4 +401,87 @@ test("a lesson that is not found in time leaves the page with one that is", asyn
   await expect(
     next.getByRole("region", { name: "Lesson video player for Boxes" }),
   ).toBeVisible();
+});
+
+test("a quiz link whose list of the course never comes ends in an open lesson, and starts no quiz", async ({
+  page,
+  academy,
+}) => {
+  const course = await courseOf(academy, 3);
+  await quizOn(academy, course, 1, "Boxes");
+  const started = triesStarted(page);
+  await page.route(
+    (url) => url.pathname.endsWith(`/courses/${course.slug}/curriculum`),
+    () => undefined,
+  );
+  await page.goto(
+    `/learn/${course.slug}/lecture-1?lessonId=${course.lessons[2]!.id}&view=quiz`,
+  );
+  // The page looks for 8 seconds. Without the list it has no lesson names.
+  await expect(
+    page.getByRole("region", { name: /^Lesson video player/u }),
+  ).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("region", { name: "Lesson quiz" })).toBeHidden();
+  await expectVideoToPlay(page);
+  await settled(page);
+  expect(started).toEqual([]);
+});
+
+test("a quiz link whose list of the course fails says so, and starts no quiz", async ({
+  page,
+  academy,
+}) => {
+  const course = await courseOf(academy, 3);
+  await quizOn(academy, course, 1, "Boxes");
+  const started = triesStarted(page);
+  await page.route(
+    (url) => url.pathname.endsWith(`/courses/${course.slug}/curriculum`),
+    (route) => route.fulfill({ status: 500, json: {} }),
+  );
+  await page.goto(
+    `/learn/${course.slug}/lecture-1?lessonId=${course.lessons[2]!.id}&view=quiz`,
+  );
+  await expect(page.getByText(/^We couldn't load this course\./u)).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+  await expect(page.getByRole("region", { name: "Lesson quiz" })).toBeHidden();
+  await settled(page);
+  expect(started).toEqual([]);
+});
+
+test("a quiz link whose list of the course comes after 10 seconds still leads to its quiz", async ({
+  page,
+  academy,
+}) => {
+  const course = await courseOf(academy, 3);
+  await quizOn(academy, course, 1, "Boxes");
+  const wanted = await quizOn(academy, course, 3, "Grid");
+  const started = triesStarted(page);
+  let listComes = () => {};
+  const held = new Promise<void>((resolve) => (listComes = resolve));
+  await page.route(
+    (url) => url.pathname.endsWith(`/courses/${course.slug}/curriculum`),
+    async (route) => {
+      await held;
+      await route.continue();
+    },
+  );
+  const asked = page.waitForRequest((request) =>
+    new URL(request.url()).pathname.endsWith(
+      `/courses/${course.slug}/curriculum`,
+    ),
+  );
+  await page.goto(
+    `/learn/${course.slug}?lessonId=${course.lessons[2]!.id}&view=quiz`,
+  );
+  await asked;
+  await page.waitForTimeout(10_000);
+  listComes();
+
+  await expect(
+    page.getByText(questionOf("Grid"), { exact: true }),
+  ).toBeVisible();
+  await expect(page).toHaveURL(at(course, 3));
+  expect(started).toEqual([wanted.assignmentId]);
 });

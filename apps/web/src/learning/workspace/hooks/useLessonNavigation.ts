@@ -50,6 +50,8 @@ export interface UseLessonNavigationArgs {
   awaitedLessonUuid: string | null;
   /** That, or a link's lesson while its number is being found. */
   heldLessonUuid: string | null;
+  /** The lesson the address names by id, also once it is waited for no more. */
+  targetLessonUuid: string | null;
   lessonId: number;
   courseSlug: string | undefined;
   onSelectLesson: (lessonId: number, view?: CoursePlayerView) => void;
@@ -118,6 +120,7 @@ function leavePlayerFullscreen() {
 export function useLessonNavigation({
   awaitedLessonUuid,
   heldLessonUuid,
+  targetLessonUuid,
   lessonId,
   onSelectLesson,
   selectedLesson,
@@ -251,7 +254,12 @@ export function useLessonNavigation({
       }
       // Chosen while another lesson is looked up, the shown one is a choice
       // too: its own address ends the look-up.
-      if (lessonNumber === selectedLesson && !heldLessonUuid) return;
+      if (
+        lessonNumber === selectedLesson &&
+        !heldLessonUuid &&
+        !targetLessonUuid
+      )
+        return;
       // The lesson's bootstrap is asked for at the click, not once the page
       // has rendered for the new lesson (0.3-0.75 s later on production);
       // the player's own request for it shares this one.
@@ -283,6 +291,7 @@ export function useLessonNavigation({
       pendingLessonSelectionRef,
       setActiveLessonView,
       setSelectedLesson,
+      targetLessonUuid,
     ],
   );
 

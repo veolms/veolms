@@ -393,11 +393,14 @@ export default function LearningRoute() {
               targetLessonUuid !== givenUpLessonUuid)),
   );
   // A quiz link whose lesson the course does not have opens a lesson without
-  // the quiz view: it would start a try of that lesson's own quiz.
+  // the quiz view: it would start a try of that lesson's own quiz. So does one
+  // whose list does not come in time; a list that comes later still leads it
+  // to its lesson and quiz.
   const quizLessonIsGone = Boolean(
     targetLessonUuid &&
     !resolvedFromUuid &&
-    !isLessonUuidResolutionPending &&
+    (!isLessonUuidResolutionPending ||
+      targetLessonUuid === givenUpLessonUuid) &&
     searchParams.get("view") === "quiz",
   );
   const lessonSearch = useMemo(() => {

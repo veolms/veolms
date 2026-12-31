@@ -535,6 +535,7 @@ export function LearningWorkspace({
   } = useLessonNavigation({
     awaitedLessonUuid,
     heldLessonUuid,
+    targetLessonUuid,
     lessonId,
     courseSlug,
     onSelectLesson,
