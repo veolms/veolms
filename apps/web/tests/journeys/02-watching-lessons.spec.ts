@@ -972,13 +972,18 @@ test("a course entered from the home page plays by itself, also before the page 
   academy,
 }) => {
   const course = await startableCourse(academy);
-  // The answer that names the lesson to carry on with never comes.
-  await page.route(/\/resume-context/u, () => undefined);
+  // The answers that name the lesson to carry on with never come.
+  let held = 0;
+  await page.route(/\/resume-context/u, () => {
+    held += 1;
+  });
+  await page.route(/\/home\/learner(\?|$)/u, (route) => route.abort());
 
   await page.goto("/");
   await page
     .getByRole("link", { name: `Enter ${course.title}`, exact: true })
     .click();
+  expect(held, "the page waits for the lesson").toBeGreaterThan(0);
   await expect
     .poll(() => videoSeconds(page), {
       message: "the video plays with no other press",
