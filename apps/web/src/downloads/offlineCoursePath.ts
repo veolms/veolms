@@ -6,10 +6,12 @@
 
 import { getOfflineLibrary, type OfflineLibrary } from "@veolms/web-core";
 import { readLearningProgress } from "../learning/learningProgressStorage";
-import { getCoursePlayerPath } from "../learning/coursePlayerNavigation";
+import {
+  getCoursePlayerPath,
+  getStoredCourseLesson,
+} from "../learning/coursePlayerNavigation";
 import { authStore } from "../store/auth.store";
 import { asCourseOverview, buildDeviceCourse } from "./deviceCourse";
-import { readLastLesson } from "./useDeviceLibrary";
 
 /** How long a press waits for the device to be read the first time. */
 const READ_WAIT_MS = 2000;
@@ -48,7 +50,7 @@ export async function offlineCoursePath(
     overview: asCourseOverview(overview),
     picture: null,
     progress: readLearningProgress(userId, courseSlug).items,
-    lastLesson: readLastLesson(courseSlug),
+    lastLesson: getStoredCourseLesson(courseSlug),
     signedIn: Boolean(userId),
   });
   const asked = copies.find(

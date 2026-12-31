@@ -7,6 +7,11 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
+import {
+  getKnownLinkBandwidth,
+  rememberShakaBandwidthEstimate,
+  resetShakaBandwidthEstimateForTests,
+} from "../shaka-internal";
 import { measureLinkBandwidth } from "../start-need";
 
 /** A segment of `kb` kilobytes whose body took `bodyMs`, ending at `end`. */
@@ -88,5 +93,20 @@ describe("measuring the link from the segments just fetched", () => {
       fetched(700, 2_800, 9_000),
     ];
     assert.equal(measureLinkBandwidth(entries, 10_000), 2_000_000);
+  });
+});
+
+describe("what the connection is known to carry", () => {
+  it("is the link's speed, and the last measurement until it is timed", (t) => {
+    let entries: ReturnType<typeof fetched>[] = [];
+    t.mock.method(performance, "getEntriesByType", () => entries);
+    t.after(resetShakaBandwidthEstimateForTests);
+    assert.equal(getKnownLinkBandwidth(), null);
+    rememberShakaBandwidthEstimate({
+      getStats: () => ({ estimatedBandwidth: 640_000 }),
+    } as unknown as Parameters<typeof rememberShakaBandwidthEstimate>[0]);
+    assert.equal(getKnownLinkBandwidth(), 640_000);
+    entries = [fetched(1_500, 6_000, performance.now() + 10_000)];
+    assert.equal(getKnownLinkBandwidth(), 2_000_000);
   });
 });

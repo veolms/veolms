@@ -130,8 +130,7 @@
       [data-split-frame],
       :root[data-split-frame-prerendered]
         :has(> .courses-main-frame [data-split-frame-pane]),
-      :root[data-split-frame-prerendered]:where([data-app-hydrated="false"])
-        :has(> .courses-main-frame [data-split-frame-sized])
+      :root[data-split-frame-prerendered="awaited"][data-app-hydrated="false"] *
     ) {
     --split-frame-page-width: var(--learning-curriculum-width, 400px);
   }
@@ -143,8 +142,7 @@
     .courses-main-frame:is(
       [data-split-frame],
       :root[data-split-frame-prerendered] :has([data-split-frame-pane]),
-      :root[data-split-frame-prerendered]:where([data-app-hydrated="false"])
-        :has([data-split-frame-sized])
+      :root[data-split-frame-prerendered="awaited"][data-app-hydrated="false"] *
     )[data-learning-frame-reveal]::before {
     --split-frame-space: inherit;
     right: var(--split-frame-space);
@@ -161,8 +159,7 @@
       [data-split-frame],
       :root[data-split-frame-prerendered]
         :has(> .courses-main-frame [data-split-frame-pane]),
-      :root[data-split-frame-prerendered]:where([data-app-hydrated="false"])
-        :has(> .courses-main-frame [data-split-frame-sized])
+      :root[data-split-frame-prerendered="awaited"][data-app-hydrated="false"] *
     ):has(> .courses-main-frame[data-learning-frame-reveal])::after {
     opacity: 0;
     transition: opacity 90ms ease-out;
@@ -177,8 +174,8 @@
         [data-split-frame],
         :root[data-split-frame-prerendered]
           :has(> .courses-main-frame [data-split-frame-pane]),
-        :root[data-split-frame-prerendered]:where([data-app-hydrated="false"])
-          :has(> .courses-main-frame [data-split-frame-sized])
+        :root[data-split-frame-prerendered="awaited"][data-app-hydrated="false"]
+          *
       )
     )::after {
     content: none;
@@ -190,8 +187,8 @@
         [data-split-frame],
         :root[data-split-frame-prerendered]
           :has(> .courses-main-frame [data-split-frame-pane]),
-        :root[data-split-frame-prerendered]:where([data-app-hydrated="false"])
-          :has(> .courses-main-frame [data-split-frame-sized])
+        :root[data-split-frame-prerendered="awaited"][data-app-hydrated="false"]
+          *
       )
     )
     > [data-frame-edge="shell"] {
@@ -202,8 +199,7 @@
     .courses-main-frame:is(
       [data-split-frame],
       :root[data-split-frame-prerendered] :has([data-split-frame-pane]),
-      :root[data-split-frame-prerendered]:where([data-app-hydrated="false"])
-        :has([data-split-frame-sized])
+      :root[data-split-frame-prerendered="awaited"][data-app-hydrated="false"] *
     ) {
     & [data-learning-split-lesson] {
       box-sizing: border-box;
@@ -235,8 +231,7 @@
     .courses-main-frame:is(
       [data-split-frame],
       :root[data-split-frame-prerendered] :has([data-split-frame-pane]),
-      :root[data-split-frame-prerendered]:where([data-app-hydrated="false"])
-        :has([data-split-frame-sized])
+      :root[data-split-frame-prerendered="awaited"][data-app-hydrated="false"] *
     ):has(
       [data-learning-player-motion][data-learning-player-motion="idle"],
       [data-learning-player-motion][data-learning-player-motion="dragging"],

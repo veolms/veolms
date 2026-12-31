@@ -13,6 +13,7 @@ import {
 } from "react";
 import { publishLearningPlayerBootstrap } from "../../learningPlayerPreferences";
 import { writeAutoplayPreference } from "../../player/lessonPlayerPersistence";
+import { endOtherPreparations } from "../../player/prepareLessonStart";
 import type { Lesson } from "../../courseContent";
 import type { LessonStagePlan } from "../../lessonWithoutVideo";
 import {
@@ -46,6 +47,9 @@ function writeNotesViewToUrl() {
 }
 
 export interface UseLessonNavigationArgs {
+  awaitedLessonUuid: string | null;
+  /** That, or a link's lesson while its number is being found. */
+  heldLessonUuid: string | null;
   lessonId: number;
   courseSlug: string | undefined;
   onSelectLesson: (lessonId: number, view?: CoursePlayerView) => void;
@@ -112,6 +116,8 @@ function leavePlayerFullscreen() {
 }
 
 export function useLessonNavigation({
+  awaitedLessonUuid,
+  heldLessonUuid,
   lessonId,
   onSelectLesson,
   selectedLesson,
@@ -257,6 +263,7 @@ export function useLessonNavigation({
       }
       pendingLessonSelectionRef.current = lessonNumber;
       setSelectedLesson(lessonNumber);
+      if (courseSlug) endOtherPreparations(courseSlug, lessonNumber);
       if (view !== undefined) {
         onSelectLesson(lessonNumber, view);
       } else {
@@ -395,11 +402,16 @@ export function useLessonNavigation({
   // accepts.
   const selectedLessonCompletesWhenOpened = lessonStagePlan.completesWhenOpened;
   useEffect(() => {
-    if (!selectedLessonCompletesWhenOpened || lessonId !== selectedLesson) {
+    if (
+      !selectedLessonCompletesWhenOpened ||
+      heldLessonUuid ||
+      lessonId !== selectedLesson
+    ) {
       return;
     }
     updateSelectedLessonProgress(100);
   }, [
+    heldLessonUuid,
     lessonId,
     selectedLesson,
     selectedLessonCompletesWhenOpened,
@@ -418,10 +430,12 @@ export function useLessonNavigation({
       ? requestedLessonId
       : firstCurriculumLessonId;
     if (nextLessonId === undefined || nextLessonId === selectedLesson) return;
-    setAutoPlayOnLessonChange(true);
+    // The page correcting its own number is nobody's wish to play.
+    if (!awaitedLessonUuid) setAutoPlayOnLessonChange(true);
     setSelectedLesson(nextLessonId);
     if (nextLessonId !== lessonId) onSelectLesson(nextLessonId);
   }, [
+    awaitedLessonUuid,
     curriculumLessonsById,
     firstCurriculumLessonId,
     lessonId,

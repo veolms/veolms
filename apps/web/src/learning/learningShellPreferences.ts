@@ -89,5 +89,8 @@ export const getInitialLearningShellState = (): LearningShellState => {
   }
 };
 
+/** The addresses whose document is a lesson page, course content and all. */
+const LESSON_PATH = /^\/learn\/[^/]/;
+
 export const getLearningShellBootstrapScript = () =>
-  `(()=>{const r=document.documentElement;${getSplitFramePrerenderedScript(LEARNING_SPLIT_MEDIA)}const d=${CURRICULUM_DEFAULT_WIDTH},n=${CURRICULUM_MIN_WIDTH},x=${CURRICULUM_MAX_WIDTH};let w=d,c=false;try{const s=localStorage.getItem(${JSON.stringify(CURRICULUM_WIDTH_STORAGE_KEY)}),v=Number(s);if(s!==null&&s.trim()&&Number.isFinite(v))w=Math.min(x,Math.max(n,v));c=localStorage.getItem(${JSON.stringify(CURRICULUM_COLLAPSED_STORAGE_KEY)})==="true"}catch{}const l={curriculumCollapsed:c,curriculumWidth:w};window.__VEO_BOOTSTRAP__={...window.__VEO_BOOTSTRAP__,learning:l};r.dataset.learningCurriculumState=c?"collapsed":"expanded";r.style.setProperty("--learning-curriculum-width",(c?0:w)+"px");r.style.setProperty("--learning-curriculum-expanded-width",w+"px")})();`;
+  `(()=>{const r=document.documentElement;${getSplitFramePrerenderedScript(LEARNING_SPLIT_MEDIA, LESSON_PATH)}const d=${CURRICULUM_DEFAULT_WIDTH},n=${CURRICULUM_MIN_WIDTH},x=${CURRICULUM_MAX_WIDTH};let w=d,c=false;try{const s=localStorage.getItem(${JSON.stringify(CURRICULUM_WIDTH_STORAGE_KEY)}),v=Number(s);if(s!==null&&s.trim()&&Number.isFinite(v))w=Math.min(x,Math.max(n,v));c=localStorage.getItem(${JSON.stringify(CURRICULUM_COLLAPSED_STORAGE_KEY)})==="true"}catch{}const l={curriculumCollapsed:c,curriculumWidth:w};window.__VEO_BOOTSTRAP__={...window.__VEO_BOOTSTRAP__,learning:l};r.dataset.learningCurriculumState=c?"collapsed":"expanded";r.style.setProperty("--learning-curriculum-width",(c?0:w)+"px");r.style.setProperty("--learning-curriculum-expanded-width",w+"px")})();`;

@@ -319,7 +319,8 @@ export function LearnerHome({
               // the lesson page's code are in.
               beginLessonOpening();
               if (!heroLessonPath || !resumeContext) {
-                openCourse(heroCourse);
+                // Enter means play it, also before its lesson is known.
+                openCourse(heroCourse, { autoplay: plan.intent !== "review" });
                 return;
               }
               // The lesson is ready to play (see useHeroLessonWarmUp), and
