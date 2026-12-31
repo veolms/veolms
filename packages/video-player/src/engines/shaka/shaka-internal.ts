@@ -312,6 +312,88 @@ export function speedBlindAbrFactory(
   return factory;
 }
 
+/** Of a manifest variant, what the list keeper below reads. */
+interface ListedVariantLike {
+  video?: { codecs?: string } | null;
+}
+
+/** Of Shaka's keeper of the list Auto chooses from, what is used here. */
+interface AutoListLike {
+  configure(config: AutoListConfiguration): void;
+  getConfiguration(): AutoListConfiguration | null;
+  create(variants: ListedVariantLike[]): unknown;
+}
+
+interface AutoListConfiguration {
+  preferredVideo?: readonly { codec?: string }[];
+}
+
+type AutoListRuntime = ShakaRuntimeLike & {
+  util: {
+    PlayerConfiguration: {
+      createDefault(): { adaptationSetCriteriaFactory(): AutoListLike };
+    };
+  };
+};
+
+/**
+ * Whether automatic quality is given all of a lesson's heights back after a
+ * track was selected (see `allHeightsAutoList`): not with the switch off,
+ * and not on a Shaka build that does not hand out its list keeper.
+ */
+export function keepsAllQualities(
+  source: VideoSource,
+  runtime: ShakaRuntimeLike,
+): runtime is AutoListRuntime {
+  return (
+    source.streaming?.autoKeepsAllQualities !== false &&
+    typeof (runtime as Partial<AutoListRuntime>).util?.PlayerConfiguration
+      ?.createDefault === "function"
+  );
+}
+
+/**
+ * Shaka's list of what Auto may choose from, kept whole after a track was
+ * selected. `Player.selectVariantTrack` narrows it to the selected track's
+ * exact codec string and widens it again only when `preferredVideo` changes
+ * (which also drops everything buffered, sound included). AV1 has one
+ * string per height, so a quality picked by hand or a step-down above normal
+ * speed left Auto at that one height for the rest of the lesson. Here the
+ * selected track holds the list to its kind of codec ("av01") instead.
+ */
+function allHeightsAutoList(runtime: AutoListRuntime): AutoListLike {
+  const list =
+    runtime.util.PlayerConfiguration.createDefault().adaptationSetCriteriaFactory();
+  const create = list.create.bind(list);
+  list.create = (variants) => {
+    const config = list.getConfiguration();
+    // A whole codec string comes from a selected track; the lesson's own
+    // preferences are only the start of one.
+    const selected = config?.preferredVideo?.find((entry) =>
+      entry.codec?.includes("."),
+    )?.codec;
+    if (!config || !selected) return create(variants);
+    const kind = selected.slice(0, selected.indexOf(".") + 1);
+    const ofKind = variants.filter(
+      (variant) => variant.video?.codecs?.startsWith(kind) ?? true,
+    );
+    // Only while the list is made: Shaka reads this configuration, changes
+    // it and gives it back (`selectAudioTrack`), so it stays whole.
+    list.configure({
+      ...config,
+      preferredVideo: config.preferredVideo?.map((entry) =>
+        entry.codec?.includes(".") ? { ...entry, codec: "" } : entry,
+      ),
+    });
+    try {
+      return create(ofKind.length ? ofKind : variants);
+    } finally {
+      list.configure(config);
+    }
+  };
+  return list;
+}
+
 /**
  * No segment prefetch during playback: segments go through Shaka's plain
  * fetch-and-retry path. With prefetch on and a deep buffer, a seek that
@@ -483,6 +565,26 @@ export function noteAssumedShakaBandwidthEstimate(
   estimate: number,
 ): void {
   assumedBandwidthEstimates.set(player, estimate);
+}
+
+/**
+ * The line's speed as Shaka measured it (bits per second), or null while its
+ * estimate is still a value it was given: the start value of a picked
+ * quality, or one the engine assumed for it.
+ */
+export function measuredShakaBandwidth(
+  player: Pick<ShakaPlayerLike, "getStats">,
+): number | null {
+  let estimate: number | undefined;
+  try {
+    estimate = player.getStats?.().estimatedBandwidth;
+  } catch {
+    return null;
+  }
+  if (typeof estimate !== "number" || !(estimate > 0)) return null;
+  if (estimate >= PREFERRED_QUALITY_START_BANDWIDTH) return null;
+  if (assumedBandwidthEstimates.get(player) === estimate) return null;
+  return estimate;
 }
 
 /**
@@ -956,6 +1058,9 @@ export function createShakaConfiguration(
   };
   const abrFactory = speedBlindAbrFactory(runtime);
   if (abrFactory) result.abrFactory = abrFactory;
+  if (keepsAllQualities(source, runtime)) {
+    result.adaptationSetCriteriaFactory = () => allHeightsAutoList(runtime);
+  }
 
   // One video codec and one sound codec for the whole lesson, chosen per
   // device (codec-choice.ts): Shaka keeps only the first of these the
