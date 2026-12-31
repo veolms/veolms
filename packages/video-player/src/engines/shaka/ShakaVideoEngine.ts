@@ -4251,8 +4251,13 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       const previous = this.#player;
       this.takeNetworkingFilters();
       this.unbindShakaEvents(previous);
+      // Not this engine's player any longer: a detach or a newer attach
+      // meanwhile must not be handed a player that is being destroyed.
+      this.#player = null;
       await this.discardAdoptedPreload();
       await previous.destroy().catch(() => undefined);
+      // Let go of, overtaken or closed meanwhile: no player for nobody.
+      if (turn !== this.#attachTurn || this.mediaElement !== media) return;
       this.#player = new runtime.Player();
       this.bindShakaEvents(this.#player);
       this.#player.setVideoContainer?.(subtitleLayerFor(media));
@@ -4349,6 +4354,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   protected override async onDestroying(
     _media: HTMLMediaElement | null,
   ): Promise<void> {
+    // As in onDetaching: the element is the engine's until this is through.
+    this.#attachTurn += 1;
     this.#still.drop();
     forgetAdoptedShakaPreload(this);
     if (typeof window !== "undefined") {
