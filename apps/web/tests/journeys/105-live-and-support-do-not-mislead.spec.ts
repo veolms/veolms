@@ -271,3 +271,107 @@ test("a search too long and an address that names nothing are no fault of ours",
     });
   }
 });
+
+test("the keyboard stays where it was after an edit, a question and an Undo", async ({
+  page,
+  academy,
+}) => {
+  const { newer } = await twoReports(page, academy);
+  await page.goto(`/support-inbox?ticket=${newer}`);
+  const panel = page.locator('[aria-label="Report details"]');
+  await panel
+    .getByRole("tab", { name: "Team note" })
+    .click({ timeout: 60_000 });
+  await panel.getByRole("textbox", { name: "Team note" }).click();
+  await page.keyboard.type("A note");
+  await panel.getByRole("button", { name: "Add note" }).click();
+  const note = panel.locator("li[id^=support-note-]").first();
+  const more = note.getByRole("button", { name: "More" });
+  const pick = async (entry: string) => {
+    await more.focus();
+    await page.keyboard.press("Enter");
+    await page.getByRole("menuitem", { name: entry }).press("Enter");
+  };
+  await pick("Edit note");
+  await expect(note.getByRole("textbox")).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(more).toBeFocused();
+  await pick("Edit note");
+  await expect(note.getByRole("textbox")).toBeFocused();
+  await page.keyboard.type("New ");
+  await note.getByRole("button", { name: /^Save/u }).press("Enter");
+  await expect(note.getByRole("textbox")).toHaveCount(0);
+  await expect(more).toBeFocused();
+  await pick("Delete note");
+  await note.getByRole("button", { name: "Keep it" }).press("Enter");
+  await expect(more).toBeFocused();
+
+  // Undo of a report that left the list: its row again.
+  await page.goto("/support-inbox");
+  const row = page.getByRole("listitem").filter({
+    has: page.getByRole("button", { name: /The newer one/u }),
+  });
+  await row
+    .getByRole("button", { name: /^Status/u })
+    .first()
+    .click({ timeout: 60_000 });
+  await page.getByRole("option", { name: /Resolved/u }).click();
+  await button(page, "Undo").press("Enter");
+  await expect(
+    row.getByRole("button", { name: /The newer one/u }).first(),
+  ).toBeFocused();
+
+  // Clear filters goes away with the filters: the search is next to it.
+  const search = page.getByRole("searchbox", { name: "Search reports" });
+  await search.fill("nothing has these words");
+  await expect(page.getByText("No report matches")).toBeVisible();
+  await page
+    .getByRole("main")
+    .getByRole("button", { name: "Clear filters" })
+    .last()
+    .press("Enter");
+  await expect(search).toBeFocused();
+});
+
+test("the keyboard has a place after a meeting is cancelled and a workshop deleted", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const title = mark("gone");
+  await plan(page, title);
+  await create(page, "/workshops/admin", { title, sessions: [] });
+  for (const [address, open, menu, entry, yes] of [
+    [
+      "/workshops",
+      title,
+      "More for this meeting",
+      "Cancel meeting",
+      "Cancel meeting",
+    ],
+    [
+      "/workshops?kind=workshops",
+      title,
+      "More for this workshop",
+      "Delete workshop",
+      /^Delete/u,
+    ],
+  ] as const) {
+    await page.goto(address);
+    await page
+      .getByRole("main")
+      .getByRole("listitem")
+      .getByRole("button", { name: open, exact: true })
+      .last()
+      .press("Enter", { timeout: 60_000 });
+    await button(page, menu).press("Enter");
+    await page.getByRole("menuitem", { name: entry }).press("Enter");
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: yes })
+      .last()
+      .press("Enter");
+    await expect(button(page, menu)).toHaveCount(0);
+    await expect(button(page, "New meeting")).toBeFocused();
+  }
+});

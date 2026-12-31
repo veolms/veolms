@@ -601,7 +601,9 @@ function MeetingView({
                     )
                   }
                 >
-                  {link.replace(/^https?:\/\//u, "")}
+                  <span className="block truncate">
+                    {link.replace(/^https?:\/\//u, "")}
+                  </span>
                 </FactButton>
               )}
             </div>

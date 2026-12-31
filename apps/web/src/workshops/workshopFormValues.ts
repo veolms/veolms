@@ -180,7 +180,10 @@ export function workshopRequest(
 ): CreateWorkshopRequest | WorkshopProblem {
   const title = values.title.trim();
   if (title.length < 3)
-    return { field: "title", message: "Write a title first" };
+    return {
+      field: "title",
+      message: title ? "At least 3 letters" : "Write a title first",
+    };
   const sessions = sessionInputs(values.sessions);
   if (!Array.isArray(sessions)) return sessions;
   // A course's own learners do not pay again, and seats are only sold.

@@ -10,6 +10,8 @@ export interface Question {
   description: ReactNode;
   /** The action itself, as its button named it: "Delete", "Block". */
   confirmLabel: string;
+  /** "Cancel" when left out. */
+  cancelLabel?: string;
 }
 
 let asked: (Question & { onConfirm: () => void }) | null = null;
@@ -75,7 +77,7 @@ export function AskFirstHost() {
       tone="danger"
       title={question.title}
       description={question.description}
-      cancelLabel="Cancel"
+      cancelLabel={question.cancelLabel ?? "Cancel"}
       confirmLabel={question.confirmLabel}
       pendingLabel={question.confirmLabel}
     />

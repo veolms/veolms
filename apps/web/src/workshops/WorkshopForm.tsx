@@ -306,6 +306,8 @@ export function WorkshopForm({
         description:
           "Your changes to this workshop are not saved yet. If you leave, they are lost.",
         confirmLabel: "Leave",
+        // As the question of the panel itself.
+        cancelLabel: "Stay",
       },
       onCancel,
     );
