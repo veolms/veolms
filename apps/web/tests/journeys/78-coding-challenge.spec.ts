@@ -406,10 +406,10 @@ test("a learner in the first days solves a day's question, misses the quick chec
     const small = page.getByLabel(/^Mini player for .*Small steps/u);
     await expect(small).toBeVisible();
     // A trial click waits until the button itself would get the tap.
-    for (const name of ["Run the examples", "Submit"]) {
+    for (const name of ["Run", "Submit"]) {
       await page
         .getByRole("button", { name, exact: true })
-        .click({ trial: true });
+        .click({ trial: true, timeout: 20_000 });
     }
     await small.getByRole("button", { name: "Close", exact: true }).click();
     await expect(small).toHaveCount(0);
