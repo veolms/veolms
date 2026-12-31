@@ -47,6 +47,9 @@ const holdBack = (event: Event) => {
 const handle = (event: Event) => {
   const { type } = event;
   const ends = ENDS.includes(type);
+  // The phone may take a finger away without an end (its own swipe from the
+  // edge), and the next finger has the same number.
+  if (STARTS.includes(type)) heldBack.delete(pressId(event));
   if (!locked) {
     if (type === "keydown" && !(event as KeyboardEvent).repeat) {
       heldBack.delete(pressId(event));
