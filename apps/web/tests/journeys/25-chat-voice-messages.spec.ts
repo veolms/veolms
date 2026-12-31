@@ -1107,10 +1107,27 @@ test("a recording Undo could not bring back is never sent from another tab, thou
   await waitingIn(page)
     .getByRole("button", { name: "Delete recording" })
     .click();
+  await expect(waitingIn(page)).toHaveCount(0);
+  // Saving is slow from here on: what comes after the newer one waits for it.
+  await page.evaluate(() => {
+    const complete = Object.getOwnPropertyDescriptor(
+      IDBTransaction.prototype,
+      "oncomplete",
+    )!;
+    const saved = new Promise<void>((resolve) =>
+      Object.assign(window, { finishSaving: resolve }),
+    );
+    Object.defineProperty(IDBTransaction.prototype, "oncomplete", {
+      ...complete,
+      set(done: () => void) {
+        complete.set!.call(this, () => void saved.then(done));
+      },
+    });
+  });
   await leaveWhileRecording(page, 1.5);
   await recordingKept(page);
   // The browser froze the tab with Undo: its time passed.
-  await page.evaluate(async () => {
+  await other.evaluate(async () => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const request = indexedDB.open("veolms-chat-cache");
       request.onsuccess = () => resolve(request.result);
@@ -1136,6 +1153,13 @@ test("a recording Undo could not bring back is never sent from another tab, thou
   );
   refuse();
   await refused;
+  // Not in the moment before "never" is saved, either.
+  await page.waitForTimeout(500);
+  await notSentThere();
+  await expect(waitingIn(other)).toBeVisible();
+  await page.evaluate(() =>
+    (window as unknown as { finishSaving: () => void }).finishSaving(),
+  );
   await page.waitForTimeout(1_000);
   await notSentThere();
   await expect(waitingIn(other)).toHaveCount(0);

@@ -229,7 +229,11 @@ function putBack(
     if (!stays && hide(voice)) void forget(voice);
     // Not back after all: a tab that still shows it never sends it.
     hold(clientId, stays ? 0 : Infinity);
-    void claimed.then(() => letGo(clientId));
+    // Only once that is on disk, and before this tab's own next Send asks.
+    writing = writing.then(async () => {
+      await claimed;
+      letGo(clientId);
+    });
   };
 }
 
