@@ -168,6 +168,16 @@ describe("Try again on an error card", () => {
     assert.deepEqual(test.starts, [100, 100, 100]);
   });
 
+  it("keeps the place when the video's length comes in after the failure", async () => {
+    const test = await refused({ duringLoad: true });
+    // Known before the video was moved to its start.
+    Object.assign(test.media, { currentTime: 0, duration: 600 });
+    test.media.dispatchEvent(new Event("durationchange"));
+    test.press();
+    await sleep(80);
+    assert.deepEqual(test.starts, [100, 100]);
+  });
+
   it("does not play after a pause pressed while it loads", async () => {
     const test = await refused();
     test.grant(60);

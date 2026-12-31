@@ -311,7 +311,12 @@ export class PlayerController {
           ui,
           activeChapterId: activeChapter?.id ?? null,
         };
-        if (engineMedia.duration > 0 && engineMedia.lifecycle !== "loading") {
+        // A failed load may still learn its length, standing at 0.
+        if (
+          engineMedia.duration > 0 &&
+          engineMedia.lifecycle !== "loading" &&
+          (engineMedia.lifecycle !== "error" || engineMedia.currentTime > 0)
+        ) {
           this.#place = engineMedia.currentTime;
         }
         this.notify();
