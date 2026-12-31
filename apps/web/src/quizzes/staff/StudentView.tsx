@@ -48,7 +48,18 @@ export function StudentView({
   const report = useStudentQuizReport(student.studentId);
   const data = student.attemptCount ? submission.data : undefined;
   const backRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => backRef.current?.focus({ preventScroll: true }), []);
+  // Not from someone already on in the page's search: their Escape would
+  // close the student.
+  useEffect(() => {
+    const back = backRef.current;
+    const active = document.activeElement;
+    if (
+      !active ||
+      active.contains(back) ||
+      back?.closest("[data-side-panel]")?.contains(active)
+    )
+      back?.focus({ preventScroll: true });
+  }, []);
   // Escape goes back to the quiz first, and only then closes the panel.
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
