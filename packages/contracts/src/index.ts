@@ -32,6 +32,7 @@ export * from "./push-channels.ts";
 export * from "./learning-goals.ts";
 export * from "./learning-history.ts";
 export * from "./learning-progress.ts";
+export * from "./chat-account.ts";
 export * from "./learner-view.ts";
 export * from "./learning-recent-updates.ts";
 export * from "./health.ts";

@@ -8,6 +8,7 @@ import {
   type StorageErrorCode,
 } from "@veolms/contracts";
 
+import { CHAT_OTHER_ACCOUNT } from "@veolms/contracts/chat-account";
 import { getApiError } from "../../lib/api-error";
 import { holdPageReload, holdPageReloadWhile } from "../../lib/chunk-reload";
 import {
@@ -343,16 +344,17 @@ async function editedCopy(
  * An upload a closed tab left half done: if the file did arrive, the
  * server finishes it; otherwise it starts again from the beginning.
  */
-async function finishEarlierUpload(file: OutgoingFile) {
+async function finishEarlierUpload(file: OutgoingFile, account: string | null) {
   if (!file.uploadId) return null;
   try {
     const { attachment } = await chatService.completeUpload(
       file.uploadId,
       file.storageUploadId,
+      account,
     );
     return attachment;
   } catch (error) {
-    if (isConnectionError(error)) throw error;
+    if (isConnectionError(error) || isOtherAccount(error)) throw error;
     file.uploadId = undefined;
     file.storageUploadId = undefined;
     return null;
@@ -365,7 +367,7 @@ async function uploadFile(
   file: OutgoingFile,
 ): Promise<ChatAttachment> {
   if (file.attachment) return file.attachment;
-  const earlier = await finishEarlierUpload(file);
+  const earlier = await finishEarlierUpload(file, message.account);
   if (earlier) {
     file.attachment = earlier;
     file.progress = 1;
@@ -394,16 +396,20 @@ async function uploadFile(
     file.preparing = undefined;
     update(roomId, message.clientId, { files: [...message.files] });
   }
-  const start = await chatService.startUpload(roomId, {
-    kind: file.kind,
-    name: file.name,
-    mimeType: file.mimeType,
-    size: file.file.size,
-    ...(file.width ? { width: file.width } : {}),
-    ...(file.height ? { height: file.height } : {}),
-    ...(file.durationMs !== undefined ? { durationMs: file.durationMs } : {}),
-    ...(file.waveform ? { waveform: file.waveform } : {}),
-  });
+  const start = await chatService.startUpload(
+    roomId,
+    {
+      kind: file.kind,
+      name: file.name,
+      mimeType: file.mimeType,
+      size: file.file.size,
+      ...(file.width ? { width: file.width } : {}),
+      ...(file.height ? { height: file.height } : {}),
+      ...(file.durationMs !== undefined ? { durationMs: file.durationMs } : {}),
+      ...(file.waveform ? { waveform: file.waveform } : {}),
+    },
+    message.account,
+  );
   file.uploadId = start.uploadId;
   file.storageUploadId = start.multipart?.storageUploadId;
   save(find(roomId, message.clientId));
@@ -425,6 +431,7 @@ async function uploadFile(
   const { attachment } = await chatService.completeUpload(
     start.uploadId,
     start.multipart?.storageUploadId,
+    message.account,
   );
   file.attachment = attachment;
   file.progress = 1;
@@ -548,6 +555,10 @@ function isConnectionError(error: unknown): boolean {
   return code === "ERR_NETWORK" || code === "ECONNABORTED";
 }
 
+/** Someone else signed in meanwhile: it waits for the person who wrote it. */
+const isOtherAccount = (error: unknown) =>
+  getApiError(error).code === CHAT_OTHER_ACCOUNT;
+
 /**
  * What a learner reads under a message that did not go: never a code or a
  * server's own words ("Upload failed (403)", a schema error).
@@ -624,19 +635,23 @@ async function sendOne(
       return;
     }
     try {
-      const { message } = await chatService.send(roomId, {
-        clientId: next.clientId,
-        body: next.body,
-        ...(quoted ? { replyToSeq: quoted } : {}),
-        ...(quoted && next.replyTo?.roomId
-          ? { replyToRoomId: next.replyTo.roomId }
-          : {}),
-        ...(next.mentions.length > 0 ? { mentions: next.mentions } : {}),
-        ...(next.mentionAll ? { mentionAll: true } : {}),
-        ...(attachments.length > 0
-          ? { attachmentIds: attachments.map((a) => a.id) }
-          : {}),
-      });
+      const { message } = await chatService.send(
+        roomId,
+        {
+          clientId: next.clientId,
+          body: next.body,
+          ...(quoted ? { replyToSeq: quoted } : {}),
+          ...(quoted && next.replyTo?.roomId
+            ? { replyToRoomId: next.replyTo.roomId }
+            : {}),
+          ...(next.mentions.length > 0 ? { mentions: next.mentions } : {}),
+          ...(next.mentionAll ? { mentionAll: true } : {}),
+          ...(attachments.length > 0
+            ? { attachmentIds: attachments.map((a) => a.id) }
+            : {}),
+        },
+        next.account,
+      );
       sentSeqs.set(next.clientId, message.seq);
       // Not after a sign-out meanwhile (this tab's queue was emptied).
       if (outbox.get(roomId)?.some((m) => m.clientId === next.clientId)) {
@@ -724,7 +739,7 @@ async function deliver(
           break;
         }
       } catch (error) {
-        if (isConnectionError(error)) {
+        if (isConnectionError(error) || isOtherAccount(error)) {
           // This one and every later one of the chat wait together, so
           // they still arrive in the order they were sent.
           for (const message of outbox.get(roomId) ?? []) {

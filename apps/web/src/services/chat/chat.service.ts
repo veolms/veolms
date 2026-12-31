@@ -29,6 +29,7 @@ import type {
   ChatUploadKind,
   ChatUpdateSettingsRequest,
 } from "@veolms/contracts";
+import { CHAT_ACCOUNT_HEADER } from "@veolms/contracts/chat-account";
 
 import api, { getApiRequestUrl } from "../../lib/api-client";
 
@@ -301,6 +302,10 @@ async function putParts(
   );
 }
 
+/** Without it the request goes by the account this tab shows (api-client). */
+const ofAccount = (account?: string | null) =>
+  account ? { headers: { [CHAT_ACCOUNT_HEADER]: account } } : undefined;
+
 export const chatService = {
   /** Speak to text: whether you may use it, and seconds left today. */
   speechStatus: () => api.get<ChatSpeechStatus>("/chat/speech-to-text"),
@@ -364,10 +369,12 @@ export const chatService = {
     api.get<ChatChangesResponse>(`/chat/rooms/${roomId}/changes`, {
       params: { since },
     }),
-  send: (roomId: string, input: ChatSendInput) =>
+  /** `account`: whose message it is; only ever sent as that person. */
+  send: (roomId: string, input: ChatSendInput, account: string | null) =>
     api.post<{ message: ChatMessage; duplicate: boolean }>(
       `/chat/rooms/${roomId}/messages`,
       input,
+      ofAccount(account),
     ),
   edit: (roomId: string, seq: number, body: string) =>
     api.patch<{ message: ChatMessage }>(
@@ -515,12 +522,23 @@ export const chatService = {
       durationMs?: number;
       waveform?: number[];
     },
-  ) => api.post<ChatUploadStart>(`/chat/rooms/${roomId}/uploads`, input),
+    account?: string | null,
+  ) =>
+    api.post<ChatUploadStart>(
+      `/chat/rooms/${roomId}/uploads`,
+      input,
+      ofAccount(account),
+    ),
   /** `storageUploadId`: a file sent in parts, joined first. */
-  completeUpload: (uploadId: string, storageUploadId?: string) =>
+  completeUpload: (
+    uploadId: string,
+    storageUploadId?: string,
+    account?: string | null,
+  ) =>
     api.post<{ attachment: ChatAttachment }>(
       `/chat/uploads/${uploadId}/complete`,
       storageUploadId ? { storageUploadId } : undefined,
+      ofAccount(account),
     ),
   /**
    * A photo for a group's icon: uploaded like a message's photo (signed,

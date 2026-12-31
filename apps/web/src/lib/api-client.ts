@@ -14,6 +14,10 @@ import {
   LEARNER_VIEW_HEADER,
   LEARNER_VIEW_HEADER_VALUE,
 } from "@veolms/contracts/learner-view";
+import {
+  CHAT_ACCOUNT_HEADER,
+  CHAT_OTHER_ACCOUNT,
+} from "@veolms/contracts/chat-account";
 import { isLearnerView } from "./learner-view";
 import { EDGE_CACHE_KEY_PARAM, edgeCacheKey } from "./edgeCachedApi";
 
@@ -370,6 +374,16 @@ async function request<T>(
   if (isLearnerView() && !config.simple) {
     headers.set(LEARNER_VIEW_HEADER, LEARNER_VIEW_HEADER_VALUE);
   }
+  // Nothing in chat is written in the name of someone who signed in since.
+  const account = authStore.getState().user?.id;
+  if (
+    account &&
+    method !== "GET" &&
+    url.startsWith("/chat/") &&
+    !headers.has(CHAT_ACCOUNT_HEADER)
+  ) {
+    headers.set(CHAT_ACCOUNT_HEADER, account);
+  }
   let body: BodyInit | undefined;
   if (data !== undefined) {
     if (typeof FormData !== "undefined" && data instanceof FormData) {
@@ -440,6 +454,10 @@ async function request<T>(
     );
     redirectToMfaSetup(apiError);
     endSessionIfUnauthorized(url, apiError);
+    // This tab still shows the account before: it asks who is signed in.
+    if (apiError.code === CHAT_OTHER_ACCOUNT) {
+      void queryClient.invalidateQueries({ queryKey: authKeys.me() });
+    }
     throw apiError;
   }
 

@@ -31,7 +31,7 @@ async function openGroupChat(page: Page, academy: Academy) {
   await expect(
     page.getByRole("textbox", { name: "Type a message" }),
   ).toBeVisible();
-  return { roomId, title };
+  return { roomId, title, course };
 }
 
 /** A tick on a message in the open chat (not in the chat list). */
@@ -338,6 +338,50 @@ test("a press on Send that waits while the page is busy opening the photo editor
       { timeout: 45_000 },
     )
     .toBe(1);
+});
+
+test("on a shared computer, a message of the page still open does not go out as the person who signed in meanwhile", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const { roomId, course } = await openGroupChat(page, academy);
+  const open = await page.request.patch(
+    `${API}/chat/rooms/${roomId}/settings`,
+    {
+      data: { postingPolicy: "everyone" },
+    },
+  );
+  expect(open.ok(), await open.text()).toBe(true);
+  const next = await academy.createLearner("nextperson");
+  await academy.giveCourse(next, course);
+  await academy.signInAs(next);
+  // Someone else signed in; this page has not heard of it yet.
+  const answered = page.waitForResponse(
+    (response) =>
+      response.request().method() === "POST" &&
+      response.url().endsWith(`/chat/rooms/${roomId}/messages`),
+  );
+  const box = page.getByRole("textbox", { name: "Type a message" });
+  await box.fill("from the first person");
+  await box.press("Enter");
+  await answered;
+  expect(await serverMessages(page, roomId)).toEqual([]);
+  // The page is now the next person's, without the other one's message.
+  await expect(page.getByText("from the first person")).toHaveCount(0);
+  await page.close();
+
+  // It waited on the device for the person who wrote it.
+  await academy.signInAsAdmin();
+  const again = await openAppAgain(context);
+  await expect
+    .poll(async () => (await serverMessages(again, roomId)).length, {
+      timeout: 45_000,
+    })
+    .toBe(1);
+  const [sent] = await serverMessages(again, roomId);
+  expect(sent!.body).toBe("from the first person");
+  expect(sent!.sender!.id).not.toBe(next.userId);
 });
 
 test("the menu opened on a message while it is being sent stays open once it is sent", async ({
