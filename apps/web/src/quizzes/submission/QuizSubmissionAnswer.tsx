@@ -53,9 +53,12 @@ const VERDICT: Record<Verdict, { label: string; className: string }> = {
 export function QuizSubmissionAnswer({
   question,
   index,
+  open = false,
 }: {
   question: QuizSubmissionQuestion;
   index: number;
+  /** Still being taken: nothing is right or wrong yet. */
+  open?: boolean;
 }) {
   const verdict = verdictOf(question);
   const isWritten = question.questionType === "short_answer";
@@ -75,17 +78,19 @@ export function QuizSubmissionAnswer({
           <span aria-hidden> · </span>
           {QUESTION_TYPE_LABEL[question.questionType]}
         </p>
-        <div className="flex items-center gap-2">
-          <span
-            className={`rounded-full px-2 py-0.5 text-[0.68rem] font-semibold ${VERDICT[verdict].className}`}
-          >
-            {VERDICT[verdict].label}
-          </span>
-          <span className="text-xs font-semibold tabular-nums text-(--text)">
-            {formatMarksOutOf(question.pointsAwarded, question.points)}
-            <span className="sr-only"> marks</span>
-          </span>
-        </div>
+        {open ? null : (
+          <div className="flex items-center gap-2">
+            <span
+              className={`rounded-full px-2 py-0.5 text-[0.68rem] font-semibold ${VERDICT[verdict].className}`}
+            >
+              {VERDICT[verdict].label}
+            </span>
+            <span className="text-xs font-semibold tabular-nums text-(--text)">
+              {formatMarksOutOf(question.pointsAwarded, question.points)}
+              <span className="sr-only"> marks</span>
+            </span>
+          </div>
+        )}
       </div>
 
       <QuizFormattedText
@@ -129,12 +134,17 @@ export function QuizSubmissionAnswer({
           aria-label={`Options for question ${index + 1}`}
         >
           {question.options.map((option) => (
-            <SubmissionOption key={option.id} option={option} />
+            <SubmissionOption
+              key={option.id}
+              // The answer key stays out of an attempt still being taken.
+              option={open ? { ...option, isCorrect: false } : option}
+              open={open}
+            />
           ))}
         </ul>
       )}
 
-      {question.explanation ? (
+      {question.explanation && !open ? (
         <div className="mt-3 border-l-2 border-(--border) pl-3">
           <p className="text-[0.68rem] font-semibold tracking-wide text-(--muted) uppercase">
             Explanation
@@ -152,20 +162,25 @@ export function QuizSubmissionAnswer({
 
 function SubmissionOption({
   option,
+  open,
 }: {
   option: QuizSubmissionQuestion["options"][number];
+  open: boolean;
 }) {
   const tone = option.selected
-    ? option.isCorrect
-      ? "border-emerald-500/40 bg-emerald-500/10"
-      : "border-rose-500/40 bg-rose-500/10"
+    ? open
+      ? "border-[color-mix(in_srgb,var(--text)_30%,transparent)]"
+      : option.isCorrect
+        ? "border-emerald-500/40 bg-emerald-500/10"
+        : "border-rose-500/40 bg-rose-500/10"
     : option.isCorrect
       ? "border-dashed border-emerald-500/50"
       : "border-(--border)";
-  const tags = [
-    option.selected ? "Selected" : null,
-    option.isCorrect ? "Correct answer" : null,
-  ].filter(Boolean);
+  const tag = option.selected
+    ? "Their answer"
+    : option.isCorrect
+      ? "Right answer"
+      : null;
 
   return (
     <li
@@ -174,7 +189,7 @@ function SubmissionOption({
       <span className="mt-0.5 shrink-0" aria-hidden>
         {option.selected && option.isCorrect ? (
           <CheckCircle size={18} weight="fill" className="text-emerald-500" />
-        ) : option.selected ? (
+        ) : option.selected && !open ? (
           <XCircle size={18} weight="fill" className="text-rose-500" />
         ) : option.isCorrect ? (
           <CheckCircle size={18} className="text-emerald-500" />
@@ -185,9 +200,15 @@ function SubmissionOption({
       <span className="min-w-0 flex-1 wrap-break-word text-(--text)">
         {option.text}
       </span>
-      {tags.length ? (
+      {tag ? (
         <span className="shrink-0 text-[0.68rem] font-semibold text-(--muted)">
-          {tags.join(" · ")}
+          {tag}
+          {/* In colour and icon only, to the eye. */}
+          {option.selected && !open ? (
+            <span className="sr-only">
+              , {option.isCorrect ? "right" : "wrong"}
+            </span>
+          ) : null}
         </span>
       ) : null}
     </li>

@@ -5,6 +5,7 @@ import type {
 import type { Database } from "@veolms/database";
 import type { FastifyBaseLogger } from "fastify";
 import type { Kysely } from "kysely";
+import { forgetDeletedBuyer } from "./webhook-person.ts";
 import * as webhookRepo from "./webhook.repository.ts";
 
 export interface PaymentEventQueue {
@@ -188,6 +189,8 @@ export class DurablePostgresPaymentEventQueue implements PaymentEventQueue {
             eventId: eventRow.id,
           });
 
+          // Before it counts as done: if this fails, the event is tried again.
+          await forgetDeletedBuyer(this.database, eventRow);
           // Mark event as processed
           await webhookRepo.markWebhookEventProcessed(
             this.database,
@@ -224,6 +227,15 @@ export class DurablePostgresPaymentEventQueue implements PaymentEventQueue {
                       this.retryDelaySeconds(eventRow.attempts) * 1000,
                   ),
                 },
+          );
+          // Tried again later, from what it says.
+          if (!isDead) continue;
+          await forgetDeletedBuyer(this.database, eventRow).catch(
+            (forgetErr: unknown) =>
+              log?.error(
+                { err: forgetErr },
+                "A deleted buyer's details were not removed",
+              ),
           );
         }
       }

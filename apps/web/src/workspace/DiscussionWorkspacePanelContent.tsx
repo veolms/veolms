@@ -618,7 +618,7 @@ export function DiscussionPanelContent({
   setNotice,
   courseThumbnail,
 }: DiscussionPanelContentProps) {
-  const { variant, leave } = useSidePanel();
+  const { variant, settled, leave } = useSidePanel();
   const queryClient = useQueryClient();
   const { data: currentUser } = useCurrentUser();
   const isNote = card.itemType === "note" || card.kind === "note";
@@ -1429,7 +1429,7 @@ export function DiscussionPanelContent({
                 avatar: currentUser?.avatarDataUrl ?? "",
               }}
               focusRequest={composerFocusRequest}
-              editorReady
+              editorReady={settled}
               onRequestFocus={() =>
                 setComposerFocusRequest((request) => request + 1)
               }

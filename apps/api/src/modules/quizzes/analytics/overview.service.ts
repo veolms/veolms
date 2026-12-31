@@ -159,6 +159,12 @@ export function createOverviewService(options: QuizServiceOptions) {
       };
     }
 
+    // Courses that have switched their quizzes off.
+    const shutCourses = await repo.listCoursesWithQuizzesInDraft(database, [
+      ...courseById.keys(),
+    ]);
+    const now = new Date();
+
     const rows: StaffQuizRow[] = quizzes.map((quiz) => {
       const own = live.filter((item) => item.quiz_id === quiz.id);
       return {
@@ -178,9 +184,13 @@ export function createOverviewService(options: QuizServiceOptions) {
           passPercentage: Number(item.pass_percentage),
           maxAttempts: item.max_attempts,
           timeLimitSeconds: item.time_limit_seconds,
+          // A learner of the course could start it now.
           live:
             courseById.get(item.course_id)!.status === "published" &&
-            lessonById.get(item.lesson_id)!.is_published,
+            lessonById.get(item.lesson_id)!.is_published &&
+            !shutCourses.has(item.course_id) &&
+            !(item.available_from && item.available_from > now) &&
+            !(item.available_until && item.available_until < now),
           resultsVisible: visibleSet.has(item.id),
         })),
         results: resultsOf(own),

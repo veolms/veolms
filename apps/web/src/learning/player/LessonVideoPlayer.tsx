@@ -33,6 +33,7 @@ import type {
   VideoPlaybackBootstrap,
   VideoPlaybackToken,
 } from "@veolms/contracts";
+import type { VideoPlaybackBootstrapError } from "../videoPlaybackBootstrap";
 import type { CourseVideo } from "../courseContent";
 import {
   useHaptics,
@@ -101,6 +102,10 @@ import {
   readVolumeChange,
   writeVolumePreference,
 } from "./lessonPlayerPersistence";
+import {
+  followLessonForReload,
+  takeLessonPlayingAtReload,
+} from "./lessonAfterReload";
 import { createLearningLessonVideoSource } from "./lessonVideoSource";
 import { showOriginalThumbnail } from "../../courses/courseMedia";
 import { claimNumberKeysForVideo } from "../../keyboardShortcuts";
@@ -264,6 +269,9 @@ export interface LessonVideoPlayerProps {
   playbackSuspended?: boolean;
   canGoNext?: boolean;
   canGoPrevious?: boolean;
+  /** The lessons the previous and next buttons open, by name. */
+  nextLessonTitle?: string;
+  previousLessonTitle?: string;
   nextLessonInfo?: NextLessonInfo;
   courseLessonsOpen?: boolean;
   /**
@@ -380,6 +388,8 @@ export interface LessonVideoPlayerProps {
      * video would be, in place of the title and message.
      */
     article?: string;
+    /** Why the video could not be prepared, when that is what failed. */
+    failure?: VideoPlaybackBootstrapError;
   } | null;
   /** Prevents the fallback media source from loading before protected bootstrap resolves. */
   playbackBootstrapPending?: boolean;
@@ -563,6 +573,8 @@ export function LessonVideoPlayer({
   playbackSuspended = false,
   canGoNext = false,
   canGoPrevious = false,
+  nextLessonTitle,
+  previousLessonTitle,
   nextLessonInfo,
   courseLessonsOpen = false,
   courseLessonsFullscreenOpen = false,
@@ -1082,6 +1094,21 @@ export function LessonVideoPlayer({
   useEffect(() => {
     effectiveLessonIdRef.current = effectiveLessonId;
   }, [effectiveLessonId]);
+  // Until it plays: from then on the learner decides.
+  const [lessonPlayingAtReload, setLessonPlayingAtReload] = useState(
+    takeLessonPlayingAtReload,
+  );
+  useLayoutEffect(
+    () =>
+      followLessonForReload(() => {
+        const media = playerRef.current?.getSnapshot().media;
+        const playingId = effectiveLessonIdRef.current;
+        return media && !media.paused && !media.ended && playingId !== null
+          ? String(playingId)
+          : null;
+      }),
+    [],
+  );
   // A tab open across a deploy moves onto the new player once no lesson is
   // open (never under one).
   usePlayerBuildRefresh();
@@ -1190,6 +1217,7 @@ export function LessonVideoPlayer({
       ) {
         setStreamingRetries(0);
       }
+      if (event.type === "playing") setLessonPlayingAtReload(null);
       if (event.type === "play" || event.type === "playing") {
         setStreamConflict(null);
         const courseKey = watchTimeCourseKeyRef.current;
@@ -2095,6 +2123,8 @@ export function LessonVideoPlayer({
             <LessonReadingNavigationControls
               canGoNext={canGoNext}
               canGoPrevious={canGoPrevious}
+              nextLessonTitle={nextLessonTitle}
+              previousLessonTitle={previousLessonTitle}
               hidden={readingControlsHidden}
               showLessonNavigation={showLessonNavigation}
               showTextSize={!parseLessonMediaReading(reading ?? "")}
@@ -2385,7 +2415,10 @@ export function LessonVideoPlayer({
       autoPlay={
         playbackPaused
           ? false
-          : autoPlayOnMediaChange || restoreAutoplayRef.current === true
+          : autoPlayOnMediaChange ||
+            restoreAutoplayRef.current === true ||
+            (lessonPlayingAtReload !== null &&
+              lessonPlayingAtReload === String(effectiveLessonId))
       }
       keyboardEnabled={presentation === "full" && !playbackPaused}
       zoomEnabled={presentation === "full"}
@@ -2541,6 +2574,8 @@ export function LessonVideoPlayer({
           <LessonCentralControls
             canGoNext={canGoNext}
             canGoPrevious={canGoPrevious}
+            nextLessonTitle={nextLessonTitle}
+            previousLessonTitle={previousLessonTitle}
             controlsSuppressed={chromeSuppressed}
             endScreenOpen={endScreenVisible}
             onGoNext={onGoNext}
@@ -2557,6 +2592,8 @@ export function LessonVideoPlayer({
             totalLessons={totalLessons}
             canGoNext={canGoNext}
             canGoPrevious={canGoPrevious}
+            nextLessonTitle={nextLessonTitle}
+            previousLessonTitle={previousLessonTitle}
             onGoNext={onGoNext}
             onGoPrevious={onGoPrevious}
             onClose={onMiniClose ?? (() => undefined)}
@@ -2578,6 +2615,8 @@ export function LessonVideoPlayer({
               showLessonNavigation={showLessonNavigation}
               canGoNext={canGoNext}
               canGoPrevious={canGoPrevious}
+              nextLessonTitle={nextLessonTitle}
+              previousLessonTitle={previousLessonTitle}
               controlsSuppressed={chromeSuppressed}
               endScreenOpen={endScreenVisible}
               onEndScreenDismiss={dismissEndScreen}
@@ -2650,7 +2689,7 @@ export function LessonVideoPlayer({
                 prominent: true,
                 onSelect: () => {
                   setStreamConflict(null);
-                  void playerRef.current?.play();
+                  void playerRef.current?.play().catch(() => undefined);
                 },
               }}
             />

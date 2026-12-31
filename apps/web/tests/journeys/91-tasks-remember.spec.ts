@@ -62,11 +62,18 @@ async function inMenu(
 const done = (page: Page) =>
   page.getByRole("button", { name: "Done", exact: true }).click();
 
-/** Whose tasks and Order: one press chooses and closes. */
+/** Whose tasks: one press chooses and closes. Order: applied by Done. */
 const choose = (page: Page, filter: typeof sort, option: string) =>
-  inMenu(page, filter, () =>
-    page.getByRole("radiogroup").getByText(option, { exact: true }).click(),
-  );
+  inMenu(page, filter, async () => {
+    await page
+      .getByRole("radiogroup")
+      .getByText(option, { exact: true })
+      .click();
+    if (filter !== sort) return;
+    await done(page);
+    // Its window slides away on a phone, with its own Done.
+    await expect(page.getByRole("radiogroup")).toHaveCount(0);
+  });
 
 /** Status and Priorities: ticks, applied by Done. */
 const tick = (page: Page, filter: typeof sort, ...options: string[]) =>
@@ -494,4 +501,15 @@ test("a person of the overview who is not in the list to choose from still filte
   await page.reload();
   await expect(card(page, `${label} theirs`)).toBeVisible({ timeout: 60_000 });
   await expect(card(page, `${label} mine`)).toHaveCount(0);
+});
+
+test("a saved link to yourself in the team view reads as My tasks", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const me = (await (await page.request.get(`${API}/auth/me`)).json()).data;
+  await page.goto(`/tasks?view=team&assignee=${shortId(me.user?.id ?? me.id)}`);
+  await whose(page).hover({ timeout: 60_000 });
+  await expect(whose(page)).toHaveAccessibleName("Whose tasks: My tasks");
 });

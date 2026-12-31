@@ -17,6 +17,7 @@ import {
   hasAcademyPermission,
   listPlatformRoleNames,
 } from "../authorization/index.ts";
+import { findDeactivation } from "../account-closing/account-closing.repository.ts";
 import * as studentsRepo from "./students.repository.ts";
 
 const accessService = createAccessService();
@@ -176,6 +177,14 @@ export function createStudentsService({
     );
   }
 
+  /** Closed accounts show only to those who may restore or delete them. */
+  async function mayReadClosedAccounts(userId: string): Promise<boolean> {
+    return (
+      (await hasAcademyPermission(database, userId, "student.deactivate")) ||
+      (await hasAcademyPermission(database, userId, "student.delete"))
+    );
+  }
+
   async function listStudents(
     query: StudentListQuery,
     actor: StudentsActor,
@@ -191,6 +200,17 @@ export function createStudentsService({
         403,
         "FORBIDDEN",
         "Only those who can see payments can filter students by free or paid.",
+      );
+    }
+
+    if (
+      query.status === "deactivated" &&
+      !(await mayReadClosedAccounts(actor.id))
+    ) {
+      throw new AppError(
+        403,
+        "FORBIDDEN",
+        "Only those who can deactivate students can list deactivated ones.",
       );
     }
 
@@ -428,11 +448,10 @@ export function createStudentsService({
     const creatorId = await resolveCreatorScope(actor);
     // Out-of-scope accounts answer exactly like unknown usernames, so the
     // endpoint cannot be used to probe who exists or studies elsewhere.
-    const user = await studentsRepo.findStudentByUsername(
-      database,
-      username,
+    const user = await studentsRepo.findStudentByUsername(database, username, {
       creatorId,
-    );
+      closedToo: !creatorId && (await mayReadClosedAccounts(actor.id)),
+    });
     if (!user) {
       throw new AppError(
         404,
@@ -622,6 +641,10 @@ export function createStudentsService({
     const visibleLink = (url: string | null, isPublic: boolean) =>
       !creatorId || isPublic ? url : null;
 
+    const closed = user.is_deleted
+      ? await findDeactivation(database, user.id)
+      : undefined;
+
     return {
       student: {
         id: user.id,
@@ -639,6 +662,13 @@ export function createStudentsService({
           linkedinUrl: visibleLink(user.linkedin_url, user.linkedin_public),
           websiteUrl: visibleLink(user.website_url, user.website_public),
         },
+        deactivation: user.is_deleted
+          ? {
+              at: closed?.created_at.toISOString() ?? null,
+              byName: closed?.by_name ?? null,
+              reason: closed?.reason ?? null,
+            }
+          : null,
       },
       metrics: {
         enrolledCoursesCount,
@@ -674,11 +704,7 @@ export function createStudentsService({
         "Only admins can change a learner's contact details.",
       );
     }
-    const user = await studentsRepo.findStudentByUsername(
-      database,
-      username,
-      undefined,
-    );
+    const user = await studentsRepo.findStudentByUsername(database, username);
     if (!user) {
       throw new AppError(
         404,

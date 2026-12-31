@@ -363,7 +363,7 @@ export function DiscussionEditorImpl({
 
   useEffect(() => {
     if (!autoFocus) return undefined;
-    const timer = window.setTimeout(() => {
+    const takeCursor = () => {
       // A reopened composer rebuilds the editor from the saved draft, and a
       // new editor state starts with the cursor at 0; put it after the text.
       const view = viewRef.current;
@@ -371,7 +371,12 @@ export function DiscussionEditorImpl({
         view.dispatch({ selection: { anchor: view.state.doc.length } });
       }
       atomicHandleRef.current?.focus();
-    }, 0);
+    };
+    // At once: letters typed right after the press run before any timer, and
+    // went to the page and its one-letter shortcuts.
+    takeCursor();
+    // And once more, for a menu that takes the focus back as it closes.
+    const timer = window.setTimeout(takeCursor, 0);
     return () => window.clearTimeout(timer);
   }, [autoFocus, documentId]);
 

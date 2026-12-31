@@ -361,6 +361,9 @@ export function createAccessService(): AccessService {
     courseId: string,
   ): Promise<void> {
     await inTransaction(outerDatabase, async (database) => {
+      if (!(await accessRepo.isAccountOpen(database, userId))) {
+        throw new AppError(404, "USER_NOT_FOUND", "Learner not found.");
+      }
       const [grant, enrollment] = await Promise.all([
         accessRepo.findAccessGrant(database, userId, courseId),
         accessRepo.findEnrollmentForCourse(database, userId, courseId),

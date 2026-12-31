@@ -139,7 +139,7 @@ export async function listQuizTitles(
 ) {
   let query = database
     .selectFrom("quizzes")
-    .select(["id", "title"])
+    .select(["id", "title", "status"])
     .where("deleted_at", "is", null);
   query =
     "creatorId" in scope

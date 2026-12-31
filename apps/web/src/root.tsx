@@ -77,6 +77,7 @@ import { getCurriculumEarlyScrollScript } from "./learning/curriculumEarlyScroll
 import { getLessonPageEarlyStateScript } from "./learning/lessonPageEarlyState";
 import { getApiBaseUrl } from "./lib/api-client";
 import { markLessonPlaying } from "./lib/lesson-playing";
+import { markPageScrolling } from "./lib/page-scrolling";
 import { markSoftwareRendering } from "./lib/software-rendering";
 import { getReadingModeBootstrapScript } from "./reading-mode/readingModePreferences";
 import {
@@ -548,11 +549,13 @@ function HydrationMarker() {
     registerSegmentCacheReclaimer();
     const cancelRenderingCheck = markSoftwareRendering(root);
     const stopMarkingLessonPlaying = markLessonPlaying(root);
+    const stopMarkingPageScrolling = markPageScrolling(root);
     // What "the app opens as it was left" kept on this device: no more.
     forgetDeviceCopies();
 
     return () => {
       stopMarkingLessonPlaying();
+      stopMarkingPageScrolling();
       cancelRenderingCheck();
       removeChunkReloadHandler();
       removeTabFocusListeners();

@@ -16,7 +16,9 @@ import { afterEach, beforeEach, it } from "node:test";
 import type { VideoSource } from "../../../core/types";
 import {
   earlyShakaPreloadMatches,
+  forgetAdoptedShakaPreload,
   getEarlyShakaPreloadSession,
+  noteShakaSourceLoading,
   releaseEarlyShakaLicence,
   setEarlyShakaPreloadSessionForTests,
   startEarlyShakaPreload,
@@ -218,4 +220,19 @@ it("stops being a guess once its lesson is being opened", () => {
   assert.equal(session.speculative, true);
   releaseEarlyShakaLicence(lesson(19));
   assert.equal(session.speculative, false);
+});
+
+it("a video that is playing is not preloaded again for a new token in its address", async () => {
+  const at = (token: string): VideoSource => ({
+    ...lesson(1),
+    src: `https://delivery.test/t/${token}/r1/master.m3u8`,
+  });
+  const player = {};
+  noteShakaSourceLoading(at("pk_1.1797860344.folderA.abc123").src, player);
+  const preload = (token: string) =>
+    startEarlyShakaPreload(at(token), { runtimeLoader: shakaLoadsAfter(0) });
+
+  assert.equal(await preload("pk_1.1797867544.folderA.def456"), null);
+  assert.notEqual(await preload("pk_1.1797867544.folderB.def456"), null);
+  forgetAdoptedShakaPreload(player);
 });

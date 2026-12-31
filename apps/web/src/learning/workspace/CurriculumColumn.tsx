@@ -38,6 +38,7 @@ export interface CurriculumColumnProps {
     event: ReactKeyboardEvent<HTMLDivElement>,
   ) => void;
   toggleCurriculumFromResizeRail: () => void;
+  hideCurriculum: () => void;
   startCurriculumResize: (event: ReactPointerEvent<HTMLDivElement>) => void;
   moveCurriculumResize: (event: CurriculumPointerEvent) => void;
   endCurriculumResize: (
@@ -115,6 +116,7 @@ export function CurriculumColumn({
   curriculumWidth,
   handleCurriculumResizeKeyDown,
   toggleCurriculumFromResizeRail,
+  hideCurriculum,
   startCurriculumResize,
   moveCurriculumResize,
   endCurriculumResize,
@@ -169,12 +171,10 @@ export function CurriculumColumn({
           aria-label="Resize course curriculum"
           aria-keyshortcuts={COURSE_CONTENT_SHORTCUT_ARIA}
           title={`Resize course content | ${curriculumShortcutLabel}`}
-          aria-valuemin={CURRICULUM_MIN_WIDTH}
+          aria-valuemin={curriculumCollapsed ? 0 : CURRICULUM_MIN_WIDTH}
           aria-valuemax={CURRICULUM_MAX_WIDTH}
           aria-valuenow={
-            curriculumCollapsed
-              ? undefined
-              : Math.round(curriculumAccessibleWidth)
+            curriculumCollapsed ? 0 : Math.round(curriculumAccessibleWidth)
           }
           aria-valuetext={
             curriculumCollapsed
@@ -199,6 +199,9 @@ export function CurriculumColumn({
         <div
           id="learning-course-content"
           className="learning-curriculum__viewport"
+          // Closed, the list is only clipped: without this the keyboard
+          // still walks through it, starting from its own hide button.
+          inert={curriculumCollapsed}
         >
           {listShown ? (
             <Curriculum
@@ -216,6 +219,8 @@ export function CurriculumColumn({
               courseTitle={courseTitle}
               courseThumbnail={courseThumbnail}
               courseThumbnailSrcSet={courseThumbnailSrcSet}
+              onHide={hideCurriculum}
+              hideShortcutLabel={curriculumShortcutLabel}
               focusRequest={curriculumFocusRequest}
               persistenceKey={coursePersistenceKey}
               lessonResources={curriculumLessonResources}

@@ -1,6 +1,10 @@
-import type { ChatStreamReadyEvent } from "@veolms/contracts";
+import {
+  SESSION_ENDED_EVENT,
+  type ChatStreamReadyEvent,
+} from "@veolms/contracts";
 import type { FastifyReply, FastifyRequest } from "fastify";
 
+import type { WatchSignIn } from "../../auth/shared/sign-in-watch.ts";
 import { ChatErrors } from "../shared/chat.errors.ts";
 import {
   sse,
@@ -15,8 +19,8 @@ import {
  *
  * - Stays open while the tab is visible (the client closes it 2 minutes
  *   after the tab is hidden); ends after ~6 h so connections rebalance.
- * - The session is checked again every 5 minutes: a signed-out or revoked
- *   session ends the stream. So are the chats it brings: one the person may
+ * - A signed-out or revoked session ends the stream at once (sign-in-watch);
+ *   it is also checked again every 5 minutes. So are the chats it brings: one the person may
  *   no longer read (refunded, access ended) leaves the stream, within 10
  *   minutes at most.
  * - A stream whose unsent data passes 256 KB (a stalled phone) is dropped;
@@ -42,6 +46,7 @@ export function createChatStreamHandler({
   maxStreamsPerProcess,
   loadRooms,
   stillSignedIn,
+  watchSignIn,
 }: {
   hub: ChatHub;
   enabled: () => boolean;
@@ -50,6 +55,8 @@ export function createChatStreamHandler({
   /** The person's chats and their newest numbers. */
   loadRooms: (userId: string) => Promise<Array<{ id: string } & RoomHead>>;
   stillSignedIn: (request: FastifyRequest) => Promise<boolean>;
+  /** Ends the stream the moment its sign-in does. */
+  watchSignIn?: WatchSignIn;
 }) {
   return async function streamChat(
     request: FastifyRequest,
@@ -96,6 +103,7 @@ export function createChatStreamHandler({
     });
 
     let ended = false;
+    let stopWatching: (() => void) | undefined;
     let notifyTimer: NodeJS.Timeout | undefined;
     let notifyPending = false;
     let lastNotifyAt = 0;
@@ -107,6 +115,7 @@ export function createChatStreamHandler({
       clearInterval(sessionCheck);
       clearTimeout(lifetime);
       clearTimeout(notifyTimer);
+      stopWatching?.();
       hub.remove(stream);
       response.end();
     }
@@ -120,6 +129,7 @@ export function createChatStreamHandler({
         clearInterval(sessionCheck);
         clearTimeout(lifetime);
         clearTimeout(notifyTimer);
+        stopWatching?.();
         hub.remove(stream);
         response.destroy();
         return;
@@ -183,6 +193,11 @@ export function createChatStreamHandler({
       });
     }, SESSION_CHECK_MS);
     response.on("close", end);
+    stopWatching = watchSignIn?.(request, () => {
+      // Said first: the page then leaves at once instead of reconnecting.
+      write(sse(SESSION_ENDED_EVENT, "{}"));
+      end();
+    });
 
     hub.add(stream, heads);
     const ready: ChatStreamReadyEvent = {

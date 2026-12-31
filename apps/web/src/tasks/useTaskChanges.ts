@@ -13,6 +13,7 @@ import {
 import { useCapabilities } from "../services/authorization";
 import { useAuthStore } from "../store/auth.store";
 import { dueLabel, TASK_PRIORITIES, TASK_STATUSES } from "./taskCatalog";
+import { focusRowIfLost } from "./useListKeyboard";
 
 export interface TaskNotice {
   text: string;
@@ -38,7 +39,12 @@ export function useTaskChanges(
   const [notice, setNotice] = useState<TaskNotice | null>(null);
   useEffect(() => {
     if (!notice) return undefined;
-    const timer = window.setTimeout(() => setNotice(null), 8000);
+    const timer = window.setTimeout(() => {
+      // The keyboard may be on its Undo, which goes with it.
+      if (document.activeElement?.closest("[data-task-undo]"))
+        focusRowIfLost(notice.taskId);
+      setNotice(null);
+    }, 8000);
     return () => window.clearTimeout(timer);
   }, [notice]);
 
@@ -59,26 +65,33 @@ export function useTaskChanges(
             taskId: after.id,
             undo: () => {
               setNotice(null);
-              void undo().catch(failed);
+              void undo().catch((error: { message: string }) => {
+                failed(error);
+                // No row is coming back.
+                focusRowIfLost(after.id);
+              });
             },
           }
         : {}),
     });
   };
 
-  const change = (before: { id: string }, body: TaskUpdateRequest) => {
+  /** `said` replaces the usual words, as the Mark done button's do. */
+  const change = (
+    before: { id: string },
+    body: TaskUpdateRequest,
+    said?: string,
+  ) => {
     const send = (next: TaskUpdateRequest) =>
       update.mutateAsync({ taskId: before.id, body: next });
     send(body).then(({ task, change: saved }) => {
       const text = body.status
-        ? body.status === "done"
-          ? "Done"
-          : `Moved to ${TASK_STATUSES[body.status].label}`
+        ? `Moved to ${TASK_STATUSES[body.status].label}`
         : body.priority
           ? `Priority: ${TASK_PRIORITIES[body.priority].label}`
           : body.dueOn !== undefined
             ? body.dueOn
-              ? `Due ${dueLabel(body.dueOn)}`
+              ? `Due ${dueLabel(body.dueOn).replace(/^(Today|Tomorrow|Yesterday)$/u, (word) => word.toLowerCase())}`
               : "No due day"
             : body.assigneeId !== undefined
               ? task.assignee
@@ -87,7 +100,7 @@ export function useTaskChanges(
               : "Saved";
       told(
         task,
-        text,
+        said ?? text,
         body.status === "done",
         saved && (() => send({ ...saved.before, undoes: saved.id })),
       );

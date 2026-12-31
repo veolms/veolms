@@ -93,7 +93,7 @@ interface Names {
   academy: WebhookAcademy;
   users: Map<
     string,
-    { name: string; email: string | null; phone: string | null }
+    { name: string | null; email: string | null; phone: string | null }
   >;
   courses: Map<string, { title: string; slug: string }>;
   orderNumbers: Map<string, string>;
@@ -146,7 +146,7 @@ async function readNames(
       users.map((user) => [
         user.id,
         {
-          name: user.display_name,
+          name: user.is_deleted ? null : user.display_name,
           email: user.is_deleted ? null : user.email,
           phone: user.is_deleted ? null : user.phone_no,
         },

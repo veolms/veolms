@@ -273,6 +273,48 @@ test("a picture pasted into a reply's edit is saved with it, also after a refuse
   await expect(page.getByAltText("shot.png").first()).toBeAttached();
 });
 
+test("a comment's menu opened as the page comes to rest stays open, and closes when the page scrolls on", async ({
+  page,
+  academy,
+}) => {
+  await lessonWithComments(page, academy, "One comment");
+  const more = commentWith(page, "One comment").getByRole("button", {
+    name: /^More actions for/u,
+  });
+  // Not while the page still moves it by itself.
+  let last = "";
+  await expect
+    .poll(
+      async () => {
+        const before = last;
+        last = JSON.stringify(await more.boundingBox());
+        return last === before;
+      },
+      { intervals: [300] },
+    )
+    .toBe(true);
+  // The page's last scroll is told only after the press.
+  const scrolled = await more.evaluate((button: HTMLElement) => {
+    const main = document.querySelector("main")!;
+    const before = main.scrollTop;
+    main.scrollTop = before > 0 ? before - 1 : 1;
+    button.click();
+    return main.scrollTop !== before;
+  });
+  expect(scrolled).toBe(true);
+  const edit = page.getByRole("menuitem", { name: "Edit" });
+  await expect(edit).toBeVisible();
+  // Long enough for that scroll to have been told.
+  await page.waitForTimeout(500);
+  await expect(edit).toBeVisible();
+
+  await page.evaluate(() => {
+    const main = document.querySelector("main")!;
+    main.scrollTop += main.scrollTop >= 40 ? -40 : 40;
+  });
+  await expect(edit).toHaveCount(0);
+});
+
 test("a picture pasted into an edit on the Discussions page is saved with it", async ({
   page,
   academy,

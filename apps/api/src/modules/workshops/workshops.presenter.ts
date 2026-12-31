@@ -25,7 +25,7 @@ function isoOrNull(value: Date | string | null): string | null {
   return value === null ? null : iso(value);
 }
 
-function host(row: WorkshopDetailRow): WorkshopAdmin["host"] {
+export function presentHost(row: WorkshopDetailRow): WorkshopAdmin["host"] {
   return {
     userId: row.host_user_id,
     name: row.host_name,
@@ -75,7 +75,7 @@ export function presentWorkshopAdmin(
     description: row.description,
     coverUrl: row.cover_url,
     coverMediaId: row.cover_media_id,
-    host: host(row),
+    host: presentHost(row),
     status: row.status,
     courseId: row.course_id,
     courseTitle: row.course_title,
@@ -106,7 +106,7 @@ export function presentWorkshopListItem(
     title: row.title,
     status: row.status,
     coverUrl: row.cover_url,
-    host: host(row),
+    host: presentHost(row),
     courseTitle: row.course_title,
     priceMinor: row.price_minor,
     currency: row.currency,
@@ -150,7 +150,7 @@ export function presentWorkshopPublicListItem(
     title: row.title,
     summary: row.summary,
     coverUrl: row.cover_url,
-    host: host(row),
+    host: presentHost(row),
     courseId: row.course_id,
     courseTitle: row.course_title,
     courseSlug: row.course_slug,

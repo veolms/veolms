@@ -13,6 +13,11 @@ export interface VideoEngineSnapshot {
   source: VideoSource | null;
   paused: boolean;
   playing: boolean;
+  /**
+   * The browser refused to start the video without a press from the person
+   * (its autoplay rules). Cleared once it plays or ends, by a pause and by a load.
+   */
+  playBlocked: boolean;
   buffering: boolean;
   /**
    * The streaming engine itself is holding playback for data: Shaka sets the
@@ -46,6 +51,7 @@ export function createInitialVideoEngineSnapshot(): VideoEngineSnapshot {
     source: null,
     paused: true,
     playing: false,
+    playBlocked: false,
     buffering: false,
     bufferingHold: false,
     seeking: false,

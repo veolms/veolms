@@ -523,6 +523,23 @@ describe("waiting for the first codec answer", () => {
     assert.ok(ms > 200 && ms < 1_000, `waited ${ms} ms`);
     assert.deepEqual(preferredVideoCodecs("lesson-1"), ["avc1"]);
   });
+
+  it("stays with H.264 for the page when the answer comes after that, and takes it for the next", async () => {
+    let answer = (_: MediaCapabilityInfoLike) => {};
+    const asked = new Promise<MediaCapabilityInfoLike>((done) => {
+      answer = done;
+    });
+    browser(WINDOWS_CHROME, () => asked);
+    await videoCodecSettled();
+    assert.deepEqual(preferredVideoCodecs("lesson-1"), ["avc1"]);
+    answer(AV1_IN_HARDWARE);
+    await checkVideoCodecSupport();
+    // Else a lesson prepared in H.264 is thrown away and fetched again.
+    assert.deepEqual(preferredVideoCodecs("lesson-1"), ["avc1"]);
+
+    resetVideoCodecChoiceForTests();
+    assert.deepEqual(preferredVideoCodecs("lesson-1"), ["av01", "avc1"]);
+  });
 });
 
 describe("AV1 that fails to decode", () => {

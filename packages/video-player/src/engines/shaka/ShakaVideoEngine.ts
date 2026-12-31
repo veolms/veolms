@@ -88,7 +88,9 @@ import {
   getShakaMeasuredBandwidth,
   getShakaStartupBandwidthEstimate,
   isShakaAutoQuality,
+  keepsAllQualities,
   isShakaStreamingChunks,
+  measuredShakaBandwidth,
   noteAssumedShakaBandwidthEstimate,
   normalizeShakaAudioTrack,
   PREFERRED_QUALITY_START_BANDWIDTH,
@@ -106,6 +108,7 @@ import {
   shakaPreferredVideoHeight,
   shakaStartVideoHeight,
   unregisterShakaNetworkingFilters,
+  type ShakaNetworkingFilters,
   withoutPreferredVideoHeight,
   withoutStartVideoHeight,
 } from "./shaka-internal";
@@ -206,6 +209,8 @@ const HAVE_CURRENT_DATA = 2;
 const STREAMING_RETRY_FIRST_DELAY_SECONDS = 1;
 /** ...and never longer than this. */
 const STREAMING_RETRY_MAX_DELAY_SECONDS = 8;
+/** Offline, how often to look whether the line is back (see `waitForLine`). */
+const OFFLINE_POLL_MS = 1_000;
 /** Tries for a segment the server says does not exist (see above). */
 const STREAMING_MISSING_RETRY_LIMIT = 6;
 /**
@@ -1066,6 +1071,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   readonly #audioTracks = new Map<string, ShakaAudioTrackLike>();
   readonly #textTracks = new Map<string, ShakaTextTrackLike>();
   #runtime: ShakaRuntimeLike | null = null;
+  #attachTurn = 0;
   #player: ShakaPlayerLike | null = null;
   #requestFilter: ReturnType<
     typeof createShakaNetworkingFilters
@@ -1084,8 +1090,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   #streamingRetries = 0;
   /** The generation of the load most recently started (see `load`). */
   #loadGeneration = 0;
-  /** Set while the browser is offline and a stream waits for `online`. */
-  #retryOnOnline = false;
+  /** Runs while a stream that failed offline waits (see `waitForLine`). */
+  #linePoll: number | null = null;
   /**
    * Where the video last stood while it was playing well, and unified recovery
    * state across media/decode/interruption reloads (playing intent, speed,
@@ -1262,20 +1268,56 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     }
   }
 
-  /**
-   * The network is back: a stream waiting out a failure is asked for at
-   * once rather than at the end of its backoff.
-   */
+  /** The network is back: a stream waiting for it is asked for at once. */
   private readonly handleOnline = (): void => {
-    if (!this.#retryOnOnline) return;
-    this.#retryOnOnline = false;
+    if (this.#linePoll === null) return;
+    this.stopWaitingForLine();
     const player = this.#player;
     if (!player?.retryStreaming || this.getSnapshot().lifecycle !== "ready") {
       return;
     }
     markPlayback("streaming-retry-online");
+    // The tries made offline say nothing about the line now: when this one
+    // comes too early, the next follows soon. Never 0 after a failure, or
+    // `streamingrecovered` would not be sent.
+    this.#streamingRetries = Math.min(this.#streamingRetries, 1);
     player.retryStreaming(0.1);
   };
+
+  /**
+   * Leaves a stream that failed offline standing until `handleOnline`. Shaka
+   * is not asked to retry later: while its timer for that runs, it ignores
+   * every other call to retry, and the video waited up to 8 s with the line
+   * back. The poll finds a line that came back without an `online` event,
+   * and tries anyway now and then: a browser can say it is offline on a line
+   * that works. It ends with the wait, not with the first segment: sound and
+   * picture fail apart, and one may still stand when the other goes on.
+   *
+   * A live stream does not stand: Shaka's own handling of a live failure
+   * asks for it again within a second, offline too.
+   */
+  private waitForLine(): void {
+    if (this.#linePoll !== null) return;
+    const triesEvery =
+      (STREAMING_RETRY_MAX_DELAY_SECONDS * 1_000) / OFFLINE_POLL_MS;
+    let polls = 0;
+    this.#linePoll = window.setInterval(() => {
+      // An error is shown, or a failure came while the player was closing.
+      if (this.getSnapshot().lifecycle !== "ready") {
+        this.stopWaitingForLine();
+        return;
+      }
+      polls += 1;
+      if (!browserOffline()) this.handleOnline();
+      else if (polls % triesEvery === 0) this.#player?.retryStreaming?.(0);
+    }, OFFLINE_POLL_MS);
+  }
+
+  private stopWaitingForLine(): void {
+    if (this.#linePoll === null) return;
+    window.clearInterval(this.#linePoll);
+    this.#linePoll = null;
+  }
 
   setStandbyMedia(media: HTMLMediaElement | null): void {
     if (this.#standbyMedia === media) return;
@@ -2318,19 +2360,16 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       !spot.heights.some((height) => height > (failedHeight ?? 0))
     ) {
       const from = failedHeight ?? 0;
+      // Dealt with here, so met again later it is a known spot.
+      spot.announce = false;
       this.#decodeCap = lower;
       this.#decodeTempCap = false;
       this.#decodeCapUntil = spot.end;
       this.#decodeProbe = "idle";
       if (this.#decodeCameBackUp || this.#decodeStayLower) {
         // Step 3: the higher quality failed again in this lesson.
-        this.#decodeStayLower = true;
-        rememberLowerHeight(lessonKeyOf(source), lower);
+        this.stayLowerForLesson(source, lower);
         step("stay-lower", { toHeight: lower });
-        this.decodeNotice(
-          `Staying at ${lower}p for this lesson`,
-          "Because of a playback problem.",
-        );
       } else {
         // Step 1.
         this.#decodeCapFrom = this.#decodeCapFrom ?? from;
@@ -2485,7 +2524,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       return;
     }
     const time = media.currentTime;
-    if (this.approachDecodeSpot(player, media, time)) return;
+    if (this.approachDecodeSpot(player, source, media, time)) return;
     if (this.#decodeCap === null) return;
     if (this.#decodeStayLower || this.#decodeCapUntil === null) return;
     if (time < this.#decodeCapUntil + 1) return;
@@ -2511,20 +2550,25 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
         this.liftDecodeCap(player, true);
       } else if (result === "failed") {
         const lower = this.#decodeCap;
-        this.#decodeStayLower = true;
-        rememberLowerHeight(lessonKeyOf(source), lower);
+        this.stayLowerForLesson(source, lower);
         markPlayback("decode-recovery", {
           step: "stay-lower",
           toHeight: lower,
         });
-        this.decodeNotice(
-          `Staying at ${lower}p for this lesson`,
-          "Because of a playback problem.",
-        );
       }
       // "unknown" (a poor link, data saver, protected video on a computer):
       // stays lower for now, without a word.
     });
+  }
+
+  /** Step 3: no way back up in this lesson, and the learner is told. */
+  private stayLowerForLesson(source: VideoSource, height: number): void {
+    this.#decodeStayLower = true;
+    rememberLowerHeight(lessonKeyOf(source), height);
+    this.decodeNotice(
+      `Staying at ${height}p for this lesson`,
+      "Because of a playback problem.",
+    );
   }
 
   private liftDecodeCap(player: ShakaPlayerLike, announce: boolean): void {
@@ -2575,6 +2619,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
    */
   private approachDecodeSpot(
     player: ShakaPlayerLike,
+    source: VideoSource,
     media: HTMLMediaElement,
     time: number,
   ): boolean {
@@ -2613,6 +2658,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       // First time here (step 1, then the background test after it), or
       // a known spot again (lower for that part only, quietly).
       const first = spot.announce;
+      // Step 3: a new bad spot after the way back up.
+      const staysLower = first && this.#decodeCameBackUp;
       spot.announce = false;
       this.#decodeCap = lower;
       this.#decodeCapFrom = height;
@@ -2631,12 +2678,18 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       this.applyDecodeCap(player);
       this.reselectManualQuality();
       markPlayback("decode-recovery", {
-        step: first ? "step-down" : "known-spot-lower",
+        step: staysLower
+          ? "stay-lower"
+          : first
+            ? "step-down"
+            : "known-spot-lower",
         segmentStart: at,
         height,
         toHeight: lower,
       });
-      if (first) {
+      if (staysLower) {
+        this.stayLowerForLesson(source, lower);
+      } else if (first) {
         this.decodeNotice(
           `Playback problem at ${height}p`,
           `Switched to ${lower}p for now.`,
@@ -3083,8 +3136,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     this.#stopParallelFetch?.();
     this.#stopStartNeed?.();
     this.#learnerSeek = null;
-    this.stopWatchingForHoldRelease();
-    this.clearNetworkingFilters();
+    this.takeNetworkingFilters();
     if (previous) this.unbindShakaEvents(previous);
     const adoptedSession = this.#adoptedPreloadSession;
     this.#adoptedPreloadSession = null;
@@ -3124,7 +3176,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     const generation = this.beginOperation();
     this.#loadGeneration = generation;
     this.#streamingRetries = 0;
-    this.#retryOnOnline = false;
+    this.stopWaitingForLine();
     this.hideOutgoingVideo(media);
     this.startLoading(source);
     this.#selectedTextTrackId = null;
@@ -3338,6 +3390,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     const runtime = this.#runtime;
     const previous = this.#player;
     const generation = this.beginOperation();
+    this.stopWaitingForLine();
     forgetAdoptedShakaPreload(this);
     media?.pause();
     if (!media || !runtime || !previous) return;
@@ -3348,7 +3401,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     this.#stopStartNeed?.();
     this.#learnerSeek = null;
     rememberShakaBandwidthEstimate(previous);
-    this.clearNetworkingFilters();
+    // The old player's last requests still go out until it is gone.
+    this.takeNetworkingFilters();
     this.unbindShakaEvents(previous);
     const adoptedSession = this.#adoptedPreloadSession;
     this.#adoptedPreloadSession = null;
@@ -3384,10 +3438,11 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     this.requireMedia();
     const player = this.requirePlayer();
     const generation = this.beginOperation();
+    this.stopWaitingForLine();
     forgetAdoptedShakaPreload(this);
     this.updateSnapshot({ lifecycle: "unloading" });
     rememberShakaBandwidthEstimate(player);
-    this.clearNetworkingFilters();
+    const filters = this.takeNetworkingFilters();
 
     try {
       await this.#teardown;
@@ -3409,6 +3464,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       );
       this.emitError(normalized);
       throw normalized;
+    } finally {
+      unregisterShakaNetworkingFilters(player, filters);
     }
   }
 
@@ -3507,10 +3564,62 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     }
   }
 
+  /**
+   * The better variant Auto is switched to early when it comes back from a
+   * quality picked by hand, or null. It is the one Shaka takes by itself as
+   * soon as Auto is on (the best within `bandwidthDowngradeTarget` of its
+   * own measure of the line, under the height cap), so the two agree; and
+   * only when the line carries it with room to spare at the speed played.
+   * Without that room Auto is only turned on and what is loaded is kept.
+   * Null as well while Shaka has measured nothing, with the line down, and
+   * where Shaka's list held that variant before too (heights of one codec
+   * string, most H.264 lessons).
+   */
+  private variantAutoStepsUpTo(
+    player: ShakaPlayerLike,
+    abr: Record<string, unknown>,
+  ): ShakaVariantTrackLike | null {
+    if (browserOffline() || this.#networkTrouble !== null) return null;
+    // Pieces read from the browser's cache can make a poor line look fast.
+    const estimate = measuredShakaBandwidth(player);
+    if (estimate === null) return null;
+    const candidates = variantsForSelectedAudio(
+      player.getVariantTracks(),
+      player.getAudioTracks(),
+    );
+    const active = candidates.find((track) => track.active);
+    if (!active) return null;
+    const maxHeight = Number(
+      (abr.restrictions as { maxHeight?: unknown } | undefined)?.maxHeight ??
+        Infinity,
+    );
+    const kept =
+      estimate *
+      (Number(abr.bandwidthDowngradeTarget) ||
+        SHAKA_ABR_DEFAULTS.bandwidthDowngradeTarget);
+    let taken = active;
+    for (const track of candidates) {
+      if (
+        (track.height ?? 0) <= maxHeight &&
+        (track.bandwidth ?? Infinity) <= kept &&
+        isLowerQuality(taken, track)
+      ) {
+        taken = track;
+      }
+    }
+    if (taken.videoCodec === active.videoCodec) return null;
+    const needed =
+      (taken.bandwidth ?? Infinity) *
+      CHOSEN_QUALITY_LINK_HEADROOM *
+      Math.max(1, this.desiredPlaybackRate);
+    return estimate >= needed ? taken : null;
+  }
+
   override enableAutoQuality(options: { fallback?: boolean } = {}): void {
     const player = this.requirePlayer();
     const runtime = this.#runtime;
     const source = this.getSnapshot().source;
+    const wasPicked = this.#qualityChoice === "manual";
     this.#qualityChoice = "auto";
     this.#recoveryState.setQualityChoice("auto", null);
     this.#heldHeight = null;
@@ -3521,12 +3630,23 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       });
     }
     this.stopWatchingForHoldRelease();
-    player.configure({
-      abr:
-        runtime && source
-          ? this.abrConfiguration(source, runtime)
-          : { enabled: true },
-    });
+    const abr =
+      runtime && source
+        ? this.abrConfiguration(source, runtime)
+        : { enabled: true };
+    // Auto fetches the better picture only after what is buffered (up to a
+    // minute of the lower one). Not when the picked quality was given up
+    // for waiting, nor while Shaka's list is still the picked height alone.
+    const better =
+      wasPicked &&
+      !options.fallback &&
+      runtime &&
+      source &&
+      keepsAllQualities(source, runtime)
+        ? this.variantAutoStepsUpTo(player, abr)
+        : null;
+    if (better) this.switchQualitySmoothly(player, better);
+    player.configure({ abr });
     this.#autoQuality = true;
     this.refreshTracks(false);
     const active =
@@ -3603,6 +3723,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   }
 
   protected override async onAttached(media: HTMLMediaElement): Promise<void> {
+    const turn = ++this.#attachTurn;
     const preloadSession = await waitForEarlyShakaPreloadSession();
     const runtime =
       this.#runtime ?? resolveShakaRuntime(await this.#runtimeLoader());
@@ -3640,8 +3761,13 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       if (getEarlyShakaPreloadSession()) {
         await abandonEarlyShakaPreloadSession({ destroyPlayer: true });
       }
-      this.#player = new runtime.Player();
-      this.bindShakaEvents(this.#player);
+      // Meanwhile a newer attach may have taken over: this one then makes
+      // no player, or the element would be given to two.
+      if (turn !== this.#attachTurn || this.mediaElement !== media) return;
+      if (!this.#player) {
+        this.#player = new runtime.Player();
+        this.bindShakaEvents(this.#player);
+      }
     }
     this.#player.setVideoContainer?.(subtitleLayerFor(media));
     try {
@@ -3657,7 +3783,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
           .code,
       });
       const previous = this.#player;
-      this.clearNetworkingFilters();
+      this.takeNetworkingFilters();
       this.unbindShakaEvents(previous);
       this.#adoptedPreloadSession = null;
       if (!adopted.consumed) {
@@ -3676,6 +3802,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     _media: HTMLMediaElement,
   ): Promise<void> {
     this.stopWatchdog();
+    this.stopWaitingForLine();
     this.setBufferingHold(false);
     this.#selectedTextTrackId = null;
     this.#cancelDeferredStreaming?.();
@@ -3685,10 +3812,15 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     this.#learnerSeek = null;
     this.revealVideo();
     rememberShakaBandwidthEstimate(this.#player);
-    this.clearNetworkingFilters();
+    const filters = this.takeNetworkingFilters();
     this.clearTrackMaps();
     await this.#teardown;
-    await this.#player?.detach();
+    const player = this.#player;
+    try {
+      await player?.detach();
+    } finally {
+      unregisterShakaNetworkingFilters(player, filters);
+    }
   }
 
   protected override async onDestroying(
@@ -3699,14 +3831,14 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       window.removeEventListener("online", this.handleOnline);
     }
     this.stopWatchdog();
-    this.#retryOnOnline = false;
+    this.stopWaitingForLine();
     this.#cancelDeferredStreaming?.();
     this.#cancelPrefetchOff?.();
     this.#stopParallelFetch?.();
     this.#stopStartNeed?.();
     this.#learnerSeek = null;
     rememberShakaBandwidthEstimate(this.#player);
-    this.clearNetworkingFilters();
+    this.takeNetworkingFilters();
     this.#stopWatchingSpeculativePreloads?.();
     this.#stopWatchingSpeculativePreloads = null;
     if (this.#standbyMedia)
@@ -5435,7 +5567,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     this.#adoptedPreloadSession = null;
 
     const previous = this.#player;
-    this.clearNetworkingFilters();
+    this.takeNetworkingFilters();
     if (previous) this.unbindShakaEvents(previous);
     this.#player = player;
     if (session.networkingFilters) {
@@ -5549,7 +5681,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     consumeEarlyShakaPreloadSession(session);
     this.#adoptedPreloadSession = null;
     const previous = this.#player;
-    this.clearNetworkingFilters();
+    this.takeNetworkingFilters();
     if (previous) {
       this.unbindShakaEvents(previous);
       this.#teardown = previous.destroy().catch(() => undefined);
@@ -5696,7 +5828,6 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       this.#networkTrouble = null;
       const attempts = this.#streamingRetries;
       this.#streamingRetries = 0;
-      this.#retryOnOnline = false;
       if (attempts > 0) {
         markPlayback("streaming-recovered", { attempts });
         this.emit("streamingrecovered", { attempts });
@@ -5744,8 +5875,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
    * (see `STREAMING_RETRY_FIRST_DELAY_SECONDS`), waiting longer each time,
    * for as long as the failure is one that passes. True when it will: the
    * error is then not the player's, and the loader shows while playback
-   * waits for the segment. Offline, the wait is the longest one, and the
-   * browser's `online` event cuts it short (`handleOnline`).
+   * waits for the segment. Offline, it waits for the line (`waitForLine`).
    */
   private retryFailedStreaming(
     player: ShakaPlayerLike,
@@ -5775,9 +5905,9 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
           STREAMING_RETRY_MAX_DELAY_SECONDS,
           STREAMING_RETRY_FIRST_DELAY_SECONDS * 2 ** this.#streamingRetries,
         );
-    if (!player.retryStreaming(delay)) return false;
+    if (offline) this.waitForLine();
+    else if (!player.retryStreaming(delay)) return false;
     this.#streamingRetries += 1;
-    this.#retryOnOnline = offline;
     const httpStatus = networkFailureHttpStatus(error);
     markPlayback("streaming-retry", {
       attempt: this.#streamingRetries,
@@ -5910,13 +6040,28 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   }
 
   private clearNetworkingFilters(): void {
+    unregisterShakaNetworkingFilters(
+      this.#player,
+      this.takeNetworkingFilters(),
+    );
+  }
+
+  /**
+   * Lets go of the current source's filters but leaves them on the player:
+   * it (and a preload it adopted) goes on asking for segments until it is
+   * destroyed, detached or unloaded, and a request without its filter
+   * leaves without the playback token and is refused. Shaka drops a
+   * player's filters at the end of its `destroy`.
+   */
+  private takeNetworkingFilters(): ShakaNetworkingFilters {
     this.stopWatchingForHoldRelease();
-    unregisterShakaNetworkingFilters(this.#player, {
+    const filters = {
       requestFilter: this.#requestFilter,
       responseFilter: this.#responseFilter,
-    });
+    };
     this.#requestFilter = null;
     this.#responseFilter = null;
+    return filters;
   }
 
   private normalizeShakaError(

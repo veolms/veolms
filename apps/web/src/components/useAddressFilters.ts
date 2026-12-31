@@ -40,6 +40,10 @@ export const ADDRESS_KEYS = {
   kind: "kind",
   /** The tab of the open item's panel. */
   tab: "tab",
+  /** In the open item's panel: who is looked for, and how they came in. */
+  person: "pq",
+  way: "way",
+  exceptWay: "xw",
   /** The order, with "-" before it when turned round (`-newest`). */
   sort: "sort",
 } as const;

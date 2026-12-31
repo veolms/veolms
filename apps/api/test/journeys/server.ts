@@ -25,7 +25,9 @@ await journeyLiveKit.start(JOURNEY_PORTS.livekit);
 const flow = await startFlowApp({ logErrors: true });
 await flow.app.listen({ port: JOURNEY_PORTS.api, host: "127.0.0.1" });
 
-const cdn = await startCdnServer(JOURNEY_PORTS.cdn);
+const cdn = await startCdnServer(JOURNEY_PORTS.cdn, (folder, expiresAt) =>
+  flow.services.storage.createCdnAccessToken(folder, expiresAt),
+);
 const control = await startControlServer(
   JOURNEY_PORTS.control,
   flow,

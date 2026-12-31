@@ -28,17 +28,23 @@ export function invoicePdfKey(orderId: string): string {
   return `protected/invoices/${orderId}.pdf`;
 }
 
-/** Records that the order's invoice PDF has been made and stored. */
+/**
+ * Records that the order's invoice PDF has been made and stored. False when
+ * the order is no longer that buyer's: their account was deleted meanwhile,
+ * and the PDF still names them.
+ */
 export async function saveInvoicePdfKey(
   database: Executor,
-  orderId: string,
+  order: { id: string; user_id: string },
   key: string,
-): Promise<void> {
-  await database
+): Promise<boolean> {
+  const saved = await database
     .updateTable("orders")
     .set({ invoice_pdf_key: key })
-    .where("id", "=", orderId)
-    .execute();
+    .where("id", "=", order.id)
+    .where("user_id", "=", order.user_id)
+    .executeTakeFirst();
+  return saved.numUpdatedRows > 0n;
 }
 
 /**
