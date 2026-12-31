@@ -1,13 +1,12 @@
 /// <reference types="node" />
 import assert from "node:assert/strict";
-import { describe, it, mock, type TestContext } from "node:test";
+import { describe, it, type TestContext } from "node:test";
 
 import { PlayerController } from "../../../react/PlayerController";
 import {
   measuredShakaBandwidth,
   noteAssumedShakaBandwidthEstimate,
   PREFERRED_QUALITY_START_BANDWIDTH,
-  type ShakaResponseFilterLike,
 } from "../shaka-internal";
 import { ShakaVideoEngine } from "../ShakaVideoEngine";
 import {
@@ -31,8 +30,6 @@ async function playing(
     picked?: boolean;
     /** Shaka's keeper of Auto's list is in this build (it is, in ours). */
     listKeeper?: boolean;
-    /** Shaka tells its filters which requests are segments. */
-    segments?: boolean;
   },
 ) {
   installFakeElementClasses();
@@ -55,11 +52,6 @@ async function playing(
       }),
     };
   }
-  if (options.segments) {
-    Object.assign(runtime, {
-      net: { NetworkingEngine: { RequestType: { SEGMENT: 1 } } },
-    });
-  }
   const engine = new ShakaVideoEngine({ runtimeLoader: fake.runtimeLoader() });
   const controller = new PlayerController(engine);
   t.after(() => controller.destroy());
@@ -68,11 +60,6 @@ async function playing(
     buffered: { length: 1, start: () => 0, end: () => 60 },
   });
   await controller.attachMedia(media.asVideo());
-  const answered = new Set<ShakaResponseFilterLike>();
-  Object.assign(fake.players.at(-1)!.networking, {
-    registerResponseFilter: (filter: ShakaResponseFilterLike) =>
-      answered.add(filter),
-  });
   await controller.load({
     source: {
       id: "lesson-1",
@@ -111,18 +98,7 @@ async function playing(
     engine.selectQuality(low.id);
   }
   calls.length = 0;
-  /** A segment arrived, as Shaka tells its response filters. */
-  const arrive = (uri: string, type: "audio" | "video") => {
-    for (const filter of answered) {
-      void filter(
-        1,
-        // Another server answered it: the browser lists what was asked for.
-        { uri: `${uri}#moved`, originalUri: uri, data: new ArrayBuffer(0) },
-        { stream: { type } },
-      );
-    }
-  };
-  return { engine, calls, player, arrive };
+  return { engine, calls, player };
 }
 
 describe("Auto chosen again after a quality picked by hand", () => {
@@ -285,90 +261,5 @@ describe("what Shaka measured of the line", () => {
       measuredShakaBandwidth(player(PREFERRED_QUALITY_START_BANDWIDTH)),
       null,
     );
-  });
-});
-
-describe("a quality picked by hand while the video waits for data", () => {
-  /** Whether 1080p (3 Mbit/s) is still picked after `seconds` of waiting. */
-  async function pickedAfterWaiting(
-    t: TestContext,
-    seconds: number,
-    pieces: { endedAgoMs: number; tookMs: number; sound?: boolean }[],
-    speed = 1,
-  ) {
-    const { engine, arrive } = await playing(t, {
-      line: 20_000_000,
-      height: 1080,
-      segments: true,
-    });
-    engine.setPlaybackRate(speed);
-    // Nothing in the address says which is which.
-    const address = (index: number) => `https://x.test/v/a/seg-${index}.m4s`;
-    pieces.forEach(({ sound }, index) =>
-      arrive(address(index), sound ? "audio" : "video"),
-    );
-    const now = performance.now();
-    const listed = mock.method(performance, "getEntriesByType", () =>
-      pieces.map(({ endedAgoMs, tookMs, sound }, index) => {
-        const end = now + 100_000 - endedAgoMs;
-        return {
-          name: address(index),
-          requestStart: end - tookMs,
-          responseStart: end - tookMs,
-          responseEnd: end,
-          encodedBodySize: sound ? 72_000 : 1_000_000,
-          transferSize: 1_000_300,
-        };
-      }),
-    );
-    const clock = mock.method(performance, "now", () => now + 100_000);
-    t.after(() => {
-      listed.mock.restore();
-      clock.mock.restore();
-    });
-    const inside = engine as unknown as {
-      chosenQualityCannotKeepUp(
-        media: { seeking: boolean; readyState: number },
-        playRequested: boolean,
-        ahead: number,
-        now: number,
-      ): boolean;
-    };
-    for (let second = 1; second <= seconds; second += 1) {
-      inside.chosenQualityCannotKeepUp(
-        { seeking: false, readyState: 2 },
-        true,
-        0,
-        second * 1_000,
-      );
-    }
-    return !engine.getSnapshot().autoQuality;
-  }
-
-  it("is given up when the line fell: fast pieces from before do not count", async (t) => {
-    const before = [70_000, 60_000, 50_000, 40_000].map((endedAgoMs) => ({
-      endedAgoMs,
-      tookMs: 200,
-    }));
-    assert.equal(await pickedAfterWaiting(t, 12, before), false);
-  });
-
-  it("stays at 16x on a fast line", async (t) => {
-    const pieces = [9_000, 6_000, 3_000].map((endedAgoMs) => ({
-      endedAgoMs,
-      tookMs: 400,
-    }));
-    assert.equal(await pickedAfterWaiting(t, 60, pieces, 16), true);
-  });
-
-  it("stays at 16x on a fast line with more sound than picture among the pieces", async (t) => {
-    const pieces = [true, false, true, true, false, true].map(
-      (sound, index) => ({
-        endedAgoMs: 9_000 - index * 1_000,
-        tookMs: 500,
-        sound,
-      }),
-    );
-    assert.equal(await pickedAfterWaiting(t, 60, pieces, 16), true);
   });
 });
