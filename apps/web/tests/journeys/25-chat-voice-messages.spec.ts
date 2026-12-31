@@ -959,9 +959,9 @@ test("Undo of a voice message for later never costs a newer recording", async ({
   const scheduled = async () => {
     const answer = await page.request.get(`${API}/chat/scheduled`);
     const { data } = (await answer.json()) as {
-      data: { messages: { roomId: string }[] };
+      data: { messages: { id: string; roomId: string }[] };
     };
-    return data.messages.filter((one) => one.roomId === roomId).length;
+    return data.messages.filter((one) => one.roomId === roomId);
   };
 
   await box.fill("/schedule");
@@ -973,7 +973,7 @@ test("Undo of a voice message for later never costs a newer recording", async ({
   ).toBeVisible();
   await page.waitForTimeout(1_200);
   await page.getByRole("button", { name: "Schedule voice message" }).click();
-  await expect.poll(scheduled).toBe(1);
+  await expect.poll(scheduled).toHaveLength(1);
 
   // While another one is recorded, Undo leaves both as they are.
   await record.click();
@@ -985,7 +985,7 @@ test("Undo of a voice message for later never costs a newer recording", async ({
   await expect(
     page.getByText("Send or delete the new recording first"),
   ).toBeVisible();
-  expect(await scheduled()).toBe(1);
+  expect(await scheduled()).toHaveLength(1);
   await page.getByRole("button", { name: "Send voice message" }).click();
   await expect
     .poll(async () => (await serverVoiceMessages(page, roomId)).length)
@@ -999,7 +999,7 @@ test("Undo of a voice message for later never costs a newer recording", async ({
   await record.click();
   await page.waitForTimeout(1_500);
   await page.getByRole("button", { name: "Schedule voice message" }).click();
-  await expect.poll(scheduled).toBe(2);
+  await expect.poll(scheduled).toHaveLength(2);
   let answer = () => {};
   const slow = new Promise<void>((resolve) => (answer = resolve));
   await page.route(`${API}/chat/scheduled/*`, async (route) => {
@@ -1016,6 +1016,9 @@ test("Undo of a voice message for later never costs a newer recording", async ({
   answer();
   await expect(time).toBeVisible();
   await expect(waitingIn(page)).toBeVisible();
-  expect(await scheduled()).toBe(1);
+  const left = await scheduled();
+  expect(left).toHaveLength(1);
   expect(await serverVoiceMessages(page, roomId)).toHaveLength(1);
+  // The team member is shared with other tests: nothing is left waiting.
+  await page.request.delete(`${API}/chat/scheduled/${left[0]!.id}`);
 });

@@ -698,6 +698,8 @@ export const chatScheduledMessageSchema = z.object({
     peer: true,
   }),
   body: z.string(),
+  mentions: z.array(z.uuid()),
+  mentionAll: z.boolean(),
   attachments: z.array(chatAttachmentSchema),
   sendAt: isoDate,
   /** Why it was not sent, in one plain sentence; null while it waits. */
@@ -732,6 +734,9 @@ export type ChatScheduleMessageRequest = z.infer<
 export const chatUpdateScheduledRequestSchema = z
   .strictObject({
     body: z.string().trim().max(CHAT_BODY_MAX_CHARS).optional(),
+    /** With another `body`; not named: those whose "@name" is still in it. */
+    mentions: chatSendMessageRequestSchema.shape.mentions,
+    mentionAll: chatSendMessageRequestSchema.shape.mentionAll,
     sendAt: z.iso.datetime({ offset: true }).optional(),
     /** All of its files, in order: those it keeps and new ones. */
     attachmentIds: z

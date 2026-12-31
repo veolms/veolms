@@ -7,7 +7,6 @@ import {
   discardMessage,
   enqueueMessage,
   findScheduled,
-  getScheduledUploads,
   inTurn,
   retryMessage,
   takeBackUpload,
@@ -32,6 +31,8 @@ export interface ScheduledItem {
   roomId: string;
   room: ScheduledRoom;
   body: string;
+  mentions: string[];
+  mentionAll: boolean;
   /** Its files on the server. */
   saved: ChatAttachment[];
   /** Its files still going up from this device. */
@@ -76,6 +77,8 @@ export function useScheduledItems() {
       roomId: one.roomId,
       room: one.room,
       body: upload && !upload.schedule?.edit?.sameText ? upload.body : one.body,
+      mentions: one.mentions,
+      mentionAll: one.mentionAll,
       saved,
       going,
       attachments: [...saved, ...going.map((file) => asAttachment(file))],
@@ -98,6 +101,8 @@ export function useScheduledItems() {
       roomId: upload.roomId,
       room: rooms?.find((room) => room.id === upload.roomId) ?? UNKNOWN_ROOM,
       body: upload.body,
+      mentions: upload.mentions,
+      mentionAll: upload.mentionAll,
       saved: [],
       going: upload.files,
       attachments: upload.files.map((file) => asAttachment(file)),
@@ -158,9 +163,20 @@ export function useScheduledChanges(viewerId: string | null) {
   }
   const letGo = (message: OutgoingMessage) =>
     discardMessage(message.roomId, message.clientId);
-  /** The same, for one that is not on the server as far as is known here. */
-  const takeBack = (message: OutgoingMessage) =>
-    takeBackUpload(client, message.roomId, message.clientId);
+  /**
+   * The same, for one that is not on the server as far as is known here.
+   * False when it could not be: a note says why.
+   */
+  async function takeBack(roomId: string, clientId: string) {
+    let done = false;
+    const answered = await attempt(async () => {
+      done = await takeBackUpload(client, roomId, clientId);
+    });
+    if (answered && !done) {
+      showScheduleNote({ icon: "check", text: "It was already sent" });
+    }
+    return done;
+  }
   const change = (
     message: OutgoingMessage,
     next: Parameters<typeof changeScheduledUpload>[3],
@@ -178,7 +194,12 @@ export function useScheduledChanges(viewerId: string | null) {
   /** Changes a message wherever it is by now: still going up, or there. */
   async function changeWaiting(
     message: OutgoingMessage,
-    next: { body?: string; sendAt: string | null },
+    next: {
+      body?: string;
+      mentions?: string[];
+      mentionAll?: boolean;
+      sendAt: string | null;
+    },
   ) {
     if (change(message, next)) return;
     const one = await arrived(message.clientId);
@@ -227,10 +248,10 @@ export function useScheduledChanges(viewerId: string | null) {
 
     async remove(item: ScheduledItem) {
       const { upload } = item;
-      if (item.onServer && !(await attempt(() => server.remove(item.id)))) {
-        return false;
-      }
-      if (upload && !(await attempt(() => takeBack(upload)))) {
+      if (item.onServer) {
+        if (!(await attempt(() => server.remove(item.id)))) return false;
+        if (upload) letGo(upload);
+      } else if (upload && !(await takeBack(item.roomId, upload.clientId))) {
         return false;
       }
       undoable("Deleted, it will not be sent", "trash", async () => {
@@ -300,8 +321,10 @@ export function useScheduledChanges(viewerId: string | null) {
       changed: ScheduledChange,
       now: boolean,
     ): Promise<{ undo?: () => Promise<unknown>; clientId?: string } | null> {
-      const { upload } = item;
+      const { upload, mentions, mentionAll } = item;
       const { body, saved, going } = changed;
+      /** Its text as it was, with who was mentioned in it. */
+      const text = { body: item.body, mentions, mentionAll };
       const sendAt = changed.sendAt.toISOString();
       const sameFiles =
         saved.length === item.saved.length &&
@@ -327,13 +350,13 @@ export function useScheduledChanges(viewerId: string | null) {
           return {
             undo: () =>
               changeWaiting(upload, {
-                body: item.body,
+                ...text,
                 sendAt: item.sendAt.toISOString(),
               }),
             clientId: upload.clientId,
           };
         }
-        if (!(await attempt(() => takeBack(upload)))) return null;
+        if (!(await takeBack(item.roomId, upload.clientId))) return null;
         const clientId = queue(upload, {
           body,
           files: going,
@@ -342,16 +365,7 @@ export function useScheduledChanges(viewerId: string | null) {
         return {
           clientId,
           undo: async () => {
-            if (
-              getScheduledUploads().some((one) => one.clientId === clientId)
-            ) {
-              await takeBackUpload(client, item.roomId, clientId);
-            } else {
-              const one = await arrived(clientId);
-              if (!one) return;
-              await server.remove(one.id);
-            }
-            queue(upload);
+            if (await takeBack(item.roomId, clientId)) queue(upload);
           },
         };
       }
@@ -393,7 +407,7 @@ export function useScheduledChanges(viewerId: string | null) {
           const before = {
             ...(sameText || (!item.body && item.saved.length === 0)
               ? {}
-              : { body: item.body }),
+              : text),
             ...(!sameTime && +item.sendAt > Date.now()
               ? { sendAt: item.sendAt.toISOString() }
               : {}),

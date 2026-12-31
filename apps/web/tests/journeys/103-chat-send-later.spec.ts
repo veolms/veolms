@@ -209,7 +209,8 @@ test("words with /schedule after them never go out at once", async ({
   await expect(messageBox(page)).toHaveValue("The exam is cancelled");
   expect(await serverMessages(page, roomId)).toEqual([]);
 
-  // Undo while the server is still answering: nothing waits there after all.
+  // Undo while the server is still answering: the words come back when it is
+  // sure that nothing waits there after all.
   let answer = () => {};
   const held = new Promise<void>((resolve) => (answer = resolve));
   await page.route(`${API}/chat/scheduled`, async (route) => {
@@ -221,9 +222,10 @@ test("words with /schedule after them never go out at once", async ({
   await messageBox(page).press("Enter");
   await expect.poll(() => waiting(page)).toEqual(["The exam is cancelled"]);
   await page.getByRole("button", { name: "Undo" }).click();
-  await expect(time).toBeVisible();
   answer();
-  await expect.poll(() => waiting(page)).toEqual([]);
+  await expect(time).toBeVisible();
+  await expect(messageBox(page)).toHaveValue("The exam is cancelled");
+  expect(await waiting(page)).toEqual([]);
   expect(await serverMessages(page, roomId)).toEqual([]);
 
   // The answer is lost, and the words are changed on another device: this
@@ -311,6 +313,36 @@ test("words with /schedule after them never go out at once", async ({
   await expect(messageBox(page)).toHaveValue("Never mind");
   expect(await waiting(page)).toEqual([]);
   expect(await serverMessages(page, roomId)).toEqual([]);
+  await page.unrouteAll();
+
+  // Undo while the server is still answering, and meanwhile it goes out: the
+  // words do not come back as if they had not been sent.
+  await expect(time).toBeVisible();
+  await messageBox(page).fill("Too late");
+  let heard = () => {};
+  const late = new Promise<void>((resolve) => (heard = resolve));
+  await page.route(`${API}/chat/scheduled`, async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    const answer = await route.fetch();
+    await late;
+    await route.fulfill({ response: answer });
+  });
+  await messageBox(page).press("Enter");
+  await expect.poll(() => waiting(page)).toEqual(["Too late"]);
+  await page.getByRole("button", { name: "Undo" }).click();
+  await page.evaluate(async (api) => {
+    const list = (await (
+      await fetch(`${api}/chat/scheduled`, { credentials: "include" })
+    ).json()) as { data: { messages: { id: string }[] } };
+    await fetch(`${api}/chat/scheduled/${list.data.messages[0]!.id}/send`, {
+      method: "POST",
+      credentials: "include",
+    });
+  }, API);
+  heard();
+  await expect(page.getByText(/already sent/)).toBeVisible();
+  await expect(messageBox(page)).toHaveValue("");
+  expect(await sent(page, roomId)).toEqual(["Too late"]);
 });
 
 test("a message whose file still goes up can be changed, undone and sent now, and stays one message", async ({
@@ -354,7 +386,8 @@ test("a message whose file still goes up can be changed, undone and sent now, an
   await expect.poll(() => waiting(page)).toEqual(["Swap|first.txt"]);
 
   // Undo in the moment the new file is being put in: it stays out, however
-  // late that answer comes.
+  // late that answer comes. Only putting it in is slow, not taking it out.
+  let changes = 0;
   let letIn = () => {};
   const slow = new Promise<void>((resolve) => (letIn = resolve));
   let putIn = () => {};
@@ -363,7 +396,7 @@ test("a message whose file still goes up can be changed, undone and sent now, an
     const change = route.request().postDataJSON() as {
       attachmentIds?: string[];
     } | null;
-    if (!change?.attachmentIds) return route.fallback();
+    if (!change?.attachmentIds || (changes += 1) > 1) return route.fallback();
     putIn();
     await slow;
     await route.fallback();
@@ -380,6 +413,7 @@ test("a message whose file still goes up can be changed, undone and sent now, an
   await page.getByRole("button", { name: "Undo" }).click();
   await page.waitForTimeout(500);
   letIn();
+  await expect.poll(() => changes).toBe(2);
   await page.waitForTimeout(1_500);
   expect(await waiting(page)).toEqual(["Swap|first.txt"]);
   await page.unroute(`${API}/chat/scheduled/*`);

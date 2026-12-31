@@ -30,6 +30,7 @@ import {
   applyMessages,
   applyScheduled,
   applyToRoomList,
+  chatAccount,
   markRoomRead,
 } from "./chat.cache";
 import { chatKeys } from "./chat.keys";
@@ -164,7 +165,7 @@ let snapshot = new Map<string, OutgoingMessage[]>();
 /** Those for later, all chats together: not among a chat's messages. */
 let scheduled: OutgoingMessage[] = [];
 /** Being sent by this tab now, from either queue of its chat. */
-const inFlight = new Set<string>();
+const inFlight = new Map<string, Promise<unknown>>();
 
 /** Who sends, for messages resumed without a screen asking (see `wake`). */
 let lastClient: QueryClient | null = null;
@@ -825,9 +826,12 @@ async function tell(text: string) {
 export function dropLeftBehind(
   client: QueryClient,
   waiting: readonly { id: string }[],
+  /** Those that were here when the list was asked for: it is about them. */
+  before: readonly { clientId: string }[],
 ) {
   for (const { roomId, clientId, status, schedule } of scheduled) {
     const id = schedule?.edit?.id;
+    if (!before.some((one) => one.clientId === clientId)) continue;
     if (status === "failed" && id && !waiting.some((one) => one.id === id)) {
       void leftBehind(client, roomId, clientId);
     }
@@ -938,8 +942,11 @@ async function saveForLater(
         return done();
       }
       const { asked: changed, sendAt: at = one.sendAt } = now.schedule ?? {};
+      const { mentions, mentionAll } = now;
       const body =
-        changed?.body && now.body !== one.body ? { body: now.body } : {};
+        changed?.body && now.body !== one.body
+          ? { body: now.body, mentions, mentionAll }
+          : {};
       const over = changed?.sendAt && +new Date(at) <= Date.now();
       const time =
         changed?.sendAt && !over && +new Date(at) !== +new Date(one.sendAt)
@@ -987,10 +994,16 @@ async function deliverQueue(
   const retriedFirst = new Set<string>();
   try {
     for (;;) {
-      // Only this account's own: never another person's, on a shared tab.
+      // Only this account's own: never another person's, on a shared tab. A
+      // screen that waited for an answer may still be the person's before.
       const next = outbox
         .get(roomId)
-        ?.find((m) => isMine(m) && m.account === viewerId);
+        ?.find(
+          (m) =>
+            isMine(m) &&
+            m.account === viewerId &&
+            viewerId === (chatAccount() ?? viewerId),
+        );
       if (!next) break;
       try {
         const quoted = next.replyTo ? replySeq(roomId, next.replyTo) : null;
@@ -1017,10 +1030,11 @@ async function deliverQueue(
             "Not sent: the message you replied to didn’t send. Tap Retry.",
           );
         }
-        inFlight.add(next.clientId);
-        const sentHere = await whileSending(next.clientId, () =>
+        const sending = whileSending(next.clientId, () =>
           sendOne(client, viewerId, roomId, next, quoted),
         ).finally(() => inFlight.delete(next.clientId));
+        inFlight.set(next.clientId, sending);
+        const sentHere = await sending;
         if (!sentHere) {
           // Another tab of this browser is sending it: this tab waits, with
           // the chat's later ones (kept in order), and looks again later.
@@ -1231,12 +1245,12 @@ export function discardMessage(roomId: string, clientId: string) {
   remove(roomId, clientId);
 }
 
-/** Whether the server may have this message for later, unheard of here. */
-export function mayBeSaved(roomId: string, clientId: string) {
-  // While it is asked right now, the answer is seen to when it comes.
-  return (
-    !inFlight.has(clientId) && Boolean(find(roomId, clientId)?.schedule?.asked)
-  );
+/** Waits for the answer when the server is being asked to save this one. */
+export async function saveAnswered(roomId: string, clientId: string) {
+  // Not while its files still go up: the server knows nothing of it then.
+  if (!find(roomId, clientId)?.schedule?.asked) return;
+  // A failure is told by the queue; what counts here is that it is over.
+  await inFlight.get(clientId)?.catch(() => {});
 }
 
 /**
@@ -1247,7 +1261,14 @@ export function changeScheduledUpload(
   client: QueryClient,
   viewerId: string | null,
   message: OutgoingMessage,
-  change: { body?: string; sendAt?: string | null; thenSend?: boolean },
+  change: {
+    body?: string;
+    /** With an earlier `body` that comes back. */
+    mentions?: string[];
+    mentionAll?: boolean;
+    sendAt?: string | null;
+    thenSend?: boolean;
+  },
 ) {
   const { roomId, clientId } = message;
   const now = find(roomId, clientId);
@@ -1256,10 +1277,13 @@ export function changeScheduledUpload(
   const { asked, edit } = now.schedule;
   update(roomId, clientId, {
     body,
-    mentions: now.mentions.filter((id) =>
-      now.mentioned?.some((one) => one.id === id && body.includes(one.name)),
-    ),
-    mentionAll: now.mentionAll && /(^|\s)@everyone\b/.test(body),
+    mentions:
+      change.mentions ??
+      now.mentions.filter((id) =>
+        now.mentioned?.some((one) => one.id === id && body.includes(one.name)),
+      ),
+    mentionAll:
+      change.mentionAll ?? (now.mentionAll && /(^|\s)@everyone\b/.test(body)),
     schedule:
       change.sendAt === null && !asked
         ? null

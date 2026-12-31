@@ -79,6 +79,8 @@ interface Scheduled {
   id: string;
   roomId: string;
   body: string;
+  mentions: string[];
+  mentionAll: boolean;
   sendAt: string;
   problem: string | null;
   attachments: Array<{ id: string; kind: string; name: string }>;
@@ -375,6 +377,64 @@ await test("Send now never says it failed when the message was sent", async () =
     ok: true,
   });
   assert.equal(await timesIn(ana.client, team, body), 1);
+});
+
+await test("Send now never says it was sent when its claim was taken back and it was not", async () => {
+  await clear(ben.userId);
+  const body = text("Taken back, then a fault");
+  const { scheduled } = ok<{ scheduled: Scheduled }>(
+    await schedule(ben.client, team, body),
+    201,
+  );
+  // As when someone's account is deleted, right before the database fails.
+  const faulty = withSend(() => async () => {
+    await flow.database
+      .updateTable("chat_scheduled_messages")
+      .set({ claim_token: null, claimed_until: null })
+      .where("id", "=", scheduled.id)
+      .execute();
+    throw new Error("The connection dropped");
+  });
+  await assert.rejects(
+    faulty.sendNow(ben.userId, scheduled.id),
+    /connection dropped/,
+  );
+  assert.equal(await timesIn(ana.client, team, body), 0);
+});
+
+await test("who was mentioned comes back with the text on Undo", async () => {
+  await clear(ben.userId);
+  const { display_name: name } = await flow.database
+    .selectFrom("users")
+    .select("display_name")
+    .where("id", "=", ana.userId)
+    .executeTakeFirstOrThrow();
+  const body = `Hello @${name} and @everyone`;
+  const { scheduled } = ok<{ scheduled: Scheduled }>(
+    await schedule(ben.client, team, body, {
+      mentions: [ana.userId],
+      mentionAll: true,
+    }),
+    201,
+  );
+  const { mentions, mentionAll } = scheduled;
+  assert.deepEqual(
+    { mentions, mentionAll },
+    {
+      mentions: [ana.userId],
+      mentionAll: true,
+    },
+  );
+  const path = `/v1/chat/scheduled/${scheduled.id}`;
+  const change = async (patch: object) =>
+    ok<{ scheduled: Scheduled }>(await ben.client.patch(path, patch)).scheduled;
+
+  const without = await change({ body: "Hello" });
+  assert.deepEqual(without.mentions, []);
+  assert.equal(without.mentionAll, false);
+  const undone = await change({ body, mentions, mentionAll });
+  assert.deepEqual(undone.mentions, [ana.userId]);
+  assert.equal(undone.mentionAll, true);
 });
 
 await test("the same request twice at once is one message, and both hear so", async () => {

@@ -178,6 +178,8 @@ export function createScheduledService(
           peer: room?.peer ?? null,
         },
         body: row.body,
+        mentions: row.mentions,
+        mentionAll: row.mention_all,
         attachments,
         sendAt: row.send_at.toISOString(),
         problem: problem ? (PROBLEMS[problem] ?? OTHER_PROBLEM) : null,
@@ -428,9 +430,12 @@ export function createScheduledService(
           attachment_ids: files,
           ...(input.body !== undefined
             ? {
-                mentions: await mentionsLeft(trx, current, body),
+                mentions: input.mentions
+                  ? [...new Set(input.mentions)]
+                  : await mentionsLeft(trx, current, body),
                 mention_all:
-                  current.mention_all && /(^|\s)@everyone\b/.test(body),
+                  (input.mentionAll ?? current.mention_all) &&
+                  /(^|\s)@everyone\b/.test(body),
               }
             : {}),
           ...(sendAt
@@ -505,8 +510,19 @@ export function createScheduledService(
         // It waits on for its time, as before; or it was sent, and only what
         // comes after that failed.
         const waits = await waiting.release(database, id, token);
-        if (!waits && !(error instanceof AppError))
+        // Not waiting under this claim says nothing: it may be taken back.
+        if (
+          !waits &&
+          !(error instanceof AppError) &&
+          (await repository.findSeqByClient(
+            database,
+            row.room_id,
+            userId,
+            row.client_id,
+          )) !== null
+        ) {
           return { ok: true as const };
+        }
         const code = error instanceof AppError ? error.code : "";
         throw PROBLEMS[code] && error instanceof AppError
           ? new AppError(error.statusCode, code, PROBLEMS[code])

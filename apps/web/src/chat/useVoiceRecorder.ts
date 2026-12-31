@@ -200,12 +200,9 @@ export function useVoiceRecorder({
       // Never left recording when the box goes away: stopped, not sent.
       // One already being sent goes where it was asked to.
       if (!leave) cancelledRef.current = true;
-      else if (
-        recorder &&
-        recorder.state !== "inactive" &&
-        !resolveRef.current
-      ) {
-        // Handed over a moment after the box has gone: no reload between.
+      else if (recorder && !resolveRef.current) {
+        // Handed over a moment after the box has gone, also when it stopped
+        // by itself right before: no reload between.
         const letGo = holdPageReload();
         underway += 1;
         resolveRef.current = (recording) => {
@@ -343,11 +340,6 @@ export function useVoiceRecorder({
         // Nobody asked for it yet: kept, never dropped.
         // At the limit, or the microphone taken (a call).
         if (result && !resolveRef.current) {
-          // The box went away between the stop and now.
-          if (unmountedRef.current) {
-            onLeaveRef.current?.(result);
-            return;
-          }
           heldRef.current = result;
           setElapsedMs(result.durationMs);
           if (atLimit) setLimitReached(true);

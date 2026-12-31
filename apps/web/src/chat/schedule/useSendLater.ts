@@ -5,9 +5,6 @@ import { getApiError } from "../../lib/api-error";
 import {
   chatAccount,
   chatKeys,
-  chatService,
-  findScheduled,
-  getScheduledUploads,
   takeBackUpload,
   useScheduledMessages,
   useScheduledUploads,
@@ -98,17 +95,11 @@ export function useSendLater({
     /** Whether it is not sent any more; a note says why it still is. */
     async function stopWaiting() {
       try {
-        if (getScheduledUploads().some((one) => one.clientId === clientId)) {
-          await takeBackUpload(client, roomId, clientId);
-        } else {
-          const saved = await findScheduled(client, clientId);
-          if (!saved) {
-            showScheduleNote({ icon: "check", text: "It was already sent" });
-            return false;
-          }
-          await chatService.deleteScheduled(saved.id);
+        const stopped = await takeBackUpload(client, roomId, clientId);
+        if (!stopped) {
+          showScheduleNote({ icon: "check", text: "It was already sent" });
         }
-        return true;
+        return stopped;
       } catch (error) {
         showScheduleNote({ icon: "clock", text: getApiError(error).message });
         return false;

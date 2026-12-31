@@ -28,7 +28,7 @@ import {
   dropLeftBehind,
   getOutboxSnapshot,
   getScheduledUploads,
-  mayBeSaved,
+  saveAnswered,
   resumeOutbox,
   subscribeOutbox,
   type OutgoingMessage,
@@ -242,8 +242,11 @@ export function useScheduledMessages(enabled: boolean) {
     queryKey: chatKeys.scheduled(),
     queryFn: async () => {
       const account = chatAccount();
+      const uploads = getScheduledUploads();
       const list = await chatService.listScheduled();
-      if (chatAccount() === account) dropLeftBehind(client, list.messages);
+      if (chatAccount() === account) {
+        dropLeftBehind(client, list.messages, uploads);
+      }
       return list;
     },
     enabled,
@@ -268,20 +271,25 @@ export async function findScheduled(client: QueryClient, clientId: string) {
 }
 
 /**
- * Takes back a message for later that still goes up from this device, and the
- * server's copy when an answer was lost. Throws when that can't be looked up:
- * it is not called deleted while it may still go out.
+ * Takes back a message for later wherever it is by now: still going up from
+ * this device, or saved on the server. False when it was sent already. Throws
+ * when that can't be looked up: it is not called deleted while it may still
+ * go out.
  */
 export async function takeBackUpload(
   client: QueryClient,
   roomId: string,
   clientId: string,
 ) {
-  if (mayBeSaved(roomId, clientId)) {
-    const saved = await findScheduled(client, clientId);
-    if (saved) await chatService.deleteScheduled(saved.id);
-  }
-  discardMessage(roomId, clientId);
+  await saveAnswered(roomId, clientId);
+  const here = getScheduledUploads().find((one) => one.clientId === clientId);
+  const saved =
+    here && !here.schedule?.asked
+      ? undefined
+      : await findScheduled(client, clientId);
+  if (saved) await chatService.deleteScheduled(saved.id);
+  if (here) discardMessage(roomId, clientId);
+  return Boolean(here || saved);
 }
 
 /** Messages for later whose files still go up from this device. */
