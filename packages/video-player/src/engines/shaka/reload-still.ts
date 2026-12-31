@@ -122,9 +122,11 @@ export class ReloadStill {
   /**
    * Something else holds the old picture until `media` draws its new first
    * frame (or the still goes for another reason): `uncover` takes it away.
-   * With `hidden`, `media` is out of sight until then: Chrome calls back for
-   * no frame of such a video (measured), so the frame decoded is enough, and
-   * the next painting of the page shows it. `onLimit`: the limit ended it.
+   * With `hidden`, `media` is out of sight until then. Chrome 159 gave such
+   * a video its frame callback before `loadeddata` (measured), so one asked
+   * for here waited for a frame that had come already, the sound running:
+   * the frame decoded is enough, and the next painting of the page shows
+   * it (31 ms after `loadeddata`, measured). `onLimit`: the limit ended it.
    */
   keep(
     media: HTMLMediaElement,
