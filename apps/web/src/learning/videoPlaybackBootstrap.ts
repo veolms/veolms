@@ -393,7 +393,7 @@ async function requestBootstrap(
   await firstAnswerInTime(afterSignOut(), afterSignOut, onOverdue);
   const { bootstrap, fresh } = await answerBootstrap(options, onOverdue);
   // The quality kept on this device, for the player to start at (a few ms).
-  await prepareCachedStartHeight(bootstrap.manifestUrl);
+  await prepareCachedStartHeight(bootstrap);
   // Where the learner left this lesson on any device, taken when it is
   // newer than what this browser has: the players start from what this
   // browser has (see `readStartPosition`), and this comes before them.
