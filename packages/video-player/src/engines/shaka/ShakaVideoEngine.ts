@@ -6465,17 +6465,17 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       return shown;
     }
     markPlayback("reload-in-second-element");
-    // The host's classes hide whichever element is the standby.
-    shown.style.visibility = "visible";
-    shown.style.opacity = "1";
-    second.style.visibility = "hidden";
-    const previous = this.playIn(player, second, shown);
-    // It only holds its picture now: nothing more is fetched for it.
-    previous?.configure({ streaming: { bufferingGoal: 0 } });
+    const previous = this.#player;
     let released: () => void = () => undefined;
     this.#standbyReleased = new Promise<void>((resolve) => {
       released = resolve;
     });
+    // The host's classes hide whichever element is the standby.
+    shown.style.visibility = "visible";
+    shown.style.opacity = "1";
+    second.style.visibility = "hidden";
+    // Before the elements change roles: whatever fails from here on, the
+    // old picture has its way out.
     this.#still.keep(second, () => {
       shown.style.visibility = "";
       shown.style.opacity = "";
@@ -6485,6 +6485,13 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
         .catch(() => undefined)
         .then(released);
     });
+    this.playIn(player, second, shown);
+    try {
+      // It only holds its picture now: nothing more is fetched for it.
+      previous?.configure({ streaming: { bufferingGoal: 0 } });
+    } catch {
+      // It is going away anyway.
+    }
     return second;
   }
 

@@ -337,6 +337,24 @@ describe("the picture of a locked lesson kept while it is loaded again", () => {
     assert.deepEqual(alive(), [shaka.players[1]]);
   });
 
+  it("has its way out when the old player fails as the elements change", async () => {
+    const { shaka, first, second, reload, finish, firstFrame, alive } =
+      await start();
+    const [old] = shaka.players;
+    assert.ok(old);
+    old.configure = () => {
+      throw new Error("destroyed");
+    };
+    const loading = reload();
+    await finish();
+    await loading.catch(() => undefined);
+    await firstFrame(second);
+    assert.ok(isPlain(first), "the old picture is stuck on screen");
+    assert.ok(isPlain(second));
+    await sleep(5);
+    assert.equal(alive().length, 1);
+  });
+
   it("is kept again on the next reload, back in the first element", async () => {
     const { first, second, playsIn, reload, loading, finish, firstFrame } =
       await reloading();
