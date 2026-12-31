@@ -14,6 +14,11 @@ const OWN_HANDLING =
 const LEARNERS_OWN =
   /^\/(?:(?:home|courses(?:\/enrolled)?|progress|notifications|(?:discussions|practice|settings)(?:\/.*)?|quizzes(?:\/attempt\/[^/]+)?)\/?)?$/;
 
+/** Whether what a learner sees at this address is kept on their device. */
+export const isKeptPage = (pathname: string, role: CourseRole) =>
+  role === "student" &&
+  (LEARNERS_OWN.test(pathname) || /^\/courses\/[^/]+\/overview/.test(pathname));
+
 /**
  * Whether the page area has nothing to show without the internet. Only for a
  * page opened without it: one already on screen is never replaced.

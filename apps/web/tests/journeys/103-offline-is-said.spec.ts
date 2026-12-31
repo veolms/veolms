@@ -17,7 +17,7 @@ import {
 const INTERNET = new RegExp(
   `^http://127\\.0\\.0\\.1:${PORTS.api}/|/robots\\.txt\\?connection`,
 );
-const OFFLINE = "No internet. Showing what is saved on this device.";
+const OFFLINE = "No internet.";
 const WAITING = "No answer yet, still trying";
 const NEEDS_INTERNET = "This needs the internet";
 

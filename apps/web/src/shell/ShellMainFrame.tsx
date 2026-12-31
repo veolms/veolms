@@ -5,8 +5,9 @@ import { LongScrollElasticScroller } from "../components/elastic-scroller";
 import { usePageScrollportRef } from "../components/elastic-scroller/pageScrollport";
 import { NeedsInternet } from "../components/NeedsInternet";
 import { OfflineLine } from "../components/OfflineLine";
+import { useCourseAccess } from "../services/courses";
 import { useEnrolledCourses } from "../services/enrollments";
-import { useNeedsInternet } from "./useNeedsInternet";
+import { isKeptPage, useNeedsInternet } from "./useNeedsInternet";
 import type { CourseRole } from "../courses/catalogue";
 import { AcademyRouteSkeleton } from "../routing/AcademyRouteSkeleton";
 import { FrameEdge } from "./FrameEdge";
@@ -112,6 +113,11 @@ export function ShellMainFrame({
     !renderMain && !/^\/(?:chat|downloads)(?:\/|$)/.test(cataloguePathname);
   // Only read what is already there: when those courses were last answered.
   const { dataUpdatedAt } = useEnrolledCourses({ enabled: false });
+  // A course's page may show its price: never without its time.
+  const { dataUpdatedAt: courseUpdatedAt } = useCourseAccess(
+    /^\/courses\/([^/]+)\/overview/.exec(cataloguePathname)?.[1],
+    { enabled: false },
+  );
   const showsKeptCourses =
     !needsInternet && (page === "home" || page === "courses");
   // prettier-ignore
@@ -206,7 +212,8 @@ export function ShellMainFrame({
         {lineHere ? (
           <OfflineLine
             className="mb-3"
-            updatedAt={showsKeptCourses ? dataUpdatedAt : undefined}
+            kept={isKeptPage(cataloguePathname, effectiveRole)}
+            updatedAt={showsKeptCourses ? dataUpdatedAt : courseUpdatedAt}
           />
         ) : null}
         <div

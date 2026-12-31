@@ -945,7 +945,12 @@ export function LearningWorkspace({
           />
 
           {/* Under the video or quiz, whose top bar has its own words. */}
-          {embedded ? null : <OfflineLine className="m-2" />}
+          {embedded ? null : (
+            <OfflineLine
+              className="m-2"
+              updatedAt={courseAccessQuery.dataUpdatedAt}
+            />
+          )}
           {embedded ? null : (
             <LessonContentPanel
               lessonContentRef={lessonContentRef}

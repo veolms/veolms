@@ -140,6 +140,10 @@ test("a page that is not kept says only that it needs the internet", async ({
 }) => {
   await learnerOnTheMove(page, academy);
   const other = await academy.createCourse({ title: "Never opened" });
+  // Opened from the device, with no network at all.
+  await page.addInitScript(() =>
+    Object.defineProperty(navigator, "onLine", { get: () => false }),
+  );
   await page.route(INTERNET, (route) => route.abort("connectionfailed"));
 
   for (const path of [

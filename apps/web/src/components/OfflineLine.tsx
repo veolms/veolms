@@ -1,6 +1,7 @@
 import { CloudCheckIcon as CloudCheck } from "@phosphor-icons/react/CloudCheck";
 import { CloudSlashIcon as CloudSlash } from "@phosphor-icons/react/CloudSlash";
 import { useEffect, useState } from "react";
+import { getOfflineDataProvider } from "@veolms/web-core";
 import { formatTimeAgo } from "../lib/timeAgo";
 import { useConnectionState } from "../lib/useOnlineStatus";
 import { cn } from "../lib/utils";
@@ -22,9 +23,12 @@ const wordsClasses =
  * taking none: a slow page must not jump each time.
  */
 export function OfflineLine({
+  kept = true,
   updatedAt,
   className,
 }: {
+  /** Whether the page is one that is kept on the device. */
+  kept?: boolean;
   /** When what the page shows was last given by the server. */
   updatedAt?: number;
   /** The room around the line, taken only while it shows. */
@@ -34,7 +38,8 @@ export function OfflineLine({
   const nothingKept = useNothingKept();
   // Signed out nothing is kept, and what is on screen is the public site.
   const isSignedIn = useAuthStore((state) => state.isAuthenticated);
-  const showsKept = isSignedIn && !nothingKept;
+  const keepsPages = Boolean(getOfflineDataProvider()?.readPageAnswers);
+  const showsKept = kept && keepsPages && isSignedIn && !nothingKept;
   const [wasOffline, setWasOffline] = useState(false);
   if (connection === "offline" && !wasOffline) setWasOffline(true);
   const isBack = connection === "online" && wasOffline;
