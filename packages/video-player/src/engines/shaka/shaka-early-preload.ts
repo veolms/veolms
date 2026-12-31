@@ -658,6 +658,7 @@ export async function startEarlyShakaPreload(
 /** See `getShakaMeasuredBandwidth`: here for callers of this light entry. */
 export {
   getKnownLinkBandwidth,
+  getNextShakaMeasuredBandwidth,
   getShakaMeasuredBandwidth,
   getShakaStartupBandwidthEstimate,
 } from "./shaka-internal";
@@ -666,3 +667,4 @@ export {
   startNeedEnd,
   startNeedMaxHeight,
 } from "./start-need";
+export { rememberedLowerHeight } from "./decodeLadder";

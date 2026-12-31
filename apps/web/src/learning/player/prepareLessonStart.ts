@@ -3,7 +3,6 @@ import { videoCodecSettled } from "@veolms/video-player/codec-choice";
 import {
   getEarlyShakaPreloadSession,
   getShakaMeasuredBandwidth,
-  getShakaStartupBandwidthEstimate,
 } from "@veolms/video-player/shaka-preload";
 import { isSlowOrMeteredConnection } from "../../lib/scheduleWarmUp";
 import { getVideoPlaybackBootstrap } from "../videoPlaybackBootstrap";
@@ -170,18 +169,12 @@ async function prepare(
     return;
   }
   await videoCodecSettled();
-  // A player already on the page keeps the speed it measured for its next
-  // lesson; a new one starts from the planner's own, careful share of it.
-  const player = document.querySelector<HTMLVideoElement>(
-    `${LESSON_PLAYER} video`,
-  );
-  const measured = player?.readyState ? getShakaMeasuredBandwidth() : null;
   const files = await planFiles(
     bootstrap,
     segmentToken,
     START_SECONDS,
     undefined,
-    measured ?? getShakaStartupBandwidthEstimate(),
+    true,
   );
   if (!(await hasRoomForSegment(MAX_BYTES))) return;
   if (preparation.stop.signal.aborted || !mayPrepare(preparation.opened)) {

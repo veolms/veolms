@@ -85,6 +85,7 @@ import {
   createShakaConfiguration,
   createShakaNetworkingFilters,
   defaultShakaRuntimeLoader,
+  forgetPlayingShakaPlayer,
   getShakaMeasuredBandwidth,
   getShakaStartupBandwidthEstimate,
   isShakaAutoQuality,
@@ -92,6 +93,7 @@ import {
   isShakaStreamingChunks,
   measuredShakaBandwidth,
   noteAssumedShakaBandwidthEstimate,
+  notePlayingShakaPlayer,
   normalizeShakaAudioTrack,
   PREFERRED_QUALITY_START_BANDWIDTH,
   normalizeShakaQuality,
@@ -5749,6 +5751,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   }
 
   private bindShakaEvents(player: ShakaPlayerLike): void {
+    notePlayingShakaPlayer(player);
     const listen = (type: string, listener: ShakaListener): void => {
       this.#shakaListeners.set(type, listener);
       player.addEventListener(type, listener);
@@ -5920,6 +5923,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   }
 
   private unbindShakaEvents(player: ShakaPlayerLike): void {
+    forgetPlayingShakaPlayer(player);
     for (const [type, listener] of this.#shakaListeners) {
       player.removeEventListener(type, listener);
     }

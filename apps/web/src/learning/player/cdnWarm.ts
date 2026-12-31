@@ -1,7 +1,9 @@
 import {
   getKnownLinkBandwidth,
+  getNextShakaMeasuredBandwidth,
   getShakaStartupBandwidthEstimate,
   readDashStartNeeds,
+  rememberedLowerHeight,
   startNeedEnd,
   startNeedMaxHeight,
 } from "@veolms/video-player/shaka-preload";
@@ -106,16 +108,17 @@ async function fetchPlaylist(
 
 /**
  * The files a lesson's player asks for first, by its own rules.
- * `openingEstimate`: the line's speed, for files the player itself will play.
- * Only then does its limit for a heavy opening count: the early preload the
- * CDN is warmed for does not know that limit.
+ * `forPlayer`: for the player that opens the lesson once the video playing now
+ * is stopped, not for the early preload the CDN is warmed for. Only that
+ * player starts from what the playing one measured, and keeps to its limits
+ * for a heavy opening and for a lesson it could not decode higher here.
  */
 export async function planFiles(
   bootstrap: VideoPlaybackBootstrap,
   token: string,
   windowSeconds: number,
   laterHeight: number | undefined,
-  openingEstimate?: number,
+  forPlayer = false,
 ): Promise<string[]> {
   const manifestUrl = toAbsoluteLearningMediaUrl(bootstrap.manifestUrl);
   // Where and at what quality the player will start: its own rules.
@@ -130,22 +133,29 @@ export async function planFiles(
     abrRestrictions?: { maxHeight?: number };
   };
   // The codecs the player will choose (codec-choice.ts), by the same key.
-  const videoCodecs = preferredVideoCodecs(id ?? src.split("?")[0]);
+  const lessonKey = id ?? src.split("?")[0]!;
+  const videoCodecs = preferredVideoCodecs(lessonKey);
   // Its limit on the picture while a heavy opening plays (start-need.ts).
   const needs = readDashStartNeeds(
     bootstrap.inlinedMasterManifest,
     videoCodecs,
   );
   const openingMaxHeight =
-    openingEstimate !== undefined && startTime < startNeedEnd(needs)
+    forPlayer && startTime < startNeedEnd(needs)
       ? startNeedMaxHeight(needs, getKnownLinkBandwidth())
       : null;
+  const decodeMaxHeight =
+    (forPlayer ? rememberedLowerHeight(lessonKey) : null) ?? Infinity;
+  const height = settings.preferredVideoHeight ?? settings.holdVideoHeight;
   const options: WarmPlanOptions = {
     startSeconds: startTime,
     windowSeconds,
-    height: settings.preferredVideoHeight ?? settings.holdVideoHeight,
-    bandwidthEstimate: openingEstimate ?? getShakaStartupBandwidthEstimate(),
+    height: height && Math.min(height, decodeMaxHeight),
+    bandwidthEstimate: getShakaStartupBandwidthEstimate(
+      forPlayer ? getNextShakaMeasuredBandwidth() : undefined,
+    ),
     maxHeight: Math.min(
+      decodeMaxHeight,
       settings.abrRestrictions?.maxHeight ?? Infinity,
       openingMaxHeight ?? Infinity,
     ),
