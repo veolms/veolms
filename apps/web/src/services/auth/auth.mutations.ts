@@ -45,7 +45,10 @@ import {
   notePendingMfaLogin,
 } from "../../store/pendingMfaLogin";
 import { clearCoursePlayerSessions } from "../../learning/coursePlayerNavigation";
-import { forgetWaitingActions } from "../../lib/waitingActionsDb";
+import {
+  forgetWaitingActions,
+  setSigningOut,
+} from "../../lib/waitingActionsDb";
 import { forgetAccountBrowserState } from "../../store/accountBrowserState";
 import { tellNativeSignedOut } from "../../native-bridge";
 import { unregisterThisPushDevice } from "../notifications";
@@ -652,6 +655,7 @@ export function useSignOut() {
       queryClient.getQueryData<CurrentUserResponse>(authKeys.me()) ?? null;
     // Sent before the page turns signed out, so what the signed-out page
     // asks for at once waits for it (see store/signOutInFlight.ts).
+    setSigningOut(true);
     const loggedOut = authService.logout();
     holdUntilSignedOut(loggedOut);
     signedOutHere = true;
@@ -670,6 +674,7 @@ export function useSignOut() {
       }
       if (user) {
         signedOutHere = false;
+        setSigningOut(false);
         writeSessionPresence(true);
         authStore.setUser(user);
         queryClient.setQueryData(authKeys.me(), user);

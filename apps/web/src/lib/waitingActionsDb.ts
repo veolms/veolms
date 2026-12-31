@@ -43,6 +43,8 @@ export interface WaitingAction {
     lessonId?: string;
     /** A reply's comment. */
     threadId?: string;
+    /** The note that was changed; without it the note is new. */
+    noteId?: string;
   };
   /** Why the server would not take it. */
   refused?: string;
@@ -82,6 +84,7 @@ async function inStore<T>(
   failed: T,
   work: (store: IDBObjectStore) => IDBRequest<T> | null,
 ): Promise<T> {
+  if (!isSigningOut && isToBeForgotten()) forgetWaitingActions();
   const db = await openDb();
   if (!db) return failed;
   return new Promise((resolve) => {
@@ -149,8 +152,36 @@ export async function countActions(account: string): Promise<number> {
   return all.filter((action) => action.account === account).length;
 }
 
+const FORGET_KEY = "veolms-forget-waiting-actions";
+let isSigningOut = false;
+
+const isToBeForgotten = () => {
+  try {
+    return localStorage.getItem(FORGET_KEY) !== null;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * The learner agreed to lose what waits, but it is only deleted once they
+ * are signed out: without internet that fails, and they keep it. Written
+ * down meanwhile: a page closed before the answer deletes it when the app
+ * is next open. `false`: still signed in after all.
+ */
+export function setSigningOut(value: boolean): void {
+  isSigningOut = value;
+  try {
+    if (value) localStorage.setItem(FORGET_KEY, "1");
+    else localStorage.removeItem(FORGET_KEY);
+  } catch {
+    // No storage: then nothing waits on this device either.
+  }
+}
+
 /** Signed out: everything kept is deleted. */
 export function forgetWaitingActions(): void {
+  setSigningOut(false);
   if (typeof indexedDB === "undefined") return;
   const pending = opening;
   opening = null;
