@@ -139,7 +139,8 @@ function WhatGoes({ preview }: { preview: StudentDeletionPreview }) {
       ) : null}
       <p className={textClasses}>
         If they said no to marketing emails, a scrambled code of their address
-        stays, so that they are not emailed again.
+        stays, so that they are not emailed again. If they stopped WhatsApp
+        offers, the same is kept of their mobile number.
       </p>
     </>
   );
