@@ -6,6 +6,7 @@ import {
   isInlinableMasterManifest,
 } from "./master-manifest-cache.ts";
 import { createMediaService } from "./media.service.ts";
+import { createPlaybackFileLog } from "./playback-file-log.ts";
 
 const MASTER =
   "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=896000,RESOLUTION=640x360\n360p/360p.m3u8\n";
@@ -370,4 +371,61 @@ await test("a file that stops half way is closed at the same limit", async (t) =
   t.mock.timers.tick(5_000);
   await flush();
   assert.equal(body.destroyed, true);
+});
+
+const PLAYLIST_FILE = { file: "playlist", storage: "second" } as const;
+
+await test("an error name that is an address, or no text at all, is logged as unknown", () => {
+  for (const error of [
+    { name: "https://signed.example/a.mpd?token=secret" },
+    { name: "Error", code: { address: "https://signed.example" } },
+    { name: "x".repeat(65) },
+  ]) {
+    const names: unknown[] = [];
+    const logger = {
+      warn: (details: { errorName: unknown }) => names.push(details.errorName),
+    };
+    createPlaybackFileLog().readFailed(
+      logger as never,
+      PLAYLIST_FILE,
+      "video",
+      error,
+    );
+    assert.deepEqual(names, ["unknown"]);
+  }
+});
+
+await test("a logger that throws does not reach the lesson start", () => {
+  let calls = 0;
+  const fail = () => {
+    calls += 1;
+    throw new Error("log is closed");
+  };
+  const logger = { warn: fail, info: fail } as never;
+  const log = createPlaybackFileLog();
+  log.readFailed(logger, PLAYLIST_FILE, "video", new Error("down"));
+  log.leftOut(logger, PLAYLIST_FILE, "video", "slow storage");
+  assert.equal(calls, 2);
+});
+
+await test("a good read that comes too late for one start serves the next from the cache", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const flush = async () => {
+    for (let i = 0; i < 20; i += 1) await new Promise(setImmediate);
+  };
+  let reads = 0;
+  const { start } = lessonStart("video-late", async () => {
+    reads += 1;
+    await new Promise((settle) => setTimeout(settle, 4_000));
+    return { body: [Buffer.from(MASTER)] };
+  });
+  const first = start();
+  await flush();
+  t.mock.timers.tick(350);
+  assert.equal((await first).inlinedMasterManifest, undefined);
+
+  t.mock.timers.tick(3_650);
+  await flush();
+  assert.equal((await start()).inlinedMasterManifest, MASTER);
+  assert.equal(reads, 1);
 });
