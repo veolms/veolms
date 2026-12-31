@@ -219,7 +219,6 @@ export function LearningWorkspace({
     floatingLessonDrawerResizing,
     setFloatingLessonDrawerResizing,
     courseContentDrawerViewport,
-    phoneLessonDrawerViewport,
     desktopLearningMinimizeViewport,
     phoneLessonDrawer,
     lessonDrawerSnapPoints,
@@ -976,7 +975,6 @@ export function LearningWorkspace({
               lessonContentRef={lessonContentRef}
               desktopLearningMinimizeViewport={desktopLearningMinimizeViewport}
               courseUnavailable={courseUnavailable}
-              phoneLessonDrawerViewport={phoneLessonDrawerViewport}
               lessonHeader={lessonHeader}
               isLearningBootstrapLoading={isLearningBootstrapLoading}
               isLearningDeepLinkReady={isLearningDeepLinkReady}

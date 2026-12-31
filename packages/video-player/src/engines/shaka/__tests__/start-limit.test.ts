@@ -209,6 +209,12 @@ describe("the height a lesson kept on the device starts at", () => {
     assert.equal(keptStartHeight([tall], AV1), 1080);
   });
 
+  it("is any one of them with Auto's lowered limit switched off", () => {
+    keepAutoLimit({ codec: "av01", height: 720, rate: 1 });
+    const both = [kept("av01", 1080, 60), kept("av01", 720, 12)];
+    assert.equal(keptStartHeight(both, AV1, undefined, false), 1080);
+  });
+
   it("counts only the codec the lesson plays", () => {
     // AV1 failed here: the lesson plays H.264, of which nothing is kept.
     const av1 = [kept("av01", 1080, 60)];

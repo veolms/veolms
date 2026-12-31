@@ -1,6 +1,7 @@
 import type { VideoEngine } from "@veolms/video-player";
 import { ShakaVideoEngine } from "@veolms/video-player/shaka";
 import { createLearningLessonVideoSource } from "../learning/player/lessonVideoSource";
+import { notePlayerSwitchesOff } from "../learning/player/playerSwitches";
 import { resolveVideoPlaybackCdnUrl } from "../learning/videoPlaybackBootstrap";
 import { workshopsPublicService } from "../services/workshops";
 
@@ -23,6 +24,7 @@ export async function loadWorkshopRecording(
     workshopId,
     sessionId,
   );
+  notePlayerSwitchesOff(playback.playerSwitchesOff);
   const engine = new ShakaVideoEngine();
   try {
     await engine.attach(video);

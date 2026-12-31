@@ -331,7 +331,9 @@ export const OrdersTable = memo(function OrdersTable(props: OrdersTableProps) {
       >
         {
           <>
-            <table className="hidden w-full table-fixed border-collapse @3xl:table">
+            {/* From 864px of list: any narrower and the fixed columns leave the
+                course's name a few pixels. */}
+            <table className="hidden w-full table-fixed border-collapse @min-[54rem]:table">
               {/* Widths sit on the header cells, not a <colgroup>: a
                   <col> is matched by position, so one left out for a
                   column hidden at some widths shifts every later width. */}
@@ -398,7 +400,7 @@ export const OrdersTable = memo(function OrdersTable(props: OrdersTableProps) {
                 )}
               </tbody>
             </table>
-            <ul className="m-0 list-none divide-y divide-(--border) p-0 @3xl:hidden">
+            <ul className="m-0 list-none divide-y divide-(--border) p-0 @min-[54rem]:hidden">
               {showSkeleton ? (
                 skeletonRows.map((row) => <SkeletonListCard key={row} />)
               ) : (

@@ -138,6 +138,7 @@ export function createMediaController({
         resume?: "0" | "1";
         subtitles?: "0" | "1";
         pathToken?: "0" | "1";
+        playerSwitches?: "0" | "1";
       };
     }>,
   ) {
@@ -158,6 +159,7 @@ export function createMediaController({
         resume: request.query?.resume === "1",
         subtitles: request.query?.subtitles === "1",
         pathToken: request.query?.pathToken === "1",
+        playerSwitches: request.query?.playerSwitches === "1",
         logger: request.log,
       },
     );
