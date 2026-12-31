@@ -1,5 +1,5 @@
-import type { SessionDraft } from "./WorkshopSessionsField";
-import { sessionDraftInstants } from "./WorkshopSessionsField";
+import type { SessionDraft } from "./workshopSessionDrafts";
+import { sessionDraftInstants } from "./workshopSessionDrafts";
 import { DURATION_OPTIONS, formatWorkshopPrice } from "./workshopHelpers";
 
 /**
@@ -17,11 +17,8 @@ export interface WaitingParts {
 }
 
 export interface WaitingChange {
-  title: string;
   /** What learners see now and what they will see. */
   text: string;
-  /** The price is part of it. */
-  priceWaits: boolean;
   /** How many people get an email and a notice when it is saved. */
   tells: number;
 }
@@ -89,6 +86,7 @@ export function rebaseSessions(
 /** "Wed 30 Dec, 21:00", in the session's own zone, as its picker writes it. */
 function startLabel(session: SessionDraft, withWeekday: boolean): string {
   const [date = "", time = ""] = session.startsWall.split("T");
+  if (!date || !time) return "no time yet";
   // The wall date is read as UTC only to name its day and month.
   const day = new Date(`${date}T00:00:00Z`);
   const part = (options: Intl.DateTimeFormatOptions) =>
@@ -162,12 +160,14 @@ export function describeWaitingChange({
   const sessionsWait = !sameSessions(saved.sessions, now.sessions);
   const priceWaits =
     priceApplies &&
-    (saved.isPaid !== now.isPaid ||
-      (now.isPaid && saved.priceRupees !== now.priceRupees));
+    // Paid, with no price typed yet: nothing to say.
+    (now.isPaid
+      ? Number(now.priceRupees) > 0 &&
+        (!saved.isPaid || saved.priceRupees !== now.priceRupees)
+      : saved.isPaid);
   if (!sessionsWait && !priceWaits) return null;
 
   const lines: string[] = [];
-  let title = "The new price is not out yet";
   let tells = 0;
   if (sessionsWait) {
     const kept = now.sessions.flatMap((session, index) => {
@@ -178,30 +178,17 @@ export function describeWaitingChange({
     const added = now.sessions.length - kept.length;
     const removed = saved.sessions.length - kept.length;
     if (times.length > 0) tells = invited;
-    title =
-      times.length > 0 && added + removed === 0
-        ? times.length === 1
-          ? "The new time is not out yet"
-          : "The new times are not out yet"
-        : added > 0 && removed + times.length === 0
-          ? added === 1
-            ? "The new session is not out yet"
-            : "The new sessions are not out yet"
-          : "The changed sessions are not out yet";
-    if (times.length > 2)
-      lines.push(`${times.length} sessions get a new time.`);
+    if (times.length > 2) lines.push(`${times.length} days get a new time.`);
     else
       for (const { before, session, index } of times)
         lines.push(
           `${now.sessions.length > 1 ? `Day ${index + 1}: ` : ""}${movedText(before, session)}`,
         );
-    if (added > 0)
-      lines.push(`${count(added, "session is", "sessions are")} added.`);
+    if (added > 0) lines.push(`${count(added, "day is", "days are")} added.`);
     if (removed > 0)
-      lines.push(`${count(removed, "session is", "sessions are")} removed.`);
+      lines.push(`${count(removed, "day is", "days are")} removed.`);
   }
   if (priceWaits) {
-    if (sessionsWait) title = "The changes are not out yet";
     const price = (parts: WaitingParts) =>
       formatWorkshopPrice(
         parts.isPaid ? Math.round(Number(parts.priceRupees) * 100) : null,
@@ -214,5 +201,5 @@ export function describeWaitingChange({
       ? `${count(tells, "learner gets", "learners get")} one email and one notice.`
       : "Nobody is emailed about it.",
   );
-  return { title, text: lines.join(" "), priceWaits, tells };
+  return { text: lines.join(" "), tells };
 }

@@ -13,6 +13,8 @@ import type {
   WorkshopAdmin,
   WorkshopAdminListQuery,
   WorkshopAdminListResponse,
+  WorkshopTimelineQuery,
+  WorkshopTimelineResponse,
   WorkshopPublishCheck,
   EmailWorkshopLearnersRequest,
   EmailWorkshopLearnersResponse,
@@ -28,10 +30,17 @@ import type {
 const ADMIN_BASE = "/workshops/admin";
 
 export const workshopsService = {
-  listAdmin: (
-    query: Partial<WorkshopAdminListQuery>,
-  ): Promise<WorkshopAdminListResponse> =>
-    api.get<WorkshopAdminListResponse>(ADMIN_BASE, { params: query }),
+  timeline: ({
+    status = [],
+    statusMode,
+    ...query
+  }: WorkshopTimelineQuery): Promise<WorkshopTimelineResponse> =>
+    api.get<WorkshopTimelineResponse>(`${ADMIN_BASE}/timeline`, {
+      params: {
+        ...query,
+        ...(status.length ? { status: status.join(","), statusMode } : {}),
+      },
+    }),
 
   getAdmin: (workshopId: string): Promise<WorkshopAdmin> =>
     api.get<WorkshopAdmin>(`${ADMIN_BASE}/${workshopId}`),
@@ -103,11 +112,21 @@ export const workshopsService = {
 
   listRegistrants: (
     workshopId: string,
-    query: { page?: number; search?: string } = {},
+    query: {
+      page?: number;
+      search?: string;
+      /** How they came in; with `exclude`, everybody but those. */
+      sources?: readonly string[];
+      exclude?: boolean;
+    } = {},
   ): Promise<WorkshopRegistrantsResponse> => {
     const params = new URLSearchParams();
     if (query.page && query.page > 1) params.set("page", String(query.page));
     if (query.search) params.set("search", query.search);
+    if (query.sources?.length) {
+      params.set("source", query.sources.join(","));
+      if (query.exclude) params.set("sourceMode", "exclude");
+    }
     const suffix = params.size > 0 ? `?${params.toString()}` : "";
     return api.get<WorkshopRegistrantsResponse>(
       `${ADMIN_BASE}/${workshopId}/registrants${suffix}`,

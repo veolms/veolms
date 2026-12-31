@@ -16,6 +16,7 @@ import type { Kysely } from "kysely";
 
 import { createOutboxService } from "../../events/outbox.service.ts";
 import { AppError } from "../../lib/errors.ts";
+import { createAuthorizationService } from "../authorization/index.ts";
 import { displayAvatarUrl } from "../avatars/index.ts";
 import { sessionStateOf } from "./workshop-links.ts";
 import { workshopSlugFromTitle } from "./workshop-rules.ts";
@@ -42,6 +43,7 @@ export function createMeetingsService({
   closeRoom: (sessionId: string) => Promise<void>;
 }) {
   const outbox = createOutboxService();
+  const authorization = createAuthorizationService(database);
 
   async function uniqueSlug(title: string): Promise<string> {
     const base = `meet-${workshopSlugFromTitle(title).slice(0, 40) || "room"}`
@@ -122,10 +124,12 @@ export function createMeetingsService({
     meetingId: string,
     viewerId: string,
   ): Promise<Meeting> {
-    const [row, workshop, invitees] = await Promise.all([
+    const [row, workshop, invitees, manages] = await Promise.all([
       loadMeeting(meetingId),
       getAdmin(meetingId),
       repository.listMeetingInvitees(database, meetingId),
+      // The right that searching people needs: who has it can look these up.
+      authorization.check({ userId: viewerId, permission: "workshop.manage" }),
     ]);
     const session = workshop.sessions[0];
     if (!session) {
@@ -140,6 +144,7 @@ export function createMeetingsService({
         userId: invitee.user_id,
         name: invitee.display_name ?? "Learner",
         avatarUrl: displayAvatarUrl(invitee.avatar_data_url),
+        ...(manages.allowed ? { email: invitee.email } : {}),
         declined: Boolean(invitee.declined_at),
       })),
     };
@@ -214,8 +219,8 @@ export function createMeetingsService({
         title,
         summary: null,
         description: null,
-        cover_media_id: null,
-        cover_url: null,
+        cover_media_id: request.coverMediaId ?? null,
+        cover_url: request.coverUrl ?? null,
         host_user_id: actor.userId,
         course_id: null,
         price_minor: null,
@@ -274,10 +279,16 @@ export function createMeetingsService({
     input: UpdateMeetingRequest,
   ): Promise<Meeting> {
     const { title, startsAt, durationMinutes, linkAccess } = input;
+    const { coverMediaId, coverUrl } = input;
     const removeUserIds = input.removeUserIds ?? [];
     // Link access stays any staff member's; the rest is the maker's.
     const makersOnly = Boolean(
-      title || startsAt || durationMinutes || removeUserIds.length,
+      title ||
+      startsAt ||
+      durationMinutes ||
+      removeUserIds.length ||
+      coverMediaId !== undefined ||
+      coverUrl !== undefined,
     );
     await database.transaction().execute(async (trx) => {
       await repository.lockWorkshop(trx, meetingId);
@@ -321,7 +332,13 @@ export function createMeetingsService({
       await repository.updateWorkshop(
         trx,
         meetingId,
-        title ? { title: title.trim() } : {},
+        {
+          ...(title ? { title: title.trim() } : {}),
+          ...(coverMediaId !== undefined
+            ? { cover_media_id: coverMediaId }
+            : {}),
+          ...(coverUrl !== undefined ? { cover_url: coverUrl } : {}),
+        },
         now,
       );
       if (linkAccess && linkAccess !== row.link_access) {
