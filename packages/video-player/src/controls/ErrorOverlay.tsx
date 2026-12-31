@@ -567,10 +567,11 @@ export function PlayerErrorNotice({
               label: "Try again",
               icon: <RetryIcon size={18} />,
               onSelect: () => {
+                // Pressed to watch: the video plays once it is loaded again.
                 const attempt = loadedSource
-                  ? controller.reload()
+                  ? controller.play()
                   : source
-                    ? controller.load({ source })
+                    ? controller.load({ source, autoPlay: true })
                     : Promise.resolve();
                 void attempt.catch(() => undefined);
               },
