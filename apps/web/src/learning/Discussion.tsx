@@ -586,9 +586,13 @@ function DiscussionInner({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- deletionRevision is not read here: it changes when the deletion coordinator read above does
     [deletionRevision, unifiedDiscussionItems],
   );
+  // Not when it becomes known who is signed in: a lesson's page is built for
+  // no one, and without what it was built with to compare to, all of that
+  // counted as the learner's own unsent changes and won over the server's
+  // answer (their comments not theirs, their likes not given).
   useEffect(() => {
     unifiedRemoteBaseRef.current.clear();
-  }, [courseId, currentUser?.id, lessonId]);
+  }, [courseId, lessonId]);
   // A list that failed and is being asked for again still counts as failed
   // until the new attempt is over. Asked for again with nothing loaded, the
   // query goes back to pending and forgets its error, and the page swapped
