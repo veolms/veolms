@@ -8,6 +8,10 @@ import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it, mock } from "node:test";
 
 import { PlayerController } from "../../../react/PlayerController";
+import {
+  getEarlyShakaPreloadSession,
+  setEarlyShakaPreloadSessionForTests,
+} from "../shaka-early-preload";
 import { ShakaVideoEngine } from "../ShakaVideoEngine";
 import { createFakeShaka, FakeMedia, sleep } from "./fakePlayback";
 
@@ -69,6 +73,40 @@ describe("an element whose media source never opens", () => {
     assert.equal(shaka.players.length, 1, "a player thrown away for nothing");
     assert.equal(shaka.players[0]?.dead, false);
     await engine.destroy();
+  });
+
+  it("its preload is discarded once, and the new player loads from the address", async () => {
+    const shaka = createFakeShaka();
+    shaka.preload(lesson.source);
+    let discarded = 0;
+    const session = getEarlyShakaPreloadSession();
+    assert.ok(session);
+    session.preloadPromise = Promise.resolve({
+      destroy: async () => {
+        discarded += 1;
+      },
+    } as never);
+    shaka.timing.neverOpens = true;
+    const engine = new ShakaVideoEngine({
+      runtimeLoader: shaka.runtimeLoader(),
+    });
+    try {
+      const media = new FakeMedia();
+      engine.attach(media.asVideo()).catch(() => undefined);
+      await sleep(30);
+      assert.equal(shaka.players[0]?.stuck, true, "the preload's player");
+      assert.equal(await within(engine.detach(), 2_000), "done");
+
+      shaka.timing.neverOpens = false;
+      await engine.attach(media.asVideo());
+      await engine.load(lesson.source);
+      await sleep(20);
+      assert.equal(shaka.players.at(-1)?.loaded, lesson.source.src);
+      assert.equal(discarded, 1);
+    } finally {
+      await engine.destroy();
+      setEarlyShakaPreloadSessionForTests(null);
+    }
   });
 
   describe("in the player", () => {

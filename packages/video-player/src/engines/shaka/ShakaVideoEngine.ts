@@ -4251,17 +4251,22 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       const previous = this.#player;
       this.takeNetworkingFilters();
       this.unbindShakaEvents(previous);
-      this.#adoptedPreloadSession = null;
-      if (!adopted.consumed) {
-        consumeEarlyShakaPreloadSession(adopted);
-        await discardEarlyShakaPreloadManager(adopted);
-      }
+      await this.discardAdoptedPreload();
       await previous.destroy().catch(() => undefined);
       this.#player = new runtime.Player();
       this.bindShakaEvents(this.#player);
       this.#player.setVideoContainer?.(subtitleLayerFor(media));
       await this.attachPlayer(this.#player, media);
     }
+  }
+
+  /** A preload is only its own player's: no other player may load it. */
+  private async discardAdoptedPreload(): Promise<void> {
+    const adopted = this.#adoptedPreloadSession;
+    this.#adoptedPreloadSession = null;
+    if (!adopted || adopted.consumed) return;
+    consumeEarlyShakaPreloadSession(adopted);
+    await discardEarlyShakaPreloadManager(adopted);
   }
 
   private async attachPlayer(
@@ -4303,6 +4308,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     this.#attachingPlayer = null;
     this.unbindShakaEvents(player);
     if (this.#player === player) this.#player = null;
+    void this.discardAdoptedPreload().catch(() => undefined);
     void player.destroy().catch(() => undefined);
     if (media && (media.currentSrc || media.hasAttribute("src"))) {
       media.removeAttribute("src");
