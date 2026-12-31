@@ -36,6 +36,8 @@ import type { RoutePlugin } from "../../lib/route-plugin.ts";
 import { createPermissionPreHandlers } from "../authorization/index.ts";
 import { createChatAssistantBridge } from "../chat/index.ts";
 import { createVeoAgentNotifier } from "../veo-agent/veo-agent.notify.ts";
+import { createTasksService } from "../tasks/tasks.service.ts";
+import { createDeveloperTasks } from "./support-developer-task.ts";
 import { createSupportController } from "./support.controller.ts";
 import { createSupportService } from "./support.service.ts";
 
@@ -69,7 +71,16 @@ const supportRoutes: RoutePlugin = async (app, options) => {
     services: options.services,
     onTicketFinished: (ticket) => notifier.ticketFinished(ticket),
   });
-  const controller = createSupportController({ service });
+  const controller = createSupportController({
+    service,
+    makeDeveloperTask: createDeveloperTasks({
+      database: options.database,
+      tasks: createTasksService({
+        database: options.database,
+        services: options.services,
+      }),
+    }),
+  });
   const tags = ["Support"];
 
   app.post(
@@ -273,6 +284,32 @@ const supportRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.deleteMessage,
+  );
+
+  app.post(
+    "/support/tickets/:ticketId/developer-task",
+    {
+      config: { rateLimit: perUser(30, "1 minute") },
+      preHandler: requires("support.manage"),
+      schema: {
+        operationId: "createSupportDeveloperTask",
+        tags,
+        summary: "Make a developer task from a ticket",
+        description:
+          "A ticket has one task at a time: asked again, the ticket is answered as it is. The learner is told nothing.",
+        params: supportTicketParamsSchema,
+        response: {
+          200: jsonResponse(
+            "The ticket, with its task.",
+            supportTicketDetailSchema,
+          ),
+          401: errorResponse("Authentication required"),
+          403: errorResponse("Support staff only"),
+          404: errorResponse("Ticket not found"),
+        },
+      },
+    },
+    controller.createDeveloperTask,
   );
 
   app.get(

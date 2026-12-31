@@ -19,6 +19,7 @@ import { useCallback } from "react";
 
 import type { ApiError } from "../../lib/api-error";
 import { useAuthStore } from "../../store/auth.store";
+import { taskKeys } from "../tasks/tasks.keys";
 import { supportKeys, type SupportAdminFilters } from "./support.keys";
 import { supportService } from "./support.service";
 
@@ -153,6 +154,19 @@ export function useSupportMessageAction(ticketId: string) {
           ? supportService.pinNote(ticketId, action.messageId, action.pinned)
           : supportService.deleteMessage(ticketId, action.messageId),
     onSuccess: storeTicket,
+  });
+}
+
+/** A second press, or a colleague's, answers the task that is there. */
+export function useMakeDeveloperTask(ticketId: string) {
+  const queryClient = useQueryClient();
+  const storeTicket = useStoreTicket();
+  return useMutation<SupportTicketDetail, ApiError, void>({
+    mutationFn: () => supportService.makeDeveloperTask(ticketId),
+    onSuccess: (ticket) => {
+      storeTicket(ticket);
+      void queryClient.invalidateQueries({ queryKey: taskKeys.all });
+    },
   });
 }
 

@@ -312,6 +312,15 @@ export const supportAssignedEventSchema = z.strictObject({
   reports: z.number().int().positive().optional(),
 });
 
+/** The developer task made from a ticket is done. */
+export const supportTaskDoneEventSchema = z.strictObject({
+  recipientUserId: z.uuid(),
+  ticketNumber: z.number().int(),
+  taskTitle: z.string().min(1).max(255),
+  actorName: z.string().min(1).max(255),
+  deepLink: internalDeepLink,
+});
+
 /** A new report or feedback item was sent to the support team. */
 export const supportTicketCreatedEventSchema = z.strictObject({
   recipientUserIds: z.array(z.uuid()).min(1).max(200),

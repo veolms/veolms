@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { orderFilterModeSchema } from "./commerce/order-filters.ts";
+import { taskStatusSchema } from "./tasks.ts";
 
 /**
  * Support: "Report a problem" and "Send feedback" from Help and feedback,
@@ -305,6 +306,7 @@ export const supportEventTypes = [
   "note_pinned",
   "note_unpinned",
   "note_deleted",
+  "developer_task_made",
 ] as const;
 export const supportEventTypeSchema = z.enum(supportEventTypes);
 export type SupportEventType = z.infer<typeof supportEventTypeSchema>;
@@ -340,6 +342,15 @@ export const supportTeamResponseSchema = z.strictObject({
 });
 export type SupportTeamResponse = z.infer<typeof supportTeamResponseSchema>;
 
+/** The developer task made from a ticket. */
+export const supportDeveloperTaskSchema = z.strictObject({
+  status: taskStatusSchema,
+  /** Null for who may not open the task: they only see that there is one. */
+  title: z.string().nullable(),
+  path: z.string().nullable(),
+});
+export type SupportDeveloperTask = z.infer<typeof supportDeveloperTaskSchema>;
+
 /** What only the team sees about a ticket. */
 export const supportTicketStaffSchema = z.strictObject({
   assignee: supportPersonSchema.nullable(),
@@ -356,6 +367,8 @@ export const supportTicketStaffSchema = z.strictObject({
   repeats: z
     .array(z.strictObject({ id: z.uuid(), number: z.number().int() }))
     .optional(),
+  /** Null: none was made. Left out by a server that cannot make one. */
+  developerTask: supportDeveloperTaskSchema.nullable().optional(),
 });
 export type SupportTicketStaff = z.infer<typeof supportTicketStaffSchema>;
 

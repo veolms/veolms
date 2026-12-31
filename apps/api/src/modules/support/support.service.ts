@@ -56,6 +56,7 @@ import {
 import { areaPeople, manyLikeIt, routeTicket } from "./support-routing.ts";
 import * as supportRepository from "./support.repository.ts";
 import { insertEvent } from "./support-staff.repository.ts";
+import { developerTaskOf } from "./support-developer-task.ts";
 import {
   createSupportStaffService,
   isFinishedStatus,
@@ -588,15 +589,19 @@ export function createSupportService({
         isStaff ? "staff" : "user",
       );
     }
-    const [messages, attachments, staffSection, repeats] = await Promise.all([
-      supportRepository.listMessages(database, ticketId, isStaff),
-      supportRepository.listTicketAttachments(database, ticketId),
-      // The assignee, priority and Activity are the team's alone.
-      isStaff ? staff.staffSection(ticket, viewerId) : null,
-      isStaff && playerReportText(ticket.content)
-        ? listRepeats(database, ticket)
-        : [],
-    ]);
+    const [messages, attachments, staffSection, repeats, developerTask] =
+      await Promise.all([
+        supportRepository.listMessages(database, ticketId, isStaff),
+        supportRepository.listTicketAttachments(database, ticketId),
+        // The assignee, priority and Activity are the team's alone.
+        isStaff ? staff.staffSection(ticket, viewerId) : null,
+        isStaff && playerReportText(ticket.content)
+          ? listRepeats(database, ticket)
+          : [],
+        isStaff
+          ? developerTaskOf(database, viewerId, ticket.developer_task_id)
+          : null,
+      ]);
 
     const visibleMessageIds = new Set(
       messages.filter((message) => !message.deleted_at).map((m) => m.id),
@@ -673,7 +678,7 @@ export function createSupportService({
         attachments: byMessage.get(message.id) ?? [],
       })),
       viewerIsStaff: isStaff,
-      staff: staffSection && { ...staffSection, repeats },
+      staff: staffSection && { ...staffSection, repeats, developerTask },
     };
   }
 

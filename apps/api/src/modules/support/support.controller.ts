@@ -30,9 +30,19 @@ function multipartNumber(field: unknown): number | null {
 
 export function createSupportController({
   service,
+  makeDeveloperTask,
 }: {
   service: SupportService;
+  makeDeveloperTask: (userId: string, ticketId: string) => Promise<void>;
 }) {
+  async function createDeveloperTask(
+    request: FastifyRequest<{ Params: { ticketId: string } }>,
+  ) {
+    const { ticketId } = request.params;
+    await makeDeveloperTask(request.user!.id, ticketId);
+    return await service.getTicket(request.user!.id, ticketId, true);
+  }
+
   async function createTicket(
     request: FastifyRequest<{ Body: CreateSupportTicketRequest }>,
     reply: FastifyReply,
@@ -216,6 +226,7 @@ export function createSupportController({
   }
 
   return {
+    createDeveloperTask,
     createTicket,
     listMine,
     unreadCount,

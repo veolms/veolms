@@ -65,6 +65,12 @@ export const supportService = {
       body,
     ),
 
+  makeDeveloperTask: (ticketId: string): Promise<SupportTicketDetail> =>
+    api.post<SupportTicketDetail>(
+      `/support/tickets/${ticketId}/developer-task`,
+      {},
+    ),
+
   editMessage: (
     ticketId: string,
     messageId: string,

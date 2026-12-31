@@ -25,6 +25,7 @@ import {
   moderationContentModeratedEventSchema,
   moderationReportResolvedEventSchema,
   supportAssignedEventSchema,
+  supportTaskDoneEventSchema,
   supportLearnerRepliedEventSchema,
   supportReplyPostedEventSchema,
   supportTicketCreatedEventSchema,
@@ -813,6 +814,26 @@ const notificationHandlers: Record<string, NotificationHandler> = {
           event.ticketKind === "feedback"
             ? `/support-inbox/feedback?ticket=${event.ticketId}`
             : `/support-inbox?ticket=${event.ticketId}`,
+      },
+    ];
+  },
+  "support.task_done": async (payload) => {
+    const event = supportTaskDoneEventSchema.parse(payload);
+    return [
+      {
+        recipientUserId: event.recipientUserId,
+        type: "support.task_done",
+        category: "transactional",
+        templateKey: "support.task_done",
+        templateData: {
+          ticketNumber: String(event.ticketNumber),
+          taskTitle: event.taskTitle,
+          actorName: event.actorName,
+        },
+        channels: ["in_app"] as const,
+        // Their ticket waits for an answer; not a preference.
+        mandatory: true,
+        deepLink: event.deepLink,
       },
     ];
   },

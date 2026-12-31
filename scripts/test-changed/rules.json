@@ -185,7 +185,8 @@
         "apps/web/tests/journeys/103-veo-support-form.spec.ts",
         "apps/web/tests/journeys/105-veo-draft-reply.spec.ts",
         "apps/web/tests/journeys/106-veo-chats.spec.ts",
-        "apps/web/tests/journeys/104-support-reply-first-letters.spec.ts"
+        "apps/web/tests/journeys/104-support-reply-first-letters.spec.ts",
+        "apps/web/tests/journeys/109-support-developer-task.spec.ts"
       ]
     },
     {
@@ -496,7 +497,8 @@
         "apps/web/tests/journeys/76-back-after-a-closed-form.spec.ts",
         "apps/web/tests/journeys/78-comment-on-its-way.spec.ts",
         "apps/web/tests/journeys/91-tasks-remember.spec.ts",
-        "apps/web/tests/journeys/96-tasks-changes.spec.ts"
+        "apps/web/tests/journeys/96-tasks-changes.spec.ts",
+        "apps/web/tests/journeys/109-support-developer-task.spec.ts"
       ]
     },
     {

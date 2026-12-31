@@ -701,6 +701,12 @@ export function renderNotificationTemplate(
         body: stringValue(data, "ticketTitle"),
       };
       break;
+    case "support.task_done":
+      inApp = {
+        title: `The developer task of ticket #${stringValue(data, "ticketNumber")} is done`,
+        body: `${stringValue(data, "actorName")} finished it. The learner was not told: answer them when you have checked.`,
+      };
+      break;
     case "quiz.attempt_passed":
       inApp = {
         title: "Quiz Passed! 🎉",

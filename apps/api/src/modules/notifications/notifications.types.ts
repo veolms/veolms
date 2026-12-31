@@ -35,6 +35,7 @@ export type NotificationTemplateKey =
   | "veo_agent.takeover"
   | "access.validity_extended"
   | "support.assigned"
+  | "support.task_done"
   | "chat.mentioned"
   | "chat.platform_restriction"
   | "chat.task_reminder"

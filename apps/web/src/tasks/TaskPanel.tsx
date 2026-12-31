@@ -4,6 +4,7 @@ import { ChatsCircleIcon as ChatsCircle } from "@phosphor-icons/react/ChatsCircl
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { ClockIcon as Clock } from "@phosphor-icons/react/Clock";
 import { DotsThreeIcon as DotsThree } from "@phosphor-icons/react/DotsThree";
+import { LifebuoyIcon as Lifebuoy } from "@phosphor-icons/react/Lifebuoy";
 import { LinkSimpleIcon as LinkSimple } from "@phosphor-icons/react/LinkSimple";
 import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
 import { ShareFatIcon as ShareFat } from "@phosphor-icons/react/ShareFat";
@@ -15,6 +16,7 @@ import {
   type TaskDetailResponse,
 } from "@veolms/contracts";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Link } from "react-router";
 
 import { LoadError } from "../components/LoadError";
 import { TimeAgo } from "../components/TimeAgo";
@@ -518,6 +520,17 @@ function TaskView({
           <p className="m-0 flex items-center gap-2 text-[0.82rem] text-(--muted)">
             <ChatsCircle size={15} aria-hidden="true" />
             {task.source.roomTitle ?? "From a chat"}
+          </p>
+        ) : null}
+        {detail.supportTicket ? (
+          <p className="m-0 flex items-center gap-2 text-[0.82rem] text-(--muted)">
+            <Lifebuoy size={15} aria-hidden="true" />
+            <Link
+              to={detail.supportTicket.path}
+              className="font-semibold text-(--accent-ink,var(--accent)) hover:underline"
+            >
+              Support ticket #{detail.supportTicket.number}
+            </Link>
           </p>
         ) : null}
       </header>

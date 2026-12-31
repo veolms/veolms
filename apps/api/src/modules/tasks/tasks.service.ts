@@ -30,6 +30,10 @@ import type { Kysely, Transaction } from "kysely";
 import { config } from "../../config.ts";
 import { httpError } from "../../lib/errors.ts";
 import { listPlatformPermissionHolders } from "../authorization/index.ts";
+import {
+  tellTicketOwner,
+  ticketOfTask,
+} from "../support/support-developer-task.ts";
 import type { AppServices } from "../../services/index.ts";
 import {
   DISCUSSION_DEFAULT_EXTENSION_FOR_MIME,
@@ -266,11 +270,12 @@ export function createTasksService({
     taskId: string,
   ): Promise<TaskDetailResponse> {
     const task = await loadVisible(database, viewerId, taskId);
-    const [events, comments, attachments, can] = await Promise.all([
+    const [events, comments, attachments, can, ticket] = await Promise.all([
       repository.listEvents(database, taskId),
       repository.listComments(database, taskId),
       repository.listAttachments(database, taskId),
       powers(viewerId, task),
+      ticketOfTask(database, viewerId, taskId),
     ]);
     const people = await peopleFor(database, [
       ...peopleIn([task]),
@@ -307,6 +312,7 @@ export function createTasksService({
       canChange: can.canChange,
       canForward: can.canForward,
       canManage: can.canManage,
+      ...(ticket ? { supportTicket: ticket } : {}),
     };
   }
 
@@ -766,16 +772,26 @@ export function createTasksService({
       const actorName =
         (await peopleFor(trx, [userId])).get(userId)?.name ?? "";
       if (patch.status === "done") {
+        const told = await tellTicketOwner(trx, {
+          taskId,
+          title: task.title,
+          eventId,
+          actorId: userId,
+          actorName,
+        });
         await taskNotes.done(trx, {
           taskId,
           title: task.title,
           actorId: userId,
           actorName,
-          recipientIds: await onTeam(trx, [
-            task.created_by,
-            task.assigned_by,
-            task.forwarded_by,
-          ]),
+          // Told of the ticket already, which says the same.
+          recipientIds: (
+            await onTeam(trx, [
+              task.created_by,
+              task.assigned_by,
+              task.forwarded_by,
+            ])
+          ).filter((id) => !told.includes(id)),
         });
       }
       if (patch.assignee) {
