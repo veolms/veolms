@@ -156,29 +156,34 @@ describe("a lesson whose connection returns", () => {
     assert.equal(test.media.paused, false, "it stands paused");
   });
 
-  it("plays on when the engine's own reload had met the lost line", async () => {
+  it("plays on from there when the engine's own reload had met the lost line", async () => {
     const test = await opened();
     await test.at(120);
     await test.cutOff();
     await test.lineBack();
+    assert.equal(test.starts.at(-1), 120);
     assert.equal(test.media.paused, false);
   });
 
-  it("starts when its first load met no line", async () => {
+  it("starts where it was to start when its first load met no line", async () => {
     const test = await opened({ line: false });
     assert.equal(test.error()?.category, "NETWORK");
     await test.lineBack();
+    assert.equal(test.starts.at(-1), 40);
     assert.equal(test.media.paused, false);
   });
 
-  it("keeps the wish over a retry that fails too", async () => {
+  it("keeps the wish and the place over retries that fail too", async () => {
     const test = await opened();
     await test.at(120);
     await test.cut();
-    window.dispatchEvent(new Event("online"));
-    await pass(60_000);
-    assert.equal(test.error()?.category, "NETWORK");
+    for (let tries = 0; tries < 2; tries += 1) {
+      window.dispatchEvent(new Event("online"));
+      await pass(60_000);
+      assert.equal(test.error()?.category, "NETWORK");
+    }
     await test.lineBack();
+    assert.equal(test.starts.at(-1), 120);
     assert.equal(test.media.paused, false);
   });
 
@@ -196,6 +201,31 @@ describe("a lesson whose connection returns", () => {
     test.media.refuses = true;
     await test.lineBack();
     assert.equal(test.controller.getSnapshot().media.playBlocked, true);
+  });
+
+  it("starts at 0:00 when it was dragged back to there", async () => {
+    const test = await opened();
+    await test.at(120);
+    await test.at(0);
+    await test.cut();
+    window.dispatchEvent(new Event("online"));
+    await pass(60_000);
+    await test.lineBack();
+    assert.equal(test.starts.at(-1), 0);
+  });
+
+  it("starts the next lesson at its own place when its load met no line", async () => {
+    const test = await opened();
+    await test.at(120);
+    test.net.line = false;
+    void test.controller
+      .load({ ...lesson(2), autoPlay: true })
+      .catch(() => undefined);
+    // Said late of the lesson being left.
+    test.media.dispatchEvent(new Event("timeupdate"));
+    await pass(60_000);
+    await test.lineBack();
+    assert.equal(test.starts.at(-1), 40);
   });
 
   describe("stays paused", () => {

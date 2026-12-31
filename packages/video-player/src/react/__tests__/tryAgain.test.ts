@@ -21,7 +21,7 @@ import { PlayerControllerContext } from "../context";
 import { PlayerController } from "../PlayerController";
 
 const lesson = (n: number) => ({
-  source: { id: `lesson-${n}`, src: `https://x.test/${n}.mpd` },
+  source: { id: `lesson-${n}`, src: `https://x.test/${n}.mpd`, startTime: 100 },
 });
 
 /** An element that is paused until told to play, and by every new load. */
@@ -79,9 +79,16 @@ describe("Try again on an error card", () => {
       await sleep(loadMs);
       if (!keyComes && !duringLoad) setTimeout(() => refuse(player), 30);
     };
+    /** Where each load was asked to start. */
+    const starts: (number | undefined)[] = [];
     const engine = new ShakaVideoEngine({
       runtimeLoader: shaka.runtimeLoader(),
     });
+    const load = engine.load.bind(engine);
+    engine.load = (source, options) => {
+      starts.push(options?.startTime ?? source.startTime);
+      return load(source, options);
+    };
     const controller = new PlayerController(engine);
     controller.activate();
     close = () => controller.destroy();
@@ -94,6 +101,7 @@ describe("Try again on an error card", () => {
     return {
       controller,
       media,
+      starts,
       /** Loads of the lesson so far; each asks for the key anew. */
       loads: () => shaka.log.filter((line) => line.startsWith("load")).length,
       grant(ms = 20) {
@@ -147,6 +155,15 @@ describe("Try again on an error card", () => {
     await sleep(100);
     assert.equal(test.loads(), 2);
     assert.equal(test.controller.getSnapshot().media.error?.code, "SHAKA_6007");
+  });
+
+  it("keeps the lesson's place, pressed again and again", async () => {
+    const test = await refused({ duringLoad: true });
+    test.press();
+    await sleep(80);
+    test.press();
+    await sleep(80);
+    assert.deepEqual(test.starts, [100, 100, 100]);
   });
 
   it("does not play after a pause pressed while it loads", async () => {

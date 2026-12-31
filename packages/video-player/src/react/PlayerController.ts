@@ -209,6 +209,12 @@ export class PlayerController {
    * element's word: every load pauses it, also one that then fails.
    */
   #playWanted = false;
+  /**
+   * Where the video last stood, or was told to start: a load shows 0 until
+   * the video is in, and one that fails leaves that 0. Undefined for the
+   * source's own start.
+   */
+  #place: number | undefined;
   #loadGeneration = 0;
   #playRequestGeneration = 0;
   /** Settles once the last `stop` is done; a load waits for it. */
@@ -305,6 +311,9 @@ export class PlayerController {
           ui,
           activeChapterId: activeChapter?.id ?? null,
         };
+        if (engineMedia.duration > 0 && engineMedia.lifecycle !== "loading") {
+          this.#place = engineMedia.currentTime;
+        }
         this.notify();
       }),
     );
@@ -566,6 +575,7 @@ export class PlayerController {
     await this.#stopping;
     await this.waitForMedia();
     if (generation !== this.#loadGeneration || this.#destroyed) return;
+    this.#place = options?.startTime;
     await this.engine.load(source, options);
     if (
       generation !== this.#loadGeneration ||
@@ -696,17 +706,16 @@ export class PlayerController {
   }
 
   async reload(): Promise<void> {
-    const { currentTime, error, source } = this.#snapshot.media;
+    const { error, source } = this.#snapshot.media;
     if (!source) return;
     const playRequest = this.#playRequestGeneration;
-    const loadRequest = this.#loadGeneration;
-    await this.engine.load(source, { startTime: currentTime });
+    await this.engine.load(source, { startTime: this.#place });
     // The card about the sound paused the video: trying again plays it, unless
     // it was paused or another lesson opened meanwhile.
     if (
       isSoundOutputCard(error) &&
       playRequest === this.#playRequestGeneration &&
-      loadRequest === this.#loadGeneration &&
+      this.#snapshot.media.source?.id === source.id &&
       !this.#destroyed
     ) {
       await this.engine.play().catch(() => undefined);
