@@ -139,4 +139,10 @@ test("a message to Veo goes without a file that is refused, and says so", async 
       ]),
     )
     .toEqual([["I was charged twice\n\n[Not attached: too-much.txt]", 1]]);
+  // The chat list shows a chat's last words, and other tests share this
+  // admin: "attached" there would be a second thing called "Attach".
+  const last = await page.request.post(`${API}/chat/rooms/${roomId}/messages`, {
+    data: { clientId: crypto.randomUUID(), body: "Thank you" },
+  });
+  expect(last.ok(), await last.text()).toBe(true);
 });
