@@ -50,6 +50,34 @@ export function withoutPathToken(uri: string): string {
   return uri.replace(PATH_TOKEN, (match) => `/t/${match.split(".")[2]}/`);
 }
 
+/** A folder of kept pieces, and the lesson it was last played for. */
+export interface KeptFolder {
+  lessonKey: string;
+  lessonId?: string;
+}
+
+/** `…/t/<folder>.<viewer>/`: one video, kept apart for each viewer. */
+const withoutViewer = (lessonKey: string) =>
+  lessonKey.replace(/(\/t\/[^/.]+)\.[^/]+\/$/u, "$1/");
+
+/**
+ * The folders a lesson's video was in before it was published again into
+ * `current`. By the lesson's id: its number moves when another lesson goes.
+ */
+export function replacedFolders(
+  kept: readonly KeptFolder[],
+  lessonId: string,
+  current: string,
+): string[] {
+  return kept
+    .filter(
+      (folder) =>
+        folder.lessonId === lessonId &&
+        withoutViewer(folder.lessonKey) !== withoutViewer(current),
+    )
+    .map((folder) => folder.lessonKey);
+}
+
 function resolvePlaylistUri(
   uri: string,
   manifestUrl: string,
