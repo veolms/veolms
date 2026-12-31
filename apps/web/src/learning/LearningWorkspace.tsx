@@ -68,6 +68,11 @@ interface LearningWorkspaceProps {
    * nothing of another lesson plays or counts as opened meanwhile.
    */
   awaitedLessonUuid?: string | null;
+  /**
+   * A link's lesson, while its number is being found: held like
+   * `awaitedLessonUuid`, but opening it is the learner's wish to play it.
+   */
+  linkedLessonUuid?: string | null;
   deepLinkLessonUuid?: string | null;
   isDiscussionDeepLink?: boolean;
   deepLinkRouteSettled?: boolean;
@@ -103,6 +108,7 @@ export function LearningWorkspace({
   userId,
   lessonId,
   awaitedLessonUuid = null,
+  linkedLessonUuid = null,
   deepLinkLessonUuid = null,
   isDiscussionDeepLink = false,
   deepLinkRouteSettled = true,
@@ -294,8 +300,9 @@ export function LearningWorkspace({
     courseOverview,
     selectedLesson,
   });
+  const heldLessonUuid = awaitedLessonUuid ?? linkedLessonUuid;
   // An error does not say which lesson it is about.
-  const playbackBootstrapError = awaitedLessonUuid ? null : requestError;
+  const playbackBootstrapError = heldLessonUuid ? null : requestError;
   const {
     protectedPlayback,
     playbackRequestKey,
@@ -306,7 +313,7 @@ export function LearningWorkspace({
     refreshPlaybackToken,
     retryPlaybackBootstrap,
   } = usePlaybackBootstrapState({
-    awaitedLessonUuid,
+    awaitedLessonUuid: heldLessonUuid,
     courseSlug,
     isAuthenticated,
     selectedLesson,
@@ -344,7 +351,7 @@ export function LearningWorkspace({
     retryAudioSource,
     audioSourcePending,
   } = useLessonStagePlan({
-    awaitedLessonUuid,
+    awaitedLessonUuid: heldLessonUuid,
     courseSlug,
     onUnlockCourse: unlockCourse,
     onOpenLogin,
@@ -436,7 +443,7 @@ export function LearningWorkspace({
     courseThumbnailSrcSet,
     nextLessonInfo,
   } = useLessonProgressState({
-    awaitedLessonUuid,
+    awaitedLessonUuid: heldLessonUuid,
     courseSlug,
     userId,
     isApiRoute,
@@ -515,6 +522,7 @@ export function LearningWorkspace({
     handleLessonEnded,
   } = useLessonNavigation({
     awaitedLessonUuid,
+    heldLessonUuid,
     lessonId,
     courseSlug,
     onSelectLesson,
