@@ -1173,7 +1173,7 @@ export function Conversation({
             aria-label="Search messages"
             title="Search messages"
           >
-            <MagnifyingGlass size={23.75} weight="bold" />
+            <MagnifyingGlass size={20} weight="bold" />
           </button>
           <DropdownMenu>
             <DropdownMenuTrigger className={headerButton} aria-label="Menu">
