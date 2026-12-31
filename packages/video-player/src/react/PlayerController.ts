@@ -639,7 +639,6 @@ export class PlayerController {
     // failure and wait for media that was never coming, so it showed
     // loading for good. Playing a failed video means trying it again.
     if (error) {
-      const loading = this.#loadGeneration;
       try {
         await this.reload();
       } catch {
@@ -650,7 +649,7 @@ export class PlayerController {
       // Paused, left or given another video while it loaded again.
       if (
         generation !== this.#playRequestGeneration ||
-        loading !== this.#loadGeneration
+        this.#snapshot.media.source?.id !== source?.id
       )
         return;
     }

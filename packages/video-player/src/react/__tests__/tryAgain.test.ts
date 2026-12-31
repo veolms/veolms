@@ -17,6 +17,7 @@ import {
   sleep,
 } from "../../engines/shaka/__tests__/fakePlayback";
 import { ShakaVideoEngine } from "../../engines/shaka/ShakaVideoEngine";
+import type { VideoSource } from "../../core/types";
 import { PlayerControllerContext } from "../context";
 import { PlayerController } from "../PlayerController";
 
@@ -43,6 +44,23 @@ class Media extends FakeMedia {
   override load(): void {
     this.pause();
   }
+}
+
+/** Presses the card's own button. */
+function press(controller: PlayerController, source?: VideoSource): void {
+  let card: ReactElement<{ action: { onSelect: () => void } }> | null = null;
+  const Card = () => {
+    card = PlayerErrorNotice({ source }) as typeof card;
+    return null;
+  };
+  renderToStaticMarkup(
+    createElement(
+      PlayerControllerContext.Provider,
+      { value: controller },
+      createElement(Card),
+    ),
+  );
+  card!.props.action.onSelect();
 }
 
 describe("Try again on an error card", () => {
@@ -108,23 +126,7 @@ describe("Try again on an error card", () => {
         keyComes = true;
         loadMs = ms;
       },
-      /** Presses the card's own button. */
-      press() {
-        let card: ReactElement<{ action: { onSelect: () => void } }> | null =
-          null;
-        const Card = () => {
-          card = PlayerErrorNotice({}) as typeof card;
-          return null;
-        };
-        renderToStaticMarkup(
-          createElement(
-            PlayerControllerContext.Provider,
-            { value: controller },
-            createElement(Card),
-          ),
-        );
-        card!.props.action.onSelect();
-      },
+      press: () => press(controller),
     };
   }
 
@@ -199,6 +201,42 @@ describe("Try again on an error card", () => {
       lesson(2).source.id,
     );
     assert.equal(test.media.plays, 0);
+  });
+
+  it("plays when the lesson was given anew, its settings changed, while it loads", async () => {
+    const test = await refused();
+    test.grant(60);
+    test.press();
+    await sleep(20);
+    const { source } = lesson(1);
+    await test.controller.load({
+      source: { ...source, metadata: { title: "Renamed" } },
+    });
+    await sleep(100);
+    assert.equal(test.media.paused, false, "the press was lost");
+  });
+
+  it("asks for a lesson the player never took, to be played", async () => {
+    installFakeElementClasses();
+    Object.assign(document, {
+      addEventListener() {},
+      removeEventListener() {},
+    });
+    const controller = new PlayerController(
+      new ShakaVideoEngine({
+        runtimeLoader: async () => {
+          throw new TypeError("Failed to fetch");
+        },
+      }),
+    );
+    controller.activate();
+    close = () => controller.destroy();
+    await assert.rejects(controller.attachMedia(new Media().asVideo()));
+    assert.equal(controller.getSnapshot().media.source, null);
+    const asked: unknown[] = [];
+    controller.load = async (request) => void asked.push(request);
+    press(controller, lesson(1).source);
+    assert.deepEqual(asked, [{ source: lesson(1).source, autoPlay: true }]);
   });
 
   it("ends in Tap to play when the browser wants a tap", async () => {
