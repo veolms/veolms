@@ -190,7 +190,10 @@
     },
     {
       "name": "chat",
-      "paths": ["apps/web/src/chat/**"],
+      "paths": [
+        "apps/web/src/chat/**",
+        "apps/web/tests/journeys/chat-viewer/**"
+      ],
       "flows": [],
       "journeys": [
         "apps/web/tests/journeys/15-assistant.spec.ts",

@@ -39,30 +39,11 @@ async function serveStored(route: Route, key: string) {
     await route.fulfill({ status: 404, headers: CORS, body: "" });
     return;
   }
-  const bytes = Buffer.from(base64, "base64");
-  const headers = {
-    ...CORS,
-    "content-type": contentType ?? "",
-    "accept-ranges": "bytes",
-  };
-  // A part, as real storage answers: without it no video can be moved on.
-  const part = /^bytes=(\d+)-(\d*)$/u.exec(
-    route.request().headers()["range"] ?? "",
-  );
-  if (part) {
-    const from = Number(part[1]);
-    const to = part[2] ? Number(part[2]) : bytes.length - 1;
-    await route.fulfill({
-      status: 206,
-      headers: {
-        ...headers,
-        "content-range": `bytes ${from}-${to}/${bytes.length}`,
-      },
-      body: bytes.subarray(from, to + 1),
-    });
-    return;
-  }
-  await route.fulfill({ status: 200, headers, body: bytes });
+  await route.fulfill({
+    status: 200,
+    headers: { ...CORS, "content-type": contentType ?? "" },
+    body: Buffer.from(base64, "base64"),
+  });
 }
 
 /** Chat uploads and reads in this browser go to the test server's storage. */

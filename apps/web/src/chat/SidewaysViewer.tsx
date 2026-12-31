@@ -155,6 +155,7 @@ export function SidewaysViewer({
   const haptic = useHaptics();
   const layerRef = useRef<HTMLDivElement>(null);
   const rowRef = useRef<HTMLDivElement>(null);
+  const arrowRef = useRef<HTMLButtonElement>(null);
   const levelRef = useRef<((level: Level | null) => void) | null>(null);
 
   const [visible, setVisible] = useState(true);
@@ -182,7 +183,10 @@ export function SidewaysViewer({
   useEffect(() => {
     if (!visible || !playing || rowOpen || dragging || scrubbing || locked)
       return undefined;
-    const timer = setTimeout(() => setVisible(false), HIDE_MS);
+    const timer = setTimeout(() => {
+      // Not from under the keyboard.
+      if (!layerRef.current?.querySelector(":focus-visible")) setVisible(false);
+    }, HIDE_MS);
     return () => clearTimeout(timer);
   }, [visible, playing, rowOpen, dragging, scrubbing, locked, touches, index]);
   // Paused, or at its end: the buttons are there, and stay.
@@ -214,6 +218,9 @@ export function SidewaysViewer({
       if (open) {
         centre();
         setVisible(true);
+      } else if (rowRef.current?.contains(document.activeElement)) {
+        // The keyboard goes back to the arrow, not off the screen.
+        arrowRef.current?.focus({ preventScroll: true });
       }
       setRowOpen(open);
       place(open ? 1 : 0);
@@ -270,6 +277,14 @@ export function SidewaysViewer({
     if (muted !== undefined) controller.setMuted(muted);
     if (brightness !== undefined) controller.setBrightness(brightness);
   }, [controller]);
+
+  // Upright there is nothing to make a dark picture bright again.
+  useEffect(
+    () => () => {
+      if (kept.current.brightness !== undefined) seen.current?.setBrightness(1);
+    },
+    [],
+  );
 
   const loudEnough = useRef(1);
   const toggleSound = () => {
@@ -362,6 +377,9 @@ export function SidewaysViewer({
     readLevel: (kind) => {
       if (!controller) return 1;
       if (kind === "brightness") return controller.getSnapshot().ui.brightness;
+      // What the sound button brings back after a pull down to nothing.
+      if (controller.getUserVolume() > 0)
+        loudEnough.current = controller.getUserVolume();
       // Muted, it is pulled up from silence.
       return controller.getSnapshot().media.muted
         ? 0
@@ -377,8 +395,6 @@ export function SidewaysViewer({
         kept.current.brightness = level;
         controller.setBrightness(level);
       } else {
-        const before = controller.getUserVolume();
-        if (level === 0 && before > 0) loudEnough.current = before;
         kept.current.volume = level;
         if (level > 0) kept.current.muted = false;
         controller.setUserVolume(level);
@@ -492,10 +508,12 @@ export function SidewaysViewer({
         )}
         // Shown for as long as they are looked for with the keyboard.
         onFocus={touched}
+        onBlur={touched}
       >
         <button
           type="button"
           data-lift=""
+          ref={arrowRef}
           aria-label={rowOpen ? "Hide the files" : "Show all files"}
           aria-expanded={rowOpen}
           onClick={() => openRow(!rowOpen)}
@@ -648,7 +666,7 @@ export function SidewaysViewer({
         locked={locked}
         onLockedChange={lock}
         visible={buttonsShown}
-        fullscreen={screen.fullscreen || screen.turned}
+        fullscreen={screen.fullscreen || screen.enteredBy === "button"}
         className="absolute! top-1.75 right-[calc(var(--viewer-edge)+3px)] z-30"
       />
     </div>
@@ -849,6 +867,16 @@ function TimeLine({
   const duration = useDuration(controller);
   const lineRef = useRef<HTMLDivElement>(null);
   const finger = useRef<number | null>(null);
+  // Turned upright with the finger still on the line.
+  useEffect(
+    () => () => {
+      if (finger.current === null) return;
+      finger.current = null;
+      controller.setScrubbing(false);
+      controller.setPreviewTime(null);
+    },
+    [controller],
+  );
 
   const timeAt = (event: ReactPointerEvent) => {
     const line = lineRef.current!;

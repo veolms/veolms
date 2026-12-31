@@ -5,7 +5,7 @@
  */
 import type { Page } from "@playwright/test";
 
-import { drag, openChatWithFiles, viewerVideo } from "./support/chatViewer";
+import { drag, openChatWithFiles, viewerVideo } from "./chat-viewer/chatViewer";
 import { expect, test } from "./support/test";
 
 const UPRIGHT = { width: 390, height: 844 };
@@ -116,6 +116,21 @@ test("sound and loudness carry over to the next file, and the last one is the en
   expect((await viewerVideo(page)).volume).toBeCloseTo(0.5, 1);
   await press(page, "Mute");
   expect((await viewerVideo(page)).muted).toBe(true);
+
+  await press(page, "Turn sound on");
+  // Pulled down to nothing, the speaker brings the loudness of before.
+  await drag(
+    page,
+    [
+      { x: 760, y: 80 },
+      { x: 760, y: 380 },
+    ],
+    { stepMs: 40 },
+  );
+  expect((await viewerVideo(page)).volume).toBe(0);
+  await press(page, "Turn sound on");
+  expect((await viewerVideo(page)).volume).toBeCloseTo(0.5, 1);
+  await press(page, "Mute");
 
   await press(page, "Next in this chat");
   await expect(viewer(page, "upright-video.mp4")).toBeVisible();
@@ -271,7 +286,7 @@ test("the keys work in it too", async ({ page, academy }) => {
       .getByRole("button", { name: "wide-video.mp4" }),
   ).toBeFocused();
   await page.keyboard.press("Escape");
-  await expect(button(page, "Hide the files")).toHaveCount(0);
+  await expect(button(page, "Show all files")).toBeFocused();
   await expect(viewer(page, "wide-video.mp4")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);

@@ -10,7 +10,7 @@ import {
   useState,
 } from "react";
 import { createPortal } from "react-dom";
-import type { PlayerController } from "@veolms/video-player";
+import { toPlayerPoint, type PlayerController } from "@veolms/video-player";
 
 import { useModalLayer } from "../components/layers/useModalLayer";
 import { useBackDismiss } from "../navigation/useBackDismiss";
@@ -127,10 +127,13 @@ export function MediaViewer({
     );
     return () => controller.setFullscreenRequestHandler(null);
   }, [controller, enterFullscreen, isPhone]);
-  // Turned upright, the browser's bars come back with today's viewer.
+  // Turned upright, the browser's bars come back with today's viewer; a
+  // document is never shown turned.
+  const isDocument = item?.kind === "file";
   useEffect(() => {
-    if (!sideways && enteredBy === "tap") leaveFullscreen();
-  }, [enteredBy, leaveFullscreen, sideways]);
+    if (enteredBy && !sideways && (enteredBy === "tap" || isDocument))
+      leaveFullscreen();
+  }, [enteredBy, isDocument, leaveFullscreen, sideways]);
 
   const closeViewer = useCallback(() => {
     exitViewerFullscreen();
@@ -153,10 +156,15 @@ export function MediaViewer({
   }, [exitViewerFullscreen, phone, platform.data]);
   const stageRef = useRef<HTMLDivElement>(null);
   const photoRef = useRef<HTMLDivElement>(null);
+  const toLocal = useCallback(
+    (x: number, y: number) => toPlayerPoint(x, y, rootRef.current),
+    [],
+  );
   const zoom = usePhotoZoom(
     stageRef,
     photoRef,
     item?.kind === "image" ? mediaKey(item) : `${index}:`,
+    { toLocal },
   );
   // A finger swipes between the files (WhatsApp); a zoomed photo pans.
   const slideRef = useRef<HTMLDivElement>(null);

@@ -173,6 +173,8 @@ export default function FileVideoPlayer({
         keyboardEnabled={keyboardEnabled}
         onPlayerError={onError}
         shortcuts={pageControls ? PAGE_CONTROLS_SHORTCUTS : SHORTCUTS}
+        // The arrow keys' step (a double tap there is the page's own).
+        seekIntervalSeconds={pageControls ? 5 : undefined}
         emptyTapBehavior={pageControls ? "none" : "responsive"}
         fullscreenSwipe={!pageControls}
         swipeAdjustments={pageControls ? "off" : "fullscreen"}

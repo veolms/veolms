@@ -8,9 +8,9 @@ import { fileURLToPath } from "node:url";
 
 import { expect, type Page } from "@playwright/test";
 
-import { API, keepChatFiles } from "./chatFiles";
-import { CONTROL_URL } from "./ports";
-import type { Academy } from "./test";
+import { API, keepChatFiles } from "../support/chatFiles";
+import { CONTROL_URL, WEB_URL } from "../support/ports";
+import type { Academy } from "../support/test";
 
 const file = (name: string) =>
   readFileSync(
@@ -34,7 +34,7 @@ export const FILES = [
   {
     ...VIDEO,
     name: "upright-video.mp4",
-    bytes: "upright-video.mp4",
+    bytes: "../support/upright-video.mp4",
     width: 360,
     height: 640,
     durationMs: 8_000,
@@ -51,6 +51,32 @@ async function post<T>(page: Page, url: string, data: object): Promise<T> {
 
 export async function openChatWithFiles(page: Page, academy: Academy) {
   await keepChatFiles(page.context());
+  // Videos are answered in parts, as real storage does: without it a video
+  // cannot be moved to another moment.
+  await page.context().route(/\/protected\/chat\/.+\.mp4/u, async (route) => {
+    const key = decodeURIComponent(new URL(route.request().url()).pathname);
+    const stored = await fetch(
+      `${CONTROL_URL}/storage/objects?key=${encodeURIComponent(key.slice(1))}`,
+    );
+    const { base64 } = (await stored.json()) as { base64: string };
+    const bytes = Buffer.from(base64, "base64");
+    const range = route.request().headers()["range"];
+    const [, first = "0", last] =
+      /^bytes=(\d+)-(\d*)$/u.exec(range ?? "") ?? [];
+    const from = Number(first);
+    const to = last ? Number(last) : bytes.length - 1;
+    await route.fulfill({
+      status: range ? 206 : 200,
+      headers: {
+        "accept-ranges": "bytes",
+        "access-control-allow-credentials": "true",
+        "access-control-allow-origin": WEB_URL,
+        "content-range": `bytes ${from}-${to}/${bytes.length}`,
+        "content-type": "video/mp4",
+      },
+      body: bytes.subarray(from, to + 1),
+    });
+  });
   const course = await academy.createCourse({
     title: "Files Course",
     pricing: "free",

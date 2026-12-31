@@ -64,13 +64,15 @@ export function useViewerFullscreen(root: HTMLElement | null) {
         try {
           await page.requestFullscreen({ navigationUI: "hide" });
           ours.current = true;
+          // Closed or turned upright before the browser was ready.
+          if (wanted.current === null) leave();
         } catch {
           // Refused: the quarter turn below still fills the page.
         }
       }
       if (by === "tap" || wanted.current !== by) return;
       const screenLock = orientation();
-      const held =
+      const holds =
         typeof screenLock?.lock === "function" &&
         (await lockLandscapeWithRetry(
           () => screenLock.lock!("landscape"),
@@ -78,7 +80,7 @@ export function useViewerFullscreen(root: HTMLElement | null) {
           () => wanted.current === by,
           { attempts: 2 },
         ));
-      if (held || !root || wanted.current !== by || !isUpright()) return;
+      if (holds || !root || wanted.current !== by || !isUpright()) return;
       enterPageFullscreen(root, {
         turnWhenUpright: true,
         contentLandscape: () => true,
@@ -89,8 +91,10 @@ export function useViewerFullscreen(root: HTMLElement | null) {
   );
 
   /** While the screen is locked it does not turn either, where it can. */
-  const holdTurning = useCallback((held: boolean) => {
-    if (held) {
+  const held = useRef(false);
+  const holdTurning = useCallback((hold: boolean) => {
+    held.current = hold;
+    if (hold) {
       void orientation()
         ?.lock?.("landscape")
         .catch(() => undefined);
@@ -102,6 +106,9 @@ export function useViewerFullscreen(root: HTMLElement | null) {
       const inBrowser = Boolean(document.fullscreenElement);
       // The phone left it by itself (its Back, a swipe from the edge).
       if (!inBrowser && ours.current) leave();
+      // Locked with the very touch that filled the screen: a browser holds
+      // the turning only once it is full.
+      if (inBrowser && held.current) holdTurning(true);
       setTurned(isPageFullscreenTurned());
       setFullscreen(inBrowser);
     };
@@ -112,7 +119,7 @@ export function useViewerFullscreen(root: HTMLElement | null) {
       document.removeEventListener("fullscreenchange", sync);
       document.removeEventListener(PAGE_FULLSCREEN_CHANGE_EVENT, sync);
     };
-  }, [leave]);
+  }, [holdTurning, leave]);
   // Closed while full screen: the page comes back as it was.
   useEffect(
     () => () => {
