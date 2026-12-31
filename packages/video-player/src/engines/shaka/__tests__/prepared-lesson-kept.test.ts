@@ -5,7 +5,7 @@
  * lesson. `preparedLessonKept: false` turns that off.
  */
 import assert from "node:assert/strict";
-import { afterEach, describe, it, mock } from "node:test";
+import { afterEach, describe, it } from "node:test";
 
 import type { VideoSource } from "../../../core/types";
 import { areVideoSourcesLoadEquivalent } from "../../../react/loadRequestEquality";
@@ -14,13 +14,7 @@ import {
   setEarlyShakaPreloadSessionForTests,
   startEarlyShakaPreload,
 } from "../shaka-early-preload";
-import { ShakaVideoEngine } from "../ShakaVideoEngine";
-import {
-  createFakeShaka,
-  FakeMedia,
-  installFakeElementClasses,
-  sleep,
-} from "./fakePlayback";
+import { createFakeShaka, installFakeElementClasses } from "./fakePlayback";
 
 installFakeElementClasses();
 
@@ -32,40 +26,7 @@ const lesson = (n: number, more: Partial<VideoSource> = {}): VideoSource => ({
 });
 
 describe("a lesson prepared before it is opened", () => {
-  const realWindowTimers = {
-    setInterval: window.setInterval,
-    clearInterval: window.clearInterval,
-    setTimeout: window.setTimeout,
-    clearTimeout: window.clearTimeout,
-  };
-  let close = async () => {};
-  let running = false;
-  /** Lets the time go by, much faster than it does. */
-  async function runClock(): Promise<void> {
-    mock.timers.enable({
-      apis: ["setTimeout", "setInterval", "Date"],
-      now: 1_000_000,
-    });
-    Object.assign(window, {
-      setInterval,
-      clearInterval,
-      setTimeout,
-      clearTimeout,
-    });
-    running = true;
-    while (running) {
-      mock.timers.tick(10);
-      await new Promise((resolve) => setImmediate(resolve));
-    }
-  }
-  afterEach(async () => {
-    await close();
-    close = async () => {};
-    running = false;
-    mock.timers.reset();
-    Object.assign(window, realWindowTimers);
-    setEarlyShakaPreloadSessionForTests(null);
-  });
+  afterEach(() => setEarlyShakaPreloadSessionForTests(null));
 
   /** The next lesson prepared, then the pointer rests on lesson 3. */
   async function rested(next: VideoSource, hovered: VideoSource) {
