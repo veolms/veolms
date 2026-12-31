@@ -151,7 +151,8 @@
       "journeys": [
         "apps/web/tests/journeys/05-staff-area.spec.ts",
         "apps/web/tests/journeys/09-students-search.spec.ts",
-        "apps/web/tests/journeys/104-veo-help-answers.spec.ts"
+        "apps/web/tests/journeys/104-veo-help-answers.spec.ts",
+        "apps/web/tests/journeys/107-veo-corrections.spec.ts"
       ]
     },
     {

@@ -30,7 +30,8 @@ export function useVeoAgentFeatures() {
       try {
         return await veoAgentService.listFeatures();
       } catch (error) {
-        if (getApiError(error).status === 404) return null;
+        // No agent here, or these settings are not theirs to see.
+        if ([403, 404].includes(getApiError(error).status ?? 0)) return null;
         throw error;
       }
     },

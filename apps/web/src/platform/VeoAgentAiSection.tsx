@@ -1,6 +1,7 @@
 import type { Icon } from "@phosphor-icons/react";
 import { ChatsCircleIcon as ChatsCircle } from "@phosphor-icons/react/ChatsCircle";
 import { ChatTextIcon as ChatText } from "@phosphor-icons/react/ChatText";
+import { GraduationCapIcon as GraduationCap } from "@phosphor-icons/react/GraduationCap";
 import { LifebuoyIcon as Lifebuoy } from "@phosphor-icons/react/Lifebuoy";
 import { QuestionIcon as Question } from "@phosphor-icons/react/Question";
 import { RobotIcon as Robot } from "@phosphor-icons/react/Robot";
@@ -20,7 +21,9 @@ import {
 } from "../settings/SettingsControls";
 import { ThemedSelect, type ThemedSelectOption } from "../ThemedSelect";
 import { VeoAreas } from "./VeoAreas";
+import { VeoCorrections } from "./VeoCorrections";
 import { VeoHelpAnswers } from "./VeoHelpAnswers";
+import { VeoOverview } from "./VeoOverview";
 import { PlatformSettingsStatus } from "./PlatformSettingsStatus";
 
 const PARTS: Record<
@@ -57,6 +60,11 @@ const PARTS: Record<
     note: "A button on a support ticket fills the reply box with a draft, from the approved answers and similar solved tickets. Someone on the team checks and sends it. Needs a DeepSeek key.",
     icon: ChatText,
   },
+  correction_examples: {
+    label: "Learn from corrections",
+    note: "Veo sorts a message with the help of the examples you approved below. It never picks a person from them.",
+    icon: GraduationCap,
+  },
 };
 
 const MODES: readonly ThemedSelectOption<VeoAgentFeatureMode>[] = [
@@ -86,7 +94,7 @@ export function VeoAgentAiSection({
 }) {
   const query = useVeoAgentFeatures();
   const set = useSetVeoAgentFeature();
-  // There is no agent on this platform.
+  // There is no agent on this platform, or they are no admin.
   if (query.data === null) return null;
   return (
     <section className="settings-section" aria-labelledby="ai-veo-heading">
@@ -102,6 +110,7 @@ export function VeoAgentAiSection({
           </p>
         </div>
       </header>
+      <VeoOverview />
       {query.data ? (
         <div className="settings-row-list">
           {query.data.features.map(({ id, mode }) => {
@@ -154,6 +163,7 @@ export function VeoAgentAiSection({
         and take one over to answer yourself.
       </p>
       <VeoHelpAnswers setNotice={setNotice} />
+      <VeoCorrections setNotice={setNotice} />
       <VeoAreas setNotice={setNotice} />
     </section>
   );
