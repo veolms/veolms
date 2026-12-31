@@ -21,6 +21,7 @@ export * from "./certificate-design.ts";
 export * from "./commerce/index.ts";
 export * from "./media.ts";
 export * from "./youtube-import.ts";
+export * from "./player-switches.ts";
 export * from "./video-playback.ts";
 export * from "./discussion.ts";
 export * from "./interactions/index.ts";

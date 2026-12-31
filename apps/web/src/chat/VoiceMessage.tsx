@@ -85,7 +85,7 @@ function waveformFromFile(
   return pending;
 }
 
-function fitBars(waveform: readonly number[] | null): number[] {
+export function fitBars(waveform: readonly number[] | null): number[] {
   if (!waveform || waveform.length === 0) {
     return Array.from({ length: BAR_COUNT }, () => 30);
   }

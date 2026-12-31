@@ -741,9 +741,10 @@ export function createLearningProgressService({
     // Read per request, so an API reloaded with a new value reaches every
     // open page within one interval.
     const nextSyncSeconds = config.LEARNING_PROGRESS_SYNC_SECONDS;
+    const playerSwitchesOff = config.PLAYER_SWITCHES_OFF;
 
     if (rowsToUpsert.length === 0 && !(watchedSeconds && watchedSeconds >= 1)) {
-      return { synced: true, nextSyncSeconds };
+      return { synced: true, nextSyncSeconds, playerSwitchesOff };
     }
 
     // Daily-activity accrual: one atomic statement upserts progress and
@@ -843,7 +844,7 @@ export function createLearningProgressService({
       // See above.
     }
 
-    return { synced: true, nextSyncSeconds };
+    return { synced: true, nextSyncSeconds, playerSwitchesOff };
   }
 
   const resolveSupportedTimeZone = (timeZone: string) =>

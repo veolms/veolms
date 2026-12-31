@@ -35,6 +35,7 @@ import {
   adoptAccountResumePosition,
   claimResumePosition,
 } from "./player/lessonPlayerPersistence";
+import { notePlayerSwitchesOff } from "./player/playerSwitches";
 import { prepareCachedStartHeight } from "./player/segmentCacheStart";
 
 const API_BASE_URL = getApiBaseUrl();
@@ -392,6 +393,7 @@ async function requestBootstrap(
   // ended the session, or it is answered for the account (signOutInFlight.ts).
   await firstAnswerInTime(afterSignOut(), afterSignOut, onOverdue);
   const { bootstrap, fresh } = await answerBootstrap(options, onOverdue);
+  if (fresh) notePlayerSwitchesOff(bootstrap.playerSwitchesOff);
   // The quality kept on this device, for the player to start at (a few ms).
   await prepareCachedStartHeight(bootstrap);
   // Where the learner left this lesson on any device, taken when it is
@@ -441,7 +443,7 @@ async function askServer(options: VideoPlaybackBootstrapRequest) {
   // Asks for the master playlist inline, saving the player that request,
   // for the seek-preview storyboard when the video has one, for where the
   // learner left the lesson, and for the video's subtitle tracks.
-  const path = `${playbackPath(options, "playback-bootstrap")}?inlineManifest=1&storyboard=1&resume=1&subtitles=1&pathToken=1`;
+  const path = `${playbackPath(options, "playback-bootstrap")}?inlineManifest=1&storyboard=1&resume=1&subtitles=1&pathToken=1&playerSwitches=1`;
   // For each ask: a second one can be another viewer's.
   const isSameViewer = rememberViewer();
   const response = await fetch(resolveVideoPlaybackApiUrl(path), {

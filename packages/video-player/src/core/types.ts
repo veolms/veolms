@@ -287,6 +287,19 @@ export interface VideoStreamingConfiguration {
    * (`VideoEngineSnapshot.frozen`). On unless set to false.
    */
   loaderOnFreeze?: boolean;
+  /**
+   * The loader stays until a picture of the video is drawn and moves
+   * (`VideoEngineSnapshot.awaitingPicture` and `frozen`), and `playing`
+   * waits for the video to play. On unless `false`: the switch to turn all
+   * of it off should it misbehave.
+   */
+  loaderUntilPicture?: boolean;
+  /**
+   * A playlist request that got no answer for 2 s is sent once more beside
+   * the first (silent-playlist.ts). On unless `false`: the switch to turn it
+   * off should it misbehave.
+   */
+  silentPlaylistAskedAgain?: boolean;
 }
 
 export interface VideoSource {

@@ -138,6 +138,11 @@ export const learningProgressSyncResponseSchema = z.strictObject({
    * at once. The server raises it to shed load; absent from an older API.
    */
   nextSyncSeconds: z.number().int().min(15).max(600).optional(),
+  /**
+   * Player changes turned off now (`PLAYER_SWITCHES`), empty when all are
+   * on: for the videos this page loads next. Absent from an older API.
+   */
+  playerSwitchesOff: z.array(z.string().min(1)).optional(),
 });
 
 export type LearningProgressCourseParams = z.infer<

@@ -221,6 +221,7 @@ with the old key.
 | `CACHE_ENABLED`                           | true    | Every process-local cache; `false` sends every read to the database. See docs/caching.md.                                                                                                                                                                                                                                            |
 | `CACHE_BUS_ENABLED`                       | true    | Cross-process cache invalidation over Postgres LISTEN/NOTIFY (one connection per process).                                                                                                                                                                                                                                           |
 | `LEARNING_PROGRESS_SYNC_SECONDS`          | 60      | Seconds between lesson progress batches while a video plays (15–600); pauses, a lesson's end and leaving the page send at once. Raise it in a load spike: pages follow after an API reload.                                                                                                                                          |
+| `PLAYER_SWITCHES_OFF`                     | unset   | Player changes to turn off, comma-separated, after an API reload (every server), no deploy: `stepDownReachesScreen`, `autoKeepsAllQualities`, `loaderUntilPicture`, `silentPlaylistAskedAgain`. Who gets it when: see below.                                                                                                         |
 | `CAPACITY_CPU_FULL_PERCENT`               | 80      | `GET /v1/ready/capacity` answers 503 (full) from this whole-machine CPU use, 5 s average; the proxy in front sends new requests to another server. Lower on the database boss.                                                                                                                                                       |
 | `CAPACITY_CPU_ROOM_PERCENT`               | 65      | Room again only below this, so a server does not flip around one value.                                                                                                                                                                                                                                                              |
 | `CAPACITY_MEMORY_FULL_PERCENT`            | 85      | The same for memory in use (page cache not counted).                                                                                                                                                                                                                                                                                 |
@@ -237,6 +238,33 @@ with the old key.
 | `OUTGOING_WEBHOOKS_INTERVAL_SECONDS`      | 5       | How often this process looks for webhook messages to send. `0`: it sends none, another process must.                                                                                                                                                                                                                                 |
 | `OUTGOING_WEBHOOKS_ALLOW_PRIVATE_NETWORK` | false   | Lets webhooks go to private addresses, over `http` and to any port, for an n8n of your own. Never to metadata addresses.                                                                                                                                                                                                             |
 | `OPS_HEARTBEAT_SECONDS`                   | 60      | Ops gauge interval; `0` disables.                                                                                                                                                                                                                                                                                                    |
+
+`PLAYER_SWITCHES_OFF` never touches the video that plays; it counts from the
+next video a page loads, once the page has heard of it:
+
+- A new tab: at once.
+- An open page where a lesson plays: with its next progress batch, about a
+  minute (`LEARNING_PROGRESS_SYNC_SECONDS`), or a few seconds after a pause. A
+  reload of that tab then has it too. This is for a learner whose progress is
+  saved; a guest's page hears of it with its next start answer.
+- An open page where nothing plays, or its reload: with the next start answer
+  asked from the server. A lesson whose start answer is still kept (until its
+  token runs out; up to 2 hours for Veo Media) starts without asking.
+- The home page's video: its answer is kept for the life of the page.
+- Live streams have no such answer: they only follow what the page heard
+  another way.
+- Pages from before this setting: after a reload.
+
+`autoKeepsAllQualities` off also takes away the cut of
+`stepDownReachesScreen` at normal speed, which needs it. To find which of the
+two is at fault, turn `stepDownReachesScreen` off first.
+
+`silentPlaylistAskedAgain`: a playlist request without an answer for 2 s is
+sent a second time, once per playlist and lesson, never for keys or video
+pieces. The second one asks to go past caches (`Cache-Control: no-cache`), as
+the browser would otherwise hold it back; a CDN that obeys this takes it from
+storage. Turn the switch off if the CDN or storage shows playlist requests
+doubling while it is slow.
 
 ## Migration notes
 

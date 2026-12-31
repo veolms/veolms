@@ -23,6 +23,12 @@ import { PREFERRED_AUDIO_CODECS, preferredVideoCodecs } from "./codec-choice";
 import { notifyShakaRuntimeLoaded } from "./shaka-runtime-hooks";
 import { measureLinkBandwidth } from "./start-need";
 import {
+  askAgainIfSilent,
+  installSilentPlaylistAsk,
+  type ShakaAbortableLike,
+  type ShakaSchemePluginLike,
+} from "./silent-playlist";
+import {
   measureLineAtStart,
   type QualityChooserLike,
 } from "./start-line-speed";
@@ -130,6 +136,8 @@ export interface ShakaNetworkingEngineLike {
   unregisterRequestFilter(filter: ShakaRequestFilterLike): void;
   registerResponseFilter(filter: ShakaResponseFilterLike): void;
   unregisterResponseFilter(filter: ShakaResponseFilterLike): void;
+  addEventListener?(type: string, listener: (event: Event) => void): void;
+  removeEventListener?(type: string, listener: (event: Event) => void): void;
 }
 
 export interface ShakaPreloadManagerLike {
@@ -257,9 +265,24 @@ export interface ShakaRuntimeLike {
   net?: {
     NetworkingEngine?: {
       RequestType?: Record<string, number>;
+      registerScheme?(
+        scheme: string,
+        plugin: ShakaSchemePluginLike,
+        priority?: number,
+        progressSupport?: boolean,
+      ): void;
+      PluginPriority?: { PREFERRED?: number };
+    };
+    HttpFetchPlugin?: {
+      parse?: ShakaSchemePluginLike;
+      isSupported?(): boolean;
     };
   };
   util?: {
+    AbortableOperation?: new (
+      promise: Promise<unknown>,
+      onAbort: () => Promise<unknown>,
+    ) => ShakaAbortableLike;
     Error?: {
       Category?: Record<string, number>;
       Severity?: Record<string, number>;
@@ -481,9 +504,9 @@ export const SHAKA_SEGMENT_RETRY_DEFAULTS = {
  * try was dropped just before its answer and asked again, so the key never
  * came and the server had three requests to answer in place of one. The
  * first try now has 24s for its first byte; a later one has
- * SHAKA_LICENSE_LATER_TRY_TIMEOUT. Three tries, then the error (a licence
- * refused outright, 401/403, is never retried; a line that fails answers
- * at once and is tried again as before).
+ * SHAKA_LICENSE_LATER_TRY_TIMEOUT. Three tries, then the error. Shaka would
+ * try a refused licence (401/403) again too: `endOnLicenceRefusal` stops it.
+ * A line that fails answers at once and is tried again as before.
  */
 export const SHAKA_LICENSE_RETRY_DEFAULTS = {
   maxAttempts: 3,
@@ -813,12 +836,26 @@ export async function importAgainOnFailure<T>(
   }
 }
 
+/**
+ * What the default loader does with the runtime it loaded: the player's own
+ * change to Shaka's requests first, then the extensions' (they get the
+ * runtime before the caller creates a player from it).
+ */
+export function prepareShakaRuntime(runtimeModule: unknown): void {
+  try {
+    const record = runtimeModule as { default?: unknown } | null;
+    installSilentPlaylistAsk((record?.default ?? record) as ShakaRuntimeLike);
+  } catch {
+    // Playback does not depend on it.
+  }
+  notifyShakaRuntimeLoaded(runtimeModule);
+}
+
 export async function defaultShakaRuntimeLoader(): Promise<unknown> {
   const runtimeModule = await importAgainOnFailure(
     () => import("shaka-player"),
   );
-  // Extensions get the runtime before the caller creates a player from it.
-  notifyShakaRuntimeLoaded(runtimeModule);
+  prepareShakaRuntime(runtimeModule);
   return runtimeModule;
 }
 
@@ -1261,8 +1298,8 @@ export function createShakaConfiguration(
 
   // A licence rides out a flaky mobile link as a segment does. Shaka's own
   // default is two tries, and a licence that fails stops the lesson (Shaka
-  // 6007). Shaka never retries a refusal (401/403). Set for every source:
-  // an extension (DRM) may supply the licence server itself.
+  // 6007). A refusal is not retried (`endOnLicenceRefusal`). Set for every
+  // source: an extension (DRM) may supply the licence server itself.
   result.drm = {
     ...(result.drm as Record<string, unknown> | undefined),
     retryParameters: networking?.licenseRetry
@@ -1467,6 +1504,49 @@ export function reportDownloadFailure(event: ShakaEventLike): void {
   }
 }
 
+/** Shaka's RequestType.LICENSE, when the build does not export the enum. */
+export const SHAKA_LICENSE_REQUEST = 2;
+
+/**
+ * A "retry" listener on Shaka's networking: a licence the server refused is
+ * not asked for again, as the answer would be the same and the learner waits
+ * for the error. Every 4xx is a refusal but 408, 425 and 429, which say to
+ * try later. Not a warm-up's: its next try can be the opened lesson's own.
+ */
+function endOnLicenceRefusal(event: Event): void {
+  const { error } = event as { error?: ShakaErrorLike };
+  const [uri, status, , , type] = error?.data ?? [];
+  if (
+    error?.code === SHAKA_BAD_HTTP_STATUS &&
+    type === SHAKA_LICENSE_REQUEST &&
+    typeof status === "number" &&
+    status >= 400 &&
+    status < 500 &&
+    ![408, 425, 429].includes(status) &&
+    !WARM_FLAG.test(String(uri))
+  ) {
+    event.preventDefault();
+  }
+}
+
+/** The mark of a warm-up's licence request (see `LicenceWarm`). */
+export const WARM_FLAG = /([?&])warm=1(&|(?=$|#))/;
+
+/** `uri` with `warm=1` in its query. */
+export function withWarmFlag(uri: string): string {
+  if (WARM_FLAG.test(uri)) return uri;
+  const hash = uri.indexOf("#");
+  const base = hash < 0 ? uri : uri.slice(0, hash);
+  const tail = hash < 0 ? "" : uri.slice(hash);
+  return `${base}${base.includes("?") ? "&" : "?"}warm=1${tail}`;
+}
+
+function withoutWarmFlag(uri: string): string {
+  return uri.replace(WARM_FLAG, (_flag, before: string, after: string) =>
+    after ? before : "",
+  );
+}
+
 export function createShakaNetworkingFilters(
   source: VideoSource,
   runtime: ShakaRuntimeLike,
@@ -1476,6 +1556,11 @@ export function createShakaNetworkingFilters(
   const onRequestFailed = source.networking?.onRequestFailed;
   const requestTypes = runtime.net?.NetworkingEngine?.RequestType;
   const answerFromInlinedManifest = createInlinedManifestRequestRewrite(source);
+  // Once per playlist: one that is read again and again (a live lesson's)
+  // would otherwise be asked twice each time the server is slow.
+  const playlistsAsked = new Set<string>();
+  const askSilentPlaylistAgain =
+    source.streaming?.silentPlaylistAskedAgain !== false;
   const filters: ShakaNetworkingFilters = {
     requestFilter: null,
     responseFilter: null,
@@ -1499,12 +1584,26 @@ export function createShakaNetworkingFilters(
           (request.attempt ?? 0) > 0 &&
           !source.networking?.licenseRetry
         ) {
-          request.retryParameters.connectionTimeout =
-            SHAKA_LICENSE_LATER_TRY_TIMEOUT;
+          // Shaka keeps the address of the try before. A warm-up's failure
+          // says nothing of a real request, which has a first try's time.
+          request.retryParameters.connectionTimeout = request.uris.some((uri) =>
+            WARM_FLAG.test(uri),
+          )
+            ? SHAKA_LICENSE_RETRY_DEFAULTS.connectionTimeout
+            : SHAKA_LICENSE_LATER_TRY_TIMEOUT;
         }
+        // Set again after this filter while the lesson is not opened.
+        request.uris = request.uris.map(withoutWarmFlag);
       }
       // Served from memory: no token, cache query or refresh applies.
       if (kind === "manifest" && answerFromInlinedManifest?.(request)) return;
+      if (kind === "manifest" && askSilentPlaylistAgain) {
+        const playlist = manifestIdentity(request.uris[0] ?? "");
+        if (playlist && !playlistsAsked.has(playlist)) {
+          playlistsAsked.add(playlist);
+          askAgainIfSilent(request, playlistsAsked);
+        }
+      }
       if (onRequestFailed) {
         failureReports.set(request, (uris, status) =>
           onRequestFailed({ type: kind, uris, status }),
@@ -1588,6 +1687,9 @@ export function registerShakaNetworkingFilters(
     return;
   }
   filters.licenceWait = shakaLicenceWait(player);
+  // Stays, and is taken off first, as the listener below.
+  networkingEngine.removeEventListener?.("retry", endOnLicenceRefusal);
+  networkingEngine.addEventListener?.("retry", endOnLicenceRefusal);
   if (filters.requestFilter) {
     networkingEngine.registerRequestFilter(filters.requestFilter);
     // Stays on the player like the filters of a source it left; Shaka would
