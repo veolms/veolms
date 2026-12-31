@@ -305,7 +305,8 @@
   );
 }
 
-[data-video-player-subtitles][data-subtitle-gesture="move"] > .shaka-text-container {
+[data-video-player-subtitles][data-subtitle-gesture="move"]
+  > .shaka-text-container {
   transition: none;
 }
 
