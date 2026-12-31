@@ -168,8 +168,9 @@ export function startOfflinePageCopies(client: QueryClient): () => void {
     timer = undefined;
     const provider = getOfflineDataProvider();
     const user = authStore.getState().user;
+    if (!provider?.keepPageAnswers) return fresh.clear();
     // Presence is shared by the tabs: signed out in another one, too.
-    if (!provider?.keepPageAnswers || !user || !readSessionPresence()) return;
+    if (!user || !readSessionPresence()) return;
     const answers: OfflinePageAnswer[] = [];
     for (const [key, answer] of fresh) {
       const queryKey = JSON.parse(key) as QueryKey;
