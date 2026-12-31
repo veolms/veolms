@@ -49,6 +49,7 @@ export function StaffReplyBox({
   );
   const phone = useSidePanelVariant() === "phone";
   const [writing, setWriting] = useState(false);
+  const box = useRef<HTMLElement>(null);
   const empty = !draft.hasText && draft.attachments.length === 0;
   // A press on the report above gives it back its room, if nothing is typed.
   useEffect(() => {
@@ -70,6 +71,9 @@ export function StaffReplyBox({
   const write = (next: ReplyMode) => {
     setMode(next);
     setWriting(true);
+    // Its box is open already, so nothing new asks for the cursor.
+    if (writing && next === mode)
+      box.current?.querySelector<HTMLElement>("[role=textbox]")?.focus();
   };
 
   if (!canReply) {
@@ -109,6 +113,7 @@ export function StaffReplyBox({
   return (
     // With many files it is taller than a phone's panel: then it scrolls.
     <section
+      ref={box}
       aria-label="Answer"
       className={`${footClasses} min-h-0 overflow-x-hidden overflow-y-auto overscroll-contain`}
     >
