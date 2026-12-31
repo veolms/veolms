@@ -69,6 +69,7 @@ export function OfflineLine({
     // appears together with its text.
     <div
       role="status"
+      data-offline-line-room=""
       className="pointer-events-none sticky top-(--app-inset-top) z-40 shrink-0"
     >
       {wasOffline ? (
