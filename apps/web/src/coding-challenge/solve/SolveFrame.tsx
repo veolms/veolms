@@ -1,13 +1,23 @@
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
 import { DotsThreeIcon as DotsThree } from "@phosphor-icons/react/DotsThree";
 import { ListBulletsIcon as ListBullets } from "@phosphor-icons/react/ListBullets";
-import type { CSSProperties, ReactNode, Ref, RefObject } from "react";
+import {
+  useEffect,
+  type CSSProperties,
+  type ReactNode,
+  type Ref,
+  type RefObject,
+} from "react";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuTrigger,
 } from "../../components/ui/dropdown-menu";
 import { CODE_TONES, FOCUS_RING } from "../../coding-practice/shared/ui";
+import {
+  announcePageBar,
+  PAGE_BAR_PROPS,
+} from "../../learning/player/mobileNavigationFollow";
 import { cn } from "../../lib/utils";
 import { Segments } from "../shared/bits";
 import "../shared/challenge.css";
@@ -78,6 +88,11 @@ export function SolveFrame<View extends string>({
   children?: ReactNode;
 }) {
   const showsLeft = view === views[0]?.id;
+  // The small video moves off Run and Submit, and back down without them.
+  useEffect(() => {
+    announcePageBar();
+    return announcePageBar;
+  }, [typing]);
   return (
     <section
       ref={panelRef}
@@ -192,6 +207,7 @@ export function SolveFrame<View extends string>({
       </main>
       {typing ? null : (
         <nav
+          {...PAGE_BAR_PROPS}
           aria-label="Parts of this screen"
           className="flex shrink-0 items-center gap-1 border-t border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-(--main-surface) px-2.5 py-2 @min-[47.5rem]:hidden"
         >
