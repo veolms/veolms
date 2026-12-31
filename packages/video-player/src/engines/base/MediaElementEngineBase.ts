@@ -279,15 +279,18 @@ export abstract class MediaElementEngineBase implements VideoEngine {
     try {
       await this.onDetaching(media);
     } finally {
-      this.unbindMediaEvents(media);
-      this.#media = null;
-      this.#desiredPlaybackRate = 1;
-      this.#hasDesiredPlaybackRate = false;
-      this.#snapshot = {
-        ...createInitialVideoEngineSnapshot(),
-        lifecycle: "idle",
-      };
-      this.emitSnapshot();
+      // Destroyed meanwhile: all of this is done, and it stays destroyed.
+      if (this.#snapshot.lifecycle !== "destroyed") {
+        this.unbindMediaEvents(media);
+        this.#media = null;
+        this.#desiredPlaybackRate = 1;
+        this.#hasDesiredPlaybackRate = false;
+        this.#snapshot = {
+          ...createInitialVideoEngineSnapshot(),
+          lifecycle: "idle",
+        };
+        this.emitSnapshot();
+      }
     }
   }
 

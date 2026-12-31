@@ -4304,11 +4304,18 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       await end();
       return;
     }
+    const ending = end();
     const ended = await Promise.race([
-      end().then(() => true),
+      ending.then(() => true),
       delay(STUCK_ATTACH_WAIT_MS).then(() => false),
     ]);
     if (ended) return;
+    // The attach has ended meanwhile: this player will finish, and, given
+    // up, would later empty an element that a new player may have by then.
+    if (this.#attachingPlayer !== player) {
+      await ending;
+      return;
+    }
     markPlayback("attach-never-ended");
     this.#attachingPlayer = null;
     this.unbindShakaEvents(player);
