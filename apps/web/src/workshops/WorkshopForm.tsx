@@ -87,6 +87,8 @@ function undoOf(
     ) as UpdateWorkshopRequest),
     // The form drops the limit of one without a price.
     ...("capacity" in changed ? { capacity: before.capacity } : {}),
+    // The form only knows the default one.
+    ...("currency" in changed ? { currency: before.currency } : {}),
     ...(changed.sessions ? { sessionsBefore: saved.sessions } : {}),
   };
 }

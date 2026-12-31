@@ -185,10 +185,14 @@ export interface WorkshopsService {
   ): Promise<VideoPlaybackToken>;
   listRegistrants(
     workshopId: string,
-    query?: repository.RegistrantsFilter & { page?: number },
+    viewerId: string,
+    query?: Omit<repository.RegistrantsFilter, "withoutEmails"> & {
+      page?: number;
+    },
   ): Promise<WorkshopRegistrantsResponse>;
   registrantsCsv(
     workshopId: string,
+    viewerId: string,
   ): Promise<{ filename: string; csv: string }>;
   /** Register the account with this email (source admin); 404 when none. */
   addRegistrant(
@@ -1343,11 +1347,30 @@ export function createWorkshopsService({
     };
   }
 
+  /** The emails of a meeting's guests are for whoever may manage workshops. */
+  async function hidesEmails(
+    row: { kind: string },
+    viewerId: string,
+  ): Promise<boolean> {
+    if (row.kind !== "meeting") return false;
+    const manages = await authorization.check({
+      userId: viewerId,
+      permission: "workshop.manage",
+    });
+    return !manages.allowed;
+  }
+
   async function listRegistrants(
     workshopId: string,
-    query: repository.RegistrantsFilter & { page?: number } = {},
+    /** Null after a change, which only whoever may manage workshops makes. */
+    viewerId: string | null,
+    query: Omit<repository.RegistrantsFilter, "withoutEmails"> & {
+      page?: number;
+    } = {},
   ): Promise<WorkshopRegistrantsResponse> {
-    await load(workshopId);
+    const row = await load(workshopId);
+    const withoutEmails =
+      viewerId !== null && (await hidesEmails(row, viewerId));
     const page = Math.max(1, query.page ?? 1);
     const { rows, total, sources } = await repository.listRegistrantsPage(
       database,
@@ -1358,16 +1381,26 @@ export function createWorkshopsService({
         search: query.search,
         sources: query.sources,
         exceptSources: query.exceptSources,
+        withoutEmails,
       },
     );
-    return { items: rows.map(presentRegistrant), total, sources };
+    const items = rows.map(presentRegistrant);
+    return {
+      items: withoutEmails
+        ? items.map((item) => ({ ...item, email: null }))
+        : items,
+      total,
+      sources,
+    };
   }
 
   /** The registrants as a spreadsheet: one row each, sessions as columns. */
   async function registrantsCsv(
     workshopId: string,
+    viewerId: string,
   ): Promise<{ filename: string; csv: string }> {
     const row = await load(workshopId);
+    const withoutEmails = await hidesEmails(row, viewerId);
     const [registrants, sessions] = await Promise.all([
       repository.listRegistrants(database, workshopId),
       repository.listSessions(database, workshopId),
@@ -1400,7 +1433,7 @@ export function createWorkshopsService({
       [
         registrant.display_name,
         registrant.username ?? "",
-        registrant.email ?? "",
+        withoutEmails ? "" : registrant.email,
         new Date(registrant.registered_at).toISOString(),
         sourceLabel[registrant.source],
         registrant.order_id ?? "",
@@ -1456,7 +1489,7 @@ export function createWorkshopsService({
         });
       });
     }
-    return await listRegistrants(workshopId);
+    return await listRegistrants(workshopId, null);
   }
 
   /**
@@ -1544,7 +1577,7 @@ export function createWorkshopsService({
       added += 1;
     }
 
-    const { items } = await listRegistrants(workshopId);
+    const { items } = await listRegistrants(workshopId, null);
     return { added, accountsCreated, alreadyRegistered, skipped, items };
   }
 
@@ -1560,7 +1593,7 @@ export function createWorkshopsService({
       userId,
       new Date(),
     );
-    return await listRegistrants(workshopId);
+    return await listRegistrants(workshopId, null);
   }
 
   // --- Recordings ---

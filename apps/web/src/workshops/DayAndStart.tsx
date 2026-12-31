@@ -14,6 +14,7 @@ export function DayAndStart({
   value,
   onChange,
   of = "",
+  timeZone = browserTimeZone(),
   disabled = false,
 }: {
   value: string;
@@ -21,6 +22,8 @@ export function DayAndStart({
   onChange: (value: string) => void;
   /** " of day 2", for a screen reader. */
   of?: string;
+  /** Where the day is meant: the earliest one is today there. */
+  timeZone?: string;
   disabled?: boolean;
 }) {
   const id = useId();
@@ -37,10 +40,10 @@ export function DayAndStart({
           dateOnly
           id={`${id}-day`}
           value={day}
-          min={instantToWallValue(
-            new Date().toISOString(),
-            browserTimeZone(),
-          ).slice(0, 10)}
+          min={instantToWallValue(new Date().toISOString(), timeZone).slice(
+            0,
+            10,
+          )}
           onChange={(next) => change(next, time)}
           disabled={disabled}
           ariaLabel={`Day${of}`}

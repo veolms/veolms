@@ -59,6 +59,9 @@ export function emptyWorkshop(timeZone: string): WorkshopValues {
   };
 }
 
+/** The key of a link that is saved already begins with it. */
+const SAVED_LINK = "saved-";
+
 export function valuesOf(workshop: WorkshopAdmin): WorkshopValues {
   const paid = Boolean(workshop.priceMinor);
   return {
@@ -75,7 +78,7 @@ export function valuesOf(workshop: WorkshopAdmin): WorkshopValues {
     capacity: workshop.capacity !== null ? String(workshop.capacity) : "",
     // Keys that do not change between loads: a new read is no edit.
     resources: workshop.resources.map((resource, index) => ({
-      key: `saved-${index}`,
+      key: `${SAVED_LINK}${index}`,
       ...resource,
     })),
     sessions: workshop.sessions.map(sessionDraftFromAdmin),
@@ -174,9 +177,19 @@ export function workshopRequest(
   const seats = Number(values.capacity);
   if (limited && !(Number.isInteger(seats) && seats > 0))
     return { field: "seats", message: "A whole number" };
+  if (
+    values.resources.some(
+      ({ key, title: name, url }) =>
+        key.startsWith(SAVED_LINK) && !(name.trim() && url.trim()),
+    )
+  )
+    return {
+      field: "links",
+      message: "A link needs a name and an address. Its x removes it.",
+    };
   const resources = values.resources
     .map(({ title: name, url }) => ({ title: name.trim(), url: url.trim() }))
-    // One with an empty box is left out.
+    // A new one with an empty box is left out.
     .filter((resource) => resource.title && resource.url);
   if (resources.some(({ url }) => !/^https?:\/\//i.test(url)))
     return {

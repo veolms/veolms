@@ -1150,6 +1150,8 @@ export interface RegistrantsFilter {
   sources?: readonly WorkshopRegistrantSource[];
   /** Everybody but those. */
   exceptSources?: boolean;
+  /** The search does not look in emails: a hit would give one away. */
+  withoutEmails?: boolean;
 }
 
 /**
@@ -1180,7 +1182,7 @@ export async function listRegistrantsPage(
     base = base.where((eb) =>
       eb.or([
         eb("users.display_name", "ilike", term),
-        eb("users.email", "ilike", term),
+        ...(options.withoutEmails ? [] : [eb("users.email", "ilike", term)]),
         eb("users.username", "ilike", term),
       ]),
     );

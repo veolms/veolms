@@ -1125,6 +1125,101 @@ test("a saved workshop keeps its seats without a price, and a link with an empty
   expect(saved.resources.map((link) => link.title)).toEqual(["Slides"]);
 });
 
+test("a saved link that is emptied stops the save, and its x still removes it", async ({
+  page,
+}) => {
+  const made = await create<WorkshopAdmin>(page, "/workshops/admin", {
+    title: `link${Date.now().toString(36)}`,
+    resources: [
+      { title: "Slides", url: "https://example.com/slides" },
+      { title: "Code", url: "https://example.com/code" },
+    ],
+    sessions: [],
+  });
+  const links = async () => {
+    const answer = await page.request.get(`${API}/workshops/admin/${made.id}`);
+    const { resources } = (await answer.json()).data as WorkshopAdmin;
+    return resources.map((link) => link.title);
+  };
+  await openWorkshop(page, made.id);
+  await button(page, "Edit").click();
+  await button(page, /^More options/u).click();
+  const address = page.getByLabel("Address of link 1");
+  await address.fill("");
+  await button(page, "Save").click();
+  await expect(
+    page.getByText("A link needs a name and an address. Its x removes it."),
+  ).toBeVisible();
+  await expect(address).toBeVisible();
+  expect(await links()).toEqual(["Slides", "Code"]);
+
+  await button(page, "Remove link 1").click();
+  await button(page, "Save").click();
+  await expect.poll(links).toEqual(["Code"]);
+});
+
+test("Undo of a new price brings the old one back in its own currency", async ({
+  page,
+}) => {
+  const made = await create<WorkshopAdmin>(page, "/workshops/admin", {
+    title: `money${Date.now().toString(36)}`,
+    priceMinor: 5000,
+    currency: "USD",
+    sessions: [],
+  });
+  const price = async () => {
+    const answer = await page.request.get(`${API}/workshops/admin/${made.id}`);
+    const now = (await answer.json()).data as WorkshopAdmin;
+    return [now.priceMinor, now.currency];
+  };
+  expect(await price()).toEqual([5000, "USD"]);
+  await openWorkshop(page, made.id);
+  await button(page, "Edit").click();
+  await button(page, /^More options/u).click();
+  await page.getByLabel(/^Price/u).fill("999");
+  await button(page, "Save").click();
+  await expect.poll(price).toEqual([99900, "INR"]);
+  await button(page, "Undo").click();
+  await expect.poll(price).toEqual([5000, "USD"]);
+});
+
+test("the earliest day to pick is today where the workshop is, not where the browser is", async ({
+  page,
+}) => {
+  const dayIn = (timeZone: string) =>
+    new Intl.DateTimeFormat("en-CA", { timeZone }).format(new Date());
+  // These two are 25 hours apart: at every moment one has another day than
+  // the browser.
+  const timeZone = ["Pacific/Kiritimati", "Pacific/Pago_Pago"].find(
+    (zone) => dayIn(zone) !== dayIn("Asia/Kolkata"),
+  )!;
+  const { id } = await create<WorkshopAdmin>(page, "/workshops/admin", {
+    title: `zone${Date.now().toString(36)}`,
+    sessions: [
+      { startsAt: at(48), endsAt: at(49), timeZone, delivery: "live" },
+    ],
+  });
+  await openWorkshop(page, id);
+  await button(page, "Edit").click();
+  await button(page, /^Day/u).first().click();
+  const [year, month, date] = dayIn(timeZone).split("-").map(Number);
+  const name = (day: Date) =>
+    `${day.getUTCDate()} ${day.toLocaleString("en", { month: "long", timeZone: "UTC" })} ${day.getUTCFullYear()}`;
+  const today = new Date(Date.UTC(year!, month! - 1, date!));
+  const before = new Date(today.getTime() - 24 * 60 * 60_000);
+  const calendar = page.getByRole("dialog", { name: /^Day/u });
+  const cell = (day: Date) =>
+    calendar.getByRole("button", { name: name(day), exact: true });
+  await expect(calendar).toBeVisible();
+  // The calendar opens on the month of the session, two days on.
+  while ((await cell(today).count()) === 0)
+    await calendar.getByRole("button", { name: "Previous month" }).click();
+  await expect(cell(today)).toBeEnabled();
+  if ((await cell(before).count()) === 0)
+    await calendar.getByRole("button", { name: "Previous month" }).click();
+  await expect(cell(before)).toBeDisabled();
+});
+
 test("a published workshop's form stays whole while its day has no time", async ({
   page,
 }) => {
@@ -1138,28 +1233,39 @@ test("a published workshop's form stays whole while its day has no time", async 
   await expect(page.getByText("Pick a day and time")).toBeVisible();
 });
 
-test("the buttons of a small window are in sight: people on a laptop, a change on a phone", async ({
+test("the buttons of a small window can be pressed: people on a laptop, a change on a phone", async ({
   page,
+  academy,
 }) => {
+  const guest = await academy.createLearner("pressed");
+  await academy.signInAsAdmin();
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto("/workshops?meeting=new");
   await button(page, "Add people").click({ timeout: 60_000 });
   const people = page.getByRole("dialog", { name: "Add people" });
-  await expect(
-    people.getByRole("button", { name: "Nobody", exact: true }),
-  ).toBeInViewport({ ratio: 1 });
+  await people
+    .getByRole("searchbox", { name: "Find people by name or email" })
+    .fill(guest.email);
+  await people
+    .getByRole("checkbox", { name: new RegExp(guest.email, "u") })
+    .check();
+  await people.getByRole("button", { name: "Add 1", exact: true }).click();
+  await expect(people).toBeHidden();
+  await expect(page.getByText(guest.displayName)).toBeVisible();
 
-  const { workshop } = await meet(page, `fits${Date.now().toString(36)}`, {
-    startsAt: at(48),
-  });
+  const title = `fits${Date.now().toString(36)}`;
+  const { workshop } = await meet(page, title, { startsAt: at(48) });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(`/workshops?meeting=${workshop.id}`);
   await button(page, "More for this meeting").click({ timeout: 60_000 });
   await page.getByRole("menuitem", { name: "Change name or time" }).click();
   const change = page.getByRole("dialog", { name: "Change meeting" });
+  await change.getByRole("textbox", { name: /^Name/u }).fill(`${title} new`);
+  await change.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(change).toBeHidden();
   await expect(
-    change.getByRole("button", { name: "Save", exact: true }),
-  ).toBeInViewport({ ratio: 1 });
+    page.getByRole("heading", { name: `${title} new`, level: 2 }),
+  ).toBeVisible();
 });
 
 test("the list of people is downloaded from its menu", async ({ page }) => {

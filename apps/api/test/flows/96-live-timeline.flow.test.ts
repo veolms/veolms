@@ -28,8 +28,8 @@ for (const name of ["one", "two", "three", "four", "five", "six"]) {
   guests.push(await signedUpLearner(flow, `timeline${name}`));
 }
 
-/** In every title here: the other files share this database. */
-const MARK = "tmln";
+/** In every title and search here: the other files share this database. */
+const MARK = `tmln${Date.now().toString(36)}`;
 const HOUR = 60 * 60_000;
 const at = (hours: number) => new Date(Date.now() + hours * HOUR).toISOString();
 
@@ -215,7 +215,7 @@ await test("the list tells how many guests a meeting has, never who they are", a
     startsAt: at(7),
     inviteeUserIds: guests.map((guest) => guest.userId),
   });
-  const list = await timeline("kind=meeting&search=full%20house");
+  const list = await timeline(`kind=meeting&search=${MARK}%20full%20house`);
   assert.equal(list.items[0]!.invitedCount, guests.length);
   for (const guest of guests) {
     assert.ok(!JSON.stringify(list).includes(guest.userId));
@@ -309,6 +309,54 @@ await test("an open meeting gives its guests' emails to staff who manage worksho
   hidesAddresses(read.body);
   // The list never has them, for whoever manages too.
   hidesAddresses(await timeline(`kind=meeting&search=${MARK}%20Emails`));
+
+  // The two answers with everybody who is in follow the same rule.
+  const people = (id: string) => `/v1/workshops/admin/${id}/registrants`;
+  const id = made.workshop.id;
+  const listed = async (client: typeof admin, query = "", of = id) => {
+    const answer = await client.get<WorkshopRegistrantsResponse>(
+      `${people(of)}${query}`,
+    );
+    assert.equal(answer.status, 200, JSON.stringify(answer.body));
+    return answer.body.data!.items;
+  };
+  const file = async (client: typeof admin, of = id) => {
+    const answer = await client.get(`${people(of)}.csv`);
+    assert.equal(answer.status, 200, JSON.stringify(answer.body));
+    return String(answer.body.raw ?? "");
+  };
+  const emails = rows.map(({ email }) => email!).sort();
+  const seen = await listed(reader.client);
+  assert.deepEqual(
+    seen.map((person) => person.email),
+    [null, null],
+  );
+  hidesAddresses(seen);
+  const theirs = await file(reader.client);
+  assert.match(theirs, /^Name,Username,Email,/u);
+  assert.equal(theirs.trim().split("\r\n").length, 3);
+  hidesAddresses(theirs);
+  // Nor can an address be guessed by searching for it.
+  const guess = `?search=${encodeURIComponent(emails[0]!)}`;
+  assert.equal((await listed(reader.client, guess)).length, 0);
+
+  assert.deepEqual(
+    (await listed(admin)).map((person) => person.email).sort(),
+    emails,
+  );
+  assert.equal((await listed(admin, guess)).length, 1);
+  const whole = await file(admin);
+  for (const email of emails) assert.ok(whole.includes(email), whole);
+
+  // An ordinary workshop keeps them for whoever may read it.
+  const own = await draft("Emails of a workshop", [60]);
+  const added = await admin.post(people(own), { email: emails[0] });
+  assert.equal(added.status, 201, JSON.stringify(added.body));
+  assert.deepEqual(
+    (await listed(reader.client, guess, own)).map((one) => one.email),
+    [emails[0]],
+  );
+  assert.ok((await file(reader.client, own)).includes(emails[0]!));
 });
 
 await test("a workshop's people by how they came in: each way, all but some, with a search and over pages", async () => {
@@ -393,24 +441,36 @@ await test("a workshop's people by how they came in: each way, all but some, wit
 });
 
 await test("search finds the title, the host and the course, and takes % as typed", async () => {
-  const course = await createCourse(flow, { title: "Streams in depth" });
+  const course = await createCourse(flow, {
+    title: `${MARK} Streams in depth`,
+  });
   const id = await draft("Practice day", [12]);
   const linked = await admin.patch(`/v1/workshops/admin/${id}`, {
     courseId: course.id,
   });
   assert.equal(linked.status, 200, JSON.stringify(linked.body));
   assert.deepEqual(
-    titles(await timeline("kind=workshop&search=streams%20in")),
+    titles(await timeline(`kind=workshop&search=${MARK}%20streams%20in`)),
     ["Practice day"],
   );
-  const mine = await meet("Hosted", { startsAt: at(13) });
+  const { workshop } = await meet("Hosted", { startsAt: at(13) });
+  const { userId } = guests[5]!;
+  await flow.database
+    .updateTable("users")
+    .set({ display_name: `${MARK} Speaker` })
+    .where("id", "=", userId)
+    .execute();
+  await flow.database
+    .updateTable("workshops")
+    .set({ host_user_id: userId })
+    .where("id", "=", workshop.id)
+    .execute();
   const all = await timeline("kind=meeting");
-  const { name } = mine.workshop.host;
-  const hosted = await timeline(
-    `kind=meeting&search=${encodeURIComponent(name)}`,
+  assert.deepEqual(
+    titles(await timeline(`kind=meeting&search=${MARK}%20speaker`)),
+    ["Hosted"],
   );
-  assert.ok(hosted.items.some((item) => item.id === mine.workshop.id));
-  const none = await timeline("kind=meeting&search=%25");
+  const none = await timeline(`kind=meeting&search=${MARK}%25`);
   assert.equal(none.total, 0);
   assert.deepEqual(none.counts, all.counts);
 });
@@ -446,8 +506,8 @@ await test("a long list comes in pages, none twice and none left out", async () 
     .values(
       Array.from({ length: more }, (_, n) => ({
         id: crypto.randomUUID(),
-        slug: `paged-${n}`,
-        title: `Paged ${n}`,
+        slug: `${MARK}-paged-${n}`,
+        title: `${MARK} Paged ${n}`,
         host_user_id: host.userId,
         created_by: host.userId,
         currency: "INR",
@@ -455,12 +515,12 @@ await test("a long list comes in pages, none twice and none left out", async () 
       })),
     )
     .execute();
-  const first = await timeline("kind=workshop&search=paged");
+  const first = await timeline(`kind=workshop&search=${MARK}%20paged`);
   assert.equal(first.items.length, WORKSHOP_TIMELINE_PAGE_SIZE);
   assert.equal(first.total, more);
   assert.equal(first.nextOffset, WORKSHOP_TIMELINE_PAGE_SIZE);
   const second = await timeline(
-    `kind=workshop&search=paged&offset=${first.nextOffset}`,
+    `kind=workshop&search=${MARK}%20paged&offset=${first.nextOffset}`,
   );
   assert.equal(second.nextOffset, null);
   const ids = [...first.items, ...second.items].map((item) => item.id);

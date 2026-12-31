@@ -198,6 +198,7 @@ function DayBox({
           value={session.startsWall}
           onChange={(startsWall) => onChange({ startsWall })}
           of={name}
+          timeZone={session.timeZone}
         />
         <FieldError>{error}</FieldError>
         {stillSeen ? (

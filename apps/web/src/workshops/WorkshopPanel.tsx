@@ -24,7 +24,11 @@ import {
   useQueryClient,
   type UseMutationResult,
 } from "@tanstack/react-query";
-import type { WorkshopAdmin } from "@veolms/contracts";
+import type {
+  EmailWorkshopLearnersRequest,
+  EmailWorkshopLearnersResponse,
+  WorkshopAdmin,
+} from "@veolms/contracts";
 import {
   useCallback,
   useEffect,
@@ -301,7 +305,11 @@ function WorkshopView({
   // Here and not in their windows: what follows must happen without those too.
   const cancel = useCancelWorkshop();
   const remove = useDeleteWorkshop();
-  const email = useMutation<{ queued: boolean }, ApiError, EmailAudience>({
+  const email = useMutation<
+    EmailWorkshopLearnersResponse,
+    ApiError,
+    EmailAudience
+  >({
     mutationFn: (audience) =>
       workshopsService.emailLearners(workshopId, audience),
   });
@@ -1081,7 +1089,7 @@ function DeleteWindow({
   );
 }
 
-type EmailAudience = "registered" | "all";
+type EmailAudience = EmailWorkshopLearnersRequest["audience"];
 
 function EmailWindow({
   workshop,
@@ -1089,7 +1097,11 @@ function EmailWindow({
   say,
   onClose,
 }: WindowProps & {
-  email: UseMutationResult<{ queued: boolean }, ApiError, EmailAudience>;
+  email: UseMutationResult<
+    EmailWorkshopLearnersResponse,
+    ApiError,
+    EmailAudience
+  >;
 }) {
   const [audience, setAudience] = useState<EmailAudience>("registered");
   return (
