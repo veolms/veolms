@@ -27,7 +27,12 @@ import {
   type CourseOpenOptions,
 } from "../courses/catalogue";
 import { getStudentCatalogueEnrollmentFilterFromPath } from "../courses/catalogueRoutes";
-import { authKeys, useCurrentUser, useSignOut } from "../services/auth";
+import {
+  authKeys,
+  onSignedOutHere,
+  useCurrentUser,
+  useSignOut,
+} from "../services/auth";
 import { useAuthStore } from "../store/auth.store";
 import { queryClient } from "../lib/query-client";
 import { takeWaitingBuild } from "../lib/chunk-reload";
@@ -1480,6 +1485,16 @@ export default function AcademyLayout() {
     setPlayerPresentation("full");
     closeLearningMiniPlayerSession();
   }, []);
+
+  // The small player is the account's: signed out, it goes, or a refresh
+  // would show it to whoever uses the browser next.
+  useEffect(
+    () =>
+      onSignedOutHere(() => {
+        if (getLearningMiniPlayerSnapshot()) dropPersistentPlayer();
+      }),
+    [dropPersistentPlayer],
+  );
 
   /**
    * Closes the small player for good. Minimizing steps back through the

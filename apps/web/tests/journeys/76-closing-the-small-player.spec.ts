@@ -163,3 +163,27 @@ test("a lesson without a video leaves no small player behind", async ({
   await page.waitForTimeout(1_500);
   await expect(page.locator("[data-learning-mini-player]")).toHaveCount(0);
 });
+
+test("signing out takes the small player away, also after a refresh", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse();
+  const learner = await academy.signedInLearner("leaver");
+  await academy.giveCourse(learner, course);
+  await openLesson(page, course, 2);
+  await expectVideoToPlay(page);
+  await page.getByRole("link", { name: "Home", exact: true }).click();
+  const small = page.locator("[data-learning-mini-player]");
+  await expect(small).toBeVisible();
+
+  await page.goto("/logout");
+  await expect(page).toHaveURL(/\/$/u);
+  await expect(small).toHaveCount(0);
+  await page.reload();
+  await expect(
+    page.getByRole("link", { name: "Home", exact: true }),
+  ).toBeVisible();
+  await page.waitForTimeout(1_500);
+  await expect(small).toHaveCount(0);
+});
