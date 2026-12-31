@@ -25,6 +25,7 @@ import { canAffordSpeculativePlayback } from "./player/playbackHeadroom";
 import { cannotStreamLesson } from "./player/mediaSourceSupport";
 import { warmLikelyLesson, warmOpenedLesson } from "./player/cdnWarm";
 import { prepareLessonStart } from "./player/prepareLessonStart";
+import { currentPlayerSwitches } from "./player/playerSwitches";
 
 // Before this module loads the player's runtime (see segmentCache.ts).
 installSegmentCache();
@@ -335,10 +336,10 @@ export async function preloadLessonPlayback(
         };
       }
     : undefined;
-  speculativeManifestUrl = toAbsoluteLearningMediaUrl(
-    playbackBootstrap.manifestUrl,
-  );
-  await startPreloadForBootstrap(
+  const before = speculativeManifestUrl;
+  const mine = toAbsoluteLearningMediaUrl(playbackBootstrap.manifestUrl);
+  speculativeManifestUrl = mine;
+  const session = await startPreloadForBootstrap(
     playbackBootstrap,
     playbackBootstrap.source === "paid-bootstrap-api",
     refreshSegmentToken,
@@ -346,6 +347,23 @@ export async function preloadLessonPlayback(
     options.segments,
     !options.unlock,
   ).catch(() => null);
+  // The next lesson's preparation kept the player (startEarlyShakaPreload):
+  // the slot is still its own, and this lesson's first pieces are fetched
+  // alone, as on a small computer.
+  const holder = getEarlyShakaPreloadSession();
+  if (
+    !session &&
+    before !== mine &&
+    speculativeManifestUrl === mine &&
+    holder &&
+    !holder.consumed &&
+    holder.manifestUrl === before &&
+    currentPlayerSwitches().preparedLessonKept !== false
+  ) {
+    speculativeManifestUrl = before;
+    // shortcut: a pointer that leaves does not drop it, it ends by itself in 10 s; give the drop back if rows prove costly.
+    prepareLessonStart(courseSlug, lessonNumber);
+  }
 }
 
 /**

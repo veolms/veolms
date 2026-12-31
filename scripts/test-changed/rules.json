@@ -66,8 +66,18 @@
         "apps/web/tests/journeys/75-course-lock-screen-picture.spec.ts",
         "apps/web/tests/journeys/98-video-access-renewed.spec.ts",
         "apps/web/tests/journeys/104-lock-the-screen.spec.ts",
+        "apps/web/tests/journeys/108-player-errors.spec.ts",
         "apps/web/tests/journeys/110-republished-video-leaves-the-device.spec.ts"
       ]
+    },
+    {
+      "name": "player changes turned off",
+      "paths": [
+        "apps/web/src/learning/videoPlaybackBootstrap.ts",
+        "packages/contracts/src/player-switches.ts"
+      ],
+      "flows": [],
+      "journeys": ["apps/web/tests/journeys/108-player-errors.spec.ts"]
     },
     {
       "name": "lesson comments",
@@ -211,7 +221,8 @@
         "apps/web/tests/journeys/44-chat-message-person.spec.ts",
         "apps/web/tests/journeys/76-chat-double-tap.spec.ts",
         "apps/web/tests/journeys/103-chat-send-later.spec.ts",
-        "apps/web/tests/journeys/105-chat-viewer-sideways.spec.ts"
+        "apps/web/tests/journeys/105-chat-viewer-sideways.spec.ts",
+        "apps/web/tests/journeys/107-chat-search.spec.ts"
       ]
     },
     {

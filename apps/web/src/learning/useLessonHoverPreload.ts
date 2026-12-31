@@ -5,6 +5,7 @@ import {
   warmLessonPlayback,
 } from "./earlyHlsPreload";
 import { canAffordSecondPlayer } from "./player/playbackHeadroom";
+import { currentPlayerSwitches } from "./player/playerSwitches";
 import { prepareLessonStart } from "./player/prepareLessonStart";
 
 export interface LessonHoverPreloadHandlers {
@@ -24,7 +25,11 @@ export interface LessonHoverPreloadHandlers {
  * with) at once, before the click: a click quicker than the hover's wait
  * found nothing on its way. The press also has the CDN get the lesson's
  * start ready, which a hover no longer does (a weak guess); the click's own
- * warm-up then leaves out the files already asked for. That answer decides when the video can start:
+ * warm-up then leaves out the files already asked for. A press also has the
+ * lesson's first pieces fetched by themselves (prepareLessonStart.ts: no
+ * player, no key), on every computer: a click within 0.12 s of reaching the
+ * row found only the answer. The hover's own preparation is left as it is,
+ * and takes these pieces over (`preparedLessonKept` off: as before). That answer decides when the video can start:
  * held back 0.3 s, the first frame of a switched lesson came 0.35 s later
  * (medians of 7, 2 Dec 2026). Touch is left out: a finger landing on a row
  * is as often a scroll of the list as a tap, and asking then sent a request
@@ -41,10 +46,14 @@ export function useLessonHoverPreload(
 ): LessonHoverPreloadHandlers | undefined {
   const cancelRef = useRef<(() => void) | null>(null);
   const touchedRef = useRef(false);
+  /** Drops the pieces a press began, until its lesson is opened. */
+  const dropPressedRef = useRef<(() => void) | null>(null);
 
   const cancel = useCallback(() => {
     cancelRef.current?.();
     cancelRef.current = null;
+    dropPressedRef.current?.();
+    dropPressedRef.current = null;
   }, []);
 
   const schedule = useCallback(() => {
@@ -59,12 +68,21 @@ export function useLessonHoverPreload(
       if (!courseKey) return;
       if (event.pointerType !== "mouse" || event.button !== 0) return;
       void warmLessonPlayback(courseKey, lessonNumber);
+      if (currentPlayerSwitches().preparedLessonKept !== false) {
+        // The same lesson again (the hover's, a second press) is the one
+        // preparation, not a second.
+        dropPressedRef.current = prepareLessonStart(courseKey, lessonNumber);
+      }
     },
     [courseKey, lessonNumber],
   );
 
   const open = useCallback(() => {
-    if (courseKey && (touchedRef.current || !canAffordSecondPlayer())) {
+    // Opened: what a press began is no longer a guess that `cancel` drops.
+    if (
+      courseKey &&
+      (touchedRef.current || dropPressedRef.current || !canAffordSecondPlayer())
+    ) {
       prepareLessonStart(courseKey, lessonNumber, true);
     }
     cancel();
