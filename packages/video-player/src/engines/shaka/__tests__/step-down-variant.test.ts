@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
-import { selectStepDownVariant } from "../ShakaVideoEngine";
+import { selectStepDownVariant, stepDownCutAhead } from "../ShakaVideoEngine";
 
 type Track = { id: number; height: number; bandwidth: number; active: boolean };
 
@@ -80,5 +80,44 @@ describe("selectStepDownVariant", () => {
     const [height, clear, margin] = selected[0]!;
     assert.deepEqual([height, clear], [720, true]);
     assert.ok(Math.abs(margin - 7.1) < 1e-9, `margin ${margin}`);
+  });
+
+  it("cuts where it is told to, and says so", () => {
+    const { player, selected } = fakePlayer(1080);
+    assert.equal(selectStepDownVariant(player, 720, 0, 4), 4);
+    assert.deepEqual(selected, [[720, true, 4]]);
+  });
+
+  it("is told the first segment start the seconds to keep reach", () => {
+    // Segments of 6s; at 5s with 4s to keep, the first start is 12s.
+    const { player } = fakePlayer(1080, 6);
+    const margin = stepDownCutAhead(player, 5, 4);
+    assert.ok(Math.abs(margin - 7.1) < 1e-9, `margin ${margin}`);
+    assert.equal(stepDownCutAhead(fakePlayer(1080).player, 5, 4), 4);
+  });
+
+  it("cuts at that start when Shaka has left the variant and dropped its segment index", () => {
+    const { player, selected } = fakePlayer(1080, 6);
+    const margin = stepDownCutAhead(player, 5, 1.5);
+    // What `configure` with a lower cap does in Shaka: the variant changes
+    // at once, the old index is released and the new one not built yet.
+    const tracks = player.getVariantTracks();
+    for (const track of tracks) track.active = track.height === 720;
+    player.getManifest = () => ({
+      variants: tracks.map((track) => ({
+        id: track.id,
+        video: { segmentIndex: null },
+      })),
+    });
+    selectStepDownVariant(player, 720, 5, margin);
+    assert.equal(selected[0]![2], margin);
+    assert.ok(Math.abs(margin - 7.1) < 1e-9, `margin ${margin}`);
+  });
+
+  it("says so when there is nothing to step down to", () => {
+    const { player, selected } = fakePlayer(1080);
+    player.getVariantTracks = () => [];
+    assert.equal(selectStepDownVariant(player, 720, 0), null);
+    assert.deepEqual(selected, []);
   });
 });

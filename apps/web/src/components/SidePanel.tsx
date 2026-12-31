@@ -398,7 +398,15 @@ function PanelBody({
   }, [opener]);
   useEffect(() => {
     const body = bodyRef.current;
-    if (takesFocus && body && !body.contains(document.activeElement))
+    const active = document.activeElement;
+    // Not from someone already typing in the page's search: on a slow line
+    // the panel comes late, and the rest of the words went nowhere.
+    if (
+      takesFocus &&
+      body &&
+      !body.contains(active) &&
+      !active?.closest(WRITING_BOX)
+    )
       body.focus({ preventScroll: true });
   }, [itemId, takesFocus]);
 

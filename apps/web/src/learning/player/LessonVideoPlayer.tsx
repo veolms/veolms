@@ -78,7 +78,10 @@ import {
   useLessonReadingFullscreen,
 } from "./LessonReadingControls";
 import { MiniPlayerWindowControls } from "./MiniPlayerControls";
-import type { LearningMiniPlayerRequest } from "./learningMiniPlayerTypes";
+import {
+  isPlayWanted,
+  type LearningMiniPlayerRequest,
+} from "./learningMiniPlayerTypes";
 import {
   DEFAULT_LEARNING_PLAYER_PREFERENCES,
   getInitialLearningPlayerPreferences,
@@ -1630,7 +1633,7 @@ export function LessonVideoPlayer({
       mediaKey,
       muted: snapshot?.media.muted ?? muted,
       playbackRate: snapshot?.media.playbackRate ?? 1,
-      playing: snapshot?.media.playing ?? false,
+      playing: isPlayWanted(snapshot?.media),
       source: { ...source, startTime: currentTime },
       volume: snapshot?.media.volume ?? 1,
       reading: playbackAccessError?.article
@@ -1642,7 +1645,7 @@ export function LessonVideoPlayer({
           currentTime: liveSnapshot?.currentTime ?? latestPositionRef.current,
           muted: liveSnapshot?.muted ?? muted,
           playbackRate: liveSnapshot?.playbackRate ?? 1,
-          playing: liveSnapshot?.playing ?? false,
+          playing: isPlayWanted(liveSnapshot),
           volume: liveSnapshot?.volume ?? 1,
         };
       },

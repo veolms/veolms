@@ -25,6 +25,8 @@ interface ExpandableSearchProps {
   shortcutPriority?: boolean;
   clearOnBack?: boolean;
   backLabel?: string;
+  /** In place of the back arrow. */
+  backIcon?: ReactNode;
   /**
    * "compact" sits in a row of small controls (such as filter chips): a
    * shorter field and trigger, and a narrower desktop field.
@@ -42,6 +44,7 @@ interface ExpandableSearchProps {
   triggerClassName?: string;
   triggerIconSize?: number;
   backButtonClassName?: string;
+  fieldClassName?: string;
 }
 
 /**
@@ -75,6 +78,7 @@ export function ExpandableSearch({
   shortcutPriority = false,
   clearOnBack = false,
   backLabel = "Back from search",
+  backIcon,
   size = "regular",
   shortcut = true,
   closeOnEmptyBlur = false,
@@ -83,6 +87,7 @@ export function ExpandableSearch({
   triggerClassName = "",
   triggerIconSize = 23.75,
   backButtonClassName = "",
+  fieldClassName = "",
 }: ExpandableSearchProps) {
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -223,15 +228,15 @@ export function ExpandableSearch({
           type="button"
           className={`${useForcedDesktopLayout ? "hidden" : "flex"} size-10 shrink-0 items-center justify-center rounded-full border-0! bg-transparent! shadow-none! transition-colors hover:bg-[color-mix(in_srgb,currentColor_10%,transparent)] active:bg-[color-mix(in_srgb,currentColor_18%,transparent)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent) ${foregroundClass} ${persistentBackClass} ${backButtonClassName}`.trim()}
           aria-label={backLabel}
-          title="Back"
+          title={backIcon ? backLabel : "Back"}
           onClick={closeSearch}
         >
-          <ArrowLeft size={22} aria-hidden="true" />
+          {backIcon ?? <ArrowLeft size={22} aria-hidden="true" />}
         </button>
 
         <div
           id={fieldId}
-          className={`${useForcedDesktopLayout ? `flex ${compact ? "h-8 px-3" : "h-11 px-3.5"} min-w-0 flex-1 items-center gap-2.5 border transition-[background-color,border-color,box-shadow]` : `flex ${compact ? "h-8" : "h-10"} min-w-0 flex-1 items-center gap-2.5 rounded-full border border-transparent px-3.5 shadow-none transition-[background-color,border-color,box-shadow] focus-within:border-transparent focus-within:shadow-none`} ${useForcedDesktopLayout ? "" : fieldClass} ${persistentFieldClass}`.trim()}
+          className={`${useForcedDesktopLayout ? `flex ${compact ? "h-8 px-3" : "h-11 px-3.5"} min-w-0 flex-1 items-center gap-2.5 border transition-[background-color,border-color,box-shadow]` : `flex ${compact ? "h-8" : "h-10"} min-w-0 flex-1 items-center gap-2.5 rounded-full border border-transparent px-3.5 shadow-none transition-[background-color,border-color,box-shadow] focus-within:border-transparent focus-within:shadow-none`} ${useForcedDesktopLayout ? "" : fieldClass} ${persistentFieldClass} ${fieldClassName}`.trim()}
           data-control-radius-surface
           data-expandable-search-field
         >

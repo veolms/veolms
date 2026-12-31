@@ -13,7 +13,7 @@ import {
 } from "../playbackRecovery";
 import { PlayerController } from "../../../react/PlayerController";
 import { ShakaVideoEngine } from "../ShakaVideoEngine";
-import { createFakeShaka, FakeMedia } from "./fakePlayback";
+import { createFakeShaka, FakeMedia, sleep } from "./fakePlayback";
 
 describe("StarvedNudgeTracker", () => {
   it("applies exponential backoff (10s -> 20s -> 40s) and caps retries at 3", () => {
@@ -474,6 +474,56 @@ describe("a line that is cut while a lesson plays", () => {
       setOnLine(true);
       await pass(2_000);
       assert.deepEqual(test.retries, []);
+    });
+  }
+});
+
+describe("a lesson opened while the one before it is loaded again", () => {
+  const MEDIA = 3;
+  for (const [failure, data] of [
+    ["a decode error", ["PIPELINE_ERROR_DECODE: video decode error"]],
+    ["another failure of the video", []],
+  ] as const) {
+    it(`is not started by it, after ${failure}`, async (t) => {
+      const shaka = createFakeShaka();
+      const runtime = (await shaka.runtimeLoader()()) as unknown as {
+        util: { Error: { Category: Record<string, number> } };
+      };
+      runtime.util.Error.Category.MEDIA = MEDIA;
+      const engine = new ShakaVideoEngine({
+        runtimeLoader: shaka.runtimeLoader(),
+      });
+      const controller = new PlayerController(engine);
+      t.after(() => controller.destroy());
+      const lesson = (id: string) => ({
+        source: { id, src: `https://x.test/${id}.mpd` },
+      });
+      const media = new FakeMedia();
+      let plays = 0;
+      media.play = async () => void (plays += 1);
+      await controller.attachMedia(media.asVideo());
+      await controller.load(lesson("first"));
+      media.paused = false;
+
+      const loads: unknown[] = [];
+      let next: Promise<unknown> | null = null;
+      shaka.hooks.load = async (_player, asset) => {
+        loads.push(asset);
+        next ??= controller.load(lesson("second"));
+        await sleep(20);
+      };
+      shaka.players[0]!.listeners.get("error")?.({
+        detail: { category: MEDIA, severity: 2, code: 3014, data },
+      });
+      await sleep(200);
+      assert.ok(next, "the first lesson was not loaded again");
+      await next;
+      assert.deepEqual(loads, [
+        "https://x.test/first.mpd",
+        "https://x.test/second.mpd",
+      ]);
+      assert.equal(engine.getSnapshot().source?.id, "second");
+      assert.equal(plays, 0, "the second lesson was told to play");
     });
   }
 });

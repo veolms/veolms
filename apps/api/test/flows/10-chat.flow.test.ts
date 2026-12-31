@@ -93,12 +93,25 @@ async function myRooms(client: FlowClient) {
   );
 }
 
+const sentAt = new Map<FlowClient, number[]>();
+/**
+ * The server takes 10 messages in 10 seconds from one person. On a fast
+ * machine these tests send more: the eleventh waits for its turn.
+ */
+async function waitForTurn(client: FlowClient) {
+  const times = sentAt.get(client) ?? [];
+  const tenthLast = times.at(-10);
+  if (tenthLast) await sleep(tenthLast + 10_500 - Date.now());
+  sentAt.set(client, [...times, Date.now()]);
+}
+
 async function send(
   client: FlowClient,
   room: string,
   body: string,
   clientId = crypto.randomUUID(),
 ) {
+  await waitForTurn(client);
   return client.post<{ message: Message; duplicate: boolean }>(
     `/v1/chat/rooms/${room}/messages`,
     { clientId, body },
@@ -793,6 +806,7 @@ await test("photos and the group icon come with each person's own CDN link (?t=)
   };
   const photo = await uploaded("image", "photo.jpg", "image/jpeg");
   const pdf = await uploaded("file", "notes.pdf", "application/pdf");
+  await waitForTurn(admin);
   const sent = ok<{
     message: { attachments: Array<{ id: string; directUrl?: string }> };
   }>(

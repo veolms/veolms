@@ -69,7 +69,6 @@ export interface UseLearningShellStateResult {
   floatingLessonDrawerResizing: boolean;
   setFloatingLessonDrawerResizing: Dispatch<SetStateAction<boolean>>;
   courseContentDrawerViewport: boolean;
-  phoneLessonDrawerViewport: boolean;
   desktopLearningMinimizeViewport: boolean;
   phoneLessonDrawer: boolean;
   lessonDrawerSnapPoints: number[];
@@ -230,7 +229,6 @@ export function useLearningShellState({
     floatingLessonDrawerResizing,
     setFloatingLessonDrawerResizing,
     courseContentDrawerViewport,
-    phoneLessonDrawerViewport,
     desktopLearningMinimizeViewport,
     phoneLessonDrawer,
     lessonDrawerSnapPoints,

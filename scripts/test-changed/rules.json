@@ -40,7 +40,13 @@
     },
     {
       "name": "video player",
-      "paths": ["apps/web/src/learning/player/**", "packages/video-player/**"],
+      "paths": [
+        "apps/web/src/learning/player/**",
+        "apps/web/src/components/video/ScreenLock.tsx",
+        "apps/web/src/components/video/screenLockGuard.ts",
+        "apps/web/src/components/video/usePhone.ts",
+        "packages/video-player/**"
+      ],
       "flows": [],
       "journeys": [
         "apps/web/tests/journeys/02-watching-lessons.spec.ts",
@@ -58,8 +64,19 @@
         "apps/web/tests/journeys/69-editor-video-cannot-open.spec.ts",
         "apps/web/tests/journeys/72-release-while-lesson-plays.spec.ts",
         "apps/web/tests/journeys/75-course-lock-screen-picture.spec.ts",
-        "apps/web/tests/journeys/98-video-access-renewed.spec.ts"
+        "apps/web/tests/journeys/98-video-access-renewed.spec.ts",
+        "apps/web/tests/journeys/104-lock-the-screen.spec.ts",
+        "apps/web/tests/journeys/108-player-errors.spec.ts"
       ]
+    },
+    {
+      "name": "player changes turned off",
+      "paths": [
+        "apps/web/src/learning/videoPlaybackBootstrap.ts",
+        "packages/contracts/src/player-switches.ts"
+      ],
+      "flows": [],
+      "journeys": ["apps/web/tests/journeys/108-player-errors.spec.ts"]
     },
     {
       "name": "lesson comments",
@@ -185,7 +202,10 @@
     },
     {
       "name": "chat",
-      "paths": ["apps/web/src/chat/**"],
+      "paths": [
+        "apps/web/src/chat/**",
+        "apps/web/tests/journeys/chat-viewer/**"
+      ],
       "flows": [],
       "journeys": [
         "apps/web/tests/journeys/15-assistant.spec.ts",
@@ -198,7 +218,10 @@
         "apps/web/tests/journeys/25-chat-voice-messages.spec.ts",
         "apps/web/tests/journeys/26-chat-safe-sending.spec.ts",
         "apps/web/tests/journeys/44-chat-message-person.spec.ts",
-        "apps/web/tests/journeys/76-chat-double-tap.spec.ts"
+        "apps/web/tests/journeys/76-chat-double-tap.spec.ts",
+        "apps/web/tests/journeys/103-chat-send-later.spec.ts",
+        "apps/web/tests/journeys/105-chat-viewer-sideways.spec.ts",
+        "apps/web/tests/journeys/107-chat-search.spec.ts"
       ]
     },
     {
@@ -550,6 +573,20 @@
       "journeys": ["apps/web/tests/journeys/85-home-page-editor.spec.ts"]
     },
     {
+      "name": "visitors' home page",
+      "paths": [
+        "apps/web/src/GuestHome.tsx",
+        "apps/web/src/home/guest/**",
+        "apps/web/src/learning/player/prepareLessonStart.ts"
+      ],
+      "flows": [],
+      "journeys": [
+        "apps/web/tests/journeys/01-sign-in.spec.ts",
+        "apps/web/tests/journeys/02-watching-lessons.spec.ts",
+        "apps/web/tests/journeys/109-home-video-loads-on-play.spec.ts"
+      ]
+    },
+    {
       "name": "webhooks",
       "paths": [
         "apps/web/src/platform/webhooks/**",
@@ -658,6 +695,7 @@
         "apps/web/tests/journeys/77-coupon-form.spec.ts",
         "apps/web/tests/journeys/79-panel-keeps-typing.spec.ts",
         "apps/web/tests/journeys/80-panel-follows-its-item.spec.ts",
+        "apps/web/tests/journeys/107-panel-leaves-the-search.spec.ts",
         "apps/web/tests/journeys/84-lists-and-their-panels.spec.ts",
         "apps/web/tests/journeys/90-one-back-after-a-panel.spec.ts",
         "apps/web/tests/journeys/96-staff-quizzes.spec.ts",

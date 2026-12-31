@@ -343,7 +343,9 @@ button {
   }
 }
 
-::selection {
+/* Not on the root: Chrome hands its selection colours down to the whole page,
+   and styled every element again at each end of a theme change. */
+:where(:not(:root))::selection {
   background: var(--accent);
   color: var(--on-accent);
 }

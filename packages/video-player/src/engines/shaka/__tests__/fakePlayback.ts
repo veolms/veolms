@@ -6,6 +6,7 @@ import type {
   ShakaPlayerLike,
   ShakaPreloadManagerLike,
   ShakaRequestFilterLike,
+  ShakaResponseFilterLike,
 } from "../shaka-internal";
 
 export const sleep = (ms: number) =>
@@ -78,16 +79,21 @@ export class FakeMedia extends EventTarget {
 }
 
 /** A player's requests, as Shaka sends them: through the filters it has. */
-class FakeNetworking {
+class FakeNetworking extends EventTarget {
   readonly requestFilters = new Set<ShakaRequestFilterLike>();
+  readonly responseFilters = new Set<ShakaResponseFilterLike>();
   registerRequestFilter(filter: ShakaRequestFilterLike): void {
     this.requestFilters.add(filter);
   }
   unregisterRequestFilter(filter: ShakaRequestFilterLike): void {
     this.requestFilters.delete(filter);
   }
-  registerResponseFilter(): void {}
-  unregisterResponseFilter(): void {}
+  registerResponseFilter(filter: ShakaResponseFilterLike): void {
+    this.responseFilters.add(filter);
+  }
+  unregisterResponseFilter(filter: ShakaResponseFilterLike): void {
+    this.responseFilters.delete(filter);
+  }
   /** The headers a segment request leaves with now. */
   async requestHeaders(): Promise<Record<string, string>> {
     const request = {
@@ -127,6 +133,12 @@ export function createFakeShaka() {
   const configs: Record<string, unknown>[] = [];
   const tracks: { id: number; height: number; active: boolean }[] = [];
   const players: Player[] = [];
+  /** Told of every load a player starts, for a test that answers it. */
+  const hooks: {
+    load?: (player: Player, asset: unknown) => void | Promise<void>;
+    /** Makes what a preload gives, for a test that follows it. */
+    preload?: (player: Player, src: string) => unknown;
+  } = {};
   let count = 0;
 
   class Player {
@@ -158,12 +170,14 @@ export function createFakeShaka() {
       if (media) await sleep(timing.destroyMs);
       // Shaka's own order: the filters go last.
       this.networking.requestFilters.clear();
+      this.networking.responseFilters.clear();
       if (!media) return;
       media.src = "";
       log.push(`destroyed ${this.id}`);
     }
     async load(asset: unknown): Promise<void> {
       this.loaded = asset;
+      await hooks.load?.(this, asset);
       if (this.media) this.media.readyState = 4;
       log.push(`load ${this.id} ${String(asset)}`);
     }
@@ -174,6 +188,7 @@ export function createFakeShaka() {
       await sleep(timing.destroyMs);
     }
     async preload(src: string): Promise<unknown> {
+      if (hooks.preload) return hooks.preload(this, src);
       return { src, destroy: () => sleep(timing.destroyMs) };
     }
     configure(config: Record<string, unknown>): boolean {
@@ -219,6 +234,7 @@ export function createFakeShaka() {
 
   return {
     timing,
+    hooks,
     log,
     /** Every player made, in order. */
     players,

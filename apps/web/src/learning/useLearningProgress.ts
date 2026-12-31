@@ -48,6 +48,7 @@ import {
   noteProgressActivity,
   subscribeProgressIdle,
 } from "./progressSyncSchedule";
+import { notePlayerSwitchesOff } from "./player/playerSwitches";
 import { getApiError } from "../lib/api-client";
 import { markCourseResumeStale } from "./courseResumeCache";
 import { readEarlyProgressCopy } from "../store/lessonEarlyState";
@@ -318,6 +319,10 @@ export function useLearningProgress({
       try {
         const response = await learningProgressService.sync(courseKey, payload);
         adoptProgressSyncInterval(response.nextSyncSeconds);
+        // Absent from an older API, which says nothing about them.
+        if (response.playerSwitchesOff) {
+          notePlayerSwitchesOff(response.playerSwitchesOff);
+        }
         if (response.synced) {
           syncedProgressKnownAtRef.current = Date.now();
           setLocalState((current) =>
