@@ -1015,15 +1015,20 @@ test("a quiz on no lesson says nobody can take it, and a link to it keeps the ke
     ),
   ).toBeVisible();
 
-  await page.reload();
-  await expect(panelClose).toBeVisible({ timeout: 90_000 });
-  await page.keyboard.press("Escape");
-  await expect(panelClose).toHaveCount(0);
-  await expect(
-    page
-      .getByRole("list", { name: "Quizzes list" })
-      .getByRole("button", { name: `Alone ${label}`, exact: true }),
-  ).toBeFocused();
+  // On a laptop, then on a phone.
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.reload();
+    await expect(panelClose).toBeVisible({ timeout: 90_000 });
+    await page.keyboard.press("Escape");
+    await expect(panelClose).toHaveCount(0);
+    await expect(
+      page
+        .getByRole("list", { name: "Quizzes list" })
+        .getByRole("button", { name: `Alone ${label}`, exact: true }),
+    ).toBeFocused();
+    await page.goto(`/quizzes/${id}?q=${label}`);
+  }
 
   await page.goto("/quizzes/abc");
   await expect(page.getByText("This quiz is not here any more")).toBeVisible({
