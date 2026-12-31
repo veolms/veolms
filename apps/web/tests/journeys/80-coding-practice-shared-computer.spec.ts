@@ -542,6 +542,46 @@ test("an answer sent again and again without internet counts as one try", async 
   await expect(page.getByText(/^\d\/2$/u)).toHaveText(["2/2"]);
 });
 
+test("an answer sent later from another page leaves the newer code in its place", async ({
+  page,
+  academy,
+}) => {
+  test.setTimeout(300_000);
+  const { course, path } = await createQuestion(academy);
+  const learner = await academy.signedInLearner("wroteon");
+  await academy.giveCourse(learner, course);
+  await openQuestion(page, path);
+
+  // Only answers are refused: the code itself is still saved.
+  const answers = /\/coding-assignments\/[^/]+\/submissions$/u;
+  await page.route(answers, (route) =>
+    route.request().method() === "POST"
+      ? route.fulfill({ status: 503, json: {} })
+      : route.fallback(),
+  );
+  await writeCode(page, "function double(n) {\n  return n * 2; // sent\n}");
+  await page.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect(page.getByText("Passed on this device.").first()).toBeVisible({
+    timeout: 60_000,
+  });
+  const saved = draftSaved(page);
+  await writeCode(page, "function double(n) {\n  return n + n; // newer\n}");
+  expect((await saved).ok()).toBe(true);
+
+  await page.goto("/");
+  const submits = sentAnswers(page);
+  const savedAgain = draftSaved(page);
+  await page.unroute(answers);
+  await expect.poll(() => submits.length, { timeout: 90_000 }).toBe(1);
+  expect(submits[0]!.files[0]!.content).toContain("// sent");
+  expect((await savedAgain).ok()).toBe(true);
+
+  await openQuestion(page, path);
+  await expect(editor(page)).toContainText("// newer");
+  await page.getByRole("tab", { name: "Submissions" }).click();
+  await expect(page.getByText(/^\d\/2$/u)).toHaveText(["2/2"]);
+});
+
 test("an answer that passed without internet is not lost to a later one that fails", async ({
   page,
   academy,

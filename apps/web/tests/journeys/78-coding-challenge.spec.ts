@@ -419,6 +419,28 @@ test("a learner in the first days solves a day's question, misses the quick chec
     await page.setViewportSize({ width: 1440, height: 900 });
   });
 
+  await test.step("closes a video that was small before the problem opened", async () => {
+    await page.goto(`/challenge/${slug}/video/${before.lessons[0]!.id}`);
+    await page
+      .getByRole("button", { name: "Play Day 1. Small steps" })
+      .click({ timeout: 60_000 });
+    await page.getByRole("region", { name: /^Lesson video player/u }).hover();
+    await page.getByRole("button", { name: "Minimize", exact: true }).click();
+    const small = page.getByLabel(/^Mini player for .*Small steps/u);
+    await expect(small).toBeVisible();
+    await page.goto(`/practice/${before.slug}`);
+    await expect(small).toBeVisible({ timeout: 60_000 });
+    await page
+      .getByRole("link", { name: new RegExp(`: ${BASICS[0]!}$`, "u") })
+      .click({ timeout: 60_000 });
+    await expect(
+      page.getByRole("button", { name: "Submit", exact: true }),
+    ).toBeVisible({ timeout: 60_000 });
+    await small.hover();
+    await small.getByRole("button", { name: "Close", exact: true }).click();
+    await expect(small).toHaveCount(0);
+  });
+
   await test.step("closes the chapters with Escape, and the day stays open", async () => {
     const day = `/challenge/${slug}/video/${before.lessons[0]!.id}`;
     const chapters = page.getByRole("complementary", { name: "Chapters" });
