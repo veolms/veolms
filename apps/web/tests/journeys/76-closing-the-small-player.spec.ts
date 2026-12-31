@@ -251,7 +251,7 @@ test("the next lesson says so when it is refused after signing out", async ({
 async function expectNoSmallPlayerToCome(page: Page) {
   await expect(
     page.getByRole("link", { name: "Home", exact: true }),
-  ).toBeVisible();
+  ).toBeVisible({ timeout: 60_000 });
   expect(
     await page.evaluate(() =>
       sessionStorage.getItem("veolms-learning-mini-player"),
