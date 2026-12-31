@@ -56,6 +56,9 @@ export interface NewProposal {
   jobId?: string | null;
 }
 
+/** On a cancelled card: their edit took its words away, not they. */
+export const DROPPED = "DROPPED";
+
 /** Null when this item of this message already has a card (a retry). */
 export async function insertProposal(
   database: DatabaseExecutor,
@@ -85,6 +88,39 @@ export async function insertProposal(
     .returningAll()
     .executeTakeFirst();
   return row ?? null;
+}
+
+/**
+ * An item that its message no longer had when it was read again, and has once
+ * more: its card is used again. Null for one they cancelled or confirmed.
+ */
+export async function reviveDropped(
+  database: DatabaseExecutor,
+  values: NewProposal,
+) {
+  const dropped = await database
+    .selectFrom("veo_agent_proposals")
+    .select(["id", "version"])
+    .where("room_id", "=", values.roomId)
+    .where("source_seq", "=", String(values.sourceSeq))
+    .where("item", "=", values.item)
+    .where("state", "=", "cancelled")
+    .where("failure_code", "=", DROPPED)
+    .forUpdate()
+    .executeTakeFirst();
+  if (!dropped) return null;
+  return await updateProposal(
+    database,
+    dropped.id,
+    {
+      kind: values.kind,
+      state: values.state,
+      draft: values.draft,
+      question: values.question,
+      failureCode: values.failureCode ?? null,
+    },
+    dropped.version,
+  );
 }
 
 export async function findProposal(database: DatabaseExecutor, id: string) {

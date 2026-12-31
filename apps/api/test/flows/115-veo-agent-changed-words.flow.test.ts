@@ -176,4 +176,46 @@ await test("a message edited so that it says too little is asked about", async (
   await becomes(chat, card.id, (one) => one.state === "pending");
 });
 
+await test("an item taken out of a message and put back has its card again", async () => {
+  const chat = await learnerChat("vq_back");
+  const both = "- lesson 1 has no sound\n- lesson 2 has no picture";
+  const seq = await send(chat, both);
+  await cardFor(chat.client, chat.room, seq);
+  const second = (await cardsOf(chat.client, chat.room)).find((card) =>
+    /lesson 2/i.test(card.draft!.content as string),
+  )!;
+  await edit(chat, seq, "- lesson 1 has no sound");
+  await becomes(chat, second.id, (one) => one.state === "cancelled");
+  await edit(chat, seq, both);
+  await becomes(chat, second.id, (one) => one.state === "pending");
+  // One they cancelled themselves stays cancelled.
+  ok(await onCard(chat.client, `${second.id}/cancel`));
+  await edit(chat, seq, `${both} at all`);
+  await pause(1500);
+  const after = (await cardsOf(chat.client, chat.room)).find(
+    (one) => one.id === second.id,
+  );
+  assert.equal(after!.state, "cancelled");
+});
+
+await test("at the limit, a draft of words that were edited is dropped", async () => {
+  const { config } = await import("../../src/config.ts");
+  const chat = await learnerChat("vq_limit");
+  const seq = await send(chat, "lesson 3 has no sound");
+  const card = await cardFor(chat.client, chat.room, seq);
+  await flow.database
+    .insertInto("veo_agent_audit")
+    .values(
+      Array.from({ length: config.VEO_AGENT_TURNS_PER_HOUR }, () => ({
+        user_id: chat.userId,
+        action: "turn",
+        detail: "{}",
+      })),
+    )
+    .execute();
+  await edit(chat, seq, "lesson 4 has no sound");
+  await becomes(chat, card.id, (one) => one.state === "cancelled");
+  assert.equal((await onCard(chat.client, `${card.id}/confirm`)).status, 409);
+});
+
 test.after(() => flow.close());

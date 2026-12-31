@@ -378,7 +378,8 @@ export function createSupportStaffService({
     { userIds, backupId, seen }: UpdateSupportRouteRequest,
   ): Promise<SupportRoutesResponse> {
     const ids = [...new Set(userIds)];
-    await assertOnTeam(backupId ? [...ids, backupId] : ids);
+    const team = await teamIds();
+    await assertOnTeam(backupId ? [...ids, backupId] : ids, team);
     if (backupId && ids.includes(backupId)) {
       throw httpError(
         400,
@@ -395,13 +396,14 @@ export function createSupportStaffService({
           ids,
           backupId,
           seen,
+          team,
         ),
       );
     return await listRoutes();
   }
 
-  async function assertOnTeam(ids: readonly string[]) {
-    const team = await teamIds();
+  async function assertOnTeam(ids: readonly string[], known?: string[]) {
+    const team = known ?? (await teamIds());
     if (ids.some((id) => !team.includes(id))) {
       throw httpError(
         400,

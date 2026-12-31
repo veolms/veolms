@@ -331,6 +331,8 @@ export const supportTicketCreatedEventSchema = z.strictObject({
   reports: z.number().int().positive().optional(),
   /** Its owner and backup are away or left the team. */
   nobodyThere: z.boolean().optional(),
+  /** For admins who may not read tickets: they set who has the area. */
+  outside: z.boolean().optional(),
 });
 
 /** A learner answered on a ticket through the Veo Agent. */

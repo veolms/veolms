@@ -716,12 +716,14 @@ const notificationHandlers: Record<string, NotificationHandler> = {
         ticketTitle: event.ticketTitle,
         ...(event.reports ? { reports: event.reports } : {}),
         ...(event.nobodyThere ? { nobodyThere: "true" } : {}),
+        ...(event.outside ? { outside: "true" } : {}),
       },
       channels: commonChannels,
       // Every support team member should know when new work arrives.
       mandatory: true,
-      deepLink:
-        event.ticketKind === "feedback"
+      deepLink: event.outside
+        ? "/platform/ai"
+        : event.ticketKind === "feedback"
           ? "/support-inbox/feedback?ticket=" + event.ticketId
           : "/support-inbox?ticket=" + event.ticketId,
     }));

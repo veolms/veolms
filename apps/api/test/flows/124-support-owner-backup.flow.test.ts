@@ -11,6 +11,7 @@ import { test } from "node:test";
 
 import { clearAllCaches } from "@veolms/api-core";
 
+import { createNotificationIntents } from "../../src/modules/notifications/notifications.handlers.ts";
 import {
   signedInAdmin,
   signedUpLearner,
@@ -92,6 +93,8 @@ async function told(ids: readonly string[]) {
         reports?: number;
         nobodyThere?: boolean;
         recipientUserIds?: string[];
+        outside?: boolean;
+        ticketTitle?: string;
       }),
     }))
     .filter(({ ticketId }) => ids.includes(ticketId));
@@ -214,17 +217,57 @@ test("with both gone the ticket has no owner, and the team is told why", async (
   const ticket = await report(learner.client, "Quality menu does not open");
   assert.equal(ticket.assignee, null);
   const events = await told([ticket.id]);
-  assert.deepEqual(
-    events.map(({ type, nobodyThere }) => [type, nobodyThere]),
-    [["support.ticket_created", true]],
+  const forTeam = events.find(({ outside }) => !outside);
+  const forAdmins = events.find(({ outside }) => outside);
+  assert.equal(events.length, 2);
+  assert.ok(events.every(({ nobodyThere }) => nobodyThere));
+  assert.match(forTeam!.ticketTitle!, /Quality menu/);
+  assert.ok(!forTeam!.recipientUserIds!.includes(settingsAdmin.userId));
+  // Whoever can set somebody else hears of it too, without its words.
+  assert.deepEqual(forAdmins!.recipientUserIds, [settingsAdmin.userId]);
+  assert.equal(forAdmins!.ticketTitle, "");
+  const { type: _type, ...payload } = forAdmins!;
+  const [notice] = await createNotificationIntents(
+    "support.ticket_created",
+    payload as Parameters<typeof createNotificationIntents>[1],
+    {} as Parameters<typeof createNotificationIntents>[2],
   );
-  // Whoever can set somebody else hears of it too.
-  assert.ok(events[0]?.recipientUserIds?.includes(settingsAdmin.userId));
+  assert.equal(notice!.deepLink, "/platform/ai");
   await flow.database
     .insertInto("user_roles")
     .values({ user_id: backup.userId, role_id: roleId })
     .execute();
   await setAway(owner.userId, false);
+});
+
+test("an area whose owner left the team can still be given to someone", async () => {
+  await flow.database
+    .deleteFrom("user_roles")
+    .where("user_id", "=", owner.userId)
+    .where("role_id", "=", roleId)
+    .execute();
+  clearAllCaches();
+  const shown = ok(await admin.get<Routes>(ROUTE)).routes.find(
+    ({ category }) => category === "video",
+  );
+  assert.deepEqual(shown?.userIds, []);
+  const saved = await setRoute("video", {
+    userIds: [backup.userId],
+    backupId: null,
+    seen: { userIds: [], backupId: shown?.backupId ?? null },
+  });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+  await flow.database
+    .insertInto("user_roles")
+    .values({ user_id: owner.userId, role_id: roleId })
+    .execute();
+  clearAllCaches();
+  ok(
+    await setRoute("video", {
+      userIds: [owner.userId],
+      backupId: backup.userId,
+    }),
+  );
 });
 
 test("an outage many people report makes every ticket and one notification", async () => {

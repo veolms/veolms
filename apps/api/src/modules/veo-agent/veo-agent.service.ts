@@ -218,7 +218,7 @@ interface Turn {
   /** Where they were before they wrote. */
   page?: FromPage | undefined;
   /** They reply to this message of a team member, about no ticket. */
-  answers?: { senderId: string; quote: string };
+  answers?: { senderId: string; quote: string; seq: number };
   /** What comes of it, saved in one go once all of it is known. */
   out: Answer;
 }
@@ -987,7 +987,9 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         duplicate,
         attachmentCount: item.first ? turn.attachments.length : 0,
         routing: null,
-        ...(turn.answers ? { tell: turn.answers.senderId } : {}),
+        ...(turn.answers
+          ? { tell: turn.answers.senderId, quotedSeq: turn.answers.seq }
+          : {}),
       },
     };
   }
@@ -1635,7 +1637,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
   /** The requests in a message. What is not surely several stays one. */
   async function itemsOf(
     turn: Turn,
-    job: HeldJob,
+    job: Pick<HeldJob, "keep_together">,
     from: string,
   ): Promise<MessageItems> {
     const one = { preamble: "", items: [from.trim()], truncated: false };
@@ -1838,8 +1840,12 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       return;
     }
     if (!(await mayRead(job, say))) {
-      // Not read again: the drafts stay as they are.
-      out.rewrites = [];
+      // Not read again. A draft of words that are no longer there is dropped:
+      // Confirm must never send them. Otherwise it stays as it is.
+      const isAsRead =
+        messages.length === seqs.length &&
+        messages.every((message) => !message.editedAt);
+      if (isAsRead) out.rewrites = [];
       return;
     }
 
@@ -3006,8 +3012,26 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
         intent: failed.answering,
       },
     );
+    const reply = failed.retry?.reply?.text;
+    const isNew = outcome.type === "new_subject";
+    if (isNew && reply) {
+      // About something else than the question: these words are read on their
+      // own, as they are when nothing failed.
+      const seq = Number(row.source_seq);
+      const own = {
+        ...(await turnOf(userId, message, reply, out)),
+        wordSeqs: failed.wordSeqs?.filter((one) => one >= seq) ?? [seq],
+        page: failed.page,
+      };
+      await planAll(
+        own,
+        await itemsOf(own, { keep_together: false }, reply),
+        undefined,
+        `chat-${row.room_id}-${seq}-${failed.itemIndex}`,
+      );
+    }
     const { group } = failed;
-    if (group) {
+    if (group && !isNew) {
       for (const { card } of out.cards) {
         card.draft = { ...(card.draft as StoredDraft), group } as StoredDraft;
       }
@@ -3036,10 +3060,12 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     for (const reply of out.replies) {
       await writeReply(row.room_id, reply).catch(unwritten);
     }
-    const [again] = saved;
+    const [again, ...others] = saved;
     if (!again)
       return respond(userId, await showCard(await ownCard(userId, cardId)));
-    return respond(userId, await showCard(again));
+    const shown = await showCard(again);
+    for (const other of others) await showCard(other);
+    return respond(userId, shown);
   }
 
   /** The files on the messages of a card that become a ticket. */

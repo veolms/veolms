@@ -9,7 +9,11 @@ import { sql, type Kysely } from "kysely";
  *   the Veo Agent, which is where most reports start. The API sets it when
  *   the upload begins; the ones already there are marked here.
  *
- * Replaces the counting functions of 20261123150000 and recounts everyone.
+ * Replaces the counting functions of 20261123150000. Nobody is recounted
+ * here: that locks every `user_storage` row, which an upload under way holds
+ * while it waits for `chat_uploads`. Until the API's own recount of everyone,
+ * two minutes after it starts, a count is only too high, and an upload is
+ * never refused before that person is counted again.
  * The older five-argument `storage_chat_upload_bytes` stays, so an API still
  * running the previous version keeps working while this one starts.
  */
@@ -176,7 +180,6 @@ export async function up(database: Kysely<unknown>): Promise<void> {
   `.execute(database);
   await setChatCounting(database, true);
   await setSupportCounting(database, false);
-  await recountEveryone(database);
 }
 
 export async function down(database: Kysely<unknown>): Promise<void> {

@@ -429,35 +429,39 @@ export function createSupportService({
       }
     }
     // The assignee already hears of it through `support.assigned`.
-    const recipientUserIds = [
-      ...new Set([
-        ...(await listPlatformPermissionHolders(trx, "support.manage", 200)),
-        // Only an admin can set somebody else for the area.
-        ...(nobodyThere
-          ? await listPlatformPermissionHolders(
-              trx,
-              "platform.settings.update",
-              200,
-            )
-          : []),
-      ]),
-    ].filter((holder) => holder !== routed?.id);
-    if (recipientUserIds.length > 0) {
+    const team = (
+      await listPlatformPermissionHolders(trx, "support.manage", 200)
+    ).filter((holder) => holder !== routed?.id);
+    // Only an admin can set somebody else for the area. One who may not read
+    // tickets hears that it has no owner, and none of its words.
+    const outside = nobodyThere
+      ? (
+          await listPlatformPermissionHolders(
+            trx,
+            "platform.settings.update",
+            200,
+          )
+        ).filter((holder) => !team.includes(holder))
+      : [];
+    for (const [recipientUserIds, isOutside] of [
+      [team, false],
+      [outside, true],
+    ] as const) {
+      if (recipientUserIds.length === 0) continue;
       await outbox.publish(trx, {
         type: "support.ticket_created",
         version: 1,
-        dedupeKey: many
-          ? `support.ticket_created:many:${many.outage}`
-          : `support.ticket_created:${id}`,
+        dedupeKey: `support.ticket_created:${many ? `many:${many.outage}` : id}${isOutside ? ":outside" : ""}`,
         occurredAt: new Date(),
         payload: {
           recipientUserIds,
           ticketId: id,
           ticketNumber: Number(ticket.number),
           ticketKind: kind,
-          ticketTitle: title,
+          ticketTitle: isOutside ? "" : title,
           ...reports,
           ...(nobodyThere ? { nobodyThere } : {}),
+          ...(isOutside ? { outside: true } : {}),
         },
       });
     }

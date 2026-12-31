@@ -47,10 +47,10 @@ standInForJev(async (words) => {
   return {
     intent: question ? "chat" : "support",
     topic: /real person/i.test(words) ? "talk_to_human" : "other",
-    complete: "clear",
+    complete: /it is bad/i.test(words) ? "vague" : "clear",
     meaning: "real",
     blocked: "none",
-    follows: "same",
+    follows: /blackboard/i.test(words) ? "new_subject" : "same",
     support_kind: "problem",
     problem_category: "video",
     help: /certificate/i.test(words) ? "H1" : "none",
@@ -182,4 +182,19 @@ test("Try again may end in a plain answer", async () => {
   const after = ok(await onCard(chat.client, `${card.id}/retry`)).card;
   assert.equal(after.state, "cancelled");
   assert.ok((await agentSaid(chat.client, chat.room)).length > before);
+});
+
+test("Try again makes a request of its own of words about something else", async () => {
+  const chat = await learnerChat("mid_subject");
+  const first = await send(chat, "it is bad");
+  const question = await cardFor(chat.client, chat.room, first);
+  assert.equal(question.state, "needs_input");
+  down = true;
+  const seq = await send(chat, "the blackboard in lesson 7 is empty");
+  const failed = await cardFor(chat.client, chat.room, seq);
+  down = false;
+  assert.equal(failed.state, "failed");
+  const { card } = ok(await onCard(chat.client, `${failed.id}/retry`));
+  assert.equal(card.state, "pending", JSON.stringify(card));
+  assert.equal(card.draft!.content, "The blackboard in lesson 7 is empty");
 });

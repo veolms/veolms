@@ -72,7 +72,7 @@ export type FollowUp =
   /** Any of these may be meant. */
   | { type: "several"; targets: TicketTarget[] }
   /** A reply to a team member who wrote about no ticket. */
-  | { type: "team_message"; senderId: string; quote: string };
+  | { type: "team_message"; senderId: string; quote: string; seq: number };
 
 export function createFollowUps({
   database,
@@ -114,6 +114,7 @@ export function createFollowUps({
       type: "team_message",
       senderId: sent.sender_id,
       quote: original?.body ?? "",
+      seq,
     };
   }
 

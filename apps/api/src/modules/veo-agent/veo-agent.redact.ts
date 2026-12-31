@@ -31,7 +31,7 @@ const CODE_AFTER = new RegExp(
   "giu",
 );
 const CODE_BEFORE = new RegExp(
-  `(?<![\\d₹])\\d{4,8}(?=[^\\d\\n]{1,20}(?<!\\p{L})${CODE_WORD}(?!\\p{L}))`,
+  `(?<![\\d₹])\\d(?:[\\s-]?\\d){3,7}(?!\\d)(?=[^\\d\\n]{1,20}(?<!\\p{L})${CODE_WORD}(?!\\p{L}))`,
   "giu",
 );
 /** A line that is only a number: the answer to "what is the code?". */
@@ -48,6 +48,7 @@ export function redact(text: string): string {
         mark === "\u200C" || mark === "\u200D" ? mark : "",
       )
       .replace(/[०-९]/g, (digit) => String(digit.charCodeAt(0) - 0x0966))
+      .replace(/(?<=\d)[\u200C\u200D]+(?=\d)/g, "")
       .replace(EMAIL, "[EMAIL]")
       .replace(UPI, "[PAYMENT]")
       .replace(LINK_TAIL, "$1")

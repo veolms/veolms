@@ -15,6 +15,7 @@ import type { VeoAgentProposalTable } from "@veolms/database";
 
 import type { Intent, Understanding } from "./veo-agent.decisions.ts";
 import type { FromPage } from "./veo-agent.pages.ts";
+import { DROPPED } from "./veo-agent.repository.ts";
 import type { Chosen } from "./veo-agent.tasks.ts";
 
 /**
@@ -91,6 +92,8 @@ export interface StoredTicket {
   instead?: Pick<StoredTicket, "ticketKind" | "category" | "priority">;
   /** A new ticket that answers this team member's message. */
   tell?: string;
+  /** That message, whose words are quoted in `content`. */
+  quotedSeq?: number;
   /** Set after it is made: who took it and why (team members see it). */
   routing: { name: string; reason: string } | null;
 }
@@ -425,7 +428,8 @@ export function renderBody(row: ProposalRow): string {
     case "cancelled":
       if (draft?.kind === "ask") {
         // Read at last, and answered in words.
-        if (row.failure_code) return "I could read it this time.";
+        if (row.failure_code && row.failure_code !== DROPPED)
+          return "I could read it this time.";
         if (!draft.help) return "OK, I dropped that.";
         return draft.help.solved ? "Good to hear that's solved." : "OK.";
       }

@@ -13,15 +13,39 @@ const WORDS_FROM = 3;
 /** From here on the team may read: not what came before, or was cleared. */
 const FROM = sql`greatest(c.staff_from_seq, coalesce(cm.cleared_seq, 0) + 1)`;
 
+/** The messages whose words or files a card holds, beside its own. */
+const CARD_SEQS = sql`jsonb_array_elements_text(
+  coalesce(p.draft -> 'wordSeqs', '[]'::jsonb)
+    || coalesce(p.draft -> 'extraSeqs', '[]'::jsonb)
+    || coalesce(p.draft -> 'quotedSeq', '[]'::jsonb)
+)`;
+
 /** A card with words or files from before `from` in it. */
 const holdsEarlier = (from: RawBuilder<unknown>) => sql`(
   p.source_seq < ${from}
   or exists (
-    select 1 from jsonb_array_elements_text(
-      coalesce(p.draft -> 'wordSeqs', '[]'::jsonb)
-        || coalesce(p.draft -> 'extraSeqs', '[]'::jsonb)
-    ) as word(seq)
-    where word.seq::bigint < ${from}
+    select 1 from ${CARD_SEQS} as word(seq) where word.seq::bigint < ${from}
+  )
+)`;
+
+/**
+ * A draft of words that were deleted or edited since. It is made again, but
+ * not while a team member answers: until then nobody is shown the old words.
+ */
+const IS_OUTDATED = sql`(
+  p.state in ('pending', 'needs_input', 'failed')
+  and (
+    exists (
+      select 1 from veo_agent_jobs j
+      where j.id = p.job_id and j.changes > 0
+        and j.status in ('queued', 'running') and j.answered_at is null
+    )
+    or exists (
+      select 1 from chat_messages gone
+      where gone.room_id = p.room_id and gone.deleted_at is not null
+        and (gone.seq = p.source_seq
+          or gone.seq in (select word.seq::bigint from ${CARD_SEQS} as word(seq)))
+    )
   )
 )`;
 
@@ -37,7 +61,7 @@ const READABLE = sql`
       and not exists (
         select 1 from veo_agent_proposals p
         where p.room_id = m.room_id and p.message_seq = m.seq
-          and ${holdsEarlier(FROM)}
+          and (${holdsEarlier(FROM)} or ${IS_OUTDATED})
       )))
 `;
 
@@ -202,8 +226,11 @@ export async function hasReadLately(
   return Boolean(row);
 }
 
-/** Which of these messages show a card with words from before `fromSeq`. */
-export async function withEarlierWords(
+/**
+ * Which of these messages show a card with words from before `fromSeq`, or
+ * with words that are no longer there.
+ */
+export async function withHiddenWords(
   database: DatabaseExecutor,
   roomId: string,
   fromSeq: number,
@@ -214,7 +241,7 @@ export async function withEarlierWords(
     select p.message_seq as seq from veo_agent_proposals p
     where p.room_id = ${roomId}::uuid
       and p.message_seq in (${sql.join(seqs.map(String))})
-      and ${holdsEarlier(sql`${fromSeq}::bigint`)}
+      and (${holdsEarlier(sql`${fromSeq}::bigint`)} or ${IS_OUTDATED})
   `.execute(database);
   return new Set(rows.map((row) => Number(row.seq)));
 }
@@ -230,6 +257,7 @@ export async function openCards(
     .selectAll()
     .where("room_id", "=", roomId)
     .where(sql<boolean>`not ${holdsEarlier(sql`${fromSeq}::bigint`)}`)
+    .where(sql<boolean>`not ${IS_OUTDATED}`)
     .where("message_seq", "is not", null)
     .where("state", "in", ["pending", "needs_input", "failed"])
     .orderBy("created_at")

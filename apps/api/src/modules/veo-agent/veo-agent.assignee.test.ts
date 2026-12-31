@@ -150,3 +150,15 @@ void test("not them, them or me, and a name that only has the trouble", () => {
   assert.equal(summary("Rahul ko login theek karna hai"), "rahul");
   assert.equal(summary("Task for Rahul, not Mark: fix login"), "rahul");
 });
+
+void test("part of a longer username, or of an e-mail address, is nobody", () => {
+  for (const text of [
+    "Assign to @rahul.ops",
+    "Task: email sales@rahul.com the new logo",
+    "Task: email rahul@example.com the new logo",
+  ]) {
+    assert.notEqual(summary(text), "rahul", text);
+  }
+  assert.equal(summary("Assign to @rahul. Fix the login"), "rahul");
+  assert.equal(summary("Assign to @rahul's list"), "rahul");
+});

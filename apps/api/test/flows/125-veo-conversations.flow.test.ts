@@ -200,6 +200,9 @@ test("a draft with words from before the notice is not shown", async () => {
   assert.deepEqual(shown.cards, []);
   assert.equal(shown.messages.length, said - 1);
   assert.equal((await list(helper.client))[0]?.last.from, "person");
+  // Or when it quotes a message of the team from before.
+  await setDraft({ ...(draft as object), quotedSeq: before });
+  assert.deepEqual(ok(await read(helper.client, room)).cards, []);
   await setDraft(draft);
   assert.equal(ok(await read(helper.client, room)).cards.length, 1);
 });
@@ -444,6 +447,29 @@ test("handed back, Veo answers new messages and not the ones it missed", async (
   await cardFor(learner.client, room, seq);
 });
 
+test("what a learner deletes or edits during a takeover is not shown from a draft", async () => {
+  const say = async (body: string) => {
+    const seq = await write(flow, learner.client, room, body);
+    return { seq, card: await cardFor(learner.client, room, seq) };
+  };
+  const gone = await say("The picture of lesson 11 freezes");
+  const edited = await say("The captions of lesson 12 are wrong");
+  ok(await act(helper.client, room, "take-over"));
+  const seen = async () => JSON.stringify(ok(await read(helper.client, room)));
+  assert.match(await seen(), /lesson 11/);
+  const path = `/v1/chat/rooms/${room}/messages`;
+  ok(await learner.client.delete(`${path}/${gone.seq}?for=everyone`));
+  ok(
+    await learner.client.patch(`${path}/${edited.seq}`, {
+      body: "The captions are wrong",
+    }),
+  );
+  const now = await seen();
+  assert.doesNotMatch(now, /lesson 1[12]/);
+  assert.match(now, /The captions are wrong/);
+  ok(await act(helper.client, room, "hand-back"));
+});
+
 test("a chat left waiting is brought up once, then to the admins", async () => {
   ok(await act(helper.client, room, "take-over"));
   const wait = async (minutes: number) =>
@@ -487,4 +513,28 @@ test("a new learner's chat is read from its start", async () => {
   const shown = ok(await read(admin, fresh));
   assert.equal(shown.messages[0]!.from, "veo");
   assert.match(shown.messages[1]!.body, /certificate/);
+});
+
+test("a deleted learner leaves no takeover notice behind", async () => {
+  const mentions = async () =>
+    (
+      await flow.database
+        .selectFrom("outbox_events")
+        .select("id")
+        .where("event_type", "=", "veo_agent.takeover")
+        .where(sql<string>`payload ->> 'roomId'`, "=", room)
+        .execute()
+    ).length;
+  assert.ok((await mentions()) > 0);
+  const { username } = await flow.database
+    .selectFrom("users")
+    .select("username")
+    .where("id", "=", learner.userId)
+    .executeTakeFirstOrThrow();
+  const removed = await admin.post(`/v1/students/${username}/delete`, {
+    studentId: learner.userId,
+    confirmUsername: username,
+  });
+  assert.ok(removed.status < 300, JSON.stringify(removed.body));
+  assert.equal(await mentions(), 0);
 });

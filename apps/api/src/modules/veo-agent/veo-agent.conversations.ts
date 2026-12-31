@@ -171,7 +171,7 @@ export function createVeoConversations({
       before ?? null,
       VEO_CONVERSATION_LIMITS.messages,
     );
-    const earlier = await conversations.withEarlierWords(
+    const hidden = await conversations.withHiddenWords(
       database,
       row.room_id,
       from,
@@ -180,7 +180,7 @@ export function createVeoConversations({
     const readable = page.messages.filter(
       (message) =>
         message.seq >= from &&
-        !earlier.has(message.seq) &&
+        !hidden.has(message.seq) &&
         // An answer to an earlier message may repeat its words.
         (message.sender?.id !== VEO_AGENT_USER_ID ||
           message.replyTo === null ||

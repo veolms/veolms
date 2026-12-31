@@ -104,6 +104,8 @@ export const supportRoutingRepository = {
     userIds: readonly string[],
     backupId: string | null | undefined,
     seen?: { userIds: readonly string[]; backupId: string | null },
+    /** Those who are shown: who left the team was not in what was `seen`. */
+    team: readonly string[] = [],
   ) {
     // Two people saving the same category wait for each other.
     await sql`
@@ -114,12 +116,13 @@ export const supportRoutingRepository = {
       .where("category", "=", category)
       .returning(["user_id", "backup"])
       .execute();
-    const owners = before.filter((row) => !row.backup);
+    const shown = before.filter((row) => team.includes(row.user_id));
+    const owners = shown.filter((row) => !row.backup);
     if (
       seen &&
       (owners.length !== new Set(seen.userIds).size ||
         owners.some((row) => !seen.userIds.includes(row.user_id)) ||
-        (before.find((row) => row.backup)?.user_id ?? null) !== seen.backupId)
+        (shown.find((row) => row.backup)?.user_id ?? null) !== seen.backupId)
     ) {
       // Thrown inside the transaction: what was there stays.
       throw httpError(

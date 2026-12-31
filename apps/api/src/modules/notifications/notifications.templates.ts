@@ -661,7 +661,9 @@ export function renderNotificationTemplate(
           : optionalString(data, "nobodyThere")
             ? `New ${label} #${number} has no owner: they are away`
             : `New ${label} #${number}`,
-        body: stringValue(data, "ticketTitle"),
+        body: optionalString(data, "outside")
+          ? "Set who gets these under Platform, AI."
+          : stringValue(data, "ticketTitle"),
       };
       break;
     }

@@ -1,5 +1,3 @@
-import { findMentions as tagsIn } from "@veolms/contracts";
-
 /**
  * Finding the person a message names, in code: exact, then close spellings.
  * The caller passes only people the sender may give work to, so a name that
@@ -176,6 +174,8 @@ function peopleFor<T extends DirectoryPerson>(
 const MARKED_NAME =
   /\b(?:(?:task|todo|reminder)\s+for|assign(?:ed)?(?:\s+(?:this|it))?\s+to|give(?:\s+(?:this|it))?\s+to|ask|tell)\s+@?([A-Za-z]{3,})\b/gi;
 
+const EMAIL = /[\p{L}\p{N}._+-]*[\p{L}\p{N}_]@[\p{L}\p{N}._-]+/gu;
+
 /**
  * A username written in full: "@priya_dev", or "priya_dev" without the "@"
  * where no name is written like that. It is that person and nobody else.
@@ -185,13 +185,16 @@ function byUsername<T extends DirectoryPerson>(
   candidates: readonly Candidate<T>[],
 ): PlacedMention<T> | null {
   if (!token.tagged && !/[\d._-]/.test(token.raw)) return null;
-  const readings = tagsIn(`@${token.raw}`)[0]?.candidates ?? [];
-  for (const username of readings) {
+  // "@priya's" is Priya, "@priya.ops" is somebody else.
+  const written = token.raw.replace(/'.*$/, "");
+  for (const username of [written, written.replace(/[._-]+$/, "")]) {
     if (!token.tagged && !/[\d._-]/.test(username)) continue;
-    const person = candidates.find((one) => one.username === username)?.person;
+    const person = candidates.find(
+      (one) => one.username === username.toLowerCase(),
+    )?.person;
     if (!person) continue;
     return {
-      span: token.raw.slice(0, username.length),
+      span: username,
       people: [person],
       fuzzy: false,
       at: token.at,
@@ -212,7 +215,9 @@ export function findMentions<T extends DirectoryPerson>(
   directory: readonly T[],
 ): PlacedMention<T>[] {
   const candidates = candidatesOf(directory);
-  const tokens = [...text.matchAll(/@?[\p{L}\p{N}][\p{L}\p{N}'._-]*/gu)].map(
+  // An e-mail address names nobody here.
+  const words = text.replace(EMAIL, (address) => " ".repeat(address.length));
+  const tokens = [...words.matchAll(/@?[\p{L}\p{N}][\p{L}\p{N}'._-]*/gu)].map(
     (match) => ({
       raw: match[0].replace(/^@/, ""),
       at: match.index,

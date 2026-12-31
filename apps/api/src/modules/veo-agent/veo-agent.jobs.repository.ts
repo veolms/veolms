@@ -499,19 +499,22 @@ export async function saveAnswer(
           }
           continue;
         }
-        const row = await repo.insertProposal(trx, {
-          ...card,
-          jobId: job?.id ?? replaces?.job_id ?? null,
-        });
+        const row =
+          (await repo.insertProposal(trx, {
+            ...card,
+            jobId: job?.id ?? replaces?.job_id ?? null,
+          })) ?? (await repo.reviveDropped(trx, card));
         if (!row) continue;
         rows.push(row);
-        if (audit) await repo.insertAudit(trx, audit);
+        if (audit) {
+          await repo.insertAudit(trx, { ...audit, proposalId: row.id });
+        }
       }
       for (const row of old.values()) {
         const dropped = await repo.updateProposal(
           trx,
           row.id,
-          { state: "cancelled", question: null },
+          { state: "cancelled", question: null, failureCode: repo.DROPPED },
           row.version,
         );
         if (!dropped) throw new Changed();
