@@ -346,6 +346,8 @@ test("a learner in the first days solves a day's question, misses the quick chec
       playing!.currentTime = 4;
     });
     await expect.poll(async () => (await videos())[0] ?? 0).toBeGreaterThan(4);
+    // The button hides while the video plays, until the mouse is on it.
+    await page.getByRole("region", { name: /^Lesson video player/u }).hover();
     await page.getByRole("button", { name: "Minimize", exact: true }).click();
     await expect(small).toBeVisible();
     await expect(page).toHaveURL(home);
