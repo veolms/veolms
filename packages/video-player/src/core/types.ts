@@ -52,6 +52,11 @@ export interface VideoQuality {
   id: string;
   label: string;
   active: boolean;
+  /**
+   * Held back in this lesson because the browser failed to play it here.
+   * Picking it lifts that and tries it again.
+   */
+  limited?: boolean;
   bandwidth?: number;
   width?: number;
   height?: number;

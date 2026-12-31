@@ -2,6 +2,8 @@ import type { VideoEngineEventMap } from "../../core/events";
 import {
   type DecodeRecoveryReport,
   VideoEngineError,
+  isKeyFailure,
+  isSoundOutputCard,
   networkFailureHttpStatus,
   networkFailureKind,
   normalizeUnknownError,
@@ -49,10 +51,13 @@ import {
   bufferedEndAt,
   DECODE_ERROR_WINDOW_MS,
   DECODE_ERRORS_BEFORE_STOP,
+  initSegmentUri,
   isAppendFailure,
   isDecodeError,
+  isSoundOutputError,
   probeDecodes,
   rememberedLowerHeight,
+  rememberedLimitedHeights,
   rememberLowerHeight,
 } from "./decodeLadder";
 import {
@@ -820,13 +825,15 @@ function nextSegmentStart(
  * by the pipeline the reload is replacing).
  */
 const DECODE_DUPLICATE_MS = 2_500;
+/** A lesson is loaded again for a failed sound output this often at most. */
+const SOUND_RELOAD_LIMIT = 3;
 
 /** The playing video's segment holding `time` (seconds), from the manifest. */
-function segmentBoundsAt(
+function segmentAt(
   player: ShakaPlayerLike,
   active: ShakaVariantTrackLike | undefined,
   time: number,
-): { start: number; end: number } | null {
+) {
   if (!active) return null;
   try {
     const variant = player
@@ -837,11 +844,19 @@ function segmentBoundsAt(
     const index = variant?.video?.segmentIndex;
     const position = index?.find(time) ?? null;
     if (!index || position === null) return null;
-    const segment = index.get(position);
-    return segment ? { start: segment.startTime, end: segment.endTime } : null;
+    return index.get(position);
   } catch {
     return null;
   }
+}
+
+function segmentBoundsAt(
+  player: ShakaPlayerLike,
+  active: ShakaVariantTrackLike | undefined,
+  time: number,
+): { start: number; end: number } | null {
+  const segment = segmentAt(player, active, time);
+  return segment ? { start: segment.startTime, end: segment.endTime } : null;
 }
 
 /** The segments of a higher quality the decode ladder tests (step 2). */
@@ -850,22 +865,6 @@ interface DecodeTestPlan {
   mimeType: string;
   initUri: string | null;
   segmentUris: string[];
-}
-
-/**
- * The init segment next to a segment: Shaka's compiled build does not
- * expose a reference's init segment, and every old HLS encode has
- * `#EXT-X-MAP:URI="init.mp4"` in the segments' own folder (the query,
- * a playback token, is kept).
- */
-function initBeside(segmentUri: string): string | null {
-  try {
-    const url = new URL(segmentUri, location.href);
-    url.pathname = url.pathname.replace(/[^/]+$/u, "init.mp4");
-    return url.toString();
-  } catch {
-    return null;
-  }
 }
 
 /** The codec without its profile and level: "av01", "avc1". */
@@ -1180,6 +1179,10 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     rate: number;
   } | null = null;
   #decodeCap: number | null = null;
+  /** The heights above the cap, which Shaka leaves out of its tracks. */
+  #decodeLimited: number[] = [];
+  /** What each height needs of the line, also once it has left the tracks. */
+  #decodeBandwidths = new Map<number, number>();
   #decodeCapFrom: number | null = null;
   #decodeCapUntil: number | null = null;
   #decodeTempCap = false;
@@ -1192,7 +1195,9 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     /** Failed ahead of the video, not yet dealt with there (a refused append). */
     announce: boolean;
   }[] = [];
-  #decodeProbe: "idle" | "running" | "done" = "idle";
+  /** "waiting": the line cut it off; again once a segment has arrived. */
+  #decodeProbe: "idle" | "running" | "waiting" | "done" = "idle";
+  #decodeTestCutOff = false;
   /** What the background test fetches, or why it cannot run. */
   #decodeTestPlan: DecodeTestPlan | string | null = null;
   /**
@@ -1216,6 +1221,15 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   /** Raised at the error screen: a ladder reload still queued is dropped. */
   #decodeStops = 0;
   #decodeCameBackUp = false;
+  /** When the lesson was loaded again for a failed sound output, if it was. */
+  #soundFailedAt: number | null = null;
+  #soundReloadRepeated = false;
+  /** Loads for it in this lesson, at most SOUND_RELOAD_LIMIT. */
+  #soundReloads = 0;
+  /** The video element's error then: met again, it is the same failure. */
+  #soundMediaError: MediaError | null = null;
+  /** Good playback since, for forgetting it. */
+  #soundGoodMs = 0;
   /** The source and options of the load most recently asked for. */
   #lastLoad: { src: string; options: VideoLoadOptions } | null = null;
   #timedOutLoadRetries = 0;
@@ -1235,6 +1249,10 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   /** The licence request of the player the lesson is loaded on. */
   #keyWait: ShakaLicenceWait | null = null;
   #keyNoticeTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The key failure of the lesson on the player, since it was loaded. */
+  #keyFailure: VideoEngineError | null = null;
+  /** The lesson being loaded has the player (see `installNetworkingFilters`). */
+  #sourceOnPlayer = false;
   /** Starved with nothing ahead since (see WATCHDOG_STARVED_MS); 0 if not. */
   #starvedSince = 0;
   /** When the starved stream was nudged in the current episode; 0 if not. */
@@ -1445,6 +1463,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       this.#recoveryState.resetForNewSource();
       this.#skippedPast = false;
       this.#networkTrouble = null;
+      this.#soundFailedAt = null;
+      this.#soundReloads = 0;
       this.#decodeErrorTimes = [];
       this.#decodeSpots = [];
       this.#decodeFence = null;
@@ -1452,6 +1472,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       window.clearTimeout(this.#decodeApproachTimer);
       this.#decodeApproachTimer = undefined;
       this.#decodeProbe = "idle";
+      this.#decodeTestCutOff = false;
       this.#decodeCameBackUp = false;
       this.#decodeTempCap = false;
       this.#decodeCapUntil = null;
@@ -1459,6 +1480,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       // stays at the lower one (step 3), from its first segment.
       const lower = rememberedLowerHeight(lessonKeyOf(source));
       this.#decodeCap = lower;
+      this.#decodeLimited = rememberedLimitedHeights(lessonKeyOf(source));
+      this.#decodeBandwidths.clear();
       this.#decodeCapFrom = null;
       this.#decodeStayLower = lower !== null;
       this.#lastGoodTime = null;
@@ -1935,6 +1958,17 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   protected override recoverFromMediaFailure(error: VideoEngineError): boolean {
     const media = this.mediaElement;
     const source = this.getSnapshot().source;
+    // Shaka's word (3016) on an error of the video element, which tells of it
+    // itself: during a load it is late, about the failure being mended.
+    if (
+      error.code === "SHAKA_3016" &&
+      this.getSnapshot().lifecycle === "loading"
+    ) {
+      return true;
+    }
+    if (media && source && isSoundOutputError(error)) {
+      return this.recoverFromSoundFailure(error, media, source);
+    }
     if (
       !media ||
       !source ||
@@ -1957,10 +1991,19 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       this.showNetworkTrouble(error, place.time);
       return true;
     }
+    // A picture that waits for a key says nothing about the codec, the
+    // place or the quality: the lesson is loaded again, which asks for the
+    // key, and when that did not help the key's error is shown.
+    const keyWait = error.code === "WAITING_FOR_KEY";
+    if (keyWait && stuck) return false;
     // AV1 that fails here (a decode error, or a picture that stopped while
     // the sound and the network went on): before any step down, skip or
     // error screen, the same place in H.264.
-    if (!networkDown && this.playH264Instead(error, source, place)) {
+    if (
+      !networkDown &&
+      !keyWait &&
+      this.playH264Instead(error, source, place)
+    ) {
       return true;
     }
     // The browser could not decode this part: never the same spot again in
@@ -2017,7 +2060,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       windowMs: MEDIA_RECOVERY_WINDOW_MS,
       limit: MEDIA_RECOVERY_LIMIT,
       countAttempt: skipTo === null,
-      stepDownAfterAttempts: 2,
+      stepDownAfterAttempts: keyWait ? Infinity : 2,
       stepDownMaxHeight: MEDIA_RECOVERY_MAX_HEIGHT,
     });
     if (!recovery.allowed) {
@@ -2082,6 +2125,101 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
         this.#recoveryState.finishRecoveryAttempt();
       }
     })();
+    return true;
+  }
+
+  /**
+   * The computer's sound output failed, which says nothing about the video,
+   * its codec or this place: the lesson is loaded once more as it was, and
+   * a second failure shows the card about the sound device. Trying again
+   * from there or another lesson starts over; so does
+   * DECODE_ERROR_WINDOW_MS of good playback, up to SOUND_RELOAD_LIMIT loads.
+   */
+  private recoverFromSoundFailure(
+    error: VideoEngineError,
+    media: HTMLMediaElement,
+    source: VideoSource,
+  ): boolean {
+    const { lifecycle } = this.getSnapshot();
+    // A card is up already (this one, or the key's).
+    if (lifecycle === "error") return true;
+    // Until a load has its video on the player, what fails is the one it
+    // replaces: the same failure told again, or that of a lesson being left.
+    if (
+      lifecycle === "ready"
+        ? this.#recoveryState.inFlight
+        : !this.#sourceOnPlayer
+    ) {
+      return true;
+    }
+    const busy = this.#recoveryState.inFlight || lifecycle !== "ready";
+    const failedAt = this.#soundFailedAt;
+    // The video element and Shaka both report one failure, in either order.
+    if (
+      failedAt !== null &&
+      ((media.error !== null && media.error === this.#soundMediaError) ||
+        (error.code !== "MEDIA_ERR_DECODE" &&
+          // With no error on the element, Shaka's word is about the last one.
+          (media.error === null ||
+            Date.now() - failedAt < DECODE_DUPLICATE_MS)))
+    ) {
+      const last = this.#decodeLastReload;
+      if (
+        !busy &&
+        last &&
+        !this.#soundReloadRepeated &&
+        this.#soundReloads < SOUND_RELOAD_LIMIT
+      ) {
+        // As in the ladder: its own reset can leave the new load frozen.
+        this.#soundReloadRepeated = true;
+        this.#soundReloads += 1;
+        this.reloadAfterDecodeFailure(source, last);
+      }
+      return true;
+    }
+    if (failedAt !== null || busy || this.#soundReloads >= SOUND_RELOAD_LIMIT) {
+      markPlayback("sound-recovery", { step: "card" });
+      this.#soundFailedAt = null;
+      this.#soundReloads = 0;
+      // Shaka's own mending plays on only what was playing.
+      media.pause();
+      this.emitError(
+        new VideoEngineError({
+          category: "PLAYER",
+          code: "SOUND_OUTPUT_FAILED",
+          message: `The sound output failed (${browserDecodeText(error)}).`,
+          cause: error,
+          details: error.details,
+        }),
+      );
+      this.#stuckShown = true;
+      return true;
+    }
+    this.#soundFailedAt = Date.now();
+    this.#soundReloads += 1;
+    this.#soundReloadRepeated = false;
+    this.#soundMediaError = media.error;
+    this.#soundGoodMs = 0;
+    const place = this.recoveryPlace(media);
+    markPlayback("sound-recovery", { step: "reload", at: place.time });
+    this.emit("error", {
+      error: new VideoEngineError({
+        category: error.category,
+        code: error.code,
+        message: error.message,
+        fatal: false,
+        recoverable: true,
+        cause: error.cause,
+        details: error.details,
+      }),
+    });
+    const reload = {
+      startTime: place.time,
+      playing: place.playing,
+      rate: place.rate,
+    };
+    this.#decodeLastReload = reload;
+    this.reloadAfterDecodeFailure(source, reload);
     return true;
   }
 
@@ -2299,6 +2437,21 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     });
   }
 
+  private limitDecodeHeight(player: ShakaPlayerLike, height: number): void {
+    this.#decodeCap = height;
+    for (const track of player.getVariantTracks()) {
+      if (track.height && track.bandwidth) {
+        this.#decodeBandwidths.set(track.height, track.bandwidth);
+      }
+    }
+    this.#decodeLimited = [
+      ...new Set([
+        ...this.#decodeLimited,
+        ...player.getVariantTracks().map((track) => track.height ?? 0),
+      ]),
+    ].filter((candidate) => candidate > height);
+  }
+
   private decodeNotice(title: string, detail?: string): void {
     this.emit("playbacknotice", { title, detail });
   }
@@ -2436,7 +2589,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       const from = failedHeight ?? 0;
       // Dealt with here, so met again later it is a known spot.
       spot.announce = false;
-      this.#decodeCap = lower;
+      this.limitDecodeHeight(player, lower);
       this.#decodeTempCap = false;
       this.#decodeCapUntil = spot.end;
       this.#decodeProbe = "idle";
@@ -2602,6 +2755,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     if (this.#decodeCap === null) return;
     if (this.#decodeStayLower || this.#decodeCapUntil === null) return;
     if (time < this.#decodeCapUntil + 1) return;
+    if (!this.mayGoBackUp(player, media)) return;
     if (this.#decodeTempCap) {
       // A known bad spot played lower: back up, it was tested before.
       this.liftDecodeCap(player, false);
@@ -2611,38 +2765,118 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     this.#decodeProbe = "running";
     const target = this.#decodeCapFrom;
     void this.testHigherQuality(source, this.#decodeTestPlan).then((result) => {
+      // Another lesson, or another bad spot, since the test began.
+      if (
+        this.#decodeProbe !== "running" ||
+        this.#lastLoad?.src !== source.src
+      ) {
+        return;
+      }
+      const again = result === "cut off" && !this.#decodeTestCutOff;
+      if (result === "cut off") {
+        // Cut off twice, the test is not made a third time: no answer.
+        if (this.#decodeTestCutOff) this.#decodeTestPlan = "cut off twice";
+        this.#decodeTestCutOff = true;
+      }
+      const current = this.#player;
+      const element = this.mediaElement;
+      if (!current || !element || !this.mayGoBackUp(current, element)) {
+        this.#decodeProbe = "idle";
+        return;
+      }
+      if (again) {
+        this.#decodeProbe = "waiting";
+        return;
+      }
       this.#decodeProbe = "done";
-      if (this.#player !== player || this.#decodeCap === null) return;
+      if (this.#decodeCap === null) return;
       markPlayback("decode-recovery", {
         step: result === "ok" ? "test-passed" : "test-failed",
         result,
         height: target,
       });
-      // Where nothing can be tested out of sight (a phone), playing it is
-      // the test: once, since a second failure stays lower.
-      if (result === "ok" || result === "untestable") {
-        this.liftDecodeCap(player, true);
-      } else if (result === "failed") {
+      if (result === "failed") {
         const lower = this.#decodeCap;
         this.stayLowerForLesson(source, lower);
         markPlayback("decode-recovery", {
           step: "stay-lower",
           toHeight: lower,
         });
+      } else {
+        // Without an answer (a phone, a locked lesson, a poor link), playing
+        // it is the test: once, since a second failure stays lower.
+        this.liftDecodeCap(current, true);
       }
-      // "unknown" (a poor link, data saver, protected video on a computer):
-      // stays lower for now, without a word.
     });
+  }
+
+  /**
+   * The way back up can load the lesson again, so it waits while anything
+   * else is going on, and while a new load could not get its data. A lower
+   * quality the learner picked meanwhile stays.
+   */
+  private mayGoBackUp(
+    player: ShakaPlayerLike,
+    media: HTMLMediaElement,
+  ): boolean {
+    const { lifecycle, error } = this.getSnapshot();
+    if (
+      lifecycle !== "ready" ||
+      error !== null ||
+      this.#recoveryState.inFlight ||
+      this.#networkTrouble !== null ||
+      (this.#qualityChoice === "manual" && this.#decodeManualHeight === null)
+    ) {
+      return false;
+    }
+    if (!browserOffline()) return true;
+    // Downloaded lessons have addresses of their own and need no line.
+    const active = player.getVariantTracks().find((track) => track.active);
+    const uri = segmentAt(player, active, media.currentTime)?.getUris?.()[0];
+    return uri !== undefined && !/^https?:/iu.test(uri);
+  }
+
+  /** Whether Auto, with its limits and the line as they are, takes `height`. */
+  private autoReaches(player: ShakaPlayerLike, height: number): boolean {
+    const source = this.getSnapshot().source;
+    const runtime = this.#runtime;
+    if (!source || !runtime) return true;
+    const { restrictions } = this.abrConfiguration(source, runtime) as {
+      restrictions?: { maxHeight?: number };
+    };
+    if ((restrictions?.maxHeight ?? Infinity) < height) return false;
+    const estimate = measuredShakaBandwidth(player);
+    const needed = this.#decodeBandwidths.get(height);
+    return (
+      estimate === null ||
+      !needed ||
+      needed * Math.max(1, this.desiredPlaybackRate) <= estimate
+    );
   }
 
   /** Step 3: no way back up in this lesson, and the learner is told. */
   private stayLowerForLesson(source: VideoSource, height: number): void {
     this.#decodeStayLower = true;
-    rememberLowerHeight(lessonKeyOf(source), height);
+    rememberLowerHeight(lessonKeyOf(source), height, this.#decodeLimited);
     this.decodeNotice(
       `Staying at ${height}p for this lesson`,
-      "Because of a playback problem.",
+      `Pick ${Math.min(...this.#decodeLimited)}p in Quality to try it again.`,
     );
+  }
+
+  /** The learner picked a quality held back here: it is tried again. */
+  private takeLimitedQuality(
+    player: ShakaPlayerLike,
+    source: VideoSource,
+    height: number,
+  ): void {
+    rememberLowerHeight(lessonKeyOf(source), null);
+    this.#decodeStayLower = false;
+    this.#decodeErrorTimes = [];
+    this.#decodeCapFrom = height;
+    this.#decodeManualHeight = height;
+    this.#recoveryState.setQualityChoice("manual", height);
+    this.liftDecodeCap(player, false);
   }
 
   private liftDecodeCap(player: ShakaPlayerLike, announce: boolean): void {
@@ -2662,10 +2896,11 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     ) {
       // Held back before the load, the quality was left out of this load's
       // tracks: loaded again here, from this moment, with it.
+      const place = this.recoveryPlace(media);
       this.reloadAfterDecodeFailure(source, {
-        startTime: media.currentTime,
-        playing: !media.paused,
-        rate: media.playbackRate || 1,
+        startTime: place.time,
+        playing: place.playing,
+        rate: place.rate,
       });
     } else if (this.#decodeManualHeight !== null) {
       this.reselectManualQuality();
@@ -2679,7 +2914,9 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     }
     if (announce && back !== null) {
       markPlayback("decode-recovery", { step: "back-up", toHeight: back });
-      this.decodeNotice(`Back to ${back}p`);
+      if (!this.#autoQuality || this.autoReaches(player, back)) {
+        this.decodeNotice(`Back to ${back}p`);
+      }
     }
   }
 
@@ -2702,13 +2939,15 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     const spot = this.#decodeSpots
       .filter(
         (candidate) =>
-          candidate.start > time - 0.25 && candidate.heights.includes(height),
+          candidate.end > time + 0.05 && candidate.heights.includes(height),
       )
       .sort((a, b) => a.start - b.start)[0];
     if (!spot) {
       this.setDecodeFence(player, null);
       return false;
     }
+    // Below that quality already; Shaka has yet to switch.
+    if (height > (this.#decodeCap ?? Infinity)) return false;
     const distance = spot.start - time;
     this.setDecodeFence(player, distance - DECODE_FENCE_MARGIN_SECONDS);
     if (distance > DECODE_HOLD_AHEAD_SECONDS) return false;
@@ -2735,7 +2974,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       // Step 3: a new bad spot after the way back up.
       const staysLower = first && this.#decodeCameBackUp;
       spot.announce = false;
-      this.#decodeCap = lower;
+      this.limitDecodeHeight(player, lower);
       this.#decodeCapFrom = height;
       this.#decodeCapUntil = spot.end;
       this.#decodeTempCap = !first;
@@ -2926,9 +3165,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       return {
         height,
         mimeType: `${video.mimeType ?? "video/mp4"}; codecs="${codecs}"`,
-        initUri:
-          references[0]?.initSegmentReference?.getUris?.()[0] ??
-          initBeside(uris[0] as string),
+        initUri: references[0] ? initSegmentUri(references[0]) : null,
         segmentUris: uris as string[],
       };
     } catch (error) {
@@ -2940,19 +3177,13 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   private async testHigherQuality(
     source: VideoSource,
     plan: DecodeTestPlan | string | null,
-  ): Promise<"ok" | "failed" | "unknown" | "untestable"> {
+  ): Promise<"ok" | "failed" | "unknown" | "cut off"> {
     const unknown = (reason: string) => {
       markPlayback("decode-recovery", { step: "test-unknown", reason });
       return "unknown" as const;
     };
     const refusal = backgroundTestRefusal();
-    if (refusal === "device") {
-      markPlayback("decode-recovery", {
-        step: "test-unknown",
-        reason: "not possible here",
-      });
-      return "untestable";
-    }
+    if (refusal === "device") return unknown("not possible here");
     if (plan === null) return unknown("no plan");
     if (typeof plan === "string") return unknown(plan);
     if (source.drm) return unknown("protected");
@@ -2964,7 +3195,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       init: plan.initUri !== null,
       segments: plan.segmentUris.length,
     });
-    return probeDecodes({
+    let cutOff = false;
+    const result = await probeDecodes({
       mimeType: plan.mimeType,
       initUri: plan.initUri,
       segmentUris: plan.segmentUris,
@@ -2980,13 +3212,21 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
           allowCrossSiteCredentials: false,
         };
         await source.networking?.requestFilter?.(request);
-        const response = await fetch(request.uris[0] ?? uri, {
-          headers: request.headers,
-        });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return response.arrayBuffer();
+        const address = request.uris[0] ?? uri;
+        try {
+          const response = await fetch(address, { headers: request.headers });
+          if (response.ok) return await response.arrayBuffer();
+          throw new Error(`HTTP ${response.status}`);
+        } catch (error) {
+          // No answer from the server, or not all of it: the line.
+          if (error instanceof TypeError && /^https?:/iu.test(address)) {
+            cutOff = true;
+          }
+          throw error;
+        }
       },
     });
+    return result === "unknown" && cutOff ? "cut off" : result;
   }
 
   /**
@@ -3101,6 +3341,9 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     setErrorState = true,
   ): void {
     if (this.#stuckShown && error.code !== "MEDIA_STUCK") return;
+    // The key is what is missing: whatever the waiting picture brings on
+    // after that is not the video's fault, and does not take its place.
+    if (isKeyFailure(this.getSnapshot().error) && !isKeyFailure(error)) return;
     super.emitError(error, setErrorState);
   }
 
@@ -3250,6 +3493,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     const generation = this.beginOperation();
     this.#loadGeneration = generation;
     this.#streamingRetries = 0;
+    this.#sourceOnPlayer = false;
+    this.#keyFailure = null;
     this.stopWaitingForLine();
     this.hideOutgoingVideo(media);
     this.startLoading(source);
@@ -3574,6 +3819,14 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     const player = this.requirePlayer();
     const track = this.#qualityTracks.get(id);
     if (!track) {
+      const limited = this.getQualities().find(
+        (quality) => quality.id === id && quality.limited,
+      );
+      const source = this.getSnapshot().source;
+      if (limited?.height && source) {
+        this.takeLimitedQuality(player, source, limited.height);
+        return;
+      }
       throw new VideoEngineError({
         category: "PLAYER",
         code: "QUALITY_NOT_FOUND",
@@ -3706,6 +3959,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     const wasPicked = this.#qualityChoice === "manual";
     this.#qualityChoice = "auto";
     this.#recoveryState.setQualityChoice("auto", null);
+    this.#decodeManualHeight = null;
     this.#heldHeight = null;
     this.#lastMeasuredVideoLagSec = null;
     if (!options.fallback) {
@@ -4713,8 +4967,18 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     source: VideoSource,
     generation: number,
   ): Promise<void> {
+    // A load does not wait for the key. Given up meanwhile, the lesson is
+    // loaded and not ready: the key's error is its state until it is
+    // loaded again, or plays after all.
+    const keyFailure = this.#keyFailure;
+    const { error } = this.getSnapshot();
+    const told = error === keyFailure;
     this.refreshTracks(true);
-    this.finishLoading(source);
+    this.finishLoading(
+      source,
+      keyFailure ?? (isSoundOutputCard(error) ? error : null),
+    );
+    if (keyFailure && !told) this.emit("error", { error: keyFailure });
     this.startWatchdog();
     void this.addSourceTextTracks(player, source, generation);
   }
@@ -4860,7 +5124,10 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     if (Date.now() - wait.askedAt >= KEY_REQUEST_ALIVE_MS) wait.askedAt = 0;
     this.#keyWait = wait;
     wait.changed = () => {
-      if (this.#keyWait === wait) this.showKeyWait();
+      if (this.#keyWait !== wait) return;
+      // A key came: what stands still now does not wait for it.
+      if (wait.answered) this.#waitingForKeySince = 0;
+      this.showKeyWait();
     };
     this.showKeyWait();
   }
@@ -4904,6 +5171,11 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   private readonly handleWaitingForKey = (): void => {
     if (this.#waitingForKeySince === 0) {
       this.#waitingForKeySince = Date.now();
+      // Where it stopped: only a move from here ends the wait, not the way
+      // it came since the watchdog last looked.
+      const stoppedAt = this.mediaElement?.currentTime ?? -1;
+      this.#starvedLastTime = stoppedAt;
+      this.#lastPlayheadTime = stoppedAt;
       markPlayback("waiting-for-key");
     }
   };
@@ -4938,6 +5210,12 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     const starvedTime = media.currentTime;
     const starvedMoved = starvedTime !== this.#starvedLastTime;
     this.#starvedLastTime = starvedTime;
+    if (this.#soundFailedAt !== null && playRequested && starvedMoved) {
+      this.#soundGoodMs += WATCHDOG_INTERVAL_MS;
+      if (this.#soundGoodMs >= DECODE_ERROR_WINDOW_MS) {
+        this.#soundFailedAt = null;
+      }
+    }
     const starvedAhead = bufferedAheadSeconds(media);
     const prevRecovery = this.#recoveryState.lastRecoveryPosition;
     this.#recoveryState.markProgressedPast(
@@ -4950,10 +5228,33 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     ) {
       this.#skippedPast = false;
     }
-    // The key is on its way and the picture waits for it: nothing here is
-    // frozen, starved or too much for the device.
-    if (playRequested && !starvedMoved && this.keyRequestUnderWay(now)) {
-      if (this.#waitingForKeySince !== 0) this.#waitingForKeySince = now;
+    // The key is on its way, or the browser says it waits for one, and the
+    // picture waits with it: nothing here is frozen, starved or too much
+    // for the device.
+    const keyComing = this.keyRequestUnderWay(now);
+    // Played on after its key was refused (an opening that needs none) and
+    // stands now: the same error, nothing asked again. Not at the browser's
+    // word that it waits, which can come while the last pictures still run.
+    // Shown, it ends these looks, so it is told once for the stop.
+    const refused = this.#keyFailure;
+    if (
+      refused &&
+      playRequested &&
+      !starvedMoved &&
+      !keyComing &&
+      !this.#keyWait?.answered
+    ) {
+      this.emitError(refused);
+      return;
+    }
+    if (
+      playRequested &&
+      !starvedMoved &&
+      (keyComing || (this.#waitingForKeySince !== 0 && media.playbackRate > 0))
+    ) {
+      if (keyComing && this.#waitingForKeySince !== 0) {
+        this.#waitingForKeySince = now;
+      }
       this.#playheadStillSince = 0;
       this.#framesStillSince = 0;
       this.#starvedSince = 0;
@@ -4961,6 +5262,15 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       this.#tracksApartSince = 0;
       this.#tracksApartLagging = null;
       this.#chosenQualityWaitSince = 0;
+      // Nobody is fetching it: the key never came for this part of the
+      // video, or it is not the one the browser holds.
+      if (
+        !keyComing &&
+        now - this.#waitingForKeySince >= WATCHDOG_WAITING_FOR_KEY_MS
+      ) {
+        this.#waitingForKeySince = 0;
+        this.recoverFromFreeze("WAITING_FOR_KEY", { ahead: starvedAhead });
+      }
       return;
     }
     // A seek into such a place never ends (no sound to land on), so a
@@ -5092,20 +5402,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     const moved = time !== this.#lastPlayheadTime;
     this.#lastPlayheadTime = time;
 
-    // A key the browser is still waiting for: the licence never came for
-    // this part of the video, or the key is not the one it holds.
-    if (this.#waitingForKeySince !== 0) {
-      if (moved) {
-        this.#waitingForKeySince = 0;
-      } else if (
-        now - this.#waitingForKeySince >=
-        WATCHDOG_WAITING_FOR_KEY_MS
-      ) {
-        this.#waitingForKeySince = 0;
-        this.recoverFromFreeze("WAITING_FOR_KEY", { ahead });
-        return;
-      }
-    }
+    // The picture moves: the key it waited for is there (see above).
+    if (moved) this.#waitingForKeySince = 0;
 
     // Data in front of the playhead, play asked for, and no movement.
     if (moved || ahead < WATCHDOG_BUFFERED_AHEAD_SECONDS) {
@@ -5204,6 +5502,11 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     const source = this.getSnapshot().source;
     const runtime = this.#runtime;
     if (!player || !source || !runtime) return true;
+    // A picture that stands for its key is not the device falling behind.
+    if (this.#waitingForKeySince !== 0 || this.keyRequestUnderWay(Date.now())) {
+      this.resetStrainDetector();
+      return false;
+    }
     const tracksForAudio = variantsForSelectedAudio(
       player.getVariantTracks(),
       player.getAudioTracks(),
@@ -5773,7 +6076,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   ): void {
     markPlayback("watchdog", { code, ...detail });
     const error = new VideoEngineError({
-      category: "MEDIA",
+      // A missing key is not a fault of the video (see `isKeyFailure`).
+      category: code === "WAITING_FOR_KEY" ? "DRM" : "MEDIA",
       code,
       message: `Playback stopped silently (${code}).`,
     });
@@ -6171,6 +6475,17 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       if (error.code === "SHAKA_6007") {
         setShakaLicenceAskedAt(shakaLicenceWait(player), 0);
       }
+      if (isKeyFailure(error) && this.#player === player) {
+        // The lesson being left, its player still here while the next one
+        // is made ready: its key is nobody's error any more.
+        if (
+          this.getSnapshot().lifecycle === "loading" &&
+          !this.#sourceOnPlayer
+        ) {
+          return;
+        }
+        this.#keyFailure = error;
+      }
       if (this.retryFailedStreaming(player, error)) return;
       if (
         error.fatal &&
@@ -6230,6 +6545,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     listen("segmentappended", () => {
       this.syncRanges();
       this.#networkTrouble = null;
+      if (this.#decodeProbe === "waiting") this.#decodeProbe = "idle";
       const attempts = this.#streamingRetries;
       this.#streamingRetries = 0;
       if (attempts > 0) {
@@ -6371,6 +6687,15 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       qualities.push(normalized);
       this.#qualityTracks.set(normalized.id, track);
     }
+    if (this.#decodeCap !== null) {
+      for (const height of this.#decodeLimited) {
+        if (qualities.some((quality) => quality.height === height)) continue;
+        qualities.push({
+          ...normalizeShakaQuality({ id: `limited:${height}`, height }),
+          limited: true,
+        });
+      }
+    }
 
     const audioTracks: VideoAudioTrack[] = [];
     for (const [index, track] of audioTrackCandidates.entries()) {
@@ -6438,6 +6763,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     const filters = createShakaNetworkingFilters(source, runtime);
     registerShakaNetworkingFilters(player, filters);
     this.watchKeyWait(player);
+    this.#keyFailure = null;
+    this.#sourceOnPlayer = true;
     this.#requestFilter = filters.requestFilter;
     this.#responseFilter = filters.responseFilter;
     if (this.#heldHeight !== null && this.#qualityChoice === null) {
