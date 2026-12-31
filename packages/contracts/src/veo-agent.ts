@@ -205,6 +205,10 @@ export const veoAgentInfoResponseSchema = z.object({
   canEditProfile: z.boolean().optional(),
   /** Whether it drafts replies to support tickets for them. */
   canDraftReplies: z.boolean().optional(),
+  /** They were told the team may read the chat; null: it may not (a team member's). */
+  noticeSeen: z.boolean().nullable().optional(),
+  /** A team member answers in its place now. */
+  takenOver: z.object({ name: z.string().nullable() }).nullable().optional(),
 });
 export type VeoAgentInfoResponse = z.infer<typeof veoAgentInfoResponseSchema>;
 
@@ -216,6 +220,13 @@ export const veoAgentCardListResponseSchema = z.object({
 export const veoAgentCardResponseSchema = z.object({
   card: veoAgentCardSchema,
 });
+/** `noticeSeen`: the page has told them that the team may read here. */
+export const veoAgentConversationRequestSchema = z
+  .object({ noticeSeen: z.literal(true).optional() })
+  .nullish();
+export type VeoAgentConversationRequest = z.infer<
+  typeof veoAgentConversationRequestSchema
+>;
 export const veoAgentConversationResponseSchema = z.object({
   roomId: z.uuid(),
 });

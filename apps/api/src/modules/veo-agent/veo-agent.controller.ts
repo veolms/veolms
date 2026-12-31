@@ -4,6 +4,7 @@ import type {
   AvatarUploadPresignRequest,
   VeoAgentAnswerRequest,
   VeoAgentConfirmRequest,
+  VeoAgentConversationRequest,
   VeoAgentEditRequest,
   VeoAgentFeatureId,
   VeoAgentFeatureRequest,
@@ -106,7 +107,10 @@ export function createVeoAgentController({
       await reply.send(await service.info(request.user!.id));
     },
     async open(request: FastifyRequest, reply: FastifyReply) {
-      await reply.send(await service.openConversation(request.user!.id));
+      const body = request.body as VeoAgentConversationRequest;
+      await reply.send(
+        await service.openConversation(request.user!.id, body?.noticeSeen),
+      );
     },
     async list(
       request: FastifyRequest<{ Querystring: { roomId: string } }>,

@@ -165,7 +165,8 @@
         "apps/web/tests/journeys/87-support-remembers.spec.ts",
         "apps/web/tests/journeys/101-support-files.spec.ts",
         "apps/web/tests/journeys/103-veo-support-form.spec.ts",
-        "apps/web/tests/journeys/105-veo-draft-reply.spec.ts"
+        "apps/web/tests/journeys/105-veo-draft-reply.spec.ts",
+        "apps/web/tests/journeys/106-veo-chats.spec.ts"
       ]
     },
     {
@@ -173,6 +174,7 @@
       "paths": ["apps/web/src/chat/**"],
       "flows": [],
       "journeys": [
+        "apps/web/tests/journeys/106-veo-chats.spec.ts",
         "apps/web/tests/journeys/102-veo-ticket-follow-up.spec.ts",
         "apps/web/tests/journeys/103-veo-support-form.spec.ts",
         "apps/web/tests/journeys/15-assistant.spec.ts",

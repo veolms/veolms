@@ -102,7 +102,9 @@ export async function enqueue(
           inMs(wait).as("available_at"),
         ])
         .where("room_id", "=", message.roomId)
-        .where("user_id", "=", message.senderId),
+        .where("user_id", "=", message.senderId)
+        // A team member answers there now.
+        .where("taken_at", "is", null),
     )
     .onConflict((conflict) =>
       conflict.columns(["room_id", "source_seq"]).doNothing(),
@@ -203,7 +205,7 @@ export async function openCardsOf(
  * Takes the oldest message nobody reads yet (waiting, or left by a server
  * that stopped), but never before an earlier one of the same chat, and never
  * more than `limit` at once over all servers: each one read is a call to the
- * AI at a time.
+ * AI at a time. Nothing is read where a team member answers.
  */
 export async function claim(
   database: Kysely<Database>,
@@ -225,6 +227,10 @@ export async function claim(
         where (
             (j.status = 'queued' and j.available_at <= clock_timestamp())
             or (j.status = 'running' and j.lease_until <= clock_timestamp())
+          )
+          and not exists (
+            select 1 from veo_agent_conversations c
+            where c.room_id = j.room_id and c.taken_at is not null
           )
           and not exists (
             select 1 from veo_agent_jobs earlier

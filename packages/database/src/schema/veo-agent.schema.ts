@@ -20,6 +20,17 @@ export interface VeoAgentConversationTable {
   room_id: string;
   user_id: string;
   created_at: Generated<Date>;
+  /** The first message the support team may read; null: none. */
+  staff_from_seq: ColumnType<
+    string | null,
+    string | number | null | undefined,
+    string | number | null
+  >;
+  /** Set while a team member answers in the agent's place. */
+  taken_at: Date | null;
+  taken_by: string | null;
+  last_staff_at: Date | null;
+  handoff: Generated<number>;
 }
 
 /** One card: something the agent offers to make, or a question it asks. */

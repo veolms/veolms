@@ -63,6 +63,7 @@ export * from "./meeting.ts";
 export * from "./chat.ts";
 export * from "./assistant.ts";
 export * from "./veo-agent.ts";
+export * from "./veo-conversations.ts";
 export * from "./ai-connections.ts";
 export * from "./veo-ai.ts";
 export * from "./veo-ai-confirm.ts";

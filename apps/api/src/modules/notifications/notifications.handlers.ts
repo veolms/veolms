@@ -47,6 +47,7 @@ import {
   workshopAnnouncedEventSchema,
   emailUnsubscribedEventSchema,
   veoAgentFailingEventSchema,
+  veoAgentTakeoverEventSchema,
   webhookHeldEventSchema,
 } from "../../events/domain-event.schemas.ts";
 import type { Json } from "@veolms/database";
@@ -1133,6 +1134,28 @@ const notificationHandlers: Record<string, NotificationHandler> = {
       // Learners wait until somebody acts; not a preference.
       mandatory: true,
       deepLink: "/platform/ai",
+    }));
+  },
+  "veo_agent.takeover": async (payload, dependencies) => {
+    const event = veoAgentTakeoverEventSchema.parse(payload);
+    const recipientUserIds =
+      event.reason === "idle_admins"
+        ? ((await dependencies.listPermissionHolderUserIds?.(
+            "platform.settings.update",
+          )) ?? [])
+        : event.takenBy
+          ? [event.takenBy]
+          : [];
+    return recipientUserIds.map((recipientUserId) => ({
+      recipientUserId,
+      type: "veo_agent.takeover",
+      category: "system" as const,
+      templateKey: "veo_agent.takeover" as const,
+      templateData: { reason: event.reason, learnerName: event.learnerName },
+      // A learner waits for them now; an email would come too late.
+      channels: ["in_app" as const],
+      mandatory: true,
+      deepLink: `/support-inbox/veo?chat=${event.roomId}`,
     }));
   },
   "learning.reminder": async (payload) => {

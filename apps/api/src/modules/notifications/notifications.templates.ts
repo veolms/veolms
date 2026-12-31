@@ -847,6 +847,24 @@ export function renderNotificationTemplate(
         body: `${numberValue(data, "failed")} of ${numberValue(data, "total")} messages failed in the last ${numberValue(data, "minutes")} minutes. People can still use the support form. Check the AI settings.`,
       };
       break;
+    case "veo_agent.takeover": {
+      const learner = stringValue(data, "learnerName");
+      const reason = stringValue(data, "reason");
+      inApp =
+        reason === "message"
+          ? {
+              title: `${learner} wrote in Veo's chat`,
+              body: "You took over this chat, so Veo does not answer. Open it to reply.",
+            }
+          : {
+              title: `${learner}'s chat with Veo is still taken over`,
+              body:
+                reason === "idle"
+                  ? "Nobody has written there for 30 minutes and Veo stays quiet. Reply, or hand it back."
+                  : "Nobody from the team has written there for 2 hours and Veo stays quiet. Reply, or hand it back.",
+            };
+      break;
+    }
     case "webhook.held": {
       const why = {
         failing: "it has not accepted a message for 5 days",

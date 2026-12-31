@@ -1,5 +1,3 @@
-import { createHash } from "node:crypto";
-
 import {
   SUPPORT_ATTACHMENTS_PER_MESSAGE,
   SUPPORT_ATTACHMENT_MAX_BYTES,
@@ -121,6 +119,8 @@ import type { ChatMessageSaving } from "../chat/shared/chat.runtime.ts";
 import { pageOf, type FromPage } from "./veo-agent.pages.ts";
 import { createReplyDrafts } from "./veo-agent.reply-drafts.ts";
 import { isStillApproved } from "./veo-agent.help.repository.ts";
+import { noteNotice } from "./veo-agent.conversations.repository.ts";
+import { stableId } from "./veo-agent.ids.ts";
 import * as jobs from "./veo-agent.jobs.repository.ts";
 import {
   newAnswer,
@@ -128,7 +128,10 @@ import {
   type HeldJob,
   type Reply,
 } from "./veo-agent.jobs.repository.ts";
+import { teamMessageText } from "./veo-agent.notify-text.ts";
+import { asPerson, assertMaySpeak, assertNotTaken } from "./veo-agent.quiet.ts";
 import * as repo from "./veo-agent.repository.ts";
+import { tellWhoAnswers } from "./veo-agent.takeover-notices.ts";
 import {
   findDueDate,
   makeTitle,
@@ -265,11 +268,6 @@ const pageIn = (draft: StoredDraft) =>
   draft.kind === "ticket" || draft.kind === "ask" ? draft.page : undefined;
 
 /** The same text always gives the same uuid, so a retry sends nothing twice. */
-const stableId = (key: string) => {
-  const hex = createHash("sha1").update(key).digest("hex");
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-a${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
-};
-
 /** Where a person can write to the team without the agent. */
 const supportForm = () => `${new URL(config.WEB_URL).origin}/support/new`;
 
@@ -2156,9 +2154,11 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     trx: DatabaseExecutor,
     message: ChatMessageSaving,
   ): Promise<"quick" | "now" | false> {
-    if (!config.VEO_AGENT_ENABLED || message.senderId === VEO_AGENT_USER_ID) {
+    if (message.senderId === VEO_AGENT_USER_ID) {
+      await assertMaySpeak(trx, message);
       return false;
     }
+    if (!config.VEO_AGENT_ENABLED) return false;
     const { body } = message;
     const quick =
       !message.hasFiles &&
@@ -2168,7 +2168,10 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       !isOnlyEmoji(body) &&
       !isCommand(body) &&
       splitItems(body, 2).items.length === 1;
-    if (!(await jobs.enqueue(trx, { ...message, quick }))) return false;
+    if (!(await jobs.enqueue(trx, { ...message, quick }))) {
+      await tellWhoAnswers(trx, message);
+      return false;
+    }
     return quick ? "quick" : "now";
   }
 
@@ -2313,6 +2316,9 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     const agent = available
       ? await findUserById(database, VEO_AGENT_USER_ID)
       : undefined;
+    const answers = conversation?.taken_by
+      ? await findUserById(database, conversation.taken_by)
+      : undefined;
     return {
       available,
       agent: agent
@@ -2325,6 +2331,10 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       canEditProfile: available && (await canEditVeoAgent(database, userId)),
       canDraftReplies: available && (await replyDrafts.isOnFor(userId)),
       roomId: conversation?.room_id ?? null,
+      noticeSeen: canMakeTasks ? null : Boolean(conversation?.staff_from_seq),
+      takenOver: conversation?.taken_at
+        ? { name: answers?.display_name ?? null }
+        : null,
       canMakeTasks,
       ready: available && (await ai.decisionsReady()),
       suggestions: available
@@ -2336,7 +2346,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     };
   }
 
-  async function openConversation(userId: string) {
+  async function openConversation(userId: string, noticeSeen = false) {
     if (!(await canUse(userId))) {
       throw httpError(
         404,
@@ -2349,6 +2359,9 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       VEO_AGENT_USER_ID,
     );
     await repo.insertConversation(database, { roomId, userId });
+    if (noticeSeen && !(await tasks.isTeamMember(userId))) {
+      await noteNotice(database, roomId, userId);
+    }
     if (created) {
       await chat
         .send(VEO_AGENT_USER_ID, roomId, {
@@ -2379,6 +2392,13 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
 
   const ownCard = async (userId: string, cardId: string) =>
     await assertMine(userId, await repo.findProposal(database, cardId));
+
+  /** One to act on: not while a team member answers in this chat. */
+  async function workingCard(userId: string, cardId: string) {
+    const row = await ownCard(userId, cardId);
+    if (row.state !== "confirmed") await assertNotTaken(database, row.room_id);
+    return row;
+  }
 
   async function viewer(userId: string) {
     const [isTeam, isSupport] = await Promise.all([
@@ -2419,7 +2439,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
   }
 
   async function cancel(userId: string, cardId: string) {
-    const row = await ownCard(userId, cardId);
+    const row = await workingCard(userId, cardId);
     if (row.state === "cancelled") return respond(userId, row);
     if (row.state !== "pending" && row.state !== "needs_input") {
       throw conflict("This can no longer be cancelled.");
@@ -2476,7 +2496,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     cardId: string,
     body: VeoAgentEditRequest,
   ) {
-    const row = await ownCard(userId, cardId);
+    const row = await workingCard(userId, cardId);
     if (row.state !== "pending")
       throw conflict("This can no longer be edited.");
     const draft = storedDraftOf(row);
@@ -2657,7 +2677,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
 
   /** The person pressed one of a question's buttons. */
   async function answer(userId: string, cardId: string, optionId: string) {
-    const row = await ownCard(userId, cardId);
+    const row = await workingCard(userId, cardId);
     const ask = storedDraftOf(row);
     if (row.state !== "needs_input" || ask?.kind !== "ask") {
       throw conflict("This was already answered.");
@@ -2789,7 +2809,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
 
   /** Reads the message again after the AI could not be used. */
   async function retry(userId: string, cardId: string) {
-    const row = await ownCard(userId, cardId);
+    const row = await workingCard(userId, cardId);
     const failed = storedDraftOf(row);
     if (row.state !== "failed" || failed?.kind !== "ask") {
       throw conflict("Only a failed request can be tried again.");
@@ -2947,7 +2967,7 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
    */
   /** `seen`: the version of the card they pressed the button on. */
   async function confirm(userId: string, cardId: string, seen?: number) {
-    const card = await ownCard(userId, cardId);
+    const card = await workingCard(userId, cardId);
     const waiting = storedDraftOf(card);
     if (card.state === "pending" && (await wordsDeleted(card))) {
       // Deleted for everyone: nothing of it is sent.
@@ -2963,6 +2983,9 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
     let done: ProposalRow;
     try {
       done = await database.transaction().execute(async (trx) => {
+        if (card.state !== "confirmed") {
+          await assertNotTaken(trx, card.room_id, { hold: true });
+        }
         const row = await assertMine(
           userId,
           await repo.lockProposal(trx, cardId),
@@ -3337,10 +3360,13 @@ export function createVeoAgentService(deps: VeoAgentDeps) {
       chat.openConversation(draft.to.id, VEO_AGENT_USER_ID),
     ]);
     await repo.insertConversation(database, { roomId, userId: draft.to.id });
-    const sent = await chat.send(VEO_AGENT_USER_ID, roomId, {
-      clientId: stableId(`message-${row.id}`),
-      body: `Message from ${who.display_name}, ${brand.name} team:\n\n${draft.text}`,
-    });
+    const clientId = stableId(`message-${row.id}`);
+    const sent = await asPerson(clientId, () =>
+      chat.send(VEO_AGENT_USER_ID, roomId, {
+        clientId,
+        body: teamMessageText(who.display_name, brand.name, draft.text),
+      }),
+    );
     // What a reply to it is about, and who hears of it.
     await repo.insertTeamMessage(database, {
       roomId,

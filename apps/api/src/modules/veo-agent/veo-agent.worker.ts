@@ -6,6 +6,7 @@ import { sql, type Kysely } from "kysely";
 import { createOutboxService } from "../../events/outbox.service.ts";
 import { AppError } from "../../lib/errors.ts";
 import * as jobs from "./veo-agent.jobs.repository.ts";
+import { remindOfIdleTakeovers } from "./veo-agent.takeover-notices.ts";
 
 /** Picks up what a stopped server left, and what is due again. */
 const POLL_MS = 2_000;
@@ -180,6 +181,7 @@ export function startVeoAgentWorker(deps: VeoAgentWorkerDeps) {
     if (checking || stopping) return;
     checking = runBackgroundScopes("veo-agent-health", async () => {
       await checkVeoAgentHealth(database);
+      await remindOfIdleTakeovers(database);
       await jobs.deleteOld(database);
     })
       .catch((error) => {

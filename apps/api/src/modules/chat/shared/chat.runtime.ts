@@ -72,6 +72,8 @@ export interface ChatMessageSent {
 
 /** A private chat's message while it is saved. */
 export interface ChatMessageSaving extends ChatMessageSent {
+  /** The id its sender's app gave it. */
+  clientId: string;
   body: string;
   hasFiles: boolean;
   isReply: boolean;

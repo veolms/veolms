@@ -32,6 +32,7 @@ export type NotificationTemplateKey =
   | "whatsapp.message_received"
   | "webhook.held"
   | "veo_agent.failing"
+  | "veo_agent.takeover"
   | "access.validity_extended"
   | "support.assigned"
   | "chat.mentioned"

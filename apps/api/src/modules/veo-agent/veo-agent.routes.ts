@@ -11,6 +11,7 @@ import {
   veoAgentCardParamsSchema,
   veoAgentConfirmRequestSchema,
   veoAgentCardResponseSchema,
+  veoAgentConversationRequestSchema,
   veoAgentConversationResponseSchema,
   veoAgentEditRequestSchema,
   veoAgentFeatureParamsSchema,
@@ -47,6 +48,8 @@ import { createSupportService } from "../support/support.service.ts";
 import { createTaskChatSync } from "../tasks/tasks.chat-sync.ts";
 import { createTasksService } from "../tasks/tasks.service.ts";
 import { createVeoAgentController } from "./veo-agent.controller.ts";
+import { createVeoConversations } from "./veo-agent.conversations.ts";
+import { registerVeoConversationRoutes } from "./veo-agent.conversations.routes.ts";
 import { createVeoAgentFeatures } from "./veo-agent.features.ts";
 import { createVeoHelp } from "./veo-agent.help.ts";
 import { createVeoAgentProfileService } from "./veo-agent.profile.ts";
@@ -180,6 +183,7 @@ const veoAgentRoutes: RoutePlugin = async (app, options) => {
         operationId: "openVeoAgentConversation",
         tags,
         summary: "Open your chat with the Veo Agent",
+        body: veoAgentConversationRequestSchema,
         response: {
           200: jsonResponse("Your chat", veoAgentConversationResponseSchema),
           ...common,
@@ -545,6 +549,19 @@ const veoAgentRoutes: RoutePlugin = async (app, options) => {
     },
     controller.removeHelp,
   );
+
+  registerVeoConversationRoutes(app, {
+    service: createVeoConversations({
+      database: options.database,
+      chat,
+      logger: app.log,
+    }),
+    preHandler: [
+      ...requires(["support.manage", "platform.settings.update"], "academy"),
+      requireVeoAgentEnabled,
+    ],
+    limit: { rateLimit: perUser(60, "1 minute") },
+  });
 
   // Its name and photo: the same people who may change the assistant's.
   const adminPreHandler = [

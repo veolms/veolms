@@ -490,6 +490,14 @@ export const veoAgentFailingEventSchema = z.strictObject({
   minutes: z.number().int().positive(),
 });
 
+/** A chat with Veo that a team member answers waits for them. */
+export const veoAgentTakeoverEventSchema = z.strictObject({
+  reason: z.enum(["message", "idle", "idle_admins"]),
+  roomId: z.uuid(),
+  takenBy: z.uuid().nullable(),
+  learnerName: z.string(),
+});
+
 /** Someone turned off a group of emails from an email's unsubscribe link. */
 export const emailUnsubscribedEventSchema = z.strictObject({
   userId: z.uuid(),

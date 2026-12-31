@@ -819,6 +819,7 @@ export function createMessagesService(runtime: ChatRuntime) {
                 roomId,
                 seq,
                 senderId: userId,
+                clientId: input.clientId,
                 body: input.body,
                 hasFiles: attachments.length > 0,
                 isReply: Boolean(input.replyToSeq),
