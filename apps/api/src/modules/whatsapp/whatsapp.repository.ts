@@ -10,6 +10,11 @@ import type { WhatsAppSendResult } from "@veolms/services";
 import { sql, type Kysely } from "kysely";
 
 import { isCursorUuid } from "../../lib/keyset.ts";
+import {
+  forgetWhatsAppStops,
+  phoneMarkerOf,
+  stoppedOffers,
+} from "./whatsapp-optout-markers.ts";
 
 /**
  * How far along a message is. A status only moves a message forward: Meta
@@ -615,11 +620,15 @@ export async function setMarketingConsents(
       }),
     )
     .execute();
+  await forgetWhatsAppStops(
+    database,
+    [...last.values()].flatMap((one) => (one.agreed ? [one.phoneNo] : [])),
+  );
 }
 
 /**
  * People the academy says agreed to offers. What they told us themselves
- * stays: a stop is never undone by this.
+ * stays: a stop is never undone by this, nor that of a deleted account.
  */
 export async function addListConsents(
   database: Executor,
@@ -632,6 +641,9 @@ export async function addListConsents(
     select e.phone_no, u.id, ${at}::timestamptz
     from unnest(${sql.val(phones)}::text[]) as e(phone_no)
     left join users u on u.phone_no = e.phone_no
+    where not exists (
+      select 1 from whatsapp_optout_markers w
+      where w.phone_hash = ${phoneMarkerOf(sql`e.phone_no`)})
     order by e.phone_no
     on conflict (phone_no) do update
     set marketing_opted_in_at = excluded.marketing_opted_in_at,
@@ -641,7 +653,10 @@ export async function addListConsents(
   `.execute(database);
 }
 
-/** Offers wanted again, by people who had stopped them. */
+/**
+ * Offers wanted again, by people who had stopped them. Not a first yes: who
+ * stopped with an account since deleted is then as if never asked.
+ */
 export async function resumeMarketing(
   database: Executor,
   resumed: readonly { phoneNo: string; at: Date }[],
@@ -657,6 +672,27 @@ export async function resumeMarketing(
     ) as e(phone_no, at)
     where c.phone_no = e.phone_no and c.marketing_opted_out_at <= e.at
   `.execute(database);
+  await forgetWhatsAppStops(
+    database,
+    resumed.map((person) => person.phoneNo),
+  );
+}
+
+/** When this number last said yes or no to offers. */
+export async function lastChoiceAt(
+  database: Executor,
+  phoneNo: string,
+): Promise<Date | null> {
+  const row = await database
+    .selectFrom("whatsapp_contacts")
+    .select(
+      sql<Date | null>`greatest(marketing_opted_in_at, marketing_opted_out_at)`.as(
+        "at",
+      ),
+    )
+    .where("phone_no", "=", phoneNo)
+    .executeTakeFirst();
+  return row?.at ?? null;
 }
 
 /** The account's verified mobile number, and whether it takes offers. */
@@ -666,20 +702,18 @@ export async function findOffersConsent(
 ): Promise<{ phoneNo: string; agreed: boolean } | undefined> {
   const row = await database
     .selectFrom("users as u")
-    .leftJoin("whatsapp_contacts as c", "c.phone_no", "u.phone_no")
+    .leftJoin("whatsapp_contacts as k", "k.phone_no", "u.phone_no")
     .select([
       "u.phone_no",
-      "c.marketing_opted_in_at",
-      "c.marketing_opted_out_at",
+      "k.marketing_opted_in_at",
+      stoppedOffers(sql`u.phone_no`).as("stopped"),
     ])
     .where("u.id", "=", userId)
     .where("u.phone_verified_at", "is not", null)
     .executeTakeFirst();
   if (!row?.phone_no) return undefined;
-  const optedIn = row.marketing_opted_in_at;
-  const optedOut = row.marketing_opted_out_at;
   return {
     phoneNo: row.phone_no,
-    agreed: Boolean(optedIn && (!optedOut || optedIn > optedOut)),
+    agreed: Boolean(row.marketing_opted_in_at) && !row.stopped,
   };
 }

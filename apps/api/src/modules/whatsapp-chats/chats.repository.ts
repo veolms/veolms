@@ -8,14 +8,14 @@ import { sql } from "kysely";
 
 import { containsPattern } from "../../lib/like-pattern.ts";
 import { exactCursorTimestamp } from "../../lib/keyset.ts";
-import { STOPPED } from "../whatsapp-marketing/whatsapp-audience.ts";
+import { stoppedOffers } from "../whatsapp/whatsapp-optout-markers.ts";
 
 interface Place {
   at: Date;
   id: string;
 }
 
-/** `k`, because that is what `STOPPED` reads. */
+/** `k`, because that is what `stoppedOffers` reads. */
 const contacts = (database: DatabaseExecutor) =>
   database.selectFrom("whatsapp_contacts as k");
 
@@ -27,7 +27,7 @@ const chatRows = (database: DatabaseExecutor) =>
     "k.last_incoming_at",
     "k.last_message_at",
     "k.unread_count",
-    sql<boolean>`coalesce(${STOPPED}, false)`.as("stopped"),
+    stoppedOffers(sql`k.phone_no`).as("stopped"),
   ]);
 
 export type ChatRow = Awaited<ReturnType<typeof listChats>>[number];
