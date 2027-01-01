@@ -127,6 +127,7 @@ export function useViewerFullscreen(root: HTMLElement | null) {
   useEffect(
     () => () => {
       if (wanted.current) leave();
+      else if (held.current) unlockTurning();
     },
     [leave],
   );

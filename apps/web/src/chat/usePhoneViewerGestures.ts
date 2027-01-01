@@ -47,8 +47,11 @@ export interface PhoneViewerGestureHandlers {
   /** The open file: a tap on one is not the first of two on the next. */
   file: string;
   rowOpen: boolean;
-  /** Which level a drag on this side changes; null: none there. */
-  levelAt: (side: "left" | "right") => LevelKind | null;
+  /**
+   * Which level a drag on this side changes; null: none there. "fixed": it
+   * has one that cannot be changed here, and a pull down does nothing.
+   */
+  levelAt: (side: "left" | "right") => LevelKind | "fixed" | null;
   /** One finger moves a zoomed picture, and does nothing else. */
   isZoomed: () => boolean;
   /** The player is held for 2x or a scrub: the finger is its own. */
@@ -95,6 +98,8 @@ interface Drag {
   pulled: number;
   movedAt: number;
   level: LevelKind | null;
+  /** Begun on a level that cannot be changed: down is no "close". */
+  fixed: boolean;
   from: number;
   /** The row, where the finger went down on it. */
   row: HTMLElement | null;
@@ -273,7 +278,8 @@ export function usePhoneViewerGestures(
           : x > width() * (1 - SIDE_SHARE)
             ? "right"
             : null;
-      const level = !now.rowOpen && side ? now.levelAt(side) : null;
+      const found = !now.rowOpen && side ? now.levelAt(side) : null;
+      const level = found === "fixed" ? null : found;
       const control = target?.closest(NOT_THE_PICTURE);
       const started: Drag = {
         id: event.pointerId,
@@ -287,6 +293,7 @@ export function usePhoneViewerGestures(
         pulled: now.rowOpen ? 1 : 0,
         movedAt: event.timeStamp,
         level,
+        fixed: found === "fixed",
         from: level ? now.readLevel(level) : 0,
         row,
         rowScroll:
@@ -337,6 +344,7 @@ export function usePhoneViewerGestures(
           now.isPlayerHeld() ||
           (vertical && moved.words) ||
           moved.y < TOP_EDGE_PX ||
+          (vertical && moved.fixed && dy > 0) ||
           (!moved.row && now.isZoomed()) ||
           // The open row is scrolled by the browser; above it, nothing.
           (!vertical && moved.lift === 1 && moved.rowScroll === null)

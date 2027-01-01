@@ -389,7 +389,13 @@ export function PhoneViewer({
     onClosing: setClosing,
     onClose: onBack,
     levelAt: (side) =>
-      side === "left" ? "brightness" : changesVolume ? "volume" : null,
+      side === "left"
+        ? "brightness"
+        : changesVolume
+          ? "volume"
+          : isVideo
+            ? "fixed"
+            : null,
     isZoomed: () =>
       isPhotoZoomed() || (controller?.getSnapshot().ui.zoom.scale ?? 1) > 1,
     isPlayerHeld: () => {

@@ -646,6 +646,33 @@ test("two slower taps at a side jump, and the buttons stay as they were", async 
   await expect(button(page, "Play")).toBeVisible();
 });
 
+test("where a page cannot change the volume, a pull for it does not close the video", async ({
+  page,
+  academy,
+}) => {
+  // As on an iPhone: the page sets a volume and nothing changes.
+  await page.addInitScript(() => {
+    Object.defineProperty(HTMLMediaElement.prototype, "volume", {
+      get: () => 1,
+      set: () => undefined,
+    });
+  });
+  await openChatWithFiles(page, academy);
+  await openWideVideo(page);
+  await drag(page, [
+    { x: 330, y: 300 },
+    { x: 330, y: 520 },
+  ]);
+  await page.waitForTimeout(600);
+  await expect(viewer(page, "wide-video.mp4")).toBeVisible();
+  // In the middle it still does.
+  await drag(page, [
+    { x: 195, y: 300 },
+    { x: 195, y: 520 },
+  ]);
+  await expect(viewer(page, "wide-video.mp4")).toHaveCount(0);
+});
+
 test("F leaves the viewer's full screen again", async ({ page, academy }) => {
   await openChatWithFiles(page, academy);
   await openWideVideo(page);
