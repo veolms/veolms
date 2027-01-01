@@ -12,6 +12,7 @@ import {
   type ReactNode,
 } from "react";
 import type { Chapter } from "../chapters/chapterTypes";
+import type { TrackBuffers } from "../core/trackBuffers";
 import type { VideoEngine } from "../core/VideoEngine";
 import type { VideoLoadOptions, VideoSource } from "../core/types";
 import type { StoryboardFrame } from "../storyboard/storyboardTypes";
@@ -82,6 +83,8 @@ export interface VideoPlayerHandle {
   showControls(): void;
   focus(): void;
   getSnapshot(): PlayerSnapshot;
+  /** See `VideoEngine.getTrackBuffers`. */
+  getTrackBuffers(): TrackBuffers | null;
 }
 
 export interface PlayerRootProps extends Omit<
@@ -368,6 +371,7 @@ export const PlayerRoot = forwardRef<VideoPlayerHandle, PlayerRootProps>(
         showControls: () => controller.setControlsVisible(true),
         focus: () => controller.focus(),
         getSnapshot: () => controller.getSnapshot(),
+        getTrackBuffers: () => controller.engine.getTrackBuffers?.() ?? null,
       }),
       [controller],
     );
