@@ -109,6 +109,7 @@ import {
   formatDuration,
   resolveCourseDurationSeconds,
 } from "./courseAdapter";
+import { useHydrated } from "./viewerCourseState";
 import { IncludedCoursesList } from "./overview/IncludedCoursesList";
 import { FreeWithCourseNote } from "./FreeWithCourseNote";
 import { CourseLearnerProgressBar } from "./overview/CourseLearnerProgressBar";
@@ -2512,6 +2513,28 @@ type CourseOverviewContentProps = CourseOverviewPageProps & {
   onRetryAccess?: () => void;
 };
 
+/** The sections left open on this course's page, in this tab. */
+function readOpenSections(key: string | null): Set<number> {
+  try {
+    const saved: unknown = JSON.parse(
+      (key && sessionStorage.getItem(key)) || "null",
+    );
+    if (Array.isArray(saved)) return new Set(saved.filter(Number.isInteger));
+  } catch {
+    // Storage refused, or a damaged value: the sections start shut.
+  }
+  return new Set();
+}
+
+function storeOpenSections(key: string | null, open: ReadonlySet<number>) {
+  if (!key) return;
+  try {
+    sessionStorage.setItem(key, JSON.stringify([...open]));
+  } catch {
+    // Not kept.
+  }
+}
+
 function CourseOverviewContent({
   course,
   courseSlug,
@@ -2641,9 +2664,19 @@ function CourseOverviewContent({
           ).map((text) => ({ text }))
         : undefined;
 
+  // Which sections are open is kept for this tab, per course, so coming
+  // back from a lesson finds the outline as it was left, there in the first
+  // frame for the scroll position to be put back on. Not while a loaded page
+  // hydrates: the prerendered document has every section shut. The editor's
+  // preview keeps nothing.
+  const openSectionsKey =
+    isReadOnlyPreview || !courseSlug
+      ? null
+      : `veolms-open-sections:${courseSlug}`;
+  const hydrated = useHydrated();
   const [openSections, setOpenSections] = useState<Set<number>>(
     // Every section starts closed: the list reads as a table of contents.
-    () => new Set(),
+    () => (hydrated ? readOpenSections(openSectionsKey) : new Set()),
   );
   const wishlistTarget = useMemo(
     (): Pick<Course, "id" | "slug"> => ({
@@ -2659,29 +2692,9 @@ function CourseOverviewContent({
   // open, and opening or closing one moves nothing. The section opens where
   // it is, downwards. (It used to close the others and then scroll to the
   // one opened, which took the page up as they shut and back down again.)
-  // Which sections are open is kept for this tab, per course, so coming
-  // back from a lesson finds the outline as it was left. Read after the
-  // page is drawn, as the document it was prerendered from has them shut.
-  const openSectionsKey = `veolms-open-sections:${courseSlug ?? ""}`;
-  useEffect(() => {
-    try {
-      const saved: unknown = JSON.parse(
-        sessionStorage.getItem(openSectionsKey) ?? "null",
-      );
-      if (Array.isArray(saved) && saved.length > 0) {
-        setOpenSections(new Set(saved.filter(Number.isInteger)));
-      }
-    } catch {
-      // Private mode or a damaged value: the sections start shut.
-    }
-  }, [openSectionsKey]);
   const changeOpenSections = (next: Set<number>) => {
     setOpenSections(next);
-    try {
-      sessionStorage.setItem(openSectionsKey, JSON.stringify([...next]));
-    } catch {
-      // Not kept.
-    }
+    storeOpenSections(openSectionsKey, next);
   };
   const toggleSection = (index: number) => {
     const next = new Set(openSections);
