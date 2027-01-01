@@ -323,6 +323,7 @@ export function SidewaysViewer({
     (controller.usesSystemVolume() || canAdjustElementVolume());
 
   useSidewaysGestures(root, {
+    file: mediaKey(item),
     rowOpen,
     isTurned: screen.turned,
     seeksByTap: controller !== null,
@@ -876,15 +877,16 @@ function TimeLine({
   const duration = useDuration(controller);
   const lineRef = useRef<HTMLDivElement>(null);
   const finger = useRef<number | null>(null);
-  // Turned upright with the finger still on the line.
+  // Turned upright, or another file, with the finger still on the line.
   useEffect(
     () => () => {
       if (finger.current === null) return;
       finger.current = null;
       controller.setScrubbing(false);
       controller.setPreviewTime(null);
+      onScrubbing(false);
     },
-    [controller],
+    [controller, onScrubbing],
   );
 
   const timeAt = (event: ReactPointerEvent) => {

@@ -74,6 +74,42 @@ async function oneBackLeaves(page: Page) {
   await expect(page).toHaveURL(/\/students$/u);
 }
 
+test.describe("on a phone that is busy", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test("a step back that takes seconds is not taken twice", async ({
+    page,
+    academy,
+  }) => {
+    await academy.signInAsAdmin();
+    const { word, made } = await coupons(page, 1);
+    const { code } = made[0]!;
+    const list = `/coupons?q=${word}`;
+    // Every step back the page itself asks for comes late.
+    await page.addInitScript(() => {
+      const back = History.prototype.back;
+      History.prototype.back = function () {
+        window.setTimeout(() => back.call(this), 1_500);
+      };
+    });
+    await openPage(page, list, row(page, code));
+    const at = await steps(page);
+    for (const way of ["Escape", "the cross"])
+      await test.step(way, async () => {
+        await row(page, code).click();
+        await expect(codeField(page)).toHaveValue(code);
+        await page.waitForTimeout(500);
+        if (way === "Escape") await page.keyboard.press("Escape");
+        else await panel(page).click();
+        await closedToList(page, list, at);
+        // One step too many would come now.
+        await page.waitForTimeout(3_500);
+        await closedToList(page, list, at);
+      });
+    await oneBackLeaves(page);
+  });
+});
+
 for (const [device, viewport] of [
   ["a laptop", { width: 1440, height: 900 }],
   ["a phone", { width: 390, height: 844 }],
@@ -564,6 +600,16 @@ for (const [device, width] of [
         if (delta && delta > 0) setTimeout(() => go.call(this, delta), 300);
         else go.call(this, delta);
       };
+      const { traverseTo } = Navigation.prototype;
+      Navigation.prototype.traverseTo = function (key) {
+        const gone = new Promise<NavigationHistoryEntry>((resolve) => {
+          setTimeout(
+            () => void traverseTo.call(this, key).finished?.then(resolve),
+            300,
+          );
+        });
+        return { committed: gone, finished: gone };
+      };
     });
     await page.setViewportSize({ width, height: 844 });
     await academy.signInAsAdmin();
@@ -622,6 +668,24 @@ for (const [device, width] of [
         await close();
         await stay();
       });
+
+    await test.step("a second Back right behind the first leaves the form open", async () => {
+      // Pressed as the first one arrives, before the page has drawn anything.
+      await page.evaluate(() => {
+        window.addEventListener("popstate", () => history.back(), {
+          once: true,
+        });
+        history.back();
+      });
+      await page.waitForTimeout(1500);
+      // The second one may have answered the question: that is "Stay" too.
+      if (await question.isVisible())
+        await question.getByRole("button", { name: "Stay" }).click();
+      await expect(question).toBeHidden();
+      await page.waitForTimeout(500);
+      expect(addressOf(page)).toBe(address);
+      await expect(value).toHaveValue("33");
+    });
 
     await test.step("after a reload it is still open, and one Back closes it", async () => {
       await page.reload();

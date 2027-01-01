@@ -87,7 +87,7 @@ export function StaffQuizRow({
   const status =
     canChange && quiz.status !== "archived" ? (
       <StatusMenu
-        value={quiz.status}
+        quiz={quiz}
         onPick={onStatus}
         trigger={
           <button

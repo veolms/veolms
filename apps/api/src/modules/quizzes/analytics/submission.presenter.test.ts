@@ -111,9 +111,10 @@ function present(
   attempt: Attempt = graded,
   attempts = [graded, older],
   savedAnswers = answers,
+  passMark = 50,
 ) {
   return presentQuizSubmission({
-    assignment: { id: ids.assignment, pass_percentage: 50 },
+    assignment: { id: ids.assignment, pass_percentage: passMark },
     quizTitle: "6 Questions",
     lessonTitle: "JavaScript Variables Explained in Depth",
     student: { id: ids.student, name: "Deep Gandhi" },
@@ -262,6 +263,19 @@ await test("an attempt that expired with nothing saved reads as unanswered", () 
         question.isCorrect === false && question.pointsAwarded === 0,
     ),
   );
+});
+
+await test("an attempt closed without a score did not pass, whatever the pass mark", () => {
+  const unscored: Attempt = {
+    ...graded,
+    status: "expired",
+    score_obtained: null,
+    score_percentage: null,
+  };
+  const passedAt0 = (attempt: Attempt) =>
+    present(attempt, [attempt], [], 0).attempt.passed;
+  assert.equal(passedAt0(unscored), false);
+  assert.equal(passedAt0({ ...unscored, score_percentage: 0 }), true);
 });
 
 await test("each attempt in the picker carries its marks out of its total", () => {
