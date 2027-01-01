@@ -271,7 +271,8 @@ show_pull_progress() {
 # 3. Start ------------------------------------------------------------------
 if [ -n "$VEOLMS_IMAGE" ]; then
   step "Downloading and starting VeoLMS (first time: 3–6 minutes)"
-  if [ -f .pulled-image ] && [ "$(cat .pulled-image 2>/dev/null || true)" = "$VEOLMS_IMAGE" ] && docker image inspect "$VEOLMS_IMAGE" >/dev/null 2>&1; then
+  # "latest" moves to each new release, so it is always asked for again.
+  if [[ "$VEOLMS_IMAGE" != *:latest ]] && [ -f .pulled-image ] && [ "$(cat .pulled-image 2>/dev/null || true)" = "$VEOLMS_IMAGE" ] && docker image inspect "$VEOLMS_IMAGE" >/dev/null 2>&1; then
     ok "Image already downloaded"
   else
     # Docker's own per-layer output is hundreds of lines. Show one progress line:
