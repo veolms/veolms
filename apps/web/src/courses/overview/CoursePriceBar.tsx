@@ -513,8 +513,11 @@ export function CoursePriceBar({
             <LockSimple size={15} className="shrink-0" aria-hidden="true" />
             {/* On a narrow card the ways to pay make room for the EMI
                 offer, so the line stays one line. */}
-            <span className="has-[+[data-emi-offer]]:@max-[30rem]/price:hidden">
+            <span className="@max-[30rem]/price:has-[~[data-emi-offer]]:hidden">
               {checkoutNote}
+            </span>
+            <span className="hidden @max-[30rem]/price:has-[~[data-emi-offer]]:inline">
+              Secure checkout
             </span>
             {emi}
           </p>
