@@ -799,6 +799,7 @@
     {
       "name": "without internet",
       "paths": [
+        "apps/web/src/lib/chunk-reload.ts",
         "apps/web/src/lib/connection.ts",
         "apps/web/src/lib/lazy-part.tsx",
         "apps/web/src/lib/offline-data.ts",

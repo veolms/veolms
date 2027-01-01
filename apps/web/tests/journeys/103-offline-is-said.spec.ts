@@ -217,3 +217,22 @@ test("a small menu inside the phone's menu, held without internet, leaves that m
     page.getByRole("menuitem", { name: "Appearance" }),
   ).toBeVisible();
 });
+
+test("a file that fails just as the internet goes does not reload the page", async ({
+  page,
+  academy,
+}) => {
+  await onHomeWithAPhone(page, academy);
+  const reloaded = page.waitForEvent("framenavigated", { timeout: 6_000 }).then(
+    () => true,
+    () => false,
+  );
+  await page.route(INTERNET, (route) => route.abort("connectionfailed"));
+  // What the built app sends itself when a file cannot be loaded.
+  await page.evaluate(() => {
+    window.dispatchEvent(new Event("vite:preloadError", { cancelable: true }));
+  });
+
+  await expect(says(page, OFFLINE)).toBeVisible();
+  expect(await reloaded).toBe(false);
+});

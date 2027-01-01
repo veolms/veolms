@@ -56,12 +56,8 @@ export function WorkshopRecordingPlayer({
       .catch((caught: unknown) => {
         if (cancelled) return;
         // A release took the player's files: reload into the new build.
-        if (
-          isChunkLoadError(caught) &&
-          navigator.onLine &&
-          reloadOnceForNewBuild({ ownPartMissing: true })
-        ) {
-          return;
+        if (isChunkLoadError(caught) && navigator.onLine) {
+          reloadOnceForNewBuild({ ownPartMissing: true });
         }
         console.error("Workshop recording playback failed", caught);
         const failure = caught as
