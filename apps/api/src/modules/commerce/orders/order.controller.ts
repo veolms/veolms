@@ -10,6 +10,7 @@ import type {
 } from "@veolms/contracts";
 import { httpError } from "../../../lib/errors.ts";
 import type { OrderService } from "./order.service.ts";
+import { exchangeRates } from "../pricing/automatic-international-price.ts";
 import type { NeedsRefundService } from "./needs-refund.service.ts";
 import type { InvoiceService } from "../invoices/invoice.service.ts";
 import type { RefundService } from "../refunds/refund.service.ts";
@@ -115,6 +116,11 @@ export function createOrderController({
       "view the orders' countries",
     );
     return await service.listCountryOptions();
+  }
+
+  /** Public rates, nothing of the academy's: any signed-in person. */
+  async function getExchangeRates() {
+    return { perUsd: await exchangeRates.perUsd() };
   }
 
   async function exportOrdersCsv(
@@ -238,6 +244,7 @@ export function createOrderController({
   return {
     listCourseOptions,
     listCountryOptions,
+    getExchangeRates,
     exportOrdersCsv,
     listOrders,
     getOrderStats,
