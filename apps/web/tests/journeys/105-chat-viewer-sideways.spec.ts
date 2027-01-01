@@ -92,9 +92,10 @@ test("taps show and hide the buttons, and two at a side jump ten seconds", async
   await page.touchscreen.tap(720, 200);
   await page.touchscreen.tap(720, 200);
   await expect
-    .poll(async () => (await viewerVideo(page)).seconds)
+    // Shorter than nine seconds: playing on alone does not get there.
+    .poll(async () => (await viewerVideo(page)).seconds, { timeout: 5_000 })
     .toBeGreaterThan(before + 9);
-  expect((await viewerVideo(page)).playing).toBe(true);
+  await plays(page);
 
   await press(page, "Pause");
   await expect(button(page, "Play")).toBeVisible();
@@ -149,6 +150,71 @@ test("sound and loudness carry over to the next file, and the last one is the en
   await expect(viewer(page, "last-photo.png")).toBeVisible();
   await expect(button(page, "Next in this chat")).toBeDisabled();
   await expect(button(page, "Mute")).toHaveCount(0);
+});
+
+test("in the phone app, which dims its screen only for a video in its own full screen, a finger at the left still darkens the picture", async ({
+  page,
+  academy,
+}) => {
+  // The app as the page finds it: its screen stays as bright as it was.
+  await page.addInitScript(() => {
+    const listeners = new Set<(event: { data: string }) => void>();
+    const capabilities = ["getBrightness", "setBrightness"].map((name) => ({
+      path: `screen:${name}`,
+      kind: "function",
+    }));
+    Object.assign(window, {
+      NativeBridge: {
+        addEventListener: (
+          _type: string,
+          listener: (event: { data: string }) => void,
+        ) => listeners.add(listener),
+        removeEventListener: (
+          _type: string,
+          listener: (event: { data: string }) => void,
+        ) => listeners.delete(listener),
+        postMessage: (message: string) => {
+          const { id, operation } = JSON.parse(message);
+          const data = JSON.stringify({
+            type: "reply",
+            operation,
+            id,
+            status: "success",
+            result:
+              operation === "init"
+                ? {
+                    protocolVersion: 1,
+                    bridgeVersion: "1.0.0",
+                    sessionId: "app",
+                    capabilities,
+                  }
+                : 1,
+          });
+          setTimeout(() => {
+            for (const listener of listeners) listener({ data });
+          });
+        },
+      },
+    });
+  });
+  await openChatWithFiles(page, academy);
+  await openWideVideo(page);
+  await page.setViewportSize(SIDEWAYS);
+  const dark = page.locator("[data-player-brightness-overlay]");
+  await expect(dark).toHaveCount(0);
+  await drag(page, [
+    { x: 90, y: 120 },
+    { x: 90, y: 276 },
+  ]);
+  await expect(dark).toBeAttached();
+
+  // The next video is as dark; upright it is bright again.
+  await press(page, "Next in this chat");
+  await expect(viewer(page, "upright-video.mp4")).toBeVisible();
+  await plays(page);
+  await expect(dark).toBeAttached();
+  await page.setViewportSize(UPRIGHT);
+  await expect(dark).toHaveCount(0);
 });
 
 test("the files come up with a pull, and one is picked by a tap or by sliding", async ({
@@ -243,6 +309,20 @@ test("the lock keeps every touch out until it is opened", async ({
   await expect(button(page, "Hide the files")).toHaveCount(0);
   await page.goBack();
   await expect(viewer(page, "wide-video.mp4")).toBeVisible();
+  // Pressed again as each one arrives, before the page has drawn anything.
+  const chat = page.url();
+  await page.evaluate(() => {
+    let more = 3;
+    const again = () => {
+      if (more-- > 0) history.back();
+      else window.removeEventListener("popstate", again);
+    };
+    window.addEventListener("popstate", again);
+    history.back();
+  });
+  await page.waitForTimeout(1_000);
+  expect(page.url()).toBe(chat);
+  await expect(viewer(page, "wide-video.mp4")).toBeVisible();
 
   await expect(async () => {
     await page.touchscreen.tap(422, 195);
@@ -251,6 +331,39 @@ test("the lock keeps every touch out until it is opened", async ({
   await expect(button(page, "Lock the screen")).toBeVisible();
   await press(page, "Back to the chat");
   await expect(page.getByRole("dialog")).toHaveCount(0);
+});
+
+test("the first tap on Unlock counts after the phone took a finger away", async ({
+  page,
+  academy,
+}) => {
+  await openChatWithFiles(page, academy);
+  await openWideVideo(page);
+  await page.setViewportSize(SIDEWAYS);
+  await press(page, "Lock the screen");
+  await expect(button(page, "Unlock the screen")).toBeVisible();
+  // Right after it, a second press on the button does not count.
+  await page.waitForTimeout(600);
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (
+    type: "touchStart" | "touchCancel" | "touchEnd",
+    at?: object,
+  ) =>
+    cdp.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints: at ? [{ x: 0, y: 0, ...at, id: 1 }] : [],
+    });
+  // The phone's own swipe from the edge: the finger never comes up.
+  await touch("touchStart", { x: 422, y: 195 });
+  await touch("touchCancel");
+  await expect(button(page, "Unlock the screen")).toBeVisible();
+  const place = (await button(page, "Unlock the screen").boundingBox())!;
+  await touch("touchStart", {
+    x: place.x + place.width / 2,
+    y: place.y + place.height / 2,
+  });
+  await touch("touchEnd");
+  await expect(button(page, "Lock the screen")).toBeVisible();
 });
 
 test("the full screen button of an upright phone opens the same viewer", async ({

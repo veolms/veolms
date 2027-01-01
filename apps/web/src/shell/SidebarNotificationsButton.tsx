@@ -52,8 +52,6 @@ export function SidebarNotificationsButton({
       }}
     >
       <Bell size={20} weight={active ? "fill" : "regular"} />
-      {/* An <em>, not a <span>: the collapsed sidebar hides its dock
-          buttons' spans (their labels), which took the count with them. */}
       {unreadCount > 0 ? (
         <em
           // Half on the bell itself (its top-right), as a phone shows an

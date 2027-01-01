@@ -280,10 +280,10 @@ export function ChatSettingsPanel({
         >
           <div className="chat-wallpaper" />
           <div className="relative flex h-full flex-col justify-center gap-2 px-4">
-            <span className="w-fit max-w-[70%] rounded-lg rounded-tl-none bg-(--chat-in) px-3 py-1.5 text-[0.82rem] text-(--text) shadow-sm">
+            <span className="w-fit max-w-[70%] rounded-[20px] rounded-tl-[6px] bg-(--chat-in) px-2.5 pt-2 pb-1.5 text-[0.82rem] text-(--text)">
               Is the quiz open today?
             </span>
-            <span className="ml-auto w-fit max-w-[70%] rounded-lg rounded-tr-none bg-(--chat-out) px-3 py-1.5 text-[0.82rem] text-(--text) shadow-sm">
+            <span className="ml-auto w-fit max-w-[70%] rounded-[20px] rounded-tr-[6px] bg-(--chat-out) px-2.5 pt-2 pb-1.5 text-[0.82rem] text-(--text)">
               Yes, until 9 PM 👍
             </span>
           </div>

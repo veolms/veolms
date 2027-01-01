@@ -68,7 +68,7 @@ export function EarlyProfileButtons({
             <UserCircle size={28} weight="duotone" />
           </i>
         </span>
-        <span>
+        <span className="courses-profile__copy">
           <strong className="block truncate after:content-(--profile-hint-name)" />
           {/* The text comes first and the role icon after it, as in the
               real button: drawn before the icons. */}

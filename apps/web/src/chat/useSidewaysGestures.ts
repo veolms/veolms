@@ -29,6 +29,8 @@ const NOT_THE_PICTURE =
   'button, a, input, [role="slider"], [role="menu"], [data-viewer-row]';
 
 export interface SidewaysGestureHandlers {
+  /** The open file: a tap on one is not the first of two on the next. */
+  file: string;
   rowOpen: boolean;
   /** Which level a drag on this side changes; null: none there. */
   levelAt: (side: "left" | "right") => LevelKind | null;
@@ -104,7 +106,12 @@ export function useSidewaysGestures(
     const fingers = new Set<number>();
     let quietUntil = 0;
     let tapTimer: ReturnType<typeof setTimeout> | undefined;
-    let lastTap = { at: Number.NEGATIVE_INFINITY, x: 0, acted: false };
+    let lastTap = {
+      file: "",
+      at: Number.NEGATIVE_INFINITY,
+      x: 0,
+      acted: false,
+    };
     let frame = 0;
 
     const local = (event: PointerEvent) =>
@@ -295,20 +302,22 @@ export function useSidewaysGestures(
         return;
       }
       if (
+        lastTap.file === now.file &&
         at - lastTap.at < DOUBLE_TAP_MS &&
         Math.abs(x - lastTap.x) < DOUBLE_TAP_PX
       ) {
         clearTimeout(tapTimer);
         // The first had acted as a single one: the buttons go back.
         if (lastTap.acted) now.onTap();
-        lastTap = { at, x, acted: false };
+        lastTap = { file: now.file, at, x, acted: false };
         now.onSeekTap(side);
         return;
       }
-      const first = { at, x, acted: false };
+      const first = { file: now.file, at, x, acted: false };
       lastTap = first;
       clearTimeout(tapTimer);
       tapTimer = setTimeout(() => {
+        if (latest.current.file !== first.file) return;
         first.acted = true;
         latest.current.onTap();
       }, TAP_WAIT_MS);

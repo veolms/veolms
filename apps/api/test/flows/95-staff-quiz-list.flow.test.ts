@@ -668,4 +668,12 @@ await test("a lesson is out only when a learner can start its quiz now", async (
   assert.equal(await live(usual), false);
 });
 
+await test("order by name counts the numbers in a name as numbers", async () => {
+  for (const title of ["Num S1L10", "Num S1L7"]) await newQuiz(title);
+  assert.deepEqual(titles(await list(admin, "?search=zq95+num&sort=name")), [
+    "Num S1L7",
+    "Num S1L10",
+  ]);
+});
+
 await flow.close();

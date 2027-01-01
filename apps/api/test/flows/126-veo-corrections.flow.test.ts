@@ -127,6 +127,13 @@ async function veoTicket(words: string) {
 }
 let lastCard = "";
 
+const totals = async (days = 7) =>
+  ok(
+    await admin.get<VeoOverviewResponse>(`/v1/veo-agent/overview?days=${days}`),
+  );
+/** What other files left in the totals. */
+const atStart = await totals();
+
 test("what the team changes is one correction, and none once it is taken back", async () => {
   const ticketId = await veoTicket("The money left my bank but nothing opened");
   assert.deepEqual((await read()).waiting, []);
@@ -304,19 +311,13 @@ test("nothing is learned from a ticket taken back, or from words that no longer 
 });
 
 test("the totals count tickets, unanswered questions, corrections and cost", async () => {
-  const totals = async (days = 7) =>
-    ok(
-      await admin.get<VeoOverviewResponse>(
-        `/v1/veo-agent/overview?days=${days}`,
-      ),
-    );
   const before = await totals();
-  assert.equal(before.unanswered, 0);
+  assert.equal(before.unanswered, atStart.unanswered);
   // Each one an admin dealt with.
-  assert.equal(before.corrections, 5);
-  assert.equal(before.failed, 0);
-  assert.ok(before.costUsd > 0);
-  assert.equal(before.trialCostUsd, 0);
+  assert.equal(before.corrections, atStart.corrections + 5);
+  assert.equal(before.failed, atStart.failed);
+  assert.ok(before.costUsd > atStart.costUsd);
+  assert.equal(before.trialCostUsd, atStart.trialCostUsd);
 
   const seq = await write(
     flow,
@@ -327,7 +328,7 @@ test("the totals count tickets, unanswered questions, corrections and cost", asy
   const offer = await cardFor(learner.client, room, seq);
   await veoTicket("The video freezes at ten seconds");
   const after = await totals(30);
-  assert.equal(after.unanswered, 1);
+  assert.equal(after.unanswered, before.unanswered + 1);
   assert.equal(after.tickets, before.tickets + 1);
   assert.equal(after.corrections, before.corrections);
   // An offer that never got into the chat was not made.
@@ -336,14 +337,15 @@ test("the totals count tickets, unanswered questions, corrections and cost", asy
     .set({ message_seq: null })
     .where("id", "=", offer.id)
     .execute();
-  assert.equal((await totals()).unanswered, 0);
+  assert.equal((await totals()).unanswered, before.unanswered);
 
   await flow.database
     .updateTable("support_tickets")
     .set({ created_at: new Date(Date.now() - 10 * 24 * 60 * 60_000) })
     .where("veo_proposal_id", "is not", null)
+    .where("user_id", "=", learner.userId)
     .execute();
-  assert.equal((await totals(7)).tickets, 0);
+  assert.equal((await totals(7)).tickets, atStart.tickets);
   assert.equal((await totals(30)).tickets, after.tickets);
   assert.equal((await admin.get("/v1/veo-agent/overview?days=9")).status, 400);
 });
