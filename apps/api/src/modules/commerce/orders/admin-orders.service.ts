@@ -1,12 +1,14 @@
-import type {
-  OrderCourseOptionsResponse,
-  OrderFilterMode,
-  OrderKind,
-  OrderScope,
-  OrderStatsResponse,
-  OrderStatus,
+import {
+  ORDER_COUNTRY_UNKNOWN,
+  toMinorUnits,
+  type OrderCountryOptionsResponse,
+  type OrderCourseOptionsResponse,
+  type OrderFilterMode,
+  type OrderKind,
+  type OrderScope,
+  type OrderStatsResponse,
+  type OrderStatus,
 } from "@veolms/contracts";
-import { toMinorUnits } from "@veolms/contracts";
 import type { Executor } from "../shared/repository.types.ts";
 import type { AdminOrderFilters } from "./order-filters.sql.ts";
 import * as adminRepo from "./admin-orders.repository.ts";
@@ -22,6 +24,8 @@ export interface AdminOrderFilterQuery {
   couponId?: string;
   couponIds?: string[];
   couponMode?: OrderFilterMode;
+  countries?: string[];
+  countryMode?: OrderFilterMode;
   kind?: OrderKind;
   from?: Date;
   to?: Date;
@@ -56,6 +60,8 @@ export function toAdminOrderFilters(
     courseMode: query.courseMode ?? "include",
     couponIds: merge(query.couponId, query.couponIds),
     couponMode: query.couponMode ?? "include",
+    countries: query.countries,
+    countryMode: query.countryMode ?? "include",
     kind: query.kind,
     from: query.from,
     to: query.to,
@@ -73,6 +79,8 @@ export function adminFiltersKey(filters: AdminOrderFilters): string {
     filters.courseMode,
     filters.couponIds ? [...filters.couponIds].sort() : null,
     filters.couponMode,
+    filters.countries ? [...filters.countries].sort() : null,
+    filters.countryMode,
     filters.kind,
     filters.from?.toISOString(),
     filters.to?.toISOString(),
@@ -145,5 +153,33 @@ export async function listOrderCourseOptions(
         thumbnailUrl: pictures.get(row.id) ?? row.thumbnail_url ?? null,
       };
     }),
+  };
+}
+
+/** The buyer countries seen across the academy's orders, most common first. */
+export async function listOrderCountryOptions(
+  database: Executor,
+): Promise<OrderCountryOptionsResponse> {
+  const rows = await adminRepo.listOrderCountryOptions(database);
+  // One entry per code: stored values are trimmed and uppercased, and
+  // anything that isn't a country (empty, "XX") counts as unknown.
+  const counts = new Map<string, number>();
+  for (const row of rows) {
+    const raw = row.country?.trim().toUpperCase() ?? "";
+    const code =
+      /^[A-Z]{2}$/.test(raw) && raw !== "XX" ? raw : ORDER_COUNTRY_UNKNOWN;
+    counts.set(code, (counts.get(code) ?? 0) + Number(row.order_count));
+  }
+  return {
+    countries: [...counts]
+      .map(([code, orderCount]) => ({ code, orderCount }))
+      // Countries by how many orders, unknown last (as the query orders).
+      .sort(
+        (a, b) =>
+          Number(a.code === ORDER_COUNTRY_UNKNOWN) -
+            Number(b.code === ORDER_COUNTRY_UNKNOWN) ||
+          b.orderCount - a.orderCount ||
+          a.code.localeCompare(b.code),
+      ),
   };
 }

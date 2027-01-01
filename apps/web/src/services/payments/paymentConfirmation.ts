@@ -14,7 +14,7 @@
  */
 
 /** What was bought, as the sentence names it. */
-export type ConfirmedPurchase = "course" | "quiz";
+export type ConfirmedPurchase = "course" | "quiz" | "workshop";
 
 /** Shown while the page waits for the order to be marked paid. */
 export const PAYMENT_BEING_CONFIRMED_MESSAGE =
@@ -33,6 +33,11 @@ export function paymentWasRefunded(result: { orderStatus: string }): boolean {
 /** Shown when the payment arrived for an order that had already expired. */
 export const PAYMENT_REFUNDED_ORDER_EXPIRED_MESSAGE =
   "This order had expired before your payment reached us, so nothing was bought. Your payment is being refunded in full. You can buy again whenever you are ready.";
+
+/** Shown when the window closed and a payment for it may still arrive. */
+export function unansweredCloseMessage(purchase: ConfirmedPurchase): string {
+  return `The payment window closed before we heard back from it. If your payment went through, your ${purchase} will unlock by itself within a few minutes, so please check Purchase History before paying again.`;
+}
 
 /** Shown when the wait ran out before the order was marked paid. */
 export function paymentConfirmationDelayedMessage(

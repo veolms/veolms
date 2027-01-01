@@ -18,8 +18,12 @@ import {
   isLessonDirty,
 } from "../curriculumItems";
 import { setCustomDragImage, lessonGhostHtml } from "../dragGhosts";
-import type { PersistLessonOptions } from "../editorLocalTypes";
+import type {
+  PersistLessonOptions,
+  PersistLessonResult,
+} from "../editorLocalTypes";
 import type { ApiError } from "../../../lib/api-error";
+import type { CourseToast } from "../courseToast";
 
 export interface UseLessonResourceAndDragHandlersArgs {
   navigate: NavigateFunction;
@@ -78,7 +82,7 @@ export interface UseLessonResourceAndDragHandlersArgs {
     lessonIds: string[];
     previousLessons: CurriculumLessonItem[];
   } | null>;
-  setToastMessage: Dispatch<SetStateAction<string | null>>;
+  setToastMessage: Dispatch<SetStateAction<CourseToast | null>>;
   setDraggedLessonState: Dispatch<SetStateAction<DraggedLessonState | null>>;
   draggedLessonStateRef: RefObject<DraggedLessonState | null>;
   setLessonDropTarget: Dispatch<SetStateAction<LessonDropTarget | null>>;
@@ -88,7 +92,7 @@ export interface UseLessonResourceAndDragHandlersArgs {
     sectionId: string,
     lessonId: string,
     options?: PersistLessonOptions,
-  ) => Promise<boolean>;
+  ) => Promise<PersistLessonResult>;
 }
 
 export interface UseLessonResourceAndDragHandlersResult {
@@ -563,7 +567,7 @@ export function useLessonResourceAndDragHandlers({
       const errorMsg =
         (err as { message?: string })?.message ||
         "Failed to save lesson order. Restored previous order.";
-      setToastMessage(errorMsg);
+      setToastMessage({ message: errorMsg, type: "error" });
     } finally {
       setReorderingLessonsSectionId(null);
     }

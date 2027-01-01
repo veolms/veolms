@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>D: buttons on one line</title>
+    <script src="./support.js"></script>
+  </head>
+  <body>
+    <x-dc>
+      <helmet>
+        <link
+          href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap"
+          rel="stylesheet"
+        />
+        <style>
+          body {
+            margin: 0;
+          }
+          .cap {
+            font-size: 13px;
+            color: #93a5c0;
+            margin: 0;
+            line-height: 1.45;
+          }
+          .lbl {
+            font-size: 13px;
+            font-weight: 600;
+            color: #93a5c0;
+            margin: 0 0 8px;
+          }
+          .btn {
+            box-sizing: border-box;
+            height: 36px;
+            border-radius: 10px;
+            padding: 0 14px;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            white-space: nowrap;
+            font:
+              600 14px Manrope,
+              sans-serif;
+            background: #1b212a;
+            color: #eef2f8;
+            border: 1px solid #2d3644;
+          }
+          .pri {
+            background: #7193ff;
+            color: #0f1420;
+            border: 0;
+          }
+        </style>
+      </helmet>
+      <div
+        style="
+          width: 1440px;
+          height: 1100px;
+          box-sizing: border-box;
+          background: #1a1f27;
+          color: #eef2f8;
+          font-family: Manrope, sans-serif;
+          padding: 56px 64px;
+          display: flex;
+          flex-direction: column;
+          gap: 32px;
+        "
+      >
+        <div
+          style="
+            max-width: 1000px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+          "
+        >
+          <h1 style="margin: 0; font-size: 34px; font-weight: 800">
+            D. Button labels never break onto two lines; rows get breathing room
+          </h1>
+          <p
+            style="
+              margin: 0;
+              font-size: 16px;
+              line-height: 1.55;
+              color: #cdd8ea;
+            "
+          >
+            The shared button gets one rule: its label stays on one line. When
+            two buttons do not fit side by side in a narrow panel, they stack,
+            each full width, instead of squeezing the words. Every list row gets
+            12px inside padding so the number never touches the edge.
+          </p>
+        </div>
+
+        <div
+          style="
+            display: grid;
+            grid-template-columns: repeat(3, minmax(0, 1fr));
+            gap: 32px;
+          "
+        >
+          <div style="display: flex; flex-direction: column; gap: 14px">
+            <p class="lbl">Before: "Publish changes" (90)</p>
+            <img
+              src="/_blob/65f620b743f0ee9071a488d3402bd456"
+              alt="Publish changes label on two lines"
+              style="
+                width: 340px;
+                border-radius: 12px;
+                border: 1px solid #2d3644;
+              "
+            />
+            <p class="lbl" style="margin-top: 10px">
+              After, in the 340px panel
+            </p>
+            <div
+              style="
+                width: 340px;
+                box-sizing: border-box;
+                background: #202733;
+                border: 1px solid rgba(255, 255, 255, 0.07);
+                border-radius: 14px;
+                padding: 16px;
+                display: flex;
+                gap: 10px;
+              "
+            >
+              <button class="btn">
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  aria-hidden="true"
+                >
+                  <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z" />
+                  <circle cx="12" cy="12" r="3" /></svg
+                >Preview
+              </button>
+              <button class="btn pri" style="flex: 1">
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 256 256"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M224 144v64a8 8 0 0 1-8 8H40a8 8 0 0 1-8-8v-64a8 8 0 0 1 16 0v56h160v-56a8 8 0 0 1 16 0ZM93.66 77.66 120 51.31V144a8 8 0 0 0 16 0V51.31l26.34 26.35a8 8 0 0 0 11.32-11.32l-40-40a8 8 0 0 0-11.32 0l-40 40a8 8 0 0 0 11.32 11.32Z"
+                  /></svg
+                >Publish changes
+              </button>
+            </div>
+            <p class="lbl" style="margin-top: 10px">
+              After, when the panel is narrower: stack
+            </p>
+            <div
+              style="
+                width: 240px;
+                box-sizing: border-box;
+                background: #202733;
+                border: 1px solid rgba(255, 255, 255, 0.07);
+                border-radius: 14px;
+                padding: 16px;
+                display: flex;
+                flex-direction: column;
+                gap: 8px;
+              "
+            >
+              <button class="btn pri">
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 256 256"
+                  fill="currentColor"
+                  aria-hidden="true"
+                >
+                  <path
+                    d="M224 144v64a8 8 0 0 1-8 8H40a8 8 0 0 1-8-8v-64a8 8 0 0 1 16 0v56h160v-56a8 8 0 0 1 16 0ZM93.66 77.66 120 51.31V144a8 8 0 0 0 16 0V51.31l26.34 26.35a8 8 0 0 0 11.32-11.32l-40-40a8 8 0 0 0-11.32 0l-40 40a8 8 0 0 0 11.32 11.32Z"
+                  /></svg
+                >Publish changes</button
+              ><button class="btn">
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  aria-hidden="true"
+                >
+                  <path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z" />
+                  <circle cx="12" cy="12" r="3" /></svg
+                >Preview
+              </button>
+            </div>
+          </div>
+
+          <div style="display: flex; flex-direction: column; gap: 14px">
+            <p class="lbl">Before: "Back to editing" (96)</p>
+            <img
+              src="/_blob/24a3eaa6abb8bf362b464a203d089eb6"
+              alt="Back to editing label on two lines"
+              style="
+                width: 300px;
+                border-radius: 12px;
+                border: 1px solid #2d3644;
+              "
+            />
+            <p class="lbl" style="margin-top: 10px">After</p>
+            <div style="display: flex; gap: 10px">
+              <button class="btn">
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="2"
+                  aria-hidden="true"
+                >
+                  <path d="M15 6 9 12l6 6" /></svg
+                >Back to editing
+              </button>
+            </div>
+            <p class="cap">
+              One deliberate change: an arrow instead of the eye, because this
+              button takes you back rather than showing something. Say if you
+              want the eye kept. Same fix for "Save lesson", "Attach as draft",
+              "Save draft", "Detach from lesson" and "Delete quiz".
+            </p>
+          </div>
+
+          <div style="display: flex; flex-direction: column; gap: 14px">
+            <p class="lbl">Before: quiz list row (94)</p>
+            <img
+              src="/_blob/d69a5a9cb7192958e15b4349b84f6c28"
+              alt="Quiz row with number badge touching the edge"
+              style="
+                width: 380px;
+                border-radius: 12px;
+                border: 1px solid #2d3644;
+              "
+            />
+            <p class="lbl" style="margin-top: 10px">After</p>
+            <div
+              style="
+                width: 380px;
+                box-sizing: border-box;
+                display: flex;
+                flex-direction: column;
+                gap: 6px;
+              "
+            >
+              <div
+                style="
+                  display: flex;
+                  align-items: center;
+                  gap: 12px;
+                  padding: 10px 12px;
+                  border-radius: 12px;
+                  background: #293b58;
+                  border: 1px solid #3d5582;
+                "
+              >
+                <span
+                  style="
+                    width: 30px;
+                    height: 30px;
+                    border-radius: 8px;
+                    background: #5b78e6;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    font-size: 13px;
+                    font-weight: 800;
+                    color: #ffffff;
+                    flex: none;
+                  "
+                  >1</span
+                >
+                <div style="flex: 1; min-width: 0">
+                  <div style="font-size: 14px; font-weight: 700">
+                    Welcome quiz
+                  </div>
+                  <div class="cap">1 question</div>
+                </div>
+                <span
+                  style="
+                    width: 8px;
+                    height: 8px;
+                    border-radius: 50%;
+                    background: #4ade80;
+                  "
+                  title="Published"
+                ></span>
+              </div>
+              <div
+                style="
+                  display: flex;
+                  align-items: center;
+                  gap: 12px;
+                  padding: 10px 12px;
+                  border-radius: 12px;
+                  border: 1px solid transparent;
+                "
+              >
+                <span
+                  style="
+                    width: 30px;
+                    height: 30px;
+                    border-radius: 8px;
+                    background: #2f3846;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    font-size: 13px;
+                    font-weight: 800;
+                    color: #cdd8ea;
+                    flex: none;
+                  "
+                  >2</span
+                >
+                <div style="flex: 1; min-width: 0">
+                  <div
+                    style="font-size: 14px; font-weight: 700; color: #cdd8ea"
+                  >
+                    Modules: check yourself
+                  </div>
+                  <div class="cap">2 questions</div>
+                </div>
+                <span
+                  style="
+                    width: 8px;
+                    height: 8px;
+                    border-radius: 50%;
+                    border: 1.5px solid #a3b3ca;
+                    box-sizing: border-box;
+                  "
+                  title="Draft"
+                ></span>
+              </div>
+            </div>
+            <p class="cap">
+              12px padding on all sides. The blue number square stays as it is
+              today; the open quiz is blue, the others grey. Same row is used in
+              Practice and the quiz switcher, so they get the fix too.
+            </p>
+          </div>
+        </div>
+      </div>
+    </x-dc>
+    <script
+      type="text/x-dc"
+      data-dc-script
+      data-props='{"$preview":{"width":1440,"height":1100}}'
+    >
+      class Component extends DCLogic {
+      renderVals() { return {}; }
+      }
+    </script>
+  </body>
+</html>

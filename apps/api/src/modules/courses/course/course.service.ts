@@ -1,8 +1,15 @@
-import { LESSON_DOCUMENT_MAX_BYTES, type Permission } from "@veolms/contracts";
+import {
+  COURSE_COVER_ART,
+  LESSON_DOCUMENT_MAX_BYTES,
+  type NoteQuiz,
+  type NoteQuizCheckRequest,
+  type NoteQuizCheckResponse,
+  type Permission,
+} from "@veolms/contracts";
 import crypto from "node:crypto";
 import type { FastifyBaseLogger } from "fastify";
 import type { Kysely } from "kysely";
-import type { Database } from "@veolms/database";
+import type { Database, DatabaseExecutor } from "@veolms/database";
 import type {
   CreateCourseRequest,
   UpdateCourseBasicsRequest,
@@ -35,6 +42,7 @@ import {
   type PublicCourseContent,
 } from "../shared/course-content-cache.ts";
 import { AppError } from "../../../lib/errors.ts";
+import { checkNoteQuestion, loadNoteQuiz } from "../../quizzes/index.ts";
 import type { AppServices } from "../../../services/index.ts";
 import {
   slugify,
@@ -82,7 +90,11 @@ import {
   type CourseAccessScope,
 } from "../../access/index.ts";
 import { resolveCoursePricing } from "../../commerce/index.ts";
-import { createMediaService, type MediaService } from "../../media/index.ts";
+import {
+  createMediaService,
+  inlineLinkOptions,
+  type MediaService,
+} from "../../media/index.ts";
 
 /** How long an audio or image lesson's file address works. */
 const LESSON_MEDIA_LINK_SECONDS = 15 * 60;
@@ -105,13 +117,13 @@ const LESSON_DOCUMENT_TYPES: ReadonlyMap<string, number> = new Map([
   ["text/plain", LESSON_TEXT_DOCUMENT_MAX_BYTES],
 ]);
 import { resolveAliasedBasicsUpdate } from "./basics-aliased-field.ts";
+import { ALLOWED_THUMBNAIL_MIME_TYPES } from "../shared/picture-asset.ts";
 import { resolveBasicsCategoryUpdate } from "./basics-category.ts";
 import { resolveDetailsLevelUpdate } from "./details-level.ts";
 import {
   createLinksService,
   type LinksService,
 } from "../links/links.service.ts";
-import { seedDefaultIncludes } from "../includes/includes.service.ts";
 import {
   isLessonListedInOverview,
   resolveOverviewVisibility,
@@ -150,14 +162,6 @@ function redactLockedResources<
     return { ...resource, title: `Resource ${position}` };
   });
 }
-
-const ALLOWED_THUMBNAIL_MIME_TYPES = new Set([
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-  "image/gif",
-  "image/avif",
-]);
 
 type PublishedCourseSummaryRow = Awaited<
   ReturnType<typeof courseRepo.listPublishedCourses>
@@ -226,6 +230,24 @@ function presentPricingSummary(row: StoredPricingFacts): CoursePricingSummary {
         international: null,
       };
 }
+
+/** Every published course with the price in force, from the shared cache. */
+export async function listPublishedCoursePrices(
+  database: Kysely<Database>,
+): Promise<Array<{ id: string; pricing: CoursePricingSummary }>> {
+  const rows = await fetchPublishedAccessFacts(database);
+  return rows.map((row) => ({
+    id: row.id,
+    pricing: presentPricingSummary(row),
+  }));
+}
+
+const fetchPublishedAccessFacts = (database: Kysely<Database>) =>
+  publishedAccessFacts.fetch(
+    "published",
+    () => courseRepo.listCourseAccessFacts(database, { published: true }),
+    { tags: [cacheTags.catalog, cacheTags.site] },
+  );
 
 /**
  * The same rule, on the same stored values, as the course overview's
@@ -657,6 +679,66 @@ export function createCourseService({
   }
 
   /**
+   * The address of a course's cover art, in the one size the apps are given.
+   * Null when there is none, or when it is not public: the phone fetches it
+   * outside the page, without the viewer's session. Whoever uploaded it, it
+   * is the same for every viewer: it was checked when it was saved.
+   */
+  async function resolveCoverArtUrl(
+    coverArtMediaId: string | null | undefined,
+  ): Promise<string | null> {
+    if (!coverArtMediaId) return null;
+    const media = await mediaService.getMediaAsset(coverArtMediaId);
+    if (!media || !services.storage.isCdnPublicKey(media.storage_key)) {
+      return null;
+    }
+    return services.storage.getPublicObjectUrl(
+      `${resolveThumbnailPrefix(media.id, media.storage_key)}/${COURSE_COVER_ART.width}.webp`,
+    );
+  }
+
+  /** Refuses a picture the phone's media controls could not show well. */
+  async function assertCoverArt(
+    coverArtMediaId: string,
+    userId: string,
+    userRoles?: readonly string[],
+  ): Promise<void> {
+    const refuse = (message: string) =>
+      new AppError(400, "INVALID_COVER_ART", message);
+    const media = await mediaService.getMediaAsset(
+      coverArtMediaId,
+      userId,
+      userRoles,
+    );
+    if (
+      !media ||
+      media.type !== "image" ||
+      !(COURSE_COVER_ART.mimeTypes as readonly string[]).includes(
+        media.mime_type,
+      )
+    ) {
+      throw refuse("This picture must be a JPG, PNG or WebP image.");
+    }
+    // An upload that is given up takes its row, and so the course's picture.
+    if (media.status !== "ready" && media.status !== "uploaded") {
+      throw refuse("This picture has not finished uploading.");
+    }
+    if (!services.storage.isCdnPublicKey(media.storage_key)) {
+      throw refuse("This picture must be uploaded as a public image.");
+    }
+    const size = await mediaService.readPictureSize(media);
+    if (!size) throw refuse("This picture could not be read.");
+    if (size.width !== size.height) {
+      throw refuse("This picture must be square.");
+    }
+    if (size.width < COURSE_COVER_ART.minSide) {
+      throw refuse(
+        `This picture must be at least ${COURSE_COVER_ART.minSide} x ${COURSE_COVER_ART.minSide} pixels.`,
+      );
+    }
+  }
+
+  /**
    * One read for every media row a curriculum shows: lesson videos (for
    * their duration) and resource files (for their name, type and size).
    */
@@ -914,8 +996,7 @@ export function createCourseService({
       created_at: now,
       updated_at: now,
     });
-    // Every course starts with the standard "This course includes" lines.
-    await seedDefaultIncludes(database, courseId);
+    // "This course includes" starts empty: the editor picks its lines.
 
     return {
       id: courseId,
@@ -1139,6 +1220,10 @@ export function createCourseService({
       }
     }
 
+    if (updates.coverArtMediaId) {
+      await assertCoverArt(updates.coverArtMediaId, creatorId, userRoles);
+    }
+
     if (updates.trailerMediaId) {
       const trailer = await mediaService.getMediaAsset(
         updates.trailerMediaId,
@@ -1170,6 +1255,7 @@ export function createCourseService({
         thumbnail_media_id: updates.thumbnailMediaId,
         trailer_media_id: updates.trailerMediaId,
         banner_media_id: updates.bannerMediaId,
+        cover_art_media_id: updates.coverArtMediaId,
         instructor_alias: updates.instructorAlias,
         version: newVersion,
         updated_at: now,
@@ -1258,6 +1344,7 @@ export function createCourseService({
       includes,
       thumbnail,
       banner,
+      coverArtUrl,
     ] = await Promise.all([
       curriculumService.findSectionsByCourseId(courseId),
       curriculumService.findLessonsByCourseId(courseId),
@@ -1276,6 +1363,7 @@ export function createCourseService({
         mediaOwnerId,
         userRoles,
       ),
+      resolveCoverArtUrl(course.cover_art_media_id),
     ]);
     const mediaById = await loadCurriculumMedia(
       lessons,
@@ -1292,6 +1380,7 @@ export function createCourseService({
       course: presentCourse(course, {
         thumbnail,
         banner,
+        coverArtUrl,
         totalDurationSeconds,
       }),
       sections: presentCurriculum({
@@ -1455,7 +1544,7 @@ export function createCourseService({
     const courseId = course.id;
     const viewerManagesCourse = visibility.managesCourse;
 
-    const [content, thumbnail, banner] = await Promise.all([
+    const [content, thumbnail, banner, coverArtUrl] = await Promise.all([
       getCourseContent(contentSources, course),
       resolveCourseThumbnailUrls(
         course.thumbnail_media_id,
@@ -1467,6 +1556,7 @@ export function createCourseService({
         course.creator_id ?? user?.id,
         user?.roles,
       ),
+      resolveCoverArtUrl(course.cover_art_media_id),
     ]);
     const {
       category,
@@ -1611,6 +1701,9 @@ export function createCourseService({
         thumbnailSrcSet: toSrcSet(thumbnail.thumbnailSrcSet),
         bannerUrl: banner.thumbnailUrl,
         bannerSrcSet: toSrcSet(banner.thumbnailSrcSet),
+        // Left out when unset, so a course without one keeps the curriculum
+        // version its built pages carry.
+        ...(coverArtUrl ? { coverArtUrl } : {}),
         trailerMediaId: course.trailer_media_id,
         instructorAlias: instructorHidden ? null : course.instructor_alias,
       },
@@ -1751,11 +1844,7 @@ export function createCourseService({
   ): Promise<CourseAccessFacts[]> {
     const rows =
       "published" in filter
-        ? await publishedAccessFacts.fetch(
-            "published",
-            () => courseRepo.listCourseAccessFacts(database, filter),
-            { tags: [cacheTags.catalog, cacheTags.site] },
-          )
+        ? await fetchPublishedAccessFacts(database)
         : await courseRepo.listCourseAccessFacts(database, filter);
     return rows.map((row) => {
       const pricing = presentPricingSummary(row);
@@ -1940,7 +2029,7 @@ export function createCourseService({
     const url = await services.storage.getPresignedGetUrl(
       media.storage_key,
       linkSeconds,
-      { responseContentDisposition: "inline" },
+      inlineLinkOptions(media.mime_type),
     );
     return {
       url,
@@ -1975,6 +2064,59 @@ export function createCourseService({
       );
     }
     return note;
+  }
+
+  /**
+   * A quiz the lesson's published notes link to, for whoever may read the
+   * notes. Any other quiz is 404 `NOTE_QUIZ_NOT_FOUND`: a note cannot be
+   * used to reach a quiz it does not show.
+   */
+  async function getLessonNoteQuiz(
+    courseId: string,
+    lessonId: string,
+    quizId: string,
+    user?: OverviewViewer,
+  ): Promise<NoteQuiz> {
+    await requireLinkedNoteQuiz(courseId, lessonId, quizId, user);
+    return await loadNoteQuiz(
+      database,
+      quizId,
+      user ? `${user.id}:${quizId}` : quizId,
+    );
+  }
+
+  /** Checks one question of a note's quiz. Stores nothing. */
+  async function checkLessonNoteQuiz(
+    courseId: string,
+    lessonId: string,
+    quizId: string,
+    body: NoteQuizCheckRequest,
+    user?: OverviewViewer,
+  ): Promise<NoteQuizCheckResponse> {
+    await requireLinkedNoteQuiz(courseId, lessonId, quizId, user);
+    return await checkNoteQuestion(database, quizId, body);
+  }
+
+  async function requireLinkedNoteQuiz(
+    courseId: string,
+    lessonId: string,
+    quizId: string,
+    user?: OverviewViewer,
+  ) {
+    const lesson = await findReadableLesson(
+      courseId,
+      lessonId,
+      user,
+      () => false,
+    );
+    const refs = await lessonNotesService.publishedLinkRefs(lesson.id);
+    if (!refs.some((ref) => ref.kind === "quiz" && ref.id === quizId)) {
+      throw new AppError(
+        404,
+        "NOTE_QUIZ_NOT_FOUND",
+        "This quiz is not available.",
+      );
+    }
   }
 
   /**
@@ -2063,14 +2205,22 @@ export function createCourseService({
     );
   }
 
-  async function findLessonById(courseId: string, lessonId: string) {
-    return curriculumService.findLessonById(lessonId, courseId);
+  /** `executor`: the caller's transaction, when it is inside one. */
+  async function findLessonById(
+    courseId: string,
+    lessonId: string,
+    executor: DatabaseExecutor = database,
+  ) {
+    return curriculumService.findLessonById(lessonId, courseId, executor);
   }
 
   /** Read-only course lookup for trusted module services that already perform
    * their own actor authorization (for example platform-admin analytics). */
-  async function findCourseById(courseId: string) {
-    return courseRepo.findCourseById(database, courseId);
+  async function findCourseById(
+    courseId: string,
+    executor: DatabaseExecutor = database,
+  ) {
+    return courseRepo.findCourseById(executor, courseId);
   }
 
   /** The same lookup by slug, for the same trusted callers. */
@@ -2160,8 +2310,9 @@ export function createCourseService({
       c.banner_media_id,
       c.creator_id ?? undefined,
     );
+    const coverArtUrl = await resolveCoverArtUrl(c.cover_art_media_id);
 
-    return presentCourse(c, { thumbnail, banner });
+    return presentCourse(c, { thumbnail, banner, coverArtUrl });
   }
 
   /**
@@ -2345,6 +2496,8 @@ export function createCourseService({
     getLessonDocument,
     getLessonMediaLink,
     getLessonNotes,
+    getLessonNoteQuiz,
+    checkLessonNoteQuiz,
     getLessonNoteMediaLink,
     deleteCourse,
     findLessonById,

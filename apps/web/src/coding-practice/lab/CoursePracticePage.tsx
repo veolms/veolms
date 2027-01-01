@@ -1,11 +1,14 @@
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/ArrowRight";
+import { challengePath } from "../../coding-challenge/shared/challenge";
+import { LoadError } from "../../components/LoadError";
 import { ElevatedCard } from "../../components/ElevatedCard";
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
 import { PageHeading } from "../../components/PageHeading";
 import { getApiError } from "../../lib/api-error";
 import { useCoursePublicCurriculum } from "../../services/courses";
 import { useCoursePractice } from "../../services/coding-practice";
+import { useCourseChallenge } from "../../services/coding-challenge";
 import { useDocumentTitle } from "../../routing/useDocumentTitle";
 import { ProblemTable } from "./ProblemTable";
 import { canStepBack, practicePath, returnPathOf } from "./practicePaths";
@@ -22,6 +25,10 @@ export function CoursePracticePage() {
   const courseId = curriculum.data?.course.id ?? null;
   const practice = useCoursePractice(courseId);
   usePreloadPracticeWorkspace(Boolean(practice.data?.length));
+  // Asked once the list shows: its answer is a signed-in learner's.
+  const challenge = useCourseChallenge(courseId, {
+    enabled: Boolean(practice.data),
+  }).data?.challenge;
   const title = curriculum.data?.course.title ?? "Coding practice";
   useDocumentTitle(`${title} · Coding practice`);
   // Back: to where the list was opened from (Progress, a lecture), or to
@@ -35,7 +42,7 @@ export function CoursePracticePage() {
     practice.data?.find((item) => item.status === "started") ??
     practice.data?.find((item) => item.status === "new");
 
-  const error = curriculum.error ?? practice.error;
+  const error = practice.data ? null : (curriculum.error ?? practice.error);
   return (
     <main className={PAGE} aria-labelledby="practice-course-title">
       <div className="flex flex-wrap items-end gap-3">
@@ -49,19 +56,51 @@ export function CoursePracticePage() {
           <Link
             to={practicePath(courseSlug, next.assignmentId)}
             state={{ practiceFrom: location.pathname }}
-            className="ml-auto inline-flex h-10 items-center gap-2 rounded-lg bg-(--accent) px-4 text-sm font-semibold text-(--on-accent) no-underline hover:bg-(--accent-hover)"
+            className="ml-auto inline-flex h-10 max-w-full min-w-0 items-center gap-2 rounded-lg bg-(--accent) px-4 text-sm font-semibold text-(--on-accent) no-underline hover:bg-(--accent-hover)"
           >
-            {next.status === "started" ? "Continue" : "Start"}: {next.title}
-            <ArrowRight size={16} weight="bold" aria-hidden="true" />
+            <span className="truncate" title={next.title}>
+              {next.status === "started" ? "Continue" : "Start"}: {next.title}
+            </span>
+            <ArrowRight
+              size={16}
+              weight="bold"
+              className="shrink-0"
+              aria-hidden="true"
+            />
           </Link>
         ) : null}
       </div>
-      {error ? (
+      {challenge ? (
+        <p className="text-sm text-(--muted)">
+          This course has a challenge:{" "}
+          <Link
+            to={challengePath(
+              challenge.slug,
+              challenge.started ? undefined : "about",
+            )}
+            className="font-semibold text-(--text) underline"
+          >
+            {challenge.title}
+          </Link>
+          {challenge.dayNumber > 0
+            ? ` · Day ${challenge.dayNumber} of ${challenge.days}`
+            : null}
+        </p>
+      ) : null}
+      {error && getApiError(error).status === 404 ? (
         <ElevatedCard padded className="text-sm text-(--text-secondary)">
-          {getApiError(error).status === 404
-            ? "This course has no practice, or it is not open to you."
-            : getApiError(error).message}
+          This course has no practice, or it is not open to you.
         </ElevatedCard>
+      ) : error ? (
+        <LoadError
+          subject="the questions"
+          message="Your progress is safe. Check your connection and try again."
+          error={error}
+          onRetry={() => {
+            if (curriculum.error) void curriculum.refetch();
+            if (practice.error) void practice.refetch();
+          }}
+        />
       ) : !practice.data ? (
         <span
           role="status"
@@ -84,7 +123,7 @@ export function CoursePracticePage() {
             are on your{" "}
             <Link
               to="/progress#coding-practice"
-              className="font-semibold text-(--accent) hover:underline"
+              className="font-semibold text-(--accent-ink,var(--accent)) hover:underline"
             >
               Progress
             </Link>

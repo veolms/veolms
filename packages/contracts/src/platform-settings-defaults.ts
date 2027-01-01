@@ -42,6 +42,8 @@ export interface PlatformSecuritySettings {
    * notice. Staff are never limited.
    */
   maxSimultaneousStreams: number | null;
+  /** Staff may connect their own AI app (Claude, Codex, Gemini). */
+  allowAiApps: boolean;
 }
 
 /** What a student's device limit is until an admin changes it. */
@@ -56,6 +58,9 @@ export const DEFAULT_MAX_SIMULTANEOUS_STREAMS = 1;
 export const MIN_MAX_SIMULTANEOUS_STREAMS = 1;
 export const MAX_MAX_SIMULTANEOUS_STREAMS = 5;
 
+/** Default GST rate applied when GST is enabled on the academy's invoices. */
+export const DEFAULT_INVOICE_GST_RATE_PERCENT = 18;
+
 /**
  * What the academy prints on the invoices its students download. Empty text
  * leaves that line off the invoice; an empty company name prints the
@@ -66,6 +71,10 @@ export interface PlatformInvoiceSettings {
   companyName: string;
   /** The registered address, as it should read on the invoice. */
   address: string;
+  /** Whether GST details and tax breakdowns appear on invoices. */
+  gstEnabled: boolean;
+  /** Default GST rate (%) used when GST is enabled on invoices. */
+  gstRatePercent: number;
   /** The GST registration number, when the seller has one. */
   gstin: string;
   email: string;
@@ -91,21 +100,41 @@ export interface PlatformInvoiceSettings {
   logoUrl: string | null;
 }
 
+/**
+ * The learning rules an administrator sets. A day counts towards a learner's
+ * streak when the time credited reaches this percentage of the goal that was
+ * in force when the day began.
+ */
+export interface PlatformLearningSettings {
+  /** 1-100; the default is 80. */
+  streakThresholdPercent: number;
+}
+
 export interface PlatformSettings {
   appearance: PlatformAppearanceSettings;
   security: PlatformSecuritySettings;
   invoice: PlatformInvoiceSettings;
+  learning: PlatformLearningSettings;
 }
 
 /**
  * What every visitor's browser is sent. The invoice details are left out:
  * no page needs them, and only the invoices themselves print them.
  */
-export type PublicPlatformSettings = Omit<PlatformSettings, "invoice">;
+export type PublicPlatformSettings = Omit<PlatformSettings, "invoice"> & {
+  /**
+   * How phone codes reach people, so the sign-in screen can name it:
+   * "whatsapp" for every number, "sms" for every number, or "mixed" (India
+   * by SMS, other countries on WhatsApp). Absent from older servers.
+   */
+  phoneCodes?: "whatsapp" | "sms" | "mixed";
+};
 
 export const DEFAULT_PLATFORM_INVOICE_SETTINGS: PlatformInvoiceSettings = {
   companyName: "",
   address: "",
+  gstEnabled: false,
+  gstRatePercent: DEFAULT_INVOICE_GST_RATE_PERCENT,
   gstin: "",
   email: "",
   phone: "",
@@ -121,5 +150,10 @@ export const DEFAULT_PLATFORM_APPEARANCE_SETTINGS: PlatformAppearanceSettings =
   {
     defaultDisplayMode: "dark",
     defaultColorTheme: "ocean",
-    defaultVideoPlayerTheme: "youtube",
+    defaultVideoPlayerTheme: "veo-player",
   };
+
+/** The threshold a day uses until an admin changes it. */
+export const DEFAULT_PLATFORM_LEARNING_SETTINGS: PlatformLearningSettings = {
+  streakThresholdPercent: 80,
+};

@@ -1,21 +1,39 @@
 import {
-  useContext,
+  getClientEntityId,
+  getServerEntityId,
+  isClientEntityId,
+} from "../services/learning-interactions/interaction-entities";
+import {
+  sendReply,
+  useWaitingReplies,
+} from "../services/learning-interactions/waiting-entries";
+import {
   useEffect,
   useRef,
   useState,
   type KeyboardEvent as ReactKeyboardEvent,
 } from "react";
 import { useQueryClient, type InfiniteData } from "@tanstack/react-query";
-import { CaretLeftIcon as CaretLeft } from "@phosphor-icons/react/CaretLeft";
-import { ChatCircleTextIcon as ChatCircleText } from "@phosphor-icons/react/ChatCircleText";
 import { ChatsCircleIcon as ChatsCircle } from "@phosphor-icons/react/ChatsCircle";
-import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import { LockSimpleIcon as LockSimple } from "@phosphor-icons/react/LockSimple";
-import { XIcon as X } from "@phosphor-icons/react/X";
-import type { LearningReply } from "@veolms/contracts";
-import { useStartDirectChat } from "../chat/useStartDirectChat";
+import type { DiscussionReactionType, LearningReply } from "@veolms/contracts";
+import {
+  CommentActionMenu,
+  shareDiscussionEntry,
+} from "../learning/CommentCard";
+import { discussionCommentPath } from "../learning/discussionLinks";
 import { DiscussionAvatar } from "../learning/DiscussionAvatar";
-import { ProfileLink, ProfileNavigationContext } from "../profiles/ProfileLink";
+import {
+  isKeptText,
+  readKept,
+  useAccountKey,
+  writeKept,
+} from "../learning/keptWriting";
+import { useEditFiles, type EditFiles } from "../learning/editFiles";
+import { keptReplyEdit } from "../learning/useKeptReplyEdit";
+import { accountScopedStorageKey } from "../store/accountScopedStorage";
+import { UndoDeleteButton } from "../learning/useUndoableDeletion";
+import { ProfileLink } from "../profiles/ProfileLink";
 import { ThreadReplyComposer } from "../learning/ThreadReplyComposer";
 import {
   DiscussionEditor,
@@ -27,17 +45,21 @@ import {
   type DiscussionDraft,
 } from "../learning/discussion-editor/types";
 import { useCurrentUser } from "../services/auth";
-import { getUserRoles, isStaffRole } from "../shell/workspaceRole";
 import {
   learningInteractionKeys,
   learningInteractionsService,
+  optimisticDeletionCoordinator,
+  removeFromDiscussionsWorkspaceCache,
   useCreateReply,
+  useDeleteReply,
   useNoteDetails,
+  useOptimisticDeletion,
   useThreadDetails,
   useThreadReplies,
   useUpdateNote,
   useUpdateReply,
   useUpdateThread,
+  reconcileTopReactions,
 } from "../services/learning-interactions";
 import type { LocalComposerAttachment } from "../services/learning-interactions/attachment-model";
 import { DiscussionWorkspaceActionMenu } from "./DiscussionWorkspaceActionMenu";
@@ -45,9 +67,17 @@ import { DiscussionLikeButton } from "./DiscussionLikeButton";
 import { useDiscussionTextScale } from "./discussionTextScale";
 import type { DiscussionWorkspaceCard } from "./discussions-workspace.adapter";
 import { useDiscussionWorkspaceCardActions } from "./useDiscussionWorkspaceCardActions";
+import { announceDiscussionPostDeleted } from "./discussionHiddenPosts";
 import { useDiscussionReplyFocus } from "./discussionReplyFocus";
+import { LoadError } from "../components/LoadError";
+import { SidePanelHeader, useSidePanel } from "../components/SidePanel";
 import { TimeAgo } from "../components/TimeAgo";
+import { WaitingTime } from "../components/WaitingTime";
+import { markdownToPlainText } from "../learning/discussion-editor/types";
+import { discardAction, useIsWaiting } from "../services/waitingActions";
+import type { OptimisticEditFields } from "../services/learning-interactions/optimistic-edit-coordinator";
 import { DiscussionCourseThumbnail } from "./DiscussionCourseThumbnail";
+import { AttachmentComposerPreview } from "../learning/discussion-attachments/AttachmentComposerPreview";
 import { DiscussionAttachmentsList } from "../learning/discussion-attachments/DiscussionAttachmentsList";
 import { DiscussionStaffActions } from "./DiscussionStaffActions";
 import { CreatorHeartButton } from "../learning/CreatorHeartButton";
@@ -60,6 +90,9 @@ import { NoteDocBodyLazy } from "../learning/note-doc/NoteDocBodyLazy";
 import { NoteDocEditorLazy } from "../learning/note-doc/NoteDocEditorLazy";
 import { createNoteDocDraft } from "../learning/note-doc/noteDocDraft";
 import { attachmentsBesidesPictures } from "../learning/note-doc/notePictures";
+import { ReactionSummaryBadge } from "../learning/reactions/ReactionSummaryBadge";
+import { askToDiscard } from "../shell/askFirst";
+import { WhoReactedModal } from "../learning/reactions/WhoReactedModal";
 
 /** The thread's replies as the replies query keeps them. */
 type RepliesPages = InfiniteData<{ replies: LearningReply[] }>;
@@ -67,14 +100,11 @@ type RepliesPages = InfiniteData<{ replies: LearningReply[] }>;
 /** Thin lines between the panel's parts. */
 const LINE = "border-[color-mix(in_srgb,var(--text)_8%,transparent)]";
 
-const ghostIconButtonClasses =
-  "grid size-8 shrink-0 place-items-center rounded-lg text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) disabled:pointer-events-none disabled:opacity-30 focus-visible:outline-2 focus-visible:outline-(--accent)";
-
 // Instructors are marked beside their name; admins are not.
 function RoleBadge({ role }: { role?: string }) {
   if (role !== "Instructor") return null;
   return (
-    <span className="rounded-md bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] px-1.5 py-0.5 text-[0.625rem] font-bold tracking-wide text-(--accent) uppercase">
+    <span className="rounded-md bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] px-1.5 py-0.5 text-[0.625rem] font-bold tracking-wide text-(--accent-ink,var(--accent)) uppercase">
       {role}
     </span>
   );
@@ -137,7 +167,7 @@ function PostBody({
 interface PanelEditHandlers {
   saving: boolean;
   onCancel: () => void;
-  onSave: (content: string) => void;
+  onSave: (content: string, files: EditFiles) => void;
   /** A note written in the notes editor: its document and its pictures. */
   onSaveDoc: (draft: DiscussionDraft) => void;
 }
@@ -181,12 +211,16 @@ function PanelEditFooter({
   );
 }
 
+const keptPostEdit = (postId: string) => `veolms-post-edit-${postId}`;
+
 /**
  * The post's text in the discussion editor, in place of the text itself.
- * Escape leaves the edit, not the panel; Ctrl/⌘+Enter saves.
+ * Escape leaves the edit, not the panel, and asks before words are lost;
+ * Ctrl/⌘+Enter saves.
  */
 function PanelEditForm({
   documentId,
+  keptName,
   initialContent,
   label,
   saving,
@@ -194,23 +228,55 @@ function PanelEditForm({
   onSave,
 }: Omit<PanelEditHandlers, "onSaveDoc"> & {
   documentId: string;
+  keptName: string;
   initialContent: string;
   label: string;
 }) {
-  const [draft, setDraft] = useState<DiscussionDraft>(() =>
-    createDiscussionDraft(initialContent),
+  // Kept for the tab until saved or cancelled: closing the panel, or another
+  // page, does not lose it.
+  const keptKey = useAccountKey(keptName);
+  // Read at once: the editor takes its text only as it mounts.
+  const [text, setText] = useState(
+    () => readKept(keptKey, isKeptText) ?? initialContent,
   );
+  const draft = createDiscussionDraft(text);
+  // Back to the first words is a change too once others were sent: the page
+  // can go on showing the first ones for a moment after the save.
+  const sent = useRef(false);
+  const { files, add, remove } = useEditFiles(keptName);
+  const [fileError, setFileError] = useState<string | null>(null);
+  const keep = (next: string, fileCount: number) => {
+    const unchanged =
+      next === initialContent && fileCount === 0 && !sent.current && !saving;
+    writeKept(keptKey, unchanged ? null : next);
+  };
+  const change = (next: string) => {
+    setText(next);
+    keep(next, files.length);
+  };
+  const cancel = () =>
+    text !== initialContent || files.length > 0
+      ? askToDiscard(onCancel)
+      : onCancel();
   const save = () => {
     const content = draft.markdown.trim();
     if (!hasDiscussionDraftContent(draft) || saving) return;
-    if (content === initialContent.trim()) onCancel();
-    else onSave(content);
+    if (
+      content === initialContent.trim() &&
+      files.length === 0 &&
+      !sent.current
+    )
+      onCancel();
+    else {
+      sent.current = true;
+      onSave(content, files);
+    }
   };
   const onKeyDownCapture = (event: ReactKeyboardEvent) => {
     if (event.key === "Escape") {
       event.preventDefault();
       event.stopPropagation();
-      onCancel();
+      cancel();
     } else if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
       event.preventDefault();
       save();
@@ -229,12 +295,29 @@ function PanelEditForm({
         maxHeight="50dvh"
         className="min-h-24"
         mentionsEnabled
-        onChange={setDraft}
+        onChange={(next) => change(next.markdown)}
+        onAttachmentError={setFileError}
+        onAttachmentSelected={(file) => {
+          add(keptName, file);
+          keep(text, files.length + 1);
+        }}
       />
+      <AttachmentComposerPreview
+        attachments={files}
+        onRemove={(id) => {
+          remove(keptName, id);
+          keep(text, files.length - 1);
+        }}
+      />
+      {fileError && (
+        <p role="alert" className="m-0 px-3 pb-2 text-xs text-(--danger)">
+          {fileError}
+        </p>
+      )}
       <PanelEditFooter
         saving={saving}
         canSave={hasDiscussionDraftContent(draft)}
-        onCancel={onCancel}
+        onCancel={cancel}
         onSave={save}
       />
     </div>
@@ -331,19 +414,62 @@ function PanelReply({
   onLike,
   canHeart,
   onHeart,
+  canEdit,
+  canDelete,
+  canShare,
+  onEdit,
+  onShare,
+  onDelete,
+  onReport,
   edit,
 }: {
   reply: LearningReply;
   /** The reply the panel was opened for. */
   highlighted: boolean;
-  onLike: (reply: LearningReply) => void;
+  onLike: (
+    reply: LearningReply,
+    desiredLiked?: boolean,
+    reaction?: DiscussionReactionType,
+  ) => void;
   /** Course staff on a public post: may give the creator's heart. */
   canHeart: boolean;
   onHeart: (reply: LearningReply, give: boolean) => void;
+  canEdit: boolean;
+  canDelete: boolean;
+  canShare: boolean;
+  onEdit: (reply: LearningReply) => void;
+  onShare: (reply: LearningReply) => void | Promise<boolean | undefined>;
+  onDelete: (reply: LearningReply) => void;
+  onReport: (reply: LearningReply) => void;
   /** Given, the reply's text is shown in the editor to change it. */
   edit?: PanelEditHandlers;
 }) {
+  const [whoReactedOpen, setWhoReactedOpen] = useState(false);
   const tapGestures = useCommentTapGestures({});
+  const deletion = useOptimisticDeletion("reply", reply.id, reply.id);
+  const authorName = reply.author.displayName || "this user";
+
+  if (deletion.phase === "deleting" || deletion.phase === "deleted") {
+    return null;
+  }
+
+  if (deletion.pending) {
+    return (
+      <article
+        data-deletion-pending="true"
+        className="flex items-center justify-between gap-3 rounded-xl border border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-3 py-2 text-xs text-(--muted)"
+      >
+        <span>Reply deleted</span>
+        <UndoDeleteButton
+          name={authorName}
+          seconds={deletion.seconds}
+          onUndo={deletion.undo}
+          compact
+        />
+      </article>
+    );
+  }
+
   return (
     <article
       data-tap-gesture=""
@@ -366,23 +492,44 @@ function PanelReply({
         />
       </ProfileLink>
       <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-          <ProfileLink
-            username={reply.author.username}
-            variant="name"
-            className="text-sm font-bold text-(--text)"
-          >
-            {reply.isOwn
-              ? `${reply.author.displayName || "You"} (You)`
-              : reply.author.displayName}
-          </ProfileLink>
-          <RoleBadge role={reply.author.role} />
-          <TimeAgo value={reply.createdAt} className="text-xs text-(--muted)" />
+        <div className="relative flex items-start justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+            <ProfileLink
+              username={reply.author.username}
+              variant="name"
+              className="text-sm font-bold text-(--text)"
+            >
+              {reply.isOwn
+                ? `${reply.author.displayName || "You"} (You)`
+                : reply.author.displayName}
+            </ProfileLink>
+            <RoleBadge role={reply.author.role} />
+            <WaitingTime
+              clientId={getClientEntityId(reply)}
+              value={reply.createdAt}
+              className="text-xs text-(--muted)"
+            />
+          </div>
+          <CommentActionMenu
+            name={authorName}
+            kind="reply"
+            isOwn={Boolean(reply.isOwn)}
+            canEdit={canEdit && !edit}
+            canDelete={canDelete && !edit}
+            canShare={canShare}
+            textToCopy={reply.content || reply.plainText}
+            onEdit={() => onEdit(reply)}
+            onShare={() => onShare(reply)}
+            onDelete={() => onDelete(reply)}
+            onReport={() => onReport(reply)}
+            className="-mt-1 -mr-1.5 shrink-0"
+          />
         </div>
         {edit ? (
           <PanelEditForm
             {...edit}
             documentId={`discussions-panel-edit-reply-${reply.id}`}
+            keptName={keptReplyEdit(reply.id)}
             initialContent={reply.content}
             label="Edit reply"
           />
@@ -395,11 +542,27 @@ function PanelReply({
         <div className="-ml-2.5 flex items-center gap-1">
           <DiscussionLikeButton
             liked={Boolean(reply.isLiked)}
+            userReaction={reply.userReaction}
             count={reply.likesCount}
-            onToggle={() => onLike(reply)}
+            onToggle={(liked, reaction) => onLike(reply, liked, reaction)}
             noun="reply"
             iconSize={14}
           />
+          {reply.likesCount > 0 && (
+            <ReactionSummaryBadge
+              totalCount={reply.likesCount}
+              topReactions={reply.topReactions}
+              onClick={() => setWhoReactedOpen(true)}
+            />
+          )}
+          {whoReactedOpen && reply.id && (
+            <WhoReactedModal
+              isOpen={whoReactedOpen}
+              onClose={() => setWhoReactedOpen(false)}
+              targetType="reply"
+              targetId={reply.id}
+            />
+          )}
           <CreatorHeartButton
             heart={reply.creatorHeart}
             canGive={canHeart}
@@ -412,38 +575,15 @@ function PanelReply({
   );
 }
 
-export type DiscussionPanelVariant = "desktop" | "tablet" | "phone";
-
 /**
  * The open panel when the list beside it has nothing to show (an empty tab,
  * or filters that leave nothing): it stays open and says so, rather than
  * closing and opening again with the next tab.
  */
-export function DiscussionPanelEmpty({
-  message,
-  onClose,
-}: {
-  message: string;
-  /** Desktop only, as in the panel's bar. */
-  onClose?: () => void;
-}) {
+export function DiscussionPanelEmpty({ message }: { message: string }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <div
-        className={`flex h-14 shrink-0 items-center border-b ${LINE} px-2.5`}
-      >
-        {onClose && (
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close panel"
-            title="Close (Esc)"
-            className={ghostIconButtonClasses}
-          >
-            <X size={17} weight="bold" aria-hidden="true" />
-          </button>
-        )}
-      </div>
+      <SidePanelHeader />
       <div className="grid flex-1 place-items-center px-6 pb-14 text-center">
         <div>
           <ChatsCircle
@@ -464,31 +604,15 @@ export function DiscussionPanelEmpty({
   );
 }
 
-export interface DiscussionPanelStep {
-  /** Where the open discussion is in the list, from 0. */
-  index: number;
-  count: number;
-  onPrev: () => void;
-  onNext: () => void;
-}
-
 export interface DiscussionPanelContentProps {
   card: DiscussionWorkspaceCard;
   destination: string | null;
-  variant: DiscussionPanelVariant;
   editing: boolean;
   onEditingChange: (editing: boolean) => void;
-  /** Desktop only: the panel there is part of the page and has a close
-   * button. Elsewhere it closes by pressing outside or swiping it away. */
-  onClose?: () => void;
-  /** Called on Escape, where the container does not handle it itself. */
-  onEscape?: () => void;
-  /** Runs after closing a panel history layer before navigating away. */
-  onLeavePanel?: (then: () => void) => void;
+  /** Goes to the lesson; the panel is put away first. */
   onOpenInCourse: (path: string) => void;
   onReport?: (card: DiscussionWorkspaceCard) => void;
   setNotice?: (message: string) => void;
-  step?: DiscussionPanelStep;
   /** The course's thumbnail, shown small beside the course and lesson. */
   courseThumbnail?: { url?: string | null; mediaId?: string | null };
 }
@@ -501,18 +625,14 @@ export interface DiscussionPanelContentProps {
 export function DiscussionPanelContent({
   card,
   destination,
-  variant,
   editing,
   onEditingChange,
-  onClose,
-  onEscape,
-  onLeavePanel,
   onOpenInCourse,
   onReport,
   setNotice,
-  step,
   courseThumbnail,
 }: DiscussionPanelContentProps) {
+  const { variant, settled, leave } = useSidePanel();
   const queryClient = useQueryClient();
   const { data: currentUser } = useCurrentUser();
   const isNote = card.itemType === "note" || card.kind === "note";
@@ -529,12 +649,19 @@ export function DiscussionPanelContent({
   const createReply = useCreateReply(
     threadId,
     card.courseId && card.lessonId
-      ? { courseId: card.courseId, lessonId: card.lessonId }
+      ? {
+          courseId: card.courseId,
+          lessonId: card.lessonId,
+          codingAssignmentId: card.workspaceItem.codingAssignmentId,
+        }
       : undefined,
   );
+  useWaitingReplies(threadId, threadId);
   const updateThread = useUpdateThread(threadId);
   const updateReply = useUpdateReply(threadId);
-  const updateNote = useUpdateNote(isNote ? card.id : undefined);
+  const deleteReply = useDeleteReply(threadId);
+  const updateNote = useUpdateNote();
+  const [editingReplyId, setEditingReplyId] = useState<string | null>(null);
   const postActions = useDiscussionWorkspaceCardActions({
     card,
     destination,
@@ -580,7 +707,12 @@ export function DiscussionPanelContent({
       : kindName === "Q&A" && card.status === "answered"
         ? "Q&A · Answered"
         : kindName;
-  const replyList = replies.data?.pages.flatMap((page) => page.replies) ?? [];
+  const repliesFailed = replies.isError && !replies.data;
+  // One written here keeps its first id beside the server's: the server's is
+  // used as soon as there is one.
+  const replyList = (
+    replies.data?.pages.flatMap((page) => page.replies) ?? []
+  ).map((reply) => ({ ...reply, id: getServerEntityId(reply) ?? reply.id }));
   const post = isNote ? note.data : thread.data;
   const author = thread.data?.author;
   const isOwnPost = isNote ? card.isOwn : Boolean(thread.data?.isOwn);
@@ -595,13 +727,6 @@ export function DiscussionPanelContent({
       ? card.authorUsername
       : (author?.username ?? card.authorUsername)) ?? ""
   ).replace(/^@+/, "");
-  const navContext = useContext(ProfileNavigationContext);
-  const isStaff = isStaffRole(getUserRoles(currentUser));
-  const directChat = useStartDirectChat({
-    onNavigatePage: navContext,
-    onError: (message) => setNotice?.(message),
-  });
-  const canMessageAuthor = Boolean(!isOwnPost && authorUsername && isStaff);
   const postContent = post?.content ?? card.content;
   // A note written in the notes editor: drawn from its document, its
   // pictures in it rather than under it.
@@ -610,6 +735,7 @@ export function DiscussionPanelContent({
     post?.attachments ?? [],
     noteDoc,
   );
+  const [whoReactedOpen, setWhoReactedOpen] = useState(false);
 
   // The editor's code is fetched while the reader reads, not when they
   // start to write.
@@ -620,6 +746,7 @@ export function DiscussionPanelContent({
   // A new discussion starts at its top, and keyboard users land in the
   // panel (unless "Edit" has already put them in the editor).
   useEffect(() => {
+    setEditingReplyId(null);
     scrollRef.current?.scrollTo({ top: 0 });
     const panel = panelRef.current;
     if (panel && !panel.contains(document.activeElement)) {
@@ -630,11 +757,6 @@ export function DiscussionPanelContent({
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented) return;
-      if (event.key === "Escape") {
-        onEscape?.();
-        return;
-      }
-      // The arrows step through the list, except while typing.
       const target = event.target;
       if (
         target instanceof Element &&
@@ -661,27 +783,13 @@ export function DiscussionPanelContent({
         )
       ) {
         event.preventDefault();
-        onOpenInCourse(destination);
+        leave(() => onOpenInCourse(destination));
         return;
       }
-      // Only while the focus is in this panel; elsewhere on the page the
-      // arrows move between the tabs (useSettingsTabShortcuts).
-      if (
-        (event.key === "ArrowLeft" || event.key === "ArrowRight") &&
-        !panelRef.current?.contains(document.activeElement)
-      )
-        return;
-      if (event.key === "ArrowLeft" && step && step.index > 0) step.onPrev();
-      else if (
-        event.key === "ArrowRight" &&
-        step &&
-        step.index < step.count - 1
-      )
-        step.onNext();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [destination, onEscape, onOpenInCourse, step]);
+  }, [destination, leave, onOpenInCourse]);
 
   const refreshAfterChange = () => {
     if (threadId) {
@@ -699,12 +807,67 @@ export function DiscussionPanelContent({
     });
   };
 
-  const isEditingReply = editing && isReplyCard;
-  const isEditingPost = editing && !isEditingReply;
-  const stopEditing = () => onEditingChange(false);
-  const afterEdit = {
-    onSuccess: () => {
-      stopEditing();
+  const activeEditingReplyId =
+    editingReplyId ?? (editing && isReplyCard ? card.id : null);
+  const isEditingPost = editing && !isReplyCard && editingReplyId === null;
+  const accountKey = (name: string) =>
+    accountScopedStorageKey(currentUser?.id ?? "guest", name);
+  // An edit left unsaved is open again, as on the lesson page.
+  const hasPost = Boolean(post);
+  const replyIds = replyList.map((reply) => reply.id).join();
+  useEffect(() => {
+    if (editing || editingReplyId !== null) return;
+    if (!isNote && !isReplyCard && hasPost) {
+      if (readKept(accountKey(keptPostEdit(card.id)), isKeptText) !== null) {
+        onEditingChange(true);
+        return;
+      }
+    }
+    const left = replyIds
+      .split(",")
+      .find(
+        (id) =>
+          id && readKept(accountKey(keptReplyEdit(id)), isKeptText) !== null,
+      );
+    if (left) setEditingReplyId(left);
+    // Only when another post, its replies or the end of an edit bring it up.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [card.id, currentUser?.id, hasPost, replyIds, editing, editingReplyId]);
+  const editName = activeEditingReplyId
+    ? keptReplyEdit(activeEditingReplyId)
+    : keptPostEdit(card.id);
+  const editKey = accountKey(editName);
+  const { discard: discardEditFiles, takeOut: takeOutEditFiles } =
+    useEditFiles(null);
+  const stopEditing = () => {
+    writeKept(editKey, null);
+    discardEditFiles(editName);
+    setEditingReplyId(null);
+    if (editing) onEditingChange(false);
+  };
+  // The edit on screen, null once the panel has gone.
+  const openEditRef = useRef<string | null>(null);
+  useEffect(() => {
+    openEditRef.current = editKey;
+    return () => {
+      openEditRef.current = null;
+    };
+  }, [editKey]);
+  // Awaited, not given to `mutate` as callbacks: those are dropped when the
+  // panel is closed before the answer.
+  const saveEdit = async (
+    saving: Promise<unknown>,
+    sentFiles: EditFiles = [],
+  ) => {
+    const submitted = readKept(editKey, isKeptText);
+    try {
+      await saving;
+      // Words typed and files added since then are not saved yet: they stay.
+      const moreFiles = takeOutEditFiles(editName, sentFiles);
+      if (!moreFiles && readKept(editKey, isKeptText) === submitted) {
+        if (openEditRef.current === editKey) stopEditing();
+        else writeKept(editKey, null);
+      }
       setNotice?.("Changes saved");
       if (threadId) {
         void queryClient.invalidateQueries({
@@ -717,23 +880,89 @@ export function DiscussionPanelContent({
         });
       }
       refreshAfterChange();
-    },
-    onError: () => setNotice?.("Couldn't save your changes"),
+    } catch {
+      setNotice?.("Couldn't save your changes");
+    }
   };
+  // A note's words show at once, in place of the editor.
+  const saveNote = (
+    draft: Pick<OptimisticEditFields, "doc" | "attachments"> & {
+      content: string;
+      plainText: string;
+    },
+    files?: Pick<
+      Parameters<typeof updateNote.mutateAsync>[0],
+      "__uploadContext"
+    > & { __localAttachments: EditFiles },
+  ) => {
+    const otherVersionId = crypto.randomUUID();
+    const saving = updateNote.mutateAsync({
+      noteId: card.id,
+      payload: {
+        ...(draft.doc ? { doc: draft.doc } : { content: draft.content }),
+        otherVersionId,
+      },
+      __optimistic: {
+        clientId: card.id,
+        serverId: card.id,
+        baseline: {
+          content: note.data?.content ?? card.content,
+          plainText: note.data?.plainText ?? card.content,
+          ...(draft.doc
+            ? {
+                doc: note.data?.doc ?? null,
+                attachments: [...(note.data?.attachments ?? [])],
+              }
+            : null),
+        },
+        optimistic: draft,
+      },
+      ...files,
+    });
+    // Refused with the editor still open: the words are there.
+    saving.catch(() => {
+      if (isEditingPostRef.current) void discardAction(otherVersionId);
+    });
+    return saveEdit(saving, files?.__localAttachments);
+  };
+  const isEditingPostRef = useRef(isEditingPost);
+  useEffect(() => {
+    isEditingPostRef.current = isEditingPost;
+  }, [isEditingPost]);
+  const isNoteWaiting = useIsWaiting(isNote ? card.id : undefined);
+  const { isPending: isNoteSaving, submittedAt: noteSentAt } = updateNote;
+  // Kept on the device: nothing is left to do in the editor.
+  useEffect(() => {
+    if (isNoteWaiting && isNoteSaving) stopEditing();
+    // Only when a change starts to wait.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isNoteWaiting, isNoteSaving, noteSentAt]);
   const editHandlers: PanelEditHandlers = {
     saving:
       updateThread.isPending || updateReply.isPending || updateNote.isPending,
     onCancel: stopEditing,
-    onSave: (content) => {
-      if (isEditingReply) {
-        updateReply.mutate(
-          { replyId: card.id, payload: { content } },
-          afterEdit,
+    onSave: (content, files) => {
+      const edit = {
+        payload: { content },
+        __localAttachments: files,
+        __uploadContext: {
+          courseId: card.courseId ?? "",
+          lessonId: card.lessonId ?? "",
+          codingAssignmentId: card.workspaceItem.codingAssignmentId,
+        },
+      };
+      if (activeEditingReplyId) {
+        void saveEdit(
+          updateReply.mutateAsync({ replyId: activeEditingReplyId, ...edit }),
+          files,
         );
       } else if (isNote) {
-        updateNote.mutate({ content }, afterEdit);
+        void saveNote(
+          { content, plainText: markdownToPlainText(content) },
+          { __localAttachments: files, __uploadContext: edit.__uploadContext },
+        );
       } else {
-        updateThread.mutate({ content }, afterEdit);
+        void saveEdit(updateThread.mutateAsync(edit), files);
       }
     },
     // The note's pictures go with its document, so one pasted in the edit
@@ -741,29 +970,12 @@ export function DiscussionPanelContent({
     onSaveDoc: (draft) => {
       const doc = draft.noteDoc;
       if (!doc) return;
-      updateNote.mutate(
-        {
-          noteId: card.id,
-          payload: { doc },
-          __optimistic: {
-            clientId: card.id,
-            serverId: card.id,
-            baseline: {
-              content: note.data?.content ?? card.content,
-              plainText: note.data?.plainText ?? card.content,
-              doc: note.data?.doc ?? null,
-              attachments: [...(note.data?.attachments ?? [])],
-            },
-            optimistic: {
-              content: draft.markdown,
-              plainText: draft.plainText,
-              doc,
-              attachments: [...(draft.noteAttachments ?? [])],
-            },
-          },
-        },
-        afterEdit,
-      );
+      void saveNote({
+        content: draft.markdown,
+        plainText: draft.plainText,
+        doc,
+        attachments: [...(draft.noteAttachments ?? [])],
+      });
     },
   };
 
@@ -797,10 +1009,22 @@ export function DiscussionPanelContent({
 
   // The count changes at once; the server's answer then refreshes it, and
   // a failure puts it back.
-  const likeReply = (reply: LearningReply) => {
+  const likeReply = (
+    reply: LearningReply,
+    desiredLiked?: boolean,
+    reaction?: DiscussionReactionType,
+  ) => {
     if (!threadId) return;
+    if (isClientEntityId(reply.id)) {
+      setNotice?.("You can like this once it is posted.");
+      return;
+    }
     const repliesKey = learningInteractionKeys.threadReplies(threadId);
-    const liked = !reply.isLiked;
+    const nextLiked =
+      desiredLiked !== undefined ? desiredLiked : !reply.isLiked;
+    const nextReaction = nextLiked
+      ? (reaction ?? reply.userReaction ?? "like")
+      : null;
     const before = queryClient.getQueriesData<RepliesPages>({
       queryKey: repliesKey,
     });
@@ -812,24 +1036,38 @@ export function DiscussionPanelContent({
               ...data,
               pages: data.pages.map((page) => ({
                 ...page,
-                replies: page.replies.map((item) =>
-                  item.id === reply.id
-                    ? {
-                        ...item,
-                        isLiked: liked,
-                        likesCount: Math.max(
-                          0,
-                          item.likesCount + (liked ? 1 : -1),
-                        ),
-                      }
-                    : item,
-                ),
+                replies: page.replies.map((item) => {
+                  if (item.id !== reply.id) return item;
+                  const nextLikesCount = Math.max(
+                    0,
+                    item.likesCount +
+                      (nextLiked ? (reply.isLiked ? 0 : 1) : -1),
+                  );
+                  const nextTop = reconcileTopReactions(
+                    item.topReactions,
+                    reply.userReaction ?? (reply.isLiked ? "like" : null),
+                    nextReaction,
+                    nextLikesCount,
+                  );
+                  return {
+                    ...item,
+                    isLiked: nextLiked,
+                    userReaction: nextReaction,
+                    likesCount: nextLikesCount,
+                    topReactions: nextTop,
+                  };
+                }),
               })),
             }
           : data,
     );
     void learningInteractionsService
-      .toggleLike({ targetType: "reply", targetId: reply.id })
+      .toggleLike({
+        targetType: "reply",
+        targetId: reply.id,
+        reaction: nextLiked ? (reaction ?? "like") : null,
+        desiredLiked: nextLiked,
+      })
       .then(refreshAfterChange)
       .catch(() => {
         for (const [key, data] of before) queryClient.setQueryData(key, data);
@@ -837,32 +1075,38 @@ export function DiscussionPanelContent({
       });
   };
 
-  const submitReply = async (
+  const submitReply = (
     draft: DiscussionDraft,
     attachments?: LocalComposerAttachment[],
-  ): Promise<boolean> => {
+    onCreateFailure?: (postId: string) => void,
+  ): boolean => {
     if (!threadId) return false;
-    try {
-      await createReply.mutateAsync({
-        content: draft.markdown || draft.plainText.trim(),
-        __localAttachments: attachments ?? [],
-      });
-      refreshAfterChange();
-      // The new reply is at the end of the list.
-      requestAnimationFrame(() =>
-        scrollRef.current?.scrollTo({
-          top: scrollRef.current.scrollHeight,
-          behavior: "smooth",
-        }),
-      );
-      return true;
-    } catch {
-      return false;
-    }
+    sendReply({
+      queryClient,
+      send: async (reply) => {
+        const sent = await createReply.mutateAsync(reply);
+        refreshAfterChange();
+        return sent;
+      },
+      parentClientId: threadId,
+      parentServerId: threadId,
+      content: draft.markdown || draft.plainText.trim(),
+      attachments: attachments ?? [],
+      onCreateFailure,
+      onFailure: () =>
+        setNotice?.("Couldn't post your reply. Please try again."),
+    });
+    // The new reply is at the end of the list.
+    requestAnimationFrame(() =>
+      scrollRef.current?.scrollTo({
+        top: scrollRef.current.scrollHeight,
+        behavior: "smooth",
+      }),
+    );
+    return true;
   };
 
   const firstName = (authorName ?? "").split(" ")[0] || "them";
-  const showStepButtons = step && variant !== "phone";
   const canReply = !isNote && Boolean(threadId);
   const isLocked = Boolean(thread.data?.isLocked);
 
@@ -878,7 +1122,6 @@ export function DiscussionPanelContent({
   );
   const hasLessonInfo = Boolean(card.course || card.lesson);
   const lessonPressRef = useRef<{ x: number; y: number } | null>(null);
-  const lessonInBar = variant === "phone" && hasLessonInfo;
   // The course and lesson are the way to the lesson (Enter does the same);
   // there is no separate button for it.
   const renderLessonLink = (className: string) => {
@@ -926,7 +1169,7 @@ export function DiscussionPanelContent({
             Math.hypot(event.clientX - press.x, event.clientY - press.y) > 6
           )
             return;
-          onOpenInCourse(destination);
+          leave(() => onOpenInCourse(destination));
         }}
         className={`@container flex items-center gap-3 px-5 py-3 no-underline transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-(--accent) ${className}`}
       >
@@ -945,83 +1188,16 @@ export function DiscussionPanelContent({
     <div
       ref={panelRef}
       tabIndex={-1}
-      data-arrow-keys-owner
       className="flex min-h-0 flex-1 flex-col outline-none"
     >
-      {lessonInBar ? (
-        // A phone has no ✕ and no steps (a swipe steps, the sheet closes
-        // itself), so the course and lesson are the top row, the menu on
-        // their right.
-        <div
-          // Pointing at the course and lesson lights the whole row, behind
-          // the menu too; the menu keeps its own hover.
-          className={`flex shrink-0 items-center gap-1 border-b ${LINE} rounded-t-[inherit] pt-0 pr-2.5 transition-colors has-[>a:hover]:bg-(--hover) [&>div:last-child]:mt-2`}
-        >
-          {renderLessonLink("min-w-0 flex-1 pt-5")}
-          {actionMenu}
-        </div>
-      ) : (
-        // The bar: out and through the list on the left, the menu alone on
-        // the right, so neither is pressed for the other.
-        <div
-          className={`flex h-14 shrink-0 items-center justify-between gap-2 border-b ${LINE} px-2.5`}
-        >
-          <div className="flex min-w-0 items-center gap-1">
-            {onClose && (
-              <>
-                <button
-                  type="button"
-                  onClick={onClose}
-                  aria-label="Close panel"
-                  title="Close (Esc)"
-                  className={ghostIconButtonClasses}
-                >
-                  <X size={17} weight="bold" aria-hidden="true" />
-                </button>
-                {showStepButtons && (
-                  <span
-                    className="mx-1 h-5 w-px bg-[color-mix(in_srgb,var(--text)_10%,transparent)]"
-                    aria-hidden="true"
-                  />
-                )}
-              </>
-            )}
-            {showStepButtons && (
-              <>
-                <button
-                  type="button"
-                  onClick={step.onPrev}
-                  disabled={step.index <= 0}
-                  aria-label="Previous discussion"
-                  title="Previous (←)"
-                  className={ghostIconButtonClasses}
-                >
-                  <CaretLeft size={15} weight="bold" aria-hidden="true" />
-                </button>
-                <button
-                  type="button"
-                  onClick={step.onNext}
-                  disabled={step.index >= step.count - 1}
-                  aria-label="Next discussion"
-                  title="Next (→)"
-                  className={ghostIconButtonClasses}
-                >
-                  <CaretRight size={15} weight="bold" aria-hidden="true" />
-                </button>
-              </>
-            )}
-          </div>
-          {actionMenu}
-        </div>
-      )}
+      <SidePanelHeader title={kindName} />
 
       <div
         ref={scrollRef}
         // pan-y: a sideways swipe on a phone moves through the list.
         className="min-h-0 flex-1 touch-pan-y overflow-y-auto overscroll-contain"
       >
-        {!lessonInBar &&
-          renderLessonLink(`border-b ${LINE} hover:bg-(--hover)`)}
+        {renderLessonLink(`border-b ${LINE} hover:bg-(--hover)`)}
 
         <article
           className="px-5 pt-5 pb-4"
@@ -1056,7 +1232,8 @@ export function DiscussionPanelContent({
                 <KindBadge label={kindLabel} />
               </div>
               {post ? (
-                <TimeAgo
+                <WaitingTime
+                  clientId={isNote ? card.id : undefined}
                   value={post.createdAt}
                   className="text-xs text-(--muted)"
                 />
@@ -1068,21 +1245,8 @@ export function DiscussionPanelContent({
                 />
               )}
             </div>
-            {canMessageAuthor && (
-              <button
-                type="button"
-                disabled={directChat.isPending}
-                onClick={() =>
-                  void directChat.openDirectByUsername(authorUsername, {
-                    leave: onLeavePanel,
-                  })
-                }
-                className="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-(--surface) px-2.5 text-xs font-semibold text-(--accent) transition-colors hover:border-(--accent) hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                <ChatCircleText size={14} weight="bold" aria-hidden="true" />
-                <span>{directChat.isPending ? "Opening…" : "Message"}</span>
-              </button>
-            )}
+            {/* On the post it is for, not in the panel's own bar. */}
+            <div className="-mr-2 shrink-0 self-start">{actionMenu}</div>
           </div>
 
           {post?.title && (
@@ -1120,6 +1284,7 @@ export function DiscussionPanelContent({
                 key={card.id}
                 {...editHandlers}
                 documentId={`discussions-panel-edit-${card.id}`}
+                keptName={keptPostEdit(card.id)}
                 initialContent={postContent}
                 label={`Edit ${kindName === "Q&A" ? "question" : kindName.toLowerCase()}`}
               />
@@ -1139,7 +1304,7 @@ export function DiscussionPanelContent({
               />
             )}
             {/* The images and files posted with it, as under the video. */}
-            {!editing && postAttachments.length > 0 && (
+            {!isEditingPost && postAttachments.length > 0 && (
               <DiscussionAttachmentsList
                 attachments={postAttachments}
                 className="mt-3"
@@ -1151,9 +1316,25 @@ export function DiscussionPanelContent({
             <div className="mt-3 -ml-2.5 flex flex-wrap items-center gap-1">
               <DiscussionLikeButton
                 liked={Boolean(card.isLiked)}
+                userReaction={card.userReaction}
                 count={card.likes}
                 onToggle={postActions.like}
               />
+              {card.likes > 0 && (
+                <ReactionSummaryBadge
+                  totalCount={card.likes}
+                  topReactions={card.topReactions}
+                  onClick={() => setWhoReactedOpen(true)}
+                />
+              )}
+              {whoReactedOpen && card.id && (
+                <WhoReactedModal
+                  isOpen={whoReactedOpen}
+                  onClose={() => setWhoReactedOpen(false)}
+                  targetType={isNote ? "note" : "thread"}
+                  targetId={card.id}
+                />
+              )}
               <DiscussionStaffActions card={card} staff={postActions.staff} />
             </div>
           )}
@@ -1171,7 +1352,14 @@ export function DiscussionPanelContent({
                   ? "Replies"
                   : `${replyList.length} ${replyList.length === 1 ? "reply" : "replies"}`}
             </h3>
-            {!replies.isLoading && replyList.length === 0 && (
+            {repliesFailed ? (
+              <LoadError
+                subject="the replies"
+                message="They are safe. Check your connection and try again."
+                onRetry={() => void replies.refetch()}
+              />
+            ) : null}
+            {!replies.isLoading && !repliesFailed && replyList.length === 0 && (
               <p className="m-0 text-sm text-(--muted)">
                 No replies yet.
                 {canReply &&
@@ -1181,27 +1369,103 @@ export function DiscussionPanelContent({
               </p>
             )}
             <div className="flex flex-col gap-5">
-              {replyList.map((reply) => (
-                <PanelReply
-                  key={reply.id}
-                  reply={reply}
-                  highlighted={isReplyCard && reply.id === card.id}
-                  onLike={likeReply}
-                  canHeart={canHeartReplies}
-                  onHeart={heartReply}
-                  edit={
-                    isEditingReply && reply.id === card.id
-                      ? editHandlers
-                      : undefined
-                  }
-                />
-              ))}
+              {replyList.map((reply) => {
+                const replySaved =
+                  Boolean(reply.id) && !isClientEntityId(reply.id);
+                const replyShareUrl =
+                  replySaved && threadId && card.courseId
+                    ? discussionCommentPath({
+                        courseId: card.courseId,
+                        lessonId: card.lessonId,
+                        threadId,
+                        replyId: reply.id,
+                        codingAssignmentId:
+                          card.workspaceItem.codingAssignmentId,
+                        courseSlug: card.workspaceItem.courseSlug,
+                      })
+                    : undefined;
+                return (
+                  <PanelReply
+                    // Not the server's id: an open menu would close as it comes.
+                    key={getClientEntityId(reply)}
+                    reply={reply}
+                    highlighted={isReplyCard && reply.id === card.id}
+                    onLike={likeReply}
+                    canHeart={canHeartReplies}
+                    onHeart={heartReply}
+                    canEdit={!isLocked && replySaved}
+                    canDelete={replySaved}
+                    canShare={Boolean(replyShareUrl)}
+                    onEdit={(targetReply) => {
+                      if (editing && !isReplyCard) onEditingChange(false);
+                      setEditingReplyId(targetReply.id);
+                    }}
+                    onShare={(targetReply) =>
+                      replyShareUrl && threadId
+                        ? shareDiscussionEntry(
+                            targetReply.id,
+                            targetReply.author.displayName || "User",
+                            targetReply.content || targetReply.plainText,
+                            { parentThreadId: threadId, url: replyShareUrl },
+                          )
+                        : undefined
+                    }
+                    onDelete={(targetReply) => {
+                      optimisticDeletionCoordinator.begin({
+                        kind: "reply",
+                        clientId: targetReply.id,
+                        serverId: targetReply.id,
+                        parentClientId: threadId,
+                        parentServerId: threadId,
+                        parentRepliesCount: thread.data?.repliesCount,
+                        queryClient,
+                        commit: async () => {
+                          await deleteReply.mutateAsync(targetReply.id);
+                          removeFromDiscussionsWorkspaceCache(queryClient, {
+                            itemType: "reply",
+                            id: targetReply.id,
+                          });
+                          announceDiscussionPostDeleted(targetReply.id);
+                          refreshAfterChange();
+                        },
+                        onBegin: () => {
+                          if (activeEditingReplyId === targetReply.id) {
+                            stopEditing();
+                          }
+                        },
+                        onFailure: () => {
+                          setNotice?.("Couldn't delete reply");
+                        },
+                      });
+                    }}
+                    onReport={(targetReply) => {
+                      onReport?.({
+                        ...card,
+                        id: targetReply.id,
+                        itemType: "reply",
+                        parentThreadId: threadId ?? card.id,
+                        author:
+                          targetReply.author.displayName ||
+                          targetReply.author.username ||
+                          "",
+                        authorUsername: targetReply.author.username || "",
+                        isOwn: Boolean(targetReply.isOwn),
+                      });
+                    }}
+                    edit={
+                      activeEditingReplyId === reply.id
+                        ? editHandlers
+                        : undefined
+                    }
+                  />
+                );
+              })}
               {replies.hasNextPage && (
                 <button
                   type="button"
                   onClick={() => void replies.fetchNextPage()}
                   disabled={replies.isFetchingNextPage}
-                  className="self-start rounded-lg px-2.5 py-1.5 text-sm font-semibold text-(--accent) hover:bg-(--hover)"
+                  className="self-start rounded-lg px-2.5 py-1.5 text-sm font-semibold text-(--accent-ink,var(--accent)) hover:bg-(--hover)"
                 >
                   {replies.isFetchingNextPage
                     ? "Loading…"
@@ -1221,11 +1485,7 @@ export function DiscussionPanelContent({
             replyFlash
               ? "after:opacity-100 after:duration-200"
               : "after:opacity-0 after:duration-700"
-          } ${
-            variant === "phone"
-              ? "pb-[max(0.75rem,var(--app-safe-area-bottom,0px))]"
-              : ""
-          }`}
+          } ${variant === "phone" ? "pb-3" : ""}`}
         >
           {isLocked ? (
             <p className="m-0 flex items-center justify-center gap-2 px-4 py-4 text-xs font-semibold text-(--muted)">
@@ -1241,11 +1501,13 @@ export function DiscussionPanelContent({
                 avatar: currentUser?.avatarDataUrl ?? "",
               }}
               focusRequest={composerFocusRequest}
-              editorReady
+              editorReady={settled}
               onRequestFocus={() =>
                 setComposerFocusRequest((request) => request + 1)
               }
-              onFocusHandled={() => undefined}
+              // Once only: asked for again at each drawing of the panel, the
+              // focus would leave an edit being typed.
+              onFocusHandled={() => setComposerFocusRequest(0)}
               onSubmit={submitReply}
               courseId={card.courseId || undefined}
               className="grid grid-rows-[auto_auto] overflow-hidden bg-(--surface) transition-colors duration-150 focus-within:bg-[color-mix(in_srgb,var(--surface)_92%,var(--canvas))]"

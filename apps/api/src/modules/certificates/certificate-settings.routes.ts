@@ -17,8 +17,10 @@ import { createCertificateSettingsService } from "./certificate-settings.service
 /**
  * The academy's certificate settings (Platform > Certificates): the share
  * of lessons courses ask for by default, automatic issue and email, and
- * the signature, badge and background. For staff with `certificate.issue` (administrators and
- * instructors).
+ * the signature, badge and background. They are on every course's
+ * certificates, so they are for administrators (`platform.settings.update`,
+ * as the Platform page's other sections), not for `certificate.issue`,
+ * which instructors hold for their own courses.
  */
 const certificateSettingsRoutes: RoutePlugin = async (app, options) => {
   const { requires } = createPermissionPreHandlers(options.database);
@@ -28,7 +30,7 @@ const certificateSettingsRoutes: RoutePlugin = async (app, options) => {
     logger: app.log,
   });
   const controller = createCertificateSettingsController({ service });
-  const manage = requires("certificate.issue", "platform");
+  const manage = requires("platform.settings.update");
   const tags = ["Certificates"];
   const common = {
     401: errorResponse("Unauthorized"),

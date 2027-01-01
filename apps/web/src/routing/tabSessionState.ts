@@ -13,12 +13,14 @@ export type SettingsTab =
 export type PlatformTab =
   | "home"
   | "appearance"
+  | "learning"
   | "security"
   | "general"
   | "invoice"
   | "certificates"
   | "legal"
-  | "ai";
+  | "ai"
+  | "webhooks";
 
 export type DiscussionTab =
   "all" | "q-and-a" | "comments" | "notes" | "mentions" | "following" | "saved";
@@ -54,18 +56,20 @@ const signedInSettingsTabs = new Set<SettingsTab>([
   "student-storage",
 ]);
 
-export const isSignedInSettingsTab = (tab: SettingsTab) =>
-  signedInSettingsTabs.has(tab);
+export const isSignedInSettingsTab = (tab: string) =>
+  signedInSettingsTabs.has(tab as SettingsTab);
 
 export const PLATFORM_TABS: readonly PlatformTab[] = [
   "home",
   "appearance",
+  "learning",
   "security",
   "general",
   "invoice",
   "certificates",
   "legal",
   "ai",
+  "webhooks",
 ];
 const platformTabs = new Set<PlatformTab>(PLATFORM_TABS);
 
@@ -141,7 +145,7 @@ export const rememberSettingsTab = (tab: SettingsTab) => {
   }
 };
 
-export const rememberPlatformTab = (tab: PlatformTab) => {
+export const rememberPlatformTab = (tab: string) => {
   try {
     getSessionStorage()?.setItem(PLATFORM_TAB_SESSION_KEY, tab);
   } catch {

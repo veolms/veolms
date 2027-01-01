@@ -375,6 +375,42 @@ await test("a private note is 404 to others; a public one is read by a course me
   assert.equal((await outsider.client.get(`/v1/notes/${open.id}`)).status, 403);
 });
 
+await test("a learner's SVG with script is saved without it, also for the course member who reads it", async () => {
+  const a = await enrolledLearner(course, "notessvg");
+  const b = await enrolledLearner(course, "notessvgmate");
+  const unsafe =
+    '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)">' +
+    "<script>alert(1)</script>" +
+    '<a href="javascript:alert(1)"><circle r="4"/></a>' +
+    '<foreignObject><div xmlns="http://www.w3.org/1999/xhtml">x</div></foreignObject>' +
+    "</svg>";
+  const clean =
+    '<svg xmlns="http://www.w3.org/2000/svg"><a><circle r="4"/></a></svg>';
+
+  const note = ok(
+    await createNote(a, {
+      ...where,
+      visibility: "public",
+      doc: doc(para("My diagram"), image({ svg: unsafe })),
+    }),
+    201,
+  );
+  const expected = doc(para("My diagram"), image({ svg: clean }));
+  assert.deepEqual(note.doc, expected);
+  assert.deepEqual(
+    ok(await b.client.get<LearningNote>(`/v1/notes/${note.id}`)).doc,
+    expected,
+  );
+
+  // An edit is cleaned the same way.
+  const edited = ok(
+    await updateNote(a, note.id, {
+      doc: doc(para("Edited"), image({ svg: unsafe })),
+    }),
+  );
+  assert.deepEqual(edited.doc, doc(para("Edited"), image({ svg: clean })));
+});
+
 await test("a mention in a shared note's document reaches the person named", async () => {
   const a = await enrolledLearner(course, "notesmention");
   const b = await enrolledLearner(course, "notesnamed");

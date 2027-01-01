@@ -11,7 +11,10 @@ import type {
   DurationUnit,
   AccessRulesFormState,
 } from "../accessRulesState";
+import { accessRulesValidity } from "../accessRulesState";
 import type { ApiError } from "../../../lib/api-error";
+import type { StagingGate } from "../../course-edit/useStagedCourseChanges";
+import type { CourseToast } from "../courseToast";
 
 export interface UseAccessRulesHandlersArgs {
   currentCourseId: string | null;
@@ -65,7 +68,9 @@ export interface UseAccessRulesHandlersArgs {
   clearAccessControlStatus: (controlKey: AccessRulesControlKey) => void;
   markAccessControlSaved: (controlKey: AccessRulesControlKey) => void;
   markAccessControlFailed: (controlKey: AccessRulesControlKey) => void;
-  setToastMessage: Dispatch<SetStateAction<string | null>>;
+  setToastMessage: Dispatch<SetStateAction<CourseToast | null>>;
+  /** On a published course access-length edits wait for "Save access". */
+  staging: StagingGate;
 }
 
 export interface UseAccessRulesHandlersResult {
@@ -77,6 +82,12 @@ export interface UseAccessRulesHandlersResult {
   handleToggleQA: () => Promise<void>;
   handleToggleComments: () => Promise<void>;
   handleToggleNotes: () => Promise<void>;
+  /** "Save access": sends the access length as the form has it. */
+  sendStagedAccess: () => Promise<void>;
+  /** "Undo": puts the saved access length back in the form. */
+  restoreSavedAccess: () => void;
+  /** Cancels an access save waiting for typing to stop; true if one was. */
+  cancelQueuedAccessSave: () => boolean;
 }
 
 export function useAccessRulesHandlers({
@@ -99,6 +110,7 @@ export function useAccessRulesHandlers({
   markAccessControlSaved,
   markAccessControlFailed,
   setToastMessage,
+  staging,
 }: UseAccessRulesHandlersArgs): UseAccessRulesHandlersResult {
   const ensureCourseDraftForAccessRules = async (): Promise<string> => {
     let id = currentCourseIdRef.current || currentCourseId;
@@ -135,18 +147,20 @@ export function useAccessRulesHandlers({
     try {
       const targetCourseId = await ensureCourseDraftForAccessRules();
 
+      // A staged access length is sent by "Save access" only: this request
+      // carries the saved one.
+      const length = staging.holds("access")
+        ? serverAccessRules
+        : accessRulesDraftRef.current;
       let durationDays: number | null = null;
-      if (accessRulesDraftRef.current.durationMode === "fixed") {
-        const val = Math.max(
-          1,
-          accessRulesDraftRef.current.fixedDurationValue || 1,
-        );
+      if (length.durationMode === "fixed") {
+        const val = Math.max(1, length.fixedDurationValue || 1);
         const unitMultiplier =
-          accessRulesDraftRef.current.fixedDurationUnit === "Years"
+          length.fixedDurationUnit === "Years"
             ? 365
-            : accessRulesDraftRef.current.fixedDurationUnit === "Months"
+            : length.fixedDurationUnit === "Months"
               ? 30
-              : accessRulesDraftRef.current.fixedDurationUnit === "Weeks"
+              : length.fixedDurationUnit === "Weeks"
                 ? 7
                 : 1;
         durationDays = val * unitMultiplier;
@@ -157,13 +171,8 @@ export function useAccessRulesHandlers({
         payload: {
           accessType: type,
           durationType:
-            accessRulesDraftRef.current.durationMode === "fixed"
-              ? "fixed_duration"
-              : "lifetime",
-          durationDays:
-            accessRulesDraftRef.current.durationMode === "fixed"
-              ? durationDays
-              : null,
+            length.durationMode === "fixed" ? "fixed_duration" : "lifetime",
+          durationDays: length.durationMode === "fixed" ? durationDays : null,
         },
       });
 
@@ -189,7 +198,7 @@ export function useAccessRulesHandlers({
         const errorMsg =
           (err as { message?: string })?.message ||
           "Failed to update access type.";
-        setToastMessage(errorMsg);
+        setToastMessage({ message: errorMsg, type: "error" });
       }
     } finally {
       inFlightAccessControlsRef.current.accessType = Math.max(
@@ -212,6 +221,15 @@ export function useAccessRulesHandlers({
     }
     // Invalidate in-flight fixed duration requests so an older duration response cannot overwrite
     ++accessControlVersionsRef.current.fixedDuration;
+
+    if (staging.stagesEdit("access")) {
+      accessRulesDraftRef.current = {
+        ...accessRulesDraftRef.current,
+        durationMode: mode,
+      };
+      setAccessRules((prev) => ({ ...prev, durationMode: mode }));
+      return;
+    }
 
     const previousMode = accessRulesDraftRef.current.durationMode;
     const version = ++accessControlVersionsRef.current.durationMode;
@@ -285,7 +303,7 @@ export function useAccessRulesHandlers({
         const errorMsg =
           (err as { message?: string })?.message ||
           "Failed to update access duration.";
-        setToastMessage(errorMsg);
+        setToastMessage({ message: errorMsg, type: "error" });
       }
     } finally {
       inFlightAccessControlsRef.current.durationMode = Math.max(
@@ -304,6 +322,8 @@ export function useAccessRulesHandlers({
   ) => {
     const currentDraft = accessRulesDraftRef.current;
     if (currentDraft.durationMode !== "fixed") return;
+    // A staged access length is sent by "Save access" only.
+    if (staging.holds("access")) return;
 
     clearAccessControlStatus("fixedDuration");
     const val = Math.max(
@@ -338,6 +358,9 @@ export function useAccessRulesHandlers({
     const run = async () => {
       try {
         const targetCourseId = await ensureCourseDraftForAccessRules();
+        // Staged while the draft was made (the course turned published
+        // meanwhile): the length waits for "Save access".
+        if (staging.holds("access")) return;
 
         await upsertAccessRulesMutation.mutateAsync({
           courseId: targetCourseId,
@@ -380,7 +403,7 @@ export function useAccessRulesHandlers({
           const errorMsg =
             (err as { message?: string })?.message ||
             "Failed to update fixed access duration.";
-          setToastMessage(errorMsg);
+          setToastMessage({ message: errorMsg, type: "error" });
         }
       } finally {
         inFlightAccessControlsRef.current.fixedDuration = Math.max(
@@ -406,6 +429,7 @@ export function useAccessRulesHandlers({
       clearTimeout(fixedDurationDebounceTimerRef.current);
       fixedDurationDebounceTimerRef.current = null;
     }
+    if (staging.holds("access")) return;
 
     const currentDraft = accessRulesDraftRef.current;
     const isDurationDirty =
@@ -422,6 +446,85 @@ export function useAccessRulesHandlers({
     }
   };
 
+  const cancelQueuedAccessSave = () => {
+    if (!fixedDurationDebounceTimerRef.current) return false;
+    clearTimeout(fixedDurationDebounceTimerRef.current);
+    fixedDurationDebounceTimerRef.current = null;
+    return true;
+  };
+
+  /**
+   * On a published course (or with an access length already waiting) an
+   * edit only changes the form: "Save access" sends it.
+   */
+  const stagesAccessEdit = () => {
+    if (!staging.stagesEdit("access")) return false;
+    cancelQueuedAccessSave();
+    return true;
+  };
+
+  /**
+   * "Save access": the access length in one request. A failure keeps the
+   * form as typed, so the change still waits.
+   */
+  const sendStagedAccess = async () => {
+    cancelQueuedAccessSave();
+    const sent = accessRulesDraftRef.current;
+    const validity = accessRulesValidity(sent);
+    if (!validity) throw new Error("Choose how long access lasts.");
+    // Older responses no longer move the saved length.
+    ++accessControlVersionsRef.current.durationMode;
+    ++accessControlVersionsRef.current.fixedDuration;
+    inFlightAccessControlsRef.current.durationMode =
+      (inFlightAccessControlsRef.current.durationMode || 0) + 1;
+    markAccessControlSaving("durationMode", true);
+    try {
+      const targetCourseId = await ensureCourseDraftForAccessRules();
+      await upsertAccessRulesMutation.mutateAsync({
+        courseId: targetCourseId,
+        payload: {
+          accessType: sent.accessType || "everyone",
+          durationType: validity.durationType,
+          durationDays: validity.durationDays,
+        },
+      });
+      setAccessRulesExists(true);
+      setServerAccessRules((prev) => ({
+        ...prev,
+        accessType: sent.accessType,
+        durationMode: sent.durationMode,
+        fixedDurationValue: sent.fixedDurationValue,
+        fixedDurationUnit: sent.fixedDurationUnit,
+      }));
+      markAccessControlSaved("durationMode");
+    } catch (err: unknown) {
+      markAccessControlFailed("durationMode");
+      throw err;
+    } finally {
+      inFlightAccessControlsRef.current.durationMode = Math.max(
+        0,
+        (inFlightAccessControlsRef.current.durationMode || 1) - 1,
+      );
+      if (inFlightAccessControlsRef.current.durationMode === 0) {
+        markAccessControlSaving("durationMode", false);
+      }
+    }
+  };
+
+  /** "Undo": the form shows the saved access length again. */
+  const restoreSavedAccess = () => {
+    cancelQueuedAccessSave();
+    const saved = {
+      durationMode: serverAccessRules.durationMode,
+      fixedDurationValue: serverAccessRules.fixedDurationValue,
+      fixedDurationUnit: serverAccessRules.fixedDurationUnit,
+    };
+    accessRulesDraftRef.current = { ...accessRulesDraftRef.current, ...saved };
+    setAccessRules((prev) => ({ ...prev, ...saved }));
+    clearAccessControlStatus("durationMode");
+    clearAccessControlStatus("fixedDuration");
+  };
+
   const handleFixedDurationValueChange = (val: number) => {
     clearAccessControlStatus("fixedDuration");
     const value = Math.max(1, isNaN(val) ? 1 : val);
@@ -433,6 +536,7 @@ export function useAccessRulesHandlers({
       ...prev,
       fixedDurationValue: value,
     }));
+    if (stagesAccessEdit()) return;
 
     if (fixedDurationDebounceTimerRef.current) {
       clearTimeout(fixedDurationDebounceTimerRef.current);
@@ -454,6 +558,7 @@ export function useAccessRulesHandlers({
       fixedDurationUnit: unit,
     };
     setAccessRules((prev) => ({ ...prev, fixedDurationUnit: unit }));
+    if (stagesAccessEdit()) return;
     void persistFixedDuration(
       accessRulesDraftRef.current.fixedDurationValue,
       unit,
@@ -518,7 +623,7 @@ export function useAccessRulesHandlers({
         const errorMsg =
           (err as { message?: string })?.message ||
           "Failed to update Q&A setting.";
-        setToastMessage(errorMsg);
+        setToastMessage({ message: errorMsg, type: "error" });
       }
     } finally {
       inFlightAccessControlsRef.current.enableQA = Math.max(
@@ -591,7 +696,7 @@ export function useAccessRulesHandlers({
         const errorMsg =
           (err as { message?: string })?.message ||
           "Failed to update comments setting.";
-        setToastMessage(errorMsg);
+        setToastMessage({ message: errorMsg, type: "error" });
       }
     } finally {
       inFlightAccessControlsRef.current.enableComments = Math.max(
@@ -662,7 +767,7 @@ export function useAccessRulesHandlers({
         const errorMsg =
           (err as { message?: string })?.message ||
           "Failed to update notes setting.";
-        setToastMessage(errorMsg);
+        setToastMessage({ message: errorMsg, type: "error" });
       }
     } finally {
       inFlightAccessControlsRef.current.enableNotes = Math.max(
@@ -683,5 +788,8 @@ export function useAccessRulesHandlers({
     handleToggleQA,
     handleToggleComments,
     handleToggleNotes,
+    sendStagedAccess,
+    restoreSavedAccess,
+    cancelQueuedAccessSave,
   };
 }

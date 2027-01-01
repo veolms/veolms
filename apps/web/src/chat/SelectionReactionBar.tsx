@@ -76,7 +76,7 @@ export function SelectionReactionBar({
         onClick={onMore}
         className="flex size-9 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 text-(--text-secondary) hover:bg-(--chat-selected) focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent)"
       >
-        <Plus size={18} weight="bold" />
+        <Plus size={18} />
       </button>
     </div>
   );

@@ -26,4 +26,7 @@
   --card-surface-raised: #f0f0f0;
   --card-surface-soft: #f9f9f9;
   --card-surface-hover: #f2f2f2;
+  --button-primary: #eb002f;
+  --button-primary-hover: #d8002b;
+  --on-button-primary: #ffffff;
 }

@@ -13,6 +13,7 @@ import {
 } from "react";
 import { publishLearningPlayerBootstrap } from "../../learningPlayerPreferences";
 import { writeAutoplayPreference } from "../../player/lessonPlayerPersistence";
+import { endOtherPreparations } from "../../player/prepareLessonStart";
 import type { Lesson } from "../../courseContent";
 import type { LessonStagePlan } from "../../lessonWithoutVideo";
 import {
@@ -25,6 +26,7 @@ import {
 } from "../workspaceConstants";
 import { safeResumeVideo } from "../workspaceDom";
 import { getVideoPlaybackBootstrap } from "../../videoPlaybackBootstrap";
+import { noteLessonSwitch } from "../../../lib/scheduleWarmUp";
 import type { CoursePlayerView } from "../../coursePlayerNavigation";
 
 /**
@@ -45,6 +47,11 @@ function writeNotesViewToUrl() {
 }
 
 export interface UseLessonNavigationArgs {
+  awaitedLessonUuid: string | null;
+  /** That, or a link's lesson while its number is being found. */
+  heldLessonUuid: string | null;
+  /** The lesson the address names by id, also once it is waited for no more. */
+  targetLessonUuid: string | null;
   lessonId: number;
   courseSlug: string | undefined;
   onSelectLesson: (lessonId: number, view?: CoursePlayerView) => void;
@@ -54,7 +61,6 @@ export interface UseLessonNavigationArgs {
   setLocalLessonProgress: Dispatch<SetStateAction<Record<number, number>>>;
   setAutoPlayOnLessonChange: Dispatch<SetStateAction<boolean>>;
   setAutoplayEnabled: Dispatch<SetStateAction<boolean>>;
-  lessonDrawer: boolean;
   setLessonDrawer: Dispatch<SetStateAction<boolean>>;
   phoneLessonDrawer: boolean;
   playerWrapRef: RefObject<HTMLDivElement | null>;
@@ -112,6 +118,9 @@ function leavePlayerFullscreen() {
 }
 
 export function useLessonNavigation({
+  awaitedLessonUuid,
+  heldLessonUuid,
+  targetLessonUuid,
   lessonId,
   onSelectLesson,
   selectedLesson,
@@ -120,7 +129,6 @@ export function useLessonNavigation({
   setLocalLessonProgress,
   setAutoPlayOnLessonChange,
   setAutoplayEnabled,
-  lessonDrawer,
   setLessonDrawer,
   phoneLessonDrawer,
   playerWrapRef,
@@ -244,17 +252,28 @@ export function useLessonNavigation({
       } else {
         resumeLessonVideoPlayback();
       }
-      if (lessonNumber === selectedLesson) return;
+      // Chosen while another lesson is looked up, the shown one is a choice
+      // too: its own address ends the look-up.
+      if (
+        lessonNumber === selectedLesson &&
+        !heldLessonUuid &&
+        !targetLessonUuid
+      )
+        return;
       // The lesson's bootstrap is asked for at the click, not once the page
       // has rendered for the new lesson (0.3-0.75 s later on production);
       // the player's own request for it shares this one.
       if (courseSlug && !isTargetDedicatedQuiz && view !== "quiz") {
+        // Only a video has a first frame to wait for (a reading shows its
+        // discussions as before).
+        if ((targetLesson?.[5] ?? "video") === "video") noteLessonSwitch();
         void getVideoPlaybackBootstrap({ courseSlug, lessonNumber }).catch(
           () => undefined,
         );
       }
       pendingLessonSelectionRef.current = lessonNumber;
       setSelectedLesson(lessonNumber);
+      if (courseSlug) endOtherPreparations(courseSlug, lessonNumber);
       if (view !== undefined) {
         onSelectLesson(lessonNumber, view);
       } else {
@@ -265,12 +284,14 @@ export function useLessonNavigation({
       courseSlug,
       curriculumLessonsById,
       hasLessonQuiz,
+      heldLessonUuid,
       onSelectLesson,
       resumeLessonVideoPlayback,
       selectedLesson,
       pendingLessonSelectionRef,
       setActiveLessonView,
       setSelectedLesson,
+      targetLessonUuid,
     ],
   );
 
@@ -290,21 +311,13 @@ export function useLessonNavigation({
           `${url.pathname}${url.search}${url.hash}`,
         );
       }
-      if (lessonNumber !== selectedLesson) {
-        selectLesson(lessonNumber, "quiz");
-      }
-      if (phoneLessonDrawer && lessonDrawer) {
-        setLessonDrawer(false);
-      }
+      selectLesson(lessonNumber, "quiz");
+      // Not read from the sheet's state: a handler that changed with it
+      // drew every lesson card again as the sheet opened. Shutting a
+      // closed sheet changes nothing.
+      if (phoneLessonDrawer) setLessonDrawer(false);
     },
-    [
-      lessonDrawer,
-      phoneLessonDrawer,
-      selectLesson,
-      selectedLesson,
-      setActiveLessonView,
-      setLessonDrawer,
-    ],
+    [phoneLessonDrawer, selectLesson, setActiveLessonView, setLessonDrawer],
   );
 
   const handleOpenLessonNotes = useCallback(
@@ -317,12 +330,12 @@ export function useLessonNavigation({
       if (lessonNumber !== selectedLesson) {
         selectLesson(lessonNumber, "notes");
       }
-      if (phoneLessonDrawer && lessonDrawer) {
-        setLessonDrawer(false);
-      }
+      // Not read from the sheet's state: a handler that changed with it
+      // drew every lesson card again as the sheet opened. Shutting a
+      // closed sheet changes nothing.
+      if (phoneLessonDrawer) setLessonDrawer(false);
     },
     [
-      lessonDrawer,
       phoneLessonDrawer,
       selectLesson,
       selectedLesson,
@@ -393,11 +406,16 @@ export function useLessonNavigation({
   // accepts.
   const selectedLessonCompletesWhenOpened = lessonStagePlan.completesWhenOpened;
   useEffect(() => {
-    if (!selectedLessonCompletesWhenOpened || lessonId !== selectedLesson) {
+    if (
+      !selectedLessonCompletesWhenOpened ||
+      heldLessonUuid ||
+      lessonId !== selectedLesson
+    ) {
       return;
     }
     updateSelectedLessonProgress(100);
   }, [
+    heldLessonUuid,
     lessonId,
     selectedLesson,
     selectedLessonCompletesWhenOpened,
@@ -411,17 +429,22 @@ export function useLessonNavigation({
       pendingLessonSelectionRef.current = null;
     }
 
+    // A list without the lesson being looked up can be an older one.
+    if (heldLessonUuid && !curriculumLessonsById.has(lessonId)) return;
     const requestedLessonId = lessonId;
     const nextLessonId = curriculumLessonsById.has(requestedLessonId)
       ? requestedLessonId
       : firstCurriculumLessonId;
     if (nextLessonId === undefined || nextLessonId === selectedLesson) return;
-    setAutoPlayOnLessonChange(true);
+    // The page correcting its own number is nobody's wish to play.
+    if (!awaitedLessonUuid) setAutoPlayOnLessonChange(true);
     setSelectedLesson(nextLessonId);
     if (nextLessonId !== lessonId) onSelectLesson(nextLessonId);
   }, [
+    awaitedLessonUuid,
     curriculumLessonsById,
     firstCurriculumLessonId,
+    heldLessonUuid,
     lessonId,
     onSelectLesson,
     selectedLesson,

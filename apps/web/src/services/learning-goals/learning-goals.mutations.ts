@@ -11,13 +11,17 @@ export function useUpdateLearningGoalSettings() {
     onSuccess: async (settings) => {
       queryClient.setQueryData(learningGoalKeys.settings(), settings);
       // The summary derives today's % and targets from the goal, and today
-      // in the history is judged against the goal as it now stands.
+      // in the history is judged against the goal as it now stands. The
+      // public graph shades days by the goal too.
       await Promise.all([
         queryClient.invalidateQueries({
           queryKey: learningGoalKeys.summary(),
         }),
         queryClient.invalidateQueries({
           queryKey: learningGoalKeys.histories(),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: learningGoalKeys.publicGraphs(),
         }),
       ]);
     },

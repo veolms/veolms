@@ -74,6 +74,19 @@ await test("a deleted message never carries its text, mentions or reactions", ()
   });
 });
 
+await test("a message names who it really mentions; a deleted one names nobody", () => {
+  const mentioned = [
+    { id: "22222222-2222-4222-8222-222222222222", name: "Neha Sharma" },
+  ];
+  assert.deepEqual(presentMessage(row({ mentioned })).mentioned, mentioned);
+  // Nobody with an account: nothing to highlight.
+  assert.deepEqual(presentMessage(row()).mentioned, []);
+  assert.deepEqual(
+    presentMessage(row({ mentioned, deleted_at: new Date() })).mentioned,
+    [],
+  );
+});
+
 await test("an admin deletion stops being restorable after 7 days or once purged", () => {
   const old = presentMessage(
     row({
@@ -117,12 +130,29 @@ await test("a deleted sender shows as Deleted user; replies to deleted messages 
   });
 });
 
-await test("numbers arrive as numbers; previews are single-line and short", () => {
+await test("numbers arrive as numbers; previews are single-line, plain text, and short", () => {
   const message = presentMessage(row());
   assert.equal(message.seq, 4);
   assert.equal(message.eventSeq, 10);
   assert.equal(preview("a\n\n  b"), "a b");
   assert.equal(preview("x".repeat(300)).length, 120);
+  assert.equal(preview("_Getting the code ready…_"), "Getting the code ready…");
+  assert.equal(
+    preview(
+      "**Claude Code stopped with an error.** Reply `retry` to try again.",
+    ),
+    "Claude Code stopped with an error. Reply retry to try again.",
+  );
+  assert.equal(
+    preview(
+      "*Bug fix* · Working\n### Summary\n- Fixed timer\n---\n[Pull request](https://github.com/veolms/veolms/pull/1)",
+    ),
+    "Bug fix · Working Summary • Fixed timer Pull request",
+  );
+  assert.equal(
+    preview("Check CLAUDE_CODE_OAUTH_TOKEN and _note_"),
+    "Check CLAUDE_CODE_OAUTH_TOKEN and note",
+  );
 });
 
 await test("a private chat key is the same whoever starts it", () => {

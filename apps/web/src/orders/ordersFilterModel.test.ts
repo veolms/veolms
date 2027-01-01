@@ -4,10 +4,13 @@ import { test } from "node:test";
 import type { OrderCourseOption } from "@veolms/contracts";
 import {
   DEFAULT_FILTER_STATE,
+  countryDisplayName,
+  countryFilterLabel,
   courseFilterLabel,
   courseFilterParams,
   couponFilterLabel,
   isFreeOnlyView,
+  normalizeOrderPageSize,
   parseFilterState,
   serializeFilterState,
   statusFilterLabel,
@@ -68,8 +71,11 @@ await test("a shared URL comes back as the same filters", () => {
     courseMode: "exclude" as const,
     coupons: [COUPON],
     couponMode: "exclude" as const,
+    countries: ["IN", "US", "unknown"] as const,
+    countryMode: "exclude" as const,
     search: "aarav",
     page: 3,
+    pageSize: 50,
     orderId: PAID_B,
   };
   const url = serializeFilterState(state);
@@ -79,15 +85,29 @@ await test("a shared URL comes back as the same filters", () => {
 await test("anything unreadable in the URL falls back to the default", () => {
   const state = parseFilterState(
     new URLSearchParams(
-      "range=forever&status=bogus&course=nope&coupon=x&page=-4&order=1",
+      "range=forever&status=bogus&course=nope&coupon=x&country=XX,USA,12,in,unknown&page=-4&limit=0&order=1",
     ),
   );
   assert.equal(state.range, "1d");
   assert.deepEqual(state.statuses, ["success"]);
   assert.deepEqual(state.courses, []);
   assert.deepEqual(state.coupons, []);
+  assert.deepEqual(state.countries, ["IN", "unknown"]);
   assert.equal(state.page, 1);
+  assert.equal(state.pageSize, 20);
   assert.equal(state.orderId, null);
+});
+
+await test("limit param supports presets, custom counts, and upper bound clamping", () => {
+  assert.equal(parseFilterState(new URLSearchParams("limit=30")).pageSize, 30);
+  assert.equal(parseFilterState(new URLSearchParams("limit=25")).pageSize, 25);
+  assert.equal(
+    parseFilterState(new URLSearchParams("limit=999")).pageSize,
+    500,
+  );
+  assert.equal(parseFilterState(new URLSearchParams("limit=abc")).pageSize, 20);
+  assert.equal(normalizeOrderPageSize("75"), 75);
+  assert.equal(normalizeOrderPageSize(0), 20);
 });
 
 await test("a custom range missing a day is the default range", () => {
@@ -202,6 +222,30 @@ await test("filter buttons summarise the choice", () => {
     couponFilterLabel([COUPON], "include", new Map([[COUPON, "DIWALI26"]])),
     "DIWALI26",
   );
+  assert.equal(countryFilterLabel([], "include"), "All countries");
+  assert.equal(countryFilterLabel(["IN"], "include"), "India");
+  assert.equal(countryFilterLabel(["IN"], "exclude"), "All except India");
+  assert.equal(countryFilterLabel(["unknown"], "include"), "Unknown");
+  assert.equal(countryFilterLabel(["IN", "US"], "include"), "2 countries");
+  assert.equal(countryDisplayName("US"), "United States");
+});
+
+await test("countries filter params are forwarded in include and exclude modes", () => {
+  const inc = toFilterParams(
+    { ...DEFAULT_FILTER_STATE, countries: ["IN", "unknown"] },
+    COURSES,
+    NOW,
+  );
+  assert.equal(inc.countries, "IN,unknown");
+  assert.equal("countryMode" in inc, false);
+
+  const exc = toFilterParams(
+    { ...DEFAULT_FILTER_STATE, countries: ["IN"], countryMode: "exclude" },
+    COURSES,
+    NOW,
+  );
+  assert.equal(exc.countries, "IN");
+  assert.equal(exc.countryMode, "exclude");
 });
 
 await test("date chips count today as one of their days", () => {

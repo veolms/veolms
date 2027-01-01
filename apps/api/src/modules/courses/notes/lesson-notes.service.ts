@@ -2,28 +2,49 @@ import { cacheTags, invalidateCache } from "@veolms/api-core";
 import {
   isLessonContentMimeType,
   LESSON_NOTE_MAX_BYTES,
+  RESTORE_REFUSALS,
   type ImportNotionImageRequest,
   type ImportNotionImageResponse,
   type LearnerLessonNote,
   type LessonMediaLinkResponse,
   type LessonNoteDoc,
   type LessonNoteDraftResponse,
+  type NoteLinkOptions,
+  type NoteLinkProblem,
+  type NoteLinks,
   type ValidationIssue,
 } from "@veolms/contracts";
 import type { Database } from "@veolms/database";
 import {
   checkNoteDoc,
   LESSON_NOTE_MAX_DEPTH,
+  noteLinkRefs,
   noteMediaIds,
   notePlainText,
+  type NoteLinkRef,
 } from "@veolms/lesson-notes";
 import type { Kysely } from "kysely";
 
 import { AppError } from "../../../lib/errors.ts";
+import { cleanNoteDocSvgs } from "../../../lib/note-svg-clean.ts";
+import { getAcademyId } from "../../auth/index.ts";
+import {
+  listNoteLabs,
+  noteLabDetails,
+  noteLabProblem,
+} from "../../coding-practice/learner/learner.service.ts";
 import type { AppServices } from "../../../services/index.ts";
-import { createMediaService } from "../../media/index.ts";
+import { createMediaService, inlineLinkOptions } from "../../media/index.ts";
+import {
+  listNoteQuizOptions,
+  noteQuizLinks,
+  noteQuizProblem,
+} from "../../quizzes/index.ts";
 import type { CurriculumService } from "../curriculum/curriculum.service.ts";
-import { getCourseAndVerifyOwner } from "../shared/courses.utils.ts";
+import {
+  getCourseAndVerifyOwner,
+  getCourseForRestore,
+} from "../shared/courses.utils.ts";
 import { importNotionImage } from "./lesson-notes.image-import.ts";
 import * as notesRepo from "./lesson-notes.repository.ts";
 
@@ -66,7 +87,14 @@ function notesInvalid(message: string, issues?: ValidationIssue[]) {
  */
 export function parseNoteDoc(input: unknown): LessonNoteDoc {
   const check = checkNoteDoc(input, LESSON_NOTE_MAX_BYTES);
-  if (check.ok) return check.doc;
+  if (check.ok) {
+    // SVG pictures lose script, handlers and outside links before saving.
+    const doc = cleanNoteDocSvgs(check.doc);
+    if (doc) return doc;
+    throw notesInvalid(
+      "A picture in these notes is not an SVG that can be read.",
+    );
+  }
   switch (check.problem) {
     case "too-deep":
       throw notesInvalid(
@@ -190,13 +218,14 @@ export function createLessonNotesService({
 
   /**
    * Saves the draft. With `expectedUpdatedAt`, a draft saved since (in
-   * another tab) is not overwritten: 409 `NOTES_CHANGED`. Learners keep
+   * another tab) is not overwritten: 409 `NOTES_CHANGED`; `null` says the
+   * saver saw no notes, so any notes now there were saved since. Learners keep
    * reading the published copy until `publish`.
    */
   async function saveDraft(
     courseId: string,
     lessonId: string,
-    body: { doc: unknown; expectedUpdatedAt?: string },
+    body: { doc: unknown; expectedUpdatedAt?: string | null },
     userId: string,
     userRoles?: readonly string[],
   ): Promise<LessonNoteDraftResponse> {
@@ -212,10 +241,13 @@ export function createLessonNotesService({
 
     return await database.transaction().execute(async (trx) => {
       const existing = await notesRepo.findNoteForUpdate(trx, lessonId);
+      const expected = body.expectedUpdatedAt;
       if (
-        body.expectedUpdatedAt !== undefined &&
-        (!existing ||
-          existing.updated_at.getTime() !== Date.parse(body.expectedUpdatedAt))
+        expected === null
+          ? existing
+          : expected !== undefined &&
+            (!existing ||
+              existing.updated_at.getTime() !== Date.parse(expected))
       ) {
         throw changed();
       }
@@ -235,6 +267,53 @@ export function createLessonNotesService({
       const row = await notesRepo.findNote(trx, lessonId);
       return presentDraft(row!);
     });
+  }
+
+  async function requireAcademyId() {
+    const id = await getAcademyId(database);
+    if (!id) {
+      throw new AppError(
+        503,
+        "ACADEMY_NOT_CONFIGURED",
+        "The academy is not configured.",
+      );
+    }
+    return id;
+  }
+
+  /**
+   * Every quiz and lab the note links to must be usable now, and linked
+   * once. One issue per broken block, at the block's path.
+   */
+  async function assertNoteLinks(
+    db: Kysely<Database>,
+    doc: LessonNoteDoc,
+    lessonId: string,
+  ) {
+    const seen = new Set<string>();
+    const issues: ValidationIssue[] = [];
+    for (const ref of noteLinkRefs(doc)) {
+      const key = `${ref.kind}:${ref.id}`;
+      let problem: NoteLinkProblem | null;
+      if (seen.has(key)) {
+        problem = "duplicate";
+      } else {
+        problem =
+          ref.kind === "quiz"
+            ? await noteQuizProblem(db, ref.id)
+            : await noteLabProblem(db, ref.id, lessonId);
+      }
+      seen.add(key);
+      if (problem) issues.push({ path: ref.path, message: problem });
+    }
+    if (issues.length > 0) {
+      throw new AppError(
+        400,
+        "NOTE_LINK_INVALID",
+        "Some quizzes or labs in these notes cannot be shown to learners.",
+        issues,
+      );
+    }
   }
 
   /** Learners' copy becomes the draft. Clears the course's cached content. */
@@ -258,6 +337,7 @@ export function createLessonNotesService({
       const doc = parseNoteDoc(existing.doc);
       // A picture deleted since the save must not be published as a dead id.
       await assertNoteMedia(trx, doc, existing, null);
+      await assertNoteLinks(trx, doc, lessonId);
       await notesRepo.publishNote(trx, {
         lessonId,
         doc,
@@ -269,16 +349,140 @@ export function createLessonNotesService({
     return presentDraft(row!);
   }
 
-  /** Removes the notes, draft and published copy. Succeeds when there are none. */
+  /** What the editor's pickers offer: usable quizzes and this lesson's labs. */
+  async function linkOptions(
+    courseId: string,
+    lessonId: string,
+    userId: string,
+    userRoles?: readonly string[],
+  ): Promise<NoteLinkOptions> {
+    await ownedLesson(courseId, lessonId, userId, userRoles);
+    return {
+      quizzes: await listNoteQuizOptions(database, await requireAcademyId()),
+      labs: await listNoteLabs(database, lessonId, userId),
+    };
+  }
+
+  /** The editor's cards for the ids in the draft, each with its problem. */
+  async function links(
+    courseId: string,
+    lessonId: string,
+    ids: { quizIds: readonly string[]; assignmentIds: readonly string[] },
+    userId: string,
+    userRoles?: readonly string[],
+  ): Promise<NoteLinks> {
+    await ownedLesson(courseId, lessonId, userId, userRoles);
+    const details = await noteLabDetails(database, lessonId, ids.assignmentIds);
+    const seen = new Set<string>();
+    const labs: NoteLinks["labs"] = [];
+    for (const assignmentId of ids.assignmentIds) {
+      const duplicate = seen.has(assignmentId);
+      seen.add(assignmentId);
+      const found = details.get(assignmentId);
+      labs.push({
+        assignmentId,
+        title: found?.title ?? null,
+        kind: found?.kind ?? null,
+        ...(found ? { noteOnly: found.noteOnly } : {}),
+        problem: duplicate
+          ? "duplicate"
+          : await noteLabProblem(database, assignmentId, lessonId),
+      });
+    }
+    return {
+      quizzes: await noteQuizLinks(
+        database,
+        { id: userId, roles: userRoles ?? [] },
+        await requireAcademyId(),
+        ids.quizIds,
+      ),
+      labs,
+    };
+  }
+
+  /**
+   * Removes the notes, draft and published copy, so Restore can bring them
+   * back. `deletedAt` is when (null when there were none).
+   */
   async function deleteNotes(
     courseId: string,
     lessonId: string,
     userId: string,
     userRoles?: readonly string[],
-  ): Promise<{ success: boolean }> {
+  ): Promise<{ success: true; deletedAt: string | null }> {
     await ownedLesson(courseId, lessonId, userId, userRoles);
-    const { wasPublished } = await notesRepo.deleteNote(database, lessonId);
+    const { deletedAt, wasPublished } = await notesRepo.deleteNote(
+      database,
+      lessonId,
+      new Date(),
+    );
     if (wasPublished) invalidateCache([cacheTags.course(courseId)]);
+    return { success: true, deletedAt: deletedAt?.toISOString() ?? null };
+  }
+
+  /**
+   * Brings back the notes removed at `deletedAt`. Notes written since are
+   * new notes: they are not restored over (409 `CHANGED_SINCE`).
+   */
+  async function restoreNotes(
+    courseId: string,
+    lessonId: string,
+    deletedAt: string,
+    userId: string,
+    userRoles?: readonly string[],
+  ): Promise<{ success: true }> {
+    await getCourseForRestore(
+      database,
+      courseId,
+      userId,
+      userRoles,
+      "lesson.content.update",
+    );
+    const parent = await database
+      .selectFrom("course_lessons as lesson")
+      .innerJoin(
+        "course_sections as section",
+        "section.id",
+        "lesson.section_id",
+      )
+      .select([
+        "lesson.deleted_at as lessonDeletedAt",
+        "section.deleted_at as sectionDeletedAt",
+      ])
+      .where("lesson.id", "=", lessonId)
+      .where("lesson.course_id", "=", courseId)
+      .executeTakeFirst();
+    if (!parent) {
+      throw new AppError(404, "LESSON_NOT_FOUND", "Lesson not found.");
+    }
+    if (parent.lessonDeletedAt || parent.sectionDeletedAt) {
+      throw new AppError(
+        409,
+        RESTORE_REFUSALS.parentDeleted,
+        "This lesson was deleted, so its notes cannot be restored.",
+      );
+    }
+    const restored = await notesRepo.restoreNote(
+      database,
+      lessonId,
+      new Date(deletedAt),
+    );
+    if (!restored) {
+      const row = await notesRepo.findRemovedNote(database, lessonId);
+      if (!row) {
+        throw new AppError(
+          404,
+          "NOTES_NOT_FOUND",
+          "This lesson has no notes to restore.",
+        );
+      }
+      throw new AppError(
+        409,
+        RESTORE_REFUSALS.changedSince,
+        "These notes were changed since they were removed.",
+      );
+    }
+    if (restored.wasPublished) invalidateCache([cacheTags.course(courseId)]);
     return { success: true };
   }
 
@@ -312,6 +516,12 @@ export function createLessonNotesService({
     };
   }
 
+  /** The quizzes and labs the published notes link to; none without notes. */
+  async function publishedLinkRefs(lessonId: string): Promise<NoteLinkRef[]> {
+    const row = await notesRepo.findPublishedNote(database, lessonId);
+    return row?.published_doc ? noteLinkRefs(row.published_doc) : [];
+  }
+
   /**
    * A short-lived address of a picture the lesson's published notes show,
    * for a viewer the caller has let open the lesson. Any other id, a
@@ -340,7 +550,7 @@ export function createLessonNotesService({
     const url = await services.storage.getPresignedGetUrl(
       media.storage_key,
       NOTE_MEDIA_LINK_SECONDS,
-      { responseContentDisposition: "inline" },
+      inlineLinkOptions(media.mime_type),
     );
     return {
       url,
@@ -360,9 +570,13 @@ export function createLessonNotesService({
     getDraft,
     saveDraft,
     publish,
+    linkOptions,
+    links,
     deleteNotes,
+    restoreNotes,
     importImage,
     findPublishedNote,
+    publishedLinkRefs,
     publishedMediaLink,
     listLessonIdsWithPublishedNotes,
   };

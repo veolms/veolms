@@ -38,20 +38,44 @@ export interface DashStartNeed {
 const REPRESENTATION_START = /(?=<Representation\b)/u;
 const REPRESENTATION_HEAD = /^<Representation\b([^>]*)>/u;
 const HEIGHT = /\bheight="(\d+)"/u;
+const CODECS = /\bcodecs="([^"]*)"/u;
 const START_NEED = new RegExp(
   `<SupplementalProperty\\b[^>]*\\bschemeIdUri="${DASH_START_NEED_SCHEME}"[^>]*\\bvalue="(\\d+),(\\d+)"`,
   "u",
 );
 
-/** The start needs stated in a DASH manifest, shortest picture first. */
-export function readDashStartNeeds(text: string | undefined): DashStartNeed[] {
+/**
+ * The start needs stated in a DASH manifest, shortest picture first. With
+ * `videoCodecs` (best first, as the player prefers them): only the first
+ * codec that states needs, so an H.264 need never limits AV1, or the
+ * other way round.
+ */
+export function readDashStartNeeds(
+  text: string | undefined,
+  videoCodecs: readonly string[] = [],
+): DashStartNeed[] {
   if (typeof text !== "string" || !text.includes(DASH_START_NEED_SCHEME)) {
     return [];
   }
+  const parts = text
+    .split(REPRESENTATION_START)
+    .slice(1)
+    .map((part) => {
+      const end = part.indexOf("</Representation>");
+      return end < 0 ? part : part.slice(0, end);
+    });
+  const codecOf = (body: string) =>
+    CODECS.exec(REPRESENTATION_HEAD.exec(body)?.[1] ?? "")?.[1] ?? "";
+  const ofCodec =
+    videoCodecs
+      .map((codec) =>
+        parts.filter(
+          (body) => START_NEED.test(body) && codecOf(body).startsWith(codec),
+        ),
+      )
+      .find((matching) => matching.length > 0) ?? parts;
   const needs = new Map<number, DashStartNeed>();
-  for (const part of text.split(REPRESENTATION_START).slice(1)) {
-    const end = part.indexOf("</Representation>");
-    const body = end < 0 ? part : part.slice(0, end);
+  for (const body of ofCodec) {
     const height = Number(
       HEIGHT.exec(REPRESENTATION_HEAD.exec(body)?.[1] ?? "")?.[1],
     );
@@ -154,4 +178,45 @@ export function measureLinkBandwidth(
     if (samples === LINK_SAMPLES) break;
   }
   return fastest > 0 ? Math.round(fastest) : null;
+}
+
+/** A 1080p AV1 piece of a still screen can be this small; less is a burst. */
+const RECENT_DOWNLOAD_MIN_BYTES = 20_000;
+const RECENT_DOWNLOADS = 6;
+const RECENT_DOWNLOAD_MAX_AGE_MS = 30_000;
+
+/**
+ * Whether the line, as the segments that just arrived show it, carries
+ * `needed` bits per second: the middle one of the newest few, waits
+ * included. Only those at the addresses in `pictures`: a piece of sound is
+ * so small that its time is nearly all waiting, on the fastest line too.
+ * False when none arrived lately: a line that fell may bring nothing for a
+ * long time, and how fast it was before says nothing.
+ */
+export function recentDownloadsCarry(
+  entries: ReadonlyArray<StartNeedFetchTiming>,
+  now: number,
+  needed: number,
+  pictures: ReadonlySet<string>,
+): boolean {
+  const speeds = entries
+    .filter(
+      (entry) =>
+        now - entry.responseEnd <= RECENT_DOWNLOAD_MAX_AGE_MS &&
+        entry.encodedBodySize > RECENT_DOWNLOAD_MIN_BYTES &&
+        entry.transferSize > 0 &&
+        entry.requestStart > 0 &&
+        entry.responseEnd > entry.requestStart &&
+        pictures.has(entry.name),
+    )
+    .sort((left, right) => right.responseEnd - left.responseEnd)
+    .slice(0, RECENT_DOWNLOADS)
+    .map(
+      (entry) =>
+        (entry.encodedBodySize * 8_000) /
+        (entry.responseEnd - entry.requestStart),
+    )
+    .sort((left, right) => left - right);
+  const middle = speeds[Math.floor(speeds.length / 2)];
+  return middle !== undefined && middle >= needed;
 }

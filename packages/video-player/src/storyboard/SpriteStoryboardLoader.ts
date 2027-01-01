@@ -3,6 +3,7 @@ import {
   parseSpriteStoryboardIndex,
   sheetIndexAtTime,
   spriteSheetFrames,
+  type PreviewVideoInfo,
   type SpriteStoryboardIndex,
   type SpriteStoryboardLevel,
 } from "./spriteStoryboardIndex.ts";
@@ -180,10 +181,16 @@ export class SpriteStoryboardLoader {
       const response = await this.#fetchWithRetry(this.#options.indexUrl);
       const index = parseSpriteStoryboardIndex(await response.json());
       if (!index) throw new Error("The storyboard index is not valid.");
-      const acceleration = index.video
-        ? await PreviewVideoFrames.decoderAcceleration(index.video)
-        : null;
-      if (acceleration) this.#useVideo(index, acceleration);
+      // The AV1 preview (about 40% smaller) where this browser decodes AV1
+      // with WebCodecs; the H.264 one everywhere else.
+      for (const info of [index.videoAv1, index.video]) {
+        if (!info) continue;
+        const acceleration = await PreviewVideoFrames.decoderAcceleration(info);
+        if (acceleration) {
+          this.#useVideo(index, info, acceleration);
+          break;
+        }
+      }
       if (this.destroyed) return null;
       this.#index = index;
       return index;
@@ -200,10 +207,10 @@ export class SpriteStoryboardLoader {
 
   #useVideo(
     index: SpriteStoryboardIndex,
+    info: PreviewVideoInfo,
     acceleration: HardwareAcceleration,
   ): void {
-    const info = index.video;
-    if (!info || this.destroyed) return;
+    if (this.destroyed) return;
     const url = new URL(info.file, this.#options.indexUrl).href;
     const video = new PreviewVideoFrames(
       info,

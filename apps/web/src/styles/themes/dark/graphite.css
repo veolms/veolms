@@ -2,8 +2,7 @@
 /* Graphite Studio provides the shared borderless material hierarchy. Palette
    variants shift academy-owned hue and emphasis; Veo Onyx is selected by the
    application as the product default. */
-:root,
-:root[data-palette="graphite"] {
+:root:where(:not([data-theme="light"]))[data-palette="graphite"] {
   --app-shell: #141616;
   --main-surface: #222425;
   --canvas: #181a1b;
@@ -17,10 +16,9 @@
   --border-strong: transparent;
   --text: #f6f6f4;
   --text-secondary: #d4d5d2;
-  --muted: #919592;
+  --muted: #9a9d9b;
   --accent: #8b68ff;
   --accent-hover: #8262f5;
-  --accent-ink: var(--accent);
   --accent-soft: rgba(139, 104, 255, 0.15);
   --accent-border: rgba(139, 104, 255, 0.38);
   --accent-shadow: rgba(119, 80, 255, 0.24);
@@ -45,4 +43,7 @@
   --sidebar-tooltip-surface: color-mix(in srgb, var(--accent) 74%, white);
   --sidebar-tooltip-ink: color-mix(in srgb, var(--accent) 30%, #0b1020);
   --sidebar-tooltip-edge: color-mix(in srgb, var(--accent) 68%, white);
+  --button-primary: #7d5ee6;
+  --button-primary-hover: #876be8;
+  --on-button-primary: #ffffff;
 }

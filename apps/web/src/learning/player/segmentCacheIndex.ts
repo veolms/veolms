@@ -35,6 +35,31 @@ export interface LessonRow {
   usedAt: number;
   bytes: number;
   renditions: Record<string, number>;
+  /**
+   * The lesson this folder was last played for.
+   * shortcut: one lesson, so a video two lessons share counts as the one's
+   * the server answered for last, goes when that one is published again,
+   * and is fetched again for the other; keep a list when lessons often
+   * share videos.
+   */
+  lessonId?: string;
+}
+
+export interface LessonManifest {
+  manifestUrl: string;
+  /** Not later than when the server was asked. */
+  askedAt: number;
+}
+
+/**
+ * Where the server last said each lesson's video is, by the lesson's id;
+ * the lesson answered last comes last.
+ */
+export const lessonManifests = new Map<string, LessonManifest>();
+
+export function noteLessonManifest(lessonId: string, manifest: LessonManifest) {
+  lessonManifests.delete(lessonId);
+  lessonManifests.set(lessonId, manifest);
 }
 
 export interface SegmentAddress {
@@ -57,7 +82,12 @@ export function parseSegmentAddress(url: string): SegmentAddress | null {
   try {
     const parsed = new URL(url);
     const parts = parsed.pathname.split("/");
-    const marker = parts.indexOf("transcoded");
+    // A Veo Media key (segmentCache.ts) is `/t/<folder>[.<viewer>]/r<n>/…`.
+    const marker = parts.includes("transcoded")
+      ? parts.indexOf("transcoded")
+      : parts[1] === "t"
+        ? 1
+        : -1;
     if (marker < 0 || parts.length < marker + 4) return null;
     const id = parts[marker + 1];
     const rendition = parts.slice(marker + 2, -1).join("/");
@@ -271,8 +301,14 @@ export async function recordSegment(
   }
 }
 
-/** Marks a lesson as opened now (for the least-recently-used order). */
-export async function touchLesson(lessonKey: string): Promise<void> {
+/**
+ * Marks a lesson as opened now (for the least-recently-used order), and as
+ * the folder of `lessonId` when that is known.
+ */
+export async function touchLesson(
+  lessonKey: string,
+  lessonId?: string,
+): Promise<void> {
   try {
     const database = await openSegmentIndex();
     if (!database) return;
@@ -282,6 +318,7 @@ export async function touchLesson(lessonKey: string): Promise<void> {
       LessonRow | undefined;
     if (lesson) {
       lesson.usedAt = Date.now();
+      if (lessonId) lesson.lessonId = lessonId;
       lessons.put(lesson);
     }
     await done(transaction);

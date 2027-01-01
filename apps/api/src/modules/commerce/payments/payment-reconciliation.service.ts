@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import type { Database, Json } from "@veolms/database";
 import type { Kysely } from "kysely";
 import type { AccessService } from "../../access/access.service.ts";
+import { isAccountOpen } from "../../access/access.repository.ts";
 import { createAccessService } from "../../access/access.service.ts";
 import * as paymentRepo from "./payment.repository.ts";
 import * as orderRepo from "../orders/order.repository.ts";
@@ -12,17 +13,26 @@ import {
 import * as cartRepo from "../cart/cart.repository.ts";
 import { createCourseAccessService } from "../shared/course-access.service.ts";
 import { createOutboxService } from "../../../events/outbox.service.ts";
+import { skipCheckoutRemindersForPaidOrder } from "../../marketing/marketing.repository.ts";
+import { AppError } from "../../../lib/errors.ts";
 import { config } from "../../../config.ts";
 import * as refundRepo from "../refunds/refund.repository.ts";
 import { listHeldItemTitles } from "../shared/order-holdings.ts";
+import { CommerceErrors } from "../shared/commerce.errors.ts";
+import {
+  findWithdrawnUpgradeCredit,
+  listCreditedLines,
+} from "../pricing/upgrade-credit.ts";
 import {
   AUTO_REFUND_REASON,
   autoRefundKey,
   decideCapturedPayment,
+  describeExtraCaptureForClosedAccount,
   describeExtraCaptureForClosedOrder,
   describeExtraCaptureForHeldItems,
   describeExtraCaptureForLateOrder,
   describeExtraCaptureForUnusableCoupon,
+  describeExtraCaptureForWithdrawnCredit,
   isGatewayMoney,
   isPastPaymentDeadline,
   LATE_PAYMENT_GRACE_MS,
@@ -32,6 +42,7 @@ import {
   describeSurplusCapture,
   isOrderAlreadyPaid,
 } from "./surplus-payment.ts";
+import { recordPaymentCompleted } from "../../outgoing-webhooks/index.ts";
 
 export interface FinalizePaymentParams {
   /** Internal payment record id */
@@ -290,6 +301,7 @@ export function createPaymentReconciliationService({
         !isOrderAlreadyPaid(order.status)
           ? await listHeldItemTitles(trx, order, now)
           : [];
+      const buyerClosed = !(await isAccountOpen(trx, order.user_id));
       const decision = decideCapturedPayment({
         orderStatus: order.status,
         payment: claimed,
@@ -299,7 +311,26 @@ export function createPaymentReconciliationService({
           order.expires_at,
           capturedAt,
         ),
+        buyerClosed,
       });
+      if (buyerClosed && decision.kind === "not_fulfillable") {
+        // A no-cost order: no money to keep for staff, and nothing is given.
+        throw new AppError(
+          403,
+          "ACCOUNT_DEACTIVATED",
+          "This account has been deactivated.",
+        );
+      }
+      if (decision.kind === "extra" && decision.why === "account_closed") {
+        await recordExtraPayment(
+          claimed,
+          describeExtraCaptureForClosedAccount(order.order_number),
+          decision.refund,
+        );
+        await orderRepo.expirePendingOrders(trx, [order.id], now);
+        recordedAsExtra = true;
+        return;
+      }
       if (decision.kind === "extra" && decision.why === "already_held") {
         await recordExtraPayment(
           claimed,
@@ -343,6 +374,42 @@ export function createPaymentReconciliationService({
         await orderRepo.expirePendingOrders(trx, [order.id], now);
         recordedAsExtra = true;
         return;
+      }
+
+      // 1b'. An upgrade from part of a course took what was paid for the
+      //     part off its price. If that purchase has been refunded since
+      //     (or is being refunded, or its price went toward another
+      //     upgrade), the credit no longer stands and the order is not sold
+      //     at that price: nothing is granted, the money goes back as for a
+      //     late payment, and the order is closed unpaid. Asked with the
+      //     parts' orders locked, so a refund of one cannot be reserved
+      //     while this payment is decided (refund.service.ts asks the other
+      //     way round under the same row lock). A no-cost upgrade took no
+      //     money that could go back: it is refused instead.
+      if (decision.kind === "fulfil") {
+        const withdrawn = await findWithdrawnUpgradeCredit(trx, {
+          userId: order.user_id,
+          orderId: order.id,
+          pricedAt: new Date(order.created_at),
+          lines: await listCreditedLines(trx, order),
+          lock: true,
+        });
+        if (withdrawn.length > 0) {
+          if (claimed.amount <= 0) {
+            throw CommerceErrors.UPGRADE_CREDIT_WITHDRAWN(withdrawn);
+          }
+          await recordExtraPayment(
+            claimed,
+            describeExtraCaptureForWithdrawnCredit(
+              order.order_number,
+              withdrawn,
+            ),
+            autoRefund && isGatewayMoney(claimed),
+          );
+          await orderRepo.expirePendingOrders(trx, [order.id], now);
+          recordedAsExtra = true;
+          return;
+        }
       }
 
       // 1c. The coupon, for money taken through the gateway: recorded
@@ -471,6 +538,8 @@ export function createPaymentReconciliationService({
         })),
       );
 
+      // Reminders to finish this checkout stop with the payment.
+      await skipCheckoutRemindersForPaidOrder(trx, order.id);
       await outbox.publish(trx, {
         type: "payment.completed",
         version: 1,
@@ -486,6 +555,7 @@ export function createPaymentReconciliationService({
           itemTitles: orderItems.map((item) => item.title_snapshot),
         },
       });
+      await recordPaymentCompleted(trx, claimed, order, orderItems);
     });
 
     // If orderId was never set, the claim returned undefined → already captured

@@ -1,15 +1,19 @@
 import { lazy, Suspense, useCallback, useMemo } from "react";
+import { useSearchParams } from "react-router";
 import type { NeedsRefundEntry } from "@veolms/contracts";
 import { CircleNotchIcon as CircleNotch } from "@phosphor-icons/react/CircleNotch";
+import { LoadError } from "../components/LoadError";
 import type { CourseRole } from "../courses/catalogue";
 import { usePageSearchShortcut } from "../hooks/usePageSearchShortcut";
 import type { NavigateTo } from "../routing/navigation";
+import { useReturnAddress } from "../routing/sectionReturn";
 import { useCurrentUser } from "../services/auth";
 import { useCapabilities } from "../services/authorization";
 import { useFetchOrder, useOrdersNeedingRefund } from "../services/orders";
 import { useAuthStore } from "../store/auth.store";
 import { getWorkspaceRoleStorageKey } from "../shell/workspaceRole";
-import { ORDERS_PAGE_SIZE, useOrdersFilter } from "./useOrdersFilter";
+import { parseFilterState, serializeFilterState } from "./ordersFilterModel";
+import { useOrdersFilter } from "./useOrdersFilter";
 import { DateRangeControl } from "./filters/DateRangeControl";
 import { OrderSummaryCards } from "./OrderSummaryCards";
 import { OrderFiltersBar } from "./OrderFiltersBar";
@@ -18,6 +22,11 @@ import { OrderDetailsPanel } from "./OrderDetailsPanel";
 import { OrderRefundModal } from "./OrderRefundModal";
 import { NeedsRefundNotice } from "./NeedsRefundNotice";
 
+/** What `serializeFilterState` writes. */
+const ORDER_ADDRESS_NAMES =
+  "range from to status xs course xc coupon xk country xn q page limit order".split(
+    " ",
+  );
 const NO_NEEDS_REFUND_ENTRIES: readonly NeedsRefundEntry[] = [];
 
 const OrderHistoryPageRoute = lazy(() =>
@@ -66,11 +75,22 @@ export function OrdersPage({
   );
 
   const filters = useOrdersFilter({ enabled: isStaff });
+  // What the address says of the view, defaults left out.
+  const [searchParams] = useSearchParams();
+  const view = serializeFilterState(parseFilterState(searchParams));
+  useReturnAddress(
+    isStaff
+      ? Object.fromEntries(
+          ORDER_ADDRESS_NAMES.map((name) => [name, view.get(name)]),
+        )
+      : {},
+  );
 
   // Payments staff have to refund by hand (a gateway payment for an order
   // that was already paid, a course paid for twice). Usually there are
   // none, and then nothing is shown for them.
   const needsRefund = useOrdersNeedingRefund({ enabled: isStaff });
+  const needsRefundFailed = needsRefund.isError && !needsRefund.data;
   const needsRefundEntries =
     needsRefund.data?.entries ?? NO_NEEDS_REFUND_ENTRIES;
 
@@ -106,7 +126,7 @@ export function OrdersPage({
       >
         <CircleNotch
           size={32}
-          className="animate-spin text-(--accent)"
+          className="animate-spin text-(--accent-ink,var(--accent))"
           aria-hidden="true"
         />
       </main>
@@ -122,7 +142,10 @@ export function OrdersPage({
             className="grid min-h-52 place-items-center"
             aria-label="Loading order history"
           >
-            <CircleNotch size={26} className="animate-spin text-(--accent)" />
+            <CircleNotch
+              size={26}
+              className="animate-spin text-(--accent-ink,var(--accent))"
+            />
           </div>
         }
       >
@@ -163,6 +186,17 @@ export function OrdersPage({
         />
       </header>
 
+      {/* A list that failed to load would look like "nothing to refund". */}
+      {needsRefundFailed && (
+        <LoadError
+          compact
+          subject="the orders to refund"
+          error={needsRefund.error}
+          onRetry={() => void needsRefund.refetch()}
+          retrying={needsRefund.isFetching}
+        />
+      )}
+
       {/* Payments that need a manual refund. Renders nothing when there are
           none, which is the usual case. */}
       <NeedsRefundNotice
@@ -178,11 +212,14 @@ export function OrdersPage({
         state={filters.state}
         courses={filters.courses}
         coursesLoading={filters.courses.length === 0 && filters.isLoading}
+        countries={filters.countryOptions}
+        countriesLoading={filters.countriesLoading}
         searchText={filters.searchText}
         onSearchChange={filters.setSearchText}
         onStatusesChange={filters.setStatuses}
         onCoursesChange={filters.setCourses}
         onCouponsChange={filters.setCoupons}
+        onCountriesChange={filters.setCountries}
       />
 
       {/* Left out when the list was refused or failed: a row of zeros
@@ -197,12 +234,19 @@ export function OrdersPage({
 
       <OrdersTable
         orders={filters.orders}
+        headOrders={filters.headOrders}
+        tailOrders={filters.tailOrders}
+        remainingMiddleCount={filters.remainingMiddleCount}
+        onLoadMore={filters.loadMoreOrders}
+        isLoadingMore={filters.isLoadingMore}
+        loadMoreError={filters.loadMoreError}
         courses={filters.courses}
         total={filters.total}
         page={filters.state.page}
         pageCount={filters.pageCount}
-        pageSize={ORDERS_PAGE_SIZE}
+        pageSize={filters.state.pageSize}
         onPageChange={filters.setPage}
+        onPageSizeChange={filters.setPageSize}
         isLoading={filters.isLoading}
         isFetching={filters.isFetching}
         freeOnly={filters.freeOnly}
@@ -226,10 +270,12 @@ export function OrdersPage({
         }
         onClose={closeOrder}
         onReopen={selectOrder}
-        hasPrev={filters.hasPrevOrder}
-        hasNext={filters.hasNextOrder}
-        onPrev={filters.selectPrevOrder}
-        onNext={filters.selectNextOrder}
+        step={{
+          hasPrev: filters.hasPrevOrder,
+          hasNext: filters.hasNextOrder,
+          onPrev: filters.selectPrevOrder,
+          onNext: filters.selectNextOrder,
+        }}
         onRequestRefund={filters.setRefundTargetOrder}
         onNavigatePage={onNavigatePage}
         setNotice={setNotice}

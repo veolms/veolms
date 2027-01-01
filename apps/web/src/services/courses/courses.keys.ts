@@ -4,6 +4,11 @@ export const courseKeys = {
   pagedLists: (filters: { limit: number; search: string; sort: string }) =>
     [...courseKeys.lists(), "paged", filters] as const,
   mine: () => [...courseKeys.all, "mine"] as const,
+  // A creator's own "This course includes" options, kept apart per account
+  // so another account signed in later never reads them from the cache.
+  includeOptionsAll: () => [...courseKeys.all, "include-options"] as const,
+  includeOptions: (userId: string) =>
+    [...courseKeys.includeOptionsAll(), userId] as const,
   details: () => [...courseKeys.all, "detail"] as const,
   detail: (slug: string) => [...courseKeys.details(), slug] as const,
   overviews: () => [...courseKeys.all, "overview"] as const,
@@ -33,6 +38,8 @@ export const courseKeys = {
   editor: (id: string) => [...courseKeys.all, "editor", id] as const,
   preview: (id: string) => [...courseKeys.all, "preview", id] as const,
   validation: (id: string) => [...courseKeys.all, "validation", id] as const,
+  uses: (id: string, kind: string, thingId: string) =>
+    [...courseKeys.all, "uses", id, kind, thingId] as const,
   staticPageRefresh: (id: string) =>
     [...courseKeys.all, "static-page-refresh", id] as const,
   categories: () => [...courseKeys.all, "categories"] as const,
@@ -42,6 +49,8 @@ export const courseKeys = {
     [...courseKeys.all, "linked-courses", id] as const,
   partialAccess: (id: string) =>
     [...courseKeys.all, "partial-access", id] as const,
+  forensicWatermark: (id: string) =>
+    [...courseKeys.all, "forensic-watermark", id] as const,
   partialAccessOptions: () =>
     [...courseKeys.all, "partial-access-options"] as const,
   offer: (idOrSlug: string, offerSlug: string) =>

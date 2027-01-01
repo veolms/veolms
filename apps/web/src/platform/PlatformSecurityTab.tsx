@@ -19,6 +19,7 @@ import {
 import { ThemedSelect, type ThemedSelectOption } from "../ThemedSelect";
 import { PlatformSettingsStatus } from "./PlatformSettingsStatus";
 import { usePlatformSettingsEditor } from "./usePlatformSettingsEditor";
+import { usePhoneCodeWords } from "../auth/usePhoneCodeWords";
 
 // The rows' controls drop under their text on a phone, as in Settings >
 // Privacy & Security.
@@ -65,6 +66,7 @@ export function PlatformSecurityTab({
   setNotice?: (message: string) => void;
 }) {
   const { query, settings, save } = usePlatformSettingsEditor(setNotice);
+  const phoneWords = usePhoneCodeWords();
 
   if (!settings) {
     return (
@@ -201,20 +203,20 @@ export function PlatformSecurityTab({
           <SettingRow
             className={ROW_CLASS}
             icon={DeviceMobile}
-            label="Verified mobile number"
-            note="New students confirm their mobile number with a text message code before they enrol in any course, free or paid. Students who already had an account are not asked."
+            label={`Verified ${phoneWords.number}`}
+            note={`Students confirm their ${phoneWords.number} with a code sent ${phoneWords.whatsapp ? "on WhatsApp" : "by text message"} before they enrol in any course, free or paid.`}
           >
             <SettingsToggle
               checked={requireVerifiedPhoneForEnrollment}
-              label="Require a verified mobile number to enrol"
+              label={`Require a verified ${phoneWords.number} to enrol`}
               onChange={(required) =>
                 save(
                   {
                     security: { requireVerifiedPhoneForEnrollment: required },
                   },
                   required
-                    ? "Students now verify their mobile number to enrol."
-                    : "Students can enrol without a verified mobile number.",
+                    ? `Students now verify their ${phoneWords.number} to enrol.`
+                    : `Students can enrol without a verified ${phoneWords.number}.`,
                 )
               }
             />

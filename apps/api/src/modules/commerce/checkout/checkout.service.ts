@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import {
   CHECKOUT_WINDOW_SECONDS,
+  normalizeOrderCountry,
   type CheckoutPreviewRequest,
   type CheckoutPreviewResponse,
   type CreateCheckoutOrderRequest,
@@ -11,9 +12,10 @@ import {
   type ReleaseCheckoutOrderResponse,
 } from "@veolms/contracts";
 import type { Database, DatabaseExecutor as Executor } from "@veolms/database";
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 import { AppError } from "../../../lib/errors.ts";
 import { config } from "../../../config.ts";
+import { recordOrderSource } from "../../campaign-tracking/index.ts";
 import * as courseRepo from "../../courses/course/course.repository.ts";
 import { CommerceErrors } from "../shared/commerce.errors.ts";
 import { isUniqueViolation } from "../shared/db-errors.ts";
@@ -29,6 +31,7 @@ import {
   sameItems,
 } from "../shared/open-orders.ts";
 import * as quizPricingRepo from "../../quizzes/shared/quiz-pricing.repository.ts";
+import * as workshopOrders from "../../workshops/workshop-orders.ts";
 import * as bundleRepo from "../bundles/bundle.repository.ts";
 import * as couponRepo from "../coupons/coupon.repository.ts";
 import * as enrollmentRepo from "../enrollments/enrollment.repository.ts";
@@ -49,6 +52,10 @@ import {
 } from "../payments/captured-gateway-payment.ts";
 import { createExtraPaymentRefundService } from "../payments/extra-payment-refund.service.ts";
 import { courseSaleState } from "../pricing/purchasable.ts";
+import {
+  findWithdrawnUpgradeCredit,
+  listCreditedLines,
+} from "../pricing/upgrade-credit.ts";
 import { pricingAmountToMinorUnits } from "../shared/currency.ts";
 import { pricingRegionForCountry } from "../shared/pricing-region.ts";
 import { toPaymentProvider } from "../payments/payment.mapper.ts";
@@ -97,6 +104,8 @@ export interface CheckoutContext {
    * prices is charged (`pricingRegionForCountry`).
    */
   country?: string | null;
+  /** The browser's visit cookie, to say where the order came from. */
+  visitorId?: string | null;
 }
 
 export interface CheckoutServiceOptions {
@@ -109,6 +118,7 @@ export interface CheckoutServiceOptions {
   autoRefundExtraPayments?: boolean;
   /** See `MANUAL_PAYMENT_BLOCK_DAYS`. */
   manualPaymentBlockDays?: number;
+  logger?: { error(details: object, message: string): void };
 }
 
 export function createCheckoutService({
@@ -116,6 +126,7 @@ export function createCheckoutService({
   paymentGateways,
   autoRefundExtraPayments = config.AUTO_REFUND_EXTRA_PAYMENTS,
   manualPaymentBlockDays = config.MANUAL_PAYMENT_BLOCK_DAYS,
+  logger = console,
   pricingService = createPricingService({ database }),
   paymentService = createPaymentService({
     database,
@@ -248,6 +259,19 @@ export function createCheckoutService({
     );
     const now = new Date();
 
+    // An upgrade whose credit was refunded since cannot be continued at its
+    // price: a payment for it would only be sent back.
+    const withdrawn = await findWithdrawnUpgradeCredit(executor, {
+      userId: order.user_id,
+      orderId: order.id,
+      pricedAt: new Date(order.created_at),
+      lines: await listCreditedLines(executor, order),
+      lock: false,
+    });
+    if (withdrawn.length > 0) {
+      throw CommerceErrors.UPGRADE_CREDIT_WITHDRAWN(withdrawn);
+    }
+
     for (const item of items) {
       if (item.item_type === "course" && item.course_id) {
         if (owned.has(item.course_id)) {
@@ -305,6 +329,37 @@ export function createCheckoutService({
           if (courseSaleState(quizCourse?.status) === "archived") {
             throw CommerceErrors.COURSE_NOT_AVAILABLE();
           }
+        }
+      } else if (item.item_type === "workshop" && item.workshop_id) {
+        // The same checks pricing refuses a new order with.
+        const [workshop] = await workshopOrders.listWorkshopsForCheckout(
+          executor,
+          [item.workshop_id],
+          now,
+        );
+        const refusal = workshop
+          ? workshopOrders.workshopPurchaseRefusal(workshop, now)
+          : "not_published";
+        if (refusal === "not_published") {
+          throw CommerceErrors.WORKSHOP_NOT_FOUND(item.workshop_id);
+        }
+        if (refusal === "cancelled") {
+          throw CommerceErrors.WORKSHOP_CANCELLED(workshop!.title);
+        }
+        if (refusal === "ended") {
+          throw CommerceErrors.WORKSHOP_ENDED(workshop!.title);
+        }
+        if (
+          await workshopOrders.findActiveRegistration(
+            executor,
+            item.workshop_id,
+            order.user_id,
+          )
+        ) {
+          throw CommerceErrors.WORKSHOP_ALREADY_REGISTERED(workshop!.title);
+        }
+        if (refusal === "full") {
+          throw CommerceErrors.WORKSHOP_FULL(workshop!.title);
         }
       }
     }
@@ -520,6 +575,57 @@ export function createCheckoutService({
     };
   }
 
+  /**
+   * Notes where an unpaid order came from. Never a reason for a sale to
+   * fail: a failure is rolled back to here and logged, and the order is left
+   * with no source (unknown) rather than an earlier one.
+   */
+  async function noteOrderSource(
+    trx: Executor,
+    orderId: string,
+    userId: string,
+    context: CheckoutContext,
+  ): Promise<void> {
+    await sql`savepoint order_source`.execute(trx);
+    try {
+      await recordOrderSource(trx, {
+        orderId,
+        userId,
+        visitorId: context.visitorId ?? null,
+        now: new Date(),
+      });
+      await sql`release savepoint order_source`.execute(trx);
+    } catch (error) {
+      await sql`rollback to savepoint order_source`.execute(trx);
+      logger.error(
+        { err: error, orderId },
+        "The order's source was not recorded",
+      );
+      await forgetOrderSource(trx, orderId);
+    }
+  }
+
+  /** A source that could not be refreshed is no longer the order's. */
+  async function forgetOrderSource(
+    trx: Executor,
+    orderId: string,
+  ): Promise<void> {
+    await sql`savepoint order_source_removal`.execute(trx);
+    try {
+      await trx
+        .deleteFrom("order_sources")
+        .where("order_id", "=", orderId)
+        .execute();
+      await sql`release savepoint order_source_removal`.execute(trx);
+    } catch (error) {
+      await sql`rollback to savepoint order_source_removal`.execute(trx);
+      logger.error(
+        { err: error, orderId },
+        "The order's old source was not removed",
+      );
+    }
+  }
+
   /** What an order is for, as the buyer knows it. */
   async function orderTitle(orderId: string, executor: Executor = database) {
     const items = await orderRepo.listOrderItems(executor, orderId);
@@ -587,7 +693,11 @@ export function createCheckoutService({
             .filter((it) => it.order_id === openOrder.id)
             .map((it) => ({
               itemType: it.item_type,
-              itemId: it.course_id ?? it.bundle_id ?? it.quiz_pricing_id,
+              itemId:
+                it.course_id ??
+                it.bundle_id ??
+                it.quiz_pricing_id ??
+                it.workshop_id,
             })),
           bundleCourses,
         );
@@ -696,6 +806,9 @@ export function createCheckoutService({
             ) {
               return undefined;
             }
+            if (current.status === "pending") {
+              await noteOrderSource(trx, current.id, user.id, context);
+            }
             return {
               order: current,
               handedOut: await handOutForResume(trx, current),
@@ -788,10 +901,38 @@ export function createCheckoutService({
         await orderRepo.expirePendingOrders(trx, supersededOrderIds, now);
         await orderRepo.cancelUnpaidOrders(trx, cancelledOrderIds, now);
         if (resumableOrder) {
+          await noteOrderSource(trx, resumableOrder.id, user.id, context);
           return {
             resumableOrder,
             handedOut: await handOutForResume(trx, resumableOrder),
           };
+        }
+
+        // An upgrade's credit, priced before this lock was taken: the part
+        // it counted may have been refunded in between. Asked again with
+        // the parts' orders locked, as the payment will ask it.
+        const withdrawn = await findWithdrawnUpgradeCredit(trx, {
+          userId: user.id,
+          pricedAt: now,
+          lines: pricing.items.flatMap((it) =>
+            it.creditedOrderItemIds && it.itemType === "course"
+              ? [
+                  {
+                    courseId: it.itemId,
+                    discountMinor: pricingAmountToMinorUnits(
+                      it.discountAmount,
+                      pricing.currency,
+                      pricing.amountUnit,
+                    ),
+                    creditedOrderItemIds: it.creditedOrderItemIds,
+                  },
+                ]
+              : [],
+          ),
+          lock: true,
+        });
+        if (withdrawn.length > 0) {
+          throw CommerceErrors.UPGRADE_CREDIT_WITHDRAWN(withdrawn);
         }
 
         // Reserve the coupon use. The limits used to be checked only against
@@ -844,6 +985,7 @@ export function createCheckoutService({
           user_id: user.id,
           status: "pending",
           currency: pricing.currency,
+          country: normalizeOrderCountry(context.country),
           // The pricing is whole major units, as catalog prices are set
           // (cents for a price for buyers outside India); the order stores
           // the money it transacts in minor units.
@@ -881,6 +1023,7 @@ export function createCheckoutService({
           course_id: it.itemType === "course" ? it.itemId : null,
           bundle_id: it.itemType === "bundle" ? it.itemId : null,
           quiz_pricing_id: it.itemType === "quiz" ? it.itemId : null,
+          workshop_id: it.itemType === "workshop" ? it.itemId : null,
           title_snapshot: it.title,
           unit_price: pricingAmountToMinorUnits(
             it.unitPrice,
@@ -902,10 +1045,18 @@ export function createCheckoutService({
             pricing.currency,
             pricing.amountUnit,
           ),
+          voluntary_amount: pricingAmountToMinorUnits(
+            it.voluntaryAmount,
+            pricing.currency,
+            pricing.amountUnit,
+          ),
+          credited_order_item_ids: it.creditedOrderItemIds,
           created_at: now,
         }));
 
         await orderRepo.insertOrderItems(trx, orderItemRows);
+
+        await noteOrderSource(trx, orderId, user.id, context);
 
         let initialPaymentId: string | undefined;
 

@@ -8,7 +8,7 @@ import {
   resolveDateRange,
   type DateRangeKey,
 } from "../ordersDateRange";
-import { FilterDropdown } from "./FilterDropdown";
+import { FilterDropdown } from "../../components/FilterDropdown";
 import { RangeCalendar } from "./RangeCalendar";
 
 export interface DateRangeControlProps {

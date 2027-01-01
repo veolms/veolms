@@ -81,6 +81,24 @@ export const CommerceErrors = {
       "MANUAL_PAYMENT_ALREADY_COVERED",
       `The buyer already has access to ${heldTitles.map((title) => `"${title}"`).join(", ")}, so this transfer cannot be verified: it would be a second payment. If the transfer arrived, return it outside the platform, then reject this request.`,
     ),
+  /**
+   * An upgrade's price took off what was paid for part of the course, and
+   * that purchase has been refunded since (or its price went toward another
+   * upgrade). The order cannot be paid at that price.
+   */
+  UPGRADE_CREDIT_WITHDRAWN: (partTitles: readonly string[]) =>
+    new AppError(
+      409,
+      "UPGRADE_CREDIT_WITHDRAWN",
+      `The price of this upgrade counted what you paid for ${partTitles.map((title) => `"${title}"`).join(", ")}, which no longer counts toward it (it was refunded). Start the checkout again to see the price now.`,
+    ),
+  /** For staff: the same, met when verifying a transfer. */
+  MANUAL_PAYMENT_CREDIT_WITHDRAWN: (partTitles: readonly string[]) =>
+    new AppError(
+      409,
+      "MANUAL_PAYMENT_CREDIT_WITHDRAWN",
+      `This order's price counted what the buyer paid for ${partTitles.map((title) => `"${title}"`).join(", ")}, which has been refunded since, so this transfer cannot be verified: it would sell the course below its price. If the transfer arrived, return it outside the platform, then reject this request.`,
+    ),
   COURSE_NOT_AVAILABLE: () =>
     new AppError(
       409,
@@ -118,6 +136,32 @@ export const CommerceErrors = {
       409,
       "QUIZ_ALREADY_OWNED",
       `You already have active access to "${title}".`,
+    ),
+  WORKSHOP_NOT_FOUND: (id: string) =>
+    new AppError(404, "WORKSHOP_NOT_FOUND", `Workshop "${id}" was not found.`),
+  WORKSHOP_NOT_PURCHASABLE: (title: string) =>
+    new AppError(
+      400,
+      "WORKSHOP_NOT_PURCHASABLE",
+      `"${title}" is free: register from its page instead.`,
+    ),
+  WORKSHOP_ENDED: (title: string) =>
+    new AppError(409, "WORKSHOP_ENDED", `"${title}" has already ended.`),
+  WORKSHOP_CANCELLED: (title: string) =>
+    new AppError(409, "WORKSHOP_CANCELLED", `"${title}" was cancelled.`),
+  WORKSHOP_FULL: (title: string) =>
+    new AppError(409, "WORKSHOP_FULL", `"${title}" has no seats left.`),
+  WORKSHOP_COURSE_REQUIRED: (title: string) =>
+    new AppError(
+      403,
+      "WORKSHOP_COURSE_REQUIRED",
+      `"${title}" is for learners of its course.`,
+    ),
+  WORKSHOP_ALREADY_REGISTERED: (title: string) =>
+    new AppError(
+      409,
+      "WORKSHOP_ALREADY_REGISTERED",
+      `You are already registered for "${title}".`,
     ),
   EMPTY_CHECKOUT_ITEMS: () =>
     new AppError(
@@ -271,15 +315,27 @@ export const CommerceErrors = {
  * The gateway adapter raises `PAYMENT_GATEWAY_ERROR` with the provider's own
  * HTTP status and error text (a rejected merchant key arrives as a 401 with
  * the provider's wording), and a sub-500 `AppError` reaches the client
- * verbatim. This swaps a 4xx one for a fixed 502; the original rides along as
- * `cause`, so the error handler's log of the 5xx still shows what the provider
+ * verbatim. This swaps a 4xx one for a fixed 422 with our own wording; the
+ * original rides along as `cause`, so the log still shows what the provider
  * said. Anything else — including gateway 5xx/timeouts, which the error
  * handler already masks — is returned unchanged.
+ *
+ * Not a 502: Cloudflare replaces an origin's 502 with its own HTML page, so
+ * the browser never saw our answer and staff got only "Something went wrong
+ * on our end" (3 Dec 2026, Razorpay refusing refunds from the new server's
+ * IP). A provider's refusal is final, not a passing outage, so a 4xx fits.
+ *
+ * `showProviderText` adds the provider's own words, for staff only (a staff
+ * refund): they need them to fix the account, and a learner must not see
+ * wording like a rejected merchant key.
  *
  * Call it where the error leaves the service, after any logic that needs the
  * provider's status (see `isDefinitiveGatewayRejection` in refund.service.ts).
  */
-export function toClientGatewayError(err: unknown): unknown {
+export function toClientGatewayError(
+  err: unknown,
+  { showProviderText = false }: { showProviderText?: boolean } = {},
+): unknown {
   if (
     !(err instanceof AppError) ||
     err.code !== "PAYMENT_GATEWAY_ERROR" ||
@@ -288,10 +344,13 @@ export function toClientGatewayError(err: unknown): unknown {
     return err;
   }
 
+  const providerText = err.message.trim().replace(/\.$/, "");
   const clientError = new AppError(
-    502,
+    422,
     "PAYMENT_GATEWAY_ERROR",
-    "The payment provider could not process this request.",
+    showProviderText && providerText
+      ? `The payment provider refused this request: "${providerText}".`
+      : "The payment provider could not process this request.",
   );
   clientError.cause = err;
   return clientError;

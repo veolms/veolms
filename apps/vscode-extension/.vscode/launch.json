@@ -1,0 +1,22 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Run ProCodrr extension (localhost)",
+      "type": "extensionHost",
+      "request": "launch",
+      "args": ["--extensionDevelopmentPath=${workspaceFolder}/dist/procodrr"],
+      "env": { "VEOLMS_DEV_SITE": "http://localhost:43990" },
+      "outFiles": ["${workspaceFolder}/dist/procodrr/**/*.js"],
+      "preLaunchTask": "build"
+    },
+    {
+      "name": "Run VeoLMS extension",
+      "type": "extensionHost",
+      "request": "launch",
+      "args": ["--extensionDevelopmentPath=${workspaceFolder}/dist/veolms"],
+      "outFiles": ["${workspaceFolder}/dist/veolms/**/*.js"],
+      "preLaunchTask": "build"
+    }
+  ]
+}

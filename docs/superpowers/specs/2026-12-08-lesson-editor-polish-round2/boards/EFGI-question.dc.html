@@ -1,0 +1,824 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>E F G I: question details</title>
+    <script src="./support.js"></script>
+  </head>
+  <body>
+    <x-dc>
+      <helmet>
+        <link
+          href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap"
+          rel="stylesheet"
+        />
+        <style>
+          body {
+            margin: 0;
+          }
+          .cap {
+            font-size: 13px;
+            color: #93a5c0;
+            margin: 0;
+            line-height: 1.45;
+          }
+          .lbl {
+            font-size: 13px;
+            font-weight: 600;
+            color: #93a5c0;
+            margin: 0 0 8px;
+          }
+          .flbl {
+            font-size: 13px;
+            font-weight: 600;
+            color: #cdd8ea;
+            margin: 0 0 6px;
+          }
+          .fld {
+            box-sizing: border-box;
+            min-height: 38px;
+            border-radius: 10px;
+            background: #161b22;
+            border: 1px solid #2d3644;
+            color: #eef2f8;
+            font:
+              500 14px Manrope,
+              sans-serif;
+            padding: 0 12px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+          }
+          .seg {
+            box-sizing: border-box;
+            height: 38px;
+            border-radius: 8px;
+            padding: 0 12px;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            white-space: nowrap;
+            font:
+              600 14px Manrope,
+              sans-serif;
+            color: #cdd8ea;
+            background: transparent;
+            border: 0;
+          }
+          .btn {
+            box-sizing: border-box;
+            height: 32px;
+            border-radius: 8px;
+            padding: 0 10px;
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            white-space: nowrap;
+            font:
+              600 13px Manrope,
+              sans-serif;
+            background: transparent;
+            color: #cdd8ea;
+            border: 1px solid transparent;
+          }
+        </style>
+      </helmet>
+      <div
+        style="
+          width: 1440px;
+          height: 1500px;
+          box-sizing: border-box;
+          background: #1a1f27;
+          color: #eef2f8;
+          font-family: Manrope, sans-serif;
+          padding: 56px 64px;
+          display: flex;
+          flex-direction: column;
+          gap: 28px;
+        "
+      >
+        <div
+          style="
+            max-width: 1040px;
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+          "
+        >
+          <h1 style="margin: 0; font-size: 34px; font-weight: 800">
+            E, F, G, I. One tidy "Question details" block, no stars
+          </h1>
+          <p
+            style="
+              margin: 0;
+              font-size: 16px;
+              line-height: 1.55;
+              color: #cdd8ea;
+            "
+          >
+            Stars go. Category is the one measure of importance, and it now
+            looks ranked: three bars and a warm orange glow for Must know, two
+            bars and a purple glow for Important, one bar and a soft green glow
+            for Extra practice. Category and Points share one block. The
+            explanation stays its own block (it is long text and did not fit
+            beside them) and gets a Remove button. The three helper lines you
+            named are gone.
+          </p>
+        </div>
+
+        <div
+          style="
+            display: grid;
+            grid-template-columns: 560px minmax(0, 1fr);
+            gap: 40px;
+            align-items: start;
+          "
+        >
+          <div style="display: flex; flex-direction: column; gap: 12px">
+            <p class="lbl">Before (screenshots 92, 91, 93)</p>
+            <img
+              src="/_blob/f207af7d9308b57c8d2558dcd68fc328"
+              alt="Stars, category chips and points with helper lines"
+              style="
+                width: 560px;
+                border-radius: 12px;
+                border: 1px solid #2d3644;
+              "
+            />
+            <img
+              src="/_blob/e8994317fc9dfa36af42b8d3d3a5ca1c"
+              alt="Category chips that all look equal"
+              style="
+                width: 380px;
+                border-radius: 12px;
+                border: 1px solid #2d3644;
+              "
+            />
+            <img
+              src="/_blob/3e387b9b0dda48c64f7520f04ca551a6"
+              alt="Explanation editor with no way to remove it"
+              style="
+                width: 560px;
+                border-radius: 12px;
+                border: 1px solid #2d3644;
+              "
+            />
+            <div
+              style="
+                background: #232a35;
+                border: 1px solid rgba(255, 255, 255, 0.07);
+                border-radius: 12px;
+                padding: 14px 16px;
+                display: flex;
+                flex-direction: column;
+                gap: 6px;
+              "
+            >
+              <div style="font-size: 14px; font-weight: 700">
+                F. Helper lines removed
+              </div>
+              <p class="cap" style="text-decoration: line-through">
+                Click an option to make it the right answer. Order does not
+                matter.
+              </p>
+              <p class="cap" style="text-decoration: line-through">
+                Stars: how often this comes up in interviews and real work.
+              </p>
+              <p class="cap" style="text-decoration: line-through">
+                Category: how much the course builds on this. Must know,
+                Important, or Extra practice.
+              </p>
+              <p class="cap" style="margin-top: 4px; color: #cdd8ea">
+                The right answer is still clear: the picked option turns green
+                with a tick.
+              </p>
+            </div>
+          </div>
+
+          <div style="display: flex; flex-direction: column; gap: 22px">
+            <p class="lbl" style="margin: 0">After: in the question editor</p>
+            <section
+              style="
+                background: #232a35;
+                border: 1px solid rgba(255, 255, 255, 0.07);
+                border-radius: 16px;
+                padding: 20px;
+                display: flex;
+                flex-direction: column;
+                gap: 16px;
+              "
+              aria-label="Question details"
+            >
+              <div style="display: flex; align-items: center; gap: 12px">
+                <span
+                  style="
+                    width: 28px;
+                    height: 28px;
+                    border-radius: 8px;
+                    background: #a48ce6;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    flex: none;
+                    color: #0d1219;
+                  "
+                  ><svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.6"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M10 6h10M10 12h10M10 18h10M3 6l1.5 1.5L7 5M3 12l1.5 1.5L7 11M3 18l1.5 1.5L7 17"
+                    /></svg></span
+                ><span style="font-size: 15px; font-weight: 700"
+                  >Question details</span
+                >
+              </div>
+              <div
+                style="
+                  display: flex;
+                  gap: 20px;
+                  align-items: flex-end;
+                  flex-wrap: wrap;
+                "
+              >
+                <div>
+                  <p class="flbl">Category</p>
+                  <div
+                    role="radiogroup"
+                    aria-label="Category"
+                    style="
+                      display: inline-flex;
+                      gap: 6px;
+                      padding: 4px;
+                      border-radius: 12px;
+                      background: #161b22;
+                      border: 1px solid #2d3644;
+                    "
+                  >
+                    <button
+                      class="seg"
+                      role="radio"
+                      aria-checked="true"
+                      style="
+                        background: rgba(255, 160, 50, 0.14);
+                        color: #ffc56a;
+                        box-shadow:
+                          0 0 0 1px rgba(255, 175, 70, 0.55),
+                          0 0 22px rgba(255, 150, 40, 0.4);
+                      "
+                    >
+                      <svg
+                        width="16"
+                        height="14"
+                        viewBox="0 0 16 14"
+                        aria-hidden="true"
+                      >
+                        <rect
+                          x="1"
+                          y="9"
+                          width="3"
+                          height="5"
+                          rx="1"
+                          fill="#ffa53d"
+                        />
+                        <rect
+                          x="6.5"
+                          y="5"
+                          width="3"
+                          height="9"
+                          rx="1"
+                          fill="#ffa53d"
+                        />
+                        <rect
+                          x="12"
+                          y="1"
+                          width="3"
+                          height="13"
+                          rx="1"
+                          fill="#ffa53d"
+                        /></svg
+                      >Must know</button
+                    ><button
+                      class="seg"
+                      role="radio"
+                      aria-checked="false"
+                      style="color: #cdd8ea"
+                    >
+                      <svg
+                        width="16"
+                        height="14"
+                        viewBox="0 0 16 14"
+                        aria-hidden="true"
+                      >
+                        <rect
+                          x="1"
+                          y="9"
+                          width="3"
+                          height="5"
+                          rx="1"
+                          fill="#ad8bff"
+                        />
+                        <rect
+                          x="6.5"
+                          y="5"
+                          width="3"
+                          height="9"
+                          rx="1"
+                          fill="#ad8bff"
+                        />
+                        <rect
+                          x="12"
+                          y="1"
+                          width="3"
+                          height="13"
+                          rx="1"
+                          fill="#3b4759"
+                        /></svg
+                      >Important</button
+                    ><button
+                      class="seg"
+                      role="radio"
+                      aria-checked="false"
+                      style="color: #cdd8ea"
+                    >
+                      <svg
+                        width="16"
+                        height="14"
+                        viewBox="0 0 16 14"
+                        aria-hidden="true"
+                      >
+                        <rect
+                          x="1"
+                          y="9"
+                          width="3"
+                          height="5"
+                          rx="1"
+                          fill="#34e0a1"
+                        />
+                        <rect
+                          x="6.5"
+                          y="5"
+                          width="3"
+                          height="9"
+                          rx="1"
+                          fill="#3b4759"
+                        />
+                        <rect
+                          x="12"
+                          y="1"
+                          width="3"
+                          height="13"
+                          rx="1"
+                          fill="#3b4759"
+                        /></svg
+                      >Extra practice
+                    </button>
+                  </div>
+                </div>
+                <div>
+                  <p class="flbl">Points</p>
+                  <div class="fld" style="width: 130px">
+                    <span>15</span
+                    ><span
+                      style="margin-left: auto; color: #93a5c0; font-size: 13px"
+                      >pts</span
+                    >
+                  </div>
+                </div>
+              </div>
+              <p class="cap">
+                Left to right is most to least important; the glow gets softer
+                with each step. "Not set" is gone as a button: click the chosen
+                one again to clear it.
+              </p>
+            </section>
+
+            <section
+              style="
+                background: #232a35;
+                border: 1px solid rgba(255, 255, 255, 0.07);
+                border-radius: 16px;
+                padding: 20px;
+                display: flex;
+                flex-direction: column;
+                gap: 10px;
+              "
+              aria-label="Explanation"
+            >
+              <div style="display: flex; align-items: center; gap: 10px">
+                <span
+                  style="
+                    width: 28px;
+                    height: 28px;
+                    border-radius: 8px;
+                    background: #dfb04e;
+                    display: flex;
+                    align-items: center;
+                    justify-content: center;
+                    flex: none;
+                    color: #0d1219;
+                  "
+                  ><svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.6"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2.1h5c0-.9.4-1.6 1-2.1A6 6 0 0 0 12 3z"
+                    /></svg></span
+                ><span style="font-size: 15px; font-weight: 700"
+                  >Explanation</span
+                ><span class="cap">shown after the answer</span
+                ><button class="btn" style="margin-left: auto">
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.4"
+                    aria-hidden="true"
+                  >
+                    <path d="M6 6l12 12M18 6 6 18" /></svg
+                  >Remove explanation
+                </button>
+              </div>
+              <div
+                class="fld"
+                style="
+                  min-height: 76px;
+                  align-items: flex-start;
+                  padding: 12px;
+                  line-height: 1.5;
+                "
+              >
+                Node.js lets JavaScript run outside the browser, for example on
+                a server.
+              </div>
+            </section>
+
+            <div style="display: flex; flex-direction: column; gap: 8px">
+              <p class="lbl" style="margin: 0">E. Right after removing</p>
+              <div
+                style="
+                  display: flex;
+                  align-items: center;
+                  gap: 12px;
+                  border: 1px dashed #3b4759;
+                  border-radius: 12px;
+                  padding: 10px 14px;
+                "
+              >
+                <span style="font-size: 14px; color: #cdd8ea"
+                  >Explanation removed.</span
+                ><button
+                  class="btn"
+                  style="border-color: #2d3644; color: #9db4ff"
+                >
+                  Undo</button
+                ><button class="btn" style="margin-left: auto; color: #a3b3ca">
+                  + Add explanation
+                </button>
+              </div>
+              <p class="cap">
+                Undo stays for 8 seconds. If the explanation was empty, it just
+                closes with no message.
+              </p>
+            </div>
+
+            <div
+              style="
+                display: flex;
+                flex-direction: column;
+                gap: 10px;
+                border-top: 1px solid rgba(255, 255, 255, 0.07);
+                padding-top: 18px;
+              "
+            >
+              <p class="lbl" style="margin: 0">
+                I. What learners see instead of stars
+              </p>
+              <div style="display: flex; gap: 10px; flex-wrap: wrap">
+                <span
+                  style="
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 6px;
+                    height: 26px;
+                    padding: 0 10px;
+                    border-radius: 999px;
+                    background: rgba(255, 160, 50, 0.14);
+                    color: #ffc56a;
+                    box-shadow:
+                      0 0 0 1px rgba(255, 175, 70, 0.55),
+                      0 0 22px rgba(255, 150, 40, 0.4);
+                    font-size: 12px;
+                    font-weight: 700;
+                  "
+                  ><svg
+                    width="13"
+                    height="11"
+                    viewBox="0 0 16 14"
+                    aria-hidden="true"
+                  >
+                    <rect
+                      x="1"
+                      y="9"
+                      width="3"
+                      height="5"
+                      rx="1"
+                      fill="#ffa53d"
+                    />
+                    <rect
+                      x="6.5"
+                      y="5"
+                      width="3"
+                      height="9"
+                      rx="1"
+                      fill="#ffa53d"
+                    />
+                    <rect
+                      x="12"
+                      y="1"
+                      width="3"
+                      height="13"
+                      rx="1"
+                      fill="#ffa53d"
+                    /></svg
+                  >Must know</span
+                >
+                <span
+                  style="
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 6px;
+                    height: 26px;
+                    padding: 0 10px;
+                    border-radius: 999px;
+                    background: rgba(160, 120, 255, 0.14);
+                    color: #cdb6ff;
+                    box-shadow:
+                      0 0 0 1px rgba(175, 140, 255, 0.5),
+                      0 0 18px rgba(150, 110, 255, 0.32);
+                    font-size: 12px;
+                    font-weight: 700;
+                  "
+                  ><svg
+                    width="13"
+                    height="11"
+                    viewBox="0 0 16 14"
+                    aria-hidden="true"
+                  >
+                    <rect
+                      x="1"
+                      y="9"
+                      width="3"
+                      height="5"
+                      rx="1"
+                      fill="#ad8bff"
+                    />
+                    <rect
+                      x="6.5"
+                      y="5"
+                      width="3"
+                      height="9"
+                      rx="1"
+                      fill="#ad8bff"
+                    />
+                    <rect
+                      x="12"
+                      y="1"
+                      width="3"
+                      height="13"
+                      rx="1"
+                      fill="#3b4759"
+                    /></svg
+                  >Important</span
+                >
+                <span
+                  style="
+                    display: inline-flex;
+                    align-items: center;
+                    gap: 6px;
+                    height: 26px;
+                    padding: 0 10px;
+                    border-radius: 999px;
+                    background: rgba(40, 220, 150, 0.12);
+                    color: #7cf0c4;
+                    box-shadow:
+                      0 0 0 1px rgba(60, 225, 160, 0.45),
+                      0 0 14px rgba(40, 220, 150, 0.24);
+                    font-size: 12px;
+                    font-weight: 700;
+                  "
+                  ><svg
+                    width="13"
+                    height="11"
+                    viewBox="0 0 16 14"
+                    aria-hidden="true"
+                  >
+                    <rect
+                      x="1"
+                      y="9"
+                      width="3"
+                      height="5"
+                      rx="1"
+                      fill="#34e0a1"
+                    />
+                    <rect
+                      x="6.5"
+                      y="5"
+                      width="3"
+                      height="9"
+                      rx="1"
+                      fill="#3b4759"
+                    />
+                    <rect
+                      x="12"
+                      y="1"
+                      width="3"
+                      height="13"
+                      rx="1"
+                      fill="#3b4759"
+                    /></svg
+                  >Extra practice</span
+                >
+              </div>
+              <div
+                style="
+                  border: 1px solid #8a6a2e;
+                  background: #2a2418;
+                  border-radius: 12px;
+                  padding: 14px 16px;
+                  display: flex;
+                  flex-direction: column;
+                  gap: 12px;
+                "
+                aria-label="Choice that needs your OK"
+              >
+                <div style="display: flex; gap: 8px; align-items: center">
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="#f2b84b"
+                    stroke-width="2.2"
+                    aria-hidden="true"
+                  >
+                    <path d="M12 3 2 20h20L12 3zM12 10v4M12 17h.01" /></svg
+                  ><span
+                    style="font-size: 14px; font-weight: 700; color: #f6d79a"
+                    >Needs your OK: a learner filter goes away</span
+                  >
+                </div>
+                <div
+                  style="
+                    display: grid;
+                    grid-template-columns: repeat(2, minmax(0, 1fr));
+                    gap: 14px;
+                  "
+                >
+                  <div>
+                    <div
+                      style="
+                        font-size: 12px;
+                        font-weight: 700;
+                        color: #93a5c0;
+                        margin-bottom: 6px;
+                      "
+                    >
+                      Results page today
+                    </div>
+                    <div style="display: flex; flex-wrap: wrap; gap: 6px">
+                      <span
+                        style="
+                          font-size: 12px;
+                          font-weight: 600;
+                          padding: 4px 9px;
+                          border-radius: 999px;
+                          border: 1px solid #3b4759;
+                          color: #cdd8ea;
+                        "
+                        >Revisit the most important</span
+                      ><span
+                        style="
+                          font-size: 12px;
+                          font-weight: 600;
+                          padding: 4px 9px;
+                          border-radius: 999px;
+                          border: 1px solid #3b4759;
+                          color: #cdd8ea;
+                        "
+                        >All</span
+                      ><span
+                        style="
+                          font-size: 12px;
+                          font-weight: 600;
+                          padding: 4px 9px;
+                          border-radius: 999px;
+                          border: 1px solid #3b4759;
+                          color: #cdd8ea;
+                        "
+                        >Must know</span
+                      ><span
+                        style="
+                          font-size: 12px;
+                          font-weight: 600;
+                          padding: 4px 9px;
+                          border-radius: 999px;
+                          border: 1px solid #3b4759;
+                          color: #cdd8ea;
+                        "
+                        >Important</span
+                      >
+                    </div>
+                    <p class="cap" style="color: #cdd8ea; margin-top: 8px">
+                      Each answer shows stars. Missed answers come first, then
+                      by category, then more stars first.
+                    </p>
+                  </div>
+                  <div>
+                    <div
+                      style="
+                        font-size: 12px;
+                        font-weight: 700;
+                        color: #93a5c0;
+                        margin-bottom: 6px;
+                      "
+                    >
+                      Results page after
+                    </div>
+                    <div style="display: flex; flex-wrap: wrap; gap: 6px">
+                      <span
+                        style="
+                          font-size: 12px;
+                          font-weight: 600;
+                          padding: 4px 9px;
+                          border-radius: 999px;
+                          border: 1px solid #3b4759;
+                          color: #cdd8ea;
+                        "
+                        >All</span
+                      ><span
+                        style="
+                          font-size: 12px;
+                          font-weight: 700;
+                          padding: 4px 9px;
+                          border-radius: 999px;
+                          background: rgba(255, 160, 50, 0.14);
+                          color: #ffc56a;
+                          box-shadow:
+                            0 0 0 1px rgba(255, 175, 70, 0.55),
+                            0 0 22px rgba(255, 150, 40, 0.4);
+                        "
+                        >Must know</span
+                      ><span
+                        style="
+                          font-size: 12px;
+                          font-weight: 600;
+                          padding: 4px 9px;
+                          border-radius: 999px;
+                          border: 1px solid #3b4759;
+                          color: #cdd8ea;
+                        "
+                        >Important</span
+                      >
+                    </div>
+                    <p class="cap" style="color: #cdd8ea; margin-top: 8px">
+                      No stars. "Revisit the most important" is gone; "Must
+                      know" does that job. Missed answers come first, then by
+                      category only.
+                    </p>
+                  </div>
+                </div>
+                <p class="cap" style="color: #cdd8ea">
+                  Nothing is deleted: saved star numbers stay in the database.
+                  The AI question writer stops giving stars.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </x-dc>
+    <script
+      type="text/x-dc"
+      data-dc-script
+      data-props='{"$preview":{"width":1440,"height":1500}}'
+    >
+      class Component extends DCLogic {
+      renderVals() { return {}; }
+      }
+    </script>
+  </body>
+</html>

@@ -27,6 +27,10 @@ import type { AuthService } from "../authentication/authentication.service.ts";
 import type { SessionService } from "../session/session.service.ts";
 import { type SessionLocation } from "../shared/request-location.ts";
 import type { Executor } from "../shared/repository.types.ts";
+import {
+  createTaSignInService,
+  taUsesChatCode,
+} from "../../ta-accounts/index.ts";
 
 const ALLOW_MOCK_OAUTH =
   config.NODE_ENV === "development" &&
@@ -87,6 +91,14 @@ export interface OauthServiceOptions {
   sessionService: SessionService;
 }
 
+/**
+ * The account read again, with the email and number it had when the provider
+ * identity was matched to it: the session is refused if they changed since.
+ */
+function withContactOf(proven: SessionUser, now: SessionUser): SessionUser {
+  return { ...now, email: proven.email, phone_no: proven.phone_no };
+}
+
 export function createOauthService({
   database,
   authService,
@@ -98,6 +110,22 @@ export function createOauthService({
     githubClientId: config.GITHUB_CLIENT_ID,
     githubClientSecret: config.GITHUB_CLIENT_SECRET,
   };
+  const taSignIn = createTaSignInService(database);
+
+  /**
+   * A TA account signs in only with a code sent to its main account's
+   * chats. Google would otherwise link itself to the account by its email
+   * (procodrr.com may be a Google domain) and skip that.
+   */
+  async function assertNotTaAccount(
+    user: SessionUser | undefined,
+    provider: string,
+    request: { ip: string; userAgent: string | null },
+  ): Promise<void> {
+    if (!user || !(await taSignIn.isTaAccount(user.id))) return;
+    await taSignIn.refusedProvider(user.id, provider, request);
+    throw taUsesChatCode();
+  }
 
   function getPublicConfig() {
     return {
@@ -259,6 +287,7 @@ export function createOauthService({
       );
     let shouldSyncProviderAvatar = Boolean(user);
     assertAccountActive(user);
+    await assertNotTaAccount(user, provider, request);
 
     if (!user) {
       const existingUser =
@@ -268,10 +297,11 @@ export function createOauthService({
           "email",
         ));
       assertAccountActive(existingUser);
+      await assertNotTaAccount(existingUser, provider, request);
 
       if (existingUser) {
         await authService.linkOauthAccount({
-          userId: existingUser.id,
+          user: existingUser,
           provider,
           providerUserId: profile.providerUserId,
         });
@@ -303,7 +333,7 @@ export function createOauthService({
         provider,
         profile.pictureUrl,
       );
-      user = await authService.requireUser(user.id);
+      user = withContactOf(user, await authService.requireUser(user.id));
     }
 
     const session = await sessionService.establishSession(user, request);
@@ -342,12 +372,13 @@ export function createOauthService({
         "email",
       ));
     assertAccountActive(user);
+    await assertNotTaAccount(user, provider, requestMeta);
 
     let statusCode: 200 | 201 = 200;
 
     if (user) {
       await authService.linkOauthAccount({
-        userId: user.id,
+        user,
         provider,
         providerUserId: profile.providerUserId,
       });
@@ -377,7 +408,7 @@ export function createOauthService({
         provider,
         profile.pictureUrl,
       );
-      user = await authService.requireUser(user.id);
+      user = withContactOf(user, await authService.requireUser(user.id));
     }
 
     const session = await sessionService.establishSession(user, requestMeta);

@@ -155,6 +155,7 @@ const orderColumns = [
   "o.user_id",
   "o.status",
   "o.currency",
+  "o.country",
   "o.subtotal_amount",
   "o.discount_amount",
   "o.tax_amount",
@@ -219,6 +220,7 @@ export async function listOrders(
       "o.user_id",
       "o.status",
       "o.currency",
+      "o.country",
       "o.subtotal_amount",
       "o.discount_amount",
       "o.tax_amount",
@@ -695,7 +697,14 @@ export async function listOrdersAwaitingPayment(
  */
 export async function countPendingOrdersUsingCoupon(
   database: Executor,
-  input: { couponId: string; userId?: string; now: Date },
+  input: {
+    couponId: string;
+    /** Only this buyer's orders. */
+    userId?: string;
+    /** Everyone's orders but this buyer's. */
+    exceptUserId?: string;
+    now: Date;
+  },
 ): Promise<number> {
   let query = database
     .selectFrom("orders")
@@ -706,6 +715,9 @@ export async function countPendingOrdersUsingCoupon(
 
   if (input.userId) {
     query = query.where("user_id", "=", input.userId);
+  }
+  if (input.exceptUserId) {
+    query = query.where("user_id", "<>", input.exceptUserId);
   }
   const row = await query.executeTakeFirst();
   return Number(row?.count ?? 0);
@@ -736,7 +748,7 @@ export async function findOtherPaidOrderCoveringCourse(
   return await database
     .selectFrom("orders as o")
     .innerJoin("order_items as oi", "oi.order_id", "o.id")
-    .select(["o.id as order_id", "oi.item_type"])
+    .select(["o.id as order_id", "oi.item_type", "o.paid_at"])
     .where("o.user_id", "=", input.userId)
     .where("o.id", "!=", input.excludeOrderId)
     .where("o.status", "in", ["paid", "partially_refunded"])
@@ -920,6 +932,7 @@ export async function insertOrder(
     user_id: string;
     status: OrderStatus;
     currency: string;
+    country?: string | null;
     subtotal_amount: number;
     discount_amount?: number;
     tax_amount?: number;
@@ -948,11 +961,15 @@ export async function insertOrderItems(
     item_type: OrderItemType;
     course_id?: string | null;
     bundle_id?: string | null;
+    quiz_pricing_id?: string | null;
+    workshop_id?: string | null;
     title_snapshot: string;
     unit_price: number;
     discount_amount?: number;
     tax_amount?: number;
     final_amount: number;
+    voluntary_amount?: number | null;
+    credited_order_item_ids?: string[] | null;
     created_at?: Date;
   }>,
 ) {
@@ -1150,13 +1167,12 @@ export async function listUsersByIds(database: Executor, userIds: string[]) {
     .execute();
 }
 
-/** The buyer details an invoice prints; a deleted account has none. */
+/** The buyer details an invoice prints; also of a deactivated account. */
 export async function findInvoiceBuyer(database: Executor, userId: string) {
   return await database
     .selectFrom("users")
     .select(["display_name", "username", "email", "phone_no"])
     .where("id", "=", userId)
-    .where("is_deleted", "=", false)
     .executeTakeFirst();
 }
 

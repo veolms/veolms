@@ -17,6 +17,7 @@ import {
   hasAcademyPermission,
   listPlatformRoleNames,
 } from "../authorization/index.ts";
+import { findDeactivation } from "../account-closing/account-closing.repository.ts";
 import * as studentsRepo from "./students.repository.ts";
 
 const accessService = createAccessService();
@@ -140,6 +141,10 @@ export function createStudentsService({
       : actor.id;
   }
 
+  /** Who bought, what was paid and the invoices are for these only. */
+  const canSeePayments = (actor: StudentsActor) =>
+    hasAcademyPermission(database, actor.id, "billing.read");
+
   async function resolveStudentAvatars(
     users: readonly {
       id: string;
@@ -172,6 +177,14 @@ export function createStudentsService({
     );
   }
 
+  /** Closed accounts show only to those who may restore or delete them. */
+  async function mayReadClosedAccounts(userId: string): Promise<boolean> {
+    return (
+      (await hasAcademyPermission(database, userId, "student.deactivate")) ||
+      (await hasAcademyPermission(database, userId, "student.delete"))
+    );
+  }
+
   async function listStudents(
     query: StudentListQuery,
     actor: StudentsActor,
@@ -181,30 +194,74 @@ export function createStudentsService({
     // Phone numbers are admin-only, and so is finding a learner by one: an
     // instructor could otherwise test whether a number is a learner's.
     const searchPhone = !creatorId;
+    const seesPayments = await canSeePayments(actor);
+    if (query.studentType && !seesPayments) {
+      throw new AppError(
+        403,
+        "FORBIDDEN",
+        "Only those who can see payments can filter students by free or paid.",
+      );
+    }
 
-    // The total describes the whole filtered population, so only the first
-    // page carries it; later pages would recount the same rows.
-    const [rows, totalCount] = await Promise.all([
+    if (
+      query.status === "deactivated" &&
+      !(await mayReadClosedAccounts(actor.id))
+    ) {
+      throw new AppError(
+        403,
+        "FORBIDDEN",
+        "Only those who can deactivate students can list deactivated ones.",
+      );
+    }
+
+    const filters = {
+      search: query.search,
+      courseId: query.courseIds ?? query.courseId,
+      courseMode: query.courseMode,
+      studentType: query.studentType,
+      status: query.status,
+      creatorId,
+      searchPhone,
+    };
+    const filtered = Boolean(
+      filters.search ||
+      filters.courseId ||
+      filters.studentType ||
+      (filters.status && filters.status !== "all") ||
+      // It leaves out everyone without a course.
+      query.sortBy === "enrolled",
+    );
+
+    // Only the first page carries the numbers; later pages would recount the
+    // same rows. Those above the list are of the whole academy.
+    const [rows, academy, matching] = await Promise.all([
       studentsRepo.listStudentsPaginated(database, {
+        ...filters,
         cursor: query.cursor,
         limit,
-        search: query.search,
-        courseId: query.courseId,
-        status: query.status,
         sortBy: query.sortBy,
-        creatorId,
-        searchPhone,
+        reverse: query.reverse,
       }),
       query.cursor
         ? undefined
+        : studentsRepo.getStudentListTotals(database, { creatorId }),
+      query.cursor || !filtered
+        ? undefined
         : studentsRepo.countTotalStudents(database, {
-            search: query.search,
-            courseId: query.courseId,
-            status: query.status,
-            creatorId,
-            searchPhone,
+            ...filters,
+            withCourse: query.sortBy === "enrolled",
           }),
     ]);
+    const totalCount = matching ?? academy?.matchingStudents;
+    const totals = academy && {
+      learnersCount: academy.matchingStudents,
+      ...(seesPayments && { paidLearnersCount: academy.paidLearners }),
+      activeLearnersCount: academy.activeLearners,
+      totalEnrollmentsCount: academy.enrollments,
+      averageProgressPercent: academy.matchingStudents
+        ? Math.round(academy.progressSum / academy.matchingStudents)
+        : 0,
+    };
 
     const hasNextPage = rows.length > limit;
     const pageRows = hasNextPage ? rows.slice(0, limit) : rows;
@@ -214,6 +271,7 @@ export function createStudentsService({
         students: [],
         nextCursor: null,
         totalCount,
+        totals,
       };
     }
 
@@ -305,6 +363,11 @@ export function createStudentsService({
         phoneNo: searchPhone ? user.phone_no : null,
         avatarUrl,
         joinedAt: user.created_at.toISOString(),
+        enrolledAt: userEnrollments.length
+          ? new Date(
+              Math.max(...userEnrollments.map((e) => e.created_at.getTime())),
+            ).toISOString()
+          : null,
         enrolledCoursesCount,
         completedCoursesCount,
         averageProgressPercent,
@@ -322,41 +385,24 @@ export function createStudentsService({
                 id: lastStudent.id,
               }
             : sortBy === "name"
-              ? {
-                  sortBy,
-                  name: lastStudent.display_name,
-                  id: lastStudent.id,
-                }
-              : sortBy === "courses"
+              ? { sortBy, name: lastStudent.display_name, id: lastStudent.id }
+              : sortBy === "enrolled"
                 ? {
                     sortBy,
-                    courses: (enrollmentsByUserId.get(lastStudent.id) ?? [])
-                      .length,
+                    enrolledAt: String(lastStudent.sort_key),
                     id: lastStudent.id,
                   }
-                : {
-                    sortBy,
-                    progress: (() => {
-                      // Reconstructs avg(progress_percent) over every one of
-                      // the user's progress rows from the per-course
-                      // summaries (weighted by row count) — identical to the
-                      // repository's progressSort expression.
-                      const summaries =
-                        progressByUserId.get(lastStudent.id) ?? [];
-                      const totalRows = summaries.reduce(
-                        (sum, row) => sum + row.progress_rows,
-                        0,
-                      );
-                      return totalRows > 0
-                        ? summaries.reduce(
-                            (sum, row) =>
-                              sum + row.avg_progress * row.progress_rows,
-                            0,
-                          ) / totalRows
-                        : 0;
-                    })(),
-                    id: lastStudent.id,
-                  },
+                : sortBy === "courses"
+                  ? {
+                      sortBy,
+                      courses: Number(lastStudent.sort_key),
+                      id: lastStudent.id,
+                    }
+                  : {
+                      sortBy,
+                      progress: Number(lastStudent.sort_key),
+                      id: lastStudent.id,
+                    },
         )
       : null;
 
@@ -364,6 +410,7 @@ export function createStudentsService({
       students,
       nextCursor,
       totalCount,
+      totals,
     };
   }
 
@@ -401,11 +448,10 @@ export function createStudentsService({
     const creatorId = await resolveCreatorScope(actor);
     // Out-of-scope accounts answer exactly like unknown usernames, so the
     // endpoint cannot be used to probe who exists or studies elsewhere.
-    const user = await studentsRepo.findStudentByUsername(
-      database,
-      username,
+    const user = await studentsRepo.findStudentByUsername(database, username, {
       creatorId,
-    );
+      closedToo: !creatorId && (await mayReadClosedAccounts(actor.id)),
+    });
     if (!user) {
       throw new AppError(
         404,
@@ -508,6 +554,7 @@ export function createStudentsService({
     let inProgressCoursesCount = 0;
     let totalProgressSum = 0;
 
+    const seesInvoices = !creatorId && (await canSeePayments(actor));
     const now = new Date();
     const courses: StudentCourseDetail[] = listedCourses.map((c) => {
       const scoped = scopedProgress.get(c.course_id);
@@ -562,6 +609,18 @@ export function createStudentsService({
           (order.order_status === "paid" ||
             order.order_status === "partially_refunded") &&
           (order.order_total_amount ?? 0) > 0,
+        hasInvoice:
+          seesInvoices &&
+          ["paid", "partially_refunded", "refunded"].includes(
+            order.order_status ?? "",
+          ) &&
+          (order.order_total_amount ?? 0) > 0,
+        refundedAt:
+          seesInvoices &&
+          order.order_status === "refunded" &&
+          order.order_refunded_at
+            ? new Date(order.order_refunded_at).toISOString()
+            : null,
         progressPercent,
         completedLessonsCount: summary?.completed_lessons ?? 0,
         totalLessonsCount,
@@ -582,6 +641,10 @@ export function createStudentsService({
     const visibleLink = (url: string | null, isPublic: boolean) =>
       !creatorId || isPublic ? url : null;
 
+    const closed = user.is_deleted
+      ? await findDeactivation(database, user.id)
+      : undefined;
+
     return {
       student: {
         id: user.id,
@@ -599,6 +662,13 @@ export function createStudentsService({
           linkedinUrl: visibleLink(user.linkedin_url, user.linkedin_public),
           websiteUrl: visibleLink(user.website_url, user.website_public),
         },
+        deactivation: user.is_deleted
+          ? {
+              at: closed?.created_at.toISOString() ?? null,
+              byName: closed?.by_name ?? null,
+              reason: closed?.reason ?? null,
+            }
+          : null,
       },
       metrics: {
         enrolledCoursesCount,
@@ -619,7 +689,7 @@ export function createStudentsService({
   async function updateStudentContact(
     username: string,
     input: StudentContactUpdateRequest,
-    actor: StudentsActor,
+    actor: StudentsActor & { sessionId: string | null },
   ): Promise<StudentContactUpdateResponse> {
     if (
       !(await hasAcademyPermission(
@@ -634,11 +704,7 @@ export function createStudentsService({
         "Only admins can change a learner's contact details.",
       );
     }
-    const user = await studentsRepo.findStudentByUsername(
-      database,
-      username,
-      undefined,
-    );
+    const user = await studentsRepo.findStudentByUsername(database, username);
     if (!user) {
       throw new AppError(
         404,
@@ -668,7 +734,11 @@ export function createStudentsService({
     // Built on first use: the other modules that make a students service
     // never change contact details.
     authService ??= createAuthService({ database });
-    return authService.updateContactAsAdmin(user.id, input);
+    return authService.updateContactAsAdmin(
+      user.id,
+      input,
+      user.id === actor.id ? actor.sessionId : null,
+    );
   }
 
   return {

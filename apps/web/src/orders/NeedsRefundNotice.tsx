@@ -86,7 +86,7 @@ export const NeedsRefundNotice = memo(function NeedsRefundNotice({
         </div>
       </div>
 
-      <ul className="max-h-96 overflow-y-auto overscroll-contain">
+      <ul className="max-h-96 overflow-y-auto overscroll-auto">
         {entries.map((entry) => {
           const lines = describeNeedsRefundEntry(entry);
           return (
@@ -159,7 +159,7 @@ export const NeedsRefundNotice = memo(function NeedsRefundNotice({
                       type="button"
                       onClick={() => onOpenOrder(entry.order.id)}
                       title="Open order details"
-                      className="inline-flex max-w-full items-center gap-1 rounded-md text-(--text) transition-colors hover:text-(--accent) cursor-pointer"
+                      className="inline-flex max-w-full items-center gap-1 rounded-md text-(--text) transition-colors hover:text-(--accent-ink,var(--accent)) cursor-pointer"
                     >
                       <span className="truncate font-mono text-xs font-semibold">
                         {lines.orderNumber}

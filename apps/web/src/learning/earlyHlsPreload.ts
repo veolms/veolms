@@ -24,6 +24,8 @@ import { prepareCachedStartHeight } from "./player/segmentCacheStart";
 import { canAffordSpeculativePlayback } from "./player/playbackHeadroom";
 import { cannotStreamLesson } from "./player/mediaSourceSupport";
 import { warmLikelyLesson, warmOpenedLesson } from "./player/cdnWarm";
+import { prepareLessonStart } from "./player/prepareLessonStart";
+import { currentPlayerSwitches } from "./player/playerSwitches";
 
 // Before this module loads the player's runtime (see segmentCache.ts).
 installSegmentCache();
@@ -91,9 +93,11 @@ function startPreloadForBootstrap(
   refreshSegmentToken?: () => Promise<{
     token: string;
     expiresAt?: number;
+    pathToken?: boolean;
   } | null>,
   speculative = false,
   segmentPrefetchLimit?: number,
+  warmLicence = false,
 ) {
   // Nothing to warm up where the video cannot stream (an iPhone before iOS
   // 17.1): the lesson says so instead of playing (mediaSourceSupport.ts).
@@ -113,11 +117,12 @@ function startPreloadForBootstrap(
       protectedPlayback,
       segmentToken: bootstrap.segmentToken,
       segmentTokenExpiresAt: bootstrap.segmentTokenExpiresAt,
+      pathToken: bootstrap.pathToken,
       inlinedMasterManifest: bootstrap.inlinedMasterManifest,
       refreshSegmentToken,
       segmentPrefetchLimit,
     }),
-    { speculative },
+    { speculative, warmLicence },
   );
   inFlight = { key, promise };
   mark("shaka-preload-started");
@@ -156,7 +161,7 @@ export async function startEarlyHlsPreload(
 
   if (bootstrap) {
     // The quality kept on this device, for the preload to start at.
-    await prepareCachedStartHeight(bootstrap.manifestUrl);
+    await prepareCachedStartHeight(bootstrap);
     return startPreloadForBootstrap(bootstrap, false);
   }
 
@@ -209,8 +214,15 @@ export async function startEarlyHlsPreload(
     void warmOpenedLesson(playbackBootstrap);
     const refreshSegmentToken = playbackBootstrap.segmentToken
       ? async () => {
-          const token = await refreshVideoPlaybackToken(requestMetadata);
-          return { token: token.token, expiresAt: token.expiresAt };
+          const token = await refreshVideoPlaybackToken({
+            ...requestMetadata,
+            lessonId: playbackBootstrap.lessonId,
+          });
+          return {
+            token: token.token,
+            expiresAt: token.expiresAt,
+            pathToken: token.pathToken,
+          };
         }
       : undefined;
     return startPreloadForBootstrap(
@@ -259,6 +271,8 @@ let speculativeManifestUrl: string | undefined;
 function mayReplacePreloadSession(): boolean {
   const session = getEarlyShakaPreloadSession();
   if (!session || session.consumed) return true;
+  // The player is opening this one: a hover elsewhere must not destroy it.
+  if (session.speculative === false) return false;
   return session.manifestUrl === speculativeManifestUrl;
 }
 
@@ -267,13 +281,27 @@ function mayReplacePreloadSession(): boolean {
  * bootstrap (kept for the click that follows) and, unless the connection is
  * asking to save data, a Shaka preload of its manifest and first segments,
  * from where the learner left off. `segments`: how many to fetch past the
- * start (one by default). Every failure is silent; opening the lesson then
- * works as it always has.
+ * start (one by default). `lessonId`: the lesson meant, whose number may be
+ * another's by now; the video of another is not fetched. `warmCdn: false` leaves the CDN's warm-up out (a
+ * weak guess: see scheduleLessonHoverPreload). Every failure is silent;
+ * opening the lesson then works as it always has.
+ *
+ * The video's licence is fetched as a warm-up (`unlock: false`, the
+ * default): the key server counts a warm-up at a fraction of the video's
+ * length and refuses them past a few an hour, so a pointer crossing a list
+ * is not mistaken for someone copying the course (9 Dec 2026). `unlock:
+ * true` asks for it as a real one, for the next lesson in the open one's
+ * last minute.
  */
 export async function preloadLessonPlayback(
   courseSlug: string,
   lessonNumber: number,
-  options: { segments?: number } = {},
+  options: {
+    segments?: number;
+    lessonId?: string;
+    warmCdn?: boolean;
+    unlock?: boolean;
+  } = {},
 ): Promise<void> {
   if (!courseSlug || !Number.isInteger(lessonNumber) || lessonNumber < 1) {
     return;
@@ -285,26 +313,57 @@ export async function preloadLessonPlayback(
   } catch {
     return;
   }
+  if (
+    options.lessonId &&
+    String(playbackBootstrap.lessonId) !== options.lessonId
+  ) {
+    return;
+  }
   // A few hundred bytes, whatever the connection (see cdnWarm.ts).
-  void warmLikelyLesson(playbackBootstrap);
+  if (options.warmCdn !== false) void warmLikelyLesson(playbackBootstrap);
   if (prefersReducedData() || !mayReplacePreloadSession()) return;
 
   const refreshSegmentToken = playbackBootstrap.segmentToken
     ? async () => {
-        const token = await refreshVideoPlaybackToken(requestMetadata);
-        return { token: token.token, expiresAt: token.expiresAt };
+        const token = await refreshVideoPlaybackToken({
+          ...requestMetadata,
+          lessonId: playbackBootstrap.lessonId,
+        });
+        return {
+          token: token.token,
+          expiresAt: token.expiresAt,
+          pathToken: token.pathToken,
+        };
       }
     : undefined;
-  speculativeManifestUrl = toAbsoluteLearningMediaUrl(
-    playbackBootstrap.manifestUrl,
-  );
-  await startPreloadForBootstrap(
+  const before = speculativeManifestUrl;
+  const mine = toAbsoluteLearningMediaUrl(playbackBootstrap.manifestUrl);
+  speculativeManifestUrl = mine;
+  const session = await startPreloadForBootstrap(
     playbackBootstrap,
     playbackBootstrap.source === "paid-bootstrap-api",
     refreshSegmentToken,
     true,
     options.segments,
+    !options.unlock,
   ).catch(() => null);
+  // The next lesson's preparation kept the player (startEarlyShakaPreload):
+  // the slot is still its own, and this lesson's first pieces are fetched
+  // alone, as on a small computer.
+  const holder = getEarlyShakaPreloadSession();
+  if (
+    !session &&
+    before !== mine &&
+    speculativeManifestUrl === mine &&
+    holder &&
+    !holder.consumed &&
+    holder.manifestUrl === before &&
+    currentPlayerSwitches().preparedLessonKept !== false
+  ) {
+    speculativeManifestUrl = before;
+    // shortcut: a pointer that leaves does not drop it, it ends by itself in 10 s; give the drop back if rows prove costly.
+    prepareLessonStart(courseSlug, lessonNumber);
+  }
 }
 
 /**
@@ -312,19 +371,38 @@ export async function preloadLessonPlayback(
  * `LESSON_HOVER_PRELOAD_DELAY_MS`, so a click a moment later starts from
  * memory. Call the returned function on leave/blur; it cancels a preload
  * that has not started yet.
+ *
+ * A hover is a weak guess: a pointer crossing the list rests on most rows
+ * long enough, for lessons mostly never opened. So the CDN is not asked to
+ * warm the lesson here (12 files, each a billed cache call, per row in a
+ * test of 2 Dec 2026); a press does that (useLessonHoverPreload), a moment
+ * before the click.
  */
 export function scheduleLessonHoverPreload(
   courseIdOrSlug: string,
   lessonNumber: number,
 ): () => void {
   if (typeof window === "undefined") return () => undefined;
-  // A guess: its video only with room to spare (see
-  // canAffordSpeculativePlayback). The CDN can still get it ready.
+  // In a player only with room to spare (see canAffordSpeculativePlayback);
+  // otherwise the start-up answer, and the first pieces by fetching alone.
   const affordable = canAffordSpeculativePlayback();
   if (!affordable && prefersReducedData()) return () => undefined;
+  let dropPreparation: (() => void) | undefined;
   const timer = window.setTimeout(() => {
-    if (affordable) void preloadLessonPlayback(courseIdOrSlug, lessonNumber);
-    else void warmLessonPlayback(courseIdOrSlug, lessonNumber);
+    if (affordable) {
+      void preloadLessonPlayback(courseIdOrSlug, lessonNumber, {
+        warmCdn: false,
+      });
+    } else {
+      void getVideoPlaybackBootstrap({
+        courseSlug: courseIdOrSlug,
+        lessonNumber,
+      }).catch(() => undefined);
+      dropPreparation = prepareLessonStart(courseIdOrSlug, lessonNumber);
+    }
   }, LESSON_HOVER_PRELOAD_DELAY_MS);
-  return () => window.clearTimeout(timer);
+  return () => {
+    window.clearTimeout(timer);
+    dropPreparation?.();
+  };
 }

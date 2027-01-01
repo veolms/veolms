@@ -51,6 +51,22 @@ export async function insertOauthAccount(
 }
 
 /**
+ * Unlinks every Google/GitHub identity of an account, in the transaction
+ * that changes its email. An identity signs in without the email being
+ * compared, so one linked under the old address would keep opening the
+ * account; the owner's next such sign-in links the new address's identity.
+ */
+export async function deleteUserOauthAccounts(
+  database: Executor,
+  userId: string,
+): Promise<void> {
+  await database
+    .deleteFrom("oauth_accounts")
+    .where("user_id", "=", userId)
+    .execute();
+}
+
+/**
  * Inserts a new One Tap nonce and atomically cleans up all expired nonces.
  * Opportunistic inline housekeeping keeps the table small without a cron job.
  */

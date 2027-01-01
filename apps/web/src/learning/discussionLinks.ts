@@ -1,21 +1,38 @@
+import { practicePath } from "../coding-practice/lab/practicePaths";
 import { getCoursePlayerPath } from "./coursePlayerNavigation";
 
 /**
  * A comment's address: its lesson, with the comment at the top of the
- * discussion and highlighted (a reply shows within its comment).
+ * discussion and highlighted (a reply shows within its comment). A post about
+ * a coding question opens with that problem instead.
  */
 export function discussionCommentPath({
   courseId,
   lessonId,
   threadId,
+  replyId,
+  codingAssignmentId,
+  courseSlug,
 }: {
   courseId: string;
   lessonId?: string | null;
   threadId: string;
+  replyId?: string | null;
+  codingAssignmentId?: string;
+  courseSlug?: string;
 }): string {
+  if (codingAssignmentId && courseSlug) {
+    const search = new URLSearchParams({
+      panel: "discussion",
+      thread: threadId,
+      ...(replyId ? { reply: replyId } : {}),
+    });
+    return `${practicePath(courseSlug, codingAssignmentId)}?${search.toString()}`;
+  }
   const basePath = getCoursePlayerPath(courseId, 1, {
     threadId,
     threadFocus: "comment",
+    ...(replyId ? { threadReply: replyId } : {}),
   });
   if (!lessonId) return basePath;
   const [pathname, query = ""] = basePath.split("?", 2);

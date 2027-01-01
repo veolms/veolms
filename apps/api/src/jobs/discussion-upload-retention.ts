@@ -1,6 +1,10 @@
 import { createDatabase } from "@veolms/database";
 import { S3StorageService } from "@veolms/storage";
 import { config } from "../config.ts";
+import {
+  loadSavedStorage,
+  stderrLogger,
+} from "../modules/auth/setup/setup-storage.ts";
 import { findIdsMentionedInCourseContent } from "../modules/courses/curriculum/course-content-reference.service.ts";
 import { createDiscussionUploadStore } from "../modules/discussion-uploads/index.ts";
 import { createAttachmentsRepository } from "../modules/learning/discussions/attachments/attachments.repository.ts";
@@ -33,6 +37,8 @@ try {
     throw new Error("--limit must be a positive whole number.");
   }
 
+  await loadSavedStorage(database, stderrLogger);
+
   // Without storage credentials the upload store works on the local disk
   // only. On a deployment that would record uploads as removed while their
   // files stayed in the bucket.
@@ -53,6 +59,8 @@ try {
     accessKeyId: config.STORAGE_ACCESS_KEY_ID,
     secretAccessKey: config.STORAGE_SECRET_ACCESS_KEY,
     bucket: config.STORAGE_BUCKET,
+    secondaryBucket: config.STORAGE_BUCKET_V2,
+    secondaryBucketPrefixes: config.CDN_V2_PREFIXES,
     forcePathStyle: config.STORAGE_FORCE_PATH_STYLE,
   });
   const service = createAttachmentsService(

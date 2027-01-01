@@ -1,5 +1,5 @@
 /* live palette - dark mode: near-black neutrals and a vivid red. */
-:root[data-palette="live"] {
+:root:where(:not([data-theme="light"]))[data-palette="live"] {
   --canvas: #0f0f0f;
   --header: #121212;
   --surface: #1f1f1f;
@@ -26,9 +26,15 @@
   --card-surface-raised: #2c2c2c;
   --card-surface-soft: #171717;
   --card-surface-hover: #272727;
+  --button-primary: #eb002f;
+  --button-primary-hover: #ed1440;
+  --on-button-primary: #ffffff;
 }
 
-:root[data-high-contrast="true"][data-palette="live"] {
+/* Ties would lose to the shared high-contrast rule, which arrives later. */
+:root:not(
+    [data-theme="light"]
+  )[data-high-contrast="true"][data-palette="live"] {
   --text: #ffffff;
   --text-secondary: #e5e5e5;
   --muted: #bdbdbd;

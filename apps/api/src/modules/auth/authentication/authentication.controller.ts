@@ -1,3 +1,4 @@
+import { clearVisitorId } from "../../campaign-tracking/index.ts";
 import { DISPLAY_NAME_MAX_LENGTH } from "../shared/auth.constants.ts";
 import type { AuthContext } from "../shared/auth.context.ts";
 import {
@@ -66,6 +67,7 @@ export function createAuthController(context: AuthContext) {
       phoneCode,
       username,
       displayName,
+      agreesToWhatsAppOffers,
     } = request.body;
     const { identifier, identifierType } = resolveIdentifier(request.body);
     const existingSessionToken = request.cookies["veolms-session"] ?? null;
@@ -79,6 +81,7 @@ export function createAuthController(context: AuthContext) {
       phoneCode,
       username,
       displayName,
+      agreesToWhatsAppOffers,
       request: {
         ip: request.ip,
         userAgent: request.headers["user-agent"] ?? null,
@@ -134,6 +137,7 @@ export function createAuthController(context: AuthContext) {
     }
 
     clearSessionCookie(reply);
+    clearVisitorId(reply);
     return { message: "Logged out successfully" };
   }
 

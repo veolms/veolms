@@ -17,6 +17,42 @@ export const REFUND_WATCH_HOURS = 10;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+/**
+ * Progress is what the learner's page reports, and a page can be kept from
+ * reporting it. What the server itself saw (`lesson_playback_records`) is
+ * therefore looked at too: past these, an eligible request is not refunded
+ * at once but decided by staff. Kept well clear of the limits above, because
+ * a video paused for a while counts here as if it played, and the player
+ * asks for a lesson's neighbours before they are opened.
+ */
+export const REVIEW_WATCH_SHARE = 2 * REFUND_WATCH_SHARE;
+/** Opening this many lessons, and more than this share of the videos. */
+export const REVIEW_OPENED_LESSONS = 10;
+export const REVIEW_OPENED_SHARE = 0.5;
+
+/** Whether the server saw more of the purchase played than was reported. */
+export function needsPlaybackReview({
+  courseSeconds,
+  playedSeconds,
+  openedSeconds,
+  openedLessons,
+}: {
+  courseSeconds: number;
+  /** Each video's reported progress or time played, whichever is more. */
+  playedSeconds: number;
+  /** The length of the videos handed out since the purchase. */
+  openedSeconds: number;
+  openedLessons: number;
+}): boolean {
+  if (courseSeconds <= 0) return false;
+  return (
+    playedSeconds >
+      Math.min(courseSeconds * REVIEW_WATCH_SHARE, REFUND_WATCH_HOURS * 3600) ||
+    (openedLessons >= REVIEW_OPENED_LESSONS &&
+      openedSeconds > courseSeconds * REVIEW_OPENED_SHARE)
+  );
+}
+
 export type RefundIneligibleReason =
   | "watched_share"
   | "watched_hours"
@@ -58,6 +94,14 @@ export interface RefundEligibilityInput {
    */
   quizzesAttempted?: number;
   quizzesTotal?: number;
+  /**
+   * Each paid line of the order on its own, judged by the same limits: a
+   * course watched past them is not refunded because the order also holds
+   * something long and unwatched. The totals above are then those of the
+   * paid lines together.
+   */
+  lines?: ReadonlyArray<{ watchedSeconds: number; courseSeconds: number }>;
+  quizPasses?: ReadonlyArray<{ attempted: number; total: number }>;
 }
 
 export interface RefundEligibility {
@@ -87,6 +131,8 @@ export function evaluateRefundEligibility({
   creditedToUpgrade = false,
   quizzesAttempted = 0,
   quizzesTotal = 0,
+  lines = [],
+  quizPasses = [],
 }: RefundEligibilityInput): RefundEligibility {
   const reasons: RefundIneligibleReason[] = [];
 
@@ -94,22 +140,32 @@ export function evaluateRefundEligibility({
   if (creditedToUpgrade)
     return { eligible: false, reasons: ["credited_to_upgrade"] };
 
-  if (courseSeconds > 0) {
-    const shareLimit = courseSeconds * REFUND_WATCH_SHARE;
+  const watchReason = (
+    watched: number,
+    total: number,
+  ): RefundIneligibleReason | null => {
+    if (total <= 0) return null;
+    const shareLimit = total * REFUND_WATCH_SHARE;
     const hoursLimit = REFUND_WATCH_HOURS * 3600;
     // The lower limit is the one that applies, and the one the learner is
     // told about. Where both are the same, the share is the simpler to read.
-    if (watchedSeconds > Math.min(shareLimit, hoursLimit)) {
-      reasons.push(
-        shareLimit <= hoursLimit ? "watched_share" : "watched_hours",
-      );
-    }
-  }
+    if (watched <= Math.min(shareLimit, hoursLimit)) return null;
+    return shareLimit <= hoursLimit ? "watched_share" : "watched_hours";
+  };
+  const watched =
+    watchReason(watchedSeconds, courseSeconds) ??
+    lines
+      .map((line) => watchReason(line.watchedSeconds, line.courseSeconds))
+      .find((reason) => reason !== null) ??
+    null;
+  if (watched) reasons.push(watched);
 
   // The same 10%, counted in quizzes: a quiz pass has no video to watch.
+  const tooManyQuizzes = (attempted: number, total: number) =>
+    total > 0 && attempted > total * REFUND_WATCH_SHARE;
   if (
-    quizzesTotal > 0 &&
-    quizzesAttempted > quizzesTotal * REFUND_WATCH_SHARE
+    tooManyQuizzes(quizzesAttempted, quizzesTotal) ||
+    quizPasses.some((pass) => tooManyQuizzes(pass.attempted, pass.total))
   ) {
     reasons.push("quizzes_attempted");
   }

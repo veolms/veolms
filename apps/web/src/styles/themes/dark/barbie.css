@@ -1,5 +1,5 @@
 /* barbie palette - dark mode. */
-:root[data-palette="barbie"] {
+:root:where(:not([data-theme="light"]))[data-palette="barbie"] {
   --canvas: #1b0915;
   --header: #200a18;
   --surface: #351326;
@@ -25,9 +25,15 @@
   --card-surface-raised: #431a31;
   --card-surface-soft: #270e1d;
   --card-surface-hover: #461a34;
+  --button-primary: #cb4285;
+  --button-primary-hover: #cf518f;
+  --on-button-primary: #ffffff;
 }
 
-:root[data-high-contrast="true"][data-palette="barbie"] {
+/* Ties would lose to the shared high-contrast rule, which arrives later. */
+:root:not(
+    [data-theme="light"]
+  )[data-high-contrast="true"][data-palette="barbie"] {
   --text: #fff7fc;
   --text-secondary: #ffdae9;
   --muted: #d8a7c3;

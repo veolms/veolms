@@ -3,8 +3,13 @@ import {
   supportStatusFitsKind,
   type SupportEvent,
   type SupportPerson,
+  type SupportRoutesResponse,
   type SupportTeamResponse,
+  type SupportTicketCategory,
+  type SupportTicketKind,
   type SupportTicketStaff,
+  type SupportTicketStatus,
+  type UpdateSupportRouteRequest,
   type UpdateSupportTicketRequest,
 } from "@veolms/contracts";
 import type { Database, SupportEventType } from "@veolms/database";
@@ -14,7 +19,10 @@ import { createOutboxService } from "../../events/outbox.service.ts";
 import { httpError } from "../../lib/errors.ts";
 import { listPlatformPermissionHolders } from "../authorization/index.ts";
 import { displayAvatarUrl } from "../avatars/index.ts";
+import { noteCorrection } from "../veo-agent/index.ts";
 import * as staffRepository from "./support-staff.repository.ts";
+import { areRepeats } from "./support-repeats.ts";
+import { supportRoutingRepository } from "./support-routing.ts";
 import { iso, markdownToPlainText } from "./support.text.ts";
 
 const notFound = () =>
@@ -40,6 +48,26 @@ function person(row: PersonRow | undefined, id: string | null): SupportPerson {
 
 function text(value: unknown): string | null {
   return typeof value === "string" ? value : null;
+}
+
+/** A ticket the team just finished, as whoever tells its sender needs it. */
+export interface FinishedTicket {
+  id: string;
+  number: number;
+  kind: SupportTicketKind;
+  category: SupportTicketCategory;
+  title: string;
+  userId: string;
+  contactAllowed: boolean;
+  finishedAt: Date;
+}
+
+/** Whether this status is the end of the road for this kind. */
+export function isFinishedStatus(
+  kind: SupportTicketKind,
+  status: SupportTicketStatus,
+): boolean {
+  return status === (kind === "problem" ? "resolved" : "planned");
 }
 
 /**
@@ -119,14 +147,17 @@ export function createSupportStaffService({
   }
 
   /**
-   * Changes what was asked, in one step, and logs each change. Assigning
-   * someone else tells them by email and in the app.
+   * Changes what was asked, in one step, and logs each change. With the
+   * row's other reports (`repeatIds`), all of them change or none. With what
+   * the list showed (`seen`), only while that is still so. Assigning
+   * someone else tells them once, by email and in the app. Returns the
+   * ticket when this change finished it. An undo tells nobody.
    */
   async function updateTicket(
     staffId: string,
     ticketId: string,
     body: UpdateSupportTicketRequest,
-  ): Promise<void> {
+  ): Promise<FinishedTicket | null> {
     if (body.assigneeId && !(await teamIds()).includes(body.assigneeId)) {
       throw httpError(
         400,
@@ -135,9 +166,42 @@ export function createSupportStaffService({
       );
     }
     const now = new Date();
-    await database.transaction().execute(async (trx) => {
-      const ticket = await staffRepository.lockTicket(trx, ticketId);
-      if (!ticket) throw notFound();
+    // Always locked in the same order, so two changes cannot block each other.
+    const ids = [...new Set([ticketId, ...(body.repeatIds ?? [])])].sort();
+    return await database.transaction().execute(async (trx) => {
+      const tickets = [];
+      for (const id of ids) {
+        const ticket = await staffRepository.lockTicket(trx, id);
+        if (!ticket) throw notFound();
+        tickets.push(ticket);
+      }
+      // Someone took one of them, or wrote in it, since the row was drawn.
+      if (ids.length > 1 && !(await areRepeats(trx, ids))) {
+        throw httpError(
+          409,
+          "SUPPORT_REPEATS_CHANGED",
+          "These reports have just changed. Look at the list again.",
+        );
+      }
+      const ticket = tickets.find((item) => item.id === ticketId)!;
+      // Repeats have the same values: what is true of one is true of each.
+      const current = {
+        status: ticket.status,
+        assigneeId: ticket.assignee_id,
+        priority: ticket.priority,
+        category: ticket.category,
+      };
+      if (
+        Object.entries(body.seen ?? {}).some(
+          ([field, value]) => current[field as keyof typeof current] !== value,
+        )
+      ) {
+        throw httpError(
+          409,
+          "SUPPORT_TICKET_CHANGED",
+          "Someone else has just changed this. Look at the list again.",
+        );
+      }
       if (body.status && !supportStatusFitsKind(ticket.kind, body.status)) {
         throw httpError(
           400,
@@ -156,13 +220,7 @@ export function createSupportStaffService({
         );
       }
 
-      const log = (type: SupportEventType, data: Record<string, unknown>) =>
-        staffRepository.insertEvent(trx, {
-          ticketId,
-          actorId: staffId,
-          type,
-          data,
-        });
+      // Repeats have the same values, so what changes on one does on each.
       const statusChanged = body.status && body.status !== ticket.status;
       const categoryChanged =
         body.category && body.category !== ticket.category;
@@ -176,42 +234,67 @@ export function createSupportStaffService({
         !priorityChanged &&
         !assigneeChanged
       ) {
-        return;
+        return null;
       }
 
-      await staffRepository.updateTicketFields(trx, ticketId, {
-        ...(statusChanged
-          ? {
-              status: body.status,
-              resolvedAt: body.status === "resolved" ? now : null,
-            }
-          : {}),
-        ...(categoryChanged ? { category: body.category } : {}),
-        ...(priorityChanged ? { priority: body.priority ?? null } : {}),
-        ...(assigneeChanged
-          ? { assignee: { id: body.assigneeId ?? null, by: staffId, at: now } }
-          : {}),
-      });
-      if (assigneeChanged) {
-        await log(body.assigneeId ? "assigned" : "unassigned", {
-          assigneeId: body.assigneeId ?? ticket.assignee_id,
+      if (categoryChanged || assigneeChanged) {
+        for (const one of tickets) {
+          await noteCorrection(trx, one, {
+            category: body.category ?? one.category,
+            assigneeId:
+              body.assigneeId === undefined ? one.assignee_id : body.assigneeId,
+            by: staffId,
+            at: now,
+            undo: Boolean(body.undo),
+          });
+        }
+      }
+
+      for (const id of ids) {
+        const log = (type: SupportEventType, data: Record<string, unknown>) =>
+          staffRepository.insertEvent(trx, {
+            ticketId: id,
+            actorId: staffId,
+            type,
+            data,
+          });
+        await staffRepository.updateTicketFields(trx, id, {
+          ...(statusChanged
+            ? {
+                status: body.status,
+                resolvedAt: body.status === "resolved" ? now : null,
+              }
+            : {}),
+          ...(categoryChanged ? { category: body.category } : {}),
+          ...(priorityChanged ? { priority: body.priority ?? null } : {}),
+          ...(assigneeChanged
+            ? {
+                assignee: { id: body.assigneeId ?? null, by: staffId, at: now },
+              }
+            : {}),
         });
+        if (assigneeChanged) {
+          await log(body.assigneeId ? "assigned" : "unassigned", {
+            assigneeId: body.assigneeId ?? ticket.assignee_id,
+          });
+        }
+        if (statusChanged) {
+          await log("status_changed", { from: ticket.status, to: body.status });
+        }
+        if (priorityChanged) {
+          await log("priority_changed", {
+            from: ticket.priority,
+            to: body.priority ?? null,
+          });
+        }
+        if (categoryChanged) {
+          await log("category_changed", {
+            from: ticket.category,
+            to: body.category,
+          });
+        }
       }
-      if (statusChanged) {
-        await log("status_changed", { from: ticket.status, to: body.status });
-      }
-      if (priorityChanged) {
-        await log("priority_changed", {
-          from: ticket.priority,
-          to: body.priority ?? null,
-        });
-      }
-      if (categoryChanged) {
-        await log("category_changed", {
-          from: ticket.category,
-          to: body.category,
-        });
-      }
+      if (body.undo) return null;
       // Taking it yourself needs no message.
       if (assigneeChanged && body.assigneeId && body.assigneeId !== staffId) {
         const [assigner] = await staffRepository.findPeople(trx, [staffId]);
@@ -230,6 +313,19 @@ export function createSupportStaffService({
           },
         });
       }
+      if (!statusChanged || !isFinishedStatus(ticket.kind, body.status!)) {
+        return null;
+      }
+      return {
+        id: ticketId,
+        number: Number(ticket.number),
+        kind: ticket.kind,
+        category: body.category ?? ticket.category,
+        title: ticket.title,
+        userId: ticket.user_id,
+        contactAllowed: ticket.contact_allowed,
+        finishedAt: now,
+      };
     });
   }
 
@@ -252,21 +348,110 @@ export function createSupportStaffService({
     return { members };
   }
 
-  /** A note can be changed by whoever wrote it, or an admin. */
-  async function assertMayChangeNote(
+  /** Who each category goes to; people who left the team are left out. */
+  async function listRoutes(): Promise<SupportRoutesResponse> {
+    const [rows, team, away] = await Promise.all([
+      supportRoutingRepository.listRoutes(database),
+      teamIds(),
+      supportRoutingRepository.listAway(database),
+    ]);
+    const routes = new Map<string, SupportRoutesResponse["routes"][number]>();
+    for (const row of rows) {
+      if (!team.includes(row.user_id)) continue;
+      const route = routes.get(row.category) ?? {
+        category: row.category as SupportTicketCategory,
+        userIds: [],
+      };
+      if (row.backup) route.backupId = row.user_id;
+      else route.userIds.push(row.user_id);
+      routes.set(row.category, route);
+    }
+    const awayIds = away.filter((id) => team.includes(id));
+    return {
+      routes: [...routes.values()],
+      ...(awayIds.length > 0 ? { awayIds } : {}),
+    };
+  }
+
+  async function setRoute(
+    category: SupportTicketCategory,
+    { userIds, backupId, seen }: UpdateSupportRouteRequest,
+  ): Promise<SupportRoutesResponse> {
+    const ids = [...new Set(userIds)];
+    const team = await teamIds();
+    await assertOnTeam(backupId ? [...ids, backupId] : ids, team);
+    if (backupId && ids.includes(backupId)) {
+      throw httpError(
+        400,
+        "SUPPORT_BACKUP_IS_OWNER",
+        "The backup must be someone else than the owner.",
+      );
+    }
+    await database
+      .transaction()
+      .execute((trx) =>
+        supportRoutingRepository.replaceRoute(
+          trx,
+          category,
+          ids,
+          backupId,
+          seen,
+          team,
+        ),
+      );
+    return await listRoutes();
+  }
+
+  async function assertOnTeam(ids: readonly string[], known?: string[]) {
+    const team = known ?? (await teamIds());
+    if (ids.some((id) => !team.includes(id))) {
+      throw httpError(
+        400,
+        "INVALID_ASSIGNEE",
+        "Only members of the support team can be assigned.",
+      );
+    }
+  }
+
+  /** Away: new tickets go to the backup. What they have stays theirs. */
+  async function setAway(
     staffId: string,
-    note: { author_id: string | null },
+    userId: string,
+    away: boolean,
+  ): Promise<SupportRoutesResponse> {
+    await assertOnTeam([userId]);
+    await supportRoutingRepository.setAway(database, userId, away, staffId);
+    return await listRoutes();
+  }
+
+  /**
+   * A note can be changed by whoever wrote it, or an admin. A reply went out
+   * under its author's name, so only the author may reword it.
+   */
+  async function assertMayChange(
+    staffId: string,
+    message: { author_id: string | null; internal: boolean },
+    action: "edit" | "delete",
   ) {
-    if (note.author_id === staffId) return;
-    if (await staffRepository.isAdmin(database, staffId)) return;
+    if (message.author_id === staffId) return;
+    if (
+      (message.internal || action === "delete") &&
+      (await staffRepository.isAdmin(database, staffId))
+    ) {
+      return;
+    }
     throw httpError(
       403,
       "FORBIDDEN",
-      "Only the note's author or an admin can change it.",
+      message.internal
+        ? "Only the note's author or an admin can change it."
+        : action === "edit"
+          ? "Only the author can edit a reply."
+          : "Only the author or an admin can delete a reply.",
     );
   }
 
-  async function editNote(
+  async function editMessage(
     staffId: string,
     ticketId: string,
     messageId: string,
@@ -274,11 +459,11 @@ export function createSupportStaffService({
   ): Promise<void> {
     const trimmed = content.trim();
     await database.transaction().execute(async (trx) => {
-      const note = await staffRepository.lockNote(trx, ticketId, messageId);
+      const note = await staffRepository.lockMessage(trx, ticketId, messageId);
       if (!note) throw noteNotFound();
-      await assertMayChangeNote(staffId, note);
+      await assertMayChange(staffId, note, "edit");
       if (note.content === trimmed) return;
-      await staffRepository.editNote(trx, messageId, {
+      await staffRepository.editMessage(trx, messageId, {
         content: trimmed,
         plainText: markdownToPlainText(trimmed),
         editorId: staffId,
@@ -296,8 +481,8 @@ export function createSupportStaffService({
   ): Promise<void> {
     const now = new Date();
     await database.transaction().execute(async (trx) => {
-      const note = await staffRepository.lockNote(trx, ticketId, messageId);
-      if (!note) throw noteNotFound();
+      const note = await staffRepository.lockMessage(trx, ticketId, messageId);
+      if (!note?.internal) throw noteNotFound();
       if (note.pinned === pinned) return;
       await staffRepository.pinNote(trx, messageId, pinned, now);
       await staffRepository.insertEvent(trx, {
@@ -309,23 +494,26 @@ export function createSupportStaffService({
     });
   }
 
-  async function deleteNote(
+  async function deleteMessage(
     staffId: string,
     ticketId: string,
     messageId: string,
   ): Promise<void> {
     const now = new Date();
     await database.transaction().execute(async (trx) => {
-      const note = await staffRepository.lockNote(trx, ticketId, messageId);
+      const note = await staffRepository.lockMessage(trx, ticketId, messageId);
       if (!note) throw noteNotFound();
-      await assertMayChangeNote(staffId, note);
-      await staffRepository.deleteNote(trx, messageId, staffId, now);
-      await staffRepository.insertEvent(trx, {
-        ticketId,
-        actorId: staffId,
-        type: "note_deleted",
-        data: { messageId },
-      });
+      await assertMayChange(staffId, note, "delete");
+      await staffRepository.deleteMessage(trx, messageId, staffId, now);
+      // Event types are a closed set: only notes have a delete event.
+      if (note.internal) {
+        await staffRepository.insertEvent(trx, {
+          ticketId,
+          actorId: staffId,
+          type: "note_deleted",
+          data: { messageId },
+        });
+      }
     });
   }
 
@@ -337,9 +525,12 @@ export function createSupportStaffService({
     staffSection,
     updateTicket,
     listTeam,
-    editNote,
+    listRoutes,
+    setRoute,
+    setAway,
+    editMessage,
     pinNote,
-    deleteNote,
+    deleteMessage,
     assignedToMe,
   };
 }

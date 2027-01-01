@@ -1,7 +1,9 @@
 import { Node, type NodeConfig } from "@tiptap/core";
+import { NodeSelection, Plugin, TextSelection } from "@tiptap/pm/state";
 import {
   NodeViewWrapper,
   ReactNodeViewRenderer,
+  type Editor,
   type ReactNodeViewProps,
 } from "@tiptap/react";
 import {
@@ -28,7 +30,15 @@ import {
   readNoteAttrs,
   writeNoteAttrs,
 } from "./clipboardAttributes";
+import { DrawLabCard, DrawQuizCard } from "../NoteLinkCards";
 import { selectedRing } from "./editorClasses";
+
+interface AtomDrawProps {
+  attrs: Record<string, unknown>;
+  /** Where this block sits, for a card that needs its place in the note. */
+  editor?: Editor;
+  getPos?: () => number | undefined;
+}
 
 /**
  * Blocks with no text to type in (a picture, an embed, a bookmark, an
@@ -36,12 +46,17 @@ import { selectedRing } from "./editorClasses";
  * components. They are chosen as a whole; the layout panel edits them.
  * Inside, clicks are off so an embed's frame cannot take the pointer.
  */
-function atomView(Draw: ComponentType<{ attrs: Record<string, unknown> }>) {
-  return function AtomView({ node, selected }: ReactNodeViewProps) {
+function atomView(Draw: ComponentType<AtomDrawProps>, interactive: boolean) {
+  return function AtomView({
+    node,
+    selected,
+    editor,
+    getPos,
+  }: ReactNodeViewProps) {
     return (
       <NodeViewWrapper data-drag-handle="" className={selectedRing(selected)}>
-        <div className="pointer-events-none">
-          <Draw attrs={node.attrs} />
+        <div className={interactive ? undefined : "pointer-events-none"}>
+          <Draw attrs={node.attrs} editor={editor} getPos={getPos} />
         </div>
       </NodeViewWrapper>
     );
@@ -57,8 +72,11 @@ function atomView(Draw: ComponentType<{ attrs: Record<string, unknown> }>) {
 function atom(
   name: string,
   attributes: Record<string, unknown>,
-  Draw: ComponentType<{ attrs: Record<string, unknown> }>,
+  Draw: ComponentType<AtomDrawProps>,
   check: (attrs: Record<string, unknown>) => Record<string, unknown> | null,
+  // A card with buttons of its own (a quiz's "Open in quiz builder") takes
+  // the pointer; the other blocks leave it to the editor.
+  interactive = false,
 ): Node {
   const config: Partial<NodeConfig> = {
     name,
@@ -84,7 +102,7 @@ function atom(
       ];
     },
     addNodeView() {
-      return ReactNodeViewRenderer(atomView(Draw));
+      return ReactNodeViewRenderer(atomView(Draw, interactive));
     },
   };
   return Node.create(config);
@@ -193,12 +211,73 @@ export const NoteMath = atom(
       : null,
 );
 
+// In the editor the block says what it is: it lists the note's headings by
+// itself, so there is nothing to type into.
 function DrawToc() {
   return (
-    <div className="min-h-7">
-      <NoteTocBlock />
+    <div className="grid gap-1.5 rounded-lg border border-dashed border-(--border) px-3.5 py-2.5">
+      <span className="text-xs font-semibold text-(--text-secondary)">
+        Table of contents
+      </span>
+      <NoteTocBlock emptyHint />
     </div>
   );
 }
 
-export const NoteToc = atom(N.toc, {}, DrawToc, () => ({}));
+/**
+ * Typing while the table of contents is chosen writes below it, in a new
+ * paragraph, instead of replacing the block with the typed text.
+ */
+export const NoteToc = atom(N.toc, {}, DrawToc, () => ({})).extend({
+  addProseMirrorPlugins() {
+    const type = this.type;
+    return [
+      new Plugin({
+        props: {
+          handleTextInput(view, _from, _to, text) {
+            const { selection } = view.state;
+            if (
+              !(selection instanceof NodeSelection) ||
+              selection.node.type !== type
+            )
+              return false;
+            const paragraph = view.state.schema.nodes.paragraph;
+            if (!paragraph) return false;
+            const after = selection.to;
+            const tr = view.state.tr.insert(
+              after,
+              paragraph.create(null, view.state.schema.text(text)),
+            );
+            tr.setSelection(
+              TextSelection.create(tr.doc, after + 1 + text.length),
+            );
+            view.dispatch(tr.scrollIntoView());
+            return true;
+          },
+        },
+      }),
+    ];
+  },
+});
+
+export const NoteQuizAtom = atom(
+  N.quiz,
+  { quizId: "" },
+  DrawQuizCard,
+  (attrs) =>
+    passes({ type: "quiz", quizId: attrs.quizId })
+      ? { quizId: attrs.quizId }
+      : null,
+  true,
+);
+
+export const NoteLabAtom = atom(
+  N.lab,
+  { assignmentId: "" },
+  DrawLabCard,
+  (attrs) =>
+    passes({ type: "lab", assignmentId: attrs.assignmentId })
+      ? { assignmentId: attrs.assignmentId }
+      : null,
+  true,
+);

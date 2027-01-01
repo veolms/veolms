@@ -1,0 +1,54 @@
+{
+  "note": "promise results, one rejects, one never settles",
+  "input": {
+    "kind": "function",
+    "files": [
+      {
+        "path": "index.js",
+        "content": "async function later(n) {\n  if (n < 0) throw new Error('negative');\n  if (n === 99) return new Promise(() => {});\n  await new Promise((r) => setTimeout(r, 10));\n  return n * 2;\n}\n"
+      }
+    ],
+    "entry": {
+      "file": "index.js",
+      "name": "later"
+    },
+    "tests": {
+      "format": "cases",
+      "cases": [
+        {
+          "id": "a",
+          "name": "Doubles",
+          "args": [4],
+          "expected": 8,
+          "compare": "deepEqual",
+          "hidden": false
+        },
+        {
+          "id": "b",
+          "name": "Wrong",
+          "args": [4],
+          "expected": 9,
+          "compare": "deepEqual",
+          "hidden": false
+        },
+        {
+          "id": "c",
+          "name": "Rejects",
+          "args": [-1],
+          "expected": 0,
+          "compare": "deepEqual",
+          "hidden": false
+        },
+        {
+          "id": "d",
+          "name": "Never settles",
+          "args": [99],
+          "expected": 0,
+          "compare": "deepEqual",
+          "hidden": false,
+          "timeoutMs": 300
+        }
+      ]
+    }
+  }
+}

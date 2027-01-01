@@ -221,6 +221,25 @@
   will-change: opacity, transform;
 }
 
+[data-video-player-root],
+[data-video-player-root] *,
+[data-video-player-root] *::before,
+[data-video-player-root] *::after,
+[data-video-player-shell-overlay-host],
+[data-video-player-shell-overlay-host] * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+[data-video-player-root]::selection,
+[data-video-player-root] *::selection,
+[data-video-player-shell-overlay-host]::selection,
+[data-video-player-shell-overlay-host] *::selection {
+  background: transparent;
+  color: inherit;
+}
+
 [data-video-player-root] video::-webkit-media-controls-enclosure {
   display: none !important;
 }
@@ -231,28 +250,64 @@
 }
 
 /* Subtitles drawn by Shaka in the player's subtitle layer (SubtitleLayer),
-   out of the picture's zoom; placed and sized as the viewer left them. */
+   out of the picture's zoom; placed and sized as the viewer left them.
+   Uses container-type: size so captions resize proportionally with the video
+   (mini player, inline, theater, fullscreen, mobile). */
+[data-video-player-subtitles] {
+  container-type: size;
+  container-name: video-player-subtitles;
+}
+
 [data-video-player-subtitles] > .shaka-text-container {
   position: absolute;
   inset: 0;
   box-sizing: border-box;
   padding: 0 4% 5%;
   pointer-events: none;
-  color: #ffffff;
-  font-family: inherit;
-  font-size: calc(
-    clamp(14px, 2.2vw, 22px) * var(--video-player-subtitle-scale, 1)
+  color: var(--video-player-caption-color, #ffffff);
+  font-family: var(
+    --video-player-caption-font-family,
+    Roboto,
+    "YouTube Noto",
+    Arial,
+    Helvetica,
+    sans-serif
   );
-  line-height: 1.4;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+  font-variant: var(--video-player-caption-font-variant, normal);
+  /* One continuous size: a phone's readability (~14.4px at 390px), held at
+     19px until 2.7% of the width passes it (~704px), so a wider player
+     never has smaller captions than a narrower one. */
+  font-size: calc(
+    var(
+        --video-player-caption-base-size,
+        max(clamp(11px, 3.7cqw, 19px), clamp(6px, 2.7cqw, 48px))
+      ) *
+      var(--video-player-subtitle-scale, 1) *
+      var(--video-player-caption-font-scale, 1)
+  );
+  line-height: 1.25;
+  text-shadow: var(--video-player-caption-text-shadow, none);
   translate: calc(var(--video-player-subtitle-x, 0) * 100%)
     calc(var(--video-player-subtitle-y, 0) * 100%);
   transition: padding-bottom 150ms ease;
 }
 
-/* Above the control bar while the controls are up. */
+/* Above the control bar while the controls are up; scales down in mini player.
+   Fade out the extra bottom padding once the cue is dragged upward so showing
+   controls never pushes a top-clamped caption past the top edge of the player. */
 [data-video-player-subtitles][data-controls-visible] > .shaka-text-container {
-  padding-bottom: max(5%, 4.5rem);
+  padding-bottom: max(
+    5%,
+    calc(
+      min(5.5rem, 19cqh) *
+        clamp(0, 1 + var(--video-player-subtitle-y, 0) * 3, 1)
+    )
+  );
+}
+
+[data-video-player-subtitles][data-subtitle-gesture="move"]
+  > .shaka-text-container {
+  transition: none;
 }
 
 [data-video-player-subtitles] > .shaka-text-container span {
@@ -264,9 +319,41 @@
   -webkit-touch-callout: none;
 }
 
+/* Keep mini player captions proportional to the small frame (Task #86). */
+[data-learning-mini-player]
+  [data-video-player-subtitles]
+  > .shaka-text-container {
+  --video-player-caption-base-size: clamp(6px, 2.7cqw, 48px);
+}
+
+/* YouTube caption window background (wraps the cue lines container).
+   Constrain line length so longer sentences wrap into shorter, balanced
+   2-line cues like YouTube (Task #95 + Dec 21 4:18 PM). 44ch does that on
+   a wide player; a phone takes the whole width inside the side margins, as
+   an 82% cap made a 70 letter caption three lines. */
+[data-video-player-subtitles] > .shaka-text-container > div {
+  pointer-events: none;
+  background-color: var(
+    --video-player-caption-window-bg,
+    transparent
+  ) !important;
+  padding: 0.22em 0.45em;
+  border-radius: 0.25em;
+  max-width: min(100%, 44ch);
+  margin-inline: auto;
+  text-wrap: balance;
+}
+
 [data-video-player-subtitles] > .shaka-text-container span:not(:has(span)) {
-  background-color: rgba(0, 0, 0, 0.75);
-  padding: 0 0.25em;
+  background-color: var(
+    --video-player-caption-bg,
+    rgba(8, 8, 8, 0.75)
+  ) !important;
+  color: var(--video-player-caption-color, #ffffff) !important;
+  font-family: inherit !important;
+  font-variant: inherit !important;
+  text-shadow: var(--video-player-caption-text-shadow, none) !important;
+  padding: 0.08em 0.28em;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
 }
@@ -275,17 +362,28 @@
   > .shaka-text-container
   span {
   cursor: grabbing;
-  outline: 1px dashed rgb(255 255 255 / 0.6);
+  outline: 1px dashed rgb(255 255 255 / 0.65);
   outline-offset: 2px;
 }
 
 [data-video-player-root] video::cue {
-  background-color: rgba(0, 0, 0, 0.75);
-  color: #ffffff;
-  font-family: inherit;
-  font-size: clamp(14px, 2.2vw, 22px);
-  line-height: 1.4;
-  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.9);
+  background-color: var(--video-player-caption-bg, rgba(8, 8, 8, 0.75));
+  color: var(--video-player-caption-color, #ffffff);
+  font-family: var(
+    --video-player-caption-font-family,
+    Roboto,
+    "YouTube Noto",
+    Arial,
+    Helvetica,
+    sans-serif
+  );
+  font-variant: var(--video-player-caption-font-variant, normal);
+  font-size: calc(
+    max(clamp(11px, 3.7cqw, 19px), clamp(6px, 2.7cqw, 48px)) *
+      var(--video-player-caption-font-scale, 1)
+  );
+  line-height: 1.35;
+  text-shadow: var(--video-player-caption-text-shadow, none);
 }
 
 .player-volume-slider {
@@ -348,7 +446,7 @@
 
 .player-playback-rate-slider::-webkit-slider-runnable-track {
   height: 0.25rem;
-  border-radius: 9999px;
+  border-radius: min(var(--video-player-control-radius, 9999px), 0.125rem);
   background: linear-gradient(
     to right,
     var(--video-player-accent, #ff7a1a)
@@ -360,7 +458,7 @@
 
 .player-playback-rate-slider::-moz-range-track {
   height: 0.25rem;
-  border-radius: 9999px;
+  border-radius: min(var(--video-player-control-radius, 9999px), 0.125rem);
   background: color-mix(
     in srgb,
     var(--video-player-menu-text, #fff) 28%,
@@ -370,7 +468,7 @@
 
 .player-playback-rate-slider::-moz-range-progress {
   height: 0.25rem;
-  border-radius: 9999px;
+  border-radius: min(var(--video-player-control-radius, 9999px), 0.125rem);
   background: var(--video-player-accent, #ff7a1a);
 }
 
@@ -380,7 +478,10 @@
   height: 1rem;
   margin-top: -0.375rem;
   border: 0;
-  border-radius: 9999px;
+  border-radius: min(
+    calc(var(--video-player-control-radius, 9999px) * 0.4),
+    9999px
+  );
   background: var(--video-player-menu-text, #fff);
   box-shadow: 0 1px 5px rgb(0 0 0 / 0.38);
 }
@@ -389,7 +490,10 @@
   width: 1rem;
   height: 1rem;
   border: 0;
-  border-radius: 9999px;
+  border-radius: min(
+    calc(var(--video-player-control-radius, 9999px) * 0.4),
+    9999px
+  );
   background: var(--video-player-menu-text, #fff);
   box-shadow: 0 1px 5px rgb(0 0 0 / 0.38);
 }
@@ -432,5 +536,33 @@
     transform: none !important;
     border-block-start-color: currentColor;
     border-inline-end-color: color-mix(in srgb, currentColor 18%, transparent);
+  }
+}
+
+/* A settings view slides in when it opens: from the right, moving left; going
+   back, the main list comes in from the left, moving right. */
+@keyframes video-player-settings-view-forward {
+  from {
+    opacity: 0;
+    transform: translateX(28px);
+  }
+}
+@keyframes video-player-settings-view-back {
+  from {
+    opacity: 0;
+    transform: translateX(-28px);
+  }
+}
+[data-settings-view-motion="forward"] {
+  animation: video-player-settings-view-forward 240ms
+    cubic-bezier(0.22, 1, 0.36, 1);
+}
+[data-settings-view-motion="back"] {
+  animation: video-player-settings-view-back 240ms
+    cubic-bezier(0.22, 1, 0.36, 1);
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-settings-view-motion] {
+    animation: none;
   }
 }

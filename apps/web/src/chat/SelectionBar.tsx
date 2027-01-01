@@ -7,6 +7,8 @@ import { XIcon as X } from "@phosphor-icons/react/X";
 import { CHAT_FORWARD_MAX_MESSAGES } from "@veolms/contracts";
 import { useEffect, type ReactNode } from "react";
 
+import { isModalOpen } from "../components/layers/useModalLayer";
+import { cn } from "../lib/utils";
 import { chatIconButton } from "./ChatControls";
 
 /**
@@ -40,7 +42,8 @@ export function SelectionBar({
 }) {
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      // A pop-up over the chat takes its own Escape.
+      if (event.key !== "Escape" || isModalOpen()) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       onCancel();
@@ -62,13 +65,19 @@ export function SelectionBar({
         aria-label="Cancel selection"
         onClick={onCancel}
       >
-        <X size={20} />
+        <X size={24} />
       </button>
       <span className="min-w-0 flex-1 truncate pl-1 text-[0.98rem] font-medium text-(--text)">
         {/* WhatsApp: just the number on a phone, where the actions need
             the room; the word stays for screen readers. */}
         {count}
         <span className="@max-[480px]/chat:sr-only"> selected</span>
+        {tooMany ? (
+          <span className="text-[0.8rem] font-normal text-(--muted)">
+            {" "}
+            (forward up to {CHAT_FORWARD_MAX_MESSAGES})
+          </span>
+        ) : null}
       </span>
       {single?.onReply ? (
         <button
@@ -78,7 +87,7 @@ export function SelectionBar({
           title="Reply"
           onClick={single.onReply}
         >
-          <ArrowBendUpLeft size={20} />
+          <ArrowBendUpLeft size={24} />
         </button>
       ) : null}
       {single ? (
@@ -90,7 +99,7 @@ export function SelectionBar({
           title={single.starred ? "Unstar" : "Star"}
           onClick={single.onStar}
         >
-          <Star size={20} weight={single.starred ? "fill" : "regular"} />
+          <Star size={24} weight={single.starred ? "fill" : undefined} />
         </button>
       ) : null}
       <button
@@ -100,11 +109,14 @@ export function SelectionBar({
         title="Copy text"
         onClick={onCopy}
       >
-        <Copy size={20} />
+        <Copy size={24} />
       </button>
       <button
         type="button"
-        className={chatIconButton}
+        className={cn(
+          chatIconButton,
+          "disabled:cursor-not-allowed disabled:opacity-45 disabled:hover:bg-transparent",
+        )}
         aria-label="Forward"
         title={
           tooMany
@@ -114,7 +126,7 @@ export function SelectionBar({
         disabled={tooMany}
         onClick={onForward}
       >
-        <ShareFat size={20} />
+        <ShareFat size={24} />
       </button>
       <button
         type="button"
@@ -123,7 +135,7 @@ export function SelectionBar({
         title="Delete"
         onClick={onDelete}
       >
-        <Trash size={20} />
+        <Trash size={24} />
       </button>
       {single?.more}
     </div>

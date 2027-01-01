@@ -4,6 +4,7 @@ import {
   type SetStateAction,
   type RefObject,
 } from "react";
+import { setMobileBottomNavHidden } from "../mobileBottomNavHidden";
 import { ensureAcademyPaletteCatalogStylesheet } from "../academyPaletteStyles";
 import {
   MOBILE_NAV_HIDE_SCROLL_THRESHOLD,
@@ -15,6 +16,7 @@ import {
   MOBILE_NAV_KEEP_ATTRIBUTE,
 } from "../academyShellConstants";
 import type { SidebarResize } from "../academyShellTypes";
+import type { ThemeRevealOrigin } from "../themeViewTransition";
 
 export interface UseShellKeyboardEffectsArgs {
   page: string;
@@ -23,7 +25,9 @@ export interface UseShellKeyboardEffectsArgs {
   setSidebarOverlaySwipeOffset: Dispatch<SetStateAction<number | null>>;
   compactNavigation: boolean;
   setEdgeSidebarOpen: Dispatch<SetStateAction<boolean>>;
-  setPalettePreviewTheme: Dispatch<SetStateAction<string | null>>;
+  revertPalettePreviewRef: RefObject<
+    ((origin?: ThemeRevealOrigin) => void) | null
+  >;
   mobileSidebarNavigationActive: boolean;
   showSidebarAppearanceControl: boolean;
   showSidebarThemeIcon: boolean;
@@ -35,7 +39,6 @@ export interface UseShellKeyboardEffectsArgs {
   setMobileMenuOpen: Dispatch<SetStateAction<boolean>>;
   mobilePaletteMenu: boolean;
   setMobilePaletteMenu: Dispatch<SetStateAction<boolean>>;
-  setMobileBottomNavHidden: Dispatch<SetStateAction<boolean>>;
   mobileBottomNavRef: RefObject<HTMLElement | null>;
   sidebarResizeRef: RefObject<SidebarResize | null>;
 }
@@ -47,7 +50,7 @@ export function useShellKeyboardEffects({
   setSidebarOverlaySwipeOffset,
   compactNavigation,
   setEdgeSidebarOpen,
-  setPalettePreviewTheme,
+  revertPalettePreviewRef,
   mobileSidebarNavigationActive,
   showSidebarAppearanceControl,
   showSidebarThemeIcon,
@@ -59,10 +62,12 @@ export function useShellKeyboardEffects({
   setMobileMenuOpen,
   mobilePaletteMenu,
   setMobilePaletteMenu,
-  setMobileBottomNavHidden,
   mobileBottomNavRef,
   sidebarResizeRef,
 }: UseShellKeyboardEffectsArgs) {
+  // In sight again for the next page of the app, whichever it is.
+  useEffect(() => () => setMobileBottomNavHidden(false), []);
+
   useEffect(() => {
     setMobileBottomNavHidden(false);
     if (!compactNavigation) return undefined;
@@ -90,9 +95,17 @@ export function useShellKeyboardEffects({
         ? Math.max(0, source.scrollTop)
         : rootScrollTop();
 
-    const scrollPositions = new Map<ScrollSource, number>([
-      [document, rootScrollTop()],
-    ]);
+    const scrollPositions = new Map<ScrollSource, number>();
+    // Where the page is before the visitor scrolls it. In the next frame:
+    // read while the page is still being built, it had the whole page styled
+    // an extra time. A visitor who is quicker than that frame has it read as
+    // they touch the page, or their first scroll would count as no movement.
+    // `scrolled`: how far a wheel has already moved it by then.
+    const readStart = (scrolled = 0) => {
+      if (scrollPositions.has(document)) return;
+      scrollPositions.set(document, Math.max(0, rootScrollTop() - scrolled));
+    };
+    const startFrame = window.requestAnimationFrame(() => readStart());
     let pendingScrollSource: ScrollSource = document;
     let direction: -1 | 0 | 1 = 0;
     let directionalTravel = 0;
@@ -116,6 +129,7 @@ export function useShellKeyboardEffects({
       ) {
         return;
       }
+      readStart();
       fingerDown = true;
     };
     const endUserScroll = () => {
@@ -123,8 +137,10 @@ export function useShellKeyboardEffects({
       fingerDown = false;
       holdUserScroll(MOBILE_NAV_USER_SCROLL_GLIDE_MS);
     };
-    const markWheelScroll = () =>
+    const markWheelScroll = (event: WheelEvent) => {
+      readStart(event.deltaY);
       holdUserScroll(MOBILE_NAV_USER_SCROLL_STEP_MS);
+    };
     const isUserScroll = () => {
       if (fingerDown) return true;
       if (performance.now() >= userScrollUntil) return false;
@@ -208,6 +224,7 @@ export function useShellKeyboardEffects({
         event.key === "End" ||
         event.key === "Home"
       ) {
+        readStart();
         holdUserScroll(MOBILE_NAV_USER_SCROLL_GLIDE_MS);
       }
     };
@@ -244,6 +261,7 @@ export function useShellKeyboardEffects({
     window.addEventListener("scroll", handleScroll, { passive: true });
     window.addEventListener("keydown", handleKeyboardNavigation);
     return () => {
+      window.cancelAnimationFrame(startFrame);
       if (frame !== null) window.cancelAnimationFrame(frame);
       document.removeEventListener("scroll", handleScroll, true);
       document.removeEventListener("touchstart", startUserScroll, true);
@@ -255,13 +273,7 @@ export function useShellKeyboardEffects({
       window.removeEventListener("scroll", handleScroll);
       window.removeEventListener("keydown", handleKeyboardNavigation);
     };
-  }, [
-    compactNavigation,
-    mobileMenuOpen,
-    page,
-    mobileBottomNavRef,
-    setMobileBottomNavHidden,
-  ]);
+  }, [compactNavigation, mobileMenuOpen, page, mobileBottomNavRef]);
 
   useEffect(() => {
     if (!compactNavigation) {
@@ -303,7 +315,6 @@ export function useShellKeyboardEffects({
     compactNavigation,
     mobileSidebarNavigationActive,
     setEdgeSidebarOpen,
-    setMobileBottomNavHidden,
     setMobileMenuOpen,
     setMobilePaletteMenu,
     setReadingModeMenu,
@@ -317,20 +328,24 @@ export function useShellKeyboardEffects({
   useEffect(() => {
     if (paletteMenu || mobilePaletteMenu) {
       void ensureAcademyPaletteCatalogStylesheet().catch(() => undefined);
+      return;
     }
-    if (!paletteMenu && !mobilePaletteMenu) setPalettePreviewTheme(null);
-  }, [mobilePaletteMenu, paletteMenu, setPalettePreviewTheme]);
+    // Closing the menu without confirming or cancelling must cancel any
+    // active preview, invalidate a pending preview load, and put a
+    // still-selected custom theme back.
+    revertPalettePreviewRef.current?.();
+  }, [mobilePaletteMenu, paletteMenu, revertPalettePreviewRef]);
 
   useEffect(() => {
     if (showSidebarThemeIcon || showSidebarAppearanceControl) return;
-    setPalettePreviewTheme(null);
+    revertPalettePreviewRef.current?.();
     setPaletteMenu(false);
     setMobilePaletteMenu(false);
   }, [
     showSidebarAppearanceControl,
     showSidebarThemeIcon,
+    revertPalettePreviewRef,
     setMobilePaletteMenu,
     setPaletteMenu,
-    setPalettePreviewTheme,
   ]);
 }

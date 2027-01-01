@@ -1,11 +1,21 @@
 import {
   authMfaEnabledEventSchema,
   authAccountDeactivatedEventSchema,
+  aiConfirmAskedEventSchema,
+  authAiAppConnectedEventSchema,
   authPasskeyAddedEventSchema,
   authSessionRevokedEventSchema,
   certificateGeneratedEventSchema,
   learningLessonCompletedEventSchema,
+  codingChallengePhaseCompletedEventSchema,
   chatMentionedEventSchema,
+  chatTaskAssignedEventSchema,
+  taskAssignedEventSchema,
+  taskCommentedEventSchema,
+  taskDoneEventSchema,
+  taskUnassignedEventSchema,
+  taskReminderEventSchema,
+  chatTaskReminderEventSchema,
   chatPlatformRestrictionEventSchema,
   coursePublishedEventSchema,
   discussionAnswerAcceptedEventSchema,
@@ -16,8 +26,13 @@ import {
   moderationContentModeratedEventSchema,
   moderationReportResolvedEventSchema,
   supportAssignedEventSchema,
+  supportTaskDoneEventSchema,
+  supportLearnerRepliedEventSchema,
   supportReplyPostedEventSchema,
+  supportTicketCreatedEventSchema,
+  whatsAppMessageReceivedEventSchema,
   accessValidityExtendedEventSchema,
+  drmWatchWarningEventSchema,
   moderationUserSuspendedEventSchema,
   moderationUserUnsuspendedEventSchema,
   paymentCompletedEventSchema,
@@ -28,6 +43,15 @@ import {
   refundCompletedEventSchema,
   userMentionedEventSchema,
   videoProcessingEventSchema,
+  workshopRegisteredEventSchema,
+  workshopReminderEventSchema,
+  workshopRecordingReadyEventSchema,
+  workshopUpdatedEventSchema,
+  workshopAnnouncedEventSchema,
+  emailUnsubscribedEventSchema,
+  veoAgentFailingEventSchema,
+  veoAgentTakeoverEventSchema,
+  webhookHeldEventSchema,
 } from "../../events/domain-event.schemas.ts";
 import type { Json } from "@veolms/database";
 
@@ -98,6 +122,7 @@ const notificationHandlers: Record<string, NotificationHandler> = {
       templateData: { courseTitle: event.courseTitle },
       channels: courseWideChannels(dependencies),
       push: dependencies.courseWidePush !== false,
+      lane: "bulk",
       mandatory: false,
       deepLink: `/courses/${event.courseSlug}`,
     }));
@@ -224,6 +249,46 @@ const notificationHandlers: Record<string, NotificationHandler> = {
       },
     ];
   },
+  "auth.ai_app_connected": async (payload) => {
+    const event = authAiAppConnectedEventSchema.parse(payload);
+    return [
+      {
+        recipientUserId: event.recipientUserId,
+        type: "auth.ai_app_connected",
+        category: "system",
+        templateKey: "auth.ai_app_connected",
+        templateData: {
+          // The app's own claim, and as long as it likes.
+          appName: event.appName.slice(0, 60).replace(/\p{Cs}$/u, ""),
+          returnHost: event.returnHost ?? "",
+        },
+        channels: commonChannels,
+        mandatory: true,
+        // shortcut: the Connected apps page is not built yet, point there
+        // once its screens are.
+        deepLink: "/settings/security",
+      },
+    ];
+  },
+  "ai.confirm_asked": async (payload) => {
+    const event = aiConfirmAskedEventSchema.parse(payload);
+    return [
+      {
+        recipientUserId: event.recipientUserId,
+        type: "ai.confirm_asked",
+        category: "system",
+        templateKey: "ai.confirm_asked",
+        templateData: {
+          // The app's own claim, and as long as it likes.
+          appName: event.appName?.slice(0, 60) ?? "",
+          summary: event.summary,
+        },
+        channels: ["in_app"] as const,
+        mandatory: true,
+        deepLink: `/confirm/${event.confirmId}`,
+      },
+    ];
+  },
   "auth.session_revoked": async (payload) => {
     const event = authSessionRevokedEventSchema.parse(payload);
     return [
@@ -297,10 +362,21 @@ const notificationHandlers: Record<string, NotificationHandler> = {
   },
   // Not a notification: a finished lesson may complete the share a course's
   // certificate asks for; the certificate is then issued, and its own
-  // event (certificate.generated) tells the learner.
+  // event (certificate.generated) tells the learner. It may also be the
+  // course's last. Neither stops the other, and what failed is tried again.
   "learning.lesson_completed": async (payload, dependencies) => {
     const event = learningLessonCompletedEventSchema.parse(payload);
-    await dependencies.autoIssueCertificate?.(event.userId, event.courseId);
+    const [issued] = await Promise.allSettled([
+      dependencies.autoIssueCertificate?.(event.userId, event.courseId),
+    ]);
+    await dependencies.noteCourseCompletion?.(event.userId, event.courseId);
+    if (issued.status === "rejected") throw issued.reason;
+    return [];
+  },
+  // Not a notification: the learner sees the finished phase on the challenge.
+  // An event with no handler is marked failed for good, so it has this one.
+  "coding_challenge.phase_completed": async (payload) => {
+    codingChallengePhaseCompletedEventSchema.parse(payload);
     return [];
   },
   "discussion.reply_created": async (payload) => {
@@ -385,6 +461,27 @@ const notificationHandlers: Record<string, NotificationHandler> = {
       },
     ];
   },
+  "drm.watch_warning": async (payload) => {
+    const event = drmWatchWarningEventSchema.parse(payload);
+    return [
+      {
+        recipientUserId: event.recipientUserId,
+        type: "drm.watch_warning",
+        category: "system",
+        templateKey: "drm.watch_warning",
+        templateData: {
+          level: event.level,
+          usedMinutes: event.usedMinutes,
+          budgetMinutes: event.budgetMinutes,
+          ...(event.blockedUntil ? { blockedUntil: event.blockedUntil } : {}),
+        },
+        // A security notice: it cannot be switched off.
+        channels: commonChannels,
+        mandatory: true,
+        deepLink: null,
+      },
+    ];
+  },
   "moderation.user_unsuspended": async (payload) => {
     const event = moderationUserUnsuspendedEventSchema.parse(payload);
     return [
@@ -441,6 +538,136 @@ const notificationHandlers: Record<string, NotificationHandler> = {
       },
     ];
   },
+  "chat.task_reminder": async (payload) => {
+    const event = chatTaskReminderEventSchema.parse(payload);
+    return [
+      {
+        recipientUserId: event.recipientUserId,
+        type: "chat.task_reminder",
+        category: "social",
+        templateKey: "chat.task_reminder",
+        templateData: {
+          ...(event.roomTitle ? { roomTitle: event.roomTitle } : {}),
+          openCount: event.openCount,
+          overdueCount: event.overdueCount ?? 0,
+        },
+        // In the app, and a phone push (PUSH_ROUTES); never email.
+        channels: ["in_app"] as const,
+        mandatory: false,
+        deepLink: event.deepLink,
+      },
+    ];
+  },
+  "chat.task_assigned": async (payload) => {
+    const event = chatTaskAssignedEventSchema.parse(payload);
+    return [
+      {
+        recipientUserId: event.recipientUserId,
+        type: "chat.task_assigned",
+        category: "social",
+        templateKey: "chat.task_assigned",
+        templateData: {
+          actorName: event.actorName,
+          roomTitle: event.roomTitle,
+          taskTitle: event.taskTitle,
+        },
+        channels: ["in_app"] as const,
+        mandatory: false,
+        deepLink: event.deepLink,
+      },
+    ];
+  },
+  "task.assigned": async (payload) => {
+    const event = taskAssignedEventSchema.parse(payload);
+    return [
+      {
+        recipientUserId: event.recipientUserId,
+        type: "task.assigned",
+        category: "social",
+        templateKey: "task.assigned",
+        templateData: {
+          actorName: event.actorName,
+          taskTitle: event.taskTitle,
+          forwarded: event.forwarded ? 1 : 0,
+        },
+        channels: ["in_app"] as const,
+        mandatory: false,
+        deepLink: event.deepLink,
+      },
+    ];
+  },
+  "task.commented": async (payload) => {
+    const event = taskCommentedEventSchema.parse(payload);
+    return [
+      {
+        recipientUserId: event.recipientUserId,
+        type: "task.commented",
+        category: "social",
+        templateKey: "task.commented",
+        templateData: {
+          actorName: event.actorName,
+          taskTitle: event.taskTitle,
+          snippet: event.snippet,
+        },
+        channels: ["in_app"] as const,
+        mandatory: false,
+        deepLink: event.deepLink,
+      },
+    ];
+  },
+  "task.done": async (payload) => {
+    const event = taskDoneEventSchema.parse(payload);
+    return [
+      {
+        recipientUserId: event.recipientUserId,
+        type: "task.done",
+        category: "social",
+        templateKey: "task.done",
+        templateData: {
+          actorName: event.actorName,
+          taskTitle: event.taskTitle,
+        },
+        channels: ["in_app"] as const,
+        mandatory: false,
+        deepLink: event.deepLink,
+      },
+    ];
+  },
+  "task.unassigned": async (payload) => {
+    const event = taskUnassignedEventSchema.parse(payload);
+    return [
+      {
+        recipientUserId: event.recipientUserId,
+        type: "task.unassigned",
+        category: "transactional",
+        templateKey: "task.unassigned",
+        templateData: { taskTitle: event.taskTitle },
+        channels: ["in_app"] as const,
+        // Work that waits for somebody; not a preference.
+        mandatory: true,
+        deepLink: event.deepLink,
+      },
+    ];
+  },
+  "task.reminder": async (payload) => {
+    const event = taskReminderEventSchema.parse(payload);
+    return [
+      {
+        recipientUserId: event.recipientUserId,
+        type: "task.reminder",
+        category: "social",
+        templateKey: "task.reminder",
+        templateData: {
+          openCount: event.openCount,
+          overdueCount: event.overdueCount,
+        },
+        // In the app, and a phone push (PUSH_ROUTES); never email.
+        channels: ["in_app"] as const,
+        mandatory: false,
+        deepLink: event.deepLink,
+      },
+    ];
+  },
   "chat.platform_restriction": async (payload) => {
     const event = chatPlatformRestrictionEventSchema.parse(payload);
     return [
@@ -483,6 +710,70 @@ const notificationHandlers: Record<string, NotificationHandler> = {
       },
     ];
   },
+  "support.ticket_created": async (payload) => {
+    const event = supportTicketCreatedEventSchema.parse(payload);
+    return event.recipientUserIds.map((recipientUserId) => ({
+      recipientUserId,
+      type: "support.ticket_created",
+      category: "transactional",
+      templateKey: "support.ticket_created",
+      templateData: {
+        ticketNumber: String(event.ticketNumber),
+        ticketKind: event.ticketKind,
+        ticketTitle: event.ticketTitle,
+        ...(event.reports ? { reports: event.reports } : {}),
+        ...(event.nobodyThere ? { nobodyThere: "true" } : {}),
+        ...(event.outside ? { outside: "true" } : {}),
+      },
+      channels: commonChannels,
+      // Every support team member should know when new work arrives.
+      mandatory: true,
+      deepLink: event.outside
+        ? "/platform/ai"
+        : event.ticketKind === "feedback"
+          ? "/support-inbox/feedback?ticket=" + event.ticketId
+          : "/support-inbox?ticket=" + event.ticketId,
+    }));
+  },
+  "support.learner_replied": async (payload) => {
+    const event = supportLearnerRepliedEventSchema.parse(payload);
+    return event.recipientUserIds.map((recipientUserId) => ({
+      recipientUserId,
+      type: "support.learner_replied",
+      category: "transactional",
+      templateKey: "support.learner_replied",
+      templateData: {
+        learnerName: event.learnerName,
+        ticketNumber: String(event.ticketNumber),
+        ticketKind: event.ticketKind,
+        replySnippet: event.replySnippet,
+      },
+      channels: ["in_app"] as const,
+      // Work of theirs that waits for them; not a preference.
+      mandatory: true,
+      deepLink:
+        event.ticketKind === "feedback"
+          ? `/support-inbox/feedback?ticket=${event.ticketId}`
+          : `/support-inbox?ticket=${event.ticketId}`,
+    }));
+  },
+  "whatsapp.message_received": async (payload, dependencies) => {
+    const event = whatsAppMessageReceivedEventSchema.parse(payload);
+    // Somebody had the chat open and has seen it already.
+    if ((await dependencies.isWhatsAppChatUnread?.(event.chatId)) === false)
+      return [];
+    return event.recipientUserIds.map((recipientUserId) => ({
+      recipientUserId,
+      type: "whatsapp.message_received",
+      category: "transactional",
+      templateKey: "whatsapp.message_received",
+      templateData: { name: event.name, preview: event.preview },
+      // Never email; the phone push follows by itself.
+      channels: ["in_app"] as const,
+      mandatory: true,
+      deepLink: `/chat/whatsapp/${event.chatId}`,
+    }));
+  },
   "access.validity_extended": async (payload) => {
     const event = accessValidityExtendedEventSchema.parse(payload);
     return [
@@ -523,6 +814,7 @@ const notificationHandlers: Record<string, NotificationHandler> = {
           ticketKind: event.ticketKind,
           ticketTitle: event.ticketTitle,
           assignedByName: event.assignedByName,
+          ...(event.reports ? { reports: event.reports } : {}),
         },
         channels: commonChannels,
         // Work handed to a team member; not a preference.
@@ -531,6 +823,26 @@ const notificationHandlers: Record<string, NotificationHandler> = {
           event.ticketKind === "feedback"
             ? `/support-inbox/feedback?ticket=${event.ticketId}`
             : `/support-inbox?ticket=${event.ticketId}`,
+      },
+    ];
+  },
+  "support.task_done": async (payload) => {
+    const event = supportTaskDoneEventSchema.parse(payload);
+    return [
+      {
+        recipientUserId: event.recipientUserId,
+        type: "support.task_done",
+        category: "transactional",
+        templateKey: "support.task_done",
+        templateData: {
+          ticketNumber: String(event.ticketNumber),
+          taskTitle: event.taskTitle,
+          actorName: event.actorName,
+        },
+        channels: ["in_app"] as const,
+        // Their ticket waits for an answer; not a preference.
+        mandatory: true,
+        deepLink: event.deepLink,
       },
     ];
   },
@@ -593,6 +905,7 @@ const notificationHandlers: Record<string, NotificationHandler> = {
       },
       channels: courseWideChannels(dependencies),
       push: dependencies.courseWidePush !== false,
+      lane: "bulk",
       mandatory: false,
       deepLink: event.deepLink,
     }));
@@ -612,6 +925,292 @@ const notificationHandlers: Record<string, NotificationHandler> = {
       },
     ];
   },
+  "workshop.registered": async (payload, dependencies) => {
+    const event = workshopRegisteredEventSchema.parse(payload);
+    // It may have been called off while the invitation waited.
+    if (await dependencies.isCancelledMeeting?.(event.workshopId)) return [];
+    return [
+      {
+        recipientUserId: event.recipientUserId,
+        type: "workshop.registered",
+        category: "learning",
+        templateKey: "workshop.registered",
+        templateData: {
+          workshopTitle: event.workshopTitle,
+          workshopSlug: event.workshopSlug,
+          startsAt: event.startsAt ?? "",
+          endsAt: event.endsAt ?? "",
+          timeZone: event.timeZone ?? "",
+          sessionCount: event.sessionCount,
+          ...(event.meeting
+            ? {
+                meeting: "yes",
+                inviterName: event.meeting.inviterName,
+                startsNow: event.meeting.startsNow ? "yes" : "",
+              }
+            : {}),
+        },
+        // The host chose how a meeting's people hear of it: in the app only,
+        // or also by email (with a calendar invitation, or just the link).
+        channels:
+          event.meeting?.notify === "app"
+            ? (["in_app"] as const)
+            : commonChannels,
+        mandatory: false,
+        // A meeting opens straight in its room.
+        deepLink: event.meeting
+          ? `/workshops/${event.workshopSlug}/live/${event.meeting.sessionId}`
+          : `/workshops/${event.workshopSlug}`,
+        ...(event.meeting?.notify === "email"
+          ? {}
+          : {
+              emailCalendar: {
+                workshopId: event.workshopId,
+                method: "REQUEST" as const,
+                // The host asked for it to land in their calendars.
+                ...(event.meeting?.notify === "calendar"
+                  ? { always: true }
+                  : {}),
+              },
+            }),
+      },
+    ];
+  },
+  "workshop.reminder": async (payload, dependencies) => {
+    const event = workshopReminderEventSchema.parse(payload);
+    // It may have been moved or cancelled while the reminder waited.
+    if ((await dependencies.isWorkshopReminderCurrent?.(event)) === false) {
+      const dropped =
+        dependencies.claim &&
+        (await dependencies.forgetWorkshopReminder?.(dependencies.claim));
+      // Kept: its start time may have come back that moment. Then it is sent.
+      if (dropped || !(await dependencies.isWorkshopReminderCurrent?.(event))) {
+        return [];
+      }
+    }
+    const recipientUserIds =
+      (await dependencies.listWorkshopRegistrantUserIds?.(event.workshopId)) ??
+      [];
+    return recipientUserIds.map((recipientUserId) => ({
+      recipientUserId,
+      type: "workshop.reminder",
+      category: "learning",
+      templateKey: "workshop.reminder",
+      templateData: {
+        workshopTitle: event.workshopTitle,
+        workshopSlug: event.workshopSlug,
+        sessionTitle: event.sessionTitle ?? "",
+        startsAt: event.startsAt,
+        endsAt: event.endsAt,
+        timeZone: event.timeZone,
+        window: event.window,
+      },
+      channels:
+        event.audience === "everyone" ? (["in_app"] as const) : commonChannels,
+      mandatory: false,
+      deepLink: `/workshops/${event.workshopSlug}`,
+      // One notice to many learners: after sign-in codes and receipts.
+      lane: "bulk" as const,
+    }));
+  },
+  "workshop.recording_ready": async (payload, dependencies) => {
+    const event = workshopRecordingReadyEventSchema.parse(payload);
+    const recipientUserIds =
+      (await dependencies.listWorkshopRegistrantUserIds?.(event.workshopId)) ??
+      [];
+    return recipientUserIds.map((recipientUserId) => ({
+      recipientUserId,
+      type: "workshop.recording_ready",
+      category: "learning",
+      templateKey: "workshop.recording_ready",
+      templateData: {
+        workshopTitle: event.workshopTitle,
+        workshopSlug: event.workshopSlug,
+        sessionTitle: event.sessionTitle ?? "",
+      },
+      channels: commonChannels,
+      mandatory: false,
+      deepLink: event.lessonPath ?? `/workshops/${event.workshopSlug}`,
+      // One notice to many learners: after sign-in codes and receipts.
+      lane: "bulk" as const,
+    }));
+  },
+  "workshop.updated": async (payload, dependencies) => {
+    const event = workshopUpdatedEventSchema.parse(payload);
+    const recipientUserIds =
+      (await dependencies.listWorkshopRegistrantUserIds?.(
+        event.workshopId,
+        event.audienceBefore,
+      )) ?? [];
+    return recipientUserIds.map((recipientUserId) => ({
+      recipientUserId,
+      type: "workshop.updated",
+      category: "learning",
+      templateKey: "workshop.updated",
+      templateData: {
+        workshopTitle: event.workshopTitle,
+        workshopSlug: event.workshopSlug,
+        change: event.change,
+        reason: event.reason ?? "",
+        refunding: event.refunding ? "yes" : "",
+        startsAt: event.startsAt ?? "",
+        endsAt: event.endsAt ?? "",
+        timeZone: event.timeZone ?? "",
+        meeting: event.meeting ? "yes" : "",
+      },
+      channels: commonChannels,
+      // A cancellation or a new time is about something they signed up for.
+      mandatory: true,
+      emailCalendar: {
+        workshopId: event.workshopId,
+        method: event.change === "cancelled" ? "CANCEL" : "REQUEST",
+      } as const,
+      deepLink: `/workshops/${event.workshopSlug}`,
+      // One notice to many learners: after sign-in codes and receipts.
+      lane: "bulk" as const,
+    }));
+  },
+  "workshop.announced": async (payload, dependencies) => {
+    const event = workshopAnnouncedEventSchema.parse(payload);
+    const recipientUserIds =
+      event.audience === "all"
+        ? ((await dependencies.listAllLearnerUserIds?.()) ?? [])
+        : ((await dependencies.listWorkshopRegistrantUserIds?.(
+            event.workshopId,
+          )) ?? []);
+    return recipientUserIds.map((recipientUserId) => ({
+      recipientUserId,
+      type: "workshop.announced",
+      category: "learning",
+      templateKey: "workshop.announced",
+      templateData: {
+        workshopTitle: event.workshopTitle,
+        workshopSlug: event.workshopSlug,
+        audience: event.audience,
+        courseTitle: event.courseTitle ?? "",
+        free: event.priceMinor ? "" : "yes",
+        startsAt: event.startsAt ?? "",
+        endsAt: event.endsAt ?? "",
+        timeZone: event.timeZone ?? "",
+        summary: event.summary ?? "",
+        sessionCount: event.sessionCount ?? 1,
+        delivery: event.delivery ?? "",
+        resend: event.resend ? "yes" : "",
+      },
+      channels: commonChannels,
+      mandatory: false,
+      ...(event.audience !== "all" || !event.priceMinor
+        ? {
+            emailCalendar: {
+              workshopId: event.workshopId,
+              method: "REQUEST" as const,
+            },
+          }
+        : {}),
+      deepLink: `/workshops/${event.workshopSlug}`,
+      // One notice to many learners: after sign-in codes and receipts.
+      lane: "bulk" as const,
+    }));
+  },
+  "email.unsubscribed": async (payload, dependencies) => {
+    const event = emailUnsubscribedEventSchema.parse(payload);
+    // Workshop emails are the workshop team's to know about; any other
+    // group goes to whoever looks after learners.
+    const permission =
+      event.group === "workshops" ? "workshop.manage" : "student.read";
+    const recipientUserIds =
+      (await dependencies.listPermissionHolderUserIds?.(permission)) ?? [];
+    return recipientUserIds
+      .filter((recipientUserId) => recipientUserId !== event.userId)
+      .map((recipientUserId) => ({
+        recipientUserId,
+        type: "email.unsubscribed",
+        category: "system" as const,
+        templateKey: "email.unsubscribed" as const,
+        templateData: {
+          name: event.name,
+          email: event.email ?? "",
+          groupLabel: event.groupLabel,
+        },
+        // A note for the team, not mail: in the app only.
+        channels: ["in_app"] as const,
+        mandatory: true,
+        deepLink: event.username
+          ? `/students/${encodeURIComponent(event.username)}`
+          : "/students",
+      }));
+  },
+  "webhook.held": async (payload, dependencies) => {
+    const event = webhookHeldEventSchema.parse(payload);
+    const recipientUserIds =
+      (await dependencies.listPermissionHolderUserIds?.("webhook.manage")) ??
+      [];
+    return recipientUserIds.map((recipientUserId) => ({
+      recipientUserId,
+      type: "webhook.held",
+      category: "system" as const,
+      templateKey: "webhook.held" as const,
+      templateData: {
+        name: event.name,
+        host: event.host,
+        reason: event.reason,
+      },
+      channels: commonChannels,
+      // Messages wait until somebody acts; not a preference.
+      mandatory: true,
+      deepLink: "/platform/webhooks",
+    }));
+  },
+  "veo_agent.failing": async (payload, dependencies) => {
+    const event = veoAgentFailingEventSchema.parse(payload);
+    const recipientUserIds =
+      (await dependencies.listPermissionHolderUserIds?.(
+        "platform.settings.update",
+      )) ?? [];
+    return recipientUserIds.map((recipientUserId) => ({
+      recipientUserId,
+      type: "veo_agent.failing",
+      category: "system" as const,
+      templateKey: "veo_agent.failing" as const,
+      templateData: {
+        failed: event.failed,
+        total: event.total,
+        minutes: event.minutes,
+      },
+      channels: commonChannels,
+      // Learners wait until somebody acts; not a preference.
+      mandatory: true,
+      deepLink: "/platform/ai",
+    }));
+  },
+  "veo_agent.takeover": async (payload, dependencies) => {
+    const event = veoAgentTakeoverEventSchema.parse(payload);
+    const holders = async (permission: string) =>
+      (await dependencies.listPermissionHolderUserIds?.(permission)) ?? [];
+    const [admins, managers] = await Promise.all([
+      holders("platform.settings.update"),
+      holders("support.manage"),
+    ]);
+    // Whoever may no longer read these chats is told nothing of them: the
+    // learner still waits, so the admins are.
+    const recipientUserIds =
+      event.reason !== "idle_admins" &&
+      event.takenBy &&
+      [...admins, ...managers].includes(event.takenBy)
+        ? [event.takenBy]
+        : admins;
+    return recipientUserIds.map((recipientUserId) => ({
+      recipientUserId,
+      type: "veo_agent.takeover",
+      category: "system" as const,
+      templateKey: "veo_agent.takeover" as const,
+      templateData: { reason: event.reason, learnerName: event.learnerName },
+      // A learner waits for them now; an email would come too late.
+      channels: ["in_app" as const],
+      mandatory: true,
+      deepLink: `/support-inbox/veo?chat=${event.roomId}`,
+    }));
+  },
   "learning.reminder": async (payload) => {
     const event = learningReminderEventSchema.parse(payload);
     return [
@@ -627,6 +1226,7 @@ const notificationHandlers: Record<string, NotificationHandler> = {
         channels: commonChannels,
         mandatory: false,
         deepLink: "/",
+        lane: "bulk",
       },
     ];
   },

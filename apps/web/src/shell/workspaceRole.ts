@@ -8,14 +8,21 @@ export const ADMIN_ROLES = new Set([
 ]);
 
 /**
- * Any role beyond student puts the account on the team: built-in staff
- * roles and every custom team role. Which pages it may open is decided by
- * its permissions (see navigation.ts), not by the role's name.
+ * Roles that leave an account a learner in the app: "student", and "ta"
+ * (a TA account learns and answers discussions; it gets the team's pages
+ * only through another role).
+ */
+const LEARNER_ROLES = new Set(["student", "ta"]);
+
+/**
+ * Any role beyond student (and TA) puts the account on the team: built-in
+ * staff roles and every custom team role. Which pages it may open is
+ * decided by its permissions (see navigation.ts), not by the role's name.
  */
 export function hasTeamRole(
   roles: readonly string[] | null | undefined,
 ): boolean {
-  return normalizeRoles(roles).some((role) => role !== "student");
+  return normalizeRoles(roles).some((role) => !LEARNER_ROLES.has(role));
 }
 
 export function normalizeRoles(
@@ -65,10 +72,10 @@ export function getAllowedWorkspaceRoles(
   }
 
   const allowed: CourseRole[] = [];
-  if (normalized.has("student")) {
+  if (normalized.has("student") || normalized.has("ta")) {
     allowed.push("student");
   }
-  if ([...normalized].some((role) => role !== "student")) {
+  if ([...normalized].some((role) => !LEARNER_ROLES.has(role))) {
     allowed.push("creator");
   }
   return allowed;

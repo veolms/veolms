@@ -18,6 +18,10 @@ import { parseArgs } from "node:util";
 import { cacheTags, publishCacheInvalidation } from "@veolms/api-core";
 import { createDatabase, enqueueImageJob } from "@veolms/database";
 import { config } from "../config.ts";
+import {
+  loadSavedStorage,
+  stderrLogger,
+} from "../modules/auth/setup/setup-storage.ts";
 import { createServices } from "../services/index.ts";
 import {
   ADMIN_ROLE,
@@ -25,7 +29,6 @@ import {
 } from "../modules/auth/shared/auth.constants.ts";
 import * as courseRepo from "../modules/courses/course/course.repository.ts";
 import * as configRepo from "../modules/courses/configuration/configuration.repository.ts";
-import { seedDefaultIncludes } from "../modules/courses/includes/includes.service.ts";
 import * as mediaRepo from "../modules/media/media.repository.ts";
 import {
   courseManifestSchema,
@@ -118,6 +121,7 @@ async function main() {
   }
 
   const database = createDatabase(config.DATABASE_URL);
+  await loadSavedStorage(database, stderrLogger);
   const services = createServices({ config, logger: cliLogger as never });
 
   try {
@@ -346,7 +350,6 @@ async function importOne(
       created_at: now,
       updated_at: now,
     });
-    await seedDefaultIncludes(trx, courseId);
     await configRepo.upsertSettings(trx, {
       id: crypto.randomUUID(),
       course_id: courseId,

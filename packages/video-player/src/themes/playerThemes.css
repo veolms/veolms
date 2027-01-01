@@ -158,11 +158,16 @@
   display: grid !important;
 }
 
-:root[data-player-muted="true"] [data-mute-icon="sound"] {
+/* The lesson player's saved "muted", drawn before the page hydrates. A
+   player that keeps its own sound (data-player-own-mute: a chat or support
+   video) is left out: it showed the muted icon while it played aloud. */
+:root[data-player-muted="true"]
+  [data-mute-icon="sound"]:not([data-player-own-mute] *) {
   display: none !important;
 }
 
-:root[data-player-muted="true"] [data-mute-icon="muted"] {
+:root[data-player-muted="true"]
+  [data-mute-icon="muted"]:not([data-player-own-mute] *) {
   display: contents !important;
 }
 

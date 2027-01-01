@@ -26,6 +26,7 @@ interface OrderRowLike {
   // passing a value the contract doesn't allow.
   status: OrderStatus;
   currency: string;
+  country?: string | null;
   subtotal_amount: number;
   tax_amount: number;
   total_amount: number;
@@ -143,6 +144,7 @@ export function toLearnerOrder(
   row: OrderRowLike,
   items: OrderItemRowLike[],
   payment?: OrderPaymentRowLike,
+  refundedAmount = 0,
 ): LearnerOrder {
   return {
     id: row.id,
@@ -156,6 +158,7 @@ export function toLearnerOrder(
     paymentSummary: toOrderPaymentSummary(payment),
     items: items.map(toOrderItemSummary),
     createdAt: row.created_at,
+    refundedAmount,
   };
 }
 
@@ -171,6 +174,9 @@ export function toAdminOrder(
     avatarUrl: string | null;
     couponCode?: string;
     payment?: OrderPaymentRowLike;
+    /** A refund of the order is waiting on the payment provider. */
+    refundWaiting?: boolean;
+    refundedAmount?: number;
   },
 ): AdminOrder {
   const { user, avatarUrl, couponCode, payment } = related;
@@ -184,10 +190,12 @@ export function toAdminOrder(
     invoiceNumber: row.invoice_number,
     status: row.status,
     currency: row.currency,
+    country: row.country ?? null,
     subtotalAmount: row.subtotal_amount,
     discountAmount: row.discount_amount,
     taxAmount: row.tax_amount,
     totalAmount: row.total_amount,
+    refundedAmount: related.refundedAmount ?? 0,
     // Already stored in minor units.
     afterCommissionAmount: row.after_commission_amount ?? null,
     items: items.map(toOrderItemSummary),
@@ -216,6 +224,7 @@ export function toAdminOrder(
               : null,
           }
         : null,
+      refundWaiting: related.refundWaiting ?? false,
     },
   };
 }

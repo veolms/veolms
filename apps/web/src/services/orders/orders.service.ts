@@ -6,6 +6,7 @@ import type {
   OrdersListQueryInput,
   OrderStatsQueryInput,
   OrderStatsResponse,
+  OrderCountryOptionsResponse,
   OrderCourseOptionsResponse,
   OrdersExportQueryInput,
   Invoice,
@@ -45,6 +46,11 @@ export const ordersService = {
   /** The courses the Orders screen filters by (staff). */
   listOrderCourseOptions: (): Promise<OrderCourseOptionsResponse> => {
     return api.get<OrderCourseOptionsResponse>("/orders/course-options");
+  },
+
+  /** The buyer countries seen across orders (staff). */
+  listOrderCountryOptions: (): Promise<OrderCountryOptionsResponse> => {
+    return api.get<OrderCountryOptionsResponse>("/orders/country-options");
   },
 
   /** A link that downloads every order matching the filters as CSV. */

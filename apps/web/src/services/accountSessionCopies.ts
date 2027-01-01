@@ -52,7 +52,9 @@ import { wishlistKeys } from "./wishlist/wishlist.keys";
  *   are put in the query cache with the time they were fetched, so the page
  *   shows them at once whatever their age. A copy younger than its query's
  *   `staleTime` is taken as current and no request is made; an older one is
- *   shown and refreshed in the background. Only the access answer of the
+ *   shown and refreshed in the background. The course page asks for its
+ *   access answer once per load all the same: it carries the price, which
+ *   a copy may hold from before a change. Only the access answer of the
  *   course in the address is restored; the others are restored when a page
  *   asks (not at all: in-app navigation keeps them in memory). Where to
  *   carry on is restored for every course this tab kept it for: there are
@@ -94,6 +96,11 @@ interface AccountCopy {
    * oldest going first: there is one per lesson opened in the tab.
    */
   keepAtMost?: { prefix: string; count: number };
+  /**
+   * Home or Courses needs it to open without the internet, so a copy is also
+   * kept on the device (see `offlinePageCopies.ts`).
+   */
+  offline?: boolean;
 }
 
 const isObject = (value: unknown): value is Record<string, unknown> =>
@@ -159,6 +166,7 @@ const COPIES: AccountCopy[] = [
       hashKey(queryKey) === enrolledCoursesHash
         ? `${ENROLLED_COURSES_SESSION_KEY_PREFIX}${userId}`
         : null,
+    offline: true,
     isValid: (value): value is EnrolledCoursesResponse =>
       isObject(value) && hasCourseIds(value.courses),
   },
@@ -199,6 +207,7 @@ const COPIES: AccountCopy[] = [
         ? `${RESUME_CONTEXT_SESSION_KEY_PREFIX}${userId}:${courseKey}`
         : null;
     },
+    offline: true,
     isValid: (value) =>
       isObject(value) &&
       typeof value.courseId === "string" &&
@@ -209,6 +218,7 @@ const COPIES: AccountCopy[] = [
       hashKey(queryKey) === learningSummaryHash
         ? `${LEARNING_SUMMARY_SESSION_KEY_PREFIX}${userId}`
         : null,
+    offline: true,
     isValid: (value) =>
       isObject(value) && typeof value.todaySeconds === "number",
   },
@@ -259,6 +269,13 @@ const COPIES: AccountCopy[] = [
     },
   },
 ];
+
+/** Whether this is an answer to keep on the device, and in its usual shape. */
+export function isOfflineCopy(queryKey: QueryKey, value: unknown): boolean {
+  // The account only names the copy; the kinds kept offline do not use it.
+  const found = copyOf(queryKey, "");
+  return Boolean(found?.copy.offline && found.copy.isValid(value));
+}
 
 /** The courses this tab kept a resume context for, for an account. */
 function savedResumeContextCourses(userId: string): string[] {
@@ -371,6 +388,17 @@ function courseInAddress(): string | null {
  * unsubscriber.
  */
 export function startAccountSessionCopies(queryClient: QueryClient) {
+  // Ten minutes in a lesson, where nothing reads them, dropped these answers
+  // from memory and with them the copies: the next opening of the app
+  // started from placeholders. There are a handful, and they are small.
+  for (const queryKey of [
+    enrollmentKeys.courses(),
+    learningGoalKeys.summary(),
+    notificationKeys.summary(),
+    learningProgressKeys.resumeContext("").slice(0, -1),
+  ]) {
+    queryClient.setQueryDefaults(queryKey, { gcTime: Infinity });
+  }
   const userId = currentUserId();
   // What was restored, until the session check confirms whose it is.
   let restored: {

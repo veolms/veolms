@@ -1,4 +1,8 @@
 import type { Kysely, Transaction } from "kysely";
+import type {
+  EditorEmbedCodeTable,
+  EditorTokenTable,
+} from "./editor-tokens.schema.ts";
 
 // Re-export all domain schema types
 export * from "./auth.schema.ts";
@@ -11,6 +15,7 @@ export * from "./media.schema.ts";
 export * from "./commerce.schema.ts";
 export * from "./learning-interactions.schema.ts";
 export * from "./webhooks.schema.ts";
+export * from "./outgoing-webhooks.schema.ts";
 export * from "./notifications.schema.ts";
 export * from "./json.schema.ts";
 export * from "./quizzes.schema.ts";
@@ -18,16 +23,28 @@ export * from "./learning-goals.schema.ts";
 export * from "./home-page.schema.ts";
 export * from "./quotes.schema.ts";
 export * from "./short-links.schema.ts";
+export * from "./campaign-tracking.schema.ts";
+export * from "./whatsapp.schema.ts";
 export * from "./wishlist.schema.ts";
 export * from "./certificates.schema.ts";
 export * from "./learning-progress.schema.ts";
 export * from "./support.schema.ts";
+export * from "./tasks.schema.ts";
+export * from "./workshops.schema.ts";
+export * from "./marketing.schema.ts";
+export * from "./image-uploads.schema.ts";
 export * from "./chat.schema.ts";
+export * from "./editor-tokens.schema.ts";
 export * from "./coding-practice.schema.ts";
+export * from "./coding-challenge.schema.ts";
 export * from "./ai.schema.ts";
+export * from "./veo-ai.schema.ts";
 export * from "./question-generation.schema.ts";
 export * from "./assistant.schema.ts";
+export * from "./veo-agent.schema.ts";
 export * from "./storage.schema.ts";
+export * from "./ta-accounts.schema.ts";
+export * from "./user-themes.schema.ts";
 
 // Import table interfaces to assemble unified Database schema
 import type {
@@ -70,6 +87,7 @@ import type {
   CoursePricingTable,
   CourseSettingsTable,
   CourseIncludeTable,
+  CourseIncludeOptionTable,
   CourseLinkTable,
   CourseDeletionJobTable,
   CourseDeletionStorageItemTable,
@@ -97,6 +115,7 @@ import type {
   OrderTable,
   InvoiceNumberCounterTable,
   OrderItemTable,
+  RefundHeldAccessTable,
   OrderItemCourseTable,
   PaymentTable,
   PaymentAttemptTable,
@@ -129,9 +148,22 @@ import type {
   OutboxEventTable,
 } from "./webhooks.schema.ts";
 import type {
+  CourseCompletionFillTable,
+  CourseCompletionTable,
+  OutgoingWebhookAttemptTable,
+  OutgoingWebhookDeliveryTable,
+  OutgoingWebhookEndpointTable,
+  OutgoingWebhookEventTable,
+} from "./outgoing-webhooks.schema.ts";
+import type {
   NotificationTable,
   NotificationDeliveryTable,
+  NotificationQuietHoursScheduleTable,
+  NotificationQuietHoursOverrideTable,
+  NotificationQuietHoursOccurrenceTable,
+  NotificationDigestTable,
   NotificationPreferenceTable,
+  EmailSuppressionTable,
   PushDeviceTable,
   PushDeliveryTable,
   PushActionTokenTable,
@@ -151,13 +183,41 @@ import type {
 import type {
   LearningDailyActivityTable,
   LearningDailyCourseActivityTable,
+  LearningWatchAllowanceTable,
   UserLearningSettingsTable,
+  UserLearningStreakTable,
 } from "./learning-goals.schema.ts";
 import type { HomePageSettingsTable } from "./home-page.schema.ts";
 import type { PlatformSettingsTable } from "./platform-settings.schema.ts";
 import type { LegalPageTable } from "./legal-pages.schema.ts";
 import type { QuoteTable } from "./quotes.schema.ts";
-import type { ShortLinkTable } from "./short-links.schema.ts";
+import type { PageLinkTable, ShortLinkTable } from "./short-links.schema.ts";
+import type { SelfHostStorageSettingsTable } from "./storage-settings.schema.ts";
+import type {
+  OrderSourceTable,
+  SiteVisitTable,
+} from "./campaign-tracking.schema.ts";
+import type {
+  WhatsAppCampaignRecipientTable,
+  WhatsAppCampaignTable,
+  WhatsAppContactTable,
+  WhatsAppTemplateMediaTable,
+  WhatsAppTemplateTable,
+  WhatsAppMessageTable,
+  WhatsAppWebhookEventTable,
+} from "./whatsapp.schema.ts";
+import type {
+  SupportAwayTable,
+  SupportRouteTable,
+  VeoAgentAuditTable,
+  VeoAgentCorrectionTable,
+  VeoAgentConversationTable,
+  VeoAgentFeatureTable,
+  VeoAgentJobTable,
+  VeoAgentProposalTable,
+  VeoAgentTeamMessageTable,
+  VeoHelpAnswerTable,
+} from "./veo-agent.schema.ts";
 import type {
   AssistantCardTable,
   AssistantConversationTable,
@@ -169,6 +229,17 @@ import type {
   StorageSettingsTable,
   UserStorageTable,
 } from "./storage.schema.ts";
+import type {
+  StaffAuditEventTable,
+  TaAccountTable,
+} from "./ta-accounts.schema.ts";
+import type {
+  AccountDeactivationTable,
+  AccountDeletionFileTable,
+} from "./account-closing.schema.ts";
+import type { UserThemeTable } from "./user-themes.schema.ts";
+import type { UserSettingsTable } from "./user-settings.schema.ts";
+import type { UserSettingsRevisionTable } from "./user-settings-revisions.schema.ts";
 import type { WishlistItemTable } from "./wishlist.schema.ts";
 import type {
   CertificateAcademySettingsTable,
@@ -178,13 +249,40 @@ import type {
   CertificateUnlockTable,
   CourseCertificateSettingsTable,
 } from "./certificates.schema.ts";
-import type { LearningProgressTable } from "./learning-progress.schema.ts";
+import type {
+  LearningProgressTable,
+  LessonPlaybackRecordTable,
+} from "./learning-progress.schema.ts";
 import type {
   SupportAttachmentTable,
   SupportEventTable,
   SupportMessageTable,
   SupportTicketTable,
 } from "./support.schema.ts";
+import type {
+  TaskAttachmentTable,
+  TaskCommentTable,
+  TaskEventTable,
+  TaskForwardCardTable,
+  TaskReminderRunTable,
+  TaskTable,
+} from "./tasks.schema.ts";
+import type {
+  WorkshopRegistrationTable,
+  LiveAttendanceTable,
+  WorkshopSessionTable,
+  WorkshopTable,
+} from "./workshops.schema.ts";
+import type {
+  MarketingEmailOptoutTable,
+  MarketingOptoutMarkerTable,
+  MarketingEmailRecipientTable,
+  MarketingEmailTable,
+  MarketingEmailTemplateTable,
+  MarketingListPersonTable,
+  MarketingListTable,
+} from "./marketing.schema.ts";
+import type { ImageUploadTable } from "./image-uploads.schema.ts";
 import type {
   ChatHiddenMessageTable,
   ChatMemberTable,
@@ -197,10 +295,25 @@ import type {
   ChatRestrictionTable,
   ChatRoomTable,
   ChatSettingsTable,
+  ChatSpeechUsageTable,
   ChatStarTable,
+  ChatTaskReminderRunTable,
+  ChatTaskEventTable,
+  ChatTaskTable,
+  ChatScheduledMessageTable,
   ChatUploadTable,
   ChatUserBlockTable,
 } from "./chat.schema.ts";
+import type {
+  CodingChallengeCompletionTable,
+  CodingChallengeEnrolmentTable,
+  CodingChallengeItemTable,
+  CodingChallengeMockStartTable,
+  CodingChallengePickTable,
+  CodingQuickCheckTable,
+  CodingChallengeSolveTable,
+  CodingChallengeTable,
+} from "./coding-challenge.schema.ts";
 import type {
   CodingAssignmentTable,
   CodingDraftTable,
@@ -213,8 +326,21 @@ import type {
   AiCustomModelTable,
   AiProviderKeyTable,
   AiSettingsTable,
+  AiProviderHealthTable,
+  AiUsageMonthlyTable,
   AiUsageTable,
 } from "./ai.schema.ts";
+import type {
+  LessonConfusionSummaryTable,
+  VeoAiToolCallTable,
+  LearnerCodeTable,
+  PendingActionTable,
+  VeoAiDraftTable,
+  AiAuthCodeTable,
+  AiClientTable,
+  AiConnectionTable,
+  AiConnectionTokenTable,
+} from "./veo-ai.schema.ts";
 import type {
   QuestionGenerationItemTable,
   QuestionGenerationJobTable,
@@ -235,6 +361,8 @@ export interface Database {
   team_invitations: TeamInvitationTable;
   team_invitation_roles: TeamInvitationRoleTable;
   sessions: SessionTable;
+  editor_tokens: EditorTokenTable;
+  editor_embed_codes: EditorEmbedCodeTable;
   pending_device_sign_ins: PendingDeviceSignInTable;
   oauth_accounts: OauthAccountTable;
   otp_codes: OtpCodeTable;
@@ -258,6 +386,7 @@ export interface Database {
   course_pricing: CoursePricingTable;
   course_settings: CourseSettingsTable;
   course_includes: CourseIncludeTable;
+  course_include_options: CourseIncludeOptionTable;
   course_links: CourseLinkTable;
   course_deletion_jobs: CourseDeletionJobTable;
   course_deletion_storage_items: CourseDeletionStorageItemTable;
@@ -282,6 +411,7 @@ export interface Database {
   invoice_number_counters: InvoiceNumberCounterTable;
   order_items: OrderItemTable;
   order_item_courses: OrderItemCourseTable;
+  refund_held_access: RefundHeldAccessTable;
   payments: PaymentTable;
   payment_attempts: PaymentAttemptTable;
   refunds: RefundTable;
@@ -309,11 +439,20 @@ export interface Database {
   webhook_events: WebhookEventTable;
   callback_inbox: CallbackInboxTable;
   outbox_events: OutboxEventTable;
+  outgoing_webhook_endpoints: OutgoingWebhookEndpointTable;
+  outgoing_webhook_events: OutgoingWebhookEventTable;
+  outgoing_webhook_deliveries: OutgoingWebhookDeliveryTable;
+  outgoing_webhook_attempts: OutgoingWebhookAttemptTable;
 
   // Notifications
   notifications: NotificationTable;
   notification_deliveries: NotificationDeliveryTable;
   notification_preferences: NotificationPreferenceTable;
+  notification_quiet_hours_schedules: NotificationQuietHoursScheduleTable;
+  notification_quiet_hours_overrides: NotificationQuietHoursOverrideTable;
+  notification_quiet_hours_occurrences: NotificationQuietHoursOccurrenceTable;
+  notification_digests: NotificationDigestTable;
+  email_suppressions: EmailSuppressionTable;
   push_devices: PushDeviceTable;
   push_deliveries: PushDeliveryTable;
   push_action_tokens: PushActionTokenTable;
@@ -331,12 +470,29 @@ export interface Database {
   learning_daily_activity: LearningDailyActivityTable;
   learning_daily_course_activity: LearningDailyCourseActivityTable;
   learning_progress: LearningProgressTable;
+  learning_watch_allowances: LearningWatchAllowanceTable;
+  course_completions: CourseCompletionTable;
+  course_completion_fill: CourseCompletionFillTable;
+  lesson_playback_records: LessonPlaybackRecordTable;
   user_learning_settings: UserLearningSettingsTable;
+  user_learning_streaks: UserLearningStreakTable;
   home_page_settings: HomePageSettingsTable;
   platform_settings: PlatformSettingsTable;
   legal_pages: LegalPageTable;
   quotes: QuoteTable;
   short_links: ShortLinkTable;
+  page_links: PageLinkTable;
+  site_visits: SiteVisitTable;
+  order_sources: OrderSourceTable;
+
+  // WhatsApp (Meta Cloud API)
+  whatsapp_messages: WhatsAppMessageTable;
+  whatsapp_webhook_events: WhatsAppWebhookEventTable;
+  whatsapp_contacts: WhatsAppContactTable;
+  whatsapp_templates: WhatsAppTemplateTable;
+  whatsapp_campaigns: WhatsAppCampaignTable;
+  whatsapp_campaign_recipients: WhatsAppCampaignRecipientTable;
+  whatsapp_template_media: WhatsAppTemplateMediaTable;
   wishlist_items: WishlistItemTable;
 
   // Course certificates
@@ -353,10 +509,30 @@ export interface Database {
   support_attachments: SupportAttachmentTable;
   support_events: SupportEventTable;
 
+  // Tasks
+  tasks: TaskTable;
+  task_events: TaskEventTable;
+  task_comments: TaskCommentTable;
+  task_attachments: TaskAttachmentTable;
+  task_reminder_runs: TaskReminderRunTable;
+  task_forward_cards: TaskForwardCardTable;
+
   // Assistants (chat members backed by an outside agent)
   assistant_conversations: AssistantConversationTable;
   assistant_cards: AssistantCardTable;
   assistant_heartbeats: AssistantHeartbeatTable;
+
+  // The Veo Agent (tasks and tickets in plain words)
+  veo_agent_conversations: VeoAgentConversationTable;
+  veo_agent_proposals: VeoAgentProposalTable;
+  veo_agent_features: VeoAgentFeatureTable;
+  veo_agent_jobs: VeoAgentJobTable;
+  veo_agent_team_messages: VeoAgentTeamMessageTable;
+  veo_agent_audit: VeoAgentAuditTable;
+  veo_agent_corrections: VeoAgentCorrectionTable;
+  veo_help_answers: VeoHelpAnswerTable;
+  support_routes: SupportRouteTable;
+  support_away: SupportAwayTable;
 
   // Learners' storage space (limits, requests for more, changes)
   storage_settings: StorageSettingsTable;
@@ -364,16 +540,55 @@ export interface Database {
   storage_requests: StorageRequestTable;
   storage_events: StorageEventTable;
 
+  // TA accounts (sign-in codes by chat) and what they did
+  ta_accounts: TaAccountTable;
+  staff_audit_events: StaffAuditEventTable;
+
+  // Closing a learner's account
+  account_deactivations: AccountDeactivationTable;
+  account_deletion_files: AccountDeletionFileTable;
+
+  // Learners' custom themes (per-owner, private)
+  user_themes: UserThemeTable;
+
+  // One settings.json per learner (the theme method is stored inside it)
+  user_settings: UserSettingsTable;
+
+  // Immutable theme settings snapshots, one per explicit Apply
+  user_settings_revisions: UserSettingsRevisionTable;
+
+  // Workshops
+  workshops: WorkshopTable;
+  workshop_sessions: WorkshopSessionTable;
+  workshop_registrations: WorkshopRegistrationTable;
+
+  // Email marketing
+  marketing_emails: MarketingEmailTable;
+  marketing_email_recipients: MarketingEmailRecipientTable;
+  marketing_email_templates: MarketingEmailTemplateTable;
+  marketing_email_optouts: MarketingEmailOptoutTable;
+  marketing_optout_markers: MarketingOptoutMarkerTable;
+  // People from outside the academy, for email and WhatsApp campaigns
+  marketing_lists: MarketingListTable;
+  marketing_list_people: MarketingListPersonTable;
+  image_uploads: ImageUploadTable;
+  live_attendance: LiveAttendanceTable;
+
   // Chat
   chat_settings: ChatSettingsTable;
   chat_rooms: ChatRoomTable;
   chat_members: ChatMemberTable;
   chat_messages: ChatMessageTable;
   chat_uploads: ChatUploadTable;
+  chat_scheduled_messages: ChatScheduledMessageTable;
   chat_profiles: ChatProfileTable;
   chat_receipt_marks: ChatReceiptMarkTable;
   chat_reactions: ChatReactionTable;
   chat_stars: ChatStarTable;
+  chat_tasks: ChatTaskTable;
+  chat_task_events: ChatTaskEventTable;
+  chat_task_reminder_runs: ChatTaskReminderRunTable;
+  chat_speech_usage: ChatSpeechUsageTable;
   chat_hidden_messages: ChatHiddenMessageTable;
   chat_restrictions: ChatRestrictionTable;
   chat_user_blocks: ChatUserBlockTable;
@@ -387,12 +602,34 @@ export interface Database {
   coding_drafts: CodingDraftTable;
   coding_submissions: CodingSubmissionTable;
   coding_learner_states: CodingLearnerStateTable;
+  coding_challenges: CodingChallengeTable;
+  coding_challenge_items: CodingChallengeItemTable;
+  coding_challenge_enrolments: CodingChallengeEnrolmentTable;
+  coding_challenge_completions: CodingChallengeCompletionTable;
+  coding_challenge_mock_starts: CodingChallengeMockStartTable;
+  coding_challenge_solves: CodingChallengeSolveTable;
+  coding_challenge_picks: CodingChallengePickTable;
+  coding_quick_checks: CodingQuickCheckTable;
 
   // AI features (shared settings and the usage ledger)
   ai_settings: AiSettingsTable;
   ai_usage: AiUsageTable;
+  ai_usage_monthly: AiUsageMonthlyTable;
+  ai_provider_health: AiProviderHealthTable;
   ai_provider_keys: AiProviderKeyTable;
   ai_custom_models: AiCustomModelTable;
+  // VeoAI: what confuses each lecture's learners
+  lesson_confusion_summaries: LessonConfusionSummaryTable;
+  // VeoAI: every tool call, for the audit and the per-teacher limit
+  veo_ai_tool_calls: VeoAiToolCallTable;
+  learner_codes: LearnerCodeTable;
+  pending_actions: PendingActionTable;
+  veo_ai_drafts: VeoAiDraftTable;
+  // VeoAI: staff's own AI apps, connected by a browser sign-in or a key
+  ai_clients: AiClientTable;
+  ai_auth_codes: AiAuthCodeTable;
+  ai_connections: AiConnectionTable;
+  ai_connection_tokens: AiConnectionTokenTable;
   // AI runs that write draft questions for a whole course
   question_generation_jobs: QuestionGenerationJobTable;
   question_generation_items: QuestionGenerationItemTable;
@@ -402,6 +639,9 @@ export interface Database {
 
   // Subtitle tracks for lesson videos
   lesson_subtitles: LessonSubtitleTable;
+
+  // Self-host web setup storage config
+  self_host_storage_settings: SelfHostStorageSettingsTable;
 }
 
 export type PurchaseTable = OrderTable;

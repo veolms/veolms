@@ -10,7 +10,8 @@
 .settings-page__topbar {
   --settings-tab-nav-bleed: clamp(16px, 2.25vw, 25px);
   position: sticky;
-  top: var(--settings-page-sticky-top, 0px);
+  /* Stuck, it stays below the status bar (0 where the screen has none). */
+  top: var(--settings-page-sticky-top, var(--app-inset-top));
   z-index: 25;
   display: grid;
   gap: 8px;
@@ -50,7 +51,7 @@
   place-items: center;
   border: 1px solid color-mix(in srgb, var(--accent) 12%, transparent);
   border-radius: 14px;
-  color: var(--accent);
+  color: var(--accent-ink, var(--accent));
   background: color-mix(in srgb, var(--accent) 17%, var(--surface-strong));
   box-shadow: 0 8px 20px
     color-mix(in srgb, var(--accent-shadow) 42%, transparent);
@@ -204,6 +205,11 @@
   scrollbar-width: none;
   border-bottom: 1px solid
     color-mix(in srgb, var(--surface-strong) 72%, transparent);
+}
+
+/* The Discussions tabs carry the same line (features/discussions.css). */
+:root[data-theme="light"] .settings-tabs {
+  border-bottom-color: color-mix(in srgb, var(--text) 10%, transparent);
 }
 
 .settings-tabs::-webkit-scrollbar {
@@ -828,11 +834,11 @@
   gap: 10px;
   padding: 10px 12px;
 }
-.settings-row:has(.settings-toggle:not(:disabled)) {
+.settings-row:has(.settings-toggle:enabled) {
   cursor: pointer;
   transition: background-color 150ms ease;
 }
-.settings-row:has(.settings-toggle:not(:disabled)):hover {
+.settings-row:has(.settings-toggle:enabled):hover {
   background: color-mix(in srgb, var(--accent) 4%, transparent);
 }
 .settings-row + .settings-row {
@@ -901,11 +907,7 @@
   border-radius: 999px;
   padding: 3px;
   cursor: pointer;
-  background: color-mix(
-    in srgb,
-    var(--text-secondary) 32%,
-    var(--surface-strong)
-  );
+  background: var(--switch-off-track);
   transition:
     background-color 150ms ease,
     box-shadow 150ms ease;
@@ -946,7 +948,7 @@
 }
 
 :root[data-theme="light"] .settings-toggle {
-  background: color-mix(in srgb, var(--text) 24%, var(--surface));
+  background: var(--switch-off-track);
 }
 
 :root[data-theme="light"] .settings-toggle.is-on {

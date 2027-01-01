@@ -11,17 +11,25 @@
     var(--application-page-inline-gutter, 0px) +
       var(--discussion-hub-inline-padding, 0px)
   );
-  --discussion-badge-qna-ink: #8b5cf6;
+  --discussion-badge-qna-ink: oklch(
+    from #8b5cf6 clamp(var(--tone-min-l), l, var(--tone-max-l)) c h
+  );
   --discussion-badge-qna-fill: color-mix(in srgb, #8b5cf6 20%, var(--surface));
-  --discussion-badge-comment-ink: #3b82f6;
+  --discussion-badge-comment-ink: oklch(
+    from #3b82f6 clamp(var(--tone-min-l), l, var(--tone-max-l)) c h
+  );
   --discussion-badge-comment-fill: color-mix(
     in srgb,
     #3b82f6 20%,
     var(--surface)
   );
-  --discussion-badge-note-ink: #eab308;
+  --discussion-badge-note-ink: oklch(
+    from #eab308 clamp(var(--tone-min-l), l, var(--tone-max-l)) c h
+  );
   --discussion-badge-note-fill: color-mix(in srgb, #eab308 20%, var(--surface));
-  --discussion-badge-answered-ink: #f59e0b;
+  --discussion-badge-answered-ink: oklch(
+    from #fbbf24 clamp(var(--tone-min-l), l, var(--tone-max-l)) c h
+  );
   --discussion-badge-answered-fill: color-mix(
     in srgb,
     #f59e0b 20%,
@@ -42,62 +50,33 @@
 }
 
 :root[data-content-layout="framed"]
-  .courses-main.student-surface-main:has(.discussion-hub) {
+  .courses-main.student-surface-main:has([data-discussion-hub-page]) {
   --student-surface-block-start: var(--application-page-block-start, 0px);
-}
-
-/* The discussion panel beside the list is a split-frame pane, styled only
-   in the framed layout (components/split-frame-pane.css), where it is a
-   card fixed beside the frame. Edge-to-edge it was left a plain box in the
-   page's row: even closed it kept its contents' width and pushed the list
-   to one side. Here it is a card held in view beside the list, as wide as
-   the panel's width (0 while closed, so the list takes the whole page). */
-@media (min-width: 64rem) {
-  :root:not([data-content-layout="framed"])
-    .discussion-hub
-    ~ [data-split-frame-pane] {
-    position: sticky;
-    top: 12px;
-    flex: none;
-    align-self: flex-start;
-    width: var(--split-frame-target-width, 0px);
-    height: calc(100dvh - 24px);
-    /* The list's tabs, filters and selected row reach out over the page's
-       side gutter; the card starts 12px past where they end. */
-    margin-left: min(
-      calc(var(--application-page-inline-gutter, 0px) + 12px),
-      var(--split-frame-target-width, 0px)
-    );
-    overflow: hidden;
-    border-radius: 18px;
-    background: color-mix(in srgb, var(--surface) 91%, var(--canvas));
-    transition:
-      width 220ms cubic-bezier(0.16, 1, 0.3, 1),
-      margin-left 220ms cubic-bezier(0.16, 1, 0.3, 1);
-  }
-
-  /* Its resize gutter is laid out for the framed card's edge. */
-  :root:not([data-content-layout="framed"])
-    .discussion-hub
-    ~ [data-split-frame-pane]
-    > [data-split-frame-gutter] {
-    display: none;
-  }
 }
 
 /* Graphite Studio keeps discussion copy readable on the same raised neutral
    surfaces used by the student home cards. Accent color is reserved for
    selection, actions, and status-not the message-card fill. */
 :root[data-theme="dark"][data-palette="graphite"]
-  .courses-app:has(.discussion-hub:not([data-dashboard-discussion-preview])) {
+  .courses-app:has(.discussion-hub[data-discussion-hub-page]) {
   --muted: #b5bbb7;
+}
+
+/* Light desktop: the page lies on the same near-white as the thread panel
+   beside it, not on the darker ground the other pages use. */
+@media (min-width: 64rem) {
+  :root[data-theme="light"] .courses-main:has([data-discussion-hub-page]) {
+    --card-ground: color-mix(in srgb, var(--surface) 91%, var(--canvas));
+    background: var(--card-ground);
+  }
 }
 
 .discussion-hub__header {
   display: flex;
-  align-items: flex-start;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
-  gap: 20px;
+  gap: 14px 28px;
 }
 
 .discussion-hub__header h1 {
@@ -116,24 +95,9 @@
   line-height: 1.5;
 }
 
-.discussion-hub__header-icon {
-  display: inline-flex;
-  width: 64px;
-  height: 64px;
-  flex: 0 0 auto;
-  align-items: center;
-  justify-content: center;
-  border-radius: 19px;
-  color: var(--accent-ink, var(--accent));
-  background: color-mix(in srgb, var(--accent) 16%, var(--surface));
-  box-shadow: 0 14px 26px
-    color-mix(in srgb, var(--accent-shadow) 40%, transparent);
-  margin-top: -4px;
-}
-
 .discussion-hub__sticky-region {
   position: sticky;
-  top: var(--page-tabs-sticky-top, 0px);
+  top: var(--page-tabs-sticky-top, var(--application-page-inset-top, 0px));
   z-index: 26;
   margin-top: 23px;
   margin-bottom: 0;
@@ -158,7 +122,7 @@
 
 .discussion-hub__tabs {
   position: sticky;
-  top: var(--page-tabs-sticky-top, 0px);
+  top: var(--page-tabs-sticky-top, var(--application-page-inset-top, 0px));
   z-index: 26;
   display: flex;
   flex-wrap: nowrap;
@@ -179,6 +143,11 @@
   );
   -webkit-backdrop-filter: blur(12px);
   backdrop-filter: blur(12px);
+}
+
+/* `surface-strong` all but vanishes on a light page. */
+:root[data-theme="light"] .discussion-hub__tabs {
+  border-bottom-color: color-mix(in srgb, var(--text) 10%, transparent);
 }
 
 .discussion-hub__tabs::-webkit-scrollbar {
@@ -392,11 +361,17 @@
 }
 
 .discussion-hub__filters--mentions {
-  grid-template-columns: minmax(210px, 1.7fr) minmax(122px, 0.66fr);
+  grid-template-columns: minmax(210px, 1.7fr) minmax(122px, 0.66fr) minmax(
+      150px,
+      0.75fr
+    );
 }
 
 .discussion-hub__filters--following {
-  grid-template-columns: minmax(210px, 1.7fr) minmax(122px, 0.66fr);
+  grid-template-columns: minmax(210px, 1.7fr) minmax(122px, 0.66fr) minmax(
+      150px,
+      0.75fr
+    );
 }
 
 .discussion-hub__search,
@@ -987,32 +962,16 @@
 }
 
 @media (max-width: 520px) {
+  /* Phones: the page gutter alone, as on Settings (no extra side padding);
+     the tab bar and its line run from screen edge to screen edge (their
+     own rules above take them through the gutter). */
   .discussion-hub {
-    --discussion-hub-inline-padding: 12px;
-    padding-right: var(--discussion-hub-inline-padding);
-    padding-left: var(--discussion-hub-inline-padding);
-  }
-  .discussion-hub__header-icon {
-    width: 52px;
-    height: 52px;
-    border-radius: 16px;
-  }
-  .discussion-hub__header-icon svg {
-    width: 24px;
-    height: 24px;
-  }
-  .discussion-hub__tabs {
-    margin-right: -12px;
-    margin-left: -12px;
-    padding-right: 12px;
-    padding-left: 12px;
+    --discussion-hub-inline-padding: 0px;
   }
   .discussion-hub__filters {
     grid-template-columns: 1fr 1fr;
     gap: 8px;
-    padding: 9px;
-    margin-inline: -12px;
-    padding-inline: 12px;
+    padding-block: 9px;
   }
   .discussion-hub__search {
     grid-column: 1 / -1;
@@ -3141,7 +3100,10 @@
 /* Bookmarks are a mixed-source collection. Keep one deterministic card
    rhythm while letting the right rail identify Q&A, comments, and notes. */
 .discussion-hub__filters--bookmarks {
-  grid-template-columns: minmax(210px, 1.7fr) minmax(122px, 0.66fr);
+  grid-template-columns: minmax(210px, 1.7fr) minmax(122px, 0.66fr) minmax(
+      150px,
+      0.75fr
+    );
 }
 
 .discussion-thread--bookmark {

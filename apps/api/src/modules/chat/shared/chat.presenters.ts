@@ -1,5 +1,6 @@
 import {
   CHAT_RESTORE_DAYS,
+  chatPreviewText,
   type ChatMessage,
   type ChatPerson,
   type ChatSenderRole,
@@ -57,7 +58,7 @@ const PREVIEW_CHARS = 120;
 export function preview(text: string): string {
   // Never cuts an emoji in half: a lone surrogate is refused in jsonb, and
   // would fail the whole chat push.
-  return clampText(text.replace(/\s+/g, " ").trim(), PREVIEW_CHARS);
+  return clampText(chatPreviewText(text), PREVIEW_CHARS);
 }
 
 export function presentPerson(row: PersonRow): ChatPerson {
@@ -143,6 +144,7 @@ export function presentMessage(row: MessageRow): ChatMessage {
               : {}),
           },
     mentions: deleted ? [] : row.mentions,
+    mentioned: deleted ? [] : (row.mentioned ?? []),
     mentionAll: deleted ? false : row.mention_all,
     reactions: deleted ? {} : (row.reaction_counts ?? {}),
     ...removedFiles(deleted ? [] : (row.attachments ?? [])),
@@ -160,9 +162,34 @@ export function presentMessage(row: MessageRow): ChatMessage {
             height: attachment.height ?? null,
             durationMs: attachment.durationMs ?? null,
             waveform: attachment.waveform ?? null,
+            transcript: attachment.transcript ?? null,
             url: chatUploadUrl(attachment.id),
           })),
     pinned: !deleted && row.pinned_at !== null,
+    task:
+      !deleted && row.task_seq
+        ? {
+            // The database client parses bigint as a number.
+            id: row.task_row_id == null ? "" : String(row.task_row_id),
+            status: row.task_status ?? "todo",
+            title: row.task_title ?? "",
+            assignee: row.task_assignee_id
+              ? {
+                  id: row.task_assignee_id,
+                  name: row.task_assignee_deleted
+                    ? DELETED_USER
+                    : (row.task_assignee_name ?? DELETED_USER),
+                  avatarUrl: row.task_assignee_deleted
+                    ? null
+                    : (row.task_assignee_avatar ?? null),
+                }
+              : null,
+            dueOn: row.task_due_on ?? null,
+            statusChangedAt: (
+              row.task_status_changed_at ?? row.created_at
+            ).toISOString(),
+          }
+        : null,
     createdAt: row.created_at.toISOString(),
     editedAt: deleted ? null : (row.edited_at?.toISOString() ?? null),
     deleted: deleted

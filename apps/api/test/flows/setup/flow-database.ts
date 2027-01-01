@@ -21,7 +21,10 @@ import {
 import { assertFlowDatabaseName } from "./flow-env.ts";
 import { FLOW_ACADEMY, FLOW_ADMIN } from "./flow-fixtures.ts";
 
-export async function rebuildTestDatabase(databaseUrl: string): Promise<void> {
+export async function rebuildTestDatabase(
+  databaseUrl: string,
+  options: { fixtures?: boolean } = {},
+): Promise<void> {
   const databaseName = assertFlowDatabaseName(databaseUrl);
   const maintenanceUrl = new URL(databaseUrl);
   maintenanceUrl.pathname = "/postgres";
@@ -55,13 +58,16 @@ export async function rebuildTestDatabase(databaseUrl: string): Promise<void> {
     // Quiet: a run prints its tests, not a hundred migration names.
     if (migrations.error) assertMigrationSuccess(migrations);
 
-    await seedRolesAndPermissions(database);
-    await database.insertInto("academy").values(FLOW_ACADEMY).execute();
-    await database.insertInto("users").values(FLOW_ADMIN).execute();
-    await grantPlatformRole(database, {
-      userId: FLOW_ADMIN.id,
-      roleId: SYSTEM_ROLES.admin.id,
-    });
+    // A real install has only the migrations; the setup page adds the rest.
+    if (options.fixtures !== false) {
+      await seedRolesAndPermissions(database);
+      await database.insertInto("academy").values(FLOW_ACADEMY).execute();
+      await database.insertInto("users").values(FLOW_ADMIN).execute();
+      await grantPlatformRole(database, {
+        userId: FLOW_ADMIN.id,
+        roleId: SYSTEM_ROLES.admin.id,
+      });
+    }
 
     console.info(
       `Test database "${databaseName}" is ready (${migrations.results?.length ?? 0} migrations).`,

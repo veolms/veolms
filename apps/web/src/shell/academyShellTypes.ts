@@ -73,5 +73,4 @@ export interface SidebarTooltip {
 
 export interface CoursesPageRenderContext {
   mobileBottomNavigation: boolean;
-  mobileBottomNavigationHidden: boolean;
 }

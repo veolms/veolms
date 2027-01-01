@@ -8,11 +8,16 @@
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, describe, it } from "node:test";
 
+import {
+  isVideoContentError,
+  playerErrorWords,
+} from "../../../controls/ErrorOverlay";
 import { decodeRecoveryOf, VideoEngineError } from "../../../core/errors";
 import {
   browserDecodeText,
   isAppendFailure,
   isDecodeError,
+  isSoundOutputError,
   rememberedLowerHeight,
   rememberLowerHeight,
 } from "../decodeLadder";
@@ -50,6 +55,48 @@ describe("isDecodeError", () => {
       details: ["https://cdn/segment_260.m4s", 404],
     });
     assert.equal(isDecodeError(network), false);
+  });
+});
+
+describe("isSoundOutputError", () => {
+  const words = "AUDIO_RENDERER_ERROR: audio render error";
+
+  it("takes Chrome's words, from the video element and from Shaka", () => {
+    assert.equal(isSoundOutputError(mediaError(words)), true);
+    assert.equal(
+      isSoundOutputError(mediaError(`PipelineStatus::${words}`)),
+      true,
+    );
+    const shaka = new VideoEngineError({
+      category: "MEDIA",
+      code: "SHAKA_3016",
+      message: "Shaka Error 3016",
+      details: [3, 0, words],
+    });
+    assert.equal(isSoundOutputError(shaka), true);
+  });
+
+  it("leaves a decode failure alone, of the sound too", () => {
+    for (const text of [
+      "PIPELINE_ERROR_DECODE: video decode error",
+      "PIPELINE_ERROR_DECODE: audio decode error",
+      "The browser could not play this media.",
+    ]) {
+      assert.equal(isSoundOutputError(mediaError(text)), false);
+    }
+  });
+
+  it("has a card about the sound device, which is not reported as the video's fault", () => {
+    const error = new VideoEngineError({
+      category: "PLAYER",
+      code: "SOUND_OUTPUT_FAILED",
+      message: words,
+    });
+    assert.deepEqual(playerErrorWords(error), {
+      title: "Your sound device stopped working",
+      message: "Check your speakers or headphones and try again.",
+    });
+    assert.equal(isVideoContentError(error), false);
   });
 });
 

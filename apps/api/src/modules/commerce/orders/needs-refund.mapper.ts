@@ -171,6 +171,7 @@ export function toRefundRequestEntry(
     currency: row.currency,
     studentReason: row.reason === NO_REASON_GIVEN ? null : row.reason,
     repeat,
+    reviewNote: row.review_note,
     paidByManualTransfer: row.paid_by_manual_transfer,
     submittedAt: row.submitted_at,
   };

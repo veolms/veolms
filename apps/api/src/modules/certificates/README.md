@@ -17,6 +17,14 @@ when the academy turns that off. Staff can also issue one by hand. Anyone can ch
   - The learner must take the whole course: a live grant to all of it, or a
     published free course open to everyone. A link that opens only some
     sections does not count.
+  - The watching must be plausible (`certificate-watch-check.ts`), because
+    progress is what the page reports. A quarter of the finished videos'
+    length (a day at most) must have passed since the server first saw the
+    learner in the course, and the server must have handed out the video of
+    half of those lessons (`lesson_playback_records`), or credited playing
+    time for a tenth of their length. Courses without video ask neither.
+    Until then the status is `locked` with a `hold`. Issue by hand ignores
+    it.
   - The first time a learner is seen at the threshold is kept in
     `certificate_unlocks`. Lessons added later, or a lesson reset when a
     video is attached, cannot take an unclaimed certificate away.
@@ -126,8 +134,9 @@ course. It needs the Worker's `LINKS_API_URL`.
 
 ## Academy settings (Platform > Certificates)
 
-- `GET/PUT /certificates/settings` (`certificate.issue`): the share
-  courses ask for unless they set their own, and automatic issue.
+- `GET/PUT /certificates/settings` (administrators,
+  `platform.settings.update`): the share courses ask for unless they set
+  their own, and automatic issue.
 - **Signature:** a PNG or JPEG (at least 300 px wide, 2 MB at most) uploaded
   to `protected/certificate-signatures/`. It is printed where each design's
   `layout.signature` says; on the built-in design it replaces the template's
@@ -136,8 +145,7 @@ course. It needs the Worker's `LINKS_API_URL`.
 
 ## Designs (Platform > Certificates)
 
-- **Who:** staff with `certificate.issue` (administrators and instructors)
-  upload blank certificate sheets: a PDF, or a PNG/JPEG at least 1600 px on
+- **Who:** administrators (`platform.settings.update`) upload blank certificate sheets: a PDF, or a PNG/JPEG at least 1600 px on
   its long side, up to 15 MB.
 - **Upload:** the browser uploads straight to storage
   (`protected/certificate-designs/<id>.<ext>`). `POST /certificates/designs`

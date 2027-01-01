@@ -1,0 +1,36 @@
+{
+  "note": "test.hidden",
+  "input": {
+    "kind": "node",
+    "files": [
+      {
+        "path": "index.js",
+        "content": "exports.add = (a, b) => a + b;\n"
+      }
+    ],
+    "entry": {
+      "file": "index.js"
+    },
+    "tests": {
+      "format": "script",
+      "source": "const { add } = require(\"./index.js\");\ntest(\"Visible\", () => expect(add(1, 2)).toBe(3));\ntest.hidden(\"Secret pass\", () => expect(add(2, 2)).toBe(4));\ntest.hidden(\"Secret fail\", () => expect(add(2, 2)).toBe(5));\n",
+      "tests": [
+        {
+          "id": "visible",
+          "name": "Visible",
+          "hidden": false
+        },
+        {
+          "id": "secret-pass",
+          "name": "Secret pass",
+          "hidden": true
+        },
+        {
+          "id": "secret-fail",
+          "name": "Secret fail",
+          "hidden": true
+        }
+      ]
+    }
+  }
+}

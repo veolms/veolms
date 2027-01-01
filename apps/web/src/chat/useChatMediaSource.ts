@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useState, type RefObject } from "react";
 
 import type { ChatMediaKind } from "../lib/chatMediaCache";
+import { whenNear } from "../lib/whenNear";
 import {
+  chatPhotoIdOf,
   chatUploadIdOf,
   discardShown,
   openKept,
@@ -9,46 +11,6 @@ import {
   peekShown,
   type MediaHandle,
 } from "./chatMediaSource";
-
-/** How far ahead of the screen a lazy photo starts loading. */
-const NEAR_MARGIN = "600px";
-
-let observer: IntersectionObserver | null = null;
-const waiting = new Map<Element, () => void>();
-
-/**
- * Calls `callback` once `element` comes near the screen, as the browser's
- * own `loading="lazy"` does for an <img> with an address. `scrollMargin`
- * extends the margin to the chat's scrolling list where supported;
- * elsewhere a photo starts when it scrolls into view.
- */
-function whenNear(element: Element, callback: () => void): () => void {
-  if (typeof IntersectionObserver === "undefined") {
-    callback();
-    return () => undefined;
-  }
-  observer ??= new IntersectionObserver(
-    (entries) => {
-      for (const entry of entries) {
-        if (!entry.isIntersecting) continue;
-        const ready = waiting.get(entry.target);
-        if (!ready) continue;
-        waiting.delete(entry.target);
-        observer?.unobserve(entry.target);
-        ready();
-      }
-    },
-    {
-      rootMargin: NEAR_MARGIN,
-      scrollMargin: NEAR_MARGIN,
-    } as IntersectionObserverInit,
-  );
-  waiting.set(element, callback);
-  observer.observe(element);
-  return () => {
-    if (waiting.delete(element)) observer?.unobserve(element);
-  };
-}
 
 export interface ChatMediaSource {
   /**
@@ -67,7 +29,7 @@ export interface ChatMediaSource {
 }
 
 interface SourceState {
-  /** The address (and whether the device was asked) this answer is for. */
+  /** The file (and whether the device was asked) this answer is for. */
   for: string;
   src: string | undefined;
   local: boolean;
@@ -83,10 +45,13 @@ function useDeviceSource(
   lazy = false,
   element?: RefObject<Element | null>,
 ): ChatMediaSource {
-  const uploadId = chatUploadIdOf(src);
+  const uploadId = kind === "image" ? chatPhotoIdOf(src) : chatUploadIdOf(src);
+  // A photo's answer belongs to the upload, not to the address it came
+  // with: a new link (the CDN's, a fresh token) does not ask again.
+  const file = kind === "image" ? (uploadId ?? src) : src;
   const [broken, setBroken] = useState<string | null>(null);
-  const useDevice = uploadId !== null && broken !== src;
-  const answerFor = `${useDevice ? "device" : "network"}:${src}`;
+  const useDevice = uploadId !== null && broken !== file;
+  const answerFor = useDevice ? `device:${file}` : `network:${src}`;
 
   const initial = (): SourceState => {
     if (!useDevice) {
@@ -141,16 +106,18 @@ function useDeviceSource(
     };
     // `open` and `element` are stable for each kind of caller.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [answerFor, uploadId, useDevice, withoutCopy, lazy]);
+  }, [answerFor, uploadId, useDevice, lazy]);
 
   const local = current.local;
   const fallBack = useCallback(() => {
     if (!uploadId || !local) return;
     discardShown(kind, uploadId);
-    setBroken(src);
-  }, [kind, local, src, uploadId]);
+    setBroken(file);
+  }, [kind, local, file, uploadId]);
 
-  return { ...current, uploadId, fallBack };
+  // Without a copy, the address as it is now (it may have changed since).
+  const now = current.settled && !current.local ? withoutCopy : current.src;
+  return { ...current, src: now, uploadId, fallBack };
 }
 
 const openKeptVideo = (uploadId: string) => openKept("video", uploadId);

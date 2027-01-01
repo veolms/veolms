@@ -15,14 +15,6 @@
       transparent 38%
     ),
     var(--canvas);
-  transition: grid-template-columns 220ms cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-/* The analytics dashboard contains multiple responsive charts. Interpolating
-   the shell grid forces the whole dashboard to reflow on every animation
-   frame, so commit sidebar changes immediately on that route. */
-.courses-app--dashboard {
-  transition: none;
 }
 
 .courses-app--collapsed {
@@ -504,12 +496,13 @@
   display: none;
 }
 
-/* Keyed on `data-open`, the same state as `aria-hidden` (SettingsQuickMenu
-   writes both). With `aria-hidden` inside a `:has()`, Chrome restyled the
-   whole page whenever any element anywhere changed its `aria-hidden` (40 to
-   70 ms on a lesson page): the scroll control and the page scrollbar do as
-   a scroll starts. */
-.courses-profile:has(> .settings-quick-menu[data-open="true"]) {
+/* Keyed on a class of its own, the same state as `aria-hidden` and
+   `data-open` (SettingsQuickMenu writes all three). With `aria-hidden`
+   inside a `:has()`, Chrome restyled the whole page whenever any element
+   anywhere changed its `aria-hidden` (40 to 70 ms on a lesson page): the
+   scroll control and the page scrollbar do as a scroll starts. `data-open`
+   did the same for every menu and dialog of the app, which carry it. */
+.courses-profile:has(> .settings-quick-menu.settings-quick-menu--open) {
   z-index: 2;
 }
 
@@ -637,12 +630,12 @@
 }
 
 .profile-menu__role-icon--student {
-  color: #5da9ff;
+  color: oklch(from #5da9ff clamp(var(--tone-min-l), l, var(--tone-max-l)) c h);
 }
 
 .profile-menu__role-icon--admin,
 .profile-menu__role-icon--creator {
-  color: #a16cff;
+  color: oklch(from #a16cff clamp(var(--tone-min-l), l, var(--tone-max-l)) c h);
 }
 
 .profile-menu__item .profile-menu__check {
@@ -650,19 +643,19 @@
 }
 
 .profile-menu__item-icon--profile {
-  color: #5da9ff;
+  color: oklch(from #5da9ff clamp(var(--tone-min-l), l, var(--tone-max-l)) c h);
 }
 
 .profile-menu__item-icon--notifications {
-  color: #f1be4b;
+  color: oklch(from #f1be4b clamp(var(--tone-min-l), l, var(--tone-max-l)) c h);
 }
 
 .profile-menu__item-icon--orders {
-  color: #d68eea;
+  color: oklch(from #d68eea clamp(var(--tone-min-l), l, var(--tone-max-l)) c h);
 }
 
 .profile-menu__item-icon--sidebar {
-  color: #63c8d5;
+  color: oklch(from #63c8d5 clamp(var(--tone-min-l), l, var(--tone-max-l)) c h);
 }
 
 .profile-menu__item--logout {
@@ -741,19 +734,9 @@
   height: 48px;
 }
 
-.courses-app--collapsed .courses-logo-clip img {
-  width: 177px;
-  height: auto;
-  max-width: none;
-}
-
 .courses-app--collapsed .courses-sidebar__label,
-.courses-app--collapsed .courses-nav :is(button, a) > span,
-.courses-app--collapsed .courses-nav :is(button, a) > b,
-.courses-app--collapsed
-  .courses-profile__button
-  > span:not(.courses-profile__avatar-wrap),
-.courses-app--collapsed .courses-profile__button > svg {
+.courses-app--collapsed .courses-profile__button > span.courses-profile__copy,
+.courses-app--collapsed .courses-profile__button > svg.courses-profile__caret {
   display: none;
 }
 
@@ -762,7 +745,7 @@
   align-items: center;
 }
 
-.courses-app--collapsed .courses-nav :is(button, a) {
+.courses-app--collapsed .courses-nav :is(button, a):where(.sidebar-squircle) {
   width: 50px;
   justify-content: center;
   padding: 0;
@@ -810,15 +793,17 @@
   .courses-app:not(.courses-app--edge-open)
   .courses-sidebar {
   position: fixed;
-  top: 10px;
-  bottom: 10px;
-  left: 10px;
+  top: max(10px, var(--app-inset-top));
+  bottom: max(10px, var(--app-inset-bottom));
+  left: calc(10px + var(--app-inset-left));
   z-index: 90;
   width: 235px;
   height: auto;
   opacity: 0;
   pointer-events: none;
-  transform: translateX(calc(-100% - 18px));
+  /* fully off screen, past the Dynamic Island's strip too (landscape
+     iPhone; 0 elsewhere) */
+  transform: translateX(calc(-100% - 18px - var(--app-inset-left)));
   box-shadow: 0 24px 60px rgba(0, 0, 0, 0.34);
   transition:
     opacity 160ms ease,
@@ -833,7 +818,8 @@
 
 .sidebar-edge-trigger {
   position: fixed;
-  inset: 0 auto 0 0;
+  /* at the shell's edge, beside the Dynamic Island in landscape */
+  inset: 0 auto 0 var(--app-inset-left);
   z-index: 89;
   width: 10px;
 }

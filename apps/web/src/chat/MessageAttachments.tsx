@@ -1,5 +1,6 @@
 import { DownloadSimpleIcon as DownloadSimple } from "@phosphor-icons/react/DownloadSimple";
 import { FileTextIcon as FileText } from "@phosphor-icons/react/FileText";
+import { ImageBrokenIcon as ImageBroken } from "@phosphor-icons/react/ImageBroken";
 import { PlayIcon as Play } from "@phosphor-icons/react/Play";
 import type { ChatAttachment, ChatMessage } from "@veolms/contracts";
 
@@ -9,7 +10,12 @@ import { chatService } from "../services/chat";
 import { fileTone } from "../lib/fileTone";
 import { cn } from "../lib/utils";
 import { formatBytes, formatDuration } from "./chatFormat";
-import { ChatImage } from "./ChatImage";
+import {
+  ChatImage,
+  LOST_PHOTO,
+  retryChatPhoto,
+  useChatPhotoFailed,
+} from "./ChatImage";
 import { previewKind } from "./FilePreview";
 import { PdfFirstPage } from "./PdfFirstPage";
 import { VoiceMessage } from "./VoiceMessage";
@@ -86,31 +92,56 @@ export function MessageAttachments({
 
   return (
     <div className="flex flex-col gap-1">
-      {media.length === 1 ? (
-        <MediaTile
-          attachment={media[0]!}
-          single
-          onOpen={() => onOpenMedia(viewable, 0)}
-        />
-      ) : media.length > 1 ? (
-        <div className="grid w-72 max-w-full grid-cols-2 gap-1">
-          {media.slice(0, 4).map((attachment, index) => (
+      {media.length > 0 ? (
+        // The photo (or grid) is cut to the bubble's leaf: soft corners
+        // but one, tight at the top on the sender's side, so a square
+        // picture still shows the bubble's shape.
+        <div
+          className={
+            outgoing
+              ? "w-fit max-w-full overflow-hidden rounded-[16px] rounded-tr-[4px]"
+              : "w-fit max-w-full overflow-hidden rounded-[16px] rounded-tl-[4px]"
+          }
+        >
+          {media.length === 1 ? (
             <MediaTile
-              key={attachment.id}
-              attachment={attachment}
-              more={index === 3 && media.length > 4 ? media.length - 4 : 0}
-              onOpen={() => onOpenMedia(viewable, index)}
+              attachment={media[0]!}
+              single
+              onOpen={() => onOpenMedia(viewable, 0)}
             />
-          ))}
+          ) : (
+            <div className="grid w-72 max-w-full grid-cols-2 gap-1">
+              {media.slice(0, 4).map((attachment, index) => (
+                <MediaTile
+                  // A photo keeps its tile when the message is sent (the
+                  // server gives the file another id).
+                  key={
+                    attachment.kind === "image"
+                      ? `photo-${index}`
+                      : attachment.id
+                  }
+                  attachment={attachment}
+                  more={index === 3 && media.length > 4 ? media.length - 4 : 0}
+                  // Three: the last has the second row to itself, as in
+                  // WhatsApp, not one box of two with nothing beside it.
+                  wide={media.length === 3 && index === 2}
+                  onOpen={() => onOpenMedia(viewable, index)}
+                />
+              ))}
+            </div>
+          )}
         </div>
       ) : null}
-      {others.map((attachment) =>
+      {others.map((attachment, index) =>
         attachment.kind === "audio" ? (
           <VoiceMessage
-            key={attachment.id}
+            // Not the id: the server gives the file another one once sent,
+            // and the player must stay.
+            key={`audio-${index}`}
             src={chatService.fileUrl(attachment)}
             durationMs={attachment.durationMs}
             waveform={attachment.waveform}
+            transcript={attachment.transcript}
             outgoing={outgoing}
             readBlob={() => chatService.readFileBlob(attachment)}
           />
@@ -130,11 +161,14 @@ function MediaTile({
   attachment,
   single = false,
   more = 0,
+  wide = false,
   onOpen,
 }: {
   attachment: ChatAttachment;
   single?: boolean;
   more?: number;
+  /** Across both columns of the grid, as high as the tiles above it. */
+  wide?: boolean;
   onOpen: () => void;
 }) {
   const ratio =
@@ -142,6 +176,8 @@ function MediaTile({
       ? Math.min(1.6, Math.max(0.6, attachment.height / attachment.width))
       : 0.75;
   const url = chatService.fileUrl(attachment);
+  // A photo that could not be loaded: a tap tries again instead of opening.
+  const failed = useChatPhotoFailed(url) && more === 0;
   // A sent video can be saved from the chat without opening it (a file
   // still uploading has nothing to save yet).
   const downloadable =
@@ -150,19 +186,25 @@ function MediaTile({
     <div
       className={cn(
         "relative",
-        single ? "w-72 max-w-full" : "aspect-square w-full",
+        single
+          ? "w-72 max-w-full"
+          : wide
+            ? "col-span-2 aspect-[2/1] w-full"
+            : "aspect-square w-full",
       )}
       style={single ? { aspectRatio: `1 / ${ratio}` } : undefined}
     >
       <button
         type="button"
-        onClick={onOpen}
+        onClick={failed ? () => retryChatPhoto(url) : onOpen}
         aria-label={
           attachment.kind === "video"
             ? `Play video ${attachment.name}`
-            : `Open photo ${attachment.name}`
+            : failed
+              ? `Photo ${attachment.name} couldn’t load. Try again`
+              : `Open photo ${attachment.name}`
         }
-        className="relative block size-full cursor-pointer overflow-hidden rounded-lg border-0 bg-(--chat-input) p-0"
+        className={`relative block size-full cursor-pointer overflow-hidden border-0 bg-(--chat-input) p-0 ${single ? "" : "rounded-[4px]"}`}
       >
         {attachment.kind === "image" ? (
           <ChatImage
@@ -171,6 +213,18 @@ function MediaTile({
             loading="lazy"
             decoding="async"
             className="size-full object-cover"
+            failure={
+              // A lost one has nothing to try again: the icon alone.
+              url === LOST_PHOTO ? undefined : (
+                <span
+                  data-photo-state="failed"
+                  className="flex size-full flex-col items-center justify-center gap-1 px-2 text-center text-[0.72rem] leading-snug text-(--muted)"
+                >
+                  <ImageBroken size={24} aria-hidden="true" />
+                  Couldn’t load. Tap to try again
+                </span>
+              )
+            }
           />
         ) : (
           <>
@@ -201,7 +255,7 @@ function MediaTile({
           title={`Download (${formatBytes(attachment.size)})`}
           className="absolute top-1.5 right-1.5 inline-flex size-8 items-center justify-center rounded-full bg-black/55 text-white hover:bg-black/75 focus-visible:outline-2 focus-visible:outline-white"
         >
-          <DownloadSimple size={17} weight="bold" />
+          <DownloadSimple size={20} />
         </a>
       ) : null}
     </div>
@@ -224,7 +278,7 @@ function FileTile({
   const [pages, setPages] = useState<number | null>(null);
   const onPages = useCallback((count: number) => setPages(count), []);
   return (
-    <div className="w-72 max-w-full overflow-hidden rounded-lg bg-[color-mix(in_srgb,var(--text)_7%,transparent)] hover:bg-[color-mix(in_srgb,var(--text)_11%,transparent)]">
+    <div className="w-72 max-w-full overflow-hidden rounded-xl bg-[color-mix(in_srgb,var(--text)_7%,transparent)] hover:bg-[color-mix(in_srgb,var(--text)_11%,transparent)]">
       {isPdf ? (
         // WhatsApp: the top of the first page, tap to read it.
         <button
@@ -274,7 +328,7 @@ function FileTile({
           aria-label={`Download ${attachment.name}`}
           className="flex size-11 shrink-0 items-center justify-center text-(--muted) hover:text-(--text)"
         >
-          <DownloadSimple size={20} />
+          <DownloadSimple size={22} />
         </a>
       </div>
     </div>

@@ -15,6 +15,7 @@ import {
   assistantUploadParamsSchema,
   assistantUploadQuerySchema,
   assistantUploadResponseSchema,
+  assistantUpdateCardResponseSchema,
 } from "@veolms/contracts";
 
 import { errorResponse } from "../../../lib/errors.ts";
@@ -150,7 +151,8 @@ const agentRoutes: RoutePlugin = async (app, options) => {
   app.patch(
     "/assistant/agent/cards/:cardId",
     {
-      config: limit,
+      // Live replies: about four changes a second per running request.
+      config: { rateLimit: perAgent(1800, "1 minute") },
       onRequest: [...onRequest],
       schema: {
         operationId: "updateAssistantCard",
@@ -160,7 +162,10 @@ const agentRoutes: RoutePlugin = async (app, options) => {
         params: assistantCardParamsSchema,
         body: assistantUpdateCardRequestSchema,
         response: {
-          200: jsonResponse("The card", assistantCardResponseSchema),
+          200: jsonResponse(
+            "The card, briefly",
+            assistantUpdateCardResponseSchema,
+          ),
           409: errorResponse("The request has already finished"),
           ...common,
         },

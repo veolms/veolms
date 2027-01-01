@@ -33,11 +33,11 @@ export const NAVIGATION_PERMISSIONS: Readonly<
     "platform.settings.update",
     "platform.branding.update",
     "platform.homepage.update",
-    // Platform > Certificates (certificate designs).
-    "certificate.issue",
+    "webhook.manage",
   ],
   "/team": ["team.read", "role.read"],
   "/support-inbox": ["support.read", "support.manage"],
+  "/marketing": ["marketing.manage"],
 };
 
 /**
@@ -47,6 +47,7 @@ export const NAVIGATION_PERMISSIONS: Readonly<
 const ACTION_PAGE_PERMISSIONS: readonly (readonly [string, string])[] = [
   ["/courses/create", "course.create"],
   ["/coupons/", "coupon.manage"],
+  ["/workshops/new", "workshop.manage"],
 ];
 
 /** "/coupons/abc" → "/coupons". */

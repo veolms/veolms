@@ -20,6 +20,8 @@ export const aiProviderSchema = z.enum([
   "openai",
   "gemini",
   "xai",
+  "typesafe",
+  "deepseek",
 ]);
 export type AiProvider = z.infer<typeof aiProviderSchema>;
 
@@ -56,6 +58,22 @@ export const AI_PROVIDERS = [
     company: "xAI",
     keyPlaceholder: "xai-…",
     keyHelp: "console.x.ai → API keys",
+    hasWorkspace: false,
+  },
+  {
+    id: "typesafe",
+    label: "Jev",
+    company: "TypeSafe",
+    keyPlaceholder: "ts-…",
+    keyHelp: "console.typesafe.ai → API keys",
+    hasWorkspace: false,
+  },
+  {
+    id: "deepseek",
+    label: "DeepSeek",
+    company: "DeepSeek",
+    keyPlaceholder: "sk-…",
+    keyHelp: "platform.deepseek.com → API keys",
     hasWorkspace: false,
   },
 ] as const satisfies readonly {
@@ -118,7 +136,16 @@ export interface AiModelInfo {
   cacheReadUsdPerMillion: number;
   /** The model takes an effort / thinking setting. */
   effort: boolean;
+  /**
+   * "score": the model only scores text against levels and writes none
+   * (Jev). It can sit only in the Written answers slot. Missing: "text".
+   */
+  kind?: AiModelKind;
 }
+
+/** What a model can do: write text (JSON), or only score and decide (Jev). */
+export const aiModelKindSchema = z.enum(["text", "score"]);
+export type AiModelKind = z.infer<typeof aiModelKindSchema>;
 
 /**
  * Models offered without setup, with the list price used for estimates.
@@ -258,6 +285,40 @@ export const AI_MODELS = [
     cacheReadUsdPerMillion: 0.2,
     effort: false,
   },
+  {
+    id: "jev-1.14.0",
+    provider: "typesafe",
+    label: "Jev 1.14",
+    note: "Scores written quiz answers, with a confidence. Writes no text; output is free.",
+    inputUsdPerMillion: 0.042,
+    outputUsdPerMillion: 0,
+    cacheReadUsdPerMillion: 0,
+    effort: false,
+    kind: "score",
+  },
+  {
+    id: "jev-1.13.0",
+    provider: "typesafe",
+    label: "Jev 1.13",
+    note: "The previous Jev. Scores only.",
+    inputUsdPerMillion: 0.042,
+    outputUsdPerMillion: 0,
+    cacheReadUsdPerMillion: 0,
+    effort: false,
+    kind: "score",
+  },
+  {
+    id: "deepseek-flash",
+    provider: "deepseek",
+    label: "DeepSeek V4.1 Flash",
+    note: "Writes the Veo Agent's short texts. Very cheap.",
+    // Its price on weekdays 6:30-9:30 and 11:30-15:30 in India; half of it
+    // at other times. The dearer one, so a budget is never overrun.
+    inputUsdPerMillion: 0.3,
+    outputUsdPerMillion: 1.2,
+    cacheReadUsdPerMillion: 0.006,
+    effort: false,
+  },
 ] as const satisfies readonly AiModelInfo[];
 
 export const DEFAULT_AI_MODEL = "claude-opus-5-5";
@@ -267,6 +328,20 @@ export const DEFAULT_AI_TIER_MODELS: Record<AiTier, string> = {
   balanced: "claude-sonnet-5-5",
   best: "claude-opus-5-5",
 };
+/**
+ * The model that scores learners' written quiz answers (Platform → AI,
+ * "Written answers"), until an admin picks another. While its provider has
+ * no key, the Economy model scores instead.
+ */
+export const DEFAULT_GRADING_MODEL = "jev-1.14.0";
+/**
+ * The model behind the Veo Agent's decisions (category, priority, who):
+ * Jev, which answers closed questions about a text and writes none. Uses
+ * the same TypeSafe key as Written answers.
+ */
+export const DEFAULT_DECISION_MODEL = DEFAULT_GRADING_MODEL;
+/** The model that words the Veo Agent's titles, summaries and questions. */
+export const DEFAULT_WRITING_MODEL = "deepseek-flash";
 
 /** A model an admin added (a newer model, or another price). */
 export const aiCustomModelRequestSchema = z.strictObject({
@@ -289,6 +364,7 @@ export const aiModelSchema = z.strictObject({
   outputUsdPerMillion: z.number(),
   cacheReadUsdPerMillion: z.number(),
   effort: z.boolean(),
+  kind: aiModelKindSchema,
   /** Added by an admin (can be removed). */
   custom: z.boolean(),
   /** Its provider has a key, so it can be used now. */
@@ -336,7 +412,20 @@ export const aiFeatureSchema = z.enum([
   "quiz.generate",
   "quiz.revise",
   "course.questions",
+  "quiz.grade",
+  "agent.decide",
+  /** A ticket's title and summary, or the agent's question. */
+  "agent.write",
+  /** A reply to a ticket, for a team member to check and send. */
+  "agent.draft",
+  /** What a part of the agent that is tried out would have decided. */
+  "agent.trial",
+  /** What confuses a lecture's learners, summarised from their comments. */
+  "confusion.summary",
 ]);
+
+/** Where an AI call came from: the app, or a teacher's own assistant (MCP). */
+export const aiCallViaSchema = z.enum(["app", "mcp"]);
 
 export const aiSettingsSchema = z.strictObject({
   enabled: z.boolean(),
@@ -350,6 +439,8 @@ export const aiSettingsSchema = z.strictObject({
     balanced: z.string(),
     best: z.string(),
   }),
+  /** The model that scores learners' written quiz answers. */
+  gradingModel: z.string(),
   /** Thinking effort for every call, or "auto" (each feature decides). */
   effort: aiEffortSettingSchema,
   /**
@@ -366,6 +457,16 @@ export const aiSettingsSchema = z.strictObject({
   /** Built-in and admin-added models, each marked usable or not. */
   models: z.array(aiModelSchema),
   monthlyBudgetUsd: z.number().nonnegative().nullable(),
+  /**
+   * Learner comments under a lecture (names removed) may be sent to the AI
+   * provider, to find what confuses learners.
+   */
+  useLearnerComments: z.boolean(),
+  /**
+   * What learners find hard may go to the AI apps staff connect, whatever
+   * company each belongs to. Needs `useLearnerComments` too.
+   */
+  shareConfusionSummaries: z.boolean(),
   updatedAt: z.string().nullable(),
 });
 
@@ -419,6 +520,8 @@ export const updateAiSettingsRequestSchema = z.strictObject({
       best: aiModelIdSchema.optional(),
     })
     .optional(),
+  /** The Written answers slot: a scoring model (Jev) or a text model. */
+  gradingModel: aiModelIdSchema.optional(),
   effort: aiEffortSettingSchema.optional(),
   /** Anthropic's key (as before). `null` removes it; leave out to keep it. */
   apiKey: z.string().trim().min(20).max(400).nullable().optional(),
@@ -431,6 +534,8 @@ export const updateAiSettingsRequestSchema = z.strictObject({
     .nullable()
     .optional(),
   monthlyBudgetUsd: z.number().min(0).max(100_000).nullable().optional(),
+  useLearnerComments: z.boolean().optional(),
+  shareConfusionSummaries: z.boolean().optional(),
 });
 
 /** Test one provider (its key with one of its models), or the default model. */
@@ -469,6 +574,7 @@ export const aiAvailabilitySchema = z.strictObject({
 });
 
 export type AiFeature = z.infer<typeof aiFeatureSchema>;
+export type AiCallVia = z.infer<typeof aiCallViaSchema>;
 export type AiSettings = z.infer<typeof aiSettingsSchema>;
 export type AiUsageSummary = z.infer<typeof aiUsageSummarySchema>;
 export type AiSettingsResponse = z.infer<typeof aiSettingsResponseSchema>;

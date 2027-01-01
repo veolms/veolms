@@ -27,6 +27,12 @@ export function addDays(date: string, days: number) {
   return fromUtc(toUtc(date) + days * DAY_MS);
 }
 
+/** The Monday that starts the week a day belongs to. */
+export function weekStart(date: string) {
+  const weekday = new Date(toUtc(date)).getUTCDay();
+  return addDays(date, -((weekday + 6) % 7));
+}
+
 /** The `YYYY-MM` a day falls in. */
 export function monthOf(date: string) {
   return date.slice(0, 7);

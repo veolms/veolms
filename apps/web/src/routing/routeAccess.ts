@@ -8,11 +8,16 @@ import {
   getMatchedRouteDescriptor,
   normalizeNavigationPath,
 } from "./routeDescriptors";
+import { isSignedInSettingsTab } from "./tabSessionState";
 import { hasTeamRole } from "../shell/workspaceRole";
-import { isCourseEditorPath } from "../courses/courseEditorRouting";
+import {
+  isCourseEditorPath,
+  isCourseLessonEditPath,
+} from "../courses/courseEditorRouting";
 
 export const APP_HOME_PATH = "/";
 export const LOGIN_PATH = "/login";
+export const SETUP_PATH = "/setup";
 export const MFA_CHALLENGE_PATH = "/mfa-setup?mfa=required";
 
 // Temporary product flag: keep lessons accessible while the login flow is disabled.
@@ -21,6 +26,7 @@ export const ALLOW_GUEST_LEARNING = true;
 
 const AUTH_FLOW_PATHS = new Set([
   LOGIN_PATH,
+  SETUP_PATH,
   "/register",
   "/mfa-setup",
   "/auth/callback",
@@ -44,19 +50,25 @@ const RESERVED_PROFILE_PATHS = new Set([
   "/messages",
   "/chat",
   "/practice",
+  "/challenge",
   "/purchase-history",
   "/progress",
   "/notifications",
   "/settings",
   "/support",
   "/support-inbox",
+  "/tasks",
   "/coupons",
+  "/workshops",
+  "/marketing",
   "/home-page",
   "/platform",
   "/team",
   "/invite",
+  "/connect",
   "/logout",
   LOGIN_PATH,
+  SETUP_PATH,
   "/register",
   "/mfa-setup",
   "/auth",
@@ -92,6 +104,7 @@ export function isCourseAuthorPath(pathname: string): boolean {
   return (
     normalized === "/dashboard" ||
     isCourseEditorPath(normalized) ||
+    isCourseLessonEditPath(normalized) ||
     normalized === "/students" ||
     normalized.startsWith("/students/") ||
     // Staff-only surfaces: the API already denies their data to
@@ -101,8 +114,14 @@ export function isCourseAuthorPath(pathname: string): boolean {
     normalized.startsWith("/analytics/") ||
     normalized === "/coupons" ||
     normalized.startsWith("/coupons/") ||
+    normalized === "/marketing" ||
+    normalized.startsWith("/marketing/") ||
+    normalized === "/workshops/new" ||
+    /^\/workshops\/[0-9a-f-]{36}\/edit$/.test(normalized) ||
     normalized === "/support-inbox" ||
     normalized.startsWith("/support-inbox/") ||
+    normalized === "/tasks" ||
+    normalized.startsWith("/tasks/") ||
     normalized === "/home-page" ||
     normalized === "/platform" ||
     normalized.startsWith("/platform/") ||
@@ -134,7 +153,10 @@ export function resolveCourseAuthorRouteFallback(pathname: string): string {
   const path = normalizeAppPath(pathname);
   // A course editor refused (no course.create, say) returns to the
   // courses rather than to a home that may be refused in turn.
-  return path === "/dashboard" || path === "/" || isCourseEditorPath(path)
+  return path === "/dashboard" ||
+    path === "/" ||
+    isCourseEditorPath(path) ||
+    isCourseLessonEditPath(path)
     ? "/courses"
     : "/";
 }
@@ -147,6 +169,15 @@ export function isCoursesPublicPath(pathname: string): boolean {
     path === "/courses/not-enrolled" ||
     path === "/courses/free" ||
     path === "/courses/wishlist"
+  );
+}
+
+/** The Workshops page and a workshop's page: open to signed-out visitors. */
+export function isWorkshopsPublicPath(pathname: string): boolean {
+  const path = normalizeAppPath(pathname);
+  return (
+    path === "/workshops" ||
+    /^\/workshops\/(?!new$)[a-z0-9][a-z0-9-]*$/.test(path)
   );
 }
 
@@ -175,6 +206,18 @@ export function isLearningPath(pathname: string): boolean {
 }
 
 /**
+ * Whether the address is on its way to a lesson's player. A course's own
+ * page and the course lists live under `/courses/` too, and are not.
+ */
+export function opensLessonPlayer(pathname: string): boolean {
+  return (
+    isLearningPath(pathname) &&
+    !isCoursesPublicPath(pathname) &&
+    !/^\/courses\/[^/]+\/overview$/.test(normalizeAppPath(pathname))
+  );
+}
+
+/**
  * A certificate's page, `/verify/<code>` (and the old `/certificate/<code>`,
  * which sends people on to it): anyone may check a
  * certificate, signed in or not (the QR code on each PDF opens it).
@@ -194,6 +237,11 @@ export function isInvitePath(pathname: string): boolean {
   return /^\/invite\/[^/]+$/.test(normalizeAppPath(pathname));
 }
 
+/** The page that says what a challenge is: open to signed-out visitors. */
+export function isChallengeAboutPath(pathname: string): boolean {
+  return /^\/challenge\/[^/]+\/about$/.test(normalizeAppPath(pathname));
+}
+
 export function isPublicAcademyPath(pathname: string): boolean {
   return (
     normalizeAppPath(pathname) === "/home" ||
@@ -201,6 +249,8 @@ export function isPublicAcademyPath(pathname: string): boolean {
     isCertificateVerifyPath(pathname) ||
     isSettingsPath(pathname) ||
     isCoursesPublicPath(pathname) ||
+    isWorkshopsPublicPath(pathname) ||
+    isChallengeAboutPath(pathname) ||
     isPublicProfilePath(pathname) ||
     (ALLOW_GUEST_LEARNING && isLearningPath(pathname))
   );
@@ -220,10 +270,14 @@ const LOGIN_PROMPT_PATH_ROOTS = [
   "/notifications",
   "/support",
   "/support-inbox",
+  "/tasks",
   "/chat",
   "/practice",
+  "/challenge",
   "/coupons",
+  "/s",
   "/home-page",
+  "/marketing",
   "/platform",
   "/team",
 ] as const;
@@ -240,6 +294,7 @@ export function shouldPromptLoginFor(pathname: string): boolean {
   const path = normalizeAppPath(pathname);
   return (
     isCourseEditorPath(path) ||
+    isCourseLessonEditPath(path) ||
     LOGIN_PROMPT_PATH_ROOTS.some(
       (root) => path === root || path.startsWith(`${root}/`),
     )
@@ -320,7 +375,9 @@ export function sanitizeReturnTo(
       return null;
     }
     const path = normalizeAppPath(url.pathname);
-    if (isAuthFlowPath(path)) {
+    // The sign-out step is refused too: a link returning to it would end the
+    // person's session without a tap.
+    if (isAuthFlowPath(path) || path === "/logout") {
       return null;
     }
     return `${url.pathname}${url.search}`;
@@ -349,16 +406,21 @@ export const LOGIN_DIALOG_PARAM = "login";
  * say so ("Log in to join the discussion").
  */
 export const LOGIN_PURPOSE_PARAM = "loginFor";
-export type LoginPurpose = "discussion";
+export type LoginPurpose = "discussion" | "workshop";
 
 export function readLoginPurpose(search: string): LoginPurpose | null {
-  return new URLSearchParams(search).get(LOGIN_PURPOSE_PARAM) === "discussion"
-    ? "discussion"
-    : null;
+  const purpose = new URLSearchParams(search).get(LOGIN_PURPOSE_PARAM);
+  return purpose === "discussion" || purpose === "workshop" ? purpose : null;
 }
 
 function canGuestStayOn(path: string): boolean {
   const pathname = path.split(/[?#]/, 1)[0] || "/";
+  // Settings sends a visitor on from an account's own tab, and the pop-up
+  // was lost on the way.
+  const settingsTab = /^\/settings\/([^/]+)/u.exec(
+    normalizeAppPath(pathname),
+  )?.[1];
+  if (settingsTab && isSignedInSettingsTab(settingsTab)) return false;
   return !requiresAcademyAuth(pathname) || isGuestLandingPath(pathname);
 }
 

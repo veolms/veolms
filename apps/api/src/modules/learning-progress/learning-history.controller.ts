@@ -1,5 +1,6 @@
 import type {
   LearningHistoryQuery,
+  PublicProfileUsernameParams,
   UpdateProgressSharingRequest,
 } from "@veolms/contracts";
 import type { FastifyRequest } from "fastify";
@@ -26,13 +27,19 @@ export function createLearningHistoryController({
     return await service.listCommunity(viewerOf(request));
   }
 
+  async function getPublicGraph(
+    request: FastifyRequest<{ Params: PublicProfileUsernameParams }>,
+  ) {
+    return await service.getPublicGraph(request.params.username);
+  }
+
   async function updateSharing(
     request: FastifyRequest<{ Body: UpdateProgressSharingRequest }>,
   ) {
     return await service.updateSharing(viewerOf(request), request.body);
   }
 
-  return { getHistory, listCommunity, updateSharing };
+  return { getHistory, listCommunity, getPublicGraph, updateSharing };
 }
 
 export type LearningHistoryController = ReturnType<

@@ -14,10 +14,16 @@ import {
   LEARNER_VIEW_HEADER,
   LEARNER_VIEW_HEADER_VALUE,
 } from "@veolms/contracts/learner-view";
+import {
+  CHAT_ACCOUNT_HEADER,
+  CHAT_OTHER_ACCOUNT,
+} from "@veolms/contracts/chat-account";
 import { isLearnerView } from "./learner-view";
 import { EDGE_CACHE_KEY_PARAM, edgeCacheKey } from "./edgeCachedApi";
+import { getApiBaseUrl, getApiRequestUrl } from "./api-base-url";
+import { isOffline, requestStarted, subscribeConnection } from "./connection";
 
-export { getApiError, type ApiError };
+export { getApiBaseUrl, getApiError, getApiRequestUrl, type ApiError };
 
 /**
  * Fetch-based HTTP client with the same observable behavior as the axios
@@ -54,61 +60,6 @@ export interface ApiRequestConfig {
    * after it, so sign-in failed with "Can't reach our server".
    */
   simple?: boolean;
-}
-
-const CONFIGURED_BACKEND_URL = import.meta.env.VITE_API_BASE_URL || "/v1";
-
-function isPrivateIpv4Address(hostname: string): boolean {
-  const octets = hostname.split(".").map(Number);
-  if (
-    octets.length !== 4 ||
-    octets.some((octet) => !Number.isInteger(octet) || octet < 0 || octet > 255)
-  ) {
-    return false;
-  }
-
-  const firstOctet = octets[0] ?? -1;
-  const secondOctet = octets[1] ?? -1;
-  return (
-    firstOctet === 10 ||
-    (firstOctet === 172 && secondOctet >= 16 && secondOctet <= 31) ||
-    (firstOctet === 192 && secondOctet === 168)
-  );
-}
-
-/** Replace loopback with the host serving the app when opened over LAN. */
-export function getApiBaseUrl(): string {
-  if (
-    typeof window === "undefined" ||
-    !isPrivateIpv4Address(window.location.hostname)
-  ) {
-    return CONFIGURED_BACKEND_URL;
-  }
-
-  try {
-    const configuredUrl = new URL(
-      CONFIGURED_BACKEND_URL,
-      window.location.origin,
-    );
-    if (
-      (configuredUrl.hostname === "localhost" ||
-        configuredUrl.hostname === "127.0.0.1") &&
-      configuredUrl.protocol === "http:"
-    ) {
-      configuredUrl.hostname = window.location.hostname;
-      return configuredUrl.toString().replace(/\/$/u, "");
-    }
-  } catch {
-    // Keep the configured value if it is not a valid URL.
-  }
-
-  return CONFIGURED_BACKEND_URL;
-}
-
-const BACKEND_URL = getApiBaseUrl();
-
-export function getApiRequestUrl(path: string): string {
-  return `${BACKEND_URL.replace(/\/$/, "")}/${path.replace(/^\//, "")}`;
 }
 
 /**
@@ -209,6 +160,41 @@ function combineSignals(
     signal: controller.signal,
     didTimeout: () => timedOut,
     release: () => window.clearTimeout(timer),
+  };
+}
+
+/** While offline a read is still tried, but not waited for longer than this. */
+const OFFLINE_READ_MS = 1_500;
+
+/**
+ * Ends a read that nothing will answer, as failed for lack of a network:
+ * a connection that is only silent leaves a request open for minutes, and
+ * the page with it. Never a change: the server may have received that.
+ */
+function giveUpOffline(requestSignal: AbortSignal | undefined) {
+  const controller = new AbortController();
+  let gaveUp = false;
+  const giveUp = () => {
+    gaveUp = true;
+    controller.abort();
+  };
+  const cancel = () => controller.abort();
+  if (requestSignal?.aborted) cancel();
+  requestSignal?.addEventListener("abort", cancel, { once: true });
+  const timer = isOffline()
+    ? window.setTimeout(giveUp, OFFLINE_READ_MS)
+    : undefined;
+  const unsubscribe = subscribeConnection(() => {
+    if (isOffline()) giveUp();
+  });
+  return {
+    signal: controller.signal,
+    gaveUp: () => gaveUp,
+    release: () => {
+      window.clearTimeout(timer);
+      unsubscribe();
+      requestSignal?.removeEventListener("abort", cancel);
+    },
   };
 }
 
@@ -370,10 +356,26 @@ async function request<T>(
   if (isLearnerView() && !config.simple) {
     headers.set(LEARNER_VIEW_HEADER, LEARNER_VIEW_HEADER_VALUE);
   }
+  // Nothing in chat is written in the name of someone who signed in since.
+  const account = authStore.getState().user?.id;
+  if (
+    account &&
+    method !== "GET" &&
+    url.startsWith("/chat/") &&
+    !headers.has(CHAT_ACCOUNT_HEADER)
+  ) {
+    headers.set(CHAT_ACCOUNT_HEADER, account);
+  }
   let body: BodyInit | undefined;
   if (data !== undefined) {
     if (typeof FormData !== "undefined" && data instanceof FormData) {
       body = data; // fetch sets the multipart boundary header itself.
+    } else if (typeof Blob !== "undefined" && data instanceof Blob) {
+      // Raw bytes (a Speak to text recording part), sent as they are.
+      if (!headers.has("Content-Type") && data.type) {
+        headers.set("Content-Type", data.type);
+      }
+      body = data;
     } else {
       if (config.simple) {
         headers.set("Content-Type", "text/plain;charset=UTF-8");
@@ -391,25 +393,31 @@ async function request<T>(
     config.signal,
     config.timeout,
   );
+  const unanswered = method === "GET" ? giveUpOffline(signal) : null;
+  const ended = requestStarted();
 
   let response: Response;
+  let responseBody: unknown;
   try {
     response = await fetch(requestUrl, {
       method,
       credentials: "include",
       headers,
       body,
-      signal,
+      signal: unanswered?.signal ?? signal,
     });
+    ended("answered");
+    responseBody = await readResponseBody(response);
   } catch (error) {
-    release();
     const aborted =
       error instanceof DOMException && error.name === "AbortError";
-    const code = aborted
-      ? didTimeout()
-        ? "ECONNABORTED"
-        : "ERR_CANCELED"
-      : "ERR_NETWORK";
+    const code =
+      !aborted || unanswered?.gaveUp()
+        ? "ERR_NETWORK"
+        : didTimeout()
+          ? "ECONNABORTED"
+          : "ERR_CANCELED";
+    ended(code === "ERR_NETWORK" ? "failed" : "dropped");
     const message =
       code === "ECONNABORTED"
         ? `timeout of ${config.timeout}ms exceeded`
@@ -417,9 +425,10 @@ async function request<T>(
           ? "canceled"
           : "Network Error";
     throw getApiError(createHttpError(message, { code, config: { url } }));
+  } finally {
+    release();
+    unanswered?.release();
   }
-
-  const responseBody = await readResponseBody(response).finally(release);
 
   if (!response.ok) {
     const apiError = getApiError(
@@ -434,6 +443,10 @@ async function request<T>(
     );
     redirectToMfaSetup(apiError);
     endSessionIfUnauthorized(url, apiError);
+    // This tab still shows the account before: it asks who is signed in.
+    if (apiError.code === CHAT_OTHER_ACCOUNT) {
+      void queryClient.invalidateQueries({ queryKey: authKeys.me() });
+    }
     throw apiError;
   }
 

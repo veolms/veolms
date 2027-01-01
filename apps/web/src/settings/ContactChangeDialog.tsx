@@ -1,5 +1,4 @@
 import { useEffect, useId, useRef, useState } from "react";
-import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { EnvelopeSimpleIcon as EnvelopeSimple } from "@phosphor-icons/react/EnvelopeSimple";
 import { PhoneIcon as Phone } from "@phosphor-icons/react/Phone";
@@ -8,16 +7,14 @@ import { XIcon as X } from "@phosphor-icons/react/X";
 import type { ContactChangeResponse, ContactChannel } from "@veolms/contracts";
 
 import { OtpCodeInput } from "../auth/OtpCodeInput";
-import { useBackDismiss } from "../navigation/useBackDismiss";
+import { usePhoneCodeWords } from "../auth/usePhoneCodeWords";
 import {
   useConfirmNewContact,
   useProveCurrentContact,
   useSendNewContactCode,
   useStartContactChange,
 } from "../services/auth";
-
-const FOCUSABLE =
-  'button:not(:disabled), input:not(:disabled), [href], [tabindex]:not([tabindex="-1"])';
+import { ModalOverlay } from "../components/layers/ModalOverlay";
 
 type Step =
   | { kind: "starting" }
@@ -25,11 +22,6 @@ type Step =
   | { kind: "new"; change: ContactChangeResponse }
   | { kind: "newCode"; change: ContactChangeResponse; value: string }
   | { kind: "done"; value: string };
-
-const WHAT: Record<ContactChannel, string> = {
-  email: "email address",
-  phone: "mobile number",
-};
 
 function messageOf(error: unknown): string {
   return (
@@ -57,7 +49,6 @@ export function ContactChangeDialog({
   const errorId = useId();
   const codeFieldId = useId();
   const valueFieldId = useId();
-  const cardRef = useRef<HTMLFormElement | null>(null);
   const [step, setStep] = useState<Step>({ kind: "starting" });
   const [code, setCode] = useState("");
   const [value, setValue] = useState("");
@@ -71,45 +62,6 @@ export function ContactChangeDialog({
     proveCurrent.isPending ||
     sendNewCode.isPending ||
     confirmNew.isPending;
-
-  // Closing also steps back over the dialog's history entry, so a Back
-  // pressed afterwards leaves the page instead of landing on the dialog.
-  const dismiss = useBackDismiss({ open: true, onDismiss: onClose });
-  const close = () => dismiss(() => undefined);
-
-  // Focus goes back to what opened the dialog (the Change button).
-  useEffect(() => {
-    const opener =
-      document.activeElement instanceof HTMLElement
-        ? document.activeElement
-        : null;
-    return () => {
-      if (opener?.isConnected) opener.focus();
-    };
-  }, []);
-
-  /** Escape closes; Tab and Shift+Tab stay among the dialog's controls. */
-  const onKeyDown = (event: ReactKeyboardEvent<HTMLFormElement>) => {
-    if (event.key === "Escape") {
-      event.preventDefault();
-      close();
-      return;
-    }
-    if (event.key !== "Tab" || !cardRef.current) return;
-    const focusable = [
-      ...cardRef.current.querySelectorAll<HTMLElement>(FOCUSABLE),
-    ];
-    const first = focusable[0];
-    const last = focusable.at(-1);
-    if (!first || !last) return;
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
-  };
 
   const run = async (action: () => Promise<void>) => {
     if (busy) return;
@@ -179,30 +131,34 @@ export function ContactChangeDialog({
     return undefined;
   };
 
-  const what = WHAT[channel];
+  const phoneWords = usePhoneCodeWords();
+  const what = channel === "email" ? "email address" : phoneWords.number;
+  // " on WhatsApp" after "We sent a 6-digit code" for a number.
+  const by = channel === "email" ? "" : phoneWords.onWhatsApp;
   const askingCode = step.kind === "current" || step.kind === "newCode";
   const Icon = channel === "email" ? EnvelopeSimple : Phone;
 
   const title =
     step.kind === "done"
-      ? `${channel === "email" ? "Email address" : "Mobile number"} changed`
+      ? `${channel === "email" ? "Email address" : phoneWords.Number} changed`
       : step.kind === "current"
-        ? "Confirm itâ€™s you"
+        ? "Confirm it’s you"
         : `Change your ${what}`;
   const description =
     step.kind === "starting"
-      ? `Sending a code to your current ${what}â€¦`
+      ? `Sending a code to your current ${what}…`
       : step.kind === "current"
-        ? `We sent a 6-digit code to your current ${what}, `
+        ? `We sent a 6-digit code${by} to your current ${what}, `
         : step.kind === "newCode"
-          ? "We sent a 6-digit code to "
+          ? `We sent a 6-digit code${by} to `
           : step.kind === "new"
-            ? `Enter your new ${what}. Weâ€™ll send a code to it to confirm itâ€™s yours.`
+            ? `Enter your new ${what}. We’ll send a code to it to confirm it’s yours.`
             : "Your other devices were signed out.";
   const sentTo = askingCode ? step.change.sentTo : null;
 
   return createPortal(
-    <div
+    <ModalOverlay
+      onClose={onClose}
       className="settings-profile__verification-dialog-overlay"
       role="dialog"
       aria-modal="true"
@@ -210,9 +166,7 @@ export function ContactChangeDialog({
       aria-describedby={descriptionId}
     >
       <form
-        ref={cardRef}
-        className="settings-profile__verification-dialog-card"
-        onKeyDown={onKeyDown}
+        className="settings-profile__verification-dialog-card max-h-full overflow-y-auto!"
         onSubmit={(event) => {
           event.preventDefault();
           void submit();
@@ -226,7 +180,7 @@ export function ContactChangeDialog({
           type="button"
           className="settings-profile__verification-dialog-close"
           aria-label="Close"
-          onClick={close}
+          onClick={onClose}
         >
           <X size={14} weight="bold" />
         </button>
@@ -279,7 +233,7 @@ export function ContactChangeDialog({
             />
             <small>
               {step.kind === "current"
-                ? `Canâ€™t reach your current ${what}? Contact support from the Help Center and our team will change it for you.`
+                ? `Can’t reach your current ${what}? Contact support from the Help Center and our team will change it for you.`
                 : `Enter the code to confirm your new ${what}.`}
             </small>
           </div>
@@ -328,7 +282,7 @@ export function ContactChangeDialog({
             <p>
               {step.kind === "starting"
                 ? "The code was not sent."
-                : "Didnâ€™t receive the code?"}
+                : "Didn’t receive the code?"}
             </p>
             <button
               type="button"
@@ -348,7 +302,7 @@ export function ContactChangeDialog({
             <button
               type="button"
               className="settings-profile__verification-dialog-submit"
-              onClick={close}
+              onClick={onClose}
               autoFocus
             >
               Done
@@ -358,7 +312,7 @@ export function ContactChangeDialog({
               <button
                 type="button"
                 className="settings-profile__verification-dialog-cancel"
-                onClick={close}
+                onClick={onClose}
               >
                 Cancel
               </button>
@@ -384,7 +338,7 @@ export function ContactChangeDialog({
           )}
         </div>
       </form>
-    </div>,
+    </ModalOverlay>,
     document.body,
   );
 }

@@ -29,6 +29,15 @@ export interface DiscussionListCursor {
 }
 
 /**
+ * Underscore emphasis, "_so_" or "__so__". As in Markdown, underscores inside
+ * a word are part of it (`my_file_name`), and here so are those of a username
+ * ("@john_doe", "@_john_"): without them it names nobody, or someone else.
+ * The length is bounded so that a post of unclosed underscores stays quick.
+ */
+const UNDERSCORE_EMPHASIS =
+  /(?<![\p{L}\p{N}_@])(__|_)(?=[^\s_])([^\n]{0,1000}?[^\s_])\1(?![\p{L}\p{N}_])/gu;
+
+/**
  * Discussion text parsing and serialization utilities
  */
 export function extractPlainText(content: string): string {
@@ -41,8 +50,9 @@ export function extractPlainText(content: string): string {
     .replace(/^#{1,6}\s+/gm, "")
     .replace(/```[\s\S]*?```/g, " ")
     .replace(/`([^`]+)`/g, "$1")
-    .replace(/(\*\*|__)(.*?)\1/g, "$2")
-    .replace(/(\*|_)(.*?)\1/g, "$2")
+    .replace(/\*\*(.*?)\*\*/g, "$1")
+    .replace(/\*(.*?)\*/g, "$1")
+    .replace(UNDERSCORE_EMPHASIS, "$2")
     .replace(/^>\s+/gm, "")
     .replace(/\s+/g, " ")
     .trim();
@@ -64,6 +74,7 @@ export function decodeCursor<T = Record<string, unknown>>(
 }
 
 export function normalizeThreadSort(sort?: string): string {
+  if (sort === "oldest") return "oldest";
   if (sort === "activity") return "activity";
   if (sort === "replies") return "replies";
   if (sort === "popular" || sort === "highest_engagement") return "popular";
@@ -159,6 +170,27 @@ export function createdAtIdDescSql(
   )`;
 }
 
+/** Oldest first: rows that come after the cursor row, going forward in time. */
+export function createdAtIdAscSql(
+  alias: string,
+  cursor: DiscussionListCursor,
+  table: string,
+) {
+  const boundary = exactCursorTimestamp(
+    [table],
+    "created_at",
+    cursor.id,
+    cursor.createdAt,
+  );
+  return sql<boolean>`(
+    ${sql.raw(`${alias}.created_at`)} > ${boundary}
+    or (
+      ${sql.raw(`${alias}.created_at`)} = ${boundary}
+      and ${sql.raw(`${alias}.id`)} > ${cursor.id}::uuid
+    )
+  )`;
+}
+
 export function updatedAtIdDescSql(
   alias: string,
   cursor: DiscussionListCursor,
@@ -180,6 +212,22 @@ export function updatedAtIdDescSql(
       ${sql.raw(`${alias}.updated_at`)} = ${boundary}
       and ${sql.raw(`${alias}.id`)} < ${cursor.id}::uuid
     )
+  )`;
+}
+
+/**
+ * Whether someone on the team (any role but student: admin, instructor,
+ * TA, the team role) has an active reply on the thread.
+ */
+export function teamRepliedSql(threadIdColumn: string) {
+  return sql<boolean>`exists (
+    select 1
+    from learning_replies team_reply
+    inner join user_roles on user_roles.user_id = team_reply.user_id
+    inner join roles on roles.id = user_roles.role_id
+    where team_reply.thread_id = ${sql.raw(threadIdColumn)}
+      and team_reply.status = 'active'
+      and lower(roles.name) <> 'student'
   )`;
 }
 
@@ -247,16 +295,57 @@ export function authorMatchesSql(userIdColumn: string, pattern: string) {
   )`;
 }
 
+/** Who is searching, and the courses whose every post they read as staff. */
+export interface SearchViewer {
+  userId?: string;
+  staffCourseIds?: readonly string[] | "all";
+}
+
+/**
+ * A thread about a coding question shows with its question only. Lists hold
+ * it for nobody but the staff of its course.
+ */
+export function notAboutAQuestionSql(
+  assignmentColumn: string,
+  courseColumn: string,
+  staffCourseIds: SearchViewer["staffCourseIds"],
+) {
+  if (staffCourseIds === "all") return sql<boolean>`true`;
+  const none = sql<boolean>`${sql.raw(assignmentColumn)} is null`;
+  if (!staffCourseIds?.length) return none;
+  return sql<boolean>`(${none} or ${sql.raw(courseColumn)} in (${sql.join([...staffCourseIds])}))`;
+}
+
+/**
+ * A reply a search may look at: on a question's thread only the searcher's
+ * own, for the rest may hold code they are not to see.
+ */
+function searchableReplySql(viewer: SearchViewer) {
+  return sql<boolean>`(
+    sr.user_id = ${viewer.userId ?? null}
+    or exists (
+      select 1 from learning_threads q
+      where q.id = sr.thread_id
+        and ${notAboutAQuestionSql("q.question_assignment_id", "q.course_id", viewer.staffCourseIds)}
+    )
+  )`;
+}
+
 /**
  * The thread in `threadIdColumn` has a reply (at any depth) whose text, or
  * whose author's name or username, matches the pattern.
  */
-export function threadRepliesMatchSql(threadIdColumn: string, pattern: string) {
+export function threadRepliesMatchSql(
+  threadIdColumn: string,
+  pattern: string,
+  viewer: SearchViewer,
+) {
   return sql<boolean>`exists (
     select 1 from learning_replies sr
     left join users sru on sru.id = sr.user_id and sru.is_deleted = false
     where sr.thread_id = ${sql.ref(threadIdColumn)}
       and sr.status = 'active'
+      and ${searchableReplySql(viewer)}
       and (
         lower(sr.plain_text) like ${pattern}
         or lower(coalesce(sru.display_name, '')) like ${pattern}
@@ -274,6 +363,7 @@ export async function findFirstMatchingReplies(
   db: DatabaseExecutor,
   threadIds: readonly string[],
   pattern: string,
+  viewer: SearchViewer,
 ): Promise<
   Map<
     string,
@@ -312,6 +402,7 @@ export async function findFirstMatchingReplies(
     left join users sru on sru.id = sr.user_id and sru.is_deleted = false
     where sr.thread_id in (${sql.join(threadIds.map((id) => sql`${id}`))})
       and sr.status = 'active'
+      and ${searchableReplySql(viewer)}
       and (
         lower(sr.plain_text) like ${pattern}
         or lower(coalesce(sru.display_name, '')) like ${pattern}

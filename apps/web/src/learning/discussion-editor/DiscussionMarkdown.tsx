@@ -1,3 +1,4 @@
+import { LockIcon } from "@phosphor-icons/react/Lock";
 import type { DescriptionChapterDeclaration } from "@veolms/video-player";
 import React, { createContext, useContext, useMemo } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
@@ -70,9 +71,9 @@ interface InlineTimestampRenderOptions {
 }
 
 const INLINE_TIMESTAMP_LINK_CLASS_NAME =
-  "inline cursor-pointer border-0 bg-transparent p-0 font-medium text-blue-400 no-underline transition-colors duration-150 hover:text-blue-300 active:text-blue-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)";
+  "inline cursor-pointer border-0 bg-transparent p-0 font-medium text-(--accent-ink,var(--accent)) no-underline transition-colors duration-150 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)";
 const INLINE_TIMESTAMP_TEXT_CLASS_NAME =
-  "inline font-medium text-blue-400 no-underline";
+  "inline font-medium text-(--accent-ink,var(--accent)) no-underline";
 
 interface InlineTimestampButtonProps {
   value: string;
@@ -224,6 +225,8 @@ interface DiscussionMarkdownProps {
   chapterDeclarations?: readonly DescriptionChapterDeclaration[];
   /** Render Markdown soft breaks as visible line breaks for lesson descriptions only. */
   preserveSoftBreaks?: boolean;
+  /** Code blocks as in lesson notes: a faint wash, no bar on top. */
+  quietCode?: boolean;
   className?: string;
 }
 
@@ -644,13 +647,22 @@ function MarkdownImage({ src, alt }: React.ComponentProps<"img">) {
   );
 }
 
+function CoveredCode() {
+  return (
+    <span className="my-2 flex items-center gap-2 rounded-[10px] bg-[repeating-linear-gradient(-45deg,color-mix(in_srgb,var(--text)_5%,transparent)_0_8px,color-mix(in_srgb,var(--text)_9%,transparent)_8px_16px)] px-3.75 py-3.25 text-sm font-semibold text-(--muted)">
+      <LockIcon size={17} weight="fill" aria-hidden="true" />
+      Code, covered until you solve it
+    </span>
+  );
+}
+
 // How each Markdown element is drawn. These are made once, here, and not
 // inside `DiscussionMarkdown`: React treats a renderer that is a new function
 // as a different kind of element, so it threw away and rebuilt every
 // paragraph, link, image, video and code block of every comment each time
 // anything above them rendered. What differs per comment (its attachments,
 // chapters and timestamp handler) reaches the renderers through context.
-const MARKDOWN_COMPONENTS: Components = {
+const markdownComponents = (quiet: boolean): Components => ({
   a: MarkdownLink,
   blockquote: ({ children }) => (
     <blockquote className="my-3 border-l-3 border-(--accent) pl-4 text-(--muted)">
@@ -660,6 +672,8 @@ const MARKDOWN_COMPONENTS: Components = {
   code: ({ className: codeClassName, children }) => {
     const code = String(children).replace(/\n$/, "");
     const language = /language-([^\s]+)/.exec(codeClassName ?? "")?.[1];
+    // The server leaves this empty fence where a post's code was.
+    if (language === "covered") return <CoveredCode />;
     if (!language && !code.includes("\n")) {
       return (
         <code className="rounded bg-[color-mix(in_srgb,var(--text)_9%,transparent)] px-1.5 py-0.5 font-mono text-[0.9em] text-(--text)">
@@ -667,7 +681,14 @@ const MARKDOWN_COMPONENTS: Components = {
         </code>
       );
     }
-    return <HighlightedCodeBlock code={code} language={language} />;
+    return (
+      <HighlightedCodeBlock
+        code={code}
+        language={language}
+        quiet={quiet}
+        copyBeside={quiet}
+      />
+    );
   },
   h1: ({ children }) => (
     <h1 className="my-3 text-xl font-bold tracking-tight text-(--text) sm:text-2xl">
@@ -751,7 +772,9 @@ const MARKDOWN_COMPONENTS: Components = {
   ul: ({ children }) => (
     <ul className="my-2 list-disc space-y-1 pl-6">{children}</ul>
   ),
-};
+});
+const MARKDOWN_COMPONENTS = markdownComponents(false);
+const QUIET_CODE_COMPONENTS = markdownComponents(true);
 
 /**
  * A line of "=" or "-" under text is Markdown's underlined heading. Nobody
@@ -790,6 +813,7 @@ export function DiscussionMarkdown({
   onSeekToTimestamp,
   chapterDeclarations,
   preserveSoftBreaks = false,
+  quietCode = false,
   className = "",
 }: DiscussionMarkdownProps) {
   const markdown = textDiagramsToCodeBlocks(
@@ -831,18 +855,18 @@ export function DiscussionMarkdown({
         }
         skipHtml
         urlTransform={safeMarkdownUrl}
-        components={MARKDOWN_COMPONENTS}
+        components={quietCode ? QUIET_CODE_COMPONENTS : MARKDOWN_COMPONENTS}
       >
         {chapterMarkdown}
       </ReactMarkdown>
     );
-  }, [chapterMarkdown, preserveSoftBreaks, searchQuery]);
+  }, [chapterMarkdown, preserveSoftBreaks, quietCode, searchQuery]);
 
   return (
     <div
       role="document"
       aria-label={label}
-      className={`max-w-[72ch] wrap-anywhere text-sm leading-6 text-(--text-secondary) sm:text-[15px] ${className}`}
+      className={`max-w-[72ch] wrap-anywhere text-sm leading-6 text-(--text-secondary) sm:text-[calc(15px*var(--le-scale,1))] ${className}`}
     >
       <MarkdownRenderOptionsContext.Provider value={renderOptions}>
         {renderedMarkdown}

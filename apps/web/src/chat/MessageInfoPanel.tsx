@@ -132,7 +132,7 @@ function Section({
       <h3 className="m-0 flex items-center gap-2 px-6 py-2 text-[0.86rem] font-semibold text-(--text)">
         <Checks
           size={18}
-          weight="bold"
+          weight="regular"
           className={read ? "text-(--chat-read)" : "text-(--muted)"}
           aria-hidden="true"
         />

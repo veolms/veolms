@@ -4,6 +4,13 @@ import type {
   LearnerLessonNote,
   LessonMediaLinkResponse,
   LessonNoteDraftResponse,
+  NoteLinkOptions,
+  NoteLinks,
+  NoteQuiz,
+  NoteQuizCheckRequest,
+  NoteQuizCheckResponse,
+  RestoreNotesRequest,
+  RestoreResult,
   SaveLessonNoteRequest,
 } from "@veolms/contracts";
 import { api } from "../../lib/api-client";
@@ -52,8 +59,24 @@ export const lessonNotesService = {
     ),
 
   /** Deletes the notes: the draft and the published copy. */
-  deleteNotes: (courseId: string, lessonId: string): Promise<unknown> =>
-    api.delete(`${ownerNotesPath(courseId, lessonId)}/draft`),
+  deleteNotes: (
+    courseId: string,
+    lessonId: string,
+  ): Promise<{ success: true; deletedAt: string | null }> =>
+    api.delete<{ success: true; deletedAt: string | null }>(
+      `${ownerNotesPath(courseId, lessonId)}/draft`,
+    ),
+
+  /** Restores previously deleted notes at `deletedAt`. */
+  restoreNotes: (
+    courseId: string,
+    lessonId: string,
+    body: RestoreNotesRequest,
+  ): Promise<RestoreResult> =>
+    api.post<RestoreResult>(
+      `${ownerNotesPath(courseId, lessonId)}/restore`,
+      body,
+    ),
 
   /**
    * Brings one picture of a Notion paste over: the server fetches it from
@@ -90,4 +113,59 @@ export const lessonNotesService = {
     api.get<LessonMediaLinkResponse>(
       `${learnerNotesPath(courseId, lessonId)}/media/${encodeURIComponent(mediaId)}`,
     ),
+
+  /**
+   * One quiz of the published notes, behind the lesson's lock. 404 when the
+   * quiz is not in the published notes.
+   */
+  getNoteQuiz: (
+    courseId: string,
+    lessonId: string,
+    quizId: string,
+  ): Promise<NoteQuiz> =>
+    api.get<NoteQuiz>(
+      `${learnerNotesPath(courseId, lessonId)}/quizzes/${encodeURIComponent(quizId)}`,
+    ),
+
+  /**
+   * Checks one answer. 409 `NOTE_QUIZ_CHANGED` when the question changed
+   * since the learner opened it.
+   */
+  checkNoteQuestion: (
+    courseId: string,
+    lessonId: string,
+    quizId: string,
+    body: NoteQuizCheckRequest,
+  ): Promise<NoteQuizCheckResponse> =>
+    api.post<NoteQuizCheckResponse>(
+      `${learnerNotesPath(courseId, lessonId)}/quizzes/${encodeURIComponent(quizId)}/check`,
+      body,
+    ),
+
+  /** The quizzes and labs staff may link from the notes, with what blocks each. */
+  getLinkOptions: (
+    courseId: string,
+    lessonId: string,
+  ): Promise<NoteLinkOptions> =>
+    api.get<NoteLinkOptions>(
+      `${ownerNotesPath(courseId, lessonId)}/link-options`,
+    ),
+
+  /**
+   * Checks the quizzes and labs the draft links to. Ids are comma-joined, in
+   * document order with repeats (the server flags a repeat as `duplicate`).
+   */
+  getLinks: (
+    courseId: string,
+    lessonId: string,
+    refs: { quizIds: string[]; assignmentIds: string[] },
+  ): Promise<NoteLinks> =>
+    api.get<NoteLinks>(`${ownerNotesPath(courseId, lessonId)}/links`, {
+      params: {
+        ...(refs.quizIds.length > 0 ? { quizIds: refs.quizIds.join(",") } : {}),
+        ...(refs.assignmentIds.length > 0
+          ? { assignmentIds: refs.assignmentIds.join(",") }
+          : {}),
+      },
+    }),
 };

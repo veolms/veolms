@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 import { usePlayerController } from "../react/context";
 import { usePlayerState } from "../react/usePlayerState";
 import { usePlayerMobileInteraction } from "../react/PlayerInteractionMode";
@@ -14,6 +14,63 @@ const FEEDBACK_RESET_CONTROLS_DELAY_MS = 1_000;
  * number at the page's 16px.
  */
 const ZOOM_LABEL_TYPE_CLASS = "!leading-none !font-medium !tabular-nums";
+
+/**
+ * Keeps the button at the top of the part of the video that can still be
+ * seen: when the page has scrolled the video's top away, the button follows
+ * the edge down, and once the video is gone altogether it is hidden too.
+ */
+function useStickToVisibleTop(
+  buttonRef: RefObject<HTMLButtonElement | null>,
+  active: boolean,
+) {
+  useEffect(() => {
+    const button = buttonRef.current;
+    if (!active || !button) return undefined;
+    const root = button.closest<HTMLElement>("[data-video-player-root]");
+    if (!root) return undefined;
+    let frame = 0;
+    const clipTopOf = (element: HTMLElement) => {
+      for (
+        let parent = element.parentElement;
+        parent;
+        parent = parent.parentElement
+      ) {
+        if (
+          /(auto|scroll|hidden|clip)/.test(getComputedStyle(parent).overflowY)
+        ) {
+          return parent.getBoundingClientRect().top;
+        }
+      }
+      return 0;
+    };
+    const place = () => {
+      frame = 0;
+      const video = root.getBoundingClientRect();
+      const clipTop = Math.max(0, clipTopOf(root));
+      const room = video.height - button.offsetHeight - 16;
+      const offset = Math.max(0, Math.min(room, clipTop - video.top));
+      button.style.translate = offset > 0 ? `0 ${offset}px` : "";
+      button.style.visibility = video.bottom <= clipTop + 1 ? "hidden" : "";
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(place);
+    };
+    place();
+    window.addEventListener("scroll", schedule, {
+      capture: true,
+      passive: true,
+    });
+    window.addEventListener("resize", schedule);
+    return () => {
+      if (frame) cancelAnimationFrame(frame);
+      window.removeEventListener("scroll", schedule, { capture: true });
+      window.removeEventListener("resize", schedule);
+      button.style.translate = "";
+      button.style.visibility = "";
+    };
+  }, [buttonRef, active]);
+}
 
 export interface ZoomLevelIndicatorProps {
   className?: string;
@@ -33,26 +90,39 @@ export function ZoomLevelIndicator({
   const controlsRevealTimerRef = useRef<ReturnType<typeof setTimeout> | null>(
     null,
   );
-  const { controlsVisible, feedbackVisible, fullscreen, snap, scale } =
-    usePlayerState(
-      ({ ui }) => ({
-        controlsVisible: ui.controlsVisible,
-        feedbackVisible: ui.zoom.feedbackVisible,
-        fullscreen: ui.fullscreen,
-        snap: ui.zoom.snap,
-        scale: ui.zoom.scale,
-      }),
-      (left, right) =>
-        left.controlsVisible === right.controlsVisible &&
-        left.feedbackVisible === right.feedbackVisible &&
-        left.fullscreen === right.fullscreen &&
-        left.snap === right.snap &&
-        left.scale === right.scale,
-    );
+  const {
+    controlsVisible,
+    feedbackVisible,
+    fillScale,
+    fullscreen,
+    snap,
+    scale,
+  } = usePlayerState(
+    ({ ui }) => ({
+      controlsVisible: ui.controlsVisible,
+      feedbackVisible: ui.zoom.feedbackVisible,
+      fullscreen: ui.fullscreen,
+      snap: ui.zoom.snap,
+      scale: ui.zoom.scale,
+      fillScale: ui.zoom.fillScale,
+    }),
+    (left, right) =>
+      left.controlsVisible === right.controlsVisible &&
+      left.feedbackVisible === right.feedbackVisible &&
+      left.fullscreen === right.fullscreen &&
+      left.snap === right.snap &&
+      left.scale === right.scale &&
+      left.fillScale === right.fillScale,
+  );
   const feedback = variant === "feedback";
+  // No number from the original size up to filling the player: that stretch
+  // is named by the snap words, which the number would be drawn over.
+  const zoomedPastFill = scale > fillScale + 0.005;
   const visible = feedback
     ? feedbackVisible && !controlsVisible
-    : controlsVisible && scale > 1.001;
+    : controlsVisible && zoomedPastFill;
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  useStickToVisibleTop(buttonRef, visible && zoomedPastFill);
 
   useEffect(
     () => () => {
@@ -86,11 +156,12 @@ export function ZoomLevelIndicator({
     return (
       <button
         type="button"
+        ref={buttonRef}
         className={classNames(
-          "pointer-events-auto inline-grid h-9 min-w-9 shrink-0 touch-manipulation place-items-center rounded-full bg-(--video-player-control-surface) px-0.5 text-(--video-player-control-text) shadow-(--video-player-control-shadow) transition-colors hover:bg-(--video-player-control-surface-hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--video-player-control-text) motion-reduce:transition-none sm:h-10 sm:min-w-10",
+          "pointer-events-auto inline-grid h-14 min-w-14 shrink-0 touch-manipulation place-items-center rounded-full bg-(--video-player-control-surface) px-0.5 text-(--video-player-control-text) shadow-(--video-player-control-shadow) transition-colors hover:bg-(--video-player-control-surface-hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--video-player-control-text) motion-reduce:transition-none sm:h-14 sm:min-w-14",
           ZOOM_LABEL_TYPE_CLASS,
-          "!text-[12px]",
-          mobileInteraction && "!h-9 !min-w-9",
+          "!text-[16px]",
+          mobileInteraction && "!h-14 !min-w-14",
           className,
         )}
         aria-label={`Reset video zoom from ${label} to 1×`}
@@ -102,14 +173,17 @@ export function ZoomLevelIndicator({
     );
   }
 
-  const resetButton = (
+  const resetButton = zoomedPastFill ? (
     <button
       type="button"
+      ref={buttonRef}
       className={classNames(
-        "pointer-events-auto grid h-11.5 min-w-11.5 touch-manipulation place-items-center rounded-full bg-(--video-player-control-surface) px-0.5 text-(--video-player-control-text) shadow-(--video-player-control-shadow) transition-colors before:absolute before:-inset-0.5 before:rounded-full hover:bg-(--video-player-control-surface-hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--video-player-control-text) motion-reduce:transition-none",
-        fullscreen ? "absolute right-2 top-2 z-50" : "relative",
+        "pointer-events-auto grid h-14 min-w-14 touch-manipulation place-items-center rounded-full bg-(--video-player-control-surface) px-0.5 text-(--video-player-control-text) shadow-(--video-player-control-shadow) transition-colors before:absolute before:-inset-0.5 before:rounded-full hover:bg-(--video-player-control-surface-hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--video-player-control-text) motion-reduce:transition-none",
+        fullscreen
+          ? "absolute top-2 left-1/2 z-50 -translate-x-1/2"
+          : "relative",
         ZOOM_LABEL_TYPE_CLASS,
-        "!text-[13px]",
+        "!text-[16px]",
         className,
       )}
       aria-label={`Reset video zoom from ${label} to 1×`}
@@ -120,7 +194,7 @@ export function ZoomLevelIndicator({
     >
       {label}
     </button>
-  );
+  ) : null;
 
   // In the page, at the top in the middle and on its own: a phone's edge
   // panels (Vivo's sidebar, at the right edge) take a touch in the corner
@@ -128,9 +202,11 @@ export function ZoomLevelIndicator({
   // its original size, which needs no word (the user's calls).
   if (!fullscreen) {
     return (
-      <div className="pointer-events-none absolute top-2 left-1/2 z-50 -translate-x-1/2">
-        {resetButton}
-      </div>
+      resetButton && (
+        <div className="pointer-events-none absolute top-2 left-1/2 z-50 -translate-x-1/2">
+          {resetButton}
+        </div>
+      )
     );
   }
 

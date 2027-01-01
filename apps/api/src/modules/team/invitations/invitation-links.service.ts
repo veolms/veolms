@@ -146,6 +146,15 @@ export function createInvitationLinksService({
     const email = user.email.toLowerCase();
     return await executor.transaction().execute(async (trx) => {
       const rows = await repository.lockClaimable(trx, email);
+      if (rows.length === 0) return 0;
+      // Held: the address may be taken off this account right now.
+      const account = await trx
+        .selectFrom("users")
+        .select("email")
+        .where("id", "=", user.id)
+        .forUpdate()
+        .executeTakeFirst();
+      if (account?.email?.toLowerCase() !== email) return 0;
       for (const row of rows) {
         const roleIds = await repository.listInvitationRoleIds(trx, row.id);
         await grantTeamRoles(trx, user.id, roleIds, row.invited_by);
@@ -179,7 +188,11 @@ export function createSignInClaim(
     user: { id: string; email: string },
   ): Promise<number> => {
     try {
-      return await links.claimPendingTeamAccess(database, user);
+      const claimed = await links.claimPendingTeamAccess(database, user);
+      // The person's other sessions were cached with their old roles (and,
+      // joining the team, as needing no second step): read afresh.
+      if (claimed > 0) evictCachedUserSessions(user.id);
+      return claimed;
     } catch (error) {
       log.error(
         { err: error, userId: user.id },

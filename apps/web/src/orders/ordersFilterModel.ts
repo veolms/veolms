@@ -1,8 +1,12 @@
-import type {
-  OrderCourseOption,
-  OrderFilterMode,
-  OrderKind,
-  OrderStatus,
+import {
+  ORDER_COUNTRY_UNKNOWN,
+  ORDERS_DEFAULT_PAGE_SIZE,
+  ORDERS_MAX_PAGE_SIZE,
+  normalizeOrderCountry,
+  type OrderCourseOption,
+  type OrderFilterMode,
+  type OrderKind,
+  type OrderStatus,
 } from "@veolms/contracts";
 import {
   DEFAULT_DATE_RANGE,
@@ -59,8 +63,12 @@ export interface OrdersFilterState {
   /** Empty: every coupon (and none). */
   coupons: readonly string[];
   couponMode: OrderFilterMode;
+  /** Empty: every country (and unknown). */
+  countries: readonly string[];
+  countryMode: OrderFilterMode;
   search: string;
   page: number;
+  pageSize: number;
   /** The order open in the panel. */
   orderId: string | null;
 }
@@ -75,10 +83,22 @@ export const DEFAULT_FILTER_STATE: OrdersFilterState = {
   courseMode: "include",
   coupons: [],
   couponMode: "include",
+  countries: [],
+  countryMode: "include",
   search: "",
   page: 1,
+  pageSize: ORDERS_DEFAULT_PAGE_SIZE,
   orderId: null,
 };
+
+/** Clamps a finite integer row count to `1..ORDERS_MAX_PAGE_SIZE`, else default. */
+export function normalizeOrderPageSize(value: unknown): number {
+  const parsed = typeof value === "number" ? value : Number(value);
+  if (!Number.isInteger(parsed) || parsed < 1) {
+    return ORDERS_DEFAULT_PAGE_SIZE;
+  }
+  return Math.min(parsed, ORDERS_MAX_PAGE_SIZE);
+}
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ALL = "all";
@@ -92,6 +112,17 @@ function readList(value: string | null): string[] {
 
 function readIds(value: string | null): string[] {
   return [...new Set(readList(value).filter((id) => UUID.test(id)))];
+}
+
+function readCountries(value: string | null): string[] {
+  const normalized = readList(value)
+    .map((entry) =>
+      entry.toLowerCase() === ORDER_COUNTRY_UNKNOWN
+        ? ORDER_COUNTRY_UNKNOWN
+        : normalizeOrderCountry(entry),
+    )
+    .filter((entry): entry is string => Boolean(entry));
+  return [...new Set(normalized)];
 }
 
 function readMode(value: string | null): OrderFilterMode {
@@ -125,6 +156,11 @@ export function parseFilterState(params: URLSearchParams): OrdersFilterState {
         : readIds(courseParam);
 
   const page = Number(params.get("page"));
+  const pageSizeParam = params.get("limit");
+  const pageSize =
+    pageSizeParam !== null && pageSizeParam.trim() !== ""
+      ? normalizeOrderPageSize(pageSizeParam)
+      : ORDERS_DEFAULT_PAGE_SIZE;
   const orderId = params.get("order");
 
   return {
@@ -143,8 +179,11 @@ export function parseFilterState(params: URLSearchParams): OrdersFilterState {
     courseMode: readMode(params.get("xc")),
     coupons: readIds(params.get("coupon")),
     couponMode: readMode(params.get("xk")),
+    countries: readCountries(params.get("country")),
+    countryMode: readMode(params.get("xn")),
     search: (params.get("q") ?? "").slice(0, 100),
     page: Number.isInteger(page) && page > 1 ? Math.min(page, 10_000) : 1,
+    pageSize,
     orderId: orderId && UUID.test(orderId) ? orderId : null,
   };
 }
@@ -182,8 +221,15 @@ export function serializeFilterState(
     params.set("coupon", state.coupons.join(","));
     if (state.couponMode === "exclude") params.set("xk", "1");
   }
+  if (state.countries.length) {
+    params.set("country", state.countries.join(","));
+    if (state.countryMode === "exclude") params.set("xn", "1");
+  }
   if (state.search.trim()) params.set("q", state.search.trim());
   if (state.page > 1) params.set("page", String(state.page));
+  if (state.pageSize !== ORDERS_DEFAULT_PAGE_SIZE) {
+    params.set("limit", String(state.pageSize));
+  }
   if (state.orderId) params.set("order", state.orderId);
   return params;
 }
@@ -274,6 +320,14 @@ export function toFilterParams(
             : {}),
         }
       : {}),
+    ...(state.countries.length
+      ? {
+          countries: state.countries.join(","),
+          ...(state.countryMode === "exclude"
+            ? { countryMode: "exclude" as const }
+            : {}),
+        }
+      : {}),
     ...(state.search.trim() ? { search: state.search.trim() } : {}),
   };
 }
@@ -326,6 +380,32 @@ export function couponFilterLabel(
     ["coupon", "coupons"],
     mode,
     codes.get(selection[0]!),
+  );
+}
+
+const countryDisplayNames = new Intl.DisplayNames(["en"], { type: "region" });
+
+/** Human-readable name for a country code (or `"Unknown"` for unknown rows). */
+export function countryDisplayName(code: string | null | undefined): string {
+  if (!code || code.toLowerCase() === ORDER_COUNTRY_UNKNOWN) return "Unknown";
+  const upper = code.trim().toUpperCase();
+  try {
+    return countryDisplayNames.of(upper) ?? upper;
+  } catch {
+    return upper;
+  }
+}
+
+export function countryFilterLabel(
+  selection: readonly string[],
+  mode: OrderFilterMode,
+): string {
+  if (selection.length === 0) return "All countries";
+  return summarise(
+    selection.length,
+    ["country", "countries"],
+    mode,
+    countryDisplayName(selection[0]),
   );
 }
 

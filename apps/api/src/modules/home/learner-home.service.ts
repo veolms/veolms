@@ -8,6 +8,7 @@ import {
 import { AppError } from "../../lib/errors.ts";
 import type { EnrollmentService } from "../commerce/index.ts";
 import type { LearningProgressService } from "../learning-progress/learning-progress.service.ts";
+import type { WorkshopHomeCard } from "@veolms/contracts";
 
 export interface LearnerHomeViewer {
   id: string;
@@ -27,12 +28,21 @@ export interface LearnerHomeViewer {
 export function createLearnerHomeService({
   enrollmentService,
   learningProgressService,
+  homeWorkshop,
 }: {
-  enrollmentService: Pick<EnrollmentService, "listEnrolledCourses">;
+  enrollmentService: Pick<
+    EnrollmentService,
+    "listEnrolledCourses" | "listEndedCourses"
+  >;
   learningProgressService: Pick<
     LearningProgressService,
     "getResumeContext" | "getSummary"
   >;
+  /** The workshop the home points at; see `learnerHomeWorkshop`. */
+  homeWorkshop?: (
+    userId: string,
+    now: Date,
+  ) => Promise<WorkshopHomeCard | null>;
 }) {
   async function findResume(
     viewer: LearnerHomeViewer,
@@ -65,10 +75,12 @@ export function createLearnerHomeService({
   async function listCoursesWithResume(
     viewer: LearnerHomeViewer,
     pinnedCourseId: string | undefined,
+    now: Date,
   ) {
     const courses = await enrollmentService.listEnrolledCourses(
       viewer.id,
       viewer.roles,
+      now,
     );
     const heroCourse = planLearnerHome(courses, pinnedCourseId)?.heroCourse;
     const resume = heroCourse ? await findResume(viewer, heroCourse) : null;
@@ -79,14 +91,26 @@ export function createLearnerHomeService({
     viewer: LearnerHomeViewer,
     pinnedCourseId?: string,
   ): Promise<LearnerHomeResponse> {
-    const [{ courses, resume }, summary] = await Promise.all([
-      listCoursesWithResume(viewer, pinnedCourseId),
-      learningProgressService.getSummary({
-        id: viewer.id,
-        roles: viewer.roles,
-      }),
-    ]);
-    return { courses, summary, resume };
+    const now = new Date();
+    const [{ courses, resume }, endedCourses, summary, workshop] =
+      await Promise.all([
+        listCoursesWithResume(viewer, pinnedCourseId, now),
+        enrollmentService.listEndedCourses(viewer.id, now),
+        learningProgressService.getSummary({
+          id: viewer.id,
+          roles: viewer.roles,
+        }),
+        homeWorkshop ? homeWorkshop(viewer.id, now) : null,
+      ]);
+    // Staff may change a period between the two reads: a course is in one list.
+    const open = new Set(courses.map((course) => course.courseId));
+    return {
+      courses,
+      endedCourses: endedCourses.filter((ended) => !open.has(ended.courseId)),
+      summary,
+      resume,
+      workshop,
+    };
   }
 
   return { getLearnerHome };

@@ -1,3 +1,9 @@
+import type { OfflineDataProvider } from "@veolms/web-core";
+import {
+  OFFLINE_FALLBACK_META,
+  OFFLINE_FALLBACK_QUERY,
+  withOfflineFallback,
+} from "../../lib/offline-data";
 import {
   keepPreviousData,
   type QueryClient,
@@ -6,6 +12,8 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import type {
+  DiscussionReactionType,
+  EngagementTargetType,
   LearningNotesListResponse,
   LearningRepliesListResponse,
   ListLearningNotesQuery,
@@ -17,8 +25,10 @@ import type {
   LessonDiscussionCountsResponse,
   ListLessonDiscussionsQuery,
   PublicPopularDiscussionsResponse,
+  ReactionsListResponse,
 } from "@veolms/contracts";
 import type { ApiError } from "../../lib/api-error";
+import { afterLessonSwitch } from "../../lib/scheduleWarmUp";
 import { learningInteractionKeys } from "./learning-interactions.keys";
 import { learningInteractionsService } from "./learning-interactions.service";
 import { interactionCreationCoordinator } from "./interaction-creation-coordinator";
@@ -99,6 +109,7 @@ async function fetchLessonInteractionCounts(
   courseId: string,
   lessonId: string,
 ): Promise<LessonInteractionCounts> {
+  await afterLessonSwitch();
   const response: LessonDiscussionCountsResponse =
     await learningInteractionsService.getLessonInteractionCounts(
       courseId,
@@ -731,6 +742,38 @@ export function prefetchLessonDiscussions(
   });
 }
 
+/**
+ * Offline, the lesson's list is the learner's own notes kept with the
+ * download. Comments and questions are not kept, nor is a search answered.
+ */
+async function keptLessonNotes(
+  offline: OfflineDataProvider,
+  courseId: string,
+  lessonId: string,
+  query: LessonDiscussionsQuery | undefined,
+): Promise<LessonDiscussionsListResponse | null> {
+  const kind = query?.kind ?? "all";
+  if ((kind !== "all" && kind !== "note") || query?.search) return null;
+  const kept = (await offline.userNotes?.({
+    courseId,
+    lessonId,
+    limit: 20,
+  })) as LearningNotesListResponse | null | undefined;
+  // "All" with no notes would read as a lesson nobody has written on.
+  if (!kept || (kind === "all" && kept.notes.length === 0)) return null;
+  const notes =
+    query?.sort === "oldest" ? [...kept.notes].reverse() : kept.notes;
+  return {
+    items: notes.map((note) => ({
+      sourceType: "note",
+      identity: `note:${note.id}`,
+      entityId: note.id,
+      note,
+    })),
+    nextCursor: null,
+  };
+}
+
 export function useLessonDiscussions(
   courseId: string,
   lessonId: string,
@@ -759,12 +802,20 @@ export function useLessonDiscussions(
     string | null
   >({
     queryKey,
-    queryFn: ({ pageParam }) =>
-      learningInteractionsService.listLessonDiscussions(courseId, lessonId, {
-        ...query,
-        limit: 20,
-        ...(pageParam ? { cursor: pageParam } : {}),
-      } as ListLessonDiscussionsQuery),
+    queryFn: async ({ pageParam }) => {
+      // A lesson just picked in the player shows its video first.
+      if (pageParam === null) await afterLessonSwitch();
+      const load = () =>
+        learningInteractionsService.listLessonDiscussions(courseId, lessonId, {
+          ...query,
+          limit: 20,
+          ...(pageParam ? { cursor: pageParam } : {}),
+        } as ListLessonDiscussionsQuery);
+      if (pageParam) return load();
+      return withOfflineFallback(load, (offline) =>
+        keptLessonNotes(offline, courseId, lessonId, query),
+      );
+    },
     initialPageParam: null,
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     enabled: options?.enabled ?? Boolean(courseId && lessonId),
@@ -773,6 +824,9 @@ export function useLessonDiscussions(
       : undefined,
     initialDataUpdatedAt: options?.initialPage?.updatedAt,
     placeholderData: options?.keepPreviousData ? keepPreviousData : undefined,
+    // Runs without a network too, for the notes kept on the device.
+    networkMode: "offlineFirst",
+    meta: OFFLINE_FALLBACK_META,
     retry: false,
     staleTime: 30 * 1000,
   });
@@ -841,7 +895,31 @@ export function useDiscussionsWorkspace(
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     enabled: options?.enabled ?? true,
     staleTime: 30 * 1000,
+    // Moving to another numbered page (or page size) of the same list keeps
+    // the page in view until the next one is in, rather than a skeleton.
+    placeholderData: (previous, previousQuery) =>
+      previousQuery &&
+      sameWorkspaceListOtherPage(previousQuery.queryKey[3], query)
+        ? previous
+        : undefined,
   });
+}
+
+function sameWorkspaceListOtherPage(
+  previous: unknown,
+  next: DiscussionsWorkspaceQuery | undefined,
+): boolean {
+  if (!previous || typeof previous !== "object" || !next) return false;
+  const withoutPaging = (value: Record<string, unknown>) => {
+    const { page: _page, limit: _limit, ...rest } = value;
+    void _page;
+    void _limit;
+    return JSON.stringify(rest);
+  };
+  return (
+    withoutPaging(previous as Record<string, unknown>) ===
+    withoutPaging(next as Record<string, unknown>)
+  );
 }
 
 export function useDashboardRecentDiscussions(options?: {
@@ -1018,10 +1096,19 @@ export function useUserNotes(
   const result = useInfiniteQuery({
     queryKey,
     queryFn: async ({ pageParam }) => {
-      const response = await learningInteractionsService.listNotes({
-        ...query,
-        ...(pageParam ? { cursor: pageParam } : {}),
-      } as ListLearningNotesQuery);
+      const load = () =>
+        learningInteractionsService.listNotes({
+          ...query,
+          ...(pageParam ? { cursor: pageParam } : {}),
+        } as ListLearningNotesQuery);
+      // Only the first page is kept on the device.
+      const response = pageParam
+        ? await load()
+        : await withOfflineFallback(load, async (offline) => {
+            const kept = (await offline.userNotes?.({ ...query })) as
+              LearningNotesListResponse | null | undefined;
+            return kept ? { ...kept, nextCursor: null } : null;
+          });
       if (pageParam !== null) {
         return {
           ...response,
@@ -1038,6 +1125,7 @@ export function useUserNotes(
     getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
     enabled: options?.enabled ?? true,
     staleTime: 30 * 1000,
+    ...OFFLINE_FALLBACK_QUERY,
   });
   useOptimisticDeletionRevision();
   return {
@@ -1052,4 +1140,34 @@ export function useUserNotes(
         }
       : result.data,
   };
+}
+
+export function useReactionsQuery(
+  targetType: EngagementTargetType,
+  targetId: string | undefined,
+  reactionFilter?: DiscussionReactionType | "all" | string,
+  options?: { enabled?: boolean },
+) {
+  return useInfiniteQuery<ReactionsListResponse>({
+    queryKey: learningInteractionKeys.reactions(
+      targetType,
+      targetId ?? "",
+      reactionFilter,
+    ),
+    queryFn: ({ pageParam }) =>
+      learningInteractionsService.listReactions({
+        targetType,
+        targetId: targetId!,
+        reaction:
+          reactionFilter && reactionFilter !== "all"
+            ? (reactionFilter as DiscussionReactionType)
+            : undefined,
+        limit: 50,
+        ...(pageParam ? { cursor: pageParam as string } : {}),
+      }),
+    initialPageParam: null as string | null,
+    getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+    enabled: Boolean(targetId) && (options?.enabled ?? true),
+    staleTime: 10 * 1000,
+  });
 }

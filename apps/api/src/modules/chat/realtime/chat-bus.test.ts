@@ -106,6 +106,23 @@ await test("typing, room and removed events round-trip", () => {
     userId: USER_A,
     name: "Riya   S",
   });
+  // Recording and its end have letters of their own: an older process
+  // drops them instead of reading them into the name.
+  for (const [activity, letter] of [
+    ["recording", "v"],
+    ["stopped", "x"],
+  ] as const) {
+    const event = {
+      type: "typing" as const,
+      roomId: ROOM,
+      userId: USER_A,
+      name: "Riya",
+      activity,
+    };
+    const [payload] = encodeChatEvent(event);
+    assert.equal(payload![0], letter);
+    assert.deepEqual(decodeChatEvent(payload!), event);
+  }
   const room = encodeChatEvent({ type: "room", roomId: ROOM, eventSeq: 44 });
   assert.deepEqual(decodeChatEvent(room[0]!), {
     type: "room",
@@ -189,4 +206,46 @@ await test("presence carries the person and their private chats", () => {
     lastSeenAt: 1_794_000_000_000,
     roomIds: [ROOM],
   });
+});
+
+await test("an assistant card change round-trips; too big sends a pointer", () => {
+  const CARD = "33333333-3333-4333-8333-333333333333";
+  const json = JSON.stringify({
+    roomId: ROOM,
+    cardId: CARD,
+    version: 4,
+    change: { ops: [{ op: "append", id: "t", text: "a|b" }], updatedAt: "x" },
+  });
+  const [payload] = encodeChatEvent({
+    type: "assistant_card",
+    roomId: ROOM,
+    cardId: CARD,
+    version: 4,
+    json,
+  });
+  assert.deepEqual(decodeChatEvent(payload!), {
+    type: "assistant_card",
+    roomId: ROOM,
+    cardId: CARD,
+    version: 4,
+    json,
+  });
+
+  const huge = JSON.stringify({
+    roomId: ROOM,
+    cardId: CARD,
+    version: 5,
+    change: { ops: [{ op: "append", id: "t", text: "x".repeat(9000) }] },
+  });
+  const [pointer] = encodeChatEvent({
+    type: "assistant_card",
+    roomId: ROOM,
+    cardId: CARD,
+    version: 5,
+    json: huge,
+  });
+  assert.ok(Buffer.byteLength(pointer!) <= MAX_CHAT_PAYLOAD_BYTES);
+  const decoded = decodeChatEvent(pointer!);
+  assert.equal(decoded?.type, "assistant_card");
+  assert.equal(JSON.parse((decoded as { json: string }).json).change, null);
 });

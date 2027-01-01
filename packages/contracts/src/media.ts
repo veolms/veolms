@@ -22,6 +22,28 @@ export const MEDIA_MAX_SIZES = {
   document: 100 * 1024 * 1024, // 100MB
 } as const;
 
+/**
+ * A course's cover art: the square picture a phone's media controls show
+ * while a lesson plays in the background. A picture's kept part is at least
+ * `minSide` and is stored at `storedSide`: the CDN's image Worker opens the
+ * whole original in little memory, so it is not stored larger than it needs
+ * to be. `width` is the copy the apps are given, one of the widths the CDN
+ * makes.
+ */
+export const COURSE_COVER_ART = {
+  minSide: 1400,
+  storedSide: 1400,
+  width: 1280,
+  mimeTypes: ["image/jpeg", "image/png", "image/webp"],
+} as const;
+
+/**
+ * The largest file sent to storage in one request. Storage behind
+ * Cloudflare refuses a request body over 100 MB (Free/Pro); a larger file
+ * goes up in parts (`/media/multipart/start`).
+ */
+export const SINGLE_PUT_MAX_BYTES = 95_000_000;
+
 // --- Video Jobs & Transcoding ---
 export const VIDEO_JOB_STATUSES = [
   "queued",
@@ -185,6 +207,11 @@ export const presignMediaRequestSchema = z
     fileSize: z.number().int().positive(),
     type: mediaAssetTypeSchema,
     visibility: z.enum(["public", "protected"]).default("protected"),
+    /**
+     * The course whose lesson this video is for: its forensic watermark
+     * switch decides whether Veo Media marks the video when it is encoded.
+     */
+    courseId: z.uuid().optional(),
   })
   .refine((data) => data.fileSize <= MEDIA_MAX_SIZES[data.type], {
     message: "File size exceeds maximum allowed for this media type",
@@ -206,15 +233,12 @@ export const presignMediaResponseSchema = z.object({
 });
 
 /**
- * Resumable video uploads are stored with S3/R2 multipart uploads. The part
+ * Resumable uploads (every video, and any other file over
+ * `SINGLE_PUT_MAX_BYTES`) are stored with S3/R2 multipart uploads. The part
  * size is chosen by the API so a client can slice the file identically on
  * every attempt, including after a reload.
  */
-export const multipartUploadStartRequestSchema =
-  presignMediaRequestSchema.refine((data) => data.type === "video", {
-    message: "Multipart uploads are only available for videos",
-    path: ["type"],
-  });
+export const multipartUploadStartRequestSchema = presignMediaRequestSchema;
 
 export const multipartUploadStartResponseSchema = z.strictObject({
   mediaAssetId: z.uuid(),
@@ -379,6 +403,8 @@ export const videoJobEventSchema = z.looseObject({
   deleteMedia: z.boolean().optional(),
   thumbnailDestination: z.string().optional(),
   chapterThumbnails: chapterThumbnailCaptureSchema.optional(),
+  /** Veo Media marks each viewer's copy (the course's forensic watermark). */
+  forensicWatermark: z.boolean().optional(),
 });
 
 export const lambdaResponseSchema = z.object({

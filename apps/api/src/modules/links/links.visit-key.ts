@@ -1,3 +1,5 @@
+import type { FastifyRequest } from "fastify";
+
 import { secureCompare } from "../../lib/secure-compare.ts";
 
 /** The header the website Worker sends its key in (short-links.js). */
@@ -23,3 +25,11 @@ export function isVisitReportTrusted(
   if (typeof presented !== "string" || presented.length === 0) return false;
   return secureCompare(presented, expected);
 }
+
+/** Whether the website Worker sent this: never so while no key is set. */
+export const isFromWebsiteWorker = (
+  request: Pick<FastifyRequest, "headers">,
+  expected: string | undefined,
+): boolean =>
+  Boolean(expected) &&
+  isVisitReportTrusted(request.headers[VISIT_KEY_HEADER], expected);

@@ -89,6 +89,8 @@ export const OAUTH_STATE_TTL_SECONDS = 10 * 60;
 export const ADMIN_ROLE = "admin";
 export const INSTRUCTOR_ROLE = "instructor";
 export const STUDENT_ROLE = "student";
+/** The built-in role of a TA account ("TA"), lower-cased as roles are compared. */
+export const TA_ROLE = "ta";
 
 /** Bounded so a pathological username prefix cannot spin indefinitely. */
 export const USERNAME_SUFFIX_ATTEMPTS = 10;

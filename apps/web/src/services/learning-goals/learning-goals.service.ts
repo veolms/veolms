@@ -4,6 +4,7 @@ import type {
   LearningHistoryResponse,
   LearningSummaryResponse,
   ProgressSharingResponse,
+  PublicLearningGraphResponse,
   UpdateLearningGoalSettingsRequest,
   UpdateProgressSharingRequest,
 } from "@veolms/contracts";
@@ -33,6 +34,12 @@ export const learningGoalsService = {
   /** The members who share their progress. */
   community: (): Promise<LearningCommunityResponse> =>
     api.get<LearningCommunityResponse>("/learning/community"),
+
+  /** A member's shared learning, for their public profile. */
+  publicGraph: (username: string): Promise<PublicLearningGraphResponse> =>
+    api.get<PublicLearningGraphResponse>(
+      `/learning/public/${encodeURIComponent(username)}`,
+    ),
 
   updateSharing: (
     input: UpdateProgressSharingRequest,

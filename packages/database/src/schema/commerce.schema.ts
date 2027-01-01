@@ -3,7 +3,7 @@ import type { Json } from "./json.schema.ts";
 
 export type BundleStatus = "draft" | "published" | "archived";
 export type CartItemType = "course" | "bundle";
-export type OrderItemType = "course" | "bundle" | "quiz";
+export type OrderItemType = "course" | "bundle" | "quiz" | "workshop";
 export type CouponDiscountType = "percentage" | "fixed";
 export type OrderStatus =
   | "pending"
@@ -115,6 +115,12 @@ export interface OrderTable {
   user_id: string;
   status: OrderStatus;
   currency: string;
+  /**
+   * ISO 3166-1 alpha-2 country code from checkout (Cloudflare's country
+   * header), or backfilled from buyer session/phone/INR history; null when
+   * unknown.
+   */
+  country: Generated<string | null>;
   subtotal_amount: number;
   discount_amount: Generated<number>;
   tax_amount: Generated<number>;
@@ -163,11 +169,23 @@ export interface OrderItemTable {
   course_id: string | null;
   bundle_id: string | null;
   quiz_pricing_id: string | null;
+  workshop_id: string | null;
   title_snapshot: string;
   unit_price: number;
   discount_amount: Generated<number>;
   tax_amount: Generated<number>;
   final_amount: number;
+  /**
+   * What of `unit_price` the buyer added of their own will, in minor units.
+   * Null on lines written before it was kept.
+   */
+  voluntary_amount: Generated<number | null>;
+  /**
+   * On an upgrade from part of a course, the order lines whose price was
+   * taken off. Null on any other line, and on upgrades written before it
+   * was kept.
+   */
+  credited_order_item_ids: Generated<string[] | null>;
   hsn_sac_code: string | null;
   tax_rate_percent: Generated<number>;
   cgst_amount: Generated<number>;
@@ -286,6 +304,25 @@ export interface EnrollmentTable {
   access_expires_at: Date | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
+}
+
+/** Bought access as it was before a waiting refund held it. */
+export interface RefundHeldAccessTable {
+  order_id: string;
+  course_id: string;
+  user_id: string;
+  source: AccessGrantTable["source"];
+  valid_from: Date;
+  valid_until: Date | null;
+  /** The grant's own, to tell an extension made while the refund waits. */
+  extended_at: Date | null;
+  /** Null when the grant had no enrollment. */
+  enrollment_source: EnrollmentSource | null;
+  access_starts_at: Date | null;
+  access_expires_at: Date | null;
+  /** Staff took the course away while the refund waits: not given back. */
+  taken_away_at: Date | null;
+  created_at: Generated<Date>;
 }
 
 export interface CreatorPaymentConfigTable {

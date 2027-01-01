@@ -60,8 +60,30 @@ export const phoneVerificationSendRequestSchema = z.object({
   phoneNo: phoneNumberSchema,
 });
 
+export const phoneCodeStatusQuerySchema = z.object({
+  phoneNo: phoneNumberSchema,
+});
+
+/**
+ * How the newest WhatsApp code sent to this number for the signed-in account
+ * is doing. "none": no WhatsApp code in the code's lifetime (an SMS code, or
+ * none at all). "pending": handed to WhatsApp, no word back yet.
+ */
+export const phoneCodeStatusResponseSchema = z.object({
+  status: z.enum(["none", "pending", "sent", "delivered", "read", "failed"]),
+  /** Why it failed, when it did. */
+  failure: z.enum(["not_on_whatsapp", "other"]).nullable(),
+});
+
+/**
+ * True when the screen said that going on means agreeing to offers and course
+ * updates on WhatsApp. Left out by screens that don't say so.
+ */
+const agreesToWhatsAppOffersSchema = z.boolean().optional();
+
 export const phoneVerificationVerifyRequestSchema = z.object({
   phoneNo: phoneNumberSchema,
+  agreesToWhatsAppOffers: agreesToWhatsAppOffersSchema,
   code: z
     .string()
     .length(6, "Code must be exactly 6 digits")
@@ -122,6 +144,7 @@ export const registerRequestSchema = z
       .min(1, "Display name is required")
       .max(100)
       .meta({ example: "Ada Lovelace" }),
+    agreesToWhatsAppOffers: agreesToWhatsAppOffersSchema,
   })
   .refine((data) => data.email || data.phoneNo, {
     message: "Either email or phone number must be provided",
@@ -186,6 +209,11 @@ export const authUserSchema = z.object({
    */
   isTestAccount: z.boolean().optional(),
   /**
+   * A TA account: an admin manages its name, picture, email and sign-in;
+   * its codes come by chat to the learner account it is linked to.
+   */
+  isTaAccount: z.boolean().optional(),
+  /**
    * A developer's machine with LOCAL_ANY_COURSE_UNENROLL: every account may
    * leave any course it is enrolled in, as an admin may.
    */
@@ -204,6 +232,7 @@ export const userProfileResponseSchema = z.object({
   mobileVerified: z.boolean(),
   roles: z.array(z.string().max(50)),
   isTestAccount: z.boolean().optional(),
+  isTaAccount: z.boolean().optional(),
   localAnyCourseUnenroll: z.boolean().optional(),
   ...avatarResponseFields,
   ...profileFieldSchemas,
@@ -301,7 +330,8 @@ export const creatorRegisterRequestSchema = z.object({
 });
 
 export const academyRequestSchema = z.object({
-  name: z.string().min(1).max(255).meta({ example: "Acme Academy" }),
+  // Left out, the academy takes the name the installer was given (ACADEMY_NAME).
+  name: z.string().min(1).max(255).optional().meta({ example: "Acme Academy" }),
   logoUrl: z
     .url()
     .meta({ example: "https://cdn.example.com/logo.png" })
@@ -327,10 +357,88 @@ export const setupTokenRequestSchema = z.object({
   token: z.string().meta({ example: "veo_setup_token_123" }),
 });
 
+/**
+ * The installer's link sends the setup key; the setup page sends the academy
+ * name, authorised by its setup session.
+ */
+export const setupGoogleStartRequestSchema = z.object({
+  token: z.string().optional(),
+  academyName: z.string().trim().min(1).max(255).optional(),
+});
+
+/** The page the browser goes to, to sign in with Google through VeoLMS. */
+export const setupGoogleStartResponseSchema = z.object({
+  url: z.string(),
+});
+
+/** What the VeoLMS sign-in service adds when it sends the browser back. */
+export const setupGoogleCallbackQuerySchema = z.object({
+  state: z.string().min(1).max(600),
+  ticket: z.string().min(1).max(600),
+});
+
+export const setupStorageProviderSchema = z.enum([
+  "veolms_media",
+  "s3",
+  "gcs",
+  "spaces",
+  // Any other S3-compatible service: Cloudflare R2, Backblaze B2, MinIO.
+  "other",
+]);
+
+export const setupStatusResponseSchema = z.object({
+  setupCompleted: z.boolean(),
+  /** This browser holds a valid setup session. */
+  unlocked: z.boolean(),
+  adminCreated: z.boolean(),
+  academyName: z.string().max(255),
+  idServiceAvailable: z.boolean(),
+  storageConfigured: z.boolean(),
+});
+
+const setupStorageFields = z.object({
+  provider: setupStorageProviderSchema,
+  endpoint: z
+    .string()
+    .trim()
+    .url()
+    .regex(/^https?:\/\//i, "The endpoint must start with http:// or https://.")
+    .optional(),
+  region: z.string().trim().min(1).max(64),
+  bucket: z
+    .string()
+    .trim()
+    .regex(
+      /^[a-z0-9][a-z0-9.-]{1,62}$/,
+      "Bucket name must use lowercase letters, numbers, dots, and dashes.",
+    ),
+  accessKeyId: z.string().trim().min(1, "Access Key ID is required").max(255),
+  secretAccessKey: z
+    .string()
+    .trim()
+    .min(1, "Secret Access Key is required")
+    .max(512),
+});
+
+export const setupStorageRequestSchema = setupStorageFields.refine(
+  (data) => data.provider !== "other" || data.endpoint,
+  { message: "Enter the storage endpoint address.", path: ["endpoint"] },
+);
+
+export const setupStorageResponseSchema = z.object({
+  message: z.string(),
+  provider: setupStorageProviderSchema,
+  bucket: z.string(),
+});
+
 export type OtpSendRequest = z.input<typeof otpSendRequestSchema>;
 export type OtpVerifyRequest = z.input<typeof otpVerifyRequestSchema>;
 export type PhoneVerificationSendRequest = z.input<
   typeof phoneVerificationSendRequestSchema
+>;
+export type PhoneCodeStatusQuery = z.input<typeof phoneCodeStatusQuerySchema>;
+export type PhoneCodeStatusResponse = z.output<
+  typeof phoneCodeStatusResponseSchema
 >;
 export type PhoneVerificationVerifyRequest = z.input<
   typeof phoneVerificationVerifyRequestSchema
@@ -364,3 +472,13 @@ export type CreatorRegisterRequest = z.input<
 export type AcademyRequest = z.input<typeof academyRequestSchema>;
 export type AcademyResponse = z.output<typeof academyResponseSchema>;
 export type SetupTokenRequest = z.input<typeof setupTokenRequestSchema>;
+export type SetupGoogleStartRequest = z.input<
+  typeof setupGoogleStartRequestSchema
+>;
+export type SetupGoogleCallbackQuery = z.input<
+  typeof setupGoogleCallbackQuerySchema
+>;
+export type SetupStorageProvider = z.output<typeof setupStorageProviderSchema>;
+export type SetupStatusResponse = z.output<typeof setupStatusResponseSchema>;
+export type SetupStorageRequest = z.input<typeof setupStorageRequestSchema>;
+export type SetupStorageResponse = z.output<typeof setupStorageResponseSchema>;

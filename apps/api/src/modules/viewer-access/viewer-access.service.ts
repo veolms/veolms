@@ -237,7 +237,12 @@ export function createViewerAccessService({
               currency: row.currency,
               paymentMethod:
                 toOrderPaymentMethod(row.payment_method)?.method ?? null,
-              hasInvoice: row.invoice_number !== null,
+              hasInvoice:
+                row.invoice_number !== null ||
+                ((row.status === "paid" ||
+                  row.status === "partially_refunded" ||
+                  row.status === "refunded") &&
+                  (row.subtotal_amount ?? 0) > 0),
             }
           : null,
       ...(parent ? { includedWith: parent.course_title } : {}),

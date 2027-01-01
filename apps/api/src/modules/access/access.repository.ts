@@ -8,6 +8,11 @@ import type {
   AccessGrantTable,
   EnrollmentTable,
 } from "@veolms/database";
+import {
+  recordStartedAccess,
+  startedAccess,
+  upgradedAccess,
+} from "../outgoing-webhooks/index.ts";
 export type { Executor };
 
 export async function findAccessGrantById(database: Executor, grantId: string) {
@@ -42,7 +47,7 @@ export async function upsertEnrollmentForGrant(
   },
 ) {
   const { enrollment } = input;
-  await database
+  const written = await database
     .insertInto("enrollments")
     .values({
       id: input.id,
@@ -59,7 +64,9 @@ export async function upsertEnrollmentForGrant(
           input.updateSource ? { ...withoutSource, source } : withoutSource,
         );
     })
-    .executeTakeFirst();
+    .returning(startedAccess.as("started_access"))
+    .execute();
+  await recordStartedAccess(database, written);
 }
 
 /** Marks the learner's enrolment in the course revoked. */
@@ -112,13 +119,15 @@ export async function restoreRevokedCourseAccess(
     .where("course_id", "=", courseId)
     .where("status", "=", "revoked")
     .execute();
-  await database
+  const restored = await database
     .updateTable("enrollments")
     .set({ status: "active", updated_at: now })
     .where("user_id", "=", userId)
     .where("course_id", "=", courseId)
     .where("status", "=", "revoked")
+    .returning(startedAccess.as("started_access"))
     .execute();
+  await recordStartedAccess(database, restored);
 }
 
 export async function findAccessGrant(
@@ -167,7 +176,7 @@ export async function insertAccessGrant(
          or access_grants.valid_until > now())
   )`;
 
-  return await database
+  const { upgraded, ...grant } = await database
     .insertInto("access_grants")
     .values(values)
     .onConflict((oc) =>
@@ -223,7 +232,10 @@ export async function insertAccessGrant(
       }),
     )
     .returningAll()
+    .returning(upgradedAccess.as("upgraded"))
     .executeTakeFirstOrThrow();
+  await recordStartedAccess(database, [{ started_access: upgraded }]);
+  return grant;
 }
 
 export async function updateAccessGrantStatus(
@@ -289,6 +301,51 @@ export async function listActiveGrantCourseIdsByOrderId(
 }
 
 /**
+ * Holds the live grants an order gives to these courses while a refund of
+ * them waits at the gateway (`suspended`), or gives held ones back.
+ * `courseIds` undefined: every course of the order.
+ */
+export async function setOrderGrantsHeld(
+  database: Executor,
+  input: {
+    orderId: string;
+    courseIds?: readonly string[];
+    exceptCourseIds?: readonly string[];
+    held: boolean;
+  },
+) {
+  if (input.courseIds && input.courseIds.length === 0) return;
+  let query = database
+    .updateTable("access_grants")
+    .set({
+      status: input.held ? "suspended" : "active",
+      updated_at: new Date(),
+    })
+    .where("order_id", "=", input.orderId)
+    .where("status", "=", input.held ? "active" : "suspended");
+  if (input.courseIds) {
+    query = query.where("course_id", "in", [...input.courseIds]);
+  }
+  if (input.exceptCourseIds?.length) {
+    query = query.where("course_id", "not in", [...input.exceptCourseIds]);
+  }
+  await query.execute();
+}
+
+/** Sets when the grant an order holds for a course ends. */
+export async function setAccessGrantValidUntil(
+  database: Executor,
+  input: { orderId: string; courseId: string; validUntil: Date | null },
+) {
+  await database
+    .updateTable("access_grants")
+    .set({ valid_until: input.validUntil, updated_at: new Date() })
+    .where("order_id", "=", input.orderId)
+    .where("course_id", "=", input.courseId)
+    .execute();
+}
+
+/**
  * Hands a course grant from one order to another without interrupting
  * access. Used when the order that owns the row is refunded but the buyer
  * still holds the course through a different paid order.
@@ -322,7 +379,9 @@ export async function listActiveUserIdsForCourse(
   const now = new Date();
   const rows = await database
     .selectFrom("access_grants")
+    .innerJoin("users", "users.id", "access_grants.user_id")
     .select("user_id")
+    .where("users.is_deleted", "=", false)
     .where("course_id", "=", courseId)
     .where("status", "=", "active")
     .where((eb) =>
@@ -330,6 +389,19 @@ export async function listActiveUserIdsForCourse(
     )
     .execute();
   return rows.map((row) => row.user_id);
+}
+
+/** Staff give no access to a closed account: it is restored first. */
+export async function isAccountOpen(
+  database: Executor,
+  userId: string,
+): Promise<boolean> {
+  const user = await database
+    .selectFrom("users")
+    .select("is_deleted")
+    .where("id", "=", userId)
+    .executeTakeFirst();
+  return user?.is_deleted === false;
 }
 
 /** The learner and course a manual grant names, as far as the grant cares. */
@@ -351,4 +423,32 @@ export async function findManualGrantTargets(
       .executeTakeFirst(),
   ]);
   return { user, course };
+}
+
+/** Whether a course is published and not deleted (a TA's courses). */
+export async function isPublishedCourse(
+  database: Executor,
+  courseId: string,
+): Promise<boolean> {
+  const row = await database
+    .selectFrom("courses")
+    .select("id")
+    .where("id", "=", courseId)
+    .where("status", "=", "published")
+    .where("deleted_at", "is", null)
+    .executeTakeFirst();
+  return Boolean(row);
+}
+
+/** Every published course that is not deleted. */
+export async function listPublishedCourseIds(
+  database: Executor,
+): Promise<string[]> {
+  const rows = await database
+    .selectFrom("courses")
+    .select("id")
+    .where("status", "=", "published")
+    .where("deleted_at", "is", null)
+    .execute();
+  return rows.map((row) => row.id);
 }

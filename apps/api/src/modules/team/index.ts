@@ -10,3 +10,4 @@ export {
   createTeamMembersService,
   type TeamMembersService,
 } from "./members/members.service.ts";
+export { createTeamMailer, type TeamMailer } from "./shared/team.mailer.ts";

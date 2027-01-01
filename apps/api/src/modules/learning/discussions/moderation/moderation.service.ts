@@ -24,6 +24,7 @@ import { createAccessService } from "../../../access/index.ts";
 import { DiscussionErrors } from "../shared/discussion.errors.ts";
 import {
   createDiscussionAccess,
+  type DiscussionAccess,
   type DiscussionActor,
 } from "../shared/discussion.access.ts";
 import {
@@ -225,13 +226,14 @@ export function createModerationService({
   repliesRepo,
   notesRepo = createNotesRepository(),
   moderationRepo,
+  courseAccess = createDiscussionAccess(),
 }: {
+  courseAccess?: DiscussionAccess;
   threadsRepo: ThreadsRepository;
   repliesRepo: RepliesRepository;
   notesRepo?: NotesRepository;
   moderationRepo: ModerationRepository;
 }): ModerationService {
-  const courseAccess = createDiscussionAccess();
   const access = createAccessService();
   const outbox = createDiscussionOutbox();
   const discussionRepo = createDiscussionRepository();
@@ -296,9 +298,10 @@ export function createModerationService({
     actor: DiscussionActor,
     thread: Parameters<typeof courseAccess.assertCanAccessThread>[2],
     label: string,
+    reply?: { userId: string },
   ): Promise<void> {
     try {
-      await courseAccess.assertCanAccessThread(db, actor, thread);
+      await courseAccess.assertCanAccessThread(db, actor, thread, reply);
     } catch {
       throw httpError(404, "TARGET_NOT_FOUND", `Reported ${label} not found`);
     }
@@ -334,7 +337,7 @@ export function createModerationService({
         if (!thread) {
           throw httpError(404, "TARGET_NOT_FOUND", "Reported reply not found");
         }
-        await assertReporterCanSee(db, actor, thread, "reply");
+        await assertReporterCanSee(db, actor, thread, "reply", reply);
         courseId = thread.courseId;
       } else if (input.targetType === "note") {
         const note = await notesRepo.findNoteAccessTarget(db, input.targetId);
@@ -784,6 +787,7 @@ export function createModerationService({
 
         if (input.action === "hide") {
           await repliesRepo.setStatus(trx, replyId, "hidden");
+          await threadsRepo.recountReplies(trx, reply.threadId);
           // A hidden reply is no longer the accepted answer. Left accepted,
           // the question stayed "answered" by something nobody could read,
           // and its author could not accept another in its place.
@@ -793,6 +797,7 @@ export function createModerationService({
           }
         } else if (input.action === "unhide") {
           await repliesRepo.setStatus(trx, replyId, "active");
+          await threadsRepo.recountReplies(trx, reply.threadId);
         } else if (input.action === "delete") {
           const deleted = await repliesRepo.deleteReply(trx, replyId);
           if (deleted) {
@@ -802,7 +807,7 @@ export function createModerationService({
             // again.
             await discussionRepo.deleteMentionsBySource(trx, "reply", replyId);
             await repliesRepo.markAttachmentsDeleted(trx, replyId);
-            await threadsRepo.incrementRepliesCount(trx, reply.threadId, -1);
+            await threadsRepo.recountReplies(trx, reply.threadId);
             if (reply.isAccepted || thread?.acceptedAnswerId === replyId) {
               await repliesRepo.setAcceptedStatus(trx, replyId, false);
               await threadsRepo.setAcceptedAnswer(trx, reply.threadId, null);

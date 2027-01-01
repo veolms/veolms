@@ -15,8 +15,10 @@ import { AppError, registerErrorHandler } from "./errors.ts";
 import { withReadCopy } from "@veolms/database";
 import { capacityThresholds, registerCapacityMonitor } from "./capacity.ts";
 import { registerLoadShedding } from "./load-shedding.ts";
+import { registerNullCharacterGuard } from "./null-characters.ts";
 import { registerOpenApi } from "./openapi.ts";
 import { createSharedRateLimitStore } from "./rate-limit-store.ts";
+import { copyRouteHookArrays } from "./route-hook-arrays.ts";
 import {
   configureCaches,
   invalidateCache,
@@ -314,6 +316,8 @@ export async function createVeoLMSApi<
   // everything registered below depends on.
   await registerOpenApi(app, config);
   registerErrorHandler(app);
+  // Every route: a null character in the parameters, query or body is a 400.
+  registerNullCharacterGuard(app);
   // Before any route: an overloaded process answers what can wait at once.
   registerLoadShedding(app);
   // Short-circuit requests where the client already disconnected before the
@@ -397,6 +401,10 @@ export async function createVeoLMSApi<
     secret: config.SESSION_SECRET,
   });
 
+  // Before the rate limit: it adds each route's limit to the route's hook
+  // list, which modules share between routes (route-hook-arrays.ts).
+  copyRouteHookArrays(app);
+
   await app.register(fastifyRateLimit, {
     global: false,
     // One count for every process and server (rate-limit-store.ts); with
@@ -405,6 +413,7 @@ export async function createVeoLMSApi<
       ? {
           store: createSharedRateLimitStore({
             database,
+            processes: config.RATE_LIMIT_PROCESSES,
             onFallback: (error) =>
               app.log.warn(
                 { err: error },

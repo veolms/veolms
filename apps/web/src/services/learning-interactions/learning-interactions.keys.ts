@@ -73,6 +73,14 @@ export const learningInteractionKeys = {
       "infinite",
       filters,
     ] as const,
+  /** The discussion open beside the list, kept as a feed of one item. */
+  openDiscussion: (itemKey: string) =>
+    [
+      ...learningInteractionKeys.all,
+      "discussions-workspace",
+      "open",
+      { open: itemKey },
+    ] as const,
   dashboardRecentDiscussions: (scope: "all" | "mine" = "all") =>
     scope === "mine"
       ? ([
@@ -97,4 +105,12 @@ export const learningInteractionKeys = {
     [...learningInteractionKeys.notesRoot(), "infinite", filters] as const,
   noteDetails: (noteId: string) =>
     [...learningInteractionKeys.all, "note", noteId] as const,
+  reactions: (targetType: string, targetId: string, reaction?: string) =>
+    [
+      ...learningInteractionKeys.all,
+      "reactions",
+      targetType,
+      targetId,
+      reaction ?? "all",
+    ] as const,
 };

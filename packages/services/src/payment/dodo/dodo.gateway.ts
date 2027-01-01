@@ -63,7 +63,36 @@ interface DodoPayment {
   error_code?: string | null;
   error_message?: string | null;
   refund_status?: string | null;
+  /** The payment's refunds, failed ones included. */
+  refunds?: Array<{ amount?: number | null; status?: string | null }> | null;
   metadata?: Record<string, string> | null;
+}
+
+/**
+ * Dodo's 409 answers to a refund that prove none was made: the account's
+ * balance can't cover it, the payment never succeeded, or the payment
+ * allows only a full refund yet. Its other 409s may mean a refund exists
+ * (one in progress, or the payment already refunded by an earlier attempt
+ * whose answer was lost), so they stay an unknown outcome.
+ */
+const REFUND_REFUSAL_CODES = new Set([
+  "INSUFFICIENT_WALLET_FUNDS",
+  "PAYMENT_NOT_SUCCEEDED",
+  "PARTIAL_REFUND_NOT_ALLOWED",
+]);
+
+/** A Dodo API error, with Dodo's own code for it (`INSUFFICIENT_WALLET_FUNDS`, ...). */
+export class DodoApiError extends AppError {
+  readonly providerCode: string | undefined;
+
+  constructor(
+    statusCode: number,
+    message: string,
+    providerCode: string | undefined,
+  ) {
+    super(statusCode, "PAYMENT_GATEWAY_ERROR", message);
+    this.providerCode = providerCode;
+  }
 }
 
 interface DodoRefund {
@@ -155,16 +184,19 @@ export class DodoPaymentGateway implements PaymentGateway {
 
     if (!response.ok) {
       let message = response.statusText || "Dodo Payments API error";
+      let providerCode: string | undefined;
       try {
         const body = (await response.json()) as {
           message?: string;
           error?: string;
+          code?: string;
         };
         message = body.message || body.error || message;
+        providerCode = typeof body.code === "string" ? body.code : undefined;
       } catch {
         // The status text stands.
       }
-      throw new AppError(response.status, "PAYMENT_GATEWAY_ERROR", message);
+      throw new DodoApiError(response.status, message, providerCode);
     }
 
     return (await response.json()) as T;
@@ -352,7 +384,41 @@ export class DodoPaymentGateway implements PaymentGateway {
       );
     }
 
-    const refund = await this.request<DodoRefund>("/refunds", {
+    let refund: DodoRefund;
+    try {
+      refund = await this.createRefund(input);
+    } catch (err) {
+      // Dodo answers a refund it refuses for the payment's or the account's
+      // state ("Insufficient funds in wallet", ...) with 409, the status it
+      // also uses for a refund already in progress. A refusal named by one
+      // of these codes made no refund: it is reported as a plain refusal
+      // (422), so the refund service releases what it reserved instead of
+      // holding it as maybe made.
+      if (
+        err instanceof DodoApiError &&
+        err.statusCode >= 400 &&
+        err.statusCode < 500 &&
+        err.providerCode &&
+        REFUND_REFUSAL_CODES.has(err.providerCode)
+      ) {
+        const refusal = new AppError(422, "PAYMENT_GATEWAY_ERROR", err.message);
+        refusal.cause = err;
+        throw refusal;
+      }
+      throw err;
+    }
+
+    return {
+      gatewayRefundId: refund.refund_id,
+      amount: payment.amount,
+      currency: payment.currency,
+      status:
+        toRefundStatus(refund.status) === "processed" ? "processed" : "pending",
+    };
+  }
+
+  private createRefund(input: CreateGatewayRefundInput): Promise<DodoRefund> {
+    return this.request<DodoRefund>("/refunds", {
       method: "POST",
       body: JSON.stringify({
         payment_id: input.gatewayPaymentId,
@@ -365,14 +431,6 @@ export class DodoPaymentGateway implements PaymentGateway {
         },
       }),
     });
-
-    return {
-      gatewayRefundId: refund.refund_id,
-      amount: payment.amount,
-      currency: payment.currency,
-      status:
-        toRefundStatus(refund.status) === "processed" ? "processed" : "pending",
-    };
   }
 
   async fetchRefund(gatewayRefundId: string): Promise<GatewayRefundDetails> {
@@ -536,6 +594,15 @@ function toPaymentDetails(payment: DodoPayment): GatewayPaymentDetails {
     method: payment.payment_method ?? undefined,
     cardLast4: payment.card_last_four ?? null,
     cardNetwork: payment.card_network ?? null,
+    // Refunds Dodo has made or is making (failed ones aside), in the
+    // payment's currency; left unsaid when Dodo does not list them.
+    ...(payment.refunds
+      ? {
+          amountRefunded: payment.refunds
+            .filter((refund) => refund.status !== "failed")
+            .reduce((sum, refund) => sum + (refund.amount ?? 0), 0),
+        }
+      : {}),
     errorCode: payment.error_code ?? null,
     errorDescription: payment.error_message ?? null,
   };

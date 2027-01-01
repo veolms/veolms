@@ -5,6 +5,7 @@
  */
 import type { Page } from "@playwright/test";
 
+import { WEB_URL } from "./support/ports";
 import { expect, test } from "./support/test";
 
 /** The sign-in window: the email step, then the code step. */
@@ -169,7 +170,66 @@ test("pressing Cancel on 'Sign out?' keeps the learner signed in", async ({
     .getByRole("dialog", { name: "Sign out?" })
     .getByRole("button", { name: "Cancel" })
     .click();
+  // The closing question takes its own Back step away a frame later. A
+  // reload started before that is cancelled by the step.
+  await page.waitForFunction(
+    () => !("__veolmsOverlayHistoryEntry" in (window.history.state ?? {})),
+  );
 
   await page.reload();
   await expect(profileButton(page, learner.displayName)).toBeVisible();
+});
+
+test("a link asking to return to the sign-out step does not sign the learner out", async ({
+  page,
+  academy,
+}) => {
+  const learner = await academy.signedInLearner("return_to_logout");
+
+  await page.goto("/login?returnTo=/logout");
+  await expect(page).toHaveURL(`${WEB_URL}/`);
+  await expect(profileButton(page, learner.displayName)).toBeVisible();
+
+  await page.goto("/courses?login=1&returnTo=/logout");
+  await expect(page).toHaveURL(`${WEB_URL}/courses`);
+  await expect(page.getByRole("dialog")).toBeHidden();
+  await expect(profileButton(page, learner.displayName)).toBeVisible();
+
+  // Signing out directly still ends the session.
+  await page.goto("/logout");
+  await expect(loginButton(page)).toBeVisible();
+});
+
+test("whoever must set up two-step sign-in and can't do it now can sign out", async ({
+  page,
+  academy,
+}) => {
+  const learner = await academy.signedInLearner("mustsetup");
+  // The academy asks two-step sign-in of this account.
+  await page.route("**/v1/auth/me", async (route) => {
+    const response = await route.fetch();
+    if (!response.ok()) return route.fulfill({ response });
+    const body = await response.json();
+    // Signed out, the answer holds nobody.
+    const user = body.data?.user ?? body.data;
+    if (!user) return route.fulfill({ response });
+    Object.assign(user, {
+      mfaVerified: false,
+      totpEnabled: false,
+      passkeyEnabled: false,
+      mfaMandatory: true,
+    });
+    return route.fulfill({ response, json: body });
+  });
+
+  await page.goto("/mfa-setup");
+  await expect(
+    page.getByRole("heading", { name: "Secure your account" }),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Sign out" }).click();
+
+  await expect(loginButton(page)).toBeVisible();
+  await page.reload();
+  await expect(loginButton(page)).toBeVisible();
+  await expect(profileButton(page, learner.displayName)).toHaveCount(0);
 });

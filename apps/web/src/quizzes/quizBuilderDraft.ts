@@ -8,11 +8,51 @@ import {
   type QuizQuestionCategory,
   type QuizQuestionType,
 } from "@veolms/contracts";
+import { accountScopedStorageKey } from "../store/accountScopedStorage";
+
+const startedQuizKey = (accountId: string, quizId: string) =>
+  accountScopedStorageKey(accountId, `quiz-started-on:${quizId}`);
+
+/**
+ * Edit lesson > Quiz makes a lesson's quiz at the first touch, and attaches
+ * it only on Save as draft or Publish. Until then only this note says which
+ * lesson it belongs to.
+ * shortcut: in this browser only, until Save puts the quiz on its lesson.
+ */
+export function rememberStartedQuiz(
+  accountId: string,
+  quizId: string,
+  lessonId: string,
+) {
+  try {
+    window.localStorage.setItem(startedQuizKey(accountId, quizId), lessonId);
+  } catch {
+    // Storage can be full or blocked: the quiz is then not reopened.
+  }
+}
+
+/** The quizzes started for `lessonId` in this browser. */
+export function quizzesStartedFor(accountId: string, lessonId: string) {
+  const prefix = startedQuizKey(accountId, "");
+  try {
+    return Object.keys(window.localStorage)
+      .filter(
+        (key) =>
+          key.startsWith(prefix) &&
+          window.localStorage.getItem(key) === lessonId,
+      )
+      .map((key) => key.slice(prefix.length));
+  } catch {
+    return [];
+  }
+}
 
 export interface QuizBuilderOptionDraft {
   id?: string;
   text: string;
   isCorrect: boolean;
+  /** A one-line reason shown on a graded result; "" means none. */
+  feedback: string;
 }
 
 export interface QuizBuilderQuestionDraft {
@@ -148,6 +188,7 @@ export function parseQuizBuilderBrowserDraft(
               ...(typeof rawOption.id === "string" ? { id: rawOption.id } : {}),
               text: asText(rawOption.text),
               isCorrect: rawOption.isCorrect === true,
+              feedback: asText(rawOption.feedback),
             },
           ];
         });
@@ -222,7 +263,7 @@ export function sendableQuizOptions(
 export function quizQuestionProblem(question: {
   questionType: QuizQuestionType;
   prompt: string;
-  options: readonly QuizBuilderOptionDraft[];
+  options: readonly Pick<QuizBuilderOptionDraft, "text" | "isCorrect">[];
   answerLimits?: QuizAnswerLimits | null;
 }): string | null {
   if (!question.prompt.trim()) return "write the question";
@@ -275,6 +316,7 @@ export function toCreateQuizQuestionRequest(
       (option, optionPosition) => ({
         text: option.text.trim(),
         isCorrect: option.isCorrect,
+        feedback: option.feedback.trim() || null,
         position: optionPosition,
       }),
     ),

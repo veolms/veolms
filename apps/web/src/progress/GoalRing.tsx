@@ -8,34 +8,35 @@ const arcClasses: Record<GoalRingTone, string> = {
   beyond: "stroke-emerald-500",
 };
 
-/**
- * A share of a goal as a ring (see `ProgressRing`). Drawn large for today
- * and small for each day of the calendar; whatever is given as children
- * sits in its centre.
- */
 export function GoalRing({
   share,
-  stroke = 5,
+  stroke = 3,
   tone = "accent",
   animate = true,
   className = "",
   children,
+  extraShare = 0,
+  gradient,
 }: {
-  /** 0 to 1. */
   share: number;
-  /** In the ring's own units: the ring is 40 across. */
   stroke?: number;
   tone?: GoalRingTone;
-  /** The arc grows into place when it first appears. */
   animate?: boolean;
   className?: string;
   children?: ReactNode;
+  /** The part of the share beyond the goal, drawn in the beyond colour. */
+  extraShare?: number;
+  /** Defaults to on for the accent tone; off draws the plain accent. */
+  gradient?: boolean;
 }) {
   return (
     <ProgressRing
       share={share}
       stroke={stroke}
       arcClassName={arcClasses[tone]}
+      gradient={gradient ?? tone === "accent"}
+      extraShare={extraShare}
+      extraClassName="stroke-emerald-500"
       animate={animate}
       className={className}
     >

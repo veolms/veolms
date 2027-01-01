@@ -4,6 +4,7 @@ import type {
   NoteListItem,
 } from "@veolms/contracts";
 import { NoteBlockList } from "./NoteBlockList";
+import { useNoteIdeasLook } from "./NoteBlocksContext";
 import { NoteInlineContent } from "./NoteInlineContent";
 import { noteBlockColorClass } from "./noteColors";
 
@@ -70,11 +71,19 @@ function NoteListItemView({
 export function NoteListBlock({ block }: { block: NoteListBlockData }) {
   const Tag = block.type === "orderedList" ? "ol" : "ul";
   const todo = block.type === "todoList";
+  // The ideas look gives each item more room, a numbered list (the recap)
+  // the most.
+  const ideasLook = useNoteIdeasLook();
+  const gap = !ideasLook
+    ? "gap-1"
+    : block.type === "orderedList"
+      ? "gap-3.5"
+      : "gap-1.5";
   return (
     <Tag
       // `list-none` takes the list away from VoiceOver in Safari.
       role={todo ? "list" : undefined}
-      className={`flex flex-col gap-1 ${NOTE_LIST_CLASS[block.type]}`}
+      className={`flex flex-col ${gap} ${NOTE_LIST_CLASS[block.type]}`}
     >
       {block.items.map((item, index) => (
         <NoteListItemView key={index} item={item} todo={todo} />

@@ -17,6 +17,13 @@ import { sql } from "kysely";
  * While the database does not answer (or takes longer than
  * DATABASE_TIMEOUT_MS), the process counts in its own memory instead, so a
  * database hiccup neither blocks sign-in nor lifts every limit.
+ *
+ * A flood can cause that delay, and then each process's own count would let
+ * a client through once per process. On the sign-in routes
+ * (`isStrictRoute`) each process therefore allows only its share of the
+ * limit meanwhile, and never less than what the database last said was
+ * used. The first request of a window always passes: refusing everyone
+ * would let the same flood stop all sign-ins.
  */
 
 type IncrCallback = Parameters<FastifyRateLimitStore["incr"]>[1];
@@ -37,11 +44,21 @@ export interface SharedRateLimitStoreOptions {
   timeoutMs?: number;
   /** How often expired rows are deleted. */
   cleanupIntervalMs?: number;
+  /** API processes sharing the limits, all servers together. */
+  processes?: number;
+  /** Which routes keep a strict limit while the database does not answer. */
+  isStrictRoute?: (namespace: string) => boolean;
 }
 
 const DATABASE_TIMEOUT_MS = 500;
 const CLEANUP_INTERVAL_MS = 5 * 60_000;
 const MEMORY_KEYS = 5_000;
+const STRICT_KEYS = 20_000;
+
+/** Codes, sign-in, sign-up and the second step: every write under /auth. */
+function isAuthWrite(namespace: string): boolean {
+  return /^(?:POST|PUT|PATCH|DELETE) \/v\d+\/auth\//u.test(namespace);
+}
 
 /**
  * What a route's counts are filed under: its method and address. HEAD (which
@@ -76,6 +93,60 @@ export class MemoryCounter {
     }
     entry.hits += 1;
     return { current: entry.hits, ttl: entry.endsAt - now };
+  }
+}
+
+interface StrictEntry {
+  /** What the database last said this window holds. */
+  shared: number;
+  /** Requests this process counted since, on its own. */
+  hits: number;
+  endsAt: number;
+}
+
+/** Counts on the strict routes while the database does not answer. */
+export class StrictCounter {
+  private readonly entries = new Map<string, StrictEntry>();
+  private readonly processes: number;
+
+  constructor(processes: number) {
+    this.processes = processes;
+  }
+
+  private entry(key: string, timeWindow: number, now: number): StrictEntry {
+    const known = this.entries.get(key);
+    if (known && known.endsAt > now) return known;
+    const fresh = { shared: 0, hits: 0, endsAt: now + timeWindow };
+    this.entries.delete(key);
+    if (this.entries.size >= STRICT_KEYS) {
+      const oldest = this.entries.keys().next().value;
+      if (oldest !== undefined) this.entries.delete(oldest);
+    }
+    this.entries.set(key, fresh);
+    return fresh;
+  }
+
+  /** The database answered: what the window holds across all processes. */
+  note(
+    key: string,
+    answer: { current: number; ttl: number },
+    now = Date.now(),
+  ) {
+    const entry = this.entry(key, answer.ttl, now);
+    entry.shared = answer.current;
+    entry.hits = 0;
+    entry.endsAt = now + answer.ttl;
+  }
+
+  incr(key: string, timeWindow: number, now = Date.now()) {
+    const entry = this.entry(key, timeWindow, now);
+    entry.hits += 1;
+    // Each request counts for every process, but the first for itself.
+    const share = entry.hits === 1 ? 1 : entry.hits * this.processes;
+    return {
+      current: Math.max(entry.shared + entry.hits, share),
+      ttl: entry.endsAt - now,
+    };
   }
 }
 
@@ -127,8 +198,11 @@ export function createSharedRateLimitStore({
   onFallback,
   timeoutMs = DATABASE_TIMEOUT_MS,
   cleanupIntervalMs = CLEANUP_INTERVAL_MS,
+  processes = 1,
+  isStrictRoute = isAuthWrite,
 }: SharedRateLimitStoreOptions): FastifyRateLimitStoreCtor {
   const memory = new MemoryCounter();
+  const strict = new StrictCounter(processes);
   let lastFallbackReport = 0;
   let cleanupTimer: NodeJS.Timeout | null = null;
 
@@ -160,18 +234,24 @@ export function createSharedRateLimitStore({
 
   return class SharedRateLimitStore implements FastifyRateLimitStore {
     private readonly namespace: string;
+    private readonly isStrict: boolean;
 
     constructor(options?: unknown) {
       this.namespace = rateLimitNamespace(options as StoreOptions | undefined);
+      this.isStrict = isStrictRoute(this.namespace);
     }
 
     incr(key: string, callback: IncrCallback, timeWindow: number) {
       const fullKey = `${this.namespace}|${key}`;
       count(fullKey, timeWindow).then(
-        (result) => callback(null, result),
+        (result) => {
+          if (this.isStrict) strict.note(fullKey, result);
+          callback(null, result);
+        },
         (error: unknown) => {
           reportFallback(error);
-          callback(null, memory.incr(fullKey, timeWindow));
+          const counter = this.isStrict ? strict : memory;
+          callback(null, counter.incr(fullKey, timeWindow));
         },
       );
     }

@@ -25,6 +25,7 @@ export {
   NoteHeadingBlock,
   NoteToggleCaret,
 } from "./NoteHeadingBlock";
+export { NoteIdeaBlock } from "./NoteIdeaBlock";
 export { NoteImageBlock } from "./NoteImageBlock";
 export {
   NOTE_INLINE_CODE_CLASS,
@@ -46,12 +47,14 @@ export {
   NoteParagraphBlock,
   NoteQuoteBlock,
 } from "./NoteTextBlocks";
+export { NoteTimelineBlock } from "./NoteTimelineBlock";
 export { NoteTocBlock } from "./NoteTocBlock";
 export { NoteToggleBlock } from "./NoteToggleBlock";
 export {
   NOTE_CAPTION_CLASS,
   NOTE_CARD_CLASS,
   NOTE_HAIRLINE_COLOR,
+  NOTE_IDEAS_ROOT_CLASS,
   NOTE_ROOT_CLASS,
 } from "./noteBlockStyles";
 export {
@@ -61,3 +64,4 @@ export {
 } from "./noteColors";
 export { noteEmbedPlayerUrl } from "./noteEmbedSource";
 export { svgDataUrl } from "./svgDataUrl";
+export { TIMELINE_ICON } from "./timelineIcons";

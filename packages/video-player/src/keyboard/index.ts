@@ -4,6 +4,7 @@ export {
   isEditingShortcutTarget,
   isInteractiveShortcutTarget,
   isOwnedNavigationShortcut,
+  isShortcutsOffTarget,
   shouldIgnorePlayerShortcut,
 } from "./guards.js";
 export {

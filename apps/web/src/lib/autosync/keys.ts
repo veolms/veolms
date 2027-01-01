@@ -1,7 +1,7 @@
 import type { MutationKey } from "@tanstack/react-query";
 import type { AutosyncKey } from "./types";
 
-const encodeKeyPart = (value: string) => encodeURIComponent(value);
+export const encodeKeyPart = (value: string) => encodeURIComponent(value);
 
 export const getAutosyncKey = (key: AutosyncKey) =>
   `${key.entity}:${key.entityId}:${key.scope}`;

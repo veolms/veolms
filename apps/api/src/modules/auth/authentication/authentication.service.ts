@@ -26,11 +26,23 @@ import {
   USERNAME_SUFFIX_ATTEMPTS,
 } from "../shared/auth.constants.ts";
 import type { IdentifierType, SessionUser } from "../shared/auth.types.ts";
-import type { CreateUserInput } from "./authentication.types.ts";
+import type { AccountMadeBy, CreateUserInput } from "./authentication.types.ts";
+import type { SendContactNotice } from "../contact-change/contact-change.notice.ts";
 import * as oauthRepository from "../oauth/oauth.repository.ts";
 import * as userRepository from "./authentication.repository.ts";
 import type { OtpService } from "../otp/otp.service.ts";
-import type { SessionService } from "../session/session.service.ts";
+import { deleteUserOauthAccounts } from "../oauth/oauth.repository.ts";
+import { takeConnectionTurn } from "../ai-connections/connection-turns.ts";
+import { closeContactChanges } from "../contact-change/contact-change.repository.ts";
+import { retireCodesOfAccount } from "../otp/otp.repository.ts";
+import {
+  lockUserForSignIn,
+  revokeOtherUserSessions,
+} from "../session/session.repository.ts";
+import {
+  assertSameAccount,
+  type SessionService,
+} from "../session/session.service.ts";
 import {
   normalizePhoneIdentifier,
   phoneNotRegistered,
@@ -55,6 +67,9 @@ import {
 import { createOutboxService } from "../../../events/outbox.service.ts";
 import { type SessionLocation } from "../shared/request-location.ts";
 import { isShortLinkPath } from "../../links/index.ts";
+import { addListConsents } from "../../whatsapp/index.ts";
+import { recordWebhookEvents } from "../../outgoing-webhooks/index.ts";
+import { createTaSignInService } from "../../ta-accounts/index.ts";
 
 const AVATAR_VALIDATION_RANGE = "bytes=0-31";
 const USER_AVATAR_RETENTION_LIMIT = 2;
@@ -83,14 +98,19 @@ const RESERVED_USERNAMES: ReadonlySet<string> = new Set([
   "purchase-history",
   "progress",
   "practice",
+  "challenge",
   "notifications",
   "settings",
   "coupons",
+  "marketing",
   "home-page",
+  "confirm",
+  "connect",
   "logout",
   "login",
   "register",
   "mfa-setup",
+  "setup",
   "auth",
   "explore-courses",
   // Legal and Help and feedback pages.
@@ -104,6 +124,7 @@ const RESERVED_USERNAMES: ReadonlySet<string> = new Set([
   "refund-policy",
   "support",
   "support-inbox",
+  "tasks",
   "learn",
   "cdn",
   "v1",
@@ -141,6 +162,9 @@ export interface AuthServiceOptions {
   /** Omitted by the read-only callers (notification worker, course lookups)
    * that never create a user or touch an avatar. */
   storage?: S3StorageService;
+  /** Tells an account's email that its contact details changed. Omitted by
+   * the callers that never change them. */
+  sendContactNotice?: SendContactNotice;
 }
 
 /**
@@ -157,13 +181,54 @@ export function usernamesToLookUp(names: readonly string[]): string[] {
   ].slice(0, EXISTING_USERNAMES_MAX);
 }
 
+function emailTaken(): AppError {
+  return new AppError(
+    409,
+    "EMAIL_TAKEN",
+    "This email is already used by another account.",
+  );
+}
+
+function phoneTaken(): AppError {
+  return new AppError(
+    409,
+    "PHONE_TAKEN",
+    "This phone number is already used by another account.",
+  );
+}
+
+/** The address a code was sent to was replaced before the code was used. */
+function emailChangedMeanwhile(): AppError {
+  return new AppError(
+    409,
+    "EMAIL_CHANGED",
+    "The email on this account has changed. Ask for a new code.",
+  );
+}
+
 export function createAuthService({
   database,
   otpService,
   sessionService,
   storage,
+  sendContactNotice,
 }: AuthServiceOptions) {
   const outbox = createOutboxService();
+  const taSignIn = createTaSignInService(database);
+
+  /**
+   * A TA account's name, picture, email and number are the admin's to set
+   * (TA_ROLE_PLAN.md §6): every change its owner could make is refused.
+   */
+  async function assertProfileEditable(userId: string): Promise<void> {
+    if (await taSignIn.isTaAccount(userId)) {
+      throw new AppError(
+        403,
+        "PROFILE_MANAGED_BY_ADMIN",
+        "Your admin manages this profile.",
+      );
+    }
+  }
 
   /** DiceBear needs no fetch at all — it's served straight from DiceBear's
    * own CDN, so this is just the deterministic default URL for a new user. */
@@ -213,6 +278,11 @@ export function createAuthService({
   /** Bulk display-name lookup — one query instead of findUserById per row. */
   function listUserDisplayNamesByIds(userIds: readonly string[]) {
     return userRepository.listUserDisplayNamesByIds(database, userIds);
+  }
+
+  /** Usernames and display names, to take them out of text sent outside. */
+  function listUserNamesByIds(userIds: readonly string[]) {
+    return userRepository.listUserNamesByIds(database, userIds);
   }
 
   /** Bulk name and email lookup, for staff lists that search by either. */
@@ -300,14 +370,27 @@ export function createAuthService({
     );
   }
 
+  /**
+   * Links a provider's identity to `user`, as the caller read them: refused
+   * when the account changed since, or a link removed with its old email
+   * would be back.
+   */
   function linkOauthAccount(input: {
-    userId: string;
+    user: Pick<SessionUser, "id" | "email" | "phone_no">;
     provider: string;
     providerUserId: string;
   }): Promise<void> {
-    return oauthRepository.insertOauthAccount(database, {
-      id: crypto.randomUUID(),
-      ...input,
+    return database.transaction().execute(async (trx) => {
+      assertSameAccount(
+        input.user,
+        await lockUserForSignIn(trx, input.user.id),
+      );
+      await oauthRepository.insertOauthAccount(trx, {
+        id: crypto.randomUUID(),
+        userId: input.user.id,
+        provider: input.provider,
+        providerUserId: input.providerUserId,
+      });
     });
   }
 
@@ -400,6 +483,7 @@ export function createAuthService({
   }
 
   async function updateProfile(userId: string, input: ProfileUpdateRequest) {
+    await assertProfileEditable(userId);
     const username = input.username?.trim().toLowerCase();
     const effectiveInput = input;
     if (
@@ -642,7 +726,8 @@ export function createAuthService({
     userId: string,
     phoneNo: string,
     requesterIp?: string | null,
-  ): Promise<void> {
+  ): Promise<"sms" | "whatsapp" | "email"> {
+    await assertProfileEditable(userId);
     // Same canonical form login and registration use, so a number verified
     // from the profile can be used to sign in afterwards.
     const normalizedPhoneNo = normalizePhoneIdentifier(phoneNo);
@@ -696,16 +781,26 @@ export function createAuthService({
       );
     }
 
-    await otpService.sendPhoneVerificationOtp(normalizedPhoneNo, {
+    return await otpService.sendPhoneVerificationOtp(normalizedPhoneNo, {
       userId,
       ip: requesterIp,
     });
+  }
+
+  /** How the newest WhatsApp code to this number (for this account) is doing. */
+  async function phoneCodeStatus(userId: string, phoneNo: string) {
+    if (!otpService) return null;
+    return await otpService.phoneCodeStatus(
+      userId,
+      normalizePhoneIdentifier(phoneNo),
+    );
   }
 
   async function sendEmailVerificationOtp(
     userId: string,
     requesterIp?: string | null,
   ): Promise<void> {
+    await assertProfileEditable(userId);
     const currentUser = await userRepository.findUserContactById(
       database,
       userId,
@@ -768,11 +863,10 @@ export function createAuthService({
     const updatedUser = await userRepository.markUserEmailVerified(
       database,
       userId,
+      currentUser.email,
       new Date(),
     );
-    if (!updatedUser) {
-      throw new AppError(404, "USER_NOT_FOUND", "User account was not found.");
-    }
+    if (!updatedUser) throw emailChangedMeanwhile();
     forgetCachedAccount(userId);
   }
 
@@ -780,7 +874,9 @@ export function createAuthService({
     userId: string,
     phoneNo: string,
     code: string,
+    agreesToWhatsAppOffers = false,
   ): Promise<void> {
+    await assertProfileEditable(userId);
     const normalizedPhoneNo = normalizePhoneIdentifier(phoneNo);
     if (normalizedPhoneNo.length < 8) {
       throw new AppError(
@@ -838,12 +934,19 @@ export function createAuthService({
       code,
     );
 
-    const updatedUser = await userRepository.updateUserPhoneNumber(
-      database,
-      userId,
-      normalizedPhoneNo,
-      new Date(),
-    );
+    const verifiedAt = new Date();
+    const updatedUser = await database.transaction().execute(async (trx) => {
+      const updated = await userRepository.updateUserPhoneNumber(
+        trx,
+        currentUser,
+        normalizedPhoneNo,
+        verifiedAt,
+      );
+      if (updated && agreesToWhatsAppOffers) {
+        await addListConsents(trx, [normalizedPhoneNo], verifiedAt);
+      }
+      return updated;
+    });
     if (!updatedUser) {
       // Nothing written: the account is gone, or a different number was
       // confirmed on it since the check above.
@@ -856,26 +959,41 @@ export function createAuthService({
         );
       }
       assertNotReplacingConfirmedPhone(now, normalizedPhoneNo);
-      throw new AppError(404, "USER_NOT_FOUND", "User account was not found.");
+      throw new AppError(
+        409,
+        "CONTACT_CHANGED_MEANWHILE",
+        "Your contact details changed in the meantime. Start again.",
+      );
     }
     forgetCachedAccount(userId);
+    // A session was enough to get here, so the owner hears of a number that
+    // can now sign in (confirming the same number again adds nothing).
+    if (!currentUser.phone_verified_at) {
+      await sendContactNotice?.({
+        account: currentUser,
+        channel: "phone",
+        newValue: normalizedPhoneNo,
+        kind: "added",
+        signedOut: false,
+      });
+    }
   }
 
   /**
    * An admin replaces a learner's email or phone number, or removes the
    * number (the email is required). Only what changed is written, and a
    * changed channel is saved unverified: the learner confirms it by code,
-   * as when they change it themselves. The caller checks the admin role.
+   * as when they change it themselves. The account's old email is told, and
+   * every real change signs the account out everywhere, `keepSessionId`
+   * aside (an admin changing their own): browsers, the editor, connected
+   * apps and pushes. Codes already sent and changes the learner had open
+   * stop working with it. The caller checks the admin role.
    */
   async function updateContactAsAdmin(
     userId: string,
     input: { email: string; phoneNo: string | null },
+    keepSessionId: string | null = null,
   ): Promise<{ email: string; phoneNo: string | null }> {
-    const currentUser = await userRepository.findUserById(database, userId);
-    if (!currentUser || currentUser.is_deleted) {
-      throw new AppError(404, "USER_NOT_FOUND", "User account was not found.");
-    }
-
     const email = input.email.trim().toLowerCase();
     const phoneNo = input.phoneNo?.trim()
       ? normalizePhoneIdentifier(input.phoneNo)
@@ -888,46 +1006,66 @@ export function createAuthService({
       );
     }
 
-    const emailChanged = email !== currentUser.email;
-    const phoneChanged = phoneNo !== currentUser.phone_no;
-    if (!emailChanged && !phoneChanged) return { email, phoneNo };
-
-    // Deactivated accounts keep their email and number (both are unique
-    // columns), so they count as taken too.
-    if (emailChanged) {
-      const owner = await userRepository.findUserStatusByIdentifier(
-        database,
-        email,
-        "email",
-      );
-      if (owner && owner.id !== userId) {
-        throw new AppError(
-          409,
-          "EMAIL_TAKEN",
-          "This email is already used by another account.",
-        );
-      }
-    }
-    if (phoneChanged && phoneNo !== null) {
-      const owner = await userRepository.findUserStatusByIdentifier(
-        database,
-        phoneNo,
-        "phone",
-      );
-      if (owner && owner.id !== userId) {
-        throw new AppError(
-          409,
-          "PHONE_TAKEN",
-          "This phone number is already used by another account.",
-        );
-      }
-    }
-
-    let updated;
+    let changed;
     try {
-      updated = await userRepository.updateUserContact(database, userId, {
-        ...(emailChanged ? { email } : {}),
-        ...(phoneChanged ? { phoneNo } : {}),
+      changed = await database.transaction().execute(async (trx) => {
+        // Before the account's row, as everything that takes both does.
+        await takeConnectionTurn(trx, userId);
+        // Held to the end: a sign-in at the same moment either finishes
+        // first and is ended below, or finds the account changed.
+        await lockUserForSignIn(trx, userId);
+        const before = await userRepository.findUserById(trx, userId);
+        if (!before) {
+          throw new AppError(
+            404,
+            "USER_NOT_FOUND",
+            "User account was not found.",
+          );
+        }
+        const emailChanged = email !== before.email;
+        // Saving the same number is no change, however it was stored.
+        const phoneChanged =
+          phoneNo !== before.phone_no &&
+          (before.phone_no === null ||
+            phoneNo !== normalizePhoneIdentifier(before.phone_no));
+        if (!emailChanged && !phoneChanged) return null;
+
+        // Deactivated accounts keep their email and number (both are unique
+        // columns), so they count as taken too.
+        if (emailChanged) {
+          const owner = await userRepository.findUserStatusByIdentifier(
+            trx,
+            email,
+            "email",
+          );
+          if (owner && owner.id !== userId) throw emailTaken();
+        }
+        if (phoneChanged && phoneNo !== null) {
+          const owner = await userRepository.findUserStatusByIdentifier(
+            trx,
+            phoneNo,
+            "phone",
+          );
+          if (owner && owner.id !== userId) throw phoneTaken();
+        }
+
+        await userRepository.updateUserContact(trx, userId, {
+          ...(emailChanged ? { email } : {}),
+          ...(phoneChanged ? { phoneNo } : {}),
+        });
+        if (emailChanged) await deleteUserOauthAccounts(trx, userId);
+        const now = new Date();
+        // The change's row before its codes, as the learner's own steps do.
+        await closeContactChanges(trx, userId, now);
+        await retireCodesOfAccount(trx, {
+          userId,
+          identifiers: [before.email, before.phone_no].filter(
+            (value) => value !== null,
+          ),
+          now,
+        });
+        await revokeOtherUserSessions(trx, userId, keepSessionId, now);
+        return { before, emailChanged, phoneChanged };
       });
     } catch (error) {
       // Another account took the email or number between the check above
@@ -937,23 +1075,33 @@ export function createAuthService({
           ? String((error as { constraint?: unknown }).constraint ?? "")
           : null;
       if (constraint === null) throw error;
-      throw constraint.includes("phone")
-        ? new AppError(
-            409,
-            "PHONE_TAKEN",
-            "This phone number is already used by another account.",
-          )
-        : new AppError(
-            409,
-            "EMAIL_TAKEN",
-            "This email is already used by another account.",
-          );
+      throw constraint.includes("phone") ? phoneTaken() : emailTaken();
     }
-    if (!updated) {
-      throw new AppError(404, "USER_NOT_FOUND", "User account was not found.");
-    }
+    if (!changed) return { email, phoneNo };
+
+    // After the commit: this also drops the ended sessions.
     forgetCachedAccount(userId);
-    return { email: updated.email ?? email, phoneNo: updated.phone_no };
+    const notice = {
+      account: changed.before,
+      // Their own change leaves the device they use signed in.
+      kind: keepSessionId === null ? "changed_by_staff" : "changed",
+      signedOut: true,
+    } as const;
+    if (changed.emailChanged) {
+      await sendContactNotice?.({
+        ...notice,
+        channel: "email",
+        newValue: email,
+      });
+    }
+    if (changed.phoneChanged) {
+      await sendContactNotice?.({
+        ...notice,
+        channel: "phone",
+        newValue: phoneNo,
+      });
+    }
+    return { email, phoneNo };
   }
 
   async function getUserRoles(userId: string): Promise<string[]> {
@@ -1053,23 +1201,32 @@ export function createAuthService({
     let signedInUser = user;
     if (input.identifierType === "email" && !user.email_verified_at) {
       const verifiedAt = new Date();
-      if (
-        await userRepository.markUserEmailVerified(
+      const marked =
+        user.email !== null &&
+        (await userRepository.markUserEmailVerified(
           database,
           user.id,
+          user.email,
           verifiedAt,
-        )
-      ) {
-        signedInUser = { ...user, email_verified_at: verifiedAt };
-        forgetCachedAccount(user.id);
-      }
+        ));
+      // Not this account's address any more: the code proves nothing here.
+      if (!marked) throw emailChangedMeanwhile();
+      signedInUser = { ...user, email_verified_at: verifiedAt };
+      forgetCachedAccount(user.id);
     }
+
+    // A code sent before an admin suspended or unlinked a TA account opens
+    // nothing; it is already spent, so it cannot be tried again.
+    const isTa = await taSignIn.assertMaySignIn(user.id);
 
     const session = await sessionService.establishSession(
       signedInUser,
       input.request,
       prerequisites,
     );
+    if (isTa) {
+      await taSignIn.afterSignIn(user.id, input.request);
+    }
     return { user: { ...signedInUser, roles: session.roles }, session };
   }
 
@@ -1083,6 +1240,7 @@ export function createAuthService({
     phoneCode?: string | undefined;
     username: string;
     displayName: string;
+    agreesToWhatsAppOffers?: boolean | undefined;
     request: {
       ip: string;
       userAgent: string | null;
@@ -1232,7 +1390,12 @@ export function createAuthService({
         emailVerified: Boolean(input.email),
         phoneVerified: Boolean(input.phoneNo),
       },
-      consumeCodes,
+      async (transaction) => {
+        await consumeCodes(transaction);
+        if (input.phoneNo && input.agreesToWhatsAppOffers) {
+          await addListConsents(transaction, [input.phoneNo], new Date());
+        }
+      },
     );
     const user = await requireUser(userId);
     const session = await sessionService.establishSession(user, input.request);
@@ -1312,6 +1475,7 @@ export function createAuthService({
       transaction: DatabaseExecutor,
       userId: string,
     ) => Promise<void>,
+    madeBy: AccountMadeBy = "learner",
   ): Promise<string> {
     const userId = crypto.randomUUID();
     // A provider (Google/GitHub) photo is downloaded into R2 and used as the
@@ -1409,6 +1573,21 @@ export function createAuthService({
         await userRepository.assignRole(trx, userId, roleId);
 
         await withinTransaction?.(trx, userId);
+
+        if (!isFirstUser && madeBy !== "staff_as_ta") {
+          await recordWebhookEvents(trx, "user.registered", [
+            {
+              dedupeKey: `user.registered:${userId}`,
+              userId,
+              facts: {
+                source:
+                  madeBy === "staff"
+                    ? "added_by_staff"
+                    : (input.oauth?.provider ?? "self_signup"),
+              },
+            },
+          ]);
+        }
       });
     } catch (error) {
       if (providerAvatarStored && storage && input.avatarSource) {
@@ -1442,6 +1621,7 @@ export function createAuthService({
     userId: string,
     input: AvatarUploadPresignRequest,
   ) {
+    await assertProfileEditable(userId);
     validateAvatarUpload(input);
     const avatarStorage = requireAvatarStorage();
     const uploadId = crypto.randomUUID();
@@ -1463,6 +1643,7 @@ export function createAuthService({
     userId: string,
     input: AvatarUploadCompleteRequest,
   ) {
+    await assertProfileEditable(userId);
     validateAvatarUpload(input);
     const avatarStorage = requireAvatarStorage();
 
@@ -1699,6 +1880,7 @@ export function createAuthService({
   }
 
   async function selectAvatar(userId: string, avatarId: string) {
+    await assertProfileEditable(userId);
     return withAvatarLock(userId, async () => {
       const user = await withAvatarDatabaseLock(userId, async (trx) => {
         const avatar = await userRepository.findUserAvatarById(
@@ -1733,7 +1915,12 @@ export function createAuthService({
     });
   }
 
-  async function deleteUploadedAvatars(userId: string) {
+  async function deleteUploadedAvatars(
+    userId: string,
+    options?: { fallbackToDefault?: boolean },
+  ) {
+    await assertProfileEditable(userId);
+    const fallbackToDefault = options?.fallbackToDefault ?? true;
     return withAvatarLock(userId, async () => {
       let deletedPrefixes: string[] = [];
       const user = await withAvatarDatabaseLock(userId, async (trx) => {
@@ -1753,13 +1940,15 @@ export function createAuthService({
         );
         let avatarDataUrl = currentUser.avatar_data_url;
 
-        if (currentUpload) {
+        if (currentUpload || !fallbackToDefault) {
           const providerAvatar = avatars.find(
             (avatar) => avatar.source === "google",
           );
           avatarDataUrl =
             providerAvatar?.avatar_data_url ??
-            defaultAvatarUrl(currentUser.display_name.trim() || userId);
+            (fallbackToDefault
+              ? defaultAvatarUrl(currentUser.display_name.trim() || userId)
+              : null);
         }
 
         const updated = await userRepository.updateUserProfile(
@@ -1799,6 +1988,7 @@ export function createAuthService({
     findUserById,
     findUserByIdForNotification,
     listUserDisplayNamesByIds,
+    listUserNamesByIds,
     listUserNamesAndEmailsByIds,
     listUserCardsByIds,
     findUserCardByUsername,
@@ -1820,6 +2010,7 @@ export function createAuthService({
     selectAvatar,
     deleteUploadedAvatars,
     sendPhoneVerificationOtp,
+    phoneCodeStatus,
     verifyPhoneNumber,
     sendEmailVerificationOtp,
     verifyEmail,

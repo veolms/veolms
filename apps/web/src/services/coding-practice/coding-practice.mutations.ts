@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from "@tanstack/react-query";
 import type {
   CodingAiStreamEvent,
   CodingExercise,
@@ -9,12 +14,26 @@ import type {
   LecturePracticeResponse,
   CreateCodingExerciseRequest,
   PublishCodingExerciseRequest,
+  RestoreCodingExerciseRequest,
   SubmitCodingRequest,
+  UpdateCodingAssignmentPlacementRequest,
   UpdateCodingExerciseRequest,
 } from "@veolms/contracts";
+import { openSubmitScreens } from "../../coding-practice/learner/deviceStore";
+import { hintIsOpen } from "../../coding-practice/learner/hints";
 import { getApiError } from "../../lib/api-error";
+import { useCurrentUser } from "../auth";
+import { lessonNotesKeys } from "../lesson-notes";
+import { challengeKeys } from "../coding-challenge";
 import { codingKeys } from "./coding-practice.keys";
+import { serverChecksLab } from "./coding-practice.kinds";
 import { codingPracticeService } from "./coding-practice.service";
+import {
+  forgetPendingSubmit,
+  isRefusedForGood,
+  settleKeptSubmit,
+  submitKeyOf,
+} from "./keptSubmits";
 
 const courseListPrefix = [...codingKeys.all, "course-exercises"] as const;
 
@@ -74,6 +93,32 @@ export function usePublishCodingExercise() {
   });
 }
 
+/** "Show in the lesson's lab list": a note-only lab becomes a normal one, or back. */
+export function useUpdateCodingAssignmentPlacement() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      assignmentId,
+      payload,
+    }: {
+      assignmentId: string;
+      payload: UpdateCodingAssignmentPlacementRequest;
+    }) => codingPracticeService.updatePlacement(assignmentId, payload),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: courseListPrefix });
+      void qc.invalidateQueries({
+        queryKey: [...codingKeys.all, "exercise"],
+      });
+      void qc.invalidateQueries({
+        queryKey: [...codingKeys.all, "lecture-practice"],
+      });
+      void qc.invalidateQueries({
+        queryKey: [...codingKeys.all, "course-practice"],
+      });
+    },
+  });
+}
+
 export function useDeleteCodingExercise() {
   const qc = useQueryClient();
   return useMutation({
@@ -87,21 +132,99 @@ export function useDeleteCodingExercise() {
       void qc.invalidateQueries({
         queryKey: [...codingKeys.all, "course-practice"],
       });
+      // Notes that hold the lab now say it is gone, and count it no more.
+      void qc.invalidateQueries({ queryKey: lessonNotesKeys.allLinks() });
     },
+  });
+}
+
+export function useRestoreCodingExercise() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({
+      exerciseId,
+      payload,
+    }: {
+      exerciseId: string;
+      payload: RestoreCodingExerciseRequest;
+    }) => codingPracticeService.restoreExercise(exerciseId, payload),
+    onSuccess: (_data, vars) => {
+      void qc.invalidateQueries({
+        queryKey: codingKeys.exercise(vars.exerciseId),
+      });
+      void qc.invalidateQueries({ queryKey: courseListPrefix });
+      void qc.invalidateQueries({
+        queryKey: [...codingKeys.all, "lecture-practice"],
+      });
+      void qc.invalidateQueries({
+        queryKey: [...codingKeys.all, "course-practice"],
+      });
+    },
+  });
+}
+
+/** What changes for the learner once a submit has an answer. */
+function refreshAfterAnswer(qc: QueryClient, lesson: CodingLesson) {
+  void qc.invalidateQueries({ queryKey: challengeKeys.all });
+  void qc.invalidateQueries({ queryKey: [...codingKeys.all, "stats"] });
+  void qc.invalidateQueries({ queryKey: codingKeys.practiceCourses() });
+  void qc.invalidateQueries({
+    queryKey: codingKeys.submissions(lesson.assignment.id),
+  });
+  // The same exercise may be listed in the course and under lectures.
+  void qc.invalidateQueries({
+    queryKey: codingKeys.coursePractice(lesson.assignment.courseId),
+  });
+  void qc.invalidateQueries({
+    queryKey: [...codingKeys.all, "lecture-practice"],
+  });
+}
+
+/** Whether this answer opens a hint: the server sends its text only then. */
+const opensHint = (
+  { exercise, state: before }: CodingLesson,
+  now: CodingLesson["state"],
+) =>
+  exercise.hints.some(
+    (hint) => !hintIsOpen(hint, before) && hintIsOpen(hint, now),
+  );
+
+async function refreshHints(qc: QueryClient, lesson: CodingLesson) {
+  const { hints } = await codingPracticeService.getHints(lesson.assignment.id);
+  qc.setQueryData<CodingLesson>(
+    codingKeys.practice(lesson.assignment.id),
+    (current) =>
+      current && { ...current, exercise: { ...current.exercise, hints } },
+  );
+}
+
+/** Asks for the hints again, for one whose text has not arrived. */
+export function useCodingHints(lesson: CodingLesson) {
+  const qc = useQueryClient();
+  return useMutation({
+    // Offline it fails at once, with a way to try again.
+    networkMode: "always",
+    mutationFn: () => refreshHints(qc, lesson),
   });
 }
 
 /** Records a submit; the learner's state goes into the practice cache. */
 export function useSubmitCoding(lesson: CodingLesson | undefined) {
   const qc = useQueryClient();
+  const userId = useCurrentUser().data?.id;
   return useMutation({
+    mutationKey: submitKeyOf(lesson?.assignment.id ?? ""),
+    meta: { userId },
     mutationFn: (payload: SubmitCodingRequest) =>
       codingPracticeService.submit(lesson!.assignment.id, payload),
-    // The list shows the new status at once (from the run on this device);
-    // the server's answer confirms it.
+    // The list shows the new status at once. For a node or function lab
+    // "done" comes only with the server's answer, never from the run on this
+    // device; other labs are shown from the run, as before.
     onMutate: (payload) => {
       if (!lesson) return;
-      const passed = payload.results.every((result) => result.passed);
+      const passed =
+        !serverChecksLab(lesson.exercise.kind) &&
+        payload.results.every((result) => result.passed);
       qc.setQueryData<LecturePracticeResponse["items"]>(
         codingKeys.coursePractice(lesson.assignment.courseId),
         (items) =>
@@ -115,26 +238,51 @@ export function useSubmitCoding(lesson: CodingLesson | undefined) {
           ),
       );
     },
-    onSuccess: (data) => {
+    onSuccess: (data, payload) => {
       if (!lesson) return;
-      void qc.invalidateQueries({ queryKey: [...codingKeys.all, "stats"] });
-      void qc.invalidateQueries({ queryKey: codingKeys.practiceCourses() });
+      // Here, not only in the submit screen: it may be gone by now.
+      void settleKeptSubmit(userId, lesson.assignment.id, payload);
       qc.setQueryData<CodingLesson>(
         codingKeys.practice(lesson.assignment.id),
         (current) => (current ? { ...current, state: data.state } : current),
       );
-      void qc.invalidateQueries({
-        queryKey: codingKeys.submissions(lesson.assignment.id),
-      });
-      // The same exercise may be listed in the course and under lectures.
-      void qc.invalidateQueries({
-        queryKey: codingKeys.coursePractice(lesson.assignment.courseId),
-      });
-      void qc.invalidateQueries({
-        queryKey: [...codingKeys.all, "lecture-practice"],
-      });
+      // Lost, it is asked for again when the hint is opened.
+      if (opensHint(lesson, data.state))
+        refreshHints(qc, lesson).catch(() => {});
+      refreshAfterAnswer(qc, lesson);
+    },
+    // A final refusal will not change on a retry; a timeout, a signed-out
+    // session or "too many requests" keep the submit for later.
+    onError: (error, payload) => {
+      const refused = getApiError(error);
+      const { status, code } = refused;
+      // An API from before attempt ids refuses the id: the submit stays, and
+      // goes out without it (by the screen, or on the next visit).
+      const unknownId =
+        status === 400 &&
+        code === "REQUEST_VALIDATION_FAILED" &&
+        Boolean(payload.attemptId);
+      // With its question no longer on screen nobody would hear of it: the
+      // answer stays for `sendKeptSubmits`, which tells the learner.
+      const seen = lesson && openSubmitScreens.has(lesson.assignment.id);
+      if (seen && isRefusedForGood(refused) && !unknownId)
+        forgetPendingSubmit(userId, lesson.assignment.id, payload);
     },
   });
+}
+
+/**
+ * A node or function lab's check finished after its submit was answered
+ * (found by polling): the learner's state and the lists are read again.
+ */
+export function useRefreshAfterCodingCheck(lesson: CodingLesson) {
+  const qc = useQueryClient();
+  return useCallback(() => {
+    void qc.invalidateQueries({
+      queryKey: codingKeys.practice(lesson.assignment.id),
+    });
+    refreshAfterAnswer(qc, lesson);
+  }, [qc, lesson]);
 }
 
 /**

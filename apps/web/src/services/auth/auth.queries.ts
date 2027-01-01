@@ -1,4 +1,5 @@
 import {
+  useQueries,
   useQuery,
   useQueryClient,
   type QueryClient,
@@ -7,18 +8,111 @@ import type {
   AuthUser,
   AuthConfigResponse,
   CurrentUserResponse,
+  PhoneCodeStatusResponse,
   PublicProfileResponse,
   SessionResponse,
   UserAvatarListResponse,
+  SetupStatusResponse,
 } from "@veolms/contracts";
+import { getOfflineDataProvider } from "@veolms/web-core";
 import type { ApiError } from "../../lib/api-error";
-import { withOfflineFallback } from "../../lib/offline-data";
+import { getConnectionState, subscribeConnection } from "../../lib/connection";
+import {
+  isNetworkFailure,
+  noteAnsweredFromDevice,
+  OFFLINE_FALLBACK_META,
+  withOfflineFallback,
+} from "../../lib/offline-data";
 import { readSessionCache, writeSessionCache } from "../../lib/session-cache";
+import { restoreOfflinePages } from "../offlinePageCopies";
+import { forgetOfflinePages } from "../../store/accountBrowserState";
 import { authStore } from "../../store/auth.store";
 import { authKeys } from "./auth.keys";
 import { authService } from "./auth.service";
+import { takeHeadStarted } from "./currentUserHeadStart";
 import { sendPendingSignInFailures } from "./sign-in-failures";
 import { resetRegisteredInteractionState } from "../learning-interactions/interaction-reset-registry";
+
+/**
+ * A different account than the one last signed in on this page. Whatever was
+ * cached for the previous account (enrolments, orders, the code of a coding
+ * question) must not be shown to this one while it is still considered fresh.
+ */
+export function forgetPreviousAccount(
+  queryClient: QueryClient,
+  userId: string,
+  previousUserId = authStore.getLastSignedInUserId(),
+) {
+  if (previousUserId && previousUserId !== userId) {
+    forgetOfflinePages();
+    queryClient.removeQueries({
+      predicate: (query) => query.queryKey[0] !== authKeys.all[0],
+    });
+  }
+}
+
+/** The server's answer that came after the device's had been taken. */
+let lateMe: Promise<CurrentUserResponse> | null = null;
+
+/** Settles once the server takes long to answer, or cannot be reached. */
+const whenSilent = () =>
+  new Promise<void>((resolve) => {
+    if (getConnectionState() !== "online") return resolve();
+    const unsubscribe = subscribeConnection(() => {
+      if (getConnectionState() === "online") return;
+      unsubscribe();
+      resolve();
+    });
+  });
+
+/**
+ * The server says who is signed in. While it does not answer, the device
+ * does, so that the page opens; what the server says then still counts.
+ */
+async function askWhoIsSignedIn(
+  queryClient: QueryClient,
+): Promise<CurrentUserResponse> {
+  const late = lateMe;
+  lateMe = null;
+  if (late) return late;
+  const asked = (async () => {
+    // Any auth write since the page opened makes the head's answer old.
+    const early = await takeHeadStarted("currentUser");
+    const me = early === undefined ? await authService.getMe() : early;
+    // The server answered: sign-in failures this browser kept from
+    // when it could not reach it can be reported now.
+    void sendPendingSignInFailures();
+    return me;
+  })();
+  if (!getOfflineDataProvider()) return asked;
+  const silent = Symbol();
+  const first = await Promise.race([asked, whenSilent().then(() => silent)]);
+  if (first !== silent) return first as CurrentUserResponse;
+  const kept = await keptUser(queryClient);
+  if (!kept) return asked;
+  const settled = (error?: unknown) => {
+    // Without the internet it is asked again once that is back.
+    if (isNetworkFailure(error)) return;
+    // Signed out here meanwhile: an answer from before that is void.
+    if (authStore.getState().user?.id !== kept.id) return;
+    lateMe = asked;
+    void queryClient.invalidateQueries({ queryKey: authKeys.me() });
+  };
+  asked.then(() => settled(), settled);
+  noteAnsweredFromDevice();
+  return kept;
+}
+
+/** Who was signed in, and with it what their pages last showed. */
+async function keptUser(
+  queryClient: QueryClient,
+): Promise<CurrentUserResponse> {
+  const kept = (await getOfflineDataProvider()
+    ?.currentUser()
+    .catch(() => null)) as CurrentUserResponse | undefined;
+  if (kept) await restoreOfflinePages(queryClient, kept.id);
+  return kept ?? null;
+}
 
 export function currentUserQueryOptions(queryClient: QueryClient) {
   return {
@@ -27,27 +121,30 @@ export function currentUserQueryOptions(queryClient: QueryClient) {
       const generation = authStore.getWriteGeneration();
       // Offline, a plugin that keeps downloads may know who was signed in.
       const profile = await withOfflineFallback(
-        async () => {
-          const me = await authService.getMe();
-          // The server answered: sign-in failures this browser kept from
-          // when it could not reach it can be reported now.
-          void sendPendingSignInFailures();
-          return me;
-        },
-        (offline) => offline.currentUser(),
+        () => askWhoIsSignedIn(queryClient),
+        () => keptUser(queryClient),
       );
 
       if (generation !== authStore.getWriteGeneration()) {
         // A logout/login write happened while this request was in flight.
         // Never let the old response restore a signed-out (or previous)
         // account. The mutation that changed auth state owns the cache now.
-        return (
-          queryClient.getQueryData<CurrentUserResponse>(authKeys.me()) ?? null
-        );
+        const cached =
+          queryClient.getQueryData<CurrentUserResponse>(authKeys.me()) ?? null;
+        // Unless the write was a check like this one, cancelled after it found
+        // another account: then the cache still holds the previous one.
+        const current = authStore.getState().user?.id;
+        return profile?.id === current && cached?.id !== current
+          ? profile
+          : cached;
       }
 
       if (profile) {
+        const previousUserId = authStore.getLastSignedInUserId();
         authStore.setUser(profile, { refresh: true });
+        // Another account signed in from another tab. After `setUser`: a page
+        // this takes down must not save its work as the new account's.
+        forgetPreviousAccount(queryClient, profile.id, previousUserId);
       } else {
         authStore.clearAuth();
         queryClient.removeQueries({ queryKey: authKeys.avatars() });
@@ -61,6 +158,7 @@ export function currentUserQueryOptions(queryClient: QueryClient) {
     // Run once even when the browser reports no network, so the offline
     // fallback above can answer instead of the query waiting forever.
     networkMode: "offlineFirst" as const,
+    meta: OFFLINE_FALLBACK_META,
   };
 }
 
@@ -139,6 +237,17 @@ export function useAuthConfig() {
   });
 }
 
+/** Which setup step to show is the server's answer, asked again each visit. */
+export function useSetupStatus() {
+  return useQuery<SetupStatusResponse, ApiError>({
+    queryKey: authKeys.setupStatus(),
+    queryFn: () => authService.getSetupStatus(),
+    staleTime: Infinity,
+    gcTime: 0,
+    refetchOnReconnect: false,
+  });
+}
+
 export function useCurrentUser() {
   const queryClient = useQueryClient();
 
@@ -159,7 +268,7 @@ export function usePublicProfile(username?: string) {
 
 /**
  * Names asked about in the same moment go in one request (see
- * `useMemberUsername`), 25 at most per request.
+ * `useFirstMember`), 25 at most per request.
  */
 const MEMBER_LOOKUP_BATCH = 25;
 let pendingMemberLookups = new Map<
@@ -203,20 +312,27 @@ function isMemberUsername(username: string): Promise<boolean> {
 }
 
 /**
- * Whether a word after "@" in a post is a member's username. Every
+ * The first of `usernames` that is a member's: who an "@name" in a post
+ * means, given the names it can be read as (`findMentions`). Undefined until
+ * that is known, and when none is. Every
  * mention on screen is checked in one request that answers 200 whatever it
  * finds: looked up one profile at a time, each word that was not a member
  * came back 404, and a busy page ran into the profile lookup's rate limit.
  */
-export function useMemberUsername(username?: string) {
-  const name = username?.toLowerCase() ?? "";
-  return useQuery<boolean, ApiError>({
-    queryKey: authKeys.memberUsername(name),
-    queryFn: () => isMemberUsername(name),
-    enabled: Boolean(name),
-    staleTime: 5 * 60 * 1000,
-    retry: false,
+export function useFirstMember(
+  usernames: readonly string[],
+): string | undefined {
+  const answers = useQueries({
+    queries: usernames.map((name) => ({
+      queryKey: authKeys.memberUsername(name),
+      queryFn: () => isMemberUsername(name),
+      staleTime: 5 * 60 * 1000,
+      retry: false,
+    })),
   });
+  // A longer name not answered yet may still be the one.
+  const first = answers.findIndex((answer) => answer.data !== false);
+  return answers[first]?.data ? usernames[first] : undefined;
 }
 
 export function useSessions(options?: { enabled?: boolean; userId?: string }) {
@@ -236,5 +352,36 @@ export function useUserAvatars(options?: { enabled?: boolean }) {
     enabled: options?.enabled ?? true,
     staleTime: 5 * 60 * 1000,
     retry: false,
+  });
+}
+
+/** How long the dialog keeps asking whether a WhatsApp code arrived. */
+const PHONE_CODE_STATUS_WATCH_MS = 2 * 60_000;
+
+/**
+ * Whether the WhatsApp code just sent to `phoneNo` arrived: asked every few
+ * seconds until WhatsApp says it was delivered, read or failed, for two
+ * minutes at most. Off (`enabled: false`) for SMS codes.
+ */
+export function usePhoneCodeStatus(
+  phoneNo: string,
+  sentAt: number,
+  enabled: boolean,
+) {
+  return useQuery<PhoneCodeStatusResponse, ApiError>({
+    queryKey: authKeys.phoneCodeStatus(phoneNo, sentAt),
+    queryFn: () => authService.getPhoneCodeStatus(phoneNo),
+    enabled,
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+    refetchInterval: (query) => {
+      const status = query.state.data?.status;
+      const settled =
+        status === "delivered" || status === "read" || status === "failed";
+      return settled || Date.now() - sentAt > PHONE_CODE_STATUS_WATCH_MS
+        ? false
+        : 4_000;
+    },
   });
 }

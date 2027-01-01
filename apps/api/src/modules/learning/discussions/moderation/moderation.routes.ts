@@ -19,6 +19,7 @@ import { errorResponse } from "../../../../lib/errors.ts";
 import { perAccount } from "../../../../lib/rate-limits.ts";
 import { jsonResponse } from "../../../../lib/responses.ts";
 import type { RoutePlugin } from "../../../../lib/route-plugin.ts";
+import { createRouteDiscussionAccess } from "../shared/question-discussion-access.ts";
 import { createDiscussionPermissions } from "../shared/discussion.permissions.ts";
 import { createNotesRepository } from "../notes/notes.repository.ts";
 import { createRepliesRepository } from "../replies/replies.repository.ts";
@@ -49,6 +50,7 @@ const moderationRoutes: RoutePlugin = async (app, options) => {
     repliesRepo,
     notesRepo,
     moderationRepo,
+    courseAccess: createRouteDiscussionAccess(options),
   });
   const controller = createModerationController({
     database: options.database,

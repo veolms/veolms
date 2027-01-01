@@ -95,6 +95,7 @@ function waitingRefundReason(entry: RefundRequestNeedsRefund): string {
   if (entry.paidByManualTransfer) {
     return "The learner asked for a refund, and paid by bank or UPI transfer.";
   }
+  if (entry.reviewNote) return entry.reviewNote;
   return "The learner asked for a refund and the payment provider did not make it.";
 }
 

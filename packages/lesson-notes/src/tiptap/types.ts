@@ -24,6 +24,10 @@ export interface TiptapNode {
  *   plain toggle's first child is a `toggleSummary`.
  * - A list item, quote and callout hold their own text as a first
  *   `paragraph`, then their children (a callout only when `lead` is true).
+ * - An idea is a `noteIdea` holding a `noteIdeaQuestion`, then its blocks,
+ *   then an optional last `noteIdeaDeeper` (the Go deeper fold). Its `id` is
+ *   a node attr. A timeline holds `noteTimelineEvent`s with attrs
+ *   `{ when, icon, picture }` and inline text.
  * - Text colours and backgrounds are two marks, so a run can have both.
  */
 export const TIPTAP_NODE = {
@@ -52,6 +56,13 @@ export const TIPTAP_NODE = {
   bookmark: "noteBookmark",
   math: "noteMath",
   toc: "noteToc",
+  quiz: "noteQuiz",
+  lab: "noteLab",
+  idea: "noteIdea",
+  ideaQuestion: "noteIdeaQuestion",
+  ideaDeeper: "noteIdeaDeeper",
+  timeline: "noteTimeline",
+  timelineEvent: "noteTimelineEvent",
   hardBreak: "hardBreak",
   text: "text",
 } as const;

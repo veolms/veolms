@@ -19,12 +19,24 @@ import {
 import { authStore } from "../store/auth.store";
 import { afterSignOut } from "../store/signOutInFlight";
 import {
+  forgetKeptPlaybackBootstrap,
   keepPlaybackBootstrap,
   readKeptPlaybackBootstrap,
   takeHeadStartedPlaybackBootstrap,
 } from "./playbackBootstrapHeadStart";
 import { isKnownWithoutVideo } from "./learningHlsBootstrap";
-import { adoptAccountResumePosition } from "./player/lessonPlayerPersistence";
+import {
+  isPlaybackAccessRefusal,
+  PLAYBACK_BOOTSTRAP_FAILED,
+  PLAYBACK_TOKEN_FAILED,
+  tellPlaybackAccessRefused,
+} from "./playbackAccessRefused";
+import {
+  adoptAccountResumePosition,
+  claimResumePosition,
+} from "./player/lessonPlayerPersistence";
+import { notePlayerSwitchesOff } from "./player/playerSwitches";
+import { noteLessonManifest } from "./player/segmentCacheIndex";
 import { prepareCachedStartHeight } from "./player/segmentCacheStart";
 
 const API_BASE_URL = getApiBaseUrl();
@@ -61,6 +73,8 @@ const currentViewerId = () => authStore.getState().user?.id ?? null;
  */
 let playbackAnswersGeneration = 0;
 
+export const getPlaybackAnswersGeneration = () => playbackAnswersGeneration;
+
 /**
  * A lesson's answer carries the token its segments are fetched with, so it
  * is the signed-in account's and goes with its session. The lesson page used
@@ -96,12 +110,24 @@ function refusalStillStands(refused: RefusedBootstrap): boolean {
 export class VideoPlaybackBootstrapError extends Error {
   readonly status: number;
   readonly code: string;
+  /** What the server added to the error (see `ErrorResponse.error.details`). */
+  readonly details?: unknown;
+  /** The answer was meant for the account before this one. */
+  forEarlierViewer = false;
+  /** Too slow, or "Try again" failed: the answer, if one comes after all. */
+  late?: Promise<VideoPlaybackBootstrap>;
 
-  constructor(status: number, code: string, message: string) {
+  constructor(
+    status: number,
+    code: string,
+    message: string,
+    details?: unknown,
+  ) {
     super(message);
     this.name = "VideoPlaybackBootstrapError";
     this.status = status;
     this.code = code;
+    this.details = details;
   }
 }
 
@@ -205,20 +231,29 @@ function createPlaybackResponseError(
   payload: unknown,
   fallbackCode: string,
   fallbackMessage: string,
+  sameViewer: boolean,
 ): VideoPlaybackBootstrapError {
   const error =
     payload && typeof payload === "object" && "error" in payload
-      ? (payload as { error?: { code?: unknown; message?: unknown } }).error
+      ? (
+          payload as {
+            error?: { code?: unknown; message?: unknown; details?: unknown };
+          }
+        ).error
       : undefined;
   const failure = new VideoPlaybackBootstrapError(
     response.status,
     typeof error?.code === "string" ? error.code : fallbackCode,
     typeof error?.message === "string" ? error.message : fallbackMessage,
+    error?.details,
   );
+  failure.forEarlierViewer = !sameViewer;
   // These requests do not go through the API client, so nothing told the
   // rest of the app when one came back "not signed in": the lesson asked
   // for a login while the shell around it still showed the account.
-  endSessionIfUnauthorized(response.url, failure, { onlyIfSignedIn: true });
+  if (sameViewer) {
+    endSessionIfUnauthorized(response.url, failure, { onlyIfSignedIn: true });
+  }
   return failure;
 }
 
@@ -256,10 +291,34 @@ const keptViewer = () =>
     ? (authStore.getIdentityHint()?.userId ?? null)
     : "guest");
 
+/**
+ * Whether the answer to a request made now still finds the viewer who asked.
+ * Looked at before the error is made: a 401 ends the session with it. Only a
+ * signed-in account is told "no access", so a 403 to a "guest" was meant for
+ * the account the session check has named meanwhile.
+ */
+function rememberViewer(): (status: number) => boolean {
+  const askedBy = keptViewer();
+  const generation = playbackAnswersGeneration;
+  return (status) =>
+    generation === playbackAnswersGeneration &&
+    (keptViewer() === askedBy || (status === 403 && askedBy === "guest"));
+}
+
+/**
+ * An answer, and since when the server's word can be from: not later than it
+ * was asked. Null for a kept copy, which the server did not give just now.
+ */
+interface BootstrapAnswer {
+  bootstrap: VideoPlaybackBootstrap;
+  askedAt: number | null;
+}
+
 /** A lesson's answer as the head or this tab's copy already has it. */
 async function takeEarlyAnswer(
   options: VideoPlaybackBootstrapRequest,
-): Promise<VideoPlaybackBootstrap | null> {
+  onOverdue: () => void,
+): Promise<BootstrapAnswer | null> {
   if (options.mediaId) return null;
   const request = {
     courseSlug: options.courseSlug,
@@ -267,29 +326,48 @@ async function takeEarlyAnswer(
     learnerView: isLearnerView(),
   };
   const askedBy = keptViewer();
+  const isSameViewer = rememberViewer();
   const headStarted = takeHeadStartedPlaybackBootstrap(request);
-  const answer = headStarted ? await headStarted.catch(() => null) : null;
+  const answer = headStarted
+    ? await firstAnswerInTime(
+        // Without an answer (null) it has failed too, and the other ask counts.
+        headStarted.then((given) =>
+          given && !isFailedAsk(given.status)
+            ? { ...given, sameViewer: isSameViewer(given.status) }
+            : Promise.reject(new Error()),
+        ),
+        async () => {
+          const { response, ...asked } = await askServer(options);
+          return { status: response.status, kept: false, ...asked };
+        },
+        onOverdue,
+      ).catch(() => null)
+    : null;
   if (answer) {
     const data = unwrapResponseData(answer.payload);
     if (answer.status >= 200 && answer.status < 300) {
       const bootstrap = await parseBootstrap(data);
       if (!answer.kept) keepAnswer(options, data, askedBy);
-      return bootstrap;
+      // The document's head asked, at some moment since the page began.
+      return {
+        bootstrap,
+        askedAt: answer.kept ? null : performance.timeOrigin,
+      };
     }
     // A refusal is the server's answer as it would be to the page.
     if (answer.status === 401 || answer.status === 403) {
-      throw createPlaybackResponseError(
+      throw bootstrapRefusal(
         new Response(null, { status: answer.status }),
         answer.payload,
-        "PLAYBACK_BOOTSTRAP_FAILED",
-        "Unable to prepare this video.",
+        answer.sameViewer,
       );
     }
     return null;
   }
   const viewer = keptViewer();
   const kept = viewer ? readKeptPlaybackBootstrap(viewer, request) : null;
-  return kept ? await parseBootstrap(kept).catch(() => null) : null;
+  const bootstrap = kept ? await parseBootstrap(kept).catch(() => null) : null;
+  return bootstrap ? { bootstrap, askedAt: null } : null;
 }
 
 function keepAnswer(
@@ -315,44 +393,105 @@ function keepAnswer(
 
 async function requestBootstrap(
   options: VideoPlaybackBootstrapRequest,
+  onOverdue: () => void,
 ): Promise<VideoPlaybackBootstrap> {
+  // The checking code loads beside the answer, not after it.
+  void loadVideoPlaybackSchemas().catch(() => undefined);
   // Asked as the visitor a sign-out has just made: sent once the server has
   // ended the session, or it is answered for the account (signOutInFlight.ts).
-  await afterSignOut();
-  const bootstrap = await answerBootstrap(options);
+  await firstAnswerInTime(afterSignOut(), afterSignOut, onOverdue);
+  const { bootstrap, askedAt } = await answerBootstrap(options, onOverdue);
+  if (askedAt !== null) notePlayerSwitchesOff(bootstrap.playerSwitchesOff);
   // The quality kept on this device, for the player to start at (a few ms).
-  await prepareCachedStartHeight(bootstrap.manifestUrl);
+  await prepareCachedStartHeight(bootstrap);
   // Where the learner left this lesson on any device, taken when it is
   // newer than what this browser has: the players start from what this
   // browser has (see `readStartPosition`), and this comes before them.
-  if (bootstrap.resumePosition && !options.mediaId) {
-    adoptAccountResumePosition(
-      `${encodeURIComponent(options.courseSlug)}-lesson-${options.lessonNumber}`,
-      bootstrap.resumePosition.seconds,
-      bootstrap.resumePosition.savedAt,
+  if (!options.mediaId) {
+    // For the segment cache, which lets go of the folder the lesson had
+    // before; a kept answer may still name that one.
+    if (askedAt !== null) {
+      noteLessonManifest(String(bootstrap.lessonId), {
+        manifestUrl: bootstrap.manifestUrl,
+        askedAt,
+      });
+    }
+    const mediaKey = `${encodeURIComponent(options.courseSlug)}-lesson-${options.lessonNumber}`;
+    claimResumePosition(
+      mediaKey,
+      String(bootstrap.lessonId),
+      // A kept answer's position is as old as the copy: it says nothing
+      // against what this browser has noted since.
+      askedAt !== null ? bootstrap.resumePosition?.seconds : 0,
     );
+    if (bootstrap.resumePosition) {
+      adoptAccountResumePosition(
+        mediaKey,
+        bootstrap.resumePosition.seconds,
+        bootstrap.resumePosition.savedAt,
+      );
+    }
   }
   return bootstrap;
 }
 
-async function answerBootstrap(
-  options: VideoPlaybackBootstrapRequest,
-): Promise<VideoPlaybackBootstrap> {
-  const early = await takeEarlyAnswer(options);
-  if (early) return early;
+/**
+ * A failed ask, not an answer (a gateway's, too many requests, a timeout):
+ * another one may still be on its way.
+ */
+const isFailedAsk = (status: number) =>
+  status >= 500 || status === 429 || status === 408;
+
+const bootstrapRefusal = (
+  response: Response,
+  payload: unknown,
+  sameViewer: boolean,
+) =>
+  createPlaybackResponseError(
+    response,
+    payload,
+    PLAYBACK_BOOTSTRAP_FAILED,
+    "Unable to prepare this video.",
+    sameViewer,
+  );
+
+async function askServer(options: VideoPlaybackBootstrapRequest) {
   // Asks for the master playlist inline, saving the player that request,
   // for the seek-preview storyboard when the video has one, for where the
   // learner left the lesson, and for the video's subtitle tracks.
-  const path = `${playbackPath(options, "playback-bootstrap")}?inlineManifest=1&storyboard=1&resume=1&subtitles=1`;
+  const path = `${playbackPath(options, "playback-bootstrap")}?inlineManifest=1&storyboard=1&resume=1&subtitles=1&pathToken=1&playerSwitches=1`;
+  // For each ask: a second one can be another viewer's.
+  const isSameViewer = rememberViewer();
+  const response = await fetch(resolveVideoPlaybackApiUrl(path), {
+    method: "GET",
+    credentials: "include",
+    headers: playbackRequestHeaders(),
+    signal: options.signal,
+  });
+  const payload = await readResponsePayload(response);
+  const sameViewer = isSameViewer(response.status);
+  // Turned away as the viewer before this one: the other ask may be theirs.
+  if (isFailedAsk(response.status) || (!response.ok && !sameViewer)) {
+    throw bootstrapRefusal(response, payload, sameViewer);
+  }
+  return { response, payload, sameViewer };
+}
+
+async function answerBootstrap(
+  options: VideoPlaybackBootstrapRequest,
+  onOverdue: () => void,
+): Promise<BootstrapAnswer> {
+  const early = await takeEarlyAnswer(options, onOverdue);
+  if (early) return early;
   const askedBy = keptViewer();
-  let response: Response;
+  const askedAt = Date.now();
+  let answer: Awaited<ReturnType<typeof askServer>>;
   try {
-    response = await fetch(resolveVideoPlaybackApiUrl(path), {
-      method: "GET",
-      credentials: "include",
-      headers: playbackRequestHeaders(),
-      signal: options.signal,
-    });
+    answer = await firstAnswerInTime(
+      askServer(options),
+      () => askServer(options),
+      onOverdue,
+    );
   } catch (error) {
     // No network: a plugin that keeps downloads may have this lesson.
     if (options.signal?.aborted || !isNetworkFailure(error)) throw error;
@@ -360,23 +499,26 @@ async function answerBootstrap(
       ?.playbackBootstrap(options.courseSlug, options.lessonNumber)
       .catch(() => null);
     if (!kept) throw error;
-    return await parseBootstrap(kept);
+    const { unavailable } = kept as { unavailable?: unknown };
+    if (typeof unavailable === "string") {
+      throw new VideoPlaybackBootstrapError(
+        0,
+        "OFFLINE_LESSON_UNAVAILABLE",
+        unavailable,
+      );
+    }
+    return { bootstrap: await parseBootstrap(kept), askedAt: null };
   }
-  const payload = await readResponsePayload(response);
+  const { response, payload, sameViewer } = answer;
   const data = unwrapResponseData(payload);
 
   if (!response.ok) {
-    throw createPlaybackResponseError(
-      response,
-      payload,
-      "PLAYBACK_BOOTSTRAP_FAILED",
-      "Unable to prepare this video.",
-    );
+    throw bootstrapRefusal(response, payload, sameViewer);
   }
 
   const bootstrap = await parseBootstrap(data);
   keepAnswer(options, data, askedBy);
-  return bootstrap;
+  return { bootstrap, askedAt };
 }
 
 async function parseBootstrap(data: unknown): Promise<VideoPlaybackBootstrap> {
@@ -417,10 +559,18 @@ function playbackTokenSignal(signal: AbortSignal | undefined): AbortSignal {
 }
 
 async function requestPlaybackToken(
-  options: VideoPlaybackBootstrapRequest,
+  options: VideoPlaybackTokenRequest,
 ): Promise<VideoPlaybackToken> {
+  const forLesson = options.lessonId
+    ? `?lessonId=${encodeURIComponent(options.lessonId)}`
+    : "";
+  const askedBy = keptViewer();
+  const learnerView = isLearnerView();
+  const isSameViewer = rememberViewer();
   const response = await fetch(
-    resolveVideoPlaybackApiUrl(playbackPath(options, "playback-token")),
+    resolveVideoPlaybackApiUrl(
+      `${playbackPath(options, "playback-token")}${forLesson}`,
+    ),
     {
       method: "GET",
       credentials: "include",
@@ -432,12 +582,20 @@ async function requestPlaybackToken(
   const payload = await readResponsePayload(response);
 
   if (!response.ok) {
-    throw createPlaybackResponseError(
+    const error = createPlaybackResponseError(
       response,
       payload,
-      "PLAYBACK_TOKEN_FAILED",
+      PLAYBACK_TOKEN_FAILED,
       "Unable to refresh the video playback token.",
+      isSameViewer(response.status),
     );
+    if (!error.forEarlierViewer && isPlaybackAccessRefusal(error)) {
+      if (askedBy && !options.mediaId) {
+        forgetKeptPlaybackBootstrap(askedBy, { ...options, learnerView });
+      }
+      refuseOpenLesson(options, error);
+    }
+    throw error;
   }
 
   const { videoPlaybackTokenSchema } = await loadVideoPlaybackSchemas();
@@ -455,64 +613,170 @@ async function requestPlaybackToken(
   return parsed.data;
 }
 
+export interface VideoPlaybackTokenRequest extends VideoPlaybackBootstrapRequest {
+  /**
+   * The bootstrap's `lessonId`: the lesson whose video is playing. Its
+   * number can be another lesson's by now, whose token would not fit.
+   */
+  lessonId: VideoPlaybackBootstrap["lessonId"] | undefined;
+}
+
 /**
  * Fetches only a fresh protected HLS token. Playback metadata and the
  * manifest URL remain in the mounted player's existing bootstrap state.
  */
 export function refreshVideoPlaybackToken(
-  options: VideoPlaybackBootstrapRequest,
+  options: VideoPlaybackTokenRequest,
 ): Promise<VideoPlaybackToken> {
-  const key = requestKey(options);
+  const key = `${requestKey(options)}\u0000${options.lessonId ?? ""}`;
   const existing = playbackTokenRequests.get(key);
   if (existing) return existing;
 
   const promise = requestPlaybackToken(options);
   playbackTokenRequests.set(key, promise);
-  void promise.then(
-    () => {
-      if (playbackTokenRequests.get(key) === promise) {
-        playbackTokenRequests.delete(key);
-      }
-    },
-    () => {
-      if (playbackTokenRequests.get(key) === promise) {
-        playbackTokenRequests.delete(key);
-      }
-    },
-  );
+  const forget = () => {
+    if (playbackTokenRequests.get(key) === promise) {
+      playbackTokenRequests.delete(key);
+    }
+  };
+  void promise.then(forget, forget);
   return promise;
 }
 
 /**
- * How long the answer may take before the player is told it failed. A
- * request that never comes back used to leave the player on its loader for
- * good; a failure it can show, and offer to try again.
+ * The learner's access to an open lesson ended. Asked for again, the lesson
+ * gets this refusal and not the answer it was opened with.
  */
-export const PLAYBACK_BOOTSTRAP_LIMIT_MS = 10_000;
+function refuseOpenLesson(
+  options: VideoPlaybackBootstrapRequest,
+  error: VideoPlaybackBootstrapError,
+): void {
+  const key = requestKey(options);
+  bootstrapRequests.delete(key);
+  const refusal = Promise.reject<VideoPlaybackBootstrap>(error);
+  refusal.catch(() => undefined);
+  keepRefusal(options, refusal, error);
+  tellPlaybackAccessRefused(options);
+}
 
-function withinPlaybackBootstrapLimit<T>(request: Promise<T>): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const timer = setTimeout(() => {
-      reject(
-        new VideoPlaybackBootstrapError(
-          0,
-          "PLAYBACK_BOOTSTRAP_TIMEOUT",
-          "The video took too long to prepare.",
-        ),
-      );
-    }, PLAYBACK_BOOTSTRAP_LIMIT_MS);
-    request.then(
-      (value) => {
-        clearTimeout(timer);
-        resolve(value);
-      },
-      (error: unknown) => {
-        clearTimeout(timer);
-        reject(error);
-      },
-    );
+/** Whether the server said no to the viewer who is still here. */
+const isBootstrapRefusal = (
+  error: unknown,
+): error is VideoPlaybackBootstrapError =>
+  error instanceof VideoPlaybackBootstrapError &&
+  !error.forEarlierViewer &&
+  (error.status === 401 || error.status === 403);
+
+/** How often each lesson was refused; tells an ask it is older than one. */
+const refusalCounts = new Map<string, number>();
+
+function forgetTabCopy(options: VideoPlaybackBootstrapRequest): void {
+  const viewer = keptViewer();
+  if (!viewer || options.mediaId) return;
+  forgetKeptPlaybackBootstrap(viewer, {
+    ...options,
+    learnerView: isLearnerView(),
   });
 }
+
+/**
+ * The lesson's answer, but never one asked for before a refusal: that stands,
+ * and once it is over, or was another viewer's, the server is asked afresh.
+ */
+async function requestUnrefusedBootstrap(
+  options: VideoPlaybackBootstrapRequest,
+  onOverdue: () => void,
+): Promise<VideoPlaybackBootstrap> {
+  const key = requestKey(options);
+  for (;;) {
+    const refusals = refusalCounts.get(key);
+    const bootstrap = await requestBootstrap(options, onOverdue);
+    if (refusalCounts.get(key) === refusals) return bootstrap;
+    forgetTabCopy(options);
+    const refused = refusedBootstraps.get(key);
+    if (refused && refusalStillStands(refused)) throw refused.error;
+  }
+}
+
+/** Keeps the server's refusal of a lesson, for `PLAYBACK_REFUSAL_MEMORY_MS`. */
+function keepRefusal(
+  options: VideoPlaybackBootstrapRequest,
+  promise: Promise<VideoPlaybackBootstrap>,
+  error: VideoPlaybackBootstrapError,
+): void {
+  const key = requestKey(options);
+  // Handed on to an older ask: kept already, and not for longer.
+  if (refusedBootstraps.get(key)?.error === error) return;
+  refusalCounts.set(key, (refusalCounts.get(key) ?? 0) + 1);
+  forgetTabCopy(options);
+  bootstrapCache.delete(key);
+  // An older ask's answer no longer counts.
+  overdueRequests.delete(key);
+  refusedBootstraps.set(key, {
+    promise,
+    error,
+    viewerId: currentViewerId(),
+    expiresAt: Date.now() + PLAYBACK_REFUSAL_MEMORY_MS,
+  });
+}
+
+/**
+ * How long the server may stay silent before it is asked once more. An
+ * answer takes well under a second; one lost on its way took ten.
+ */
+const PLAYBACK_BOOTSTRAP_ASK_AGAIN_MS = 2_000;
+
+/**
+ * How long it may take after that before the player is told it is taking too
+ * long. Only the wait for the server counts, not the time a slow computer
+ * needs for its own work.
+ */
+const PLAYBACK_BOOTSTRAP_LIMIT_MS = 10_000;
+
+/**
+ * However the preparation is held up (the code that checks the answer never
+ * arrives, say), the player is told by then: its loader is never the last
+ * word. Past the two waits above, which tell it sooner.
+ */
+const PLAYBACK_BOOTSTRAP_BACKSTOP_MS = 30_000;
+
+/**
+ * The first answer of `asked` and, past the limit, of one more ask; it fails
+ * once every ask has. `onOverdue` is told when neither answered in time; the
+ * answer is still waited for.
+ */
+function firstAnswerInTime<T>(
+  asked: Promise<T>,
+  askAgain: () => Promise<T>,
+  onOverdue: () => void,
+): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    let unanswered = 0;
+    const listen = (ask: Promise<T>) => {
+      unanswered += 1;
+      ask.then(
+        (answer) => {
+          clearTimeout(timer);
+          resolve(answer);
+        },
+        (error: unknown) => {
+          unanswered -= 1;
+          if (unanswered > 0) return;
+          clearTimeout(timer);
+          reject(error);
+        },
+      );
+    };
+    let timer = setTimeout(() => {
+      timer = setTimeout(onOverdue, PLAYBACK_BOOTSTRAP_LIMIT_MS);
+      listen(askAgain());
+    }, PLAYBACK_BOOTSTRAP_ASK_AGAIN_MS);
+    listen(asked);
+  });
+}
+
+/** Requests the player was told are taking too long, still on their way. */
+const overdueRequests = new Map<string, Promise<VideoPlaybackBootstrap>>();
 
 /**
  * Fetches the minimum protected playback payload once per lesson. The promise
@@ -548,7 +812,75 @@ export function getVideoPlaybackBootstrap(
   }
 
   const generation = playbackAnswersGeneration;
-  const promise = withinPlaybackBootstrapLimit(requestBootstrap(options));
+  const earlier = overdueRequests.get(key);
+  const promise = new Promise<VideoPlaybackBootstrap>((resolve, reject) => {
+    let told = false;
+    const onOverdue = () => {
+      if (told) return;
+      told = true;
+      const error = new VideoPlaybackBootstrapError(
+        0,
+        "PLAYBACK_BOOTSTRAP_TIMEOUT",
+        "The video took too long to prepare.",
+      );
+      // Whichever comes first, but this ask's refusal is the last word.
+      const late = earlier
+        ? Promise.race([
+            earlier.catch(() => request),
+            request.catch((failure: unknown) =>
+              isBootstrapRefusal(failure)
+                ? Promise.reject(failure)
+                : earlier.catch(() => request),
+            ),
+          ])
+        : request;
+      error.late = late;
+      reject(error);
+      // Asked for before the kept answers were dropped: not kept either.
+      if (generation === playbackAnswersGeneration) {
+        overdueRequests.set(key, late);
+      }
+      const forget = () => {
+        if (overdueRequests.get(key) === late) overdueRequests.delete(key);
+      };
+      // Kept when it comes, as any answer is, unless "Try again" has its own.
+      void late.then(
+        (bootstrap) => {
+          // Dropped meanwhile, or the lesson was refused since.
+          const wanted = overdueRequests.get(key) === late;
+          forget();
+          if (!wanted) return;
+          if (bootstrapRequests.has(key)) return;
+          bootstrapRequests.set(key, late);
+          bootstrapCache.set(key, bootstrap);
+        },
+        (failure: unknown) => {
+          const wanted = overdueRequests.get(key) === late;
+          forget();
+          if (!wanted || bootstrapRequests.has(key)) return;
+          if (isBootstrapRefusal(failure)) keepRefusal(options, late, failure);
+        },
+      );
+    };
+    const backstop = setTimeout(onOverdue, PLAYBACK_BOOTSTRAP_BACKSTOP_MS);
+    const request = requestUnrefusedBootstrap(options, onOverdue);
+    request
+      .finally(() => clearTimeout(backstop))
+      .then(resolve, (failure: unknown) => {
+        // The ask failed without an answer: the earlier one may still bring it.
+        if (
+          earlier &&
+          overdueRequests.get(key) === earlier &&
+          failure instanceof VideoPlaybackBootstrapError &&
+          isFailedAsk(failure.status)
+        ) {
+          failure.late = earlier;
+        }
+        reject(failure);
+      });
+    // "Try again" is answered by whichever comes first.
+    earlier?.then(resolve, () => undefined);
+  });
   bootstrapRequests.set(key, promise);
   void promise
     .then((bootstrap) => {
@@ -562,17 +894,7 @@ export function getVideoPlaybackBootstrap(
         bootstrapRequests.delete(key);
       }
       bootstrapCache.delete(key);
-      if (
-        error instanceof VideoPlaybackBootstrapError &&
-        (error.status === 401 || error.status === 403)
-      ) {
-        refusedBootstraps.set(key, {
-          promise,
-          error,
-          viewerId: currentViewerId(),
-          expiresAt: Date.now() + PLAYBACK_REFUSAL_MEMORY_MS,
-        });
-      }
+      if (isBootstrapRefusal(error)) keepRefusal(options, promise, error);
     });
   return promise;
 }
@@ -597,6 +919,7 @@ export function clearVideoPlaybackBootstrapCache(): void {
   playbackAnswersGeneration += 1;
   bootstrapRequests.clear();
   refusedBootstraps.clear();
+  overdueRequests.clear();
   playbackTokenRequests.clear();
   bootstrapCache.clear();
 }

@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Lesson editor redesign: mock-ups</title>
+    <link rel="stylesheet" href="base.css" />
+    <style>
+      body {
+        padding: 40px 32px 60px;
+      }
+      .wrap {
+        max-width: 1080px;
+        margin: 0 auto;
+      }
+      h1 {
+        font-size: 22px;
+      }
+      .lede {
+        color: var(--muted);
+        margin: 6px 0 24px;
+        max-width: 72ch;
+      }
+      .how {
+        color: var(--muted);
+        font-size: 13px;
+        margin-bottom: 28px;
+      }
+      .cards {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+        gap: 12px;
+      }
+      .card {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+        padding: 18px;
+        border-radius: 14px;
+        background: var(--frame);
+      }
+      .card .top {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+      }
+      .card h2 {
+        font-size: 15px;
+        flex: 1;
+      }
+      .card p {
+        font-size: 13.5px;
+        color: var(--text-2);
+        line-height: 1.55;
+      }
+      .card .rec {
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .card .rec b {
+        color: var(--text);
+        font-weight: 600;
+      }
+      .card .btn {
+        align-self: flex-start;
+        margin-top: auto;
+      }
+      .card .gap {
+        flex: 1;
+      }
+      .colors {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px 18px;
+        margin: 0 0 28px;
+      }
+      .colors span {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        font-size: 13px;
+        color: var(--text-2);
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <h1>Lesson editor redesign</h1>
+      <p class="lede">
+        Mock-ups for the staff lesson editor, to approve or correct before any
+        code is written. Every toggle works: the parts list shrinks to icons,
+        panels close fully, inner lists shrink to a strip.
+      </p>
+
+      <div class="colors" aria-label="Part colours">
+        <span
+          ><span class="tile t-content"><i data-i="PlayCircle"></i></span
+          >Content</span
+        >
+        <span
+          ><span class="tile t-description"><i data-i="TextAlignLeft"></i></span
+          >Description</span
+        >
+        <span
+          ><span class="tile t-resources"><i data-i="Paperclip"></i></span
+          >Resources</span
+        >
+        <span
+          ><span class="tile t-notes"><i data-i="Notepad"></i></span>Notes</span
+        >
+        <span
+          ><span class="tile t-quiz"><i data-i="ListChecks"></i></span
+          >Quiz</span
+        >
+        <span
+          ><span class="tile t-practice"><i data-i="Code"></i></span
+          >Practice</span
+        >
+      </div>
+
+      <div class="cards">
+        <article class="card">
+          <div class="top">
+            <span class="tile md t-notes"><i data-i="Notepad"></i></span>
+            <h2>Edit lesson page on Notes</h2>
+          </div>
+          <p>
+            The full page: top bar, the lesson's parts on the left, the note in
+            the middle with coloured code, and the note's panel on the right.
+          </p>
+          <p class="rec">
+            <b>Recommended layout.</b> Uses option B for the note's actions.
+          </p>
+          <a class="btn primary" href="edit-notes.html">Open</a>
+        </article>
+        <article class="card">
+          <div class="top">
+            <span class="tile md t-notes"><i data-i="Notepad"></i></span>
+            <h2>Notes: three options</h2>
+          </div>
+          <p>
+            Where Publish, Save and the block settings live: a bar above the
+            note, everything in the right panel, or a toolbar on the block.
+          </p>
+          <p class="rec">
+            <b>Recommended: B</b>, everything in the right panel, which closes
+            to a small pill.
+          </p>
+          <a class="btn" href="notes-actions-options.html">Open</a>
+        </article>
+        <article class="card">
+          <div class="top">
+            <span class="tile md t-quiz"><i data-i="ListChecks"></i></span>
+            <h2>Quiz part</h2>
+          </div>
+          <p>
+            The lesson's quizzes on the left, the questions in the middle,
+            numbered and folded, and quiz settings on the right.
+          </p>
+          <a class="btn" href="edit-quiz.html">Open</a>
+        </article>
+        <article class="card">
+          <div class="top">
+            <span class="tile md t-practice"><i data-i="Code"></i></span>
+            <h2>Practice part</h2>
+          </div>
+          <p>
+            The labs on the left with level and status, the chosen lab with its
+            tabs, and a clear switch for the lesson's lab list.
+          </p>
+          <a class="btn" href="edit-practice.html">Open</a>
+        </article>
+        <article class="card">
+          <div class="top">
+            <span class="tile md t-content"><i data-i="PlayCircle"></i></span>
+            <h2>Content, Description, Resources</h2>
+          </div>
+          <p>
+            The three lesson parts in one file. Pick them in the left list to
+            see each part's header and work area.
+          </p>
+          <a class="btn" href="edit-content.html">Open</a>
+        </article>
+        <article class="card">
+          <div class="top">
+            <span class="tile md t-neutral"><i data-i="BookOpen"></i></span>
+            <h2>Lesson card on Curriculum</h2>
+          </div>
+          <p>
+            The cleaned-up card: no tabs row, video with a quiet settings
+            column, description and resources in place, Edit lesson first.
+          </p>
+          <a class="btn" href="curriculum-card.html">Open</a>
+        </article>
+        <article class="card">
+          <div class="top">
+            <span class="tile md t-neutral"><i data-i="Student"></i></span>
+            <h2>Ways in from the learner side</h2>
+          </div>
+          <p>
+            For staff only: Edit lesson in the lesson card's menu, and Edit
+            notes in the note viewer.
+          </p>
+          <a class="btn" href="learner-entry.html">Open</a>
+        </article>
+      </div>
+    </div>
+    <script src="icons.js"></script>
+  </body>
+</html>

@@ -201,6 +201,45 @@ await test("draft edits stay hidden until publish", async () => {
   );
 });
 
+await test("a code block keeps its file name and line numbers", async () => {
+  const course = await createCourse(flow, { lessons: [{ preview: true }] });
+  const visitor = flow.visitor();
+  const code = {
+    type: "code",
+    language: "javascript",
+    caption: [],
+    wrap: false,
+    code: "const a = 1;\nconst b = 2;",
+    fileName: "math.js",
+    lineNumbers: true,
+  };
+
+  ok(await saveDraft(course, { doc: doc(code) }));
+  assert.deepEqual(
+    ok(await admin.get<LessonNoteDraftResponse>(`${ownerPath(course)}/draft`))
+      .doc,
+    doc(code),
+  );
+  ok(await publish(course));
+  assert.deepEqual(ok(await readNotes(visitor, course)).doc, doc(code));
+
+  failsWith(
+    await saveDraft(course, {
+      doc: doc({ ...code, fileName: "x".repeat(81) }),
+    }),
+    400,
+    "NOTES_INVALID",
+  );
+
+  const { fileName: _name, lineNumbers: _numbers, ...plain } = code;
+  ok(await saveDraft(course, { doc: doc(plain) }));
+  const saved = ok(
+    await admin.get<LessonNoteDraftResponse>(`${ownerPath(course)}/draft`),
+  ).doc.blocks[0] as unknown as Record<string, unknown>;
+  assert.equal("fileName" in saved, false);
+  assert.equal("lineNumbers" in saved, false);
+});
+
 await test("PUT rejects hostile documents", async () => {
   const course = await createCourse(flow, { lessons: [{ preview: true }] });
   const invalid = async (document: unknown) =>
@@ -322,6 +361,58 @@ await test("PUT rejects an image without mediaId or svg", async () => {
     .where("lesson_id", "=", course.lessons[0]!.id)
     .executeTakeFirstOrThrow();
   assert.ok(!JSON.stringify(stored.doc).includes("pending:"));
+});
+
+await test("an SVG with script is saved without it, and learners read the clean copy", async () => {
+  const course = await createCourse(flow, { lessons: [{ preview: true }] });
+  const unsafe =
+    '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)">' +
+    "<script>alert(1)</script>" +
+    '<a href="javascript:alert(1)"><circle r="4"/></a>' +
+    '<image href="https://evil.example/track.png"/>' +
+    '<foreignObject><div xmlns="http://www.w3.org/1999/xhtml">x</div></foreignObject>' +
+    "</svg>";
+  const clean =
+    '<svg xmlns="http://www.w3.org/2000/svg"><a><circle r="4"/></a><image/></svg>';
+  const callout = (svg: string) => ({
+    type: "callout",
+    icon: { svg },
+    color: "gray_background",
+    gap: 8,
+    content: [],
+    children: [],
+  });
+
+  const saved = ok(
+    await saveDraft(course, {
+      doc: doc(image({ svg: unsafe }), callout(unsafe), image({ svg: SVG })),
+    }),
+  );
+  const expected = doc(
+    image({ svg: clean }),
+    callout(clean),
+    image({ svg: SVG }),
+  );
+  assert.deepEqual(saved.doc, expected);
+  assert.deepEqual(
+    ok(await admin.get<LessonNoteDraftResponse>(`${ownerPath(course)}/draft`))
+      .doc,
+    expected,
+  );
+
+  ok(await publish(course));
+  assert.deepEqual(ok(await readNotes(flow.visitor(), course)).doc, expected);
+
+  // SVG that cannot be read as XML is refused, not saved as written.
+  failsWith(
+    await saveDraft(course, {
+      doc: doc(
+        image({ svg: '<svg xmlns="http://www.w3.org/2000/svg"><g></svg>' }),
+      ),
+    }),
+    400,
+    "NOTES_INVALID",
+  );
 });
 
 await test("locked lesson notes are refused", async () => {
@@ -588,6 +679,23 @@ await test("a picture deleted after the save is not published", async () => {
     await readNotes(flow.visitor(), course),
     404,
     "NOTES_NOT_PUBLISHED",
+  );
+});
+
+await test("a second first save does not replace the first", async () => {
+  const course = await createCourse(flow, { lessons: [{ preview: true }] });
+  // Two tabs opened on a lesson with no notes.
+  const first = { doc: doc(para("first tab")), expectedUpdatedAt: null };
+  ok(await saveDraft(course, first));
+  failsWith(
+    await saveDraft(course, { ...first, doc: doc(para("second tab")) }),
+    409,
+    "NOTES_CHANGED",
+  );
+  assert.deepEqual(
+    ok(await admin.get<LessonNoteDraftResponse>(`${ownerPath(course)}/draft`))
+      .doc,
+    first.doc,
   );
 });
 

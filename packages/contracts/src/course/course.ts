@@ -400,6 +400,29 @@ export type UpdateCourseSettingsRequest = z.infer<
 >;
 
 /**
+ * A course's forensic watermark (Veo Media): every video of the course
+ * carries an invisible per-viewer mark. Set while the course has no video
+ * yet (`locked` once it has one); turning it on needs Veo Media connected
+ * (`available`).
+ */
+export const courseForensicWatermarkSchema = z.object({
+  enabled: z.boolean(),
+  locked: z.boolean(),
+  available: z.boolean(),
+});
+
+export const updateCourseForensicWatermarkRequestSchema = z.object({
+  enabled: z.boolean(),
+});
+
+export type CourseForensicWatermark = z.infer<
+  typeof courseForensicWatermarkSchema
+>;
+export type UpdateCourseForensicWatermarkRequest = z.infer<
+  typeof updateCourseForensicWatermarkRequestSchema
+>;
+
+/**
  * One line of a course's "This course includes" card (see
  * course-includes.ts): its title (`text`), a quieter line under it, an icon
  * and its colour. A line saved before icons and colours existed has none;
@@ -449,6 +472,49 @@ export const reorderCourseIncludesRequestSchema = z.object({
 export const courseIncludesListResponseSchema = z.object({
   items: z.array(courseIncludeItemSchema),
 });
+
+/**
+ * A creator's own option for the "This course includes" card: written once
+ * with "Write your own line", offered on every course they edit. Picking it
+ * copies its words into that course as a `custom` line.
+ */
+export const courseIncludeOptionSchema = z.object({
+  id: z.uuid(),
+  text: z.string().min(1).max(255),
+  detail: z.string().max(255).nullable(),
+  icon: z.string().max(100).nullable(),
+  color: z.string().max(16).nullable(),
+});
+
+export const createCourseIncludeOptionRequestSchema = z.object({
+  text: z.string().trim().min(1).max(COURSE_INCLUDE_TEXT_MAX),
+  detail: z
+    .string()
+    .trim()
+    .max(COURSE_INCLUDE_DETAIL_MAX)
+    .nullable()
+    .optional(),
+  icon: courseIncludeIconSchema.nullable().optional(),
+  color: courseIncludeColorSchema.nullable().optional(),
+});
+
+export const updateCourseIncludeOptionRequestSchema =
+  createCourseIncludeOptionRequestSchema.partial();
+
+export const courseIncludeOptionsListResponseSchema = z.object({
+  items: z.array(courseIncludeOptionSchema),
+});
+
+export type CourseIncludeOption = z.infer<typeof courseIncludeOptionSchema>;
+export type CourseIncludeOptionsListResponse = z.infer<
+  typeof courseIncludeOptionsListResponseSchema
+>;
+export type CreateCourseIncludeOptionRequest = z.infer<
+  typeof createCourseIncludeOptionRequestSchema
+>;
+export type UpdateCourseIncludeOptionRequest = z.infer<
+  typeof updateCourseIncludeOptionRequestSchema
+>;
 
 export type CourseIncludeItem = z.infer<typeof courseIncludeItemSchema>;
 export type CreateCourseIncludeRequest = z.infer<
@@ -626,6 +692,11 @@ export const courseLessonSchema = z.object({
   description: z.string().nullable().optional(),
   contentType: lessonContentTypeSchema,
   contentMediaId: z.uuid().nullable().optional(),
+  /**
+   * The picture staff chose for the lesson (a public image). Null or left
+   * out: the video's automatic frame is shown.
+   */
+  thumbnailMediaId: z.uuid().nullable().optional(),
   durationSeconds: z.number().int().nonnegative().optional(),
   position: z.number().int().nonnegative(),
   isPreview: z.boolean(),
@@ -639,6 +710,8 @@ export const courseLessonSchema = z.object({
    * either side keep parsing; the API always sends it.
    */
   hasNotes: z.boolean().optional(),
+  /** Saves of the lesson's details so far; send it back as `expectedDetailsVersion`. */
+  detailsVersion: z.number().int().nonnegative().optional(),
 });
 
 export const courseSectionSchema = z.object({
@@ -665,6 +738,8 @@ export const createCourseLessonRequestSchema = z.object({
   title: z.string().min(1).max(255),
   description: z.string().max(10000).nullable().optional(),
   contentType: lessonContentTypeSchema,
+  /** False adds it hidden from learners; shown when left out. */
+  isPublished: z.boolean().optional(),
 });
 
 export const updateCourseLessonRequestSchema = z.object({
@@ -672,8 +747,12 @@ export const updateCourseLessonRequestSchema = z.object({
   description: z.string().max(10000).nullable().optional(),
   contentType: lessonContentTypeSchema.optional(),
   contentMediaId: z.uuid().nullable().optional(),
+  /** An image the caller may use as the lesson's picture; null removes it. */
+  thumbnailMediaId: z.uuid().nullable().optional(),
   isPreview: z.boolean().optional(),
   isPublished: z.boolean().optional(),
+  /** The `detailsVersion` the editor loaded: a newer save is refused (409 LESSON_CHANGED). */
+  expectedDetailsVersion: z.number().int().nonnegative().optional(),
 });
 
 export const reorderLessonsRequestSchema = z.object({
@@ -738,6 +817,8 @@ export const courseSchema = z.object({
   bannerMediaId: z.uuid().nullable().optional(),
   bannerUrl: z.string().nullable().optional(),
   bannerSrcSet: z.array(courseThumbnailVariantSchema).optional(),
+  coverArtMediaId: z.uuid().nullable().optional(),
+  coverArtUrl: z.string().nullable().optional(),
   instructorAlias: z.string().max(120).nullable().optional(),
   version: z.number().int(),
   createdAt: z.string(),
@@ -876,6 +957,8 @@ export const updateCourseBasicsRequestSchema = z.object({
   trailerMediaId: z.uuid().nullable().optional(),
   // The desktop overview banner; null removes it.
   bannerMediaId: z.uuid().nullable().optional(),
+  // The square picture for the phone's media controls; null removes it.
+  coverArtMediaId: z.uuid().nullable().optional(),
   instructorAlias: z.string().max(120).nullable().optional(),
   version: z.number().int(),
 });
@@ -992,6 +1075,9 @@ export const courseValidationAreaSchema = z.enum([
 
 export const courseValidationIssueSchema = z.object({
   message: z.string(),
+  // Where the problem is, when it belongs to one section or lesson.
+  sectionId: z.string().uuid().optional(),
+  lessonId: z.string().uuid().optional(),
 });
 
 export const validationItemSchema = z.object({
@@ -1042,6 +1128,9 @@ export const courseOverviewCourseSchema = z.object({
   // The wide picture behind the hero on desktop; the thumbnail elsewhere.
   bannerUrl: z.string().nullable().optional(),
   bannerSrcSet: z.array(courseThumbnailVariantSchema).optional(),
+  // The square picture the phone shows while a lesson plays in the
+  // background. Left out when the course has none.
+  coverArtUrl: z.string().optional(),
   trailerMediaId: z.uuid().nullable().optional(),
   // Null when the instructor is hidden from learners.
   instructorAlias: z.string().max(120).nullable().optional(),
@@ -1226,6 +1315,7 @@ z.globalRegistry.add(courseAccessRuleSchema, { id: "CourseAccessRule" });
 z.globalRegistry.add(coursePricingSchema, { id: "CoursePricing" });
 z.globalRegistry.add(courseSettingsSchema, { id: "CourseSettings" });
 z.globalRegistry.add(courseIncludeItemSchema, { id: "CourseIncludeItem" });
+z.globalRegistry.add(courseIncludeOptionSchema, { id: "CourseIncludeOption" });
 z.globalRegistry.add(courseIncludesListResponseSchema, {
   id: "CourseIncludesListResponse",
 });
@@ -1269,3 +1359,16 @@ z.globalRegistry.add(courseValidationSectionsSchema, {
 z.globalRegistry.add(courseValidationResponseSchema, {
   id: "CourseValidationResponse",
 });
+
+/**
+ * Publishing a course tells its enrolled learners (notification and email)
+ * the first time only; `notifyLearners=true` asks for it again on a
+ * re-publish, `false` keeps even a first publish quiet.
+ */
+export const publishCourseQuerySchema = z.object({
+  notifyLearners: z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
+    .optional(),
+});
+export type PublishCourseQuery = z.output<typeof publishCourseQuerySchema>;

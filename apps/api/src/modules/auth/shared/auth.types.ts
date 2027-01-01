@@ -94,6 +94,8 @@ export interface AuthenticatedSessionContext {
   mfa_verified: boolean;
   revoked_at: Date | null;
   expires_at: Date;
+  /** Set for the login of a page shown inside the VS Code editor. */
+  editor_token_id: string | null;
 }
 
 export interface AuthenticatedRequestContext {

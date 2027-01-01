@@ -98,7 +98,8 @@ export type CapturedPaymentDecision =
         | "order_already_paid"
         | "already_held"
         | "order_closed"
-        | "past_deadline";
+        | "past_deadline"
+        | "account_closed";
       refund: boolean;
     }
   /**
@@ -139,10 +140,21 @@ export function decideCapturedPayment(input: {
   autoRefund: boolean;
   /** The money was taken too late for the order (isPastPaymentDeadline). */
   pastPaymentDeadline?: boolean;
+  /**
+   * The buyer's account was deactivated or deleted while they paid. Nothing
+   * is given to a closed account, and staff decide about the money: they may
+   * restore the account instead of returning it.
+   */
+  buyerClosed?: boolean;
 }): CapturedPaymentDecision {
   const refundable = input.autoRefund && isGatewayMoney(input.payment);
   if (isOrderAlreadyPaid(input.orderStatus)) {
     return { kind: "extra", why: "order_already_paid", refund: refundable };
+  }
+  if (input.buyerClosed) {
+    return input.payment.amount > 0
+      ? { kind: "extra", why: "account_closed", refund: false }
+      : { kind: "not_fulfillable" };
   }
   // The owner's rule: a buyer never pays for something they already have.
   // This holds for the first, in-time payment of an order that is still
@@ -205,10 +217,34 @@ export function describeExtraCaptureForClosedOrder(
   );
 }
 
+/** For money captured after the buyer's account was closed. */
+export function describeExtraCaptureForClosedAccount(
+  orderNumber: string,
+): string {
+  return (
+    `Captured by the gateway for order ${orderNumber} after the buyer's account had been closed. ` +
+    "Nothing was granted for it. Return this money from the gateway dashboard."
+  );
+}
+
 /** For money captured too long after its order expired. */
 export function describeExtraCaptureForLateOrder(orderNumber: string): string {
   return (
     `Captured by the gateway for order ${orderNumber} after the order had expired. ` +
+    "Nothing was granted for it. Return this money from the gateway dashboard."
+  );
+}
+
+/**
+ * For money captured for an upgrade whose credit no longer stands: the part
+ * it counted was refunded since.
+ */
+export function describeExtraCaptureForWithdrawnCredit(
+  orderNumber: string,
+  partTitles: readonly string[],
+): string {
+  return (
+    `Captured by the gateway for order ${orderNumber}, an upgrade priced with credit for ${partTitles.map((title) => `"${titleForDescription(title)}"`).join(", ")}, which had been refunded since. ` +
     "Nothing was granted for it. Return this money from the gateway dashboard."
   );
 }
@@ -238,6 +274,7 @@ export interface SoldItem {
   course_id: string | null;
   bundle_id: string | null;
   quiz_pricing_id?: string | null;
+  workshop_id?: string | null;
   title_snapshot: string;
 }
 
@@ -253,6 +290,7 @@ export function heldItemTitles(
     ownedCourseIds: ReadonlySet<string>;
     bundleCourses: ReadonlyArray<{ bundle_id: string; course_id: string }>;
     heldQuizPricingIds: ReadonlySet<string>;
+    heldWorkshopIds?: ReadonlySet<string>;
   },
 ): string[] {
   const held: string[] = [];
@@ -270,6 +308,10 @@ export function heldItemTitles(
       if (ownsOne) held.push(item.title_snapshot);
     } else if (item.item_type === "quiz" && item.quiz_pricing_id) {
       if (holdings.heldQuizPricingIds.has(item.quiz_pricing_id)) {
+        held.push(item.title_snapshot);
+      }
+    } else if (item.item_type === "workshop" && item.workshop_id) {
+      if (holdings.heldWorkshopIds?.has(item.workshop_id)) {
         held.push(item.title_snapshot);
       }
     }

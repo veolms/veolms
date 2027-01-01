@@ -11,6 +11,7 @@ export const CURRICULUM_PERMISSIONS: readonly Permission[] = [
   "lesson.create",
   "lesson.details.update",
   "lesson.content.update",
+  "lesson.thumbnail.update",
   "lesson.video.update",
   "lesson.video.import_youtube",
   "lesson.reorder",

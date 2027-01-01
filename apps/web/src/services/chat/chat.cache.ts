@@ -1,10 +1,16 @@
 import type { QueryClient } from "@tanstack/react-query";
-import type {
-  ChatMessage,
-  ChatRoomDetail,
-  ChatRoomSummary,
+import {
+  chatPreviewText,
+  type ChatMessage,
+  type ChatPersonCardResponse,
+  type ChatRoomDetail,
+  type ChatRoomSummary,
+  type ChatScheduledListResponse,
+  type ChatScheduledMessage,
+  type ChatStartDirectResponse,
 } from "@veolms/contracts";
 
+import { authStore } from "../../store/auth.store";
 import { chatKeys } from "./chat.keys";
 import type { ChatMessagePage, ChatRoomList } from "./chat.service";
 
@@ -83,7 +89,7 @@ export function applyMessages(
 }
 
 function preview(message: ChatMessage): string {
-  if (message.body) return message.body.replace(/\s+/g, " ").slice(0, 120);
+  if (message.body) return chatPreviewText(message.body).slice(0, 120);
   const first = message.attachments[0];
   if (!first) return "";
   return first.kind === "audio"
@@ -145,7 +151,9 @@ export function applyToRoomList(
             : room.lastReaction,
         unreadCount: unread,
         me:
-          mine && options.isNew
+          // Not with others' messages unseen: one of yours that was to be
+          // sent later says nothing about those.
+          mine && options.isNew && (options.open || room.unreadCount === 0)
             ? { ...room.me, lastReadSeq: message.seq }
             : room.me,
       };
@@ -282,6 +290,13 @@ export function applyPresence(
 
 /** Marks a chat read up to `seq` in the list, right away (the server follows). */
 export function markRoomRead(client: QueryClient, roomId: string, seq: number) {
+  // Asked for at every scroll near the bottom. A list written back with
+  // nothing new in it still had every part of the chat that reads it look
+  // again, and the copy kept on the device written.
+  const known = client
+    .getQueryData<ChatRoomList>(chatKeys.rooms())
+    ?.rooms.find((room) => room.id === roomId);
+  if (!known || seq <= known.me.lastReadSeq) return;
   client.setQueryData<ChatRoomList>(chatKeys.rooms(), (list) => {
     if (!list) return list;
     const rooms = list.rooms.map((room) =>
@@ -301,4 +316,103 @@ export function markRoomRead(client: QueryClient, roomId: string, seq: number) {
         .reduce((sum, r) => sum + r.unreadCount, 0),
     };
   });
+}
+
+/** Your private chat with this person, when this device already knows it. */
+export function knownDirectRoomId(
+  client: QueryClient,
+  userId: string,
+): string | null {
+  const card = client.getQueryData<ChatPersonCardResponse>(
+    chatKeys.person(userId),
+  );
+  if (card?.directRoomId) return card.directRoomId;
+  return (
+    client
+      .getQueryData<ChatRoomList>(chatKeys.rooms())
+      ?.rooms.find((room) => room.kind === "direct" && room.peer?.id === userId)
+      ?.id ?? null
+  );
+}
+
+/**
+ * A private chat just opened (POST /chat/direct): its details, its first
+ * message and its place in the list go into the cache, so the chat shows at
+ * once with nothing to load.
+ */
+export function applyStartedDirect(
+  client: QueryClient,
+  { room, created, message }: ChatStartDirectResponse,
+) {
+  client.setQueryData(chatKeys.room(room.id), room);
+  if (message) {
+    const known = client.getQueryData<ChatThread>(chatKeys.messages(room.id));
+    // Messages between the cached ones and this one were missed: load the
+    // thread again rather than leave a hole behind a moved watermark.
+    if (known && message.seq > known.lastSeq + 1) {
+      void client.invalidateQueries({ queryKey: chatKeys.messages(room.id) });
+    }
+    client.setQueryData<ChatThread>(chatKeys.messages(room.id), (thread) =>
+      thread
+        ? upsertMessages(thread, [message])
+        : // Only a first message (seq 1) is the whole thread. A chat that
+          // existed, or whose first message the other person sent at the
+          // same moment, has messages before it: those load.
+          created && message.seq === 1
+          ? {
+              messages: [message],
+              hasMoreBefore: false,
+              hasMoreAfter: false,
+              lastSeq: message.seq,
+              lastEventSeq: message.eventSeq,
+              oldestSeq: message.seq,
+            }
+          : thread,
+    );
+  }
+  client.setQueryData<ChatRoomList>(chatKeys.rooms(), (list) =>
+    !list || list.rooms.some((known) => known.id === room.id)
+      ? list
+      : { ...list, rooms: [room, ...list.rooms] },
+  );
+  if (message) {
+    applyToRoomList(client, message, {
+      viewerId: message.sender?.id ?? null,
+      isNew: true,
+      open: true,
+    });
+  }
+  if (room.peer) {
+    client.setQueryData<ChatPersonCardResponse>(
+      chatKeys.person(room.peer.id),
+      (card) => (card ? { ...card, directRoomId: room.id } : card),
+    );
+  }
+}
+
+/** Who is signed in: an answer that comes after a change of account is not theirs. */
+export const chatAccount = () => authStore.getState().user?.id ?? null;
+
+/** Signed out here, or someone else signed in. Not: the page can't tell yet. */
+export const hasLeft = (viewerId: string | null) =>
+  viewerId !== null &&
+  authStore.getLastSignedInUserId() !== null &&
+  chatAccount() !== viewerId;
+
+/** Changes the list of your messages for later: one put in, or one gone. */
+export function applyScheduled(
+  client: QueryClient,
+  change: { put: ChatScheduledMessage } | { gone: string },
+) {
+  const id = "put" in change ? change.put.id : change.gone;
+  client.setQueryData<ChatScheduledListResponse>(
+    chatKeys.scheduled(),
+    (list) => {
+      if (!list) return list;
+      const messages = list.messages.filter((one) => one.id !== id);
+      if ("put" in change) messages.push(change.put);
+      messages.sort((a, b) => a.sendAt.localeCompare(b.sendAt));
+      return { ...list, messages };
+    },
+  );
 }

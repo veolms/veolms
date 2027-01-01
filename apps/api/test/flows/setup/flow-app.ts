@@ -9,7 +9,14 @@ import "./flow-env.ts";
 
 import type { FastifyBaseLogger, FastifyInstance } from "fastify";
 import { sql } from "kysely";
-import type { AppServices, EmailContent, EmailService } from "@veolms/services";
+import type {
+  AppServices,
+  EmailContent,
+  EmailService,
+  WhatsAppClient,
+  WhatsAppSendResult,
+  WhatsAppTemplate,
+} from "@veolms/services";
 
 import { FakeObjectStorage } from "./fake-object-storage.ts";
 import {
@@ -17,7 +24,10 @@ import {
   fakePaymentGateways,
 } from "./fake-payment-gateway.ts";
 import { FLOW_ADMIN } from "./flow-fixtures.ts";
+import type { TestClock } from "./test-clock.ts";
+import type { Clock } from "../../../src/lib/clock.ts";
 
+const { systemClock } = await import("../../../src/lib/clock.ts");
 const { createDatabase } = await import("@veolms/database");
 const { createServices } = await import("@veolms/services");
 const { config } = await import("../../../src/config.ts");
@@ -29,6 +39,8 @@ export interface SentEmail {
   text: string;
   /** Files sent with it (an invoice, a certificate). */
   attachments: { filename: string; contentType: string; content: Buffer }[];
+  /** A calendar invitation sent with it (a workshop or meeting). */
+  calendar?: unknown;
 }
 
 /** Keeps every email the API sends; nothing leaves the machine. */
@@ -38,13 +50,17 @@ class CapturingEmailService implements EmailService {
   async send(
     to: string,
     content: EmailContent,
-    options?: { attachments?: readonly SentEmail["attachments"][number][] },
+    options?: {
+      attachments?: readonly SentEmail["attachments"][number][];
+      calendar?: unknown;
+    },
   ) {
     this.sent.push({
       to: to.toLowerCase(),
       subject: content.subject,
       text: `${content.text ?? ""}\n${content.html ?? ""}`,
       attachments: [...(options?.attachments ?? [])],
+      ...(options?.calendar ? { calendar: options.calendar } : {}),
     });
     return { status: "logged" as const };
   }
@@ -67,6 +83,8 @@ class CapturingEmailService implements EmailService {
 /** Keeps every text message the API sends; nothing leaves the machine. */
 class CapturingSms {
   readonly sent: { to: string; text: string }[] = [];
+  /** Numbers whose texts fail, as a provider outage would. */
+  readonly failingNumbers = new Set<string>();
 
   /** The six-digit code in the last text sent to `to`. */
   lastCodeFor(to: string): string {
@@ -74,6 +92,57 @@ class CapturingSms {
     const code = sms?.text.match(/\b(\d{6})\b/u)?.[1];
     if (!code) throw new Error(`No code was texted to ${to}`);
     return code;
+  }
+}
+
+/**
+ * Keeps every WhatsApp template the API sends; nothing leaves the machine.
+ * Each gets a message ID, as Meta gives one, so a test can send the
+ * webhook delivery that reports on it.
+ */
+class CapturingWhatsApp implements WhatsAppClient {
+  readonly mode = "cloud" as const;
+  readonly sent: {
+    to: string;
+    template: WhatsAppTemplate;
+    messageId: string;
+  }[] = [];
+  /** Numbers Meta refuses at once as having no WhatsApp. */
+  readonly notOnWhatsApp = new Set<string>();
+  #counter = 0;
+
+  async sendTemplate(
+    to: string,
+    template: WhatsAppTemplate,
+  ): Promise<WhatsAppSendResult> {
+    if (this.notOnWhatsApp.has(to)) {
+      return {
+        status: "failed",
+        code: "NOT_ON_WHATSAPP",
+        message: "Message undeliverable",
+        metaCode: 131026,
+      };
+    }
+    this.#counter += 1;
+    const messageId = `wamid.flow.${process.pid}.${this.#counter}`;
+    this.sent.push({ to, template, messageId });
+    return { status: "sent", messageId };
+  }
+
+  async sendText(): Promise<WhatsAppSendResult> {
+    return { status: "logged" };
+  }
+
+  async markRead() {
+    return true;
+  }
+
+  /** The code in the last template sent to `to`, and its message ID. */
+  lastFor(to: string): { code: string; messageId: string } {
+    const message = this.sent.findLast((entry) => entry.to === to);
+    const code = message?.template.components?.[0]?.parameters[0]?.text;
+    if (!message || !code) throw new Error(`No WhatsApp code went to ${to}`);
+    return { code, messageId: message.messageId };
   }
 }
 
@@ -96,11 +165,17 @@ export interface FlowApp {
   database: ReturnType<typeof createDatabase>;
   email: CapturingEmailService;
   sms: CapturingSms;
+  whatsapp: CapturingWhatsApp;
   gateway: FakePaymentGateway;
   /** Where uploads go: a test sends a file to the link the API signed. */
   storage: FakeObjectStorage;
   /** The services the API runs with (email, storage, gateways replaced). */
   services: AppServices;
+  /**
+   * The learning clock the API reads. Move it to stand on another learning
+   * day; sign-in and sessions keep the real time they run in.
+   */
+  clock: Clock;
   /** A new visitor with an address of their own (rate limits are per address). */
   visitor(): FlowClient;
   close(): Promise<void>;
@@ -111,6 +186,12 @@ let addressCounter = 0;
 export interface FlowAppOptions {
   /** Print the API's errors (the browser tests' server does); silent by default. */
   logErrors?: boolean;
+  /**
+   * The learning clock. A file that moves learning days passes its own, so
+   * it can reset it between tests. Defaults to the system clock, so ordinary
+   * files see the same moving time production does.
+   */
+  clock?: TestClock;
 }
 
 export async function startFlowApp(
@@ -123,10 +204,21 @@ export async function startFlowApp(
   // Each test file starts with none, as it did when each file's API counted
   // in its own memory: files reuse visitor addresses and the one admin.
   await sql`delete from rate_limit_counters`.execute(database);
+  // Some limits are counted from the stored codes themselves (the per-IP
+  // OTP window). Clearing them too means a file does not inherit the codes
+  // earlier files sent from the same reused visitor addresses.
+  await sql`delete from otp_codes`.execute(database);
+  // AI is settings in the database too. Each file starts with it off, so
+  // a file that turned it on (with fake keys) does not send the next
+  // file's written quiz answers to an AI. A file that needs AI turns it on.
+  await sql`update ai_settings set enabled = false`.execute(database);
+  // Nor does a provider that failed on purpose in one file stay paused.
+  await sql`delete from ai_provider_health`.execute(database);
   const email = new CapturingEmailService();
   const gateway = new FakePaymentGateway();
   const storage = new FakeObjectStorage();
   const sms = new CapturingSms();
+  const whatsapp = new CapturingWhatsApp();
   const created = createServices({ config, logger: silentLogger });
   const services = {
     ...created,
@@ -134,17 +226,23 @@ export async function startFlowApp(
     sms: {
       ...created.sms,
       async send(to: string, content: { text: string }) {
+        if (sms.failingNumbers.has(to)) {
+          return { status: "failed" as const, error: new Error("SMS down") };
+        }
         sms.sent.push({ to, text: content.text });
         return { status: "logged" as const };
       },
     },
+    whatsapp,
     paymentGateways: fakePaymentGateways(gateway),
   };
   storage.install(services.storage);
+  const clock = options.clock ?? systemClock;
   const app = await createApp({
     database,
     logger: options.logErrors ? { level: "error" } : false,
     services,
+    clock,
   });
   await app.ready();
 
@@ -153,9 +251,11 @@ export async function startFlowApp(
     database,
     email,
     sms,
+    whatsapp,
     gateway,
     storage,
     services: services as AppServices,
+    clock,
     visitor: () => {
       addressCounter += 1;
       // A documentation range (TEST-NET-2), one address per visitor.
@@ -337,7 +437,8 @@ export function newLearner(label = "learner"): NewLearner {
   const id = `${process.pid}${learnerCounter}${Math.floor(Math.random() * 1e6)}`;
   return {
     email: `${label}.${id}@flow.test`,
-    username: `${label}_${id}`.slice(0, 30),
+    // At most 30 long. A long label is cut, never the part that makes it unique.
+    username: `${label.slice(0, 29 - id.length)}_${id}`,
     displayName: `Flow ${label} ${learnerCounter}`,
   };
 }
@@ -360,14 +461,21 @@ export async function signedUpLearner(
 
 /** The academy's administrator, signed in. */
 export async function signedInAdmin(flow: FlowApp): Promise<FlowClient> {
-  // Every test file signs the one administrator in, and a day allows an
-  // address only so many codes: the codes of files run before are cleared,
-  // so a file does not fail for how many came before it.
+  // A file may sign the one administrator in more than once; clear their
+  // earlier codes so the resend wait and per-destination allowance do not
+  // stand in the way.
   await flow.database
     .deleteFrom("otp_codes")
     .where("identifier", "=", FLOW_ADMIN.email.toLowerCase())
     .execute();
   const client = flow.visitor();
+  // Every flow file signs the admin in once, from a fresh process but into
+  // the same database, so the codes of the earlier files would count
+  // against the admin's daily limit; they are spent, so they go.
+  await flow.database
+    .deleteFrom("otp_codes")
+    .where("identifier", "=", FLOW_ADMIN.email)
+    .execute();
   const response = await client.signIn(FLOW_ADMIN.email);
   if (response.status !== 200) {
     throw new Error(

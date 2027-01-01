@@ -22,6 +22,7 @@ import type {
   OauthUrlResponse,
   OtpSendRequest,
   OtpSendResponse,
+  PhoneCodeStatusResponse,
   PhoneVerificationSendRequest,
   PhoneVerificationVerifyRequest,
   PasskeyAuthenticationOptionsResponse,
@@ -31,6 +32,9 @@ import type {
   PublicProfileResponse,
   RegisterRequest,
   SessionResponse,
+  SetupStatusResponse,
+  SetupStorageRequest,
+  SetupStorageResponse,
   SignInFailureReportRequest,
   UserAvatarListResponse,
   TotpEnableRequest,
@@ -77,7 +81,7 @@ export function resolveAvatarUploadContentType(
   return AVATAR_CONTENT_TYPE_BY_EXTENSION[extension] ?? null;
 }
 
-async function uploadToPresignedAvatarUrl(
+export async function uploadToPresignedAvatarUrl(
   uploadUrl: string,
   file: File,
   contentType: AvatarUploadContentType,
@@ -203,6 +207,13 @@ export const authService = {
     payload: PhoneVerificationSendRequest,
   ): Promise<OtpSendResponse> => {
     return api.post<OtpSendResponse>("/auth/me/phone/otp/send", payload);
+  },
+
+  /** How the last WhatsApp code to this number is doing (delivered, failed). */
+  getPhoneCodeStatus: (phoneNo: string): Promise<PhoneCodeStatusResponse> => {
+    return api.get<PhoneCodeStatusResponse>(
+      `/auth/me/phone/otp/status?phoneNo=${encodeURIComponent(phoneNo)}`,
+    );
   },
 
   sendEmailVerificationOtp: (
@@ -475,5 +486,40 @@ export const authService = {
 
   logout: (): Promise<AuthMessageResponse> => {
     return api.post<AuthMessageResponse>("/auth/logout");
+  },
+
+  getSetupStatus: (): Promise<SetupStatusResponse> => {
+    return api.get<SetupStatusResponse>("/auth/setup/status");
+  },
+
+  verifySetupToken: (token: string): Promise<AuthMessageResponse> => {
+    return api.post<AuthMessageResponse>("/auth/verify-token", { token });
+  },
+
+  startGoogleSetup: (payload: {
+    academyName?: string;
+  }): Promise<{ url: string }> => {
+    return api.post<{ url: string }>("/auth/setup/google/start", payload);
+  },
+
+  registerCreator: (payload: {
+    name: string;
+    email: string;
+  }): Promise<LoginResponse> => {
+    return api.post<LoginResponse>("/auth/creator/register", payload);
+  },
+
+  configureAcademy: (payload: { name: string }): Promise<{ name: string }> => {
+    return api.post<{ name: string }>("/auth/academy", payload);
+  },
+
+  configureSetupStorage: (
+    payload: SetupStorageRequest,
+  ): Promise<SetupStorageResponse> => {
+    return api.post<SetupStorageResponse>("/auth/setup/storage", payload);
+  },
+
+  finalizeSetup: (): Promise<AuthMessageResponse> => {
+    return api.post<AuthMessageResponse>("/auth/setup/finish");
   },
 };

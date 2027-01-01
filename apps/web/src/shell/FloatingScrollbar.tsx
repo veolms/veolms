@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   isPhoneLayoutHeld,
   watchLayoutResize,
@@ -34,7 +34,22 @@ type FloatingScrollbarProps = {
   rightEdgeRef?: RefObject<HTMLElement | null>;
   rightEdgeSelector?: string;
   enableHorizontalDrag?: boolean;
+  /**
+   * The scroller scrolls only on a wide screen (the page's own does from
+   * 641px, foundation.css; below, the document scrolls). On a narrow one
+   * nothing is watched or measured for a bar that cannot show.
+   */
+  wideOnly?: boolean;
 };
+
+const NARROW = "(max-width: 640px)";
+const subscribeNarrow = (onChange: () => void) => {
+  const media = window.matchMedia(NARROW);
+  media.addEventListener("change", onChange);
+  return () => media.removeEventListener("change", onChange);
+};
+const isNarrow = () => window.matchMedia(NARROW).matches;
+const isNarrowAtFirst = () => false;
 
 type ScrollbarDrag = {
   pointerId: number;
@@ -76,7 +91,14 @@ export function FloatingScrollbar({
   rightEdgeRef,
   rightEdgeSelector,
   enableHorizontalDrag = false,
+  wideOnly = false,
 }: FloatingScrollbarProps) {
+  const narrow = useSyncExternalStore(
+    subscribeNarrow,
+    isNarrow,
+    isNarrowAtFirst,
+  );
+  const unused = wideOnly && narrow;
   const scrollbarRef = useRef<HTMLSpanElement>(null);
   const dragRef = useRef<ScrollbarDrag | null>(null);
   const [scrollportReadyVersion, setScrollportReadyVersion] = useState(0);
@@ -105,6 +127,12 @@ export function FloatingScrollbar({
     const scrollport = scrollportRef.current;
     const scrollbar = scrollbarRef.current;
     if (!scrollport || !scrollbar) return;
+    if (unused) {
+      scrollbar.classList.remove("is-visible");
+      setChangedAttribute(scrollbar, "aria-hidden", "true");
+      setChangedAttribute(scrollbar, "tabindex", "-1");
+      return;
+    }
 
     let animationFrame = 0;
 
@@ -224,6 +252,24 @@ export function FloatingScrollbar({
         animationFrame = window.requestAnimationFrame(syncScrollbar);
       }
     };
+    // A change in the page or a transition anywhere does not move the
+    // thumb the way a scroll does: measured once that frame is drawn, the
+    // page is laid out already and the reading is free. Measured in the
+    // frame callback, ahead of that frame's layout, every change laid the
+    // whole page out an extra time: 1.25 s of a 600-lesson page's opening
+    // at phone speed (laptop slowed 4x, 8 Dec 2026).
+    let afterFrame = 0;
+    let afterFrameTimer = 0;
+    const scheduleSyncAfterFrame = () => {
+      if (afterFrame !== 0 || afterFrameTimer !== 0) return;
+      afterFrame = window.requestAnimationFrame(() => {
+        afterFrame = 0;
+        afterFrameTimer = window.setTimeout(() => {
+          afterFrameTimer = 0;
+          if (animationFrame === 0) syncScrollbar();
+        }, 0);
+      });
+    };
     // A resize observer reports once the browser has laid the page out, so
     // measuring right then costs nothing. Put off to the next frame, as a
     // scroll is, the measurement came before that frame's layout and laid
@@ -249,17 +295,26 @@ export function FloatingScrollbar({
       layoutAncestors.push(ancestor);
     }
 
-    scrollport.addEventListener("scroll", scheduleSync, { passive: true });
+    // A scroll, too, is measured once its frame is drawn: the lesson list
+    // scrolls itself to the lesson while the page is still being built,
+    // and each of those scrolls measured ahead of the frame's layout (14
+    // extra layouts of a 600-lesson page in its first 10 s, 8 Dec 2026). The
+    // thumb follows one frame behind the page, which the eye does not see.
+    scrollport.addEventListener("scroll", scheduleSyncAfterFrame, {
+      passive: true,
+    });
     layoutAncestors.forEach((ancestor) =>
-      ancestor.addEventListener("scroll", scheduleSync, { passive: true }),
+      ancestor.addEventListener("scroll", scheduleSyncAfterFrame, {
+        passive: true,
+      }),
     );
     // Also once a phone video's full-screen hold ends, if the window
     // changed meanwhile.
     const stopWatchingResize = watchLayoutResize(scheduleSync);
     window.addEventListener("pageshow", scheduleSync);
-    document.addEventListener("transitionrun", scheduleSync, true);
-    document.addEventListener("transitioncancel", scheduleSync, true);
-    document.addEventListener("transitionend", scheduleSync, true);
+    document.addEventListener("transitionrun", scheduleSyncAfterFrame, true);
+    document.addEventListener("transitioncancel", scheduleSyncAfterFrame, true);
+    document.addEventListener("transitionend", scheduleSyncAfterFrame, true);
 
     const resizeObserver =
       typeof ResizeObserver === "undefined"
@@ -276,23 +331,37 @@ export function FloatingScrollbar({
       Array.from(scrollport.children).forEach((child) =>
         resizeObserver?.observe(child),
       );
-      scheduleSync();
+      scheduleSyncAfterFrame();
     });
     contentObserver.observe(scrollport, { childList: true, subtree: true });
 
-    scheduleSync();
+    scheduleSyncAfterFrame();
 
     return () => {
       if (animationFrame !== 0) window.cancelAnimationFrame(animationFrame);
-      scrollport.removeEventListener("scroll", scheduleSync);
+      if (afterFrame !== 0) window.cancelAnimationFrame(afterFrame);
+      window.clearTimeout(afterFrameTimer);
+      scrollport.removeEventListener("scroll", scheduleSyncAfterFrame);
       layoutAncestors.forEach((ancestor) =>
-        ancestor.removeEventListener("scroll", scheduleSync),
+        ancestor.removeEventListener("scroll", scheduleSyncAfterFrame),
       );
       stopWatchingResize();
       window.removeEventListener("pageshow", scheduleSync);
-      document.removeEventListener("transitionrun", scheduleSync, true);
-      document.removeEventListener("transitioncancel", scheduleSync, true);
-      document.removeEventListener("transitionend", scheduleSync, true);
+      document.removeEventListener(
+        "transitionrun",
+        scheduleSyncAfterFrame,
+        true,
+      );
+      document.removeEventListener(
+        "transitioncancel",
+        scheduleSyncAfterFrame,
+        true,
+      );
+      document.removeEventListener(
+        "transitionend",
+        scheduleSyncAfterFrame,
+        true,
+      );
       resizeObserver?.disconnect();
       contentObserver.disconnect();
     };
@@ -302,6 +371,7 @@ export function FloatingScrollbar({
     rightEdgeSelector,
     scrollportReadyVersion,
     scrollportRef,
+    unused,
   ]);
 
   const getTrackScrollTop = (drag: ScrollbarDrag, clientY: number) => {

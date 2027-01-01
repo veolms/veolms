@@ -74,6 +74,8 @@ export interface UseCurriculumStateResult {
     itemId: string,
   ) => "saving" | "saved" | "failed" | null;
   curriculumOverallStatus: "saving" | "saved" | "failed" | null;
+  scrollSectionHeaderIntoView: (sectionId: string) => boolean;
+  scrollLessonIntoView: (lessonId: string) => boolean;
 }
 
 export function useCurriculumState({
@@ -564,5 +566,7 @@ export function useCurriculumState({
     markCurriculumItemFailed,
     getCurriculumItemDisplayStatus,
     curriculumOverallStatus,
+    scrollSectionHeaderIntoView,
+    scrollLessonIntoView,
   };
 }

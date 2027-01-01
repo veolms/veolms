@@ -26,6 +26,8 @@ export const AssistantErrors = {
       CODES.fileTooLarge,
       `Files can be at most ${Math.floor(maxBytes / (1024 * 1024))} MB.`,
     ),
+  modelNotOffered: () =>
+    new AppError(400, CODES.modelNotOffered, "This model isn't offered here."),
   fileType: () =>
     new AppError(415, CODES.fileType, "This kind of file can't be sent here."),
 };

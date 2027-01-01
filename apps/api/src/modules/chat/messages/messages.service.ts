@@ -9,10 +9,16 @@ import {
   type ChatForwardRequest,
   type ChatMessage,
   type ChatSendMessageRequest,
+  type ChatTypingActivity,
 } from "@veolms/contracts";
 import { cacheTags, createCache } from "@veolms/api-core";
 
-import { isAssistantUserId, type ChatAttachmentRef } from "@veolms/database";
+import {
+  type DatabaseExecutor,
+  isAssistantUserId,
+  isSystemNoticesUserId,
+  type ChatAttachmentRef,
+} from "@veolms/database";
 
 import { AppError } from "../../../lib/errors.ts";
 import { createOutboxService } from "../../../events/outbox.service.ts";
@@ -21,6 +27,8 @@ import {
   CHAT_MESSAGE_SENT_EVENT,
   isPushConfigured,
 } from "../../notifications/index.ts";
+import { listUserRoleNames } from "../../auth/authentication/authentication.repository.ts";
+import { createStorageGuard } from "../../storage/index.ts";
 import type { ChatMessageSentEvent } from "../push/chat-push.service.ts";
 import { encodeChatEvent } from "../realtime/chat-bus.ts";
 import { ROLE_LEVEL } from "../shared/chat.access.ts";
@@ -31,7 +39,7 @@ import {
   preview,
 } from "../shared/chat.presenters.ts";
 import { createRoomViews, type RoomAccess } from "../shared/chat.room-views.ts";
-import type { ChatRuntime } from "../shared/chat.runtime.ts";
+import type { ChatMessageSent, ChatRuntime } from "../shared/chat.runtime.ts";
 
 const HOUR_MS = 60 * 60 * 1000;
 /** One emoji (with skin tones / joiners), like WhatsApp reactions. */
@@ -78,6 +86,7 @@ export function createMessagesService(runtime: ChatRuntime) {
   const { database, repository, access, receipts, updates } = runtime;
   const views = createRoomViews(runtime);
   const outbox = createOutboxService();
+  const space = createStorageGuard();
 
   async function publishMessage(
     type: "message" | "update",
@@ -98,6 +107,16 @@ export function createMessagesService(runtime: ChatRuntime) {
       // Best effort: clients catch up by number (CHAT_ROOM_PLAN.md §5.4).
     }
   }
+
+  /** What other modules keep with a private chat's message as it changes. */
+  const changing =
+    (kind: string, message: ChatMessageSent) =>
+    async (trx: DatabaseExecutor) => {
+      if (kind !== "direct") return;
+      for (const change of runtime.directMessageChanging) {
+        await change(trx, message);
+      }
+    };
 
   async function loadMessage(roomId: string, seq: number) {
     const row = await repository.findMessage(database, roomId, seq);
@@ -179,18 +198,25 @@ export function createMessagesService(runtime: ChatRuntime) {
       );
       const peer = peers[0];
       if (!peer) throw ChatErrors.noAccess();
+      // Nobody writes to a closed account, the academy's notices included.
+      if (await repository.isAccountClosed(database, peer.user_id)) {
+        throw ChatErrors.directNotAllowed();
+      }
       // A chat assistant answers anyone in its own chats; people may write
       // to it only while they are allowed to use it (role, feature on).
       if (isAssistantUserId(userId)) return { peerId: peer.user_id };
+      // The notices chat: the academy writes, nobody replies.
+      if (isSystemNoticesUserId(userId)) return { peerId: peer.user_id };
+      if (isSystemNoticesUserId(peer.user_id)) throw ChatErrors.noticesOnly();
       if (isAssistantUserId(peer.user_id)) {
-        if (!(await access.canUseAssistant(database, userId))) {
+        if (!(await access.canUseAssistant(database, userId, peer.user_id))) {
           throw ChatErrors.assistantNotAllowed();
         }
         return { peerId: peer.user_id };
       }
       if (
         (await access.isChatStaff(database, peer.user_id)) &&
-        !(await access.isChatStaff(database, userId)) &&
+        !(await access.isTeamMemberNow(database, userId)) &&
         (await repository.countSenderMessages(
           database,
           room.id,
@@ -208,7 +234,7 @@ export function createMessagesService(runtime: ChatRuntime) {
       if (room.direct_status === "declined") throw ChatErrors.requestDeclined();
       const settings = await repository.getSettings(database);
       if (
-        !(await access.directAllowed(
+        !(await access.directWritable(
           database,
           settings.direct_policy,
           userId,
@@ -395,7 +421,13 @@ export function createMessagesService(runtime: ChatRuntime) {
       // listed only when they answered the message (a reply or a reaction).
       const [repliers, reactors] = await Promise.all([
         repository.listRepliers(database, roomId, seq),
-        repository.listReactions(database, roomId, seq, MESSAGE_INFO_LIMIT),
+        repository.listReactions(
+          database,
+          roomId,
+          seq,
+          MESSAGE_INFO_LIMIT,
+          userId,
+        ),
       ]);
       const answered = new Set([...repliers, ...reactors.map((r) => r.id)]);
       const shown = [];
@@ -435,17 +467,14 @@ export function createMessagesService(runtime: ChatRuntime) {
         roomId,
         seq,
         MESSAGE_INFO_LIMIT,
+        userId,
       );
-      const people = rows.map((r) => ({
-        ...presentPerson(r),
-        emoji: r.emoji,
-        at: new Date(r.created_at).toISOString(),
-      }));
       return {
-        reactions: [
-          ...people.filter((p) => p.id === userId),
-          ...people.filter((p) => p.id !== userId),
-        ],
+        reactions: rows.map((r) => ({
+          ...presentPerson(r),
+          emoji: r.emoji,
+          at: new Date(r.created_at).toISOString(),
+        })),
       };
     },
 
@@ -557,6 +586,8 @@ export function createMessagesService(runtime: ChatRuntime) {
      */
     async forward(userId: string, input: ChatForwardRequest) {
       await views.assertCanRead(database, userId, input.fromRoomId);
+      // The files picked in the media viewer; without them, all go.
+      const only = input.attachmentIds && new Set(input.attachmentIds);
       const rows = [];
       for (const seq of [...new Set(input.seqs)].sort((a, b) => a - b)) {
         const row = await repository.findMessage(
@@ -565,12 +596,14 @@ export function createMessagesService(runtime: ChatRuntime) {
           seq,
         );
         // Files the sender deleted to free space do not go along.
-        const files = (row?.attachments ?? []).filter((a) => !a.removed);
+        const files = (row?.attachments ?? []).filter(
+          (a) => !a.removed && (!only || only.has(a.id)),
+        );
         if (
           row &&
           row.kind === "text" &&
           !row.deleted_at &&
-          (row.body || files.length > 0)
+          (only ? files.length > 0 : row.body || files.length > 0)
         ) {
           rows.push({ ...row, attachments: files });
         }
@@ -582,15 +615,27 @@ export function createMessagesService(runtime: ChatRuntime) {
         let error: string | null = null;
         for (const row of rows) {
           try {
-            const attachmentIds = await repository.copyUploadsForForward(
-              database,
-              {
-                sourceRoomId: input.fromRoomId,
-                sourceIds: (row.attachments ?? []).map((a) => a.id),
-                ownerId: userId,
-                roomId,
-              },
-            );
+            const files = {
+              sourceRoomId: input.fromRoomId,
+              sourceIds: (row.attachments ?? []).map((a) => a.id),
+            };
+            const attachmentIds = await database
+              .transaction()
+              .execute(async (trx) => {
+                const bytes = await repository.bytesToForward(trx, files);
+                if (bytes > 0) {
+                  await space.assertCanStore(trx, {
+                    userId,
+                    roles: await listUserRoleNames(trx, userId),
+                    bytes,
+                  });
+                }
+                return await repository.copyUploadsForForward(trx, {
+                  ...files,
+                  ownerId: userId,
+                  roomId,
+                });
+              });
             await this.send(
               userId,
               roomId,
@@ -622,7 +667,20 @@ export function createMessagesService(runtime: ChatRuntime) {
       userId: string,
       roomId: string,
       input: ChatSendMessageRequest,
-      options: { forwarded?: boolean } = {},
+      options: {
+        forwarded?: boolean;
+        /**
+         * Runs once the message is saved, before anyone is told of it: a
+         * chat just opened announces itself here, so the other person's
+         * stream joins it before its first message arrives.
+         */
+        beforePublish?: () => Promise<void>;
+        /**
+         * A message that waited for its time: its files are held (`waiting`),
+         * and it stops waiting in the transaction that saves it.
+         */
+        scheduled?: { stopWaiting: (trx: DatabaseExecutor) => Promise<void> };
+      } = {},
     ) {
       if (Buffer.byteLength(input.body) > CHAT_BODY_MAX_BYTES) {
         throw new AppError(
@@ -641,6 +699,7 @@ export function createMessagesService(runtime: ChatRuntime) {
       // Files: finished uploads of this sender for this chat. A retry of a
       // message already sent finds its files attached: return that message.
       const attachmentIds = [...new Set(input.attachmentIds ?? [])];
+      const fileStatus = options.scheduled ? "waiting" : "ready";
       let attachments: ChatAttachmentRef[] = [];
       if (attachmentIds.length > 0) {
         if (!room.attachments_allowed && !ctx.canModerate) {
@@ -651,6 +710,7 @@ export function createMessagesService(runtime: ChatRuntime) {
           userId,
           roomId,
           attachmentIds,
+          fileStatus,
         );
         if (uploads.length !== attachmentIds.length) {
           const already = await repository.findSeqByClient(
@@ -695,7 +755,12 @@ export function createMessagesService(runtime: ChatRuntime) {
               room.kind,
               input.replyToRoomId,
               input.replyToSeq,
-            )
+            ).catch((error: unknown) => {
+              // Gone since it was scheduled: sent without the quote, as a
+              // reply in a group is.
+              if (options.scheduled && error instanceof AppError) return null;
+              throw error;
+            })
           : null;
 
       const recipientOfRequest =
@@ -723,22 +788,66 @@ export function createMessagesService(runtime: ChatRuntime) {
           : (room.title ?? "a chat");
 
       const id = crypto.randomUUID();
-      const result = await repository.sendMessage(database, {
-        roomId,
-        id,
-        senderId: userId,
-        senderRole: ctx.role,
-        clientId: input.clientId,
-        kind: "text",
-        body: input.body,
-        // A private reply's quote is in another chat: set after sending.
-        replyToSeq: privateQuote ? null : (input.replyToSeq ?? null),
-        mentions,
-        mentionAll,
-        exemptLimits: isStaff || isAssistantUserId(userId),
-        maxBeforeAccept,
-        attachments,
-      });
+      const result = await repository.sendMessage(
+        database,
+        {
+          roomId,
+          id,
+          senderId: userId,
+          senderRole: ctx.role,
+          clientId: input.clientId,
+          kind: "text",
+          body: input.body,
+          // A private reply's quote is in another chat: set after sending.
+          replyToSeq: input.replyToRoomId ? null : (input.replyToSeq ?? null),
+          mentions,
+          mentionAll,
+          exemptLimits:
+            isStaff ||
+            isAssistantUserId(userId) ||
+            isSystemNoticesUserId(userId),
+          maxBeforeAccept,
+          attachments,
+          bySystem: Boolean(options.scheduled),
+        },
+        // In the same transaction as the message: its files are its own the
+        // moment it exists (a failure after saving it used to leave them
+        // `ready`, and the clean-up deleted a sent message's file a day
+        // later), and a file that stopped being sendable meanwhile (deleted by
+        // its sender, or sent in another message) cancels the message.
+        async (trx, seq) => {
+          if (attachments.length > 0) {
+            const attached = await repository.attachUploads(
+              trx,
+              attachments.map((a) => a.id),
+              roomId,
+              seq,
+              fileStatus,
+            );
+            if (attached !== attachments.length) {
+              throw ChatErrors.uploadNotReady();
+            }
+          }
+          if (options.forwarded) {
+            await repository.markForwarded(trx, roomId, seq);
+          }
+          if (room.kind === "direct") {
+            for (const save of runtime.directMessageSaving) {
+              await save(trx, {
+                roomId,
+                seq,
+                senderId: userId,
+                clientId: input.clientId,
+                body: input.body,
+                hasFiles: attachments.length > 0,
+                isReply: Boolean(input.replyToSeq),
+                fromPage: input.fromPage ?? null,
+              });
+            }
+          }
+          await options.scheduled?.stopWaiting(trx);
+        },
+      );
 
       switch (result.outcome) {
         case "room_missing":
@@ -757,15 +866,20 @@ export function createMessagesService(runtime: ChatRuntime) {
       }
 
       const seq = Number(result.message_seq);
-      if (result.outcome === "sent" && options.forwarded) {
-        await repository.markForwarded(database, roomId, seq);
-      }
       if (result.outcome === "sent" && privateQuote) {
         await repository.markPrivateReply(database, roomId, seq, privateQuote);
       }
       const message = presentMessage(await loadMessage(roomId, seq));
       if (result.outcome === "sent") {
+        await options.beforePublish?.();
         await publishMessage("message", message);
+        for (const listener of runtime.messageSentListeners) {
+          try {
+            listener({ roomId, seq, senderId: userId });
+          } catch (error) {
+            runtime.logger.warn({ err: error }, "message listener failed");
+          }
+        }
         // Phone pushes: the notification worker decides who gets one.
         await queueMessagePush({
           roomId,
@@ -777,7 +891,7 @@ export function createMessagesService(runtime: ChatRuntime) {
         });
         // Replying to a request accepts it, as in WhatsApp.
         if (recipientOfRequest) {
-          await acceptRequest(room.id, userId);
+          await acceptRequest(room.id);
         }
         if (room.kind !== "direct") {
           await notifyMentions(
@@ -791,16 +905,11 @@ export function createMessagesService(runtime: ChatRuntime) {
           });
         }
       }
-      if (result.outcome === "sent" && attachments.length > 0) {
-        await repository.attachUploads(
-          database,
-          attachments.map((a) => a.id),
-          roomId,
-          seq,
-        );
+      // Your own message counts as read. One that went out by itself says
+      // nothing about what its sender has seen.
+      if (!options.scheduled) {
+        receipts.add({ roomId, userId, readSeq: seq, deliveredSeq: seq });
       }
-      // Your own message counts as read.
-      receipts.add({ roomId, userId, readSeq: seq, deliveredSeq: seq });
       return { message, duplicate: result.outcome === "duplicate" };
     },
 
@@ -820,6 +929,7 @@ export function createMessagesService(runtime: ChatRuntime) {
       // work runs; people's edits keep the window.
       if (
         !isAssistantUserId(userId) &&
+        !isSystemNoticesUserId(userId) &&
         Date.now() - row.created_at.getTime() >
           CHAT_EDIT_WINDOW_MINUTES * 60_000
       ) {
@@ -827,10 +937,13 @@ export function createMessagesService(runtime: ChatRuntime) {
       }
       await assertCanPost(userId, ctx);
       if (row.body === body) return { message: presentMessage(row) };
-      await repository.changeMessage(database, roomId, seq, {
-        kind: "edit",
-        body,
-      });
+      await repository.changeMessage(
+        database,
+        roomId,
+        seq,
+        { kind: "edit", body },
+        changing(ctx.room.kind, { roomId, seq, senderId: row.sender_id ?? "" }),
+      );
       return { message: await reloadAndPublish(roomId, seq) };
     },
 
@@ -859,11 +972,13 @@ export function createMessagesService(runtime: ChatRuntime) {
       } else {
         await assertCanActOnSender(userId, ctx, row.sender_id, row.sender_role);
       }
-      await repository.changeMessage(database, roomId, seq, {
-        kind: "delete",
-        by: userId,
-        reason: own ? "self" : "admin",
-      });
+      await repository.changeMessage(
+        database,
+        roomId,
+        seq,
+        { kind: "delete", by: userId, reason: own ? "self" : "admin" },
+        changing(ctx.room.kind, { roomId, seq, senderId: row.sender_id ?? "" }),
+      );
       if (!own) {
         await repository.log(database, {
           actorId: userId,
@@ -1082,8 +1197,13 @@ export function createMessagesService(runtime: ChatRuntime) {
       return { ok: true as const };
     },
 
-    /** "typing…": private chats and team groups only; nothing is stored. */
-    async typing(userId: string, roomId: string) {
+    /** "typing…" and "recording audio…": private chats and team groups
+     * only; nothing is stored. */
+    async typing(
+      userId: string,
+      roomId: string,
+      activity?: ChatTypingActivity,
+    ) {
       const ctx = await views.assertCanRead(database, userId, roomId);
       if (ctx.room.kind === "course") throw ChatErrors.wrongRoomKind();
       const [person] = await repository.getPeople(database, [userId]);
@@ -1094,6 +1214,7 @@ export function createMessagesService(runtime: ChatRuntime) {
           roomId,
           userId,
           name: person?.display_name ?? "",
+          activity,
         }),
       );
       return { ok: true as const };
@@ -1127,13 +1248,8 @@ export function createMessagesService(runtime: ChatRuntime) {
   }
 
   /** As the Accept button (direct.service accept): the chat and the replier. */
-  async function acceptRequest(roomId: string, userId: string) {
-    const updated = await repository.updateRoom(database, roomId, {
-      direct_status: "accepted",
-    });
-    await repository.updateMember(database, roomId, userId, {
-      state: "active",
-    });
+  async function acceptRequest(roomId: string) {
+    const updated = await repository.acceptDirectRequest(database, roomId);
     if (updated) {
       await repository.publish(
         database,

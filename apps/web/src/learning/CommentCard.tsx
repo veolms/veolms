@@ -29,6 +29,12 @@ import type {
   DiscussionEntryKind,
   DiscussionVisibility,
 } from "./discussion-editor/types";
+import { editFilesToSend, type EditFiles } from "./editFiles";
+import { useKeptReplyEdit } from "./useKeptReplyEdit";
+import {
+  isKeepingEntryCentered,
+  keepEntryCentered,
+} from "./discussion/keepEntryCentered";
 import {
   createDiscussionDraft,
   createEmptyDiscussionDraft,
@@ -36,8 +42,10 @@ import {
   markdownToPlainText,
 } from "./discussion-editor/types";
 import { DiscussionMarkdown } from "./discussion-editor/DiscussionMarkdown";
+import { CodingQuestionContext } from "./discussion-editor/codingQuestionContext";
 import { DiscussionEditor } from "./discussion-editor/DiscussionEditor";
 import { NoteDocBodyLazy } from "./note-doc/NoteDocBodyLazy";
+import { AttachmentComposerPreview } from "./discussion-attachments/AttachmentComposerPreview";
 import { attachmentsBesidesPictures } from "./note-doc/notePictures";
 import { copyTextToClipboard } from "../lib/clipboard";
 import { canOpenShareSheet } from "../lib/share";
@@ -49,6 +57,7 @@ import {
   useThreadReplies,
   useUpdateReply,
   desiredStateCoordinator,
+  reconcileTopReactions,
 } from "../services/learning-interactions";
 import {
   optimisticDeletionCoordinator,
@@ -72,13 +81,20 @@ import {
   flattenReplyPages,
   getReplyTotalCount,
 } from "../services/learning-interactions/reply-pagination";
-import { TimeAgo } from "../components/TimeAgo";
-import type { CreatorHeart } from "@veolms/contracts";
+import { WaitingTime } from "../components/WaitingTime";
+import { useIsWaiting } from "../services/waitingActions";
+import type { CreatorHeart, DiscussionReactionType } from "@veolms/contracts";
 import { CreatorHeartButton, PinnedLabel } from "./CreatorHeartButton";
 import { useCommentTapGestures } from "./useCommentTapGestures";
 import { useReplyHeartMutation } from "../services/learning-interactions/thread-marks";
 import { useThreadStaffActions } from "./useThreadStaffActions";
+import { askToDiscard } from "../shell/askFirst";
 import { cheerLike } from "../components/likeFeedback";
+import {
+  ReactionButton,
+  ReactionSummaryBadge,
+  WhoReactedModal,
+} from "./reactions";
 
 export interface CommentReply {
   id: string | number;
@@ -96,6 +112,8 @@ export interface CommentReply {
   content?: DiscussionContent;
   likes: number;
   liked?: boolean;
+  userReaction?: DiscussionReactionType | null;
+  topReactions?: DiscussionReactionType[];
   role?: "Instructor";
   /** The badge beside their name: a team title, or "Instructor". */
   badge?: string;
@@ -121,6 +139,8 @@ export interface Comment {
   visibility?: DiscussionVisibility;
   likes: number;
   liked?: boolean;
+  userReaction?: DiscussionReactionType | null;
+  topReactions?: DiscussionReactionType[];
   replies?: number;
   thread?: CommentReply[];
   repliesExpanded?: boolean;
@@ -156,7 +176,11 @@ export interface Comment {
 
 interface CommentCardProps {
   comment: Comment;
-  onLike: (id: string | number, liked: boolean) => void;
+  onLike: (
+    id: string | number,
+    liked: boolean,
+    reaction?: DiscussionReactionType,
+  ) => void;
   onOpenThread?: (id: string | number, focusComposer?: boolean) => void;
   onEdit?: (comment: Comment) => void;
   onDelete?: (id: string | number) => void;
@@ -225,6 +249,8 @@ interface CommentCardProps {
    * to its edges, while the entry's content stays in line with the others.
    */
   showHighlightedLabel?: boolean;
+  /** Its look while highlighted, where it is not the usual bar. */
+  highlightClass?: string;
   /**
    * The link that led here, while its highlight stands: a reply in this
    * comment to show and highlight as well, and whether it came from an
@@ -232,12 +258,18 @@ interface CommentCardProps {
    */
   linkedHighlight?: LinkedCommentHighlight | null;
   constrainToContainer?: boolean;
+  /** Opens the replies, as when a reply is being written outside the card. */
+  showReplies?: boolean;
+  /** The post's own address, where the page's address does not lead to it. */
+  shareUrl?: string;
 }
 
 export interface LinkedCommentHighlight {
   /** A reply in the comment that the link points at, if any. */
   replyId: string | null;
   viaEmail: boolean;
+  /** Whether the visitor has scrolled, tapped or typed since the link. */
+  hasVisitorActed: () => boolean;
   /** Takes the highlights off the comment and the reply. */
   onClear: () => void;
 }
@@ -276,10 +308,14 @@ export const CommentCard = React.memo(function CommentCard({
   isHighlighted = false,
   onHighlightShown,
   showHighlightedLabel = false,
+  highlightClass = "max-sm:mt-4 bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] shadow-[inset_3px_0_0_var(--accent)]",
   linkedHighlight = null,
   constrainToContainer = false,
+  showReplies = false,
+  shareUrl,
 }: CommentCardProps) {
   const articleRef = useRef<HTMLElement>(null);
+  const codingAssignmentId = useContext(CodingQuestionContext);
   // Where the press that ends in a click began. A press that travelled
   // (selecting text by dragging) is a selection, not a click on the card.
   const pressStartRef = useRef<{ x: number; y: number } | null>(null);
@@ -337,8 +373,43 @@ export const CommentCard = React.memo(function CommentCard({
     };
   }, [isHighlighted, onHighlightShown]);
   const queryClient = useContext(QueryClientContext);
-  const [localLiked, setLocalLiked] = useState(comment.liked ?? false);
-  const isCommentLiked = isBackendMode ? Boolean(comment.liked) : localLiked;
+  const [localLiked, setLocalLiked] = useState<boolean | null>(null);
+  const [localReaction, setLocalReaction] = useState<
+    DiscussionReactionType | null | undefined
+  >(undefined);
+  const [localLikes, setLocalLikes] = useState<number | null>(null);
+  const [localTopReactions, setLocalTopReactions] = useState<
+    DiscussionReactionType[] | null
+  >(null);
+
+  useEffect(() => {
+    setLocalLiked(null);
+    setLocalReaction(undefined);
+    setLocalLikes(null);
+    setLocalTopReactions(null);
+  }, [
+    comment.id,
+    comment.liked,
+    comment.userReaction,
+    comment.likes,
+    comment.topReactions,
+  ]);
+
+  const isCommentLiked =
+    localLiked !== null ? localLiked : Boolean(comment.liked);
+  const activeUserReaction =
+    localReaction !== undefined
+      ? localReaction
+      : (comment.userReaction ?? (comment.liked ? "like" : null));
+  const activeLikes = localLikes !== null ? localLikes : (comment.likes ?? 0);
+  const activeTopReactions =
+    localTopReactions !== null
+      ? localTopReactions
+      : (comment.topReactions ?? (activeLikes > 0 ? ["like"] : []));
+  const [whoReactedTarget, setWhoReactedTarget] = useState<{
+    type: "thread" | "reply" | "note";
+    id: string;
+  } | null>(null);
   const [repliesOpen, setRepliesOpen] = useState(
     comment.repliesExpanded ?? false,
   );
@@ -363,6 +434,8 @@ export const CommentCard = React.memo(function CommentCard({
     clientId,
     serverId,
   );
+  // Drawn again when a change of it starts to wait: it may be edited then.
+  useIsWaiting(serverId);
   const isEditing = optimisticEditCoordinator.isEditing(
     isNote ? "note" : "thread",
     clientId,
@@ -447,6 +520,9 @@ export const CommentCard = React.memo(function CommentCard({
   useEffect(() => {
     if (linkedReplyId) setRepliesOpen(true);
   }, [linkedReplyId]);
+  useEffect(() => {
+    if (showReplies) setRepliesOpen(true);
+  }, [showReplies]);
   // A search that found replies in this comment opens them the same way, so
   // each result shows what matched without opening anything. The words are
   // highlighted in them like in the comment.
@@ -489,6 +565,7 @@ export const CommentCard = React.memo(function CommentCard({
     wantedRepliesMissing,
   ]);
   const scrolledToLinkedReplyRef = useRef<string | null>(null);
+  const hasVisitorActed = linkedHighlight?.hasVisitorActed;
   useEffect(() => {
     if (
       !linkedReplyId ||
@@ -497,12 +574,24 @@ export const CommentCard = React.memo(function CommentCard({
     ) {
       return undefined;
     }
+    let late: ReturnType<typeof keepEntryCentered> | undefined;
     const frame = window.requestAnimationFrame(() => {
       const target = document.getElementById(
         `discussion-entry-${linkedReplyId}`,
       );
       if (!target) return;
       scrolledToLinkedReplyRef.current = linkedReplyId;
+      // A reply that arrives late leaves a page the visitor has moved.
+      if (hasVisitorActed?.()) return;
+      // On a phone opened by a link, `keepEntryCentered` places it under
+      // the video; this would be a second, different scroll. A reply that
+      // arrives after it has stopped looking gets its own.
+      if (document.querySelector("[data-learning-player-held]")) {
+        if (!isKeepingEntryCentered()) {
+          late = keepEntryCentered(target.id, 8);
+        }
+        return;
+      }
       target.scrollIntoView({
         block: "center",
         behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
@@ -510,8 +599,11 @@ export const CommentCard = React.memo(function CommentCard({
           : "smooth",
       });
     });
-    return () => window.cancelAnimationFrame(frame);
-  }, [linkedReplyFound, linkedReplyId]);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      late?.stop();
+    };
+  }, [hasVisitorActed, linkedReplyFound, linkedReplyId]);
 
   useEffect(() => {
     if (!isBackendMode) {
@@ -554,6 +646,8 @@ export const CommentCard = React.memo(function CommentCard({
   const handleEditReply = async (
     replyId: string | number,
     draft: DiscussionDraft,
+    addedFiles: EditFiles,
+    onRefused?: () => void,
   ): Promise<boolean> => {
     if (isBackendEntity) {
       const reply = effectiveReplies.find(
@@ -561,6 +655,11 @@ export const CommentCard = React.memo(function CommentCard({
       );
       const serverReplyId = reply ? getServerEntityId(reply) : undefined;
       if (!reply || !serverReplyId) return false;
+      const files = editFilesToSend(addedFiles, reply.attachments, {
+        courseId: courseId ?? "",
+        lessonId: comment.lessonId ?? "",
+        codingAssignmentId,
+      });
       try {
         const request = updateReplyMutation.mutateAsync({
           replyId: serverReplyId,
@@ -573,14 +672,20 @@ export const CommentCard = React.memo(function CommentCard({
             baseline: {
               content: reply.content?.markdown ?? reply.text,
               plainText: reply.content?.plainText ?? reply.text,
+              ...files?.baseline,
             },
             optimistic: {
               content: draft.markdown || draft.plainText.trim(),
               plainText: draft.plainText,
+              ...files?.optimistic,
             },
           },
+          ...files?.upload,
         });
-        void request.catch(() => onEditFailure());
+        void request.catch(() => {
+          onRefused?.();
+          onEditFailure();
+        });
         return true;
       } catch {
         return false;
@@ -633,21 +738,37 @@ export const CommentCard = React.memo(function CommentCard({
     }
   };
 
-  const handleLikeReply = (replyId: string | number) => {
+  const handleLikeReply = (
+    replyId: string | number,
+    desiredLiked?: boolean,
+    reaction?: DiscussionReactionType,
+  ) => {
     if (isBackendEntity) {
       const reply = effectiveReplies.find(
         (r) => getClientEntityId(r) === String(replyId),
       );
       if (!reply) return;
       const currentLiked = Boolean(reply?.liked);
-      const nextLiked = !currentLiked;
+      const nextLiked =
+        desiredLiked !== undefined
+          ? desiredLiked
+          : reaction
+            ? true
+            : !currentLiked;
       desiredStateCoordinator.setLiked({
         targetType: "reply",
         targetId: String(replyId),
         serverId: getServerEntityId(reply),
         threadId: threadId!,
         desiredLiked: nextLiked,
+        reaction,
         currentBaseline: currentLiked,
+        currentBaselineReaction:
+          reply.userReaction !== undefined
+            ? reply.userReaction
+            : currentLiked
+              ? "like"
+              : null,
         lessonContext: courseId ? { courseId, lessonId: "" } : undefined,
         queryClient,
         pendingTarget: !getServerEntityId(reply),
@@ -658,11 +779,15 @@ export const CommentCard = React.memo(function CommentCard({
       setLocalReplies((current) =>
         current.map((r) => {
           if (r.id !== replyId) return r;
-          const nextLiked = !Boolean(r.liked);
+          const prevLiked = Boolean(r.liked);
+          const nextLiked =
+            desiredLiked !== undefined ? desiredLiked : !prevLiked;
+          const delta = (nextLiked ? 1 : 0) - (prevLiked ? 1 : 0);
           return {
             ...r,
             liked: nextLiked,
-            likes: Math.max(0, r.likes + (nextLiked ? 1 : -1)),
+            userReaction: nextLiked ? (reaction ?? "like") : null,
+            likes: Math.max(0, r.likes + delta),
           };
         }),
       );
@@ -703,7 +828,7 @@ export const CommentCard = React.memo(function CommentCard({
       data-tap-gesture=""
       style={tapGestures.style}
       onMouseDown={tapGestures.onMouseDown}
-      className={`relative ${constrainToContainer ? "-mx-(--learning-lesson-content-inset) px-(--learning-lesson-content-inset) py-3.5 sm:py-4" : "-mx-3 px-3 py-3.5 sm:-mx-4 sm:px-4 sm:py-4"} ${hasReplies ? "cursor-pointer transition-[background-color,box-shadow] duration-200 ease-out hover:bg-[color-mix(in_srgb,var(--text)_4%,transparent)] active:bg-[color-mix(in_srgb,var(--text)_7%,transparent)]" : ""} ${isDeepLinkTarget ? "focus:outline-2 focus:outline-offset-2 focus:outline-(--accent)" : ""} ${deletion.hidden ? "min-h-19" : ""} ${showHighlightedLabel ? `max-sm:mt-4 bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] shadow-[inset_3px_0_0_var(--accent)]` : ""}`}
+      className={`relative ${constrainToContainer ? "-mx-(--learning-lesson-content-inset) px-(--learning-lesson-content-inset) py-3.5 sm:py-4" : "-mx-3 px-3 py-3.5 sm:-mx-4 sm:px-4 sm:py-4"} ${hasReplies ? "cursor-pointer transition-[background-color,box-shadow] duration-200 ease-out hover:bg-[color-mix(in_srgb,var(--text)_4%,transparent)] active:bg-[color-mix(in_srgb,var(--text)_7%,transparent)]" : ""} ${isDeepLinkTarget ? "focus:outline-2 focus:outline-offset-2 focus:outline-(--accent)" : ""} ${deletion.hidden ? "min-h-19" : ""} ${showHighlightedLabel ? highlightClass : ""}`}
       onPointerDown={(event) => {
         pressStartRef.current = { x: event.clientX, y: event.clientY };
       }}
@@ -813,7 +938,8 @@ export const CommentCard = React.memo(function CommentCard({
                   </span>
                   {/* The date alone is shown; the pointer brings up the
                       full moment it was written, to the second. */}
-                  <TimeAgo
+                  <WaitingTime
+                    clientId={comment.clientId}
                     value={comment.createdAt}
                     label={comment.time}
                     className="text-[0.8125rem] text-(--muted)"
@@ -921,7 +1047,10 @@ export const CommentCard = React.memo(function CommentCard({
                           serverId,
                           comment.name,
                           comment.text,
-                          { isNote: comment.entryKind === "note" },
+                          {
+                            isNote: comment.entryKind === "note",
+                            url: shareUrl,
+                          },
                         )
                       : undefined
                   }
@@ -1008,36 +1137,49 @@ export const CommentCard = React.memo(function CommentCard({
                   className="mt-2 flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1 text-xs text-(--muted) sm:text-sm"
                 >
                   {(canParticipate || onParticipationRequired) && (
-                    <button
-                      type="button"
-                      onClick={(event) => {
-                        if (!canParticipate) {
-                          event.stopPropagation();
-                          onParticipationRequired?.();
-                          return;
-                        }
-                        if (!isCommentLiked) cheerLike(event.currentTarget);
-                        if (!isBackendMode) {
-                          setLocalLiked((current) => !current);
-                        }
-                        onLike(comment.id, !isCommentLiked);
+                    <ReactionButton
+                      liked={isCommentLiked}
+                      userReaction={activeUserReaction}
+                      count={activeLikes}
+                      canParticipate={canParticipate}
+                      onParticipationRequired={onParticipationRequired}
+                      onToggle={(desiredLiked, reaction) => {
+                        const prevLiked = isCommentLiked;
+                        const nextLiked = desiredLiked;
+                        const nextReaction = desiredLiked
+                          ? (reaction ?? "like")
+                          : null;
+                        const delta = (nextLiked ? 1 : 0) - (prevLiked ? 1 : 0);
+                        const nextLikes = Math.max(0, activeLikes + delta);
+                        const nextTop = reconcileTopReactions(
+                          activeTopReactions,
+                          activeUserReaction,
+                          nextReaction,
+                          nextLikes,
+                        );
+                        setLocalLiked(nextLiked);
+                        setLocalReaction(nextReaction);
+                        setLocalLikes(nextLikes);
+                        setLocalTopReactions(nextTop);
+                        onLike(comment.id, desiredLiked, reaction);
                       }}
-                      aria-pressed={isCommentLiked}
-                      aria-label={isCommentLiked ? "Unlike" : "Like"}
-                      data-comment-like
-                      className={`inline-flex min-h-9 items-center gap-2 rounded-lg px-1.5 transition-colors hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent) ${isCommentLiked ? "text-(--accent-ink,var(--accent))" : ""}`}
-                    >
-                      <span
-                        data-like-icon
-                        className="relative inline-grid place-items-center"
-                      >
-                        <ThumbsUp
-                          size={19}
-                          weight={isCommentLiked ? "fill" : "regular"}
-                        />
-                      </span>
-                      <span>{comment.likes}</span>
-                    </button>
+                    />
+                  )}
+
+                  {activeLikes > 0 && (
+                    <ReactionSummaryBadge
+                      topReactions={activeTopReactions}
+                      totalCount={activeLikes}
+                      onClick={() => {
+                        setWhoReactedTarget({
+                          type: isNote ? "note" : "thread",
+                          id: String(
+                            getServerEntityId(comment) ||
+                              getClientEntityId(comment),
+                          ),
+                        });
+                      }}
+                    />
                   )}
 
                   {!isNote && replyCount > 0 && (
@@ -1048,7 +1190,7 @@ export const CommentCard = React.memo(function CommentCard({
                         toggleReplies();
                       }}
                       aria-expanded={repliesOpen}
-                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-1.5 font-medium text-(--accent-ink,var(--accent)) transition-colors hover:text-(--accent) focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent)"
+                      className="inline-flex min-h-9 items-center gap-1.5 rounded-lg px-1.5 font-medium text-(--accent-ink,var(--accent)) transition-colors hover:text-(--accent-ink,var(--accent)) focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent)"
                     >
                       View {replyCount} {replyCount === 1 ? "reply" : "replies"}
                       <CaretDown
@@ -1190,6 +1332,11 @@ export const CommentCard = React.memo(function CommentCard({
                     isQuestion={isQuestion}
                     canParticipate={canParticipate}
                     onParticipationRequired={onParticipationRequired}
+                    isAccepted={
+                      Boolean(comment.acceptedAnswerId) &&
+                      comment.acceptedAnswerId ===
+                        String(getServerEntityId(reply) ?? reply.id)
+                    }
                     canAcceptAnswer={canAcceptAnswer}
                     onToggleAccept={(replyId, accepted) =>
                       onToggleAcceptReply?.(
@@ -1206,6 +1353,9 @@ export const CommentCard = React.memo(function CommentCard({
                     onEdit={handleEditReply}
                     onDelete={handleDeleteReply}
                     onLike={handleLikeReply}
+                    onOpenWhoReacted={(replyId) =>
+                      setWhoReactedTarget({ type: "reply", id: replyId })
+                    }
                     canHeart={staff.canMark}
                     threadServerId={getServerEntityId(comment)}
                     onOpenThread={
@@ -1223,6 +1373,7 @@ export const CommentCard = React.memo(function CommentCard({
                     onSeekToTimestamp={onSeekToTimestamp}
                     onCopyTextNotice={onCopyTextNotice}
                     parentThreadId={comment.id}
+                    shareUrl={shareUrl}
                     courseId={courseId}
                     isLinked={Boolean(
                       linkedReplyId &&
@@ -1281,6 +1432,14 @@ export const CommentCard = React.memo(function CommentCard({
           className="absolute top-5 right-0"
         />
       )}
+      {whoReactedTarget && (
+        <WhoReactedModal
+          isOpen={Boolean(whoReactedTarget)}
+          onClose={() => setWhoReactedTarget(null)}
+          targetType={whoReactedTarget.type}
+          targetId={whoReactedTarget.id}
+        />
+      )}
     </article>
   );
 });
@@ -1294,6 +1453,7 @@ interface ReplyCardProps {
   /** See CommentCard's: liking asks a visitor to log in or get access. */
   onParticipationRequired?: () => void;
   canAcceptAnswer?: boolean;
+  isAccepted?: boolean;
   onToggleAccept?: (
     replyId: string | number,
     accepted: boolean,
@@ -1303,9 +1463,16 @@ interface ReplyCardProps {
   onEdit: (
     replyId: string | number,
     draft: DiscussionDraft,
+    addedFiles: EditFiles,
+    onRefused?: () => void,
   ) => Promise<boolean> | void;
   onDelete: (replyId: string | number) => Promise<boolean> | void;
-  onLike: (replyId: string | number) => void;
+  onLike: (
+    replyId: string | number,
+    desiredLiked?: boolean,
+    reaction?: DiscussionReactionType,
+  ) => void;
+  onOpenWhoReacted?: (replyId: string) => void;
   onReport: () => void;
   onSeekToTimestamp?: (seconds: number) => void;
   onCopyTextNotice?: (message: string) => void;
@@ -1321,6 +1488,8 @@ interface ReplyCardProps {
   threadServerId?: string;
   /** Opens the thread the reply is in (a triple tap). */
   onOpenThread?: () => void;
+  /** See CommentCard's: the post's own address. */
+  shareUrl?: string;
 }
 
 function ReplyCard({
@@ -1331,11 +1500,13 @@ function ReplyCard({
   canParticipate = true,
   onParticipationRequired,
   canAcceptAnswer = false,
+  isAccepted = false,
   onToggleAccept,
   onReply,
   onEdit,
   onDelete,
   onLike,
+  onOpenWhoReacted,
   onReport,
   onSeekToTimestamp,
   onCopyTextNotice,
@@ -1344,6 +1515,7 @@ function ReplyCard({
   canHeart = false,
   threadServerId,
   onOpenThread,
+  shareUrl,
 }: ReplyCardProps) {
   // Double tap likes the reply, triple tap opens its thread.
   const tapGestures = useCommentTapGestures({ onOpenThread });
@@ -1351,16 +1523,54 @@ function ReplyCard({
     onError: (error) =>
       onCopyTextNotice?.(error.message || "That change could not be saved."),
   });
-  const [editing, setEditing] = useState(false);
-  const [editDraft, setEditDraft] = useState<DiscussionDraft>(
-    reply.content ?? createDiscussionDraft(reply.text),
-  );
+  const {
+    editing,
+    editDraft,
+    editUnsaved,
+    editorRound,
+    editorFocus,
+    editFiles,
+    addEditFile,
+    removeEditFile,
+    setEditText,
+    typeEdit,
+    closeSentEdit,
+    cancelEdit,
+    putEditBack,
+  } = useKeptReplyEdit(reply);
   const [editError, setEditError] = useState("");
-  const [localLiked, setLocalLiked] = useState(reply.liked ?? false);
-  const isReplyLiked = isBackendMode ? Boolean(reply.liked) : localLiked;
-  const replyLikesCount = isBackendMode
-    ? reply.likes
-    : reply.likes + (localLiked ? 1 : 0);
+  const [localLiked, setLocalLiked] = useState<boolean | null>(null);
+  const [localReaction, setLocalReaction] = useState<
+    DiscussionReactionType | null | undefined
+  >(undefined);
+  const [localLikes, setLocalLikes] = useState<number | null>(null);
+  const [localTopReactions, setLocalTopReactions] = useState<
+    DiscussionReactionType[] | null
+  >(null);
+
+  useEffect(() => {
+    setLocalLiked(null);
+    setLocalReaction(undefined);
+    setLocalLikes(null);
+    setLocalTopReactions(null);
+  }, [
+    reply.id,
+    reply.liked,
+    reply.userReaction,
+    reply.likes,
+    reply.topReactions,
+  ]);
+
+  const isReplyLiked = localLiked !== null ? localLiked : Boolean(reply.liked);
+  const activeReplyReaction =
+    localReaction !== undefined
+      ? localReaction
+      : (reply.userReaction ?? (reply.liked ? "like" : null));
+  const replyLikesCount = localLikes !== null ? localLikes : (reply.likes ?? 0);
+  const activeReplyTopReactions =
+    localTopReactions !== null
+      ? localTopReactions
+      : (reply.topReactions ?? (replyLikesCount > 0 ? ["like"] : []));
   const replyClientId = getClientEntityId(reply);
   const replyServerId = getServerEntityId(reply);
   const deletion = useOptimisticDeletion("reply", replyClientId, replyServerId);
@@ -1371,9 +1581,13 @@ function ReplyCard({
   const saveEdit = async () => {
     if (!hasDiscussionDraftContent(editDraft)) return;
     setEditError("");
-    const result = await onEdit(reply.id, editDraft);
+    const submitted = editDraft.markdown || editDraft.plainText.trim();
+    const result = await onEdit(reply.id, editDraft, editFiles, () => {
+      putEditBack(submitted, editFiles);
+      setEditError("Failed to update reply. Please try again.");
+    });
     if (result !== false) {
-      setEditing(false);
+      closeSentEdit(editFiles);
     } else {
       setEditError("Failed to update reply. Please try again.");
     }
@@ -1427,6 +1641,7 @@ function ReplyCard({
                       {reply.isOwn ? " (You)" : null}
                     </ProfileLink>
                   </h3>
+                  {isAccepted ? <AcceptedAnswerBadge /> : null}
                   {reply.badge && (
                     <span className="rounded-md bg-sky-500/10 px-1.5 py-0.5 text-[11px] font-semibold text-sky-600 dark:text-sky-400">
                       {reply.badge}
@@ -1439,7 +1654,8 @@ function ReplyCard({
                   >
                     ·
                   </span>
-                  <TimeAgo
+                  <WaitingTime
+                    clientId={reply.clientId}
                     value={reply.createdAt}
                     label={reply.time}
                     className="text-[0.8125rem] text-(--muted)"
@@ -1461,6 +1677,9 @@ function ReplyCard({
                 <CommentActionMenu
                   name={reply.name}
                   kind="reply"
+                  canAcceptAnswer={canAcceptAnswer}
+                  isAccepted={isAccepted}
+                  onToggleAccept={() => onToggleAccept?.(reply.id, !isAccepted)}
                   textToCopy={reply.content?.markdown ?? reply.text}
                   onCopyTextNotice={onCopyTextNotice}
                   isOwn={Boolean(reply.isOwn)}
@@ -1468,15 +1687,18 @@ function ReplyCard({
                     canParticipate &&
                     (!isBackendMode || Boolean(getServerEntityId(reply)))
                   }
-                  onEdit={() => {
-                    setEditDraft(
-                      reply.content ?? createDiscussionDraft(reply.text),
-                    );
-                    setEditing(true);
-                  }}
+                  onEdit={() =>
+                    setEditText(
+                      (current) =>
+                        current ?? reply.content?.markdown ?? reply.text,
+                    )
+                  }
                   onShare={() =>
                     shareDiscussionEntry(reply.id, reply.name, reply.text, {
                       parentThreadId,
+                      url:
+                        shareUrl &&
+                        `${shareUrl}&reply=${replyServerId ?? reply.id}`,
                     })
                   }
                   canDelete={
@@ -1492,25 +1714,28 @@ function ReplyCard({
               </div>
 
               {editing && canParticipate ? (
-                <div>
+                <div data-unsaved-writing={editUnsaved || undefined}>
                   <InlineEditForm
-                    documentId={`reply-edit-${reply.id}`}
+                    documentId={`reply-edit-${reply.id}-${editorRound}`}
+                    autoFocus={editorFocus}
                     label={`Edit reply by ${reply.name}`}
                     value={editDraft}
                     courseId={courseId}
                     mentionsEnabled={true}
-                    onChange={setEditDraft}
+                    onChange={(value) => typeEdit(value.markdown)}
+                    files={editFiles}
+                    onAddFile={addEditFile}
+                    onRemoveFile={removeEditFile}
+                    onFileError={(message) => setEditError(message ?? "")}
+                    unsaved={editUnsaved}
                     onCancel={() => {
-                      setEditDraft(
-                        reply.content ?? createDiscussionDraft(reply.text),
-                      );
-                      setEditing(false);
+                      cancelEdit();
                       setEditError("");
                     }}
                     onSave={saveEdit}
                   />
                   {editError && (
-                    <p role="alert" className="mt-1 text-xs text-red-500">
+                    <p role="alert" className="mt-1 text-xs text-(--danger)">
                       {editError}
                     </p>
                   )}
@@ -1536,36 +1761,46 @@ function ReplyCard({
                 className="mt-1.5 flex min-h-9 items-center gap-4 text-xs text-(--muted) sm:text-sm"
               >
                 {(canParticipate || onParticipationRequired) && (
-                  <button
-                    type="button"
-                    onClick={(event) => {
-                      if (!canParticipate) {
-                        event.stopPropagation();
-                        onParticipationRequired?.();
-                        return;
-                      }
-                      if (!isReplyLiked) cheerLike(event.currentTarget);
-                      if (!isBackendMode) {
-                        setLocalLiked((current) => !current);
-                      }
-                      onLike(reply.id);
+                  <ReactionButton
+                    liked={isReplyLiked}
+                    userReaction={activeReplyReaction}
+                    count={replyLikesCount}
+                    canParticipate={canParticipate}
+                    onParticipationRequired={onParticipationRequired}
+                    onToggle={(desiredLiked, reaction) => {
+                      const prevLiked = isReplyLiked;
+                      const nextLiked = desiredLiked;
+                      const nextReaction = desiredLiked
+                        ? (reaction ?? "like")
+                        : null;
+                      const delta = (nextLiked ? 1 : 0) - (prevLiked ? 1 : 0);
+                      const nextLikes = Math.max(0, replyLikesCount + delta);
+                      const nextTop = reconcileTopReactions(
+                        activeReplyTopReactions,
+                        activeReplyReaction,
+                        nextReaction,
+                        nextLikes,
+                      );
+                      setLocalLiked(nextLiked);
+                      setLocalReaction(nextReaction);
+                      setLocalLikes(nextLikes);
+                      setLocalTopReactions(nextTop);
+                      onLike(reply.id, desiredLiked, reaction);
                     }}
-                    aria-pressed={isReplyLiked}
-                    aria-label={isReplyLiked ? "Unlike reply" : "Like reply"}
-                    data-comment-like
-                    className={`inline-flex min-h-9 items-center gap-2 rounded-lg px-1.5 transition-colors hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent) ${isReplyLiked ? "text-(--accent-ink,var(--accent))" : ""}`}
-                  >
-                    <span
-                      data-like-icon
-                      className="relative inline-grid place-items-center"
-                    >
-                      <ThumbsUp
-                        size={18}
-                        weight={isReplyLiked ? "fill" : "regular"}
-                      />
-                    </span>
-                    <span>{replyLikesCount}</span>
-                  </button>
+                    noun="reply"
+                    iconSize={16}
+                  />
+                )}
+                {replyLikesCount > 0 && (
+                  <ReactionSummaryBadge
+                    topReactions={activeReplyTopReactions}
+                    totalCount={replyLikesCount}
+                    onClick={() => {
+                      onOpenWhoReacted?.(
+                        String(replyServerId || replyClientId || reply.id),
+                      );
+                    }}
+                  />
                 )}
                 {canParticipate && (
                   <button
@@ -1626,7 +1861,15 @@ interface InlineEditFormProps {
   value: DiscussionDraft;
   courseId?: string;
   mentionsEnabled?: boolean;
+  autoFocus?: boolean;
   onChange: (value: DiscussionDraft) => void;
+  /** Files added to the edit, by pasting or dropping them in. */
+  files: EditFiles;
+  onAddFile: (file: EditFiles[number]) => void;
+  onRemoveFile: (id: string) => void;
+  onFileError: (message: string | null) => void;
+  /** Whether cancelling would lose something: then it is asked about first. */
+  unsaved: boolean;
   onCancel: () => void;
   onSave: () => void;
 }
@@ -1637,18 +1880,34 @@ export function InlineEditForm({
   value,
   courseId,
   mentionsEnabled = true,
+  autoFocus = true,
   onChange,
+  files,
+  onAddFile,
+  onRemoveFile,
+  onFileError,
+  unsaved,
   onCancel,
   onSave,
 }: InlineEditFormProps) {
+  const cancel = () => (unsaved ? askToDiscard(onCancel) : onCancel());
+  const formRef = useRef<HTMLDivElement>(null);
+  // The last reply's form opens below the edge, behind the reply box.
+  useEffect(() => {
+    formRef.current?.scrollIntoView({ block: "nearest" });
+  }, []);
   return (
     <div
+      ref={formRef}
       className="mt-2 max-w-2xl"
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;
-        event.preventDefault();
+        // Never the thread's around it. Pressed while writing, the editor
+        // has taken it already: for its name list, or to cancel.
         event.stopPropagation();
-        onCancel();
+        if (event.defaultPrevented || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        cancel();
       }}
     >
       <div className="min-h-18 overflow-hidden rounded-lg border bg-(--surface) [border-color:color-mix(in_srgb,var(--text)_18%,transparent)] focus-within:[border-color:color-mix(in_srgb,var(--accent)_70%,transparent)]">
@@ -1657,17 +1916,24 @@ export function InlineEditForm({
           documentId={documentId}
           label={label}
           placeholderText="Write a reply…"
-          autoFocus
+          autoFocus={autoFocus}
           className="min-h-18 max-h-56"
           courseId={courseId}
           mentionsEnabled={mentionsEnabled}
           onChange={onChange}
+          onAttachmentError={onFileError}
+          onAttachmentSelected={onAddFile}
+          onEscape={cancel}
+        />
+        <AttachmentComposerPreview
+          attachments={files}
+          onRemove={onRemoveFile}
         />
       </div>
       <div className="mt-2 flex justify-end gap-2">
         <button
           type="button"
-          onClick={onCancel}
+          onClick={cancel}
           className="h-9 rounded-lg px-3 text-xs font-semibold text-(--text-secondary) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent)"
         >
           Cancel
@@ -1992,6 +2258,16 @@ export function CommentActionMenu({
   );
 }
 
+/** On the reply that answered the question. */
+export function AcceptedAnswerBadge() {
+  return (
+    <span className="inline-flex items-center gap-1 rounded-md bg-[color-mix(in_srgb,var(--status-live)_14%,transparent)] px-1.5 py-0.5 text-[11px] font-semibold text-(--status-live)">
+      <CheckCircle size={13} weight="fill" aria-hidden="true" />
+      Accepted answer
+    </span>
+  );
+}
+
 /** "Pin to lesson" and "Add to home page", for staff, in a post's menu. */
 function ThreadStaffMenuItems({
   staff,
@@ -2053,6 +2329,8 @@ export async function shareDiscussionEntry(
   options?: {
     parentThreadId?: string | number;
     isNote?: boolean;
+    /** Target lesson path or URL when shared from outside the lesson page. */
+    url?: string;
   },
 ): Promise<boolean | undefined> {
   if (typeof window === "undefined") return undefined;
@@ -2062,9 +2340,11 @@ export async function shareDiscussionEntry(
   // not open (an embedded browser, most desktop Firefox) or hangs (Windows),
   // the link is copied instead.
   if (!options?.parentThreadId) {
-    const link = options?.isNote
-      ? getHighlightedNoteUrl(entryId)
-      : getHighlightedCommentUrl(entryId);
+    const link = options?.url
+      ? new URL(options.url, window.location.origin).toString()
+      : options?.isNote
+        ? getHighlightedNoteUrl(entryId)
+        : getHighlightedCommentUrl(entryId);
     if (canOpenShareSheet()) {
       try {
         await navigator.share({
@@ -2083,8 +2363,12 @@ export async function shareDiscussionEntry(
     return await copyTextToClipboard(link);
   }
 
-  const url = new URL(window.location.href);
-  url.searchParams.set("thread", String(options.parentThreadId));
+  const url = options.url
+    ? new URL(options.url, window.location.origin)
+    : new URL(window.location.href);
+  if (!options.url) {
+    url.searchParams.set("thread", String(options.parentThreadId));
+  }
   url.hash = `discussion-entry-${entryId}`;
   const shareText = text.trim();
 

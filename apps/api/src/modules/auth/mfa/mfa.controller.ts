@@ -37,7 +37,7 @@ export function createMfaController(context: AuthContext) {
     request: FastifyRequest<{ Body: TotpEnableRequest }>,
   ) {
     return mfaService.enableTotp({
-      userId: request.user!.id,
+      user: request.user!,
       sessionId: request.session!.id,
       mfaVerified: request.session!.mfa_verified,
       code: request.body.code,
@@ -87,8 +87,9 @@ export function createMfaController(context: AuthContext) {
     request: FastifyRequest<{ Body: PasskeyRegisterVerifyRequest }>,
   ) {
     return mfaService.verifyPasskeyRegistration({
-      userId: request.user!.id,
+      user: request.user!,
       sessionId: request.session!.id,
+      mfaVerified: request.session!.mfa_verified,
       response: request.body.response,
       logger: request.log,
     });

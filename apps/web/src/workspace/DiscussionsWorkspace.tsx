@@ -11,15 +11,17 @@ import {
 import "../styles/features/discussions.css";
 import { DiscussionMarkdown } from "../learning/discussion-editor/DiscussionMarkdown";
 import { elevatedCardTokenScopeClasses } from "../components/ElevatedCard";
-import type { PublicPopularDiscussion } from "@veolms/contracts";
+import type {
+  PublicPopularDiscussion,
+  WorkspaceDiscussionItem,
+} from "@veolms/contracts";
 import type {
   CSSProperties,
   FormEvent,
   MouseEvent as ReactMouseEvent,
 } from "react";
 import type { ReactElement, ReactNode } from "react";
-import { useLocation, useSearchParams } from "react-router";
-import { DEFAULT_DEBOUNCE_DELAY_MS, useDebounce } from "../hooks/useDebounce";
+import { useLocation } from "react-router";
 import {
   HighlightedText,
   SearchHighlightProvider,
@@ -38,7 +40,6 @@ import { EyeSlashIcon as EyeSlash } from "@phosphor-icons/react/EyeSlash";
 import { FunnelIcon as Funnel } from "@phosphor-icons/react/Funnel";
 import { GlobeIcon as Globe } from "@phosphor-icons/react/Globe";
 import { LockIcon as Lock } from "@phosphor-icons/react/Lock";
-import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
 import { NoteIcon as Note } from "@phosphor-icons/react/Note";
 import { PaperPlaneTiltIcon as PaperPlaneTilt } from "@phosphor-icons/react/PaperPlaneTilt";
 import { PaperclipIcon as Paperclip } from "@phosphor-icons/react/Paperclip";
@@ -47,6 +48,7 @@ import { SealCheckIcon as SealCheck } from "@phosphor-icons/react/SealCheck";
 import { ThumbsUpIcon as ThumbsUp } from "@phosphor-icons/react/ThumbsUp";
 import { UsersThreeIcon as UsersThree } from "@phosphor-icons/react/UsersThree";
 import { XIcon as X } from "@phosphor-icons/react/X";
+import { StatusBarBand } from "../components/StatusBarBand";
 import { LoadingSpinnerIcon } from "../components/LoadingSpinner";
 import type { CourseRole } from "../courses/catalogue";
 import { formatRelativeDate } from "../settings/sessionDisplay";
@@ -55,12 +57,27 @@ import {
   scrollKeyboardFocusedTabIntoView,
 } from "../accessibility/rovingTabFocus";
 import type { NavigateTo } from "../routing/navigation";
+import { useReturnAddress } from "../routing/sectionReturn";
 import {
   normalizeDiscussionTab,
   rememberDiscussionTab,
 } from "../routing/tabSessionState";
 import type { DiscussionTab } from "../routing/tabSessionState";
 import { useDiscussionsWorkspace } from "../services/learning-interactions";
+import { DiscussionListCount, DiscussionPageBar } from "./DiscussionPageBar";
+import {
+  readDiscussionPerPage,
+  rememberDiscussionPerPage,
+  type ListSortTab,
+} from "./discussionPaging";
+import {
+  OPEN_DISCUSSION_PARAM,
+  useDiscussionFilters,
+  type DiscussionFilterValues,
+  type DiscussionSort,
+  type DiscussionStatusFilter,
+} from "./useDiscussionFilters";
+import { useAuthStore } from "../store/auth.store";
 import { ThemedSelect } from "../ThemedSelect";
 import { SwipeableTabPanel } from "../navigation/SwipeableTabPanel";
 import { DiscussionAvatar } from "../learning/DiscussionAvatar";
@@ -72,29 +89,38 @@ import {
   Drawer,
   DrawerContent,
   DrawerDescription,
-  DrawerOverlay,
   DrawerTitle,
 } from "../components/ui/drawer";
-import {
-  SEARCH_SHORTCUT_ARIA_KEYSHORTCUTS,
-  SearchShortcutHint,
-} from "../searchShortcut";
 import {
   adaptDiscussionWorkspaceItem,
   type DiscussionWorkspaceCard,
 } from "./discussions-workspace.adapter";
+import { onDiscussionPostDeleted } from "./discussionHiddenPosts";
+import {
+  MultiSelectFilter,
+  type MultiSelectGroup,
+} from "../components/MultiSelectFilter";
 import { DiscussionWorkspaceActionMenu } from "./DiscussionWorkspaceActionMenu";
 import { DiscussionWorkspaceMobileActionSheet } from "./DiscussionWorkspaceMobileActionSheet";
 import { DiscussionWorkspaceSkeletonList } from "./DiscussionWorkspaceSkeleton";
 import {
-  DiscussionWorkspaceVirtualFeed,
+  DiscussionWorkspacePageFeed,
   getDiscussionWorkspaceItemKey,
-} from "./DiscussionWorkspaceVirtualFeed";
+} from "./DiscussionWorkspacePageFeed";
 import { DiscussionWorkspaceListRow } from "./DiscussionWorkspaceRow";
 import { isRightPanelShortcut } from "../keyboardShortcuts";
 import { DiscussionWorkspacePanel } from "./DiscussionWorkspacePanel";
+import { useOpenDiscussionItem } from "./useOpenDiscussionItem";
+import { ReactionIcon } from "../learning/reactions/ReactionIcon";
+import { WhoReactedModal } from "../learning/reactions/WhoReactedModal";
 import { useSettingsTabShortcuts } from "../settings/useSettingsTabShortcuts";
 import { DiscussionCourseThumbnailsContext } from "./DiscussionCourseThumbnail";
+import {
+  DiscussionSearchField,
+  discussionSearchScopeClasses,
+  discussionTabsBesideSearchClasses,
+} from "./DiscussionSearchField";
+import { usePinnedDiscussionSearch } from "./usePinnedDiscussionSearch";
 import { useDiscussionWorkspaceReport } from "./useDiscussionWorkspaceReport";
 import { useDiscussionWorkspaceCardLongPress } from "./useDiscussionWorkspaceCardLongPress";
 import {
@@ -146,7 +172,7 @@ const canRestoreDiscussionScroll = ({ top }: ApplicationScrollPosition) => {
   if (top <= (getDiscussionStickPoint() ?? 0)) return true;
 
   const feed = document.querySelector<HTMLElement>(
-    "[data-discussion-workspace-virtual-feed]",
+    "[data-discussion-workspace-page-feed]",
   );
   // Still loading: the position is followed while the list grows.
   if (!feed) return true;
@@ -181,8 +207,17 @@ const chooseDiscussionTabScrollPosition = (
   };
 };
 
-/** The address parameter that names the discussion open in the panel. */
-const OPEN_DISCUSSION_PARAM = "discussion";
+/**
+ * Where new search results open: at their start, with the search and the tabs
+ * where they are. Sent to the page's top instead, the search pinned beside
+ * the tabs would leave from under the typing.
+ */
+const chooseDiscussionSearchScrollPosition = (): ApplicationScrollPosition => {
+  const current = readApplicationScrollPosition();
+  const stickPoint = getDiscussionStickPoint() ?? 0;
+  return { left: current.left, top: Math.min(current.top, stickPoint) };
+};
+
 /** The panel's discussion as written in the address: `thread.<id>`, which
  * needs no escaping (the list's own key is `thread:<id>`). */
 const toOpenDiscussionParam = (key: string) => key.replace(":", ".");
@@ -234,9 +269,7 @@ interface DiscussionRestorationKeyInput {
   tab: DiscussionTab;
   courseId: string;
   ownership: DiscussionEffectiveOwnership;
-  qnaStatus: string;
-  qnaSort: string;
-  notesSort: string;
+  status: string;
   sort: string;
 }
 
@@ -244,24 +277,17 @@ const getDiscussionRestorationKey = ({
   tab,
   courseId,
   ownership,
-  qnaStatus,
-  qnaSort,
-  notesSort,
+  status,
   sort,
 }: DiscussionRestorationKeyInput) => {
   const effectiveTabOwnership =
     tab === "q-and-a" || tab === "comments" || tab === "notes"
       ? ownership
       : "all";
-  const status = tab === "q-and-a" ? qnaStatus : "all";
   const tabSort =
-    tab === "q-and-a"
-      ? qnaSort
-      : tab === "comments"
-        ? sort
-        : tab === "notes"
-          ? notesSort
-          : "default";
+    tab === "q-and-a" || tab === "comments" || tab === "notes"
+      ? sort
+      : "default";
 
   return [
     "discussions",
@@ -464,16 +490,20 @@ function getDiscussionThreadDestination(
     | DiscussionWorkspaceCard
     | Pick<PublicPopularDiscussion, "id" | "courseId" | "lessonId">,
 ): string {
-  const threadId =
-    "itemType" in thread && thread.itemType === "reply" && thread.parentThreadId
+  const parentThreadId =
+    "itemType" in thread && thread.itemType === "reply"
       ? thread.parentThreadId
-      : thread.id;
+      : null;
+  const item = "workspaceItem" in thread ? thread.workspaceItem : undefined;
   // The lesson shows the comment at the top of its discussion and highlights
-  // it, rather than opening it as a thread.
+  // it, rather than opening it as a thread; a reply is highlighted within it.
   return discussionCommentPath({
     courseId: thread.courseId,
     lessonId: thread.lessonId,
-    threadId,
+    threadId: parentThreadId ?? thread.id,
+    ...(parentThreadId ? { replyId: thread.id } : {}),
+    codingAssignmentId: item?.codingAssignmentId,
+    courseSlug: item?.courseSlug,
   });
 }
 
@@ -1019,6 +1049,7 @@ function DiscussionWorkspaceQuestionCard({
   expandable?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const [whoReactedOpen, setWhoReactedOpen] = useState(false);
   const metadataItems = getDiscussionWorkspaceMetadataItems(thread);
   const lifecycleStatus: "open" | "answered" | "solved" =
     thread.status === "answered"
@@ -1139,6 +1170,7 @@ function DiscussionWorkspaceCommentCard({
   expandable?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const [whoReactedOpen, setWhoReactedOpen] = useState(false);
   const metadataItems = getDiscussionWorkspaceMetadataItems(thread);
   const destination = getDiscussionThreadDestination(thread);
   const destinationLabel = [thread.course, thread.lesson]
@@ -1184,12 +1216,40 @@ function DiscussionWorkspaceCommentCard({
       }
       rail={{
         top: (
-          <span className="discussion-thread__engagement discussion-thread__rail-badge discussion-thread__likes-badge">
-            <ThumbsUp size={15} weight="fill" aria-hidden="true" />
-            <span>
-              {thread.likes} {thread.likes === 1 ? "like" : "likes"}
-            </span>
-          </span>
+          <>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (thread.likes > 0) setWhoReactedOpen(true);
+              }}
+              aria-label={`View who reacted, ${thread.likes} ${
+                thread.likes === 1 ? "reaction" : "reactions"
+              }`}
+              className="discussion-thread__engagement discussion-thread__rail-badge discussion-thread__likes-badge hover:underline cursor-pointer"
+            >
+              {thread.topReactions && thread.topReactions.length > 0 ? (
+                <span className="mr-0.5 flex items-center -space-x-1">
+                  {thread.topReactions.slice(0, 3).map((r, i) => (
+                    <ReactionIcon key={`${r}-${i}`} type={r} size={16} />
+                  ))}
+                </span>
+              ) : (
+                <ThumbsUp size={15} weight="fill" aria-hidden="true" />
+              )}
+              <span>
+                {thread.likes} {thread.likes === 1 ? "like" : "likes"}
+              </span>
+            </button>
+            {whoReactedOpen && thread.id && (
+              <WhoReactedModal
+                isOpen={whoReactedOpen}
+                onClose={() => setWhoReactedOpen(false)}
+                targetType="thread"
+                targetId={thread.id}
+              />
+            )}
+          </>
         ),
         middle: (
           <span>
@@ -1478,6 +1538,7 @@ function DiscussionWorkspaceNoteCard({
   expandable?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const [whoReactedOpen, setWhoReactedOpen] = useState(false);
   const timestampLabel = formatNoteTimestamp(note.timestampSeconds);
   const metadataItems = getDiscussionWorkspaceMetadataItems(note, {
     timestampLabel,
@@ -1528,12 +1589,40 @@ function DiscussionWorkspaceNoteCard({
       }
       rail={{
         top: (
-          <span className="discussion-thread__engagement discussion-thread__rail-badge discussion-thread__likes-badge">
-            <ThumbsUp size={15} weight="fill" aria-hidden="true" />
-            <span>
-              {note.likes} {note.likes === 1 ? "like" : "likes"}
-            </span>
-          </span>
+          <>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (note.likes > 0) setWhoReactedOpen(true);
+              }}
+              aria-label={`View who reacted, ${note.likes} ${
+                note.likes === 1 ? "reaction" : "reactions"
+              }`}
+              className="discussion-thread__engagement discussion-thread__rail-badge discussion-thread__likes-badge hover:underline cursor-pointer"
+            >
+              {note.topReactions && note.topReactions.length > 0 ? (
+                <span className="mr-0.5 flex items-center -space-x-1">
+                  {note.topReactions.slice(0, 3).map((r, i) => (
+                    <ReactionIcon key={`${r}-${i}`} type={r} size={16} />
+                  ))}
+                </span>
+              ) : (
+                <ThumbsUp size={15} weight="fill" aria-hidden="true" />
+              )}
+              <span>
+                {note.likes} {note.likes === 1 ? "like" : "likes"}
+              </span>
+            </button>
+            {whoReactedOpen && note.id && (
+              <WhoReactedModal
+                isOpen={whoReactedOpen}
+                onClose={() => setWhoReactedOpen(false)}
+                targetType="note"
+                targetId={note.id}
+              />
+            )}
+          </>
         ),
         bottom: (
           <time dateTime={note.updatedAt || note.createdAt}>
@@ -1663,6 +1752,7 @@ export function PublicDiscussionWorkspaceCard({
   const canNavigate = Boolean(
     destination && (allowPublicRead || hasCourseAccess),
   );
+  const [whoReactedOpen, setWhoReactedOpen] = useState(false);
   const handleNavigation = canNavigate
     ? () => onNavigatePage?.(destination!, { exact: true })
     : onAccessDenied;
@@ -1687,13 +1777,33 @@ export function PublicDiscussionWorkspaceCard({
       onNavigate={destination ? handleNavigation : undefined}
       rail={{
         top: (
-          <span className="discussion-thread__engagement discussion-thread__rail-badge discussion-thread__likes-badge">
-            <ThumbsUp size={15} weight="fill" aria-hidden="true" />
-            <span>
-              {discussion.likeCount}{" "}
-              {discussion.likeCount === 1 ? "like" : "likes"}
-            </span>
-          </span>
+          <>
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                if (discussion.likeCount > 0) setWhoReactedOpen(true);
+              }}
+              aria-label={`View who reacted, ${discussion.likeCount} ${
+                discussion.likeCount === 1 ? "like" : "likes"
+              }`}
+              className="discussion-thread__engagement discussion-thread__rail-badge discussion-thread__likes-badge hover:underline cursor-pointer"
+            >
+              <ThumbsUp size={15} weight="fill" aria-hidden="true" />
+              <span>
+                {discussion.likeCount}{" "}
+                {discussion.likeCount === 1 ? "like" : "likes"}
+              </span>
+            </button>
+            {whoReactedOpen && discussion.id && (
+              <WhoReactedModal
+                isOpen={whoReactedOpen}
+                onClose={() => setWhoReactedOpen(false)}
+                targetType="thread"
+                targetId={discussion.id}
+              />
+            )}
+          </>
         ),
         middle: (
           <span>
@@ -1856,19 +1966,54 @@ export function DiscussionsWorkspace({
     getDiscussionSwipePreviewServerSnapshot,
   );
   const activeTabIndex = discussionTabIds.indexOf(activeTab);
-  const [searchParams] = useSearchParams();
-  const selectedCourseId = searchParams.get("course") ?? "all";
+  // A TA account answers learners from the student view, so it sees
+  // everyone's posts there, not only its own.
+  const isTaAccount = useAuthStore((state) => Boolean(state.user?.isTaAccount));
+  const effectiveOwnership: DiscussionEffectiveOwnership =
+    role === "student" && !isTaAccount ? "mine" : "all";
+  // The name a list's scroll position is remembered by.
+  const getRestorationKeyForTab = (
+    tabId: DiscussionTab,
+    { course, status, sort }: DiscussionFilterValues,
+  ) =>
+    getDiscussionRestorationKey({
+      tab: tabId,
+      courseId: course,
+      ownership: effectiveOwnership,
+      status,
+      sort,
+    });
+  // The list's filters and page, kept in the address. A changed filter opens
+  // its list where it was last left, and search results at their start.
+  const filters = useDiscussionFilters(activeTab, (path, before, after) => {
+    const searching = before.search !== "" || after.search !== "";
+    onNavigatePage(path, {
+      captureScroll: !searching,
+      canRestoreScroll: canRestoreDiscussionScroll,
+      chooseScrollPosition: searching
+        ? chooseDiscussionSearchScrollPosition
+        : undefined,
+      exact: true,
+      replace: true,
+      scrollRestorationKey: getRestorationKeyForTab(activeTab, after),
+      sourceScrollRestorationKey: getRestorationKeyForTab(activeTab, before),
+    });
+  });
+  const {
+    course: selectedCourseId,
+    search: effectiveSearch,
+    searchBox,
+    status: qnaStatus,
+    sort,
+    page: currentPage,
+  } = filters;
+  const selectedCourseIds =
+    selectedCourseId === "all"
+      ? []
+      : [...new Set(selectedCourseId.split(",").filter(Boolean))];
   const tablistRef = useRef<HTMLElement>(null);
   const loadMoreRef = useRef<HTMLDivElement>(null);
   const fetchingNextPageRef = useRef(false);
-  const [query, setQuery] = useState("");
-  const debouncedQuery = useDebounce(query, DEFAULT_DEBOUNCE_DELAY_MS);
-  const [status, setStatus] = useState("all");
-  // Newest first by default: the order the posts were written in.
-  const [sort, setSort] = useState("latest");
-  const [qnaStatus, setQnaStatus] = useState("all");
-  const [qnaSort, setQnaSort] = useState("latest");
-  const [notesSort, setNotesSort] = useState<"activity" | "latest">("activity");
   const [composer, setComposer] = useState<"question" | "discussion" | null>(
     null,
   );
@@ -1879,11 +2024,6 @@ export function DiscussionsWorkspace({
   const mobileFiltersScrollPositionRef = useRef<{
     element: HTMLElement;
     top: number;
-  } | null>(null);
-  const mobileFiltersBodyLockRef = useRef<{
-    position: string;
-    top: string;
-    width: string;
   } | null>(null);
 
   useEffect(() => {
@@ -1910,37 +2050,40 @@ export function DiscussionsWorkspace({
           : isBookmarksTab
             ? "Loading bookmarks"
             : "Loading discussions";
-  const workspaceStatus = isQnaTab ? qnaStatus : status;
-  const workspaceSort = isQnaTab ? qnaSort : sort;
-  const effectiveOwnership: DiscussionEffectiveOwnership =
-    role === "student" ? "mine" : "all";
+  // Notes, Mentions, Following and Bookmarks have no "Most replies".
+  const listSort = sort as Exclude<DiscussionSort, "replies">;
 
-  const workspaceQuery = (() => {
+  const listSortTab: ListSortTab | null = isMentionsTab
+    ? "mentions"
+    : isFollowingTab
+      ? "following"
+      : isBookmarksTab
+        ? "saved"
+        : null;
+
+  // What the list holds; the page and page size are added below.
+  const workspaceFilters = (() => {
     const sharedQuery = {
       tab: activeTab,
-      ...(selectedCourseId !== "all" ? { courseId: selectedCourseId } : {}),
-      ...(debouncedQuery.trim() ? { search: debouncedQuery.trim() } : {}),
-      limit: 20,
+      ...(selectedCourseIds.length === 1
+        ? { courseId: selectedCourseIds[0] }
+        : selectedCourseIds.length > 1
+          ? { courseIds: selectedCourseIds }
+          : {}),
+      ...(effectiveSearch ? { search: effectiveSearch } : {}),
     };
 
     if (isNotesTab) {
       return {
         ...sharedQuery,
         ...(effectiveOwnership === "mine" ? { mine: true } : {}),
-        sort: notesSort,
+        sort: listSort,
       };
     }
 
-    if (isFollowingTab) {
-      return {
-        ...sharedQuery,
-        sort: "activity" as const,
-      };
+    if (listSortTab) {
+      return { ...sharedQuery, sort: listSort };
     }
-
-    if (isBookmarksTab) return sharedQuery;
-
-    if (isMentionsTab) return sharedQuery;
 
     return {
       ...sharedQuery,
@@ -1949,79 +2092,30 @@ export function DiscussionsWorkspace({
           ? { mine: true }
           : {}
         : {}),
-      ...(isCommentsTab || isAllTab
-        ? {}
-        : {
-            status: workspaceStatus as
-              "all" | "answered" | "mentioned" | "solved" | "open",
-          }),
-      sort: workspaceSort as "activity" | "latest" | "replies",
+      ...(isQnaTab ? { status: qnaStatus } : {}),
+      sort,
     };
   })();
 
-  const currentDiscussionPath = `${location.pathname}${location.search}${location.hash}`;
-  const effectiveSearch = debouncedQuery.trim();
-  const getRestorationKeyForTab = (
-    tabId: DiscussionTab,
-    overrides: {
-      courseId?: string;
-      sort?: string;
-      status?: string;
-    } = {},
-  ) =>
-    getDiscussionRestorationKey({
-      tab: tabId,
-      courseId: overrides.courseId ?? selectedCourseId,
-      ownership: effectiveOwnership,
-      qnaStatus:
-        tabId === "q-and-a" && overrides.status ? overrides.status : qnaStatus,
-      qnaSort: tabId === "q-and-a" && overrides.sort ? overrides.sort : qnaSort,
-      notesSort:
-        tabId === "notes" && overrides.sort ? overrides.sort : notesSort,
-      sort: tabId === "comments" && overrides.sort ? overrides.sort : sort,
-    });
-  const discussionRestorationKey = getRestorationKeyForTab(activeTab);
-  const transitionDiscussionScroll = ({
-    destinationKey,
-    reset = false,
-  }: {
-    destinationKey: string;
-    reset?: boolean;
-  }) => {
-    onNavigatePage(currentDiscussionPath, {
-      captureScroll: !reset,
-      canRestoreScroll: canRestoreDiscussionScroll,
-      exact: true,
-      resetScroll: reset,
-      replace: true,
-      scrollRestorationKey: destinationKey,
-      sourceScrollRestorationKey: discussionRestorationKey,
-    });
+  const [perPage, setPerPage] = useState(readDiscussionPerPage);
+  const workspaceQuery = {
+    ...workspaceFilters,
+    limit: perPage,
+    page: currentPage,
   };
-  const previousEffectiveSearchRef = useRef(effectiveSearch);
-  useEffect(() => {
-    if (previousEffectiveSearchRef.current === effectiveSearch) return;
-    previousEffectiveSearchRef.current = effectiveSearch;
-    onNavigatePage(currentDiscussionPath, {
-      captureScroll: false,
-      exact: true,
-      replace: true,
-      resetScroll: true,
-    });
-  }, [currentDiscussionPath, effectiveSearch, onNavigatePage]);
 
   const navigateTab = (id: DiscussionTab) => {
     rememberDiscussionTab(id);
-    const nextSearch = new URLSearchParams();
-    if (selectedCourseId !== "all") nextSearch.set("course", selectedCourseId);
-    const suffix = nextSearch.toString();
-    onNavigatePage(`/discussions/${id}${suffix ? `?${suffix}` : ""}`, {
+    const { path, values } = filters.inTab(id);
+    onNavigatePage(path, {
       captureScroll: effectiveSearch.length === 0,
       canRestoreScroll: canRestoreDiscussionScroll,
-      chooseScrollPosition: chooseDiscussionTabScrollPosition,
-      resetScroll: effectiveSearch.length > 0,
-      scrollRestorationKey: getRestorationKeyForTab(id),
-      sourceScrollRestorationKey: discussionRestorationKey,
+      chooseScrollPosition:
+        effectiveSearch.length > 0
+          ? chooseDiscussionSearchScrollPosition
+          : chooseDiscussionTabScrollPosition,
+      scrollRestorationKey: getRestorationKeyForTab(id, values),
+      sourceScrollRestorationKey: getRestorationKeyForTab(activeTab, filters),
     });
   };
   // As in Settings: the left and right arrows move between the tabs, unless
@@ -2032,7 +2126,6 @@ export function DiscussionsWorkspace({
     getCurrentTab: () => activeTab,
     onNavigate: navigateTab,
   });
-  const workspaceDatasetKey = JSON.stringify(workspaceQuery);
   const workspaceQueryResult = useDiscussionsWorkspace(workspaceQuery, {
     enabled: !sessionPending,
   });
@@ -2045,29 +2138,79 @@ export function DiscussionsWorkspace({
     hasNextPage,
     fetchNextPage,
     refetch,
+    isPlaceholderData: isChangingPage,
   } = workspaceQueryResult;
+  const listTotal = workspaceData?.pages[0]?.total;
 
+  // A new page starts at the top of the list. The page changes a frame
+  // after the scroll: the virtual list re-measures its rows when the page
+  // changes, and before it has seen the scroll event it would put the old
+  // scroll position back.
+  const showPageFromTop = (change: () => void) => {
+    const scrollElement = loadMoreRef.current
+      ? findScrollableAncestor(loadMoreRef.current)
+      : null;
+    const atTop = (scrollElement?.scrollTop ?? 0) <= 0 && window.scrollY <= 0;
+    if (atTop) {
+      window.requestAnimationFrame(change);
+      return;
+    }
+    // The new page only comes in once the list has seen the scroll to the
+    // top: with the old position still in mind, it moved the page back down
+    // by each row it measured above that position.
+    let changed = false;
+    const changeOnce = () => {
+      if (changed) return;
+      changed = true;
+      window.removeEventListener("scroll", changeOnce, true);
+      window.clearTimeout(fallback);
+      window.requestAnimationFrame(change);
+    };
+    window.addEventListener("scroll", changeOnce, true);
+    const fallback = window.setTimeout(changeOnce, 150);
+    // Phones scroll the whole page, wider screens the main panel.
+    scrollElement?.scrollTo({ top: 0, behavior: "instant" });
+    window.scrollTo({ top: 0, behavior: "instant" });
+  };
+  const goToPage = (page: number) => {
+    if (page === currentPage || page < 1) return;
+    showPageFromTop(() => filters.setPage(page));
+  };
+  // A new page size opens the page that holds the first item on view.
+  const changePerPage = (nextPerPage: number) => {
+    if (nextPerPage === perPage) return;
+    const firstShown = (currentPage - 1) * perPage;
+    rememberDiscussionPerPage(nextPerPage);
+    showPageFromTop(() => {
+      setPerPage(nextPerPage);
+      filters.setPage(Math.floor(firstShown / nextPerPage) + 1);
+    });
+  };
+  // A page past the end (items deleted, or an old `?page=` link) moves to
+  // the last page there is.
+  useEffect(() => {
+    if (listTotal === undefined || isChangingPage) return;
+    const lastPage = Math.max(1, Math.ceil(listTotal / perPage));
+    if (currentPage > lastPage) {
+      filters.setPage(lastPage);
+    }
+    // `setPage` is new on every render and always does the same.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentPage, isChangingPage, listTotal, perPage]);
+  const toCard = useCallback(
+    (item: WorkspaceDiscussionItem) =>
+      adaptDiscussionWorkspaceItem(item, {
+        comments: isCommentsTab,
+        mentions: isMentionsTab,
+        notes: isNotesTab,
+        following: isFollowingTab,
+        bookmarks: isBookmarksTab,
+      }),
+    [isBookmarksTab, isCommentsTab, isFollowingTab, isMentionsTab, isNotesTab],
+  );
   const cards = useMemo(
-    () =>
-      workspaceData?.pages
-        .flatMap((page) => page.items)
-        .map((item) =>
-          adaptDiscussionWorkspaceItem(item, {
-            comments: isCommentsTab,
-            mentions: isMentionsTab,
-            notes: isNotesTab,
-            following: isFollowingTab,
-            bookmarks: isBookmarksTab,
-          }),
-        ) ?? [],
-    [
-      isBookmarksTab,
-      isCommentsTab,
-      isFollowingTab,
-      isMentionsTab,
-      isNotesTab,
-      workspaceData,
-    ],
+    () => workspaceData?.pages.flatMap((page) => page.items).map(toCard) ?? [],
+    [toCard, workspaceData],
   );
 
   const [knownCourseOptions, setKnownCourseOptions] = useState<
@@ -2095,125 +2238,73 @@ export function DiscussionsWorkspace({
   const courses = new Map(Object.entries(knownCourseOptions));
   // Thumbnails of the courses, for the small picture in the open
   // discussion's panel.
-  const courseThumbnails = new Map<
-    string,
-    { url?: string | null; mediaId?: string | null }
-  >();
-  workspaceData?.pages.forEach((page) => {
-    page.courses.forEach((courseOption) => {
-      if (courseOption.thumbnailUrl || courseOption.thumbnailMediaId) {
-        courseThumbnails.set(courseOption.id, {
-          url: courseOption.thumbnailUrl,
-          mediaId: courseOption.thumbnailMediaId,
-        });
-      }
+  // Memoized: it is a context every row reads.
+  const courseThumbnails = useMemo(() => {
+    const thumbnails = new Map<
+      string,
+      { url?: string | null; mediaId?: string | null }
+    >();
+    workspaceData?.pages.forEach((page) => {
+      page.courses.forEach((courseOption) => {
+        if (courseOption.thumbnailUrl || courseOption.thumbnailMediaId) {
+          thumbnails.set(courseOption.id, {
+            url: courseOption.thumbnailUrl,
+            mediaId: courseOption.thumbnailMediaId,
+          });
+        }
+      });
     });
-  });
+    return thumbnails;
+  }, [workspaceData]);
   workspaceData?.pages.forEach((page) => {
     page.courses.forEach((courseOption) => {
       courses.set(courseOption.id, courseOption.title);
     });
   });
-  if (selectedCourseId !== "all" && !courses.has(selectedCourseId)) {
-    courses.set(selectedCourseId, "Selected course");
+  for (const id of selectedCourseIds) {
+    if (!courses.has(id)) courses.set(id, "Selected course");
   }
-  const courseOptions = [
-    ["all", "All courses"] as const,
-    ...Array.from(courses, ([id, title]) => [id, title] as const),
+  const courseFilterGroups: MultiSelectGroup[] = [
+    {
+      id: "courses",
+      options: Array.from(courses, ([id, title]) => ({ id, label: title })),
+    },
   ];
+  const courseFilterLabel =
+    selectedCourseIds.length === 0
+      ? "All courses"
+      : selectedCourseIds.length === 1
+        ? (courses.get(selectedCourseIds[0]!) ?? "1 course")
+        : `${selectedCourseIds.length} courses`;
 
-  const setCourse = (courseId: string) => {
-    const normalizedCourseId = normalizeDiscussionRestorationValue(courseId);
-    if (normalizedCourseId === selectedCourseId) return;
-
-    const nextSearch = new URLSearchParams(searchParams);
-    if (normalizedCourseId === "all") nextSearch.delete("course");
-    else nextSearch.set("course", normalizedCourseId);
-    const suffix = nextSearch.toString();
-    const nextPath = `${location.pathname}${suffix ? `?${suffix}` : ""}${location.hash}`;
-
-    onNavigatePage(nextPath, {
-      captureScroll: effectiveSearch.length === 0,
-      canRestoreScroll: canRestoreDiscussionScroll,
-      exact: true,
-      resetScroll: effectiveSearch.length > 0,
-      replace: true,
-      scrollRestorationKey: getRestorationKeyForTab(activeTab, {
-        courseId: normalizedCourseId,
-      }),
-      sourceScrollRestorationKey: discussionRestorationKey,
-    });
+  const setCourses = (courseIds: readonly string[]) => {
+    const course = courseIds.length > 0 ? courseIds.join(",") : "all";
+    if (course !== selectedCourseId) filters.change({ course });
   };
 
-  const setDiscussionStatus = (nextStatus: string) => {
-    if (isQnaTab) {
-      if (nextStatus === qnaStatus) return;
-      setQnaStatus(nextStatus);
-    } else {
-      if (nextStatus === status) return;
-      setStatus(nextStatus);
-    }
-    transitionDiscussionScroll({
-      destinationKey: getRestorationKeyForTab(activeTab, {
-        status: nextStatus,
-      }),
-      reset: effectiveSearch.length > 0,
-    });
+  const setDiscussionStatus = (status: DiscussionStatusFilter) => {
+    if (status !== qnaStatus) filters.change({ status });
   };
 
-  const setDiscussionSort = (nextSort: string) => {
-    const currentSort = isQnaTab ? qnaSort : isNotesTab ? notesSort : sort;
-    if (nextSort === currentSort) return;
-
-    if (isQnaTab) setQnaSort(nextSort);
-    else if (isNotesTab) setNotesSort(nextSort as "activity" | "latest");
-    else setSort(nextSort);
-    transitionDiscussionScroll({
-      destinationKey: getRestorationKeyForTab(activeTab, { sort: nextSort }),
-      reset: effectiveSearch.length > 0,
-    });
+  const setDiscussionSort = (nextSort: DiscussionSort) => {
+    if (nextSort !== sort) filters.change({ sort: nextSort });
   };
 
   // What "Clear filters" can undo: the search, the course, and on Q&A the
   // status.
   const hasClearableDiscussionFilters =
-    Boolean(query.trim()) ||
+    Boolean(searchBox.text.trim()) ||
     selectedCourseId !== "all" ||
     (isQnaTab && qnaStatus !== "all");
 
-  const resetDiscussionFilters = () => {
-    const nextPathSearch = new URLSearchParams(searchParams);
-    nextPathSearch.delete("course");
-    const nextPathSearchString = nextPathSearch.toString();
-    const nextPath = `${location.pathname}${nextPathSearchString ? `?${nextPathSearchString}` : ""}${location.hash}`;
-    const destinationKey = getDiscussionRestorationKey({
-      tab: activeTab,
-      courseId: "all",
-      ownership: effectiveOwnership,
-      qnaStatus: "all",
-      qnaSort: "latest",
-      notesSort: "activity",
-      sort: "latest",
+  const resetDiscussionFilters = (also: { search?: string } = {}) =>
+    filters.change({
+      course: "all",
+      status: "all",
+      // Mentions, Following and Bookmarks keep their order.
+      ...(listSortTab ? {} : { sort: filters.defaultSort }),
+      ...also,
     });
-
-    if (isQnaTab) {
-      setQnaStatus("all");
-      setQnaSort("latest");
-    } else if (isCommentsTab || isAllTab) {
-      setSort("latest");
-    } else if (isNotesTab) {
-      setNotesSort("activity");
-    }
-    onNavigatePage(nextPath, {
-      captureScroll: effectiveSearch.length === 0,
-      canRestoreScroll: canRestoreDiscussionScroll,
-      exact: true,
-      resetScroll: effectiveSearch.length > 0,
-      replace: true,
-      scrollRestorationKey: destinationKey,
-      sourceScrollRestorationKey: discussionRestorationKey,
-    });
-  };
 
   const captureMobileFiltersScrollPosition = () => {
     const scrollElement = loadMoreRef.current
@@ -2236,17 +2327,6 @@ export function DiscussionsWorkspace({
     if (!mobileFiltersScrollPositionRef.current) {
       captureMobileFiltersScrollPosition();
     }
-    const saved = mobileFiltersScrollPositionRef.current;
-    if (saved && !mobileFiltersBodyLockRef.current) {
-      mobileFiltersBodyLockRef.current = {
-        position: document.body.style.position,
-        top: document.body.style.top,
-        width: document.body.style.width,
-      };
-      document.body.style.position = "fixed";
-      document.body.style.top = `-${saved.top}px`;
-      document.body.style.width = "100%";
-    }
     setMobileFiltersOpen(true);
   };
 
@@ -2254,13 +2334,6 @@ export function DiscussionsWorkspace({
     const saved = mobileFiltersScrollPositionRef.current;
     if (!saved) return;
     const restore = () => {
-      const bodyLock = mobileFiltersBodyLockRef.current;
-      if (bodyLock) {
-        document.body.style.position = bodyLock.position;
-        document.body.style.top = bodyLock.top;
-        document.body.style.width = bodyLock.width;
-        mobileFiltersBodyLockRef.current = null;
-      }
       saved.element.scrollTop = saved.top;
       if (saved.element === document.scrollingElement) {
         window.scrollTo({ top: saved.top, left: 0, behavior: "auto" });
@@ -2300,16 +2373,15 @@ export function DiscussionsWorkspace({
     fetchingNextPageRef.current = false;
   }, [
     activeTab,
-    debouncedQuery,
+    effectiveSearch,
     isCommentsTab,
     isFollowingTab,
     isBookmarksTab,
     isNotesTab,
     isQnaTab,
-    notesSort,
+    qnaStatus,
     selectedCourseId,
-    workspaceSort,
-    workspaceStatus,
+    sort,
   ]);
 
   useEffect(() => {
@@ -2412,26 +2484,56 @@ export function DiscussionsWorkspace({
   // The discussion last open, which the panel shows again when it is
   // brought back after being closed.
   const [lastPanelKey, setLastPanelKey] = useState<string | null>(null);
+  // Where the open discussion is in this tab's list, for previous and next.
+  const openPanelKey = openPanelCard
+    ? getDiscussionWorkspaceItemKey(openPanelCard)
+    : null;
+  const openPanelIndex =
+    openPanelKey === null
+      ? -1
+      : cards.findIndex(
+          (card) => getDiscussionWorkspaceItemKey(card) === openPanelKey,
+        );
+  // The open discussion as it is now, whether this list has it or not, so
+  // a like or an edit made in the panel shows there at once.
+  const { item: openPanelItem, keep: keepOpenItem } = useOpenDiscussionItem(
+    openPanelCard,
+    cards[openPanelIndex],
+  );
+  const livePanelCard = useMemo(
+    () => (openPanelItem ? toCard(openPanelItem) : null),
+    [openPanelItem, toCard],
+  );
   const openPanel = useCallback(
     (card: DiscussionWorkspaceCard) => {
+      keepOpenItem(card);
       setOpenPanelCard(card);
       setIsEditingPanelCard(false);
       setLastPanelKey(getDiscussionWorkspaceItemKey(card));
     },
-    [setIsEditingPanelCard, setOpenPanelCard],
+    [keepOpenItem, setIsEditingPanelCard, setOpenPanelCard],
   );
   const editInPanel = useCallback(
     (card: DiscussionWorkspaceCard) => {
+      keepOpenItem(card);
       setOpenPanelCard(card);
       setIsEditingPanelCard(true);
       setLastPanelKey(getDiscussionWorkspaceItemKey(card));
     },
-    [setIsEditingPanelCard, setOpenPanelCard],
+    [keepOpenItem, setIsEditingPanelCard, setOpenPanelCard],
   );
   const closePanel = useCallback(() => {
     setOpenPanelCard(null);
     setIsEditingPanelCard(false);
   }, [setIsEditingPanelCard, setOpenPanelCard]);
+  // A deleted post leaves the panel too, whichever menu deleted it.
+  useEffect(
+    () =>
+      onDiscussionPostDeleted((id) => {
+        if (openPanelCard?.id === id) closePanel();
+      }),
+    [closePanel, openPanelCard],
+  );
   // Another tab is another list. The open discussion stays open: once the
   // new list is in, it stays selected if the list has it too (a Q&A opened
   // from All, then the Q&A tab), and otherwise the list's first item opens.
@@ -2456,6 +2558,9 @@ export function DiscussionsWorkspace({
   }, [cards, isWorkspacePending, openPanel, openPanelCard, tabSwitchPending]);
   // The sticky tabs and filters' height, for the list's minimum height.
   const stickyRegionRef = useRef<HTMLDivElement>(null);
+  const hubRef = useRef<HTMLDivElement>(null);
+  const headerEndRef = useRef<HTMLDivElement>(null);
+  usePinnedDiscussionSearch(hubRef, headerEndRef, tablistRef);
   const [stickyRegionHeight, setStickyRegionHeight] = useState(0);
   useEffect(() => {
     const region = stickyRegionRef.current;
@@ -2528,6 +2633,11 @@ export function DiscussionsWorkspace({
     openPanelCard && !panelIsEmpty
       ? getDiscussionWorkspaceItemKey(openPanelCard)
       : null;
+  const returnPanelKey = pendingPanelKey ?? openPanelUrlKey;
+  useReturnAddress({
+    [OPEN_DISCUSSION_PARAM]:
+      returnPanelKey && toOpenDiscussionParam(returnPanelKey),
+  });
   useEffect(() => {
     if (pendingPanelKey) return;
     const url = new URL(window.location.href);
@@ -2629,78 +2739,102 @@ export function DiscussionsWorkspace({
       <>
         {field(
           "Course",
+          // Several courses at once, every course listed (with a search),
+          // as on Orders.
           <div className="discussion-hub__select">
-            <ThemedSelect
-              onValueChange={setCourse}
-              ariaLabel="Filter discussions by course"
-              searchable
-              searchPlaceholder="Search courses..."
-              defaultLimit={8}
-              triggerClassName="discussion-hub__select-trigger"
-              contentClassName={selectContentClassName}
-              menuMaxWidth={inSheet ? Number.POSITIVE_INFINITY : undefined}
-              matchMenuToContainer={
-                isAllTab ||
-                isQnaTab ||
-                isCommentsTab ||
-                isNotesTab ||
-                isMentionsTab ||
-                isFollowingTab ||
-                isBookmarksTab
-              }
-              value={selectedCourseId}
-              options={courseOptions}
+            <MultiSelectFilter
+              name="Course"
+              noun="courses"
+              buttonLabel={courseFilterLabel}
+              groups={courseFilterGroups}
+              isLoading={isWorkspacePending && courses.size === 0}
+              emptyText="No courses yet."
+              value={{ selected: selectedCourseIds, mode: "include" }}
+              defaultValue={{ selected: [], mode: "include" }}
+              onChange={({ selected }) => setCourses(selected)}
+              searchPlaceholder="Find a course"
+              allowExclude={false}
+              triggerClassName="discussion-hub__select-trigger h-full! w-full justify-between border-0! bg-transparent! px-0! hover:bg-transparent!"
+              contentClassName="w-[24rem]"
             />
           </div>,
         )}
-        {!isAllTab &&
-          !isCommentsTab &&
-          !isNotesTab &&
-          !isMentionsTab &&
-          !isFollowingTab &&
-          !isBookmarksTab &&
+        {isQnaTab &&
           field(
             "Status",
             <div className="discussion-hub__select">
-              <ThemedSelect
-                value={isQnaTab ? qnaStatus : status}
+              <ThemedSelect<DiscussionStatusFilter>
+                value={qnaStatus}
                 onValueChange={setDiscussionStatus}
                 ariaLabel="Filter discussions by status"
                 triggerClassName="discussion-hub__select-trigger"
                 contentClassName={selectContentClassName}
                 menuMaxWidth={inSheet ? Number.POSITIVE_INFINITY : undefined}
-                matchMenuToContainer={isQnaTab}
-                options={
-                  isQnaTab
-                    ? ([
-                        ["all", "All"],
-                        ["open", "Open"],
-                        ["answered", "Answered"],
-                        ["solved", "Solved"],
-                      ] as const)
-                    : ([
-                        ["all", "Status"],
-                        ["answered", "Answered"],
-                        ["mentioned", "Mentioned"],
-                        ["solved", "Solved"],
-                        ["open", "Open"],
-                      ] as const)
-                }
+                matchMenuToContainer
+                // Answered: the team replied (or it is solved);
+                // Unanswered: no reply from the team yet.
+                options={[
+                  ["all", "All"],
+                  ["team_answered", "Answered"],
+                  ["unanswered", "Unanswered"],
+                ]}
               />
             </div>,
           )}
-        {isMentionsTab || isFollowingTab || isBookmarksTab
-          ? null
+        {listSortTab
+          ? field(
+              "Sort",
+              <div className="discussion-hub__select discussion-hub__select--sort">
+                <Funnel size={17} aria-hidden="true" />
+                <ThemedSelect<"activity" | "latest" | "oldest">
+                  value={listSort}
+                  onValueChange={setDiscussionSort}
+                  ariaLabel={`Sort ${
+                    isMentionsTab
+                      ? "mentions"
+                      : isFollowingTab
+                        ? "followed discussions"
+                        : "bookmarks"
+                  }: ${
+                    sort === "activity"
+                      ? "Latest activity"
+                      : sort === "oldest"
+                        ? "Oldest"
+                        : "Newest"
+                  }`}
+                  triggerClassName="discussion-hub__select-trigger"
+                  contentClassName={selectContentClassName}
+                  menuMaxWidth={inSheet ? Number.POSITIVE_INFINITY : undefined}
+                  matchMenuToContainer
+                  options={
+                    isFollowingTab
+                      ? [
+                          ["activity", "Latest activity"],
+                          ["latest", "Newest"],
+                          ["oldest", "Oldest"],
+                        ]
+                      : [
+                          ["latest", "Newest"],
+                          ["oldest", "Oldest"],
+                        ]
+                  }
+                />
+              </div>,
+            )
           : isNotesTab
             ? field(
                 "Sort",
                 <div className="discussion-hub__select discussion-hub__select--sort">
                   <Funnel size={17} aria-hidden="true" />
-                  <ThemedSelect<"activity" | "latest">
-                    value={notesSort}
+                  <ThemedSelect<"activity" | "latest" | "oldest">
+                    value={listSort}
                     onValueChange={setDiscussionSort}
                     ariaLabel={`Sort notes: ${
-                      notesSort === "activity" ? "Latest activity" : "Newest"
+                      sort === "activity"
+                        ? "Latest activity"
+                        : sort === "oldest"
+                          ? "Oldest"
+                          : "Newest"
                     }`}
                     triggerClassName="discussion-hub__select-trigger"
                     contentClassName={selectContentClassName}
@@ -2711,6 +2845,7 @@ export function DiscussionsWorkspace({
                     options={[
                       ["activity", "Latest activity"],
                       ["latest", "Newest"],
+                      ["oldest", "Oldest"],
                     ]}
                   />
                 </div>,
@@ -2720,23 +2855,27 @@ export function DiscussionsWorkspace({
                 <div className="discussion-hub__select discussion-hub__select--sort">
                   <Funnel size={17} aria-hidden="true" />
                   <ThemedSelect
-                    value={isQnaTab ? qnaSort : sort}
+                    value={sort}
                     onValueChange={setDiscussionSort}
                     ariaLabel={
                       isQnaTab
                         ? `Sort questions: ${
-                            qnaSort === "activity"
+                            sort === "activity"
                               ? "Latest activity"
-                              : qnaSort === "latest"
+                              : sort === "latest"
                                 ? "Newest"
-                                : "Most replies"
+                                : sort === "oldest"
+                                  ? "Oldest"
+                                  : "Most replies"
                           }`
                         : `${isCommentsTab ? "Sort comments" : "Sort discussions"}: ${
                             sort === "activity"
                               ? "Latest activity"
                               : sort === "replies"
                                 ? "Most replies"
-                                : "Newest"
+                                : sort === "oldest"
+                                  ? "Oldest"
+                                  : "Newest"
                           }`
                     }
                     triggerClassName="discussion-hub__select-trigger"
@@ -2751,11 +2890,13 @@ export function DiscussionsWorkspace({
                             ["latest", "Newest"],
                             ["activity", "Latest activity"],
                             ["replies", "Most replies"],
+                            ["oldest", "Oldest"],
                           ] as const)
                         : ([
                             ["latest", "Newest"],
                             ["activity", "Latest activity"],
                             ["replies", "Most replies"],
+                            ["oldest", "Oldest"],
                           ] as const)
                     }
                   />
@@ -2783,33 +2924,16 @@ export function DiscussionsWorkspace({
       aria-label="Filter discussions"
     >
       <div className="discussion-hub__filter-toolbar" data-filter-bar="">
-        <label className="discussion-hub__search">
-          <MagnifyingGlass size={19} aria-hidden="true" />
-          <span className="sr-only">Search discussions</span>
-          <input
-            id="workspace-discussions-search-input"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder={
-              isQnaTab
-                ? "Search your questions..."
-                : isCommentsTab
-                  ? "Search your comments..."
-                  : isNotesTab
-                    ? "Search your notes..."
-                    : isMentionsTab
-                      ? "Search mentions..."
-                      : isFollowingTab
-                        ? "Search followed discussions..."
-                        : isBookmarksTab
-                          ? "Search bookmarks"
-                          : "Search discussions by title or keyword..."
-            }
-            data-search-shortcut-target
-            aria-keyshortcuts={SEARCH_SHORTCUT_ARIA_KEYSHORTCUTS}
-          />
-          <SearchShortcutHint />
-        </label>
+        <DiscussionListCount
+          tab={activeTab}
+          total={
+            isWorkspacePending ? undefined : isLoadingError ? null : listTotal
+          }
+          page={currentPage}
+          perPage={perPage}
+          search={effectiveSearch}
+          onClearSearch={() => searchBox.type("")}
+        />
         <button
           ref={mobileFiltersTriggerRef}
           type="button"
@@ -2833,22 +2957,6 @@ export function DiscussionsWorkspace({
     </section>
   );
 
-  // Where the open discussion is in this tab's list, for previous and next.
-  const openPanelKey = openPanelCard
-    ? getDiscussionWorkspaceItemKey(openPanelCard)
-    : null;
-  const openPanelIndex =
-    openPanelKey === null
-      ? -1
-      : cards.findIndex(
-          (card) => getDiscussionWorkspaceItemKey(card) === openPanelKey,
-        );
-  // The list's own copy of the open card, so a like or an edit made in the
-  // panel shows there at once.
-  const livePanelCard =
-    openPanelIndex >= 0
-      ? (cards[openPanelIndex] ?? openPanelCard)
-      : openPanelCard;
   // What the panel holds: the open discussion, or while it is closed the
   // one it would open with (the last open, else the list's first). On a
   // desktop the closed panel stays at the frame's edge, where its gutter
@@ -2875,7 +2983,9 @@ export function DiscussionsWorkspace({
     <SearchHighlightProvider value={effectiveSearch}>
       <div className="flex min-w-0 items-start">
         <div
-          className={`discussion-hub min-w-0 flex-1 ${elevatedCardTokenScopeClasses}`}
+          ref={hubRef}
+          className={`discussion-hub min-w-0 flex-1 ${discussionSearchScopeClasses} ${elevatedCardTokenScopeClasses}`}
+          data-discussion-hub-page=""
           style={
             {
               "--discussion-sticky-height": `${stickyRegionHeight}px`,
@@ -2883,20 +2993,40 @@ export function DiscussionsWorkspace({
           }
           aria-labelledby="discussions-title"
         >
+          <StatusBarBand />
           <header className="discussion-hub__header">
-            <div>
+            <div className="min-w-0 min-[781px]:pr-[max(188px,min(448px,calc(100%-230px)))]">
               <h1 id="discussions-title">Discussions</h1>
-              <p>All your discussions in one place.</p>
+              <p className="truncate">All your discussions in one place.</p>
             </div>
-            <span className="discussion-hub__header-icon" aria-hidden="true">
-              <ChatCircleDots size={28} weight="duotone" />
-            </span>
           </header>
+          <DiscussionSearchField
+            value={searchBox.text}
+            onChange={searchBox.type}
+            placeholder={
+              isQnaTab
+                ? "Search your questions..."
+                : isCommentsTab
+                  ? "Search your comments..."
+                  : isNotesTab
+                    ? "Search your notes..."
+                    : isMentionsTab
+                      ? "Search mentions..."
+                      : isFollowingTab
+                        ? "Search followed discussions..."
+                        : isBookmarksTab
+                          ? "Search bookmarks"
+                          : "Search discussions by title or keyword..."
+            }
+          />
+          {/* Where the header ends: it scrolls with the page, so it tells
+              where the tabs stick and when the search joins them. */}
+          <div ref={headerEndRef} aria-hidden="true" className="-mb-px h-px" />
 
           <div ref={stickyRegionRef} className="discussion-hub__sticky-region">
             <nav
               ref={tablistRef}
-              className="discussion-hub__tabs page-tabs"
+              className={`discussion-hub__tabs page-tabs ${discussionTabsBesideSearchClasses}`}
               aria-label="Discussion views"
               role="tablist"
             >
@@ -2934,7 +3064,6 @@ export function DiscussionsWorkspace({
           </div>
 
           <Drawer
-            modal={false}
             open={mobileFiltersOpen}
             onOpenChange={handleMobileFiltersOpenChange}
             onOpenChangeComplete={(open) => {
@@ -2942,7 +3071,6 @@ export function DiscussionsWorkspace({
             }}
             showSwipeHandle
           >
-            <DrawerOverlay onClick={closeMobileFilters} />
             <DrawerContent
               id="discussion-filters-sheet"
               finalFocus={false}
@@ -2988,7 +3116,7 @@ export function DiscussionsWorkspace({
                   <button
                     type="button"
                     className="discussion-hub__filter-sheet-reset"
-                    onClick={resetDiscussionFilters}
+                    onClick={() => resetDiscussionFilters()}
                   >
                     Reset
                   </button>
@@ -3045,11 +3173,19 @@ export function DiscussionsWorkspace({
 
                 if (!isActivePanel) {
                   return isAdjacentPanel ? (
-                    <DiscussionWorkspaceSkeletonList
-                      mode="preview"
-                      variant={panelTab}
-                      previewCount={cards.length}
-                    />
+                    // In the same boxes as the list it stands for.
+                    <div className="discussion-hub__layout">
+                      <div className="discussion-hub__feed">
+                        <div className="discussion-hub__thread-list">
+                          <DiscussionWorkspaceSkeletonList
+                            mode="preview"
+                            variant={panelTab}
+                            previewCount={cards.length}
+                            withinFeed
+                          />
+                        </div>
+                      </div>
+                    </div>
                   ) : (
                     <div
                       className="discussion-hub__layout"
@@ -3071,8 +3207,9 @@ export function DiscussionsWorkspace({
                     <div className="discussion-hub__layout">
                       <main className="discussion-hub__feed">
                         <div
-                          className="discussion-hub__thread-list"
+                          className={`discussion-hub__thread-list transition-opacity duration-150 ${isChangingPage ? "opacity-55" : ""}`}
                           aria-live="polite"
+                          aria-busy={isChangingPage || undefined}
                         >
                           {isWorkspacePending ? (
                             <DiscussionWorkspaceSkeletonList
@@ -3117,14 +3254,14 @@ export function DiscussionsWorkspace({
                               </button>
                             </div>
                           ) : cards.length > 0 ? (
-                            <DiscussionWorkspaceVirtualFeed
+                            <DiscussionWorkspacePageFeed
                               cards={cards}
-                              datasetKey={workspaceDatasetKey}
                               focusKey={
                                 steppedPanelKey === openPanelUrlKey
                                   ? steppedPanelKey
                                   : null
                               }
+                              hasOpenItem={Boolean(returnPanelKey)}
                               renderCard={renderDiscussionCard}
                             />
                           ) : (
@@ -3132,7 +3269,8 @@ export function DiscussionsWorkspace({
                               <UsersThree size={30} weight="duotone" />
                               <h2>
                                 {isNotesTab
-                                  ? query.trim() || selectedCourseId !== "all"
+                                  ? searchBox.text.trim() ||
+                                    selectedCourseId !== "all"
                                     ? "No notes found"
                                     : "No notes yet"
                                   : isCommentsTab
@@ -3144,12 +3282,12 @@ export function DiscussionsWorkspace({
                                         ? "No mentions match these filters"
                                         : "No mentions yet"
                                       : isFollowingTab
-                                        ? query.trim() ||
+                                        ? searchBox.text.trim() ||
                                           selectedCourseId !== "all"
                                           ? "No followed discussions found"
                                           : "No followed discussions yet"
                                         : isBookmarksTab
-                                          ? query.trim() ||
+                                          ? searchBox.text.trim() ||
                                             selectedCourseId !== "all"
                                             ? "No bookmarks found"
                                             : "No bookmarks yet"
@@ -3185,8 +3323,8 @@ export function DiscussionsWorkspace({
                                 <button
                                   type="button"
                                   onClick={() => {
-                                    setQuery("");
-                                    resetDiscussionFilters();
+                                    searchBox.empty();
+                                    resetDiscussionFilters({ search: "" });
                                   }}
                                 >
                                   Clear filters
@@ -3227,6 +3365,17 @@ export function DiscussionsWorkspace({
               }}
             </SwipeableTabPanel>
           </DiscussionCourseThumbnailsContext.Provider>
+          {/* Outside the swiper: its overflow clip would stop the bar
+            sticking to the bottom of the page. */}
+          {!isWorkspacePending && !isLoadingError && listTotal !== undefined ? (
+            <DiscussionPageBar
+              page={currentPage}
+              perPage={perPage}
+              total={listTotal}
+              onPageChange={goToPage}
+              onPerPageChange={changePerPage}
+            />
+          ) : null}
         </div>
         {/* Always there, so that a tab with nothing in it, or a closed
           panel on a desktop (its gutter at the frame's edge), does not take
@@ -3260,8 +3409,8 @@ export function DiscussionsWorkspace({
             step={
               openPanelIndex >= 0
                 ? {
-                    index: openPanelIndex,
-                    count: cards.length,
+                    hasPrev: openPanelIndex > 0,
+                    hasNext: openPanelIndex < cards.length - 1,
                     onPrev: () => stepPanel(-1),
                     onNext: () => stepPanel(1),
                   }

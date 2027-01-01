@@ -11,6 +11,7 @@ import { createPortal } from "react-dom";
 import { FileVideoPlayer } from "../components/video";
 import { getApiRequestUrl } from "../lib/api-client";
 import { useBackDismiss } from "../navigation/useBackDismiss";
+import { FullScreenLayer } from "../components/layers/FullScreenLayer";
 
 /** Where the browser reads one of the learner's files. */
 export function storageFileUrl(
@@ -41,6 +42,7 @@ export function StorageFilePreview({
   onClose,
   onDelete,
   formatWhen,
+  paused = false,
 }: {
   files: StorageFile[];
   index: number;
@@ -48,6 +50,8 @@ export function StorageFilePreview({
   onClose: () => void;
   onDelete: (file: StorageFile) => void;
   formatWhen: (file: StorageFile) => string;
+  /** A question stands over the preview: the keys are its own. */
+  paused?: boolean;
 }) {
   useBackDismiss({ open: true, onDismiss: onClose });
   const file = files[index];
@@ -59,6 +63,7 @@ export function StorageFilePreview({
   }, []);
 
   useEffect(() => {
+    if (paused) return undefined;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         event.stopImmediatePropagation();
@@ -71,20 +76,20 @@ export function StorageFilePreview({
     };
     window.addEventListener("keydown", onKey, true);
     return () => window.removeEventListener("keydown", onKey, true);
-  }, [files.length, index, onClose, onIndex]);
+  }, [files.length, index, onClose, onIndex, paused]);
 
   if (!file) return null;
   const url = storageFileUrl(file);
   const download = storageFileUrl(file, true);
 
   return createPortal(
-    <div
+    <FullScreenLayer
       ref={rootRef}
       role="dialog"
       aria-modal="true"
       aria-label={file.name}
       tabIndex={-1}
-      className="fixed inset-0 z-1150 flex flex-col bg-black/92 text-white outline-none"
+      className="z-1150 bg-black/92 text-white outline-none"
       onClick={onClose}
     >
       <div
@@ -238,7 +243,7 @@ export function StorageFilePreview({
           </button>
         ) : null}
       </div>
-    </div>,
+    </FullScreenLayer>,
     document.body,
   );
 }

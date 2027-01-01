@@ -7,6 +7,7 @@ import type {
 import type { Database } from "@veolms/database";
 import type { Kysely } from "kysely";
 import { AppError } from "../../lib/errors.ts";
+import { hasAcademyPermission } from "../authorization/course-action.ts";
 import * as accessRepo from "./access.repository.ts";
 import {
   grantSectionIds,
@@ -14,6 +15,7 @@ import {
   type CourseAccessScope,
 } from "./course-openness.ts";
 import { syncLinkedCourseAccess } from "./linked-course-access.ts";
+import { noteHeldAccessTakenAway } from "./refund-held-access.ts";
 // access.repository.ts is the module's canonical source for this type — see
 // the comment there for the full history of it having been separately (and,
 // in auth's case, incorrectly) redefined in 4 places.
@@ -65,10 +67,16 @@ export interface AccessService {
 
   listUserGrants(database: Executor, userId: string): Promise<AccessGrant[]>;
 
+  /**
+   * Whether the learner holds the course now. A TA (`learning.browse`)
+   * holds every published course; `grantsOnly` asks for real grants alone
+   * (who belongs in a course's chat group).
+   */
   hasActiveAccess(
     database: Executor,
     userId: string,
     courseId: string,
+    options?: { grantsOnly?: boolean },
   ): Promise<boolean>;
 
   /**
@@ -88,6 +96,7 @@ export interface AccessService {
   listAccessScopes(
     database: Executor,
     userId: string,
+    options?: { grantsOnly?: boolean },
   ): Promise<Map<string, CourseAccessScope>>;
 
   /**
@@ -299,6 +308,12 @@ export function createAccessService(): AccessService {
       }
 
       await accessRepo.updateAccessGrantStatus(database, grantId, "revoked");
+      await noteHeldAccessTakenAway(
+        database,
+        grant.user_id,
+        grant.course_id,
+        true,
+      );
 
       await accessRepo.revokeEnrollment(
         database,
@@ -334,6 +349,7 @@ export function createAccessService(): AccessService {
       if (grant) {
         await accessRepo.updateAccessGrantStatus(database, grant.id, "revoked");
       }
+      await noteHeldAccessTakenAway(database, userId, courseId, true);
       await accessRepo.revokeEnrollment(database, userId, courseId);
       await syncLinkedCourseAccess(database, [userId]);
     });
@@ -345,6 +361,9 @@ export function createAccessService(): AccessService {
     courseId: string,
   ): Promise<void> {
     await inTransaction(outerDatabase, async (database) => {
+      if (!(await accessRepo.isAccountOpen(database, userId))) {
+        throw new AppError(404, "USER_NOT_FOUND", "Learner not found.");
+      }
       const [grant, enrollment] = await Promise.all([
         accessRepo.findAccessGrant(database, userId, courseId),
         accessRepo.findEnrollmentForCourse(database, userId, courseId),
@@ -366,6 +385,7 @@ export function createAccessService(): AccessService {
       }
 
       await accessRepo.restoreRevokedCourseAccess(database, userId, courseId);
+      await noteHeldAccessTakenAway(database, userId, courseId, false);
       await syncLinkedCourseAccess(database, [userId]);
     });
   }
@@ -397,13 +417,34 @@ export function createAccessService(): AccessService {
     return !grant.valid_until || new Date() <= new Date(grant.valid_until);
   }
 
+  /**
+   * A TA's hold on a course: every section of a published course, through
+   * `learning.browse`, without a grant. Never a draft, an archived or a
+   * deleted course.
+   */
+  async function browseScope(
+    database: Executor,
+    userId: string,
+    courseId: string,
+  ): Promise<CourseAccessScope | null> {
+    if (!(await hasAcademyPermission(database, userId, "learning.browse"))) {
+      return null;
+    }
+    return (await accessRepo.isPublishedCourse(database, courseId))
+      ? { sectionIds: null }
+      : null;
+  }
+
   async function hasActiveAccess(
     database: Executor,
     userId: string,
     courseId: string,
+    options: { grantsOnly?: boolean } = {},
   ): Promise<boolean> {
     const grant = await accessRepo.findAccessGrant(database, userId, courseId);
-    return Boolean(grant && isLive(grant));
+    if (grant && isLive(grant)) return true;
+    if (options.grantsOnly) return false;
+    return (await browseScope(database, userId, courseId)) !== null;
   }
 
   async function getAccessScope(
@@ -412,16 +453,17 @@ export function createAccessService(): AccessService {
     courseId: string,
   ): Promise<CourseAccessScope | null> {
     const grant = await accessRepo.findAccessGrant(database, userId, courseId);
-    if (!grant || !isLive(grant)) return null;
-    return { sectionIds: grantSectionIds(grant) };
+    if (grant && isLive(grant)) return { sectionIds: grantSectionIds(grant) };
+    return await browseScope(database, userId, courseId);
   }
 
   async function listAccessScopes(
     database: Executor,
     userId: string,
+    options: { grantsOnly?: boolean } = {},
   ): Promise<Map<string, CourseAccessScope>> {
     const rows = await accessRepo.listUserAccessGrants(database, userId);
-    return new Map(
+    const scopes = new Map<string, CourseAccessScope>(
       rows
         .filter(isLive)
         .map((grant) => [
@@ -429,6 +471,17 @@ export function createAccessService(): AccessService {
           { sectionIds: grantSectionIds(grant) },
         ]),
     );
+    if (
+      !options.grantsOnly &&
+      (await hasAcademyPermission(database, userId, "learning.browse"))
+    ) {
+      for (const courseId of await accessRepo.listPublishedCourseIds(
+        database,
+      )) {
+        scopes.set(courseId, { sectionIds: null });
+      }
+    }
+    return scopes;
   }
 
   async function isCourseOpenToLearner(
@@ -439,7 +492,9 @@ export function createAccessService(): AccessService {
     const gate = learnerCourseGate(course.status);
     if (gate === "open") return true;
     if (gate === "closed" || !userId) return false;
-    return hasActiveAccess(database, userId, course.id);
+    // Only an archived course gets here, and a TA's reach (published
+    // courses) never opens one: its learners' grants alone do.
+    return hasActiveAccess(database, userId, course.id, { grantsOnly: true });
   }
 
   async function listActiveUserIdsForCourse(

@@ -1,0 +1,529 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Buttons on the Edit lesson page</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --canvas: #171b22;
+        --header: #161a20;
+        --surface: #282f39;
+        --hover: #333d49;
+        --track: #1d232c;
+        --text: #f4f8ff;
+        --text-secondary: #dce6f6;
+        --muted: #a6b9d4;
+        --accent: #7193ff;
+        --accent-soft: rgba(113, 147, 255, 0.16);
+        --accent-ink: #92acff;
+        --main: #1e242d;
+        --strong: #303843;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #0f1217;
+        color: var(--text);
+        font-family: Manrope, ui-sans-serif, system-ui, sans-serif;
+        padding: 32px 40px 60px;
+      }
+      h1 {
+        font-size: 22px;
+        font-weight: 700;
+        margin: 0 0 6px;
+      }
+      .lead {
+        color: var(--muted);
+        font-size: 14px;
+        margin: 0 0 28px;
+        max-width: 70ch;
+        line-height: 1.55;
+      }
+      .option {
+        border: 2px solid transparent;
+        border-radius: 18px;
+        background: var(--canvas);
+        padding: 22px 24px 24px;
+        margin-bottom: 22px;
+        cursor: pointer;
+      }
+      .option.selected {
+        border-color: var(--accent);
+      }
+      .option h2 {
+        font-size: 16px;
+        margin: 0 0 4px;
+        display: flex;
+        gap: 10px;
+        align-items: center;
+      }
+      .letter {
+        display: inline-grid;
+        place-items: center;
+        width: 26px;
+        height: 26px;
+        border-radius: 8px;
+        background: var(--strong);
+        font-size: 13px;
+      }
+      .why {
+        color: var(--muted);
+        font-size: 13px;
+        margin: 0 0 18px;
+        line-height: 1.5;
+        max-width: 80ch;
+      }
+      .label {
+        font-size: 12px;
+        color: var(--muted);
+        margin: 16px 0 8px;
+      }
+      .bar {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        background: var(--header);
+        border-radius: 12px;
+        padding: 10px 14px;
+      }
+      .bar .title {
+        font-weight: 600;
+        font-size: 15px;
+      }
+      .bar .state {
+        font-size: 13px;
+        color: var(--text-secondary);
+        display: flex;
+        gap: 6px;
+        align-items: center;
+      }
+      .dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: #4ade80;
+        display: inline-block;
+      }
+      .amber {
+        background: #fbbf24;
+      }
+      .spacer {
+        flex: 1;
+      }
+      .quizhead {
+        display: flex;
+        align-items: flex-start;
+        gap: 12px;
+        background: var(--main);
+        border-radius: 12px;
+        padding: 16px 18px;
+      }
+      .quizhead .t {
+        font-weight: 600;
+        font-size: 16px;
+      }
+      .quizhead .facts {
+        font-size: 12.5px;
+        color: var(--muted);
+        margin-top: 6px;
+        display: flex;
+        gap: 14px;
+      }
+      button {
+        font: inherit;
+        font-size: 14px;
+        font-weight: 600;
+        border: 0;
+        border-radius: 10px;
+        height: 38px;
+        padding: 0 15px;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        cursor: pointer;
+        white-space: nowrap;
+      }
+      svg {
+        width: 16px;
+        height: 16px;
+      }
+      /* A */
+      .a-primary {
+        background: #4a6be0;
+        color: #fff;
+      }
+      .a-primary:hover {
+        background: #5577ea;
+      }
+      .a-quiet {
+        background: var(--surface);
+        color: var(--text);
+      }
+      .a-done {
+        background: var(--track);
+        color: var(--muted);
+        cursor: default;
+      }
+      /* B */
+      .b-primary {
+        background: linear-gradient(180deg, #7d9bff, #5f82ee);
+        color: #fff;
+        text-shadow: 0 1px 0 rgba(10, 26, 77, 0.45);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25);
+      }
+      .b-quiet {
+        background: transparent;
+        color: var(--text);
+        box-shadow: inset 0 0 0 1px rgba(166, 185, 212, 0.35);
+      }
+      .b-done {
+        background: transparent;
+        color: var(--muted);
+        box-shadow: inset 0 0 0 1px rgba(166, 185, 212, 0.18);
+        cursor: default;
+      }
+      /* C */
+      .c-primary {
+        background: #4a6be0;
+        color: #fff;
+      }
+      .c-tonal {
+        background: var(--accent-soft);
+        color: var(--accent-ink);
+      }
+      .c-done {
+        background: transparent;
+        color: var(--muted);
+        padding-left: 6px;
+        cursor: default;
+      }
+      .note {
+        font-size: 12px;
+        color: var(--muted);
+        margin-top: 10px;
+      }
+
+      .p {
+        background: #4a6be0;
+        color: #fff;
+      }
+      .p:hover {
+        background: #5577ea;
+      }
+      .d-help {
+        background: var(--surface);
+        color: var(--text);
+      }
+      .d-help svg {
+        color: var(--accent-ink);
+      }
+      .e-help {
+        background: #2c3a52;
+        color: var(--text);
+      }
+      .e-help svg {
+        color: #b4c6ff;
+      }
+      .f-help {
+        background: rgba(113, 147, 255, 0.06);
+        color: var(--text);
+        box-shadow: inset 0 0 0 1px rgba(113, 147, 255, 0.38);
+      }
+      .f-help svg {
+        color: var(--accent-ink);
+      }
+      .saved {
+        background: transparent;
+        color: var(--muted);
+        padding-left: 6px;
+        cursor: default;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Buttons, round 2: between A and C</h1>
+    <p class="lead">
+      The main button stays the deep blue with white words from A and C. Only
+      the helpers change: each version sits between A's plain grey and C's blue
+      body with blue words. All helpers keep white words, so they read as easily
+      as A's. "All saved" is plain text with a tick in every version.
+    </p>
+    <div class="option" data-choice="d" onclick="toggleSelect(this)">
+      <h2><span class="letter">D</span> Grey body, blue icon</h2>
+      <p class="why">
+        A's grey button, but the icon is light blue. The colour shows up as a
+        small accent, not the whole button.
+      </p>
+      <div class="label">Something to save</div>
+      <div class="bar">
+        <span>←&nbsp; Curriculum</span><span class="title">Lesson 1 ✎</span
+        ><span class="state"><span class="dot"></span>Published</span
+        ><span class="spacer"></span
+        ><button class="d-help">
+          <svg
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+          >
+            <path d="M9 2h5v5M14 2 7.5 8.5M12 9.5V14H2V4h4.5" /></svg
+          >Preview as learner</button
+        ><button class="p">
+          <svg
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+          >
+            <path d="M3 2h8l2 2v10H3zM5 2v4h5V2M5 14v-4h6v4" /></svg
+          >Save lesson
+        </button>
+      </div>
+      <div class="label">Nothing to save</div>
+      <div class="bar">
+        <span>←&nbsp; Curriculum</span><span class="title">Lesson 1 ✎</span
+        ><span class="state"><span class="dot"></span>Published</span
+        ><span class="spacer"></span
+        ><button class="d-help">
+          <svg
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+          >
+            <path d="M9 2h5v5M14 2 7.5 8.5M12 9.5V14H2V4h4.5" /></svg
+          >Preview as learner</button
+        ><button class="saved">
+          <svg
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+          >
+            <path d="m3 8.5 3 3 7-7" /></svg
+          >All saved
+        </button>
+      </div>
+      <div class="label">Quiz header</div>
+      <div class="quizhead">
+        <div>
+          <div class="t">Servers in one question</div>
+          <div class="facts">
+            <span><span class="dot"></span> Published</span
+            ><span><span class="dot amber"></span> Unpublished changes</span>
+          </div>
+        </div>
+        <span class="spacer"></span
+        ><button class="d-help">
+          <svg
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+          >
+            <path
+              d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z"
+            />
+            <circle cx="8" cy="8" r="2" /></svg
+          >Preview</button
+        ><button class="p">
+          <svg
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+          >
+            <path d="M8 11V2.5M4.5 6 8 2.5 11.5 6M2.5 13.5h11" /></svg
+          >Publish changes
+        </button>
+      </div>
+    </div>
+    <div class="option" data-choice="e" onclick="toggleSelect(this)">
+      <h2><span class="letter">E</span> Blue-grey body, white words</h2>
+      <p class="why">
+        The button body is grey with a little blue mixed in, so it belongs with
+        the main button without turning blue itself.
+      </p>
+      <div class="label">Something to save</div>
+      <div class="bar">
+        <span>←&nbsp; Curriculum</span><span class="title">Lesson 1 ✎</span
+        ><span class="state"><span class="dot"></span>Published</span
+        ><span class="spacer"></span
+        ><button class="e-help">
+          <svg
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+          >
+            <path d="M9 2h5v5M14 2 7.5 8.5M12 9.5V14H2V4h4.5" /></svg
+          >Preview as learner</button
+        ><button class="p">
+          <svg
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+          >
+            <path d="M3 2h8l2 2v10H3zM5 2v4h5V2M5 14v-4h6v4" /></svg
+          >Save lesson
+        </button>
+      </div>
+      <div class="label">Nothing to save</div>
+      <div class="bar">
+        <span>←&nbsp; Curriculum</span><span class="title">Lesson 1 ✎</span
+        ><span class="state"><span class="dot"></span>Published</span
+        ><span class="spacer"></span
+        ><button class="e-help">
+          <svg
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+          >
+            <path d="M9 2h5v5M14 2 7.5 8.5M12 9.5V14H2V4h4.5" /></svg
+          >Preview as learner</button
+        ><button class="saved">
+          <svg
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+          >
+            <path d="m3 8.5 3 3 7-7" /></svg
+          >All saved
+        </button>
+      </div>
+      <div class="label">Quiz header</div>
+      <div class="quizhead">
+        <div>
+          <div class="t">Servers in one question</div>
+          <div class="facts">
+            <span><span class="dot"></span> Published</span
+            ><span><span class="dot amber"></span> Unpublished changes</span>
+          </div>
+        </div>
+        <span class="spacer"></span
+        ><button class="e-help">
+          <svg
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+          >
+            <path
+              d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z"
+            />
+            <circle cx="8" cy="8" r="2" /></svg
+          >Preview</button
+        ><button class="p">
+          <svg
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+          >
+            <path d="M8 11V2.5M4.5 6 8 2.5 11.5 6M2.5 13.5h11" /></svg
+          >Publish changes
+        </button>
+      </div>
+    </div>
+    <div class="option" data-choice="f" onclick="toggleSelect(this)">
+      <h2><span class="letter">F</span> Faint blue outline, white words</h2>
+      <p class="why">
+        Almost no fill, a thin soft-blue edge and a light blue icon. The
+        lightest of the three on the page.
+      </p>
+      <div class="label">Something to save</div>
+      <div class="bar">
+        <span>←&nbsp; Curriculum</span><span class="title">Lesson 1 ✎</span
+        ><span class="state"><span class="dot"></span>Published</span
+        ><span class="spacer"></span
+        ><button class="f-help">
+          <svg
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+          >
+            <path d="M9 2h5v5M14 2 7.5 8.5M12 9.5V14H2V4h4.5" /></svg
+          >Preview as learner</button
+        ><button class="p">
+          <svg
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+          >
+            <path d="M3 2h8l2 2v10H3zM5 2v4h5V2M5 14v-4h6v4" /></svg
+          >Save lesson
+        </button>
+      </div>
+      <div class="label">Nothing to save</div>
+      <div class="bar">
+        <span>←&nbsp; Curriculum</span><span class="title">Lesson 1 ✎</span
+        ><span class="state"><span class="dot"></span>Published</span
+        ><span class="spacer"></span
+        ><button class="f-help">
+          <svg
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+          >
+            <path d="M9 2h5v5M14 2 7.5 8.5M12 9.5V14H2V4h4.5" /></svg
+          >Preview as learner</button
+        ><button class="saved">
+          <svg
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.8"
+          >
+            <path d="m3 8.5 3 3 7-7" /></svg
+          >All saved
+        </button>
+      </div>
+      <div class="label">Quiz header</div>
+      <div class="quizhead">
+        <div>
+          <div class="t">Servers in one question</div>
+          <div class="facts">
+            <span><span class="dot"></span> Published</span
+            ><span><span class="dot amber"></span> Unpublished changes</span>
+          </div>
+        </div>
+        <span class="spacer"></span
+        ><button class="f-help">
+          <svg
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+          >
+            <path
+              d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z"
+            />
+            <circle cx="8" cy="8" r="2" /></svg
+          >Preview</button
+        ><button class="p">
+          <svg
+            viewBox="0 0 16 16"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+          >
+            <path d="M8 11V2.5M4.5 6 8 2.5 11.5 6M2.5 13.5h11" /></svg
+          >Publish changes
+        </button>
+      </div>
+    </div>
+  </body>
+</html>

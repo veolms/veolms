@@ -1,0 +1,742 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Edit lesson: Practice (mock-up)</title>
+    <link rel="stylesheet" href="base.css" />
+    <link rel="stylesheet" href="split.css" />
+    <style>
+      .split {
+        --part: var(--c-practice);
+      }
+      .il-item[aria-current="true"] .badge {
+        background: var(--c-practice);
+      }
+      .il-text .facts {
+        gap: 4px 10px;
+      }
+      .only-notes {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        font-size: 12.5px;
+        color: var(--muted);
+        font-weight: 600;
+      }
+      .only-notes .ic {
+        width: 13px;
+        height: 13px;
+        color: var(--c-notes);
+      }
+
+      .lhead {
+        display: flex;
+        align-items: flex-start;
+        gap: 16px;
+        padding: 22px 28px 16px;
+        flex-wrap: wrap;
+      }
+      .lhead .who {
+        flex: 1;
+        min-width: 260px;
+      }
+      .lhead h3 {
+        font-size: 22px;
+        line-height: 1.3;
+        padding: 2px 8px;
+        margin: -2px -8px 0;
+        border-radius: 8px;
+        outline: none;
+        display: inline-block;
+      }
+      .lhead h3:hover,
+      .lhead h3:focus {
+        background: var(--track);
+      }
+      .lhead .facts {
+        margin-top: 6px;
+      }
+      .lhead .actions {
+        display: flex;
+        gap: 8px;
+        flex: none;
+        padding-top: 2px;
+      }
+      .lbody {
+        padding: 0 28px 80px;
+        max-width: 980px;
+      }
+      .show-row {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        padding: 14px 16px;
+        border-radius: 12px;
+        background: var(--card);
+        margin-bottom: 18px;
+      }
+      .show-row .ic {
+        color: var(--muted);
+      }
+      .show-row .txt {
+        flex: 1;
+      }
+      .show-row strong {
+        display: block;
+        font-size: 14px;
+      }
+      .show-row span {
+        display: block;
+        font-size: 13px;
+        color: var(--muted);
+      }
+      .tabpanel {
+        padding-top: 20px;
+      }
+      .callout {
+        display: flex;
+        gap: 12px;
+        padding: 12px 14px;
+        border-radius: 12px;
+        background: var(--track);
+        font-size: 13.5px;
+        color: var(--text-2);
+        margin-bottom: 14px;
+        box-shadow: inset 0 0 0 1px var(--line);
+      }
+      .callout .ic {
+        color: var(--amber);
+        margin-top: 2px;
+      }
+      .callout b {
+        color: var(--text);
+      }
+      .editor-code {
+        border-radius: 12px;
+        overflow: hidden;
+        background: color-mix(in srgb, var(--canvas) 82%, #111827);
+        box-shadow: inset 0 0 0 1px rgba(244, 248, 255, 0.1);
+      }
+      .editor-code .code {
+        box-shadow: none;
+        border-radius: 0;
+        background: transparent;
+      }
+      .editor-code pre {
+        min-height: 180px;
+      }
+      .tests {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 13.5px;
+      }
+      .tests th {
+        text-align: left;
+        font-size: 12.5px;
+        color: var(--muted);
+        font-weight: 600;
+        padding: 0 12px 8px;
+      }
+      .tests td {
+        padding: 10px 12px;
+        background: var(--card);
+      }
+      .tests tr td:first-child {
+        border-radius: 10px 0 0 10px;
+      }
+      .tests tr td:last-child {
+        border-radius: 0 10px 10px 0;
+        text-align: right;
+        width: 40px;
+      }
+      .tests tbody tr {
+        border-bottom: 6px solid var(--frame);
+      }
+      .tests code {
+        font-family: var(--mono);
+        font-size: 13px;
+        color: #e6edf3;
+      }
+      .tests .n {
+        color: #79c0ff;
+      }
+      .prob p {
+        color: var(--text-2);
+        font-size: 15px;
+        line-height: 1.7;
+      }
+      .prob .field {
+        margin-bottom: 18px;
+      }
+      .rich {
+        padding: 14px 16px;
+        border-radius: 10px;
+        background: var(--track);
+        box-shadow: inset 0 0 0 1px var(--line);
+        font-size: 15px;
+        line-height: 1.7;
+        color: var(--text-2);
+      }
+      .rich p + p {
+        margin-top: 10px;
+      }
+      .grid2 {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 14px;
+      }
+      @media (max-width: 1199px) {
+        .lhead,
+        .lbody {
+          padding-left: 20px;
+          padding-right: 20px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="btn quiet" href="curriculum-card.html"
+        ><i data-i="ArrowLeft"></i>Curriculum</a
+      >
+      <span class="sep"></span>
+      <div class="title-edit">
+        <h1 contenteditable="true" spellcheck="false" aria-label="Lesson title">
+          Modules: sharing code
+        </h1>
+        <button
+          class="icon-btn"
+          aria-label="Rename lesson"
+          title="Rename lesson"
+          onclick="this.previousElementSibling.focus()"
+        >
+          <i data-i="PencilSimple"></i>
+        </button>
+      </div>
+      <span class="status">Published</span>
+      <span class="spacer"></span>
+      <a class="btn quiet" href="learner-entry.html"
+        ><i data-i="ArrowSquareOut"></i>Preview as learner</a
+      >
+      <button class="btn primary">
+        <i data-i="FloppyDisk"></i>Save lesson
+      </button>
+    </header>
+
+    <div class="editor no-panel" id="ed" data-auto-rail>
+      <nav class="rail" aria-label="Lesson parts">
+        <div class="rail-head">
+          <button class="side-toggle" data-toggle-rail="#ed"></button>
+          <span class="label">Lesson parts</span>
+        </div>
+        <a class="rail-item" href="edit-content.html#content"
+          ><span class="tile t-content"><i data-i="PlayCircle"></i></span
+          ><span class="name">Content</span><span class="count">Video</span></a
+        >
+        <a class="rail-item" href="edit-content.html#description"
+          ><span class="tile t-description"><i data-i="TextAlignLeft"></i></span
+          ><span class="name">Description</span></a
+        >
+        <a class="rail-item" href="edit-content.html#resources"
+          ><span class="tile t-resources"><i data-i="Paperclip"></i></span
+          ><span class="name">Resources</span><span class="count">2</span></a
+        >
+        <div class="rail-group">Learn and practise</div>
+        <a class="rail-item" href="edit-notes.html"
+          ><span class="tile t-notes"><i data-i="Notepad"></i></span
+          ><span class="name">Notes</span><span class="count">2 ideas</span></a
+        >
+        <a class="rail-item" href="edit-quiz.html"
+          ><span class="tile t-quiz"><i data-i="ListChecks"></i></span
+          ><span class="name">Quiz</span><span class="count">2</span></a
+        >
+        <a class="rail-item" href="edit-practice.html" aria-current="page"
+          ><span class="tile t-practice"><i data-i="Code"></i></span
+          ><span class="name">Practice</span
+          ><span class="count">3 labs</span></a
+        >
+      </nav>
+
+      <main class="work">
+        <div class="part-head">
+          <span class="tile lg t-practice"><i data-i="Code"></i></span>
+          <div class="who">
+            <h2>Practice</h2>
+            <div class="facts">
+              <span class="fact"><b>3</b> labs</span
+              ><span class="fact"><b>2</b> live</span
+              ><span class="fact"><b>1</b> draft</span>
+            </div>
+          </div>
+          <div class="actions">
+            <button
+              class="btn quiet"
+              data-list="open"
+              data-list-host="#split"
+              data-show-when="closed"
+            >
+              <i data-i="ListDashes"></i>Lab list
+            </button>
+          </div>
+        </div>
+
+        <div class="split" id="split" data-list-state="open">
+          <section class="inner-list" aria-label="Labs in this lesson">
+            <div class="il-inner">
+              <div class="il-head">
+                <button
+                  class="side-toggle"
+                  data-list="toggle-strip"
+                  data-list-host="#split"
+                ></button>
+                <h3>Labs in this lesson</h3>
+                <button
+                  class="icon-btn"
+                  data-list="closed"
+                  data-list-host="#split"
+                  aria-label="Close the list"
+                  title="Close the list"
+                >
+                  <i data-i="X"></i>
+                </button>
+              </div>
+              <button class="btn lg block new-btn" aria-label="New lab">
+                <i data-i="Plus"></i><span>New lab</span>
+              </button>
+              <div class="il-items" data-select-group="#labmain">
+                <button
+                  class="il-item"
+                  data-select="l1"
+                  aria-current="false"
+                  title="Find a file's extension"
+                >
+                  <span class="badge">1</span>
+                  <span class="il-text"
+                    ><strong>Find a file's extension</strong
+                    ><span class="facts"
+                      ><span class="fact">Function</span
+                      ><span class="pill easy">Easy</span
+                      ><span class="status">Live</span></span
+                    ></span
+                  >
+                </button>
+                <button
+                  class="il-item"
+                  data-select="l2"
+                  aria-current="false"
+                  title="Share an add function"
+                >
+                  <span class="badge">2</span>
+                  <span class="il-text"
+                    ><strong>Share an add function</strong
+                    ><span class="facts"
+                      ><span class="fact">Function</span
+                      ><span class="pill easy">Easy</span
+                      ><span class="status">Live</span></span
+                    ><span class="only-notes"
+                      ><i data-i="Notepad"></i>Only in notes</span
+                    ></span
+                  >
+                </button>
+                <button
+                  class="il-item"
+                  data-select="l3"
+                  aria-current="true"
+                  title="Sum of two numbers"
+                >
+                  <span class="badge">3</span>
+                  <span class="il-text"
+                    ><strong>Sum of two numbers</strong
+                    ><span class="facts"
+                      ><span class="fact">Function</span
+                      ><span class="pill easy">Easy</span
+                      ><span class="status draft">Draft</span></span
+                    ></span
+                  >
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <section class="split-main" id="labmain">
+            <div data-view="l3">
+              <div class="lhead">
+                <div class="who">
+                  <h3
+                    contenteditable="true"
+                    spellcheck="false"
+                    aria-label="Lab title"
+                  >
+                    Sum of two numbers
+                  </h3>
+                  <div class="facts">
+                    <span class="status draft">Draft</span
+                    ><span class="fact">Function, tested with calls</span
+                    ><span class="fact">JavaScript</span>
+                  </div>
+                </div>
+                <div class="actions">
+                  <button class="btn">
+                    <i data-i="Eye"></i>Try as student
+                  </button>
+                  <button class="btn">
+                    <i data-i="TestTube"></i>Check tests
+                  </button>
+                  <button class="btn primary">
+                    <i data-i="Rocket"></i>Publish version 1
+                  </button>
+                </div>
+              </div>
+              <div class="lbody">
+                <div class="show-row">
+                  <i data-i="ListDashes" class="s18"></i>
+                  <div class="txt">
+                    <strong>Show in the lesson's lab list</strong
+                    ><span
+                      >On: learners also find it under the lesson's labs. Off:
+                      only inside notes.</span
+                    >
+                  </div>
+                  <button
+                    class="switch"
+                    aria-checked="true"
+                    aria-label="Show in the lesson's lab list"
+                  ></button>
+                </div>
+
+                <div class="tabs" role="tablist" aria-label="Lab parts">
+                  <button
+                    role="tab"
+                    aria-selected="true"
+                    aria-controls="p-problem"
+                    id="tb-problem"
+                  >
+                    Problem
+                  </button>
+                  <button
+                    role="tab"
+                    aria-selected="false"
+                    aria-controls="p-starter"
+                    tabindex="-1"
+                  >
+                    Starter code
+                  </button>
+                  <button
+                    role="tab"
+                    aria-selected="false"
+                    aria-controls="p-answer"
+                    tabindex="-1"
+                    id="tb-answer"
+                  >
+                    Answer
+                  </button>
+                  <button
+                    role="tab"
+                    aria-selected="false"
+                    aria-controls="p-tests"
+                    tabindex="-1"
+                    id="tb-tests"
+                  >
+                    Tests
+                  </button>
+                  <button
+                    role="tab"
+                    aria-selected="false"
+                    aria-controls="p-hints"
+                    tabindex="-1"
+                  >
+                    Hints
+                  </button>
+                  <button
+                    role="tab"
+                    aria-selected="false"
+                    aria-controls="p-editorial"
+                    tabindex="-1"
+                  >
+                    Editorial
+                  </button>
+                  <button
+                    role="tab"
+                    aria-selected="false"
+                    aria-controls="p-settings"
+                    tabindex="-1"
+                  >
+                    Settings
+                  </button>
+                </div>
+
+                <div class="tabpanel prob" id="p-problem" role="tabpanel">
+                  <div class="grid2">
+                    <div class="field">
+                      <label for="lt">Title</label
+                      ><input
+                        class="input"
+                        id="lt"
+                        value="Sum of two numbers"
+                      />
+                    </div>
+                    <div class="field">
+                      <span class="label">Difficulty</span>
+                      <div class="seg full" data-single>
+                        <button aria-pressed="true">Easy</button
+                        ><button aria-pressed="false">Medium</button
+                        ><button aria-pressed="false">Hard</button>
+                      </div>
+                    </div>
+                  </div>
+                  <div class="field">
+                    <span class="label">What to build</span>
+                    <div class="rich" contenteditable="true" spellcheck="false">
+                      <p>
+                        Write a function <code class="inl">sum(a, b)</code> that
+                        returns the two numbers added together.
+                      </p>
+                      <p>
+                        Share it with <code class="inl">module.exports</code> so
+                        the tests can require it.
+                      </p>
+                    </div>
+                  </div>
+                  <div class="field">
+                    <span class="label">Example</span>
+                    <div class="code no-ln">
+                      <div class="code-head">
+                        <span class="lang">JavaScript</span>
+                      </div>
+                      <pre><span class="l"><span class="f">sum</span>(<span class="n">2</span>, <span class="n">3</span>); <span class="c">// 5</span></span><span class="l"><span class="f">sum</span>(<span class="n">-1</span>, <span class="n">1</span>); <span class="c">// 0</span></span></pre>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="tabpanel" id="p-starter" role="tabpanel" hidden>
+                  <div class="editor-code">
+                    <div class="code">
+                      <div class="code-head">
+                        <span class="file">sum.js</span
+                        ><span class="lang">What learners start with</span>
+                      </div>
+                      <pre><span class="l"><span class="k">function</span> <span class="f">sum</span>(a, b) {</span><span class="l">  <span class="c">// Write your code here</span></span><span class="l">}</span><span class="l"></span><span class="l"><span class="n">module</span>.<span class="n">exports</span> <span class="k">=</span> { sum };</span></pre>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="tabpanel" id="p-answer" role="tabpanel" hidden>
+                  <div class="callout">
+                    <i data-i="Lock"></i>
+                    <div>
+                      <b>Only you see this.</b> Tests must pass on this answer
+                      and fail on the starter code. Learners never receive it.
+                    </div>
+                  </div>
+                  <div class="editor-code">
+                    <div class="code">
+                      <div class="code-head">
+                        <span class="file">sum.js</span
+                        ><span class="lang">Your answer</span>
+                      </div>
+                      <pre><span class="l"><span class="k">function</span> <span class="f">sum</span>(a, b) {</span><span class="l">  <span class="k">return</span> a <span class="k">+</span> b;</span><span class="l">}</span><span class="l"></span><span class="l"><span class="n">module</span>.<span class="n">exports</span> <span class="k">=</span> { sum };</span></pre>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="tabpanel" id="p-tests" role="tabpanel" hidden>
+                  <table class="tests">
+                    <thead>
+                      <tr>
+                        <th>Call</th>
+                        <th>Expected</th>
+                        <th></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <tr>
+                        <td>
+                          <code
+                            >sum(<span class="n">2</span>,
+                            <span class="n">3</span>)</code
+                          >
+                        </td>
+                        <td><code class="n">5</code></td>
+                        <td>
+                          <button class="icon-btn" aria-label="Delete test 1">
+                            <i data-i="Trash" class="s14"></i>
+                          </button>
+                        </td>
+                      </tr>
+                      <tr>
+                        <td>
+                          <code
+                            >sum(<span class="n">-1</span>,
+                            <span class="n">1</span>)</code
+                          >
+                        </td>
+                        <td><code class="n">0</code></td>
+                        <td>
+                          <button class="icon-btn" aria-label="Delete test 2">
+                            <i data-i="Trash" class="s14"></i>
+                          </button>
+                        </td>
+                      </tr>
+                      <tr>
+                        <td>
+                          <code
+                            >sum(<span class="n">0</span>,
+                            <span class="n">0</span>)</code
+                          >
+                        </td>
+                        <td><code class="n">0</code></td>
+                        <td>
+                          <button class="icon-btn" aria-label="Delete test 3">
+                            <i data-i="Trash" class="s14"></i>
+                          </button>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                  <button class="btn quiet" style="margin-top: 6px">
+                    <i data-i="Plus"></i>Add test
+                  </button>
+                </div>
+
+                <div class="tabpanel" id="p-hints" role="tabpanel" hidden>
+                  <div class="field">
+                    <label for="h1">Hint 1</label
+                    ><input
+                      class="input"
+                      id="h1"
+                      value="The + operator adds two numbers."
+                    />
+                  </div>
+                  <button class="btn quiet">
+                    <i data-i="Plus"></i>Add hint
+                  </button>
+                </div>
+
+                <div class="tabpanel" id="p-editorial" role="tabpanel" hidden>
+                  <div class="empty">
+                    <strong>Explain the answer</strong
+                    ><span
+                      >Learners can read it after they try. Write it step by
+                      step.</span
+                    >
+                    <div style="margin-top: 12px">
+                      <button class="btn">
+                        <i data-i="PencilSimple"></i>Write editorial
+                      </button>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="tabpanel" id="p-settings" role="tabpanel" hidden>
+                  <div class="grid2">
+                    <div class="field">
+                      <label for="sl">Language</label
+                      ><select class="select" id="sl">
+                        <option>JavaScript</option>
+                        <option>Python</option>
+                      </select>
+                    </div>
+                    <div class="field">
+                      <label for="sk">Kind</label
+                      ><select class="select" id="sk">
+                        <option>Function, tested with calls</option>
+                        <option>Program, tested with input and output</option>
+                      </select>
+                    </div>
+                  </div>
+                  <div class="switch-row">
+                    <div class="txt">
+                      <strong>Free preview</strong
+                      ><span
+                        >People who have not joined the course can try it.</span
+                      >
+                    </div>
+                    <button
+                      class="switch"
+                      aria-checked="false"
+                      aria-label="Free preview"
+                    ></button>
+                  </div>
+                  <div style="margin-top: 10px">
+                    <button class="btn danger-text">
+                      <i data-i="Trash"></i>Delete lab
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div data-view="l1" hidden>
+              <div class="lhead">
+                <div class="who">
+                  <h3>Find a file's extension</h3>
+                  <div class="facts">
+                    <span class="status">Live</span
+                    ><span class="fact">Version 2</span
+                    ><span class="fact">Function, tested with calls</span>
+                  </div>
+                </div>
+                <div class="actions">
+                  <button class="btn"><i data-i="Eye"></i>Try as student</button
+                  ><button class="btn">
+                    <i data-i="TestTube"></i>Check tests</button
+                  ><button class="btn primary">
+                    <i data-i="Rocket"></i>Publish version 3
+                  </button>
+                </div>
+              </div>
+              <div class="lbody">
+                <div class="empty">
+                  <strong>No changes since version 2</strong
+                  ><span>Edit any tab and publish when it is ready.</span>
+                </div>
+              </div>
+            </div>
+            <div data-view="l2" hidden>
+              <div class="lhead">
+                <div class="who">
+                  <h3>Share an add function</h3>
+                  <div class="facts">
+                    <span class="status">Live</span
+                    ><span class="fact">Version 1</span
+                    ><span class="only-notes"
+                      ><i data-i="Notepad"></i>Only in notes</span
+                    >
+                  </div>
+                </div>
+                <div class="actions">
+                  <button class="btn"><i data-i="Eye"></i>Try as student</button
+                  ><button class="btn">
+                    <i data-i="TestTube"></i>Check tests</button
+                  ><button class="btn primary">
+                    <i data-i="Rocket"></i>Publish version 2
+                  </button>
+                </div>
+              </div>
+              <div class="lbody">
+                <div class="show-row">
+                  <i data-i="ListDashes" class="s18"></i>
+                  <div class="txt">
+                    <strong>Show in the lesson's lab list</strong
+                    ><span
+                      >Off: learners find it only inside the note, idea 2.</span
+                    >
+                  </div>
+                  <button
+                    class="switch"
+                    aria-checked="false"
+                    aria-label="Show in the lesson's lab list"
+                  ></button>
+                </div>
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+      <aside class="panel" aria-hidden="true"></aside>
+    </div>
+    <script src="icons.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>

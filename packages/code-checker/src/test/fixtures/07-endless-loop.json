@@ -1,0 +1,46 @@
+{
+  "note": "second case loops forever; the rest still run",
+  "input": {
+    "kind": "function",
+    "files": [
+      {
+        "path": "index.js",
+        "content": "function f(n) {\n  if (n === 2) { while (true) {} }\n  return n + 1;\n}\n"
+      }
+    ],
+    "entry": {
+      "file": "index.js",
+      "name": "f"
+    },
+    "tests": {
+      "format": "cases",
+      "cases": [
+        {
+          "id": "a",
+          "name": "One",
+          "args": [1],
+          "expected": 2,
+          "compare": "deepEqual",
+          "hidden": false
+        },
+        {
+          "id": "b",
+          "name": "Two loops",
+          "args": [2],
+          "expected": 3,
+          "compare": "deepEqual",
+          "hidden": false,
+          "timeoutMs": 400
+        },
+        {
+          "id": "c",
+          "name": "Three",
+          "args": [3],
+          "expected": 4,
+          "compare": "deepEqual",
+          "hidden": false
+        }
+      ]
+    }
+  }
+}

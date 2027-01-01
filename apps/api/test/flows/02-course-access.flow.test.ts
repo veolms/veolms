@@ -12,6 +12,7 @@ import {
   signedInAdmin,
   signedUpLearner,
   startFlowApp,
+  type FlowClient,
 } from "./setup/flow-app.ts";
 import {
   courseAccess,
@@ -19,6 +20,7 @@ import {
   enrollForFree,
   myCourseIds,
   play,
+  type FlowCourse,
 } from "./setup/flow-courses.ts";
 
 const flow = await startFlowApp();
@@ -250,6 +252,26 @@ await test("a video still being prepared answers 'not ready' to a learner who ha
   assert.equal((await play(stranger, course, 2)).status, 403);
 });
 
+await test("the 'not ready' answer says how far along the video is, with no time left while there is nothing to base one on", async () => {
+  const course = await createCourse(flow, {
+    pricing: "paid",
+    lessons: [{ preview: true }, { video: "processing" }, { video: "queued" }],
+  });
+  const { client: buyer, userId } = await signedUpLearner(flow);
+  await admin.post("/v1/access/grants", { userId, courseId: course.id });
+
+  for (const lesson of [2, 3]) {
+    const notReady = await play(buyer, course, lesson);
+    assert.equal(notReady.status, 409);
+    assert.equal(notReady.body.error?.code, "MEDIA_NOT_READY");
+    assert.deepEqual(
+      (notReady.body.error as { details?: unknown }).details,
+      { processing: { percent: 0, secondsLeft: null } },
+      "the page draws the gears and says 'a few minutes', not a made-up time",
+    );
+  }
+});
+
 await test("the video link handed to a learner is for that lesson's own video, with a segment token", async () => {
   const course = await createCourse(flow, { pricing: "free" });
   const { client } = await signedUpLearner(flow);
@@ -291,6 +313,125 @@ await test("one learner's enrolment opens nothing for another learner", async ()
 
   assert.equal((await play(other, course, 2)).status, 403);
   assert.equal((await courseAccess(other, course)).access?.access, "limited");
+});
+
+/** The open player asking for a new token: by lesson number, and by lesson id. */
+const renew = (
+  client: FlowClient,
+  course: FlowCourse,
+  lessonNumber: number,
+  lessonId?: string,
+) =>
+  client.get<{ token: string; expiresAt: number }>(
+    `/v1/courses/${course.slug}/lessons/${lessonNumber}/playback-token${
+      lessonId ? `?lessonId=${lessonId}` : ""
+    }`,
+  );
+
+/** The renewal was answered with a token the CDN takes for this lesson's video. */
+function assertTokenFor(
+  renewal: Awaited<ReturnType<typeof renew>>,
+  lesson: FlowCourse["lessons"][number],
+) {
+  assert.equal(renewal.status, 200, JSON.stringify(renewal.body));
+  const { token, expiresAt } = renewal.body.data!;
+  assert.equal(
+    token,
+    flow.services.storage.createCdnAccessToken(
+      `videos/${lesson.mediaId}`,
+      expiresAt,
+    ),
+    "the token is for that lesson's own video",
+  );
+}
+
+/** Staff save the lesson as unpublished. */
+async function unpublish(course: FlowCourse, lessonIndex: number) {
+  const saved = await admin.patch(
+    `/v1/courses/${course.id}/lessons/${course.lessons[lessonIndex]!.id}`,
+    { isPublished: false },
+  );
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
+}
+
+await test("a lesson unpublished while it plays gets no new token, not one for the lesson that took its number", async () => {
+  const course = await createCourse(flow, { pricing: "free" });
+  const [, second, third] = course.lessons;
+  const { client } = await signedUpLearner(flow);
+  await enrollForFree(client, course);
+  assertTokenFor(await renew(client, course, 2, second!.id), second!);
+
+  await unpublish(course, 1);
+  const refused = await renew(client, course, 2, second!.id);
+  assert.equal(refused.status, 404, "the third lesson is number 2 now");
+  assert.equal(refused.body.error?.code, "LESSON_NOT_FOUND");
+  // The lesson after it, still open under its old number.
+  assertTokenFor(await renew(client, course, 3, third!.id), third!);
+  // A page of an earlier release names no lesson: by number, as before.
+  assertTokenFor(await renew(client, course, 2), third!);
+});
+
+await test("a lesson moved while it plays gets a new token for its own video", async () => {
+  const course = await createCourse(flow, { pricing: "free" });
+  const [, second] = course.lessons;
+  const { client } = await signedUpLearner(flow);
+  await enrollForFree(client, course);
+
+  await flow.database
+    .updateTable("course_lessons")
+    .set({ position: 9 })
+    .where("id", "=", second!.id)
+    .execute();
+  assertTokenFor(await renew(client, course, 2, second!.id), second!);
+});
+
+await test("a new token is asked for a lesson of this course only", async () => {
+  const course = await createCourse(flow, { pricing: "free" });
+  const other = await createCourse(flow, { pricing: "free" });
+  const { client } = await signedUpLearner(flow);
+  await enrollForFree(client, course);
+  await enrollForFree(client, other);
+
+  const refused = await renew(client, course, 1, other.lessons[0]!.id);
+  assert.equal(refused.status, 404);
+  assert.equal(refused.body.error?.code, "LESSON_NOT_FOUND");
+});
+
+await test("a new token needs access to the lesson it is for, whatever number is asked with it", async () => {
+  // Lesson 1 is a free preview; lesson 2 is locked.
+  const paid = await paidCourse();
+  const { client: stranger } = await signedUpLearner(flow);
+  const locked = await renew(stranger, paid, 1, paid.lessons[1]!.id);
+  assert.equal(locked.status, 403);
+  assert.equal(locked.body.error?.code, "COURSE_ACCESS_DENIED");
+  assertTokenFor(
+    await renew(stranger, paid, 2, paid.lessons[0]!.id),
+    paid.lessons[0]!,
+  );
+
+  // A visitor watches a free course's first published lesson, and no other.
+  const free = await createCourse(flow, {
+    pricing: "free",
+    lessons: [{ published: false }, {}, {}],
+  });
+  const visitor = flow.visitor();
+  assert.equal(
+    (await renew(visitor, free, 1, free.lessons[2]!.id)).status,
+    401,
+  );
+  assertTokenFor(
+    await renew(visitor, free, 2, free.lessons[1]!.id),
+    free.lessons[1]!,
+  );
+  // An unpublished lesson is staff's alone.
+  assert.equal(
+    (await renew(stranger, free, 1, free.lessons[0]!.id)).status,
+    404,
+  );
+  assertTokenFor(
+    await renew(admin, free, 1, free.lessons[0]!.id),
+    free.lessons[0]!,
+  );
 });
 
 await flow.close();

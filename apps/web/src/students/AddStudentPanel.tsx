@@ -1,60 +1,101 @@
-import { EnvelopeSimpleIcon as EnvelopeSimple } from "@phosphor-icons/react/EnvelopeSimple";
+import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
+import { UserPlusIcon as UserPlus } from "@phosphor-icons/react/UserPlus";
 import { XIcon as X } from "@phosphor-icons/react/X";
-import { useState, type ReactNode } from "react";
+import { startTransition, useEffect, useState } from "react";
 import {
   studentCreateRequestSchema,
   type StudentCreateResponse,
 } from "@veolms/contracts";
 import { Button } from "../components/Button";
-import { SlideOverFrame } from "../components/SlideOverPanel";
+import { escapeCloses, SidePanelHeader } from "../components/SidePanel";
+import { useSavedPanel } from "../components/useSavedPanel";
+import { useBeforeUnloadWarning } from "../hooks/useBeforeUnloadWarning";
+import { holdPageReloadWhile } from "../lib/chunk-reload";
+import { useCourses } from "../services/courses";
 import { useCreateStudent } from "../services/students";
+import { authStore, useAuthStore } from "../store/auth.store";
 import { secondaryButtonClassName } from "../team/TeamBits";
-import { accessEndFromInput, CourseAccessFields } from "./CourseAccessFields";
+import {
+  accessEndFromInput,
+  CourseAccessFields,
+  NO_END_DATE,
+  FIELD_CLASS,
+} from "./CourseAccessFields";
+import { StudentAvatar } from "./StudentAvatar";
+import { boxFooterClasses, boxMainClasses, StudentBox } from "./StudentBox";
+import { fullDate } from "./studentDates";
 
 const line = "border-(--border)";
-const FIELD_CLASS = `h-11 w-full rounded-xl border bg-(--card-surface) px-3.5 text-sm text-(--text) placeholder:text-(--muted) transition-colors focus:border-(--accent) focus:outline-none aria-invalid:border-(--danger) ${line}`;
+
+interface Typed {
+  displayName: string;
+  email: string;
+  phoneNo: string;
+  courseIds: string[];
+  accessEnd: string | null;
+}
+
+const EMPTY: Typed = {
+  displayName: "",
+  email: "",
+  phoneNo: "",
+  courseIds: [],
+  accessEnd: null,
+};
+/** Closing the panel keeps what was filled in, for this visit; Cancel does not. */
+const kept = new Map<string, Typed>();
+// Only in this tab: the app does not reload itself over it.
+holdPageReloadWhile(() => {
+  const typed = kept.get(authStore.getState().user?.id ?? "");
+  return Boolean(typed && JSON.stringify(typed) !== JSON.stringify(EMPTY));
+});
 
 type Field = "displayName" | "email" | "phoneNo" | "courseIds" | "form";
-
-function SectionLabel({
-  children,
-  aside,
-}: {
-  children: string;
-  aside?: ReactNode;
-}) {
-  return (
-    <div className="mb-2 flex items-baseline justify-between gap-2">
-      <p className="text-sm font-semibold text-(--text)">{children}</p>
-      {aside ? <span className="text-xs text-(--muted)">{aside}</span> : null}
-    </div>
-  );
-}
 
 /**
  * Staff add a student by name and email (and a number, if they have one),
  * optionally with published courses. The account exists at once; the
  * student signs in later with the email and a code, and is sent a welcome
- * email saying so. Mounted only while open.
+ * email saying so. Drawn in the Students page's `SidePanel`.
  */
 export function AddStudentPanel({
   canGrantCourses,
-  onClose,
   onCreated,
+  onOpen,
 }: {
   canGrantCourses: boolean;
-  onClose: () => void;
   onCreated: (student: StudentCreateResponse) => void;
+  /** Shows the student just added in the form's place. */
+  onOpen: (student: StudentCreateResponse) => void;
 }) {
-  const [displayName, setDisplayName] = useState("");
-  const [email, setEmail] = useState("");
-  const [phoneNo, setPhoneNo] = useState("");
-  const [courseIds, setCourseIds] = useState<string[]>([]);
-  const [accessEnd, setAccessEnd] = useState("");
+  const panel = useSavedPanel();
+  const viewerId = useAuthStore((state) => state.user?.id) ?? "";
+  const [before] = useState(() => kept.get(viewerId) ?? EMPTY);
+  const [displayName, setDisplayName] = useState(before.displayName);
+  const [email, setEmail] = useState(before.email);
+  const [phoneNo, setPhoneNo] = useState(before.phoneNo);
+  const [courseIds, setCourseIds] = useState(before.courseIds);
+  const [accessEnd, setAccessEnd] = useState(before.accessEnd);
+  useEffect(() => {
+    kept.set(viewerId, { displayName, email, phoneNo, courseIds, accessEnd });
+  }, [viewerId, displayName, email, phoneNo, courseIds, accessEnd]);
+  // Closing keeps it; only a reload or a closed tab loses it.
+  useBeforeUnloadWarning(
+    Boolean(displayName.trim() || email.trim() || phoneNo.trim()) ||
+      courseIds.length > 0 ||
+      accessEnd !== null,
+  );
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
   const createStudent = useCreateStudent();
+  const [coursesField, setCoursesField] = useState<HTMLElement | null>(null);
+  const [choosing, setChoosing] = useState(false);
+  const courses = useCourses().data?.courses ?? [];
 
   const save = () => {
+    if (courseIds.length > 0 && accessEnd === "") {
+      setErrors({ courseIds: NO_END_DATE });
+      return;
+    }
     const parsed = studentCreateRequestSchema.safeParse({
       displayName,
       email,
@@ -80,9 +121,28 @@ export function AddStudentPanel({
     }
 
     setErrors({});
-    createStudent.mutate(parsed.data, {
-      onSuccess: onCreated,
-      onError: (error) => {
+    // A promise, not the callbacks: those are dropped once the form is closed.
+    const sent = JSON.stringify(kept.get(viewerId));
+    createStudent.mutateAsync(parsed.data).then(
+      (student) => {
+        // Closed and opened again meanwhile: the next student's text stays.
+        if (JSON.stringify(kept.get(viewerId)) === sent) {
+          kept.delete(viewerId);
+          // The form is still up until the student takes its place. "Add
+          // student" pressed right then keeps this very form on the page.
+          startTransition(() => {
+            setDisplayName(EMPTY.displayName);
+            setEmail(EMPTY.email);
+            setPhoneNo(EMPTY.phoneNo);
+            setCourseIds(EMPTY.courseIds);
+            setAccessEnd(EMPTY.accessEnd);
+          });
+        }
+        onCreated(student);
+        // Closed or on another student by then: that stays.
+        if (!panel.gone()) onOpen(student);
+      },
+      (error) => {
         const field: Field =
           error.code === "EMAIL_TAKEN"
             ? "email"
@@ -98,7 +158,7 @@ export function AddStudentPanel({
             error.message || "Could not add the student. Please try again.",
         });
       },
-    });
+    );
   };
 
   const fieldError = (field: Field) =>
@@ -123,12 +183,11 @@ export function AddStudentPanel({
   const name = displayName.trim();
 
   return (
-    <SlideOverFrame
-      label="Add student"
-      onClose={onClose}
-      className="max-w-[520px]"
-    >
+    <>
+      <SidePanelHeader title="Add student" />
       <form
+        {...escapeCloses}
+        aria-busy={createStudent.isPending}
         noValidate
         className="flex min-h-0 flex-1 flex-col"
         onSubmit={(event) => {
@@ -136,28 +195,28 @@ export function AddStudentPanel({
           save();
         }}
       >
-        <div className={`shrink-0 border-b px-6 pt-6 pb-5 ${line}`}>
-          <div className="flex items-start justify-between gap-3">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-5">
+          {/* The student as the list will show them, while you type. */}
+          <div className="mb-5 flex items-center gap-3">
+            {name ? (
+              <StudentAvatar name={name} src={null} size={52} />
+            ) : (
+              <span
+                aria-hidden="true"
+                className="grid size-13 shrink-0 place-items-center rounded-full bg-(--surface-strong) text-(--muted)"
+              >
+                <UserPlus size={22} />
+              </span>
+            )}
             <div className="min-w-0">
-              <h2 className="text-xl font-bold text-(--text)">Add student</h2>
-              <p className="mt-1 text-xs text-(--muted)">
-                The account is ready at once. No password: they sign in with
-                this email and a one-time code.
+              <p className="m-0 truncate text-lg/6 font-bold text-(--text)">
+                {name || "New student"}
+              </p>
+              <p className="m-0 truncate text-[0.8125rem]/5 text-(--muted)">
+                {email.trim() || "No email yet"}
               </p>
             </div>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close"
-              className="flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text)"
-            >
-              <X size={18} weight="bold" />
-            </button>
           </div>
-        </div>
-
-        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
-          <SectionLabel>Student</SectionLabel>
           <div className="flex flex-col gap-4">
             <label className="flex flex-col">
               <span className="mb-1.5 text-xs font-semibold text-(--text-secondary)">
@@ -193,6 +252,10 @@ export function AddStudentPanel({
                 onChange={(event) => setEmail(event.target.value)}
                 {...fieldProps("email")}
               />
+              <span className="mt-1.5 text-xs text-(--muted)">
+                They get a welcome email and sign in with a one-time code. No
+                password.
+              </span>
               {fieldError("email")}
             </label>
 
@@ -216,29 +279,105 @@ export function AddStudentPanel({
           </div>
 
           {canGrantCourses ? (
-            <div className="mt-7 flex flex-col gap-4">
-              <SectionLabel aside="Optional">Course access</SectionLabel>
-              <CourseAccessFields
-                selectedIds={courseIds}
-                onSelectedIdsChange={setCourseIds}
-                accessEnd={accessEnd}
-                onAccessEndChange={setAccessEnd}
-                error={errors.courseIds}
-              />
+            <div className="mt-4 flex flex-col">
+              <span
+                id="add-student-courses-label"
+                className="mb-1.5 text-xs font-semibold text-(--text-secondary)"
+              >
+                Courses
+              </span>
+              <button
+                ref={setCoursesField}
+                type="button"
+                onClick={() => setChoosing(true)}
+                aria-haspopup="dialog"
+                aria-labelledby="add-student-courses-label add-student-courses-value"
+                className={`${FIELD_CLASS} flex cursor-pointer items-center justify-between gap-2`}
+              >
+                <span
+                  id="add-student-courses-value"
+                  className={courseIds.length > 0 ? "" : "text-(--muted)"}
+                >
+                  {courseIds.length > 0
+                    ? `${courseIds.length} course${courseIds.length === 1 ? "" : "s"}`
+                    : "Choose courses"}
+                </span>
+                <CaretDown size={16} aria-hidden="true" />
+              </button>
+              {courseIds.length > 0 ? (
+                <ul className="m-0 mt-2 flex list-none flex-wrap gap-1.5 p-0">
+                  {courseIds.map((id) => {
+                    const title =
+                      courses.find((course) => course.id === id)?.title ??
+                      "Course";
+                    return (
+                      <li
+                        key={id}
+                        className="flex max-w-full items-center gap-1 rounded-lg bg-(--surface-strong) py-1 pr-1 pl-2.5 text-xs font-semibold text-(--text)"
+                      >
+                        <span className="min-w-0 truncate">{title}</span>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setCourseIds((ids) =>
+                              ids.filter((other) => other !== id),
+                            )
+                          }
+                          aria-label={`Remove ${title}`}
+                          className="relative grid size-6 shrink-0 cursor-pointer place-items-center rounded-md border-0 bg-transparent text-(--muted) after:absolute after:-inset-2 hover:text-(--text)"
+                        >
+                          <X size={12} />
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : null}
+              <span className="mt-1.5 text-xs text-(--muted)">
+                {courseIds.length === 0
+                  ? "You can also add them later."
+                  : accessEnd === null
+                    ? "Lifetime access."
+                    : accessEnd
+                      ? `Access until ${fullDate(accessEnd)}.`
+                      : "No last day chosen yet."}
+              </span>
+              {fieldError("courseIds")}
+              {choosing ? (
+                <StudentBox
+                  title="Courses"
+                  anchor={coursesField}
+                  onClose={() => setChoosing(false)}
+                >
+                  <div className="flex flex-col gap-3 px-4 py-3">
+                    <CourseAccessFields
+                      selectedIds={courseIds}
+                      onSelectedIdsChange={setCourseIds}
+                      accessEnd={accessEnd}
+                      onAccessEndChange={(value) => {
+                        setAccessEnd(value);
+                        setErrors(({ courseIds: _, ...others }) => others);
+                      }}
+                      dateError={
+                        errors.courseIds === NO_END_DATE
+                          ? NO_END_DATE
+                          : undefined
+                      }
+                    />
+                  </div>
+                  <div className={boxFooterClasses}>
+                    <button
+                      type="button"
+                      className={boxMainClasses}
+                      onClick={() => setChoosing(false)}
+                    >
+                      Done
+                    </button>
+                  </div>
+                </StudentBox>
+              ) : null}
             </div>
           ) : null}
-
-          <div
-            className={`mt-7 flex items-start gap-3 rounded-xl border bg-(--card-surface) p-3.5 ${line}`}
-          >
-            <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent)">
-              <EnvelopeSimple size={16} weight="bold" />
-            </span>
-            <p className="m-0 text-xs leading-5 text-(--muted)">
-              We email them a welcome with the sign-in link
-              {courseIds.length > 0 ? " and the courses you picked" : ""}.
-            </p>
-          </div>
 
           {errors.form ? (
             <p role="alert" className="mt-4 text-sm text-(--danger)">
@@ -248,25 +387,16 @@ export function AddStudentPanel({
         </div>
 
         <div
-          className={`flex shrink-0 items-center justify-between gap-3 border-t px-6 py-4 ${line}`}
+          className={`flex shrink-0 items-center justify-end gap-3 border-t p-4 ${line}`}
         >
-          <p className="min-w-0 truncate text-xs text-(--muted)">
-            {name ? (
-              <>
-                <strong className="text-(--text)">{name}</strong>
-                {courseIds.length > 0
-                  ? ` · ${courseIds.length} course${courseIds.length === 1 ? "" : "s"}`
-                  : ""}
-              </>
-            ) : (
-              "Enter a name and email"
-            )}
-          </p>
           <div className="flex shrink-0 gap-2">
             <button
               type="button"
               className={secondaryButtonClassName}
-              onClick={onClose}
+              onClick={() => {
+                kept.delete(viewerId);
+                panel.cancel();
+              }}
             >
               Cancel
             </button>
@@ -281,6 +411,6 @@ export function AddStudentPanel({
           </div>
         </div>
       </form>
-    </SlideOverFrame>
+    </>
   );
 }

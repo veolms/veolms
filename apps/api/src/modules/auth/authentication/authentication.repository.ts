@@ -1,5 +1,10 @@
 import type { Executor } from "../shared/repository.types.ts";
-import { grantPlatformRole, type UserAvatarSource } from "@veolms/database";
+import {
+  ASSISTANT_USER_IDS,
+  grantPlatformRole,
+  SYSTEM_NOTICES_USER_ID,
+  type UserAvatarSource,
+} from "@veolms/database";
 import { sql } from "kysely";
 
 export function findUserById(database: Executor, userId: string) {
@@ -45,6 +50,26 @@ export function findUserCardByUsername(database: Executor, username: string) {
     .where("username", "=", username)
     .where("is_deleted", "=", false)
     .executeTakeFirst();
+}
+
+/**
+ * Username and display name of each id, deleted accounts included: used to
+ * take people's names out of text before it leaves the platform.
+ */
+export function listUserNamesByIds(
+  database: Executor,
+  userIds: readonly string[],
+) {
+  if (userIds.length === 0) {
+    return Promise.resolve(
+      [] as { id: string; username: string; display_name: string }[],
+    );
+  }
+  return database
+    .selectFrom("users")
+    .select(["id", "username", "display_name"])
+    .where("id", "in", [...userIds])
+    .execute();
 }
 
 /**
@@ -99,12 +124,22 @@ export function listNotificationRecipientsByIds(
 ) {
   if (userIds.length === 0) {
     return Promise.resolve(
-      [] as { id: string; email: string | null; isDeleted: boolean }[],
+      [] as {
+        id: string;
+        email: string | null;
+        isDeleted: boolean;
+        calendarInvites: boolean | null;
+      }[],
     );
   }
   return database
     .selectFrom("users")
-    .select(["id", "email", "is_deleted as isDeleted"])
+    .select([
+      "id",
+      "email",
+      "is_deleted as isDeleted",
+      "calendar_invites as calendarInvites",
+    ])
     .where("id", "in", [...userIds])
     .execute();
 }
@@ -265,9 +300,15 @@ export async function usernameExists(
   return Boolean(row);
 }
 
+/**
+ * Counts real people. Built-in system accounts (the assistant and the notices
+ * sender, which migrations seed) are left out, so a fresh install still
+ * counts as empty and first-admin setup can run.
+ */
 export async function countUsers(database: Executor): Promise<number> {
   const row = await database
     .selectFrom("users")
+    .where("id", "not in", [...ASSISTANT_USER_IDS, SYSTEM_NOTICES_USER_ID])
     .select((eb) => eb.fn.count<string>("id").as("count"))
     .executeTakeFirst();
 
@@ -507,7 +548,8 @@ export async function updateUserProfile(
 
 export async function updateUserPhoneNumber(
   database: Executor,
-  userId: string,
+  /** The account as the caller read it. */
+  account: { id: string; email: string | null; phone_no: string | null },
   phoneNo: string,
   verifiedAt: Date,
 ) {
@@ -521,8 +563,12 @@ export async function updateUserPhoneNumber(
         mobile_public: false,
         updated_at: new Date(),
       })
-      .where("id", "=", userId)
+      .where("id", "=", account.id)
       .where("is_deleted", "=", false)
+      // Staff may have changed the contact since: the login that asked for
+      // this has then ended, and must not add a number to sign in with.
+      .where("email", "is not distinct from", account.email)
+      .where("phone_no", "is not distinct from", account.phone_no)
       // Only adds a number, or confirms the one already there: a confirmed
       // number is replaced through a contact change, which proves it first.
       // Checked in the write itself, so a number confirmed since the caller
@@ -538,9 +584,14 @@ export async function updateUserPhoneNumber(
   );
 }
 
+/**
+ * Confirms `email` on the account, only while it is still the account's
+ * address: the code proved this one, and staff may have replaced it since.
+ */
 export async function markUserEmailVerified(
   database: Executor,
   userId: string,
+  email: string,
   verifiedAt: Date,
 ) {
   return database
@@ -550,6 +601,7 @@ export async function markUserEmailVerified(
       updated_at: new Date(),
     })
     .where("id", "=", userId)
+    .where("email", "=", email)
     .where("is_deleted", "=", false)
     .returning("id")
     .executeTakeFirst();

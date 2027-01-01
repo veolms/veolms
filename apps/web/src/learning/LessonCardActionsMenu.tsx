@@ -3,22 +3,26 @@ import { CodeIcon as CodeGlyph } from "@phosphor-icons/react/Code";
 import { DotsThreeVerticalIcon as DotsThreeVertical } from "@phosphor-icons/react/DotsThreeVertical";
 import { DownloadSimpleIcon as DownloadSimple } from "@phosphor-icons/react/DownloadSimple";
 import { FolderOpenIcon as FolderOpen } from "@phosphor-icons/react/FolderOpen";
-import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/ListChecks";
-import { NotepadIcon as Notepad } from "@phosphor-icons/react/Notepad";
-import { useMemo } from "react";
+import { PencilSimpleLineIcon as PencilSimpleLine } from "@phosphor-icons/react/PencilSimpleLine";
+import { useMemo, useState } from "react";
 import type { ComponentType, ReactNode, RefObject } from "react";
 import type { LessonResource } from "@veolms/contracts";
-import type { LessonCardMenuItem } from "@veolms/web-core";
+import type {
+  LessonCardActionProps,
+  LessonCardMenuItem,
+} from "@veolms/web-core";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuSub,
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
   useDropdownMenuDismissThen,
 } from "../components/ui/dropdown-menu";
 import { LESSON_CARD_ACTION_CLASS } from "./lessonCardAction";
+import { LessonCardPluginButtonItem } from "./LessonCardPluginButtonItem";
 import { ResourceRow, toLessonResourceRowItems } from "./LessonResourcesMenu";
 import { useLessonResourceDownloads } from "./useLessonResourceDownloads";
 
@@ -31,9 +35,11 @@ export interface LessonCardMenuAction {
 
 export interface LessonCardActionsMenuProps {
   lessonTitle: string;
-  /** Left out (or null) when the lesson has no notes to open. */
-  notes?: LessonCardMenuAction | null;
-  quiz?: LessonCardMenuAction | null;
+  /**
+   * "Edit lesson": the lesson's Edit lesson page, for staff who may edit
+   * it. Left out (or null) for everyone else.
+   */
+  editLesson?: { onOpen(): void } | null;
   practice?: LessonCardMenuAction | null;
   resources?: {
     items: readonly LessonResource[];
@@ -42,12 +48,21 @@ export interface LessonCardActionsMenuProps {
   } | null;
   /** Rows plugins added (see `menuItem` in web-core's contributions). */
   pluginItems?: readonly { id: string; item: LessonCardMenuItem }[];
+  /**
+   * Buttons plugins draw themselves (`component` without `menuItem`), each
+   * put in a row of its own, and the lesson they are drawn for.
+   */
+  pluginButtons?: {
+    components: readonly {
+      id: string;
+      component: ComponentType<LessonCardActionProps>;
+    }[];
+    props: LessonCardActionProps;
+  } | null;
   /** Where the menu is rendered; the lessons sheet on a phone needs it inside. */
   portalContainer?: RefObject<HTMLElement | null>;
 }
 
-const NOTES_ICON_CLASS = "text-[#f5c518] [[data-theme=light]_&]:text-amber-700";
-const QUIZ_ICON_CLASS = "text-[#c183ea] [[data-theme=light]_&]:text-purple-700";
 const PRACTICE_ICON_CLASS =
   "text-[#3fd1bd] [[data-theme=light]_&]:text-teal-700";
 // Blue, and amber on the palettes whose accent is blue: the active card is
@@ -121,8 +136,10 @@ function OpenerItem({
 }
 
 /**
- * The one "More" button of a lesson card (three vertical dots) and the menu
- * it opens: Notes, Quiz, Coding practice, Resources, then what plugins add.
+ * The "More" button of a lesson card (three vertical dots) and the menu it
+ * opens: Edit lesson (staff only), Coding practice, Resources, then what
+ * plugins add. Notes and quiz are never in it: the open lesson's card has
+ * buttons of its own for them (LessonCardQuickActions).
  * A row is there only when it applies to the lesson; with none, the button
  * is not drawn.
  *
@@ -130,16 +147,33 @@ function OpenerItem({
  * download went, a failure included, and can be pressed again. The
  * downloads' state lives here, above the popup, so closing the menu does not
  * lose it: a download goes on and shows when it is reopened.
+ *
+ * A plugin's own button keeps its state (its progress, a dialog it opened)
+ * in itself, so once the menu has been opened with one in it, the menu stays
+ * in the page while closed: closing it does not end what the button began.
  */
 export function LessonCardActionsMenu({
   lessonTitle,
-  notes,
-  quiz,
+  editLesson,
   practice,
   resources,
   pluginItems = [],
+  pluginButtons,
   portalContainer,
 }: LessonCardActionsMenuProps) {
+  const [openedOnce, setOpenedOnce] = useState(false);
+  // Plugin buttons that drew no words and no icon: their rows are not drawn.
+  const [emptyButtons, setEmptyButtons] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const setButtonEmpty = (id: string, empty: boolean) =>
+    setEmptyButtons((current) => {
+      if (current.has(id) === empty) return current;
+      const next = new Set(current);
+      if (empty) next.add(id);
+      else next.delete(id);
+      return next;
+    });
   const { statuses, downloadingAll, download, downloadAll } =
     useLessonResourceDownloads({
       courseKey: resources?.courseKey ?? "",
@@ -151,15 +185,29 @@ export function LessonCardActionsMenu({
   );
 
   const hasResources = rows.length > 0;
-  if (!notes && !quiz && !practice && !hasResources && !pluginItems.length) {
+  const buttonRows = (pluginButtons?.components ?? []).filter(
+    ({ id }) => !emptyButtons.has(id),
+  );
+  // A row with no label and no icon says nothing: it is not drawn.
+  const shownItems = pluginItems.filter(
+    ({ item }) => item.label?.trim() || item.icon,
+  );
+  const hasLearnerRows = Boolean(
+    practice || hasResources || shownItems.length || buttonRows.length,
+  );
+  const nothingToShow = !editLesson && !hasLearnerRows;
+  // Plugin buttons only know they are empty once drawn, so the menu stays in
+  // the page (its button put away) while there are some; they may fill in.
+  if (nothingToShow && !pluginButtons?.components.length) {
     return null;
   }
 
-  const anyActive = Boolean(notes?.active || quiz?.active || practice?.active);
+  const anyActive = Boolean(practice?.active);
   const downloading =
     downloadingAll || Object.values(statuses).includes("downloading");
   const failedCount = rows.filter(
-    (row) => statuses[row.id] === "failed",
+    (row) =>
+      statuses[row.id] === "failed" || statuses[row.id] === "needsInternet",
   ).length;
 
   const downloadingNames = downloadingAll
@@ -174,9 +222,14 @@ export function LessonCardActionsMenu({
       <span className="sr-only" role="status">
         {downloadingNames ? `Downloading ${downloadingNames}` : ""}
       </span>
-      <DropdownMenu>
+      <DropdownMenu
+        onOpenChange={(open) => {
+          if (!open) return;
+          if (!openedOnce) setOpenedOnce(true);
+        }}
+      >
         <DropdownMenuTrigger
-          className={TRIGGER_CLASS}
+          className={nothingToShow ? "hidden" : TRIGGER_CLASS}
           aria-label={`More for ${lessonTitle}`}
           aria-pressed={anyActive ? true : undefined}
           title="More"
@@ -195,26 +248,20 @@ export function LessonCardActionsMenu({
           aria-label={`More for ${lessonTitle}`}
           className="w-max min-w-44"
           portalContainer={portalContainer}
+          keepMounted={openedOnce && Boolean(pluginButtons?.components.length)}
         >
-          {notes ? (
-            <OpenerItem
-              onOpen={notes.onOpen}
-              active={notes.active}
-              Icon={Notepad}
-              iconClassName={NOTES_ICON_CLASS}
-            >
-              Notes
-            </OpenerItem>
-          ) : null}
-          {quiz ? (
-            <OpenerItem
-              onOpen={quiz.onOpen}
-              active={quiz.active}
-              Icon={ListChecks}
-              iconClassName={QUIZ_ICON_CLASS}
-            >
-              Quiz
-            </OpenerItem>
+          {editLesson ? (
+            <>
+              <OpenerItem onOpen={editLesson.onOpen} Icon={PencilSimpleLine}>
+                Edit lesson
+              </OpenerItem>
+              {practice ||
+              hasResources ||
+              shownItems.length ||
+              buttonRows.length ? (
+                <DropdownMenuSeparator />
+              ) : null}
+            </>
           ) : null}
           {practice ? (
             <OpenerItem
@@ -277,11 +324,21 @@ export function LessonCardActionsMenu({
               </DropdownMenuContent>
             </DropdownMenuSub>
           ) : null}
-          {pluginItems.map(({ id, item }) => (
+          {shownItems.map(({ id, item }) => (
             <OpenerItem key={id} onOpen={item.onSelect} Icon={item.icon}>
               {item.label}
             </OpenerItem>
           ))}
+          {pluginButtons
+            ? pluginButtons.components.map(({ id, component }) => (
+                <LessonCardPluginButtonItem
+                  key={id}
+                  Action={component}
+                  actionProps={pluginButtons.props}
+                  onEmptyChange={(empty) => setButtonEmpty(id, empty)}
+                />
+              ))
+            : null}
         </DropdownMenuContent>
       </DropdownMenu>
     </>

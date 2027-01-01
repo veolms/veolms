@@ -94,10 +94,10 @@ function ok<T>(
 }
 
 /** A paid course whose certificate is on (3 lessons, the least it needs). */
-async function paidCourse(): Promise<FlowCourse> {
-  const course = await createCourse(flow, {
+async function paidCourse(video: "ready" | "none" = "ready") {
+  const course: FlowCourse = await createCourse(flow, {
     price: 1_299,
-    lessons: [{}, {}, {}],
+    lessons: [{ video }, { video }, { video }],
   });
   await flow.database
     .insertInto("course_settings")
@@ -308,7 +308,7 @@ const claim = (client: FlowClient, course: FlowCourse) =>
 
 await test("a refunded learner cannot claim the certificate they had unlocked", async () => {
   ok(await admin.put("/v1/certificates/settings", { autoIssue: false }));
-  const course = await paidCourse();
+  const course = await paidCourse("none");
   const { client } = await signedUpLearner(flow, "certleaver");
   const order = await buy(client, course);
   await finishAll(client, course);
@@ -335,7 +335,7 @@ await test("a refunded learner cannot claim the certificate they had unlocked", 
 
 await test("a refund revokes the certificate already issued; the public check says so", async () => {
   ok(await admin.put("/v1/certificates/settings", { autoIssue: false }));
-  const course = await paidCourse();
+  const course = await paidCourse("none");
   const { client } = await signedUpLearner(flow, "certrevoked");
   const order = await buy(client, course);
   await finishAll(client, course);

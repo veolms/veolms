@@ -28,6 +28,7 @@ function present(
     },
     assignment: {
       feedback_mode: "after_submit",
+      pass_percentage: "70.00",
       max_attempts: 1,
       available_until: null,
     },
@@ -121,4 +122,11 @@ await test("a blank saved answer is not answered too", () => {
       .incompleteReason,
     "not_answered",
   );
+});
+
+await test("the result carries the pass mark and no previous try by default", () => {
+  const result = present([]);
+  assert.equal(result.passPercentage, 70);
+  assert.equal(result.previousAttempt, null);
+  assert.doesNotThrow(() => quizResultSchema.parse(result));
 });

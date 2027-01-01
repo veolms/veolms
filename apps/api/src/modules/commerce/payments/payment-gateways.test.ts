@@ -398,3 +398,107 @@ await test("ending a Cashfree order asks Cashfree to terminate it", async () => 
     order_status: "TERMINATED",
   });
 });
+
+/** Dodo answering every call: the payment on GET, `refundAnswer` on POST /refunds. */
+async function withDodoAnswers<T>(
+  refundAnswer: { status: number; body: unknown },
+  run: () => Promise<T>,
+  payment: Record<string, unknown> = {},
+): Promise<T> {
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (url: string | URL, init?: RequestInit) => {
+    if (String(url).endsWith("/refunds") && init?.method === "POST") {
+      return new Response(JSON.stringify(refundAnswer.body), {
+        status: refundAnswer.status,
+      });
+    }
+    return new Response(
+      JSON.stringify({
+        payment_id: "pay_dodo_1",
+        status: "succeeded",
+        total_amount: 100,
+        currency: "USD",
+        ...payment,
+      }),
+      { status: 200 },
+    );
+  }) as typeof fetch;
+  try {
+    return await run();
+  } finally {
+    globalThis.fetch = realFetch;
+  }
+}
+
+const dodoRefund = {
+  gatewayPaymentId: "pay_dodo_1",
+  amount: 100,
+  currency: "USD",
+  idempotencyKey: "key_1",
+};
+
+await test("a Dodo refund refused for want of balance is a plain refusal: nothing was made", async () => {
+  const err = await withDodoAnswers(
+    {
+      status: 409,
+      body: {
+        code: "INSUFFICIENT_WALLET_FUNDS",
+        message: "Insufficient funds in wallet",
+      },
+    },
+    () =>
+      dodo()
+        .refundPayment(dodoRefund)
+        .then(
+          () => null,
+          (e: unknown) => e,
+        ),
+  );
+  assert.ok(err instanceof Error);
+  assert.equal((err as { statusCode?: number }).statusCode, 422);
+  assert.equal(err.message, "Insufficient funds in wallet");
+});
+
+await test("a Dodo 409 that may mean a refund exists stays an unknown outcome", async () => {
+  for (const code of [
+    "EXISTING_REFUND_REQUEST_PROCESSING",
+    "PAYMENT_ALREADY_REFUNDED",
+    undefined,
+  ]) {
+    const err = await withDodoAnswers(
+      { status: 409, body: { code, message: "Conflict" } },
+      () =>
+        dodo()
+          .refundPayment(dodoRefund)
+          .then(
+            () => null,
+            (e: unknown) => e,
+          ),
+    );
+    assert.equal((err as { statusCode?: number }).statusCode, 409, code);
+  }
+});
+
+await test("a Dodo payment says how much of it was refunded, failed refunds aside", async () => {
+  const none = await withDodoAnswers(
+    { status: 500, body: {} },
+    () => dodo().getPayment("pay_dodo_1"),
+    { refunds: [] },
+  );
+  assert.equal(none.amountRefunded, 0);
+  const some = await withDodoAnswers(
+    { status: 500, body: {} },
+    () => dodo().getPayment("pay_dodo_1"),
+    {
+      refunds: [
+        { amount: 100, status: "failed" },
+        { amount: 100, status: "pending" },
+      ],
+    },
+  );
+  assert.equal(some.amountRefunded, 100);
+  const unsaid = await withDodoAnswers({ status: 500, body: {} }, () =>
+    dodo().getPayment("pay_dodo_1"),
+  );
+  assert.equal(unsaid.amountRefunded, undefined);
+});

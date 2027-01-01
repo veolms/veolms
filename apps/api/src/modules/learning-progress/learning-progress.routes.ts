@@ -29,6 +29,7 @@ const learningProgressRoutes: RoutePlugin = async (app, options) => {
   const service = createLearningProgressService({
     database: options.database,
     services: options.services,
+    clock: options.clock,
   });
   const controller = createLearningProgressController({
     service,
@@ -114,7 +115,8 @@ const learningProgressRoutes: RoutePlugin = async (app, options) => {
   app.get(
     "/learning/summary",
     {
-      preHandler: requireAuthenticated,
+      // The extension's token reads this one route; the goal stays session-only.
+      preHandler: [middleware.authenticate, middleware.requireUserOrEditor],
       schema: {
         operationId: "getLearningSummary",
         tags: ["Learning Progress"],

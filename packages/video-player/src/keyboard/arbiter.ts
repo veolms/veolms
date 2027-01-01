@@ -2,6 +2,7 @@ import type {
   PlayerKeyboardRegistration,
   PlayerKeyboardRegistrationHandle,
 } from "./types.js";
+import { trackPointerPressedButtons } from "./guards.js";
 
 interface StoredRegistration extends PlayerKeyboardRegistration {
   order: number;
@@ -88,11 +89,13 @@ export class PlayerKeyboardArbiter {
       if (event instanceof KeyboardEvent) this.handleKeyUp(event);
     };
     const handleBlur = () => this.handleBlur();
+    const stopTrackingPointer = trackPointerPressedButtons(target);
 
     target.addEventListener("keydown", handleKeyDown, true);
     target.addEventListener("keyup", handleKeyUp, true);
     target.addEventListener("blur", handleBlur);
     return () => {
+      stopTrackingPointer();
       target.removeEventListener("keydown", handleKeyDown, true);
       target.removeEventListener("keyup", handleKeyUp, true);
       target.removeEventListener("blur", handleBlur);

@@ -167,7 +167,7 @@ const analyticsRoutes: RoutePlugin = async (app, options) => {
         tags: ["Analytics"],
         summary: "Get the dashboard summary",
         description:
-          "Returns the top dashboard card metrics, Learning Activity, the range-aware Revenue Overview and the caller's courses. Open to any signed-in account; the academy-wide numbers need analytics.overview.read (or the revenue key) for every course and are null without it, and the money needs analytics.revenue.read.",
+          "Returns the top dashboard card metrics, Learning Activity, the range-aware Revenue Overview and the caller's courses. Team members only (any role besides student): a learner is refused with 403. The academy-wide numbers need analytics.overview.read (or the revenue key) for every course and are null without it, and the money needs analytics.revenue.read.",
         querystring: dashboardQuerySchema,
         response: {
           200: jsonResponse(
@@ -177,8 +177,9 @@ const analyticsRoutes: RoutePlugin = async (app, options) => {
           ...errors,
         },
       },
-      // Every team member has a Home; what it holds the service decides.
-      preHandler: [...auth.mfaVerified],
+      // The team's dashboard (/dashboard): learners are refused before any
+      // number is read. What a team member sees the service decides.
+      preHandler: [...auth.mfaVerified, auth.middleware.requireStaff],
     },
     controller.dashboard,
   );

@@ -40,7 +40,7 @@
 
 /* The Lessons drawer that rises from the bottom of a phone has the top of
    the player's settings sheet in the same theme: the theme's line along
-   its top (Frost: light along its glass instead) and its grip in the
+   its top (Veo Player: light along its glass instead) and its grip in the
    theme's colour. The line is drawn over the list, which keeps its
    measured sizes. Cyberpunk adds its stripe in the plugin. */
 .learning-course-content-drawer[data-lesson-theme][data-swipe-direction="down"]::before {
@@ -62,14 +62,14 @@
   );
 }
 
-[data-lesson-theme="frost"] {
+[data-lesson-theme="veo-player"] {
   --lesson-sheet-edge: transparent;
   --lesson-sheet-light:
     inset 0 1px 3px rgb(255 255 255 / 0.18),
     inset 0 0 28px rgb(255 255 255 / 0.05);
 }
 
-:root[data-theme="light"] [data-lesson-theme="frost"] {
+:root[data-theme="light"] [data-lesson-theme="veo-player"] {
   --lesson-sheet-light:
     inset 0 1px 3px rgb(255 255 255 / 0.95),
     inset 0 0 28px rgb(255 255 255 / 0.35);
@@ -100,6 +100,9 @@
   --accent-hover: #ff8f40;
   --accent-ink: #ff9a4d;
   --on-accent: #161616;
+  --button-primary: #bd5a13;
+  --button-primary-hover: #c26726;
+  --on-button-primary: #ffffff;
   --success: #8cc63f;
   --sidebar-menu-active-background: linear-gradient(#222222, #222222);
   --lesson-section-bg: #151515;
@@ -126,6 +129,9 @@
   --accent-hover: #f06a0a;
   --accent-ink: #c4560a;
   --on-accent: #161616;
+  --button-primary: #bd5a13;
+  --button-primary-hover: #ae5311;
+  --on-button-primary: #ffffff;
   --success: #5f9a1f;
   --sidebar-menu-active-background: linear-gradient(#dddddd, #dddddd);
   --lesson-section-bg: #f5f5f5;
@@ -214,11 +220,11 @@
 }
 
 /* ================================================================
- * Frost: liquid glass tiles, no outlines. Smoked glass with white light
+ * Veo Player (data-lesson-theme="veo-player"): liquid glass tiles, no outlines. Smoked glass with white light
  * in dark; clear glass over a soft blue morning in light.
  * ================================================================ */
 
-[data-lesson-theme="frost"] {
+[data-lesson-theme="veo-player"] {
   --canvas: #0b1018;
   --surface: #111824;
   --surface-strong: #172130;
@@ -231,6 +237,11 @@
   --accent-hover: #ffffff;
   --accent-ink: #ffffff;
   --on-accent: #0b1622;
+  /* No hue to deepen: the main button keeps the accent pair. Set here
+     because the page's own button tokens would show through. */
+  --button-primary: var(--accent);
+  --button-primary-hover: var(--accent-hover);
+  --on-button-primary: var(--on-accent);
   --success: #ffffff;
   --sidebar-menu-active-background: linear-gradient(
     180deg,
@@ -258,7 +269,7 @@
     radial-gradient(90% 50% at 100% 100%, var(--lesson-glow-b), transparent 70%);
 }
 
-:root[data-theme="light"] [data-lesson-theme="frost"] {
+:root[data-theme="light"] [data-lesson-theme="veo-player"] {
   --canvas: #e9eef6;
   --surface: #eef2f8;
   --surface-strong: #e4eaf4;
@@ -271,6 +282,11 @@
   --accent-hover: #101828;
   --accent-ink: #1b2a41;
   --on-accent: #ffffff;
+  /* No hue to deepen: the main button keeps the accent pair. Set here
+     because the page's own button tokens would show through. */
+  --button-primary: var(--accent);
+  --button-primary-hover: var(--accent-hover);
+  --on-button-primary: var(--on-accent);
   --success: #1b2a41;
   --sidebar-menu-active-background: linear-gradient(
     180deg,
@@ -297,7 +313,7 @@
 
 /* Sections are panes of glass: light caught along the top, a soft shadow
    under, no border. */
-[data-lesson-theme="frost"] .learning-curriculum__section-toggle {
+[data-lesson-theme="veo-player"] .learning-curriculum__section-toggle {
   border-color: transparent !important;
   background-color: var(--lesson-section-bg);
   background-image: linear-gradient(
@@ -310,7 +326,7 @@
     0 8px 22px var(--lesson-drop);
 }
 
-[data-lesson-theme="frost"]
+[data-lesson-theme="veo-player"]
   .learning-curriculum__section[data-expanded="true"]
   > .learning-curriculum__section-toggle {
   /* Opaque: an open section's heading holds over its lessons as they
@@ -319,12 +335,13 @@
 }
 
 /* Lessons are smaller, clearer tiles of the same glass. */
-[data-lesson-theme="frost"] [data-curriculum-lesson-card]:not([data-active]) {
+[data-lesson-theme="veo-player"]
+  [data-curriculum-lesson-card]:not([data-active]) {
   background-color: var(--lesson-row-bg);
   box-shadow: inset 0 1px 1px var(--lesson-row-rim);
 }
 
-[data-lesson-theme="frost"]
+[data-lesson-theme="veo-player"]
   [data-curriculum-lesson-card]:not([data-active]):not(
     [data-unavailable]
   ):hover {
@@ -332,7 +349,7 @@
 }
 
 /* The playing one is lit from inside. */
-[data-lesson-theme="frost"] [data-curriculum-lesson-card][data-active] {
+[data-lesson-theme="veo-player"] [data-curriculum-lesson-card][data-active] {
   box-shadow:
     inset 0 1px 2px var(--lesson-active-rim),
     inset 0 0 18px var(--lesson-active-halo),
@@ -340,17 +357,17 @@
     0 8px 20px var(--lesson-drop) !important;
 }
 
-[data-lesson-theme="frost"] [data-curriculum-lesson-card] svg {
+[data-lesson-theme="veo-player"] [data-curriculum-lesson-card] svg {
   filter: var(--lesson-icon-glow);
 }
 
-[data-lesson-theme="frost"] [data-lesson-card-actions] :is(button, a) {
+[data-lesson-theme="veo-player"] [data-lesson-card-actions] :is(button, a) {
   background: var(--lesson-action-bg) !important;
   color: var(--lesson-action-fg) !important;
   box-shadow: inset 0 1px 1px var(--lesson-row-rim);
 }
 
-[data-lesson-theme="frost"]
+[data-lesson-theme="veo-player"]
   [data-lesson-card-actions]
   :is(button, a):is(
     :hover,
@@ -379,6 +396,11 @@
   --accent-hover: #ffffff;
   --accent-ink: #ffffff;
   --on-accent: #000000;
+  /* No hue to deepen: the main button keeps the accent pair. Set here
+     because the page's own button tokens would show through. */
+  --button-primary: var(--accent);
+  --button-primary-hover: var(--accent-hover);
+  --on-button-primary: var(--on-accent);
   --success: #ffffff;
   --sidebar-menu-active-background: linear-gradient(#ffffff, #ffffff);
   --lesson-theme-display:
@@ -406,6 +428,11 @@
   --accent-hover: #0a0a0a;
   --accent-ink: #0a0a0a;
   --on-accent: #ffffff;
+  /* No hue to deepen: the main button keeps the accent pair. Set here
+     because the page's own button tokens would show through. */
+  --button-primary: var(--accent);
+  --button-primary-hover: var(--accent-hover);
+  --on-button-primary: var(--on-accent);
   --success: #0a0a0a;
   --sidebar-menu-active-background: linear-gradient(#0a0a0a, #0a0a0a);
   --lesson-ink: #0a0a0a;

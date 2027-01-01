@@ -1,18 +1,24 @@
 import { z } from "zod";
 import {
+  listReactionsQuerySchema,
   lockThreadRequestSchema,
   lockThreadResponseSchema,
+  reactionsListResponseSchema,
   toggleBookmarkResponseSchema,
   toggleFollowResponseSchema,
   toggleLikeRequestSchema,
   toggleLikeResponseSchema,
+  wantedStateRequestSchema,
   userAutocompleteQuerySchema,
   userAutocompleteResponseSchema,
+  type ToggleLikeRequest,
 } from "@veolms/contracts";
 import { errorResponse } from "../../../../lib/errors.ts";
 import { jsonResponse } from "../../../../lib/responses.ts";
 import type { RoutePlugin } from "../../../../lib/route-plugin.ts";
 import { createDiscussionPermissions } from "../shared/discussion.permissions.ts";
+import { createRouteDiscussionAccess } from "../shared/question-discussion-access.ts";
+import { editorOnLabThreadsOnly } from "../shared/editor-lab-posts.ts";
 import { createNotesRepository } from "../notes/notes.repository.ts";
 import { createRepliesRepository } from "../replies/replies.repository.ts";
 import { createThreadsRepository } from "../threads/threads.repository.ts";
@@ -32,6 +38,7 @@ const engagementsRoutes: RoutePlugin = async (app, options) => {
     repliesRepo,
     notesRepo,
     engagementsRepo,
+    courseAccess: createRouteDiscussionAccess(options),
   });
   const controller = createEngagementsController({
     database: options.database,
@@ -43,7 +50,15 @@ const engagementsRoutes: RoutePlugin = async (app, options) => {
     "/interactions/likes",
     {
       config: { rateLimit: perAccount(120, "1 minute") },
-      preHandler: permissions.requireAuthenticated,
+      // The extension's token likes a lab's post, and nothing else.
+      preHandler: [
+        permissions.middleware.authenticate,
+        permissions.middleware.requireUserOrEditor,
+        editorOnLabThreadsOnly(options.database, (request) => {
+          const { targetType, targetId } = request.body as ToggleLikeRequest;
+          return targetType === "thread" ? targetId : null;
+        }),
+      ],
       schema: {
         operationId: "toggleLearningLike",
         tags: ["Learning Engagements"],
@@ -59,6 +74,28 @@ const engagementsRoutes: RoutePlugin = async (app, options) => {
     controller.toggleLike,
   );
 
+  // 1b. GET /interactions/reactions - List reactions and who reacted
+  app.get(
+    "/interactions/reactions",
+    {
+      preHandler: permissions.optionalAuthenticated,
+      schema: {
+        operationId: "listLearningReactions",
+        tags: ["Learning Engagements"],
+        summary: "List reactions and who reacted to a thread, reply, or note",
+        querystring: listReactionsQuerySchema,
+        response: {
+          200: jsonResponse(
+            "List of reactions and who reacted",
+            reactionsListResponseSchema,
+          ),
+          404: errorResponse("Target resource not found"),
+        },
+      },
+    },
+    controller.listReactions,
+  );
+
   // 2. POST /threads/:threadId/bookmark - Toggle bookmark/saved
   app.post(
     "/threads/:threadId/bookmark",
@@ -70,6 +107,7 @@ const engagementsRoutes: RoutePlugin = async (app, options) => {
         tags: ["Learning Engagements"],
         summary: "Save or unsave a discussion thread",
         params: z.object({ threadId: z.uuid() }),
+        body: wantedStateRequestSchema,
         response: {
           200: jsonResponse(
             "Bookmark state toggled",
@@ -94,6 +132,7 @@ const engagementsRoutes: RoutePlugin = async (app, options) => {
         tags: ["Learning Engagements"],
         summary: "Save or unsave a learning note",
         params: z.object({ noteId: z.uuid() }),
+        body: wantedStateRequestSchema,
         response: {
           200: jsonResponse(
             "Bookmark state toggled",
@@ -118,6 +157,7 @@ const engagementsRoutes: RoutePlugin = async (app, options) => {
         tags: ["Learning Engagements"],
         summary: "Follow or unfollow updates for a discussion thread",
         params: z.object({ threadId: z.uuid() }),
+        body: wantedStateRequestSchema,
         response: {
           200: jsonResponse("Follow state toggled", toggleFollowResponseSchema),
           401: errorResponse("Unauthorized"),

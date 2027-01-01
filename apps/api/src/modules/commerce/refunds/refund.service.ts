@@ -16,11 +16,26 @@ import {
 import { isUniqueViolation } from "../shared/db-errors.ts";
 import { outsideRefundId, refundChannelRefusal } from "./outside-refund.ts";
 import * as refundRepo from "./refund.repository.ts";
+import { listOrdersCreditedToUpgrade } from "./refund-eligibility.repository.ts";
+import { REFUND_REASON_MESSAGES } from "./refund-eligibility.ts";
 import { toRefundContract } from "./refund.mapper.ts";
 import * as orderRepo from "../orders/order.repository.ts";
 import * as paymentRepo from "../payments/payment.repository.ts";
 import { createCourseAccessService } from "../shared/course-access.service.ts";
 import { createOutboxService } from "../../../events/outbox.service.ts";
+
+export interface RefundOptions {
+  initiatedBy?: "staff" | "student";
+  /**
+   * Refused when the order is part of a course whose price an upgrade
+   * that is paid, or can still be paid, has taken off (a learner's request,
+   * and staff approving one). Asked under the order's row lock, which a
+   * payment of the upgrade takes too before it decides, so the two cannot
+   * both go through. A staff refund from the order itself is not asked:
+   * staff may refund what they choose.
+   */
+  refuseIfCreditedToUpgrade?: boolean;
+}
 
 export interface RefundService {
   /**
@@ -30,7 +45,7 @@ export interface RefundService {
   processRefund(
     initiatorUserId: string,
     request: CreateRefundRequest,
-    options?: { initiatedBy?: "staff" | "student" },
+    options?: RefundOptions,
   ): Promise<Refund>;
   getRefundById(refundId: string): Promise<Refund | undefined>;
   listRefundsForOrder(orderId: string): Promise<Refund[]>;
@@ -112,7 +127,7 @@ export function createRefundService({
   async function processRefund(
     adminUserId: string,
     request: CreateRefundRequest,
-    options: { initiatedBy?: "staff" | "student" } = {},
+    options: RefundOptions = {},
   ): Promise<Refund> {
     const { orderId, orderItemId, amount, reason, idempotencyKey } = request;
     const newRefundId = crypto.randomUUID();
@@ -220,6 +235,17 @@ export function createRefundService({
         );
       }
 
+      if (
+        options.refuseIfCreditedToUpgrade &&
+        (await listOrdersCreditedToUpgrade(trx, [order.id])).has(order.id)
+      ) {
+        throw new AppError(
+          400,
+          "REFUND_NOT_ELIGIBLE",
+          REFUND_REASON_MESSAGES.credited_to_upgrade,
+        );
+      }
+
       let targetItem = null;
       if (orderItemId) {
         targetItem = await orderRepo.findOrderItemById(trx, orderItemId);
@@ -286,8 +312,18 @@ export function createRefundService({
 
       const maxRefundable = payment.amount - totalRefundedAlready;
       if (maxRefundable <= 0) {
+        // Said as it is: a refund the provider has not finished yet is not
+        // one that went through.
+        const waiting = await trx
+          .selectFrom("refunds")
+          .select("id")
+          .where("order_id", "=", orderId)
+          .where("status", "=", "pending")
+          .executeTakeFirst();
         throw CommerceErrors.REFUND_NOT_ALLOWED(
-          "This order has already been fully refunded.",
+          waiting
+            ? "A refund of this order is already waiting on the payment provider. It completes on its own; if the provider fails it, the order can be refunded again."
+            : "This order has already been fully refunded.",
         );
       }
 
@@ -349,6 +385,12 @@ export function createRefundService({
       totalRefundedAlready,
     } = reservation;
 
+    // Staff see the provider's own words when it refuses; a learner asking
+    // for their own refund does not (see toClientGatewayError).
+    const gatewayErrorOptions = {
+      showProviderText: options.initiatedBy !== "student",
+    };
+
     // 2. Dispatch refund through the PaymentGateway abstraction (outside
     //    the reservation transaction/lock above).
     //
@@ -404,7 +446,7 @@ export function createRefundService({
       // Both branches decide on the gateway's own status first; only what is
       // thrown to the caller is stripped of the provider's status and text.
       if (idempotencyKey && !isDefinitiveGatewayRejection(err)) {
-        throw toClientGatewayError(err);
+        throw toClientGatewayError(err, gatewayErrorOptions);
       }
 
       // Otherwise release the reservation so it doesn't permanently eat into
@@ -416,7 +458,7 @@ export function createRefundService({
         idempotency_key: null,
         updated_at: new Date(),
       });
-      throw toClientGatewayError(err);
+      throw toClientGatewayError(err, gatewayErrorOptions);
     }
 
     const now = new Date();
@@ -480,6 +522,29 @@ export function createRefundService({
         return current;
       }
 
+      // Accepted, not completed yet (a refund can take days): the access it
+      // will take away is held meanwhile, as it would be taken now. Given
+      // back if the gateway fails it (refund-reconciliation.worker.ts).
+      if (
+        gatewayResult.status === "pending" &&
+        !request.preserveAccess &&
+        (newTotalRefunded >= payment.amount || targetItem)
+      ) {
+        await courseAccessService.holdAccessForRefund(
+          trx,
+          order,
+          newTotalRefunded >= payment.amount || !targetItem
+            ? null
+            : {
+                id: targetItem.id,
+                item_type: targetItem.item_type,
+                course_id: targetItem.course_id,
+                bundle_id: targetItem.bundle_id,
+                quiz_pricing_id: targetItem.quiz_pricing_id,
+              },
+        );
+      }
+
       // Only update order status, issue credit note, and revoke access if gateway settled the refund immediately
       if (isProcessed) {
         await orderRepo.updateOrderStatus(trx, order.id, {
@@ -507,7 +572,10 @@ export function createRefundService({
           .execute();
 
         if (!request.preserveAccess) {
-          if (isFullRefund) {
+          if (
+            isFullRefund &&
+            !(await refundRepo.isAnotherRefundWaiting(trx, record))
+          ) {
             // Full refund: revoke all access and enrollments for this order
             await courseAccessService.revokeAccessForOrder(trx, order);
           } else if (targetItem) {
@@ -518,6 +586,7 @@ export function createRefundService({
               course_id: targetItem.course_id,
               bundle_id: targetItem.bundle_id,
               quiz_pricing_id: targetItem.quiz_pricing_id,
+              workshop_id: targetItem.workshop_id,
             });
           }
         }

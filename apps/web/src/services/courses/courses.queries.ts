@@ -1,10 +1,17 @@
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import {
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import { useCallback } from "react";
 import type { QueryClient } from "@tanstack/react-query";
 import type {
+  CourseForensicWatermark,
   Category,
   CourseAccessListResponse,
   CourseAccessResponse,
   CourseEditorDataResponse,
+  CourseIncludeOptionsListResponse,
   CourseOverviewResponse,
   CoursePublicCurriculum,
   CourseStaticPageRefreshStatusResponse,
@@ -21,11 +28,18 @@ import type {
   PartialAccessOptionsResponse,
   MyCoursesListResponse,
   PublicCourse,
+  ThingUses,
+  ThingUsesKind,
 } from "@veolms/contracts";
 import type { ApiError } from "../../lib/api-error";
 import { courseKeys } from "./courses.keys";
+import { useAuthStore } from "../../store/auth.store";
 import { coursesService } from "./courses.service";
-import { withOfflineFallback } from "../../lib/offline-data";
+import { hasValidCourseCurriculum } from "../../courses/staticCurriculum";
+import {
+  OFFLINE_FALLBACK_META,
+  withOfflineFallback,
+} from "../../lib/offline-data";
 import { readSessionCache, writeSessionCache } from "../../lib/session-cache";
 import { readAccountCopy } from "../accountSessionCopies";
 
@@ -92,24 +106,37 @@ export function useCourseOverview(
     initialData?: CourseOverviewResponse;
   },
 ) {
+  const initialOverview = hasValidCourseCurriculum(options?.initialData)
+    ? options?.initialData
+    : undefined;
   return useQuery<CourseOverviewResponse, ApiError>({
     queryKey: idOrSlug
       ? courseKeys.overview(idOrSlug)
       : ["courses", "overview", null],
-    queryFn: () =>
-      withOfflineFallback(
+    queryFn: async () => {
+      const overview = await withOfflineFallback(
         () => coursesService.getOverview(idOrSlug!),
         (offline) => offline.courseOverview(idOrSlug!),
-      ),
+      );
+      if (!hasValidCourseCurriculum(overview)) {
+        throw {
+          status: 502,
+          code: "INVALID_COURSE_OVERVIEW",
+          message: "Course details could not be loaded.",
+        } satisfies ApiError;
+      }
+      return overview;
+    },
     enabled: Boolean(idOrSlug && (options?.enabled ?? true)),
     // Offline, the course of a downloaded lesson comes from the download.
     networkMode: "offlineFirst",
-    initialData: options?.initialData,
+    meta: OFFLINE_FALLBACK_META,
+    initialData: initialOverview,
     // Seeded data is the course as it was when the page was prerendered.
     // Dating it at zero has it checked against the API once after load, so
     // a price, curriculum or publish change since that build shows up —
     // the same rule the guest home page follows.
-    initialDataUpdatedAt: options?.initialData ? 0 : undefined,
+    initialDataUpdatedAt: initialOverview ? 0 : undefined,
     staleTime: 60 * 1000,
     retry: false,
   });
@@ -163,7 +190,17 @@ export function useCoursePublicCurriculum(
     queryKey: idOrSlug
       ? courseKeys.publicCurriculum(idOrSlug)
       : ["courses", "overview", null, "public-curriculum"],
-    queryFn: () => coursesService.getPublicCurriculum(idOrSlug!),
+    queryFn: async () => {
+      const curriculum = await coursesService.getPublicCurriculum(idOrSlug!);
+      if (!hasValidCourseCurriculum(curriculum)) {
+        throw {
+          status: 502,
+          code: "INVALID_COURSE_CURRICULUM",
+          message: "Course curriculum could not be loaded.",
+        } satisfies ApiError;
+      }
+      return curriculum;
+    },
     enabled: Boolean(idOrSlug && (options?.enabled ?? true)),
     staleTime: 60 * 1000,
     retry: false,
@@ -231,11 +268,14 @@ export function useLessonDescription(
 }
 
 /** The courses that come free with a course (editor only). */
-export function useLinkedCourses(courseId: string | null) {
+export function useLinkedCourses(
+  courseId: string | null,
+  options?: { enabled?: boolean },
+) {
   return useQuery<LinkedCoursesListResponse, ApiError>({
     queryKey: courseKeys.linkedCourses(courseId ?? ""),
     queryFn: () => coursesService.listLinkedCourses(courseId!),
-    enabled: Boolean(courseId),
+    enabled: Boolean(courseId) && (options?.enabled ?? true),
   });
 }
 
@@ -265,12 +305,24 @@ export function usePartialAccessOptions() {
   });
 }
 
+/** The course's forensic watermark switch and whether it can change (editor only). */
+export function useCourseForensicWatermark(courseId: string | null) {
+  return useQuery<CourseForensicWatermark, ApiError>({
+    queryKey: courseKeys.forensicWatermark(courseId ?? ""),
+    queryFn: () => coursesService.getForensicWatermark(courseId!),
+    enabled: Boolean(courseId),
+  });
+}
+
 /** The parts of a course sold on their own (editor only). */
-export function usePartialAccess(courseId: string | null) {
+export function usePartialAccess(
+  courseId: string | null,
+  options?: { enabled?: boolean },
+) {
   return useQuery<PartialAccessListResponse, ApiError>({
     queryKey: courseKeys.partialAccess(courseId ?? ""),
     queryFn: () => coursesService.listPartialAccess(courseId!),
-    enabled: Boolean(courseId),
+    enabled: Boolean(courseId) && (options?.enabled ?? true),
   });
 }
 
@@ -295,7 +347,17 @@ export function useDeletedCourses(
   });
 }
 
-export function useCourseEditor(courseId: string | null) {
+export function useCourseEditor(
+  courseId: string | null,
+  options?: {
+    /**
+     * Asks again when the tab gets focus back, so a lesson changed on its
+     * own page (another tab) shows here. Unsaved edits are kept: the editor
+     * only takes server values for what has not been changed.
+     */
+    refetchOnWindowFocus?: boolean;
+  },
+) {
   return useQuery<CourseEditorDataResponse, ApiError>({
     queryKey: courseId
       ? courseKeys.editor(courseId)
@@ -303,6 +365,9 @@ export function useCourseEditor(courseId: string | null) {
     queryFn: () => coursesService.getCourseEditor(courseId!),
     enabled: Boolean(courseId),
     staleTime: 30 * 1000,
+    ...(options?.refetchOnWindowFocus
+      ? { refetchOnWindowFocus: "always" as const }
+      : {}),
   });
 }
 
@@ -442,10 +507,30 @@ export function useCourseValidation(
   });
 }
 
+/**
+ * Asks what uses one thing of the course, fresh each time: for the `uses`
+ * of a delete question (`askDelete`).
+ */
+export function useGetThingUses(courseId: string) {
+  const queryClient = useQueryClient();
+  return useCallback(
+    (kind: ThingUsesKind, id: string) =>
+      queryClient.fetchQuery<ThingUses, ApiError>({
+        queryKey: courseKeys.uses(courseId, kind, id),
+        queryFn: () => coursesService.getThingUses(courseId, kind, id),
+        staleTime: 0,
+      }),
+    [courseId, queryClient],
+  );
+}
+
 export function useCategories(options?: { enabled?: boolean }) {
   return useQuery<Category[], ApiError>({
     queryKey: courseKeys.categories(),
-    queryFn: () => coursesService.listCategories(),
+    queryFn: async () => {
+      const categories = await coursesService.listCategories();
+      return Array.isArray(categories) ? categories : [];
+    },
     // On by default like every other query here: the default used to be
     // off, and the course editor (the only caller) never turned it on, so
     // its category list stayed empty.
@@ -468,5 +553,16 @@ export function fetchCourseAccess(
     queryFn: () => coursesService.getAccess(courseKey),
     staleTime: 60 * 1000,
     retry: false,
+  });
+}
+
+/** The signed-in creator's own "This course includes" options (staff). */
+export function useCourseIncludeOptions(options?: { enabled?: boolean }) {
+  const userId = useAuthStore((state) => state.user?.id);
+  return useQuery<CourseIncludeOptionsListResponse, ApiError>({
+    queryKey: courseKeys.includeOptions(userId ?? ""),
+    queryFn: () => coursesService.listIncludeOptions(),
+    enabled: Boolean(userId) && (options?.enabled ?? true),
+    staleTime: 60_000,
   });
 }

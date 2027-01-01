@@ -9,6 +9,7 @@ import {
 import { Placeholder } from "@tiptap/extensions";
 import StarterKit from "@tiptap/starter-kit";
 import { isAllowedNoteLink } from "@veolms/contracts";
+import { MAX_HISTORY_STEPS } from "../../../editing/history/pageHistory";
 import {
   NOTE_DIVIDER_CLASS,
   NOTE_LINK_CLASS,
@@ -18,17 +19,33 @@ import {
   NOTE_TABLE_CELL_CLASS,
   NOTE_TABLE_HEADER_CELL_CLASS,
 } from "../../blocks";
-import { NoteBookmark, NoteEmbed, NoteImage, NoteMath, NoteToc } from "./atoms";
+import {
+  NoteBookmark,
+  NoteEmbed,
+  NoteImage,
+  NoteLabAtom,
+  NoteMath,
+  NoteQuizAtom,
+  NoteToc,
+} from "./atoms";
 import { NoteBlockAttributes } from "./blockAttributes";
 import { Callout } from "./callout";
 import { NoteCodeBlock } from "./codeBlock";
+import { NoteCodeColours } from "./codeColours";
 import { Column, Columns } from "./columns";
+import {
+  IdeaDocument,
+  NoteIdea,
+  NoteIdeaDeeper,
+  NoteIdeaQuestion,
+} from "./idea";
 import {
   InlineMath,
   NoteBackgroundColor,
   NoteCode,
   NoteTextColor,
 } from "./marks";
+import { NoteTimeline, NoteTimelineEvent } from "./timeline";
 import { Toggle, ToggleSummary } from "./toggle";
 
 const LIST_SPACING = "flex flex-col gap-1";
@@ -37,11 +54,26 @@ const LIST_ITEM_CLASS = "pl-1 [&>*+*]:mt-1";
 
 /**
  * Everything the notes editor can hold: one extension per block and mark
- * of the note format, drawn with the reader's classes.
+ * of the note format, drawn with the reader's classes. Quiz and lab blocks,
+ * ideas and timelines (`linkBlocks`) are for a lesson's own notes only:
+ * personal notes refuse them. Ideas sit only at the top, so there the
+ * document itself holds `(block | noteIdea)+`.
  */
-export function noteEditorExtensions(placeholder: string): Extensions {
+export function noteEditorExtensions(
+  placeholder: string,
+  { linkBlocks = false }: { linkBlocks?: boolean } = {},
+): Extensions {
   return [
     StarterKit.configure({
+      // A lesson's own notes undo through the page history, one page step
+      // per ProseMirror event (`useNotesHistoryBridge`): the editor keeps as
+      // many events as the page keeps steps, or older steps lose theirs.
+      ...(linkBlocks
+        ? {
+            document: false as const,
+            undoRedo: { depth: MAX_HISTORY_STEPS },
+          }
+        : {}),
       code: false,
       codeBlock: false,
       heading: { levels: [1, 2, 3] },
@@ -95,6 +127,7 @@ export function noteEditorExtensions(placeholder: string): Extensions {
     NoteBackgroundColor,
     InlineMath,
     NoteCodeBlock,
+    NoteCodeColours,
     NoteBlockAttributes,
     Toggle,
     ToggleSummary,
@@ -106,5 +139,17 @@ export function noteEditorExtensions(placeholder: string): Extensions {
     NoteBookmark,
     NoteMath,
     NoteToc,
+    ...(linkBlocks
+      ? [
+          NoteQuizAtom,
+          NoteLabAtom,
+          IdeaDocument,
+          NoteIdea,
+          NoteIdeaQuestion,
+          NoteIdeaDeeper,
+          NoteTimeline,
+          NoteTimelineEvent,
+        ]
+      : []),
   ];
 }

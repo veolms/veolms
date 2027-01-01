@@ -15,6 +15,8 @@ export interface NeedsRefundCursor {
 interface NeedsRefundPage {
   cursor?: NeedsRefundCursor;
   limit: number;
+  /** Only this buyer's. */
+  userId?: string;
 }
 
 /** A `timestamptz` column as text, exact to the microsecond. */
@@ -58,7 +60,7 @@ export interface SurplusPaymentToReturnRow {
  */
 export async function listSurplusPaymentsToReturn(
   database: Executor,
-  { cursor, limit }: NeedsRefundPage,
+  { cursor, limit, userId }: NeedsRefundPage,
 ): Promise<SurplusPaymentToReturnRow[]> {
   const result = await sql<SurplusPaymentToReturnRow>`
     select s.*, ${cursorText("s.paid_at")} as paid_at_cursor
@@ -90,6 +92,7 @@ export async function listSurplusPaymentsToReturn(
       join orders o on o.id = p.order_id
       where p.error_code = ${SURPLUS_CAPTURE_ERROR_CODE}
         and p.status = 'captured'
+        and ${userId ? sql`o.user_id = ${userId}` : sql`true`}
     ) s
     where ${
       cursor
@@ -187,7 +190,7 @@ export interface StuckManualTransferRow {
  */
 export async function listStuckManualTransfers(
   database: Executor,
-  { cursor, limit }: NeedsRefundPage,
+  { cursor, limit, userId }: NeedsRefundPage,
 ): Promise<StuckManualTransferRow[]> {
   const stuckOrderStatuses = [
     ...PAID_ORDER_STATUSES,
@@ -210,6 +213,7 @@ export async function listStuckManualTransfers(
       join orders o on o.id = m.order_id
       where m.status in ('pending', 'withdrawn')
         and o.status = any(${stuckOrderStatuses}::text[])
+        and ${userId ? sql`o.user_id = ${userId}` : sql`true`}
         and ${
           cursor
             ? sql`(m.created_at, m.id) < (${cursor.paidAt}::timestamptz, ${cursor.id}::uuid)`
@@ -248,6 +252,8 @@ export interface WaitingRefundRequestRow {
   amount: string | number;
   currency: string;
   reason: string;
+  /** Why it waits for staff, when that was noted. */
+  review_note: string | null;
   item_titles: string | null;
   paid_by_manual_transfer: boolean;
   submitted_at: Date;
@@ -276,6 +282,7 @@ export async function listWaitingRefundRequests(
       ), 0), 0) as amount,
       o.currency,
       r.reason,
+      r.admin_notes as review_note,
       (
         select string_agg(oi.title_snapshot, ', ' order by oi.created_at, oi.id)
         from order_items oi

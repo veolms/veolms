@@ -1,44 +1,72 @@
 import crypto from "node:crypto";
+import type { FastifyBaseLogger } from "fastify";
 import type {
   CodingDifficulty,
   CodingExerciseKind,
   CodingFile,
+  CodingHintsResponse,
   CodingLesson,
+  CodingTestResult,
+  EditorLabFiles,
   CodingPracticeStats,
   LecturePracticeResponse,
   PracticeCoursesResponse,
   SaveCodingDraftRequest,
+  SealingKeyResponse,
+  SendAttemptRequest,
   SubmitCodingRequest,
   SubmitCodingResponse,
 } from "@veolms/contracts";
-import { CODING_LIMITS } from "@veolms/contracts";
+import { CHALLENGE_ERROR_CODES, CODING_LIMITS } from "@veolms/contracts";
 import { createCache } from "@veolms/api-core";
+import { openAttempt, SealError } from "@veolms/code-checker/seal";
 import { withLocalCommit, type DatabaseExecutor } from "@veolms/database";
 import { AppError } from "../../../lib/errors.ts";
-import { isOpenFreeCourse, scopeOpensSection } from "../../access/index.ts";
-import { mayManageCourse } from "../../courses/shared/courses.utils.ts";
+import type { StreakThresholdPolicy } from "../../platform/index.ts";
+import { createLearningSignalService } from "../../notifications/learning-signal.service.ts";
+import {
+  createChallengeGates,
+  type LabGate,
+} from "../challenge/challenge-gates.service.ts";
+import { createChallengeSolves } from "../challenge/challenge-solves.service.ts";
+import { buildCheckInput } from "../check/check-input.ts";
+import {
+  checkInlineWaitMs,
+  retryDelayMs,
+  type CodeCheckRunner,
+} from "../check/check-runner.ts";
+import type { SealingKeys } from "../check/sealing-keys.ts";
 import * as repo from "../shared/coding.repository.ts";
 import {
+  learnerHints,
+  presentChecked,
   presentState,
   presentSubmission,
   readContent,
   readFiles,
+  readResults,
   readSettings,
   solutionAllowed,
   type AssignmentRow,
   type VersionRow,
 } from "../shared/coding.presenters.ts";
 import {
+  clientTests,
   expectedTests,
+  learnerSupportFiles,
+  learnerTests,
   totalBytes,
   type CodingContent,
 } from "../shared/coding.suite.ts";
 import {
   CodingErrors,
-  isAdmin,
   type CodingActor,
   type CodingServiceOptions,
 } from "../shared/coding.types.ts";
+import {
+  createLessonAccess,
+  type LessonAccessOptions,
+} from "./lesson-access.ts";
 
 /**
  * Published versions never change, so a version read once serves every
@@ -53,6 +81,75 @@ const publishedVersions = createCache<{
   ttlMs: 30 * 60_000,
   maxBytes: 16 * 1024 * 1024,
 });
+
+/**
+ * Why a lab cannot sit in a lesson's note, or null when it can. Answers for
+ * the notes feature so it never reads coding tables itself.
+ */
+export async function noteLabProblem(
+  db: DatabaseExecutor,
+  assignmentId: string,
+  lessonId: string,
+): Promise<"other_lesson" | "unpublished" | "deleted" | null> {
+  const row = await repo.findAssignmentRow(db, assignmentId);
+  if (!row) return "deleted";
+  if (row.lesson_id !== lessonId) return "other_lesson";
+  if (row.exercise_version_id === null) return "unpublished";
+  return null;
+}
+
+/**
+ * Title and kind of each lab of this lesson. A deleted lab and a lab of
+ * another lesson are left out: its problem says why, and its title is not
+ * shown to someone who may not see that lesson's labs.
+ */
+export async function noteLabDetails(
+  db: DatabaseExecutor,
+  lessonId: string,
+  assignmentIds: readonly string[],
+): Promise<
+  Map<string, { title: string; kind: CodingExerciseKind; noteOnly: boolean }>
+> {
+  const found = new Map<
+    string,
+    { title: string; kind: CodingExerciseKind; noteOnly: boolean }
+  >();
+  for (const id of assignmentIds) {
+    const row = await repo.findAssignmentRow(db, id);
+    if (!row || row.lesson_id !== lessonId) continue;
+    const exercise = await repo.findExercise(db, row.exercise_id);
+    if (exercise) {
+      found.set(id, {
+        title: exercise.title,
+        kind: exercise.kind as CodingExerciseKind,
+        noteOnly: row.note_only,
+      });
+    }
+  }
+  return found;
+}
+
+/** The lesson's published labs, note-only ones too, for the notes editor's picker. */
+export async function listNoteLabs(
+  db: DatabaseExecutor,
+  lessonId: string,
+  userId: string,
+) {
+  const rows = await repo.listLecturePractice(
+    db,
+    lessonId,
+    userId,
+    false,
+    true,
+  );
+  return rows.map((row) => ({
+    assignmentId: row.id,
+    title: row.title,
+    kind: row.kind as CodingExerciseKind,
+    estimatedMinutes: row.estimated_minutes,
+    noteOnly: row.note_only,
+  }));
+}
 
 const SUBMISSION_HISTORY_LIMIT = 20;
 /** Coding seconds the first save of a question may count. */
@@ -74,6 +171,13 @@ function localDate(now: Date, timeZone: string) {
 
 const dayNumber = (date: string) =>
   Date.parse(`${date}T00:00:00Z`) / 86_400_000;
+
+/**
+ * A "make it fast" lab's first draft, from the Part 1 code: given, not saved.
+ * Dated at the epoch, so a copy the learner's device already holds wins.
+ */
+const givenDraft = (files: CodingFile[] | null, versionId: string) =>
+  files && { versionId, files, updatedAt: new Date(0).toISOString() };
 
 /**
  * Days in a row with a submit. The current run counts if it reaches today
@@ -98,8 +202,42 @@ export function streakOf(days: readonly string[], today: string) {
   return { current, best };
 }
 
-export function createLearnerService(options: CodingServiceOptions) {
-  const { database, courseService, accessService, activityCredit } = options;
+export interface LearnerServiceOptions extends CodingServiceOptions {
+  /** Read on every check, so flow tests can swap the runner under a built app. */
+  runner: () => CodeCheckRunner;
+  /** The keys that open sealed attempts from the extension. */
+  sealing: SealingKeys;
+  logger?: Pick<FastifyBaseLogger, "error">;
+}
+
+/** The course and lesson a published lab is on, for a post about it. */
+export async function findLabPlace(db: DatabaseExecutor, assignmentId: string) {
+  return await repo.findAssignment(db, assignmentId);
+}
+
+/** Who may open a lab: the lab's posts ask here. */
+export function createPracticeAccess(options: LessonAccessOptions) {
+  const { requireLessonAccess } = createLessonAccess(options);
+  /** Refuses a caller who may not open the lab, as its files are refused. */
+  async function requireLabAccess(actor: CodingActor, assignmentId: string) {
+    const assignment = await repo.findAssignment(
+      options.database,
+      assignmentId,
+    );
+    if (!assignment) throw CodingErrors.assignmentNotFound();
+    await requireLessonAccess(actor, assignment);
+  }
+  return { requireLabAccess };
+}
+
+export function createLearnerService(options: LearnerServiceOptions) {
+  const { database, courseService, activityCredit } = options;
+  const { requireLessonAccess, practisableLessons } =
+    createLessonAccess(options);
+  const gates = createChallengeGates(options);
+  const challengeSolves = createChallengeSolves();
+  const learningSignal =
+    options.learningSignal ?? createLearningSignalService({ database });
 
   async function loadVersion(versionId: string) {
     return await publishedVersions.fetch(versionId, async () => {
@@ -107,156 +245,6 @@ export function createLearnerService(options: CodingServiceOptions) {
       if (!row) throw CodingErrors.assignmentNotFound();
       return { row, content: readContent(row) };
     });
-  }
-
-  /**
-   * Who may practise a lesson: the rule lesson playback applies. Admins,
-   * the course's creator and staff who manage it always; anyone on a
-   * preview lesson; anyone on a free course that is not restricted; anyone
-   * else while they hold the course (and the lesson's section, for part of
-   * a course). An unpublished lesson or course answers "not found".
-   */
-  async function requireLessonAccess(
-    actor: CodingActor,
-    assignment: Pick<AssignmentRow, "course_id" | "lesson_id">,
-  ) {
-    const course = await courseService.findCourseById(assignment.course_id);
-    if (!course || course.deleted_at) throw CodingErrors.assignmentNotFound();
-    const isManager =
-      isAdmin(actor) ||
-      course.creator_id === actor.id ||
-      (await mayManageCourse(
-        database,
-        course,
-        actor.id,
-        actor.roles,
-        "coding.read",
-      ));
-    if (isManager) return { course, isManager };
-    if (!assignment.lesson_id) return await requireCourseAccess(actor, course);
-    const content = await courseService.getCourseContent(course);
-    const lesson = content.lessons.find(
-      (item) => item.id === assignment.lesson_id,
-    );
-    if (
-      !lesson?.is_published ||
-      !(await accessService.isCourseOpenToLearner(database, actor.id, course))
-    )
-      throw CodingErrors.assignmentNotFound();
-    if (lesson.is_preview) return { course, isManager };
-    if (
-      isOpenFreeCourse({
-        pricing_type: content.pricing?.pricing_type,
-        access_type: content.accessRule?.access_type,
-      })
-    )
-      return { course, isManager };
-    const scope = await accessService.getAccessScope(
-      database,
-      actor.id,
-      course.id,
-    );
-    if (!scope)
-      throw new AppError(
-        403,
-        "COURSE_ACCESS_REQUIRED",
-        "Get the course to practise this lesson.",
-      );
-    if (!scopeOpensSection(scope, lesson.section_id))
-      throw new AppError(
-        403,
-        "LESSON_ACCESS_DENIED",
-        "This lesson is not part of your access to the course.",
-      );
-    return { course, isManager };
-  }
-
-  /**
-   * The course's practice list (not under a lecture): open to whoever holds
-   * any part of the course, and to everyone on an open free course.
-   */
-  async function requireCourseAccess(
-    actor: CodingActor,
-    course: NonNullable<
-      Awaited<ReturnType<typeof courseService.findCourseById>>
-    >,
-  ) {
-    if (
-      !(await accessService.isCourseOpenToLearner(database, actor.id, course))
-    )
-      throw CodingErrors.assignmentNotFound();
-    const content = await courseService.getCourseContent(course);
-    if (
-      isOpenFreeCourse({
-        pricing_type: content.pricing?.pricing_type,
-        access_type: content.accessRule?.access_type,
-      })
-    )
-      return { course, isManager: false };
-    const scope = await accessService.getAccessScope(
-      database,
-      actor.id,
-      course.id,
-    );
-    if (!scope)
-      throw new AppError(
-        403,
-        "COURSE_ACCESS_REQUIRED",
-        "Get the course to practise.",
-      );
-    return { course, isManager: false };
-  }
-
-  /**
-   * The lessons of a course whose practice this learner may open, by the
-   * rule of requireLessonAccess: every published lesson for staff, on an
-   * open free course and for whoever holds the course (their sections);
-   * otherwise only the free-preview lessons. Null: every lesson.
-   */
-  async function practisableLessons(
-    actor: CodingActor,
-    courseId: string,
-  ): Promise<Set<string> | null> {
-    const course = await courseService.findCourseById(courseId);
-    if (!course || course.deleted_at) throw CodingErrors.assignmentNotFound();
-    const isManager =
-      isAdmin(actor) ||
-      course.creator_id === actor.id ||
-      (await mayManageCourse(
-        database,
-        course,
-        actor.id,
-        actor.roles,
-        "coding.read",
-      ));
-    if (isManager) return null;
-    if (
-      !(await accessService.isCourseOpenToLearner(database, actor.id, course))
-    )
-      throw CodingErrors.assignmentNotFound();
-    const content = await courseService.getCourseContent(course);
-    const published = content.lessons.filter((lesson) => lesson.is_published);
-    if (
-      isOpenFreeCourse({
-        pricing_type: content.pricing?.pricing_type,
-        access_type: content.accessRule?.access_type,
-      })
-    )
-      return new Set(published.map((lesson) => lesson.id));
-    const scope = await accessService.getAccessScope(
-      database,
-      actor.id,
-      course.id,
-    );
-    return new Set(
-      published
-        .filter(
-          (lesson) =>
-            lesson.is_preview ||
-            (scope ? scopeOpensSection(scope, lesson.section_id) : false),
-        )
-        .map((lesson) => lesson.id),
-    );
   }
 
   /**
@@ -273,7 +261,9 @@ export function createLearnerService(options: CodingServiceOptions) {
     const rows = (
       await repo.listCoursePractice(database, courseId, actor.id, open === null)
     ).filter((row) => open === null || open.has(row.lesson_id));
-    return { items: await presentPracticeItems(courseId, rows) };
+    return {
+      items: await presentPracticeItems(actor, open === null, courseId, rows),
+    };
   }
 
   /**
@@ -281,6 +271,8 @@ export function createLearnerService(options: CodingServiceOptions) {
    * topics, and whether it is a timed round; in curriculum order.
    */
   async function presentPracticeItems(
+    actor: CodingActor,
+    isManager: boolean,
     courseId: string,
     rows: Array<{
       id: string;
@@ -295,12 +287,11 @@ export function createLearnerService(options: CodingServiceOptions) {
     }>,
   ): Promise<LecturePracticeResponse["items"]> {
     const course = await courseService.findCourseById(courseId);
-    const [content, details] = await Promise.all([
+    const ids = rows.map((row) => row.id);
+    const [content, details, hidden] = await Promise.all([
       course ? courseService.getCourseContent(course) : null,
-      repo.listPracticeDetails(
-        database,
-        rows.map((row) => row.id),
-      ),
+      repo.listPracticeDetails(database, ids),
+      isManager ? new Set<string>() : gates.hiddenTopics(actor, ids),
     ]);
     const lessons = new Map(
       (content?.lessons ?? []).map((lesson) => [lesson.id, lesson]),
@@ -343,7 +334,7 @@ export function createLearnerService(options: CodingServiceOptions) {
             : ("new" as const),
         lessonTitle: lesson?.title ?? null,
         sectionTitle: section?.title ?? null,
-        topics: more?.topics ?? [],
+        topics: hidden.has(row.id) ? [] : (more?.topics ?? []),
         mode: settings.mode,
         timeLimitMinutes: settings.timeLimitMinutes,
         ...(row.exercise_version_id === null ? { draft: true } : {}),
@@ -366,6 +357,11 @@ export function createLearnerService(options: CodingServiceOptions) {
     courseId: string,
     lessonId: string,
   ): Promise<LecturePracticeResponse> {
+    // The lesson must be the named course's: staff of one course read
+    // another's practice titles by naming their own course.
+    if (!(await courseService.findLessonById(courseId, lessonId))) {
+      throw CodingErrors.assignmentNotFound();
+    }
     const { isManager } = await requireLessonAccess(actor, {
       course_id: courseId,
       lesson_id: lessonId,
@@ -376,7 +372,9 @@ export function createLearnerService(options: CodingServiceOptions) {
       actor.id,
       isManager,
     );
-    return { items: await presentPracticeItems(courseId, rows) };
+    return {
+      items: await presentPracticeItems(actor, isManager, courseId, rows),
+    };
   }
 
   /**
@@ -420,9 +418,9 @@ export function createLearnerService(options: CodingServiceOptions) {
         estimatedMinutes: exercise.estimated_minutes,
         statement: content.statement,
         starterFiles: content.starterFiles.filter((file) => !file.hidden),
-        supportFiles: content.starterFiles.filter((file) => file.hidden),
+        supportFiles: learnerSupportFiles(content),
         entry: content.entry,
-        tests: content.tests,
+        ...learnerTests(content.tests),
         hints: content.hints,
         settings: content.settings,
         suiteHash: version.suite_hash,
@@ -438,6 +436,50 @@ export function createLearnerService(options: CodingServiceOptions) {
     };
   }
 
+  /**
+   * The lab with the answer rule that holds for it now: none during a quick
+   * check, only after a pass on a mock or final day.
+   */
+  function heldAnswer<T extends Pick<AssignmentRow, "solution_policy">>(
+    assignment: T,
+    gate: LabGate,
+  ): T {
+    if (gate.quickCheck) return { ...assignment, solution_policy: "never" };
+    return gate.answerAfterPass && assignment.solution_policy !== "never"
+      ? { ...assignment, solution_policy: "after_pass" }
+      : assignment;
+  }
+
+  /** The hints open to the learner now; asked again after a failed submit. */
+  async function hints(
+    actor: CodingActor,
+    assignmentId: string,
+  ): Promise<CodingHintsResponse> {
+    const assignment = await requireAssignment(assignmentId);
+    const { isManager } = await requireLessonAccess(actor, assignment);
+    const gate = await gates.openLab(actor, assignment.id, {
+      isManager,
+      starts: false,
+    });
+    const [{ content }, state] = await Promise.all([
+      loadVersion(assignment.exercise_version_id),
+      repo.findLearnerState(database, actor.id, assignment.id),
+    ]);
+    return {
+      hints: hintsFor(content, state ?? null, gate, isManager),
+    };
+  }
+
+  function hintsFor(
+    content: CodingContent,
+    state: Parameters<typeof learnerHints>[1],
+    gate: LabGate,
+    isManager: boolean,
+  ) {
+    if (gate.quickCheck) return [];
+    return isManager ? content.hints : learnerHints(content.hints, state);
+  }
+
   /** One practice exercise with the learner's state and newest code. */
   async function getPractice(
     actor: CodingActor,
@@ -448,8 +490,13 @@ export function createLearnerService(options: CodingServiceOptions) {
     const live = await repo.findAssignment(database, assignmentId);
     // Not published yet: staff see it as a preview; others, not found.
     if (!live) return await previewPractice(actor, assignmentId);
-    const assignment = live;
-    await requireLessonAccess(actor, assignment);
+    const { isManager } = await requireLessonAccess(actor, live);
+    // Lesson pages load their labs ahead of time: a read starts no challenge.
+    const gate = await gates.openLab(actor, live.id, {
+      isManager,
+      starts: false,
+    });
+    const assignment = heldAnswer(live, gate);
     const [{ row: version, content }, exercise, state, code] =
       await Promise.all([
         loadVersion(assignment.exercise_version_id),
@@ -483,13 +530,13 @@ export function createLearnerService(options: CodingServiceOptions) {
         estimatedMinutes: exercise.estimated_minutes,
         statement: content.statement,
         starterFiles: content.starterFiles.filter((file) => !file.hidden),
-        supportFiles: content.starterFiles.filter((file) => file.hidden),
+        supportFiles: learnerSupportFiles(content),
         entry: content.entry,
-        tests: content.tests,
-        hints: content.hints,
+        ...learnerTests(content.tests),
+        hints: hintsFor(content, state ?? null, gate, isManager),
         settings: content.settings,
         suiteHash: version.suite_hash,
-        topics: exercise.topics ?? [],
+        topics: gate.hideTopics ? [] : (exercise.topics ?? []),
         hasEditorial:
           content.editorial.trim().length > 0 ||
           content.solutionFiles.length > 0,
@@ -501,7 +548,51 @@ export function createLearnerService(options: CodingServiceOptions) {
             files: readFiles(code.files),
             updatedAt: code.updated_at.toISOString(),
           }
-        : null,
+        : givenDraft(gate.partOneFiles, assignment.exercise_version_id),
+      ...(gate.quickCheck ? { quickCheck: gate.quickCheck } : {}),
+    };
+  }
+
+  /**
+   * A lab's files for the VS Code extension: the visible starter files and the
+   * learner's draft, never tests, hidden files or the solution. Online-only
+   * kinds (web, react) are refused. The lock is the one getPractice applies.
+   */
+  async function editorLabFiles(
+    actor: CodingActor,
+    assignmentId: string,
+  ): Promise<EditorLabFiles> {
+    const assignment = await requireAssignment(assignmentId);
+    const { isManager } = await requireLessonAccess(actor, assignment);
+    const gate = await gates.openLab(actor, assignment.id, { isManager });
+    const [{ content }, exercise, code] = await Promise.all([
+      loadVersion(assignment.exercise_version_id),
+      repo.findExercise(database, assignment.exercise_id),
+      repo.findLatestCode(database, actor.id, assignment.id),
+    ]);
+    if (!exercise) throw CodingErrors.assignmentNotFound();
+    if (exercise.kind !== "function" && exercise.kind !== "node") {
+      throw new AppError(400, "LAB_ONLINE_ONLY", "This lab runs online only.");
+    }
+    const visible = content.starterFiles.filter((file) => !file.hidden);
+    const plain = ({ path, content }: CodingFile) => ({ path, content });
+    return {
+      assignmentId: assignment.id,
+      courseId: assignment.course_id,
+      lessonId: assignment.lesson_id,
+      title: exercise.title,
+      kind: exercise.kind,
+      entry: content.entry,
+      versionId: assignment.exercise_version_id,
+      editable: visible.filter((file) => !file.readOnly).map(plain),
+      readOnly: visible.filter((file) => file.readOnly).map(plain),
+      draft: code
+        ? {
+            versionId: code.exercise_version_id,
+            files: readFiles(code.files).map(plain),
+            updatedAt: code.updated_at.toISOString(),
+          }
+        : givenDraft(gate.partOneFiles, assignment.exercise_version_id),
     };
   }
 
@@ -538,12 +629,15 @@ export function createLearnerService(options: CodingServiceOptions) {
     payload: SaveCodingDraftRequest,
   ) {
     const assignment = await requireAssignment(assignmentId);
-    await requireLessonAccess(actor, assignment);
+    const { isManager } = await requireLessonAccess(actor, assignment);
+    await gates.openLab(actor, assignment.id, { isManager });
     const { content } = await loadVersion(assignment.exercise_version_id);
     const files = assertLearnerFiles(content, payload.files);
     const now = new Date();
     // A draft lost in a failover only costs the last edits, which the
-    // device still holds: it need not wait for the standby.
+    // device still holds: it need not wait for the standby. The threshold is
+    // read before the transaction opens so it holds no second connection.
+    const thresholdPolicy = await activityCredit.loadThresholdPolicy();
     await withLocalCommit(database, async (trx) => {
       await repo.upsertDraft(trx, {
         userId: actor.id,
@@ -557,6 +651,7 @@ export function createLearnerService(options: CodingServiceOptions) {
         activeSeconds: payload.activeSeconds ?? 0,
         completions: 0,
         now,
+        thresholdPolicy,
       });
     });
     return { savedAt: now.toISOString() };
@@ -575,6 +670,7 @@ export function createLearnerService(options: CodingServiceOptions) {
       activeSeconds: number;
       completions: number;
       now: Date;
+      thresholdPolicy: StreakThresholdPolicy;
     },
   ) {
     const seconds =
@@ -594,36 +690,261 @@ export function createLearnerService(options: CodingServiceOptions) {
         courseId,
         seconds,
         completions: input.completions,
+        thresholdPolicy: input.thresholdPolicy,
       });
   }
 
+  type PublishedAssignment = Awaited<ReturnType<typeof requireAssignment>>;
+
+  /** One attempt of one learner, whichever door it came in by. */
+  interface AttemptInput {
+    source: "website" | "editor";
+    attemptId: string | null;
+    versionId: string;
+    suiteHash: string;
+    files: CodingFile[];
+    clientResults: CodingTestResult[];
+    durationMs: number | null;
+    solveSeconds: number | null;
+    activeSeconds: number;
+    /** When the learner's computer made it (editor attempts); never trusted past now. */
+    madeAt?: Date;
+  }
+
+  interface Verdict {
+    passed: boolean;
+    passedCount: number;
+    totalCount: number;
+    failedTestIds: string[];
+    results: unknown;
+    /** Null when no checker ran. */
+    nodeVersion: string | null;
+    /** Whether the server ran the checker (false: the learner's report was kept). */
+    rerun: boolean;
+  }
+
   /**
-   * Records one submit. The browser ran every test of the pinned version;
-   * the API checks the report is for that suite and complete, then stores
-   * it. A pass completes the lesson (the progress gate asks this module).
+   * The one place a verdict is counted: the row leaves "checking", the
+   * learner's state moves, the first pass credits the day, old failed
+   * attempts lose their code. Null when the row was no longer "checking"
+   * (another finisher got there first): nothing is counted twice.
    */
-  async function submit(
-    actor: CodingActor,
-    assignmentId: string,
-    payload: SubmitCodingRequest,
+  async function settle(
+    trx: DatabaseExecutor,
+    input: {
+      row: {
+        id: string;
+        userId: string;
+        assignmentId: string;
+        versionId: string;
+        source: "website" | "editor";
+        solveSeconds: number | null;
+      };
+      courseId: string;
+      verdict: Verdict;
+      activeSeconds: number;
+      now: Date;
+      thresholdPolicy: StreakThresholdPolicy;
+    },
+  ) {
+    const { row, verdict, now } = input;
+    const finished = await repo.finishCheck(trx, {
+      id: row.id,
+      passed: verdict.passed,
+      passedCount: verdict.passedCount,
+      totalCount: verdict.totalCount,
+      failedTestIds: verdict.failedTestIds,
+      results: verdict.results,
+      serverNodeVersion: verdict.nodeVersion,
+      rerun: verdict.rerun,
+      now,
+    });
+    if (!finished) return null;
+    const state = await repo.recordAttempt(trx, {
+      userId: row.userId,
+      assignmentId: row.assignmentId,
+      versionId: row.versionId,
+      submissionId: row.id,
+      passed: verdict.passed,
+      solveSeconds: row.solveSeconds,
+      now,
+    });
+    // The upsert row-locks the learner's state: only the submission it
+    // recorded as the first pass is the first pass, even when two checks
+    // settle at once (in the same millisecond too).
+    const firstPass =
+      verdict.passed && state.first_pass_submission_id === row.id;
+    await creditActivity(trx, row.userId, input.courseId, {
+      assignmentId: row.assignmentId,
+      activeSeconds: input.activeSeconds,
+      completions: firstPass ? 1 : 0,
+      now,
+      thresholdPolicy: input.thresholdPolicy,
+    });
+    if (!verdict.passed) {
+      if (row.source === "editor")
+        await repo.pruneEditorAttempts(trx, {
+          userId: row.userId,
+          assignmentId: row.assignmentId,
+          keep: CODING_LIMITS.keptEditorAttempts,
+        });
+      else
+        await repo.pruneFailedSubmissions(trx, {
+          userId: row.userId,
+          assignmentId: row.assignmentId,
+          keep: CODING_LIMITS.keptFailedSubmissions,
+        });
+    }
+    if (verdict.passed)
+      await challengeSolves.onPass(trx, { submissionId: row.id });
+    return { firstPass };
+  }
+
+  /** The stored submission as the submit answer. */
+  async function answerRow(
+    assignment: Pick<
+      AssignmentRow,
+      "solution_policy" | "solution_after_failed_submits"
+    >,
+    submissionId: string,
   ): Promise<SubmitCodingResponse> {
-    const assignment = await requireAssignment(assignmentId);
-    await requireLessonAccess(actor, assignment);
-    if (payload.versionId !== assignment.exercise_version_id)
+    const row = await repo.findSubmissionById(database, submissionId);
+    if (!row) throw CodingErrors.attemptNotFound();
+    const state = await repo.findLearnerState(
+      database,
+      row.user_id,
+      row.assignment_id,
+    );
+    return presentChecked(assignment, row, state);
+  }
+
+  /**
+   * Re-runs a "checking" attempt on the server and counts the server's
+   * verdict. Never rejects: a check that cannot run (checker down, any
+   * error) stays "checking", is logged, and is retried later without being
+   * counted. Used by the inline wait and the sweep.
+   */
+  async function finishPendingCheck(submissionId: string): Promise<void> {
+    let tries = 0;
+    try {
+      const row = await repo.findSubmissionById(database, submissionId);
+      if (!row || row.status !== "checking") return;
+      tries = row.check_tries;
+      const assignment = await repo.findAssignmentRow(
+        database,
+        row.assignment_id,
+      );
+      const exercise = assignment
+        ? await repo.findExercise(database, assignment.exercise_id)
+        : null;
+      if (!assignment || !exercise)
+        throw new Error("The lab is gone; its attempt cannot be checked.");
+      if (exercise.kind !== "function" && exercise.kind !== "node")
+        throw new Error(`A ${exercise.kind} lab has no server check.`);
+      // A trusting runner would turn the stored client report into a pass the
+      // server never checked: leave the row for a server that can run code
+      // (or for the give-up after a day).
+      const runner = options.runner();
+      if (runner.kind === "trust")
+        throw new Error(
+          "This server does not run lab code; it cannot check it.",
+        );
+      const { content } = await loadVersion(row.exercise_version_id);
+      const run = await runner.check(
+        buildCheckInput(exercise.kind, content, readFiles(row.files)),
+        readResults(row.client_results),
+      );
+      const verdict: Verdict = {
+        passed: run.failedTestIds.length === 0,
+        passedCount: run.passedCount,
+        totalCount: run.totalCount,
+        failedTestIds: run.failedTestIds,
+        results: run.results,
+        nodeVersion: run.nodeVersion,
+        rerun: true,
+      };
+      const now = new Date();
+      const thresholdPolicy = await activityCredit.loadThresholdPolicy();
+      const work = (trx: DatabaseExecutor) =>
+        settle(trx, {
+          row: {
+            id: row.id,
+            userId: row.user_id,
+            assignmentId: row.assignment_id,
+            versionId: row.exercise_version_id,
+            source: row.source,
+            solveSeconds: row.solve_seconds,
+          },
+          courseId: assignment.course_id,
+          verdict,
+          activeSeconds: 0,
+          now,
+          thresholdPolicy,
+        });
+      const settled = verdict.passed
+        ? await database.transaction().execute(work)
+        : await withLocalCommit(database, work);
+      if (!settled) return;
+      if (settled.firstPass)
+        learningSignal.changed(row.user_id, assignment.course_id);
+      learningSignal.codingChecked(row.user_id, {
+        assignmentId: row.assignment_id,
+        submissionId: row.id,
+        attemptId: row.attempt_id,
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      options.logger?.error(
+        { err: error, submissionId },
+        "A lab check could not finish; it will be retried.",
+      );
+      try {
+        await repo.failCheck(database, {
+          id: submissionId,
+          error: message,
+          giveUp: false,
+          nextAt: new Date(Date.now() + retryDelayMs(tries)),
+        });
+      } catch (failure) {
+        options.logger?.error(
+          { err: failure, submissionId },
+          "A failed lab check could not be marked for retry.",
+        );
+      }
+    }
+  }
+
+  /**
+   * Stores one attempt and decides what it counts as. The learner's own run
+   * only says "passed" or "failed": a failed run is stored as it is, a
+   * passing run of a node or function lab waits for the server's own re-run
+   * (a pass counts only on the server's word), and web and react labs, or a
+   * server set to trust, keep the learner's report. A pass completes no
+   * lesson and no certificate (those read `learning_progress` alone).
+   */
+  async function recordChecked(
+    actor: CodingActor,
+    assignment: PublishedAssignment,
+    input: AttemptInput,
+  ): Promise<SubmitCodingResponse> {
+    if (input.versionId !== assignment.exercise_version_id)
       throw CodingErrors.versionChanged();
     const { row: version, content } = await loadVersion(
       assignment.exercise_version_id,
     );
-    if (payload.suiteHash !== version.suite_hash)
+    if (input.suiteHash !== version.suite_hash)
       throw CodingErrors.versionChanged();
-    const files = assertLearnerFiles(content, payload.files);
+    const files = assertLearnerFiles(content, input.files);
 
-    const expected = expectedTests(content.tests);
+    // The report covers what the learner's computer can run; generated cases
+    // count as tests of the lab all the same.
+    const expected = clientTests(content.tests);
+    const hasAnyTest = expectedTests(content.tests).length > 0;
     const reported = new Map(
-      payload.results.map((result) => [result.id, result]),
+      input.clientResults.map((result) => [result.id, result]),
     );
     if (
-      reported.size !== payload.results.length ||
+      reported.size !== input.clientResults.length ||
       reported.size !== expected.length ||
       expected.some((test) => !reported.has(test.id))
     )
@@ -636,84 +957,283 @@ export function createLearnerService(options: CodingServiceOptions) {
       .filter((test) => !reported.get(test.id)!.passed)
       .map((test) => test.id);
     // With no tests, a submit is the learner marking their practice done.
-    const passed = failedTestIds.length === 0;
+    const clientPassed = failedTestIds.length === 0;
+    // Nothing written passes no test, whatever the report says.
+    if (
+      clientPassed &&
+      hasAnyTest &&
+      content.starterFiles.some((file) => !file.hidden && !file.readOnly) &&
+      files.every((file) => file.content.trim() === "")
+    )
+      throw new AppError(
+        400,
+        "CODING_EMPTY",
+        "There is no code to check yet. Write your answer, then submit.",
+      );
     const results = expected.map((test) => {
       const result = reported.get(test.id)!;
       return {
         id: test.id,
         passed: result.passed,
         ms: result.ms,
-        message: result.message?.slice(0, 500),
+        // jsonb cannot hold NUL; a sealed attempt skips the website's NUL guard.
+        message: result.message?.replaceAll("\u0000", "").slice(0, 500),
       };
     });
 
+    const exercise = await repo.findExercise(database, assignment.exercise_id);
+    if (!exercise) throw CodingErrors.assignmentNotFound();
+    // The extension only sends labs the server can re-run.
+    if (
+      input.source === "editor" &&
+      exercise.kind !== "function" &&
+      exercise.kind !== "node"
+    )
+      throw CodingErrors.attemptBroken();
+    // Only a claimed pass needs checking; with no tests there is nothing to run.
+    const serverChecks =
+      clientPassed &&
+      hasAnyTest &&
+      (exercise.kind === "function" || exercise.kind === "node") &&
+      options.runner().kind !== "trust";
+
     const submissionId = crypto.randomUUID();
     const now = new Date();
+    const createdAt =
+      input.madeAt && input.madeAt.getTime() < now.getTime()
+        ? input.madeAt
+        : now;
+    // Read before the transaction opens, so it never needs a second
+    // connection while it holds one.
+    const thresholdPolicy = await activityCredit.loadThresholdPolicy();
+    const row = {
+      id: submissionId,
+      userId: actor.id,
+      assignmentId: assignment.id,
+      versionId: version.id,
+      suiteHash: version.suite_hash,
+      attemptId: input.attemptId,
+      source: input.source,
+      files,
+      clientPassed,
+      clientResults: results,
+      durationMs: input.durationMs,
+      solveSeconds: input.solveSeconds,
+      now,
+      createdAt,
+    };
+
+    if (serverChecks) {
+      // Stored as "checking" first, so a crash or a slow checker loses nothing.
+      // Normal commit (waits for the standby): clients stop retrying once told
+      // "checking", so this row is the only copy the sweep can finish.
+      const stored = await database.transaction().execute(async (trx) => {
+        const inserted = await repo.insertCheckingSubmission(trx, row);
+        if (inserted?.inserted)
+          await creditActivity(trx, actor.id, assignment.course_id, {
+            assignmentId: assignment.id,
+            activeSeconds: input.activeSeconds,
+            completions: 0,
+            now,
+            thresholdPolicy,
+          });
+        return inserted;
+      });
+      if (!stored) throw CodingErrors.attemptConflict();
+      if (stored.inserted) {
+        // finishPendingCheck never rejects; past the wait it finishes by itself.
+        const finishing = finishPendingCheck(stored.id);
+        let timer: NodeJS.Timeout | undefined;
+        await Promise.race([
+          finishing,
+          new Promise((resolve) => {
+            timer = setTimeout(resolve, checkInlineWaitMs());
+          }),
+        ]);
+        clearTimeout(timer);
+      }
+      return await answerRow(assignment, stored.id);
+    }
+
     const work = async (trx: DatabaseExecutor) => {
-      const previous = await repo.findLearnerState(trx, actor.id, assignmentId);
-      await repo.insertSubmission(trx, {
-        id: submissionId,
-        userId: actor.id,
-        assignmentId,
-        versionId: version.id,
-        suiteHash: version.suite_hash,
-        passed,
-        passedCount: expected.length - failedTestIds.length,
-        totalCount: expected.length,
-        failedTestIds,
-        files,
-        results,
-        durationMs: payload.durationMs ?? null,
-        solveSeconds: payload.solveSeconds ?? null,
-        now,
-      });
-      let state = await repo.recordAttempt(trx, {
-        userId: actor.id,
-        assignmentId,
-        versionId: version.id,
-        passed,
-        solveSeconds: payload.solveSeconds ?? null,
-        now,
-      });
-      const firstPass = passed && !previous?.first_passed_at;
-      await creditActivity(trx, actor.id, assignment.course_id, {
-        assignmentId,
-        activeSeconds: payload.activeSeconds ?? 0,
-        completions: firstPass ? 1 : 0,
-        now,
-      });
-      if (payload.activeSeconds)
-        state =
-          (await repo.findLearnerState(trx, actor.id, assignmentId)) ?? state;
-      if (!passed)
-        await repo.pruneFailedSubmissions(trx, {
+      const inserted = await repo.insertCheckingSubmission(trx, row);
+      if (!inserted) throw CodingErrors.attemptConflict();
+      if (!inserted.inserted)
+        return { id: inserted.id, firstPass: false, inserted: false };
+      const settled = await settle(trx, {
+        row: {
+          id: inserted.id,
           userId: actor.id,
-          assignmentId,
-          keep: CODING_LIMITS.keptFailedSubmissions,
-        });
-      return { state, firstPass };
+          assignmentId: assignment.id,
+          versionId: version.id,
+          source: input.source,
+          solveSeconds: input.solveSeconds,
+        },
+        courseId: assignment.course_id,
+        verdict: {
+          passed: clientPassed,
+          passedCount: expected.length - failedTestIds.length,
+          totalCount: expected.length,
+          failedTestIds,
+          results,
+          nodeVersion: null,
+          rerun: false,
+        },
+        activeSeconds: input.activeSeconds,
+        now,
+        thresholdPolicy,
+      });
+      return {
+        id: inserted.id,
+        firstPass: settled?.firstPass ?? false,
+        inserted: true,
+      };
     };
     // A pass completes the lesson, so it waits for the standby like any
     // other record a learner relies on; a failed attempt does not.
-    const { state, firstPass } = passed
+    const done = clientPassed
       ? await database.transaction().execute(work)
       : await withLocalCommit(database, work);
-    return {
-      submissionId,
-      passed,
-      passedCount: expected.length - failedTestIds.length,
-      totalCount: expected.length,
-      firstPass,
-      state: presentState(assignment, state),
-    };
+    if (done.firstPass) learningSignal.changed(actor.id, assignment.course_id);
+    // The extension's other windows learn the verdict from this signal too.
+    if (done.inserted && input.source === "editor")
+      learningSignal.codingChecked(actor.id, {
+        assignmentId: assignment.id,
+        submissionId: done.id,
+        attemptId: input.attemptId,
+      });
+    return await answerRow(assignment, done.id);
   }
 
-  async function listSubmissions(actor: CodingActor, assignmentId: string) {
+  /** The answer to an attempt id this learner already sent, or null when it is new. */
+  async function answerEarlierAttempt(
+    actor: CodingActor,
+    assignment: PublishedAssignment,
+    attemptId: string | undefined,
+  ): Promise<SubmitCodingResponse | null> {
+    if (!attemptId) return null;
+    const existing = await repo.findSubmissionByAttempt(database, {
+      userId: actor.id,
+      attemptId,
+    });
+    if (!existing) return null;
+    if (existing.assignment_id !== assignment.id)
+      throw CodingErrors.attemptConflict();
+    return await answerRow(assignment, existing.id);
+  }
+
+  /** Records one submit from the website: the browser ran every test of the pinned version. */
+  async function submit(
+    actor: CodingActor,
+    assignmentId: string,
+    payload: SubmitCodingRequest,
+  ): Promise<SubmitCodingResponse> {
+    const assignment = await requireAssignment(assignmentId);
+    const { isManager } = await requireLessonAccess(actor, assignment);
+    // A retry of a submit whose answer was lost: answer the first one.
+    const earlier = await answerEarlierAttempt(
+      actor,
+      assignment,
+      payload.attemptId,
+    );
+    if (earlier) return earlier;
+    // Before the attempt is timed: a start the gate makes must not be later
+    // than its received_at, or this pass would not count.
+    const gate = await gates.openLab(actor, assignment.id, { isManager });
+    return await recordChecked(actor, heldAnswer(assignment, gate), {
+      source: "website",
+      attemptId: payload.attemptId ?? null,
+      versionId: payload.versionId,
+      suiteHash: payload.suiteHash,
+      files: payload.files,
+      clientResults: payload.results,
+      durationMs: payload.durationMs ?? null,
+      solveSeconds: payload.solveSeconds ?? null,
+      activeSeconds: payload.activeSeconds ?? 0,
+    });
+  }
+
+  /** The public key the extension seals attempts to. */
+  function sealingKey(): SealingKeyResponse {
+    if (!options.sealing.current) throw CodingErrors.sealingUnavailable();
+    return options.sealing.current;
+  }
+
+  /**
+   * A sealed attempt from the extension: opened here, then checked like a
+   * website submit. Sending the same attempt id again answers the first one.
+   */
+  async function sendAttempt(
+    actor: CodingActor,
+    assignmentId: string,
+    body: SendAttemptRequest,
+  ): Promise<SubmitCodingResponse> {
+    const assignment = await requireAssignment(assignmentId);
+    const { isManager } = await requireLessonAccess(actor, assignment);
+    let plain;
+    try {
+      plain = openAttempt(body.envelope, options.sealing.privateKeys);
+    } catch (error) {
+      if (error instanceof SealError && error.code === "UNKNOWN_KEY")
+        throw CodingErrors.unknownKey();
+      throw CodingErrors.attemptBroken();
+    }
+    if (
+      plain.assignmentId !== assignmentId ||
+      // jsonb cannot hold NUL; broken so the extension drops it, not retries.
+      plain.files.some((file) => file.content.includes("\u0000"))
+    )
+      throw CodingErrors.attemptBroken();
+    const earlier = await answerEarlierAttempt(
+      actor,
+      assignment,
+      plain.attemptId,
+    );
+    if (earlier) return earlier;
+    const gate = await gates.openLab(actor, assignment.id, { isManager });
+    return await recordChecked(actor, heldAnswer(assignment, gate), {
+      source: "editor",
+      attemptId: plain.attemptId,
+      versionId: plain.versionId,
+      suiteHash: plain.suiteHash,
+      files: plain.files,
+      clientResults: plain.results,
+      durationMs: plain.durationMs,
+      madeAt: new Date(plain.madeAt),
+      // Not 0: the extension has no timer and no activity ledger.
+      solveSeconds: null,
+      activeSeconds: 0,
+    });
+  }
+
+  /** One attempt of mine, as the submit answered it. */
+  async function getAttempt(
+    actor: CodingActor,
+    assignmentId: string,
+    attemptId: string,
+  ): Promise<SubmitCodingResponse> {
+    const assignment = await requireAssignment(assignmentId);
+    await requireLessonAccess(actor, assignment);
+    const row = await repo.findSubmissionByAttempt(database, {
+      userId: actor.id,
+      attemptId,
+    });
+    if (!row || row.assignment_id !== assignmentId)
+      throw CodingErrors.attemptNotFound();
+    return await answerRow(assignment, row.id);
+  }
+
+  async function listSubmissions(
+    actor: CodingActor,
+    assignmentId: string,
+    source?: "editor" | "website",
+  ) {
     const assignment = await requireAssignment(assignmentId);
     await requireLessonAccess(actor, assignment);
     const rows = await repo.listSubmissions(database, {
       userId: actor.id,
       assignmentId,
+      source,
       limit: SUBMISSION_HISTORY_LIMIT,
     });
     return {
@@ -748,8 +1268,15 @@ export function createLearnerService(options: CodingServiceOptions) {
         state: { ...presentState(row, null), solutionAvailable: true },
       };
     }
-    const assignment = live;
-    const { isManager } = await requireLessonAccess(actor, assignment);
+    const { isManager } = await requireLessonAccess(actor, live);
+    const gate = await gates.openLab(actor, live.id, { isManager });
+    if (gate.quickCheck)
+      throw new AppError(
+        409,
+        CHALLENGE_ERROR_CODES.quickCheck,
+        "This question is in your quick check. Its answer opens when the check ends.",
+      );
+    const assignment = heldAnswer(live, gate);
     const current = await repo.findLearnerState(
       database,
       actor.id,
@@ -936,10 +1463,19 @@ export function createLearnerService(options: CodingServiceOptions) {
     stats,
     practiceCourses,
     listCoursePractice,
+    /** Of these courses, the ones that have any published lab. */
+    coursesWithLabs: (courseIds: readonly string[]) =>
+      repo.listCoursesWithAnyLab(database, courseIds),
     listLecturePractice,
     getPractice,
+    hints,
+    editorLabFiles,
     saveDraft,
     submit,
+    sendAttempt,
+    getAttempt,
+    finishPendingCheck,
+    sealingKey,
     listSubmissions,
     solution,
   };

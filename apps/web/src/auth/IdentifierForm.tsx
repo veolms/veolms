@@ -11,6 +11,7 @@ import {
 import { CountryCodeSelect, getDefaultCountry } from "./CountryCodeSelect";
 import { IdentifierMethodSwitch } from "./IdentifierMethodSwitch";
 import { readIdentifierDraft, saveIdentifierDraft } from "./identifierDraft";
+import { usePhoneCodeWords } from "./usePhoneCodeWords";
 import {
   findCountry,
   findCountryByPhoneNumber,
@@ -52,7 +53,7 @@ export interface IdentifierFormProps {
   submitLabel?: string;
   /** The line under the button, when not the login's. */
   footnote?: ReactNode;
-  /** The mobile field's label, when not "Mobile number". */
+  /** The mobile field's label, when not "Mobile number" (or "WhatsApp number"). */
   mobileLabel?: string;
   /**
    * Where an error is shown: beside the field's label, or in a box under
@@ -82,10 +83,12 @@ export function IdentifierForm({
   submitTone = "primary",
   submitLabel,
   footnote,
-  mobileLabel = "Mobile number",
+  mobileLabel,
   errorPlacement = "label",
   initialPhoneNo,
 }: IdentifierFormProps) {
+  const phoneWords = usePhoneCodeWords();
+  const mobileFieldLabel = mobileLabel ?? phoneWords.Number;
   const sending = status === "sending";
   const locked = sending || disabled;
 
@@ -220,7 +223,7 @@ export function IdentifierForm({
             error={labelError}
             errorId={ERROR_ID}
             htmlFor={MOBILE_FIELD_ID}
-            label={mobileLabel}
+            label={mobileFieldLabel}
           />
           <div className="flex min-w-0 items-stretch gap-2.5">
             <CountryCodeSelect
@@ -244,7 +247,7 @@ export function IdentifierForm({
                   edit(() => setMobile(value));
                   saveIdentifierDraft({ mobile: value });
                 }}
-                placeholder="Mobile number"
+                placeholder={mobileFieldLabel}
                 type="tel"
                 value={mobile}
               />
@@ -277,7 +280,9 @@ export function IdentifierForm({
       <LoginFootnote>
         {footnote ??
           (usingMobile
-            ? "We'll text you a one-time code. No password needed."
+            ? phoneWords.whatsapp
+              ? "We'll send you a one-time code on WhatsApp. No password needed."
+              : "We'll text you a one-time code. No password needed."
             : "We'll email you a one-time code. No password needed.")}
       </LoginFootnote>
     </form>

@@ -1,11 +1,18 @@
 import {
   answerLimitStatus,
   LEGACY_ANSWER_LIMITS,
+  type QuizPreviousAttempt,
   type QuizQuestionCategory,
   type QuizResponseValue,
 } from "@veolms/contracts";
+import {
+  isAwaitingScore,
+  presentWrittenGrade,
+  type StoredGrade,
+} from "../grading/written-grade.presenter.ts";
 import { shownAnswerLimits } from "../shared/quiz.answer-limits.ts";
 import { gradeQuizQuestion, hasQuizAnswer } from "../shared/quiz.grading.ts";
+import { passMarkOf } from "./attempt.pass-mark.ts";
 import { incompleteReason } from "./attempt.rules.ts";
 
 type FeedbackMode = "after_submit" | "after_attempt" | "never";
@@ -18,9 +25,14 @@ interface ResultAttempt {
   max_score: number | null;
   score_percentage: number | null;
   is_passed: boolean | null;
+  /** The pass mark `is_passed` was judged by, when it was kept. */
+  pass_percentage?: number | string | null;
+  /** Set while the AI is to score the written answers. */
+  grading_next_at?: Date | null;
 }
 interface ResultAssignment {
   feedback_mode: FeedbackMode;
+  pass_percentage: number | string;
   max_attempts: number;
   available_until: Date | null;
 }
@@ -40,12 +52,19 @@ interface ResultOption {
   question_id: string;
   option_text: string;
   is_correct: boolean;
+  /** Read only where the result will show it. */
+  feedback?: string | null;
 }
-interface ResultAnswer {
+interface ResultAnswer extends StoredGrade {
   question_id: string;
   response_value: unknown;
-  is_correct: boolean | null;
-  points_awarded: number | null;
+}
+
+/** Submitted, and the AI has not scored the written answers yet. */
+export function isBeingChecked(
+  attempt: Pick<ResultAttempt, "status" | "grading_next_at">,
+) {
+  return attempt.status === "submitted" && Boolean(attempt.grading_next_at);
 }
 
 /** How much of an attempt's outcome its learner is shown. */
@@ -103,12 +122,15 @@ export function presentAttemptResult(input: {
   questions: readonly ResultQuestion[];
   options: readonly ResultOption[];
   answers: readonly ResultAnswer[];
+  /** The try before this one, when it is comparable. */
+  previousAttempt?: QuizPreviousAttempt | null;
 }) {
   const { attempt, assignment, scope, questions, options, answers } = input;
   // A question with nothing saved is listed as not answered, but only when
   // the attempt has answers at all: an attempt imported with just its score
   // has none, and must not read as every question left blank.
   const listUnanswered = answers.length > 0;
+  const beingChecked = isBeingChecked(attempt);
   return {
     attemptId: attempt.id,
     attemptNumber: attempt.attempt_number,
@@ -118,8 +140,11 @@ export function presentAttemptResult(input: {
         questions.reduce((sum, question) => sum + Number(question.points), 0),
     ),
     percentage: Number(attempt.score_percentage ?? 0),
+    passPercentage: passMarkOf(attempt, assignment),
+    previousAttempt: input.previousAttempt ?? null,
     passed: Boolean(attempt.is_passed),
     status: attempt.status,
+    ...(beingChecked ? { beingChecked: true } : {}),
     feedbackMode: assignment.feedback_mode,
     ...(scope.includeFeedback
       ? {
@@ -161,8 +186,9 @@ export function presentAttemptResult(input: {
               answerLimits,
             });
             // Why it scored zero without being wrong: nothing written or
-            // chosen, or a written answer under its minimum.
-            const reason = incompleteReason({
+            // chosen, or a written answer under its minimum. One the AI
+            // scored was judged on what it says, not on its length.
+            const measuredReason = incompleteReason({
               answered: hasQuizAnswer(response),
               limitStatus:
                 question.question_type === "short_answer"
@@ -172,6 +198,13 @@ export function presentAttemptResult(input: {
                     )
                   : null,
             });
+            // Waiting for the AI: no mark yet, and never the old rule's.
+            const awaiting = isAwaitingScore(beingChecked, answer);
+            const reason =
+              measuredReason === "too_short" &&
+              (answer?.grade_source === "ai" || awaiting)
+                ? null
+                : measuredReason;
             return [
               {
                 questionId: question.id,
@@ -182,15 +215,32 @@ export function presentAttemptResult(input: {
                 correctOptionTexts: scope.revealAnswers ? correctTexts : [],
                 textResponse,
                 // Nothing saved is never right, whatever the key says.
-                isCorrect: answer
-                  ? Boolean(answer.is_correct ?? graded.isCorrect)
-                  : false,
-                pointsAwarded: answer
-                  ? Number(answer.points_awarded ?? graded.pointsAwarded)
-                  : 0,
+                isCorrect:
+                  answer && !awaiting
+                    ? Boolean(answer.is_correct ?? graded.isCorrect)
+                    : false,
+                pointsAwarded:
+                  answer && !awaiting
+                    ? Number(answer.points_awarded ?? graded.pointsAwarded)
+                    : 0,
+                pointsPossible: Number(question.points),
+                // The AI's reason may hint at the answer: shown only once
+                // the correct answers are.
+                writtenGrade: presentWrittenGrade(
+                  question.question_type,
+                  answer,
+                  scope.revealAnswers,
+                ),
                 explanation: scope.revealAnswers
                   ? (question.explanation ?? null)
                   : null,
+                pickedOptionFeedback: scope.revealAnswers
+                  ? questionOptions.flatMap((option) =>
+                      selected.includes(option.id) && option.feedback
+                        ? [{ optionId: option.id, text: option.feedback }]
+                        : [],
+                    )
+                  : [],
                 importance: question.importance ?? null,
                 category: question.category ?? null,
                 incompleteReason: reason,

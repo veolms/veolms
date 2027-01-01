@@ -6,8 +6,10 @@ import {
   refundSchema,
 } from "./refund.ts";
 import {
+  ORDERS_MAX_PAGE_SIZE,
   freeOrderStatsSchema,
   orderFilterFieldsShape,
+  orderFilterModeSchema,
 } from "./order-filters.ts";
 
 export const bundleStatusSchema = z.enum(["draft", "published", "archived"]);
@@ -66,7 +68,12 @@ export const updateBundleRequestSchema = z.strictObject({
 });
 export type UpdateBundleRequest = z.infer<typeof updateBundleRequestSchema>;
 
-export const orderItemTypeSchema = z.enum(["course", "bundle", "quiz"]);
+export const orderItemTypeSchema = z.enum([
+  "course",
+  "bundle",
+  "quiz",
+  "workshop",
+]);
 export type OrderItemType = z.infer<typeof orderItemTypeSchema>;
 
 /** Lowest voluntary contribution, in major currency units (e.g. ₹1). */
@@ -86,6 +93,7 @@ export const cartItemInputSchema = z
     courseId: z.uuid().optional(),
     bundleId: z.uuid().optional(),
     quizPricingId: z.uuid().optional(),
+    workshopId: z.uuid().optional(),
     customAmount: z
       .number()
       .int()
@@ -100,18 +108,26 @@ export const cartItemInputSchema = z
       (data.itemType === "course" &&
         !!data.courseId &&
         !data.bundleId &&
-        !data.quizPricingId) ||
+        !data.quizPricingId &&
+        !data.workshopId) ||
       (data.itemType === "bundle" &&
         !!data.bundleId &&
         !data.courseId &&
-        !data.quizPricingId) ||
+        !data.quizPricingId &&
+        !data.workshopId) ||
       (data.itemType === "quiz" &&
         !!data.quizPricingId &&
         !data.courseId &&
-        !data.bundleId),
+        !data.bundleId &&
+        !data.workshopId) ||
+      (data.itemType === "workshop" &&
+        !!data.workshopId &&
+        !data.courseId &&
+        !data.bundleId &&
+        !data.quizPricingId),
     {
       message:
-        "Either courseId, bundleId, or quizPricingId must be provided matching itemType",
+        "Either courseId, bundleId, quizPricingId, or workshopId must be provided matching itemType",
     },
   )
   .refine(
@@ -199,6 +215,8 @@ export const couponSchema = z.strictObject({
   restrictedBundleIds: z.array(z.uuid()).nullable().optional(),
   /** Own discounts for some courses or bundles; empty when there are none. */
   discountRules: z.array(couponDiscountRuleSchema).default([]),
+  /** How often it was used. Sent when one coupon is read, not after a save. */
+  redemptionCount: z.number().int().nonnegative().optional(),
 });
 export type Coupon = z.infer<typeof couponSchema>;
 
@@ -219,15 +237,76 @@ export const couponListItemSchema = z.strictObject({
   isActive: z.boolean().default(true),
   redemptionCount: z.number().int().nonnegative().default(0),
   createdAt: z.string().or(z.date()),
+  /**
+   * The highest percentage it takes off any course, when courses have
+   * different rates: "Up to 55% off". Null when it gives every course the
+   * same, which `discountType` and `discountValue` then say.
+   */
+  upToPercent: z.number().int().positive().nullable().optional(),
 });
 export type CouponListItem = z.infer<typeof couponListItemSchema>;
 
+/**
+ * "draft" is a coupon switched off, whatever its dates; the others are
+ * switched on and before, inside or past their dates.
+ */
+export const couponStatusSchema = z.enum([
+  "active",
+  "scheduled",
+  "expired",
+  "draft",
+]);
+export type CouponStatus = z.infer<typeof couponStatusSchema>;
+
+export const couponSortSchema = z.enum([
+  "newest",
+  "oldest",
+  "discount_high",
+  "expiring_soon",
+]);
+export type CouponSort = z.infer<typeof couponSortSchema>;
+
+/** An active coupon that ends within this many days is "ending soon". */
+export const COUPON_ENDING_SOON_DAYS = 14;
+
+/** Several values of a filter in one query field, separated by commas. */
+const commaList = <Item extends z.ZodType<string, string>>(item: Item) =>
+  z
+    .string()
+    .max(200)
+    .transform((value) =>
+      value
+        .split(",")
+        .map((part) => part.trim())
+        .filter(Boolean),
+    )
+    .pipe(z.array(item).min(1));
+
 export const listCouponsQuerySchema = z.object({
   courseId: z.uuid().optional(),
+  /** Looks in the code and the description. */
+  search: z.string().trim().max(200).optional(),
+  status: couponStatusSchema.optional(),
+  /** Coupons with any of these statuses, or with none of them (exclude). */
+  statuses: commaList(couponStatusSchema).optional(),
+  statusMode: orderFilterModeSchema.optional(),
+  discountType: couponDiscountTypeSchema.optional(),
+  /** Coupons of any of these types, or of none of them (exclude). */
+  discountTypes: commaList(couponDiscountTypeSchema).optional(),
+  discountTypeMode: orderFilterModeSchema.optional(),
+  /** Newest first when left out. */
+  sortBy: couponSortSchema.optional(),
+  /** The sort turned round, from its last coupon to its first. */
+  reverse: z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
+    .optional(),
   cursor: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(30),
 });
 export type ListCouponsQuery = z.infer<typeof listCouponsQuerySchema>;
+/** What a client sends (lists still joined, defaults not applied). */
+export type ListCouponsQueryInput = z.input<typeof listCouponsQuerySchema>;
 
 export const couponSummarySchema = z.object({
   totalCount: z.number().int().nonnegative(),
@@ -235,6 +314,8 @@ export const couponSummarySchema = z.object({
   scheduledCount: z.number().int().nonnegative(),
   expiredCount: z.number().int().nonnegative(),
   inactiveCount: z.number().int().nonnegative(),
+  /** Active coupons that end within `COUPON_ENDING_SOON_DAYS`. */
+  endingSoonCount: z.number().int().nonnegative(),
   totalRedemptions: z.number().int().nonnegative(),
   /** Minor units. Admins only: left out for every other team member. */
   totalDiscountGiven: z.number().int().nonnegative().optional(),
@@ -244,7 +325,15 @@ export type CouponSummary = z.infer<typeof couponSummarySchema>;
 export const couponListResponseSchema = z.object({
   items: z.array(couponListItemSchema),
   nextCursor: z.string().nullable(),
-  /** Sent with the first page only (no cursor). */
+  /**
+   * How many coupons match the search and filters. Sent with the first page
+   * only (no cursor).
+   */
+  matchingCount: z.number().int().nonnegative().optional(),
+  /**
+   * The whole library, whatever is searched or filtered. Sent with the
+   * first page only (no cursor).
+   */
   summary: couponSummarySchema.optional(),
 });
 export type CouponListResponse = z.infer<typeof couponListResponseSchema>;
@@ -548,6 +637,7 @@ export const purchaseItemSnapshotSchema = z.strictObject({
   courseId: z.uuid().nullable().optional(),
   bundleId: z.uuid().nullable().optional(),
   quizPricingId: z.uuid().nullable().optional(),
+  workshopId: z.uuid().nullable().optional(),
   titleSnapshot: z.string(),
   unitPrice: z.number().int().nonnegative(),
   discountAmount: z.number().int().nonnegative().default(0),
@@ -656,6 +746,8 @@ export const learnerOrderSchema = z.strictObject({
   paymentSummary: orderPaymentSummarySchema.nullable(),
   items: z.array(orderItemSummarySchema),
   createdAt: z.string().or(z.date()),
+  /** What has been refunded of it so far. Absent from older servers. */
+  refundedAmount: z.number().int().nonnegative().optional(),
   /** The refund option, on a paid purchase with something to return. */
   refund: learnerOrderRefundSchema.optional(),
 });
@@ -672,10 +764,14 @@ export const adminOrderSchema = z.strictObject({
   invoiceNumber: z.string().nullable(),
   status: orderStatusSchema,
   currency: z.string().length(3),
+  /** ISO 3166-1 alpha-2 country code from checkout; null when unknown. */
+  country: z.string().length(2).nullable().optional(),
   subtotalAmount: z.number().int().nonnegative(),
   discountAmount: z.number().int().nonnegative(),
   taxAmount: z.number().int().nonnegative(),
   totalAmount: z.number().int().nonnegative(),
+  /** What has been refunded of it so far. Absent from older servers. */
+  refundedAmount: z.number().int().nonnegative().optional(),
   /** Creator earnings after platform/PG commission (paise). Null when unknown. */
   afterCommissionAmount: z.number().int().nonnegative().nullable(),
   items: z.array(orderItemSummarySchema),
@@ -704,6 +800,13 @@ export const adminOrderSchema = z.strictObject({
         failureReason: z.string().nullable().optional(),
       })
       .nullable(),
+    /**
+     * A refund of this order was accepted by the payment provider but has
+     * not completed yet (Dodo Payments completes them later). Until it
+     * completes or fails, the order is not offered for another refund.
+     * Absent from older servers.
+     */
+    refundWaiting: z.boolean().optional(),
   }),
 });
 export type AdminOrder = z.infer<typeof adminOrderSchema>;
@@ -823,7 +926,7 @@ export type Invoice = z.infer<typeof invoiceSchema>;
 
 export const ordersListQuerySchema = z.object({
   cursor: z.string().optional(),
-  limit: z.coerce.number().int().min(1).max(100).default(20),
+  limit: z.coerce.number().int().min(1).max(ORDERS_MAX_PAGE_SIZE).default(20),
   search: z.string().max(100).optional(),
   courseId: z.string().uuid().optional(),
   couponId: z.string().uuid().optional(),
@@ -855,6 +958,39 @@ export const ordersListQuerySchema = z.object({
    * by cursor (`cursor` is ignored) and the response carries `total`.
    */
   page: z.coerce.number().int().min(1).max(10_000).optional(),
+  /**
+   * Optional progressive window (only with `page`): when a page holds more
+   * than `ORDERS_COLLAPSE_THRESHOLD` rows, return only the first `windowHead`
+   * and last `windowTail` rows plus `window` counts.
+   */
+  windowHead: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(ORDERS_MAX_PAGE_SIZE)
+    .optional(),
+  windowTail: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(ORDERS_MAX_PAGE_SIZE)
+    .optional(),
+  /**
+   * Optional 0-based slice within `page` (only with `page`): return rows
+   * starting `sliceOffset` into the page up to `sliceLimit` rows.
+   */
+  sliceOffset: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(ORDERS_MAX_PAGE_SIZE - 1)
+    .optional(),
+  sliceLimit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(ORDERS_MAX_PAGE_SIZE)
+    .optional(),
 });
 export type OrdersListQueryInput = z.input<typeof ordersListQuerySchema>;
 export type OrdersListQueryOutput = z.output<typeof ordersListQuerySchema>;
@@ -875,6 +1011,13 @@ export const adminOrdersListResponseSchema = z.strictObject({
   nextCursor: z.string().nullable(),
   /** Every order matching the filters; sent when paged by number. */
   total: z.number().int().nonnegative().optional(),
+  /** Present when a large page was collapsed to top and bottom rows on the server. */
+  window: z
+    .strictObject({
+      headCount: z.number().int().nonnegative(),
+      tailCount: z.number().int().nonnegative(),
+    })
+    .optional(),
 });
 export type AdminOrdersListResponse = z.infer<
   typeof adminOrdersListResponseSchema

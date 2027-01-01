@@ -7,7 +7,6 @@ import {
   type SetStateAction,
   type RefObject,
 } from "react";
-import type { CourseValidationArea } from "@veolms/contracts";
 import type { PricingControlKey, PricingPriceField } from "../statusIndicators";
 import {
   type PricingFormState,
@@ -23,6 +22,8 @@ export interface UsePricingStateArgs {
 
 export interface UsePricingStateResult {
   setServerPricing: Dispatch<SetStateAction<PricingFormState>>;
+  /** The price as last saved. */
+  serverPricing: PricingFormState;
   serverPricingRef: RefObject<PricingFormState>;
   pricingDraft: PricingFormState;
   setPricingDraft: Dispatch<SetStateAction<PricingFormState>>;
@@ -58,13 +59,6 @@ export interface UsePricingStateResult {
   setIsPublished: Dispatch<SetStateAction<boolean>>;
   publishSettings: PublishState;
   setPublishSettings: Dispatch<SetStateAction<PublishState>>;
-  expandedValidationArea:
-    "basics" | "curriculum" | "pricing" | "extras" | "accessRules" | null;
-  setExpandedValidationArea: Dispatch<
-    SetStateAction<
-      "basics" | "curriculum" | "pricing" | "extras" | "accessRules" | null
-    >
-  >;
   isUnpublishModalOpen: boolean;
   setIsUnpublishModalOpen: Dispatch<SetStateAction<boolean>>;
 }
@@ -299,13 +293,11 @@ export function usePricingState({
     scheduleDate: "2026-08-20",
     scheduleTime: "10:00",
   });
-  const [expandedValidationArea, setExpandedValidationArea] =
-    useState<CourseValidationArea | null>(null);
-
   // Course Overview Live Full Preview Modal State
   const [isUnpublishModalOpen, setIsUnpublishModalOpen] =
     useState<boolean>(false);
   return {
+    serverPricing,
     setServerPricing,
     serverPricingRef,
     pricingDraft,
@@ -336,8 +328,6 @@ export function usePricingState({
     setIsPublished,
     publishSettings,
     setPublishSettings,
-    expandedValidationArea,
-    setExpandedValidationArea,
     isUnpublishModalOpen,
     setIsUnpublishModalOpen,
   };

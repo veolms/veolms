@@ -48,6 +48,13 @@ const DEFAULT_CDN_HLS_TOKEN_TTL_SECONDS = 300;
 export interface StorageOptions extends Partial<S3ClientConfig> {
   bucket: string;
   endpoint?: string;
+  /**
+   * Optional secondary bucket storing objects whose normalized keys start
+   * with any prefix in `secondaryBucketPrefixes`.
+   */
+  secondaryBucket?: string;
+  /** Key prefixes routed to `secondaryBucket` (leading slashes ignored). */
+  secondaryBucketPrefixes?: readonly string[];
   /** Reject object-storage writes whose key is not visibility-prefixed. */
   requireVisibilityPrefix?: boolean;
   /** Public CDN origin mapped to the storage bucket root, if configured. */
@@ -75,6 +82,8 @@ export interface DownloadObjectOptions {
 export interface GetObjectOptions {
   /** Optional inclusive HTTP byte range, for example `bytes=0-31`. */
   range?: string;
+  /** Gives up the request, and closes its connection, when aborted. */
+  signal?: AbortSignal;
 }
 
 export interface StorageUploadItem {
@@ -111,27 +120,41 @@ export function assertVisibilityPrefixedKey(key: string): string {
   return normalized;
 }
 
+/** `verifyWritable` wrote its test file but could not delete it. */
+export class StorageDeleteRefusedError extends Error {
+  constructor(cause: unknown) {
+    super("The test file could not be deleted.", { cause });
+    this.name = "StorageDeleteRefusedError";
+  }
+}
+
 /** How long a failed bucket CORS call is left alone before it is retried. */
 const BUCKET_CORS_RETRY_MS = 5 * 60 * 1000;
 
 export class S3StorageService {
   private client: S3Client;
   private bucket: string;
+  private secondaryBucket: string | null;
+  private secondaryBucketPrefixes: readonly string[];
   private publicBaseUrl: string | null;
   private cdnSigningSecret: string | null;
   private cdnTokenTtlSeconds: number;
   private cdnHlsTokenTtlSeconds: number;
   private cdnPublicFolders: readonly string[];
   private requireVisibilityPrefix: boolean;
-  private bucketCorsEnsured: Promise<void> | null = null;
-  /** Earliest time the bucket CORS call may be made again after failing. */
-  private bucketCorsRetryAt = 0;
+  private bucketCorsEnsuredByBucket = new Map<string, Promise<void>>();
+  /** Earliest time the bucket CORS call may be made again per bucket after failing. */
+  private bucketCorsRetryAtByBucket = new Map<string, number>();
 
   constructor(options: StorageOptions) {
     if (!options.bucket) {
       throw new Error("Storage bucket name is required.");
     }
     this.bucket = options.bucket;
+    this.secondaryBucket = options.secondaryBucket?.trim() || null;
+    this.secondaryBucketPrefixes = (options.secondaryBucketPrefixes ?? [])
+      .map((prefix) => prefix.trim().replace(/^\/+/u, ""))
+      .filter(Boolean);
     this.publicBaseUrl =
       options.publicBaseUrl?.trim().replace(/\/+$/, "") || null;
     this.cdnSigningSecret = options.cdnSigningSecret?.trim() || null;
@@ -182,6 +205,8 @@ export class S3StorageService {
     } else {
       const {
         bucket: _bucket,
+        secondaryBucket: _secondaryBucket,
+        secondaryBucketPrefixes: _secondaryBucketPrefixes,
         client: _client,
         requireVisibilityPrefix: _requireVisibilityPrefix,
         publicBaseUrl: _publicBaseUrl,
@@ -225,8 +250,73 @@ export class S3StorageService {
     return this.client;
   }
 
-  getBucket(): string {
-    return this.bucket;
+  /** Updates bucket and credentials at runtime (used after web setup saves storage). */
+  reconfigure(options: {
+    bucket: string;
+    endpoint?: string;
+    region?: string;
+    accessKeyId?: string;
+    secretAccessKey?: string;
+    forcePathStyle?: boolean;
+  }): void {
+    this.bucket = options.bucket;
+    this.bucketCorsEnsuredByBucket.clear();
+    this.bucketCorsRetryAtByBucket.clear();
+    const credentials =
+      options.accessKeyId && options.secretAccessKey
+        ? {
+            accessKeyId: options.accessKeyId,
+            secretAccessKey: options.secretAccessKey,
+          }
+        : undefined;
+    this.client = new S3Client({
+      region: options.region ?? "us-east-1",
+      endpoint: options.endpoint,
+      forcePathStyle: options.forcePathStyle,
+      credentials,
+      requestChecksumCalculation: "WHEN_REQUIRED",
+      responseChecksumValidation: "WHEN_REQUIRED",
+    });
+  }
+
+  /** Writes and immediately deletes a tiny probe object to verify credentials. */
+  async verifyWritable(
+    key = `public/_veolms_setup_test_${Date.now()}.txt`,
+  ): Promise<void> {
+    await this.client.send(
+      new PutObjectCommand({
+        Bucket: this.bucket,
+        Key: key,
+        Body: "veolms-setup-probe",
+        ContentType: "text/plain",
+      }),
+    );
+    await this.client
+      .send(
+        new DeleteObjectCommand({
+          Bucket: this.bucket,
+          Key: key,
+        }),
+      )
+      .catch((error: unknown) => {
+        throw new StorageDeleteRefusedError(error);
+      });
+  }
+
+  private bucketForKey(key: string): string {
+    if (!this.secondaryBucket || this.secondaryBucketPrefixes.length === 0) {
+      return this.bucket;
+    }
+    const normalized = key.replace(/^\/+/u, "");
+    return this.secondaryBucketPrefixes.some((prefix) =>
+      normalized.startsWith(prefix),
+    )
+      ? this.secondaryBucket
+      : this.bucket;
+  }
+
+  getBucket(key?: string): string {
+    return key ? this.bucketForKey(key) : this.bucket;
   }
 
   private keyForWrite(key: string): string {
@@ -273,8 +363,17 @@ export class S3StorageService {
     );
   }
 
-  /** Creates a Worker-compatible compact 40-character HMAC token scoped to a key or key prefix. */
-  createCdnAccessToken(key: string, expiresAt?: number): string | null {
+  /**
+   * Creates a Worker-compatible compact 40-character HMAC token scoped to a
+   * key or key prefix. With `viewer` (the forensic watermark's viewer id) the
+   * signature also covers it and the token becomes
+   * `<40 hex>.<base64url(viewer)>`, so the viewer cannot be swapped.
+   */
+  createCdnAccessToken(
+    key: string,
+    expiresAt?: number,
+    viewer?: string,
+  ): string | null {
     if (!this.cdnSigningSecret) return null;
     const normalizedKey = key.replace(/^\/+|\/+$/g, "");
     if (!normalizedKey) return null;
@@ -283,9 +382,13 @@ export class S3StorageService {
     const expiryHex = Math.floor(expiry).toString(16).padStart(8, "0");
     const signatureHex = createFastHmacSignatureHex(
       this.cdnSigningSecret,
-      `${normalizedKey}:${expiryHex}`,
+      viewer
+        ? `${normalizedKey}:${expiryHex}:${viewer}`
+        : `${normalizedKey}:${expiryHex}`,
     );
-    return `${expiryHex}${signatureHex}`;
+    return viewer
+      ? `${expiryHex}${signatureHex}.${Buffer.from(viewer, "utf8").toString("base64url")}`
+      : `${expiryHex}${signatureHex}`;
   }
 
   /** Creates a legacy JSON-based veo_token for backwards compatibility. */
@@ -315,19 +418,23 @@ export class S3StorageService {
    * Verifies if an object exists in storage using Metadata/HEAD operation,
    * returning object metadata or null if not found.
    */
-  async headObject(
-    key: string,
-  ): Promise<{ contentLength?: number; contentType?: string } | null> {
+  async headObject(key: string): Promise<{
+    contentLength?: number;
+    contentType?: string;
+    /** Changes with the bytes: tells one stored file from another. */
+    etag?: string;
+  } | null> {
     try {
       const response = await this.client.send(
         new HeadObjectCommand({
-          Bucket: this.bucket,
+          Bucket: this.bucketForKey(key),
           Key: key,
         }),
       );
       return {
         contentLength: response.ContentLength,
         contentType: response.ContentType,
+        etag: response.ETag,
       };
     } catch (error: unknown) {
       if (
@@ -350,7 +457,7 @@ export class S3StorageService {
   ): Promise<void> {
     const response = await this.client.send(
       new GetObjectCommand({
-        Bucket: this.bucket,
+        Bucket: this.bucketForKey(key),
         Key: key,
       }),
       { abortSignal: options?.signal },
@@ -380,7 +487,7 @@ export class S3StorageService {
 
     await this.client.send(
       new PutObjectCommand({
-        Bucket: this.bucket,
+        Bucket: this.bucketForKey(storageKey),
         Key: storageKey,
         Body: fileBuffer,
         ContentType: contentType,
@@ -496,15 +603,17 @@ export class S3StorageService {
    * made at most once per process — repeat callers (e.g. every presigned
    * upload request) await the same cached result instead of re-issuing it.
    */
-  async ensureBucketCors(): Promise<void> {
+  async ensureBucketCors(bucket = this.bucket): Promise<void> {
     // After a failure it is not tried again straight away. A bucket that
     // refuses the setting (no permission, say) otherwise cost every upload
     // request a failed call of its own.
-    if (!this.bucketCorsEnsured && Date.now() >= this.bucketCorsRetryAt) {
-      this.bucketCorsEnsured = this.client
+    const retryAt = this.bucketCorsRetryAtByBucket.get(bucket) ?? 0;
+    let ensured = this.bucketCorsEnsuredByBucket.get(bucket);
+    if (!ensured && Date.now() >= retryAt) {
+      ensured = this.client
         .send(
           new PutBucketCorsCommand({
-            Bucket: this.bucket,
+            Bucket: bucket,
             CORSConfiguration: {
               CORSRules: [
                 {
@@ -532,17 +641,21 @@ export class S3StorageService {
         .then(
           () => undefined,
           (error) => {
-            this.bucketCorsEnsured = null;
-            this.bucketCorsRetryAt = Date.now() + BUCKET_CORS_RETRY_MS;
+            this.bucketCorsEnsuredByBucket.delete(bucket);
+            this.bucketCorsRetryAtByBucket.set(
+              bucket,
+              Date.now() + BUCKET_CORS_RETRY_MS,
+            );
             console.warn(
-              `[storage] Failed to set S3 bucket CORS for ${this.bucket}:`,
+              `[storage] Failed to set S3 bucket CORS for ${bucket}:`,
               error instanceof Error ? error.message : error,
             );
             return undefined;
           },
         );
+      this.bucketCorsEnsuredByBucket.set(bucket, ensured);
     }
-    await this.bucketCorsEnsured;
+    await ensured;
   }
 
   /**
@@ -564,10 +677,11 @@ export class S3StorageService {
     expiresIn = 300,
     options?: { bindContentType?: boolean },
   ): Promise<string> {
-    await this.ensureBucketCors().catch(() => {});
     const storageKey = this.keyForWrite(key);
+    const bucket = this.bucketForKey(storageKey);
+    await this.ensureBucketCors(bucket).catch(() => {});
     const command = new PutObjectCommand({
-      Bucket: this.bucket,
+      Bucket: bucket,
       Key: storageKey,
       ContentType: contentType,
       ContentLength: contentLength,
@@ -592,7 +706,7 @@ export class S3StorageService {
     const storageKey = this.keyForWrite(key);
     const response = await this.client.send(
       new CreateMultipartUploadCommand({
-        Bucket: this.bucket,
+        Bucket: this.bucketForKey(storageKey),
         Key: storageKey,
         ContentType: contentType,
       }),
@@ -610,9 +724,10 @@ export class S3StorageService {
     partNumber: number,
     expiresIn = 3_600,
   ): Promise<string> {
+    const storageKey = this.keyForWrite(key);
     const command = new UploadPartCommand({
-      Bucket: this.bucket,
-      Key: this.keyForWrite(key),
+      Bucket: this.bucketForKey(storageKey),
+      Key: storageKey,
       UploadId: uploadId,
       PartNumber: partNumber,
     });
@@ -628,13 +743,14 @@ export class S3StorageService {
     uploadId: string,
   ): Promise<Array<{ partNumber: number; etag: string; size: number }>> {
     const storageKey = this.keyForWrite(key);
+    const bucket = this.bucketForKey(storageKey);
     const parts: Array<{ partNumber: number; etag: string; size: number }> = [];
     let marker: string | undefined;
 
     do {
       const response = await this.client.send(
         new ListPartsCommand({
-          Bucket: this.bucket,
+          Bucket: bucket,
           Key: storageKey,
           UploadId: uploadId,
           PartNumberMarker: marker,
@@ -660,10 +776,11 @@ export class S3StorageService {
     uploadId: string,
     parts: ReadonlyArray<{ partNumber: number; etag: string }>,
   ): Promise<void> {
+    const storageKey = this.keyForWrite(key);
     await this.client.send(
       new CompleteMultipartUploadCommand({
-        Bucket: this.bucket,
-        Key: this.keyForWrite(key),
+        Bucket: this.bucketForKey(storageKey),
+        Key: storageKey,
         UploadId: uploadId,
         MultipartUpload: {
           Parts: parts
@@ -679,10 +796,11 @@ export class S3StorageService {
 
   /** Discards an in-flight multipart upload and its uploaded parts. */
   async abortMultipartUpload(key: string, uploadId: string): Promise<void> {
+    const storageKey = this.keyForWrite(key);
     await this.client.send(
       new AbortMultipartUploadCommand({
-        Bucket: this.bucket,
-        Key: this.keyForWrite(key),
+        Bucket: this.bucketForKey(storageKey),
+        Key: storageKey,
         UploadId: uploadId,
       }),
     );
@@ -692,16 +810,22 @@ export class S3StorageService {
    * Generates a pre-signed GET URL for reading/streaming an object (e.g. for probing metadata).
    * With `responseContentDisposition`, storage answers with that header, so a
    * browser saves the file under the given name instead of displaying it.
+   * With `responseContentType`, it answers with that type whatever type the
+   * object was stored with.
    */
   async getPresignedGetUrl(
     key: string,
     expiresIn = 900,
-    options?: { responseContentDisposition?: string },
+    options?: {
+      responseContentDisposition?: string;
+      responseContentType?: string;
+    },
   ): Promise<string> {
     const command = new GetObjectCommand({
-      Bucket: this.bucket,
+      Bucket: this.bucketForKey(key),
       Key: key,
       ResponseContentDisposition: options?.responseContentDisposition,
+      ResponseContentType: options?.responseContentType,
     });
     return getSignedUrl(this.client, command, { expiresIn });
   }
@@ -719,7 +843,7 @@ export class S3StorageService {
     const storageKey = this.keyForWrite(key);
     await this.client.send(
       new PutObjectCommand({
-        Bucket: this.bucket,
+        Bucket: this.bucketForKey(storageKey),
         Key: storageKey,
         Body: body,
         ContentType: contentType,
@@ -755,7 +879,7 @@ export class S3StorageService {
     const upload = new Upload({
       client: this.client,
       params: {
-        Bucket: this.bucket,
+        Bucket: this.bucketForKey(storageKey),
         Key: storageKey,
         Body: counter,
         ContentType: contentType,
@@ -782,10 +906,11 @@ export class S3StorageService {
     try {
       const response = await this.client.send(
         new GetObjectCommand({
-          Bucket: this.bucket,
+          Bucket: this.bucketForKey(key),
           Key: key,
           Range: options?.range,
         }),
+        { abortSignal: options?.signal },
       );
       const body = response.Body as Readable | undefined;
       if (!body) return null;
@@ -811,7 +936,7 @@ export class S3StorageService {
   async deleteObject(key: string): Promise<void> {
     await this.client.send(
       new DeleteObjectCommand({
-        Bucket: this.bucket,
+        Bucket: this.bucketForKey(key),
         Key: key,
       }),
     );
@@ -822,25 +947,68 @@ export class S3StorageService {
    * deletion is idempotent, which makes this safe for retention retries.
    */
   async deleteObjects(keys: string[]): Promise<void> {
-    const uniqueKeys = [...new Set(keys.filter((key) => key.length > 0))];
-    for (let offset = 0; offset < uniqueKeys.length; offset += 1_000) {
-      const batch = uniqueKeys.slice(offset, offset + 1_000);
-      const response = await this.client.send(
-        new DeleteObjectsCommand({
-          Bucket: this.bucket,
-          Delete: {
-            Objects: batch.map((Key) => ({ Key })),
-            Quiet: true,
-          },
-        }),
-      );
-
-      if (response.Errors && response.Errors.length > 0) {
-        throw new Error(
-          `Failed to delete ${response.Errors.length} storage object(s).`,
+    const keysByBucket = new Map<string, string[]>();
+    for (const key of new Set(
+      keys.filter((candidate) => candidate.length > 0),
+    )) {
+      const bucket = this.bucketForKey(key);
+      const list = keysByBucket.get(bucket);
+      if (list) list.push(key);
+      else keysByBucket.set(bucket, [key]);
+    }
+    for (const [bucket, uniqueKeys] of keysByBucket) {
+      for (let offset = 0; offset < uniqueKeys.length; offset += 1_000) {
+        const batch = uniqueKeys.slice(offset, offset + 1_000);
+        const response = await this.client.send(
+          new DeleteObjectsCommand({
+            Bucket: bucket,
+            Delete: {
+              Objects: batch.map((Key) => ({ Key })),
+              Quiet: true,
+            },
+          }),
         );
+
+        if (response.Errors && response.Errors.length > 0) {
+          throw new Error(
+            `Failed to delete ${response.Errors.length} storage object(s).`,
+          );
+        }
       }
     }
+  }
+
+  /**
+   * Lists every object key under `prefix` along with its byte size (`Size`).
+   * Used to sum segment sizes in a single paginated `ListObjectsV2` scan.
+   */
+  async listObjectSizes(prefix: string): Promise<Map<string, number>> {
+    const sizes = new Map<string, number>();
+    if (!prefix) {
+      return sizes;
+    }
+
+    const bucket = this.bucketForKey(prefix);
+    let continuationToken: string | undefined;
+    do {
+      const response = await this.client.send(
+        new ListObjectsV2Command({
+          Bucket: bucket,
+          Prefix: prefix,
+          ContinuationToken: continuationToken,
+        }),
+      );
+      for (const object of response.Contents ?? []) {
+        if (object.Key && typeof object.Size === "number") {
+          sizes.set(object.Key, object.Size);
+        }
+      }
+      continuationToken = response.IsTruncated
+        ? response.NextContinuationToken
+        : undefined;
+    } while (continuationToken);
+
+    return sizes;
   }
 
   /**
@@ -852,11 +1020,12 @@ export class S3StorageService {
       return;
     }
 
+    const bucket = this.bucketForKey(prefix);
     let continuationToken: string | undefined;
     do {
       const response = await this.client.send(
         new ListObjectsV2Command({
-          Bucket: this.bucket,
+          Bucket: bucket,
           Prefix: prefix,
           ContinuationToken: continuationToken,
         }),

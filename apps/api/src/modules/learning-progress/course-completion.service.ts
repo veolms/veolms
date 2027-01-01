@@ -1,5 +1,11 @@
 import type { LearningProgressExecutor } from "./learning-progress.repository.ts";
 import * as learningProgressRepository from "./learning-progress.repository.ts";
+import {
+  readCourseWatchEvidence,
+  type CourseWatchEvidence,
+} from "./lesson-playback.repository.ts";
+
+export type { CourseWatchEvidence };
 
 export interface CourseCompletion {
   totalLessons: number;
@@ -34,6 +40,14 @@ export function createCourseCompletionReader({
           ? 0
           : Math.floor((completedLessons / totalLessons) * 1000) / 10;
       return { totalLessons, completedLessons, percent };
+    },
+
+    /** What the server saw of the learner watching the course's videos. */
+    async getWatchEvidence(
+      userId: string,
+      courseId: string,
+    ): Promise<CourseWatchEvidence> {
+      return await readCourseWatchEvidence(database, userId, courseId);
     },
   };
 }

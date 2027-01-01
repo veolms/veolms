@@ -10,6 +10,7 @@ import {
 import type { ChangeEvent, Dispatch, ReactNode, SetStateAction } from "react";
 import type { ContactChannel } from "@veolms/contracts";
 import { ContactChangeDialog } from "./ContactChangeDialog";
+import { usePhoneCodeWords } from "../auth/usePhoneCodeWords";
 import { createPortal } from "react-dom";
 import { AtIcon as At } from "@phosphor-icons/react/At";
 import { CameraIcon as Camera } from "@phosphor-icons/react/Camera";
@@ -76,6 +77,8 @@ import {
 } from "../services/auth";
 import { useQueryClient } from "@tanstack/react-query";
 import { getRoleDisplayName, getUserRoles } from "../shell/workspaceRole";
+import { ModalOverlay } from "../components/layers/ModalOverlay";
+import { useBackdropPress } from "../components/layers/useBackdropPress";
 
 type EditableProfile = ProfilePreferences & {
   bio: string;
@@ -262,6 +265,11 @@ interface LockedProfileControlProps {
 interface LockedProfileControlContextValue {
   activeControl: string | null;
   setActiveControl: Dispatch<SetStateAction<string | null>>;
+  /**
+   * A TA account: signed in, but its admin manages the profile, so a
+   * locked field says so instead of asking it to sign in.
+   */
+  managedByAdmin?: boolean;
 }
 
 const LockedProfileControlContext =
@@ -278,6 +286,7 @@ function LockedProfileControl({
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")}`;
   const lockedControlContext = useContext(LockedProfileControlContext);
+  const managedByAdmin = Boolean(lockedControlContext?.managedByAdmin);
   const [localTooltipActive, setLocalTooltipActive] = useState(false);
   const isTooltipActive = lockedControlContext
     ? lockedControlContext.activeControl === tooltipId
@@ -332,7 +341,11 @@ function LockedProfileControl({
       <button
         type="button"
         className="settings-profile__auth-lock-button"
-        aria-label={`Sign in to edit ${label}`}
+        aria-label={
+          managedByAdmin
+            ? `${label}: managed by your admin`
+            : `Sign in to edit ${label}`
+        }
         aria-describedby={isTooltipActive ? tooltipId : undefined}
         onClick={(event) => {
           event.stopPropagation();
@@ -361,8 +374,14 @@ function LockedProfileControl({
               <Lock size={14} weight="bold" />
             </span>
             <span className="settings-profile__auth-tooltip-copy">
-              <strong>Sign in required</strong>
-              <span>{SIGN_IN_REQUIRED_MESSAGE}</span>
+              <strong>
+                {managedByAdmin ? "Managed by your admin" : "Sign in required"}
+              </strong>
+              <span>
+                {managedByAdmin
+                  ? "Ask your admin to change it."
+                  : SIGN_IN_REQUIRED_MESSAGE}
+              </span>
             </span>
           </span>
         )}
@@ -399,6 +418,7 @@ export function ProfileSettings({
   isAuthenticated = true,
   onProfileSaved,
 }: ProfileSettingsProps) {
+  const phoneWords = usePhoneCodeWords();
   const {
     data: userProfile,
     isError: userProfileError,
@@ -407,7 +427,9 @@ export function ProfileSettings({
   const storeUser = useAuthStore((state) => state.user);
   const activeUser =
     userProfileFetched && !userProfileError ? userProfile : storeUser;
-  const canEdit = isAuthenticated && Boolean(activeUser);
+  // A TA account's name, picture, email and phone are the admin's to set.
+  const managedByAdmin = Boolean(activeUser?.isTaAccount);
+  const canEdit = isAuthenticated && Boolean(activeUser) && !managedByAdmin;
   const queryClient = useQueryClient();
   const lastPublicProfileUsername = useRef(activeUser?.username ?? null);
   useEffect(() => {
@@ -477,13 +499,13 @@ export function ProfileSettings({
       return {
         valid: Boolean(payload) && !hasInvalidFields,
         message: awaitingMobileVerification
-          ? "Verify your mobile number to save your changes."
+          ? `Verify your ${phoneWords.number} to save your changes.`
           : hasInvalidFields
             ? "Enter a display name and a valid username to save your changes."
             : "No changes to save.",
       };
     },
-    [],
+    [phoneWords.number],
   );
   const [nameError, setNameError] = useState("");
   const [usernameError, setUsernameError] = useState("");
@@ -598,13 +620,6 @@ export function ProfileSettings({
     open: mobileVisibilityPromptOpen,
     onDismiss: () => setMobileVisibilityPromptOpen(false),
   });
-  const dismissVerificationThen = useBackDismiss({
-    open: verificationModalOpen,
-    onDismiss: closeVerificationDialog,
-  });
-  const dismissVerificationModal = useCallback(() => {
-    dismissVerificationThen(() => {});
-  }, [dismissVerificationThen]);
   const [mobileVisibilityAcknowledged, setMobileVisibilityAcknowledged] =
     useState(false);
   const [avatarFailed, setAvatarFailed] = useState(false);
@@ -772,54 +787,13 @@ export function ProfileSettings({
 
   useEffect(() => {
     if (!verificationModalOpen) return undefined;
-
-    const previousActiveElement =
-      typeof document !== "undefined"
-        ? (document.activeElement as HTMLElement | null)
-        : null;
-
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        dismissVerificationModal();
-        return;
-      }
-
-      if (event.key !== "Tab") return;
-
-      const dialog = verificationDialogRef.current;
-      if (!dialog) return;
-      const focusableElements = Array.from(
-        dialog.querySelectorAll<HTMLElement>(
-          "button:not([disabled]), input:not([disabled])",
-        ),
-      );
-      if (!focusableElements.length) return;
-
-      const first = focusableElements[0]!;
-      const last = focusableElements[focusableElements.length - 1]!;
-      if (event.shiftKey && document.activeElement === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && document.activeElement === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-
-    window.addEventListener("keydown", handleKeyDown);
     const focusTimer = window.setTimeout(() => {
       verificationDialogRef.current
         ?.querySelector<HTMLInputElement>(`#${OTP_CODE_FIELD_ID}`)
         ?.focus();
     }, 50);
-
-    return () => {
-      window.removeEventListener("keydown", handleKeyDown);
-      window.clearTimeout(focusTimer);
-      previousActiveElement?.focus();
-    };
-  }, [dismissVerificationModal, verificationModalOpen]);
+    return () => window.clearTimeout(focusTimer);
+  }, [verificationModalOpen]);
 
   const updateText = (field: keyof EditableProfile, value: string) => {
     if (
@@ -956,6 +930,9 @@ export function ProfileSettings({
     setMobileVisibilityPromptOpen(false);
     setMobileVisibilityAcknowledged(false);
   };
+  const mobileVisibilityBackdropPress = useBackdropPress(
+    closeMobileVisibilityPrompt,
+  );
 
   const requestMobileVisibilityChange = (value: boolean) => {
     if (!value) {
@@ -963,7 +940,9 @@ export function ProfileSettings({
       return;
     }
     if (!draftProfile.mobileVerified) {
-      setMobileError("Verify your mobile number before showing it publicly.");
+      setMobileError(
+        `Verify your ${phoneWords.number} before showing it publicly.`,
+      );
       return;
     }
     setMobileError("");
@@ -980,11 +959,11 @@ export function ProfileSettings({
   const requestMobileVerification = async () => {
     const phoneNo = draftProfile.mobileNumber?.trim() ?? "";
     if (!canEdit) {
-      setMobileError("Sign in before verifying a mobile number.");
+      setMobileError(`Sign in before verifying a ${phoneWords.number}.`);
       return;
     }
     if (!phoneNo) {
-      setMobileError("Enter a mobile number first.");
+      setMobileError(`Enter a ${phoneWords.number} first.`);
       return;
     }
 
@@ -1036,11 +1015,13 @@ export function ProfileSettings({
     const phoneNo = verificationPhone.trim();
     const code = verificationCode.trim();
     if (!phoneNo) {
-      setMobileError("Enter a mobile number first.");
+      setMobileError(`Enter a ${phoneWords.number} first.`);
       return;
     }
     if (!/^\d{6}$/.test(code)) {
-      setMobileError("Enter the 6-digit code sent to your mobile number.");
+      setMobileError(
+        `Enter the 6-digit code sent${phoneWords.onWhatsApp} to your ${phoneWords.number}.`,
+      );
       return;
     }
 
@@ -1282,6 +1263,7 @@ export function ProfileSettings({
       value={{
         activeControl: activeLockedControl,
         setActiveControl: setActiveLockedControl,
+        managedByAdmin,
       }}
     >
       <section className="settings-profile" aria-label="Profile settings">
@@ -1295,11 +1277,20 @@ export function ProfileSettings({
                 <div>
                   <div className="settings-profile__title-line">
                     <h2 id="profile-photo-title">Your public profile</h2>
-                    <span className="settings-profile__public-ready">
-                      <CheckCircle size={14} weight="fill" /> Public-ready
-                    </span>
+                    {draftProfile.displayName.trim() &&
+                    draftProfile.username?.trim() &&
+                    draftProfile.bio.trim() &&
+                    (isEmailVerified || isMobileVerified) ? (
+                      <span className="settings-profile__public-ready">
+                        <CheckCircle size={14} weight="fill" /> Public-ready
+                      </span>
+                    ) : null}
                   </div>
-                  <p>This is how others will see your profile.</p>
+                  <p>
+                    {managedByAdmin
+                      ? "Your admin manages this profile. Ask them to change it."
+                      : "This is how others will see your profile."}
+                  </p>
                 </div>
               </header>
 
@@ -1390,7 +1381,7 @@ export function ProfileSettings({
           </div>
 
           <div className="settings-profile__form">
-            {!canEdit && blockedControl && (
+            {!canEdit && !managedByAdmin && blockedControl && (
               <p
                 className="mx-0 mt-4 flex items-center gap-2 rounded-lg border border-[color-mix(in_srgb,var(--danger)_28%,transparent)] bg-[color-mix(in_srgb,var(--danger)_8%,transparent)] px-3 py-2 text-xs font-semibold text-(--danger)"
                 role="alert"
@@ -1405,7 +1396,11 @@ export function ProfileSettings({
               <div className="settings-profile__section-heading">
                 <div>
                   <h2>Personal details</h2>
-                  <p>Edit your basic identity and contact information.</p>
+                  <p>
+                    {managedByAdmin
+                      ? "Your admin manages these details."
+                      : "Edit your basic identity and contact information."}
+                  </p>
                 </div>
               </div>
               <div className="settings-profile__field-grid">
@@ -1586,7 +1581,7 @@ export function ProfileSettings({
                 </div>
                 <div className="settings-profile__field">
                   <div className="settings-profile__field-heading">
-                    <label htmlFor="profile-mobile">Mobile number</label>
+                    <label htmlFor="profile-mobile">{phoneWords.Number}</label>
                     <LockedProfileControl
                       label="mobile visibility"
                       locked={!canEdit}
@@ -1597,13 +1592,13 @@ export function ProfileSettings({
                         id="profile-mobile-public"
                         checked={draftProfile.mobilePublic}
                         onChange={requestMobileVisibilityChange}
-                        label="Show mobile number on your public profile"
+                        label={`Show ${phoneWords.number} on your public profile`}
                         disabled={!canEdit}
                       />
                     </LockedProfileControl>
                   </div>
                   <LockedProfileControl
-                    label="mobile number"
+                    label={phoneWords.number}
                     locked={!canEdit}
                     onBlocked={showBlockedControlFeedback}
                     className="block w-full"
@@ -1905,8 +1900,9 @@ export function ProfileSettings({
 
         {verificationModalOpen && typeof document !== "undefined"
           ? createPortal(
-              <div
+              <ModalOverlay
                 ref={verificationDialogRef}
+                onClose={closeVerificationDialog}
                 id="profile-verification-dialog"
                 className="settings-profile__verification-dialog-overlay"
                 role="dialog"
@@ -1914,7 +1910,7 @@ export function ProfileSettings({
                 aria-labelledby="profile-verification-dialog-title"
                 aria-describedby="profile-verification-dialog-description"
               >
-                <div className="settings-profile__verification-dialog-card">
+                <div className="settings-profile__verification-dialog-card max-h-full overflow-y-auto!">
                   <span
                     className="settings-profile__verification-dialog-top-line"
                     aria-hidden="true"
@@ -1924,7 +1920,7 @@ export function ProfileSettings({
                     type="button"
                     className="settings-profile__verification-dialog-close"
                     aria-label="Close verification dialog"
-                    onClick={dismissVerificationModal}
+                    onClick={closeVerificationDialog}
                   >
                     <X size={14} weight="bold" />
                   </button>
@@ -1943,10 +1939,14 @@ export function ProfileSettings({
                     <h3 id="profile-verification-dialog-title">
                       {verificationChannel === "email"
                         ? "Verify your email"
-                        : "Verify your mobile number"}
+                        : `Verify your ${phoneWords.number}`}
                     </h3>
                     <p id="profile-verification-dialog-description">
-                      We sent a 6-digit code to{" "}
+                      We sent a 6-digit code
+                      {verificationChannel === "email"
+                        ? ""
+                        : phoneWords.onWhatsApp}{" "}
+                      to{" "}
                       <strong>
                         {verificationChannel === "email"
                           ? activeEmail
@@ -2031,7 +2031,7 @@ export function ProfileSettings({
                       ref={verificationCancelButtonRef}
                       type="button"
                       className="settings-profile__verification-dialog-cancel"
-                      onClick={dismissVerificationModal}
+                      onClick={closeVerificationDialog}
                     >
                       Cancel
                     </button>
@@ -2062,7 +2062,7 @@ export function ProfileSettings({
                     </button>
                   </div>
                 </div>
-              </div>,
+              </ModalOverlay>,
               document.body,
             )
           : null}
@@ -2079,6 +2079,7 @@ export function ProfileSettings({
             className="settings-profile__privacy-dialog"
             aria-modal="true"
             aria-labelledby="mobile-visibility-dialog-title"
+            {...mobileVisibilityBackdropPress}
             aria-describedby="mobile-visibility-dialog-description"
             onCancel={(event) => {
               event.preventDefault();
@@ -2101,12 +2102,12 @@ export function ProfileSettings({
             </div>
             <div className="settings-profile__privacy-dialog-copy">
               <h2 id="mobile-visibility-dialog-title">
-                Show your mobile number publicly?
+                Show your {phoneWords.number} publicly?
               </h2>
               <p id="mobile-visibility-dialog-description">
                 Anyone who can view your profile will be able to see this
                 number. They may call you directly or message you on WhatsApp.
-                You can hide it again before saving your profile.
+                You can hide it again at any time.
               </p>
             </div>
             <label className="settings-profile__privacy-consent">

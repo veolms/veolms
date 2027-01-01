@@ -24,4 +24,7 @@
   --card-surface-raised: var(--surface-strong);
   --card-surface-soft: var(--main-surface);
   --card-surface-hover: var(--hover);
+  --button-primary: #167343;
+  --button-primary-hover: #146a3e;
+  --on-button-primary: #ffffff;
 }

@@ -11,6 +11,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { OfferBanner } from "../campaign/OfferBanner";
 import { ConfirmDeleteModal } from "../ConfirmDeleteModal";
 import {
   CourseCatalogueEmptyState,
@@ -47,10 +48,12 @@ import { useCapabilities } from "../services/authorization/authorization.queries
 import { hasAdminRole } from "../shell/workspaceRole";
 import { courseMatchesWishlist, getCourseRouteKey } from "./catalogue";
 import { useCatalogSearchTracking } from "./useCatalogSearchTracking";
+import { raisedSearchField } from "./raisedSearchField";
 import { ShownCourseThumbnailsScript } from "./CourseCardThumbnail";
 import { CourseReorderPanel } from "./reorder/CourseReorderPanel";
 import { useCourseDragOrder } from "./reorder/useCourseDragOrder";
 import { useCourseReorder } from "./reorder/useCourseReorder";
+import { type ToastMessage } from "../ToastNotification";
 
 // Only a learner leaving a free course needs this, so it stays out of the
 // catalogue's own code.
@@ -81,6 +84,8 @@ function useCourseCatalogueBreakpoint(query: string) {
 export interface CourseCatalogueProps {
   activeSection: string;
   role: CourseRole;
+  /** Only the learner's own courses, kept here: no filters, nothing to buy. */
+  ownOnly?: boolean;
   wishlisted: ReadonlySet<string>;
   quickFilterCounts: CourseQuickFilterCounts;
   enrollmentFilter: CourseEnrollmentFilter;
@@ -95,6 +100,7 @@ export interface CourseCatalogueProps {
   visibleCourses: readonly Course[];
   totalCoursesCount?: number;
   hasNextPage?: boolean;
+  loadMoreFailed?: boolean;
   isFetchingNextPage?: boolean;
   onLoadMore?: () => void;
   onWishlist: (course: Course) => void;
@@ -102,7 +108,7 @@ export interface CourseCatalogueProps {
   onEditIntent?: (course: Course) => void;
   courseMenu: string | null;
   setCourseMenu: (courseId: string | null) => void;
-  setNotice: (notice: string) => void;
+  setNotice: (notice: ToastMessage) => void;
   onNavigatePage: (destination: string) => void;
   onResetCatalogue: () => void;
   isAdmin?: boolean;
@@ -117,9 +123,22 @@ export interface CourseCatalogueProps {
   deletingCourseIds?: ReadonlySet<string>;
 }
 
-export function CourseCatalogue({
+/** The course list, under the bar with the offer of a link that led here. */
+export function CourseCatalogue(props: CourseCatalogueProps) {
+  return (
+    <>
+      {props.ownOnly ? null : (
+        <OfferBanner managing={props.role !== "student"} />
+      )}
+      <CourseList {...props} />
+    </>
+  );
+}
+
+function CourseList({
   activeSection,
   role,
+  ownOnly = false,
   isAdmin = false,
   signedOut = false,
   isLoading = false,
@@ -136,6 +155,7 @@ export function CourseCatalogue({
   visibleCourses,
   totalCoursesCount,
   hasNextPage = false,
+  loadMoreFailed = false,
   isFetchingNextPage = false,
   onLoadMore,
   onWishlist,
@@ -275,13 +295,6 @@ export function CourseCatalogue({
     if (value === "bin") return quickFilterCounts.bin;
     return 0;
   };
-
-  // By day the search field is raised like the sidebar's selected menu item
-  // (its fill, its shadow, no outline), as the course cards are. It belongs
-  // to a shared component, so it is styled from here; it keeps its accent
-  // outline while it is being typed in.
-  const raisedSearchField =
-    "[:root[data-theme=light]:not([data-elevated-surfaces=false])_&_[data-expandable-search-field]:not(:focus-within)]:border-transparent [:root[data-theme=light]:not([data-elevated-surfaces=false])_&_[data-expandable-search-field]:not(:focus-within)]:bg-(image:--raised-surface-image) [:root[data-theme=light]:not([data-elevated-surfaces=false])_&_[data-expandable-search-field]:not(:focus-within)]:shadow-(--sidebar-menu-active-shadow)";
 
   const quickFilterTabClassName = filterChipClassName;
   const quickFilterCountClassName = filterChipCountClassName;
@@ -440,6 +453,7 @@ export function CourseCatalogue({
       <div
         className={`mt-2 flex flex-col gap-3 ${mediumLayout ? "mt-5 flex-row items-center justify-between" : ""} max-[640px]:px-(--application-page-inline-gutter) min-[640px]:mt-5 min-[640px]:flex-row min-[640px]:items-center min-[640px]:justify-between`}
         data-courses-toolbar
+        hidden={ownOnly}
         style={
           mediumLayout
             ? {
@@ -479,9 +493,11 @@ export function CourseCatalogue({
                 onKeyDown={handleRovingTabKeyDown}
               >
                 <span>{label}</span>
-                <span className={quickFilterCountClassName}>
-                  {filterCountFor(value)}
-                </span>
+                {filterCountFor(value) === undefined ? null : (
+                  <span className={quickFilterCountClassName}>
+                    {filterCountFor(value)}
+                  </span>
+                )}
               </button>
             ))}
             {role === "student" ? (
@@ -491,24 +507,31 @@ export function CourseCatalogue({
                 aria-selected={enrollmentFilter === "wishlist"}
                 tabIndex={enrollmentFilter === "wishlist" ? 0 : -1}
                 className={quickFilterTabClassName}
-                aria-label={`Wishlisted, ${quickFilterCounts.wishlist} saved`}
+                aria-label={
+                  quickFilterCounts.wishlist === undefined
+                    ? "Wishlisted"
+                    : `Wishlisted, ${quickFilterCounts.wishlist} saved`
+                }
                 onClick={() => onEnrollmentFilterChange("wishlist")}
                 onKeyDown={handleRovingTabKeyDown}
               >
                 <Heart
                   size={16}
                   weight={enrollmentFilter === "wishlist" ? "fill" : "regular"}
+                  // On the selected chip the heart takes the chip's words colour.
                   className={
                     enrollmentFilter === "wishlist"
-                      ? "text-[#d12d52]"
-                      : "text-[#ff6684]"
+                      ? undefined
+                      : "text-[oklch(from_#ff6684_clamp(var(--tone-min-l),l,var(--tone-max-l))_c_h)]"
                   }
                   aria-hidden
                 />
                 <span>Wishlisted</span>
-                <span className={quickFilterCountClassName}>
-                  {quickFilterCounts.wishlist}
-                </span>
+                {quickFilterCounts.wishlist === undefined ? null : (
+                  <span className={quickFilterCountClassName}>
+                    {quickFilterCounts.wishlist}
+                  </span>
+                )}
               </button>
             ) : null}
           </div>
@@ -603,7 +626,11 @@ export function CourseCatalogue({
                 aria-hidden="true"
               />
             ) : null}
-            {isFetchingNextPage ? null : "Load more courses"}
+            {isFetchingNextPage
+              ? null
+              : loadMoreFailed
+                ? "Couldn't load more courses. Try again"
+                : "Load more courses"}
           </button>
         </div>
       ) : null}

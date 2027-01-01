@@ -148,15 +148,54 @@ function withJsx(language: string, text: string): string {
   return language;
 }
 
-/** Short names shown on a block, as people write them after "```". */
-const SHORT_NAMES: Record<string, string> = {
-  javascript: "js",
-  typescript: "ts",
-  python: "py",
-  shellscript: "sh",
-  bash: "bash",
+/** Language names as people write them, for the label on a code block. */
+const DISPLAY_NAMES: Record<string, string> = {
+  "plain text": "Plain text",
+  text: "Plain text",
+  javascript: "JavaScript",
+  js: "JavaScript",
+  jsx: "JSX",
+  typescript: "TypeScript",
+  ts: "TypeScript",
+  tsx: "TSX",
+  python: "Python",
+  py: "Python",
+  html: "HTML",
+  css: "CSS",
+  scss: "SCSS",
+  json: "JSON",
+  bash: "Bash",
+  shell: "Shell",
+  shellscript: "Shell",
+  sh: "Shell",
+  sql: "SQL",
+  yaml: "YAML",
+  yml: "YAML",
+  xml: "XML",
+  toml: "TOML",
+  markdown: "Markdown",
+  md: "Markdown",
+  c: "C",
+  cpp: "C++",
+  "c++": "C++",
+  csharp: "C#",
+  cs: "C#",
+  go: "Go",
+  rust: "Rust",
+  rs: "Rust",
+  ruby: "Ruby",
+  rb: "Ruby",
+  php: "PHP",
+  java: "Java",
+  swift: "Swift",
+  dockerfile: "Dockerfile",
 };
 
+/** "javascript" as "JavaScript"; a name not listed gets a capital letter. */
 export function languageLabel(language: string): string {
-  return SHORT_NAMES[language] ?? language;
+  const name = language.trim();
+  return (
+    DISPLAY_NAMES[name.toLowerCase()] ??
+    name.charAt(0).toUpperCase() + name.slice(1)
+  );
 }

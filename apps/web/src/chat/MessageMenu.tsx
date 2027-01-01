@@ -9,13 +9,18 @@ import { DownloadSimpleIcon as DownloadSimple } from "@phosphor-icons/react/Down
 import { FlagIcon as Flag } from "@phosphor-icons/react/Flag";
 import { InfoIcon as Info } from "@phosphor-icons/react/Info";
 import { LinkSimpleIcon as LinkSimple } from "@phosphor-icons/react/LinkSimple";
+import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/ListChecks";
 import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { PushPinIcon as PushPin } from "@phosphor-icons/react/PushPin";
 import { SpeakerSlashIcon as SpeakerSlash } from "@phosphor-icons/react/SpeakerSlash";
 import { StarIcon as Star } from "@phosphor-icons/react/Star";
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
-import { CHAT_EDIT_WINDOW_MINUTES, type ChatMessage } from "@veolms/contracts";
+import {
+  CHAT_EDIT_WINDOW_MINUTES,
+  type ChatMessage,
+  type ChatTaskStatus,
+} from "@veolms/contracts";
 import type { ComponentType, ReactNode } from "react";
 
 import {
@@ -53,6 +58,12 @@ export type MessageAction =
   | "unpin"
   | "star"
   | "unstar"
+  | "task"
+  | "task-open"
+  | `task-${ChatTaskStatus}`
+  | "task-forward"
+  | "task-edit"
+  | "task-unassign"
   | "report"
   | "delete"
   | "restore"
@@ -108,6 +119,7 @@ interface MessageMenuRow {
   icon?: ReactNode;
   label: ReactNode;
   onClick: () => void;
+  dismissBeforeClick?: boolean;
   className?: string;
   ariaLabel?: string;
   /** The last group holds the actions that change or remove the message. */
@@ -117,6 +129,7 @@ interface MessageMenuRow {
 type MenuRowComponent = ComponentType<{
   children?: ReactNode;
   className?: string;
+  dismissBeforeClick?: boolean;
   onClick?: () => void;
   "aria-label"?: string;
 }>;
@@ -138,27 +151,27 @@ function getMessageMenuRows(
   if (outgoing && message.seq > 0) {
     rows.push({
       id: "info",
-      icon: <Info size={16} aria-hidden="true" />,
+      icon: <Info size={18} aria-hidden="true" />,
       label: "Message info",
       onClick: () => onAction("info"),
     });
   }
   rows.push({
     id: "reply",
-    icon: <ArrowBendUpLeft size={16} aria-hidden="true" />,
+    icon: <ArrowBendUpLeft size={18} aria-hidden="true" />,
     label: "Reply",
     onClick: () => onAction("reply"),
   });
   if (sent) {
     rows.push({
       id: "forward",
-      icon: <ShareFat size={16} aria-hidden="true" />,
+      icon: <ShareFat size={18} aria-hidden="true" />,
       label: "Forward",
       onClick: () => onAction("forward"),
     });
     rows.push({
       id: "select",
-      icon: <CheckSquare size={16} aria-hidden="true" />,
+      icon: <CheckSquare size={18} aria-hidden="true" />,
       label: "Select",
       onClick: () => onAction("select"),
     });
@@ -170,7 +183,7 @@ function getMessageMenuRows(
   ) {
     rows.push({
       id: "copy-image",
-      icon: <ImageSquare size={16} aria-hidden="true" />,
+      icon: <ImageSquare size={18} aria-hidden="true" />,
       label: "Copy image",
       onClick: () => onAction("copy-image"),
     });
@@ -178,7 +191,7 @@ function getMessageMenuRows(
   if (message.body) {
     rows.push({
       id: "copy",
-      icon: <Copy size={16} aria-hidden="true" />,
+      icon: <Copy size={18} aria-hidden="true" />,
       label: "Copy",
       onClick: () => onAction("copy"),
     });
@@ -186,7 +199,7 @@ function getMessageMenuRows(
   if (sent && message.attachments.length > 0) {
     rows.push({
       id: "download",
-      icon: <DownloadSimple size={16} aria-hidden="true" />,
+      icon: <DownloadSimple size={18} aria-hidden="true" />,
       label: `Download${message.attachments.length > 1 ? ` all (${message.attachments.length})` : ""}`,
       onClick: () => onAction("download"),
     });
@@ -194,7 +207,7 @@ function getMessageMenuRows(
   if (sent) {
     rows.push({
       id: "copy-link",
-      icon: <LinkSimple size={16} aria-hidden="true" />,
+      icon: <LinkSimple size={18} aria-hidden="true" />,
       label: "Copy link",
       onClick: () => onAction("copy-link"),
     });
@@ -202,7 +215,7 @@ function getMessageMenuRows(
   if (editable) {
     rows.push({
       id: "edit",
-      icon: <PencilSimple size={16} aria-hidden="true" />,
+      icon: <PencilSimple size={18} aria-hidden="true" />,
       label: "Edit",
       onClick: () => onAction("edit"),
     });
@@ -210,7 +223,7 @@ function getMessageMenuRows(
   if (canPin) {
     rows.push({
       id: "pin",
-      icon: <PushPin size={16} aria-hidden="true" />,
+      icon: <PushPin size={18} aria-hidden="true" />,
       label: message.pinned ? "Unpin" : "Pin",
       onClick: () => onAction(message.pinned ? "unpin" : "pin"),
     });
@@ -218,32 +231,43 @@ function getMessageMenuRows(
   if (sent) {
     rows.push({
       id: "star",
-      icon: <Star size={16} aria-hidden="true" />,
+      icon: <Star size={18} aria-hidden="true" />,
       label: starred ? "Unstar" : "Star",
       onClick: () => onAction(starred ? "unstar" : "star"),
+    });
+  }
+  if (sent && ctx.tasksEnabled && !message.deleted) {
+    rows.push({
+      id: "task",
+      icon: <ListChecks size={18} aria-hidden="true" />,
+      label: message.task ? "Open task" : "Make it a task",
+      onClick: () => onAction(message.task ? "task-open" : "task"),
+      dismissBeforeClick: Boolean(message.task),
     });
   }
   if (canReplyPrivately) {
     // WhatsApp's "Reply privately", for every member of the group.
     rows.push({
       id: "reply-privately",
-      icon: <ArrowBendUpLeft size={16} aria-hidden="true" />,
+      icon: <ArrowBendUpLeft size={18} aria-hidden="true" />,
       label: "Reply privately",
       onClick: () => onAction("reply-privately"),
+      dismissBeforeClick: true,
     });
   }
   if (ctx.isGroup && !outgoing && message.sender) {
     rows.push({
       id: "message-sender",
-      icon: <ChatCircle size={16} aria-hidden="true" />,
+      icon: <ChatCircle size={18} aria-hidden="true" />,
       label: `Message ${message.sender.name.split(" ")[0]}`,
       onClick: () => onAction("message-sender"),
+      dismissBeforeClick: true,
     });
   }
   if (canActOnSender && ctx.isGroup) {
     rows.push({
       id: "mute-sender",
-      icon: <SpeakerSlash size={16} aria-hidden="true" />,
+      icon: <SpeakerSlash size={18} aria-hidden="true" />,
       label: `Mute ${message.sender?.name.split(" ")[0] ?? "sender"}…`,
       onClick: () => onAction("mute-sender"),
       danger: true,
@@ -252,7 +276,7 @@ function getMessageMenuRows(
   if (!outgoing) {
     rows.push({
       id: "report",
-      icon: <Flag size={16} aria-hidden="true" />,
+      icon: <Flag size={18} aria-hidden="true" />,
       label: "Report",
       onClick: () => onAction("report"),
       danger: true,
@@ -261,7 +285,7 @@ function getMessageMenuRows(
   if (message.deleted?.restorable && ctx.canModerate) {
     rows.push({
       id: "restore",
-      icon: <ArrowCounterClockwise size={16} aria-hidden="true" />,
+      icon: <ArrowCounterClockwise size={18} aria-hidden="true" />,
       label: "Restore",
       onClick: () => onAction("restore"),
       danger: true,
@@ -269,7 +293,7 @@ function getMessageMenuRows(
   }
   rows.push({
     id: "delete",
-    icon: <Trash size={16} aria-hidden="true" />,
+    icon: <Trash size={18} aria-hidden="true" />,
     label: "Delete",
     onClick: () => onAction("delete"),
     className: "text-red-500",
@@ -301,11 +325,13 @@ function MessageMenuBody({
     icon,
     label,
     onClick,
+    dismissBeforeClick,
     className,
     ariaLabel,
   }: MessageMenuRow) => (
     <Item
       key={id}
+      dismissBeforeClick={dismissBeforeClick}
       onClick={onClick}
       className={className}
       aria-label={ariaLabel}
@@ -329,7 +355,7 @@ function MessageMenuBody({
               onClick={() => onAction(`react:${emoji}`)}
               className={cn(
                 "size-8 justify-center rounded-full p-0 text-lg",
-                mine === emoji && "bg-(--chat-selected)",
+                mine === emoji && "bg-(--chat-selected,var(--selected))",
               )}
             >
               {emoji}
@@ -340,7 +366,7 @@ function MessageMenuBody({
             onClick={() => onAction("react-more")}
             className="size-8 justify-center rounded-full p-0"
           >
-            <Plus size={16} />
+            <Plus size={18} />
           </Item>
         </div>
       ) : null}

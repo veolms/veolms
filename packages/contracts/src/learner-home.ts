@@ -1,7 +1,11 @@
 import { z } from "zod";
-import { enrolledCourseSchema } from "./commerce/enrollment.ts";
+import {
+  endedCourseSchema,
+  enrolledCourseSchema,
+} from "./commerce/enrollment.ts";
 import { learningSummaryResponseSchema } from "./learning-goals.ts";
 import { learningProgressResumeContextResponseSchema } from "./learning-progress.ts";
+import { workshopHomeCardSchema } from "./workshop.ts";
 
 /**
  * A signed-in learner's home in one answer: what its hero and its course
@@ -24,6 +28,8 @@ export type LearnerHomeQuery = z.infer<typeof learnerHomeQuerySchema>;
 export const learnerHomeResponseSchema = z.strictObject({
   /** The learner's active enrolments, as `/enrollments/courses` lists them. */
   courses: z.array(enrolledCourseSchema),
+  /** As `/enrollments/courses` lists them; the home shows none of them. */
+  endedCourses: z.array(endedCourseSchema).optional(),
   /** Their goal progress and streaks, as `/learning/summary` gives them. */
   summary: learningSummaryResponseSchema,
   /**
@@ -32,5 +38,10 @@ export const learnerHomeResponseSchema = z.strictObject({
    * can no longer be opened: the course's own endpoint says why.
    */
   resume: learningProgressResumeContextResponseSchema.nullable(),
+  /**
+   * The next workshop session they are registered for, else the soonest
+   * upcoming workshop; null when there is neither. Absent from older servers.
+   */
+  workshop: workshopHomeCardSchema.nullable().optional(),
 });
 export type LearnerHomeResponse = z.infer<typeof learnerHomeResponseSchema>;

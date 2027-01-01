@@ -209,7 +209,10 @@ export interface NotesRepository {
   updateNote(
     db: DatabaseExecutor,
     noteId: string,
-    updates: Omit<UpdateLearningNoteRequest, "attachmentIds" | "doc"> & {
+    updates: Omit<
+      UpdateLearningNoteRequest,
+      "attachmentIds" | "doc" | "basedOn" | "otherVersionId" | "ageMs"
+    > & {
       plainText?: string;
       doc?: LessonNoteDoc;
     },
@@ -379,7 +382,10 @@ export function createNotesRepository(): NotesRepository {
     async findNoteById(db, noteId) {
       const row = await db
         .selectFrom("learning_notes as n")
-        .innerJoin("users as u", "u.id", "n.user_id")
+        // A note of a closed account keeps its place, without an author.
+        .leftJoin("users as u", (join) =>
+          join.onRef("u.id", "=", "n.user_id").on("u.is_deleted", "=", false),
+        )
         .select([...noteSelect])
         .where("n.id", "=", noteId)
         .executeTakeFirst();
@@ -435,7 +441,9 @@ export function createNotesRepository(): NotesRepository {
       }
 
       const rows = await filtered
-        .innerJoin("users as u", "u.id", "n.user_id")
+        .leftJoin("users as u", (join) =>
+          join.onRef("u.id", "=", "n.user_id").on("u.is_deleted", "=", false),
+        )
         .select([...noteSelect])
         .orderBy("n.created_at", "desc")
         .orderBy("n.id", "desc")
@@ -461,7 +469,9 @@ export function createNotesRepository(): NotesRepository {
       );
 
       const rows = await filtered
-        .innerJoin("users as u", "u.id", "n.user_id")
+        .leftJoin("users as u", (join) =>
+          join.onRef("u.id", "=", "n.user_id").on("u.is_deleted", "=", false),
+        )
         .select([...noteSelect])
         .execute();
 
@@ -490,24 +500,58 @@ export function createNotesRepository(): NotesRepository {
         return { course: null, sections: [], lessons: [], notes: [] };
       }
 
+      // The lessons a learner is shown (published ones), and any other lesson
+      // the caller holds a note on: an unpublished lesson's title is not
+      // given to everyone who can open the course. A section is left out
+      // when every lesson in it is.
+      const shownLesson = (lesson: "l" | "sl") =>
+        sql<boolean>`(
+          ${sql.ref(`${lesson}.is_published`)}
+          or exists (
+            select 1 from learning_notes as own
+            where own.lesson_id = ${sql.ref(`${lesson}.id`)}
+              and own.user_id = ${userId}
+          )
+        )`;
       const [sections, lessons, notes] = await Promise.all([
         db
-          .selectFrom("course_sections")
-          .select(["id", "title", "position"])
-          .where("course_id", "=", courseId)
-          .where("deleted_at", "is", null)
-          .orderBy("position", "asc")
+          .selectFrom("course_sections as s")
+          .select(["s.id", "s.title", "s.position"])
+          .where("s.course_id", "=", courseId)
+          .where("s.deleted_at", "is", null)
+          .where(
+            sql<boolean>`(
+              not exists (
+                select 1 from course_lessons as sl
+                where sl.section_id = s.id and sl.deleted_at is null
+              )
+              or exists (
+                select 1 from course_lessons as sl
+                where sl.section_id = s.id and sl.deleted_at is null
+                  and ${shownLesson("sl")}
+              )
+            )`,
+          )
+          .orderBy("s.position", "asc")
           .execute(),
         db
-          .selectFrom("course_lessons")
-          .select(["id", "section_id as sectionId", "title", "position"])
-          .where("course_id", "=", courseId)
-          .where("deleted_at", "is", null)
-          .orderBy("position", "asc")
+          .selectFrom("course_lessons as l")
+          .select([
+            "l.id",
+            "l.section_id as sectionId",
+            "l.title",
+            "l.position",
+          ])
+          .where("l.course_id", "=", courseId)
+          .where("l.deleted_at", "is", null)
+          .where(shownLesson("l"))
+          .orderBy("l.position", "asc")
           .execute(),
         db
           .selectFrom("learning_notes as n")
-          .innerJoin("users as u", "u.id", "n.user_id")
+          .leftJoin("users as u", (join) =>
+            join.onRef("u.id", "=", "n.user_id").on("u.is_deleted", "=", false),
+          )
           .select([...noteSelect])
           .where("n.course_id", "=", courseId)
           .where("n.user_id", "=", userId)

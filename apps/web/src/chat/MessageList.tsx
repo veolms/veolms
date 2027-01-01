@@ -1,3 +1,4 @@
+import { MicrophoneIcon as Microphone } from "@phosphor-icons/react/Microphone";
 import { AtIcon as At } from "@phosphor-icons/react/At";
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
 import { LockSimpleIcon as LockSimple } from "@phosphor-icons/react/LockSimple";
@@ -11,13 +12,20 @@ import {
   useState,
 } from "react";
 
+import { useNavigate } from "react-router";
+
 import { LoadingSpinnerIcon } from "../components/LoadingSpinner";
 import { cn } from "../lib/utils";
 import type { ChatThread, OutgoingMessage } from "../services/chat";
 import { StorageFullNotice } from "../storage/StorageFullNotice";
+import { useHasMouse } from "./useHasMouse";
 import { dayLabel, sameDay } from "./chatFormat";
+import { asAttachment } from "./outgoingAttachment";
+import { FlyAway } from "./schedule/FlyAway";
+import { DAY_PILL } from "./chatTheme";
 import { useFloatingDayChip } from "./useFloatingDayChip";
-import { FailedMark, MessageBubble, type BubbleContext } from "./MessageBubble";
+import { FailedMark } from "./BubbleMeta";
+import { MessageBubble, type BubbleContext } from "./MessageBubble";
 import type { MessageAction } from "./MessageMenu";
 import type { ViewableMedia } from "./MessageAttachments";
 
@@ -35,6 +43,7 @@ export interface MessageFocus {
 
 /** A scroll this soon after the reader's touch, wheel or key is theirs. */
 const READER_SCROLL_MS = 3_000;
+
 /**
  * Where each chat was left this visit: the message at the top of the view
  * and how far down it sat, or the bottom. Coming back to the chat (from a
@@ -48,10 +57,19 @@ const leftAt = new Map<
 
 /** The first message row showing at the top of the list, and its offset. */
 function topRow(box: HTMLElement): { seq: number; offset: number } | null {
-  for (const row of box.querySelectorAll<HTMLElement>(
-    '[id^="chat-message-"]',
-  )) {
-    if (row.offsetTop + row.offsetHeight <= box.scrollTop) continue;
+  const rows = box.querySelectorAll<HTMLElement>('[id^="chat-message-"]');
+  // The first row reaching below the top of the view, looked for by halves:
+  // a long chat's rows were measured one by one each time it was scrolled.
+  let first = 0;
+  let last = rows.length;
+  while (first < last) {
+    const middle = (first + last) >> 1;
+    const row = rows[middle]!;
+    if (row.offsetTop + row.offsetHeight <= box.scrollTop) first = middle + 1;
+    else last = middle;
+  }
+  for (let index = first; index < rows.length; index += 1) {
+    const row = rows[index]!;
     const seq = Number(row.id.slice("chat-message-".length));
     if (!Number.isInteger(seq) || seq <= 0) continue;
     return { seq, offset: row.offsetTop - box.scrollTop };
@@ -67,8 +85,9 @@ function topRow(box: HTMLElement): { seq: number; offset: number } | null {
  * the guess, then at their real size (a video message 470px, not 56), and
  * everything above slid up by hundreds of pixels (production, 15 Nov). From
  * `start` (the bottom when null) about two screens of rows are drawn now;
- * two frames later they go back to being skipped when off screen, with
- * their real size remembered.
+ * each goes back to being skipped when off screen once it is off screen,
+ * with its real size remembered. Given back while on screen, Chrome counted
+ * the row as having jumped there.
  */
 function drawRowsNow(box: HTMLElement, start: HTMLElement | null) {
   const rows = [...box.querySelectorAll<HTMLElement>('[id^="chat-message-"]')];
@@ -87,6 +106,8 @@ function drawRowsNow(box: HTMLElement, start: HTMLElement | null) {
   const drawn: HTMLElement[] = [];
   const draw = (row: HTMLElement) => {
     row.style.contentVisibility = "visible";
+    // As `auto` has it: drawn from a whole pixel, not a fraction beside.
+    row.style.contain = "layout style paint";
     drawn.push(row);
     return row.offsetHeight;
   };
@@ -107,11 +128,19 @@ function drawRowsNow(box: HTMLElement, start: HTMLElement | null) {
       height += draw(rows[i]!);
     }
   }
-  requestAnimationFrame(() =>
-    requestAnimationFrame(() => {
-      for (const row of drawn) row.style.contentVisibility = "";
-    }),
+  const observer = new IntersectionObserver(
+    (entries) => {
+      for (const { isIntersecting, target } of entries) {
+        if (isIntersecting) continue;
+        const { style } = target as HTMLElement;
+        style.contentVisibility = "";
+        style.contain = "";
+        observer.unobserve(target);
+      }
+    },
+    { root: box },
   );
+  for (const row of drawn) observer.observe(row);
 }
 
 /** Puts a message in the middle of the list. */
@@ -135,6 +164,15 @@ function flash(row: HTMLElement) {
 }
 const RUN_GAP_MS = 5 * 60_000;
 
+/**
+ * One row from sending to sent: a sent message keeps the id the app gave it.
+ * A row that changed its key was drawn anew, and a menu open on it was gone.
+ */
+const rowKey = (message: ChatMessage) =>
+  message.clientId
+    ? `c${message.sender?.id}:${message.clientId}`
+    : `m${message.seq}`;
+
 /** A message on its way, drawn as a bubble (clock tick, local previews). */
 function asMessage(
   outgoing: OutgoingMessage,
@@ -142,6 +180,7 @@ function asMessage(
 ): ChatMessage {
   return {
     id: outgoing.clientId,
+    clientId: outgoing.clientId,
     roomId: outgoing.roomId,
     seq: 0,
     eventSeq: 0,
@@ -152,20 +191,12 @@ function asMessage(
     body: outgoing.body,
     replyTo: outgoing.replyTo ? { ...outgoing.replyTo, deleted: false } : null,
     mentions: outgoing.mentions,
+    mentioned: outgoing.mentioned ?? [],
     mentionAll: outgoing.mentionAll,
     reactions: {},
-    attachments: outgoing.files.map((file) => ({
-      id: file.localId,
-      kind: file.kind,
-      name: file.name,
-      mimeType: file.mimeType,
-      size: file.file.size,
-      width: file.width ?? null,
-      height: file.height ?? null,
-      durationMs: file.durationMs ?? null,
-      waveform: file.waveform ?? null,
-      url: file.previewUrl ?? "blob:pending",
-    })),
+    attachments: outgoing.files.map((file) =>
+      asAttachment(file, outgoing.status === "failed"),
+    ),
     pinned: false,
     createdAt: outgoing.createdAt,
     editedAt: null,
@@ -190,9 +221,15 @@ export function MessageList({
   onRetry,
   onDiscard,
   typing = [],
+  recording = false,
+  reading = false,
 }: {
   /** Who is typing now: a bubble of moving dots under the last message. */
   typing?: readonly string[];
+  /** Those people are recording a voice message: a microphone, not dots. */
+  recording?: boolean;
+  /** The Veo Agent is reading the last message: the same moving dots. */
+  reading?: boolean;
   /** The chat shown, for where it was left (see `leftAt`). */
   roomId: string;
   thread: ChatThread;
@@ -213,11 +250,69 @@ export function MessageList({
   onRetry: (clientId: string) => void;
   onDiscard: (clientId: string) => void;
 }) {
+  // What the messages call: the same functions at every render, reading the
+  // newest, so that a message is drawn again only for a change of its own
+  // (see `sameBubble`).
+  const navigate = useNavigate();
+  const rightClickMenu = useHasMouse();
+  const liveRef = useRef({ ctx, onAction, onOpenMedia, onJumpTo, navigate });
+  liveRef.current = { ctx, onAction, onOpenMedia, onJumpTo, navigate };
+  const [calls] = useState(() => ({
+    onAction: (action: MessageAction, message: ChatMessage) =>
+      liveRef.current.onAction(action, message),
+    onOpenMedia: (items: ViewableMedia[], index: number) =>
+      liveRef.current.onOpenMedia(items, index),
+    onJumpTo: (seq: number, from?: number) =>
+      liveRef.current.onJumpTo(seq, from),
+    onFollow: (path: string) => void liveRef.current.navigate(path),
+    onToggleSelect: (seq: number) => liveRef.current.ctx.onToggleSelect?.(seq),
+    onDoubleTap: (
+      ...args: Parameters<NonNullable<BubbleContext["onDoubleTap"]>>
+    ) => liveRef.current.ctx.onDoubleTap?.(...args),
+    onOpenPerson: (
+      ...args: Parameters<NonNullable<BubbleContext["onOpenPerson"]>>
+    ) => liveRef.current.ctx.onOpenPerson?.(...args),
+    knownPerson: (id: string) => liveRef.current.ctx.knownPerson?.(id) ?? null,
+    onAssistantError: (message: string) =>
+      liveRef.current.ctx.onAssistantError?.(message),
+    onAgentError: (message: string) =>
+      liveRef.current.ctx.onAgentError?.(message),
+  }));
+  const bubbleCtx: BubbleContext = {
+    ...ctx,
+    onToggleSelect: ctx.onToggleSelect && calls.onToggleSelect,
+    onDoubleTap: ctx.onDoubleTap && calls.onDoubleTap,
+    onOpenPerson: ctx.onOpenPerson && calls.onOpenPerson,
+    knownPerson: ctx.knownPerson && calls.knownPerson,
+    onAssistantError: ctx.onAssistantError && calls.onAssistantError,
+    onAgentError: ctx.onAgentError && calls.onAgentError,
+  };
   const scrollRef = useRef<HTMLDivElement>(null);
   const atBottomRef = useRef(true);
   const firstSeqRef = useRef<number | null>(null);
   const heightBeforeRef = useRef(0);
+  /**
+   * The message at the top of the view, and how far down it sat, as the list
+   * stood just before older history was added above it (see below).
+   */
+  const placeBeforeRef = useRef<{ seq: number; offset: number } | null>(null);
+  const headInRenderRef = useRef<number | null>(
+    thread.messages[0]?.seq ?? null,
+  );
+  /** The messages a requested message was centred in (see below). */
+  const focusCentredInRef = useRef<unknown>(null);
   const initialisedRef = useRef(false);
+  // The list as the reader sees it, read while the new messages are being
+  // drawn (the screen still shows the old ones): older history can arrive
+  // from the scroll, and from the media viewer, which loads earlier files
+  // for its swipe with no scroll at all.
+  const headNow = thread.messages[0]?.seq ?? null;
+  if (headInRenderRef.current !== headNow) {
+    headInRenderRef.current = headNow;
+    const box = scrollRef.current;
+    placeBeforeRef.current = box ? topRow(box) : null;
+    if (box) heightBeforeRef.current = box.scrollHeight;
+  }
   /**
    * Where the view is held while rows settle: rows render at a guessed
    * height (content-visibility) and photos load after the first paint, so
@@ -231,7 +326,8 @@ export function MessageList({
   const held = () =>
     anchorRef.current !== null && anchorRef.current !== "bottom";
   const contentRef = useRef<HTMLDivElement>(null);
-  const dayChip = useFloatingDayChip(scrollRef, contentRef);
+  const floatingDayRef = useRef<HTMLDivElement>(null);
+  const dayChip = useFloatingDayChip(scrollRef, contentRef, floatingDayRef);
   const [showJump, setShowJump] = useState(false);
   /** After following a reply to its quote: the message to come back to. */
   const [returnSeq, setReturnSeq] = useState<number | null>(null);
@@ -334,10 +430,12 @@ export function MessageList({
       box.scrollTop = box.scrollHeight;
     }
     readIfInView();
+    // WhatsApp shows the date at the top as the chat opens, then hides it.
+    dayChip.show();
   }, [thread.messages.length, unreadCount]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // The date held at the top hides until the reader scrolls (placed again
-  // when days are added, after the view is positioned, before paint).
+  // The date at the top follows the days as they are added (after the
+  // view is positioned, before paint).
   const placeDayChips = dayChip.place;
   useLayoutEffect(() => {
     placeDayChips();
@@ -376,6 +474,17 @@ export function MessageList({
       readIfInView();
     });
     observer.observe(content);
+    // The message box growing (files waiting in it, a reply) takes height
+    // from the list: the last message stays in view over it.
+    let lastBoxHeight = box.clientHeight;
+    const boxObserver = new ResizeObserver(() => {
+      const height = box.clientHeight;
+      if (Math.abs(height - lastBoxHeight) < 1) return;
+      lastBoxHeight = height;
+      if (initialisedRef.current && atBottomRef.current)
+        box.scrollTop = box.scrollHeight;
+    });
+    boxObserver.observe(box);
     // The reader taking over ends the hold at the divider or a message.
     const release = () => {
       readerScrolledAtRef.current = Date.now();
@@ -391,6 +500,7 @@ export function MessageList({
     document.addEventListener("visibilitychange", onShown);
     return () => {
       observer.disconnect();
+      boxObserver.disconnect();
       document.removeEventListener("visibilitychange", onShown);
       box.removeEventListener("wheel", release);
       box.removeEventListener("touchmove", release);
@@ -414,6 +524,7 @@ export function MessageList({
     atBottomRef.current = false;
     drawRowsNow(box, row);
     centre(box, row);
+    focusCentredInRef.current = thread.messages;
     flash(row);
     setReturnSeq(focus.from ?? null);
     setSeenMentions((seen) =>
@@ -421,7 +532,12 @@ export function MessageList({
     );
   }, [focus, thread.messages]);
 
-  // Older history loaded above: keep the reader where they were.
+  // Older history loaded above: keep the reader where they were. The
+  // message that was at the top is put back at the same place. Counting the
+  // height added instead was out by the rows that had grown since the last
+  // count (and by the browser's own scroll anchoring), so opening a photo or
+  // video, whose viewer loads earlier files, threw the list far from where
+  // the reader was.
   useLayoutEffect(() => {
     const box = scrollRef.current;
     const first = thread.messages[0]?.seq ?? null;
@@ -429,9 +545,19 @@ export function MessageList({
       box &&
       firstSeqRef.current !== null &&
       first !== null &&
-      first < firstSeqRef.current
+      first < firstSeqRef.current &&
+      // The message asked for was just centred: that place stands.
+      focusCentredInRef.current !== thread.messages
     ) {
-      box.scrollTop += box.scrollHeight - heightBeforeRef.current;
+      const place = placeBeforeRef.current;
+      const row = place
+        ? document.getElementById(`chat-message-${place.seq}`)
+        : null;
+      if (place && row) {
+        box.scrollTop = Math.max(0, row.offsetTop - place.offset);
+      } else {
+        box.scrollTop += box.scrollHeight - heightBeforeRef.current;
+      }
     }
     firstSeqRef.current = first;
     if (box) heightBeforeRef.current = box.scrollHeight;
@@ -576,14 +702,18 @@ export function MessageList({
   }
 
   const rows = [...thread.messages, ...pending.map((p) => p.message)];
-  // One block per day: a date label is sticky inside its own day only, so
-  // the next day's label pushes it away instead of piling on top of it.
+  // One block per day, opened by its date.
   const days: Array<{ key: string; label: string; start: number }> = [];
   rows.forEach((message, index) => {
     const previous = rows[index - 1];
     if (!previous || !sameDay(previous.createdAt, message.createdAt)) {
+      // By its date, not its first message: sending that one, or loading
+      // earlier ones of the day, must not draw the whole day anew. (A wrong
+      // device clock can open one date twice.)
+      const date = new Date(message.createdAt).toDateString();
+      const again = days.filter((day) => day.key.startsWith(date)).length;
       days.push({
-        key: message.seq > 0 ? `d${message.seq}` : `dp${message.id}`,
+        key: again ? `${date} ${again}` : date,
         label: dayLabel(message.createdAt),
         start: index,
       });
@@ -599,11 +729,26 @@ export function MessageList({
         // (it drifted right while scrolling on phones).
         className="absolute inset-0 overflow-x-hidden overflow-y-auto overscroll-contain py-3 [scrollbar-gutter:stable] [overscroll-behavior-x:none]"
         role="log"
-        data-chat-thread=""
+        data-chat-thread={roomId}
         aria-live="polite"
         aria-relevant="additions"
         aria-label="Messages"
       >
+        {/* The date floating at the top (useFloatingDayChip writes its
+            text): held at the list's top edge (past its padding), taking no room, and
+            centred over the messages as the separators are. WhatsApp's
+            motion: in 0.5 s from 130% above, out 0.3 s the same way. */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none sticky -top-3 z-20 -mt-3 h-0"
+        >
+          <div
+            ref={floatingDayRef}
+            className="flex -translate-y-[130%] justify-center pt-2 opacity-0 transition-[opacity,translate] duration-300 ease-[cubic-bezier(0.69,0,0.79,0.14)] data-shown:translate-y-0 data-shown:opacity-100 data-shown:duration-500 data-shown:ease-[cubic-bezier(0.1,0.82,0.25,1)] motion-reduce:translate-y-0 motion-reduce:transition-opacity"
+          >
+            <span className={DAY_PILL} />
+          </div>
+        </div>
         {thread.hasMoreBefore ? (
           <div className="flex justify-center py-3">
             {loadingOlder ? <LoadingSpinnerIcon /> : null}
@@ -634,30 +779,18 @@ export function MessageList({
         <div ref={contentRef}>
           {days.map((day, dayIndex) => (
             <section key={day.key} aria-label={day.label}>
-              <div
-                data-day-chip
-                className="sticky top-1 z-10 my-2 flex justify-center transition-opacity duration-300 data-hidden:pointer-events-none data-hidden:opacity-0 motion-reduce:transition-none"
-              >
-                <span className="rounded-lg bg-(--chat-in) px-3 py-1 text-[0.72rem] font-semibold tracking-wide text-(--text-secondary) uppercase shadow-sm">
-                  {day.label}
-                </span>
+              <div data-day-chip className="mt-3 mb-0.5 flex justify-center">
+                <span className={DAY_PILL}>{day.label}</span>
               </div>
               {rows
                 .slice(day.start, days[dayIndex + 1]?.start ?? rows.length)
                 .map((message, offset) => {
                   const index = day.start + offset;
                   const previous = rows[index - 1];
-                  const newDay =
-                    !previous ||
-                    !sameDay(previous.createdAt, message.createdAt);
-                  const firstOfRun =
-                    newDay ||
-                    !previous ||
-                    previous.kind === "system" ||
-                    previous.sender?.id !== message.sender?.id ||
-                    new Date(message.createdAt).getTime() -
-                      new Date(previous.createdAt).getTime() >
-                      RUN_GAP_MS;
+                  const next = rows[index + 1];
+                  // One person's run: same sender, same day, close in time.
+                  const firstOfRun = startsRun(previous, message);
+                  const lastOfRun = !next || startsRun(message, next);
                   const showUnread =
                     unreadCount > 0 &&
                     message.seq > unreadAfterSeq &&
@@ -669,12 +802,10 @@ export function MessageList({
                       ? pending.find((p) => p.message.id === message.id)
                           ?.outgoing
                       : undefined;
+                  // Scheduled a moment ago: seen here once, then gone.
+                  const Frame = pendingInfo?.schedule ? FlyAway : Fragment;
                   return (
-                    <Fragment
-                      key={
-                        message.seq > 0 ? `m${message.seq}` : `p${message.id}`
-                      }
-                    >
+                    <Frame key={rowKey(message)}>
                       {showUnread ? (
                         <div
                           data-unread-divider
@@ -688,42 +819,43 @@ export function MessageList({
                       ) : null}
                       <MessageBubble
                         message={message}
-                        ctx={ctx}
+                        ctx={bubbleCtx}
                         firstOfRun={firstOfRun}
-                        onAction={onAction}
-                        onOpenMedia={onOpenMedia}
-                        onJumpTo={onJumpTo}
+                        lastOfRun={lastOfRun}
+                        rightClickMenu={rightClickMenu}
+                        onAction={calls.onAction}
+                        onOpenMedia={calls.onOpenMedia}
+                        onJumpTo={calls.onJumpTo}
+                        onFollow={calls.onFollow}
                       />
-                      {pendingInfo ? (
+                      {pendingInfo && !pendingInfo.schedule ? (
                         <PendingStatus
                           outgoing={pendingInfo}
                           onRetry={() => onRetry(pendingInfo.clientId)}
                           onDiscard={() => onDiscard(pendingInfo.clientId)}
                         />
                       ) : null}
-                    </Fragment>
+                    </Frame>
                   );
                 })}
             </section>
           ))}
-          {typing.length > 0 ? (
-            <div className="mt-2.5 flex px-[4%]" aria-live="polite">
+          {typing.length > 0 || reading ? (
+            <div className="mt-2.5 flex px-2 sm:px-3" aria-live="polite">
+              {/* The leaf of a received message (MessageBubble). */}
               <div
-                className="relative rounded-lg rounded-tl-none bg-(--chat-in) px-3 py-2.5 shadow-[0_1px_0.5px_rgb(0_0_0/0.13)]"
+                className="rounded-[20px] rounded-tl-[6px] bg-(--chat-in) px-3.5 py-3"
                 role="status"
                 aria-label={
                   ctx.isGroup
-                    ? `${typing.slice(0, 2).join(", ")} typing`
-                    : "Typing"
+                    ? `${typing.slice(0, 2).join(", ")} ${recording ? "recording audio" : "typing"}`
+                    : recording
+                      ? "Recording audio"
+                      : reading
+                        ? "Reading your message"
+                        : "Typing"
                 }
               >
-                <svg
-                  aria-hidden="true"
-                  viewBox="0 0 8 13"
-                  className="absolute top-0 -left-2 h-3.25 w-2 -scale-x-100 fill-(--chat-in)"
-                >
-                  <path d="M0 0h8L1.5 9.5C1 10.3 0 10 0 9z" />
-                </svg>
                 {ctx.isGroup ? (
                   <span className="mb-1 block max-w-48 truncate text-[0.72rem] font-semibold text-(--accent-ink)">
                     {typing.length === 1
@@ -731,11 +863,17 @@ export function MessageList({
                       : `${typing.slice(0, 2).join(", ")}${typing.length > 2 ? " +" + (typing.length - 2) : ""}`}
                   </span>
                 ) : null}
-                <span className="chat-typing-dots" aria-hidden="true">
-                  <span />
-                  <span />
-                  <span />
-                </span>
+                {recording ? (
+                  <span className="chat-recording-mic" aria-hidden="true">
+                    <Microphone size={20} weight="fill" />
+                  </span>
+                ) : (
+                  <span className="chat-typing-dots" aria-hidden="true">
+                    <span />
+                    <span />
+                    <span />
+                  </span>
+                )}
               </div>
             </div>
           ) : null}
@@ -754,7 +892,7 @@ export function MessageList({
               : "bottom-4",
           )}
         >
-          <At size={20} weight="bold" />
+          <At size={22} />
           <span className="absolute -top-1.5 -right-1 min-w-5 rounded-full bg-(--accent) px-1.5 text-[0.68rem] leading-5 font-bold text-(--on-accent)">
             {unreadMentions.length}
           </span>
@@ -774,7 +912,7 @@ export function MessageList({
           title={returnSeq !== null ? "Back to the reply" : undefined}
           className="absolute right-5 bottom-4 inline-flex size-11 cursor-pointer items-center justify-center rounded-full border-0 bg-(--chat-in) text-(--muted) shadow-[0_2px_8px_rgb(0_0_0/0.25)] hover:text-(--text)"
         >
-          <CaretDown size={20} weight="bold" />
+          <CaretDown size={22} />
           {newBelow > 0 ? (
             <span className="absolute -top-1.5 -right-1 min-w-5 rounded-full bg-(--accent) px-1.5 text-[0.68rem] leading-5 font-bold text-(--on-accent)">
               {newBelow}
@@ -803,7 +941,7 @@ function PendingStatus({
     return (
       <>
         {storageCode ? (
-          <div className="flex justify-end px-[4%] pt-1">
+          <div className="flex justify-end px-2 pt-1 sm:px-3">
             <StorageFullNotice
               code={storageCode}
               message={outgoing.error}
@@ -811,7 +949,7 @@ function PendingStatus({
             />
           </div>
         ) : null}
-        <div className="flex items-center justify-end gap-2 px-[4%] pt-0.5 text-[0.75rem] text-red-500">
+        <div className="flex items-center justify-end gap-2 px-2 pt-0.5 text-[0.75rem] text-red-500 sm:px-3">
           <FailedMark />
           <span>
             {storageCode ? "Not sent." : (outgoing.error ?? "Not sent.")}
@@ -834,6 +972,25 @@ function PendingStatus({
       </>
     );
   }
+  if (outgoing.status === "waiting") {
+    // No connection: kept on this device, and sent by itself when the
+    // connection is back (or the app is opened again). Not sent yet.
+    return (
+      <div
+        className="flex items-center justify-end gap-2 px-2 pt-0.5 text-[0.72rem] text-(--muted) sm:px-3"
+        aria-live="polite"
+      >
+        <span>Waiting for connection. It sends when you’re back online.</span>
+        <button
+          type="button"
+          onClick={onDiscard}
+          className="cursor-pointer border-0 bg-transparent text-(--muted) underline"
+        >
+          Discard
+        </button>
+      </div>
+    );
+  }
   if (uploading.length === 0) return null;
   // A video being made smaller (Standard) before it goes up.
   const preparing = uploading.find((f) => f.preparing !== undefined);
@@ -841,12 +998,30 @@ function PendingStatus({
     uploading.reduce((sum, f) => sum + f.progress, 0) / uploading.length;
   return (
     <div
-      className="flex justify-end px-[4%] pt-0.5 text-[0.72rem] text-(--muted)"
+      className="flex justify-end px-2 pt-0.5 text-[0.72rem] text-(--muted) sm:px-3"
       aria-live="polite"
     >
       {preparing
         ? `Preparing ${Math.round((preparing.preparing ?? 0) * 100)}%`
         : `Uploading ${Math.round(progress * 100)}%`}
     </div>
+  );
+}
+
+/** Whether `message` begins a new run after `previous` (a new person, a new
+ * day, a system line between, or a long pause). */
+function startsRun(
+  previous: ChatMessage | undefined,
+  message: ChatMessage,
+): boolean {
+  return (
+    !previous ||
+    !sameDay(previous.createdAt, message.createdAt) ||
+    previous.kind === "system" ||
+    message.kind === "system" ||
+    previous.sender?.id !== message.sender?.id ||
+    new Date(message.createdAt).getTime() -
+      new Date(previous.createdAt).getTime() >
+      RUN_GAP_MS
   );
 }

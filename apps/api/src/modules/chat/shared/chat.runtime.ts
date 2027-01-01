@@ -1,5 +1,5 @@
-import type { Database } from "@veolms/database";
-import type { FastifyInstance } from "fastify";
+import type { Database, DatabaseExecutor } from "@veolms/database";
+import type { FastifyBaseLogger, FastifyInstance } from "fastify";
 import type { Kysely } from "kysely";
 
 import { config } from "../../../config.ts";
@@ -43,6 +43,42 @@ export interface ChatRuntime {
   presence: PresenceTracker;
   /** Reply / mark-as-read tokens from chat pushes to phones. */
   actionTokens: PushActionTokenService;
+  /**
+   * Called (not awaited) after a message is saved and announced. Other
+   * modules listen with `onMessageSent`; a listener's failure never
+   * touches the sender.
+   */
+  messageSentListeners: Array<(event: ChatMessageSent) => void>;
+  /**
+   * Run while a private chat's message is saved, in its transaction: what
+   * another module must keep with it is saved with it, or neither is.
+   */
+  directMessageSaving: Array<
+    (database: DatabaseExecutor, message: ChatMessageSaving) => Promise<void>
+  >;
+  /** The same for a private chat's message that is edited or deleted. */
+  directMessageChanging: Array<
+    (database: DatabaseExecutor, message: ChatMessageSent) => Promise<void>
+  >;
+  logger: FastifyBaseLogger;
+}
+
+/** What a listener learns of a new message; it reads the rest itself. */
+export interface ChatMessageSent {
+  roomId: string;
+  seq: number;
+  senderId: string;
+}
+
+/** A private chat's message while it is saved. */
+export interface ChatMessageSaving extends ChatMessageSent {
+  /** The id its sender's app gave it. */
+  clientId: string;
+  body: string;
+  hasFiles: boolean;
+  isReply: boolean;
+  /** As the sender's app says: not checked. */
+  fromPage: string | null;
 }
 
 const runtimes = new WeakMap<Kysely<Database>, ChatRuntime>();
@@ -88,6 +124,10 @@ export function getChatRuntime(
       logger: app.log,
     }),
     actionTokens,
+    messageSentListeners: [],
+    directMessageSaving: [],
+    directMessageChanging: [],
+    logger: app.log,
   };
   // A new message pushed to someone's open app counts as delivered.
   hub.setDeliveryHook((roomId, userId, seq) =>

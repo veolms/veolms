@@ -26,6 +26,13 @@ export const OPTIONAL_NOTIFICATION_GROUPS = {
     "moderation.report_resolved",
   ],
   reminders: ["learning.reminder", "quiz.assigned"],
+  // Live workshops: your registration, reminders, the recording.
+  workshops: [
+    "workshop.registered",
+    "workshop.reminder",
+    "workshop.recording_ready",
+    "workshop.announced",
+  ],
   achievements: [
     "certificate.generated",
     "learning.goal_completed",
@@ -38,8 +45,34 @@ export const OPTIONAL_NOTIFICATION_GROUPS = {
   // "chat.message": a new chat message, sent as a phone push only (the
   // chat itself is the in-app view). Turning it off for `push` silences
   // chat pushes everywhere; each chat can also be muted on its own.
-  chat: ["chat.mentioned", "chat.message"],
+  // "chat.task_reminder": the daily 10:00 note about open chat tasks.
+  // "chat.task_assigned": someone gave you a chat task.
+  chat: [
+    "chat.mentioned",
+    "chat.message",
+    "chat.task_reminder",
+    "chat.task_assigned",
+  ],
+  // The tasks module: given or forwarded a task, a comment on one of yours,
+  // a task you gave was finished, and the daily 10:00 note.
+  tasks: ["task.assigned", "task.commented", "task.done", "task.reminder"],
+  // The academy's own emails: offers, launches, newsletters, automations.
+  marketing: ["marketing.email"],
 } as const;
+
+/**
+ * The only notifications sent during quiet hours: someone may be in the
+ * account, or the account was shut. Everything else waits for the morning.
+ */
+export const QUIET_HOURS_URGENT_TYPES: readonly string[] = [
+  "auth.account_deactivated",
+  "auth.ai_app_connected",
+  "auth.mfa_enabled",
+  "auth.passkey_added",
+  "auth.session_revoked",
+  "drm.watch_warning",
+  "moderation.user_suspended",
+];
 
 export type OptionalNotificationGroup =
   keyof typeof OPTIONAL_NOTIFICATION_GROUPS;
@@ -68,3 +101,42 @@ export function isKnownNotificationPreferenceType(type: string): boolean {
     Object.values(LEGACY_NOTIFICATION_TYPE_ALIASES).includes(type)
   );
 }
+
+/** The group each optional type belongs to, for one-click unsubscribe. */
+export const OPTIONAL_NOTIFICATION_GROUP_OF_TYPE: Readonly<
+  Record<string, OptionalNotificationGroup>
+> = Object.fromEntries(
+  (
+    Object.entries(OPTIONAL_NOTIFICATION_GROUPS) as [
+      OptionalNotificationGroup,
+      readonly string[],
+    ][]
+  ).flatMap(([group, types]) => types.map((type) => [type, group] as const)),
+);
+
+export function optionalNotificationGroupOf(
+  type: string,
+): OptionalNotificationGroup | null {
+  return OPTIONAL_NOTIFICATION_GROUP_OF_TYPE[type] ?? null;
+}
+
+export function isOptionalNotificationGroup(
+  value: string,
+): value is OptionalNotificationGroup {
+  return Object.hasOwn(OPTIONAL_NOTIFICATION_GROUPS, value);
+}
+
+/** How the settings page and the unsubscribe page name each group. */
+export const OPTIONAL_NOTIFICATION_GROUP_LABELS: Readonly<
+  Record<OptionalNotificationGroup, string>
+> = {
+  courseUpdates: "Course updates",
+  discussions: "Discussion replies and mentions",
+  reminders: "Learning reminders",
+  achievements: "Achievements",
+  purchases: "Purchase and payment emails",
+  chat: "Chat",
+  tasks: "Tasks",
+  marketing: "Offers and announcements",
+  workshops: "Workshop invitations and reminders",
+};

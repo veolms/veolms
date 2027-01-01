@@ -1,0 +1,59 @@
+/* Owned by the lesson editor kit; kept apart from lesson-editor.css so the date pickers and the category look load only these tokens, not the whole kit. */
+
+/* Field, text-step and question-category tokens. lesson-editor.css (which
+   explains the depth steps and their contrast) imports this file; the date
+   pickers (ThemedDateTimePicker, ThemedDateRangePicker: Coupon builder,
+   Analytics) and the category look (quizzes/categoryLook.tsx: learner quiz
+   pages) import it alone. On :root, so a window drawn in a portal reaches
+   them too. Plain CSS: theme tokens that change with :root[data-theme]. */
+
+:root {
+  /* Depth steps, dark themes: the theme's surfaces moved toward black by
+     the same share as ocean's hand-picked values. */
+  --le-field: color-mix(in srgb, var(--track) 94%, #000);
+  --le-field-panel: color-mix(in srgb, var(--canvas) 96%, #000);
+  --le-field-line: color-mix(in srgb, var(--text) 13%, var(--le-field));
+  --le-field-line-hover: color-mix(in srgb, var(--text) 20%, var(--le-field));
+  --le-text-2: color-mix(in srgb, var(--text) 80%, var(--muted));
+  --le-text-3: color-mix(in srgb, var(--text) 35%, var(--muted));
+  --le-text-4: var(--muted);
+
+  /* The three question categories (quizzes/categoryLook.tsx): the word
+     and the lit bars. Warm orange, purple, green; the word is never the
+     only sign, the bars and the name say it too. */
+  --le-cat-core-text: #ffc56a;
+  --le-cat-core-bar: #ffa53d;
+  --le-cat-important-text: #cdb6ff;
+  --le-cat-important-bar: #ad8bff;
+  --le-cat-optional-text: #7cf0c4;
+  --le-cat-optional-bar: #34e0a1;
+}
+
+/* Ocean dark, the owner's theme: the hand-picked values of spec 2.1. */
+:root[data-palette="ocean"]:not([data-theme="light"]) {
+  --le-field: #1b212a;
+  --le-field-panel: #161b22;
+  --le-field-line: #2d3644;
+  --le-field-line-hover: #3b4759;
+  --le-text-2: #cdd8ea;
+  --le-text-3: #a3b3ca;
+  --le-text-4: #93a5c0;
+}
+
+:root[data-theme="light"] {
+  --le-cat-core-text: #8a4a00;
+  --le-cat-core-bar: #d9780a;
+  --le-cat-important-text: #5a37c4;
+  --le-cat-important-bar: #7c52e6;
+  --le-cat-optional-text: #0b6a47;
+  --le-cat-optional-bar: #14a374;
+
+  /* Light themes keep their own surfaces. */
+  --le-field: var(--track);
+  --le-field-panel: var(--track);
+  --le-field-line: color-mix(in srgb, var(--text) 14%, transparent);
+  --le-field-line-hover: color-mix(in srgb, var(--text) 24%, transparent);
+  --le-text-2: var(--text-secondary);
+  --le-text-3: var(--muted);
+  --le-text-4: var(--muted);
+}

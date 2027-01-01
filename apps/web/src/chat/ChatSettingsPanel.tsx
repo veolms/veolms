@@ -2,21 +2,35 @@ import { BellIcon as Bell } from "@phosphor-icons/react/Bell";
 import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import { ChatsCircleIcon as ChatsCircle } from "@phosphor-icons/react/ChatsCircle";
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
+import { ClockCountdownIcon as ClockCountdown } from "@phosphor-icons/react/ClockCountdown";
 import { HardDrivesIcon as HardDrives } from "@phosphor-icons/react/HardDrives";
 import { ImageSquareIcon as ImageSquare } from "@phosphor-icons/react/ImageSquare";
 import { KeyboardIcon as Keyboard } from "@phosphor-icons/react/Keyboard";
 import { LockSimpleIcon as LockSimple } from "@phosphor-icons/react/LockSimple";
+import { MegaphoneIcon as Megaphone } from "@phosphor-icons/react/Megaphone";
 import { ProhibitIcon as Prohibit } from "@phosphor-icons/react/Prohibit";
+import { SubtitlesIcon as Subtitles } from "@phosphor-icons/react/Subtitles";
 import { formatStorageBytes } from "@veolms/contracts";
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router";
 
 import { cn } from "../lib/utils";
 import { useBackDismiss } from "../navigation/useBackDismiss";
+import {
+  useAssistantInfo,
+  useRemoveAssistantAvatar,
+  useUploadAssistantAvatar,
+} from "../services/assistant";
 import { useCurrentUser } from "../services/auth";
-import { useChatProfile, useUpdateChatProfile } from "../services/chat";
+import { useCapabilities } from "../services/authorization";
+import {
+  useChatPlatformSettings,
+  useChatProfile,
+  useUpdateChatProfile,
+} from "../services/chat";
 import { useMyStorage } from "../services/storage";
 import { StorageSpaceDetails } from "../storage/StorageSpaceDetails";
+import { AssistantAvatarMenu } from "./assistant/AssistantAvatarControl";
 import {
   DICTATION_LANGS,
   isTouchOnlyDevice,
@@ -31,6 +45,9 @@ import { ChatAvatar } from "./ChatAvatar";
 import { VOICE_TYPING_ENABLED } from "./useDictation";
 import { BlockedPeople } from "./BlockedPeople";
 import { ChatNotificationSettings } from "./ChatNotificationSettings";
+import { NoticesSenderSettings } from "./NoticesSenderSettings";
+import { SpeechToTextSettings } from "./SpeechToTextSettings";
+import { ScheduledMessagesSettings } from "./schedule/ScheduledMessagesSettings";
 import {
   ChatSelect,
   ChatToggle,
@@ -42,6 +59,7 @@ import {
   CHAT_TEXT_SIZES,
   CHAT_WALLPAPERS,
 } from "./chatWallpapers";
+import { LoadError } from "../components/LoadError";
 
 type Page =
   | "root"
@@ -50,7 +68,10 @@ type Page =
   | "chats"
   | "wallpaper"
   | "notifications"
-  | "storage";
+  | "storage"
+  | "notices"
+  | "speech"
+  | "scheduled";
 
 /** The page Back (or the arrow) returns to. */
 const PARENT: Record<Page, Page> = {
@@ -61,10 +82,13 @@ const PARENT: Record<Page, Page> = {
   wallpaper: "chats",
   notifications: "root",
   storage: "root",
+  notices: "root",
+  speech: "root",
+  scheduled: "root",
 };
 
 const chevron = (
-  <CaretRight size={16} className="text-(--muted)" aria-hidden="true" />
+  <CaretRight size={18} className="text-(--muted)" aria-hidden="true" />
 );
 
 function Heading({ children }: { children: ReactNode }) {
@@ -142,6 +166,11 @@ export function ChatSettingsPanel({
     onDismiss: () => setPage((current) => PARENT[current]),
   });
   const me = useCurrentUser();
+  const canManageChat = useCapabilities().can("chat.manage");
+  const platform = useChatPlatformSettings(canManageChat);
+  const assistant = useAssistantInfo();
+  const uploadAssistantAvatar = useUploadAssistantAvatar();
+  const removeAssistantAvatar = useRemoveAssistantAvatar();
   const profile = useChatProfile();
   const update = useUpdateChatProfile();
   const prefs = useChatPrefs();
@@ -169,6 +198,18 @@ export function ChatSettingsPanel({
   );
 
   if (page === "privacy") {
+    // Switches drawn without the saved choices would show, and save, guesses.
+    if (profile.isError && !profile.data)
+      return panel(
+        "Privacy",
+        "root",
+        <LoadError
+          compact
+          subject="your privacy settings"
+          retrying={profile.isFetching}
+          onRetry={() => void profile.refetch()}
+        />,
+      );
     return panel(
       "Privacy",
       "root",
@@ -195,7 +236,7 @@ export function ChatSettingsPanel({
         <SettingsRow
           title="Blocked people"
           note="People you blocked can’t send you messages."
-          icon={<Prohibit size={21} />}
+          icon={<Prohibit size={22} />}
           onClick={() => setPage("blocked")}
         >
           {chevron}
@@ -274,7 +315,6 @@ export function ChatSettingsPanel({
                 {prefs.wallpaper === id ? (
                   <Check
                     size={18}
-                    weight="bold"
                     className="text-(--accent-ink)"
                     aria-hidden="true"
                   />
@@ -313,7 +353,6 @@ export function ChatSettingsPanel({
                 {prefs.pattern === id ? (
                   <Check
                     size={18}
-                    weight="bold"
                     className="relative text-(--accent-ink)"
                     aria-hidden="true"
                   />
@@ -396,7 +435,7 @@ export function ChatSettingsPanel({
               ? "no pattern"
               : CHAT_PATTERNS[prefs.pattern].label.toLowerCase()
           }`}
-          icon={<ImageSquare size={21} />}
+          icon={<ImageSquare size={22} />}
           onClick={() => setPage("wallpaper")}
         >
           {chevron}
@@ -414,6 +453,30 @@ export function ChatSettingsPanel({
       "Notifications",
       "root",
       <ChatNotificationSettings onToast={onToast} />,
+    );
+  }
+
+  if (page === "notices") {
+    return panel(
+      "Notices chat",
+      "root",
+      <NoticesSenderSettings onToast={onToast} />,
+    );
+  }
+
+  if (page === "speech") {
+    return panel(
+      "Speak to text",
+      "root",
+      <SpeechToTextSettings onToast={onToast} />,
+    );
+  }
+
+  if (page === "scheduled") {
+    return panel(
+      "Scheduled messages",
+      "root",
+      <ScheduledMessagesSettings onToast={onToast} />,
     );
   }
 
@@ -457,6 +520,42 @@ export function ChatSettingsPanel({
             <span className="ml-auto">{chevron}</span>
           </Link>
         ) : null}
+        {assistant.data?.available && assistant.data.canEditAvatar ? (
+          <AssistantAvatarMenu
+            name={assistant.data.assistant?.name ?? "Claude"}
+            upload={uploadAssistantAvatar}
+            remove={removeAssistantAvatar}
+            hasPhoto={Boolean(assistant.data.assistant?.avatarUrl)}
+            onToast={onToast}
+            triggerAriaLabel={`Update ${assistant.data.assistant?.name ?? "Claude"} assistant profile image`}
+            triggerClassName="mb-2 flex w-full cursor-pointer items-center gap-4 rounded-xl border-0 bg-transparent px-4 py-3 text-left text-inherit hover:bg-(--chat-hover) disabled:cursor-default disabled:opacity-60"
+            align="end"
+          >
+            {(busy) => (
+              <>
+                <ChatAvatar
+                  name={assistant.data?.assistant?.name ?? "Claude"}
+                  url={assistant.data?.assistant?.avatarUrl ?? null}
+                  assistant
+                  size="lg"
+                />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[0.98rem] font-medium text-(--text)">
+                    {assistant.data?.assistant?.name ?? "Claude"} profile photo
+                  </span>
+                  <span className="block truncate text-[0.8rem] text-(--muted)">
+                    {busy
+                      ? "Saving photo…"
+                      : assistant.data?.assistant?.avatarUrl
+                        ? "Change or remove assistant photo"
+                        : "Upload assistant profile photo"}
+                  </span>
+                </span>
+                {chevron}
+              </>
+            )}
+          </AssistantAvatarMenu>
+        ) : null}
         <div className="mb-1 h-px bg-(--chat-line)" />
         <SettingsRow
           title="Privacy"
@@ -465,7 +564,7 @@ export function ChatSettingsPanel({
               ? "Last seen and online, read receipts, blocked people"
               : "Last seen and online, blocked people"
           }
-          icon={<LockSimple size={21} />}
+          icon={<LockSimple size={22} />}
           onClick={() => setPage("privacy")}
         >
           {chevron}
@@ -473,7 +572,7 @@ export function ChatSettingsPanel({
         <SettingsRow
           title="Chats"
           note="Enter is send, text size, wallpaper"
-          icon={<ChatsCircle size={21} />}
+          icon={<ChatsCircle size={22} />}
           onClick={() => setPage("chats")}
         >
           {chevron}
@@ -481,7 +580,7 @@ export function ChatSettingsPanel({
         <SettingsRow
           title="Notifications"
           note="Message notifications, sounds, quiet hours"
-          icon={<Bell size={21} />}
+          icon={<Bell size={22} />}
           onClick={() => setPage("notifications")}
         >
           {chevron}
@@ -489,24 +588,58 @@ export function ChatSettingsPanel({
         <SettingsRow
           title="Media storage"
           note={storageNote}
-          icon={<HardDrives size={21} />}
+          icon={<HardDrives size={22} />}
           onClick={() => setPage("storage")}
         >
           {chevron}
         </SettingsRow>
+        {canManageChat ? (
+          <SettingsRow
+            title="Notices chat"
+            note="Name and picture of the chat that sends sign-in codes"
+            icon={<Megaphone size={22} />}
+            onClick={() => setPage("notices")}
+          >
+            {chevron}
+          </SettingsRow>
+        ) : null}
+        {canManageChat ? (
+          <SettingsRow
+            title="Speak to text"
+            note="On or off for the team, minutes a day, names to spell right"
+            icon={<Subtitles size={22} />}
+            onClick={() => setPage("speech")}
+          >
+            {chevron}
+          </SettingsRow>
+        ) : null}
+        {canManageChat ? (
+          <SettingsRow
+            title="Scheduled messages"
+            note={
+              platform.data
+                ? `Up to ${platform.data.maxScheduledPerPerson} waiting per person`
+                : "How many can wait per person"
+            }
+            icon={<ClockCountdown size={22} />}
+            onClick={() => setPage("scheduled")}
+          >
+            {chevron}
+          </SettingsRow>
+        ) : null}
         {touch ? null : (
           // A phone has no keyboard to use them with.
           <SettingsRow
             title="Keyboard shortcuts"
             note="Find chats and act on them without the mouse"
-            icon={<Keyboard size={21} />}
+            icon={<Keyboard size={22} />}
             onClick={onShowShortcuts}
           >
             {chevron}
           </SettingsRow>
         )}
         <p className="m-0 flex items-start gap-2 px-4 pt-4 text-[0.78rem] leading-snug text-(--muted)">
-          <Check size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
+          <Check size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
           Changes save as you make them.
         </p>
       </div>

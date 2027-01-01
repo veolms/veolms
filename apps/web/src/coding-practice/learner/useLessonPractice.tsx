@@ -3,6 +3,8 @@ import { createPortal } from "react-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { CodeIcon as CodeGlyph } from "@phosphor-icons/react/Code";
 import { XIcon as X } from "@phosphor-icons/react/X";
+import { scheduleWarmUp } from "../../lib/scheduleWarmUp";
+import { useAuthStore } from "../../store/auth.store";
 import {
   prefetchCodingPractice,
   useCoursePractice,
@@ -12,6 +14,7 @@ import { practicePath, type PracticeReturn } from "../lab/practicePaths";
 import { preloadPracticeWorkspace } from "../lab/usePreloadPracticeWorkspace";
 import { CODE_TONES, FOCUS_RING } from "../shared/ui";
 import { PracticeCard, type PracticeItem } from "./PracticeCard";
+import { ModalOverlay } from "../../components/layers/ModalOverlay";
 
 /** An older link to a question (`?practice=<id>` on a lecture). */
 function practiceInAddress(): string | null {
@@ -19,15 +22,12 @@ function practiceInAddress(): string | null {
   return new URLSearchParams(window.location.search).get("practice");
 }
 
-/** Runs `work` once the page is idle (soon, where idle callbacks are missing). */
-function whenIdle(work: () => void): () => void {
-  if (typeof window.requestIdleCallback === "function") {
-    const handle = window.requestIdleCallback(work, { timeout: 3_000 });
-    return () => window.cancelIdleCallback(handle);
-  }
-  const timer = window.setTimeout(work, 1_500);
-  return () => window.clearTimeout(timer);
-}
+/**
+ * Runs `work` once the page is idle and the lesson's video has started; not
+ * on a slow or data-saving connection (the code editor alone is some
+ * 170 KB, and most learners open no question).
+ */
+const whenIdle = (work: () => void) => scheduleWarmUp(work, 3_000);
 
 /** The current lecture's questions fetched ahead, at most this many. */
 const PREFETCH_PER_LECTURE = 3;
@@ -56,25 +56,20 @@ function PracticePicker({
   const closeRef = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     closeRef.current?.focus();
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, []);
   const done = items.filter((item) => item.status === "done").length;
   return createPortal(
-    <div
-      className={`fixed inset-0 z-[1200] flex items-end justify-center bg-black/50 p-0 sm:items-center sm:p-4 ${CODE_TONES}`}
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
+    <ModalOverlay
+      bottomBelow="sm"
+      flushBelow="sm"
+      className={`z-[1200] bg-black/50 ${CODE_TONES}`}
+      onClose={onClose}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-label={`Practice for ${title}`}
-        className="grid max-h-[85dvh] w-full max-w-lg grid-rows-[auto_minmax(0,1fr)] overflow-hidden rounded-t-2xl bg-(--surface) text-(--text) shadow-2xl sm:rounded-2xl"
+        className="grid max-h-[min(85dvh,100%)] w-full max-w-lg max-sm:pr-(--app-inset-right) max-sm:pb-(--app-inset-bottom) max-sm:pl-(--app-inset-left) grid-rows-[auto_minmax(0,1fr)] overflow-hidden rounded-t-2xl bg-(--surface) text-(--text) shadow-2xl sm:rounded-2xl"
       >
         <div className="flex items-center gap-3 px-4 pt-4 pb-3">
           <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-(--accent-ink,var(--accent))">
@@ -102,7 +97,7 @@ function PracticePicker({
           ))}
         </ul>
       </div>
-    </div>,
+    </ModalOverlay>,
     document.body,
   );
 }
@@ -131,7 +126,9 @@ export function useLessonPractice({
   lessonUuidOf: (lessonNumber: number) => string | undefined;
   lessonTitleOf: (lessonNumber: number) => string;
 }) {
-  const practice = useCoursePractice(courseId);
+  // A visitor has no practice; asked for it, the server refuses them.
+  const signedIn = useAuthStore((state) => Boolean(state.user));
+  const practice = useCoursePractice(courseId, { enabled: signedIn });
   const navigate = useNavigate();
   const location = useLocation();
   const queryClient = useQueryClient();

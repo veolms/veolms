@@ -23,6 +23,8 @@ export interface CurriculumLessonItem {
   description: string;
   contentType: "video" | "document" | "quiz" | "audio" | "image";
   contentMediaId?: string | null;
+  /** The lesson's own picture, saved as soon as it is uploaded. */
+  thumbnailMediaId?: string | null;
   durationSeconds?: number;
   isExpanded: boolean;
   isPublished?: boolean;
@@ -38,6 +40,8 @@ export interface CurriculumLessonItem {
   contents?: LessonContent[];
   /** The document's text being written (saved with the lesson). */
   readingBody?: string;
+  /** The details version last loaded or saved; sent with the next save. */
+  detailsVersion?: number;
 }
 
 /** One kind's content of a lesson, if it holds any. */
@@ -116,7 +120,7 @@ export const getLessonMediaInfo = (
       undefined,
     thumbnailUrl:
       lesson.contentType === "video"
-        ? mediaService.getVideoThumbnailUrl(mediaId)
+        ? mediaService.getVideoThumbnailUrl(mediaId, 1280)
         : undefined,
   };
 };

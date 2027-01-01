@@ -108,9 +108,10 @@ export const learnerOrderRefundSchema = z.strictObject({
    */
   manualTransfer: z.boolean(),
   /**
-   * Present (true) when the learner has asked for a refund of the same
-   * course before: one automatic refund per learner and course, so this
-   * request is decided by staff and nothing changes until they do.
+   * Present (true) when staff decide this request, and nothing changes until
+   * they do: the learner has asked for a refund of the same course before
+   * (one automatic refund per learner and course), or the server saw more of
+   * it played than their progress reports.
    */
   staffReview: z.literal(true).optional(),
 });

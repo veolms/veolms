@@ -4,10 +4,18 @@ html:has(.learning-session-dialog[open]) {
 
 .learning-session-dialog {
   position: fixed;
-  inset: 0;
-  width: min(calc(100vw - 32px), 520px);
+  /* centred inside the screen's safe area */
+  inset: var(--app-inset-top) var(--app-inset-right) var(--app-inset-bottom)
+    var(--app-inset-left);
+  width: min(
+    calc(100vw - 32px - var(--app-inset-left) - var(--app-inset-right)),
+    520px
+  );
   max-width: none;
-  max-height: min(720px, calc(100dvh - 32px));
+  max-height: min(
+    720px,
+    calc(100dvh - 32px - var(--app-inset-top) - var(--app-inset-bottom))
+  );
   margin: auto;
   overflow: auto;
   border: 1px solid color-mix(in srgb, var(--text) 13%, transparent);
@@ -314,7 +322,8 @@ html[data-phone-video-leaving]
 }
 
 @media (max-width: 820px) {
-  .ambient-canvas--shell:not(.ambient-canvas--fullscreen-shell) {
+  .ambient-canvas--shell:not(.ambient-canvas--fullscreen-shell),
+  [data-ambient-inline-projection]:not(.ambient-canvas--visible) {
     display: none;
   }
 }
@@ -443,13 +452,17 @@ html[data-phone-video-leaving]
   transition:
     width 180ms cubic-bezier(0.16, 1, 0.3, 1),
     opacity 140ms ease,
-    margin 180ms ease;
+    margin 180ms ease,
+    padding 180ms ease;
 }
 
 .player-volume-group:hover .player-volume-slider,
 .player-volume-group:focus-within .player-volume-slider {
-  width: 72px;
-  margin-right: 4px;
+  /* The room around the 72px track is the input's own padding, so a press
+     beside an end of the track still lands on the slider. */
+  width: 84px;
+  padding-inline: 4px 8px;
+  margin-inline: 0;
   opacity: 1;
 }
 

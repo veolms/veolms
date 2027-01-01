@@ -39,6 +39,22 @@ function readCaption(element: HTMLElement) {
   }
 }
 
+/** A heading or an idea: the blocks a link can point at. */
+function isAnchor(node: PmNode): boolean {
+  return node.type.name === N.heading || node.type.name === N.idea;
+}
+
+/** The words an id is made from: a heading's own, an idea's question's. */
+function anchorWords(node: PmNode): string {
+  const text =
+    node.type.name === N.idea
+      ? node.firstChild?.type.name === N.ideaQuestion
+        ? node.firstChild.textContent
+        : ""
+      : node.textContent;
+  return text.trim();
+}
+
 /**
  * The note's own attributes on the editor's ordinary blocks: a block
  * colour, a heading's id (made once, kept when the heading is renamed), a
@@ -118,6 +134,23 @@ export const NoteBlockAttributes = Extension.create({
                 ? { "data-note-caption": JSON.stringify(attributes.caption) }
                 : {},
           },
+          fileName: {
+            default: null,
+            parseHTML: (element) => element.getAttribute("data-note-file-name"),
+            renderHTML: (attributes) =>
+              attributes.fileName
+                ? { "data-note-file-name": attributes.fileName }
+                : {},
+          },
+          lineNumbers: {
+            default: false,
+            parseHTML: (element) =>
+              element.getAttribute("data-note-line-numbers") === "true",
+            renderHTML: (attributes) =>
+              attributes.lineNumbers
+                ? { "data-note-line-numbers": "true" }
+                : {},
+          },
         },
       },
       {
@@ -143,9 +176,12 @@ export const NoteBlockAttributes = Extension.create({
   addProseMirrorPlugins() {
     return [
       // Every heading gets its link id once, from its words, as soon as it
-      // has words; renaming it later keeps the id. A heading copied inside
-      // the note brings its id along: the heading that had the id keeps it
-      // and the copy gets a new one.
+      // has words; renaming it later keeps the id. An idea is not named
+      // here: each key is a change of its own, so its question would be
+      // named by its first letter. An idea without an id is named on save,
+      // from its whole question (`toDoc`). Ideas and headings share one id
+      // space. A heading or idea copied inside the note brings its id
+      // along: the one that had the id keeps it and the copy gets a new one.
       new Plugin({
         key: new PluginKey("noteHeadingIds"),
         appendTransaction(transactions, oldState, newState) {
@@ -156,32 +192,31 @@ export const NoteBlockAttributes = Extension.create({
           for (const transaction of transactions) {
             mapping.appendMapping(transaction.mapping);
           }
-          // Where each id's heading was before, mapped to where it is now.
+          // Where each id's heading or idea was before, mapped to where it
+          // is now.
           const owners = new Map<string, number>();
           oldState.doc.descendants((node, pos) => {
-            if (node.type.name !== N.heading) return true;
+            if (!isAnchor(node)) return true;
             const id = node.attrs.id as string | null;
             if (id && !owners.has(id)) {
               const mapped = mapping.mapResult(pos, 1);
               if (!mapped.deleted) owners.set(id, mapped.pos);
             }
-            return false;
+            return node.type.name !== N.heading;
           });
 
-          const headings: { node: PmNode; pos: number; id: string | null }[] =
+          const anchors: { node: PmNode; pos: number; id: string | null }[] =
             [];
           newState.doc.descendants((node, pos) => {
-            if (node.type.name !== N.heading) return true;
-            headings.push({ node, pos, id: node.attrs.id as string | null });
-            return false;
+            if (!isAnchor(node)) return true;
+            anchors.push({ node, pos, id: node.attrs.id as string | null });
+            // An idea's blocks may hold headings of their own.
+            return node.type.name !== N.heading;
           });
           const byId = new Map<string, number[]>();
-          for (const heading of headings) {
-            if (!heading.id) continue;
-            byId.set(heading.id, [
-              ...(byId.get(heading.id) ?? []),
-              heading.pos,
-            ]);
+          for (const anchor of anchors) {
+            if (!anchor.id) continue;
+            byId.set(anchor.id, [...(byId.get(anchor.id) ?? []), anchor.pos]);
           }
           const taken = new Set(byId.keys());
           const keeperOf = (id: string, positions: number[]) => {
@@ -192,25 +227,35 @@ export const NoteBlockAttributes = Extension.create({
           };
 
           const tr = newState.tr;
-          for (const heading of headings) {
-            const words = heading.node.textContent.trim();
-            let id = heading.id;
+          for (const anchor of anchors) {
+            const words = anchorWords(anchor.node);
+            let id = anchor.id;
             if (id) {
               const positions = byId.get(id)!;
               if (
                 positions.length < 2 ||
-                keeperOf(id, positions) === heading.pos
+                keeperOf(id, positions) === anchor.pos
               ) {
                 continue;
               }
               id = null;
             }
-            // A new heading with no words yet waits for its words.
-            if (!words && !heading.id) continue;
+            const isIdea = anchor.node.type.name === N.idea;
+            // A new idea waits for the save; a new heading with no words
+            // yet waits for its words.
+            if (!anchor.id && (isIdea || !words)) continue;
+            if (isIdea && !words) {
+              // A copied idea with no question yet: named on save.
+              tr.setNodeMarkup(anchor.pos, undefined, {
+                ...anchor.node.attrs,
+                id: null,
+              });
+              continue;
+            }
             const fresh = newHeadingId(words, taken);
             taken.add(fresh);
-            tr.setNodeMarkup(heading.pos, undefined, {
-              ...heading.node.attrs,
+            tr.setNodeMarkup(anchor.pos, undefined, {
+              ...anchor.node.attrs,
               id: fresh,
             });
           }

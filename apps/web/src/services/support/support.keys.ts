@@ -1,7 +1,7 @@
-import type { SupportAdminListQuery } from "@veolms/contracts";
+import type { SupportAdminListQueryInput } from "@veolms/contracts";
 
 export type SupportAdminFilters = Omit<
-  SupportAdminListQuery,
+  SupportAdminListQueryInput,
   "cursor" | "limit"
 >;
 
@@ -21,4 +21,5 @@ export const supportKeys = {
     [...supportKeys.staffLists(), filters] as const,
   staffStats: () => [...supportKeys.all, "staff", "stats"] as const,
   team: () => [...supportKeys.all, "staff", "team"] as const,
+  routes: () => [...supportKeys.all, "staff", "routes"] as const,
 };

@@ -113,10 +113,15 @@ await test("an order that was not paid says why its payment failed", () => {
   assert.equal(order.admin.payment?.failureReason, "Payment declined by bank");
 });
 
-await test("a paid order shows no failure from an earlier attempt", () => {
-  const order = toAdminOrder({ ...adminRow, status: "paid" }, [], {
-    avatarUrl: null,
-    payment: failedPayment,
-  });
+await test("a paid order shows no failure from an earlier attempt and preserves country", () => {
+  const order = toAdminOrder(
+    { ...adminRow, status: "paid", country: "IN" },
+    [],
+    {
+      avatarUrl: null,
+      payment: failedPayment,
+    },
+  );
   assert.equal(order.admin.payment?.failureReason, null);
+  assert.equal(order.country, "IN");
 });

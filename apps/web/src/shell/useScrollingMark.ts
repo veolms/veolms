@@ -44,6 +44,9 @@ export function useScrollingMark(scrollportRef: RefObject<HTMLElement | null>) {
       if (buttonHeld || !scrollport.classList.contains(SCROLLING_MARK_CLASS)) {
         return;
       }
+      // With nothing that can rest on the page (a tablet under a finger),
+      // there is no pointer to take away, only the restyling to pay for.
+      if (!timer && !window.matchMedia("(any-hover: hover)").matches) return;
       if (timer) window.clearTimeout(timer);
       else scrollport.setAttribute("data-scrolling", "");
       timer = window.setTimeout(rest, SCROLL_REST_MS);

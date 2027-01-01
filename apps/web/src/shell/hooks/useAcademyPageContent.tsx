@@ -10,11 +10,11 @@ import type {
   UseQueryResult,
 } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { Outlet } from "react-router";
+import { Outlet, useLocation } from "react-router";
 import type { GuestHomePageResponse, CourseSummary } from "@veolms/contracts";
 import { CircleNotchIcon as CircleNotch } from "@phosphor-icons/react/CircleNotch";
-import { CenteredLoadingSpinner } from "../../components/LoadingSpinner";
 import type { ToastMessage } from "../../ToastNotification";
+import { fullId } from "../../components/addressIds";
 import type { LearningCourse } from "../../StudentPages";
 import type { CourseQuickFilterCounts } from "../../courses/catalogue";
 import type {
@@ -26,11 +26,12 @@ import type {
   CourseStatusFilter,
 } from "../../courses/catalogue";
 import { AcademyRouteSkeleton } from "../../routing/AcademyRouteSkeleton";
+import { isDashboardAddress } from "./useDashboardAddress";
 import { CreatorDashboardSkeleton } from "../../home/creator/CreatorDashboardSkeleton";
 import { LearnerHomeContent } from "../LearnerHomeContent";
 import { COURSE_OVERVIEW_CHUNK_URL_PLACEHOLDER } from "../../routing/routeChunkPreloads";
 import { ChunkStylesheets } from "../../routing/ChunkStylesheets";
-import { isStaffRole, getWorkspaceRoleStorageKey } from "../workspaceRole";
+import { isStaffRole } from "../workspaceRole";
 import { useAcademyRouteGuardState } from "../../routing/RouteGuards";
 import { NAVIGATION_PERMISSIONS } from "../navigationPermissions";
 import { SIDEBAR_DEFAULT_WIDTH } from "../sidebarPreferences";
@@ -60,17 +61,17 @@ import {
   CouponsPage,
   NotificationsPage,
   QuizAnalyticsPage,
-  QuizBuilderPage,
   QuizDirectAttemptPage,
   StudentsPage,
-  StudentDetailsPage,
   ProgressPage,
   PublicProfilePageRoute,
   PlatformPage,
   TeamPage,
   InvitePage,
-  CouponBuilderPage,
-  CouponsAccessDenied,
+  MarketingPage,
+  WorkshopsAccessDenied,
+  WorkshopsHome,
+  WorkshopDetailPage,
 } from "../academyLazyPages";
 import {
   CourseEditorRouteFallback,
@@ -89,6 +90,8 @@ import type { ExtensionPageOutletContext } from "../extensionPageOutlet";
 export interface UseAcademyPageContentArgs {
   assignmentId: string | undefined;
   couponId: string | undefined;
+  workshopId: string | undefined;
+  workshopSlug: string | undefined;
   courseSlug: string | undefined;
   discussionTab: string;
   initialCourseCurriculum: CourseCurriculumPreview | undefined;
@@ -96,9 +99,11 @@ export interface UseAcademyPageContentArgs {
   initialGuestHomePage: GuestHomePageResponse | undefined;
   initialPublishedCoursePage:
     { courses: CourseSummary[]; nextCursor?: string | undefined } | undefined;
+  navigateBackPath?: string;
   navigateBackSection: string | undefined;
   onExitSettings: (() => void) | undefined;
   onNavigateBack: (() => void) | undefined;
+  onCloseMiniPlayer: (() => void) | undefined;
   onNavigatePage: NavigateTo;
   onOpenCourse: (
     course: Course | LearningCourse,
@@ -114,7 +119,6 @@ export interface UseAcademyPageContentArgs {
   username: string | undefined;
   prepareCourseEditorEdit: (course: Course) => void;
   role: CourseRole;
-  setRole: Dispatch<SetStateAction<CourseRole>>;
   setSidebarMode: Dispatch<SetStateAction<SidebarMode>>;
   sidebarWidth: number;
   setTheme: Dispatch<SetStateAction<ThemePreference>>;
@@ -135,7 +139,6 @@ export interface UseAcademyPageContentArgs {
   wishlisted: ReadonlySet<string>;
   courseMenu: string | null;
   setCourseMenu: Dispatch<SetStateAction<string | null>>;
-  mobileBottomNavHidden: boolean;
   setNotice: Dispatch<SetStateAction<ToastMessage | null>>;
   isFullscreen: boolean;
   authUserFetched: boolean;
@@ -225,14 +228,18 @@ export function useAcademyPageContent({
   assignmentId,
   couponId,
   courseSlug,
+  workshopId,
+  workshopSlug,
   discussionTab,
   initialCourseCurriculum,
   initialGuestHomeCopy,
   initialGuestHomePage,
   initialPublishedCoursePage,
+  navigateBackPath,
   navigateBackSection,
   onExitSettings,
   onNavigateBack,
+  onCloseMiniPlayer,
   onNavigatePage,
   onOpenCourse,
   page,
@@ -245,7 +252,6 @@ export function useAcademyPageContent({
   username,
   prepareCourseEditorEdit,
   role,
-  setRole,
   setSidebarMode,
   sidebarWidth,
   setTheme,
@@ -266,7 +272,6 @@ export function useAcademyPageContent({
   wishlisted,
   courseMenu,
   setCourseMenu,
-  mobileBottomNavHidden,
   setNotice,
   isFullscreen,
   authUserFetched,
@@ -313,6 +318,10 @@ export function useAcademyPageContent({
 }: UseAcademyPageContentArgs): UseAcademyPageContentResult {
   // What the account may do, for pages that used to ask "is admin".
   const { permissions } = useAcademyRouteGuardState();
+  // The dashboard is drawn only at its own address. "/" shows its
+  // placeholder for the moment before a team member is moved there (see
+  // useDashboardAddress), so the cached, public home never holds it.
+  const onDashboardAddress = isDashboardAddress(useLocation().pathname);
   const holds = (...keys: string[]) =>
     isAdmin || keys.some((key) => permissions?.includes(key) ?? false);
   const canManagePlatform = holds(
@@ -320,7 +329,6 @@ export function useAcademyPageContent({
     "platform.settings.update",
     "platform.branding.update",
     "platform.homepage.update",
-    "certificate.issue",
   );
   // The academy-wide analytics view, rather than "all my courses". It opens
   // every tab, so it is for whoever holds every tab's key: a role with only
@@ -361,6 +369,7 @@ export function useAcademyPageContent({
       // one placeholder, and the same element from the first to the last
       // of it: a new one for each step would start its pulse again.
       const dashboardReady =
+        onDashboardAddress &&
         effectiveRole === "creator" &&
         !dashboardHomeExpected &&
         !routeContentBlocked;
@@ -514,6 +523,7 @@ export function useAcademyPageContent({
             onExitSettings={onExitSettings}
             showBackButton={showPageBackButton}
             theme={theme}
+            resolvedTheme={resolvedTheme}
             isFullscreen={isFullscreen}
             onToggleFullscreen={() => void toggleFullscreen()}
             onThemeChange={(next, origin) => {
@@ -550,12 +560,6 @@ export function useAcademyPageContent({
             sessionPending={discussionsWhileSessionPending}
             onNavigatePage={onNavigatePage}
             setNotice={setNotice}
-            onSignOut={() => {
-              localStorage.removeItem(
-                getWorkspaceRoleStorageKey(activeUser?.id),
-              );
-              setRole("student");
-            }}
           />
         </Suspense>
       );
@@ -563,10 +567,7 @@ export function useAcademyPageContent({
     if (surfacePage === "course-create") {
       return (
         <Suspense fallback={<CourseEditorRouteFallback />}>
-          <CourseCreatePage
-            onNavigatePage={onNavigatePage}
-            bottomNavHidden={mobileBottomNavHidden}
-          />
+          <CourseCreatePage onNavigatePage={onNavigatePage} />
         </Suspense>
       );
     }
@@ -591,6 +592,7 @@ export function useAcademyPageContent({
             onNavigateCourses={
               onNavigateBack ?? (() => onNavigatePage("/courses"))
             }
+            backHref={onNavigateBack ? navigateBackPath : "/courses"}
             backSection={onNavigateBack ? navigateBackSection : "Courses"}
             onNavigatePage={onNavigatePage}
             role={role}
@@ -610,37 +612,6 @@ export function useAcademyPageContent({
       return (
         <Suspense fallback={<AcademyPageFallback />}>
           <ReviewsPage onNavigatePage={onNavigatePage} setNotice={setNotice} />
-        </Suspense>
-      );
-    }
-    if (surfacePage === "coupon-builder") {
-      if (!isAuthReady) {
-        return (
-          <main
-            data-coupon-surface=""
-            className="mx-auto w-full max-w-[1320px]"
-          >
-            <CenteredLoadingSpinner
-              label="Loading coupon builder"
-              className="min-h-52 py-24"
-            />
-          </main>
-        );
-      }
-      if (!activeUser || !isStaffRole(userRoles)) {
-        return (
-          <Suspense fallback={<AcademyPageFallback />}>
-            <CouponsAccessDenied onNavigatePage={onNavigatePage} />
-          </Suspense>
-        );
-      }
-      return (
-        <Suspense fallback={<AcademyPageFallback />}>
-          <CouponBuilderPage
-            couponId={couponId}
-            onNavigatePage={onNavigatePage}
-            setNotice={setNotice}
-          />
         </Suspense>
       );
     }
@@ -686,10 +657,75 @@ export function useAcademyPageContent({
         </Suspense>
       );
     }
-    if (surfacePage === "coupons" || isSectionPage("Coupons")) {
+    if (surfacePage === "workshop-builder") {
+      if (!isAuthReady) return <AcademyPageFallback />;
+      if (!activeUser || !isStaffRole(userRoles)) {
+        return (
+          <Suspense fallback={<AcademyPageFallback />}>
+            <WorkshopsAccessDenied onNavigatePage={onNavigatePage} />
+          </Suspense>
+        );
+      }
+    }
+    if (surfacePage === "workshop-detail") {
+      return (
+        <Suspense fallback={<AcademyPageFallback />}>
+          <WorkshopDetailPage
+            slug={workshopSlug}
+            onNavigatePage={onNavigatePage}
+            setNotice={setNotice}
+          />
+        </Suspense>
+      );
+    }
+    if (
+      surfacePage === "workshops-browse" ||
+      // One workshop, or a new one: the same page with its panel open.
+      surfacePage === "workshop-builder" ||
+      isSectionPage("Live")
+    ) {
+      return (
+        <Suspense fallback={<AcademyPageFallback />}>
+          <WorkshopsHome
+            openWorkshop={
+              surfacePage === "workshop-builder"
+                ? (workshopId ?? "create")
+                : null
+            }
+            onNavigatePage={onNavigatePage}
+            setNotice={setNotice}
+          />
+        </Suspense>
+      );
+    }
+    if (surfacePage === "marketing" || isSectionPage("Marketing")) {
+      if (!isAuthReady) return <AcademyRouteSkeleton page="marketing" />;
+      return (
+        <Suspense fallback={<AcademyRouteSkeleton page="marketing" />}>
+          <MarketingPage
+            onNavigatePage={onNavigatePage}
+            setNotice={setNotice}
+          />
+        </Suspense>
+      );
+    }
+    if (
+      surfacePage === "coupons" ||
+      // One coupon, or a new one: the same page with its panel open.
+      surfacePage === "coupon-builder" ||
+      isSectionPage("Coupons")
+    ) {
       return (
         <Suspense fallback={<AcademyRouteSkeleton page="coupons" />}>
-          <CouponsPage onNavigatePage={onNavigatePage} setNotice={setNotice} />
+          <CouponsPage
+            openCoupon={
+              surfacePage === "coupon-builder"
+                ? fullId(couponId ?? "create")
+                : null
+            }
+            onNavigatePage={onNavigatePage}
+            setNotice={setNotice}
+          />
         </Suspense>
       );
     }
@@ -701,7 +737,10 @@ export function useAcademyPageContent({
               className="grid min-h-52 place-items-center"
               aria-label="Loading orders"
             >
-              <CircleNotch size={26} className="animate-spin text-(--accent)" />
+              <CircleNotch
+                size={26}
+                className="animate-spin text-(--accent-ink,var(--accent))"
+              />
             </div>
           }
         >
@@ -723,7 +762,10 @@ export function useAcademyPageContent({
               className="grid min-h-52 place-items-center"
               aria-label="Loading order history"
             >
-              <CircleNotch size={26} className="animate-spin text-(--accent)" />
+              <CircleNotch
+                size={26}
+                className="animate-spin text-(--accent-ink,var(--accent))"
+              />
             </div>
           }
         >
@@ -750,20 +792,6 @@ export function useAcademyPageContent({
         </Suspense>
       );
     }
-    if (surfacePage === "quiz-builder") {
-      if (effectiveRole !== "creator") {
-        return null;
-      }
-      return (
-        <Suspense
-          fallback={
-            <AcademyRouteSkeleton page="quiz-builder" quizId={quizId} />
-          }
-        >
-          <QuizBuilderPage quizId={quizId} onNavigatePage={onNavigatePage} />
-        </Suspense>
-      );
-    }
     if (surfacePage === "quiz-attempt") {
       return (
         <Suspense fallback={<AcademyPageFallback />}>
@@ -774,34 +802,42 @@ export function useAcademyPageContent({
         </Suspense>
       );
     }
-    if (surfacePage === "quizzes") {
+    if (
+      surfacePage === "quizzes" ||
+      // One quiz: the same page with its panel open.
+      (surfacePage === "quiz-builder" && effectiveRole === "creator")
+    ) {
       return (
         <Suspense fallback={<AcademyRouteSkeleton page="quizzes" />}>
-          <QuizAnalyticsPage role={role} onNavigatePage={onNavigatePage} />
-        </Suspense>
-      );
-    }
-    if (surfacePage === "student-details") {
-      if (effectiveRole !== "creator") {
-        return null;
-      }
-      return (
-        <Suspense fallback={<AcademyRouteSkeleton page="student-details" />}>
-          <StudentDetailsPage
-            username={surfaceUsername}
+          <QuizAnalyticsPage
+            role={role}
+            openQuiz={surfacePage === "quiz-builder" ? (quizId ?? null) : null}
             onNavigatePage={onNavigatePage}
-            setNotice={setNotice}
           />
         </Suspense>
       );
     }
-    if (surfacePage === "students" || isSectionPage("Students")) {
+    if (
+      surfacePage === "students" ||
+      // One student: the same page with its panel open.
+      surfacePage === "student-details" ||
+      isSectionPage("Students")
+    ) {
       if (effectiveRole !== "creator") {
         return null;
       }
       return (
         <Suspense fallback={<AcademyRouteSkeleton page="students" />}>
-          <StudentsPage onNavigatePage={onNavigatePage} setNotice={setNotice} />
+          <StudentsPage
+            sidebarPreferences={sidebarPreferences}
+            openUsername={
+              surfacePage === "student-details"
+                ? (surfaceUsername ?? null)
+                : null
+            }
+            onNavigatePage={onNavigatePage}
+            setNotice={setNotice}
+          />
         </Suspense>
       );
     }
@@ -844,6 +880,8 @@ export function useAcademyPageContent({
           context={
             {
               onNavigateBack: showPageBackButton ? onNavigateBack : undefined,
+              sidebarPreferences,
+              onCloseMiniPlayer,
             } satisfies ExtensionPageOutletContext
           }
         />

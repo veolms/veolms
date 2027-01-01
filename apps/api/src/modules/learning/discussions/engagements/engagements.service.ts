@@ -1,19 +1,30 @@
 import type { DatabaseExecutor } from "@veolms/database";
 import type {
+  DiscussionReactionType,
   EngagementTargetType,
   LockThreadResponse,
+  ReactionsListResponse,
   ToggleBookmarkResponse,
   ToggleFollowResponse,
   ToggleLikeResponse,
   UserAutocompleteItem,
 } from "@veolms/contracts";
+import { isOpenFreeCourse } from "../../../access/index.ts";
 import { httpError } from "../../../../lib/errors.ts";
 import { withWriteTransaction } from "../shared/discussion.mentions.ts";
 import {
   createDiscussionAccess,
+  type DiscussionAccess,
   type DiscussionActor,
 } from "../shared/discussion.access.ts";
 import { createDiscussionRepository } from "../shared/discussion.repository.ts";
+import {
+  assertCanReadThread,
+  createLessonDiscussionAccess,
+  type LessonDiscussionAccess,
+} from "../shared/lesson-discussion-access.ts";
+import { DiscussionErrors } from "../shared/discussion.errors.ts";
+import { decodeDiscussionCursor } from "../shared/discussion.utils.ts";
 import {
   createNotesRepository,
   type NotesRepository,
@@ -28,24 +39,39 @@ export interface EngagementsService {
     actor: DiscussionActor,
     targetType: EngagementTargetType,
     targetId: string,
+    reaction?: DiscussionReactionType | null,
+    desiredLiked?: boolean,
   ): Promise<ToggleLikeResponse>;
+
+  listReactions(
+    db: DatabaseExecutor,
+    actor: DiscussionActor | null,
+    targetType: EngagementTargetType,
+    targetId: string,
+    filterReaction?: DiscussionReactionType,
+    limit?: number,
+    cursor?: string,
+  ): Promise<ReactionsListResponse>;
 
   toggleBookmark(
     db: DatabaseExecutor,
     actor: DiscussionActor,
     threadId: string,
+    wanted?: boolean,
   ): Promise<ToggleBookmarkResponse>;
 
   toggleNoteBookmark(
     db: DatabaseExecutor,
     actor: DiscussionActor,
     noteId: string,
+    wanted?: boolean,
   ): Promise<ToggleBookmarkResponse>;
 
   toggleFollow(
     db: DatabaseExecutor,
     actor: DiscussionActor,
     threadId: string,
+    wanted?: boolean,
   ): Promise<ToggleFollowResponse>;
 
   lockThread(
@@ -61,6 +87,7 @@ export interface EngagementsService {
     input: {
       query?: string;
       courseId: string;
+      codingAssignmentId?: string;
       limit?: number;
     },
   ): Promise<UserAutocompleteItem[]>;
@@ -71,17 +98,20 @@ export function createEngagementsService({
   repliesRepo,
   notesRepo = createNotesRepository(),
   engagementsRepo,
+  lessonAccess = createLessonDiscussionAccess(),
+  courseAccess = createDiscussionAccess(),
 }: {
   threadsRepo: ThreadsRepository;
   repliesRepo: RepliesRepository;
   notesRepo?: NotesRepository;
   engagementsRepo: EngagementsRepository;
+  lessonAccess?: LessonDiscussionAccess;
+  courseAccess?: DiscussionAccess;
 }): EngagementsService {
-  const courseAccess = createDiscussionAccess();
   const discussionRepo = createDiscussionRepository();
 
   return {
-    async toggleLike(db, actor, targetType, targetId) {
+    async toggleLike(db, actor, targetType, targetId, reaction, desiredLiked) {
       return withWriteTransaction(db, async (trx) => {
         if (targetType === "thread") {
           const thread = await threadsRepo.findThreadById(trx, targetId);
@@ -92,11 +122,7 @@ export function createEngagementsService({
               "Discussion thread not found",
             );
           }
-          await courseAccess.assertCanParticipateInCourse(
-            trx,
-            actor,
-            thread.courseId,
-          );
+          await courseAccess.assertCanParticipateInThread(trx, actor, thread);
           await courseAccess.assertCanAccessThread(trx, actor, thread);
           courseAccess.assertThreadIsActive(thread);
           await courseAccess.assertNotSuspended(
@@ -118,12 +144,8 @@ export function createEngagementsService({
               "Discussion thread not found",
             );
           }
-          await courseAccess.assertCanParticipateInCourse(
-            trx,
-            actor,
-            thread.courseId,
-          );
-          await courseAccess.assertCanAccessThread(trx, actor, thread);
+          await courseAccess.assertCanParticipateInThread(trx, actor, thread);
+          await courseAccess.assertCanAccessThread(trx, actor, thread, reply);
           courseAccess.assertThreadIsActive(thread);
           courseAccess.assertReplyIsActive(reply);
           await courseAccess.assertNotSuspended(
@@ -151,61 +173,124 @@ export function createEngagementsService({
           );
         }
 
-        const alreadyLiked = await engagementsRepo.findLike(
+        const result = await engagementsRepo.setReaction(
           trx,
           actor.userId,
           targetType,
           targetId,
+          reaction,
+          desiredLiked,
         );
 
-        if (alreadyLiked) {
-          const removed = await engagementsRepo.removeLike(
-            trx,
-            actor.userId,
-            targetType,
-            targetId,
-          );
-          if (removed) {
-            if (targetType === "thread") {
-              await threadsRepo.incrementLikesCount(trx, targetId, -1);
-            } else if (targetType === "reply") {
-              await repliesRepo.incrementLikesCount(trx, targetId, -1);
-            } else if (targetType === "note") {
-              await notesRepo.incrementLikesCount(trx, targetId, -1);
-            }
-          }
-        } else {
-          const added = await engagementsRepo.addLike(
-            trx,
-            actor.userId,
-            targetType,
-            targetId,
-          );
-          if (added) {
-            if (targetType === "thread") {
-              await threadsRepo.incrementLikesCount(trx, targetId, 1);
-            } else if (targetType === "reply") {
-              await repliesRepo.incrementLikesCount(trx, targetId, 1);
-            } else if (targetType === "note") {
-              await notesRepo.incrementLikesCount(trx, targetId, 1);
-            }
+        if (result.changedCount !== 0) {
+          if (targetType === "thread") {
+            await threadsRepo.incrementLikesCount(
+              trx,
+              targetId,
+              result.changedCount,
+            );
+          } else if (targetType === "reply") {
+            await repliesRepo.incrementLikesCount(
+              trx,
+              targetId,
+              result.changedCount,
+            );
+          } else if (targetType === "note") {
+            await notesRepo.incrementLikesCount(
+              trx,
+              targetId,
+              result.changedCount,
+            );
           }
         }
 
-        return { liked: !alreadyLiked };
+        return { liked: result.liked, reaction: result.reaction };
       });
     },
 
-    async toggleBookmark(db, actor, threadId) {
+    async listReactions(
+      db,
+      actor,
+      targetType,
+      targetId,
+      filterReaction,
+      limit,
+      cursor,
+    ) {
+      if (targetType === "thread") {
+        const row = await threadsRepo.findThreadById(db, targetId);
+        if (!row) {
+          throw httpError(
+            404,
+            "THREAD_NOT_FOUND",
+            "Discussion thread not found",
+          );
+        }
+
+        await assertCanReadThread(
+          db,
+          { lessonAccess, courseAccess },
+          actor,
+          row,
+        );
+      } else if (targetType === "reply") {
+        const reply = await repliesRepo.findReplyById(db, targetId);
+        if (!reply) {
+          throw httpError(404, "REPLY_NOT_FOUND", "Reply not found");
+        }
+        courseAccess.assertReplyIsActive(reply);
+
+        const thread = await threadsRepo.findThreadById(db, reply.threadId);
+        if (!thread) {
+          throw httpError(
+            404,
+            "THREAD_NOT_FOUND",
+            "Discussion thread not found",
+          );
+        }
+
+        await assertCanReadThread(
+          db,
+          { lessonAccess, courseAccess },
+          actor,
+          thread,
+          reply,
+        );
+      } else if (targetType === "note") {
+        const note = await notesRepo.findNoteAccessTarget(db, targetId);
+        if (!note) {
+          throw httpError(404, "NOTE_NOT_FOUND", "Learning note not found");
+        }
+
+        if (note.visibility === "private") {
+          if (!actor || actor.userId !== note.userId) {
+            throw httpError(404, "NOTE_NOT_FOUND", "Learning note not found");
+          }
+        } else {
+          if (!actor) {
+            throw DiscussionErrors.unauthorized();
+          }
+          await courseAccess.assertCanAccessNote(db, actor, note);
+        }
+      }
+
+      const pageCursor = decodeDiscussionCursor(cursor);
+      return engagementsRepo.listReactions(
+        db,
+        targetType,
+        targetId,
+        filterReaction,
+        limit,
+        pageCursor,
+      );
+    },
+
+    async toggleBookmark(db, actor, threadId, wanted) {
       const thread = await threadsRepo.findThreadById(db, threadId);
       if (!thread) {
         throw httpError(404, "THREAD_NOT_FOUND", "Discussion thread not found");
       }
-      await courseAccess.assertCanParticipateInCourse(
-        db,
-        actor,
-        thread.courseId,
-      );
+      await courseAccess.assertCanParticipateInThread(db, actor, thread);
       await courseAccess.assertCanAccessThread(db, actor, thread);
       courseAccess.assertThreadIsActive(thread);
       await courseAccess.assertNotSuspended(
@@ -221,6 +306,7 @@ export function createEngagementsService({
         threadId,
       );
 
+      if (wanted === Boolean(alreadyBookmarked)) return { bookmarked: wanted };
       if (alreadyBookmarked) {
         await engagementsRepo.removeBookmark(db, actor.userId, threadId);
         return { bookmarked: false };
@@ -230,7 +316,7 @@ export function createEngagementsService({
       }
     },
 
-    async toggleNoteBookmark(db, actor, noteId) {
+    async toggleNoteBookmark(db, actor, noteId, wanted) {
       const note = await notesRepo.findNoteAccessTarget(db, noteId);
       if (!note) {
         throw httpError(404, "NOTE_NOT_FOUND", "Learning note not found");
@@ -250,6 +336,7 @@ export function createEngagementsService({
         noteId,
       );
 
+      if (wanted === Boolean(alreadyBookmarked)) return { bookmarked: wanted };
       if (alreadyBookmarked) {
         await engagementsRepo.removeNoteBookmark(db, actor.userId, noteId);
         return { bookmarked: false };
@@ -259,7 +346,7 @@ export function createEngagementsService({
       }
     },
 
-    async toggleFollow(db, actor, threadId) {
+    async toggleFollow(db, actor, threadId, wanted) {
       return withWriteTransaction(db, async (trx) => {
         // Lock the root thread before reading the relationship. This keeps
         // concurrent toggle requests deterministic without changing the
@@ -280,11 +367,7 @@ export function createEngagementsService({
             "Discussion thread not found",
           );
         }
-        await courseAccess.assertCanParticipateInCourse(
-          trx,
-          actor,
-          thread.courseId,
-        );
+        await courseAccess.assertCanParticipateInThread(trx, actor, thread);
         await courseAccess.assertCanAccessThread(trx, actor, thread);
         courseAccess.assertThreadIsActive(thread);
 
@@ -309,6 +392,7 @@ export function createEngagementsService({
           threadId,
         );
 
+        if (wanted === Boolean(alreadyFollowed)) return { following: wanted };
         if (alreadyFollowed) {
           await engagementsRepo.removeFollow(trx, actor.userId, threadId);
           return { following: false };
@@ -324,11 +408,7 @@ export function createEngagementsService({
       if (!thread) {
         throw httpError(404, "THREAD_NOT_FOUND", "Discussion thread not found");
       }
-      await courseAccess.assertCanParticipateInCourse(
-        db,
-        actor,
-        thread.courseId,
-      );
+      await courseAccess.assertCanParticipateInThread(db, actor, thread);
       await courseAccess.assertCanAccessThread(db, actor, thread);
       courseAccess.assertThreadIsActive(thread);
       await courseAccess.assertNotSuspended(
@@ -389,11 +469,30 @@ export function createEngagementsService({
 
       // Only someone who may post in the course may look its people up: the
       // list exists to mention them, and mentioning requires posting.
-      await courseAccess.assertCanParticipateInCourse(
+      // On a question of a free course anyone may post, joined or not; the
+      // people of a paid course are shown to its own learners only.
+      const open = await discussionRepo.findCourseAccessState(
         db,
-        actor,
         input.courseId,
       );
+      const question = input.codingAssignmentId
+        ? await courseAccess.assertCanPostAboutQuestion(
+            db,
+            actor,
+            input.codingAssignmentId,
+          )
+        : null;
+      if (
+        question?.courseId !== input.courseId ||
+        !open ||
+        !isOpenFreeCourse(open)
+      ) {
+        await courseAccess.assertCanParticipateInCourse(
+          db,
+          actor,
+          input.courseId,
+        );
+      }
 
       return engagementsRepo.searchUsersForMention(db, {
         query: needle,

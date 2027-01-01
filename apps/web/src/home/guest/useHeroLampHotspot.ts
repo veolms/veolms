@@ -1,6 +1,7 @@
 import { useEffect, useState, type RefObject } from "react";
 import { guestHeroImage } from "./guestHeroImage";
 import { heroPictureOrigin, measureHeroPicture } from "./heroPictureGeometry";
+import { readAppInsets } from "../../shell/readAppInsets";
 
 /** The lamp's click target, in pixels from the hero's top-left corner. */
 export interface HeroLampHotspot {
@@ -57,10 +58,17 @@ export function useHeroLampHotspot(
       const origin = heroPictureOrigin(image);
       // A hero may draw the picture's box wider than itself, to hold the
       // scene further right. What is past the hero's edge cannot be seen
-      // or pressed, so the target is held to the part that can.
+      // or pressed, so the target is held to the part that can; on an
+      // iPhone, also clear of the status bar (the inset is 0 elsewhere).
+      const insets = readAppInsets();
       const visibleWidth = hero
         ? Math.min(boxWidth, hero.clientWidth - origin.left)
         : boxWidth;
+      // The status bar covers the hero's top only where the hero reaches the
+      // screen's top (on a phone; framed, it starts below it). Scrolled
+      // away, it counts as at the top, as before.
+      const heroTop = hero ? Math.max(0, hero.getBoundingClientRect().top) : 0;
+      const safeTop = Math.max(0, insets.top - heroTop - origin.top);
 
       // Where the lamp is, held inside the hero.
       let left = clamp(
@@ -75,7 +83,7 @@ export function useHeroLampHotspot(
       );
       let top = clamp(
         offsetY + lamp.top * picture.height * scale - HOTSPOT_MARGIN_PX,
-        0,
+        safeTop,
         boxHeight,
       );
       let bottom = clamp(
@@ -92,7 +100,7 @@ export function useHeroLampHotspot(
       }
       if (bottom - top < MIN_HOTSPOT_HEIGHT_PX) {
         bottom = Math.min(boxHeight, top + MIN_HOTSPOT_HEIGHT_PX);
-        top = Math.max(0, bottom - MIN_HOTSPOT_HEIGHT_PX);
+        top = Math.max(safeTop, bottom - MIN_HOTSPOT_HEIGHT_PX);
       }
 
       setStyle({

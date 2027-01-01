@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { isIP } from "node:net";
 
-import { withLocalCommit, type Database } from "@veolms/database";
+import { withLocalCommit, withPrimary, type Database } from "@veolms/database";
 import type { Kysely } from "kysely";
 
 import { config } from "../../../config.ts";
@@ -18,6 +18,7 @@ import {
 } from "../shared/mfa-policy.ts";
 import type {
   AuthenticatedRequestContext,
+  AuthenticatedUserContext,
   EstablishedSession,
   MfaState,
   SessionUser,
@@ -34,6 +35,7 @@ import {
 } from "../shared/auth.utils.ts";
 import {
   clearSessionAuthCache,
+  evictCachedSession,
   getAuthContext,
 } from "../shared/session-auth-cache.ts";
 import { createOutboxService } from "../../../events/outbox.service.ts";
@@ -45,6 +47,12 @@ import {
 } from "../shared/request-location.ts";
 import { createPlatformSettingsService } from "../../platform/platform-settings.service.ts";
 import type { OtpService } from "../otp/otp.service.ts";
+import { findLiveEditorTokenById } from "../editor-tokens/editor-token.repository.ts";
+import {
+  createEditorTokenService,
+  databaseEditorTokenStore,
+} from "../editor-tokens/editor-token.service.ts";
+import { createTaSignInService } from "../../ta-accounts/index.ts";
 import type {
   LearningProgressPlayback,
   LearningProgressPlaying,
@@ -162,6 +170,34 @@ export function maskDestination(
   return `${local.slice(0, visible)}••••${domain}`;
 }
 
+function accountChanged(): AppError {
+  return new AppError(
+    409,
+    "ACCOUNT_CHANGED",
+    "This account was changed while you were signing in. Sign in again.",
+  );
+}
+
+/**
+ * The account, held, is still the one the sign-in was proven for: open, and
+ * with the email and number it had when the code or provider was checked.
+ */
+export function assertSameAccount(
+  proven: Pick<SessionUser, "email" | "phone_no">,
+  locked: Awaited<ReturnType<typeof sessionRepository.lockUserForSignIn>>,
+): void {
+  if (locked?.is_deleted) {
+    throw new AppError(
+      403,
+      "ACCOUNT_DEACTIVATED",
+      "This account has been deactivated.",
+    );
+  }
+  if (locked?.email !== proven.email || locked?.phone_no !== proven.phone_no) {
+    throw accountChanged();
+  }
+}
+
 export function createSessionService({
   database,
   otpService,
@@ -271,6 +307,11 @@ export function createSessionService({
       userAgent: string | null;
       existingSessionToken?: string | null;
       location?: SessionLocation | null;
+      /**
+       * The login of a page shown inside the VS Code editor: tied to that
+       * editor token, over when the token is, and not a device.
+       */
+      editor?: { tokenId: string; expiresAt: Date };
     },
     /** Pass when already loaded for this user and request; read here otherwise. */
     prerequisites?: SessionPrerequisites,
@@ -308,72 +349,95 @@ export function createSessionService({
 
     const token = generateRandomToken();
     const tokenHash = hashToken(token);
-    const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
-    const mfaVerified = !mfa.mfaRequired;
-
-    // Check if the client supplied an active, unexpired session belonging to this same user
-    if (
-      existingTokenHash &&
-      existingSession &&
-      existingSession.user_id === user.id
-    ) {
-      // Reuse the existing session record and rotate its token with optimistic concurrency check
-      const rotated = await sessionRepository.rotateSession(
-        database,
-        existingSession.id,
-        {
-          previousTokenHash: existingTokenHash,
-          tokenHash,
-          ipAddress,
-          userAgent,
-          mfaVerified,
-          expiresAt,
-        },
-      );
-
-      if (rotated) {
-        return { token, sessionId: existingSession.id, mfa, roles };
-      }
-    }
-
-    const sessionId = crypto.randomUUID();
-    const newSession = {
-      id: sessionId,
-      userId: user.id,
-      tokenHash,
-      ipAddress,
-      userAgent,
-      location: request.location ?? null,
-      mfaVerified,
-      expiresAt,
-    };
+    const expiresAt = new Date(
+      Math.min(
+        Date.now() + SESSION_TTL_MS,
+        request.editor?.expiresAt.getTime() ?? Infinity,
+      ),
+    );
+    // Stored as done only for a session that owes no second step as staff.
+    // A student has none and is never asked for one (loadAuthContext), but
+    // stored as done, the session would have kept counting as verified after
+    // its owner joined the team.
+    const mfaVerified = !mfa.mfaRequired && isStaffAccount(roles);
 
     // A new device for a student counts against the academy's limit; staff
     // and the shared test accounts (TEST_LOGIN_ACCOUNTS), which several
-    // testers sign in to at once, are never limited, and a browser already
-    // signed in (above) is no new device.
+    // testers sign in to at once, are never limited.
     const limit =
-      isStaffAccount(roles) || isTestLoginAccount(user.email)
+      request.editor || isStaffAccount(roles) || isTestLoginAccount(user.email)
         ? null
         : await platformSettings.maxDevicesPerStudent();
-    if (limit === null) {
-      await sessionRepository.insertSession(database, newSession);
-      return { token, sessionId, mfa, roles };
-    }
 
-    await database.transaction().execute(async (trx) => {
-      // Two sign-ins of the same student at once count one after the other.
-      await sessionRepository.lockUserForSignIn(trx, user.id);
+    const sessionId = await database.transaction().execute(async (trx) => {
+      // The account's row is held: two sign-ins of the same person at once
+      // count one after the other, and a change of the email or number, or
+      // the account being closed, either ends this session or is seen here.
+      assertSameAccount(
+        user,
+        await sessionRepository.lockUserForSignIn(trx, user.id),
+      );
+
+      const newSession = {
+        id: crypto.randomUUID(),
+        userId: user.id,
+        tokenHash,
+        ipAddress,
+        userAgent,
+        location: request.location ?? null,
+        mfaVerified,
+        expiresAt,
+      };
+      if (request.editor) {
+        const { tokenId } = request.editor;
+        if (!(await findLiveEditorTokenById(trx, tokenId, new Date()))) {
+          throw accountChanged();
+        }
+        await sessionRepository.insertSession(trx, {
+          ...newSession,
+          editorTokenId: tokenId,
+        });
+        return newSession.id;
+      }
+
+      // A browser already signed in to this same account keeps its session
+      // record, with a new token: it is no new device.
+      if (
+        existingTokenHash &&
+        existingSession &&
+        existingSession.user_id === user.id
+      ) {
+        const rotated = await sessionRepository.rotateSession(
+          trx,
+          existingSession.id,
+          {
+            previousTokenHash: existingTokenHash,
+            tokenHash,
+            ipAddress,
+            userAgent,
+            mfaVerified,
+            expiresAt,
+          },
+        );
+        if (rotated) return existingSession.id;
+      }
+
       // At the limit, the newest sign-in always gets in: the devices used
       // longest ago are signed out to make room, without a notice. Each
       // finds itself signed out at its next request.
-      await sessionRepository.revokeLeastRecentlyUsedSessions(
-        trx,
-        user.id,
-        limit - 1,
-      );
+      if (limit !== null) {
+        await sessionRepository.revokeLeastRecentlyUsedSessions(
+          trx,
+          user.id,
+          limit - 1,
+        );
+      }
       await sessionRepository.insertSession(trx, newSession);
+      return newSession.id;
     });
+    // Dropped after the commit as well: a request between the rotation and
+    // the commit could have cached the session as it was.
+    if (sessionId === existingSession?.id) evictCachedSession(sessionId);
 
     return { token, sessionId, mfa, roles };
   }
@@ -558,13 +622,13 @@ export function createSessionService({
     currentSessionId: string,
   ): Promise<void> {
     await assertActiveSessionsVerified(userId, currentSessionId);
-    await database.transaction().execute(async (trx) => {
+    const ended = await database.transaction().execute(async (trx) => {
       const revoked = await sessionRepository.revokeUserSession(
         trx,
         userId,
         sessionId,
       );
-      if (!revoked) return;
+      if (!revoked) return false;
       await outbox.publish(trx, {
         type: "auth.session_revoked",
         version: 1,
@@ -572,7 +636,12 @@ export function createSessionService({
         occurredAt: new Date(),
         payload: { recipientUserId: userId, sessionId },
       });
+      return true;
     });
+    // Dropped after the commit as well: a request of that session between
+    // the write and the commit cached it as still signed in, and it stayed
+    // signed in until the entry expired.
+    if (ended) evictCachedSession(sessionId);
   }
 
   async function revokeOtherSessions(
@@ -591,7 +660,14 @@ export function createSessionService({
     userId: string,
     executor: Executor = database,
   ): Promise<void> {
-    await sessionRepository.deleteAllUserSessions(executor, userId);
+    // Sessions and the editor's tokens end together or not at all.
+    if (executor.isTransaction) {
+      await sessionRepository.deleteAllUserSessions(executor, userId);
+      return;
+    }
+    await executor
+      .transaction()
+      .execute((trx) => sessionRepository.deleteAllUserSessions(trx, userId));
   }
 
   async function purgeOldSessions(cutoffDays = 30): Promise<number> {
@@ -640,21 +716,54 @@ export function createSessionService({
   async function loadAuthContext(
     tokenHash: string,
   ): Promise<AuthenticatedRequestContext | null> {
-    const session = await sessionRepository.findActiveSession(
-      database,
-      tokenHash,
+    // Always asked of the main database: a copy a moment behind would still
+    // show a session that has just ended, and it would be cached again.
+    const session = await withPrimary(() =>
+      sessionRepository.findActiveSession(database, tokenHash),
     );
     if (!session) {
       return null;
     }
 
-    // The session row carries the user id, so the user, role and factor
-    // reads need nothing from each other: one parallel round trip instead of
-    // a serial user read followed by a second batch.
+    const loaded = await loadRequestUser(session.user_id);
+    if (!loaded) {
+      return null;
+    }
+
+    const fifteenMinutesAgo = new Date(Date.now() - 15 * 60 * 1000);
+    if (session.last_used_at < fifteenMinutesAgo) {
+      touchSessionInBackground(database, session.id);
+    }
+
+    const context: AuthenticatedRequestContext = {
+      user: loaded.user,
+      session: {
+        id: session.id,
+        user_id: session.user_id,
+        token_hash: session.token_hash,
+        mfa_verified: loaded.skipMfa ? true : session.mfa_verified,
+        revoked_at: session.revoked_at,
+        expires_at: session.expires_at,
+        editor_token_id: session.editor_token_id,
+      },
+    };
+
+    return context;
+  }
+
+  /**
+   * The signed-in user a request carries, as the session cookie and the
+   * editor token both set it.
+   */
+  async function loadRequestUser(
+    userId: string,
+  ): Promise<{ user: AuthenticatedUserContext; skipMfa: boolean } | null> {
+    // The user, role and factor reads need nothing from each other: one
+    // parallel round trip instead of a serial user read followed by a batch.
     const [user, roles, { totpEnabled, passkeyCount }] = await Promise.all([
-      userRepository.findUserById(database, session.user_id),
-      userRepository.listUserRoleNames(database, session.user_id),
-      mfaRepository.findMfaFactorState(database, session.user_id),
+      userRepository.findUserById(database, userId),
+      userRepository.listUserRoleNames(database, userId),
+      mfaRepository.findMfaFactorState(database, userId),
     ]);
     if (!user) {
       return null;
@@ -667,12 +776,8 @@ export function createSessionService({
       skipsStaffMfa(config.SKIP_ADMIN_MFA, roles) || isTwoFactorOffFor(roles),
     );
 
-    const fifteenMinutesAgo = new Date(Date.now() - 15 * 60 * 1000);
-    if (session.last_used_at < fifteenMinutesAgo) {
-      touchSessionInBackground(database, session.id);
-    }
-
-    const context: AuthenticatedRequestContext = {
+    return {
+      skipMfa,
       user: {
         ...toUserProfileFields(user),
         name: user.display_name,
@@ -683,17 +788,87 @@ export function createSessionService({
           ? false
           : isMfaMandatoryAccount(Boolean(user.mfa_mandatory), roles),
       },
-      session: {
-        id: session.id,
-        user_id: session.user_id,
-        token_hash: session.token_hash,
-        mfa_verified: skipMfa ? true : session.mfa_verified,
-        revoked_at: session.revoked_at,
-        expires_at: session.expires_at,
-      },
     };
+  }
 
-    return context;
+  const editorTokens = createEditorTokenService(
+    databaseEditorTokenStore(database),
+  );
+  const taSignIn = createTaSignInService(database);
+
+  /**
+   * The user an editor token may act as right now, or null. Held to the
+   * rules of a normal sign-in at the time of use, not of the time the
+   * token was made: a TA account an admin suspended or unlinked is out, and
+   * so is an account that needs a second factor the token's login never
+   * passed (made staff, or turned two-factor on, since).
+   */
+  async function editorUserFor(
+    userId: string,
+    tokenMfaVerified: boolean,
+  ): Promise<AuthenticatedUserContext | null> {
+    const loaded = await loadRequestUser(userId);
+    if (!loaded) return null;
+    if (
+      sessionNeedsMfaChallenge({
+        mfaMandatory: loaded.user.mfaMandatory,
+        totpEnabled: loaded.user.totpEnabled,
+        passkeyEnabled: loaded.user.passkeyEnabled,
+        mfaVerified: tokenMfaVerified,
+      })
+    ) {
+      return null;
+    }
+    try {
+      await taSignIn.assertMaySignIn(userId);
+    } catch (error) {
+      // A refusal, not a fault: callers end an AI app's connection on null.
+      if (error instanceof AppError && error.statusCode < 500) return null;
+      throw error;
+    }
+    return loaded.user;
+  }
+
+  /**
+   * The user behind a VS Code extension token (`Authorization: Bearer
+   * veo_ed_...`) and the token's id. It carries no session, so it is never
+   * a signed-in browser.
+   */
+  async function authenticateEditorBearer(
+    raw: string,
+  ): Promise<{ user: AuthenticatedUserContext; tokenId: string } | null> {
+    const found = await editorTokens.authenticateEditorToken(raw);
+    if (!found) return null;
+    const user = await editorUserFor(found.userId, found.mfaVerified);
+    return user ? { user, tokenId: found.tokenId } : null;
+  }
+
+  /**
+   * An editor token is a device, like a browser sign-in: at a student's
+   * limit, the device used longest ago is signed out to make room (a token
+   * too, with its embedded pages). Call it inside the transaction that
+   * makes the token, with the user's row held.
+   */
+  async function makeRoomForEditorDevice(
+    user: { id: string; email: string | null },
+    executor: Executor,
+  ): Promise<void> {
+    const roles = await userRepository.listUserRoleNames(database, user.id);
+    const limit =
+      isStaffAccount(roles) || isTestLoginAccount(user.email)
+        ? null
+        : await platformSettings.maxDevicesPerStudent();
+    if (limit === null) return;
+    await sessionRepository.revokeLeastRecentlyUsedSessions(
+      executor,
+      user.id,
+      limit - 1,
+    );
+  }
+
+  /** Marks a login as having cleared its second step. */
+  async function markMfaVerified(sessionId: string): Promise<void> {
+    await sessionRepository.markSessionMfaVerified(database, sessionId);
   }
 
   async function reportPlayback(
@@ -806,6 +981,10 @@ export function createSessionService({
     purgeOldSessions,
     authenticate,
     authenticateSessionById,
+    authenticateEditorBearer,
+    editorUserFor,
+    makeRoomForEditorDevice,
+    markMfaVerified,
     reportPlayback,
     /**
      * Of `sessionIds`, those signed out (logout, sign-out elsewhere,

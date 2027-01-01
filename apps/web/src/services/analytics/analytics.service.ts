@@ -1,4 +1,5 @@
 import { api } from "../../lib/api-client";
+import { takeHeadStarted } from "../auth/currentUserHeadStart";
 import {
   analyticsCoursesResponseSchema,
   analyticsOverviewResponseSchema,
@@ -31,6 +32,7 @@ export const analyticsService = {
     ),
   getDashboard: async (range: DashboardRange = "30d") =>
     dashboardSummaryResponseSchema.parse(
-      await api.get<unknown>("/analytics/dashboard", { params: { range } }),
+      (range === "30d" ? await takeHeadStarted("dashboard") : undefined) ??
+        (await api.get<unknown>("/analytics/dashboard", { params: { range } })),
     ),
 };

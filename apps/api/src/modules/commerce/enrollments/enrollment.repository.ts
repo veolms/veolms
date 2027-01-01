@@ -1,6 +1,10 @@
 import { sql } from "kysely";
 import type { EnrollmentStatus, EnrollmentSource } from "@veolms/database";
 import type { Executor } from "../shared/repository.types.ts";
+import {
+  recordStartedAccess,
+  startedAccess,
+} from "../../outgoing-webhooks/index.ts";
 
 export interface EnrollmentAnalyticsFilters {
   courseId?: string | string[];
@@ -67,6 +71,7 @@ export async function listAcademyEnrollments(
 export async function listEnrolledCoursesForUser(
   database: Executor,
   userId: string,
+  now = new Date(),
 ) {
   // A learner holding part of a course (a link that opens some of its
   // sections) is measured against those sections only.
@@ -181,7 +186,7 @@ export async function listEnrolledCoursesForUser(
     .where((eb) =>
       eb.or([
         eb("e.access_expires_at", "is", null),
-        eb("e.access_expires_at", ">", new Date()),
+        eb("e.access_expires_at", ">", now),
       ]),
     )
     // A learner keeps a course that was archived after they got it; a draft
@@ -199,6 +204,37 @@ export async function listEnrolledCoursesForUser(
 function toCourseIdList(courseId: string | string[] | undefined): string[] {
   if (!courseId) return [];
   return Array.isArray(courseId) ? courseId : [courseId];
+}
+
+/**
+ * The learner's enrollments whose access period ran out. Refunded, revoked
+ * and suspended ones are not among them, nor is a linked course that closed
+ * before its end date (its parent was refunded).
+ */
+export async function listEndedCoursesForUser(
+  database: Executor,
+  userId: string,
+  now: Date,
+) {
+  return await database
+    .selectFrom("enrollments as e")
+    .innerJoin("courses as c", "c.id", "e.course_id")
+    .select(["e.course_id", "e.access_expires_at"])
+    .where("e.user_id", "=", userId)
+    .where("e.access_expires_at", "<=", now)
+    .where((eb) =>
+      eb.or([
+        eb("e.status", "=", "active"),
+        eb.and([
+          eb("e.status", "=", "expired"),
+          eb("e.updated_at", ">=", eb.ref("e.access_expires_at")),
+        ]),
+      ]),
+    )
+    .where("c.status", "=", "published")
+    .where("c.unlisted", "=", false)
+    .where("c.deleted_at", "is", null)
+    .execute();
 }
 
 /** One learner's enrollment in one course, whatever its status. */
@@ -251,7 +287,9 @@ export async function listActiveUserIdsByCourseId(
 ) {
   const rows = await database
     .selectFrom("enrollments")
+    .innerJoin("users", "users.id", "enrollments.user_id")
     .select("user_id")
+    .where("users.is_deleted", "=", false)
     .where("course_id", "=", courseId)
     .where("status", "=", "active")
     .where((expression) =>
@@ -396,7 +434,7 @@ export async function insertEnrollment(
     updated_at?: Date;
   },
 ) {
-  return await database
+  const written = await database
     .insertInto("enrollments")
     .values(values)
     .onConflict((oc) =>
@@ -432,8 +470,9 @@ export async function insertEnrollment(
         updated_at: new Date(),
       }),
     )
-    .returningAll()
-    .executeTakeFirst();
+    .returning(startedAccess.as("started_access"))
+    .execute();
+  await recordStartedAccess(database, written);
 }
 
 /**
@@ -475,6 +514,47 @@ export async function listActiveEnrollmentCourseIdsByOrderId(
     .where("status", "=", "active")
     .execute();
   return rows.map((row) => row.course_id);
+}
+
+/** Mirrors access.repository.ts's setOrderGrantsHeld. */
+export async function setOrderEnrollmentsHeld(
+  database: Executor,
+  input: {
+    orderId: string;
+    courseIds?: readonly string[];
+    exceptCourseIds?: readonly string[];
+    held: boolean;
+  },
+) {
+  if (input.courseIds && input.courseIds.length === 0) return;
+  let query = database
+    .updateTable("enrollments")
+    .set({
+      status: input.held ? "suspended" : "active",
+      updated_at: new Date(),
+    })
+    .where("order_id", "=", input.orderId)
+    .where("status", "=", input.held ? "active" : "suspended");
+  if (input.courseIds) {
+    query = query.where("course_id", "in", [...input.courseIds]);
+  }
+  if (input.exceptCourseIds?.length) {
+    query = query.where("course_id", "not in", [...input.exceptCourseIds]);
+  }
+  await query.execute();
+}
+
+/** Mirrors access.repository.ts's setAccessGrantValidUntil. */
+export async function setEnrollmentAccessEnd(
+  database: Executor,
+  input: { orderId: string; courseId: string; accessExpiresAt: Date | null },
+) {
+  await database
+    .updateTable("enrollments")
+    .set({ access_expires_at: input.accessExpiresAt, updated_at: new Date() })
+    .where("order_id", "=", input.orderId)
+    .where("course_id", "=", input.courseId)
+    .execute();
 }
 
 /** Mirrors access.repository.ts's reassignAccessGrantOrder. */

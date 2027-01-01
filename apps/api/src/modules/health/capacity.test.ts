@@ -116,17 +116,18 @@ await test("a server that cannot reach the database boss is full, and has room o
   );
 });
 
-await test("one slow second does not make a server full; three in a row do", () => {
+await test("one slow second does not make a server full; eight in a row do", () => {
   const judge = (recentMs: number[]) =>
     nextCapacityState(
       room,
       { ...quiet, eventLoopDelayMs: sustainedEventLoopDelayMs(recentMs) },
       limits,
     );
+  const onTime = [20, 20, 20, 20, 20, 20, 20];
   // Seen on idle production servers about once a minute (210-310 ms).
-  assert.deepEqual(judge([20, 20, 300]), room);
-  assert.deepEqual(judge([300, 20, 300]), room);
-  assert.deepEqual(judge([250, 300, 280]), {
+  assert.deepEqual(judge([...onTime, 300]), room);
+  assert.deepEqual(judge([300, 20, 300, 300, 300, 300, 300, 300]), room);
+  assert.deepEqual(judge([250, 300, 280, 300, 260, 300, 290, 310]), {
     full: true,
     reason: "event loop",
   });

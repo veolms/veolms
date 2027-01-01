@@ -32,6 +32,24 @@ export interface GoogleSignInTakeRequest {
   requestId?: string | null;
 }
 
+export interface NowPlayingInfo {
+  title?: string | null;
+  subtitle?: string | null;
+  artworkUrl?: string | null;
+}
+
+export type HapticEffect =
+  | "long-press"
+  | "drag-start"
+  | "tick"
+  | "frequent-tick"
+  | "threshold-activate"
+  | "threshold-deactivate"
+  | "toggle-on"
+  | "toggle-off"
+  | "success"
+  | "error";
+
 export interface SystemBarColors {
   statusBar?: string | null;
   navigationBar?: string | null;
@@ -40,6 +58,12 @@ export interface SystemBarColors {
 export interface SystemBarsState {
   statusBar: SystemBarState;
   navigationBar: SystemBarState;
+}
+
+export interface MediaVolume {
+  level: number;
+  steps: number;
+  max: number;
 }
 
 export interface NotificationLaunchData {
@@ -99,15 +123,29 @@ export interface IAuthContract {
   signedOut(): Promise<void>;
 }
 
+export interface IMediaContract {
+  setNowPlaying(info?: NowPlayingInfo | null): Promise<void>;
+}
+
 export interface ISystemBarsContract {
   setColors(colors?: SystemBarColors | null): Promise<SystemBarsState>;
   reset(): Promise<SystemBarsState>;
   getState(): Promise<SystemBarsState>;
 }
 
+export interface IHapticsContract {
+  perform(effect?: HapticEffect | null): Promise<void>;
+}
+
 export interface IFirebaseContract {
   getInstallationId(): Promise<string>;
   getPreviousInstallationId(): Promise<string | null>;
+}
+
+export interface IScreenContract {
+  setBrightness(value?: number | null): Promise<number>;
+  getBrightness(): Promise<number>;
+  setKeepScreenOn(on?: boolean | null): Promise<void>;
 }
 
 export interface INotificationsContract {
@@ -125,13 +163,22 @@ export interface INotificationsContract {
   requestPermission(): Promise<NotificationPermissionState>;
 }
 
+export interface IVolumeContract {
+  getVolume(): Promise<MediaVolume>;
+  setVolume(level?: number | null): Promise<MediaVolume>;
+}
+
 export interface RootBridgeContract {
   platform(): Promise<PlatformInfo>;
 }
 
 export interface NativeBridgeContract extends RootBridgeContract {
   readonly auth: IAuthContract;
+  readonly media: IMediaContract;
   readonly systemBars: ISystemBarsContract;
+  readonly haptics: IHapticsContract;
+  readonly screen: IScreenContract;
   readonly firebase: IFirebaseContract;
   readonly notifications: INotificationsContract;
+  readonly volume: IVolumeContract;
 }

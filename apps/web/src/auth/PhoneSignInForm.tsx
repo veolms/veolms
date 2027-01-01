@@ -7,6 +7,7 @@ import {
   loginCardCornerButtonClasses,
   loginQuietLinkClasses,
 } from "./LoginCardParts";
+import { usePhoneCodeWords } from "./usePhoneCodeWords";
 
 /**
  * The login's "Sign in with phone number" step: a number with its country
@@ -27,6 +28,7 @@ export function PhoneSignInForm({
   onEdit: () => void;
   onSubmit: (submission: IdentifierSubmission) => void;
 }) {
+  const words = usePhoneCodeWords();
   return (
     <div className="flex w-full flex-col gap-6">
       <button
@@ -41,8 +43,14 @@ export function PhoneSignInForm({
       <div className="pt-7">
         <LoginHeading
           centered
-          title="Sign in with phone"
-          subtitle="We'll text a one-time code to the phone number on your account."
+          title={
+            words.whatsapp ? "Sign in with WhatsApp" : "Sign in with phone"
+          }
+          subtitle={
+            words.whatsapp
+              ? "We'll send a one-time code on WhatsApp to the number on your account."
+              : "We'll text a one-time code to the phone number on your account."
+          }
         />
       </div>
       <IdentifierForm
@@ -62,7 +70,7 @@ export function PhoneSignInForm({
           </>
         }
         forcedMethod="mobile"
-        mobileLabel="Phone number"
+        mobileLabel={words.whatsapp ? "WhatsApp number" : "Phone number"}
         onEdit={onEdit}
         onSubmit={onSubmit}
         status={sending ? "sending" : "idle"}

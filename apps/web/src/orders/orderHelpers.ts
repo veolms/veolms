@@ -314,7 +314,8 @@ export function getCourseBrandBadge(title: string = ""): BrandBadge {
 
   return {
     label: initials || "CO",
-    bgColor: "color-mix(in srgb, var(--accent) 80%, black)",
+    // Darker, and the dark letters most themes put on it get hard to read.
+    bgColor: "color-mix(in srgb, var(--accent) 93%, black)",
     textColor: "var(--on-accent, #ffffff)",
   };
 }
@@ -347,22 +348,35 @@ const REFUNDABLE_ORDER_STATUSES: ReadonlySet<string> = new Set([
 
 /**
  * Whether an order can be refunded. A failed, processing, cancelled or
- * expired order took no payment, and a free one took nothing.
+ * expired order took no payment, and a free one took nothing. One whose
+ * refund is still waiting on the payment provider is not offered again
+ * until that refund completes or fails.
  */
 export function isOrderRefundable(order: {
   status: OrderStatus | string;
   totalAmount: number;
+  admin?: { refundWaiting?: boolean } | null;
 }): boolean {
-  return REFUNDABLE_ORDER_STATUSES.has(order.status) && order.totalAmount > 0;
+  return (
+    REFUNDABLE_ORDER_STATUSES.has(order.status) &&
+    order.totalAmount > 0 &&
+    !order.admin?.refundWaiting
+  );
 }
 
 /**
- * Whether an order has an invoice to download: one is issued only for a
- * payment that went through.
+ * Whether an order has an invoice to download: one is available for every
+ * paid, non-free order — even when an invoice number has not been pre-assigned
+ * yet (the download endpoint assigns the next invoice number on demand).
  */
 export function hasOrderInvoice(order: {
   status: OrderStatus | string;
   invoiceNumber?: string | null;
+  subtotalAmount?: number;
 }): boolean {
-  return PAID_ORDER_STATUSES.has(order.status) && Boolean(order.invoiceNumber);
+  if (!PAID_ORDER_STATUSES.has(order.status)) return false;
+  if (order.subtotalAmount !== undefined && order.subtotalAmount <= 0) {
+    return Boolean(order.invoiceNumber);
+  }
+  return true;
 }

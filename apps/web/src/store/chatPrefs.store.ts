@@ -70,7 +70,17 @@ export interface ChatPrefs {
   dictationLang: DictationLang;
   /** Voice messages play at this speed (WhatsApp keeps the last choice). */
   voiceSpeed: VoiceSpeed;
+  /** Speak to text (staff): the text comes out in this language. */
+  speechOutput: SpeechOutput;
 }
+
+/** Speak to text outputs, as the chip shows them. */
+export const SPEECH_OUTPUTS = [
+  { id: "en", label: "English" },
+  { id: "hi", label: "हिन्दी" },
+  { id: "hinglish", label: "Hinglish" },
+] as const;
+export type SpeechOutput = (typeof SPEECH_OUTPUTS)[number]["id"];
 
 /** WhatsApp's voice message speeds. */
 export const VOICE_SPEEDS = [1, 1.5, 2] as const;
@@ -116,6 +126,7 @@ const DEFAULTS: ChatPrefs = {
   phoneEnterToSend: false,
   dictationLang: "en-IN",
   voiceSpeed: 1,
+  speechOutput: "en",
 };
 
 /** A phone or tablet: touch only, no mouse (Enter starts a new line there). */
@@ -157,6 +168,9 @@ function read(): ChatPrefs {
     }
     if (!VOICE_SPEEDS.includes(prefs.voiceSpeed)) {
       prefs.voiceSpeed = DEFAULTS.voiceSpeed;
+    }
+    if (!SPEECH_OUTPUTS.some((o) => o.id === prefs.speechOutput)) {
+      prefs.speechOutput = DEFAULTS.speechOutput;
     }
     if (!DICTATION_LANGS.some((l) => l.id === prefs.dictationLang)) {
       prefs.dictationLang = defaultDictationLang();

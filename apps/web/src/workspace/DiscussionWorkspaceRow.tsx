@@ -1,4 +1,5 @@
 import {
+  memo,
   useEffect,
   useMemo,
   useRef,
@@ -9,14 +10,10 @@ import {
 } from "react";
 import { BookOpenIcon as BookOpen } from "@phosphor-icons/react/BookOpen";
 import { ChatCircleIcon as ChatCircle } from "@phosphor-icons/react/ChatCircle";
-import { ChatCircleTextIcon as ChatCircleText } from "@phosphor-icons/react/ChatCircleText";
 import { PaperclipIcon as Paperclip } from "@phosphor-icons/react/Paperclip";
-import { useStartDirectChat } from "../chat/useStartDirectChat";
 import { DiscussionAvatar } from "../learning/DiscussionAvatar";
 import { ProfileLink } from "../profiles/ProfileLink";
 import type { NavigateTo } from "../routing/navigation";
-import { useCurrentUser } from "../services/auth/auth.queries";
-import { isStaffRole, getUserRoles } from "../shell/workspaceRole";
 import { DiscussionLikeButton } from "./DiscussionLikeButton";
 import { useCommentTapGestures } from "../learning/useCommentTapGestures";
 import { DiscussionRowAction } from "./DiscussionRowAction";
@@ -38,6 +35,8 @@ import { createDiscussionDraft } from "../learning/discussion-editor/types";
 // Drawn with the row, not loaded after it: a post first shown as plain
 // text and then redrawn as Markdown jumps in front of the learner.
 import { DiscussionMarkdown } from "../learning/discussion-editor/DiscussionMarkdown";
+import { ReactionSummaryBadge } from "../learning/reactions/ReactionSummaryBadge";
+import { WhoReactedModal } from "../learning/reactions/WhoReactedModal";
 
 const ROW_TEXT_CLASS =
   "max-w-180 text-base leading-relaxed max-[48.75rem]:text-[0.9375rem] wrap-anywhere text-(--text) select-text";
@@ -185,13 +184,7 @@ export function DiscussionWorkspaceRow({
   const isNote = card.itemType === "note" || card.kind === "note";
   const username = card.authorUsername.replace(/^@+/, "");
   const search = useSearchHighlight();
-  const { data: currentUser } = useCurrentUser();
-  const isStaff = isStaffRole(getUserRoles(currentUser));
-  const directChat = useStartDirectChat({
-    onNavigatePage,
-    onError: (message) => setNotice?.(message),
-  });
-  const canMessageAuthor = Boolean(!card.isOwn && username && isStaff);
+  const [whoReactedOpen, setWhoReactedOpen] = useState(false);
 
   // The row, its name and Enter select it; pressed again while it is the
   // open discussion, they close the panel. "Reply" always opens it.
@@ -226,13 +219,9 @@ export function DiscussionWorkspaceRow({
       // As the comments under a lesson video: the row's background runs
       // out through the tab panel's side padding to the frame's edges while its
       // content stays in line with the search bar, no corners, no dividers
-      // (the gap between rows separates them). The open row is marked like
-      // a linked comment there: an accent tint and a straight accent bar.
-      className={`group/row relative -ms-(--swipeable-tab-panel-inline-start) -me-(--swipeable-tab-panel-inline-end) flex cursor-pointer gap-4 ps-(--swipeable-tab-panel-inline-start) pe-(--swipeable-tab-panel-inline-end) py-5 transition-colors max-[48.75rem]:grid max-[48.75rem]:grid-cols-[2.5rem_minmax(0,1fr)] max-[48.75rem]:gap-x-3 max-[48.75rem]:gap-y-2 ${
-        selected
-          ? "bg-[color-mix(in_srgb,var(--accent)_10%,transparent)] shadow-[inset_3px_0_0_var(--accent)]"
-          : "hover:bg-[color-mix(in_srgb,var(--text)_4%,transparent)]"
-      }`}
+      // (the gap between rows separates them). Marked as every
+      // list item is (`item-look`), but with no line at rest.
+      className={`group/row relative -ms-(--swipeable-tab-panel-inline-start) -me-(--swipeable-tab-panel-inline-end) flex cursor-pointer gap-4 ps-(--swipeable-tab-panel-inline-start) pe-(--swipeable-tab-panel-inline-end) py-5 item-look [--item-rest-line:0px] max-[48.75rem]:grid max-[48.75rem]:grid-cols-[2.5rem_minmax(0,1fr)] max-[48.75rem]:gap-x-3 max-[48.75rem]:gap-y-2`}
       data-tap-gesture=""
       style={tapGestures.style}
       onMouseDown={tapGestures.onMouseDown}
@@ -250,7 +239,7 @@ export function DiscussionWorkspaceRow({
       </ProfileLink>
       {/* On a phone the name line sits beside the picture and the rest
           runs under both, from the picture's left edge (the list's phone
-          width, as in DiscussionWorkspaceVirtualFeed). */}
+          width). */}
       <div className="flex min-w-0 flex-1 flex-col gap-2 max-[48.75rem]:contents max-[48.75rem]:[&>*:not(:first-child)]:col-span-2">
         <div
           className={`flex min-w-0 flex-col max-[48.75rem]:self-center ${menu ? "pr-10" : ""}`}
@@ -296,7 +285,8 @@ export function DiscussionWorkspaceRow({
             <ProfileLink
               username={username}
               variant="name"
-              className="w-fit max-w-full truncate text-[0.8125rem] text-(--muted)"
+              // Its room for a finger is all below: above is the name's button.
+              className="mt-0 -mb-1.5 w-fit max-w-full truncate pt-0 pb-1.5 text-[0.8125rem] text-(--muted)"
             >
               @<HighlightedText text={username} />
             </ProfileLink>
@@ -361,7 +351,7 @@ export function DiscussionWorkspaceRow({
                   className="aspect-video h-11 w-auto shrink-0 rounded-md object-cover"
                   fallback={
                     <span
-                      className="grid size-11 shrink-0 place-items-center rounded-lg bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] text-(--accent)"
+                      className="grid size-11 shrink-0 place-items-center rounded-lg bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] text-(--accent-ink,var(--accent))"
                       aria-hidden="true"
                     >
                       <BookOpen size={22} weight="duotone" />
@@ -388,7 +378,11 @@ export function DiscussionWorkspaceRow({
               <a
                 href={destination}
                 draggable={false}
-                title="Open lesson"
+                title={
+                  card.workspaceItem.codingAssignmentId
+                    ? "Open problem"
+                    : "Open lesson"
+                }
                 onClick={(event) => {
                   event.stopPropagation();
                   if (
@@ -416,8 +410,24 @@ export function DiscussionWorkspaceRow({
           {actions.canLike && (
             <DiscussionLikeButton
               liked={Boolean(card.isLiked)}
+              userReaction={card.userReaction}
               count={card.likes}
               onToggle={actions.like}
+            />
+          )}
+          {card.likes > 0 && (
+            <ReactionSummaryBadge
+              totalCount={card.likes}
+              topReactions={card.topReactions}
+              onClick={() => setWhoReactedOpen(true)}
+            />
+          )}
+          {whoReactedOpen && card.id && (
+            <WhoReactedModal
+              isOpen={whoReactedOpen}
+              onClose={() => setWhoReactedOpen(false)}
+              targetType={isNote ? "note" : "thread"}
+              targetId={card.id}
             />
           )}
           {!isNote && (
@@ -438,23 +448,12 @@ export function DiscussionWorkspaceRow({
               }}
             />
           )}
-          {canMessageAuthor && (
-            <DiscussionRowAction
-              icon={<ChatCircleText size={15} aria-hidden="true" />}
-              label={directChat.isPending ? "Opening…" : "Message"}
-              onClick={() => {
-                if (!directChat.isPending) {
-                  void directChat.openDirectByUsername(username);
-                }
-              }}
-            />
-          )}
           <DiscussionStaffActions card={card} staff={actions.staff} />
         </div>
       </div>
 
       {menu && (
-        <div className="absolute top-4 right-[calc(var(--swipeable-tab-panel-inline-end,0px)-0.5rem)] opacity-60 transition-opacity group-hover/row:opacity-100 focus-within:opacity-100 has-[[aria-expanded=true]]:opacity-100">
+        <div className="absolute top-4 right-[calc(var(--swipeable-tab-panel-inline-end,0px)-0.5rem)] opacity-70 transition-opacity group-hover/row:opacity-100 focus-within:opacity-100 has-data-course-menu-open:opacity-100">
           {menu}
         </div>
       )}
@@ -465,63 +464,67 @@ export function DiscussionWorkspaceRow({
 /**
  * A row as the list draws it: with its three-dot menu where there is a
  * pointer, and a long press that opens the action sheet on touch screens.
+ * Memoized: opening or closing the panel re-renders only the rows whose
+ * selection changes, not all of a long page.
  */
-export function DiscussionWorkspaceListRow({
-  card,
-  destination,
-  selected,
-  onOpen,
-  onClose,
-  onNavigatePage,
-  showActions,
-  onRequestMobileActions,
-  setNotice,
-  onEdit,
-  onReport,
-}: {
-  card: DiscussionWorkspaceCard;
-  destination: string | null;
-  selected: boolean;
-  onOpen: (card: DiscussionWorkspaceCard) => void;
-  onClose?: () => void;
-  onNavigatePage?: NavigateTo;
-  onEdit?: (card: DiscussionWorkspaceCard) => void;
-  onReport?: (card: DiscussionWorkspaceCard) => void;
-  showActions: boolean;
-  onRequestMobileActions?: (
-    card: DiscussionWorkspaceCard,
-    destination: string | null,
-  ) => void;
-  setNotice?: (message: string) => void;
-}) {
-  const { isPressed: _isPressed, ...longPressHandlers } =
-    useDiscussionWorkspaceCardLongPress({
-      enabled: Boolean(onRequestMobileActions),
-      onLongPress: () => onRequestMobileActions?.(card, destination),
-    });
+export const DiscussionWorkspaceListRow = memo(
+  function DiscussionWorkspaceListRow({
+    card,
+    destination,
+    selected,
+    onOpen,
+    onClose,
+    onNavigatePage,
+    showActions,
+    onRequestMobileActions,
+    setNotice,
+    onEdit,
+    onReport,
+  }: {
+    card: DiscussionWorkspaceCard;
+    destination: string | null;
+    selected: boolean;
+    onOpen: (card: DiscussionWorkspaceCard) => void;
+    onClose?: () => void;
+    onNavigatePage?: NavigateTo;
+    onEdit?: (card: DiscussionWorkspaceCard) => void;
+    onReport?: (card: DiscussionWorkspaceCard) => void;
+    showActions: boolean;
+    onRequestMobileActions?: (
+      card: DiscussionWorkspaceCard,
+      destination: string | null,
+    ) => void;
+    setNotice?: (message: string) => void;
+  }) {
+    const { isPressed: _isPressed, ...longPressHandlers } =
+      useDiscussionWorkspaceCardLongPress({
+        enabled: Boolean(onRequestMobileActions),
+        onLongPress: () => onRequestMobileActions?.(card, destination),
+      });
 
-  return (
-    <DiscussionWorkspaceRow
-      card={card}
-      destination={destination}
-      selected={selected}
-      onOpen={onOpen}
-      onClose={onClose}
-      setNotice={setNotice}
-      onNavigatePage={onNavigatePage}
-      onLongPressHandlers={longPressHandlers}
-      menu={
-        showActions ? (
-          <DiscussionWorkspaceActionMenu
-            card={card}
-            destination={destination}
-            setNotice={setNotice}
-            onNavigatePage={onNavigatePage}
-            onEdit={onEdit}
-            onReport={onReport}
-          />
-        ) : undefined
-      }
-    />
-  );
-}
+    return (
+      <DiscussionWorkspaceRow
+        card={card}
+        destination={destination}
+        selected={selected}
+        onOpen={onOpen}
+        onClose={onClose}
+        setNotice={setNotice}
+        onNavigatePage={onNavigatePage}
+        onLongPressHandlers={longPressHandlers}
+        menu={
+          showActions ? (
+            <DiscussionWorkspaceActionMenu
+              card={card}
+              destination={destination}
+              setNotice={setNotice}
+              onNavigatePage={onNavigatePage}
+              onEdit={onEdit}
+              onReport={onReport}
+            />
+          ) : undefined
+        }
+      />
+    );
+  },
+);

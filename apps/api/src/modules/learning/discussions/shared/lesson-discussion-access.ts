@@ -8,7 +8,12 @@ import {
   type AccessService,
 } from "../../../access/index.ts";
 import { DiscussionErrors } from "./discussion.errors.ts";
-import type { DiscussionActor } from "./discussion.access.ts";
+import type {
+  DiscussionAccess,
+  DiscussionActor,
+  ThreadAccessTarget,
+  ThreadView,
+} from "./discussion.access.ts";
 import { createDiscussionRepository } from "./discussion.repository.ts";
 
 export interface LessonDiscussionReadAccess {
@@ -138,6 +143,13 @@ export function createLessonDiscussionAccess(options?: {
       if (
         actor &&
         ((await hasAcademyPermission(db, actor.userId, "discussion.read")) ||
+          // A TA, in a published lesson only (drafts are never theirs).
+          (openToLearners &&
+            (await hasAcademyPermission(
+              db,
+              actor.userId,
+              "discussion.respond",
+            ))) ||
           (await access.hasActiveAccess(db, actor.userId, courseId)))
       ) {
         return { canReadPrivateState: true, canModerate: false };
@@ -152,4 +164,57 @@ export function createLessonDiscussionAccess(options?: {
       return { canReadPrivateState: false, canModerate: false };
     },
   };
+}
+
+/** Who may read one thread by its id, and how much: every such read asks here. */
+export async function assertCanReadThread(
+  db: DatabaseExecutor,
+  {
+    lessonAccess,
+    courseAccess,
+  }: {
+    lessonAccess: LessonDiscussionAccess;
+    courseAccess: DiscussionAccess;
+  },
+  actor: DiscussionActor | null,
+  thread: ThreadAccessTarget & { lessonId: string | null },
+  reply?: { userId: string },
+): Promise<{ canReadPrivateState: boolean; view: ThreadView }> {
+  // A question's thread is read by its question's rule, never the lesson's.
+  const lesson =
+    thread.lessonId && !thread.codingAssignmentId
+      ? await lessonAccess.assertCanReadLesson(db, {
+          courseId: thread.courseId,
+          lessonId: thread.lessonId,
+          actor,
+        })
+      : null;
+  if (lesson?.canReadPrivateState) {
+    // The lesson check has already established course access.
+    courseAccess.assertThreadVisibleToMember(
+      actor!,
+      thread,
+      lesson.canModerate,
+    );
+    return { canReadPrivateState: true, view: "full" };
+  }
+  if (lesson) {
+    courseAccess.assertThreadIsActive(thread);
+    if (thread.visibility !== "public") {
+      throw DiscussionErrors.threadNotFound();
+    }
+    return { canReadPrivateState: false, view: "full" };
+  }
+  if (!actor) {
+    throw thread.codingAssignmentId
+      ? DiscussionErrors.threadNotFound()
+      : DiscussionErrors.unauthorized();
+  }
+  const view = await courseAccess.assertCanAccessThread(
+    db,
+    actor,
+    thread,
+    reply,
+  );
+  return { canReadPrivateState: true, view };
 }

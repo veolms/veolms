@@ -17,6 +17,7 @@ import {
   certificatePath,
   downloadCertificatePdf,
   formatCertificateDate,
+  formatCertificateReadyAt,
 } from "./certificateUi";
 
 /**
@@ -84,21 +85,25 @@ export function CourseCertificatePanel({ courseKey }: { courseKey: string }) {
           )}
         </span>
         <div className="min-w-0 flex-1">
-          <p className="m-0 text-[1rem] font-bold text-(--text)">
+          <p className="m-0 text-[calc(1rem*var(--le-scale,1))] font-bold text-(--text)">
             {data.state === "issued"
               ? "You earned the certificate"
               : data.state === "unlocked"
                 ? "Your certificate is ready"
                 : "Certificate of completion"}
           </p>
-          <p className="m-0 mt-0.5 text-[0.84rem] text-(--muted)">
+          <p className="m-0 mt-0.5 text-[calc(0.84rem*var(--le-scale,1))] text-(--muted)">
             {data.state === "issued" && data.certificate
               ? data.certificate.status === "revoked"
                 ? "This certificate has been revoked."
                 : `Issued ${formatCertificateDate(data.certificate.issuedOn)} to ${data.certificate.recipientName}`
               : data.state === "unlocked"
                 ? `It will be issued to ${data.recipientName || "the name on your profile"}. Claim it to download and share.`
-                : `Finish ${lessonsNeeded} of ${data.totalLessons} lessons (${data.thresholdPercent}%) to unlock it. ${data.completedLessons} done so far.`}
+                : data.hold?.reason === "too_soon" && data.hold.readyAt
+                  ? `You've finished enough lessons. Your certificate opens ${formatCertificateReadyAt(data.hold.readyAt)}: there is a short wait when lessons are finished faster than they can be watched.`
+                  : data.hold
+                    ? "You've finished enough lessons, but most of their videos were never opened here. Open and watch them to unlock it, or contact support if you already have."
+                    : `Finish ${lessonsNeeded} of ${data.totalLessons} lessons (${data.thresholdPercent}%) to unlock it. ${data.completedLessons} done so far.`}
           </p>
           {data.state === "locked" ? (
             <span
@@ -116,7 +121,10 @@ export function CourseCertificatePanel({ courseKey }: { courseKey: string }) {
             </span>
           ) : null}
           {downloadError ? (
-            <p className="m-0 mt-1.5 text-[0.8rem] text-rose-500" role="alert">
+            <p
+              className="m-0 mt-1.5 text-[calc(0.8rem*var(--le-scale,1))] text-rose-500"
+              role="alert"
+            >
               {downloadError}
             </p>
           ) : null}

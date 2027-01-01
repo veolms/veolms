@@ -46,6 +46,8 @@ export interface QuizQuestionOptionTable {
   question_id: string;
   option_text: string;
   is_correct: boolean;
+  /** A one-line reason shown on a graded result; null when none. */
+  feedback: string | null;
   weight: number;
   position: number;
   created_at: Generated<Date>;
@@ -72,6 +74,8 @@ export interface QuizAssignmentTable {
   available_until: Date | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
+  /** Set when the quiz was taken off the lesson; attempts are kept. */
+  deleted_at: Date | null;
 }
 
 /**
@@ -116,9 +120,21 @@ export interface QuizAttemptTable {
   max_score: number | null;
   score_percentage: number | null;
   is_passed: boolean | null;
+  /** The pass mark `is_passed` was judged by; null before it is graded. */
+  pass_percentage: number | null;
+  /** Written-answer scoring: tries so far, when to try next, who holds it. */
+  grading_tries: Generated<number>;
+  grading_next_at: Date | null;
+  grading_lease_until: Date | null;
+  /** When it started waiting for the AI (not the deadline it closed at). */
+  grading_since: Date | null;
+  /** The earlier try whose answers this one opened filled in, if any. */
+  prefilled_from_attempt_id: string | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
 }
+/** How an answer got its score: answer key, the old written rule, or AI. */
+export type QuizGradeSource = "key" | "rule" | "ai";
 export interface QuizAttemptAnswerTable {
   id: string;
   attempt_id: string;
@@ -126,6 +142,14 @@ export interface QuizAttemptAnswerTable {
   response_value: unknown;
   is_correct: boolean | null;
   points_awarded: number | null;
+  grade_source: QuizGradeSource | null;
+  /** A written answer's AI score: 0, 25, 50, 75 or 100. */
+  ai_score: number | null;
+  ai_confidence: number | null;
+  ai_feedback: string | null;
+  /** The AI stayed unsure after its re-check. */
+  ai_unsure: Generated<boolean>;
+  graded_at: Date | null;
   time_spent_seconds: number | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;

@@ -6,6 +6,7 @@ import {
   createQuizRequestSchema,
   updateQuizQuestionRequestSchema,
   quizQuestionCategorySchema,
+  quizWrittenGradeSchema,
   updateQuizRequestSchema,
 } from "@veolms/contracts";
 
@@ -136,4 +137,34 @@ await test("answer limits on a question request are checked", () => {
       false,
       `refuses answerLimits ${JSON.stringify(answerLimits)}`,
     );
+});
+
+await test("a written answer's grade is a score from 0 to 100 with a label, a reason or none, and its source", () => {
+  assert.equal(
+    quizWrittenGradeSchema.safeParse({
+      score: 50,
+      label: "partly_correct",
+      feedback: null,
+      source: "ai",
+    }).success,
+    true,
+  );
+  assert.equal(
+    quizWrittenGradeSchema.safeParse({
+      score: 101,
+      label: "correct",
+      feedback: null,
+      source: "ai",
+    }).success,
+    false,
+  );
+  assert.equal(
+    quizWrittenGradeSchema.safeParse({
+      score: 100,
+      label: "correct",
+      feedback: null,
+      source: "teacher",
+    }).success,
+    false,
+  );
 });

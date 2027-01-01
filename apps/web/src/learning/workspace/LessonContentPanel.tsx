@@ -11,8 +11,7 @@ export interface LessonContentPanelProps {
   lessonContentRef: RefObject<HTMLElement | null>;
   desktopLearningMinimizeViewport: boolean;
   courseUnavailable: "not-found" | "failed" | "no-lessons" | null;
-  phoneLessonDrawerViewport: boolean;
-  lessonHeader: (contained?: boolean, titleLoading?: boolean) => JSX.Element;
+  lessonHeader: (titleLoading?: boolean) => JSX.Element;
   isLearningBootstrapLoading: boolean;
   isLearningDeepLinkReady: boolean;
   discussionPersistenceKey: string;
@@ -23,7 +22,6 @@ export interface LessonContentPanelProps {
   backendLessonId: string | undefined;
   noteDeepLinkId: string | null;
   mobileBottomNavigation: boolean;
-  mobileBottomNavigationHidden: boolean;
   selectedLessonReading: string | null;
   selectedLessonDescription: string | null;
   videoDurationSeconds: number | null;
@@ -47,7 +45,6 @@ export function LessonContentPanel({
   lessonContentRef,
   desktopLearningMinimizeViewport,
   courseUnavailable,
-  phoneLessonDrawerViewport,
   lessonHeader,
   isLearningBootstrapLoading,
   isLearningDeepLinkReady,
@@ -58,7 +55,6 @@ export function LessonContentPanel({
   backendLessonId,
   noteDeepLinkId,
   mobileBottomNavigation,
-  mobileBottomNavigationHidden,
   selectedLessonReading,
   selectedLessonDescription,
   videoDurationSeconds,
@@ -98,9 +94,7 @@ export function LessonContentPanel({
               }
         }
       >
-        {!courseUnavailable &&
-          !phoneLessonDrawerViewport &&
-          lessonHeader(false, isLearningBootstrapLoading)}
+        {!courseUnavailable && lessonHeader(isLearningBootstrapLoading)}
         {courseUnavailable ? null : isLearningDeepLinkReady ||
           isLearningBootstrapLoading ? (
           <LessonVideoDurationProvider seconds={videoDurationSeconds}>
@@ -114,11 +108,6 @@ export function LessonContentPanel({
               noteDeepLinkId={noteDeepLinkId}
               isThreadDeepLinkReady={isLearningDeepLinkReady}
               mobileBottomNavigation={mobileBottomNavigation}
-              mobileBottomNavigationHidden={mobileBottomNavigationHidden}
-              mobileLessonHeader={lessonHeader(
-                true,
-                isLearningBootstrapLoading,
-              )}
               // A reading is shown in the player; the card under it
               // would say the same text a second time.
               lessonDescription={
@@ -147,8 +136,6 @@ export function LessonContentPanel({
           </LessonVideoDurationProvider>
         ) : isLearningDeepLinkError ? (
           <div>
-            {phoneLessonDrawerViewport &&
-              lessonHeader(true, isLearningBootstrapLoading)}
             <div
               className="py-12 text-center"
               data-testid="learning-discussion-error"
@@ -171,8 +158,6 @@ export function LessonContentPanel({
           </div>
         ) : (
           <div>
-            {phoneLessonDrawerViewport &&
-              lessonHeader(true, isLearningBootstrapLoading)}
             <div
               className="flex min-h-48 flex-col items-center justify-center py-12 text-sm text-(--text-secondary)"
               data-testid="learning-discussion-loading"

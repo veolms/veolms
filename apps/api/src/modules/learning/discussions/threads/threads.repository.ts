@@ -11,6 +11,7 @@ import type {
 } from "@veolms/database";
 import type {
   DiscussionEntryKind,
+  DiscussionReactionType,
   DiscussionVisibility,
   InteractionStatus,
   ListLearningThreadsQuery,
@@ -20,6 +21,7 @@ import type { ExpressionBuilder, Nullable, SelectQueryBuilder } from "kysely";
 import { sql } from "kysely";
 import {
   authorRoleSql,
+  createdAtIdAscSql,
   createdAtIdDescSql,
   updatedAtIdDescSql,
   type DiscussionListCursor,
@@ -30,6 +32,8 @@ import { publicLessonDiscussionPredicate } from "../shared/lesson-discussion-acc
 import {
   authorMatchesSql,
   containsPattern,
+  teamRepliedSql,
+  notAboutAQuestionSql,
   threadRepliesMatchSql,
 } from "../shared/discussion.utils.ts";
 import { exactCursorTimestamp } from "../../../../lib/keyset.ts";
@@ -76,6 +80,7 @@ export interface ThreadRowWithAuthor {
   courseTitle: string | null;
   lessonId: string | null;
   lessonTitle: string | null;
+  codingAssignmentId: string | null;
   userId: string;
   kind: DiscussionEntryKind;
   title: string | null;
@@ -95,6 +100,8 @@ export interface ThreadRowWithAuthor {
   authorAvatarUrl: string | null;
   authorRole: string | null;
   authorTitle: string | null;
+  /** The lab the post is about; read by `findThreadById` only. */
+  assignmentId?: string | null;
 }
 
 export interface ThreadMarksRow {
@@ -160,8 +167,14 @@ export type MentionFilterOptions = Partial<
   academyId: string;
   currentUserId: string;
   accessibleCourseIds?: readonly string[];
+  /** Courses whose posts about coding questions this list may hold. */
+  staffCourseIds?: readonly string[] | "all";
   pageCursor?: DiscussionListCursor;
   limit: number;
+  /** Rows to skip, for a numbered page (in place of `pageCursor`). */
+  offset?: number;
+  /** Oldest mention first (numbered pages only; a cursor pages newest first). */
+  oldestFirst?: boolean;
 };
 
 function createMentionSourceQuery(db: DatabaseExecutor) {
@@ -262,6 +275,14 @@ function applyMentionFilters<O>(
       sql<boolean>`coalesce(t.academy_id, pt.academy_id, n.academy_id) = ${options.academyId}`,
     );
 
+  q = q.where(
+    notAboutAQuestionSql(
+      "coalesce(t.question_assignment_id, pt.question_assignment_id)",
+      "coalesce(t.course_id, pt.course_id)",
+      options.staffCourseIds,
+    ),
+  );
+
   if (options.courseId) {
     q = q.where(
       sql<boolean>`coalesce(t.course_id, pt.course_id, n.course_id) = ${options.courseId}`,
@@ -307,7 +328,10 @@ function applyMentionFilters<O>(
             lower(coalesce(t.title, '')) like ${pattern}
             or lower(t.plain_text) like ${pattern}
             or ${authorMatchesSql("t.user_id", pattern)}
-            or ${threadRepliesMatchSql("t.id", pattern)}
+            or ${threadRepliesMatchSql("t.id", pattern, {
+              userId: options.currentUserId,
+              staffCourseIds: options.staffCourseIds,
+            })}
           )
         )
         or (
@@ -429,6 +453,12 @@ export type ThreadFilterOptions = ListLearningThreadsQuery & {
   accessibleCourseIds?: readonly string[];
   pageCursor?: DiscussionListCursor;
   ids?: readonly string[];
+  /** Rows to skip, for a numbered page (in place of `pageCursor`). */
+  offset?: number;
+  /** One coding question's posts; without it lists leave such posts out. */
+  codingAssignmentId?: string;
+  /** Courses whose posts about coding questions this list may hold. */
+  staffCourseIds?: readonly string[] | "all";
 };
 
 export interface ThreadsRepository {
@@ -439,6 +469,10 @@ export interface ThreadsRepository {
       academyId: string;
       courseId: string;
       lessonId?: string | null;
+      /** Set on a post in one coding question's own room. */
+      codingAssignmentId?: string;
+      /** The lab a lesson's post is about. */
+      assignmentId?: string | null;
       userId: string;
       kind: DiscussionEntryKind;
       title: string | null;
@@ -461,6 +495,12 @@ export interface ThreadsRepository {
     options: ThreadFilterOptions,
   ): Promise<ThreadRowWithAuthor[]>;
 
+  /** How many threads `listThreads` finds with these filters, all pages. */
+  countThreads(
+    db: DatabaseExecutor,
+    options: ThreadFilterOptions,
+  ): Promise<number>;
+
   listPublicPopularThreads(
     db: DatabaseExecutor,
     options: {
@@ -482,6 +522,12 @@ export interface ThreadsRepository {
     options: MentionFilterOptions,
   ): Promise<MentionWorkspaceRow[]>;
 
+  /** How many mentions `listMentionItems` finds, all pages. */
+  countMentionItems(
+    db: DatabaseExecutor,
+    options: MentionFilterOptions,
+  ): Promise<number>;
+
   updateThread(
     db: DatabaseExecutor,
     threadId: string,
@@ -490,11 +536,16 @@ export interface ThreadsRepository {
 
   deleteThread(db: DatabaseExecutor, threadId: string): Promise<void>;
 
-  incrementRepliesCount(
-    db: DatabaseExecutor,
-    threadId: string,
-    delta: number,
-  ): Promise<void>;
+  /** One reply more, just written. */
+  incrementRepliesCount(db: DatabaseExecutor, threadId: string): Promise<void>;
+
+  /**
+   * Sets the thread's reply count to the replies that can be read, after one
+   * was hidden, shown again or deleted. Counted rather than added to or taken
+   * from, so a reply hidden and then deleted is not taken off twice. Call it
+   * in the transaction that changed the reply.
+   */
+  recountReplies(db: DatabaseExecutor, threadId: string): Promise<void>;
 
   incrementLikesCount(
     db: DatabaseExecutor,
@@ -548,12 +599,20 @@ export interface ThreadsRepository {
     threadIds: readonly string[],
   ): Promise<ThreadMarksRow[]>;
 
-  /** Which of the given threads the user has liked. */
+  /** Which of the given threads the user has liked and with what reaction. */
   listThreadLikes(
     db: DatabaseExecutor,
     userId: string,
     threadIds: readonly string[],
-  ): Promise<Array<{ target_id: string }>>;
+  ): Promise<
+    Array<{ target_id: string; reaction_type: DiscussionReactionType }>
+  >;
+
+  /** Top up to 3 reaction types for each thread. */
+  listTopThreadReactions(
+    db: DatabaseExecutor,
+    threadIds: readonly string[],
+  ): Promise<Map<string, DiscussionReactionType[]>>;
 
   listThreadBookmarks(
     db: DatabaseExecutor,
@@ -568,12 +627,35 @@ export interface ThreadsRepository {
     lessonIds: readonly string[],
   ): Promise<Array<{ id: string; lessonNumber: number }>>;
 
+  /** Which of the threads are about a coding question, and where it is. */
+  listQuestionThreadPlaces(
+    db: DatabaseExecutor,
+    threadIds: readonly string[],
+  ): Promise<
+    Array<{
+      id: string;
+      codingAssignmentId: string | null;
+      courseSlug: string;
+    }>
+  >;
+
   /** The viewer's likes among threads, replies and notes, in one lookup. */
   listViewerLikes(
     db: DatabaseExecutor,
     userId: string,
     targetIds: readonly string[],
-  ): Promise<Array<{ target_type: string; target_id: string }>>;
+  ): Promise<
+    Array<{
+      target_type: string;
+      target_id: string;
+      reaction_type?: DiscussionReactionType;
+    }>
+  >;
+
+  listTopWorkspaceReactions(
+    db: DatabaseExecutor,
+    targetIds: readonly string[],
+  ): Promise<Map<string, DiscussionReactionType[]>>;
 
   listThreadFollows(
     db: DatabaseExecutor,
@@ -601,6 +683,12 @@ export interface ThreadsRepository {
     db: DatabaseExecutor,
     options: WorkspaceNoteFilterOptions,
   ): Promise<WorkspaceNoteRow[]>;
+
+  /** How many notes `listWorkspaceNotes` finds, all pages. */
+  countWorkspaceNotes(
+    db: DatabaseExecutor,
+    options: WorkspaceNoteFilterOptions,
+  ): Promise<number>;
 
   /** Active direct replies under each of the given replies. */
   countActiveRepliesByParent(
@@ -651,8 +739,100 @@ export interface WorkspaceNoteFilterOptions {
   visibility?: DiscussionVisibility;
   search?: string;
   pageCursor?: DiscussionListCursor;
-  sort: "latest" | "activity";
+  sort: "latest" | "oldest" | "activity";
   limit: number;
+  /** Rows to skip, for a numbered page (in place of `pageCursor`). */
+  offset?: number;
+}
+
+/**
+ * The workspace's Notes tab before its paging and order: the one place its
+ * filters live, so the page and its count agree.
+ */
+function filterWorkspaceNotes(
+  db: DatabaseExecutor,
+  options: WorkspaceNoteFilterOptions,
+) {
+  let query = db
+    .selectFrom("learning_notes as n")
+    // Active accounts only: a note by a deactivated account stays
+    // listed and is presented without an author.
+    .leftJoin("users as u", (join) =>
+      join.onRef("u.id", "=", "n.user_id").on("u.is_deleted", "=", false),
+    )
+    .innerJoin("courses as c", "c.id", "n.course_id")
+    .innerJoin("course_lessons as l", "l.id", "n.lesson_id")
+    .select([
+      "n.id",
+      "n.user_id as userId",
+      "u.display_name as authorName",
+      "u.username as authorUsername",
+      "u.avatar_data_url as authorAvatarUrl",
+      "n.course_id as courseId",
+      "c.title as courseTitle",
+      "n.lesson_id as lessonId",
+      "l.title as lessonTitle",
+      "n.timestamp_seconds as timestampSeconds",
+      "n.title",
+      "n.content",
+      "n.plain_text as plainText",
+      "n.visibility",
+      "n.likes_count as likesCount",
+      "n.created_at as createdAt",
+      "n.updated_at as updatedAt",
+    ])
+    .where("n.academy_id", "=", options.academyId)
+    .where("c.deleted_at", "is", null)
+    .whereRef("l.course_id", "=", "n.course_id");
+
+  if (options.courseId) {
+    query = query.where("n.course_id", "=", options.courseId);
+  } else if (options.accessibleCourseIds !== "all") {
+    query = query.where("n.course_id", "in", [...options.accessibleCourseIds]);
+  }
+
+  if (options.lessonId) {
+    query = query.where("n.lesson_id", "=", options.lessonId);
+  }
+
+  if (options.mine === true) {
+    // `mine=true` is an ownership constraint for every role.
+    query = query.where("n.user_id", "=", options.userId);
+    if (options.visibility) {
+      query = query.where("n.visibility", "=", options.visibility);
+    }
+  } else if (
+    options.visibility === "private" ||
+    options.visibility === "unlisted"
+  ) {
+    // Canonical Note discovery does not list another user's private or
+    // unlisted Notes. Preserve that rule for the workspace feed.
+    query = query
+      .where("n.user_id", "=", options.userId)
+      .where("n.visibility", "=", options.visibility);
+  } else if (options.visibility === "public") {
+    query = query.where("n.visibility", "=", "public");
+  } else {
+    query = query.where((eb) =>
+      eb.or([
+        eb("n.user_id", "=", options.userId),
+        eb("n.visibility", "=", "public"),
+      ]),
+    );
+  }
+
+  if (options.search) {
+    const pattern = containsPattern(options.search);
+    query = query.where((eb) =>
+      eb.or([
+        eb(sql`lower(n.title)`, "like", pattern),
+        eb(sql`lower(n.plain_text)`, "like", pattern),
+        authorMatchesSql("n.user_id", pattern),
+      ]),
+    );
+  }
+
+  return query;
 }
 
 function applyThreadFilters<O>(
@@ -672,8 +852,13 @@ function applyThreadFilters<O>(
         where live_course.id = t.course_id
           and live_course.deleted_at is null
       )`,
-    )
-    .where(
+    );
+
+  if (options.codingAssignmentId) {
+    // Who may read them was asked of the question itself.
+    q = q.where("t.question_assignment_id", "=", options.codingAssignmentId);
+  } else {
+    q = q.where(
       sql<boolean>`(
         t.lesson_id is null
         or exists (
@@ -688,6 +873,17 @@ function applyThreadFilters<O>(
         )
       )`,
     );
+    // A writer's own list keeps their posts about questions.
+    if (!(options.mine || options.sort === "me")) {
+      q = q.where(
+        notAboutAQuestionSql(
+          "t.question_assignment_id",
+          "t.course_id",
+          options.staffCourseIds,
+        ),
+      );
+    }
+  }
 
   if (options.courseId) {
     q = q.where("t.course_id", "=", options.courseId);
@@ -700,6 +896,10 @@ function applyThreadFilters<O>(
 
   if (options.lessonId) {
     q = q.where("t.lesson_id", "=", options.lessonId);
+  }
+
+  if (options.assignmentId) {
+    q = q.where("t.coding_assignment_id", "=", options.assignmentId);
   }
 
   if (options.ids) {
@@ -790,7 +990,10 @@ function applyThreadFilters<O>(
         eb(sql`lower(t.plain_text)`, "like", searchPattern),
         // The author, and anyone who replied (or what they wrote).
         authorMatchesSql("t.user_id", searchPattern),
-        threadRepliesMatchSql("t.id", searchPattern),
+        threadRepliesMatchSql("t.id", searchPattern, {
+          userId: options.currentUserId,
+          staffCourseIds: options.staffCourseIds,
+        }),
       ]),
     );
   }
@@ -803,6 +1006,17 @@ function applyThreadFilters<O>(
     q = q
       .where("t.replies_count", "=", 0)
       .where("t.accepted_answer_id", "is", null);
+  } else if (options.status === "team_answered") {
+    q = q.where((eb: ExpressionBuilder<ThreadsAliasedDB, "t">) =>
+      eb.or([
+        eb("t.accepted_answer_id", "is not", null),
+        teamRepliedSql("t.id"),
+      ]),
+    );
+  } else if (options.status === "unanswered") {
+    q = q
+      .where("t.accepted_answer_id", "is", null)
+      .where(sql<boolean>`not ${teamRepliedSql("t.id")}`);
   } else if (options.status === "mentioned") {
     if (!options.currentUserId) {
       q = q.where(sql<boolean>`1 = 0`);
@@ -908,6 +1122,9 @@ function applyThreadCursor<O>(
   const cursor = options.pageCursor;
   if (!cursor) return query;
   const sort = normalizeThreadSort(options.sort);
+  if (sort === "oldest") {
+    return query.where(createdAtIdAscSql("t", cursor, "learning_threads"));
+  }
   if (sort === "activity" && cursor.updatedAt) {
     return query.where(updatedAtIdDescSql("t", cursor, "learning_threads"));
   }
@@ -959,6 +1176,8 @@ export function createThreadsRepository(): ThreadsRepository {
           academy_id: thread.academyId,
           course_id: thread.courseId,
           lesson_id: thread.lessonId || null,
+          question_assignment_id: thread.codingAssignmentId ?? null,
+          coding_assignment_id: thread.assignmentId ?? null,
           user_id: thread.userId,
           kind: thread.kind === "qna" ? "question" : thread.kind,
           title: thread.title,
@@ -989,6 +1208,7 @@ export function createThreadsRepository(): ThreadsRepository {
           "c.title as courseTitle",
           "t.lesson_id as lessonId",
           "cl.title as lessonTitle",
+          "t.question_assignment_id as codingAssignmentId",
           "t.user_id as userId",
           "t.kind as kind",
           "t.title as title",
@@ -1008,6 +1228,7 @@ export function createThreadsRepository(): ThreadsRepository {
           "u.avatar_data_url as authorAvatarUrl",
           authorRoleSql("t.user_id"),
           "u.team_title as authorTitle",
+          "t.coding_assignment_id as assignmentId",
         ])
         .where("t.id", "=", threadId)
         .executeTakeFirst();
@@ -1044,6 +1265,7 @@ export function createThreadsRepository(): ThreadsRepository {
           "c.title as courseTitle",
           "t.lesson_id as lessonId",
           "cl.title as lessonTitle",
+          "t.question_assignment_id as codingAssignmentId",
           "t.user_id as userId",
           "t.kind as kind",
           "t.title as title",
@@ -1078,14 +1300,28 @@ export function createThreadsRepository(): ThreadsRepository {
           .orderBy("t.replies_count", "desc")
           .orderBy("t.created_at", "desc")
           .orderBy("t.id", "desc");
+      } else if (options.sort === "oldest") {
+        query = query.orderBy("t.created_at", "asc").orderBy("t.id", "asc");
       } else if (options.sort === "activity") {
         query = query.orderBy("t.updated_at", "desc").orderBy("t.id", "desc");
       } else {
         query = query.orderBy("t.created_at", "desc").orderBy("t.id", "desc");
       }
 
-      const rows = await query.limit(options.limit + 1).execute();
+      query = query.limit(options.limit + 1);
+      if (options.offset) query = query.offset(options.offset);
+      const rows = await query.execute();
       return rows as ThreadRowWithAuthor[];
+    },
+
+    async countThreads(db, options) {
+      const row = await applyThreadFilters(
+        db.selectFrom("learning_threads as t"),
+        options,
+      )
+        .select(sql<number>`count(*)::int`.as("total"))
+        .executeTakeFirst();
+      return Number(row?.total ?? 0);
     },
 
     async listPublicPopularThreads(
@@ -1133,6 +1369,7 @@ export function createThreadsRepository(): ThreadsRepository {
         .where("t.academy_id", "=", academyId)
         .where("t.kind", "in", ["comment", "question"])
         .where("t.status", "=", "active")
+        .where("t.question_assignment_id", "is", null)
         .where(discussionVisibilityPredicate("t", null, false));
       ranked = threadIds
         ? ranked
@@ -1182,13 +1419,25 @@ export function createThreadsRepository(): ThreadsRepository {
     async listMentionItems(db, options) {
       let query = createMentionSourceQuery(db);
       query = applyMentionFilters(query, options);
-      const rows = await query
+      const direction = options.oldestFirst ? "asc" : "desc";
+      let listQuery = query
         .select(mentionWorkspaceSelect)
-        .orderBy("m.created_at", "desc")
-        .orderBy("m.id", "desc")
-        .limit(options.limit + 1)
-        .execute();
+        .orderBy("m.created_at", direction)
+        .orderBy("m.id", direction)
+        .limit(options.limit + 1);
+      if (options.offset) listQuery = listQuery.offset(options.offset);
+      const rows = await listQuery.execute();
       return rows as MentionWorkspaceRow[];
+    },
+
+    async countMentionItems(db, options) {
+      const row = await applyMentionFilters(createMentionSourceQuery(db), {
+        ...options,
+        pageCursor: undefined,
+      })
+        .select(sql<number>`count(*)::int`.as("total"))
+        .executeTakeFirst();
+      return Number(row?.total ?? 0);
     },
 
     async updateThread(db, threadId, updates) {
@@ -1291,12 +1540,34 @@ export function createThreadsRepository(): ThreadsRepository {
         .execute();
     },
 
-    async incrementRepliesCount(db, threadId, delta) {
+    async incrementRepliesCount(db, threadId) {
       await db
         .updateTable("learning_threads")
         .set((eb) => ({
-          replies_count: sql`GREATEST(0, ${eb.ref("replies_count")} + ${delta})`,
-          ...(delta > 0 ? { updated_at: new Date() } : {}),
+          replies_count: eb("replies_count", "+", 1),
+          updated_at: new Date(),
+        }))
+        .where("id", "=", threadId)
+        .execute();
+    },
+
+    async recountReplies(db, threadId) {
+      // Locked first, in a statement of its own: the count after it then sees
+      // every change to the count that was waited for.
+      await db
+        .selectFrom("learning_threads")
+        .select("id")
+        .where("id", "=", threadId)
+        .forUpdate()
+        .execute();
+      await db
+        .updateTable("learning_threads")
+        .set((eb) => ({
+          replies_count: eb
+            .selectFrom("learning_replies")
+            .select(sql<number>`count(*)::int`.as("count"))
+            .where("thread_id", "=", threadId)
+            .where("status", "=", "active"),
         }))
         .where("id", "=", threadId)
         .execute();
@@ -1402,13 +1673,47 @@ export function createThreadsRepository(): ThreadsRepository {
     },
 
     async listThreadLikes(db, userId, threadIds) {
+      if (threadIds.length === 0) return [];
       return db
         .selectFrom("learning_likes")
-        .select("target_id")
+        .select([
+          "target_id",
+          sql<DiscussionReactionType>`coalesce(reaction_type, 'like')`.as(
+            "reaction_type",
+          ),
+        ])
         .where("user_id", "=", userId)
         .where("target_type", "=", "thread")
         .where("target_id", "in", [...threadIds])
         .execute();
+    },
+
+    async listTopThreadReactions(db, threadIds) {
+      if (threadIds.length === 0) return new Map();
+      const rows = await db
+        .selectFrom("learning_likes")
+        .select([
+          "target_id",
+          sql<DiscussionReactionType>`coalesce(reaction_type, 'like')`.as(
+            "reaction_type",
+          ),
+          sql<number>`count(*)::int`.as("count"),
+        ])
+        .where("target_type", "=", "thread")
+        .where("target_id", "in", [...threadIds])
+        .groupBy(["target_id", sql`coalesce(reaction_type, 'like')`])
+        .orderBy("count", "desc")
+        .execute();
+
+      const map = new Map<string, DiscussionReactionType[]>();
+      for (const row of rows) {
+        const list = map.get(row.target_id) ?? [];
+        if (list.length < 3) {
+          list.push(row.reaction_type);
+          map.set(row.target_id, list);
+        }
+      }
+      return map;
     },
 
     async listLessonNumbers(db, lessonIds) {
@@ -1436,14 +1741,63 @@ export function createThreadsRepository(): ThreadsRepository {
       return result.rows;
     },
 
+    async listQuestionThreadPlaces(db, threadIds) {
+      if (threadIds.length === 0) return [];
+      return db
+        .selectFrom("learning_threads as t")
+        .innerJoin("courses as c", "c.id", "t.course_id")
+        .select([
+          "t.id as id",
+          "t.question_assignment_id as codingAssignmentId",
+          "c.slug as courseSlug",
+        ])
+        .where("t.id", "in", [...threadIds])
+        .where("t.question_assignment_id", "is not", null)
+        .execute();
+    },
+
     async listViewerLikes(db, userId, targetIds) {
+      if (targetIds.length === 0) return [];
       return db
         .selectFrom("learning_likes")
-        .select(["target_type", "target_id"])
+        .select([
+          "target_type",
+          "target_id",
+          sql<DiscussionReactionType>`coalesce(reaction_type, 'like')`.as(
+            "reaction_type",
+          ),
+        ])
         .where("user_id", "=", userId)
         .where("target_type", "in", ["thread", "reply", "note"])
         .where("target_id", "in", [...targetIds])
         .execute();
+    },
+
+    async listTopWorkspaceReactions(db, targetIds) {
+      if (targetIds.length === 0) return new Map();
+      const rows = await db
+        .selectFrom("learning_likes")
+        .select([
+          "target_id",
+          sql<DiscussionReactionType>`coalesce(reaction_type, 'like')`.as(
+            "reaction_type",
+          ),
+          sql<number>`count(*)::int`.as("count"),
+        ])
+        .where("target_id", "in", [...targetIds])
+        .groupBy(["target_id", sql`coalesce(reaction_type, 'like')`])
+        .orderBy("count", "desc")
+        .execute();
+
+      const map = new Map<string, DiscussionReactionType[]>();
+      for (const row of rows) {
+        const list = map.get(row.target_id) ?? [];
+        if (list.length < 3) {
+          list.push(row.reaction_type);
+          map.set(row.target_id, list);
+        }
+      }
+      return map;
     },
 
     async listThreadBookmarks(db, userId, threadIds) {
@@ -1488,96 +1842,15 @@ export function createThreadsRepository(): ThreadsRepository {
     },
 
     async listWorkspaceNotes(db, options) {
-      let notesQuery = db
-        .selectFrom("learning_notes as n")
-        // Active accounts only: a note by a deactivated account stays
-        // listed and is presented without an author.
-        .leftJoin("users as u", (join) =>
-          join.onRef("u.id", "=", "n.user_id").on("u.is_deleted", "=", false),
-        )
-        .innerJoin("courses as c", "c.id", "n.course_id")
-        .innerJoin("course_lessons as l", "l.id", "n.lesson_id")
-        .select([
-          "n.id",
-          "n.user_id as userId",
-          "u.display_name as authorName",
-          "u.username as authorUsername",
-          "u.avatar_data_url as authorAvatarUrl",
-          "n.course_id as courseId",
-          "c.title as courseTitle",
-          "n.lesson_id as lessonId",
-          "l.title as lessonTitle",
-          "n.timestamp_seconds as timestampSeconds",
-          "n.title",
-          "n.content",
-          "n.plain_text as plainText",
-          "n.visibility",
-          "n.likes_count as likesCount",
-          "n.created_at as createdAt",
-          "n.updated_at as updatedAt",
-        ])
-        .where("n.academy_id", "=", options.academyId)
-        .where("c.deleted_at", "is", null)
-        .whereRef("l.course_id", "=", "n.course_id");
-
-      if (options.courseId) {
-        notesQuery = notesQuery.where("n.course_id", "=", options.courseId);
-      } else if (options.accessibleCourseIds !== "all") {
-        notesQuery = notesQuery.where("n.course_id", "in", [
-          ...options.accessibleCourseIds,
-        ]);
-      }
-
-      if (options.lessonId) {
-        notesQuery = notesQuery.where("n.lesson_id", "=", options.lessonId);
-      }
-
-      if (options.mine === true) {
-        // `mine=true` is an ownership constraint for every role.
-        notesQuery = notesQuery.where("n.user_id", "=", options.userId);
-        if (options.visibility) {
-          notesQuery = notesQuery.where(
-            "n.visibility",
-            "=",
-            options.visibility,
-          );
-        }
-      } else if (
-        options.visibility === "private" ||
-        options.visibility === "unlisted"
-      ) {
-        // Canonical Note discovery does not list another user's private or
-        // unlisted Notes. Preserve that rule for the workspace feed.
-        notesQuery = notesQuery
-          .where("n.user_id", "=", options.userId)
-          .where("n.visibility", "=", options.visibility);
-      } else if (options.visibility === "public") {
-        notesQuery = notesQuery.where("n.visibility", "=", "public");
-      } else {
-        notesQuery = notesQuery.where((eb) =>
-          eb.or([
-            eb("n.user_id", "=", options.userId),
-            eb("n.visibility", "=", "public"),
-          ]),
-        );
-      }
-
-      if (options.search) {
-        const pattern = containsPattern(options.search);
-        notesQuery = notesQuery.where((eb) =>
-          eb.or([
-            eb(sql`lower(n.title)`, "like", pattern),
-            eb(sql`lower(n.plain_text)`, "like", pattern),
-            authorMatchesSql("n.user_id", pattern),
-          ]),
-        );
-      }
+      let notesQuery = filterWorkspaceNotes(db, options);
 
       if (options.pageCursor) {
         notesQuery = notesQuery.where(
           options.sort === "activity"
             ? updatedAtIdDescSql("n", options.pageCursor, "learning_notes")
-            : createdAtIdDescSql("n", options.pageCursor, "learning_notes"),
+            : options.sort === "oldest"
+              ? createdAtIdAscSql("n", options.pageCursor, "learning_notes")
+              : createdAtIdDescSql("n", options.pageCursor, "learning_notes"),
         );
       }
 
@@ -1587,12 +1860,26 @@ export function createThreadsRepository(): ThreadsRepository {
               .orderBy("n.updated_at", "desc")
               .orderBy("n.id", "desc")
               .limit(options.limit + 1)
-          : notesQuery
-              .orderBy("n.created_at", "desc")
-              .orderBy("n.id", "desc")
-              .limit(options.limit + 1);
+          : options.sort === "oldest"
+            ? notesQuery
+                .orderBy("n.created_at", "asc")
+                .orderBy("n.id", "asc")
+                .limit(options.limit + 1)
+            : notesQuery
+                .orderBy("n.created_at", "desc")
+                .orderBy("n.id", "desc")
+                .limit(options.limit + 1);
+      if (options.offset) notesQuery = notesQuery.offset(options.offset);
 
       return notesQuery.execute();
+    },
+
+    async countWorkspaceNotes(db, options) {
+      const row = await filterWorkspaceNotes(db, options)
+        .clearSelect()
+        .select(sql<number>`count(*)::int`.as("total"))
+        .executeTakeFirst();
+      return Number(row?.total ?? 0);
     },
 
     async countActiveRepliesByParent(db, replyIds) {

@@ -7,9 +7,12 @@
 :root {
   /* The app's typeface, as a variable for embedded widgets that take their
      font through a custom property of their own (the discussion editor). */
-  --app-font-family:
+  --app-font-default:
     "Manrope Variable", Manrope, "Manrope Fallback", ui-sans-serif, system-ui,
     sans-serif;
+  --app-font-family: var(--app-font-default);
+  /* Pages set in Tailwind's font-sans use the app's typeface too. */
+  --font-sans: var(--app-font-family);
   font-family: var(--app-font-family);
   color-scheme: dark;
   --canvas: #060b14;
@@ -30,7 +33,58 @@
   --learning-panel-border: color-mix(in srgb, var(--accent) 16%, transparent);
   --accent-shadow: rgba(113, 72, 255, 0.28);
   --on-accent: #ffffff;
-  --on-accent-glyph: #ffffff;
+  /* Follows --on-accent, so a theme with dark words on a pale accent gets
+     dark glyphs without saying so twice. */
+  --on-accent-glyph: var(--on-accent);
+  /* The accent for marks on a surface that is dark in every theme: a deep
+     accent is lifted until it shows. */
+  --accent-on-dark: color-mix(in srgb, var(--accent) 60%, white);
+  /* Status colours for words and icons; light values in themes/contracts.css. */
   --success: #4ade80;
-  --danger: #fb7185;
+  --danger: #ff9a94;
+  --warning: #fbbf24;
+  /* A fixed bright hue used as words or an icon is held between these two
+     lightness bounds: `oklch(from #facc15 clamp(var(--tone-min-l), l,
+     var(--tone-max-l)) c h)` (lib/tone.ts). Dark themes lift deep hues;
+     light themes (themes/contracts.css) deepen pale ones. */
+  --tone-min-l: 0.72;
+  --tone-max-l: 1;
+  /* The track of a switch that is off: dark enough for its white knob. */
+  --switch-off-track: color-mix(in srgb, var(--text) 30%, var(--surface));
+  /* The shared Button's main and helper actions. A theme whose accent has
+     a hue sets its own main button (a deeper shade of the accent with
+     white words; `pnpm --filter @veolms/web check:button-contrast` checks
+     4.5:1); one that does not keeps its accent pair. */
+  --button-primary: var(--accent);
+  --button-primary-hover: var(--accent-hover);
+  --on-button-primary: var(--on-accent);
+  --button-helper: var(--selected);
+  --button-helper-hover: color-mix(in srgb, var(--selected) 82%, var(--accent));
+  --button-helper-icon: color-mix(in srgb, var(--accent) 60%, var(--text));
+  /* Each reaction keeps its colour in every theme: they are told apart by it. */
+  --reaction-like: #2f86eb;
+  --reaction-celebrate: #4fa34d;
+  --reaction-support: #a78bd6;
+  --reaction-love: #e2584d;
+  --reaction-insightful: #eda52f;
+  --reaction-funny: #2bb3c6;
+}
+
+@supports (color: oklab(from white l a b)) {
+  :root {
+    --accent-on-dark: oklab(from var(--accent) max(l, 0.7) a b);
+  }
+}
+
+/* The font chosen in Settings > Appearance (settings/appFont.ts). Manrope,
+   the default, sets no attribute. It stays behind the others as the stand-in
+   while they load and for signs their files lack. */
+:root[data-app-font="system"] {
+  --app-font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+:root[data-app-font="inter"] {
+  --app-font-family: "App Inter", var(--app-font-default);
+}
+:root[data-app-font="poppins"] {
+  --app-font-family: "App Poppins", var(--app-font-default);
 }

@@ -1,3 +1,13 @@
+import {
+  AV1_CODEC_PREFIX,
+  H264_CODEC_PREFIX,
+  preferredVideoCodecs,
+} from "@veolms/video-player/codec-choice";
+import {
+  keptStartHeight,
+  type KeptQuality,
+} from "@veolms/video-player/start-limit";
+import { currentPlayerSwitches } from "./playerSwitches";
 import { getLesson, renditionHeight } from "./segmentCacheIndex";
 
 /**
@@ -12,8 +22,6 @@ import { getLesson, renditionHeight } from "./segmentCacheIndex";
  * synchronously, can read it (`cachedStartHeight`).
  */
 
-/** About a minute of 6 s segments: less is not worth starting at. */
-const MIN_CACHED_SEGMENTS = 10;
 /**
  * The lookup never holds the bootstrap longer than this. The index opens
  * in about 20 ms once warm; a cold open on a slow disk takes longer, and a
@@ -21,7 +29,18 @@ const MIN_CACHED_SEGMENTS = 10;
  */
 const LOOKUP_LIMIT_MS = 250;
 
-const heights = new Map<string, number | null>();
+/** What the player's own choice of codec goes by (codec-choice.ts). */
+interface LessonAddress {
+  manifestUrl: string;
+  mediaKey?: string;
+  inlinedMasterManifest?: string;
+}
+
+/** What is kept of each lesson looked up. */
+const lessons = new Map<
+  string,
+  { kept: KeptQuality[]; codecKey: string; manifest?: string }
+>();
 
 /** The lesson folder a manifest sits in, as segment rows name it. */
 function lessonKeyOfManifest(manifestUrl: string): string | null {
@@ -36,38 +55,41 @@ function lessonKeyOfManifest(manifestUrl: string): string | null {
   }
 }
 
-/** The video rendition with the most segments kept, when it has enough. */
-async function lookUp(lessonKey: string): Promise<number | null> {
+/**
+ * The qualities kept of a lesson. It can hold H.264 and AV1
+ * (`av1/e01/1080` next to `h264/e01/1080`; older lessons are H.264).
+ */
+async function lookUp(lessonKey: string): Promise<KeptQuality[]> {
   const lesson = await getLesson(lessonKey);
-  let best: { height: number; count: number } | null = null;
-  for (const [rendition, count] of Object.entries(lesson?.renditions ?? {})) {
-    const height = renditionHeight(rendition);
-    if (height === null) continue;
-    if (count < MIN_CACHED_SEGMENTS) continue;
-    // On a tie, the taller: it is the one ABR stepped up to.
-    if (
-      !best ||
-      count > best.count ||
-      (count === best.count && height > best.height)
-    ) {
-      best = { height, count };
-    }
-  }
-  return best?.height ?? null;
+  return Object.entries(lesson?.renditions ?? {}).flatMap(
+    ([rendition, pieces]) => {
+      const height = renditionHeight(rendition);
+      const codec = rendition.startsWith("av1/")
+        ? AV1_CODEC_PREFIX
+        : H264_CODEC_PREFIX;
+      return height === null ? [] : [{ height, codec, pieces }];
+    },
+  );
 }
 
 /**
- * Looks up the height to start the lesson at `manifestUrl` at; resolves
- * within `LOOKUP_LIMIT_MS` either way.
+ * Looks up what the device keeps of a lesson, for the height to start it at;
+ * resolves within `LOOKUP_LIMIT_MS` either way.
  */
-export async function prepareCachedStartHeight(
-  manifestUrl: string,
-): Promise<void> {
+export async function prepareCachedStartHeight({
+  manifestUrl,
+  mediaKey,
+  inlinedMasterManifest,
+}: LessonAddress): Promise<void> {
   const lessonKey = lessonKeyOfManifest(manifestUrl);
   if (!lessonKey || typeof window === "undefined") return;
   const lookup = lookUp(lessonKey)
-    .then((height) => {
-      heights.set(lessonKey, height);
+    .then((kept) => {
+      lessons.set(lessonKey, {
+        kept,
+        codecKey: mediaKey || manifestUrl.split("?")[0]!,
+        manifest: inlinedMasterManifest,
+      });
     })
     .catch(() => undefined);
   await Promise.race([
@@ -76,8 +98,19 @@ export async function prepareCachedStartHeight(
   ]);
 }
 
-/** The height found for `manifestUrl`, if it was looked up in time. */
+/**
+ * The height to start the lesson at `manifestUrl` at, if it was looked up in
+ * time. Chosen as it is asked for: Auto's limit and the lesson's codec can
+ * change after the lookup.
+ */
 export function cachedStartHeight(manifestUrl: string): number | undefined {
   const lessonKey = lessonKeyOfManifest(manifestUrl);
-  return (lessonKey && heights.get(lessonKey)) || undefined;
+  const lesson = lessonKey ? lessons.get(lessonKey) : undefined;
+  if (!lesson?.kept.length) return undefined;
+  return keptStartHeight(
+    lesson.kept,
+    preferredVideoCodecs(lesson.codecKey),
+    lesson.manifest,
+    currentPlayerSwitches().stepDownReachesScreen !== false,
+  );
 }

@@ -101,7 +101,8 @@ function ok<T>(
 async function certificateCourse(lessons: number): Promise<FlowCourse> {
   const course = await createCourse(flow, {
     pricing: "free",
-    lessons: Array.from({ length: lessons }, () => ({})),
+    // No videos: watching them is covered in test 45.
+    lessons: Array.from({ length: lessons }, () => ({ video: "none" })),
   });
   await flow.database
     .insertInto("course_settings")
@@ -181,7 +182,7 @@ test.after(async () => {
   await flow.close();
 });
 
-test("the academy asks for 95% by default; staff change it, learners cannot", async () => {
+test("the academy asks for 95% by default; administrators change it, instructors and learners cannot", async () => {
   const settings = ok<Settings>(await admin.get("/v1/certificates/settings"));
   assert.equal(settings.thresholdPercent, 95);
   assert.equal(settings.autoIssue, true);
@@ -189,7 +190,7 @@ test("the academy asks for 95% by default; staff change it, learners cannot", as
   const { client: learner } = await signedUpLearner(flow, "autolearner");
   assert.equal((await learner.get("/v1/certificates/settings")).status, 403);
 
-  // An instructor may change it too.
+  // Nor an instructor: it is every course's.
   const account = await signedUpLearner(flow, "autoteacher");
   await grantPlatformRole(flow.database, {
     userId: account.userId,
@@ -197,8 +198,16 @@ test("the academy asks for 95% by default; staff change it, learners cannot", as
   });
   const instructor = flow.visitor();
   await instructor.signIn(account.learner.email);
+  assert.equal(
+    (
+      await instructor.put("/v1/certificates/settings", {
+        thresholdPercent: 90,
+      })
+    ).status,
+    403,
+  );
   const changed = ok<Settings>(
-    await instructor.put("/v1/certificates/settings", { thresholdPercent: 90 }),
+    await admin.put("/v1/certificates/settings", { thresholdPercent: 90 }),
   );
   assert.equal(changed.thresholdPercent, 90);
   ok(await admin.put("/v1/certificates/settings", { thresholdPercent: 95 }));

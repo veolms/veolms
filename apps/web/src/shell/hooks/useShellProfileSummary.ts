@@ -12,7 +12,13 @@ import {
 import type { AuthUser } from "../../store/auth.store";
 import type { Icon } from "@phosphor-icons/react";
 import { rememberProfileChip } from "../profileHintEarlyState";
-import { useChatRooms, useChatStream } from "../../services/chat";
+import {
+  useChatStream,
+  useResumeChatOutbox,
+  useUnreadChatCount,
+} from "../../services/chat";
+import { useCapabilities } from "../../services/authorization";
+import { useWhatsAppUnreadChats } from "../../services/whatsapp-chats/whatsapp-chats.summary";
 import { scheduleWarmUp } from "../../lib/scheduleWarmUp";
 
 export interface UseShellProfileSummaryArgs {
@@ -81,17 +87,28 @@ export function useShellProfileSummary({
   // (second tick) and you show as online while the app is open, as in
   // WhatsApp. It carries notification changes too (lib/tabLiveStream).
   useChatStream(activeUser?.id ?? null, isAuthenticated);
+  // Messages left on their way on this device go now (chat.outbox.ts).
+  useResumeChatOutbox(activeUser?.id ?? null, isAuthenticated);
   // The Chats page's code, fetched once the app is quiet, so opening Chats
   // from any page draws at once instead of waiting for its chunk.
   useEffect(() => {
     if (!isAuthenticated) return;
-    return scheduleWarmUp(() => void import("../../routes/chat/chat"), 8_000);
+    return scheduleWarmUp(
+      () => void import("../../routes/chat/chat").catch(() => undefined),
+      8_000,
+    );
   }, [isAuthenticated]);
   const unreadNotificationCount = notificationSummary?.unreadCount ?? 0;
   // The chat list, shared with the Chats page: the stream above writes new
   // messages and reads into it, so the count moves the moment one arrives.
-  const { data: chatRooms } = useChatRooms(isAuthenticated);
-  const unreadChatCount = chatRooms?.unreadTotal ?? 0;
+  // Only the count: the list changes with every message, receipt and
+  // typing sign in any chat, and all of it redrew the whole shell.
+  // With WhatsApp's unread conversations for those who answer them.
+  const { can } = useCapabilities();
+  const unreadWhatsApp = useWhatsAppUnreadChats(
+    isAuthenticated && can("whatsapp.answer"),
+  );
+  const unreadChatCount = useUnreadChatCount(isAuthenticated) + unreadWhatsApp;
   // What the button shows under the name, kept for the next load's first
   // paint (see profileHintEarlyState.ts).
   const activeUserId = activeUser?.id;

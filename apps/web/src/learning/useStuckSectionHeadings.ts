@@ -5,6 +5,12 @@ import {
   CURRICULUM_HELD_EVENT,
 } from "./curriculumEarlyScroll";
 
+/**
+ * Sent to the scrollport by a list that draws only the rows near the screen,
+ * when the sections in the page have changed.
+ */
+export const CURRICULUM_WINDOW_EVENT = "veolms:curriculum-window";
+
 const STICKY_BAR_SELECTOR = "[data-curriculum-sticky-bar]";
 const OPEN_SECTION_HEADING_SELECTOR =
   '.learning-curriculum__section[data-expanded="true"] > .learning-curriculum__section-toggle';
@@ -20,6 +26,15 @@ const SLOW_ARRIVAL_PX_PER_MS = 0.8;
  * counts as theirs (a finger's glide goes on after it lifts).
  */
 const USER_SCROLL_WINDOW_MS = 1_000;
+/**
+ * Scrolling up faster than this (px per ms), the frame under a held heading
+ * is not cut at all. The browser moves the list without waiting for the page
+ * to be painted again: lessons that came out from under the heading were
+ * still cut off by the old measure, and a flick up showed an empty panel.
+ */
+const UNCUT_PX_PER_MS = 0.3;
+/** How long after a scroll up the exact cut is put back. */
+const UP_SETTLE_MS = 120;
 /** Keys that scroll the list. */
 const SCROLL_KEYS = new Set([
   "ArrowUp",
@@ -69,11 +84,34 @@ export function useStuckSectionHeadings(
     const scrollport = scrollportRef.current;
     if (!enabled || !scrollport) return undefined;
 
+    // Headings this has written to: only those are cleared again.
+    const marked = new Set<HTMLElement>();
     const clear = (heading: HTMLElement, frame: HTMLElement | null) => {
+      marked.delete(heading);
       heading.style.removeProperty("--section-foot-radius");
       heading.style.removeProperty("--section-foot-border-width");
       frame?.style.removeProperty("--frame-clip-top");
     };
+    // Where each open section lies in the list (from the list's top),
+    // measured again only when something changes size. Measured on every
+    // scroll event, all of them, the 600-lesson list with its sections open
+    // spent 3.5 ms a scroll event here at full speed (14 ms at phone speed,
+    // 8 Dec 2026); now only the one or two at the line are measured.
+    let places: { heading: HTMLElement; top: number; bottom: number }[] | null =
+      null;
+    const measurePlaces = (scrollportTop: number, scrollTop: number) =>
+      [
+        ...scrollport.querySelectorAll<HTMLElement>(
+          OPEN_SECTION_HEADING_SELECTOR,
+        ),
+      ].map((heading) => {
+        const bounds = heading.parentElement?.getBoundingClientRect();
+        return {
+          heading,
+          top: bounds ? bounds.top - scrollportTop + scrollTop : 0,
+          bottom: bounds ? bounds.bottom - scrollportTop + scrollTop : 0,
+        };
+      });
     const clearAll = () => {
       for (const heading of scrollport.querySelectorAll<HTMLElement>(
         OPEN_SECTION_HEADING_SELECTOR,
@@ -117,6 +155,8 @@ export function useStuckSectionHeadings(
       scrollbarHeld ||
       performance.now() - lastUserInputAt < USER_SCROLL_WINDOW_MS;
 
+    let settleTimer = 0;
+
     // `fromScroll`: called from a scroll event, the only way the bar comes to
     // hold by the learner's hand. The first measure, a resize and a
     // transition's end measure too, and a bar found holding then (the page
@@ -126,6 +166,7 @@ export function useStuckSectionHeadings(
     const update = (fromScroll = false) => {
       const now = performance.now();
       const scrollTop = scrollport.scrollTop;
+      const scrollsUp = fromScroll && scrollTop < lastScrollTop;
       if (lastScrollAt) {
         const elapsed = now - lastScrollAt;
         if (elapsed > 0) {
@@ -134,6 +175,10 @@ export function useStuckSectionHeadings(
       }
       lastScrollTop = scrollTop;
       lastScrollAt = now;
+      window.clearTimeout(settleTimer);
+      if (scrollsUp && stickHeadings) {
+        settleTimer = window.setTimeout(update, UP_SETTLE_MS);
+      }
 
       const scrollportTop = scrollport.getBoundingClientRect().top;
       const bar = scrollport.querySelector<HTMLElement>(STICKY_BAR_SELECTOR);
@@ -179,27 +224,60 @@ export function useStuckSectionHeadings(
         ? bar.getBoundingClientRect().bottom
         : scrollportTop + gapBelowBar;
       const line = hiddenAt + gapBelowBar;
-      for (const heading of scrollport.querySelectorAll<HTMLElement>(
-        OPEN_SECTION_HEADING_SELECTOR,
-      )) {
-        const section = heading.parentElement;
-        const frame = heading.nextElementSibling as HTMLElement | null;
-        if (!section) continue;
-        const sectionBounds = section.getBoundingClientRect();
-        const headingBounds = heading.getBoundingClientRect();
-        const stuck =
-          sectionBounds.top < line - 0.5 && headingBounds.bottom > hiddenAt;
+      // Every heading is measured before any is written to. Measured and
+      // written to in turn, the page was laid out again for each open
+      // section on every scroll event.
+      places ??= measurePlaces(scrollportTop, scrollTop);
+      // The sections at the line by their kept places (with room to
+      // spare), and any written to last time: only these are measured.
+      const measured = places
+        .filter(
+          ({ heading, top, bottom }) =>
+            marked.has(heading) ||
+            (top - scrollTop + scrollportTop < line + 64 &&
+              bottom - scrollTop + scrollportTop > hiddenAt - 64),
+        )
+        .map(({ heading }) => {
+          const section = heading.parentElement;
+          const frame = heading.nextElementSibling as HTMLElement | null;
+          const sectionBounds = section?.getBoundingClientRect();
+          // A section below the line, or passed behind the bar whole: its
+          // heading holds nothing, whatever its own place.
+          if (
+            !sectionBounds ||
+            sectionBounds.top >= line - 0.5 ||
+            sectionBounds.bottom <= hiddenAt
+          ) {
+            return { heading, frame, stuck: null };
+          }
+          const headingBounds = heading.getBoundingClientRect();
+          if (headingBounds.bottom <= hiddenAt) {
+            return { heading, frame, stuck: null };
+          }
+          return {
+            heading,
+            frame,
+            stuck: {
+              sectionBottom: sectionBounds.bottom,
+              headingBottom: headingBounds.bottom,
+              headingHeight: headingBounds.height,
+              frameTop: frame?.getBoundingClientRect().top ?? 0,
+            },
+          };
+        });
+      for (const { heading, frame, stuck } of measured) {
         if (!stuck) {
-          clear(heading, frame);
+          if (marked.has(heading)) clear(heading, frame);
           continue;
         }
+        marked.add(heading);
         // How much of the frame is still below the heading, up to the
         // depth of its foot. At the height where the heading's bottom
         // meets the foot's arc, the arc is this far in from the side; the
         // heading's corner radius matches, so the two outlines meet.
         const remaining = Math.min(
           footDepth,
-          Math.max(0, sectionBounds.bottom - headingBounds.bottom),
+          Math.max(0, stuck.sectionBottom - stuck.headingBottom),
         );
         const radius =
           footDepth -
@@ -207,14 +285,30 @@ export function useStuckSectionHeadings(
             Math.max(0, 2 * footDepth * remaining - remaining * remaining),
           );
         heading.style.setProperty("--section-foot-radius", `${radius}px`);
-        heading.style.setProperty(
-          "--section-foot-border-width",
-          remaining < 1 ? getComputedStyle(heading).borderTopWidth : "0px",
-        );
+        const borderWidth =
+          remaining < 1 ? getComputedStyle(heading).borderTopWidth : "0px";
+        // The edge it gains or loses moves the frame under it.
+        const frameMoves =
+          heading.style.getPropertyValue("--section-foot-border-width") !==
+          borderWidth;
+        heading.style.setProperty("--section-foot-border-width", borderWidth);
         if (frame) {
+          const frameTop = frameMoves
+            ? frame.getBoundingClientRect().top
+            : stuck.frameTop;
+          // Slower, it is cut higher up behind the heading, which hides it
+          // (opaque) from its top corners down. Exact where the frame's foot
+          // closes up with the heading.
+          let ahead = 0;
+          if (scrollsUp && remaining === footDepth) {
+            ahead =
+              speed > UNCUT_PX_PER_MS
+                ? Infinity
+                : Math.max(0, stuck.headingHeight - footDepth);
+          }
           frame.style.setProperty(
             "--frame-clip-top",
-            `${Math.max(0, headingBounds.bottom - frame.getBoundingClientRect().top)}px`,
+            `${Math.max(0, stuck.headingBottom - ahead - frameTop)}px`,
           );
         }
       }
@@ -239,6 +333,11 @@ export function useStuckSectionHeadings(
     // the scroll already has the new values; transitions can wait a frame.
     const onScroll = () => update(true);
     scrollport.addEventListener("scroll", onScroll, { passive: true });
+    const onWindow = () => {
+      places = null;
+      update();
+    };
+    scrollport.addEventListener(CURRICULUM_WINDOW_EVENT, onWindow);
     scrollport.addEventListener("transitionend", schedule);
     scrollport.addEventListener("wheel", noteUserInput, { passive: true });
     scrollport.addEventListener("touchstart", noteUserInput, { passive: true });
@@ -252,7 +351,10 @@ export function useStuckSectionHeadings(
     // painted: lessons above one that holds a heading growing or
     // shrinking move its frame under the heading, and a cut measured
     // before that would crop the lessons below it for a frame.
-    const resizeObserver = new ResizeObserver(() => update());
+    const resizeObserver = new ResizeObserver(() => {
+      places = null;
+      update();
+    });
     resizeObserver.observe(scrollport);
     const lessonList = scrollport.querySelector(LESSON_LIST_SELECTOR);
     if (lessonList) resizeObserver.observe(lessonList);
@@ -264,7 +366,9 @@ export function useStuckSectionHeadings(
     }
     return () => {
       if (frame) window.cancelAnimationFrame(frame);
+      window.clearTimeout(settleTimer);
       scrollport.removeEventListener("scroll", onScroll);
+      scrollport.removeEventListener(CURRICULUM_WINDOW_EVENT, onWindow);
       scrollport.removeEventListener("transitionend", schedule);
       scrollport.removeEventListener("wheel", noteUserInput);
       scrollport.removeEventListener("touchstart", noteUserInput);

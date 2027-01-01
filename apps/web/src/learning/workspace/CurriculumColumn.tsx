@@ -38,6 +38,7 @@ export interface CurriculumColumnProps {
     event: ReactKeyboardEvent<HTMLDivElement>,
   ) => void;
   toggleCurriculumFromResizeRail: () => void;
+  hideCurriculum: () => void;
   startCurriculumResize: (event: ReactPointerEvent<HTMLDivElement>) => void;
   moveCurriculumResize: (event: CurriculumPointerEvent) => void;
   endCurriculumResize: (
@@ -85,6 +86,12 @@ export interface CurriculumColumnProps {
   lessonPractice?: LessonPracticeMarks;
   /** Lessons with published notes, and opening them. */
   lessonNotes?: LessonNotesMarks;
+  /**
+   * "Edit lesson" in a lesson card's More menu, for staff who may edit the
+   * course's lessons. Left out, or null for a lesson, and the row is not
+   * there.
+   */
+  editLessonOf?: (lessonNumber: number) => { onOpen(): void } | null;
   isApiRoute: boolean;
   isCourseOverviewLoading: boolean;
   courseUnavailable: "failed" | "not-found" | "no-lessons" | null;
@@ -109,6 +116,7 @@ export function CurriculumColumn({
   curriculumWidth,
   handleCurriculumResizeKeyDown,
   toggleCurriculumFromResizeRail,
+  hideCurriculum,
   startCurriculumResize,
   moveCurriculumResize,
   endCurriculumResize,
@@ -134,6 +142,7 @@ export function CurriculumColumn({
   handleOpenLessonQuiz,
   lessonPractice,
   lessonNotes,
+  editLessonOf,
   isApiRoute,
   isCourseOverviewLoading,
   courseUnavailable,
@@ -152,7 +161,7 @@ export function CurriculumColumn({
       card={false}
     >
       <div
-        className={`learning-workspace__curriculum-column ${curriculumCollapsed ? "is-collapsed" : ""}`}
+        className={`learning-workspace__curriculum-column ${curriculumCollapsed ? "is-collapsed" : "is-shown"}`}
         data-split-frame-card=""
         data-lesson-theme={lessonTheme}
       >
@@ -162,12 +171,10 @@ export function CurriculumColumn({
           aria-label="Resize course curriculum"
           aria-keyshortcuts={COURSE_CONTENT_SHORTCUT_ARIA}
           title={`Resize course content | ${curriculumShortcutLabel}`}
-          aria-valuemin={CURRICULUM_MIN_WIDTH}
+          aria-valuemin={curriculumCollapsed ? 0 : CURRICULUM_MIN_WIDTH}
           aria-valuemax={CURRICULUM_MAX_WIDTH}
           aria-valuenow={
-            curriculumCollapsed
-              ? undefined
-              : Math.round(curriculumAccessibleWidth)
+            curriculumCollapsed ? 0 : Math.round(curriculumAccessibleWidth)
           }
           aria-valuetext={
             curriculumCollapsed
@@ -192,6 +199,9 @@ export function CurriculumColumn({
         <div
           id="learning-course-content"
           className="learning-curriculum__viewport"
+          // Closed, the list is only clipped: without this the keyboard
+          // still walks through it, starting from its own hide button.
+          inert={curriculumCollapsed}
         >
           {listShown ? (
             <Curriculum
@@ -209,6 +219,8 @@ export function CurriculumColumn({
               courseTitle={courseTitle}
               courseThumbnail={courseThumbnail}
               courseThumbnailSrcSet={courseThumbnailSrcSet}
+              onHide={hideCurriculum}
+              hideShortcutLabel={curriculumShortcutLabel}
               focusRequest={curriculumFocusRequest}
               persistenceKey={coursePersistenceKey}
               lessonResources={curriculumLessonResources}
@@ -218,6 +230,7 @@ export function CurriculumColumn({
               onOpenLessonQuiz={handleOpenLessonQuiz}
               lessonPractice={lessonPractice}
               lessonNotes={lessonNotes}
+              editLessonOf={editLessonOf}
               isLoading={isApiRoute && isCourseOverviewLoading}
               unavailable={courseUnavailable !== null}
               loadFailed={courseUnavailable === "failed"}

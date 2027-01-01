@@ -4,7 +4,13 @@
  * modules and the background jobs may use.
  */
 export { createChatRetention } from "./retention/retention.service.ts";
+export { createScheduledMessages } from "./scheduled/scheduled.job.ts";
 export { createChatOwnFiles } from "./uploads/own-files.ts";
+export {
+  createSonioxProvider,
+  type TranscriptionProvider,
+} from "./speech/soniox.provider.ts";
+export { SpeechProviderError } from "./speech/sarvam.provider.ts";
 export {
   createChatAssistantBridge,
   type ChatAssistantBridge,

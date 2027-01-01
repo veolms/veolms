@@ -37,7 +37,7 @@ function LearnerRow({
               {entry.learner.name}
             </strong>
             {entry.isYou ? (
-              <span className="shrink-0 rounded-full bg-(--accent)/12 px-2 py-0.5 text-[0.65rem] font-semibold text-(--accent)">
+              <span className="shrink-0 rounded-full bg-(--accent)/12 px-2 py-0.5 text-[0.65rem] font-semibold text-(--accent-ink,var(--accent))">
                 You
               </span>
             ) : null}
@@ -63,7 +63,7 @@ function LearnerRow({
 
 /**
  * The members who have chosen to share their progress, the one who learned
- * most in the last seven days first. Choosing one shows their days.
+ * most this week (Monday to Sunday) first. Choosing one shows their days.
  */
 export function ProgressCommunity({
   learners,
@@ -91,8 +91,7 @@ export function ProgressCommunity({
         Learning together
       </h2>
       <p className="mt-1 text-sm text-(--muted)">
-        Members who share their progress, by time learned in the last seven
-        days.
+        Members who share their progress, by time learned this week.
       </p>
 
       {loading ? (

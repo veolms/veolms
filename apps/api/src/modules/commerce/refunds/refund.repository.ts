@@ -98,6 +98,26 @@ export async function updateRefundStatus(
 }
 
 /**
+ * Records how a refund the gateway accepted ended, but only while it still
+ * waits. False when that is known already, so that what follows from it
+ * happens once.
+ */
+export async function settleWaitingRefund(
+  database: Executor,
+  refundId: string,
+  status: "processed" | "failed",
+): Promise<boolean> {
+  const settled = await database
+    .updateTable("refunds")
+    .set({ status, updated_at: new Date() })
+    .where("id", "=", refundId)
+    .where("status", "=", "pending")
+    .returning("id")
+    .executeTakeFirst();
+  return settled !== undefined;
+}
+
+/**
  * Records the gateway's answer on a reservation, but only while it is still
  * unconfirmed (`pending` with no gateway refund id). Returns nothing when
  * another request already finalized it, so a repeat can skip side effects
@@ -235,6 +255,27 @@ export async function sumOtherCountedRefunds(
 }
 
 /**
+ * Whether another refund of the same payment, one that takes access, has no
+ * result yet. Until it has, a completed refund takes only its own item, even
+ * when together they return everything: the other one may still fail.
+ */
+export async function isAnotherRefundWaiting(
+  database: Executor,
+  refund: { id: string; payment_id: string },
+): Promise<boolean> {
+  const other = await database
+    .selectFrom("refunds")
+    .select("id")
+    .where("payment_id", "=", refund.payment_id)
+    .where("id", "!=", refund.id)
+    .where("status", "=", "pending")
+    .where("preserve_access", "=", false)
+    .limit(1)
+    .executeTakeFirst();
+  return other !== undefined;
+}
+
+/**
  * Gives a gateway refund id to the admin's unconfirmed reservation for the
  * same refund, if there is one.
  *
@@ -304,6 +345,103 @@ export async function failStrandedReservations(
     .where("gateway_refund_id", "is", null)
     .returning(["id", "order_id", "amount", "currency", "created_at"])
     .execute();
+}
+
+/**
+ * Reservations the gateway never confirmed (no gateway refund id): an
+ * earlier attempt's answer was unclear, so the row was kept `pending` in
+ * case the refund had been made. With the payment's gateway id, so the
+ * reconciliation worker can ask the gateway whether any refund exists.
+ */
+/**
+ * What has been refunded of each of these orders, by order id; an order with
+ * no refund is left out. Refunds of an extra payment are not counted (see
+ * sumOtherCountedRefunds).
+ */
+export async function sumProcessedRefundsByOrderIds(
+  database: Executor,
+  orderIds: readonly string[],
+): Promise<Map<string, number>> {
+  if (orderIds.length === 0) return new Map();
+  const rows = await database
+    .selectFrom("refunds as r")
+    .select(["r.order_id", sql<number>`sum(r.amount)::bigint`.as("amount")])
+    .where("r.order_id", "in", orderIds)
+    .where("r.status", "=", "processed")
+    .where(({ not, exists, selectFrom }) =>
+      not(
+        exists(
+          selectFrom("payments as p")
+            .select("p.id")
+            .whereRef("p.id", "=", "r.payment_id")
+            .where("p.error_code", "=", SURPLUS_CAPTURE_ERROR_CODE),
+        ),
+      ),
+    )
+    .groupBy("r.order_id")
+    .execute();
+  return new Map(rows.map((row) => [row.order_id, Number(row.amount)]));
+}
+
+/** Of these orders, the ones with a refund still waiting (`pending`). */
+export async function listOrderIdsWithPendingRefund(
+  database: Executor,
+  orderIds: readonly string[],
+): Promise<Set<string>> {
+  if (orderIds.length === 0) return new Set();
+  const rows = await database
+    .selectFrom("refunds")
+    .select("order_id")
+    .distinct()
+    .where("order_id", "in", orderIds)
+    .where("status", "=", "pending")
+    .execute();
+  return new Set(rows.map((row) => row.order_id));
+}
+
+export async function listUnconfirmedReservations(
+  database: Executor,
+  olderThanMinutes: number,
+  limit = 100,
+) {
+  const cutoff = new Date(Date.now() - olderThanMinutes * 60 * 1000);
+  return await database
+    .selectFrom("refunds")
+    .innerJoin("payments", "payments.id", "refunds.payment_id")
+    .select([
+      "refunds.id",
+      "refunds.order_id",
+      "refunds.amount",
+      "refunds.currency",
+      "refunds.created_at",
+      "payments.gateway_provider",
+      "payments.gateway_payment_id",
+    ])
+    .where("refunds.status", "=", "pending")
+    .where("refunds.gateway_refund_id", "is", null)
+    .where("refunds.created_at", "<", cutoff)
+    .orderBy("refunds.created_at", "asc")
+    .limit(limit)
+    .execute();
+}
+
+/**
+ * Releases one unconfirmed reservation (see listUnconfirmedReservations):
+ * failed, its key cleared so a new request can start over. Only while it is
+ * still unconfirmed; returns whether it was released.
+ */
+export async function releaseUnconfirmedReservation(
+  database: Executor,
+  refundId: string,
+): Promise<boolean> {
+  const released = await database
+    .updateTable("refunds")
+    .set({ status: "failed", idempotency_key: null, updated_at: new Date() })
+    .where("id", "=", refundId)
+    .where("status", "=", "pending")
+    .where("gateway_refund_id", "is", null)
+    .executeTakeFirst();
+  return Number(released.numUpdatedRows) > 0;
 }
 
 export async function listStaleRefunds(

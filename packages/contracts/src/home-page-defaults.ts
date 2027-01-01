@@ -83,7 +83,7 @@ export type HomePageHeroVideo =
   | { source: "upload"; mediaId: string; fileName: string };
 
 /**
- * A festive greeting and offer (Diwali by default). While it is on, the home
+ * A festive greeting and offer. While it is on, the home
  * hero shows `greeting` and `message` in place of its quote, for visitors and
  * signed-in learners alike, and the sidebar offers `couponCode` (left out
  * when the code is empty) with `couponNote` under it (such as "Up to 50%
@@ -91,6 +91,10 @@ export type HomePageHeroVideo =
  */
 export interface HomePageFestive {
   enabled: boolean;
+  /** Which festival's decorations stand beside the greeting and the offer. */
+  theme: HomePageFestiveTheme;
+  /** The year New Year's decorations welcome; null for the coming one. */
+  year: number | null;
   greeting: string;
   message: string;
   couponCode: string;
@@ -102,6 +106,17 @@ export interface HomePageFestive {
    */
   align: HomePageFestiveAlign;
 }
+
+export const HOME_PAGE_FESTIVE_THEMES = [
+  "diwali",
+  "christmas",
+  "new-year",
+] as const;
+export type HomePageFestiveTheme = (typeof HOME_PAGE_FESTIVE_THEMES)[number];
+
+/** The years New Year's decorations can welcome: a clock is their zero. */
+export const HOME_PAGE_FESTIVE_MIN_YEAR = 2000;
+export const HOME_PAGE_FESTIVE_MAX_YEAR = 2099;
 
 export const HOME_PAGE_FESTIVE_ALIGNS = ["center", "start"] as const;
 export type HomePageFestiveAlign = (typeof HOME_PAGE_FESTIVE_ALIGNS)[number];
@@ -130,6 +145,8 @@ export const DEFAULT_HOME_PAGE_SETTINGS: HomePageSettings = {
   // Off and empty until an admin sets a festival up.
   festive: {
     enabled: false,
+    theme: "diwali",
+    year: null,
     greeting: "",
     message: "",
     couponCode: "",

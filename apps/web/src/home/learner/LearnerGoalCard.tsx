@@ -14,34 +14,12 @@ import {
   timeOverGoalParts,
 } from "./learnerGoalFormat";
 import { GoalEditorForm, GoalSaveButton } from "./GoalEditorForm";
-import { resumePaneClasses } from "./learnerHeroLayout";
+import {
+  LearnerGoalCardSkeleton,
+  goalCardClasses,
+} from "./LearnerGoalCardSkeleton";
+import { goalTextFromMinutes } from "./goalInput";
 import { useGoalEditor } from "./useGoalEditor";
-
-/**
- * The light of the hero's glow (see `phoneBackdropClasses`), which comes
- * from the top right corner, falling on the card: its top right edge
- * catches it as a soft rim, and a faint wash of it lies just inside. Both
- * are in the theme's accent, kept very soft, and fainter by day.
- */
-const cornerLightClasses = [
-  "[--glow:var(--accent)] supports-[color:oklch(from_white_l_c_h)]:[--glow:oklab(from_var(--accent)_max(l,0.7)_a_b)]",
-  "before:pointer-events-none before:absolute before:inset-0 before:rounded-[inherit] before:bg-[radial-gradient(70%_90%_at_100%_0%,color-mix(in_srgb,var(--glow)_8%,transparent),transparent_70%)]",
-  "after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:p-px after:bg-[radial-gradient(55%_75%_at_100%_0%,color-mix(in_srgb,var(--glow)_32%,transparent),color-mix(in_srgb,var(--glow)_10%,transparent)_45%,transparent_75%)] after:[mask:linear-gradient(#000_0_0)_content-box_exclude,linear-gradient(#000_0_0)]",
-  // It follows the lamp, as the glow does (see `phoneBackdropClasses`).
-  "before:transition-opacity before:duration-300 after:transition-opacity after:duration-300 motion-reduce:before:transition-none motion-reduce:after:transition-none",
-  "[[data-lamp=off]_&]:before:opacity-0 [[data-lamp=off]_&]:after:opacity-0",
-  "[:root[data-theme=light]_&]:[--glow:var(--accent)] [:root[data-theme=light]_&]:before:opacity-0 [:root[data-theme=light]_&]:after:opacity-0 [:root[data-theme=light]_[data-lamp=on]_&]:before:opacity-60 [:root[data-theme=light]_[data-lamp=on]_&]:after:opacity-50",
-].join(" ");
-
-/**
- * The goal card's own room. It is drawn on the same frosted surface as the
- * course's card under it, and stands in for the laptop's screen, which a
- * phone does not show (see `pictureBandClasses`).
- */
-export const goalCardClasses = `${resumePaneClasses} ${cornerLightClasses} w-full p-4 sm:hidden`;
-
-const pulse = "animate-pulse motion-reduce:animate-none";
-const placeholder = `${pulse} block rounded-md bg-current/14`;
 
 /**
  * One of the three figures along the card's foot. They stand in a line,
@@ -81,8 +59,12 @@ export function LearnerGoalCard({
   isLoading: boolean;
 }) {
   // An API that predates the default goal answers with none.
-  const goalMinutes = summary?.dailyGoalMinutes ?? DEFAULT_DAILY_GOAL_MINUTES;
-  const editor = useGoalEditor(goalMinutes);
+  const currentGoalMinutes =
+    summary?.dailyGoalMinutes ?? DEFAULT_DAILY_GOAL_MINUTES;
+  // The day keeps the goal it began with; a change since applies from the
+  // learner's next local day.
+  const goalMinutes = summary?.todayGoalMinutes ?? currentGoalMinutes;
+  const editor = useGoalEditor(currentGoalMinutes);
   if (!summary) {
     return isLoading ? (
       <LearnerGoalCardSkeleton />
@@ -171,6 +153,12 @@ export function LearnerGoalCard({
                 </span>
               </p>
             )}
+            {!editor.editing && currentGoalMinutes !== goalMinutes ? (
+              <p className="mt-2 text-xs text-(--muted)">
+                Your new goal, {goalTextFromMinutes(currentGoalMinutes)}, starts
+                tomorrow.
+              </p>
+            ) : null}
           </div>
           {/* The tick that saves the goal takes its place while the goal
               is edited. */}
@@ -186,7 +174,7 @@ export function LearnerGoalCard({
               onClick={editor.open}
               aria-label="Edit your daily goal"
               title="Edit your daily goal"
-              className="grid size-12 shrink-0 cursor-pointer place-items-center rounded-2xl bg-current/6 text-[color-mix(in_srgb,var(--accent)_70%,white)] shadow-[inset_0_0_0_1px_color-mix(in_srgb,currentColor_12%,transparent)] transition-colors hover:bg-current/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) [:root[data-theme=light]_&]:text-(--accent)"
+              className="grid size-12 shrink-0 cursor-pointer place-items-center rounded-2xl bg-current/6 text-[color-mix(in_srgb,var(--accent)_70%,white)] shadow-[inset_0_0_0_1px_color-mix(in_srgb,currentColor_12%,transparent)] transition-colors hover:bg-current/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) [:root[data-theme=light]_&]:text-(--accent-ink,var(--accent))"
             >
               <Target size={24} weight="bold" aria-hidden="true" />
             </button>
@@ -200,20 +188,23 @@ export function LearnerGoalCard({
           aria-valuemax={100}
           aria-valuenow={Math.min(100, percent)}
           aria-valuetext={`${today.done} of ${today.goal}`}
-          className="mt-4 flex h-2.5 gap-1 overflow-hidden rounded-full bg-current/10"
+          className={`mt-4 flex h-2.5 overflow-hidden rounded-full ${
+            beyond ? "gap-0.5" : "bg-current/10"
+          }`}
         >
           <span
             style={{ width: `${barShare}%` }}
-            // Past the goal the two parts are each rounded at both ends,
-            // with the track between them; the glow would fill that space.
-            className={`h-full shrink-0 rounded-full bg-[linear-gradient(90deg,color-mix(in_srgb,var(--accent)_55%,white),color-mix(in_srgb,var(--accent)_85%,white))] transition-[width] duration-700 ease-out motion-reduce:transition-none [:root[data-theme=light]_&]:bg-[linear-gradient(90deg,color-mix(in_srgb,var(--accent)_70%,white),var(--accent))] ${
+            // Past the goal the two parts sit 2px apart (the track
+            // is not drawn, so the card shows in the gap); a glow
+            // would spill over it.
+            className={`h-full shrink-0 rounded-l-full bg-[linear-gradient(90deg,color-mix(in_srgb,var(--accent)_55%,white),color-mix(in_srgb,var(--accent)_85%,white))] transition-[width] duration-700 ease-out motion-reduce:transition-none [:root[data-theme=light]_&]:bg-[linear-gradient(90deg,color-mix(in_srgb,var(--accent)_70%,white),var(--accent))] ${
               beyond
                 ? ""
-                : "shadow-[0_0_14px_color-mix(in_srgb,var(--accent)_50%,transparent)]"
+                : "rounded-r-full shadow-[0_0_14px_color-mix(in_srgb,var(--accent)_50%,transparent)]"
             }`}
           />
           {beyond ? (
-            <span className="h-full min-w-0 flex-1 rounded-full bg-[linear-gradient(90deg,#4ade80,#86efac)]" />
+            <span className="h-full min-w-0 flex-1 rounded-r-full bg-[linear-gradient(90deg,#4ade80,#86efac)]" />
           ) : null}
         </div>
 
@@ -227,9 +218,9 @@ export function LearnerGoalCard({
                 <BookOpen
                   weight="fill"
                   aria-hidden="true"
-                  // The same blue in every theme, beside the amber and
-                  // green of the other two.
-                  className={`${chipIconClasses} text-[#5b82ff]`}
+                  // Blue beside the amber and green of the other two, deepened
+                  // on light themes as they are (see lib/tone.ts).
+                  className={`${chipIconClasses} text-[oklch(from_#5b82ff_min(l,var(--tone-max-l))_c_h)]`}
                 />
               }
             >
@@ -277,22 +268,3 @@ export function LearnerGoalCard({
  * The goal card before the learner's summary has arrived, the card's own
  * height so nothing under it moves when it does.
  */
-export function LearnerGoalCardSkeleton() {
-  return (
-    <div aria-hidden="true" className={goalCardClasses}>
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0 flex-1">
-          <span className={`${placeholder} mt-0.5 h-4 w-28`} />
-          <span className={`${placeholder} mt-3.5 h-10 w-40`} />
-        </div>
-        <span className={`${placeholder} size-12 rounded-2xl`} />
-      </div>
-      <span className={`${placeholder} mt-4 h-2.5 rounded-full`} />
-      <div className="mt-4 flex h-5 items-center gap-4">
-        <span className={`${placeholder} h-3.5 w-20`} />
-        <span className={`${placeholder} h-3.5 w-22`} />
-        <span className={`${placeholder} h-3.5 w-26`} />
-      </div>
-    </div>
-  );
-}

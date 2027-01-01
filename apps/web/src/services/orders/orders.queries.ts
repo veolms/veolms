@@ -11,6 +11,7 @@ import type {
   OrderResponse,
   OrderStatsQueryInput,
   OrderStatsResponse,
+  OrderCountryOptionsResponse,
   OrderCourseOptionsResponse,
   Invoice,
   OrderView,
@@ -44,6 +45,16 @@ export function useOrderCourseOptions(options?: { enabled?: boolean }) {
   return useQuery<OrderCourseOptionsResponse, ApiError>({
     queryKey: orderKeys.courseOptions(),
     queryFn: () => ordersService.listOrderCourseOptions(),
+    enabled: options?.enabled ?? true,
+    staleTime: 5 * 60 * 1000,
+  });
+}
+
+/** The buyer countries seen across orders. */
+export function useOrderCountryOptions(options?: { enabled?: boolean }) {
+  return useQuery<OrderCountryOptionsResponse, ApiError>({
+    queryKey: orderKeys.countryOptions(),
+    queryFn: () => ordersService.listOrderCountryOptions(),
     enabled: options?.enabled ?? true,
     staleTime: 5 * 60 * 1000,
   });

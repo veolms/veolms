@@ -65,9 +65,28 @@ export const CODING_LIMITS = {
   maxTestTimeoutMs: 5_000,
   /** Failed submissions per learner per lesson that keep their code. */
   keptFailedSubmissions: 5,
-  submitsPerHour: 30,
+  submitsPerHour: 60,
+  /** Sealed editor attempts per learner per hour. */
+  attemptsPerHour: 120,
+  /** Editor attempts per learner per lesson that keep their code. */
+  keptEditorAttempts: 500,
   draftSavesPerMinute: 6,
 } as const;
+
+/**
+ * The most characters a sealed attempt's `ct` can need. The server accepts
+ * 128 KB of code; JSON writes a control character (a NUL) as 6 characters,
+ * and a test message (500 characters) the same; base64url adds a third.
+ */
+const MAX_ATTEMPT_JSON_CHARS =
+  6 * CODING_LIMITS.maxSubmissionBytes +
+  CODING_LIMITS.maxTests * (6 * 500 + 200) +
+  16 * 1024;
+export const ATTEMPT_CIPHERTEXT_MAX_CHARS = Math.ceil(
+  (MAX_ATTEMPT_JSON_CHARS * 4) / 3,
+);
+/** The attempt request body: the ciphertext and the rest of the envelope. */
+export const ATTEMPT_REQUEST_MAX_BYTES = ATTEMPT_CIPHERTEXT_MAX_CHARS + 4096;
 
 const uuid = z.uuid();
 const shortId = z
@@ -125,21 +144,84 @@ export const codingEntrySchema = z.strictObject({
     .optional(),
 });
 
-/** One row of a `function` exercise's table: call with args, expect a value. */
-export const codingTestCaseSchema = z.strictObject({
-  id: shortId,
-  name: z.string().trim().min(1).max(160),
-  args: z.array(z.unknown()).max(20),
-  expected: z.unknown(),
-  compare: codingCompareSchema.default("deepEqual"),
-  hidden: z.boolean().default(false),
-  timeoutMs: z
+/**
+ * An input too big to write in the table: our server calls this function of
+ * a hidden file with the seed and the size, and it returns the arguments.
+ */
+export const codingGeneratedInputSchema = z.strictObject({
+  file: codingFilePathSchema,
+  name: z
+    .string()
+    .trim()
+    .max(80)
+    .regex(/^[A-Za-z_$][A-Za-z0-9_$]*$/, "Not a valid JavaScript name."),
+  seed: z
     .number()
     .int()
-    .min(CODING_LIMITS.minTestTimeoutMs)
-    .max(CODING_LIMITS.maxTestTimeoutMs)
-    .optional(),
+    .min(0)
+    .max(2 ** 31 - 1),
+  size: z.number().int().min(1).max(10_000_000),
 });
+
+/** One row of a `function` exercise's table: call with args, expect a value. */
+export const codingTestCaseSchema = z
+  .strictObject({
+    id: shortId,
+    name: z.string().trim().min(1).max(160),
+    /** `[]` for a generated case. */
+    args: z.array(z.unknown()).max(20),
+    /** `null` for a generated case. */
+    expected: z.unknown(),
+    compare: codingCompareSchema.default("deepEqual"),
+    hidden: z.boolean().default(false),
+    timeoutMs: z
+      .number()
+      .int()
+      .min(CODING_LIMITS.minTestTimeoutMs)
+      .max(CODING_LIMITS.maxTestTimeoutMs)
+      .optional(),
+    /** Makes this a generated case: only our server runs it. */
+    generate: codingGeneratedInputSchema.optional(),
+    /**
+     * A generated case's right answer, from the author's solution. Set by the
+     * API at publish; a long answer is kept as its hash.
+     */
+    answer: z
+      .union([
+        z.strictObject({ value: z.unknown() }),
+        z.strictObject({ hash: z.string().regex(/^[0-9a-f]{64}$/) }),
+      ])
+      .optional(),
+  })
+  .superRefine((test, ctx) => {
+    if (!test.generate) {
+      if (test.answer !== undefined)
+        ctx.addIssue({
+          code: "custom",
+          path: ["answer"],
+          message: "Only a generated case has a stored answer.",
+        });
+      return;
+    }
+    if (test.args.length > 0)
+      ctx.addIssue({
+        code: "custom",
+        path: ["args"],
+        message: "A generated case takes its inputs from its generator.",
+      });
+    if (test.expected !== null)
+      ctx.addIssue({
+        code: "custom",
+        path: ["expected"],
+        message: "The answer of a generated case is worked out at publish.",
+      });
+    if (!test.hidden)
+      ctx.addIssue({
+        code: "custom",
+        path: ["hidden"],
+        message: "A generated case is always hidden.",
+      });
+  });
 
 /** A test the page found in a script suite (names it, says if hidden). */
 export const codingScriptTestSchema = z.strictObject({
@@ -170,6 +252,10 @@ export const codingTestsSchema = z.discriminatedUnion("format", [
       .optional(),
   }),
 ]);
+
+/** Stands in a hint for a text the learner has not been sent yet. */
+export const HINT_NOT_SENT =
+  "This hint is open now. Reload the page to read it.";
 
 export const codingHintSchema = z.strictObject({
   id: shortId,
@@ -220,6 +306,12 @@ export const codingExerciseVersionSchema = z.strictObject({
   settings: codingSettingsSchema,
   /** How the answer works (Markdown); learners see it by the solution policy. */
   editorial: z.string(),
+  /**
+   * A right but slow answer. A lab with generated cases needs one: it must
+   * run out of time on at least one of them. Only there when it has files: an
+   * editor opened before this key existed refuses an answer that names it.
+   */
+  slowSolutionFiles: codingFilesSchema.optional(),
   suiteHash: z.string(),
   validatedAt: z.string().nullable(),
   publishedAt: z.string().nullable(),
@@ -241,6 +333,10 @@ export const courseCodingExerciseSchema = z.strictObject({
       assignmentId: uuid,
       lessonId: uuid,
       lessonTitle: z.string(),
+      /** Lives only in the lesson's notes, not in learners' lab lists. */
+      noteOnly: z.boolean(),
+      /** A draft or published note of that lesson has a lab block for it. */
+      linkedFromNote: z.boolean(),
     }),
   ),
   updatedAt: z.string(),
@@ -258,8 +354,14 @@ export const codingAssignmentSchema = z.strictObject({
   courseId: uuid,
   lessonId: uuid.nullable(),
   required: z.boolean(),
+  noteOnly: z.boolean(),
   solutionPolicy: codingSolutionPolicySchema,
   solutionAfterFailedSubmits: z.number().int().min(1).max(50),
+});
+
+/** Moves a lab between the lesson's lab list and its notes only. */
+export const updateCodingAssignmentPlacementRequestSchema = z.strictObject({
+  noteOnly: z.boolean(),
 });
 
 /** An exercise as its author edits it. */
@@ -298,6 +400,8 @@ export const createCodingExerciseRequestSchema = z.strictObject({
   language: codingLanguageSchema.optional(),
   difficulty: codingDifficultySchema.optional(),
   estimatedMinutes: z.number().int().min(1).max(240).optional(),
+  /** A lab that lives only in the lesson's notes (never required). */
+  noteOnly: z.boolean().optional(),
 });
 
 export const updateCodingExerciseRequestSchema = z.strictObject({
@@ -312,6 +416,7 @@ export const updateCodingExerciseRequestSchema = z.strictObject({
   hints: z.array(codingHintSchema).max(CODING_LIMITS.maxHints).optional(),
   settings: codingSettingsSchema.optional(),
   editorial: z.string().max(CODING_LIMITS.maxEditorialChars).optional(),
+  slowSolutionFiles: codingFilesSchema.optional(),
   topics: codingTopicsSchema.optional(),
   /** When learners may open the editorial and answer (every lecture it is on). */
   solutionPolicy: codingSolutionPolicySchema.optional(),
@@ -397,6 +502,14 @@ export const codingLessonSchema = z.strictObject({
     supportFiles: codingFilesSchema,
     entry: codingEntrySchema,
     tests: codingTestsSchema,
+    /** Big-input tests that only our server runs, on submit. */
+    serverCases: z
+      .array(z.strictObject({ id: shortId, name: z.string() }))
+      .optional(),
+    /**
+     * All of them, in order. One that needs more failed submits says only
+     * that: its text stays on the server.
+     */
     hints: z.array(codingHintSchema),
     settings: codingSettingsSchema,
     suiteHash: z.string(),
@@ -418,6 +531,15 @@ export const codingLessonSchema = z.strictObject({
    * saved or recorded.
    */
   preview: z.boolean().optional(),
+  /** Set while it is in the learner's quick check: hints and answer wait. */
+  quickCheck: z
+    .strictObject({ slug: z.string(), title: z.string() })
+    .optional(),
+});
+
+/** The hints again after a failed submit: more of them may be open now. */
+export const codingHintsResponseSchema = z.strictObject({
+  hints: z.array(codingHintSchema),
 });
 
 /** Seconds of coding since the last save (tab visible, recently typed). */
@@ -445,6 +567,12 @@ export const codingTestResultSchema = z.strictObject({
 });
 
 export const submitCodingRequestSchema = z.strictObject({
+  /**
+   * Made once per submit on the learner's computer and kept by every retry,
+   * so a submit whose answer was lost is stored once. Optional for pages
+   * that were loaded before this existed.
+   */
+  attemptId: uuid.optional(),
   versionId: uuid,
   suiteHash: z.string().min(1).max(128),
   files: codingFilesSchema,
@@ -459,15 +587,89 @@ export const submitCodingRequestSchema = z.strictObject({
     .optional(),
   activeSeconds: activeSecondsSchema.optional(),
 });
+export const codingCheckStatusSchema = z.enum(["checking", "checked", "error"]);
+
+/** What the learner's computer made: one run, before it is sealed. */
+export const attemptPlainSchema = z.strictObject({
+  /** UUIDv7 made on the learner's computer. */
+  attemptId: uuid,
+  assignmentId: uuid,
+  versionId: uuid,
+  suiteHash: z.string().min(1).max(128),
+  files: codingFilesSchema,
+  results: z.array(codingTestResultSchema).max(CODING_LIMITS.maxTests),
+  durationMs: z.number().int().min(0).max(600_000),
+  madeAt: z.iso.datetime(),
+  nodeVersion: z.string().max(40),
+});
+/** An attempt sealed to the server's key; only the server can open it. */
+export const attemptEnvelopeSchema = z.strictObject({
+  v: z.literal(1),
+  kid: z.string().min(1).max(40),
+  epk: z.string().max(64),
+  iv: z.string().max(32),
+  tag: z.string().max(32),
+  ct: z.string().max(ATTEMPT_CIPHERTEXT_MAX_CHARS),
+});
+export const sendAttemptRequestSchema = z.strictObject({
+  envelope: attemptEnvelopeSchema,
+});
+export const sealingKeyResponseSchema = z.strictObject({
+  kid: z.string(),
+  publicKey: z.string(),
+});
+
+/** The server's check of an attempt, next to what the learner's run said. */
+export const codingCheckSchema = z.strictObject({
+  status: codingCheckStatusSchema,
+  clientPassed: z.boolean(),
+  /** Null while checking or on error. */
+  agreed: z.boolean().nullable(),
+  serverNodeVersion: z.string().nullable(),
+  /** The server's once checked; empty while checking. */
+  results: z.array(codingTestResultSchema),
+});
+
+/** Stream event sent when a check finishes. */
+export const CODING_CHECKED_EVENT = "coding.checked";
+export const codingCheckedEventSchema = z.strictObject({
+  assignmentId: uuid,
+  submissionId: uuid,
+  attemptId: uuid.nullable(),
+});
+
+/**
+ * `passed`, `passedCount`, `totalCount` and `firstPass` are the server's
+ * verdict: false or 0 while `check.status` is "checking" or "error".
+ */
 export const submitCodingResponseSchema = z.strictObject({
   submissionId: uuid,
+  attemptId: uuid.nullable(),
   passed: z.boolean(),
   passedCount: z.number().int().nonnegative(),
   totalCount: z.number().int().nonnegative(),
   /** True when this submission completed the lesson for the first time. */
   firstPass: z.boolean(),
+  check: codingCheckSchema,
+  /** True only when the server itself ran the checker; false when it accepted the learner's results. */
+  rerun: z.boolean().default(false),
   state: codingLearnerStateSchema,
 });
+/**
+ * The website submit's answer. A submit without an attempt id comes from a
+ * page loaded before attempt ids: its reader refuses fields it does not know
+ * and would send the submit again, so it gets only the fields of that time.
+ * An API from that time answers the same way.
+ */
+export const submitCodingOlderResponseSchema = submitCodingResponseSchema.omit({
+  attemptId: true,
+  check: true,
+  rerun: true,
+});
+export const submitCodingWebsiteResponseSchema = z.union([
+  submitCodingResponseSchema,
+  submitCodingOlderResponseSchema,
+]);
 
 export const codingSubmissionSummarySchema = z.strictObject({
   id: uuid,
@@ -484,6 +686,15 @@ export const codingSubmissionSummarySchema = z.strictObject({
   durationMs: z.number().int().nonnegative().nullable(),
   /** The learner's timer at this submit. */
   solveSeconds: z.number().int().nonnegative().nullable(),
+  status: codingCheckStatusSchema,
+  attemptId: uuid.nullable(),
+  source: z.enum(["website", "editor"]),
+  /** True only when the server itself ran the checker for this submission. */
+  rerun: z.boolean().default(false),
+});
+/** `source` keeps only that source's submissions, before the history limit. */
+export const codingSubmissionsQuerySchema = z.object({
+  source: z.enum(["editor", "website"]).optional(),
 });
 export const codingSubmissionsResponseSchema = z.strictObject({
   submissions: z.array(codingSubmissionSummarySchema),
@@ -645,6 +856,7 @@ export type CodingSolutionPolicy = z.infer<typeof codingSolutionPolicySchema>;
 export type CodingCompare = z.infer<typeof codingCompareSchema>;
 export type CodingFile = z.infer<typeof codingFileSchema>;
 export type CodingEntry = z.infer<typeof codingEntrySchema>;
+export type CodingGeneratedInput = z.infer<typeof codingGeneratedInputSchema>;
 export type CodingTestCase = z.infer<typeof codingTestCaseSchema>;
 export type CodingScriptTest = z.infer<typeof codingScriptTestSchema>;
 export type CodingTests = z.infer<typeof codingTestsSchema>;
@@ -661,6 +873,9 @@ export type LecturePracticeResponse = z.infer<
 >;
 export type CodingExercise = z.infer<typeof codingExerciseSchema>;
 export type CodingAssignment = z.infer<typeof codingAssignmentSchema>;
+export type UpdateCodingAssignmentPlacementRequest = z.infer<
+  typeof updateCodingAssignmentPlacementRequestSchema
+>;
 export type CreateCodingExerciseRequest = z.infer<
   typeof createCodingExerciseRequestSchema
 >;
@@ -673,11 +888,18 @@ export type PublishCodingExerciseRequest = z.infer<
 export type CodingLanguage = z.infer<typeof codingLanguageSchema>;
 export type CodingLearnerState = z.infer<typeof codingLearnerStateSchema>;
 export type CodingLesson = z.infer<typeof codingLessonSchema>;
+export type CodingHintsResponse = z.infer<typeof codingHintsResponseSchema>;
 export type SaveCodingDraftRequest = z.infer<
   typeof saveCodingDraftRequestSchema
 >;
 export type CodingTestResult = z.infer<typeof codingTestResultSchema>;
 export type SubmitCodingRequest = z.infer<typeof submitCodingRequestSchema>;
+export type AttemptPlain = z.infer<typeof attemptPlainSchema>;
+export type AttemptEnvelope = z.infer<typeof attemptEnvelopeSchema>;
+export type SendAttemptRequest = z.infer<typeof sendAttemptRequestSchema>;
+export type SealingKeyResponse = z.infer<typeof sealingKeyResponseSchema>;
+export type CodingCheck = z.infer<typeof codingCheckSchema>;
+export type CodingCheckedEvent = z.infer<typeof codingCheckedEventSchema>;
 export type SubmitCodingResponse = z.infer<typeof submitCodingResponseSchema>;
 export type CodingSubmissionSummary = z.infer<
   typeof codingSubmissionSummarySchema

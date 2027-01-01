@@ -1,26 +1,17 @@
 import { ArrowSquareOutIcon as ArrowSquareOut } from "@phosphor-icons/react/ArrowSquareOut";
-import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
-import { CircleIcon as Circle } from "@phosphor-icons/react/Circle";
 import { CircleNotchIcon as CircleNotch } from "@phosphor-icons/react/CircleNotch";
-import { MinusCircleIcon as MinusCircle } from "@phosphor-icons/react/MinusCircle";
 import { StopIcon as Stop } from "@phosphor-icons/react/Stop";
-import { XCircleIcon as XCircle } from "@phosphor-icons/react/XCircle";
-import type {
-  AssistantCard as Card,
-  AssistantCardStep,
-} from "@veolms/contracts";
+import type { AssistantCard as Card } from "@veolms/contracts";
 
 import { getApiError } from "../../lib/api-error";
 import { useStopAssistantCard } from "../../services/assistant";
 import { cn } from "../../lib/utils";
-
-const KIND_LABELS: Record<Card["kind"], string> = {
-  fix: "Bug fix",
-  build: "Feature",
-  research: "Research",
-  ask: "Question",
-  review: "Review",
-};
+import {
+  AssistantBlocksReply,
+  type ReplyPictureSource,
+} from "./AssistantBlocksReply";
+import { AssistantReply } from "./AssistantReply";
+import { KIND_LABELS, StepIcon, STEP_STATE_NAMES } from "./assistantCardParts";
 
 const STATE_LABELS: Record<Card["state"], string> = {
   queued: "Queued",
@@ -37,62 +28,6 @@ const FINISHED: ReadonlySet<Card["state"]> = new Set([
   "stopped",
 ]);
 
-function StepIcon({ state }: { state: AssistantCardStep["state"] }) {
-  const common = "shrink-0";
-  switch (state) {
-    case "done":
-      return (
-        <CheckCircle
-          size={17}
-          weight="fill"
-          className={cn(common, "text-(--success)")}
-          aria-hidden="true"
-        />
-      );
-    case "active":
-      return (
-        <CircleNotch
-          size={17}
-          className={cn(common, "animate-spin text-(--accent)")}
-          aria-hidden="true"
-        />
-      );
-    case "failed":
-      return (
-        <XCircle
-          size={17}
-          weight="fill"
-          className={cn(common, "text-(--danger)")}
-          aria-hidden="true"
-        />
-      );
-    case "skipped":
-      return (
-        <MinusCircle
-          size={17}
-          className={cn(common, "text-(--muted)")}
-          aria-hidden="true"
-        />
-      );
-    default:
-      return (
-        <Circle
-          size={17}
-          className={cn(common, "text-(--muted)")}
-          aria-hidden="true"
-        />
-      );
-  }
-}
-
-const STEP_STATE_NAMES: Record<AssistantCardStep["state"], string> = {
-  done: "done",
-  active: "in progress",
-  failed: "failed",
-  skipped: "skipped",
-  pending: "not started",
-};
-
 /**
  * An assistant request's status card, drawn inside Claude's chat bubble:
  * what kind of request, where it stands, its steps, its links and Stop.
@@ -101,18 +36,30 @@ const STEP_STATE_NAMES: Record<AssistantCardStep["state"], string> = {
 export function AssistantCard({
   card,
   onError,
+  pictures,
 }: {
   card: Card;
   onError: (message: string) => void;
+  pictures?: ReplyPictureSource;
 }) {
   const stop = useStopAssistantCard(card.roomId);
+  if (card.blocks.length > 0) {
+    return (
+      <AssistantBlocksReply card={card} onError={onError} pictures={pictures} />
+    );
+  }
+  if (card.text !== null) {
+    return (
+      <AssistantReply card={{ ...card, text: card.text }} onError={onError} />
+    );
+  }
   const finished = FINISHED.has(card.state);
   const stopping = card.stopRequested && !finished;
 
   return (
     <section
       aria-label={`${KIND_LABELS[card.kind]}: ${card.title}`}
-      className="flex min-w-60 flex-col gap-2 py-0.5"
+      className="flex w-full min-w-[min(15rem,100%)] flex-col gap-2 py-0.5"
     >
       <div className="flex flex-wrap items-center gap-2">
         <span className="rounded-full bg-(--accent-soft) px-2 py-0.5 text-[0.72rem] font-semibold text-(--accent-ink)">
@@ -135,7 +82,7 @@ export function AssistantCard({
           {stopping ? "Stopping…" : STATE_LABELS[card.state]}
         </span>
       </div>
-      <p className="m-0 text-[0.92rem] font-semibold text-(--text)">
+      <p className="m-0 min-w-0 break-words text-[0.92rem] font-semibold text-(--text)">
         {card.title}
       </p>
       {card.steps.length > 0 ? (
@@ -154,7 +101,7 @@ export function AssistantCard({
               )}
             >
               <StepIcon state={step.state} />
-              <span>{step.label}</span>
+              <span className="min-w-0 break-words">{step.label}</span>
               <span className="sr-only">, {STEP_STATE_NAMES[step.state]}</span>
             </li>
           ))}

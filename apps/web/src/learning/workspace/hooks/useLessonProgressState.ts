@@ -1,7 +1,7 @@
+import { lessonPictureUrl } from "../../../courses/lessonPicture";
 import { useEffect, useMemo, useRef } from "react";
 import type { NextLessonInfo } from "../../player";
 import type { Lesson } from "../../courseContent";
-import { mediaService } from "../../../services/media";
 import { NON_VIDEO_LESSON_LABELS } from "../../lessonWithoutVideo";
 import {
   getCourseThumbnail,
@@ -29,6 +29,7 @@ import {
 } from "../../../services/courses";
 
 export interface UseLessonProgressStateArgs {
+  awaitedLessonUuid: string | null;
   courseSlug: string | undefined;
   userId: string | undefined;
   isApiRoute: boolean;
@@ -67,6 +68,7 @@ export interface UseLessonProgressStateResult {
 }
 
 export function useLessonProgressState({
+  awaitedLessonUuid,
   courseSlug,
   userId,
   isApiRoute,
@@ -108,7 +110,7 @@ export function useLessonProgressState({
   // not hold had every read and every save refused (403), every few
   // seconds and on from the mini player after they left. The access answer
   // is the one the page already holds (no request of its own).
-  const courseAccess = useCourseAccess(courseOverview?.course.slug, {
+  const courseAccess = useCourseAccess(courseOverview?.course?.slug, {
     enabled: Boolean(userId),
     fromTabCopy: true,
   }).data;
@@ -127,11 +129,11 @@ export function useLessonProgressState({
     progressKnown,
     recordProgress,
   } = useLearningProgress({
-    courseKey: courseOverview?.course.slug,
+    courseKey: courseOverview?.course?.slug,
     userId,
     lessonIdsByNumber,
     enabled:
-      Boolean(courseOverview?.course.slug) &&
+      Boolean(courseOverview?.course?.slug) &&
       progressKept &&
       !(
         courseAccessRefused &&
@@ -141,7 +143,7 @@ export function useLessonProgressState({
   });
   // Handed to the persistent player so progress is still recorded while it
   // plays as the mini player, after this page has unmounted.
-  const progressCourseKey = courseOverview?.course.slug;
+  const progressCourseKey = courseOverview?.course?.slug;
   const detachedProgressTarget = useMemo(
     () =>
       userId && progressCourseKey && progressKept
@@ -195,6 +197,7 @@ export function useLessonProgressState({
   // finishing while it plays is not opened again).
   const notedOpenRef = useRef<number | null>(null);
   useEffect(() => {
+    if (awaitedLessonUuid) return;
     if (!progressKept || !progressKnown || !progressCourseKey) return;
     const durationSeconds =
       adaptedCurriculum?.lessonsByNumber.get(selectedLesson)?.durationSeconds;
@@ -214,6 +217,7 @@ export function useLessonProgressState({
     );
   }, [
     adaptedCurriculum,
+    awaitedLessonUuid,
     lessonProgress,
     progressCourseKey,
     progressKept,
@@ -241,7 +245,7 @@ export function useLessonProgressState({
       : undefined;
   const courseThumbnail = useMemo(() => {
     if (courseOverview) {
-      return courseOverview.course.thumbnailUrl || undefined;
+      return courseOverview?.course?.thumbnailUrl || undefined;
     }
     if (isCourseOverviewError) {
       return undefined;
@@ -249,7 +253,7 @@ export function useLessonProgressState({
     return isApiRoute ? undefined : getCourseThumbnail(courseSlug);
   }, [courseOverview, courseSlug, isApiRoute, isCourseOverviewError]);
   const courseThumbnailSrcSet =
-    courseOverview?.course.thumbnailSrcSet
+    courseOverview?.course?.thumbnailSrcSet
       ?.map(({ url, width }) => `${url} ${width}w`)
       .join(", ") ||
     (!isApiRoute && !isCourseOverviewError
@@ -262,8 +266,9 @@ export function useLessonProgressState({
     const section = curriculumSections.find(({ lessons }) =>
       lessons.some(([id]) => id === nextLessonId),
     );
-    const nextLessonMediaId =
-      adaptedCurriculum?.lessonsByNumber.get(nextLessonId)?.contentMediaId;
+    const nextLessonRecord =
+      adaptedCurriculum?.lessonsByNumber.get(nextLessonId);
+    const nextLessonMediaId = nextLessonRecord?.contentMediaId;
     const nextIndex = lessonSequence.indexOf(nextLessonId);
     return {
       id: nextLessonId,
@@ -271,9 +276,12 @@ export function useLessonProgressState({
       // A reading or a quiz has no length to show; it is named instead.
       duration: (lesson[5] && NON_VIDEO_LESSON_LABELS[lesson[5]]) || lesson[2],
       sectionTitle: section?.title,
-      thumbnailSrc: nextLessonMediaId
-        ? mediaService.getVideoThumbnailUrl(nextLessonMediaId)
-        : courseThumbnail,
+      thumbnailSrc: lessonPictureUrl({
+        thumbnailMediaId: nextLessonRecord?.thumbnailMediaId,
+        videoMediaId: nextLessonMediaId,
+        fallback: courseThumbnail,
+        width: 640,
+      }),
       lectureNumber: nextIndex >= 0 ? nextIndex + 1 : undefined,
       totalLessons: lessonSequence.length,
     };

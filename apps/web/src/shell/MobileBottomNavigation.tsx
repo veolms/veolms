@@ -14,15 +14,19 @@ import {
   type NavigationItem,
 } from "./navigation";
 import { leavesClickToBrowser, navigationHref } from "./navigationLink";
+import { useMenuAddress } from "../routing/sectionReturn";
+import {
+  setMobileBottomNavHidden,
+  useMobileBottomNavHidden,
+} from "./mobileBottomNavHidden";
 import { NavCountBadge } from "./NavCountBadge";
+import { useLiveEventCount } from "./hooks/useLiveEventCount";
 import type { NavigationItemWithMetadata } from "./navigation";
 import type { SidebarPreferences } from "../settings/settingsPreferences";
 
 export interface MobileBottomNavigationProps {
   mobileBottomNavRef: RefObject<HTMLElement | null>;
-  mobileBottomNavHidden: boolean;
   effectiveRole: CourseRole;
-  setMobileBottomNavHidden: Dispatch<SetStateAction<boolean>>;
   mobileNavigation: NavigationItem[];
   isNavigationItemActive: (item: NavigationItemWithMetadata) => boolean;
   sidebarPreferences: SidebarPreferences;
@@ -41,9 +45,7 @@ export interface MobileBottomNavigationProps {
 
 export function MobileBottomNavigation({
   mobileBottomNavRef,
-  mobileBottomNavHidden,
   effectiveRole,
-  setMobileBottomNavHidden,
   mobileNavigation,
   isNavigationItemActive,
   sidebarPreferences,
@@ -58,6 +60,9 @@ export function MobileBottomNavigation({
   unreadNotificationCount,
   unreadChatCount,
 }: MobileBottomNavigationProps) {
+  const menuAddress = useMenuAddress();
+  const liveEventCount = useLiveEventCount();
+  const mobileBottomNavHidden = useMobileBottomNavHidden();
   // prettier-ignore
   return (
     <nav
@@ -66,8 +71,10 @@ export function MobileBottomNavigation({
       // to black: it all but vanished on a light bar. The other tones
       // read well as they are. When it is the active page its label,
       // which is the icon's colour, darkens with it. Both are marked
-      // important: the bar's own stylesheet is not in a layer.
-      className={`mobile-bottom-nav [:root[data-theme=light]_&>a[aria-label=Discussions].is-active]:text-[color-mix(in_srgb,var(--nav-icon-color)_66%,black)]! [:root[data-theme=light]_&>a[aria-label=Discussions]_svg]:text-[color-mix(in_srgb,var(--nav-icon-color)_66%,black)]! ${mobileBottomNavHidden ? "is-scroll-hidden" : ""}`}
+      // important: the bar's own stylesheet is not in a layer. So is the
+      // blur, which rests while a sheet slides over the bar (see `holdBlur`
+      // in components/sheet/sheetController.ts).
+      className={`mobile-bottom-nav [[data-sheet-over-bars]_&]:[-webkit-backdrop-filter:none]! [[data-sheet-over-bars]_&]:[backdrop-filter:none]! ${mobileBottomNavHidden ? "is-scroll-hidden" : ""}`}
       aria-label={`${effectiveRole === "creator" ? "Creator" : "Student"} mobile navigation`}
       onFocusCapture={() => setMobileBottomNavHidden(false)}
     >
@@ -75,13 +82,18 @@ export function MobileBottomNavigation({
         const [label, Icon] = item;
         const active = isNavigationItemActive(item);
         const displayLabel = label;
-        const badgeCount = label === "Chats" ? unreadChatCount : 0;
+        const badgeCount =
+          label === "Chats"
+            ? unreadChatCount
+            : label === "Live"
+              ? liveEventCount
+              : 0;
         const badgeId = `mobile-nav-${label.toLowerCase()}-count`;
         return (
           <Fragment key={label}>
             {/* A link, as the sidebar's items are (see SidebarNavigation). */}
             <a
-              href={navigationHref(getNavigationDestination(item))}
+              href={navigationHref(menuAddress(getNavigationDestination(item)))}
               data-control-radius-surface=""
               className={active ? "is-active" : ""}
               style={
@@ -107,7 +119,9 @@ export function MobileBottomNavigation({
                 <NavCountBadge
                   id={badgeId}
                   count={badgeCount}
-                  unreadLabel="unread messages"
+                  unreadLabel={
+                  label === "Live" ? "classes and meetings" : "unread messages"
+                }
                   className="absolute top-0 right-0 h-4.5 min-w-4.5 translate-x-1/2 -translate-y-1/2 px-1 text-[0.625rem] shadow-[0_0_0_2px_var(--sidebar-background,var(--surface))]"
                 />
               </span>
@@ -141,7 +155,7 @@ export function MobileBottomNavigation({
               <GuestProfileIcon
                 size={24}
                 ringWidth={16}
-                className="block size-full !text-(--accent)"
+                className="block size-full !text-(--accent-ink,var(--accent))"
                 aria-hidden="true"
               />
             )}

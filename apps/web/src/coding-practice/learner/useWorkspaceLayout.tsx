@@ -24,8 +24,18 @@ interface Layout {
   fontSize: number;
 }
 
-const STORAGE_KEY = "veolms:coding-layout";
-const DEFAULTS: Layout = { problemWidth: 40, resultsHeight: 40, fontSize: 14 };
+/** Each screen keeps its own sizes. */
+const SCREENS = {
+  practice: {
+    key: "veolms:coding-layout",
+    defaults: { problemWidth: 40, resultsHeight: 40, fontSize: 14 },
+  },
+  challenge: {
+    key: "veolms:challenge-layout",
+    defaults: { problemWidth: 42, resultsHeight: 44, fontSize: 15 },
+  },
+} satisfies Record<string, { key: string; defaults: Layout }>;
+export type WorkspaceScreen = keyof typeof SCREENS;
 export const FONT_SIZES = { min: 11, max: 24 } as const;
 const LIMITS = {
   problemWidth: [18, 75],
@@ -35,9 +45,10 @@ const LIMITS = {
 const clamp = (value: number, [min, max]: readonly [number, number]) =>
   Math.min(max, Math.max(min, value));
 
-function readLayout(): Layout {
+function readLayout(screen: WorkspaceScreen): Layout {
+  const { key, defaults: DEFAULTS } = SCREENS[screen];
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = window.localStorage.getItem(key);
     if (!raw) return DEFAULTS;
     const saved = JSON.parse(raw) as Partial<Layout>;
     return {
@@ -59,25 +70,26 @@ function readLayout(): Layout {
   }
 }
 
-function writeLayout(layout: Layout) {
+function writeLayout(screen: WorkspaceScreen, layout: Layout) {
   try {
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(layout));
+    window.localStorage.setItem(SCREENS[screen].key, JSON.stringify(layout));
   } catch {
     /* private mode or full: the layout is only for this visit */
   }
 }
 
-export function useWorkspaceLayout() {
+export function useWorkspaceLayout(screen: WorkspaceScreen = "practice") {
+  const { defaults: DEFAULTS } = SCREENS[screen];
   const [layout, setLayout] = useState<Layout>(() =>
-    typeof window === "undefined" ? DEFAULTS : readLayout(),
+    typeof window === "undefined" ? DEFAULTS : readLayout(screen),
   );
   const [maximized, setMaximized] = useState<WorkspacePane | null>(null);
   const [dragging, setDragging] = useState<"width" | "height" | null>(null);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => writeLayout(layout), 250);
+    const timer = window.setTimeout(() => writeLayout(screen, layout), 250);
     return () => window.clearTimeout(timer);
-  }, [layout]);
+  }, [layout, screen]);
 
   const toggleMaximized = useCallback(
     (pane: WorkspacePane) =>
@@ -93,7 +105,7 @@ export function useWorkspaceLayout() {
           ? { ...current, problemWidth: DEFAULTS.problemWidth }
           : { ...current, resultsHeight: DEFAULTS.resultsHeight },
       ),
-    [],
+    [DEFAULTS],
   );
 
   const changeFontSize = useCallback(
@@ -109,7 +121,7 @@ export function useWorkspaceLayout() {
   );
   const resetFontSize = useCallback(
     () => setLayout((current) => ({ ...current, fontSize: DEFAULTS.fontSize })),
-    [],
+    [DEFAULTS],
   );
 
   // A drag follows the pointer over the whole page (an iframe preview

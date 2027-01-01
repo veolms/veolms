@@ -43,7 +43,7 @@ export function SettingsTabBar<Id extends string>({
     // deepGroundClasses), so no band of another colour shows.
     <nav
       ref={navRef}
-      className="settings-tabs page-tabs sticky! top-(--settings-page-sticky-top,0px) z-25 mx-[calc(-1*var(--settings-tab-nav-bleed))]! bg-(--main-surface) px-(--settings-tab-nav-bleed)! in-data-[content-layout=framed]:bg-(--card-ground)!"
+      className="settings-tabs page-tabs sticky! top-(--settings-page-sticky-top,var(--app-inset-top)) z-25 mx-[calc(-1*var(--settings-tab-nav-bleed))]! bg-(--main-surface) px-(--settings-tab-nav-bleed)! in-data-[content-layout=framed]:bg-(--card-ground)!"
       aria-label={label}
       role="tablist"
     >

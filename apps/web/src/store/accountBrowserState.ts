@@ -1,6 +1,11 @@
+import { getOfflineDataProvider } from "@veolms/web-core";
 import { forgetChatCache } from "../lib/chatCacheDb";
+import { leaveChatOutbox } from "../lib/chatOutboxDb";
 import { forgetChatMediaCache } from "../lib/chatMediaCacheForget";
 import { forgetChatDrafts } from "./chatDrafts.store";
+import { forgetChatDraftFiles } from "./chatDraftFiles.store";
+import { forgetChatDraftVoices } from "./chatDraftVoices.store";
+import { forgetChatMediaEdits } from "./chatMediaEdits.store";
 import { forgetSessionTabs } from "../routing/tabSessionState";
 
 /**
@@ -24,6 +29,7 @@ import { forgetSessionTabs } from "../routing/tabSessionState";
  * its author's account (`veolms-account-v1:<user>:veolms:quiz-builder:draft:…`,
  * see `accountScopedStorage.ts`), and a draft saved under the old
  * browser-wide key is moved to the first account that opens that builder.
+ * The discussion drafts are kept the same way (see `useNewEntryDraft.ts`).
  *
  * The last-opened lesson of a course (`veolms-last-lesson-`) stays as well:
  * it is what brings the same learner back to their lesson after signing in
@@ -55,6 +61,8 @@ export const COURSE_ENROLMENT_WORDS_SESSION_KEY_PREFIX =
   "veolms-course-enrolment-words:";
 export const NOTIFICATION_SUMMARY_SESSION_KEY_PREFIX =
   "veolms-notification-summary:";
+/** Where each menu section was left (see `routing/sectionReturn.ts`). */
+export const SECTION_RETURN_SESSION_KEY_PREFIX = "veolms-section-return:";
 /** Where in a course to carry on (`<prefix><user id>:<course key>`). */
 export const RESUME_CONTEXT_SESSION_KEY_PREFIX = "veolms-resume-context:";
 /** Today's learning against the daily goal (the laptop on the home). */
@@ -90,6 +98,34 @@ export const LEARNER_HOME_SNAPSHOT_SESSION_KEY_PREFIX = "veolms-learner-home:";
  * `shell/profileHintEarlyState.ts`).
  */
 export const PROFILE_CHIP_SESSION_KEY = "veolms-profile-chip";
+/**
+ * The editors' undo list of this tab (`<prefix><user id>`, see
+ * `editing/history/TabHistoryProvider.tsx`): it holds the account's typed
+ * text and its courses' pages, so it goes with the session.
+ */
+export const EDITOR_HISTORY_SESSION_KEY_PREFIX = "veolms:editor-history:";
+
+/**
+ * Copies of the entries above that "the app opens as it was left" kept on
+ * the device between openings (local storage, `<prefix><session-storage
+ * key>`). It put them back in a new tab before the session was checked, so
+ * on a shared browser the next person saw the last one’s account after
+ * that session had ended. Removed; copies left in a browser are deleted on
+ * the next page load (`forgetDeviceCopies`) and with the session.
+ */
+export const DEVICE_COPY_KEY_PREFIX = "veolms-device:";
+
+/** Deletes the device copies a browser may still hold (see above). */
+export function forgetDeviceCopies(): void {
+  if (typeof window === "undefined") return;
+  try {
+    removeMatchingKeys(window.localStorage, (key) =>
+      key.startsWith(DEVICE_COPY_KEY_PREFIX),
+    );
+  } catch {
+    // Local storage can be unavailable in privacy-restricted contexts.
+  }
+}
 
 /**
  * Session-storage keys forgotten with the session, besides the remembered
@@ -106,6 +142,7 @@ export function isAccountSessionStorageKey(key: string): boolean {
     key.startsWith(COURSE_ACCESS_SESSION_KEY_PREFIX) ||
     key.startsWith(COURSE_ENROLMENT_WORDS_SESSION_KEY_PREFIX) ||
     key.startsWith(NOTIFICATION_SUMMARY_SESSION_KEY_PREFIX) ||
+    key.startsWith(SECTION_RETURN_SESSION_KEY_PREFIX) ||
     key.startsWith(RESUME_CONTEXT_SESSION_KEY_PREFIX) ||
     key.startsWith(LEARNING_SUMMARY_SESSION_KEY_PREFIX) ||
     key.startsWith(LESSON_DISCUSSION_COUNTS_SESSION_KEY_PREFIX) ||
@@ -113,13 +150,15 @@ export function isAccountSessionStorageKey(key: string): boolean {
     key.startsWith(LEARNER_HOME_SNAPSHOT_SESSION_KEY_PREFIX) ||
     key.startsWith(PLAYBACK_BOOTSTRAP_SESSION_KEY_PREFIX) ||
     key === PROFILE_CHIP_SESSION_KEY ||
+    key.startsWith(EDITOR_HISTORY_SESSION_KEY_PREFIX) ||
     /^veolms-learning-.+-curriculum-search(-open)?$/.test(key)
   );
 }
 
 /**
- * Local-storage keys forgotten with the session, and on the next page load
- * (`forgetLegacyLearningProgress`): the per-course progress map the player
+ * Local-storage keys forgotten with the session: device copies left by "the
+ * app opens as it was left", and, also on the next page load
+ * (`forgetLegacyLearningProgress`), the per-course progress map the player
  * used to write (`veolms-learning-<course>-progress`). Nothing writes or
  * reads it any more. It carried no account and was never lowered, and the
  * course cards showed the higher of it and the server's figure: the next
@@ -133,6 +172,12 @@ export function isAccountSessionStorageKey(key: string): boolean {
  * of the two with a ":" in it, and it holds progress not yet sent.
  */
 export function isAccountLocalStorageKey(key: string): boolean {
+  return (
+    isLegacyLearningProgressKey(key) || key.startsWith(DEVICE_COPY_KEY_PREFIX)
+  );
+}
+
+function isLegacyLearningProgressKey(key: string): boolean {
   return (
     key.startsWith("veolms-learning-") &&
     key.endsWith("-progress") &&
@@ -187,14 +232,31 @@ export function claimLastOpenedLessons(
   }
 }
 
+/**
+ * What a plugin keeps to open pages without the internet (see
+ * services/offlinePageCopies.ts): the answers and who was signed in.
+ */
+export function forgetOfflinePages(): void {
+  void getOfflineDataProvider()
+    ?.forgetPageAnswers?.()
+    .catch(() => undefined);
+}
+
 export function forgetAccountBrowserState(): void {
   if (typeof window === "undefined") return;
+  forgetOfflinePages();
   forgetSessionTabs();
   // The chats kept for instant opening (lib/chatCacheDb.ts), and their
   // photos and videos kept on this device (lib/chatMediaCache.ts).
   forgetChatCache();
   forgetChatMediaCache();
   forgetChatDrafts();
+  forgetChatDraftVoices();
+  forgetChatDraftFiles();
+  forgetChatMediaEdits();
+  // What was done here and is not sent is only deleted once signed out
+  // (lib/waitingActionsDb.ts); this tab lets go of its chat messages.
+  leaveChatOutbox();
   try {
     removeMatchingKeys(window.sessionStorage, isAccountSessionStorageKey);
   } catch {
@@ -209,7 +271,7 @@ export function forgetAccountBrowserState(): void {
 
 /**
  * Removes the progress maps the player used to leave under
- * `veolms-learning-<course>-progress` (see `isAccountLocalStorageKey`).
+ * `veolms-learning-<course>-progress` (see `isLegacyLearningProgressKey`).
  * Nothing reads them any more; this clears what earlier visits left behind,
  * whoever is signed in.
  */
@@ -221,7 +283,7 @@ export function forgetLegacyLearningProgress(
 ): void {
   if (!storage) return;
   try {
-    removeMatchingKeys(storage as Storage, isAccountLocalStorageKey);
+    removeMatchingKeys(storage as Storage, isLegacyLearningProgressKey);
   } catch {
     // Local storage can be unavailable in privacy-restricted contexts.
   }

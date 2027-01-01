@@ -1,4 +1,5 @@
 import React, {
+  Fragment,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -6,6 +7,7 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { useMobileBottomNavHidden } from "../../shell/mobileBottomNavHidden";
 import { LoadingSpinnerIcon } from "../../components/LoadingSpinner";
 import {
   Drawer,
@@ -27,7 +29,8 @@ import {
   type InteractionCapabilities,
 } from "../discussionFeed";
 import { DiscussionEmptyState } from "../DiscussionEmptyState";
-import { DiscussionLoadError } from "../DiscussionLoadError";
+import { LoadError } from "../../components/LoadError";
+import { useOnlineStatus } from "../../lib/useOnlineStatus";
 import { LessonDescription } from "../LessonDescription";
 import type {
   DiscussionDraft,
@@ -59,6 +62,7 @@ import type {
   LessonContentAccessState,
   LessonParticipationState,
 } from "./discussionTypes";
+import { askToDiscard } from "../../shell/askFirst";
 import { usePhoneDiscussionScrollMemory } from "./phoneScroll";
 
 interface ThreadSurfaceProps {
@@ -66,13 +70,16 @@ interface ThreadSurfaceProps {
   scrollMemoryKey?: string;
   lessonDescription?: string | null;
   isLessonDescriptionLoading?: boolean;
-  mobileLessonHeader?: React.ReactNode;
   draft: DiscussionDraft;
   /** Changes when a failed post's draft is put back into the composer. */
   draftRestoreToken?: number;
   entryKind: DiscussionEntryKind;
   visibility: DiscussionVisibility;
   editingEntryId: string | number | null;
+  /** Goes up each time Edit is pressed, to open the editor again. */
+  editOpenRequest?: number;
+  /** The open edit differs from the saved text. */
+  editUnsaved?: boolean;
   notice: string;
   entryFilter: DiscussionEntryFilter;
   /**
@@ -133,7 +140,6 @@ interface ThreadSurfaceProps {
   isThreadsError?: boolean;
   onRetryThreads?: () => void;
   mobileBottomNavigation: boolean;
-  mobileBottomNavigationHidden: boolean;
   capabilities: InteractionCapabilities;
   isInteractionCapabilitiesLoading?: boolean;
   lessonContentAccess: LessonContentAccessState;
@@ -288,12 +294,13 @@ export function ThreadSurface({
   scrollMemoryKey,
   lessonDescription,
   isLessonDescriptionLoading = false,
-  mobileLessonHeader,
   draft,
   draftRestoreToken = 0,
   entryKind,
   visibility,
   editingEntryId,
+  editOpenRequest = 0,
+  editUnsaved = false,
   notice,
   entryFilter,
   selectedEntryFilter = entryFilter,
@@ -332,7 +339,6 @@ export function ThreadSurface({
   isThreadsError = false,
   onRetryThreads,
   mobileBottomNavigation,
-  mobileBottomNavigationHidden,
   capabilities,
   isInteractionCapabilitiesLoading = false,
   lessonContentAccess,
@@ -378,6 +384,7 @@ export function ThreadSurface({
   courseId,
   lessonId,
 }: ThreadSurfaceProps) {
+  const online = useOnlineStatus();
   const isPhone = usePhoneComposerLayout();
   // On a phone the search is a button until it is pressed.
   const [searchOpen, setSearchOpen] = useState(false);
@@ -409,8 +416,8 @@ export function ThreadSurface({
   });
   // Description expansion moves the feed origin; refresh virtual scroll margin.
   const [descriptionLayoutRevision, setDescriptionLayoutRevision] = useState(0);
-  const compactComposerScrollHidden =
-    mobileBottomNavigation && mobileBottomNavigationHidden;
+  const bottomNavHidden = useMobileBottomNavHidden();
+  const compactComposerScrollHidden = mobileBottomNavigation && bottomNavHidden;
   const [composerMode, setComposerMode] = useState<ComposerMode>("collapsed");
   // Everyone sees the composer, from the first paint on, whether or not
   // they may post here: pressing it opens it for someone who may, asks a
@@ -499,10 +506,23 @@ export function ThreadSurface({
     );
   }, []);
 
+  // The edit's close button and Escape: unsaved words are asked about first.
   const closeComposer = useCallback(() => {
-    setComposerMode("collapsed");
-    if (editingEntryId !== null) onCancelEdit();
-  }, [editingEntryId, onCancelEdit]);
+    const close = () => {
+      setComposerMode("collapsed");
+      if (editingEntryId !== null) onCancelEdit();
+    };
+    if (editingEntryId === null || !editUnsaved) return close();
+    askToDiscard(close);
+  }, [editUnsaved, editingEntryId, onCancelEdit]);
+
+  // A press or swipe elsewhere only puts the composer away while an edit has
+  // unsaved words. A press in the question above is not elsewhere.
+  const dismissComposer = useCallback(() => {
+    if (document.querySelector('[aria-labelledby="ask-first-title"]')) return;
+    if (editUnsaved) setComposerMode("collapsed");
+    else closeComposer();
+  }, [closeComposer, editUnsaved]);
 
   const openMobileComposer = useCallback(() => {
     const geometry = getMobileComposerViewportGeometry();
@@ -546,7 +566,7 @@ export function ThreadSurface({
       });
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [editingEntryId, isPhone, openMobileComposer]);
+  }, [editingEntryId, editOpenRequest, isPhone, openMobileComposer]);
 
   useEffect(() => {
     if (!isPhone || composerMode !== "mobile") {
@@ -610,13 +630,13 @@ export function ThreadSurface({
         return;
       }
       if (document.querySelector('[role="listbox"]')) return;
-      closeComposer();
+      dismissComposer();
     };
 
     document.addEventListener("pointerdown", closeOnOutsidePointer, true);
     return () =>
       document.removeEventListener("pointerdown", closeOnOutsidePointer, true);
-  }, [closeComposer, composerMode]);
+  }, [composerMode, dismissComposer]);
 
   const newEntryDocumentId =
     draftRestoreToken === 0
@@ -895,7 +915,7 @@ export function ThreadSurface({
 
     if (isPhone) {
       return (
-        <div className="mt-2.5 flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <div
             ref={attachDiscussionViewport}
             data-discussion-scroll-viewport
@@ -905,7 +925,6 @@ export function ThreadSurface({
               data-discussion-scroll-header
               className="min-w-0 max-w-full shrink-0"
             >
-              {mobileLessonHeader}
               {discussionDescription}
             </div>
             {accessStateMessage}
@@ -925,7 +944,7 @@ export function ThreadSurface({
   if (isAllDisabled) {
     if (isPhone) {
       return (
-        <div className="mt-2.5 flex min-h-0 min-w-0 flex-1 flex-col">
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <div
             ref={attachDiscussionViewport}
             data-discussion-scroll-viewport
@@ -935,7 +954,6 @@ export function ThreadSurface({
               data-discussion-scroll-header
               className="min-w-0 max-w-full shrink-0"
             >
-              {mobileLessonHeader}
               {discussionDescription}
             </div>
             {disabledMessage}
@@ -1029,25 +1047,27 @@ export function ThreadSurface({
                 run fills the number in from the browser's copy and takes
                 the attribute off (lessonPageEarlyState.ts), and the first
                 render then agrees with it. */}
-            <span
-              className="mr-[0.22em] inline-block min-w-[2ch] text-center tabular-nums"
-              data-discussion-count={discussionCountSource ?? ""}
-              data-count-pending={discussionCount === undefined || undefined}
-            >
-              <span className="[[data-count-pending]_&]:hidden">
-                {discussionCount === undefined ? "" : discussionCount}
-              </span>
-              {/* Two unseen figures hold the line at the height the number
+            {online || discussionCount !== undefined ? (
+              <span
+                className="mr-[0.22em] inline-block min-w-[2ch] text-center tabular-nums"
+                data-discussion-count={discussionCountSource ?? ""}
+                data-count-pending={discussionCount === undefined || undefined}
+              >
+                <span className="[[data-count-pending]_&]:hidden">
+                  {discussionCount === undefined ? "" : discussionCount}
+                </span>
+                {/* Two unseen figures hold the line at the height the number
                   will give it; the shimmer is laid over them, a little
                   taller, without taking any room of its own. */}
-              <span
-                aria-hidden="true"
-                className="relative hidden [[data-count-pending]_&]:inline"
-              >
-                <span className="invisible">00</span>
-                <span className="absolute -inset-x-[0.06em] -inset-y-[0.1em] animate-pulse rounded-full bg-[color-mix(in_srgb,var(--text)_14%,transparent)] motion-reduce:animate-none" />
+                <span
+                  aria-hidden="true"
+                  className="relative hidden [[data-count-pending]_&]:inline"
+                >
+                  <span className="invisible">00</span>
+                  <span className="absolute -inset-x-[0.06em] -inset-y-[0.1em] animate-pulse rounded-full bg-[color-mix(in_srgb,var(--text)_14%,transparent)] motion-reduce:animate-none" />
+                </span>
               </span>
-            </span>
+            ) : null}
             Discussions
           </>
         )}
@@ -1089,13 +1109,19 @@ export function ThreadSurface({
   const linkedEntry = linkedThreadId
     ? entries.find((entry) => getServerEntityId(entry) === linkedThreadId)
     : undefined;
-  const discussionLoadingWithLinkedEntry = linkedEntry ? (
+  // So does what the learner wrote here and the server does not have yet;
+  // it also stays above the message when the list could not be loaded.
+  const notSentEntries = entries.filter((entry) => !getServerEntityId(entry));
+  const onlyNotSent = notSentEntries.length === entries.length;
+  const notSentContent = notSentEntries.map((entry) => (
+    <Fragment key={getClientEntityId(entry)}>{renderEntry(entry)}</Fragment>
+  ));
+  const discussionLoadingWithLinkedEntry = (
     <>
-      {renderEntry(linkedEntry)}
+      {linkedEntry && renderEntry(linkedEntry)}
+      {notSentContent}
       {discussionLoadingContent}
     </>
-  ) : (
-    discussionLoadingContent
   );
 
   const discussionContent = isInteractionCapabilitiesLoading ? (
@@ -1112,25 +1138,33 @@ export function ThreadSurface({
   ) : isAllInitialLoading ? (
     discussionLoadingWithLinkedEntry
   ) : // A failed list keeps its message while it is asked for again (see
-  // `DiscussionLoadError`), so it is checked before the loading state.
-  entryFilter === "note" && isNotesError && entries.length === 0 ? (
-    <DiscussionLoadError
-      subject="your notes"
-      testId="learning-notes-error"
-      onRetry={onRetryNotes}
-      retrying={isNotesLoading}
-    />
-  ) : entryFilter === "note" && isNotesLoading && entries.length === 0 ? (
-    discussionLoadingContent
-  ) : entryFilter !== "note" && isThreadsError && entries.length === 0 ? (
-    <DiscussionLoadError
-      subject="the discussion"
-      testId="learning-threads-error"
-      onRetry={onRetryThreads}
-      retrying={isThreadsLoading}
-    />
-  ) : entryFilter !== "note" && isThreadsLoading && entries.length === 0 ? (
-    discussionLoadingContent
+  // `LoadError`), so it is checked before the loading state.
+  entryFilter === "note" && isNotesError && onlyNotSent ? (
+    <>
+      {notSentContent}
+      <LoadError
+        subject="your notes"
+        testId="learning-notes-error"
+        offlineTitle={online ? undefined : "Notes need the internet"}
+        onRetry={onRetryNotes}
+        retrying={isNotesLoading}
+      />
+    </>
+  ) : entryFilter === "note" && isNotesLoading && onlyNotSent ? (
+    discussionLoadingWithLinkedEntry
+  ) : entryFilter !== "note" && isThreadsError && onlyNotSent ? (
+    <>
+      {notSentContent}
+      <LoadError
+        subject="the discussion"
+        testId="learning-threads-error"
+        offlineTitle={online ? undefined : "Comments need the internet"}
+        onRetry={onRetryThreads}
+        retrying={isThreadsLoading}
+      />
+    </>
+  ) : entryFilter !== "note" && isThreadsLoading && onlyNotSent ? (
+    discussionLoadingWithLinkedEntry
   ) : (
     <>
       <DiscussionVirtualFeed
@@ -1188,7 +1222,14 @@ export function ThreadSurface({
           className="py-4 text-center text-xs text-(--muted)"
           data-testid="learning-feed-end"
         >
-          You’ve reached the end.
+          {!online &&
+          entryFilter === "all" &&
+          (capabilities.allowComments || capabilities.allowQa) &&
+          entries.every(
+            (entry) => entry.entryKind === "note" || !getServerEntityId(entry),
+          )
+            ? "Comments need the internet."
+            : "You’ve reached the end."}
         </p>
       )}
       {entries.length === 0 && (
@@ -1217,8 +1258,14 @@ export function ThreadSurface({
   );
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      {!isPhone && discussionDescription}
+    <div className="flex min-h-0 flex-1 flex-col max-[640px]:touch-pan-y">
+      {/* The parts stand in the same places on a phone and on a wider
+          screen: a page built ahead of time is drawn as the wider one, and
+          a part put elsewhere once the app knows it is on a phone is a jump
+          of the page. */}
+      <div className="min-w-0 max-w-full shrink-0" data-discussion-above-list>
+        {discussionDescription}
+      </div>
       {/* The composer is always there (see `viewerComposerShown`). */}
       {!isPhone && enabledKinds.length > 0 && canParticipate && (
         <div
@@ -1315,56 +1362,39 @@ export function ThreadSurface({
         {notice}
       </p>
 
-      {!isPhone && discussionFilters}
-      {!isPhone && discussionToolbar}
+      <div className="min-w-0 max-w-full shrink-0" data-discussion-above-list>
+        {discussionFilters}
+        {discussionToolbar}
+      </div>
 
       <div
-        className={
-          isPhone
-            ? // No gap above the list on a phone: it carries the space
-              // as its own padding.
-              "flex min-h-0 min-w-0 flex-1 flex-col"
-            : "mt-2.5 min-w-0 max-w-full max-[640px]:mt-0"
-        }
+        className="mt-2.5 min-w-0 max-w-full max-[640px]:mt-0 max-[640px]:flex max-[640px]:min-h-0 max-[640px]:flex-1 max-[640px]:flex-col"
         data-discussion-feed-list
       >
-        {isPhone ? (
-          <div
-            ref={attachDiscussionViewport}
-            data-discussion-scroll-viewport
-            // This area runs out through the lesson panel's side padding and
-            // pads itself by the same amount, so its content stays where it
-            // was while a highlighted comment's tint can reach the screen
-            // edges instead of being clipped at the padding. It does not
-            // scroll itself: the lesson column around the video does (see
-            // attachDiscussionViewport).
-            className="-mx-(--learning-lesson-content-inset) flex min-w-0 flex-1 flex-col touch-pan-y overflow-x-clip px-(--learning-lesson-content-inset) pt-2.5 pb-5.5"
-          >
+        <div
+          ref={attachDiscussionViewport}
+          data-discussion-scroll-viewport
+          // On a phone this area runs out through the lesson panel's side
+          // padding and pads itself by the same amount, so its content stays
+          // where it was while a highlighted comment's tint can reach the
+          // screen edges instead of being clipped at the padding. It does
+          // not scroll itself: the lesson column around the video does (see
+          // attachDiscussionViewport).
+          className="min-w-0 max-[640px]:-mx-(--learning-lesson-content-inset) max-[640px]:flex max-[640px]:flex-1 max-[640px]:flex-col max-[640px]:overflow-x-clip max-[640px]:px-(--learning-lesson-content-inset) max-[640px]:pb-5.5 min-[641px]:max-w-full"
+        >
+          {sizedDiscussionContent}
+          {/* Someone who cannot post gets no composer and no prompt in its
+              place. The list still ends clear of the bottom navigation. */}
+          {isPhone &&
+          !canParticipate &&
+          !viewerComposerShown &&
+          mobileBottomNavigation ? (
             <div
-              data-discussion-scroll-header
-              className="min-w-0 max-w-full shrink-0"
-            >
-              {mobileLessonHeader}
-              {discussionDescription}
-              {discussionFilters}
-              {discussionToolbar}
-            </div>
-            {sizedDiscussionContent}
-            {/* Someone who cannot post gets no composer and no prompt in its
-                place. The list still ends clear of the bottom navigation. */}
-            {isPhone &&
-            !canParticipate &&
-            !viewerComposerShown &&
-            mobileBottomNavigation ? (
-              <div
-                aria-hidden="true"
-                className="h-[calc(58px+var(--app-viewport-safe-area-bottom))] shrink-0"
-              />
-            ) : null}
-          </div>
-        ) : (
-          <div className="min-w-0 max-w-full">{sizedDiscussionContent}</div>
-        )}
+              aria-hidden="true"
+              className="h-[calc(58px+var(--app-viewport-safe-area-bottom))] shrink-0"
+            />
+          ) : null}
+        </div>
       </div>
 
       {isPhone &&
@@ -1417,7 +1447,7 @@ export function ThreadSurface({
           open={composerMode === "mobile"}
           onOpenChange={(open) => {
             if (open) openMobileComposer();
-            else closeComposer();
+            else dismissComposer();
           }}
           modal={false}
           snapPoints={mobileComposerSnapPoints}

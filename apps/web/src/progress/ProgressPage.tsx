@@ -11,11 +11,16 @@ import { ElevatedCard } from "../components/ElevatedCard";
 import { PageHeading } from "../components/PageHeading";
 import { EmptyState } from "../components/analytics/StatTiles";
 import { getApiError } from "../lib/api-error";
+import { useCapabilities } from "../services/authorization";
 import {
   useLearningCommunity,
   useLearningHistory,
+  useLearningSummary,
+  usePublicLearningGraph,
 } from "../services/learning-goals";
 import { LearnerAvatar } from "./LearnerAvatar";
+import { PublicProgressStats } from "../profiles/progress/PublicProgressStats";
+import { publicProgressShowcase } from "../profiles/progress/publicProgressData";
 import { ProgressCalendar } from "./ProgressCalendar";
 import { ProgressCommunity } from "./ProgressCommunity";
 import { ProgressDayDetail } from "./ProgressDayDetail";
@@ -24,17 +29,21 @@ import { ProgressPracticeCard } from "./ProgressPracticeCard";
 import { ProgressPageSkeleton } from "./ProgressPageSkeleton";
 import { ProgressSharingSwitch } from "./ProgressSharingSwitch";
 import { ProgressToday } from "./ProgressToday";
+import { StreakDetails, StreakDetailsSkeleton } from "./StreakDetails";
+import { StreakOverview } from "./StreakOverview";
 import { ProgressWeekBars } from "./ProgressWeekBars";
 import {
   addDays,
+  addMonths,
   dayOfMonth,
   daysBetween,
   deviceToday,
   firstDayOf,
   lastDayOf,
   monthOf,
+  weekStart,
 } from "./progressDates";
-import { hairlineClasses, monthFigures } from "./progressFormat";
+import { dayStanding, hairlineClasses, monthFigures } from "./progressFormat";
 import { progressPageClasses } from "./progressLayout";
 
 interface ProgressPageProps {
@@ -49,10 +58,9 @@ const quietLinkClasses =
   "inline-flex h-9 shrink-0 cursor-pointer items-center rounded-lg bg-(--text)/6 px-3.5 text-sm font-semibold text-(--text) transition-colors hover:bg-(--text)/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)";
 
 /**
- * A learner's progress over time, in three cards: today and the last
- * seven days against the goal; a month, its figures, its calendar and
- * the chosen day with the courses it went to; and the members who share
- * theirs.
+ * A learner's progress over time, in three cards: today and this week
+ * against the goal; a month, its figures, its calendar and the chosen day
+ * with the courses it went to; and the members who share theirs.
  *
  * It is the viewer's own unless the address names someone else, who must
  * have chosen to share (an admin can see anyone's).
@@ -74,21 +82,31 @@ function ProgressView({
   const [pickedMonth, setPickedMonth] = useState<string | null>(null);
   const [pickedDate, setPickedDate] = useState<string | null>(null);
 
-  // One request covers what the page opens on: this month and the last
-  // seven days, with a day to spare either side for a learner whose
+  // One request covers what the page opens on: this month and this week
+  // (Monday to Sunday), with a day to spare either side for a learner whose
   // calendar is a day ahead of or behind this device's.
   const currentMonth = monthOf(deviceDay);
-  const weekStart = addDays(deviceDay, -7);
-  const monthStart = firstDayOf(currentMonth);
+  // Two months back, so Last Month and Last Week have their days even for a
+  // learner whose calendar is a day behind this device's (their last month
+  // can be the one before the device's previous month).
+  const historyStart = firstDayOf(addMonths(currentMonth, -2));
   const tomorrow = addDays(deviceDay, 1);
   const monthEnd = lastDayOf(currentMonth);
+  const weekEnd = addDays(weekStart(deviceDay), 6);
+  const historyEnd = [tomorrow, monthEnd, weekEnd].reduce((latest, day) =>
+    day > latest ? day : latest,
+  );
   const recent = useLearningHistory({
     username: learnerUsername,
-    from: weekStart < monthStart ? weekStart : monthStart,
-    to: tomorrow > monthEnd ? tomorrow : monthEnd,
+    from: historyStart,
+    to: historyEnd,
   });
 
-  const shownMonth = pickedMonth ?? currentMonth;
+  // Follow the learner's day, not the device's: on the first or last day of
+  // a month in another zone the two can name different months.
+  const shownMonth = pickedMonth ?? monthOf(recent.data?.today ?? deviceDay);
+  // `recent` holds the device month and the two before it, which covers
+  // Last Month and Last Week; any other month is fetched.
   const isCurrentMonth = shownMonth === currentMonth;
   const earlier = useLearningHistory(
     {
@@ -99,6 +117,20 @@ function ProgressView({
     { enabled: !isCurrentMonth && recent.isSuccess },
   );
   const community = useLearningCommunity({ enabled: recent.isSuccess });
+  const { canOnCourse } = useCapabilities();
+  // The mile markers are the viewer's own.
+  const summary = useLearningSummary({ enabled: recent.data?.isOwn === true });
+  // The Learning Streaks showcase is for staff who see every student, looking
+  // at someone else's progress; a learner's own page keeps the streak details.
+  const showLearningStreaks =
+    recent.data?.isOwn === false && canOnCourse("student.read", null);
+  const learningGraph = usePublicLearningGraph(
+    showLearningStreaks ? recent.data?.learner.username : undefined,
+  );
+  const showcase =
+    showLearningStreaks && learningGraph.data
+      ? publicProgressShowcase(learningGraph.data)
+      : null;
 
   const monthData = isCurrentMonth ? recent.data : earlier.data;
   const { dayByDate, courseById } = useMemo(() => {
@@ -181,7 +213,19 @@ function ProgressView({
   }
 
   const { learner, isOwn, shared, goalMinutes, today } = recent.data;
-  const weekDates = daysBetween(addDays(today, -6), today);
+  const todayWeekStart = weekStart(today);
+  const weekDates = daysBetween(todayWeekStart, addDays(todayWeekStart, 6));
+  const lastWeekStart = addDays(todayWeekStart, -7);
+  const lastWeekDates = daysBetween(lastWeekStart, addDays(lastWeekStart, 6));
+  const monthDates = daysBetween(
+    firstDayOf(monthOf(today)),
+    lastDayOf(monthOf(today)),
+  );
+  const previousMonth = addMonths(monthOf(today), -1);
+  const lastMonthDates = daysBetween(
+    firstDayOf(previousMonth),
+    lastDayOf(previousMonth),
+  );
   const monthDays = (monthData?.days ?? []).filter(
     (day) => monthOf(day.date) === shownMonth,
   );
@@ -197,6 +241,7 @@ function ProgressView({
   // earlier month, the last day of it that has something recorded.
   const selectedDate =
     pickedDate &&
+    pickedDate <= today &&
     (monthOf(pickedDate) === shownMonth || weekDates.includes(pickedDate))
       ? pickedDate
       : shownMonth === todayMonth
@@ -299,6 +344,85 @@ function ProgressView({
           />
         </div>
       </ElevatedCard>
+
+      {isOwn ? (
+        <div
+          className={`grid min-w-0 gap-3 ${
+            !summary.isError ? "lg:grid-cols-[1.2fr_0.96fr]" : ""
+          }`}
+        >
+          {!summary.isError ? (
+            summary.data ? (
+              <StreakDetails
+                currentStreak={summary.data.currentStreakDays}
+                longestStreak={summary.data.bestStreakDays}
+                lastStudyDate={summary.data.lastActivityDate}
+                totalSeconds={summary.data.totalSeconds}
+              />
+            ) : (
+              <StreakDetailsSkeleton />
+            )
+          ) : null}
+          <StreakOverview
+            weekDates={weekDates}
+            lastWeekDates={lastWeekDates}
+            monthDates={monthDates}
+            lastMonthDates={lastMonthDates}
+            dayByDate={dayByDate}
+            today={today}
+          />
+        </div>
+      ) : null}
+
+      {!isOwn &&
+      showLearningStreaks &&
+      (showcase || learningGraph.isPending) ? (
+        <section
+          aria-labelledby="progress-learning-streaks-title"
+          className="flex min-w-0 flex-col gap-3"
+        >
+          <header>
+            <h2
+              id="progress-learning-streaks-title"
+              className="text-xl font-bold tracking-tight text-(--text)"
+            >
+              Learning Streaks
+            </h2>
+            <p className="mt-1 text-sm text-(--muted)">
+              The last 12 months of learning, one day at a time.
+            </p>
+          </header>
+          {showcase ? (
+            <PublicProgressStats data={showcase} />
+          ) : (
+            <div
+              aria-hidden="true"
+              className="grid gap-3 md:grid-cols-2 lg:grid-cols-[minmax(0,0.8fr)_minmax(0,2fr)]"
+            >
+              <div className="min-h-64 animate-pulse rounded-2xl bg-(--text)/8 motion-reduce:animate-none" />
+              <div className="grid gap-3">
+                <div className="h-40 animate-pulse rounded-2xl bg-(--text)/8 motion-reduce:animate-none" />
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="h-32 animate-pulse rounded-2xl bg-(--text)/8 motion-reduce:animate-none" />
+                  <div className="h-32 animate-pulse rounded-2xl bg-(--text)/8 motion-reduce:animate-none" />
+                  <div className="h-32 animate-pulse rounded-2xl bg-(--text)/8 motion-reduce:animate-none" />
+                </div>
+              </div>
+            </div>
+          )}
+        </section>
+      ) : null}
+
+      {!isOwn ? (
+        <StreakOverview
+          weekDates={weekDates}
+          lastWeekDates={lastWeekDates}
+          monthDates={monthDates}
+          lastMonthDates={lastMonthDates}
+          dayByDate={dayByDate}
+          today={today}
+        />
+      ) : null}
 
       {isOwn ? <ProgressPracticeCard /> : null}
 

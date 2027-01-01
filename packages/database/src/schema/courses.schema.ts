@@ -13,7 +13,7 @@ export type PricingType = "free" | "paid";
 export type CourseDeletionJobStatus = "scheduled" | "processing" | "failed";
 export type CourseDeletionStorageItemStatus =
   "scheduled" | "processing" | "failed";
-export type CourseDeletionStorageDeleteMode = "object" | "prefix";
+export type CourseDeletionStorageDeleteMode = "object" | "prefix" | "veo-media";
 
 export interface CourseTable {
   id: string;
@@ -29,6 +29,8 @@ export interface CourseTable {
   thumbnail_url: string | null;
   trailer_media_id: string | null;
   banner_media_id: string | null;
+  /** The square picture the phone's media controls show while a lesson plays. */
+  cover_art_media_id: string | null;
   instructor_alias: string | null;
   version: Generated<number>;
   created_at: Generated<Date>;
@@ -45,6 +47,11 @@ export interface CourseTable {
    * placed, listed after the placed courses in each list's own order.
    */
   sort_position: number | null;
+  /**
+   * Veo Media marks every viewer's copy of the course's videos. Set while
+   * the course has no video; fixed from its first one.
+   */
+  forensic_watermark: Generated<boolean>;
 }
 
 export interface CategoryTable {
@@ -74,9 +81,13 @@ export interface CourseLessonTable {
   description: string | null;
   content_type: LessonContentType;
   content_media_id: string | null;
+  /** The picture staff chose; null shows the video's automatic frame. */
+  thumbnail_media_id: Generated<string | null>;
   position: number;
   is_preview: Generated<boolean>;
   is_published: Generated<boolean>;
+  /** Saves of the lesson's details so far; see the lesson-details-version migration. */
+  details_version: Generated<number>;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
   deleted_at: Date | null;
@@ -169,6 +180,21 @@ export interface CourseSettingsTable {
   updated_at: Generated<Date>;
 }
 
+/**
+ * A creator's own "This course includes" option, offered on every course they
+ * edit (see 20261211120000). Picking it copies it into `course_includes`.
+ */
+export interface CourseIncludeOptionTable {
+  id: string;
+  owner_id: string;
+  text: string;
+  detail: string | null;
+  icon: string | null;
+  color: string | null;
+  created_at: Generated<Date>;
+  updated_at: Generated<Date>;
+}
+
 export interface CourseIncludeTable {
   id: string;
   course_id: string;
@@ -183,6 +209,8 @@ export interface CourseIncludeTable {
   position: Generated<number>;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
+  /** Set when the line is deleted; Restore clears it. Null: shown. */
+  deleted_at: Date | null;
 }
 
 /** Whoever holds `course_id` also holds `linked_course_id`. */

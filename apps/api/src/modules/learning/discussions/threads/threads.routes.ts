@@ -1,20 +1,28 @@
 import { z } from "zod";
 import {
   createLearningThreadRequestSchema,
+  createQuestionThreadRequestSchema,
   discussionsWorkspaceResponseSchema,
   learningThreadEditResponseSchema,
   learningThreadSchema,
   learningThreadsListResponseSchema,
   listLearningThreadsQuerySchema,
+  listQuestionThreadsQuerySchema,
   publicPopularDiscussionsResponseSchema,
+  questionThreadsListResponseSchema,
   updateLearningThreadRequestSchema,
 } from "@veolms/contracts";
 import { errorResponse } from "../../../../lib/errors.ts";
 import { jsonResponse } from "../../../../lib/responses.ts";
 import type { RoutePlugin } from "../../../../lib/route-plugin.ts";
+import { createRouteDiscussionAccess } from "../shared/question-discussion-access.ts";
 import { createDiscussionPermissions } from "../shared/discussion.permissions.ts";
 import { createAttachmentsRepository } from "../attachments/attachments.repository.ts";
 import { createBookmarksRepository } from "../bookmarks/bookmarks.repository.ts";
+import { refuseEditorWithoutLab } from "../shared/editor-lab-posts.ts";
+import { createAccessService } from "../../../access/index.ts";
+import { createPracticeAccess } from "../../../coding-practice/learner/learner.service.ts";
+import { createCourseService } from "../../../courses/course/course.service.ts";
 import { createThreadsController } from "./threads.controller.ts";
 import { createThreadsRepository } from "./threads.repository.ts";
 import { createThreadsService } from "./threads.service.ts";
@@ -28,13 +36,22 @@ const threadsRoutes: RoutePlugin = async (app, options) => {
   const repository = createThreadsRepository();
   const attachmentsRepository = createAttachmentsRepository();
   const bookmarksRepository = createBookmarksRepository();
+  const { requireLabAccess } = createPracticeAccess({
+    database: options.database,
+    courseService: createCourseService({
+      database: options.database,
+      services: options.services,
+    }),
+    accessService: createAccessService(),
+  });
   const service = createThreadsService(
     repository,
     attachmentsRepository,
-    undefined,
+    createRouteDiscussionAccess(options),
     bookmarksRepository,
     undefined,
     options.services.storage,
+    requireLabAccess,
   );
   const controller = createThreadsController({
     database: options.database,
@@ -45,7 +62,12 @@ const threadsRoutes: RoutePlugin = async (app, options) => {
   app.get(
     "/courses/:courseId/lessons/:lessonId/threads",
     {
-      preHandler: permissions.requireAuthenticated,
+      // The extension's token reads one lab's posts here.
+      preValidation: [
+        permissions.middleware.authenticate,
+        refuseEditorWithoutLab,
+        permissions.middleware.requireUserOrEditor,
+      ],
       schema: {
         operationId: "listLessonThreads",
         tags: ["Learning Discussions"],
@@ -74,7 +96,12 @@ const threadsRoutes: RoutePlugin = async (app, options) => {
     "/courses/:courseId/lessons/:lessonId/threads",
     {
       config: { rateLimit: perAccount(20, "1 minute") },
-      preHandler: permissions.requireAuthenticated,
+      // The extension's token asks a question on the lesson too, and comments
+      // on a lab.
+      preHandler: [
+        permissions.middleware.authenticate,
+        permissions.middleware.requireUserOrEditor,
+      ],
       schema: {
         operationId: "createLessonThread",
         tags: ["Learning Discussions"],
@@ -91,10 +118,68 @@ const threadsRoutes: RoutePlugin = async (app, options) => {
           403: errorResponse(
             "Forbidden - No course access or participation suspended",
           ),
+          409: errorResponse(
+            "An old extension on a challenge's course: the question goes to the problem",
+          ),
         },
       },
     },
     controller.createLessonThread,
+  );
+
+  // Posts about one coding question, read by the question's own rule.
+  app.get(
+    "/coding-assignments/:assignmentId/threads",
+    {
+      preHandler: permissions.requireAuthenticated,
+      schema: {
+        operationId: "listCodingQuestionThreads",
+        tags: ["Learning Discussions"],
+        summary: "List the posts about a coding question",
+        params: z.object({ assignmentId: z.uuid() }),
+        querystring: listQuestionThreadsQuerySchema,
+        response: {
+          200: jsonResponse(
+            "What the viewer may read about the question",
+            questionThreadsListResponseSchema,
+          ),
+          401: errorResponse("Unauthorized"),
+          403: errorResponse("Forbidden - No course access"),
+          404: errorResponse("Question not found"),
+        },
+      },
+    },
+    controller.listQuestionThreads,
+  );
+
+  app.post(
+    "/coding-assignments/:assignmentId/threads",
+    {
+      config: { rateLimit: perAccount(20, "1 minute") },
+      // The extension's "Ask about this check" posts here too.
+      preHandler: [
+        permissions.middleware.authenticate,
+        permissions.middleware.requireUserOrEditor,
+      ],
+      schema: {
+        operationId: "createCodingQuestionThread",
+        tags: ["Learning Discussions"],
+        summary: "Post about a coding question",
+        params: z.object({ assignmentId: z.uuid() }),
+        body: createQuestionThreadRequestSchema,
+        response: {
+          201: jsonResponse("Thread created", learningThreadSchema),
+          400: errorResponse("Invalid input"),
+          401: errorResponse("Unauthorized"),
+          403: errorResponse(
+            "Forbidden - No course access or participation suspended",
+          ),
+          404: errorResponse("Question not found"),
+          409: errorResponse("Posts about this question are closed"),
+        },
+      },
+    },
+    controller.createQuestionThread,
   );
 
   // 3. GET /threads - Hub search across discussions and Q&A

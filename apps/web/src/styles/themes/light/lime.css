@@ -10,7 +10,7 @@
   --border-strong: transparent;
   --text: #15200f;
   --text-secondary: #3f5038;
-  --muted: #63725c;
+  --muted: #5d6b56;
   --accent: #4f7f0b;
   --accent-hover: #416b07;
   --accent-soft: rgba(79, 127, 11, 0.12);
@@ -25,4 +25,7 @@
   --card-surface-raised: #e9f2e3;
   --card-surface-soft: #f6fbf3;
   --card-surface-hover: #ebf4e6;
+  --button-primary: #4f7f0b;
+  --button-primary-hover: #49750a;
+  --on-button-primary: #ffffff;
 }

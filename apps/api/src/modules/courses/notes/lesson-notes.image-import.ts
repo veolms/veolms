@@ -24,6 +24,7 @@ import {
 } from "@veolms/contracts";
 
 import { AppError } from "../../../lib/errors.ts";
+import { cleanNoteSvg } from "../../../lib/note-svg-clean.ts";
 
 export const NOTION_IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 export const NOTION_IMAGE_TIMEOUT_MS = 10_000;
@@ -218,7 +219,10 @@ export async function importNotionImage(
       throw tooLarge("SVG pictures can be up to 150,000 characters.");
     }
     if (!isNoteSvg(svg)) throw notSupported("This is not an SVG picture.");
-    return { kind: "svg", svg };
+    // The editor holds the cleaned picture from the start.
+    const clean = cleanNoteSvg(svg);
+    if (clean === null) throw notSupported("This is not an SVG picture.");
+    return { kind: "svg", svg: clean };
   }
 
   const raster = rasterTypeOf(bytes);

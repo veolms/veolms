@@ -2,9 +2,11 @@
   "name": "@veolms/analytics-ui",
   "private": true,
   "type": "module",
+  "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
-    "./skeletons": "./src/skeletons.tsx"
+    "./skeletons": "./src/skeletons.tsx",
+    "./surfaces": "./src/surfaces.tsx"
   },
   "scripts": {
     "build": "tsc --noEmit",

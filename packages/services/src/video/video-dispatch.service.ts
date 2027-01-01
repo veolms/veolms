@@ -44,6 +44,10 @@ export function createVideoDispatchService(
       });
     }
 
+    // The job stays "queued"; the encode agent on the USA server claims it over HTTP.
+    case "usa":
+      return { dispatch: async () => undefined };
+
     case "direct":
     case "api-server": {
       options.logger.info(

@@ -1,0 +1,41 @@
+{
+  "note": "run() with argv and exit code",
+  "input": {
+    "kind": "node",
+    "files": [
+      {
+        "path": "index.js",
+        "content": "const name = process.argv[2] || 'world';\nconsole.log('Hello, ' + name + '!');\nif (!process.argv[2]) process.exitCode = 3;\n"
+      }
+    ],
+    "entry": {
+      "file": "index.js"
+    },
+    "tests": {
+      "format": "script",
+      "source": "test(\"Greets by name\", async () => {\n  const r = await run([\"Asha\"]);\n  expect(r.stdout).toContain(\"Hello, Asha!\");\n  expect(r.exitCode).toBe(0);\n});\ntest(\"Greets the world\", async () => {\n  const r = await run();\n  expect(r.stdout.trim()).toBe(\"Hello, world!\");\n});\ntest(\"Wrong text\", async () => {\n  const r = await run([\"Bo\"]);\n  expect(r.stdout).toBe(\"Hi, Bo!\");\n});\ntest(\"Exit code\", async () => {\n  const r = await run();\n  expect(r.exitCode).toBe(3);\n});\n",
+      "tests": [
+        {
+          "id": "greets-by-name",
+          "name": "Greets by name",
+          "hidden": false
+        },
+        {
+          "id": "greets-the-world",
+          "name": "Greets the world",
+          "hidden": false
+        },
+        {
+          "id": "wrong-text",
+          "name": "Wrong text",
+          "hidden": false
+        },
+        {
+          "id": "exit-code",
+          "name": "Exit code",
+          "hidden": false
+        }
+      ]
+    }
+  }
+}

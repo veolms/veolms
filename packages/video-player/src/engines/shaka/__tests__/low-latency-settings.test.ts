@@ -52,10 +52,34 @@ describe("settings on a low-latency (chunked) manifest", () => {
     const { player, calls } = fakePlayer(true);
     configureShakaPlayer(player, source, runtime);
     const configured = calls.find(([name]) => name === "configure")?.[1] as {
-      streaming: { segmentPrefetchLimit: number; rebufferingGoal: number };
+      streaming: {
+        segmentPrefetchLimit: number;
+        rebufferingGoal: number;
+        lowLatencyMode: boolean;
+        stallEnabled: boolean;
+        stallSkip: number;
+      };
     };
     assert.equal(configured.streaming.segmentPrefetchLimit, 0);
     assert.equal(configured.streaming.rebufferingGoal, 1.5);
+    // Not asked for by this source. Shaka's own default is chunk by chunk,
+    // where a segment cut off and asked again joins old and new bytes.
+    assert.equal(configured.streaming.lowLatencyMode, false);
+    assert.equal(configured.streaming.stallEnabled, false);
+    assert.equal(configured.streaming.stallSkip, 0);
+  });
+
+  it("allows an explicit streaming lowLatencyMode override", () => {
+    const { player, calls } = fakePlayer(true);
+    const liveSource = {
+      ...source,
+      streaming: { ...source.streaming, lowLatencyMode: true },
+    } as unknown as VideoSource;
+    configureShakaPlayer(player, liveSource, runtime);
+    const configured = calls.find(([name]) => name === "configure")?.[1] as {
+      streaming: { lowLatencyMode: boolean };
+    };
+    assert.equal(configured.streaming.lowLatencyMode, true);
   });
 
   it("does it again when the configuration is not reset", () => {

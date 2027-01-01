@@ -7,6 +7,7 @@ export {
   type EmailServiceOptions,
   type EmailTransportConfig,
 } from "./email.service.ts";
+export type { ContactChangedKind } from "./email.templates.ts";
 export {
   contactChangedEmail,
   deactivatedAccountSignInEmail,
@@ -29,3 +30,18 @@ export {
   type DiscussionMentionEmailInput,
   type DiscussionReplyEmailInput,
 } from "./discussion-email.templates.ts";
+export {
+  marketingBlockLink,
+  marketingEmail,
+  marketingLinkAt,
+  type MarketingEmailInput,
+} from "./marketing-email.templates.ts";
+export {
+  button,
+  colors as emailColors,
+  divider,
+  heading,
+  layout,
+  paragraph,
+  smallPrint,
+} from "./email.layout.ts";

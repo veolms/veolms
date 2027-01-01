@@ -54,6 +54,16 @@ export interface OtpFormProps {
   footnote?: ReactNode;
   /** Whether to hide the default "Use a different email/number" link. */
   hideChangeIdentifier?: boolean;
+  /**
+   * The code went to a chat, not to the address typed: a TA account's
+   * codes arrive in the notices chat of the learner it is linked to.
+   */
+  sentToChat?: boolean;
+  /**
+   * Email is not configured on this server (EMAIL_TRANSPORT=console in
+   * production), so the code was written to the server terminal log.
+   */
+  loggedToConsole?: boolean;
 }
 
 const CODE_LABEL = "Verification code";
@@ -115,6 +125,8 @@ export function OtpForm({
   submitLabel = "Verify",
   footnote,
   hideChangeIdentifier = false,
+  sentToChat = false,
+  loggedToConsole = false,
   sendCount,
   sentAt,
   status,
@@ -197,14 +209,44 @@ export function OtpForm({
           aria-hidden="true"
           className="grid size-13 place-items-center rounded-[14px] border border-[color-mix(in_srgb,var(--accent)_25%,transparent)] bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] text-(--accent-ink,var(--accent))"
         >
-          <Icon aria-hidden name={byEmail ? "email" : "mobile"} size={24} />
+          <Icon
+            aria-hidden
+            name={sentToChat ? "chat" : byEmail ? "email" : "mobile"}
+            size={24}
+          />
         </span>
         <LoginHeading
           centered
-          title={byEmail ? "Check your email" : "Check your phone"}
+          title={
+            sentToChat
+              ? "Check your chats"
+              : loggedToConsole
+                ? "Enter your sign-in code"
+                : byEmail
+                  ? "Check your email"
+                  : "Check your phone"
+          }
           subtitle={
             subtitle ??
-            (notice ? (
+            (sentToChat ? (
+              <>
+                We sent the code for {destination} to the chats of your own
+                account. Open them to find it.
+              </>
+            ) : loggedToConsole ? (
+              notice ? (
+                <>
+                  A code for {destination} is ready in your server terminal.
+                  Enter it below.
+                </>
+              ) : (
+                <>
+                  Email is not set up on this server yet. Get the 6-digit code
+                  for {destination} from your server terminal (
+                  <code>./veolms login</code>) and enter it below.
+                </>
+              )
+            ) : notice ? (
               <>We already sent a code to {destination}. Enter it below.</>
             ) : (
               <>We sent a 6-digit code to {destination}</>

@@ -43,6 +43,11 @@ export const permissionCatalogue: readonly PermissionCatalogueGroup[] = [
         "Open a draft course as a learner would see it.",
         ["course.read"],
       ),
+      entry(
+        "learning.browse",
+        "Learn every published course",
+        "Watch and read every published course as a learner who has it, without buying it. Never drafts.",
+      ),
       entry("course.create", "Create courses", "Start new courses.", [
         "course.read",
       ]),
@@ -239,6 +244,18 @@ export const permissionCatalogue: readonly PermissionCatalogueGroup[] = [
         ["student.read"],
       ),
       entry(
+        "student.deactivate",
+        "Deactivate student accounts",
+        "Close a student's account and restore it later. While closed they can't sign in.",
+        ["student.read"],
+      ),
+      entry(
+        "student.delete",
+        "Delete students permanently",
+        "Erase a student and their data for good. Payment records stay without their name.",
+        ["student.read"],
+      ),
+      entry(
         "student.access.manage",
         "Manage course access",
         "Grant or remove a student's access to courses.",
@@ -270,6 +287,11 @@ export const permissionCatalogue: readonly PermissionCatalogueGroup[] = [
         "discussion.read",
         "View discussions",
         "Read every course's discussions, everyone's threads included.",
+      ),
+      entry(
+        "discussion.respond",
+        "Answer learners",
+        "Read and reply to learners' public questions and comments in every published course. Private notes stay private.",
       ),
       entry(
         "discussion.moderate",
@@ -316,6 +338,45 @@ export const permissionCatalogue: readonly PermissionCatalogueGroup[] = [
         "Answer reports and feedback",
         "Reply to learners, leave internal notes and change a report's status.",
         ["support.read"],
+      ),
+      entry(
+        "whatsapp.answer",
+        "Answer WhatsApp",
+        "Read and answer the people who write to your WhatsApp number. Shows their mobile numbers.",
+      ),
+    ],
+  },
+  {
+    area: "tasks",
+    label: "Tasks",
+    entries: [
+      entry(
+        "tasks.read",
+        "View everyone's tasks",
+        "Open Tasks and see every team member's tasks, not only your own.",
+      ),
+      entry(
+        "tasks.manage",
+        "Manage tasks",
+        "Assign, forward and change any task, and see the team overview.",
+        ["tasks.read"],
+      ),
+    ],
+  },
+  {
+    area: "workshops",
+    label: "Workshops",
+    entries: [
+      entry(
+        "workshop.read",
+        "View workshops",
+        "Open Workshops: live sessions, who registered, and recordings.",
+      ),
+      entry(
+        "workshop.manage",
+        "Run workshops",
+        "Create, schedule, publish and cancel workshops; attach recordings.",
+        ["workshop.read"],
       ),
     ],
   },
@@ -480,6 +541,17 @@ export const permissionCatalogue: readonly PermissionCatalogueGroup[] = [
         "link.manage",
         "Manage links",
         "Create, edit and remove short links on the site's own domain.",
+      ),
+      entry(
+        "marketing.manage",
+        "Send marketing emails",
+        "Write and send emails to students, run automations and see their results.",
+      ),
+      entry(
+        "webhook.manage",
+        "Manage webhooks",
+        "Send what happens in the academy, with students' names and contact details, to other tools such as Zapier.",
+        ["platform.settings.read"],
       ),
     ],
   },

@@ -2,20 +2,41 @@ import {
   getOfflineDataProvider,
   type OfflineDataProvider,
 } from "@veolms/web-core";
+import { hashKey } from "@tanstack/react-query";
+import { authKeys } from "../services/auth/auth.keys";
+import { isNetworkFailure } from "./api-error";
+import { onBackOnline } from "./connection";
+import { queryClient, retryQuery } from "./query-client";
 
-/**
- * Whether a request failed because there was no network: the app client's
- * `ERR_NETWORK`, or `fetch` rejecting outright. A server that answered,
- * even with an error, is not a network failure.
- */
-export function isNetworkFailure(error: unknown): boolean {
-  if (error instanceof TypeError) return true;
-  return (
-    typeof error === "object" &&
-    error !== null &&
-    (error as { code?: unknown }).code === "ERR_NETWORK"
+export { isNetworkFailure };
+
+/** On the `meta` of every query that may be answered from this device. */
+export const OFFLINE_FALLBACK_META = { offlineFallback: true };
+
+let answeredFromDevice = false;
+
+/** What a query was just answered with is asked again once back online. */
+export const noteAnsweredFromDevice = () => {
+  answeredFromDevice = true;
+};
+
+// What the device answered counts as fresh, and a query that failed for lack
+// of a network is not asked again by itself. Both are as it returns, and so is
+// who is signed in: that may have ended meanwhile, here or in another tab.
+onBackOnline(() => {
+  const fromDevice = answeredFromDevice;
+  answeredFromDevice = false;
+  void queryClient.invalidateQueries(
+    {
+      predicate: (query) =>
+        isNetworkFailure(query.state.error) ||
+        hashKey(query.queryKey) === hashKey(authKeys.me()) ||
+        (fromDevice && query.meta?.offlineFallback === true),
+    },
+    // react-query may have asked already.
+    { cancelRefetch: false },
   );
-}
+});
 
 /**
  * Runs `load`; when it fails for lack of a network, asks the registered
@@ -33,6 +54,13 @@ export async function withOfflineFallback<T>(
     if (!provider) throw error;
     const kept = await fallback(provider).catch(() => null);
     if (kept === null || kept === undefined) throw error;
+    noteAnsweredFromDevice();
     return kept as T;
   }
 }
+
+/** For a query with an offline fallback: see `query-client.ts` for the rest. */
+export const OFFLINE_FALLBACK_QUERY = {
+  meta: OFFLINE_FALLBACK_META,
+  retry: retryQuery,
+};

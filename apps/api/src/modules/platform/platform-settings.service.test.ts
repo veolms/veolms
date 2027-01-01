@@ -7,10 +7,7 @@ import type { Database } from "@veolms/database";
 import type { Kysely, RawBuilder } from "kysely";
 
 import { config } from "../../config.ts";
-import {
-  createPlatformSettingsService,
-  PHONE_VERIFICATION_NEW_ACCOUNTS_FROM,
-} from "./platform-settings.service.ts";
+import { createPlatformSettingsService } from "./platform-settings.service.ts";
 
 /**
  * Stands in for the database the repository talks to: the single settings
@@ -28,8 +25,18 @@ function fakeDatabase(stored?: unknown) {
   const database = {
     selectFrom: () => ({
       select: () => ({
-        where: () => ({ executeTakeFirst: async () => row ?? undefined }),
+        where: () => {
+          const builder = {
+            forUpdate: () => builder,
+            executeTakeFirst: async () => row ?? undefined,
+          };
+          return builder;
+        },
       }),
+    }),
+    transaction: () => ({
+      execute: async (work: (trx: unknown) => Promise<unknown>) =>
+        await work(database),
     }),
     insertInto: () => ({
       values: (values: { settings: RawBuilder<unknown> }) => ({
@@ -61,15 +68,17 @@ await test("before anything is saved, the defaults apply and the phone rule foll
       appearance: {
         defaultDisplayMode: "dark",
         defaultColorTheme: "ocean",
-        defaultVideoPlayerTheme: "youtube",
+        defaultVideoPlayerTheme: "veo-player",
       },
       security: {
         requireVerifiedPhoneForEnrollment:
           config.REQUIRE_VERIFIED_PHONE_FOR_ENROLLMENT,
         maxDevicesPerStudent: 3,
         maxSimultaneousStreams: 1,
+        allowAiApps: false,
       },
       invoice: DEFAULT_PLATFORM_INVOICE_SETTINGS,
+      learning: { streakThresholdPercent: 80 },
     },
     updatedAt: null,
   });
@@ -86,7 +95,7 @@ await test("a saved document fills in what it lacks, setting by setting", async 
   assert.deepEqual(settings.appearance, {
     defaultDisplayMode: "light",
     defaultColorTheme: "ocean",
-    defaultVideoPlayerTheme: "youtube",
+    defaultVideoPlayerTheme: "veo-player",
   });
   // The retired student two-factor switch is not read back.
   assert.deepEqual(settings.security, {
@@ -94,6 +103,7 @@ await test("a saved document fills in what it lacks, setting by setting", async 
       config.REQUIRE_VERIFIED_PHONE_FOR_ENROLLMENT,
     maxDevicesPerStudent: 3,
     maxSimultaneousStreams: 1,
+    allowAiApps: false,
   });
 });
 
@@ -106,7 +116,7 @@ await test("an appearance the contract no longer accepts falls back to the defau
   assert.deepEqual((await service.getPublicSettings()).appearance, {
     defaultDisplayMode: "dark",
     defaultColorTheme: "ocean",
-    defaultVideoPlayerTheme: "youtube",
+    defaultVideoPlayerTheme: "veo-player",
   });
 });
 
@@ -165,17 +175,29 @@ await test("a save writes only what was set, so the phone rule keeps following t
 
 await test("invoice details are saved field by field, and a field that no longer reads falls back alone", async () => {
   const { database, writes } = fakeDatabase({
-    invoice: { companyName: "PROCODRR LABS LLP", gstin: "not a gstin" },
+    invoice: {
+      companyName: "PROCODRR LABS LLP",
+      gstin: "not a gstin",
+    },
   });
   const service = createPlatformSettingsService({ database });
 
   const before = await service.getInvoiceSettings();
   assert.equal(before.companyName, "PROCODRR LABS LLP");
   assert.equal(before.gstin, "", "an unreadable GSTIN is left off");
+  assert.equal(before.gstEnabled, false);
+  assert.equal(before.gstRatePercent, 18);
   assert.equal(before.numberPrefix, "INV");
 
   const saved = await service.updateSettings(
-    { invoice: { numberPrefix: "2e50", showLogo: false } },
+    {
+      invoice: {
+        numberPrefix: "2e50",
+        showLogo: false,
+        gstEnabled: true,
+        gstRatePercent: 12,
+      },
+    },
     null,
   );
   assert.deepEqual(writes, [
@@ -185,11 +207,21 @@ await test("invoice details are saved field by field, and a field that no longer
         gstin: "not a gstin",
         numberPrefix: "2e50",
         showLogo: false,
+        gstEnabled: true,
+        gstRatePercent: 12,
       },
     },
   ]);
   assert.equal(saved.settings.invoice.numberPrefix, "2e50");
   assert.equal(saved.settings.invoice.showLogo, false);
+  assert.equal(saved.settings.invoice.gstEnabled, true);
+  assert.equal(saved.settings.invoice.gstRatePercent, 12);
+
+  // Older settings with a valid GSTIN infer GST enabled unless toggled off.
+  const legacyWithGstin = createPlatformSettingsService({
+    database: fakeDatabase({ invoice: { gstin: "29ABCDE1234F1Z5" } }).database,
+  });
+  assert.equal((await legacyWithGstin.getInvoiceSettings()).gstEnabled, true);
 });
 
 await test("visitors are not sent the invoice details", async () => {
@@ -199,8 +231,11 @@ await test("visitors are not sent the invoice details", async () => {
   const service = createPlatformSettingsService({ database });
 
   const publicSettings = await service.getPublicSettings();
+  // phoneCodes (how codes are sent) is public by design; invoice is not.
   assert.deepEqual(Object.keys(publicSettings).sort(), [
     "appearance",
+    "learning",
+    "phoneCodes",
     "security",
   ]);
 });
@@ -242,55 +277,36 @@ await test("only a change to a security setting drops the cached sign-in answers
   assert.equal(dropped, 1);
 });
 
-/** The settings row, and one account opened at `createdAt` (if any). */
-function fakeDatabaseWithAccount(
-  requireVerifiedPhoneForEnrollment: boolean,
-  createdAt: Date | null,
-) {
+/** The settings row, with the academy's phone rule on or off. */
+function fakeDatabaseWithPhoneRule(requireVerifiedPhoneForEnrollment: boolean) {
   clearAllCaches();
   const settings = { security: { requireVerifiedPhoneForEnrollment } };
   return {
-    selectFrom: (table: string) => ({
+    selectFrom: () => ({
       select: () => ({
         where: () => ({
-          executeTakeFirst: async () =>
-            table === "users"
-              ? createdAt
-                ? { created_at: createdAt }
-                : undefined
-              : { settings, updated_at: new Date("2026-10-01T00:00:00Z") },
+          executeTakeFirst: async () => ({
+            settings,
+            updated_at: new Date("2026-10-01T00:00:00Z"),
+          }),
         }),
       }),
     }),
   } as unknown as Kysely<Database>;
 }
 
-await test("only accounts opened since the phone rule began are asked for a verified number", async () => {
-  const before = new Date(PHONE_VERIFICATION_NEW_ACCOUNTS_FROM.getTime() - 1);
-  const since = PHONE_VERIFICATION_NEW_ACCOUNTS_FROM;
-
-  const existing = createPlatformSettingsService({
-    database: fakeDatabaseWithAccount(true, before),
+await test("with the phone rule on, every account is asked for a verified number, old or new", async () => {
+  const service = createPlatformSettingsService({
+    database: fakeDatabaseWithPhoneRule(true),
   });
-  assert.equal(await existing.requiresVerifiedPhoneForEnrollment("u1"), false);
-
-  const fresh = createPlatformSettingsService({
-    database: fakeDatabaseWithAccount(true, since),
-  });
-  assert.equal(await fresh.requiresVerifiedPhoneForEnrollment("u1"), true);
-
-  // The academy-wide answer, with no learner, is the setting itself.
-  assert.equal(await existing.requiresVerifiedPhoneForEnrollment(), true);
+  assert.equal(await service.requiresVerifiedPhoneForEnrollment(), true);
 });
 
 await test("with the phone rule off, no account is asked", async () => {
   const service = createPlatformSettingsService({
-    database: fakeDatabaseWithAccount(
-      false,
-      new Date(PHONE_VERIFICATION_NEW_ACCOUNTS_FROM.getTime() + 1),
-    ),
+    database: fakeDatabaseWithPhoneRule(false),
   });
-  assert.equal(await service.requiresVerifiedPhoneForEnrollment("u1"), false);
+  assert.equal(await service.requiresVerifiedPhoneForEnrollment(), false);
 });
 
 await test("a student device limit: 3 until set, null for no limit, and a stray value falls back to 3", async () => {
@@ -322,4 +338,98 @@ await test("a stream limit: 1 until set, null for no limit, and a stray value fa
   );
   assert.equal(await read({ security: { maxSimultaneousStreams: 0 } }), 1);
   assert.equal(await read({ security: { maxSimultaneousStreams: "many" } }), 1);
+});
+
+await test("an unreadable streak threshold falls back to 80, alone", async () => {
+  const read = async (stored: unknown) =>
+    (
+      await createPlatformSettingsService({
+        database: fakeDatabase(stored).database,
+      }).getSettings()
+    ).settings.learning.streakThresholdPercent;
+  assert.equal(await read(undefined), 80);
+  assert.equal(await read({ learning: { streakThresholdPercent: 55 } }), 55);
+  assert.equal(await read({ learning: { streakThresholdPercent: 0 } }), 80);
+  assert.equal(await read({ learning: { streakThresholdPercent: 101 } }), 80);
+  assert.equal(
+    await read({ learning: { streakThresholdPercent: "high" } }),
+    80,
+  );
+});
+
+await test("a threshold change is recorded with the moment it was saved", async () => {
+  const { database, writes } = fakeDatabase();
+  let instant = new Date("2026-12-02T10:00:00Z");
+  const service = createPlatformSettingsService({
+    database,
+    clock: { now: () => instant },
+  });
+
+  const before = await service.getStreakThresholdPolicy();
+  assert.equal(before.currentPercent, 80);
+  assert.deepEqual(
+    before.history.map((change) => [change.seq, change.percent]),
+    [[1, 80]],
+  );
+
+  instant = new Date("2026-12-03T06:30:00Z");
+  await service.updateSettings(
+    { learning: { streakThresholdPercent: 90 } },
+    null,
+  );
+
+  const after = await service.getStreakThresholdPolicy();
+  assert.equal(after.currentPercent, 90);
+  assert.deepEqual(
+    after.history.map((change) => [change.seq, change.percent]),
+    [
+      [1, 80],
+      [2, 90],
+    ],
+  );
+  assert.equal(
+    after.history[1]!.changedAt.toISOString(),
+    "2026-12-03T06:30:00.000Z",
+  );
+
+  // The history lives in the same document, so a day start can always
+  // resolve against the current value and its changes atomically.
+  const saved = writes.at(-1) as {
+    learning: {
+      streakThresholdPercent: number;
+      streakThresholdHistory: Array<{ seq: number; percent: number }>;
+    };
+  };
+  assert.equal(saved.learning.streakThresholdPercent, 90);
+  assert.deepEqual(
+    saved.learning.streakThresholdHistory.map((change) => [
+      change.seq,
+      change.percent,
+    ]),
+    [
+      [1, 80],
+      [2, 90],
+    ],
+  );
+});
+
+await test("saving the same threshold again does not add a change", async () => {
+  const { database, writes } = fakeDatabase();
+  const service = createPlatformSettingsService({
+    database,
+    clock: { now: () => new Date("2026-12-03T06:30:00Z") },
+  });
+
+  await service.updateSettings(
+    { learning: { streakThresholdPercent: 80 } },
+    null,
+  );
+  assert.equal(writes.length, 1);
+  const saved = writes.at(-1) as {
+    learning: { streakThresholdHistory: Array<{ percent: number }> };
+  };
+  assert.deepEqual(
+    saved.learning.streakThresholdHistory.map((change) => change.percent),
+    [80],
+  );
 });

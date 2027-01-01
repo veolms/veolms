@@ -1,6 +1,6 @@
 import brokerSource from "./sandbox/broker.js?raw";
 import pageSource from "./sandbox/page.js?raw";
-import sharedSource from "./sandbox/shared.js?raw";
+import sharedSource from "@veolms/code-checker/sandbox/shared.js?raw";
 import workerSource from "./sandbox/worker.js?raw";
 import nodeSource from "./sandbox/node.js?raw";
 import reactRuntimePath from "./react-runtime.ts?worker&url";

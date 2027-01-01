@@ -17,6 +17,7 @@ import {
 import {
   isCourseCreateEditorPath,
   isCourseEditEditorPath,
+  isCourseLessonEditPath,
 } from "../courses/courseEditorRouting";
 import { getCatalogueRouteIdFromPath } from "../courses/catalogueRoutes";
 import { getShellPageContribution } from "../lib/web-contributions";
@@ -28,6 +29,11 @@ export type ShellPage =
   | "courses"
   | "coupons"
   | "coupon-builder"
+  | "marketing"
+  | "workshops"
+  | "workshop-builder"
+  | "workshops-browse"
+  | "workshop-detail"
   | "home-page-settings"
   | "platform"
   | "team"
@@ -55,6 +61,8 @@ export type ShellPage =
 export interface ShellRouteDescriptor {
   kind: "shell";
   page: ShellPage;
+  /** A page a plugin registered. */
+  fromPlugin?: boolean;
   section?: string;
   settingsTab?: string;
   platformTab?: string;
@@ -135,11 +143,14 @@ export const routeDescriptors = {
     description:
       "Continue learning and review recent student activity in ProCodrr.",
   },
+  // The team's home: the dashboard, for admins and instructors. "/" is the
+  // guest's and the learner's; it sends a team member in the creator view
+  // here (see useDashboardAddress).
   dashboard: {
     kind: "shell",
     page: "home",
-    title: "Home",
-    description: "Your ProCodrr home screen.",
+    title: "Dashboard",
+    description: "Your ProCodrr dashboard.",
   },
   courses: {
     kind: "shell",
@@ -188,9 +199,16 @@ export const routeDescriptors = {
   "course-edit": {
     kind: "shell",
     page: "course-create",
-    section: "Edit Course",
-    title: "Edit Course",
+    section: "Edit course",
+    title: "Edit course",
     description: "Edit and publish a ProCodrr course.",
+  },
+  // One lesson on its own full page; it renders its own route.
+  "course-lesson-edit": {
+    kind: "shell",
+    page: "extension",
+    title: "Edit lesson",
+    description: "Edit every part of one lesson.",
   },
   // course-overview is now handled by a dedicated RouteDescriptor kind;
   // the shell descriptor entry is kept only for routeId lookup / meta.
@@ -355,6 +373,14 @@ export const routeDescriptors = {
     title: "Settings",
     description: "Manage your personal preferences and interface experience.",
   },
+  "settings-json": {
+    kind: "shell",
+    page: "settings",
+    section: "Settings",
+    settingsTab: "appearance",
+    title: "settings.json",
+    description: "Edit your settings as JSON.",
+  },
   "settings-sidebar": {
     kind: "shell",
     page: "settings",
@@ -400,7 +426,7 @@ export const routeDescriptors = {
     page: "settings",
     section: "Settings",
     settingsTab: "links",
-    title: "Links",
+    title: "Links \u00B7 Settings",
     description: "Short links on this site's address.",
   },
   "settings-student-storage": {
@@ -471,6 +497,37 @@ export const routeDescriptors = {
     title: "Edit Coupon",
     description: "Maintain coupon parameters, limits, and validity.",
   },
+
+  "workshop-create": {
+    kind: "shell",
+    page: "workshop-builder",
+    section: "Live",
+    title: "Create workshop",
+    description: "Schedule a new live workshop for your learners.",
+  },
+  "workshop-edit": {
+    kind: "shell",
+    page: "workshop-builder",
+    section: "Live",
+    title: "Edit workshop",
+    description: "Change a workshop's sessions, links and details.",
+  },
+  workshops: {
+    kind: "shell",
+    page: "workshops-browse",
+    section: "Live",
+    title: "Live",
+    description:
+      "Your meetings and the academy's workshops, in your calendar, joined from here.",
+  },
+  "workshop-detail": {
+    kind: "shell",
+    page: "workshop-detail",
+    section: "Live",
+    title: "Live",
+    description:
+      "A meeting or workshop: when it is, who hosts it, and how to join.",
+  },
   // Help and feedback: pages that render their own route inside the shell.
   support: {
     kind: "shell",
@@ -497,12 +554,25 @@ export const routeDescriptors = {
     title: "Certificates",
     description: "The certificates you have earned.",
   },
+  "short-link": {
+    kind: "shell",
+    page: "extension",
+    title: "Short link",
+    description: "Opens the page a short link was made for.",
+  },
   "certificate-lookup": {
     kind: "shell",
     page: "extension",
     title: "Verify a certificate",
     description:
       "Enter a certificate ID to check who earned it and whether it is valid.",
+  },
+  "workshop-live": {
+    kind: "shell",
+    page: "extension",
+    section: "Live",
+    title: "Live class",
+    description: "Join a live class: the call, or the class stream.",
   },
   "certificate-verify": {
     kind: "shell",
@@ -525,6 +595,12 @@ export const routeDescriptors = {
     title: "Chats",
     description: "Course groups, team groups and private chats.",
   },
+  "chat-whatsapp": {
+    kind: "shell",
+    page: "extension",
+    title: "Chats",
+    description: "Answer the people who write to your WhatsApp number.",
+  },
   // Coding practice: pages that render their own route inside the shell.
   // /practice itself forwards to the practice section of Progress.
   practice: {
@@ -545,12 +621,164 @@ export const routeDescriptors = {
     title: "Coding practice",
     description: "Solve a coding question in the browser.",
   },
+  "challenge-home": {
+    kind: "shell",
+    page: "extension",
+    title: "Coding challenge",
+    description: "Your challenge: what is up next, the project and your week.",
+  },
+  "challenge-overview": {
+    kind: "shell",
+    page: "extension",
+    title: "Coding challenge",
+    description:
+      "What the coding challenge is: its patterns and how a day works.",
+  },
+  "challenge-patterns": {
+    kind: "shell",
+    page: "extension",
+    title: "Patterns",
+    description: "The patterns of the challenge and the ones you have found.",
+  },
+  marketing: {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "Marketing",
+    description: "Reach your students by email and WhatsApp.",
+  },
+  "marketing-leads": {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "Email leads",
+    description: "People who clicked and haven't bought since.",
+  },
+  "marketing-new": {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "Create campaign",
+    description: "Write to your students by email or WhatsApp.",
+  },
+  "marketing-links": {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "Links",
+    description: "Short links to share, and what came of them.",
+  },
+  "marketing-analytics": {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "Marketing analytics",
+    description: "How your email and WhatsApp campaigns are doing.",
+  },
+  "marketing-templates": {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "Email templates",
+    description: "Emails kept to use again.",
+  },
+  "marketing-template": {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "Email template",
+    description: "One email template: its words and look.",
+  },
+  "marketing-automations": {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "Automations",
+    description: "Emails that send themselves at the right moment.",
+  },
+  "marketing-email": {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "Email",
+    description: "Write, send and follow one marketing email.",
+  },
+  "marketing-automation": {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "Automation",
+    description: "One automatic email: its words, timing and results.",
+  },
+  "marketing-whatsapp": {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "WhatsApp campaigns",
+    description: "Send offers and updates to students on WhatsApp.",
+  },
+  "marketing-whatsapp-leads": {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "WhatsApp leads",
+    description: "People who clicked or replied and haven't bought since.",
+  },
+  "marketing-whatsapp-message": {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "WhatsApp campaign",
+    description: "Write, send and follow one WhatsApp campaign.",
+  },
+  "marketing-whatsapp-templates": {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "WhatsApp templates",
+    description: "The message templates Meta has checked, and their status.",
+  },
+  "marketing-whatsapp-template-new": {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "Create a WhatsApp template",
+    description: "Write a message template and send it to Meta to be checked.",
+  },
+  "marketing-whatsapp-template": {
+    kind: "shell",
+    page: "marketing",
+    section: "Marketing",
+    title: "WhatsApp template",
+    description: "One message template: its words, status and quality.",
+  },
   "support-inbox": {
     kind: "shell",
     page: "extension",
     section: "Support",
     title: "Support",
-    description: "Problems reported by learners, and their feedback.",
+    description: "Problems reported by learners.",
+  },
+  "support-inbox-veo": {
+    kind: "shell",
+    page: "extension",
+    section: "Support",
+    title: "Veo chats",
+    description: "What learners write to Veo.",
+  },
+  "support-inbox-feedback": {
+    kind: "shell",
+    page: "extension",
+    section: "Feedback",
+    title: "Feedback",
+    description: "What learners think of the academy.",
+  },
+  tasks: {
+    kind: "shell",
+    page: "extension",
+    section: "Tasks",
+    title: "Tasks",
+    description: "Tasks given to the team, and who is on what.",
   },
   // An address no page answers to. It used to render Home under the wrong
   // address; it now says the page was not found.
@@ -571,7 +799,7 @@ const courseOverviewDescriptor = {
 
 export const destinationPaths: Readonly<Record<string, string>> = {
   home: "/",
-  dashboard: "/",
+  dashboard: "/dashboard",
   courses: "/courses",
   coupons: "/coupons",
   "home-page-settings": "/platform/home",
@@ -579,6 +807,26 @@ export const destinationPaths: Readonly<Record<string, string>> = {
   team: "/team",
   "coupon-create": "/coupons/create",
   "coupon-edit": "/coupons/:couponId",
+  marketing: "/marketing",
+  "marketing-new": "/marketing/new",
+  "marketing-links": "/marketing/links",
+  "marketing-analytics": "/marketing/analytics",
+  "marketing-templates": "/marketing/templates",
+  "marketing-template": "/marketing/templates/:templateId",
+  "marketing-automations": "/marketing/automations",
+  "marketing-leads": "/marketing/leads",
+  "marketing-email": "/marketing/emails/:emailId",
+  "marketing-automation": "/marketing/automations/:automationKey",
+  "marketing-whatsapp": "/marketing/whatsapp",
+  "marketing-whatsapp-leads": "/marketing/whatsapp/leads",
+  "marketing-whatsapp-message": "/marketing/whatsapp/messages/:campaignId",
+  "marketing-whatsapp-templates": "/marketing/whatsapp/templates",
+  "marketing-whatsapp-template-new": "/marketing/whatsapp/templates/new",
+  "marketing-whatsapp-template": "/marketing/whatsapp/templates/:templateId",
+  "workshop-create": "/workshops/new",
+  "workshop-edit": "/workshops/:workshopId/edit",
+  workshops: "/workshops",
+  "workshop-detail": "/workshops/:workshopSlug",
   "create-course": "/courses/create",
   "edit-course": "/courses/:courseId/edit/basics",
   students: "/students",
@@ -587,6 +835,9 @@ export const destinationPaths: Readonly<Record<string, string>> = {
   "progress-learner": "/progress/:username",
   support: "/support",
   "support-inbox": "/support-inbox",
+  "support-inbox-feedback": "/support-inbox/feedback",
+  "support-inbox-veo": "/support-inbox/veo",
+  tasks: "/tasks",
   chat: "/chat",
   practice: "/practice",
   "public-profile": "/:username",
@@ -615,6 +866,8 @@ export const destinationPaths: Readonly<Record<string, string>> = {
   Students: "/students",
   Progress: "/progress",
   Support: "/support-inbox",
+  Feedback: "/support-inbox/feedback",
+  Tasks: "/tasks",
   Reviews: "/reviews",
   Discussions: "/discussions",
   Analytics: "/analytics",
@@ -643,8 +896,29 @@ const canonicalPathsByRouteId = {
   "platform-ai": "/platform/ai",
   "platform-certificates": "/platform/certificates",
   "platform-legal": "/platform/legal",
+  "platform-webhooks": "/platform/webhooks",
   "coupon-create": "/coupons/create",
   "coupon-edit": "/coupons/:couponId",
+  marketing: "/marketing",
+  "marketing-new": "/marketing/new",
+  "marketing-links": "/marketing/links",
+  "marketing-analytics": "/marketing/analytics",
+  "marketing-templates": "/marketing/templates",
+  "marketing-template": "/marketing/templates/:templateId",
+  "marketing-automations": "/marketing/automations",
+  "marketing-leads": "/marketing/leads",
+  "marketing-email": "/marketing/emails/:emailId",
+  "marketing-automation": "/marketing/automations/:automationKey",
+  "marketing-whatsapp": "/marketing/whatsapp",
+  "marketing-whatsapp-leads": "/marketing/whatsapp/leads",
+  "marketing-whatsapp-message": "/marketing/whatsapp/messages/:campaignId",
+  "marketing-whatsapp-templates": "/marketing/whatsapp/templates",
+  "marketing-whatsapp-template-new": "/marketing/whatsapp/templates/new",
+  "marketing-whatsapp-template": "/marketing/whatsapp/templates/:templateId",
+  "workshop-create": "/workshops/new",
+  "workshop-edit": "/workshops/:workshopId/edit",
+  workshops: "/workshops",
+  "workshop-detail": "/workshops/:workshopSlug",
   "course-create": "/courses/create",
   "course-create-tab": "/courses/create/:editTab",
   "course-edit": "/courses/:courseId/edit/:editTab",
@@ -661,6 +935,7 @@ const canonicalPathsByRouteId = {
   "support-new": "/support/new",
   certificates: "/certificates",
   chat: "/chat",
+  "chat-whatsapp": "/chat/whatsapp",
   practice: "/practice",
   reviews: "/reviews",
   quizzes: "/quizzes",
@@ -683,6 +958,7 @@ const canonicalPathsByRouteId = {
   settings: "/settings",
   "settings-profile": "/settings/profile",
   "settings-appearance": "/settings/appearance",
+  "settings-json": "/settings/settings.json",
   "settings-sidebar": "/settings/sidebar",
   "settings-notifications": "/settings/notifications",
   "settings-learning": "/settings/learning",
@@ -701,8 +977,13 @@ const hasOwn = <ObjectType extends object>(
   key: PropertyKey,
 ): key is keyof ObjectType => Object.prototype.hasOwnProperty.call(value, key);
 
+/**
+ * `/platform/<tab>`: core's tabs, or an id-shaped one a plugin may add; the
+ * page falls back to its first tab for one it does not have, as Analytics does.
+ */
 const isPlatformTab = (value: string) =>
-  (PLATFORM_TABS as readonly string[]).includes(value);
+  (PLATFORM_TABS as readonly string[]).includes(value) ||
+  /^[a-z0-9][a-z0-9-]*$/.test(value);
 
 /**
  * `/analytics/<tab>`: the analytics page with that section open. The
@@ -734,10 +1015,18 @@ export const getEffectiveRouteId = (
   if (routeId === "settings") {
     if (normalizedPath === "/settings") return routeId;
     const match =
-      /^\/settings\/(profile|appearance|sidebar|notifications|learning|security|account|student-storage)$/.exec(
+      /^\/settings\/(profile|appearance|sidebar|notifications|learning|security|account|links|student-storage)$/.exec(
         normalizedPath,
       );
     return match?.[1] ? `settings-${match[1]}` : "home-fallback";
+  }
+
+  // settings.json is a file-shaped address under Settings, not a settings
+  // tab, so it is matched by its canonical path rather than the tab pattern.
+  if (routeId === "settings-json") {
+    return normalizedPath === "/settings/settings.json"
+      ? routeId
+      : "home-fallback";
   }
 
   if (routeId === "platform") {
@@ -753,7 +1042,9 @@ export const getEffectiveRouteId = (
   }
 
   if (routeId === "team") {
-    return /^\/team(?:\/(?:members|roles|invitations))?$/.test(normalizedPath)
+    return /^\/team(?:\/(?:members|ta-accounts|roles|invitations))?$/.test(
+      normalizedPath,
+    )
       ? routeId
       : "home-fallback";
   }
@@ -794,6 +1085,60 @@ export const getEffectiveRouteId = (
 
   if (routeId === "quiz-edit") {
     return /^\/quizzes\/[^/]+$/.test(normalizedPath)
+      ? routeId
+      : "home-fallback";
+  }
+
+  if (routeId === "workshop-detail") {
+    return /^\/workshops\/(?!new$)[a-z0-9][a-z0-9-]*$/.test(normalizedPath)
+      ? routeId
+      : "home-fallback";
+  }
+
+  if (routeId === "workshop-live") {
+    return /^\/workshops\/[a-z0-9][a-z0-9-]*\/live\/[0-9a-f-]{36}$/.test(
+      normalizedPath,
+    )
+      ? routeId
+      : "home-fallback";
+  }
+
+  if (routeId === "workshop-edit") {
+    return /^\/workshops\/[0-9a-f-]{36}\/edit$/.test(normalizedPath)
+      ? routeId
+      : "home-fallback";
+  }
+
+  if (routeId === "marketing-email") {
+    return /^\/marketing\/emails\/[0-9a-f-]{36}$/.test(normalizedPath)
+      ? routeId
+      : "home-fallback";
+  }
+
+  if (routeId === "marketing-template") {
+    return /^\/marketing\/templates\/[0-9a-f-]{36}$/.test(normalizedPath)
+      ? routeId
+      : "home-fallback";
+  }
+
+  if (routeId === "marketing-whatsapp-message") {
+    return /^\/marketing\/whatsapp\/messages\/[0-9a-f-]{36}$/.test(
+      normalizedPath,
+    )
+      ? routeId
+      : "home-fallback";
+  }
+
+  if (routeId === "marketing-whatsapp-template") {
+    return /^\/marketing\/whatsapp\/templates\/[0-9a-f-]{36}$/.test(
+      normalizedPath,
+    )
+      ? routeId
+      : "home-fallback";
+  }
+
+  if (routeId === "marketing-automation") {
+    return /^\/marketing\/automations\/[a-z_]{3,40}$/.test(normalizedPath)
       ? routeId
       : "home-fallback";
   }
@@ -852,16 +1197,43 @@ export const getEffectiveRouteId = (
       : "home-fallback";
   }
 
+  if (routeId === "challenge-home") {
+    return /^\/challenge\/[^/]+(?:\/[^/]+){0,2}$/.test(normalizedPath)
+      ? routeId
+      : "home-fallback";
+  }
+
+  const challengePage = /^challenge-(overview|patterns)$/.exec(routeId);
+  if (challengePage) {
+    const page = challengePage[1] === "overview" ? "about" : challengePage[1];
+    return new RegExp(`^/challenge/[^/]+/${page}$`).test(normalizedPath)
+      ? routeId
+      : "home-fallback";
+  }
+
   if (routeId === "chat") {
     return /^\/chat(?:\/[0-9a-f-]{36})?$/.test(normalizedPath)
       ? routeId
       : "home-fallback";
   }
 
-  if (routeId === "support-inbox") {
-    return /^\/support-inbox(?:\/feedback)?$/.test(normalizedPath)
+  if (routeId === "chat-whatsapp") {
+    return /^\/chat\/whatsapp(?:\/[0-9a-f-]{36})?$/.test(normalizedPath)
       ? routeId
       : "home-fallback";
+  }
+
+  if (routeId === "tasks") {
+    return /^\/tasks(?:\/(?:\d{1,18}|new))?$/.test(normalizedPath)
+      ? routeId
+      : "home-fallback";
+  }
+
+  if (routeId === "support-inbox") {
+    if (normalizedPath === "/support-inbox/feedback")
+      return "support-inbox-feedback";
+    if (normalizedPath === "/support-inbox/veo") return "support-inbox-veo";
+    return normalizedPath === "/support-inbox" ? routeId : "home-fallback";
   }
 
   if (routeId === "public-profile") {
@@ -888,6 +1260,10 @@ export const getEffectiveRouteId = (
 
   if (routeId === "course-edit") {
     return isCourseEditEditorPath(normalizedPath) ? routeId : "home-fallback";
+  }
+
+  if (routeId === "course-lesson-edit") {
+    return isCourseLessonEditPath(normalizedPath) ? routeId : "home-fallback";
   }
 
   const canonicalPath = hasOwn(canonicalPathsByRouteId, routeId)
@@ -929,6 +1305,7 @@ export const getRouteDescriptor = (
     ? {
         kind: "shell",
         page: "extension",
+        fromPlugin: true,
         title: extensionPage.title,
         description: extensionPage.description,
       }

@@ -4,6 +4,26 @@ const booleanEnvironmentValueSchema = z
   .enum(["true", "false"])
   .transform((value) => value === "true");
 
+/** A comma-separated list of country calling codes, such as "+91,+1". */
+const countryCallingCodesSchema = z
+  .string()
+  .optional()
+  .transform((value, context) => {
+    const codes = (value ?? "")
+      .split(",")
+      .map((part) => part.trim())
+      .filter(Boolean);
+    if (codes.some((code) => !/^\+[1-9]\d{0,3}$/u.test(code))) {
+      context.addIssue({
+        code: "custom",
+        message:
+          'Expected a comma-separated list of country calling codes such as "+91,+1".',
+      });
+      return z.NEVER;
+    }
+    return codes;
+  });
+
 const notificationRetryScheduleSchema = z
   .string()
   .default("60,300,1800,7200")
@@ -90,6 +110,56 @@ const folderListSchema = (defaultValue: string) =>
         .map((part) => part.trim().replace(/^\/+|\/+$/gu, ""))
         .filter(Boolean),
     );
+
+const optionalNonEmptyStringSchema = z
+  .string()
+  .optional()
+  .transform((value) => {
+    const trimmed = value?.trim();
+    return trimmed ? trimmed : undefined;
+  });
+
+const keyPrefixListSchema = z
+  .string()
+  .optional()
+  .transform((value) =>
+    (value ?? "")
+      .split(",")
+      .map((part) => part.trim().replace(/^\/+/gu, ""))
+      .filter(Boolean),
+  );
+
+/**
+ * Live servers for live classes (LiveKit), as JSON: [{ id, wsUrl, apiUrl,
+ * apiKey, apiSecret, seats }]. wsUrl is what browsers connect to; apiUrl is
+ * how this API reaches the server (private network). seats: live seats the
+ * server can carry at once, over all its rooms. Unset or []: live classes
+ * are off.
+ */
+const liveNodesSchema = z
+  .string()
+  .optional()
+  .transform((value, context) => {
+    if (!value || !value.trim()) return [];
+    try {
+      return JSON.parse(value) as unknown;
+    } catch {
+      context.addIssue({ code: "custom", message: "LIVE_NODES must be JSON" });
+      return z.NEVER;
+    }
+  })
+  .pipe(
+    z.array(
+      z.object({
+        id: z.string().regex(/^[a-z0-9-]{1,32}$/),
+        wsUrl: z.string().url(),
+        apiUrl: z.string().url(),
+        apiKey: z.string().min(3),
+        apiSecret: z.string().min(32),
+        seats: z.number().int().min(1).max(10_000),
+      }),
+    ),
+  );
 
 const serverConfigSchema = z.object({
   DATABASE_URL: z
@@ -251,6 +321,13 @@ const serverConfigSchema = z.object({
     .max(600)
     .default(60),
   /**
+   * Player changes to turn off, comma-separated (`PLAYER_SWITCHES` in
+   * @veolms/contracts): after a reload of the API lessons play as before that
+   * change, with no release; who gets it when is in docs/operations.md.
+   * Unknown names are ignored.
+   */
+  PLAYER_SWITCHES_OFF: folderListSchema(""),
+  /**
    * When this server says it is full on GET /v1/ready/capacity, so the
    * proxy in front of it sends new requests to another server: the whole
    * machine's CPU in use (Postgres included, over 5 s), in percent. It says
@@ -319,6 +396,12 @@ const serverConfigSchema = z.object({
    */
   RATE_LIMIT_STORE: z.enum(["database", "memory"]).default("database"),
   /**
+   * API processes on all servers together, at most. While the database does
+   * not answer, each process allows a sign-in route only its share of the
+   * limit (at least one request), so the limit still holds across them.
+   */
+  RATE_LIMIT_PROCESSES: z.coerce.number().int().min(1).max(1_000).default(6),
+  /**
    * Tells the other API processes when cached data changes (Postgres
    * LISTEN/NOTIFY, one extra connection per process), so a write made in one
    * process is not served stale by another until its TTL runs out. Needs a
@@ -341,6 +424,24 @@ const serverConfigSchema = z.object({
     .min(1)
     .max(300)
     .default(5),
+  /** Webhooks (docs/webhooks.md). Off: nothing is recorded or sent. */
+  OUTGOING_WEBHOOKS_ENABLED: booleanEnvironmentValueSchema.default(true),
+  /**
+   * How often this process looks for webhook messages to send. 0: it
+   * records them and leaves sending to other processes.
+   */
+  OUTGOING_WEBHOOKS_INTERVAL_SECONDS: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(300)
+    .default(5),
+  /**
+   * Lets webhooks go to private addresses, over http and to any port: for
+   * an n8n of your own on a private network. Never to metadata addresses.
+   */
+  OUTGOING_WEBHOOKS_ALLOW_PRIVATE_NETWORK:
+    booleanEnvironmentValueSchema.default(false),
   /**
    * Interval for the one-line ops gauge (pool saturation, webhook/outbox
    * queue depths, email backlog) in the API log. 0 disables it.
@@ -372,6 +473,11 @@ const serverConfigSchema = z.object({
   CLOUDFLARE_ZONE_ID: z.string().trim().min(1).optional(),
   CLOUDFLARE_CACHE_PURGE_TOKEN: z.string().trim().min(1).optional(),
   SETUP_TOKEN: z.string().default("veo_setup_token_123"),
+  /**
+   * The VeoLMS sign-in service. The installer's "sign in with Google" link for
+   * the first administrator goes through it. Empty turns the link off.
+   */
+  VEOLMS_ID_URL: z.url().optional(),
 
   // WebAuthn Passkeys Config
   RP_ID: z.string().optional(),
@@ -546,6 +652,29 @@ const serverConfigSchema = z.object({
    * derives a sensible value from `NODE_ENV` and `SMTP_HOST`.
    */
   EMAIL_TRANSPORT: z.enum(["smtp", "console"]).optional(),
+  /**
+   * Where replies to platform mail go: a mailbox someone reads. Without it,
+   * replies go to EMAIL_FROM.
+   */
+  EMAIL_REPLY_TO: z.email().optional(),
+  /**
+   * Messages per second the SMTP provider accepts from one process. The
+   * worker never sends faster, whatever is queued.
+   */
+  EMAIL_RATE_PER_SECOND: z.coerce.number().int().min(1).max(100).default(5),
+  /**
+   * The address emails reach the API at (https://api.example.com), for
+   * links that must hit the API itself, such as one-click unsubscribe.
+   * Unset, WEB_URL/api is assumed.
+   */
+  EMAIL_API_URL: z.url().optional(),
+  /**
+   * Amazon SES: the configuration set that reports delivered, bounced and
+   * spam for marketing emails, and the SNS topic it reports to. Without
+   * them those numbers are not shown.
+   */
+  EMAIL_SES_CONFIGURATION_SET: z.string().min(1).max(64).optional(),
+  EMAIL_SES_TOPIC_ARN: z.string().startsWith("arn:aws").optional(),
 
   // Notification outbox and email worker
   NOTIFICATION_BATCH_SIZE: z.coerce.number().int().min(1).max(500).default(50),
@@ -565,6 +694,38 @@ const serverConfigSchema = z.object({
    * the sending domain rate-limited by Gmail, delaying sign-in codes too.
    */
   NOTIFICATION_COURSE_WIDE_EMAIL: booleanEnvironmentValueSchema.default(true),
+  /**
+   * Bulk-lane emails (course-wide notices, reminders) sent per worker cycle.
+   * Transactional mail is never capped. 20 every 5 seconds is ~14,000 an
+   * hour, under what most providers allow a new sending domain.
+   */
+  NOTIFICATION_BULK_PER_CYCLE: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(500)
+    .default(20),
+  /**
+   * Marketing emails (creator-features/34) sent per worker cycle, after the
+   * queued notices and under the same sender lock. 20 every 5 seconds is
+   * ~14,000 an hour; 0 stops marketing sends without losing the queue.
+   */
+  MARKETING_EMAILS_PER_CYCLE: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .max(500)
+    .default(20),
+  /**
+   * How long a lane rests after the provider throttles us or refuses a
+   * message for policy, before the worker tries that lane again.
+   */
+  NOTIFICATION_THROTTLE_PAUSE_SECONDS: z.coerce
+    .number()
+    .int()
+    .min(30)
+    .max(86_400)
+    .default(900),
   /**
    * Serves GET /notifications/stream, a Server-Sent Events stream that tells
    * a signed-in browser the moment its notifications change, so the badge
@@ -621,6 +782,26 @@ const serverConfigSchema = z.object({
    * not every message: one message would otherwise wake thousands of
    * phones. Private chats always push.
    */
+  // Live classes (live-classes/prd-v2/15).
+  LIVE_NODES: liveNodesSchema,
+  /** Live seats (camera/mic) per class unless the class sets its own. */
+  LIVE_DEFAULT_SEAT_CAP: z.coerce.number().int().min(1).max(1000).default(100),
+  /** Storage folder for the viewers' stream and instant replay (private). */
+  LIVE_STREAM_FOLDER: z.string().default("protected/live"),
+  /** Seconds of each stream piece; shorter is closer to live. */
+  LIVE_STREAM_SEGMENT_SECONDS: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(10)
+    .default(2),
+  /** LiveKit tokens: how long a token may be used to (re)connect. */
+  LIVE_TOKEN_TTL_SECONDS: z.coerce
+    .number()
+    .int()
+    .min(60)
+    .max(86_400)
+    .default(900),
   CHAT_PUSH_GROUP_MAX_MEMBERS: z.coerce.number().int().min(2).default(256),
   /**
    * "Reply" and "Mark as read" on a phone's chat notification: each chat
@@ -696,6 +877,8 @@ const serverConfigSchema = z.object({
     .min(0)
     .max(24 * 7)
     .default(6),
+  /** The daily 10:00 (India) reminder of open chat tasks. */
+  CHAT_TASK_REMINDERS: booleanEnvironmentValueSchema.default(true),
 
   // AI features (Platform → AI). The key an admin stores there wins; this
   // one is used when none is stored, so a server can be set up without
@@ -726,6 +909,45 @@ const serverConfigSchema = z.object({
     (value) =>
       typeof value === "string" && value.trim() === "" ? undefined : value,
     z.string().trim().min(20).optional(),
+  ),
+  /** DeepSeek's key: it writes the Veo Agent's texts. */
+  DEEPSEEK_API_KEY: z.preprocess(
+    (value) =>
+      typeof value === "string" && value.trim() === "" ? undefined : value,
+    z.string().trim().min(20).optional(),
+  ),
+  /** TypeSafe's key for Jev, which scores written quiz answers. */
+  TYPESAFE_API_KEY: z.preprocess(
+    (value) =>
+      typeof value === "string" && value.trim() === "" ? undefined : value,
+    z.string().trim().min(20).optional(),
+  ),
+  /**
+   * Sarvam AI's key for "Speak to text" in chat (staff speak, get English,
+   * Hindi or Hinglish text to send). Without it the feature is hidden.
+   */
+  SARVAM_API_KEY: z.preprocess(
+    (value) =>
+      typeof value === "string" && value.trim() === "" ? undefined : value,
+    z.string().trim().min(20).optional(),
+  ),
+  /**
+   * Soniox's key, for turning voice messages sent to the Veo Agent into
+   * text. Without it the agent asks for a few words instead, as for a photo.
+   */
+  SONIOX_API_KEY: z.preprocess(
+    (value) =>
+      typeof value === "string" && value.trim() === "" ? undefined : value,
+    z.string().trim().min(20).optional(),
+  ),
+  /**
+   * Where Soniox is asked. A key only works on the address of its own region
+   * (the EU, Japan and India have their own).
+   */
+  SONIOX_API_URL: z.preprocess(
+    (value) =>
+      typeof value === "string" && value.trim() === "" ? undefined : value,
+    z.url().default("https://api.soniox.com"),
   ),
 
   // Chat assistants ("Claude" in chat; PRD "Claude Assistant in VeoLMS Chat")
@@ -758,6 +980,19 @@ const serverConfigSchema = z.object({
         .filter(Boolean),
     ),
   /**
+   * The Claude models people may choose in the assistant chat, comma
+   * separated (opus, sonnet, haiku). Opus is the default when offered.
+   */
+  ASSISTANT_MODELS: z
+    .string()
+    .default("opus,sonnet,haiku")
+    .transform((value) =>
+      value
+        .split(",")
+        .map((part) => part.trim().toLowerCase())
+        .filter(Boolean),
+    ),
+  /**
    * Optional exact list of user ids allowed on top of the roles (comma
    * separated). Set during a test phase to limit the assistant to named
    * people; unset, everyone holding an allowed role may use it.
@@ -772,6 +1007,34 @@ const serverConfigSchema = z.object({
         .filter(Boolean),
     ),
 
+  /**
+   * Lets staff connect their own AI app (Claude, Codex, Gemini) at `/mcp`.
+   * Off, `/mcp` and its sign-in addresses answer 404. An admin also turns
+   * on "Allow connected AI apps" (Platform, Security).
+   */
+  MCP_ENABLED: booleanEnvironmentValueSchema.default(false),
+
+  // The Veo Agent (tasks and support tickets in plain words, in chat)
+  /**
+   * Turns the Veo Agent on. Off, its routes answer 404, nobody sees it
+   * in Chats, and no message is read. It decides with Jev (the TypeSafe
+   * key and on/off in Platform → AI).
+   */
+  VEO_AGENT_ENABLED: booleanEnvironmentValueSchema.default(false),
+  /** Messages the agent reads for one person per hour / per day. */
+  VEO_AGENT_TURNS_PER_HOUR: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(1000)
+    .default(30),
+  VEO_AGENT_TURNS_PER_DAY: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(10000)
+    .default(200),
+
   // SMS Delivery
   /**
    * Country calling codes one-time codes may be sent to, comma separated
@@ -779,24 +1042,7 @@ const serverConfigSchema = z.object({
    * per message and some destinations are premium-rate, so set this to the
    * countries the academy actually serves.
    */
-  SMS_ALLOWED_COUNTRY_CODES: z
-    .string()
-    .optional()
-    .transform((value, context) => {
-      const codes = (value ?? "")
-        .split(",")
-        .map((part) => part.trim())
-        .filter(Boolean);
-      if (codes.some((code) => !/^\+[1-9]\d{0,3}$/u.test(code))) {
-        context.addIssue({
-          code: "custom",
-          message:
-            'Expected a comma-separated list of country calling codes such as "+91,+1".',
-        });
-        return z.NEVER;
-      }
-      return codes;
-    }),
+  SMS_ALLOWED_COUNTRY_CODES: countryCallingCodesSchema,
   SMS_PROVIDER: z
     .enum(["auto", "msg91", "vonage", "twilio", "console"])
     .default("auto"),
@@ -810,6 +1056,55 @@ const serverConfigSchema = z.object({
   SMS_BACKUP_SID: z.string().optional(),
   SMS_BACKUP_TOKEN: z.string().optional(),
   SMS_BACKUP_FROM: z.string().default("+1234567890"),
+
+  // WhatsApp (Meta Cloud API)
+  /**
+   * Sends phone verification codes on WhatsApp to numbers outside India,
+   * and to Indian numbers when SMS fails. Off: every code goes by SMS, as
+   * before. Without a number ID and token, WhatsApp runs in console mode
+   * (the message is logged, nothing is sent).
+   */
+  WHATSAPP_OTP_ENABLED: booleanEnvironmentValueSchema.default(false),
+  /**
+   * With WhatsApp on, also send Indian (+91) numbers their code on WhatsApp
+   * instead of SMS: every country gets WhatsApp. The SMS route (MSG91) stays
+   * in place for when this is switched off again.
+   */
+  WHATSAPP_OTP_FOR_ALL_COUNTRIES: booleanEnvironmentValueSchema.default(false),
+  /** Pinned Graph API version; Meta retires each about two years after release. */
+  WHATSAPP_GRAPH_VERSION: z
+    .string()
+    .regex(/^v\d+\.\d+$/u, 'Expected a version such as "v24.0".')
+    .default("v24.0"),
+  WHATSAPP_GRAPH_BASE_URL: z.url().default("https://graph.facebook.com"),
+  /** The sending number's ID in Meta (WhatsApp Manager > Phone numbers). */
+  WHATSAPP_PHONE_NUMBER_ID: z.string().optional(),
+  /** The messaging account (WABA) ID, for template management. */
+  WHATSAPP_BUSINESS_ACCOUNT_ID: z.string().optional(),
+  /** System-user token (secret). */
+  WHATSAPP_ACCESS_TOKEN: z.string().optional(),
+  /** The Meta app's secret, to check webhook signatures (secret). */
+  WHATSAPP_APP_SECRET: z.string().optional(),
+  /** A random string we choose and also enter in the Meta app's webhook setup. */
+  WHATSAPP_WEBHOOK_VERIFY_TOKEN: z.string().optional(),
+  /** The approved authentication template for verification codes. */
+  WHATSAPP_OTP_TEMPLATE_NAME: z.string().default("procodrr_verification_code"),
+  WHATSAPP_OTP_TEMPLATE_LANGUAGE: z.string().default("en"),
+  /** The Meta app's ID, to upload template examples; read from Meta if unset. */
+  WHATSAPP_APP_ID: z.string().optional(),
+  /** WhatsApp offers. Off: campaigns are never sent, scheduled or tested. */
+  WHATSAPP_MARKETING_ENABLED: booleanEnvironmentValueSchema.default(false),
+  /** Offers sent in one pass of the worker, about once a minute. */
+  WHATSAPP_MARKETING_PER_CYCLE: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(5_000)
+    .default(300),
+  /** How much of Meta's daily limit campaigns leave for sign-in codes. */
+  WHATSAPP_CODES_RESERVE: z.coerce.number().int().min(0).default(500),
+  /** Countries never sent a WhatsApp code (paid per message). Unset: none. */
+  WHATSAPP_BLOCKED_COUNTRY_CODES: countryCallingCodesSchema,
 
   // Storage Configs
   STORAGE_ENDPOINT: z.string().optional(),
@@ -844,6 +1139,10 @@ const serverConfigSchema = z.object({
   STORAGE_ACCESS_KEY_ID: z.string().optional(),
   STORAGE_SECRET_ACCESS_KEY: z.string().optional(),
   STORAGE_BUCKET: z.string().min(1).default("veolms"),
+  /** Optional secondary bucket for keys matching `CDN_V2_PREFIXES`. */
+  STORAGE_BUCKET_V2: optionalNonEmptyStringSchema,
+  /** Comma-separated key prefixes served from `STORAGE_BUCKET_V2`. */
+  CDN_V2_PREFIXES: keyPrefixListSchema,
   STORAGE_FORCE_PATH_STYLE: booleanEnvironmentValueSchema.default(false),
 
   // Fleet Manager & Video Processing Dispatch
@@ -860,6 +1159,7 @@ const serverConfigSchema = z.object({
       "worker-vm",
       "lambda",
       "fleet",
+      "usa",
     ])
     .default("mediaconvert"),
 
@@ -910,6 +1210,24 @@ const serverConfigSchema = z.object({
   MEDIACONVERT_WEBHOOK_SECRET: z.string().optional(),
 
   /**
+   * Veo Media's API (https://media.example.com, without /v1). With the key
+   * set too, lesson videos upload straight to Veo Media, are encoded there
+   * and play from its delivery server; nothing goes through MEDIACONVERT_*.
+   */
+  VEO_MEDIA_API_URL: z.url().optional(),
+  VEO_MEDIA_API_KEY: z.string().min(1).optional(),
+  /** The Veo Media project's webhook secret; required with the two above. */
+  VEO_MEDIA_WEBHOOK_SECRET: z.string().min(1).optional(),
+  /**
+   * The Veo Media project's playback key id and secret, and its delivery
+   * server (https://delivery.example.com). With all three set, playback
+   * links are signed here, with no call to Veo Media on each play.
+   */
+  VEO_MEDIA_PLAYBACK_KEY_ID: z.string().min(1).optional(),
+  VEO_MEDIA_PLAYBACK_KEY_SECRET: z.string().min(1).optional(),
+  VEO_MEDIA_DELIVERY_URL: z.url().optional(),
+
+  /**
    * AWS MediaConvert job template name.
    * When set, the dispatcher uses this pre-created template instead of building
    * inline output settings. The template must exist in the same AWS account and
@@ -950,7 +1268,29 @@ const serverConfigSchema = z.object({
   FLEET_MANAGER_ACCESS_KEY_ID: z.string().optional(),
   FLEET_MANAGER_SECRET_ACCESS_KEY: z.string().optional(),
 
+  /**
+   * Who re-runs a learner's lab code before a pass is trusted: `trust` (the
+   * learner's computer), `in-process` (this API), `lambda`. Unset: `trust`
+   * in production, `in-process` elsewhere.
+   */
+  CODE_CHECK_RUNNER: z.enum(["trust", "in-process", "lambda"]).optional(),
+  /** Required when CODE_CHECK_RUNNER=lambda. */
+  CODE_CHECK_LAMBDA_NAME: z.string().optional(),
+  /** Falls back to FLEET_MANAGER_LAMBDA_REGION, then STORAGE_REGION. */
+  CODE_CHECK_LAMBDA_REGION: z.string().optional(),
+  /** JSON `{"<kid>":"<base64url pkcs8 private key>"}`: keys that open sealed attempts. */
+  CODE_ATTEMPT_SEALING_KEYS: z.string().optional(),
+  /** Which kid in CODE_ATTEMPT_SEALING_KEYS the extension seals to now. */
+  CODE_ATTEMPT_SEALING_KID: z.string().optional(),
+
   // Razorpay Gateway
+  /**
+   * Whether production refuses to start without the Razorpay keys. Our own
+   * servers keep the default (true) so a lost key fails loudly. A
+   * self-hosted academy that does not sell yet sets it to false: the API
+   * starts, and a paid checkout answers "not configured" until keys are added.
+   */
+  PAYMENTS_REQUIRED: booleanEnvironmentValueSchema.default(true),
   RAZORPAY_KEY_ID: z.string().optional(),
   RAZORPAY_KEY_SECRET: z.string().optional(),
   RAZORPAY_WEBHOOK_SECRET: z.string().optional(),
@@ -1077,6 +1417,7 @@ const REQUIRED_IN_PRODUCTION: Array<keyof ParsedServerConfig> = [
 ];
 
 function findMissingRequiredInProduction(parsed: ParsedServerConfig): string[] {
+  if (!parsed.PAYMENTS_REQUIRED) return [];
   return REQUIRED_IN_PRODUCTION.filter((key) => !parsed[key]);
 }
 
@@ -1217,8 +1558,14 @@ function resolveCorsOrigins(parsed: ParsedServerConfig): string[] {
 
 export type ServerConfig = Omit<
   ParsedServerConfig,
-  "RP_ID" | "WEBAUTHN_ORIGINS" | "CORS_ORIGINS" | "ACADEMY_NAME" | "RP_NAME"
+  | "RP_ID"
+  | "WEBAUTHN_ORIGINS"
+  | "CORS_ORIGINS"
+  | "ACADEMY_NAME"
+  | "RP_NAME"
+  | "CODE_CHECK_RUNNER"
 > & {
+  CODE_CHECK_RUNNER: "trust" | "in-process" | "lambda";
   ACADEMY_NAME: string;
   EMAIL_TRANSPORT: "smtp" | "console";
   /** A live deployment: NODE_ENV=production, or DEPLOYMENT=production. */
@@ -1230,6 +1577,9 @@ export type ServerConfig = Omit<
   WEBAUTHN_RP_IDS: string[];
   CORS_ORIGINS: string[];
 };
+
+/** The trust warning is for the log once, not for every config load. */
+let trustWarned = false;
 
 export function loadServerConfig(
   environment: Record<string, string | undefined>,
@@ -1311,6 +1661,12 @@ export function loadServerConfig(
           "Remove it from the environment.",
       );
     }
+    if (parsed.MCP_ENABLED && !parsed.API_PUBLIC_URL) {
+      throw new Error(
+        "Refusing to start in production with MCP_ENABLED and no API_PUBLIC_URL: " +
+          "AI apps would be sent to an address on this computer to sign in.",
+      );
+    }
     if (offenders.length > 0) {
       throw new Error(
         `Refusing to start in production with default value(s) for: ${offenders.join(", ")}. ` +
@@ -1343,6 +1699,30 @@ export function loadServerConfig(
     );
   }
 
+  // Any deployed site (test sites too) trusts the learner's computer by default:
+  // in-process learner code can read this API's environment on Linux.
+  const deployed = liveDeployment || testSite;
+  const codeCheckRunner =
+    parsed.CODE_CHECK_RUNNER ?? (deployed ? "trust" : "in-process");
+  if (codeCheckRunner === "lambda" && !parsed.CODE_CHECK_LAMBDA_NAME) {
+    throw new Error("CODE_CHECK_RUNNER=lambda needs CODE_CHECK_LAMBDA_NAME.");
+  }
+  if (
+    parsed.VEO_MEDIA_API_URL &&
+    parsed.VEO_MEDIA_API_KEY &&
+    !parsed.VEO_MEDIA_WEBHOOK_SECRET
+  ) {
+    throw new Error(
+      "VEO_MEDIA_API_URL and VEO_MEDIA_API_KEY need VEO_MEDIA_WEBHOOK_SECRET (the Veo Media project's webhook secret): without it no video would ever become ready.",
+    );
+  }
+  if (deployed && codeCheckRunner === "trust" && !trustWarned) {
+    trustWarned = true;
+    console.warn(
+      "Lab passes are trusted from the learner's computer until CODE_CHECK_RUNNER=lambda.",
+    );
+  }
+
   const resolvedRpId = resolveWebAuthnRpId(parsed);
   const origins = resolveWebAuthnOrigins(parsed);
   const rpIds = resolveWebAuthnRpIds(resolvedRpId, origins);
@@ -1351,6 +1731,7 @@ export function loadServerConfig(
   const { RP_NAME: legacyAcademyName, ...current } = parsed;
   return {
     ...current,
+    CODE_CHECK_RUNNER: codeCheckRunner,
     ACADEMY_NAME: parsed.ACADEMY_NAME || legacyAcademyName || "VeoLMS",
     EMAIL_TRANSPORT: resolveEmailTransport(parsed),
     PRODUCTION_DEPLOYMENT: liveDeployment,
@@ -1370,3 +1751,5 @@ export function loadWebConfig(environment: Record<string, string | undefined>) {
     VITE_CDN_URL: environment.VITE_CDN_URL || environment.CDN_URL,
   });
 }
+export * from "./site.ts";
+export * from "./usage-limits.ts";

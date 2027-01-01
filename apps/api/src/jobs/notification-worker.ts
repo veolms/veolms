@@ -7,6 +7,10 @@ import {
   createAuthService,
   createSessionService,
 } from "../modules/auth/index.ts";
+import {
+  followSavedStorage,
+  loadSavedStorage,
+} from "../modules/auth/setup/setup-storage.ts";
 import { createChatPushSource } from "../modules/chat/index.ts";
 import { createEnrollmentAudienceService } from "../modules/commerce/index.ts";
 import {
@@ -19,8 +23,20 @@ import {
   createNotificationProcessor,
   createPushPipeline,
 } from "../modules/notifications/index.ts";
+import { createWorkshopInviteBuilder } from "../modules/workshops/workshop-invites.ts";
+import {
+  forgetWorkshopReminder,
+  isCancelledMeeting,
+  listAllLearnerUserIds,
+  isWorkshopReminderCurrent,
+  listWorkshopAudienceUserIds,
+} from "../modules/workshops/workshop-audience.ts";
+import { listPlatformPermissionHolderIds } from "../modules/authorization/authorization.repository.ts";
+import { createMarketingSender } from "../modules/marketing/marketing-sender.ts";
 import { createServices } from "../services/index.ts";
 import { createEmailService } from "@veolms/services/email";
+import { isChatUnread } from "../modules/whatsapp-chats/chats.repository.ts";
+import { noteCourseCompletion } from "../modules/learning-progress/course-completions.ts";
 
 const database = createDatabase(config.DATABASE_URL, {
   applicationName: "veolms-notification-worker",
@@ -35,6 +51,8 @@ const email = createEmailService({
     user: config.SMTP_USER,
     pass: config.SMTP_PASS,
     from: config.EMAIL_FROM,
+    replyTo: config.EMAIL_REPLY_TO,
+    ratePerSecond: config.EMAIL_RATE_PER_SECOND,
   },
 });
 
@@ -43,6 +61,7 @@ try {
   const audience = createEnrollmentAudienceService({ database });
   // The purchase email carries the order's invoice, read from (or stored
   // to) the bucket the API keeps invoices in.
+  await loadSavedStorage(database, app.log);
   const services = createServices({ config, logger: app.log });
   const { storage } = services;
   const certificateHooks = createCertificateNotificationHooks({
@@ -50,7 +69,12 @@ try {
     services,
     logger: app.log,
     invoices: createInvoiceAttachmentResolver(
-      createInvoiceService({ database, storage: invoiceStorage(storage) }),
+      createInvoiceService({
+        database,
+        get storage() {
+          return invoiceStorage(storage);
+        },
+      }),
     ),
   });
   const processor = createNotificationProcessor({
@@ -58,6 +82,12 @@ try {
     email,
     logger: app.log,
     config,
+    marketing: createMarketingSender({
+      database,
+      email,
+      logger: app.log,
+      config,
+    }),
     push: createPushPipeline({
       database,
       logger: app.log,
@@ -69,12 +99,18 @@ try {
       groupMaxMembers: config.CHAT_PUSH_GROUP_MAX_MEMBERS,
       storage: storage,
     }),
+    calendarInvites: createWorkshopInviteBuilder({
+      database,
+      from: config.EMAIL_FROM,
+    }),
     attachments: certificateHooks.attachments,
     handlers: {
       listActiveCourseRecipientUserIds: (courseId) =>
         audience.listActiveUserIdsForCourse(courseId),
       // A finished lesson may complete a course's certificate share.
       autoIssueCertificate: certificateHooks.autoIssueCertificate,
+      noteCourseCompletion: (userId, courseId) =>
+        noteCourseCompletion(database, userId, courseId),
       quizNotificationsEnabled: async (courseId) =>
         (
           await database
@@ -83,12 +119,34 @@ try {
             .where("course_id", "=", courseId)
             .executeTakeFirst()
         )?.quiz_notifications_enabled === true,
+      listWorkshopRegistrantUserIds: (workshopId, before) =>
+        listWorkshopAudienceUserIds(
+          database,
+          workshopId,
+          (courseId) => audience.listActiveUserIdsForCourse(courseId),
+          before,
+        ),
+      isWorkshopReminderCurrent: (reminder) =>
+        isWorkshopReminderCurrent(database, reminder),
+      forgetWorkshopReminder: (claim) =>
+        forgetWorkshopReminder(database, claim),
+      isCancelledMeeting: (workshopId) =>
+        isCancelledMeeting(database, workshopId),
+      listAllLearnerUserIds: () => listAllLearnerUserIds(database),
+      listPermissionHolderUserIds: (permissionKey) =>
+        listPlatformPermissionHolderIds(database, permissionKey),
+      isWhatsAppChatUnread: (chatId) => isChatUnread(database, chatId),
     },
     recipients: {
       findRecipient: async (userId) => {
         const user = await auth.findUserByIdForNotification(userId);
         return user
-          ? { id: user.id, email: user.email, isDeleted: user.is_deleted }
+          ? {
+              id: user.id,
+              email: user.email,
+              isDeleted: user.is_deleted,
+              calendarInvites: user.calendar_invites,
+            }
           : undefined;
       },
       findRecipients: (userIds) =>
@@ -106,6 +164,8 @@ try {
     };
     process.on("SIGINT", onSignal);
     process.on("SIGTERM", onSignal);
+    // Its timer is unref'd, so it ends with the loop.
+    followSavedStorage({ database, storage, logger: app.log });
 
     while (running) {
       const result = await processor.process();

@@ -15,7 +15,10 @@ import type {
 } from "@veolms/contracts";
 import type { Nullable, SelectQueryBuilder } from "kysely";
 import { sql } from "kysely";
-import { containsPattern } from "../shared/discussion.utils.ts";
+import {
+  containsPattern,
+  notAboutAQuestionSql,
+} from "../shared/discussion.utils.ts";
 import {
   type DiscussionListCursor,
   createdAtIdDescSql,
@@ -69,8 +72,14 @@ export interface BookmarkWorkspaceFilterOptions extends Pick<
   academyId: string;
   currentUserId: string;
   accessibleCourseIds: readonly string[] | "all";
+  /** Courses whose posts about coding questions this list may hold. */
+  staffCourseIds?: readonly string[] | "all";
   pageCursor?: DiscussionListCursor;
   limit?: number;
+  /** Rows to skip, for a numbered page (in place of `pageCursor`). */
+  offset?: number;
+  /** Oldest bookmark first (numbered pages only; a cursor pages newest first). */
+  oldestFirst?: boolean;
 }
 
 const bookmarkWorkspaceSelect = [
@@ -138,6 +147,13 @@ function applyBookmarkFilters<O>(
     .where("b.user_id", "=", options.currentUserId)
     .where("c.deleted_at", "is", null)
     .where("c.id", "is not", null)
+    .where(
+      notAboutAQuestionSql(
+        "t.question_assignment_id",
+        "t.course_id",
+        options.staffCourseIds,
+      ),
+    )
     .where(
       sql<boolean>`coalesce(t.academy_id, n.academy_id) = ${options.academyId}`,
     )
@@ -240,18 +256,36 @@ export interface BookmarksRepository {
     db: DatabaseExecutor,
     options: BookmarkWorkspaceFilterOptions,
   ): Promise<BookmarkWorkspaceRow[]>;
+
+  /** How many bookmarks `listWorkspaceBookmarks` finds, all pages. */
+  countWorkspaceBookmarks(
+    db: DatabaseExecutor,
+    options: BookmarkWorkspaceFilterOptions,
+  ): Promise<number>;
 }
 
 export function createBookmarksRepository(): BookmarksRepository {
   return {
     async listWorkspaceBookmarks(db, options) {
-      const query = applyBookmarkFilters(joinBookmarkSources(db), options)
+      const direction = options.oldestFirst ? "asc" : "desc";
+      let query = applyBookmarkFilters(joinBookmarkSources(db), options)
         .select([...bookmarkWorkspaceSelect])
-        .orderBy("b.created_at", "desc")
-        .orderBy("b.id", "desc")
+        .orderBy("b.created_at", direction)
+        .orderBy("b.id", direction)
         .limit((options.limit ?? 20) + 1);
+      if (options.offset) query = query.offset(options.offset);
 
       return (await query.execute()) as BookmarkWorkspaceRow[];
+    },
+
+    async countWorkspaceBookmarks(db, options) {
+      const row = await applyBookmarkFilters(joinBookmarkSources(db), {
+        ...options,
+        pageCursor: undefined,
+      })
+        .select(sql<number>`count(*)::int`.as("total"))
+        .executeTakeFirst();
+      return Number(row?.total ?? 0);
     },
   };
 }

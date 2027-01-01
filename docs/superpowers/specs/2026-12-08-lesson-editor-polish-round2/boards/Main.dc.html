@@ -1,0 +1,773 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>A: one look for every field</title>
+    <script src="./support.js"></script>
+  </head>
+  <body>
+    <x-dc>
+      <helmet>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link
+          href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&amp;display=swap"
+          rel="stylesheet"
+        />
+        <style>
+          body {
+            margin: 0;
+          }
+          a {
+            color: #9db4ff;
+          }
+          a:hover {
+            color: #c3d1ff;
+          }
+          .cap {
+            font-size: 13px;
+            color: #93a5c0;
+            margin: 0;
+          }
+          .lbl {
+            font-size: 13px;
+            font-weight: 600;
+            color: #cdd8ea;
+            margin: 0 0 6px;
+          }
+          .fld {
+            box-sizing: border-box;
+            min-height: 38px;
+            border-radius: 10px;
+            background: #161b22;
+            border: 1px solid #2d3644;
+            color: #eef2f8;
+            font:
+              500 14px Manrope,
+              sans-serif;
+            padding: 0 8px 0 12px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            width: 100%;
+          }
+          .chip {
+            margin-left: auto;
+            width: 22px;
+            height: 22px;
+            border-radius: 6px;
+            background: rgba(238, 242, 248, 0.05);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: #a3b3ca;
+          }
+          .btn {
+            box-sizing: border-box;
+            height: 36px;
+            border-radius: 10px;
+            padding: 0 14px;
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            white-space: nowrap;
+            font:
+              600 14px Manrope,
+              sans-serif;
+            cursor: pointer;
+          }
+        </style>
+      </helmet>
+      <div
+        style="
+          width: 1440px;
+          height: 1500px;
+          box-sizing: border-box;
+          background: #1a1f27;
+          color: #eef2f8;
+          font-family: Manrope, sans-serif;
+          padding: 56px 64px;
+          display: flex;
+          flex-direction: column;
+          gap: 32px;
+        "
+      >
+        <div
+          style="
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            max-width: 980px;
+          "
+        >
+          <h1
+            style="
+              margin: 0;
+              font-size: 34px;
+              font-weight: 800;
+              letter-spacing: -0.01em;
+            "
+          >
+            A. One look for every field, button and pop-up
+          </h1>
+          <p
+            style="
+              margin: 0;
+              font-size: 16px;
+              line-height: 1.55;
+              color: #cdd8ea;
+            "
+          >
+            Everything copies the Visibility dropdown you liked: dark field,
+            soft border, rounded 10px corners, a small square chip on the right,
+            a blue ring when open. Same height (38px) for every field and
+            button, so rows line up.
+          </p>
+        </div>
+
+        <div
+          style="
+            display: grid;
+            grid-template-columns: 420px minmax(0, 1fr);
+            gap: 40px;
+          "
+        >
+          <div style="display: flex; flex-direction: column; gap: 14px">
+            <p class="lbl" style="color: #93a5c0">
+              Before: the look to copy (your screenshot 95)
+            </p>
+            <img
+              src="/_blob/1c1d22511373995bcbe8c023c567b9ff"
+              alt="Visibility dropdown, the reference look"
+              style="
+                width: 420px;
+                border-radius: 12px;
+                border: 1px solid #2d3644;
+              "
+            />
+            <p class="lbl" style="color: #93a5c0; margin-top: 14px">
+              Before: the old quiz settings (screenshot 89)
+            </p>
+            <img
+              src="/_blob/a33f5db29af28d895f4fe039d6c019d6"
+              alt="Old quiz settings with old checkboxes and date fields"
+              style="
+                width: 300px;
+                border-radius: 12px;
+                border: 1px solid #2d3644;
+              "
+            />
+          </div>
+
+          <div
+            style="
+              background: #232a35;
+              border: 1px solid rgba(255, 255, 255, 0.07);
+              border-radius: 16px;
+              padding: 32px;
+              display: grid;
+              grid-template-columns: repeat(2, minmax(0, 1fr));
+              gap: 28px 36px;
+              align-content: start;
+            "
+          >
+            <div style="grid-column: 1 / -1">
+              <p style="margin: 0; font-size: 18px; font-weight: 700">
+                After: the kit
+              </p>
+              <p class="cap" style="margin-top: 4px">
+                Every part below is drawn once and used on every tab of the Edit
+                lesson page.
+              </p>
+            </div>
+
+            <div>
+              <p class="lbl">Text field</p>
+              <div class="fld"><span>Welcome quiz</span></div>
+              <p class="cap" style="margin-top: 6px">Rest</p>
+            </div>
+            <div>
+              <p class="lbl">Text field, typing</p>
+              <div
+                class="fld"
+                style="
+                  border-color: #7193ff;
+                  box-shadow:
+                    0 0 0 1px #7193ff,
+                    0 0 0 4px rgba(113, 147, 255, 0.22);
+                "
+              >
+                <span>Welcome quiz|</span>
+              </div>
+              <p class="cap" style="margin-top: 6px">
+                Focus: blue border and soft ring
+              </p>
+            </div>
+
+            <div>
+              <p class="lbl">Dropdown</p>
+              <div class="fld">
+                <span>Version 1</span
+                ><span class="chip"
+                  ><svg
+                    width="12"
+                    height="12"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.5"
+                    aria-hidden="true"
+                  >
+                    <path d="m6 9 6 6 6-6" /></svg
+                ></span>
+              </div>
+              <p class="cap" style="margin-top: 6px">
+                Same trigger as Visibility
+              </p>
+            </div>
+            <div>
+              <p class="lbl">Date and time</p>
+              <div class="fld">
+                <span style="color: #93a5c0">Any time</span
+                ><span class="chip"
+                  ><svg
+                    width="13"
+                    height="13"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.2"
+                    aria-hidden="true"
+                  >
+                    <rect x="3" y="5" width="18" height="16" rx="3" />
+                    <path d="M3 10h18M8 3v4M16 3v4" /></svg
+                ></span>
+              </div>
+              <p class="cap" style="margin-top: 6px">
+                No more dd/mm/yyyy. Empty reads "Any time".
+              </p>
+            </div>
+
+            <div>
+              <p class="lbl">Date picked</p>
+              <div class="fld">
+                <span>12 Dec 2026, 09:00</span
+                ><button
+                  aria-label="Clear date"
+                  style="
+                    margin-left: auto;
+                    background: none;
+                    border: 0;
+                    color: #a3b3ca;
+                    padding: 0;
+                    display: flex;
+                  "
+                >
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.4"
+                    aria-hidden="true"
+                  >
+                    <path d="M6 6l12 12M18 6 6 18" />
+                  </svg></button
+                ><span class="chip" style="margin-left: 0"
+                  ><svg
+                    width="13"
+                    height="13"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.2"
+                    aria-hidden="true"
+                  >
+                    <rect x="3" y="5" width="18" height="16" rx="3" />
+                    <path d="M3 10h18M8 3v4M16 3v4" /></svg
+                ></span>
+              </div>
+              <p class="cap" style="margin-top: 6px">A small x clears it</p>
+            </div>
+            <div>
+              <p class="lbl">On / off setting</p>
+              <div
+                style="
+                  display: flex;
+                  align-items: center;
+                  gap: 12px;
+                  min-height: 38px;
+                "
+              >
+                <span
+                  style="
+                    width: 36px;
+                    height: 20px;
+                    border-radius: 999px;
+                    background: #7193ff;
+                    position: relative;
+                    flex: none;
+                  "
+                  ><span
+                    style="
+                      position: absolute;
+                      right: 2px;
+                      top: 2px;
+                      width: 16px;
+                      height: 16px;
+                      border-radius: 50%;
+                      background: #10151c;
+                    "
+                  ></span></span
+                ><span style="font-size: 14px; font-weight: 600"
+                  >Shuffle questions</span
+                >
+              </div>
+              <div
+                style="
+                  display: flex;
+                  align-items: center;
+                  gap: 12px;
+                  min-height: 38px;
+                "
+              >
+                <span
+                  style="
+                    width: 36px;
+                    height: 20px;
+                    border-radius: 999px;
+                    background: #2d3644;
+                    position: relative;
+                    flex: none;
+                  "
+                  ><span
+                    style="
+                      position: absolute;
+                      left: 2px;
+                      top: 2px;
+                      width: 16px;
+                      height: 16px;
+                      border-radius: 50%;
+                      background: #a3b3ca;
+                    "
+                  ></span></span
+                ><span style="font-size: 14px; font-weight: 600; color: #cdd8ea"
+                  >Shuffle answer options</span
+                >
+              </div>
+              <p class="cap" style="margin-top: 4px">
+                Settings use a switch. Answer pickers stay checkboxes.
+              </p>
+            </div>
+
+            <div>
+              <p class="lbl">Checkbox (choose many)</p>
+              <div
+                style="
+                  display: flex;
+                  gap: 18px;
+                  align-items: center;
+                  min-height: 38px;
+                "
+              >
+                <span
+                  style="
+                    display: flex;
+                    align-items: center;
+                    gap: 10px;
+                    font-size: 14px;
+                  "
+                  ><span
+                    style="
+                      width: 18px;
+                      height: 18px;
+                      border-radius: 5px;
+                      background: #7193ff;
+                      display: flex;
+                      align-items: center;
+                      justify-content: center;
+                    "
+                    ><svg
+                      width="12"
+                      height="12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="#10151c"
+                      stroke-width="3.5"
+                      aria-hidden="true"
+                    >
+                      <path d="m5 12 5 5 9-10" /></svg></span
+                  >Picked</span
+                >
+                <span
+                  style="
+                    display: flex;
+                    align-items: center;
+                    gap: 10px;
+                    font-size: 14px;
+                    color: #cdd8ea;
+                  "
+                  ><span
+                    style="
+                      width: 18px;
+                      height: 18px;
+                      border-radius: 5px;
+                      border: 1.5px solid #3b4759;
+                      box-sizing: border-box;
+                    "
+                  ></span
+                  >Not picked</span
+                >
+              </div>
+              <p class="cap" style="margin-top: 4px">
+                No more grey square with a thick tick
+              </p>
+            </div>
+            <div>
+              <p class="lbl">Number</p>
+              <div class="fld" style="width: 140px">
+                <span>15</span
+                ><span
+                  style="margin-left: auto; color: #93a5c0; font-size: 13px"
+                  >points</span
+                >
+              </div>
+              <p class="cap" style="margin-top: 6px">
+                Unit sits inside the field
+              </p>
+            </div>
+
+            <div
+              style="
+                grid-column: 1 / -1;
+                border-top: 1px solid rgba(255, 255, 255, 0.07);
+                padding-top: 24px;
+              "
+            >
+              <p class="lbl">Buttons: one height, one line, icon left</p>
+              <div
+                style="
+                  display: flex;
+                  flex-wrap: wrap;
+                  gap: 12px;
+                  align-items: center;
+                  margin-top: 8px;
+                "
+              >
+                <button
+                  class="btn"
+                  style="background: #7193ff; color: #0f1420; border: 0"
+                >
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 256 256"
+                    fill="currentColor"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M224 144v64a8 8 0 0 1-8 8H40a8 8 0 0 1-8-8v-64a8 8 0 0 1 16 0v56h160v-56a8 8 0 0 1 16 0ZM93.66 77.66 120 51.31V144a8 8 0 0 0 16 0V51.31l26.34 26.35a8 8 0 0 0 11.32-11.32l-40-40a8 8 0 0 0-11.32 0l-40 40a8 8 0 0 0 11.32 11.32Z"
+                    /></svg
+                  >Publish changes
+                </button>
+                <button
+                  class="btn"
+                  style="
+                    background: #1b212a;
+                    color: #eef2f8;
+                    border: 1px solid #2d3644;
+                  "
+                >
+                  Save draft
+                </button>
+                <button
+                  class="btn"
+                  style="
+                    background: transparent;
+                    color: #cdd8ea;
+                    border: 1px solid transparent;
+                  "
+                >
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M9 15 15 9M10 6l1-1a5 5 0 0 1 7 7l-1 1M14 18l-1 1a5 5 0 0 1-7-7l1-1"
+                    /></svg
+                  >Detach from lesson
+                </button>
+                <button
+                  class="btn"
+                  style="
+                    background: transparent;
+                    color: #f08a83;
+                    border: 1px solid rgba(229, 103, 95, 0.35);
+                  "
+                >
+                  <svg
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    aria-hidden="true"
+                  >
+                    <path
+                      d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"
+                    /></svg
+                  >Delete quiz
+                </button>
+                <button
+                  class="btn"
+                  disabled
+                  style="
+                    background: #1b212a;
+                    color: #5d6b80;
+                    border: 1px solid #262e3a;
+                    cursor: not-allowed;
+                  "
+                >
+                  Disabled
+                </button>
+              </div>
+              <p class="cap" style="margin-top: 10px">
+                Primary = blue fill. Secondary = field colour. Quiet = no border
+                until hover. Delete = red text with a faint red border, filled
+                red only inside the "Are you sure?" window.
+              </p>
+            </div>
+
+            <div
+              style="
+                grid-column: 1 / -1;
+                border-top: 1px solid rgba(255, 255, 255, 0.07);
+                padding-top: 24px;
+                display: grid;
+                grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+                gap: 28px;
+              "
+            >
+              <div>
+                <p class="lbl">
+                  Every dropdown, open (copies Visibility exactly)
+                </p>
+                <div
+                  class="fld"
+                  style="
+                    border-color: #7193ff;
+                    box-shadow:
+                      0 0 0 1px #7193ff,
+                      0 0 0 4px rgba(113, 147, 255, 0.22);
+                  "
+                >
+                  <span
+                    style="
+                      width: 9px;
+                      height: 9px;
+                      border-radius: 50%;
+                      background: #4ade80;
+                      flex: none;
+                    "
+                  ></span
+                  ><span>Version 2</span
+                  ><span class="chip"
+                    ><svg
+                      width="12"
+                      height="12"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      stroke-width="2.5"
+                      aria-hidden="true"
+                    >
+                      <path d="m6 15 6-6 6 6" /></svg
+                  ></span>
+                </div>
+                <div
+                  style="
+                    margin-top: 6px;
+                    border-radius: 12px;
+                    border: 1px solid #3b4759;
+                    background: #1a2029;
+                    box-shadow: 0 14px 34px rgba(0, 0, 0, 0.45);
+                    padding: 6px;
+                    display: flex;
+                    flex-direction: column;
+                    gap: 2px;
+                  "
+                >
+                  <div
+                    style="
+                      border-radius: 8px;
+                      background: #293b58;
+                      padding: 9px 10px;
+                      display: flex;
+                      gap: 12px;
+                      align-items: flex-start;
+                    "
+                  >
+                    <span
+                      style="
+                        width: 9px;
+                        height: 9px;
+                        border-radius: 50%;
+                        background: #4ade80;
+                        margin-top: 5px;
+                        flex: none;
+                      "
+                    ></span>
+                    <div>
+                      <div style="font-size: 14px; font-weight: 600">
+                        Version 2
+                      </div>
+                      <div style="font-size: 13px; color: #a3b3ca">
+                        Published 3 Dec. Learners take this one.
+                      </div>
+                    </div>
+                    <svg
+                      style="margin-left: auto; flex: none"
+                      width="18"
+                      height="18"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="#9db4ff"
+                      stroke-width="2.5"
+                      aria-hidden="true"
+                    >
+                      <path d="m5 12 5 5 9-10" />
+                    </svg>
+                  </div>
+                  <div
+                    style="
+                      border-radius: 8px;
+                      padding: 9px 10px;
+                      display: flex;
+                      gap: 12px;
+                      align-items: flex-start;
+                    "
+                  >
+                    <span
+                      style="
+                        width: 9px;
+                        height: 9px;
+                        border-radius: 50%;
+                        border: 2px solid #a3b3ca;
+                        box-sizing: border-box;
+                        margin-top: 5px;
+                        flex: none;
+                      "
+                    ></span>
+                    <div>
+                      <div style="font-size: 14px; font-weight: 600">
+                        Version 1
+                      </div>
+                      <div style="font-size: 13px; color: #a3b3ca">
+                        Published 28 Nov. Older answers stay linked.
+                      </div>
+                    </div>
+                  </div>
+                </div>
+                <p class="cap" style="margin-top: 8px">
+                  Same frame, dot, name, short line and tick in every dropdown.
+                  Menus that are not about status show a small icon where the
+                  dot is, e.g. Result feedback: eye for "After submission",
+                  crossed eye for "Never".
+                </p>
+              </div>
+              <div>
+                <p class="lbl">Pop-up window</p>
+                <div
+                  style="
+                    border-radius: 16px;
+                    border: 1px solid #3b4759;
+                    background: #232a35;
+                    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.5);
+                    padding: 20px;
+                  "
+                >
+                  <div style="display: flex; align-items: center">
+                    <span style="font-size: 17px; font-weight: 700"
+                      >Delete this quiz?</span
+                    ><button
+                      aria-label="Close"
+                      style="
+                        margin-left: auto;
+                        width: 32px;
+                        height: 32px;
+                        border-radius: 8px;
+                        border: 0;
+                        background: rgba(238, 242, 248, 0.05);
+                        color: #a3b3ca;
+                        display: flex;
+                        align-items: center;
+                        justify-content: center;
+                      "
+                    >
+                      <svg
+                        width="14"
+                        height="14"
+                        viewBox="0 0 24 24"
+                        fill="none"
+                        stroke="currentColor"
+                        stroke-width="2.4"
+                        aria-hidden="true"
+                      >
+                        <path d="M6 6l12 12M18 6 6 18" />
+                      </svg>
+                    </button>
+                  </div>
+                  <p
+                    style="
+                      font-size: 14px;
+                      color: #cdd8ea;
+                      margin: 10px 0 18px;
+                      line-height: 1.5;
+                    "
+                  >
+                    Learners lose this quiz from Lesson 1. Its questions stay in
+                    the quiz bank.
+                  </p>
+                  <div
+                    style="display: flex; gap: 10px; justify-content: flex-end"
+                  >
+                    <button
+                      class="btn"
+                      style="
+                        background: #1b212a;
+                        color: #eef2f8;
+                        border: 1px solid #2d3644;
+                      "
+                    >
+                      Cancel</button
+                    ><button
+                      class="btn"
+                      style="background: #d9534b; color: #fff; border: 0"
+                    >
+                      Delete quiz
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </x-dc>
+    <script
+      type="text/x-dc"
+      data-dc-script
+      data-props='{"$preview":{"width":1440,"height":1500}}'
+    >
+      class Component extends DCLogic {
+      renderVals() { return {}; }
+      }
+    </script>
+  </body>
+</html>

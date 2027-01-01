@@ -133,7 +133,10 @@ export function useLessonPlayerSizing({
     const stopCatchingUp = onPhoneLayoutRelease(place);
     // The page hears with the first settle, not at once: on a lesson just
     // opened that restyled all of it in the middle of drawing the video.
-    place();
+    // Nor is it measured here: the observer reports both sizes as soon as
+    // the page has been laid out, and measuring before that laid out the
+    // whole lesson page an extra time (0.4 s of a 600-lesson page's opening
+    // at phone speed, 8 Dec 2026).
     return () => {
       sizes.disconnect();
       stopCatchingUp();

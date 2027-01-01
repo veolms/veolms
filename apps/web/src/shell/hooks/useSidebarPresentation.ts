@@ -1,3 +1,4 @@
+import { useEmbedMode } from "../embedMode";
 import { getSidebarPresentation } from "../sidebarVisibility";
 import type { SidebarMode } from "../../settings/settingsPreferences";
 import {
@@ -6,7 +7,8 @@ import {
 } from "../academyShellConstants";
 
 export interface UseSidebarPresentationArgs {
-  sidebarMode: SidebarMode;
+  /** The mode to show: the saved mode, or the course editor's override. */
+  renderedMode: SidebarMode;
   sidebarWidth: number;
   sidebarResizing: boolean;
   sidebarResizePreviewWidth: number | null;
@@ -38,7 +40,7 @@ export interface UseSidebarPresentationResult {
 }
 
 export function useSidebarPresentation({
-  sidebarMode,
+  renderedMode,
   sidebarWidth,
   sidebarResizing,
   sidebarResizePreviewWidth,
@@ -52,11 +54,14 @@ export function useSidebarPresentation({
   // The first client render of a prerendered document stays deterministic so
   // hydration can match. SPA fallback and auth-gated remounts run this
   // initializer in the browser and adopt the head bootstrap before paint.
-  const renderedSidebarMode = sidebarMode;
+  const renderedSidebarMode = renderedMode;
   const renderedSidebarWidth = sidebarWidth;
   const { collapsed: sidebarCollapsed, hidden: sidebarHidden } =
     getSidebarPresentation(renderedSidebarMode);
-  const sidebarPresentedAsOverlay = sidebarHidden || compactNavigation;
+  // In the editor's panel the sidebar is never shown, so the page takes its width.
+  const embedded = useEmbedMode();
+  const sidebarPresentedAsOverlay =
+    sidebarHidden || compactNavigation || embedded;
   const sidebarVisuallyCollapsed =
     sidebarCollapsed && !sidebarPresentedAsOverlay;
 

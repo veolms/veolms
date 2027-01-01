@@ -10,6 +10,7 @@ import { createAuthoringService as createCodingAuthoringService } from "../codin
 import { createCourseService } from "../courses/course/course.service.ts";
 import { createLearningActivityCredit } from "../learning-progress/index.ts";
 import { createAssignmentService } from "../quizzes/assignments/assignment.service.ts";
+import { createConfusionService } from "../veo-ai/index.ts";
 import { createAuthoringService as createQuizAuthoringService } from "../quizzes/authoring/authoring.service.ts";
 import { createQuestionJobsService } from "./question-jobs.service.ts";
 import { createQuizAiService } from "./quiz-ai.service.ts";
@@ -45,23 +46,43 @@ export function createQuestionAiServices(input: {
     storage: input.services.storage ?? null,
     courseService,
   };
-  const quizAi = createQuizAiService({ ...contextDeps, ai });
+  const confusion = createConfusionService({
+    database: input.database,
+    ai,
+    authService: auth.authService,
+  });
+  const quizAi = createQuizAiService({ ...contextDeps, ai, confusion });
+  const codingAuthoring = createCodingAuthoringService({
+    ...shared,
+    activityCredit: createLearningActivityCredit({
+      database: input.database,
+    }),
+  });
   const codingAi = createCodingAiService({
     database: input.database,
     ai,
-    authoring: createCodingAuthoringService({
-      ...shared,
-      activityCredit: createLearningActivityCredit(),
-    }),
+    authoring: codingAuthoring,
     courseService,
   });
+  const quizAuthoring = createQuizAuthoringService(shared);
+  const quizAssignments = createAssignmentService(shared);
   const jobs = createQuestionJobsService({
     ...contextDeps,
     ai,
     quizAi,
     codingAi,
-    quizAuthoring: createQuizAuthoringService(shared),
-    quizAssignments: createAssignmentService(shared),
+    quizAuthoring,
+    quizAssignments,
   });
-  return { ai, quizAi, jobs };
+  return {
+    ai,
+    quizAi,
+    jobs,
+    // For the VeoAI tools: the same services, so the same checks.
+    contextDeps,
+    confusion,
+    quizAuthoring,
+    quizAssignments,
+    codingAuthoring,
+  };
 }

@@ -75,7 +75,8 @@ function ok<T>(
 async function certificateCourse(lessons = 10): Promise<FlowCourse> {
   const course = await createCourse(flow, {
     pricing: "free",
-    lessons: Array.from({ length: lessons }, () => ({})),
+    // No videos: watching them is covered in test 45.
+    lessons: Array.from({ length: lessons }, () => ({ video: "none" })),
   });
   await flow.database
     .insertInto("course_settings")

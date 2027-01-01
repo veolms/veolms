@@ -1,20 +1,34 @@
+import type { VideoEngineError } from "../../core/errors";
 import type { VideoSource } from "../../core/types";
+import { preferredVideoCodecs, videoCodecSettled } from "./codec-choice";
+import { withoutPathToken } from "./hls-inline-manifest";
 import {
   configureShakaPlayer,
   createShakaNetworkingFilters,
   defaultShakaRuntimeLoader,
   isChunkStreamedSource,
+  isShakaAutoQuality,
   registerShakaNetworkingFilters,
+  reportDownloadFailure,
   resolveShakaLoadMimeType,
   resolveShakaRuntime,
+  SHAKA_LICENSE_REQUEST,
   shakaDrmServers,
+  shakaHeldVideoHeight,
+  shakaLessonKey,
+  shakaPreferredVideoHeight,
+  shakaStartVideoHeight,
+  shakaVideoCodecs,
   unregisterShakaNetworkingFilters,
+  WARM_FLAG,
+  withWarmFlag,
   type ShakaNetworkingFilters,
   type ShakaPlayerLike,
   type ShakaPreloadManagerLike,
   type ShakaRuntimeLike,
 } from "./shaka-internal";
 import { onShakaRuntimeHookAdded } from "./shaka-runtime-hooks";
+import { startAutoLimit } from "./start-limit";
 
 export const EARLY_SHAKA_PRELOAD_GLOBAL_KEY = "__VEO_SHAKA_PRELOAD__";
 const EARLY_SHAKA_PRELOAD_SETTLE_KEY = "__VEO_SHAKA_PRELOAD_SETTLE__";
@@ -32,6 +46,11 @@ export interface EarlyShakaPreloadSession {
    * for the page being opened; a player being torn down leaves it alone.
    */
   speculative?: boolean;
+  /**
+   * More than a guess: asked for without `warmLicence` (the next lesson, in
+   * this one's last minute), also when a hover had prepared it before.
+   */
+  likely?: boolean;
   /** The position (seconds) the preload was made for. */
   startTime?: number;
   /**
@@ -44,8 +63,15 @@ export interface EarlyShakaPreloadSession {
   preloadedFor?: { src: string; id?: string };
   /** The licence servers the preload was made with (`shakaDrmServers`). */
   drmServers?: string;
+  /** The video codecs the preload was made to prefer (`shakaVideoCodecs`). */
+  videoCodecs?: string;
   /** Stops following late extensions (see `followLateExtensions`). */
   unfollowExtensions?: () => void;
+  /**
+   * Set while the preload's licence requests are warm-ups (a lesson merely
+   * hovered): see `warmLicence` in `startEarlyShakaPreload`.
+   */
+  licenceWarm?: LicenceWarm;
   /**
    * The engine that adopted this preload's player when it attached (see
    * `claimEarlyShakaPreloadSession`). From then on the player is that
@@ -108,6 +134,80 @@ export function earlyShakaPreloadMatches(
   const src = loaded?.src ?? session.manifestUrl;
   const id = loaded?.id ?? session.mediaKey;
   return src === source.src || Boolean(id && source.id && id === source.id);
+}
+
+/**
+ * Marks a preload's licence request as a warm-up until its lesson is opened.
+ * A hover readies its lesson, licence included, so the click plays at once.
+ * The key server counts the video a learner takes keys for against an hourly
+ * budget of video time (a course being copied takes far more than anyone
+ * watches), but it counts a warm-up (`warm=1`) at a fraction, and refuses
+ * warm-ups past a small number an hour: a refused warm-up costs the learner
+ * nothing, the open then asks for the keys as usual. A pointer crossing a
+ * list of lessons used to count every row it rested on (9 Dec 2026).
+ */
+interface LicenceWarm {
+  /** The lesson was opened: its licence requests are real from now on. */
+  released: boolean;
+  release(): void;
+}
+
+function createLicenceWarm(): LicenceWarm {
+  const warm: LicenceWarm = {
+    released: false,
+    release() {
+      warm.released = true;
+    },
+  };
+  return warm;
+}
+
+/**
+ * Whether `error` is a warm-up's failed licence request. That says nothing
+ * about the lesson: opened, it asks with a real request. Shaka's 6007 wraps
+ * the network's error, which has the address asked first in its data.
+ */
+export function isWarmLicenceFailure(error: VideoEngineError): boolean {
+  if (error.code !== "SHAKA_6007") return false;
+  const inner = error.details[0] as { data?: readonly unknown[] } | undefined;
+  const uri = inner?.data?.[0];
+  return typeof uri === "string" && WARM_FLAG.test(uri);
+}
+
+/** Wraps a preload's networking filters so its licence requests carry `warm=1` until `warm` is released. */
+function tagWarmLicenceRequests(
+  filters: ShakaNetworkingFilters,
+  warm: LicenceWarm,
+  runtime: ShakaRuntimeLike,
+): void {
+  const licenceType =
+    runtime.net?.NetworkingEngine?.RequestType?.LICENSE ??
+    SHAKA_LICENSE_REQUEST;
+  const inner = filters.requestFilter;
+  filters.requestFilter = async (type, request, context) => {
+    // It takes the mark of the try before off. The lesson may be opened
+    // while it runs.
+    await inner?.(type, request, context);
+    if (type === licenceType && !warm.released) {
+      request.uris = request.uris.map(withWarmFlag);
+      markPreload("licence-warm");
+    }
+  };
+}
+
+/**
+ * `source`'s lesson is being opened: a preload of it that was holding its
+ * licence (a hovered lesson) asks for it now, and it is no longer a guess
+ * that a later hover may throw away. Called by the engine as it starts
+ * loading a source, before it looks for a preload or a standby of it.
+ */
+export function releaseEarlyShakaLicence(
+  source: Pick<VideoSource, "src" | "id">,
+): void {
+  const session = getEarlyShakaPreloadSession();
+  if (!session || !earlyShakaPreloadMatches(session, source)) return;
+  session.speculative = false;
+  session.licenceWarm?.release();
 }
 
 type SpeculativePreloadListener = (session: EarlyShakaPreloadSession) => void;
@@ -230,7 +330,6 @@ export async function abandonEarlyShakaPreloadSession(
     requestFilter: null,
     responseFilter: null,
   };
-  unregisterShakaNetworkingFilters(player, filters);
   await destroyPreloadManager(session.preloadPromise);
 
   if (options.destroyPlayer !== false && player) {
@@ -240,6 +339,8 @@ export async function abandonEarlyShakaPreloadSession(
       // The unused early player should not block the fallback load path.
     }
   }
+  // Only now: its last requests need the playback token too.
+  unregisterShakaNetworkingFilters(player, filters);
 
   const store = preloadGlobal();
   if (store[EARLY_SHAKA_PRELOAD_GLOBAL_KEY] === session) {
@@ -269,6 +370,8 @@ export function consumeEarlyShakaPreloadSession(
 
 /** The manifest of the preload a player most recently took over. */
 let lastAdoptedManifestUrl: string | null = null;
+/** That player: only it can say the video is no longer playing. */
+let lastAdoptedBy: object | null = null;
 
 /**
  * Called by a player that took over a preload session. The page opening
@@ -277,8 +380,10 @@ let lastAdoptedManifestUrl: string | null = null;
  */
 export function noteEarlyShakaPreloadAdopted(
   session: EarlyShakaPreloadSession,
+  owner: object,
 ): void {
   lastAdoptedManifestUrl = session.manifestUrl;
+  lastAdoptedBy = owner;
 }
 
 /**
@@ -287,8 +392,22 @@ export function noteEarlyShakaPreloadAdopted(
  * loading, so that preload is not started. Left running, it would also hold
  * the single preload slot, and no hovered or next lesson could be prepared.
  */
-export function noteShakaSourceLoading(manifestUrl: string): void {
+export function noteShakaSourceLoading(
+  manifestUrl: string,
+  owner: object,
+): void {
   lastAdoptedManifestUrl = manifestUrl;
+  lastAdoptedBy = owner;
+}
+
+/**
+ * Called by a player that stopped or was closed: its video can be prepared
+ * again. A player that replaced it keeps what it noted.
+ */
+export function forgetAdoptedShakaPreload(owner: object): void {
+  if (lastAdoptedBy !== owner) return;
+  lastAdoptedManifestUrl = null;
+  lastAdoptedBy = null;
 }
 
 export async function waitForEarlyShakaPreloadSession(): Promise<EarlyShakaPreloadSession | null> {
@@ -311,19 +430,52 @@ export async function waitForEarlyShakaPreloadSession(): Promise<EarlyShakaPrelo
   return current;
 }
 
-function startPreload(
+async function startPreload(
   player: ShakaPlayerLike,
   source: VideoSource,
 ): Promise<ShakaPreloadManagerLike | null> {
   if (typeof player.preload !== "function") {
-    return Promise.resolve(null);
+    return null;
   }
 
-  return player.preload(
+  const manager = await player.preload(
     source.src,
     source.startTime ?? 0,
     resolveShakaLoadMimeType(source) ?? null,
   );
+  manager?.addEventListener?.("downloadfailed", reportDownloadFailure);
+  return manager;
+}
+
+/**
+ * `source`'s settings, and the height the player will start it at: the picked
+ * or kept one, else within the limit Auto was lowered to. The player gives
+ * its own limits at the first frame, so this one only binds the first pieces.
+ */
+function configurePreload(
+  player: ShakaPlayerLike,
+  source: VideoSource,
+  runtime: ShakaRuntimeLike,
+): boolean {
+  if (!configureShakaPlayer(player, source, runtime)) return false;
+  const { streaming, inlinedManifest } = source;
+  const height =
+    shakaPreferredVideoHeight(source) ??
+    shakaHeldVideoHeight(source) ??
+    shakaStartVideoHeight(source);
+  const limit =
+    isShakaAutoQuality(source) && streaming?.stepDownReachesScreen !== false
+      ? startAutoLimit(
+          streaming?.videoCodecs ??
+            preferredVideoCodecs(shakaLessonKey(source)),
+          inlinedManifest,
+        )
+      : null;
+  if (height === null && limit === null) return true;
+  // The page's own limit is Auto's: a picked or kept height goes over it.
+  const own = streaming?.abrRestrictions?.maxHeight ?? Infinity;
+  const maxHeight = height ?? Math.min(own, limit ?? Infinity);
+  return player.configure({ abr: { restrictions: { maxHeight } } });
 }
 
 /** A `veo:` performance mark; diagnostic only. */
@@ -363,7 +515,7 @@ function followLateExtensions(
     ) {
       return;
     }
-    if (!configureShakaPlayer(player, source, runtime)) return;
+    if (!configurePreload(player, source, runtime)) return;
     const drmServers = shakaDrmServers(player);
     if (drmServers === session.drmServers) return;
     session.drmServers = drmServers;
@@ -381,6 +533,11 @@ export async function startEarlyShakaPreload(
     runtimeLoader?: () => Promise<unknown>;
     /** A hovered or next lesson, not the page being opened. */
     speculative?: boolean;
+    /**
+     * Ask for the licence as a warm-up until the lesson is opened (a hover:
+     * see `LicenceWarm`). Only with `speculative`.
+     */
+    warmLicence?: boolean;
   } = {},
 ): Promise<EarlyShakaPreloadSession | null> {
   if (typeof document === "undefined") {
@@ -402,16 +559,39 @@ export async function startEarlyShakaPreload(
     candidate.manifestUrl === source.src &&
     (!candidate.mediaKey || !source.id || candidate.mediaKey === source.id) &&
     (!candidate.preloadedFor || earlyShakaPreloadMatches(candidate, source));
+  const likely = Boolean(options.speculative && !options.warmLicence);
   const takeOver = (candidate: EarlyShakaPreloadSession) => {
     candidate.mediaKey = source.id;
+    candidate.likely ||= likely;
     // The page now opening this lesson owns the preload from here on.
-    if (!options.speculative) candidate.speculative = false;
+    if (!options.speculative) {
+      candidate.speculative = false;
+      candidate.licenceWarm?.release();
+    }
     settleEarlySession();
     return candidate;
   };
   if (existing?.player && isThisVideo(existing)) return takeOver(existing);
-  if (!existing && source.src === lastAdoptedManifestUrl) {
-    // Already being played by the player that adopted its preload.
+  // The next lesson's, made with its key in this one's last minute, is the
+  // better guess: a lesson the pointer rests on does not take its player.
+  if (
+    options.speculative &&
+    options.warmLicence &&
+    existing?.speculative &&
+    existing.player &&
+    existing.likely &&
+    source.streaming?.preparedLessonKept !== false
+  ) {
+    return null;
+  }
+  if (
+    (!existing || !isThisVideo(existing)) &&
+    lastAdoptedManifestUrl !== null &&
+    withoutPathToken(source.src) === withoutPathToken(lastAdoptedManifestUrl)
+  ) {
+    // Already being played by the player that adopted its preload. Whatever
+    // else is prepared meanwhile (the next lesson) stays: the page's late
+    // request for the opened lesson used to throw it away.
     return null;
   }
   if (existing && !isThisVideo(existing)) {
@@ -458,14 +638,18 @@ export async function startEarlyShakaPreload(
     };
   }
   session.speculative = Boolean(options.speculative);
+  session.likely ||= likely;
   session.manifestUrl = source.src;
   session.mediaKey = source.id;
   store[EARLY_SHAKA_PRELOAD_GLOBAL_KEY] = session;
 
   try {
-    const runtime: ShakaRuntimeLike = resolveShakaRuntime(
-      await (options.runtimeLoader ?? defaultShakaRuntimeLoader)(),
-    );
+    // The preload keeps the codec it starts with: the device's must be known.
+    const [loaded] = await Promise.all([
+      (options.runtimeLoader ?? defaultShakaRuntimeLoader)(),
+      videoCodecSettled(),
+    ]);
+    const runtime: ShakaRuntimeLike = resolveShakaRuntime(loaded);
     runtime.polyfill.installAll();
     if (!runtime.Player.isBrowserSupported()) {
       if (store[EARLY_SHAKA_PRELOAD_GLOBAL_KEY] !== session) return null;
@@ -474,7 +658,7 @@ export async function startEarlyShakaPreload(
     }
 
     const player = new runtime.Player();
-    if (!configureShakaPlayer(player, source, runtime)) {
+    if (!configurePreload(player, source, runtime)) {
       await player.destroy();
       throw new Error("Shaka rejected the supplied playback configuration.");
     }
@@ -500,6 +684,12 @@ export async function startEarlyShakaPreload(
       return session;
     }
 
+    if (options.speculative && options.warmLicence) {
+      session.licenceWarm = createLicenceWarm();
+      tagWarmLicenceRequests(networkingFilters, session.licenceWarm, runtime);
+    } else {
+      session.licenceWarm = undefined;
+    }
     registerShakaNetworkingFilters(player, networkingFilters);
     session.player = player;
     session.preloadedFor = { src: source.src, id: source.id };
@@ -507,6 +697,7 @@ export async function startEarlyShakaPreload(
     session.startTime = source.startTime ?? 0;
     // Read just before the preload copies the configuration it will keep.
     session.drmServers = shakaDrmServers(player);
+    session.videoCodecs = shakaVideoCodecs(player);
     session.preloadPromise = startPreload(player, source).catch(() => null);
     session.unfollowExtensions?.();
     session.unfollowExtensions = followLateExtensions(
@@ -530,6 +721,14 @@ export async function startEarlyShakaPreload(
 
 /** See `getShakaMeasuredBandwidth`: here for callers of this light entry. */
 export {
+  getKnownLinkBandwidth,
+  getNextShakaMeasuredBandwidth,
   getShakaMeasuredBandwidth,
   getShakaStartupBandwidthEstimate,
 } from "./shaka-internal";
+export {
+  readDashStartNeeds,
+  startNeedEnd,
+  startNeedMaxHeight,
+} from "./start-need";
+export { rememberedLowerHeight } from "./decodeLadder";

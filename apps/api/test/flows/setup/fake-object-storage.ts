@@ -5,11 +5,13 @@
  * Asking whether a file is there answers from what was uploaded; nothing
  * reaches a real bucket.
  */
+import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
 
 import type { S3StorageService } from "@veolms/storage";
 
 interface StoredObject {
+  etag?: string;
   contentType: string;
   contentLength?: number;
 }
@@ -79,6 +81,20 @@ export class FakeObjectStorage {
         this.#files.delete(key);
         this.#objects.delete(key);
       },
+      deletePrefix: async (prefix: string) => {
+        for (const key of this.#objects.keys()) {
+          if (!key.startsWith(prefix)) continue;
+          this.#files.delete(key);
+          this.#objects.delete(key);
+        }
+      },
+      // The chat's clean-up deletes files in batches.
+      deleteObjects: async (keys: string[]) => {
+        for (const key of keys) {
+          this.#files.delete(key);
+          this.#objects.delete(key);
+        }
+      },
       ensureBucketCors: async () => {},
     });
   }
@@ -91,16 +107,39 @@ export class FakeObjectStorage {
   /** Puts a file in the bucket as it would be after its upload. */
   put(key: string, bytes: Buffer, contentType: string): void {
     this.#files.set(key, bytes);
-    this.#objects.set(key, { contentType, contentLength: bytes.length });
+    this.#objects.set(key, {
+      contentType,
+      contentLength: bytes.length,
+      etag: createHash("md5").update(bytes).digest("hex"),
+    });
   }
 
-  /** Sends the file to an upload link the API gave out. */
-  upload(uploadUrl: string): void {
+  /**
+   * Sends the file to an upload link the API gave out. With `bytes` (a
+   * browser's real upload) the file is kept as sent, its size the bytes'
+   * own, so the API's check compares what actually arrived.
+   */
+  upload(uploadUrl: string, bytes?: Buffer): void {
     const signed = this.#signed.get(uploadUrl);
     if (!signed) throw new Error(`The API never signed ${uploadUrl}`);
+    if (bytes) {
+      this.put(signed.key, bytes, signed.contentType);
+      return;
+    }
     this.#objects.set(signed.key, {
       contentType: signed.contentType,
       contentLength: signed.contentLength,
+      etag: "as-signed",
     });
+  }
+
+  /** A file's bytes, when a test or a browser put them in place. */
+  bytesOf(key: string): { bytes: Buffer; contentType: string } | null {
+    const bytes = this.#files.get(key);
+    if (!bytes) return null;
+    return {
+      bytes,
+      contentType: this.#objects.get(key)?.contentType ?? "",
+    };
   }
 }

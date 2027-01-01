@@ -1,3 +1,5 @@
+import { NeedsInternet } from "../components/NeedsInternet";
+import { useOnlineStatus } from "../lib/useOnlineStatus";
 import type { LearningCourse } from "../StudentPages";
 import type { CourseOpenOptions } from "../courses/catalogue";
 import { Suspense, useEffect, useState, type ReactNode } from "react";
@@ -7,6 +9,8 @@ import type { GuestHomeCourseCardActions } from "./guest/GuestHomeCourseSection"
 import { readHomeHint, rememberHomeHint } from "../store/homeHint";
 import { learnerHomeBody } from "../routing/prerenderedBodies";
 import { LearnerHomeShell } from "./learner/LearnerHomeSkeleton";
+import { LearnerWorkshopStrip } from "./learner/LearnerWorkshopStrip";
+import { guestHomeGutter } from "./guest/guestHomeSpacing";
 
 const LearnerHome = learnerHomeBody.Body;
 
@@ -105,6 +109,7 @@ export function AuthenticatedHomeBoundary({
   // this tab kept for the account (see services/accountSessionCopies.ts)
   // are shown meanwhile: a reload draws the home as it was.
   const enrollmentData = enrollmentQuery.data;
+  const offline = !useOnlineStatus();
   // Which home this learner had last time, read once: it only stands in
   // until their courses answer, and must not change under the page.
   const [wasNotEnrolled] = useState(() => readHomeHint() === "new-learner");
@@ -116,6 +121,12 @@ export function AuthenticatedHomeBoundary({
       rememberHomeHint(isNotEnrolled ? "new-learner" : null);
     }
   }, [isNotEnrolled]);
+
+  // Without the internet and with no courses kept: neither the guest home,
+  // which sells courses, nor placeholders that would never fill.
+  if (offline && !sessionPending && !enrollmentData?.courses.length) {
+    return <NeedsInternet />;
+  }
 
   if (!sessionPending) {
     if (
@@ -136,14 +147,34 @@ export function AuthenticatedHomeBoundary({
   }
 
   if (enrollmentData?.courses.length === 0) {
-    return <>{notEnrolledContent}</>;
+    return (
+      <>
+        <div className="empty:hidden">
+          <LearnerWorkshopStrip
+            enabled={!sessionPending}
+            onNavigatePage={onNavigatePage}
+          />
+        </div>
+        {notEnrolledContent}
+      </>
+    );
   }
 
   // A learner who had no courses last time is shown that home while the
   // session and the courses are on their way, from the same place as when
   // they have answered, so its picture is drawn once and stays where it is.
   if (enrollmentData === undefined && wasNotEnrolled) {
-    return <>{notEnrolledContent}</>;
+    return (
+      <>
+        <div className="empty:hidden">
+          <LearnerWorkshopStrip
+            enabled={!sessionPending}
+            onNavigatePage={onNavigatePage}
+          />
+        </div>
+        {notEnrolledContent}
+      </>
+    );
   }
 
   // The learner's home is the same element from the moment the page opens

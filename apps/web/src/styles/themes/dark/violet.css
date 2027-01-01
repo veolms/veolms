@@ -1,5 +1,5 @@
 /* violet palette - dark mode. */
-:root[data-palette="violet"] {
+:root:where(:not([data-theme="light"]))[data-palette="violet"] {
   --app-shell: #141516;
   --main-surface: #232526;
   --canvas: #191a1b;
@@ -14,7 +14,7 @@
   --border-strong: transparent;
   --text: #f8f7f5;
   --text-secondary: #d8d5d1;
-  --muted: #9e9994;
+  --muted: #a5a09b;
   --accent: #d6875f;
   --accent-hover: #e49a74;
   --accent-soft: rgba(214, 135, 95, 0.14);
@@ -26,4 +26,7 @@
   --card-surface-raised: #363839;
   --card-surface-soft: #202223;
   --card-surface-hover: #3a3937;
+  --button-primary: #a36748;
+  --button-primary-hover: #aa7357;
+  --on-button-primary: #ffffff;
 }

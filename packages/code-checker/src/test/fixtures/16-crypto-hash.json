@@ -1,0 +1,27 @@
+{
+  "note": "KNOWN DIFFERENCE: the website imitates Node and has no crypto.createHash",
+  "knownDifference": "The website's sandbox imitates Node's crypto with random helpers only, so crypto.createHash throws there; the real Node in the checker computes the hash.",
+  "input": {
+    "kind": "node",
+    "files": [
+      {
+        "path": "index.js",
+        "content": "const crypto = require('crypto');\nexports.hash = (s) => crypto.createHash('sha256').update(s).digest('hex');\n"
+      }
+    ],
+    "entry": {
+      "file": "index.js"
+    },
+    "tests": {
+      "format": "script",
+      "source": "const { hash } = require(\"./index.js\");\ntest(\"Hashes\", () => expect(hash(\"a\")).toBe(\"ca978112ca1bbdcafac231b39a23dc4da786eff8147c4e72b9807785afee48bb\"));\n",
+      "tests": [
+        {
+          "id": "hashes",
+          "name": "Hashes",
+          "hidden": false
+        }
+      ]
+    }
+  }
+}

@@ -340,6 +340,25 @@ void test("returns svg text for an SVG, and stores nothing", async () => {
   assert.equal(calls[0]!.url, "https://www.notion.so/icons/compass_blue.svg");
 });
 
+void test("returns an SVG cleaned of script, handlers and outside links", async () => {
+  const unsafe =
+    '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><script>alert(1)</script>' +
+    '<a href="javascript:alert(1)"><circle r="4"/></a>' +
+    '<foreignObject><div xmlns="http://www.w3.org/1999/xhtml">x</div></foreignObject></svg>';
+  const result = await importNotionImage(
+    {
+      blockId: BLOCK_ID,
+      spaceId: SPACE_ID,
+      source: "https://www.notion.so/icons/compass_blue.svg",
+    },
+    deps(stubFetch(() => image(unsafe, "image/svg+xml"))),
+  );
+  assert.deepEqual(result, {
+    kind: "svg",
+    svg: '<svg xmlns="http://www.w3.org/2000/svg"><a><circle r="4"/></a></svg>',
+  });
+});
+
 void test("stores a raster picture as protected media and answers its id", async () => {
   const stored: StoredNotionImage[] = [];
   const result = await importNotionImage(

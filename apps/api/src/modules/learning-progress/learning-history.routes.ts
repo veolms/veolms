@@ -3,6 +3,8 @@ import {
   learningHistoryQuerySchema,
   learningHistoryResponseSchema,
   progressSharingResponseSchema,
+  publicLearningGraphResponseSchema,
+  publicProfileUsernameParamsSchema,
   updateProgressSharingRequestSchema,
 } from "@veolms/contracts";
 
@@ -25,6 +27,7 @@ const learningHistoryRoutes: RoutePlugin = async (app, options) => {
   const service = createLearningHistoryService({
     database: options.database,
     services: options.services,
+    clock: options.clock,
   });
   const controller = createLearningHistoryController({ service });
 
@@ -57,6 +60,37 @@ const learningHistoryRoutes: RoutePlugin = async (app, options) => {
   );
 
   app.get(
+    "/learning/public/:username",
+    {
+      // Unauthenticated and keyed by a guessable username: cap per-IP so a
+      // year of someone's learning cannot be read in bulk.
+      config: {
+        rateLimit: {
+          max: 60,
+          timeWindow: "1 minute",
+        },
+      },
+      schema: {
+        operationId: "getPublicLearningGraph",
+        tags: ["Learning Progress"],
+        summary: "Get a member's learning, for their public profile",
+        description:
+          "Returns a year of the member's learning days and their all-time streaks for their public profile. " +
+          "The showcase is public, so it does not depend on the member's community progress-sharing choice.",
+        params: publicProfileUsernameParamsSchema,
+        response: {
+          200: jsonResponse(
+            "The member's learning days and streaks.",
+            publicLearningGraphResponseSchema,
+          ),
+          404: errorResponse("Learner not found"),
+        },
+      },
+    },
+    controller.getPublicGraph,
+  );
+
+  app.get(
     "/learning/community",
     {
       preHandler: requireAuthenticated,
@@ -66,7 +100,7 @@ const learningHistoryRoutes: RoutePlugin = async (app, options) => {
         summary: "List the members who share their progress",
         response: {
           200: jsonResponse(
-            "Members who share their progress, with their last seven days.",
+            "Members who share their progress, with their current week so far.",
             learningCommunityResponseSchema,
           ),
           401: errorResponse("Authentication required"),

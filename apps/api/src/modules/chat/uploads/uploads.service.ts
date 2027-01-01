@@ -10,13 +10,14 @@ import {
   type ChatAttachment,
   type ChatUploadKind,
 } from "@veolms/contracts";
-import { isAssistantUserId } from "@veolms/database";
+import { VEO_AGENT_USER_ID, isAssistantUserId } from "@veolms/database";
 import type { S3StorageService } from "@veolms/storage";
+import { sql } from "kysely";
 
 import { createDiscussionUploadStore } from "../../discussion-uploads/discussion-upload.storage.ts";
 import { createStorageGuard } from "../../storage/index.ts";
 import type { MessagesService } from "../messages/messages.service.ts";
-import { ROLE_LEVEL } from "../shared/chat.access.ts";
+import { ROLE_LEVEL, directKey } from "../shared/chat.access.ts";
 import { hasObjectStorage, thumbnailKey } from "../shared/chat.direct-links.ts";
 import { ChatErrors } from "../shared/chat.errors.ts";
 import { chatUploadUrl } from "../shared/chat.presenters.ts";
@@ -31,6 +32,23 @@ const MIB = 1024 * 1024;
 /** Storage takes at most 10,000 parts per file, each at least 5 MiB. */
 const MAX_PARTS = 10_000;
 const MIN_PART_BYTES = 64 * MIB;
+
+/**
+ * Whether a voice file starts the way its kind of file must (WebM's EBML
+ * header, MP4's `ftyp` box, Ogg's `OggS`). A browser tab still running
+ * the app from before the 3 Dec 2026 fix sends recordings whose pieces are
+ * out of order, which nobody can play; they are refused here, so they never
+ * show up in a chat as if they were fine (procodrr.com, 3 Dec 2026).
+ */
+export function looksLikeAudio(head: Uint8Array, mimeType: string): boolean {
+  const at = (offset: number, bytes: number[]) =>
+    bytes.every((byte, index) => head[offset + index] === byte);
+  if (mimeType === "audio/webm") return at(0, [0x1a, 0x45, 0xdf, 0xa3]);
+  if (mimeType === "audio/mp4" || mimeType === "audio/x-m4a")
+    return at(4, [0x66, 0x74, 0x79, 0x70]);
+  if (mimeType === "audio/ogg") return at(0, [0x4f, 0x67, 0x67, 0x53]);
+  return true;
+}
 
 /** Whole MiB, at least 64 MiB, and few enough parts for storage. */
 export function multipartPartSize(fileSize: number): number {
@@ -48,11 +66,16 @@ const EXTENSIONS: Record<string, string> = {
   "video/mp4": ".mp4",
   "video/webm": ".webm",
   "video/quicktime": ".mov",
+  "video/x-matroska": ".mkv",
   "audio/webm": ".weba",
   "audio/ogg": ".ogg",
   "audio/mp4": ".m4a",
+  "audio/x-m4a": ".m4a",
   "audio/mpeg": ".mp3",
+  "audio/mp3": ".mp3",
   "audio/aac": ".aac",
+  "audio/wav": ".wav",
+  "audio/x-wav": ".wav",
   "application/pdf": ".pdf",
   "application/zip": ".zip",
   "application/msword": ".doc",
@@ -107,6 +130,31 @@ export function createUploadsService(
     objectPrefix: "protected/chat",
     diskDirectory: join(process.cwd(), ".data", "chat-uploads"),
   });
+
+  /** A voice file's first bytes, read from storage, are those of its kind. */
+  async function startsAsItsKind(upload: {
+    kind: string;
+    mime_type: string;
+    storage_key: string;
+  }): Promise<boolean> {
+    if (upload.kind !== "audio") return true;
+    const object = await storage.getObject(upload.storage_key, {
+      range: "bytes=0-11",
+    });
+    if (!object) return true; // the size check above already found it
+    const head: Buffer[] = [];
+    let length = 0;
+    for await (const chunk of object.body) {
+      head.push(Buffer.from(chunk as Buffer));
+      length += (chunk as Buffer).length;
+      if (length >= 12) break;
+    }
+    object.body.destroy();
+    return looksLikeAudio(
+      Buffer.concat(head).subarray(0, 12),
+      upload.mime_type,
+    );
+  }
 
   /**
    * Joins a file sent in parts. Storage's own list of the parts it holds is
@@ -176,6 +224,7 @@ export function createUploadsService(
     height: number | null;
     duration_ms: number | null;
     waveform: number[] | null;
+    transcript?: string | null;
   }): ChatAttachment {
     return {
       id: upload.id,
@@ -187,6 +236,7 @@ export function createUploadsService(
       height: upload.height,
       durationMs: upload.duration_ms,
       waveform: upload.waveform,
+      transcript: upload.transcript ?? null,
       url: chatUploadUrl(upload.id),
     };
   }
@@ -236,6 +286,10 @@ export function createUploadsService(
         }
       }
 
+      // A report to the team must get through with no space left. The room
+      // says so, never the request.
+      const toVeo =
+        ctx.room.direct_key === directKey(userId, VEO_AGENT_USER_ID);
       const id = crypto.randomUUID();
       const month = new Date().toISOString().slice(0, 7);
       // A month prefix lets a storage lifecycle rule expire old chat files.
@@ -244,7 +298,27 @@ export function createUploadsService(
       // The file must fit in the uploader's space, checked and recorded in
       // one transaction (two uploads at once take turns).
       await database.transaction().execute(async (trx) => {
-        await space.assertCanStore(trx, { userId, roles, bytes: input.size });
+        if (toVeo) {
+          await space.assertNotBlocked(trx, { userId, roles });
+          // No space limits these, so the daily limit must hold by itself:
+          // one at a time, with those still on their way.
+          if (!isStaff) {
+            await sql`select pg_advisory_xact_lock(hashtextextended(${`veo-uploads:${userId}`}, 0))`.execute(
+              trx,
+            );
+            const started = await repository.uploadedBytesSince(
+              trx,
+              userId,
+              new Date(Date.now() - DAY_MS),
+              true,
+            );
+            if (started + input.size > CHAT_UPLOAD_DAILY_BYTES) {
+              throw ChatErrors.uploadQuota();
+            }
+          }
+        } else {
+          await space.assertCanStore(trx, { userId, roles, bytes: input.size });
+        }
         await repository.insertUpload(trx, {
           id,
           owner_id: userId,
@@ -258,6 +332,7 @@ export function createUploadsService(
           duration_ms: input.durationMs ?? null,
           waveform: input.waveform ?? null,
           storage_key: storageKey,
+          storage_exempt: toVeo,
         });
       });
 
@@ -352,6 +427,7 @@ export function createUploadsService(
           ) {
             throw ChatErrors.uploadMismatch();
           }
+          if (!(await startsAsItsKind(upload))) throw ChatErrors.voiceBroken();
         } else if (!(await diskStore.get(diskName(upload)))) {
           throw ChatErrors.uploadNotReady();
         }
@@ -464,28 +540,32 @@ export function createUploadsService(
 
     /** Removes files nobody can read any more (retention job). */
     async purge(limit = 500) {
+      const neverSentCutoff = new Date(Date.now() - DAY_MS);
+      const deletedCutoff = new Date(Date.now() - CHAT_RESTORE_DAYS * DAY_MS);
       const rows = await repository.listRemovableUploads(
         database,
-        new Date(Date.now() - DAY_MS),
-        new Date(Date.now() - CHAT_RESTORE_DAYS * DAY_MS),
+        neverSentCutoff,
+        deletedCutoff,
         limit,
       );
       if (rows.length === 0) return 0;
+      // The rows go first; a stored object goes only when no row (a
+      // forwarded copy) uses it any more, decided in the same transaction.
+      const unused = await database.transaction().execute((trx) =>
+        repository.deleteRemovableUploads(
+          trx,
+          rows.map((row) => row.id),
+          neverSentCutoff,
+          deletedCutoff,
+        ),
+      );
       if (hasObjectStorage()) {
-        // A forwarded copy may still use the stored object.
-        await storage.deleteObjects(
-          rows.filter((row) => !row.shared).map((row) => row.storage_key),
-        );
+        await storage.deleteObjects(unused);
       } else {
-        for (const row of rows.filter((r) => !r.shared)) {
-          const upload = await repository.findUpload(database, row.id);
-          if (upload) await diskStore.remove(diskName(upload));
+        for (const key of unused) {
+          await diskStore.remove(key.split("/").pop()!);
         }
       }
-      await repository.deleteUploads(
-        database,
-        rows.map((row) => row.id),
-      );
       return rows.length;
     },
   };

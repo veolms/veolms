@@ -140,7 +140,8 @@
 }
 
 .themed-select__content {
-  z-index: 700;
+  /* The menus' layer: above every pop-up. */
+  z-index: 1600;
   box-sizing: border-box;
   max-width: min(300px, calc(100vw - 24px));
   overflow: hidden;
@@ -253,7 +254,7 @@
   );
   background: transparent;
   font: inherit;
-  font-size: 0.8rem;
+  font-size: calc(0.8rem * var(--le-scale, 1));
   font-weight: 550;
   line-height: 1.25;
   outline: none;

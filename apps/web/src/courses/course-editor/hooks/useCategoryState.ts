@@ -17,6 +17,8 @@ export interface UseCategoryStateArgs {
   activeStep: CourseWizardStepId;
   setActiveStep: Dispatch<SetStateAction<CourseWizardStepId>>;
   pendingWizardNavigationRef: RefObject<CourseWizardStepId | null>;
+  /** "<course>:<part>" last reached by the page's own move, else null. */
+  ownRouteArrivalRef: RefObject<string | null>;
   courseTitle: string;
   currentCourseId: string | null;
   currentCourseIdRef: RefObject<string | null>;
@@ -54,6 +56,7 @@ export function useCategoryState({
   activeStep,
   setActiveStep,
   pendingWizardNavigationRef,
+  ownRouteArrivalRef,
   courseTitle,
   currentCourseId,
   currentCourseIdRef,
@@ -109,6 +112,13 @@ export function useCategoryState({
         return;
       }
     }
+    // An address the page moved to itself, reached after another part was
+    // already chosen (two quick clicks): the part on screen stays.
+    if (
+      ownRouteArrivalRef.current === `${activeEditId || "create"}:${tabFromUrl}`
+    ) {
+      return;
+    }
     if (
       tabFromUrl &&
       tabFromUrl !== activeStep &&
@@ -125,9 +135,12 @@ export function useCategoryState({
   ]);
 
   const {
-    data: serverCategories = EMPTY_CATEGORIES,
+    data: rawServerCategories = EMPTY_CATEGORIES,
     isLoading: isLoadingCategories,
   } = useCategories();
+  const serverCategories = Array.isArray(rawServerCategories)
+    ? rawServerCategories
+    : EMPTY_CATEGORIES;
   return {
     isAddCategoryModalOpen,
     setIsAddCategoryModalOpen,

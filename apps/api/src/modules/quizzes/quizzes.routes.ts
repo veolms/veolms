@@ -1,3 +1,4 @@
+import type { FastifyRequest } from "fastify";
 import { z } from "zod";
 import {
   assignQuizRequestSchema,
@@ -7,13 +8,16 @@ import {
   createQuizQuestionRequestSchema,
   createQuizRequestSchema,
   createQuizWithQuestionsRequestSchema,
+  handInQuizCopyRequestSchema,
   learnerQuizAttemptSchema,
   myQuizAssignmentsResponseSchema,
   publishQuizRequestSchema,
   quizAnalyticsSchema,
   quizAnswerSyncResponseSchema,
+  quizCopySchema,
   quizCoursePricingSchema,
   quizDeleteResponseSchema,
+  quizHistoryQuerySchema,
   quizHistoryResponseSchema,
   quizPricingPreviewResponseSchema,
   quizResultSchema,
@@ -23,13 +27,18 @@ import {
   quizSubmissionQuerySchema,
   quizSubmissionSchema,
   quizSummarySchema,
+  restoreQuizRequestSchema,
+  restoreResultSchema,
   setQuizCoursePricingRequestSchema,
   setQuizStatusRequestSchema,
+  staffQuizListQuerySchema,
+  staffQuizListSchema,
   studentQuizReportSchema,
   updateQuizAssignmentRequestSchema,
   updateQuizQuestionRequestSchema,
   updateQuizRequestSchema,
   type Permission,
+  type RestoreQuizRequest,
 } from "@veolms/contracts";
 import { createAuthContext } from "../auth/shared/auth.context.ts";
 import { createPermissionPreHandlers } from "../authorization/index.ts";
@@ -43,9 +52,22 @@ import { createAuthoringService } from "./authoring/authoring.service.ts";
 import { createAssignmentService } from "./assignments/assignment.service.ts";
 import { createAttemptService } from "./attempts/attempt.service.ts";
 import { createAnalyticsService } from "./analytics/analytics.service.ts";
+import { createOverviewService } from "./analytics/overview.service.ts";
 import { createQuizController } from "./quizzes.controller.ts";
 
 const idParam = (name: string) => z.object({ [name]: z.uuid() });
+
+/**
+ * A quiz restore needs the delete's permission, and Assign's for the
+ * lessons it attaches the quiz to again (each lesson's course is checked by
+ * the service, as Assign checks it).
+ */
+function restoreQuizPermissions(request: FastifyRequest): Permission[] {
+  const body = request.body as RestoreQuizRequest | undefined;
+  return body?.assignments?.length
+    ? ["quiz.delete", "quiz.settings.update"]
+    : ["quiz.delete"];
+}
 
 const quizRoutes: RoutePlugin = async (app, options) => {
   const auth = createAuthContext(options);
@@ -61,19 +83,27 @@ const quizRoutes: RoutePlugin = async (app, options) => {
     authService: auth.authService,
     courseService,
     accessService: createAccessService(),
+    staticPages: options.services.courseStaticPages,
   };
   const controller = createQuizController({
     authoring: createAuthoringService(shared),
     assignments: createAssignmentService(shared),
     attempts: createAttemptService(shared),
     analytics: createAnalyticsService(shared),
+    overview: createOverviewService(shared),
     pricingService,
   });
   // Quiz ids are not course ids, so these check the permission
   // platform-wide; the quiz services still limit authors to their own.
-  const { requires } = createPermissionPreHandlers(options.database);
+  const { requires, signedIn, guard } = createPermissionPreHandlers(
+    options.database,
+  );
   const can = (permission: Permission) => requires(permission, "platform");
-  const learner = auth.mfaVerified;
+  // The extension's token takes quizzes too.
+  const learner = [
+    auth.middleware.authenticate,
+    auth.middleware.requireUserOrEditor,
+  ];
   const errors = {
     400: errorResponse("Invalid request"),
     401: errorResponse("Authentication required"),
@@ -110,6 +140,22 @@ const quizRoutes: RoutePlugin = async (app, options) => {
       preHandler: can("quiz.create"),
     },
     controller.createWithQuestions,
+  );
+  app.get(
+    "/quizzes/overview",
+    {
+      schema: {
+        operationId: "listStaffQuizzes",
+        tags: ["Quizzes"],
+        querystring: staffQuizListQuerySchema,
+        response: {
+          200: jsonResponse("Quizzes with results", staffQuizListSchema),
+          ...errors,
+        },
+      },
+      preHandler: can("quiz.read"),
+    },
+    controller.overview,
   );
   app.get(
     "/quizzes/mine",
@@ -170,6 +216,29 @@ const quizRoutes: RoutePlugin = async (app, options) => {
     controller.deleteQuiz,
   );
   app.post(
+    "/quizzes/:id/restore",
+    {
+      schema: {
+        operationId: "restoreQuiz",
+        tags: ["Quizzes"],
+        summary: "Bring back a deleted quiz",
+        description:
+          "Brings the quiz back, shown to learners or hidden as it was, and attaches it again to the lessons sent, as Assign attaches it, without a new notice to learners. A quiz that is not deleted is left as it is.",
+        params: idParam("id"),
+        body: restoreQuizRequestSchema,
+        response: {
+          200: jsonResponse("Restored", restoreResultSchema),
+          ...errors,
+        },
+      },
+      preHandler: [
+        ...signedIn,
+        guard.authorizeEach(restoreQuizPermissions, "platform"),
+      ],
+    },
+    controller.restoreQuiz,
+  );
+  app.post(
     "/quizzes/:id/questions",
     {
       schema: {
@@ -218,6 +287,25 @@ const quizRoutes: RoutePlugin = async (app, options) => {
       preHandler: can("quiz.questions.manage"),
     },
     controller.deleteQuestion,
+  );
+  app.post(
+    "/quizzes/:id/questions/:questionId/restore",
+    {
+      schema: {
+        operationId: "restoreQuizQuestion",
+        tags: ["Quizzes"],
+        summary: "Bring back a deleted question",
+        description:
+          "Brings back a question deleted from the quiz's draft, by the id the delete was sent. Refused once that draft is published (PUBLISHED_SINCE) or while the quiz is deleted (PARENT_DELETED). A question that is not deleted is left as it is.",
+        params: z.object({ id: z.uuid(), questionId: z.uuid() }),
+        response: {
+          200: jsonResponse("Restored", restoreResultSchema),
+          ...errors,
+        },
+      },
+      preHandler: can("quiz.questions.manage"),
+    },
+    controller.restoreQuestion,
   );
   app.post(
     "/quizzes/:id/publish",
@@ -408,6 +496,7 @@ const quizRoutes: RoutePlugin = async (app, options) => {
       schema: {
         operationId: "listMyQuizHistory",
         tags: ["Quizzes"],
+        querystring: quizHistoryQuerySchema,
         response: {
           200: jsonResponse("Quiz history", quizHistoryResponseSchema),
           ...errors,
@@ -432,6 +521,39 @@ const quizRoutes: RoutePlugin = async (app, options) => {
       preHandler: learner,
     },
     controller.start,
+  );
+  app.get(
+    "/quiz-assignments/:assignmentId/copy",
+    {
+      schema: {
+        operationId: "getQuizCopy",
+        tags: ["Quizzes"],
+        params: idParam("assignmentId"),
+        response: {
+          200: jsonResponse("Quiz to take without internet", quizCopySchema),
+          ...errors,
+        },
+      },
+      preHandler: learner,
+    },
+    controller.copy,
+  );
+  app.post(
+    "/quiz-assignments/:assignmentId/offline-attempts",
+    {
+      schema: {
+        operationId: "handInQuizCopy",
+        tags: ["Quizzes"],
+        params: idParam("assignmentId"),
+        body: handInQuizCopyRequestSchema,
+        response: {
+          200: jsonResponse("Quiz submitted", quizResultSchema),
+          ...errors,
+        },
+      },
+      preHandler: learner,
+    },
+    controller.handInCopy,
   );
   app.get(
     "/quiz-attempts/:attemptId",

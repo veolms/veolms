@@ -12,6 +12,7 @@ import { keepCoursePrice } from "../liveCoursePrices";
 import { useHydrated } from "../viewerCourseState";
 import {
   curriculumToOverview,
+  hasValidCourseCurriculum,
   type CourseCurriculumPreview,
 } from "../staticCurriculum";
 import {
@@ -61,6 +62,9 @@ export interface CoursePageData {
   prefetchAllSections: () => void;
 }
 
+/** Courses whose access answer this load has asked for over a kept copy. */
+const accessAskedThisLoad = new Set<string>();
+
 /**
  * Where a course page's course comes from. What every visitor sees is in
  * the page itself, built ahead of time: the course and its first sections.
@@ -108,6 +112,7 @@ export function useCoursePageData({
   const seeded =
     preview &&
     courseSlug &&
+    hasValidCourseCurriculum(preview.curriculum) &&
     (preview.curriculum.course.slug === courseSlug ||
       preview.curriculum.course.id === courseSlug)
       ? preview
@@ -124,6 +129,21 @@ export function useCoursePageData({
     enabled,
     fromTabCopy: hydrated,
   });
+  // A copy kept by this tab is drawn at once, but it is never the answer
+  // for this load: it carries the price, which may have changed since
+  // (`liveCoursePrices` asks once per full load for the same reason). Asked
+  // again once per course per load, however young the copy is.
+  const accessUpdatedAt = accessQuery.dataUpdatedAt;
+  const refetchAccess = accessQuery.refetch;
+  useEffect(() => {
+    if (!enabled || !courseSlug || accessUpdatedAt === 0) return;
+    if (accessUpdatedAt >= performance.timeOrigin) return;
+    if (accessAskedThisLoad.has(courseSlug)) return;
+    accessAskedThisLoad.add(courseSlug);
+    // A request already running (the copy was old) is joined, not
+    // cancelled and sent again.
+    void refetchAccess({ cancelRefetch: false });
+  }, [enabled, courseSlug, accessUpdatedAt, refetchAccess]);
   // Not while the page hydrates: it must draw what it was built with (no
   // viewer, no price). The page's body hydrates after the rest of the page,
   // and by then this tab's copy of the answer can already be in the cache
@@ -170,7 +190,7 @@ export function useCoursePageData({
     !isManager &&
     (seeded ? !seeded.complete && wantsAllSections : Boolean(courseSlug));
   const fileQuery = useStaticCurriculum(
-    seeded?.curriculum.course.slug ?? courseSlug,
+    seeded?.curriculum?.course?.slug ?? courseSlug,
     seeded ? seeded.curriculum.version : null,
     { enabled: needsFile },
   );
@@ -229,7 +249,7 @@ export function useCoursePageData({
   const overviewIsWhole =
     overview === personal.data ? Boolean(personal.data) : sectionsComplete;
   const totalSections = overviewIsWhole
-    ? overview?.sections.length
+    ? overview?.sections?.length
     : seeded?.totalSections;
 
   const requestAllSections = useCallback(() => setWantsAllSections(true), []);

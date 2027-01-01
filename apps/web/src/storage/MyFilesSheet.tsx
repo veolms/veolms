@@ -1,8 +1,8 @@
 import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
-import { useEffect, useId, useRef } from "react";
+import { useId, useRef } from "react";
 import { createPortal } from "react-dom";
 
-import { useBackDismiss } from "../navigation/useBackDismiss";
+import { useModalLayer } from "../components/layers/useModalLayer";
 import { MyFiles } from "./MyFiles";
 import { StorageSpaceSummary } from "./StorageSpaceSummary";
 
@@ -16,20 +16,7 @@ import { StorageSpaceSummary } from "./StorageSpaceSummary";
 export function MyFilesSheet({ onClose }: { onClose: () => void }) {
   const titleId = useId();
   const panelRef = useRef<HTMLDivElement>(null);
-  useBackDismiss({ open: true, onDismiss: onClose });
-
-  useEffect(() => {
-    panelRef.current?.focus({ preventScroll: true });
-    const onKey = (event: KeyboardEvent) => {
-      // A dialog or preview over it closes first (they take Esc).
-      if (event.key !== "Escape" || event.defaultPrevented) return;
-      const target = event.target instanceof Node ? event.target : null;
-      if (target && !panelRef.current?.contains(target)) return;
-      onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  useModalLayer(panelRef, onClose);
 
   return createPortal(
     <div className="fixed inset-0 z-1100 flex justify-end">
@@ -44,7 +31,7 @@ export function MyFilesSheet({ onClose }: { onClose: () => void }) {
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="relative flex h-full w-full flex-col bg-(--surface) text-(--text) shadow-2xl outline-none animate-in slide-in-from-right duration-200 sm:max-w-[560px] sm:border-l sm:border-(--border)"
+        className="relative flex h-full w-full flex-col bg-(--surface) pt-(--app-inset-top) pr-(--app-inset-right) pb-(--app-inset-bottom) max-sm:pl-(--app-inset-left) text-(--text) shadow-2xl outline-none animate-in slide-in-from-right duration-200 sm:max-w-[560px] sm:border-l sm:border-(--border)"
       >
         <header className="flex h-16 shrink-0 items-center gap-2 border-b border-[color-mix(in_srgb,var(--text)_9%,transparent)] px-3">
           <button

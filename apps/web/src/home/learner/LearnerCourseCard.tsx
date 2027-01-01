@@ -204,11 +204,13 @@ export function LearnerCourseCard({
             <MenuAction
               Icon={Eye}
               label="Course Overview"
+              href={overviewHref}
               onClick={() => closeThen(() => onNavigatePage(overviewHref))}
             />
             <MenuAction
               Icon={PaperPlaneTilt}
               label="Open Discussions"
+              href={`/discussions?course=${course.courseId}`}
               onClick={() =>
                 closeThen(() =>
                   onNavigatePage(`/discussions?course=${course.courseId}`),

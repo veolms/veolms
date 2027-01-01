@@ -1,5 +1,5 @@
 /* midnight palette - dark mode. */
-:root[data-palette="midnight"] {
+:root:where(:not([data-theme="light"]))[data-palette="midnight"] {
   --canvas: #040b18;
   --header: #030817;
   --surface: #0b1a32;
@@ -25,4 +25,7 @@
   --card-surface-raised: #102643;
   --card-surface-soft: #08182e;
   --card-surface-hover: #122c50;
+  --button-primary: #4166d4;
+  --button-primary-hover: #5072d7;
+  --on-button-primary: #ffffff;
 }

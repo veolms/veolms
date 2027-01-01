@@ -1,7 +1,17 @@
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useQuery,
+} from "@tanstack/react-query";
 import type { ApiError } from "../../lib/api-error";
+import { OFFLINE_FALLBACK_META } from "../../lib/offline-data";
+import {
+  getQuizAttempt,
+  isOnThisDevice,
+  listMyQuizzes,
+} from "./on-this-device";
 import { quizKeys } from "./quizzes.keys";
-import { quizzesService } from "./quizzes.service";
+import { quizzesService, type StaffQuizParams } from "./quizzes.service";
 export function useMyQuizzes(options?: { enabled?: boolean }) {
   return useQuery({
     queryKey: quizKeys.mine(),
@@ -10,11 +20,17 @@ export function useMyQuizzes(options?: { enabled?: boolean }) {
     staleTime: 30_000,
   });
 }
-export function useQuiz(id: string | null | undefined) {
+export function useQuiz(
+  id: string | null | undefined,
+  options?: {
+    /** False only reads a quiz the builder already loaded (no request). */
+    enabled?: boolean;
+  },
+) {
   return useQuery({
     queryKey: id ? quizKeys.detail(id) : [...quizKeys.all, "detail", null],
     queryFn: () => quizzesService.get(id!),
-    enabled: Boolean(id),
+    enabled: Boolean(id) && (options?.enabled ?? true),
     staleTime: 30_000,
   });
 }
@@ -28,7 +44,8 @@ export function useMyQuizAssignments(options?: { enabled?: boolean }) {
     ApiError
   >({
     queryKey: quizKeys.mineAssignments(),
-    queryFn: quizzesService.listMineAssignments,
+    queryFn: listMyQuizzes,
+    meta: OFFLINE_FALLBACK_META,
     enabled: options?.enabled ?? true,
     staleTime: 15_000,
   });
@@ -36,11 +53,21 @@ export function useMyQuizAssignments(options?: { enabled?: boolean }) {
 export function useQuizAttempt(id: string | null | undefined) {
   return useQuery({
     queryKey: id ? quizKeys.attempt(id) : [...quizKeys.all, "attempt", null],
-    queryFn: () => quizzesService.getAttempt(id!),
+    queryFn: () => getQuizAttempt(id!),
     enabled: Boolean(id),
     staleTime: 0,
     refetchOnWindowFocus: false,
   });
+}
+/** Whether this try is kept on this device (kept-quizzes.ts). */
+export function useIsQuizOnDevice(attemptId: string | null) {
+  const { data } = useQuery({
+    queryKey: [...quizKeys.all, "on-device", attemptId],
+    queryFn: () => isOnThisDevice(attemptId!),
+    enabled: Boolean(attemptId),
+    staleTime: 0,
+  });
+  return data ?? false;
 }
 export function useQuizResult(id: string | null | undefined) {
   return useQuery({
@@ -48,6 +75,9 @@ export function useQuizResult(id: string | null | undefined) {
     queryFn: () => quizzesService.getResult(id!),
     enabled: Boolean(id),
     staleTime: 60_000,
+    // The AI is still scoring the written answers: ask again shortly.
+    refetchInterval: (query) =>
+      query.state.data?.beingChecked ? 3_000 : false,
   });
 }
 export function useCourseQuizPricing(courseId: string | null | undefined) {
@@ -60,7 +90,11 @@ export function useCourseQuizPricing(courseId: string | null | undefined) {
 }
 export function useCourseQuizAssignments(
   courseId: string | null | undefined,
-  options?: { enabled?: boolean },
+  options?: {
+    enabled?: boolean;
+    /** Ask again on coming back to the tab (a quiz deleted in another). */
+    refetchOnWindowFocus?: boolean;
+  },
 ) {
   return useQuery({
     queryKey: courseId
@@ -69,6 +103,7 @@ export function useCourseQuizAssignments(
     queryFn: () => quizzesService.listCourseAssignments(courseId!),
     enabled: Boolean(courseId) && (options?.enabled ?? true),
     staleTime: 15_000,
+    refetchOnWindowFocus: options?.refetchOnWindowFocus ? "always" : false,
   });
 }
 export function useQuizHistory(options?: { enabled?: boolean }) {
@@ -150,5 +185,31 @@ export function useQuizPricingPreview(
     queryFn: () => quizzesService.getPricingPreview(courseId!, assignmentId!),
     enabled: Boolean(courseId && assignmentId) && (options?.enabled ?? true),
     staleTime: 15_000,
+  });
+}
+
+/** The staff Quizzes list, a page at a time. */
+export function useStaffQuizzes(filters: StaffQuizParams) {
+  return useInfiniteQuery({
+    queryKey: quizKeys.staff(filters),
+    queryFn: ({ pageParam }) =>
+      quizzesService.listStaff({ ...filters, offset: pageParam }),
+    initialPageParam: 0,
+    getNextPageParam: (page) => page.nextOffset ?? undefined,
+    placeholderData: keepPreviousData,
+    staleTime: 15_000,
+    // Quizzes are edited elsewhere: coming back reads them again.
+    refetchOnMount: "always",
+  });
+}
+
+/** One quiz of that list, whatever the filters show: the open one. */
+export function useStaffQuiz(quizId: string | null) {
+  return useQuery({
+    queryKey: quizKeys.staff({ quizId }),
+    queryFn: () => quizzesService.listStaff({ quizId: quizId! }),
+    enabled: Boolean(quizId),
+    // The open quiz is read again each time one is opened.
+    staleTime: 0,
   });
 }

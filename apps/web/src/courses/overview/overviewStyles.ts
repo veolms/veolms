@@ -59,13 +59,15 @@ export const overviewTwoColumnClasses =
 /**
  * The band in that right column: it sticks 0.75rem below the top of the
  * scrolling area. The offset is counted inside the page's own top padding
- * (`--application-page-block-start`), so that is taken off.
+ * (`--application-page-block-start`), so that is taken off; not the screen
+ * inset part of it (`--application-page-inset-top`, edge to edge): the band
+ * stays that far lower, below the status bar.
  * (`sticky` and the margin are marked important: the column gives its first
  * box `relative` and `-mt-4` for the overlap onto the hero, with a stronger
  * selector.)
  */
 export const overviewBandColumnClasses =
-  "@min-[54rem]/overview:sticky! @min-[54rem]/overview:-mt-2! @min-[54rem]/overview:top-[calc(0.75rem_-_var(--application-page-block-start,0px))] @min-[54rem]/overview:col-start-2 @min-[54rem]/overview:row-span-2 @min-[54rem]/overview:row-start-1";
+  "@min-[54rem]/overview:sticky! @min-[54rem]/overview:-mt-2! @min-[54rem]/overview:top-[calc(0.75rem_+_var(--application-page-inset-top,0px)_-_(var(--application-page-block-start,0px)_-_var(--application-page-inset-top,0px)))] @min-[54rem]/overview:col-start-2 @min-[54rem]/overview:row-span-2 @min-[54rem]/overview:row-start-1";
 
 /** A box's inner room, a little less on a phone. */
 export const overviewCardPaddingClasses = elevatedCardPaddingClasses;

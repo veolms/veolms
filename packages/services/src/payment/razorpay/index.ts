@@ -13,7 +13,8 @@ export const razorpayGatewayPlugin: PaymentGatewayPlugin = {
   provider: "razorpay",
   create(config) {
     if (!config.RAZORPAY_KEY_ID || !config.RAZORPAY_KEY_SECRET) {
-      if (config.NODE_ENV === "production") {
+      // PAYMENTS_REQUIRED=false: a self-hosted academy that does not sell yet.
+      if (config.NODE_ENV === "production" && config.PAYMENTS_REQUIRED) {
         throw new Error(
           "RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET are required in production.",
         );

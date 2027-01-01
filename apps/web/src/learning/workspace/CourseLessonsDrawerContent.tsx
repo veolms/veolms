@@ -1,5 +1,6 @@
 import type { LessonPracticeMarks } from "../../coding-practice/learner/useLessonPractice";
 import type { LessonNotesMarks } from "../CurriculumLessonRows";
+import { useCallback, useLayoutEffect } from "react";
 import type { RefObject, Dispatch, SetStateAction } from "react";
 import type {
   CSSProperties,
@@ -17,12 +18,16 @@ import {
 } from "../useLessonDrawerHeroControl";
 import type { LessonDrawerViewportBounds } from "../useLessonDrawerHeroControl";
 import {
-  DrawerContent,
-  DrawerDescription,
-  DrawerTitle,
-} from "@/components/ui/drawer";
+  SheetContent,
+  SheetDescription,
+  SheetTitle,
+} from "@/components/sheet/Sheet";
+import type { CurriculumHandle } from "../Curriculum";
+import { lessonDrawerBoxStyle } from "./lessonDrawerBox";
 import type { TouchEvent as ReactTouchEvent } from "react";
 import { useLessonListTheme } from "../player/useLearningPlayerTheme";
+import { useMountWhenSettled } from "@/components/ui/useMountWhenSettled";
+import { MOBILE_NAV_KEEP_ATTRIBUTE } from "../../shell/academyShellConstants";
 
 export interface CourseLessonsDrawerContentProps {
   lessonDrawerSurfaceRef: RefObject<HTMLDivElement | null>;
@@ -30,6 +35,11 @@ export interface CourseLessonsDrawerContentProps {
   previousFocusRef: RefObject<HTMLElement | null>;
   lessonTriggerRef: RefObject<HTMLButtonElement | null>;
   phoneLessonDrawer: boolean;
+  /** A screen where the lessons open in a sheet. */
+  courseContentDrawerViewport: boolean;
+  lessonListRef: RefObject<CurriculumHandle | null>;
+  /** Puts the closed sheet where it would open now. */
+  placeLessonSheet: () => void;
   lessonDrawerCollapsedSnapPoint: number;
   lessonDrawerViewportBounds: LessonDrawerViewportBounds | null;
   floatingLessonDrawerWidth: number;
@@ -59,9 +69,6 @@ export interface CourseLessonsDrawerContentProps {
   courseTitle: string;
   courseThumbnail: string | undefined;
   courseThumbnailSrcSet: string | undefined;
-  lessonDrawerScrollTarget: "current" | "keep" | "top";
-  lessonDrawerFocusRequest: number;
-  lessonDrawerTopRequest: number;
   coursePersistenceKey: string;
   curriculumLessonResources: Map<
     number,
@@ -88,6 +95,12 @@ export interface CourseLessonsDrawerContentProps {
   lessonPractice?: LessonPracticeMarks;
   /** Lessons with published notes, and opening them. */
   lessonNotes?: LessonNotesMarks;
+  /**
+   * "Edit lesson" in a lesson card's More menu, for staff who may edit the
+   * course's lessons. Left out, or null for a lesson, and the row is not
+   * there.
+   */
+  editLessonOf?: (lessonNumber: number) => { onOpen(): void } | null;
   isApiRoute: boolean;
   isCourseOverviewLoading: boolean;
   courseUnavailable: "failed" | "not-found" | "no-lessons" | null;
@@ -102,6 +115,9 @@ export function CourseLessonsDrawerContent({
   previousFocusRef,
   lessonTriggerRef,
   phoneLessonDrawer,
+  courseContentDrawerViewport,
+  lessonListRef,
+  placeLessonSheet,
   lessonDrawerCollapsedSnapPoint,
   lessonDrawerViewportBounds,
   floatingLessonDrawerWidth,
@@ -124,9 +140,6 @@ export function CourseLessonsDrawerContent({
   courseTitle,
   courseThumbnail,
   courseThumbnailSrcSet,
-  lessonDrawerScrollTarget,
-  lessonDrawerFocusRequest,
-  lessonDrawerTopRequest,
   coursePersistenceKey,
   curriculumLessonResources,
   courseSlug,
@@ -135,6 +148,7 @@ export function CourseLessonsDrawerContent({
   handleOpenLessonQuiz,
   lessonPractice,
   lessonNotes,
+  editLessonOf,
   isApiRoute,
   isCourseOverviewLoading,
   courseUnavailable,
@@ -143,14 +157,42 @@ export function CourseLessonsDrawerContent({
   lessonDrawerHeroControlProps,
 }: CourseLessonsDrawerContentProps) {
   const lessonTheme = useLessonListTheme("drawer");
+  // On a phone or tablet the lessons are built once the page has settled and
+  // kept while the sheet is closed: built on the tap (1,250 elements for a
+  // 30-section course), the sheet stood still for 0.8 to 1 s at phone
+  // speed before it moved, and 0.55 s on every later tap (9 Dec 2026).
+  const keepBuilt = useMountWhenSettled(courseContentDrawerViewport);
+  // The list is given the height it opens with as it is built. Known only at
+  // the first tap, it took the list from 727px to 518px under the finger, and
+  // the list was drawn again in the middle of the slide.
+  useLayoutEffect(() => {
+    if (keepBuilt) placeLessonSheet();
+    // Another lesson moves the list as well.
+  }, [keepBuilt, placeLessonSheet, selectedLesson]);
+  // The same handler on every render, so the list (a memo) is not drawn
+  // again whenever the page is.
+  const expandOnSearch = useCallback(
+    () => setLessonDrawerSnapPoint(1),
+    [setLessonDrawerSnapPoint],
+  );
   // prettier-ignore
   return (
-    <DrawerContent
+    <SheetContent
+      keepMounted={keepBuilt}
+      keepDrawn
       data-lesson-theme={lessonTheme}
+      // It covers the menu: its scrolling, also its own jump to the lesson
+      // being watched, is not the page's and leaves the menu there.
+      {...{ [MOBILE_NAV_KEEP_ATTRIBUTE]: "" }}
       ref={lessonDrawerSurfaceRef}
       viewportClassName={DRAWER_SWIPE_THROUGH_VIEWPORT_CLASS}
       aria-label="Course lessons"
-      initialFocus
+      // The sheet itself takes focus as it opens (it is announced as
+      // "Course lessons", and Tab goes on into the list). Its first control
+      // did before: looking for it checked every card of the list, and
+      // focusing it scrolled the list back to its top after it had been put
+      // at the lesson being played (9 Dec 2026).
+      initialFocus={lessonDrawerSurfaceRef}
       finalFocus={() => {
         if (lessonDrawerSkipFinalFocusRef.current) {
           lessonDrawerSkipFinalFocusRef.current = false;
@@ -159,35 +201,12 @@ export function CourseLessonsDrawerContent({
         return previousFocusRef.current || lessonTriggerRef.current;
       }}
       style={
-        {
-          ...(phoneLessonDrawer && lessonDrawerCollapsedSnapPoint > 1
-            ? {
-                "--learning-drawer-collapsed-height": `${lessonDrawerCollapsedSnapPoint}px`,
-              }
-            : {}),
-          ...(lessonDrawerViewportBounds
-            ? {
-                "--learning-floating-curriculum-left-radius": "12px",
-                "--learning-floating-curriculum-radius":
-                  lessonDrawerViewportBounds.borderRadius ?? "18px",
-                bottom: `${lessonDrawerViewportBounds.bottom ?? 12}px`,
-                left: `${lessonDrawerViewportBounds.left}px`,
-                right: "auto",
-                top: `${lessonDrawerViewportBounds.top ?? 12}px`,
-                width: `${lessonDrawerViewportBounds.width}px`,
-              }
-            : !phoneLessonDrawer
-              ? {
-                  "--learning-floating-curriculum-left-radius": "12px",
-                  "--learning-floating-curriculum-radius": "18px",
-                  bottom: "max(10px, var(--app-safe-area-bottom))",
-                  left: "auto",
-                  right: "max(10px, env(safe-area-inset-right))",
-                  top: "max(10px, env(safe-area-inset-top))",
-                  width: `min(${floatingLessonDrawerWidth}px, calc(100dvw - 20px))`,
-                }
-              : {}),
-        } as CSSProperties
+        lessonDrawerBoxStyle({
+          phone: phoneLessonDrawer,
+          collapsedSnapPoint: lessonDrawerCollapsedSnapPoint,
+          bounds: lessonDrawerViewportBounds,
+          floatingWidth: floatingLessonDrawerWidth,
+        }) as CSSProperties
       }
       className={[
         "learning-course-content-drawer overflow-hidden",
@@ -238,15 +257,17 @@ export function CourseLessonsDrawerContent({
           />
         </div>
       )}
-      <DrawerTitle className="sr-only">Course lessons</DrawerTitle>
-      <DrawerDescription className="sr-only">
+      <SheetTitle className="sr-only">Course lessons</SheetTitle>
+      <SheetDescription className="sr-only">
         Browse sections and choose a lesson.
-      </DrawerDescription>
+      </SheetDescription>
       <div
         className="min-h-0 flex-1 overflow-hidden"
         onTouchStartCapture={handleLessonDrawerTouchStartCapture}
       >
         <Curriculum
+          handleRef={lessonListRef}
+          windowed
           sections={curriculumSections}
           lessonsById={curriculumLessonsById}
           scrollportRef={lessonDrawerScrollportRef}
@@ -261,14 +282,6 @@ export function CourseLessonsDrawerContent({
           courseTitle={courseTitle}
           courseThumbnail={courseThumbnail}
           courseThumbnailSrcSet={courseThumbnailSrcSet}
-          focusRequest={
-            lessonDrawerScrollTarget === "current"
-              ? lessonDrawerFocusRequest
-              : 0
-          }
-          topRequest={
-            lessonDrawerScrollTarget === "top" ? lessonDrawerTopRequest : 0
-          }
           persistenceKey={coursePersistenceKey}
           lessonResources={curriculumLessonResources}
           resourceCourseKey={courseSlug}
@@ -277,20 +290,19 @@ export function CourseLessonsDrawerContent({
           onOpenLessonQuiz={handleOpenLessonQuiz}
           lessonPractice={lessonPractice}
           lessonNotes={lessonNotes}
+          editLessonOf={editLessonOf}
           isLoading={isApiRoute && isCourseOverviewLoading}
           unavailable={courseUnavailable !== null}
           loadFailed={courseUnavailable === "failed"}
           onClose={closeLessonDrawer}
-          onLessonSearchOpen={
-            phoneLessonDrawer
-              ? () => setLessonDrawerSnapPoint(1)
-              : undefined
-          }
+          onHide={closeLessonDrawer}
+          overPage
+          onLessonSearchOpen={phoneLessonDrawer ? expandOnSearch : undefined}
           drawerHeroControlProps={
             phoneLessonDrawer ? lessonDrawerHeroControlProps : undefined
           }
         />
       </div>
-    </DrawerContent>
+    </SheetContent>
   );
 }

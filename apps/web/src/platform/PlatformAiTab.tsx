@@ -1,7 +1,9 @@
 import { useState } from "react";
 import { BrainIcon as Brain } from "@phosphor-icons/react/Brain";
 import { BuildingsIcon as Buildings } from "@phosphor-icons/react/Buildings";
+import { ChatCircleTextIcon as ChatCircleText } from "@phosphor-icons/react/ChatCircleText";
 import { CoinsIcon as Coins } from "@phosphor-icons/react/Coins";
+import { ExamIcon as Exam } from "@phosphor-icons/react/Exam";
 import { GaugeIcon as Gauge } from "@phosphor-icons/react/Gauge";
 import { KeyIcon as Key } from "@phosphor-icons/react/Key";
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
@@ -21,7 +23,7 @@ import {
 import { Button } from "../components/Button";
 import { Checkbox } from "../components/Checkbox";
 import { LoadingSpinnerIcon } from "../components/LoadingSpinner";
-import { inputClass } from "../coupons/couponHelpers";
+import { inputClass } from "../components/formStyles";
 import { getApiError } from "../lib/api-error";
 import {
   useAddAiModel,
@@ -39,6 +41,8 @@ import {
 } from "../settings/SettingsControls";
 import { ThemedSelect, type ThemedSelectOption } from "../ThemedSelect";
 import { PlatformSettingsStatus } from "./PlatformSettingsStatus";
+import { VeoAgentAiSection } from "./VeoAgentAiSection";
+import { askFirst } from "../shell/askFirst";
 
 /**
  * Rows with a form or a picker: on phones the control drops under the
@@ -46,7 +50,7 @@ import { PlatformSettingsStatus } from "./PlatformSettingsStatus";
  * win over a plain utility.
  */
 const ROW_CLASS =
-  "max-[760px]:grid-cols-[34px_minmax(0,1fr)]! max-[760px]:gap-y-2! max-[760px]:[&>.settings-row__control]:col-start-2! max-[760px]:[&>.settings-row__control]:justify-start! max-[760px]:[&>.settings-row__control]:min-w-0!";
+  "max-[760px]:grid-cols-[34px_minmax(0,1fr)]! max-[760px]:gap-y-2! max-[760px]:[&>:last-child]:col-start-2! max-[760px]:[&>:last-child]:justify-start! max-[760px]:[&>:last-child]:min-w-0!";
 const FIELD = `${inputClass} w-full sm:w-64`;
 
 const FEATURE_NAMES: Record<string, string> = {
@@ -55,6 +59,12 @@ const FEATURE_NAMES: Record<string, string> = {
   "quiz.generate": "Quiz questions written",
   "quiz.revise": "Quiz questions changed",
   "course.questions": "Course-wide question runs",
+  "quiz.grade": "Written answers scored",
+  "confusion.summary": "Learner confusion summarised",
+  "agent.decide": "Veo Agent messages read",
+  "agent.write": "Veo Agent texts written",
+  "agent.draft": "Veo Agent replies drafted",
+  "agent.trial": "Veo Agent parts tried out",
 };
 
 const EFFORT_OPTIONS: readonly ThemedSelectOption<AiEffortSetting>[] = [
@@ -121,7 +131,12 @@ export function PlatformAiTab({
   const models = settings.models;
   const model = models.find((entry) => entry.id === settings.model);
   const anyKey = settings.providers.some((provider) => provider.connected);
-  const options = modelOptions(models);
+  // Jev only scores: it is offered only for written quiz answers.
+  const options = modelOptions(models.filter((entry) => entry.kind === "text"));
+  const gradingOptions = modelOptions(models);
+  const gradingModel = models.find(
+    (entry) => entry.id === settings.gradingModel,
+  );
 
   const save = (payload: UpdateAiSettingsRequest, message: string) =>
     update.mutate(payload, {
@@ -138,6 +153,10 @@ export function PlatformAiTab({
   const courseModel = models.find(
     (entry) => entry.id === settings.tierModels.balanced,
   );
+  // Scores written answers while the chosen model has no key.
+  const economyModel = models.find(
+    (entry) => entry.id === settings.tierModels.economy,
+  );
   const modelNote = (entry: AiModel | undefined) =>
     entry && !entry.available
       ? `Needs a ${providerName(entry.provider)} key above.`
@@ -149,9 +168,10 @@ export function PlatformAiTab({
         <div>
           <h2>AI</h2>
           <p>
-            AI that helps your team write course content: quizzes and coding
+            AI that helps your team write course content (quizzes and coding
             questions written from a lecture, checked by you before learners see
-            them. Connect one provider or several.
+            them) and scores learners&rsquo; written quiz answers. Connect one
+            provider or several.
           </p>
         </div>
       </header>
@@ -162,9 +182,15 @@ export function PlatformAiTab({
           <div>
             <h3 id="ai-on-heading">AI features</h3>
             <p>
-              When on, the titles and text of a course are sent to the AI
+              When on, the titles and text of a course, and the share of
+              learners who got each quiz question wrong, are sent to the AI
               provider of the model in use when someone on your team asks AI to
-              write for it. Learners&rsquo; data is never sent.
+              write for it. When a learner submits a quiz, each written answer
+              is sent with its question to be scored, without the
+              learner&rsquo;s name, email or other account details. Learner
+              comments are sent only while the second switch below is on. Known
+              names, email addresses, phone numbers and links are removed first;
+              a name the platform does not know can stay in the text.
             </p>
           </div>
         </header>
@@ -173,9 +199,11 @@ export function PlatformAiTab({
             icon={Power}
             label="Use AI"
             note={
-              anyKey
-                ? "Admins and instructors see the AI buttons in quizzes, Practice and the curriculum."
-                : "Add a provider's API key below first."
+              !anyKey
+                ? "Add a provider's API key below first."
+                : settings.enabled
+                  ? "Admins and instructors see the AI buttons in quizzes, Practice and the curriculum."
+                  : "Off. Turn this on to start using AI. Until then, written quiz answers are scored without AI."
             }
           >
             <SettingsToggle
@@ -186,6 +214,33 @@ export function PlatformAiTab({
                 save(
                   { enabled },
                   enabled ? "AI features are on." : "AI features are off.",
+                )
+              }
+            />
+          </SettingRow>
+          <SettingRow
+            icon={ChatCircleText}
+            label="Use learner comments"
+            note={
+              !settings.enabled
+                ? settings.useLearnerComments
+                  ? "Locked while Use AI is off. It turns on together with Use AI."
+                  : "Locked while Use AI is off."
+                : settings.useLearnerComments
+                  ? "Comments under a lecture go to the AI provider with names removed, to find what confuses learners. A name the platform does not know (someone outside the discussion) can stay in the text."
+                  : "Off. AI drafts do not use what learners wrote under a lecture."
+            }
+          >
+            <SettingsToggle
+              checked={settings.enabled && settings.useLearnerComments}
+              disabled={!settings.enabled}
+              label="Use learner comments to improve AI drafts"
+              onChange={(useLearnerComments) =>
+                save(
+                  { useLearnerComments },
+                  useLearnerComments
+                    ? "Learner comments are used."
+                    : "Learner comments are not used.",
                 )
               }
             />
@@ -212,6 +267,7 @@ export function PlatformAiTab({
             <ProviderRows
               key={provider.id}
               provider={provider}
+              aiEnabled={settings.enabled}
               setNotice={setNotice}
             />
           ))}
@@ -280,6 +336,32 @@ export function PlatformAiTab({
           </SettingRow>
           <SettingRow
             className={ROW_CLASS}
+            icon={Exam}
+            label="Written quiz answers"
+            note={
+              gradingModel && !gradingModel.available
+                ? `${modelNote(gradingModel)} ${economyModel?.available ? `Until then ${economyModel.label} scores them.` : "Until then they are scored without AI."}`
+                : gradingModel?.kind === "score"
+                  ? "Scores learners' written answers, with a confidence. Jev only scores; a chat model also writes a short reason."
+                  : "Scores learners' written answers and writes a short reason."
+            }
+          >
+            <ThemedSelect
+              triggerClassName={SETTINGS_SELECT_TRIGGER}
+              id="platform-ai-grading-model"
+              ariaLabel="Model for written quiz answers"
+              value={settings.gradingModel}
+              options={gradingOptions}
+              onValueChange={(value) =>
+                save(
+                  { gradingModel: value },
+                  `Written answers are now scored by ${models.find((entry) => entry.id === value)?.label ?? value}.`,
+                )
+              }
+            />
+          </SettingRow>
+          <SettingRow
+            className={ROW_CLASS}
             icon={Gauge}
             label="Effort"
             note="How hard the model thinks before it answers. More effort is slower and costs more."
@@ -304,6 +386,8 @@ export function PlatformAiTab({
         <AddedModels models={models} setNotice={setNotice} />
       </section>
 
+      <VeoAgentAiSection rowClassName={ROW_CLASS} setNotice={setNotice} />
+
       <section className="settings-section" aria-labelledby="ai-spend-heading">
         <header className="settings-section__heading mb-3">
           <Coins size={20} weight="duotone" />
@@ -323,13 +407,19 @@ export function PlatformAiTab({
             note="All providers together. AI stops for everyone this month once it is spent. Empty: no limit."
           >
             <form
+              data-settings-row-form
               className="flex items-center gap-2"
               onSubmit={(event) => {
                 event.preventDefault();
                 const value = budgetValue.trim();
                 const amount = value === "" ? null : Number(value);
-                if (amount !== null && (!Number.isFinite(amount) || amount < 0))
+                if (
+                  amount !== null &&
+                  (!Number.isFinite(amount) || amount < 0)
+                ) {
+                  setNotice?.("Enter the budget as a number, such as 50.");
                   return;
+                }
                 save(
                   { monthlyBudgetUsd: amount },
                   amount === null
@@ -416,9 +506,12 @@ export function PlatformAiTab({
  */
 function ProviderRows({
   provider,
+  aiEnabled,
   setNotice,
 }: {
   provider: AiProviderStatus;
+  /** Off, a working key does nothing yet: the test result says so. */
+  aiEnabled: boolean;
   setNotice?: (message: string) => void;
 }) {
   const meta = AI_PROVIDERS.find((entry) => entry.id === provider.id)!;
@@ -445,7 +538,7 @@ function ProviderRows({
 
   const status = test.data
     ? test.data.ok
-      ? `Connected to ${test.data.model} in ${(test.data.ms / 1000).toFixed(1)} s.`
+      ? `Connected to ${test.data.model} in ${(test.data.ms / 1000).toFixed(1)} s.${aiEnabled ? "" : " AI is still off: turn on Use AI above."}`
       : test.data.message
     : provider.hasApiKey
       ? `Saved, ending in ${provider.apiKeyLast4 ?? "····"}. Paste a new one to replace it.`
@@ -458,10 +551,11 @@ function ProviderRows({
       <SettingRow
         className={ROW_CLASS}
         icon={Key}
-        label={`${meta.label} · ${meta.company}`}
+        label={[...new Set([meta.label, meta.company])].join(" · ")}
         note={status}
       >
         <form
+          data-settings-row-form
           className="flex w-full flex-wrap items-center gap-2"
           onSubmit={(event) => {
             event.preventDefault();
@@ -509,7 +603,15 @@ function ProviderRows({
               elevation="flat"
               disabled={saveProvider.isPending}
               onClick={() =>
-                save({ apiKey: null }, `${meta.label} key removed.`)
+                askFirst(
+                  {
+                    title: `Remove the ${meta.label} key?`,
+                    description: `${meta.label} models stop working on the site until you add a key again.`,
+                    confirmLabel: "Remove",
+                  },
+                  () =>
+                    void save({ apiKey: null }, `${meta.label} key removed.`),
+                )
               }
             >
               Remove
@@ -531,6 +633,7 @@ function ProviderRows({
           }
         >
           <form
+            data-settings-row-form
             className="flex w-full flex-wrap items-center gap-2"
             onSubmit={(event) => {
               event.preventDefault();
@@ -581,8 +684,12 @@ function ProviderRows({
   );
 }
 
+// An added model writes text; Jev (TypeSafe) only scores, so it is not offered.
 const PROVIDER_OPTIONS: readonly ThemedSelectOption<AiProvider>[] =
-  AI_PROVIDERS.map((entry) => [entry.id, entry.label]);
+  AI_PROVIDERS.filter((entry) => entry.id !== "typesafe").map((entry) => [
+    entry.id,
+    entry.label,
+  ]);
 
 const EMPTY_MODEL = {
   provider: "gemini" as AiProvider,
@@ -661,10 +768,20 @@ function AddedModels({
                 aria-label={`Remove ${model.label}`}
                 disabled={remove.isPending}
                 onClick={() =>
-                  remove.mutate(model.id, {
-                    onSuccess: () => setNotice?.(`${model.label} removed.`),
-                    onError: (error) => setNotice?.(getApiError(error).message),
-                  })
+                  askFirst(
+                    {
+                      title: `Remove ${model.label}?`,
+                      description:
+                        "Nobody can pick it any more. You can add it again later.",
+                      confirmLabel: "Remove",
+                    },
+                    () =>
+                      remove.mutate(model.id, {
+                        onSuccess: () => setNotice?.(`${model.label} removed.`),
+                        onError: (error) =>
+                          setNotice?.(getApiError(error).message),
+                      }),
+                  )
                 }
               >
                 <Trash size={16} />

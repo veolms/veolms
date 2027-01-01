@@ -6,6 +6,7 @@ import {
   loginQuietLinkClasses,
 } from "./LoginCardParts";
 import { PhoneSignInForm } from "./PhoneSignInForm";
+import { usePhoneCodeWords } from "./usePhoneCodeWords";
 import {
   codeSentAt,
   forgetCodeSent,
@@ -101,6 +102,10 @@ export function LoginView({
   const [googleError, setGoogleError] = useState<string | null>(null);
   const [otpError, setOtpError] = useState<string | null>(null);
   const [otpNotice, setOtpNotice] = useState<string | null>(null);
+  // Where the last code went: a TA account's goes to a chat, not by email.
+  const [codeSentToChat, setCodeSentToChat] = useState(false);
+  // True when email is not set up on a production server (written to log).
+  const [codeLoggedToConsole, setCodeLoggedToConsole] = useState(false);
   const [accountError, setAccountError] = useState<string | null>(null);
   const [primaryVerifiedIdentifier, setPrimaryVerifiedIdentifier] =
     useState<AuthIdentifier | null>(null);
@@ -118,6 +123,7 @@ export function LoginView({
   // The visitor chose "Sign in with phone number": the identifier step asks
   // for a number, and a number with no account is not offered sign-up.
   const [phoneSignIn, setPhoneSignIn] = useState(false);
+  const phoneWords = usePhoneCodeWords();
 
   const registrationOtpCodesRef = useRef<
     Partial<Record<"email" | "mobile", string>>
@@ -141,6 +147,9 @@ export function LoginView({
   const isJoiningDiscussion =
     isReturningToDiscussions ||
     searchParams.get(LOGIN_PURPOSE_PARAM) === "discussion";
+  // Asked to log in from a workshop's page ("Join for free", say).
+  const isJoiningWorkshop =
+    searchParams.get(LOGIN_PURPOSE_PARAM) === "workshop";
   // A browser that has signed in with Google before is greeted back, and
   // its account leads the card (see SocialLoginActions).
   const { account: rememberedGoogleAccount } = useLastGoogleAccount();
@@ -200,6 +209,8 @@ export function LoginView({
     try {
       const sent = await sendOtpMutation.mutateAsync(sendPayload(identifier));
       rememberCodeSent(identifier, sent.codeExpiresInSeconds);
+      setCodeSentToChat(sent.channel === "chat");
+      setCodeLoggedToConsole(Boolean(sent.loggedToConsole));
       dispatch({ type: "OTP_SENT" });
     } catch (err: unknown) {
       // The visitor asked for a code, closed the pop-up and came back within
@@ -229,6 +240,8 @@ export function LoginView({
     try {
       const sent = await sendOtpMutation.mutateAsync(sendPayload(identifier));
       rememberCodeSent(identifier, sent.codeExpiresInSeconds);
+      setCodeSentToChat(sent.channel === "chat");
+      setCodeLoggedToConsole(Boolean(sent.loggedToConsole));
       setOtpNotice(null);
       dispatch({ type: "OTP_SENT" });
     } catch (err: unknown) {
@@ -355,6 +368,8 @@ export function LoginView({
         ...codePayload,
         displayName: name,
         username,
+        // The account form says so when the academy uses WhatsApp.
+        agreesToWhatsAppOffers: phoneWords.whatsapp,
       };
 
       const response = await registerMutation.mutateAsync(payload);
@@ -471,6 +486,8 @@ export function LoginView({
           onSubmit={(code) => handleVerifyCode(otpStep.identifier, code)}
           resending={otpStep.status === "sendingOtp"}
           sendCount={otpStep.sendCount}
+          sentToChat={codeSentToChat}
+          loggedToConsole={codeLoggedToConsole}
           sentAt={codeSentAt(otpStep.identifier)}
           status={otpStep.status === "verifyingOtp" ? "verifying" : "idle"}
         />
@@ -517,6 +534,7 @@ export function LoginView({
             onResend={() => undefined}
             onSubmit={() => undefined}
             sendCount={snapshot.sendCount}
+            sentToChat={codeSentToChat}
             status="verifying"
           />
         );
@@ -550,12 +568,14 @@ export function LoginView({
               title={
                 pendingSecondaryMethod === "email"
                   ? "Link your email"
-                  : "Link your mobile"
+                  : phoneWords.whatsapp
+                    ? "Link your WhatsApp"
+                    : "Link your mobile"
               }
               subtitle={
                 pendingSecondaryMethod === "email"
                   ? "Verify your email to finish creating your account."
-                  : "Verify your mobile number to finish creating your account."
+                  : `Verify your ${phoneWords.number} to finish creating your account.`
               }
             />
           </div>
@@ -593,9 +613,13 @@ export function LoginView({
       ? isReturningVisitor
         ? "Log in to join the discussion"
         : "Log in or sign up to join the discussion"
-      : isReturningVisitor
-        ? "Log in to continue"
-        : "Log in or sign up to continue";
+      : isJoiningWorkshop
+        ? isReturningVisitor
+          ? "Log in to join the workshop"
+          : "Log in or sign up to join the workshop"
+        : isReturningVisitor
+          ? "Log in to continue"
+          : "Log in or sign up to continue";
 
     return (
       <div className="flex w-full flex-col gap-6">
@@ -639,7 +663,9 @@ export function LoginView({
                     }}
                     type="button"
                   >
-                    Sign in with phone number
+                    {phoneWords.whatsapp
+                      ? "Sign in with WhatsApp number"
+                      : "Sign in with phone number"}
                   </button>
                 </span>
               </>

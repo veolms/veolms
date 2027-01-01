@@ -113,3 +113,38 @@ describe("the tallest picture for the opening", () => {
     assert.equal(startNeedMaxHeight([], 500_000, AUDIO), null);
   });
 });
+
+describe("a lesson with H.264 and AV1", () => {
+  const codecRepresentation = (
+    codec: "avc1.640029" | "av01.0.08M.08",
+    height: number,
+    need: string,
+  ): string =>
+    `<Representation id="${codec.slice(0, 4)}-${height}" mimeType="video/mp4" codecs="${codec}" bandwidth="100000" height="${height}">` +
+    `<SupplementalProperty schemeIdUri="${DASH_START_NEED_SCHEME}" value="${need}" /></Representation>`;
+  const both = mpd(
+    codecRepresentation("avc1.640029", 1080, "2000000,42"),
+    codecRepresentation("avc1.640029", 720, "900000,42"),
+    codecRepresentation("av01.0.08M.08", 1080, "800000,42"),
+    codecRepresentation("av01.0.08M.08", 720, "400000,42"),
+  );
+
+  it("reads the needs of the codec the player plays", () => {
+    assert.deepEqual(
+      readDashStartNeeds(both, ["av01", "avc1"]).map((need) => need.bandwidth),
+      [400_000, 800_000],
+    );
+    assert.deepEqual(
+      readDashStartNeeds(both, ["avc1"]).map((need) => need.bandwidth),
+      [900_000, 2_000_000],
+    );
+  });
+
+  it("falls back to the next codec when the first states no needs", () => {
+    const h264Only = mpd(codecRepresentation("avc1.640029", 720, "900000,42"));
+    assert.deepEqual(
+      readDashStartNeeds(h264Only, ["av01", "avc1"]).map((need) => need.height),
+      [720],
+    );
+  });
+});

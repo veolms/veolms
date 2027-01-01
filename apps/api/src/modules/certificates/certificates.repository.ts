@@ -408,7 +408,33 @@ export async function findLearner(
     .selectFrom("users")
     .select(["id", "display_name"])
     .where("id", "=", userId)
+    .where("is_deleted", "=", false)
     .executeTakeFirst();
+}
+
+/**
+ * Whether the learner is, or was, on the course: an enrolment or an access
+ * grant of any status. The people staff may issue its certificate to, as
+ * `listCourseLearners` offers them.
+ */
+export async function isOrWasOnCourse(
+  database: DatabaseExecutor,
+  userId: string,
+  courseId: string,
+): Promise<boolean> {
+  const result = await sql<{ on_course: boolean }>`
+    select (
+      exists (
+        select 1 from enrollments
+        where user_id = ${userId} and course_id = ${courseId}
+      )
+      or exists (
+        select 1 from access_grants
+        where user_id = ${userId} and course_id = ${courseId}
+      )
+    ) as on_course
+  `.execute(database);
+  return Boolean(result.rows[0]?.on_course);
 }
 
 /**
@@ -441,7 +467,8 @@ export async function listCourseLearners(
           and c.status = 'active'
       )`.as("has_certificate"),
     ])
-    .where("e.course_id", "=", courseId);
+    .where("e.course_id", "=", courseId)
+    .where("u.is_deleted", "=", false);
   if (query) {
     const like = `%${query.replace(/[\\%_]/gu, (c) => `\\${c}`)}%`;
     statement = statement.where((eb) =>

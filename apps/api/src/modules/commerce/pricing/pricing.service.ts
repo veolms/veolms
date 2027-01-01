@@ -12,7 +12,11 @@ import {
 } from "../shared/currency.ts";
 import type { Executor } from "../shared/repository.types.ts";
 import { CommerceErrors } from "../shared/commerce.errors.ts";
-import { isRestrictedFreeCourse } from "../../access/index.ts";
+import {
+  createAccessService,
+  isRestrictedFreeCourse,
+} from "../../access/index.ts";
+import * as workshopOrders from "../../workshops/workshop-orders.ts";
 import * as quizRepo from "../../quizzes/shared/quiz.repository.ts";
 import * as quizPricingRepo from "../../quizzes/shared/quiz-pricing.repository.ts";
 import * as courseRepo from "../../courses/course/course.repository.ts";
@@ -38,6 +42,7 @@ import {
   resolveInternationalCharge,
 } from "./purchasable.ts";
 import {
+  creditValue,
   listCoursesOpenedBy,
   listPartialHoldings,
   type PartialHolding,
@@ -74,9 +79,25 @@ export interface QuizPricingResult {
   isEnrolled: boolean;
 }
 
+/**
+ * What an order line keeps besides what the buyer is shown: written with
+ * the order, never sent to the page.
+ */
+export interface PricedItemRecord {
+  /** What of `unitPrice` the buyer added of their own will. */
+  voluntaryAmount: number;
+  /** On an upgrade, the part order lines whose price came off it. */
+  creditedOrderItemIds: string[] | null;
+}
+
+/** The pricing, with what each line keeps for the order (PricedItemRecord). */
+export type PricedOrder = Omit<PricingCalculation, "items"> & {
+  items: Array<PricingCalculation["items"][number] & PricedItemRecord>;
+};
+
 export interface PricingService {
   calculatePricing(params: CalculatePricingParams): Promise<{
-    pricing: PricingCalculation;
+    pricing: PricedOrder;
     couponValidation?: CouponValidationResult;
   }>;
   calculateQuizPricing(params: {
@@ -183,7 +204,7 @@ export function createPricingService({
     const seenItems = new Set<string>();
     for (const it of items) {
       if (it.itemType === "quiz") continue;
-      const key = `${it.itemType}:${it.courseId ?? it.bundleId ?? ""}`;
+      const key = `${it.itemType}:${it.courseId ?? it.bundleId ?? it.workshopId ?? ""}`;
       if (seenItems.has(key)) {
         throw CommerceErrors.PRICE_CALCULATION_FAILED(
           "The same item appears more than once in this request.",
@@ -204,9 +225,12 @@ export function createPricingService({
         ])
       : [new Set<string>(), new Map<string, PartialHolding>()];
     let upgradeCredit: { amount: number; from: string[] } | undefined;
+    // A part's price comes off one course: two upgrades in one order
+    // cannot both take it.
+    const creditTaken = new Set<string>();
 
     const calculatedItems: Array<{
-      itemType: "course" | "bundle" | "quiz";
+      itemType: "course" | "bundle" | "quiz" | "workshop";
       itemId: string;
       title: string;
       unitPrice: number;
@@ -222,6 +246,9 @@ export function createPricingService({
       discountAmount: number;
       taxAmount: number;
       finalAmount: number;
+      /** What of `unitPrice` the buyer added of their own will. */
+      voluntaryAmount: number;
+      creditedOrderItemIds: string[] | null;
     }> = [];
     let amountUnit: PricingAmountUnit = "major";
 
@@ -259,6 +286,13 @@ export function createPricingService({
         quizPricingIds.push(it.quizPricingId);
       }
     }
+    const workshopIds = [
+      ...new Set(
+        items
+          .filter((it) => it.itemType === "workshop" && it.workshopId)
+          .map((it) => it.workshopId!),
+      ),
+    ];
 
     const [
       courseRows,
@@ -267,6 +301,7 @@ export function createPricingService({
       bundleRows,
       bundleCourseRows,
       quizRows,
+      workshopRows,
     ] = await Promise.all([
       courseRepo.findCoursesByIds(database, courseIds),
       courseConfigRepo.findPricingByCourseIds(database, courseIds),
@@ -274,6 +309,7 @@ export function createPricingService({
       bundleRepo.findBundlesByIds(database, bundleIds),
       bundleRepo.listBundleCoursesForBundleIds(database, bundleIds),
       quizPricingRepo.listOfferingsByPricingIds(database, quizPricingIds),
+      workshopOrders.listWorkshopsForCheckout(database, workshopIds, now),
     ]);
 
     const coursesById = new Map(courseRows.map((c) => [c.id, c]));
@@ -289,6 +325,7 @@ export function createPricingService({
       bundleCoursesByBundleId.set(bc.bundle_id, list);
     }
     const quizzesByPricingId = new Map(quizRows.map((q) => [q.pricing_id, q]));
+    const workshopsById = new Map(workshopRows.map((w) => [w.id, w]));
 
     // One currency for the whole order. Outside India, an order holding a
     // course that has a price for buyers there is charged in that price's
@@ -456,18 +493,27 @@ export function createPricingService({
         // course's own rate (its price in cents against its rupee price).
         const holding = partialHoldings.get(courseId);
         if (holding && isPaidCourse) {
+          // What the parts were paid, not what was added to them as a tip.
+          // As many of them as it takes to cover the price, the largest
+          // first: those are the ones kept with the line and looked at
+          // again when it is paid (findWithdrawnUpgradeCredit).
+          const rate = {
+            itemCurrency,
+            domesticCurrency,
+            catalogPrice,
+            international,
+          };
+          const credited: typeof holding.sources = [];
           let held = 0;
-          if (holding.currency === itemCurrency) {
-            held = international ? holding.creditMinor : holding.credit;
-          } else if (
-            international &&
-            holding.currency === domesticCurrency &&
-            catalogPrice > 0
-          ) {
-            held = Math.floor(
-              (holding.credit * international.salePriceMinor) / catalogPrice,
-            );
+          for (const source of holding.sources) {
+            if (held >= unitPrice) break;
+            if (creditTaken.has(source.orderItemId)) continue;
+            const next = creditValue([...credited, source], rate);
+            if (next <= held) continue;
+            credited.push(source);
+            held = next;
           }
+          for (const source of credited) creditTaken.add(source.orderItemId);
           const credit = Math.min(unitPrice, held);
           calculatedItems.push({
             itemType: "course",
@@ -479,6 +525,8 @@ export function createPricingService({
             discountAmount: credit,
             taxAmount: 0,
             finalAmount: unitPrice - credit,
+            voluntaryAmount: unitPrice - couponBase,
+            creditedOrderItemIds: credited.map((source) => source.orderItemId),
           });
           subtotalAmount += unitPrice;
           itemCourseMap.set(courseId, [courseId]);
@@ -498,6 +546,8 @@ export function createPricingService({
           domesticCouponBase: international ? catalogPrice : couponBase,
           discountAmount: 0,
           taxAmount: 0,
+          voluntaryAmount: unitPrice - couponBase,
+          creditedOrderItemIds: null,
           finalAmount: unitPrice,
         });
         subtotalAmount += unitPrice;
@@ -513,10 +563,11 @@ export function createPricingService({
         const bundleCourseIds = bundleCourses.map((c) => c.course_id);
 
         // A bundle is sold whole. With a course in it that is no longer
-        // sold, buying the bundle would be buying that course.
+        // sold, or not published yet, buying the bundle would be buying
+        // that course.
         if (
           bundleCourses.some(
-            (c) => courseSaleState(c.course_status) === "archived",
+            (c) => courseSaleState(c.course_status) !== "on_sale",
           )
         ) {
           throw CommerceErrors.BUNDLE_COURSE_NOT_AVAILABLE(bundle.title);
@@ -579,6 +630,8 @@ export function createPricingService({
           discountAmount: 0,
           taxAmount: 0,
           finalAmount: unitPrice,
+          voluntaryAmount: 0,
+          creditedOrderItemIds: null,
         });
         subtotalAmount += unitPrice;
         itemCourseMap.set(bundleId, bundleCourseIds);
@@ -653,9 +706,77 @@ export function createPricingService({
           discountAmount: 0,
           taxAmount: 0,
           finalAmount: passPrice,
+          voluntaryAmount: 0,
+          creditedOrderItemIds: null,
         });
         subtotalAmount += passPrice;
         itemCourseMap.set(quizPricingId, [offering.course_id]);
+      } else if (item.itemType === "workshop") {
+        const workshopId = item.workshopId!;
+        const workshop = workshopsById.get(workshopId);
+        // A draft answers like a missing workshop, as a draft course does.
+        if (!workshop || workshop.status !== "published") {
+          throw CommerceErrors.WORKSHOP_NOT_FOUND(workshopId);
+        }
+        const workshopTitle = `Workshop: ${workshop.title}`;
+        const refusal = workshopOrders.workshopPurchaseRefusal(workshop, now);
+        if (refusal === "ended") {
+          throw CommerceErrors.WORKSHOP_ENDED(workshop.title);
+        }
+        if (refusal === "free") {
+          throw CommerceErrors.WORKSHOP_NOT_PURCHASABLE(workshop.title);
+        }
+        if (userId) {
+          if (
+            await workshopOrders.findActiveRegistration(
+              database,
+              workshopId,
+              userId,
+            )
+          ) {
+            throw CommerceErrors.WORKSHOP_ALREADY_REGISTERED(workshop.title);
+          }
+          if (
+            workshop.course_id &&
+            !(await createAccessService().hasActiveAccess(
+              database,
+              userId,
+              workshop.course_id,
+            ))
+          ) {
+            throw CommerceErrors.WORKSHOP_COURSE_REQUIRED(workshop.title);
+          }
+        }
+        if (refusal === "full") {
+          throw CommerceErrors.WORKSHOP_FULL(workshop.title);
+        }
+
+        // Workshop prices are stored in paise; pricing works in rupees.
+        const workshopPrice = Math.round((workshop.price_minor ?? 0) / 100);
+        const itemCurrency = workshop.currency || "INR";
+        if (!currencyInitialized) {
+          detectedCurrency = itemCurrency;
+          currencyInitialized = true;
+        } else if (itemCurrency !== detectedCurrency) {
+          throw CommerceErrors.PRICE_CALCULATION_FAILED(
+            `Cart contains items with mixed currencies (${detectedCurrency} and ${itemCurrency}).`,
+          );
+        }
+
+        calculatedItems.push({
+          itemType: "workshop",
+          itemId: workshopId,
+          title: workshopTitle,
+          unitPrice: workshopPrice,
+          couponBase: 0, // workshops are charged at their set price
+          domesticCouponBase: 0,
+          discountAmount: 0,
+          taxAmount: 0,
+          finalAmount: workshopPrice,
+          voluntaryAmount: 0,
+          creditedOrderItemIds: null,
+        });
+        subtotalAmount += workshopPrice;
       }
     }
 
@@ -747,7 +868,7 @@ export function createPricingService({
 
       for (const item of calculatedItems) {
         // Quizzes are always charged at their configured price; coupons skip them.
-        if (item.itemType === "quiz") continue;
+        if (item.itemType === "quiz" || item.itemType === "workshop") continue;
         let isEligible = true;
         if (item.itemType === "course") {
           const p = pricingByCourseId.get(item.itemId);
@@ -919,7 +1040,7 @@ export function createPricingService({
       }
     }
 
-    const pricing: PricingCalculation = {
+    const pricing: PricedOrder = {
       amountUnit,
       subtotalAmount,
       discountAmount: totalDiscount,
@@ -938,6 +1059,8 @@ export function createPricingService({
         discountAmount: it.discountAmount,
         taxAmount: it.taxAmount,
         finalAmount: it.finalAmount,
+        voluntaryAmount: it.voluntaryAmount,
+        creditedOrderItemIds: it.creditedOrderItemIds,
       })),
     };
 

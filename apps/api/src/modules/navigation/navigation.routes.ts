@@ -10,7 +10,7 @@ const navigationRoutes: RoutePlugin = async (app, options) => {
   const sessionService = createSessionService({ database: options.database });
   const middleware = createAuthMiddleware(sessionService);
   const service = createNavigationService({ database: options.database });
-  const controller = createNavigationController({ service });
+  const controller = createNavigationController({ service, middleware });
 
   app.get(
     "/navigation/sidenav",

@@ -5,6 +5,7 @@ export {
   estimateCostUsd,
   setAiProviderForTests,
   type AiRunRequest,
+  type AiScoreRunRequest,
   type AiService,
 } from "./ai.service.ts";
 export type { AiProvider } from "./providers/provider.ts";

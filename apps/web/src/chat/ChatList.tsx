@@ -1,21 +1,30 @@
 import { ArchiveIcon as Archive } from "@phosphor-icons/react/Archive";
+import { ArrowClockwiseIcon as ArrowClockwise } from "@phosphor-icons/react/ArrowClockwise";
 import { BellSlashIcon as BellSlash } from "@phosphor-icons/react/BellSlash";
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
 import { ChecksIcon as Checks } from "@phosphor-icons/react/Checks";
 import { DotsThreeVerticalIcon as DotsThreeVertical } from "@phosphor-icons/react/DotsThreeVertical";
 import { GearSixIcon as GearSix } from "@phosphor-icons/react/GearSix";
 import { KeyboardIcon as Keyboard } from "@phosphor-icons/react/Keyboard";
-import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/MagnifyingGlass";
+import { MicrophoneIcon as Microphone } from "@phosphor-icons/react/Microphone";
 import { NotePencilIcon as NotePencil } from "@phosphor-icons/react/NotePencil";
 import { ProhibitIcon as Prohibit } from "@phosphor-icons/react/Prohibit";
 import { PushPinIcon as PushPin } from "@phosphor-icons/react/PushPin";
 import { SignOutIcon as SignOut } from "@phosphor-icons/react/SignOut";
+import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/ListChecks";
 import { StarIcon as Star } from "@phosphor-icons/react/Star";
 import { UsersThreeIcon as UsersThree } from "@phosphor-icons/react/UsersThree";
 import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
+import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { XIcon as X } from "@phosphor-icons/react/X";
 import { useQueryClient } from "@tanstack/react-query";
-import type { ChatRoomSummary } from "@veolms/contracts";
+import {
+  CHAT_TEAM_ROOM_TITLE_MAX,
+  type ChatRoomSummary,
+} from "@veolms/contracts";
+import { LoadError } from "../components/LoadError";
+import { getApiError } from "../lib/api-error";
+import { useCapabilities } from "../services/authorization";
 import { useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 
@@ -28,6 +37,7 @@ import {
   DropdownMenuTrigger,
 } from "../components/ui/dropdown-menu";
 import { FilterChips } from "../components/FilterChips";
+import { LoadingSpinnerIcon } from "../components/LoadingSpinner";
 import { useDebounce } from "../hooks/useDebounce";
 import { fuzzyMatches } from "../lib/fuzzySearch";
 import { cn } from "../lib/utils";
@@ -39,34 +49,57 @@ import {
   useBlockUser,
   useChatCandidates,
   useClearChat,
+  useCreateTeamRoom,
   useLeaveChat,
+  useRefreshChatRooms,
   useStarredMessages,
+  useIsRecording,
   useTypingNames,
   useUpdateMyChatState,
 } from "../services/chat";
 import { useChatDraft } from "../store/chatDrafts.store";
+import { useChatDraftFiles } from "../store/chatDraftFiles.store";
+import { useChatDraftVoice } from "../store/chatDraftVoices.store";
 import { useTouchLongPress } from "../storage/useTouchLongPress";
-import { useAssistantRoomId } from "../services/assistant";
+import { useAssistantInfo, useAssistantRoomId } from "../services/assistant";
+import { useVeoAgentInfo } from "../services/veo-agent";
 import { AssistantStartRow } from "./assistant/AssistantStartRow";
+import { VeoAgentStartRow } from "./veo-agent/VeoAgentStartRow";
 import { ChatAvatar } from "./ChatAvatar";
 import { ClearChatDialog, MuteChatDialog } from "./ChatDialogs";
 import { roomAvatarUrl } from "./chatIcon";
-import { chatIconButton, ListPanelHeader } from "./ChatControls";
+import { chatIconButton, ListPanelHeader, SearchBox } from "./ChatControls";
+import { ChatHeading } from "./ChatHeading";
 import { StatusTicks } from "./ChatTicks";
 import { teamBadge } from "../team/teamBadge";
-import { listTime, messageTime } from "./chatFormat";
+import {
+  formatDuration,
+  formatPersonSubline,
+  listTime,
+  messageTime,
+  plainPreview,
+} from "./chatFormat";
+import { NeedsInternet } from "../components/NeedsInternet";
+import { useOnlineStatus } from "../lib/useOnlineStatus";
 import { ChatListSkeleton } from "./ChatSkeletons";
 import { NotificationsPrompt } from "./NotificationsPrompt";
 import { useHideOnScrollDown } from "./useHideOnScrollDown";
+import { usePullToRefresh } from "./usePullToRefresh";
+import { PeoplePicker, usePickedPeople } from "./PeoplePicker";
 import { ProfilePhotoPreview } from "./ProfilePhotoPreview";
-import {
-  SEARCH_SHORTCUT_ARIA_KEYSHORTCUTS,
-  SearchShortcutHint,
-} from "../searchShortcut";
+import { WaitingFilesIcon, waitingFilesLabel } from "./WaitingFiles";
+import type { DraftChatPerson } from "./useStartDirectChat";
+import { askFirst } from "../shell/askFirst";
+import { blockQuestion, leaveGroupQuestion } from "./chatQuestions";
 
 type Filter = "all" | "unread" | "courses" | "direct" | "requests";
 export type ListPanel =
-  "chats" | "archived" | "new" | "starred" | "settings" | "groups";
+  "chats" | "archived" | "new" | "newGroup" | "starred" | "settings" | "groups";
+
+/** One line is shown, so only the start is formatted: a very long draft
+    took seconds to go through. */
+const draftPreview = (draft: string) =>
+  plainPreview(draft.trimStart().slice(0, 300));
 
 const FILTERS: Array<{ id: Filter; label: string }> = [
   { id: "all", label: "All" },
@@ -76,74 +109,11 @@ const FILTERS: Array<{ id: Filter; label: string }> = [
   { id: "requests", label: "Requests" },
 ];
 
-/** The rounded search box at the top of the list panels. */
-function SearchBox({
-  id,
-  value,
-  placeholder,
-  label,
-  autoFocus = false,
-  onChange,
-  onEnter,
-  onEscape,
-  shortcut = false,
-}: {
-  id?: string;
-  value: string;
-  placeholder: string;
-  label: string;
-  autoFocus?: boolean;
-  onChange: (value: string) => void;
-  onEnter?: () => void;
-  onEscape?: () => void;
-  /** The chat list's own search: Ctrl+K (⌘K on a Mac) jumps to it. */
-  shortcut?: boolean;
-}) {
-  return (
-    <label className="mx-3 mb-2 flex h-10 shrink-0 items-center gap-3 rounded-full bg-(--chat-input) px-4 focus-within:outline-2 focus-within:outline-offset-[-2px] focus-within:outline-(--accent)">
-      <MagnifyingGlass
-        size={17}
-        className="shrink-0 text-(--muted)"
-        aria-hidden="true"
-      />
-      <span className="sr-only">{label}</span>
-      <input
-        id={id}
-        autoFocus={autoFocus}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        placeholder={placeholder}
-        data-search-shortcut-target={shortcut ? "" : undefined}
-        aria-keyshortcuts={
-          shortcut ? SEARCH_SHORTCUT_ARIA_KEYSHORTCUTS : undefined
-        }
-        className="min-w-0 flex-1 border-0 bg-transparent text-[0.9rem] text-(--text) outline-none placeholder:text-(--muted)"
-        onKeyDown={(event) => {
-          if (event.key === "Escape") {
-            if (value) onChange("");
-            else onEscape?.();
-          }
-          if (event.key === "Enter") onEnter?.();
-        }}
-      />
-      {shortcut && !value ? <SearchShortcutHint /> : null}
-      {value ? (
-        <button
-          type="button"
-          onClick={() => onChange("")}
-          aria-label="Clear search"
-          className="inline-flex size-6 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-(--muted) hover:text-(--text)"
-        >
-          <X size={15} />
-        </button>
-      ) : null}
-    </label>
-  );
-}
-
 export function ChatList({
   rooms,
   loading,
+  error,
+  onRetry,
   requestsCount,
   selectedId,
   viewerId,
@@ -154,11 +124,17 @@ export function ChatList({
   onOpenInfo,
   onStartDirect,
   onJumpToMessage,
+  onDropFiles,
   onShowShortcuts,
   onToast,
+  withWhatsApp,
 }: {
+  /** They answer WhatsApp: the title has the switch to it. */
+  withWhatsApp: boolean;
   rooms: ChatRoomSummary[] | undefined;
   loading: boolean;
+  error: unknown;
+  onRetry: () => void;
   requestsCount: number;
   selectedId: string | null;
   viewerId: string | null;
@@ -167,14 +143,27 @@ export function ChatList({
   onPanel: (panel: ListPanel) => void;
   onSelect: (roomId: string) => void;
   onOpenInfo: (roomId: string) => void;
-  onStartDirect: (userId: string) => void;
+  onStartDirect: (person: DraftChatPerson) => void;
   onJumpToMessage: (roomId: string, seq: number) => void;
+  onDropFiles?: (roomId: string, files: File[]) => void;
   onShowShortcuts: () => void;
   onToast: (message: string) => void;
 }) {
+  const offline = !useOnlineStatus();
+  const navigate = useNavigate();
   const [search, setSearch] = useState("");
+  const assistant = useAssistantInfo();
+  const assistantUserId = assistant.data?.assistant?.userId ?? null;
   const [filter, setFilter] = useState<Filter>("all");
   const filterBar = useHideOnScrollDown();
+  const refreshRooms = useRefreshChatRooms();
+  const pull = usePullToRefresh(
+    async () => {
+      if (!(await refreshRooms()))
+        onToast("Couldn't refresh your chats. Check your connection.");
+    },
+    panel === "chats" || panel === "archived",
+  );
   // WhatsApp's search also finds people to start a chat with: by name,
   // @username, mobile number or e-mail (see the server for what matches).
   const peopleTerm = useDebounce(search.trim(), 300);
@@ -188,6 +177,18 @@ export function ChatList({
       <NewChatPanel
         onBack={() => onPanel("chats")}
         onStartDirect={onStartDirect}
+        onNewGroup={() => onPanel("newGroup")}
+      />
+    );
+  }
+  if (panel === "newGroup") {
+    return (
+      <NewGroupPanel
+        onBack={() => onPanel("new")}
+        onCreated={(roomId) => {
+          onPanel("chats");
+          onSelect(roomId);
+        }}
       />
     );
   }
@@ -204,13 +205,15 @@ export function ChatList({
   // A group its admins turned off goes with the archived chats too.
   const isArchived = (room: ChatRoomSummary) =>
     room.me.archived || room.status === "archived";
-  const archivedCount = rooms?.filter(isArchived).length ?? 0;
-  const listedRoomIds = new Set((rooms ?? []).map((room) => room.id));
+  // A private chat joins the list with its first message, as in WhatsApp:
+  // opening someone's chat from their name or profile adds nothing.
+  const listed = (rooms ?? []).filter(
+    (room) => room.kind !== "direct" || room.lastSeq > 0,
+  );
+  const archivedCount = listed.filter(isArchived).length;
+  const listedRoomIds = new Set(listed.map((room) => room.id));
   const term = search.trim();
-  const visible = (rooms ?? []).filter((room) => {
-    // A private chat joins the list with its first message, as in WhatsApp:
-    // opening someone's chat from their name or profile adds nothing.
-    if (room.kind === "direct" && room.lastSeq === 0) return false;
+  const visible = listed.filter((room) => {
     if (isArchived(room) !== archivedView) return false;
     // Loose, like the app's other search boxes: typos, parts of words and
     // any order ("bhupsh", "node backend") still find the chat.
@@ -243,19 +246,21 @@ export function ChatList({
       {archivedView ? (
         <ListPanelHeader title="Archived" onBack={() => onPanel("chats")} />
       ) : (
-        <div className="flex h-16 shrink-0 items-center gap-0.5 pr-2 pl-5">
-          <h1 className="m-0 flex-1 text-[1.4rem] font-bold tracking-[-0.01em] text-(--text)">
-            Chats
-          </h1>
+        <div className="@container/chat-head flex h-16 shrink-0 items-center gap-0.5 pr-2 pl-5">
+          <ChatHeading side="chats" withWhatsApp={withWhatsApp} />
           {isStaff ? (
             <button
               type="button"
-              className={chatIconButton}
+              className={cn(
+                chatIconButton,
+                // The switch needs the room; the menu has it too.
+                withWhatsApp && "hidden @[25rem]/chat-head:inline-flex",
+              )}
               onClick={() => onPanel("groups")}
               aria-label="Course groups"
               title="Course groups"
             >
-              <UsersThree size={22} />
+              <UsersThree size={24} />
             </button>
           ) : null}
           <button
@@ -265,30 +270,38 @@ export function ChatList({
             aria-label="New chat"
             title="New chat (Ctrl+Alt+N)"
           >
-            <NotePencil size={21} />
+            <NotePencil size={24} />
           </button>
           <DropdownMenu>
             <DropdownMenuTrigger className={chatIconButton} aria-label="Menu">
-              <DotsThreeVertical size={22} weight="bold" />
+              <DotsThreeVertical size={24} />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" className="w-56 min-w-0">
               {isStaff ? (
                 <DropdownMenuItem onClick={() => onPanel("groups")}>
-                  <UsersThree size={17} aria-hidden="true" /> Course groups
+                  <UsersThree size={18} aria-hidden="true" /> Course groups
+                </DropdownMenuItem>
+              ) : null}
+              {isStaff ? (
+                <DropdownMenuItem
+                  dismissBeforeClick
+                  onClick={() => void navigate("/tasks")}
+                >
+                  <ListChecks size={18} aria-hidden="true" /> Tasks
                 </DropdownMenuItem>
               ) : null}
               <DropdownMenuItem onClick={() => onPanel("starred")}>
-                <Star size={17} aria-hidden="true" /> Starred messages
+                <Star size={18} aria-hidden="true" /> Starred messages
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => onPanel("archived")}>
-                <Archive size={17} aria-hidden="true" /> Archived chats
+                <Archive size={18} aria-hidden="true" /> Archived chats
               </DropdownMenuItem>
               <DropdownMenuSeparator />
               <DropdownMenuItem onClick={() => onPanel("settings")}>
-                <GearSix size={17} aria-hidden="true" /> Settings
+                <GearSix size={18} aria-hidden="true" /> Settings
               </DropdownMenuItem>
               <DropdownMenuItem onClick={onShowShortcuts}>
-                <Keyboard size={17} aria-hidden="true" /> Keyboard shortcuts
+                <Keyboard size={18} aria-hidden="true" /> Keyboard shortcuts
               </DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -315,180 +328,230 @@ export function ChatList({
         </p>
       ) : null}
 
-      <div
-        className="min-h-0 flex-1 overflow-y-auto px-2 pb-3 [scrollbar-gutter:stable]"
-        onScroll={archivedView ? undefined : filterBar.onScroll}
-      >
-        {!archivedView ? (
-          // WhatsApp's filters: they ride on top of the list, slide away
-          // while you scroll down and come back when you scroll up.
-          <div
-            className={cn(
-              "sticky top-0 z-10 -mx-2 bg-(--chat-panel) transition-transform duration-200 ease-out motion-reduce:transition-none",
-              filterBar.hidden && "-translate-y-full",
-            )}
-            onFocus={filterBar.show}
-          >
-            <FilterChips
-              ariaLabel="Filter chats"
-              value={filter}
-              onChange={setFilter}
-              // The chosen chip's glow is kept short here: the bar sits
-              // right on the first row (Archived), and the usual glow ran
-              // over it and was cut at the row's edge (24 Nov 2026).
-              className="px-3 pt-2 pb-3 [&>[aria-selected=true]]:shadow-[0_1px_3px_rgb(0_0_0/28%),0_3px_8px_color-mix(in_srgb,var(--accent)_22%,transparent)]!"
-              items={FILTERS.filter(
-                (item) => item.id !== "requests" || requestsCount > 0,
-              ).map((item) => ({
-                id: item.id,
-                // How many asked to chat stays in sight (as it always was).
-                label:
-                  item.id === "requests"
-                    ? `${item.label} ${requestsCount}`
-                    : item.label,
-                count: item.id === "unread" ? unreadChats : undefined,
-              }))}
-            />
-          </div>
-        ) : null}
-        {!archivedView && filter === "all" && !term ? (
-          <AssistantStartRow
-            listedRoomIds={listedRoomIds}
-            onOpen={onSelect}
-            onError={onToast}
-          />
-        ) : null}
-        {!archivedView && archivedCount > 0 && filter === "all" && !term ? (
-          <button
-            type="button"
-            onClick={() => onPanel("archived")}
-            className="flex h-13 w-full cursor-pointer items-center gap-3 rounded-xl border-0 bg-transparent px-2.5 text-left text-(--text) hover:bg-(--chat-hover)"
-          >
-            <span className="flex size-12 shrink-0 items-center justify-center">
-              <Archive
-                size={21}
-                className="text-(--accent-ink)"
-                aria-hidden="true"
-              />
-            </span>
-            <span className="flex-1 text-[0.98rem]">Archived</span>
-            <span className="pr-1 text-[0.8rem] font-semibold text-(--accent-ink)">
-              {archivedCount}
-            </span>
-          </button>
-        ) : null}
-        {loading && !rooms ? <ChatListSkeleton /> : null}
-        <ul
-          className="m-0 flex list-none flex-col gap-0.5 p-0"
-          aria-label="Chats"
+      {/* Pull down to refresh (phones): the disc comes down over the top of
+          the list, as the browser's own does on other pages. */}
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
+        <div
+          ref={pull.discRef}
+          aria-hidden={!pull.refreshing}
+          role={pull.refreshing ? "status" : undefined}
+          aria-label={pull.refreshing ? "Refreshing chats" : undefined}
+          // Starts hidden above the edge; usePullToRefresh moves it from here.
+          className="pointer-events-none absolute top-2 left-1/2 z-20 -ml-5 flex size-10 items-center justify-center rounded-full bg-(--chat-in) text-(--accent-ink) opacity-0 shadow-[0_2px_8px_rgb(0_0_0/0.25)] [transform:translateY(-40px)]"
         >
-          {visible.map((room) => (
-            <ChatRow
-              key={room.id}
-              room={room}
-              selected={room.id === selectedId}
-              viewerId={viewerId}
-              onSelect={onSelect}
-              onOpenInfo={onOpenInfo}
+          {pull.refreshing ? (
+            <LoadingSpinnerIcon size={22} className="text-(--accent-ink)" />
+          ) : (
+            <span ref={pull.iconRef} className="flex">
+              <ArrowClockwise size={22} />
+            </span>
+          )}
+        </div>
+        <div
+          ref={pull.scrollerRef}
+          className="min-h-0 flex-1 overflow-y-auto px-2 pb-3 [scrollbar-gutter:stable]"
+          onScroll={archivedView ? undefined : filterBar.onScroll}
+        >
+          {!archivedView ? (
+            // WhatsApp's filters: they ride on top of the list, slide away
+            // while you scroll down and come back when you scroll up.
+            <div
+              className={cn(
+                "sticky top-0 z-10 -mx-2 bg-(--chat-panel) transition-transform duration-200 ease-out motion-reduce:transition-none",
+                filterBar.hidden && "-translate-y-full",
+              )}
+              onFocus={filterBar.show}
+            >
+              <FilterChips
+                ariaLabel="Filter chats"
+                value={filter}
+                onChange={setFilter}
+                // The chosen chip's glow is kept short here: the bar sits
+                // right on the first row (Archived), and the usual glow ran
+                // over it and was cut at the row's edge (24 Nov 2026).
+                className="px-3 pt-2 pb-3 [&>[aria-selected=true]]:shadow-[0_1px_3px_rgb(0_0_0/28%),0_3px_8px_color-mix(in_srgb,var(--accent)_22%,transparent)]!"
+                items={FILTERS.filter(
+                  (item) => item.id !== "requests" || requestsCount > 0,
+                ).map((item) => ({
+                  id: item.id,
+                  // How many asked to chat stays in sight (as it always was).
+                  label:
+                    item.id === "requests"
+                      ? `${item.label} ${requestsCount}`
+                      : item.label,
+                  count: item.id === "unread" ? unreadChats : undefined,
+                }))}
+              />
+            </div>
+          ) : null}
+          {!archivedView && filter === "all" && !term ? (
+            <>
+              <AssistantStartRow
+                listedRoomIds={listedRoomIds}
+                onOpen={onSelect}
+                onError={onToast}
+              />
+              <VeoAgentStartRow
+                listedRoomIds={listedRoomIds}
+                onOpen={onSelect}
+                onStart={onStartDirect}
+              />
+            </>
+          ) : null}
+          {!archivedView && archivedCount > 0 && filter === "all" && !term ? (
+            <button
+              type="button"
+              onClick={() => onPanel("archived")}
+              className="flex h-13 w-full cursor-pointer items-center gap-3 rounded-xl border-0 bg-transparent px-2.5 text-left text-(--text) hover:bg-(--chat-hover)"
+            >
+              <span className="flex size-12 shrink-0 items-center justify-center">
+                <Archive
+                  size={22}
+                  className="text-(--accent-ink)"
+                  aria-hidden="true"
+                />
+              </span>
+              <span className="flex-1 text-[0.98rem]">Archived</span>
+              <span className="pr-1 text-[0.8rem] font-semibold text-(--accent-ink)">
+                {archivedCount}
+              </span>
+            </button>
+          ) : null}
+          {loading && !rooms && !offline ? <ChatListSkeleton /> : null}
+          {offline && !rooms ? <NeedsInternet /> : null}
+          {error && !rooms && !offline ? (
+            <LoadError
+              subject="your chats"
+              message="Your messages are safe. Check your connection and try again."
+              error={error}
+              onRetry={onRetry}
             />
-          ))}
-        </ul>
-        {!archivedView &&
-        peopleTerm.length >= 2 &&
-        (people.data?.results.length ?? 0) > 0 ? (
-          <section aria-label="People">
-            <h3 className="m-0 px-3 pt-4 pb-1.5 text-[0.82rem] font-semibold text-(--accent-ink)">
-              People
-            </h3>
-            <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
-              {people.data!.results.map((person) => {
-                const roleLabel =
-                  teamBadge(person.role, person.title) ?? "Learner";
-                const identityLabel = formatPersonSubline(
-                  person.username,
-                  roleLabel,
-                );
-                return (
-                  <li key={person.id}>
+          ) : null}
+          <ul
+            className="m-0 flex list-none flex-col gap-0.5 p-0"
+            aria-label="Chats"
+          >
+            {visible.map((room) => (
+              <ChatRow
+                key={room.id}
+                room={room}
+                selected={room.id === selectedId}
+                viewerId={viewerId}
+                onSelect={onSelect}
+                onOpenInfo={onOpenInfo}
+                onDropFiles={onDropFiles}
+              />
+            ))}
+          </ul>
+          {!archivedView &&
+          peopleTerm.length >= 2 &&
+          (people.data?.results.length ?? 0) > 0 ? (
+            <section aria-label="People">
+              <h3 className="m-0 px-3 pt-4 pb-1.5 text-[0.82rem] font-semibold text-(--accent-ink)">
+                People
+              </h3>
+              <ul className="m-0 flex list-none flex-col gap-0.5 p-0">
+                {people.data!.results.map((person) => {
+                  const roleLabel =
+                    teamBadge(person.role, person.title) ?? "Learner";
+                  const identityLabel = formatPersonSubline(
+                    person.username,
+                    roleLabel,
+                  );
+                  return (
+                    <li key={person.id}>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onStartDirect({
+                            id: person.id,
+                            name: person.name,
+                            avatarUrl: person.avatarUrl,
+                          })
+                        }
+                        title={formatPersonTooltip(
+                          person.name,
+                          person.username,
+                        )}
+                        className="flex h-16 w-full cursor-pointer items-center gap-3 rounded-xl border-0 bg-transparent px-2.5 text-left text-(--text) hover:bg-(--chat-hover)"
+                      >
+                        <ChatAvatar
+                          name={person.name}
+                          url={person.avatarUrl}
+                          assistant={person.id === assistantUserId}
+                        />
+                        <span className="min-w-0">
+                          <span className="block truncate text-[0.98rem]">
+                            {person.name}
+                          </span>
+                          <span className="block truncate text-[0.8rem] text-(--muted)">
+                            {identityLabel}
+                          </span>
+                        </span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ) : null}
+          {!archivedView &&
+          peopleTerm.length >= 2 &&
+          people.isError &&
+          !people.data ? (
+            <LoadError
+              compact
+              subject="people"
+              error={people.error}
+              onRetry={() => void people.refetch()}
+            />
+          ) : null}
+          {rooms &&
+          visible.length === 0 &&
+          !(
+            peopleTerm.length >= 2 && (people.data?.results.length ?? 0) > 0
+          ) ? (
+            <div className="px-8 py-12 text-center">
+              <p className="m-0 text-[0.9rem] text-(--muted)">
+                {term
+                  ? `No chats match “${search.trim()}”.`
+                  : archivedView
+                    ? "No archived chats."
+                    : filter === "unread"
+                      ? "No unread chats. You’re all caught up."
+                      : filter === "requests"
+                        ? "No message requests."
+                        : filter !== "all"
+                          ? "Nothing here yet."
+                          : isStaff
+                            ? "No chats yet. Turn on a course group or start a chat."
+                            : "No chats yet. Your course groups appear here once their instructor turns chat on."}
+              </p>
+              {!term && !archivedView && filter === "all" ? (
+                <div className="mt-4 flex flex-wrap justify-center gap-2">
+                  {isStaff ? (
                     <button
                       type="button"
-                      onClick={() => onStartDirect(person.id)}
-                      title={formatPersonTooltip(person.name, person.username)}
-                      className="flex h-16 w-full cursor-pointer items-center gap-3 rounded-xl border-0 bg-transparent px-2.5 text-left text-(--text) hover:bg-(--chat-hover)"
+                      onClick={() => onPanel("groups")}
+                      className="h-9 cursor-pointer rounded-full border-0 bg-(--accent) px-4 text-[0.85rem] font-semibold text-(--on-accent)"
                     >
-                      <ChatAvatar name={person.name} url={person.avatarUrl} />
-                      <span className="min-w-0">
-                        <span className="block truncate text-[0.98rem]">
-                          {person.name}
-                        </span>
-                        <span className="block truncate text-[0.8rem] text-(--muted)">
-                          {identityLabel}
-                        </span>
-                      </span>
+                      Course groups
                     </button>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        ) : null}
-        {rooms &&
-        visible.length === 0 &&
-        !(peopleTerm.length >= 2 && (people.data?.results.length ?? 0) > 0) ? (
-          <div className="px-8 py-12 text-center">
-            <p className="m-0 text-[0.9rem] text-(--muted)">
-              {term
-                ? `No chats match “${search.trim()}”.`
-                : archivedView
-                  ? "No archived chats."
-                  : filter === "unread"
-                    ? "No unread chats. You’re all caught up."
-                    : filter === "requests"
-                      ? "No message requests."
-                      : filter !== "all"
-                        ? "Nothing here yet."
-                        : isStaff
-                          ? "No chats yet. Turn on a course group or start a chat."
-                          : "No chats yet. Your course groups appear here once their instructor turns chat on."}
-            </p>
-            {!term && !archivedView && filter === "all" ? (
-              <div className="mt-4 flex flex-wrap justify-center gap-2">
-                {isStaff ? (
+                  ) : null}
                   <button
                     type="button"
-                    onClick={() => onPanel("groups")}
-                    className="h-9 cursor-pointer rounded-full border-0 bg-(--accent) px-4 text-[0.85rem] font-semibold text-(--on-accent)"
+                    onClick={() => onPanel("new")}
+                    className="h-9 cursor-pointer rounded-full border border-solid border-(--chat-line-strong) bg-transparent px-4 text-[0.85rem] font-semibold text-(--text)"
                   >
-                    Course groups
+                    New chat
                   </button>
-                ) : null}
-                <button
-                  type="button"
-                  onClick={() => onPanel("new")}
-                  className="h-9 cursor-pointer rounded-full border border-solid border-(--chat-line-strong) bg-transparent px-4 text-[0.85rem] font-semibold text-(--text)"
-                >
-                  New chat
-                </button>
-              </div>
-            ) : null}
-          </div>
-        ) : null}
+                </div>
+              ) : null}
+            </div>
+          ) : null}
+        </div>
       </div>
     </div>
-  );
-}
-
-/** The list shows text, not the *bold* / _italic_ / ~strike~ / `code` marks. */
-function plainPreview(text: string): string {
-  return (
-    text
-      // A code block reads as its code, on one line (the server's preview
-      // is already one line: "```js const a = 1 ```").
-      .replace(
-        /```(?:(?:js|jsx|ts|tsx|javascript|typescript|py|python|java|c|cpp|cs|go|rust|rs|sql|html|css|json|bash|sh|shell|yaml|yml|php|rb|ruby|kotlin|swift|dart|md|txt)(?=\s))?\s*([^]*?)\s*(?:```|$)/gi,
-        "$1",
-      )
-      .replace(/([*_~`])(\S(?:[^]*?\S)?)\1/g, "$2")
   );
 }
 
@@ -498,15 +561,20 @@ function ChatRow({
   viewerId,
   onSelect,
   onOpenInfo,
+  onDropFiles,
 }: {
   room: ChatRoomSummary;
   selected: boolean;
   viewerId: string | null;
   onSelect: (roomId: string) => void;
   onOpenInfo: (roomId: string) => void;
+  onDropFiles?: (roomId: string, files: File[]) => void;
 }) {
   const client = useQueryClient();
   const assistantRoomId = useAssistantRoomId();
+  const agentRoomId = useVeoAgentInfo().data?.roomId;
+  // A bot without a photo shows its mark, not initials.
+  const isBotRoom = room.id === assistantRoomId || room.id === agentRoomId;
   const [photoOpen, setPhotoOpen] = useState(false);
   const myState = useUpdateMyChatState();
   const block = useBlockUser();
@@ -516,9 +584,13 @@ function ChatRow({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [choosingMute, setChoosingMute] = useState(false);
   const typing = useTypingNames(room.id);
+  const doing = useIsRecording(room.id) ? "recording audio…" : "typing…";
   // An unsent message shows instead of the last one (WhatsApp, Telegram).
   const draft = useChatDraft(room.id);
-  const showDraft = Boolean(draft) && !selected;
+  const draftVoice = useChatDraftVoice(room.id);
+  const draftFiles = useChatDraftFiles(room.id);
+  const showDraft =
+    Boolean(draft || draftVoice || draftFiles.length > 0) && !selected;
   const [menuOpen, setMenuOpen] = useState(false);
   const [menuMounted, setMenuMounted] = useState(false);
   const openMenu = () => {
@@ -528,14 +600,8 @@ function ChatRow({
   // WhatsApp: a finger held on a chat opens its actions (a short buzz), and
   // the lift does not also open the chat; a scroll is not a hold.
   const longPress = useTouchLongPress(openMenu);
-  // Files held over a chat for a moment open it, ready for the drop.
-  const dragOpenTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [dragOver, setDragOver] = useState(false);
-  const stopDragOpen = () => {
-    if (dragOpenTimer.current) clearTimeout(dragOpenTimer.current);
-    dragOpenTimer.current = null;
-    setDragOver(false);
-  };
+  const canDropFiles = room.me.canPost !== false;
   const last = room.lastMessage;
   const mine = Boolean(last && viewerId && last.senderId === viewerId);
   const unread = room.unreadCount > 0;
@@ -608,27 +674,34 @@ function ChatRow({
       onDragEnter={(event) => {
         if (!event.dataTransfer.types.includes("Files")) return;
         event.preventDefault();
-        setDragOver(true);
-        if (selected || dragOpenTimer.current) return;
-        dragOpenTimer.current = setTimeout(() => {
-          dragOpenTimer.current = null;
-          onSelect(room.id);
-        }, 500);
+        if (canDropFiles) {
+          setDragOver(true);
+          prefetchChat(client, room.id);
+        }
       }}
       onDragOver={(event) => {
         if (!event.dataTransfer.types.includes("Files")) return;
-        // Dropped on the row itself: nothing to do with it (no new tab).
         event.preventDefault();
-        event.dataTransfer.dropEffect = "none";
+        event.stopPropagation();
+        if (!canDropFiles) {
+          event.dataTransfer.dropEffect = "none";
+          return;
+        }
+        event.dataTransfer.dropEffect = "copy";
+        if (!dragOver) setDragOver(true);
       }}
       onDragLeave={(event) => {
         const to = event.relatedTarget as Node | null;
-        if (!to || !event.currentTarget.contains(to)) stopDragOpen();
+        if (!to || !event.currentTarget.contains(to)) setDragOver(false);
       }}
       onDrop={(event) => {
         if (!event.dataTransfer.types.includes("Files")) return;
         event.preventDefault();
-        stopDragOpen();
+        event.stopPropagation();
+        setDragOver(false);
+        if (!canDropFiles) return;
+        const files = [...event.dataTransfer.files];
+        if (files.length > 0) onDropFiles?.(room.id, files);
       }}
     >
       {/* The picture opens the profile photo (WhatsApp), not the chat. */}
@@ -643,6 +716,7 @@ function ChatRow({
           name={room.title}
           url={roomAvatarUrl(room)}
           group={room.kind !== "direct"}
+          assistant={isBotRoom}
           onClose={() => setPhotoOpen(false)}
           onMessage={() => {
             setPhotoOpen(false);
@@ -675,7 +749,7 @@ function ChatRow({
           name={room.title}
           url={roomAvatarUrl(room)}
           group={room.kind !== "direct"}
-          assistant={room.id === assistantRoomId}
+          assistant={isBotRoom}
         />
         <span className="flex min-w-0 flex-1 flex-col gap-1">
           <span className="flex items-baseline gap-2">
@@ -687,6 +761,15 @@ function ChatRow({
             >
               {room.title}
             </span>
+            {room.openTaskCount ? (
+              <span
+                className="shrink-0 rounded-full bg-[color-mix(in_srgb,var(--accent)_16%,transparent)] px-2 text-[0.7rem] leading-5 font-semibold text-(--accent-ink) tabular-nums"
+                aria-label={`${room.openTaskCount} open ${room.openTaskCount === 1 ? "task" : "tasks"}`}
+              >
+                {room.openTaskCount}{" "}
+                {room.openTaskCount === 1 ? "task" : "tasks"}
+              </span>
+            ) : null}
             <span
               className={cn(
                 "shrink-0 text-[0.74rem] tabular-nums",
@@ -702,8 +785,8 @@ function ChatRow({
             {typing.length > 0 ? (
               <span className="min-w-0 flex-1 truncate font-medium text-(--accent-ink)">
                 {room.kind === "direct"
-                  ? "typing…"
-                  : `${typing[0]!.split(" ")[0]} is typing…`}
+                  ? doing
+                  : `${typing[0]!.split(" ")[0]} is ${doing}`}
               </span>
             ) : (
               <>
@@ -729,7 +812,29 @@ function ChatRow({
                       <span className="font-semibold text-red-500">
                         Draft:{" "}
                       </span>
-                      {plainPreview(draft!)}
+                      {draftFiles.length > 0 ? (
+                        // Its caption, when it has one, as in WhatsApp.
+                        <>
+                          <WaitingFilesIcon
+                            files={draftFiles}
+                            className="mr-[3px] inline align-[-2px]"
+                          />
+                          {draft
+                            ? draftPreview(draft)
+                            : waitingFilesLabel(draftFiles)}
+                        </>
+                      ) : draftVoice ? (
+                        <>
+                          <Microphone
+                            size={15}
+                            className="mr-[3px] inline align-[-2px]"
+                            aria-hidden="true"
+                          />
+                          Voice message, {formatDuration(draftVoice.durationMs)}
+                        </>
+                      ) : (
+                        draftPreview(draft!)
+                      )}
                     </>
                   ) : (
                     <>
@@ -750,7 +855,7 @@ function ChatRow({
                 the muted and pinned icons. */}
             <span
               className={cn(
-                "flex shrink-0 items-center gap-1 transition-[margin] duration-150 group-hover/row:mr-7 group-focus-within/row:mr-7",
+                "flex shrink-0 items-center gap-1 group-hover/row:mr-7 group-focus-within/row:mr-7",
                 menuOpen && "mr-7",
               )}
             >
@@ -782,10 +887,12 @@ function ChatRow({
           </span>
         </span>
       </button>
+      {/* Shown at once, not slid in: the message's chevron (MessageBubble)
+          says what a moving piece does to the rest of the page. */}
       <div
         className={cn(
-          "absolute right-2 bottom-3 translate-x-1 opacity-0 transition-[opacity,translate] duration-150 group-hover/row:translate-x-0 group-hover/row:opacity-100 group-focus-within/row:translate-x-0 group-focus-within/row:opacity-100",
-          menuOpen && "translate-x-0 opacity-100",
+          "absolute right-2 bottom-3 opacity-0 group-hover/row:opacity-100 group-focus-within/row:opacity-100",
+          menuOpen && "opacity-100",
         )}
       >
         {menuMounted ? (
@@ -794,14 +901,14 @@ function ChatRow({
               aria-label={`Chat options for ${room.title}`}
               className="inline-flex size-7 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-(--muted) hover:text-(--text)"
             >
-              <CaretDown size={18} weight="bold" />
+              <CaretDown size={18} />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-56 min-w-0">
               <DropdownMenuGroup>
                 <DropdownMenuItem
                   onClick={() => setState({ archived: !room.me.archived })}
                 >
-                  <Archive size={17} aria-hidden="true" />
+                  <Archive size={18} aria-hidden="true" />
                   {room.me.archived ? "Unarchive chat" : "Archive chat"}
                 </DropdownMenuItem>
                 <DropdownMenuItem
@@ -809,13 +916,13 @@ function ChatRow({
                     muted ? setState({ muteFor: "off" }) : setChoosingMute(true)
                   }
                 >
-                  <BellSlash size={17} aria-hidden="true" />
+                  <BellSlash size={18} aria-hidden="true" />
                   {muted ? "Unmute notifications" : "Mute notifications"}
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   onClick={() => setState({ pinned: !room.me.pinned })}
                 >
-                  <PushPin size={17} aria-hidden="true" />
+                  <PushPin size={18} aria-hidden="true" />
                   {room.me.pinned ? "Unpin chat" : "Pin chat"}
                 </DropdownMenuItem>
                 {unread ? (
@@ -825,23 +932,27 @@ function ChatRow({
                       markRoomRead(client, room.id, room.lastSeq);
                     }}
                   >
-                    <Checks size={17} aria-hidden="true" /> Mark as read
+                    <Checks size={18} aria-hidden="true" /> Mark as read
                   </DropdownMenuItem>
                 ) : null}
               </DropdownMenuGroup>
-              {room.kind === "direct" && room.peer ? (
+              {/* The notices chat (sign-in codes) can't be blocked. */}
+              {room.kind === "direct" && room.peer && !room.notices ? (
                 <>
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
                     className="text-red-500"
-                    onClick={() =>
-                      block.mutate({
-                        userId: room.peer!.id,
-                        blocked: room.me.cannotPostReason !== "blocked",
-                      })
-                    }
+                    onClick={() => {
+                      const userId = room.peer!.id;
+                      if (room.me.cannotPostReason === "blocked")
+                        block.mutate({ userId, blocked: false });
+                      else
+                        askFirst(blockQuestion(room.peer!.name), () =>
+                          block.mutate({ userId, blocked: true }),
+                        );
+                    }}
                   >
-                    <Prohibit size={17} aria-hidden="true" />
+                    <Prohibit size={18} aria-hidden="true" />
                     {room.me.cannotPostReason === "blocked"
                       ? "Unblock"
                       : "Block"}
@@ -850,7 +961,7 @@ function ChatRow({
                     className="text-red-500"
                     onClick={() => setConfirmDelete(true)}
                   >
-                    <Trash size={17} aria-hidden="true" /> Delete chat
+                    <Trash size={18} aria-hidden="true" /> Delete chat
                   </DropdownMenuItem>
                 </>
               ) : null}
@@ -859,9 +970,13 @@ function ChatRow({
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
                     className="text-red-500"
-                    onClick={() => leave.mutate(room.id)}
+                    onClick={() =>
+                      askFirst(leaveGroupQuestion(room.title), () =>
+                        leave.mutate(room.id),
+                      )
+                    }
                   >
-                    <SignOut size={17} aria-hidden="true" /> Exit group
+                    <SignOut size={18} aria-hidden="true" /> Exit group
                   </DropdownMenuItem>
                 </>
               ) : null}
@@ -877,7 +992,7 @@ function ChatRow({
             onClick={openMenu}
             className="inline-flex size-7 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-(--muted) hover:text-(--text)"
           >
-            <CaretDown size={18} weight="bold" />
+            <CaretDown size={18} />
           </button>
         )}
       </div>
@@ -906,15 +1021,6 @@ function ChatRow({
   );
 }
 
-function formatPersonSubline(
-  username: string | null | undefined,
-  roleLabel: string,
-): string {
-  return [username ? `@${username}` : null, roleLabel]
-    .filter(Boolean)
-    .join(" · ");
-}
-
 function formatPersonTooltip(
   name: string,
   username: string | null | undefined,
@@ -926,11 +1032,16 @@ function formatPersonTooltip(
 function NewChatPanel({
   onBack,
   onStartDirect,
+  onNewGroup,
 }: {
   onBack: () => void;
-  onStartDirect: (userId: string) => void;
+  onStartDirect: (person: DraftChatPerson) => void;
+  onNewGroup: () => void;
 }) {
+  const canManageChat = useCapabilities().can("chat.manage");
   const [search, setSearch] = useState("");
+  const assistant = useAssistantInfo();
+  const assistantUserId = assistant.data?.assistant?.userId ?? null;
   // One search per pause in typing, not per key.
   const term = useDebounce(search.trim(), 250);
   const candidates = useChatCandidates(term, true);
@@ -948,11 +1059,17 @@ function NewChatPanel({
       <li key={p.id}>
         <button
           type="button"
-          onClick={() => onStartDirect(p.id)}
+          onClick={() =>
+            onStartDirect({ id: p.id, name: p.name, avatarUrl: p.avatarUrl })
+          }
           title={formatPersonTooltip(p.name, p.username)}
           className="flex h-16 w-full cursor-pointer items-center gap-3 rounded-xl border-0 bg-transparent px-3 text-left text-(--text) hover:bg-(--chat-hover)"
         >
-          <ChatAvatar name={p.name} url={p.avatarUrl} />
+          <ChatAvatar
+            name={p.name}
+            url={p.avatarUrl}
+            assistant={p.id === assistantUserId}
+          />
           <span className="min-w-0">
             <span className="block truncate text-[0.98rem]">{p.name}</span>
             <span className="block truncate text-[0.8rem] text-(--muted)">
@@ -980,7 +1097,27 @@ function NewChatPanel({
         onEscape={onBack}
       />
       <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-4">
+        {canManageChat ? (
+          <button
+            type="button"
+            onClick={onNewGroup}
+            className="flex h-16 w-full cursor-pointer items-center gap-3 rounded-xl border-0 bg-transparent px-3 text-left text-[0.98rem] text-(--text) hover:bg-(--chat-hover)"
+          >
+            <span className="grid size-10 shrink-0 place-items-center rounded-full bg-(--accent) text-(--on-accent)">
+              <UsersThree size={22} aria-hidden="true" />
+            </span>
+            New group
+          </button>
+        ) : null}
         {candidates.isLoading ? <ChatListSkeleton /> : null}
+        {candidates.isError && !candidates.data ? (
+          <LoadError
+            compact
+            subject="people"
+            error={candidates.error}
+            onRetry={() => void candidates.refetch()}
+          />
+        ) : null}
         {search.trim().length >= 2 && candidates.data ? (
           candidates.data.results.length > 0 ? (
             <>
@@ -1044,6 +1181,87 @@ function NewChatPanel({
   );
 }
 
+/** WhatsApp's "New group": pick people, then name the group. */
+function NewGroupPanel({
+  onBack,
+  onCreated,
+}: {
+  onBack: () => void;
+  onCreated: (roomId: string) => void;
+}) {
+  const { picked, toggle } = usePickedPeople();
+  const [naming, setNaming] = useState(false);
+  const [title, setTitle] = useState("");
+  const create = useCreateTeamRoom();
+  const submit = () => {
+    if (!title.trim() || create.isPending) return;
+    create.mutate(
+      { title: title.trim(), memberIds: picked.map((p) => p.id) },
+      { onSuccess: ({ room }) => onCreated(room.id) },
+    );
+  };
+
+  if (naming) {
+    return (
+      <div className="flex h-full min-h-0 flex-col">
+        <ListPanelHeader title="New group" onBack={() => setNaming(false)} />
+        <form
+          className="flex flex-col gap-3 px-4 pb-4"
+          onSubmit={(event) => {
+            event.preventDefault();
+            submit();
+          }}
+        >
+          <label className="flex flex-col gap-1.5 text-[0.82rem] font-semibold text-(--accent-ink)">
+            Group name
+            <input
+              autoFocus
+              value={title}
+              maxLength={CHAT_TEAM_ROOM_TITLE_MAX}
+              onChange={(event) => setTitle(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") setNaming(false);
+              }}
+              placeholder="Group name"
+              className="h-11 rounded-xl border-0 bg-(--chat-input) px-4 text-[0.95rem] font-normal text-(--text) outline-none placeholder:text-(--muted) focus-visible:outline-2 focus-visible:outline-(--accent) supports-[-webkit-touch-callout:none]:text-base"
+            />
+          </label>
+          <p className="m-0 text-[0.8rem] text-(--muted)">
+            {picked.length} {picked.length === 1 ? "person" : "people"} will be
+            added.
+          </p>
+          {create.isError ? (
+            <p role="alert" className="m-0 text-sm text-rose-500">
+              {getApiError(create.error).message}
+            </p>
+          ) : null}
+          <button
+            type="submit"
+            disabled={!title.trim() || create.isPending}
+            className="h-10 cursor-pointer self-end rounded-full border-0 bg-(--accent) px-5 text-[0.9rem] font-semibold text-(--on-accent) hover:bg-(--accent-hover) disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {create.isPending ? "Creating…" : "Create"}
+          </button>
+        </form>
+      </div>
+    );
+  }
+  return (
+    <div className="flex h-full min-h-0 flex-col">
+      <ListPanelHeader title="Add people" onBack={onBack}>
+        <button
+          type="button"
+          disabled={picked.length === 0}
+          onClick={() => setNaming(true)}
+          className="h-9 cursor-pointer rounded-full border-0 bg-(--accent) px-4 text-[0.85rem] font-semibold text-(--on-accent) hover:bg-(--accent-hover) disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          Next
+        </button>
+      </ListPanelHeader>
+      <PeoplePicker picked={picked} onToggle={toggle} onEscape={onBack} />
+    </div>
+  );
+}
 function StarredPanel({
   onBack,
   onOpen,
@@ -1058,6 +1276,15 @@ function StarredPanel({
       <ListPanelHeader title="Starred messages" onBack={onBack} />
       <ul className="m-0 flex min-h-0 flex-1 list-none flex-col gap-0.5 overflow-y-auto px-2 pb-4">
         {stars.isLoading ? <ChatListSkeleton /> : null}
+        {stars.isError && !stars.data ? (
+          <li>
+            <LoadError
+              subject="your starred messages"
+              error={stars.error}
+              onRetry={() => void stars.refetch()}
+            />
+          </li>
+        ) : null}
         {messages.map((message) => (
           <li key={message.id}>
             <button

@@ -19,7 +19,7 @@ import {
 } from "../guest/HeroPicture";
 import { getHomeTimeGreeting } from "../homeGreeting";
 import { LearnerCoursesSubtitle } from "./learnerCoursesSubtitle";
-import { LearnerGoalCardSkeleton } from "./LearnerGoalCard";
+import { LearnerGoalCardSkeleton } from "./LearnerGoalCardSkeleton";
 import { LearnerHeroClock } from "./LearnerHeroClock";
 import { LearnerPhoneBackdrop } from "./LearnerPhoneBackdrop";
 import {

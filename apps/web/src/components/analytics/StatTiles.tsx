@@ -10,7 +10,10 @@ export {
   LoadingCards,
   LoadingRows,
   SectionHeading,
-} from "@veolms/analytics-ui";
+  // The package's `surfaces` entry, not its root: the route skeleton is part
+  // of every page, and the root also holds the charts, which brought
+  // recharts and d3 (about 100 KB compressed) to every visitor.
+} from "@veolms/analytics-ui/surfaces";
 
 export function StatCard({
   icon,
@@ -39,7 +42,7 @@ export function StatCard({
           {label}
         </p>
         {icon ? (
-          <span className="flex size-6 sm:size-7 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent)">
+          <span className="flex size-6 sm:size-7 shrink-0 items-center justify-center rounded-lg bg-(--accent)/12 text-(--accent-ink,var(--accent))">
             {icon}
           </span>
         ) : null}

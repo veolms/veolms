@@ -21,7 +21,11 @@ import {
   useAuthStore,
   type AuthIdentityHint,
 } from "../../store/auth.store";
-import { getRoleNavigationItems, type NavigationItem } from "../navigation";
+import {
+  getPrerenderedNavigationItems,
+  getRoleNavigationItems,
+  type NavigationItem,
+} from "../navigation";
 import {
   getUserRoles,
   getVisibleWorkspaceRoles,
@@ -32,7 +36,14 @@ import {
 import { useAcademyRouteGuardState } from "../../routing/RouteGuards";
 import { isDashboardHomeHint, readHomeHint } from "../../store/homeHint";
 import { subscribeToNothing } from "../academyShellGeometry";
+import { useNavigate } from "react-router";
+import {
+  useWorkshopHomeList,
+  useWorkshopsPublic,
+} from "../../services/workshops";
 import type { AuthUser } from "../../store/auth.store";
+import { APP_HOME_PATH } from "../../routing/routeAccess";
+import { isLearnerLiveEvent } from "../learnerLiveEvents";
 
 export interface UseShellSessionArgs {
   page: string;
@@ -47,6 +58,8 @@ export interface UseShellSessionArgs {
 export interface UseShellSessionResult {
   authUser: ReturnType<typeof useCurrentUser>["data"];
   authUserFetched: boolean;
+  /** `/auth/me` answered successfully, so `activeUser` is authoritative. */
+  authUserConfirmed: boolean;
   authIdentityHint: AuthIdentityHint | null;
   workspaceRoleHint: "student" | "creator" | null;
   hydratedWorkspaceRoleHint: "student" | "creator" | null;
@@ -135,7 +148,8 @@ export function useShellSession({
   // Once `/auth/me` has completed, its null result must win over any
   // in-memory login snapshot. Before that, the snapshot is useful only for
   // same-page navigation after login; it is never persisted across reloads.
-  const activeUser = authUserFetched && !authUserError ? authUser : storeUser;
+  const authUserConfirmed = authUserFetched && !authUserError;
+  const activeUser = authUserConfirmed ? authUser : storeUser;
   const isAuthenticated = Boolean(activeUser);
   // The catalogue search belongs to whoever typed it. Its stored copy is
   // forgotten when the session ends (`forgetAccountBrowserState`), but this
@@ -231,23 +245,89 @@ export function useShellSession({
     () => ({ roles: userRoles ?? [], permissions }),
     [permissions, userRoles],
   );
-  const roleNavigationItems = useMemo(
+  // The built page's menu while hydrating (see
+  // getPrerenderedNavigationItems), the account's own after.
+  const hydrated = useSyncExternalStore(
+    subscribeToNothing,
+    () => true,
+    () => false,
+  );
+  // A learner's Live: only while they have a class or meeting coming up
+  // or running (the list behind the bar on their home), not all the time.
+  // Keep in step with useLiveEventCount, which counts the same items.
+  const studentView =
+    hydrated && !creatorViewExpected && effectiveRole === "student";
+  const learnerLive = useWorkshopHomeList({
+    enabled: isAuthenticated && studentView,
+  });
+  // Theirs (registered or invited), or any class running right now; an
+  // open workshop they haven't joined doesn't bring the menu back.
+  // A signed-out visitor has nothing of their own, so Live shows only
+  // while a workshop is running (the public list); hidden until it says so.
+  const guestView = studentView && isAuthReady && !isAuthenticated;
+  const guestLive = useWorkshopsPublic({ enabled: guestView });
+  const guestLiveRunning =
+    guestLive.isSuccess &&
+    guestLive.data.upcoming.some((item) => item.state === "live");
+  // Shown only once a list says there is something on: until then (the
+  // session and the list still loading) or when the check failed, it is
+  // hidden, so it never shows for a moment and goes.
+  const hideLive =
+    studentView &&
+    !(isAuthenticated
+      ? learnerLive.isSuccess && learnerLive.data.items.some(isLearnerLiveEvent)
+      : guestView && guestLiveRunning);
+  // The Live page itself follows the menu: a learner with nothing on it who
+  // opens /workshops (typed in, a bookmark, an old link) goes home. Held
+  // while the list loads, so the empty page does not flash first. A single
+  // workshop's page (/workshops/<slug>) stays open: it is how a shared link
+  // lets them register.
+  // A signed-out visitor follows the same rule, on the public list.
+  const onLivePage = studentView && page === "workshops-browse";
+  // Held for the first answer only. A failed list is pending again each time
+  // it is asked for, and the page asks when it opens: holding it back then
+  // closed and opened it without end.
+  const liveListPending = isAuthenticated
+    ? learnerLive.isPending && learnerLive.errorUpdateCount === 0
+    : !isAuthReady || (guestLive.isPending && guestLive.errorUpdateCount === 0);
+  // Only once the list has answered: a failed load leaves the page as it was.
+  const liveListAnswered = isAuthenticated
+    ? learnerLive.isSuccess
+    : guestLive.isSuccess;
+  const leaveLivePage = onLivePage && hideLive && liveListAnswered;
+  const liveListHeld =
+    onLivePage && (liveListPending || (hideLive && liveListAnswered));
+  const navigate = useNavigate();
+  useEffect(() => {
+    if (leaveLivePage) navigate(APP_HOME_PATH, { replace: true });
+  }, [leaveLivePage, navigate]);
+  const allNavigationItems = useMemo(
     () =>
-      creatorViewExpected
-        ? getRoleNavigationItems(
-            "creator",
-            isAuthenticated ? isAdmin : homeHint === "admin-dashboard",
-            teamNavigation,
-          )
-        : getRoleNavigationItems(effectiveRole, isAdmin, teamNavigation),
+      !hydrated
+        ? getPrerenderedNavigationItems()
+        : creatorViewExpected
+          ? getRoleNavigationItems(
+              "creator",
+              isAuthenticated ? isAdmin : homeHint === "admin-dashboard",
+              teamNavigation,
+            )
+          : getRoleNavigationItems(effectiveRole, isAdmin, teamNavigation),
     [
       creatorViewExpected,
       effectiveRole,
       homeHint,
+      hydrated,
       isAdmin,
       isAuthenticated,
       teamNavigation,
     ],
+  );
+  const roleNavigationItems = useMemo(
+    () =>
+      hideLive
+        ? allNavigationItems.filter(([label]) => label !== "Live")
+        : allNavigationItems,
+    [allNavigationItems, hideLive],
   );
   // Every sign-out confirmed in this tab, whichever screen started it.
   useEffect(
@@ -272,6 +352,7 @@ export function useShellSession({
   return {
     authUser,
     authUserFetched,
+    authUserConfirmed,
     authIdentityHint,
     workspaceRoleHint,
     hydratedWorkspaceRoleHint,
@@ -296,7 +377,7 @@ export function useShellSession({
     isWorkspaceRoleHydrated,
     creatorViewExpected,
     dashboardHomeExpected,
-    routeContentHeld,
+    routeContentHeld: routeContentHeld || liveListHeld,
     isDashboardRoute,
     roleNavigationItems,
     isSigningOut,

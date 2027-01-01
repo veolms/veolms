@@ -21,7 +21,8 @@ import { getCertificateRenderPool } from "./render/certificate-render-pool.ts";
 /**
  * Certificate designs (Platform > Certificates): blank sheets staff upload,
  * where the details go on each, and which one certificates are drawn on.
- * For staff with `certificate.issue` (administrators and instructors).
+ * For administrators (`platform.settings.update`): the active design is on
+ * every course's certificates.
  */
 const certificateDesignsRoutes: RoutePlugin = async (app, options) => {
   const { requires } = createPermissionPreHandlers(options.database);
@@ -37,7 +38,7 @@ const certificateDesignsRoutes: RoutePlugin = async (app, options) => {
     logger: app.log,
     uploads: async () => (await settings.uploads()).images,
   });
-  const manage = requires("certificate.issue", "platform");
+  const manage = requires("platform.settings.update");
   const tags = ["Certificates"];
   const designParams = z.object({
     designId: z.union([z.uuid(), z.literal("builtin")]),

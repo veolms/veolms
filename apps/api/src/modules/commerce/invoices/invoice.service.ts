@@ -86,19 +86,21 @@ export function invoiceFileName(invoiceNumber: string): string {
   return `invoice-${invoiceNumber.replace(/[^A-Za-z0-9-]+/g, "-")}.pdf`;
 }
 
-export function createInvoiceService({
-  database,
-  storage,
-  platformSettings = createPlatformSettingsService({ database }),
-}: {
+export function createInvoiceService(options: {
   database: Executor;
   /**
    * Where invoice PDFs are kept, and uploaded academy logos read from.
-   * Without it, each download makes the PDF afresh and sends it.
+   * Without it, each download makes the PDF afresh and sends it. Read on
+   * each use: storage can be connected while the API runs.
    */
   storage?: S3StorageService;
   platformSettings?: Pick<PlatformSettingsService, "getInvoiceSettings">;
 }): InvoiceService {
+  const {
+    database,
+    platformSettings = createPlatformSettingsService({ database }),
+  } = options;
+
   /**
    * The order's invoice number. Every order paid since invoice numbers
    * began has one; one that somehow has none is given the next number now,
@@ -160,6 +162,44 @@ export function createInvoiceService({
       payment?.gateway_payment_id ?? payment?.gateway_order_id ?? "N/A";
     const totalAmount = order.total_amount;
 
+    const gstActive = settings.gstEnabled;
+    const mappedItems = items.map((it) => {
+      // Named as purchase history names it: part of a course, or the
+      // rest of it, by the course.
+      const summary = summaries.find((row) => row.id === it.id);
+      const rawRate = Number(it.tax_rate_percent) || 0;
+      const effectiveRate = gstActive
+        ? rawRate > 0
+          ? rawRate
+          : settings.gstRatePercent
+        : 0;
+      return {
+        title: summary ? orderItemInvoiceTitle(summary) : it.title_snapshot,
+        // An order sells each course, bundle or quiz once.
+        quantity: 1,
+        taxRatePercent: effectiveRate,
+        unitPrice: it.unit_price,
+        discountAmount: it.discount_amount,
+        finalAmount: it.final_amount,
+      };
+    });
+
+    const computedInclusiveTax = mappedItems.reduce((sum, it) => {
+      if (!gstActive || it.taxRatePercent <= 0 || it.finalAmount <= 0) {
+        return sum;
+      }
+      const taxable = Math.round(
+        (it.finalAmount * 100) / (100 + it.taxRatePercent),
+      );
+      return sum + (it.finalAmount - taxable);
+    }, 0);
+
+    const taxAmount = !gstActive
+      ? 0
+      : order.tax_amount > 0
+        ? order.tax_amount
+        : computedInclusiveTax;
+
     return {
       invoiceNumber,
       orderNumber: order.order_number,
@@ -179,7 +219,7 @@ export function createInvoiceService({
           : null,
         customDomain: academy?.custom_domain ?? null,
         address: settings.address || null,
-        gstin: settings.gstin || null,
+        gstin: gstActive ? settings.gstin || null : null,
         email: settings.email || null,
         phone: settings.phone || null,
       },
@@ -187,25 +227,11 @@ export function createInvoiceService({
       // Invoice amounts are minor units, like every order response.
       subtotalAmount: order.subtotal_amount,
       discountAmount: order.discount_amount,
-      taxAmount: order.tax_amount,
+      taxAmount,
       totalAmount,
       totalInWords: amountInWords(totalAmount, order.currency),
       paymentReference: paymentRef,
-      items: items.map((it) => {
-        // Named as purchase history names it: part of a course, or the
-        // rest of it, by the course.
-        const summary = summaries.find((row) => row.id === it.id);
-        return {
-          title: summary ? orderItemInvoiceTitle(summary) : it.title_snapshot,
-          // An order sells each course, bundle or quiz once.
-          quantity: 1,
-          // A numeric column: the driver returns it as text.
-          taxRatePercent: Number(it.tax_rate_percent) || 0,
-          unitPrice: it.unit_price,
-          discountAmount: it.discount_amount,
-          finalAmount: it.final_amount,
-        };
-      }),
+      items: mappedItems,
       paidAt: order.paid_at,
       createdAt: order.created_at,
     };
@@ -223,7 +249,7 @@ export function createInvoiceService({
     const invoice = await buildInvoice(order);
     const [settings, logo] = await Promise.all([
       platformSettings.getInvoiceSettings(),
-      loadInvoiceLogo(invoice.seller.logoUrl, storage).catch(
+      loadInvoiceLogo(invoice.seller.logoUrl, options.storage).catch(
         (error: unknown) => {
           if (logoNeed === "optional" && error instanceof LogoUnavailableError)
             return null;
@@ -242,11 +268,17 @@ export function createInvoiceService({
    * API instances, or the job and a download at once) writes the same file
    * to the same place, so it needs no lock.
    */
-  async function storePdf(store: S3StorageService, order: OrderRow) {
+  async function storePdf(
+    store: S3StorageService,
+    order: OrderRow,
+  ): Promise<{ invoiceNumber: string; key: string; pdf: Buffer }> {
     const { invoiceNumber, pdf } = await renderPdf(order, "required");
     const key = invoicePdfKey(order.id);
     await store.putObject(key, pdf, "application/pdf", pdf.length);
-    await saveInvoicePdfKey(database, order.id, key);
+    if (!(await saveInvoicePdfKey(database, order, key))) {
+      // Written over by one without the deleted buyer's name.
+      return await storePdf(store, await findPaidOrder(null, order.id));
+    }
     return { invoiceNumber, key, pdf };
   }
 
@@ -266,6 +298,7 @@ export function createInvoiceService({
     orderId: string,
   ): Promise<{ fileName: string; pdf: Buffer }> {
     const order = await findPaidOrder(null, orderId);
+    const { storage } = options;
     if (!storage) {
       const { invoiceNumber, pdf } = await renderPdf(order, "optional");
       return { fileName: invoiceFileName(invoiceNumber), pdf };
@@ -300,6 +333,7 @@ export function createInvoiceService({
     orderId: string,
   ): Promise<InvoiceDownload> {
     const order = await findPaidOrder(scope, orderId);
+    const { storage } = options;
     if (!storage) return await sendWithoutStoring(order);
 
     // Made shortly after payment. One paid moments ago, made before invoices
@@ -332,6 +366,7 @@ export function createInvoiceService({
     excludeOrderIds?: string[];
   }): Promise<InvoicePdfRun> {
     const run: InvoicePdfRun = { issued: 0, failures: [] };
+    const { storage } = options;
     if (!storage) return run;
     const orderIds = await listOrdersAwaitingInvoicePdf(database, {
       paidSince,

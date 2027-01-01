@@ -163,6 +163,22 @@ export function createBundleService({
     );
   }
 
+  /**
+   * A bundle on sale holds no unpublished course: whoever buys it is given
+   * every course in it, and a draft is not ready for learners.
+   */
+  async function assertNoDraftCourses(courseIds: readonly string[]) {
+    const courses = await courseRepo.findCoursesByIds(database, [...courseIds]);
+    const draft = courses.find((course) => course.status === "draft");
+    if (draft) {
+      throw new AppError(
+        409,
+        "BUNDLE_COURSE_NOT_PUBLISHED",
+        `"${draft.title}" is not published yet. Publish it, or take it out of the bundle, before selling the bundle.`,
+      );
+    }
+  }
+
   async function createBundle(
     request: CreateBundleRequest,
   ): Promise<CourseBundle> {
@@ -187,6 +203,9 @@ export function createBundleService({
       if (!course) {
         throw CommerceErrors.COURSE_NOT_FOUND(courseId);
       }
+    }
+    if (request.status === "published") {
+      await assertNoDraftCourses(courseIds);
     }
 
     const bundleId = crypto.randomUUID();
@@ -263,6 +282,21 @@ export function createBundleService({
           throw CommerceErrors.COURSE_NOT_FOUND(courseId);
         }
       }
+    }
+
+    // Published by this change, or given other courses while it is on sale.
+    // Anything else about a bundle on sale can be changed as before.
+    const status = request.status ?? existing.status;
+    if (
+      status === "published" &&
+      (existing.status !== "published" || courseIds)
+    ) {
+      await assertNoDraftCourses(
+        courseIds ??
+          (await bundleRepo.listBundleCourses(database, id)).map(
+            (course) => course.course_id,
+          ),
+      );
     }
 
     const now = new Date();

@@ -106,7 +106,7 @@ export function PlayerHud() {
       >
         <div className="absolute top-[14%] left-1/2 -translate-x-1/2">
           <span
-            className="grid min-h-11 min-w-20 place-items-center rounded-lg border border-(--video-player-control-border) bg-(--video-player-control-surface) px-4 py-2 text-center text-xl leading-none font-medium tabular-nums text-(--video-player-control-text) shadow-(--video-player-control-shadow) backdrop-blur-sm lg:text-2xl"
+            className="grid min-h-11 min-w-20 place-items-center rounded-lg border border-(--video-player-control-border) bg-(--video-player-control-surface) px-4 py-2 text-center text-xl leading-none font-medium tabular-nums text-(--video-player-control-text) shadow-(--video-player-control-shadow) lg:text-2xl"
             data-playback-feedback-duration={PLAYER_FEEDBACK_DURATION_MS}
             data-playback-feedback-surface=""
             data-player-playback-rate={hud.text}
@@ -120,7 +120,7 @@ export function PlayerHud() {
           aria-hidden="true"
         >
           <span
-            className="grid size-20 place-items-center rounded-full border border-(--video-player-control-border) bg-(--video-player-control-surface) text-(--video-player-control-text) shadow-(--video-player-control-shadow) backdrop-blur-sm lg:size-22"
+            className="grid size-20 place-items-center rounded-full border border-(--video-player-control-border) bg-(--video-player-control-surface) text-(--video-player-control-text) shadow-(--video-player-control-shadow) lg:size-22"
             data-playback-feedback-duration={PLAYER_FEEDBACK_DURATION_MS}
             data-playback-feedback-surface=""
             style={durationStyle}
@@ -134,6 +134,52 @@ export function PlayerHud() {
               }
               size={44}
             />
+          </span>
+        </div>
+      </div>
+    );
+  }
+  if (hud.variant === "swipe-brightness" || hud.variant === "swipe-volume") {
+    const isBrightness = hud.variant === "swipe-brightness";
+    const level = Math.min(1, Math.max(0, hud.level ?? 0));
+    const volumeLevel = getVolumeLevel(level);
+
+    return (
+      <div
+        key={hud.id}
+        aria-atomic="true"
+        aria-label={`${isBrightness ? "Brightness" : "Volume"} ${hud.text}`}
+        aria-live="polite"
+        className="pointer-events-none absolute inset-0 z-30"
+        data-player-hud-variant={hud.variant}
+        role="status"
+      >
+        <div
+          className="absolute top-[14%] left-1/2 -translate-x-1/2"
+          aria-hidden="true"
+        >
+          <span
+            className="flex items-center gap-2.5 rounded-full border border-(--video-player-control-border) bg-(--video-player-control-surface) px-3.5 py-2 text-sm leading-none font-semibold whitespace-nowrap tabular-nums text-(--video-player-control-text) shadow-(--video-player-control-shadow)"
+            data-player-swipe-hud-pill=""
+          >
+            {isBrightness ? (
+              <BrightnessIcon level={level} />
+            ) : (
+              <VolumeLevelIcon
+                active
+                aria-hidden="true"
+                className="size-4.5 shrink-0"
+                level={volumeLevel}
+                size={18}
+              />
+            )}
+            <span className="h-1.5 w-18 overflow-hidden rounded-full bg-[color-mix(in_srgb,var(--video-player-control-text)_25%,transparent)]">
+              <span
+                className="block h-full rounded-full bg-(--video-player-control-text) transition-[width] duration-75 motion-reduce:transition-none"
+                style={{ width: `${Math.round(level * 100)}%` }}
+              />
+            </span>
+            <span className="min-w-[3ch] text-right">{hud.text}</span>
           </span>
         </div>
       </div>
@@ -301,5 +347,24 @@ function SeekArrows({
         );
       })}
     </span>
+  );
+}
+
+function BrightnessIcon({ level }: { level: number }) {
+  const high = level >= 0.55;
+  return (
+    <svg
+      aria-hidden="true"
+      className="size-4.5 shrink-0"
+      fill="none"
+      stroke="currentColor"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth="2"
+      viewBox="0 0 24 24"
+    >
+      <circle cx="12" cy="12" r={high ? 4 : 3.5} />
+      <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41" />
+    </svg>
   );
 }

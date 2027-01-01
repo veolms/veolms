@@ -36,6 +36,27 @@ export interface CourseCurriculumPreview {
   pricing: CourseOverviewResponse["pricing"];
 }
 
+/**
+ * Validates that an overview or public-curriculum payload includes the course
+ * metadata and sections array required before rendering course/lesson views.
+ */
+export function hasValidCourseCurriculum(
+  value: unknown,
+): value is Pick<CourseOverviewResponse, "course" | "sections"> {
+  if (!value || typeof value !== "object") return false;
+  const candidate = value as {
+    course?: unknown;
+    sections?: unknown;
+  };
+  if (!candidate.course || typeof candidate.course !== "object") return false;
+  const course = candidate.course as { id?: unknown; slug?: unknown };
+  return (
+    typeof course.id === "string" &&
+    typeof course.slug === "string" &&
+    Array.isArray(candidate.sections)
+  );
+}
+
 export function toCurriculumPreview(
   curriculum: CoursePublicCurriculum,
   pricing: CourseOverviewResponse["pricing"],

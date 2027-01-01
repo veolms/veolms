@@ -1,0 +1,822 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Quiz part layouts</title>
+    <link
+      href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      :root {
+        --canvas: #171b22;
+        --header: #161a20;
+        --surface: #282f39;
+        --track: #1d232c;
+        --main: #1e242d;
+        --strong: #303843;
+        --selected: #293b58;
+        --text: #f4f8ff;
+        --text2: #dce6f6;
+        --muted: #a6b9d4;
+        --accent: #7193ff;
+        --ink: #92acff;
+        --green: #4ade80;
+        --amber: #fbbf24;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: #0f1217;
+        color: var(--text);
+        font-family: Manrope, ui-sans-serif, system-ui, sans-serif;
+        padding: 28px 32px 60px;
+      }
+      h1 {
+        font-size: 22px;
+        margin: 0 0 6px;
+      }
+      .lead {
+        color: var(--muted);
+        font-size: 14px;
+        line-height: 1.55;
+        max-width: 78ch;
+        margin: 0 0 24px;
+      }
+      .option {
+        border: 2px solid transparent;
+        border-radius: 18px;
+        background: #13171d;
+        padding: 20px;
+        margin-bottom: 26px;
+        cursor: pointer;
+      }
+      .option.selected {
+        border-color: var(--accent);
+      }
+      .option > h2 {
+        font-size: 16px;
+        margin: 0 0 4px;
+        display: flex;
+        gap: 10px;
+        align-items: center;
+      }
+      .letter {
+        display: inline-grid;
+        place-items: center;
+        width: 26px;
+        height: 26px;
+        border-radius: 8px;
+        background: var(--strong);
+        font-size: 13px;
+      }
+      .why {
+        color: var(--muted);
+        font-size: 13px;
+        line-height: 1.5;
+        margin: 0 0 16px;
+        max-width: 90ch;
+      }
+      .app {
+        border-radius: 14px;
+        overflow: hidden;
+        background: var(--canvas);
+        font-size: 13px;
+      }
+      .top {
+        display: flex;
+        align-items: center;
+        gap: 14px;
+        background: var(--header);
+        padding: 10px 14px;
+      }
+      .sp {
+        flex: 1;
+      }
+      .dot {
+        width: 7px;
+        height: 7px;
+        border-radius: 50%;
+        background: var(--green);
+        display: inline-block;
+      }
+      .dot.amber {
+        background: var(--amber);
+      }
+      .dot.ring {
+        background: transparent;
+        box-shadow: inset 0 0 0 1.5px var(--muted);
+      }
+      button {
+        font: inherit;
+        font-weight: 600;
+        border: 0;
+        border-radius: 9px;
+        height: 32px;
+        padding: 0 12px;
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        cursor: pointer;
+        white-space: nowrap;
+        font-size: 13px;
+      }
+      .p {
+        background: #4a6be0;
+        color: #fff;
+      }
+      .e {
+        background: #2c3a52;
+        color: var(--text);
+      }
+      .q {
+        background: transparent;
+        color: var(--muted);
+        padding: 0 8px;
+      }
+      .grid {
+        display: grid;
+      }
+      .rail {
+        background: var(--canvas);
+        padding: 12px 10px;
+        display: grid;
+        gap: 4px;
+        align-content: start;
+      }
+      .ri {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 7px 8px;
+        border-radius: 9px;
+        color: var(--text2);
+      }
+      .ri.on {
+        background: var(--selected);
+        color: var(--text);
+      }
+      .tile {
+        width: 20px;
+        height: 20px;
+        border-radius: 6px;
+        display: inline-block;
+      }
+      .work {
+        background: var(--main);
+        padding: 18px 20px;
+        min-height: 520px;
+      }
+      .side {
+        background: var(--canvas);
+        padding: 16px;
+        display: grid;
+        gap: 18px;
+        align-content: start;
+        border-left: 1px solid #222a35;
+      }
+      .side h4 {
+        margin: 0 0 8px;
+        font-size: 12.5px;
+        color: var(--muted);
+        font-weight: 600;
+      }
+      .partHead {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 16px;
+      }
+      .partHead .big {
+        width: 34px;
+        height: 34px;
+        border-radius: 9px;
+        background: #8b5cf6;
+      }
+      .h1 {
+        font-size: 18px;
+        font-weight: 700;
+      }
+      .sub {
+        color: var(--muted);
+        font-size: 12.5px;
+        margin-top: 3px;
+        display: flex;
+        gap: 12px;
+        align-items: center;
+      }
+      .qcard {
+        background: var(--canvas);
+        border-radius: 12px;
+        padding: 14px 16px;
+        margin-bottom: 10px;
+      }
+      .qtop {
+        display: flex;
+        gap: 10px;
+        align-items: flex-start;
+      }
+      .num {
+        width: 24px;
+        height: 24px;
+        border-radius: 7px;
+        background: var(--strong);
+        display: grid;
+        place-items: center;
+        font-size: 12px;
+        font-weight: 700;
+        flex: none;
+      }
+      .prompt {
+        font-size: 14.5px;
+        font-weight: 600;
+        line-height: 1.4;
+      }
+      .meta {
+        margin-left: auto;
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        color: var(--muted);
+        font-size: 12px;
+        flex: none;
+      }
+      .chip {
+        background: var(--strong);
+        color: var(--text2);
+        border-radius: 6px;
+        padding: 2px 7px;
+        font-size: 11.5px;
+        font-weight: 600;
+      }
+      .opts {
+        margin: 10px 0 0 34px;
+        display: grid;
+        gap: 6px;
+      }
+      .o {
+        display: flex;
+        gap: 9px;
+        align-items: center;
+        padding: 7px 10px;
+        border-radius: 8px;
+        background: var(--track);
+        color: var(--text2);
+      }
+      .o.right {
+        background: rgba(74, 222, 128, 0.1);
+        color: var(--text);
+        box-shadow: inset 0 0 0 1px rgba(74, 222, 128, 0.35);
+      }
+      .mark {
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        box-shadow: inset 0 0 0 1.5px #56657a;
+        flex: none;
+      }
+      .o.right .mark {
+        background: var(--green);
+        box-shadow: none;
+      }
+      .hint {
+        color: var(--muted);
+        font-size: 12px;
+        margin: 6px 0 0 34px;
+      }
+      .warn {
+        color: var(--amber);
+        font-size: 12px;
+        margin: 8px 0 0 34px;
+      }
+      .editing {
+        box-shadow: inset 0 0 0 1.5px var(--accent);
+      }
+      .field {
+        background: var(--track);
+        border-radius: 8px;
+        padding: 8px 10px;
+        color: var(--text);
+        box-shadow: inset 0 0 0 1px #3a4656;
+      }
+      .add {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+        margin-top: 14px;
+        padding-top: 14px;
+        border-top: 1px solid #2a323d;
+      }
+      .add span {
+        color: var(--muted);
+        font-size: 12.5px;
+        margin-right: 4px;
+      }
+      .seg {
+        display: flex;
+        background: var(--track);
+        border-radius: 9px;
+        padding: 3px;
+        gap: 2px;
+      }
+      .seg b {
+        font-weight: 600;
+        font-size: 12px;
+        padding: 5px 9px;
+        border-radius: 7px;
+        color: var(--muted);
+      }
+      .seg b.on {
+        background: var(--strong);
+        color: var(--text);
+      }
+      .row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        padding: 6px 0;
+        color: var(--text2);
+      }
+      .sw {
+        width: 30px;
+        height: 17px;
+        border-radius: 99px;
+        background: #4a6be0;
+        position: relative;
+      }
+      .sw:after {
+        content: "";
+        position: absolute;
+        right: 2px;
+        top: 2px;
+        width: 13px;
+        height: 13px;
+        border-radius: 50%;
+        background: #fff;
+      }
+      .sw.off {
+        background: #3a4656;
+      }
+      .sw.off:after {
+        left: 2px;
+        right: auto;
+      }
+      .small {
+        font-size: 12px;
+        color: var(--muted);
+        line-height: 1.45;
+      }
+      .switcher {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        background: var(--track);
+        border-radius: 9px;
+        padding: 6px 10px;
+        font-weight: 600;
+      }
+      .list {
+        background: var(--canvas);
+        padding: 12px;
+        border-right: 1px solid #222a35;
+      }
+      .li {
+        display: flex;
+        gap: 9px;
+        padding: 8px;
+        border-radius: 9px;
+        align-items: flex-start;
+      }
+      .li.on {
+        background: var(--selected);
+      }
+      .li small {
+        display: block;
+        color: var(--muted);
+        font-size: 11.5px;
+        margin-top: 2px;
+      }
+      .publishbox {
+        background: var(--main);
+        border-radius: 10px;
+        padding: 12px;
+        display: grid;
+        gap: 10px;
+      }
+      .callout {
+        font-size: 12px;
+        color: var(--text2);
+        display: flex;
+        gap: 7px;
+        align-items: center;
+      }
+      button svg {
+        width: 15px;
+        height: 15px;
+      }
+      .e svg {
+        color: #b4c6ff;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>The Quiz part: two ways to organise it</h1>
+    <p class="lead">
+      Built around how you said you work: write the questions, fix mistakes,
+      then read the whole quiz once to check it. Both versions show every
+      question with its options and the right answer in green, so checking is
+      reading, not opening each one. Status and Publish live in one place only.
+      Answer options are shuffled for learners in both lesson and note quizzes,
+      so option order never matters. Buttons use E. Click one, then tell me what
+      to change.
+    </p>
+
+    <!-- ================= Q1 ================= -->
+    <div class="option" data-choice="q1" onclick="toggleSelect(this)">
+      <h2>
+        <span class="letter">1</span> One reading sheet, settings on the right
+      </h2>
+      <p class="why">
+        The middle is the quiz as a sheet: every question open to read, right
+        answer in green. Click any question to edit it in place (question 2 is
+        being edited). The list of quizzes becomes a small switcher above the
+        sheet, since a lesson rarely has more than two. The right column says,
+        top to bottom: where the quiz stands and Publish, who sees it, how it
+        runs, where it is used.
+      </p>
+      <div class="app">
+        <div class="top">
+          <span>← Curriculum</span><b>Lesson 1 ✎</b><span class="dot"></span
+          ><span style="color: var(--text2)">Published</span
+          ><span class="sp"></span
+          ><button class="e">
+            <svg
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+            >
+              <path d="M9 2h5v5M14 2 7.5 8.5M12 9.5V14H2V4h4.5" /></svg
+            >Preview as learner</button
+          ><button class="p">
+            <svg
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+            >
+              <path d="M3 2h8l2 2v10H3zM5 2v4h5V2M5 14v-4h6v4" /></svg
+            >Save lesson
+          </button>
+        </div>
+        <div class="grid" style="grid-template-columns: 170px 1fr 270px">
+          <div class="rail">
+            <div class="ri">
+              <span class="tile" style="background: #3b82f6"></span>Content
+            </div>
+            <div class="ri">
+              <span class="tile" style="background: #64748b"></span>Description
+            </div>
+            <div class="ri">
+              <span class="tile" style="background: #14b8a6"></span>Resources
+            </div>
+            <div class="ri">
+              <span class="tile" style="background: #f59e0b"></span>Notes
+            </div>
+            <div class="ri on">
+              <span class="tile" style="background: #8b5cf6"></span>Quiz
+              <span class="sp"></span
+              ><small style="color: var(--muted)">2</small>
+            </div>
+            <div class="ri">
+              <span class="tile" style="background: #22c55e"></span>Practice
+            </div>
+          </div>
+          <div class="work">
+            <div class="partHead">
+              <span class="big"></span>
+              <div>
+                <div class="h1">Quiz</div>
+                <div class="sub">Check what learners understood</div>
+              </div>
+              <span class="sp"></span>
+              <span class="switcher">Lesson quiz: Modules check ▾</span
+              ><button class="q">+ New quiz</button>
+            </div>
+            <div
+              style="
+                display: flex;
+                align-items: baseline;
+                gap: 10px;
+                margin: 4px 0 12px;
+              "
+            >
+              <span style="font-size: 16px; font-weight: 700"
+                >Modules check</span
+              ><span class="small">3 questions · 3 points</span
+              ><span class="sp"></span><button class="q">Quiz details ▸</button>
+            </div>
+
+            <div class="qcard">
+              <div class="qtop">
+                <span class="num">1</span
+                ><span class="prompt"
+                  >What does require('./math') give you?</span
+                ><span class="meta"
+                  ><span class="chip">Single choice</span>1 pt</span
+                >
+              </div>
+              <div class="opts">
+                <div class="o right">
+                  <span class="mark"></span>What math.js exports
+                </div>
+                <div class="o">
+                  <span class="mark"></span>The text of math.js
+                </div>
+                <div class="o">
+                  <span class="mark"></span>A copy of the folder
+                </div>
+              </div>
+            </div>
+
+            <div class="qcard editing">
+              <div class="qtop">
+                <span class="num">2</span>
+                <div class="field" style="flex: 1">
+                  Node runs a file's code again every time you require it.
+                </div>
+                <span class="meta"
+                  ><span class="chip">True or false</span>1 pt</span
+                >
+              </div>
+              <div class="opts">
+                <div class="o"><span class="mark"></span>True</div>
+                <div class="o right"><span class="mark"></span>False</div>
+              </div>
+              <div class="hint">
+                Click an option to make it the right answer. Order does not
+                matter: learners see the options shuffled.
+              </div>
+              <div style="display: flex; gap: 8px; margin: 10px 0 0 34px">
+                <button class="q">Add explanation</button
+                ><span class="sp"></span><button class="q">Delete</button
+                ><button class="e">Done</button>
+              </div>
+            </div>
+
+            <div class="qcard">
+              <div class="qtop">
+                <span class="num">3</span
+                ><span class="prompt"
+                  >Which line shares add() with other files?</span
+                ><span class="meta"
+                  ><span class="chip">Single choice</span>1 pt</span
+                >
+              </div>
+              <div class="opts">
+                <div class="o">
+                  <span class="mark"></span>module.exports = { add }
+                </div>
+                <div class="o"><span class="mark"></span>exports add</div>
+              </div>
+              <div class="warn">● No right answer marked yet</div>
+            </div>
+
+            <div class="add">
+              <span>Add a question</span><button class="e">Single choice</button
+              ><button class="e">Multiple choice</button
+              ><button class="e">True or false</button
+              ><button class="e">Short answer</button>
+            </div>
+          </div>
+          <div class="side">
+            <div class="publishbox">
+              <div class="callout">
+                <span class="dot"></span>Published
+                <span class="dot amber" style="margin-left: 6px"></span>2
+                changes not published
+              </div>
+              <div style="display: flex; gap: 8px">
+                <button class="e" style="flex: 1; justify-content: center">
+                  <svg
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.6"
+                  >
+                    <path
+                      d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z"
+                    />
+                    <circle cx="8" cy="8" r="2" /></svg
+                  >Preview</button
+                ><button class="p" style="flex: 1.4; justify-content: center">
+                  <svg
+                    viewBox="0 0 16 16"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="1.6"
+                  >
+                    <path d="M8 11V2.5M4.5 6 8 2.5 11.5 6M2.5 13.5h11" /></svg
+                  >Publish changes
+                </button>
+              </div>
+            </div>
+            <div>
+              <h4>Who sees it</h4>
+              <div class="row">Free preview <span class="sw off"></span></div>
+              <div class="small">
+                Learners see the quiz only while it is published.
+              </div>
+            </div>
+            <div>
+              <h4>How it runs</h4>
+              <div class="row">Shuffle questions <span class="sw"></span></div>
+              <div class="row">
+                Shuffle answer options <span class="sw"></span>
+              </div>
+              <div class="row">Attempts <b>Unlimited</b></div>
+              <div class="row">Pass mark <b>60%</b></div>
+            </div>
+            <div>
+              <h4>Where it is used</h4>
+              <div class="small">At the end of this lesson.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================= Q2 ================= -->
+    <div class="option" data-choice="q2" onclick="toggleSelect(this)">
+      <h2>
+        <span class="letter">2</span> Question list and one editor side by side
+      </h2>
+      <p class="why">
+        Keeps today's list of quizzes on the left. The middle is a short list of
+        questions, each showing its right answer in one line, good for scanning
+        a long quiz. The question you pick opens in a full editor on the right.
+        Settings move into a "Settings" tab beside "Questions", so there are
+        never more than three columns.
+      </p>
+      <div class="app">
+        <div class="top">
+          <span>← Curriculum</span><b>Lesson 1 ✎</b><span class="dot"></span
+          ><span style="color: var(--text2)">Published</span
+          ><span class="sp"></span
+          ><button class="e">
+            <svg
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+            >
+              <path d="M9 2h5v5M14 2 7.5 8.5M12 9.5V14H2V4h4.5" /></svg
+            >Preview as learner</button
+          ><button class="p">
+            <svg
+              viewBox="0 0 16 16"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.6"
+            >
+              <path d="M3 2h8l2 2v10H3zM5 2v4h5V2M5 14v-4h6v4" /></svg
+            >Save lesson
+          </button>
+        </div>
+        <div class="grid" style="grid-template-columns: 60px 200px 1fr 1fr">
+          <div class="rail" style="justify-items: center">
+            <span class="tile" style="background: #3b82f6"></span
+            ><span class="tile" style="background: #64748b"></span
+            ><span class="tile" style="background: #14b8a6"></span
+            ><span class="tile" style="background: #f59e0b"></span
+            ><span
+              class="tile"
+              style="background: #8b5cf6; box-shadow: 0 0 0 3px #293b58"
+            ></span
+            ><span class="tile" style="background: #22c55e"></span>
+          </div>
+          <div class="list">
+            <div class="small" style="margin: 0 0 8px 4px">
+              Quizzes in this lesson
+            </div>
+            <div class="li on">
+              <span class="num">1</span>
+              <div>
+                <b>Modules check</b><small>Lesson quiz · 3 questions</small
+                ><small
+                  ><span class="dot amber"></span> 2 changes not
+                  published</small
+                >
+              </div>
+            </div>
+            <div class="li">
+              <span class="num">2</span>
+              <div>
+                <b>Servers in one question</b
+                ><small>In a note · 1 question</small
+                ><small><span class="dot"></span> Published</small>
+              </div>
+            </div>
+            <button class="q" style="margin-top: 6px">+ New quiz</button>
+          </div>
+          <div class="work" style="min-height: 480px">
+            <div
+              style="
+                display: flex;
+                align-items: center;
+                gap: 10px;
+                margin-bottom: 10px;
+              "
+            >
+              <span style="font-size: 16px; font-weight: 700"
+                >Modules check</span
+              ><span class="sp"></span
+              ><button class="e">
+                <svg
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                >
+                  <path
+                    d="M1.5 8S4 3.5 8 3.5 14.5 8 14.5 8 12 12.5 8 12.5 1.5 8 1.5 8z"
+                  />
+                  <circle cx="8" cy="8" r="2" /></svg
+                >Preview</button
+              ><button class="p">
+                <svg
+                  viewBox="0 0 16 16"
+                  fill="none"
+                  stroke="currentColor"
+                  stroke-width="1.6"
+                >
+                  <path d="M8 11V2.5M4.5 6 8 2.5 11.5 6M2.5 13.5h11" /></svg
+                >Publish changes
+              </button>
+            </div>
+            <div class="seg" style="width: max-content; margin-bottom: 12px">
+              <b class="on">Questions 3</b><b>Settings</b><b>Details</b>
+            </div>
+            <div class="li on" style="background: var(--selected)">
+              <span class="num">1</span>
+              <div>
+                <b>What does require('./math') give you?</b
+                ><small style="color: #86efac">✓ What math.js exports</small>
+              </div>
+            </div>
+            <div class="li">
+              <span class="num">2</span>
+              <div>
+                <b>Node runs a file's code again every time…</b
+                ><small style="color: #86efac">✓ False</small>
+              </div>
+            </div>
+            <div class="li">
+              <span class="num">3</span>
+              <div>
+                <b>Which line shares add() with other files?</b
+                ><small style="color: var(--amber)"
+                  >● No right answer yet</small
+                >
+              </div>
+            </div>
+            <div class="add" style="flex-wrap: wrap">
+              <span>Add</span><button class="e">Single</button
+              ><button class="e">Multiple</button
+              ><button class="e">True / false</button
+              ><button class="e">Short answer</button>
+            </div>
+          </div>
+          <div class="work" style="background: var(--canvas)">
+            <div class="small" style="margin-bottom: 8px">
+              Question 1 · Single choice · 1 pt
+            </div>
+            <div class="field" style="margin-bottom: 12px">
+              What does require('./math') give you?
+            </div>
+            <div class="o right" style="margin-bottom: 6px">
+              <span class="mark"></span>What math.js exports
+            </div>
+            <div class="o" style="margin-bottom: 6px">
+              <span class="mark"></span>The text of math.js
+            </div>
+            <div class="o" style="margin-bottom: 6px">
+              <span class="mark"></span>A copy of the folder
+            </div>
+            <button class="q">+ Add option</button>
+            <div class="hint" style="margin-left: 0">
+              Click an option to make it the right answer. Learners see them
+              shuffled.
+            </div>
+            <div class="small" style="margin-top: 14px">
+              Explanation (shown after answering)
+            </div>
+            <div class="field" style="color: var(--muted)">Optional</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </body>
+</html>

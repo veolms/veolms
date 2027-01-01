@@ -13,6 +13,7 @@ export type {
   VideoEngineName,
   VideoLoadOptions,
   VideoMetadata,
+  VideoNetworkFailure,
   VideoNetworkRequest,
   VideoNetworkingConfiguration,
   VideoQuality,
@@ -28,6 +29,8 @@ export type { DecodeRecoveryReport } from "./core/errors";
 export {
   VideoEngineError,
   decodeRecoveryOf,
+  lessonLimitNotice,
+  lessonLimitRefusal,
   networkFailureHttpStatus,
   networkFailureKind,
   normalizeUnknownError,
@@ -56,11 +59,17 @@ export type {
   VideoEngineFactory,
   VideoPlayerHandle,
 } from "./react/PlayerRoot";
+export type {
+  PlayerHapticEffect,
+  PlayerHapticHandler,
+} from "./react/playerHaptics";
 export { PlayerChromePreview } from "./react/PlayerChromePreview";
 export type { PlayerChromePreviewProps } from "./react/PlayerChromePreview";
 export { PlayerMedia } from "./react/PlayerMedia";
 export type { PlayerMediaProps } from "./react/PlayerMedia";
 export { usePlayerController } from "./react/context";
+export type { PlayerController } from "./react/PlayerController";
+export { lockLandscapeWithRetry } from "./react/orientationLock";
 export {
   useChapters,
   useCurrentTime,
@@ -80,17 +89,45 @@ export type {
   PlayerZoomState,
 } from "./react/playerState";
 export {
+  DEFAULT_CAPTION_LAYOUT,
+  DEFAULT_CAPTION_STYLE,
+  getCaptionLayout,
+  getCaptionStyle,
+  resetCaptionPreferences,
+  setCaptionLayout,
+  setCaptionStyle,
+  useCaptionLayout,
+  useCaptionStyle,
+} from "./captions/captionPreferences";
+export type {
+  CaptionColorId,
+  CaptionEdgeStyleId,
+  CaptionFontFamilyId,
+  CaptionFontOpacityPercent,
+  CaptionFontSizePercent,
+  CaptionLayout,
+  CaptionOpacityPercent,
+  CaptionOptionKey,
+  CaptionStyle,
+} from "./captions/captionPreferences";
+export {
   BUFFERED_PLAYBACK_GRACE_SECONDS,
   isCurrentPositionBuffered,
+  isLoaderUp,
   isPlaybackStalled,
+  isSeekAwaitingData,
 } from "./core/playbackStall";
+export { useLoaderVisible } from "./react/loaderVisibility";
 export { usePlayerMobileInteraction } from "./react/PlayerInteractionMode";
 export type { PlayerInteractionMode } from "./react/PlayerInteractionMode";
 export {
+  canUseElementFullscreen,
+  enterPageFullscreen,
   exitPageFullscreen,
   getPageFullscreenElement,
   isPageFullscreenTurned,
   PAGE_FULLSCREEN_CHANGE_EVENT,
+  toPlayerPoint,
 } from "./react/pageFullscreen";
 export type {
   PlayerPresentationEvent,
@@ -128,6 +165,7 @@ export type { ZoomLevelIndicatorProps } from "./controls/ZoomLevelIndicator";
 export { DefaultControls } from "./controls/DefaultControls";
 export {
   BufferingIndicator,
+  DelayedVideoLoadingSpinner,
   VideoLoadingSpinner,
 } from "./controls/BufferingIndicator";
 export type {
@@ -149,6 +187,8 @@ export type {
   VideoPlayerNoticeAction,
   VideoPlayerNoticeProps,
 } from "./controls/ErrorOverlay";
+export { TapToPlayPrompt, useTapToPlay } from "./controls/TapToPlayPrompt";
+export type { TapToPlayPromptProps } from "./controls/TapToPlayPrompt";
 export * from "./controls/menus";
 
 export { Timeline } from "./timeline/Timeline";
@@ -269,3 +309,38 @@ export {
   PlayerThemeSwatch,
   type PlayerThemeSwatchProps,
 } from "./themes/PlayerThemeSwatch";
+export {
+  PlaybackWakeLockManager,
+  usePlaybackWakeLock,
+  type PlaybackWakeLockEnvironment,
+  type PlaybackWakeLockSentinel,
+} from "./hooks/usePlaybackWakeLock";
+export {
+  SystemBrightnessSync,
+  usePlayerSystemBrightness,
+  type PlayerSystemBrightness,
+  type SystemBrightnessSyncOptions,
+  type SystemBrightnessSyncPlayer,
+} from "./hooks/usePlayerSystemBrightness";
+export {
+  usePlayerSwipeAdjustments,
+  resolveSwipeAdjustmentZone,
+  computeSwipeAdjustmentValue,
+  canAdjustElementVolume,
+  SWIPE_EDGE_ZONE_RATIO,
+  type SwipeAdjustmentMode,
+  type SwipeAdjustmentKind,
+  type SwipeAdjustmentHandlers,
+  type UsePlayerSwipeAdjustmentsOptions,
+} from "./hooks/usePlayerSwipeAdjustments";
+export {
+  SystemVolumeSync,
+  usePlayerSystemVolume,
+  type PlayerSystemVolume,
+  type SystemVolumeSyncOptions,
+  type SystemVolumeSyncPlayer,
+} from "./hooks/usePlayerSystemVolume";
+export {
+  MIN_PLAYER_BRIGHTNESS,
+  MAX_PLAYER_BRIGHTNESS,
+} from "./react/playerState";

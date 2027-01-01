@@ -1,9 +1,9 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type {
   HomePageDiscussionListResponse,
-  HomePageSettings,
   HomePageSettingsResponse,
   UpdateHomePageDiscussionRequest,
+  UpdateHomePageSettingsRequest,
 } from "@veolms/contracts";
 import type { ApiError } from "../../lib/api-error";
 import { homeKeys } from "./home.keys";
@@ -13,8 +13,20 @@ import { clearSessionGuestHomePage } from "./home.session";
 export function useUpdateHomePageSettings() {
   const queryClient = useQueryClient();
 
-  return useMutation<HomePageSettingsResponse, ApiError, HomePageSettings>({
+  return useMutation<
+    HomePageSettingsResponse,
+    ApiError,
+    UpdateHomePageSettingsRequest
+  >({
     mutationFn: (settings) => homeService.updatePageSettings(settings),
+    onError: (error) => {
+      // Refused as out of date: read what is saved now, for Discard to show.
+      if (error.code === "HOME_PAGE_CHANGED") {
+        void queryClient.invalidateQueries({
+          queryKey: homeKeys.pageSettings(),
+        });
+      }
+    },
     onSuccess: (saved) => {
       queryClient.setQueryData(homeKeys.pageSettings(), saved);
       queryClient.setQueryData(homeKeys.discussionList(), {

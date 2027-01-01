@@ -20,6 +20,7 @@ import { maskIdentifier } from "../auth/authFlow";
 import { loginQuietLinkClasses } from "../auth/LoginCardParts";
 import type { AuthIdentifier } from "../auth/authFlow";
 import { OtpForm } from "../auth/OtpForm";
+import { usePhoneCodeWords } from "../auth/usePhoneCodeWords";
 import {
   authKeys,
   useRevokeAllOtherSessions,
@@ -34,6 +35,7 @@ import {
   isMobileSession,
 } from "./sessionDisplay";
 import { SettingsModalOverlay } from "./SettingsModalOverlay";
+import { askFirst } from "../shell/askFirst";
 
 function ActiveSessionsVerificationDialog({
   userId,
@@ -52,6 +54,7 @@ function ActiveSessionsVerificationDialog({
   onClose: () => void;
   onVerified: (state: ActiveSessionsVerificationState) => void;
 }) {
+  const phoneWords = usePhoneCodeWords();
   const [channel, setChannel] = useState<"email" | "phone">(() =>
     hasUsableEmail ? "email" : "phone",
   );
@@ -190,13 +193,14 @@ function ActiveSessionsVerificationDialog({
         subtitle={
           sendCode.isPending ? (
             `Sending a verification code to your ${
-              channel === "email" ? "email address" : "phone number"
+              channel === "email" ? "email address" : phoneWords.number
             }.`
           ) : sendCode.isError ? (
             "We couldn't send a code. Please try again."
           ) : (
             <>
-              We sent a 6-digit code to{" "}
+              We sent a 6-digit code
+              {channel === "email" ? "" : phoneWords.onWhatsApp} to{" "}
               <span className="font-semibold text-(--text)">
                 {maskedDestination ?? maskIdentifier(identifier)}
               </span>
@@ -316,12 +320,26 @@ export function ActiveSessionsSection({
 
   const handleRevokeSession = (id: string) => {
     if (!isAuthenticated) return;
-    revokeSession.mutate(id);
+    askFirst(
+      {
+        title: "Sign out this device?",
+        description: "Whoever uses it has to sign in again.",
+        confirmLabel: "Sign out",
+      },
+      () => revokeSession.mutate(id),
+    );
   };
 
   const handleRevokeAll = () => {
     if (!isAuthenticated) return;
-    revokeAll.mutate();
+    askFirst(
+      {
+        title: "Sign out all other devices?",
+        description: "Every device but this one has to sign in again.",
+        confirmLabel: "Sign out all",
+      },
+      () => revokeAll.mutate(),
+    );
   };
 
   return (
@@ -530,7 +548,10 @@ export function ActiveSessionsSection({
         currentUser &&
         verificationDialogOpen &&
         canVerify && (
-          <SettingsModalOverlay labelledBy="active-sessions-otp-title">
+          <SettingsModalOverlay
+            labelledBy="active-sessions-otp-title"
+            onClose={() => setVerificationDialogOpen(false)}
+          >
             <div className="auth-mfa-setup__modal">
               <ActiveSessionsVerificationDialog
                 email={currentUser.email}

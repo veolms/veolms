@@ -12,6 +12,7 @@ import { GuestHomeDiscussions } from "./home/guest/GuestHomeDiscussions";
 import { GuestHomeHero } from "./home/guest/GuestHomeHero";
 import { GuestHomeHighlights } from "./home/guest/GuestHomeHighlights";
 import { HeroVideo } from "./home/guest/HeroVideo";
+import { useFirstFreeLessonPrepared } from "./home/guest/useFirstFreeLessonPrepared";
 import {
   getNewLearnerGreeting,
   getNewLearnerHero,
@@ -120,6 +121,10 @@ export function GuestHome({
   const highlights = copy?.highlights ?? defaults.highlights;
   const configuredHero = copy?.hero ?? (isError ? defaults.hero : undefined);
   const isNewLearner = learnerName !== undefined;
+  useFirstFreeLessonPrepared(
+    [...popular.courses, ...free.courses],
+    !isNewLearner && !viewerState.pending && !viewerState.signedIn,
+  );
   const hero =
     configuredHero && isNewLearner
       ? getNewLearnerHero(configuredHero)
@@ -161,7 +166,24 @@ export function GuestHome({
           showFreeCourses ? FREE_COURSES_SECTION_ID : undefined
         }
         laptopScreen={<HeroVideo poster={heroLaptopPoster} frame="laptop" />}
-        introVideo={<HeroVideo poster={heroLaptopPoster} frame="card" />}
+        introVideo={
+          <>
+            {/* The card is the largest picture of a narrow page (where the
+                hero draws no desk, see GuestHomeHero) and is on screen from
+                the start, yet it was found only once laid out, on a host
+                not connected to yet: seconds after the words around it. */}
+            {heroLaptopPoster ? (
+              <link
+                rel="preload"
+                as="image"
+                media="(max-width: 887.98px)"
+                href={heroLaptopPoster}
+                fetchPriority="high"
+              />
+            ) : null}
+            <HeroVideo poster={heroLaptopPoster} frame="card" />
+          </>
+        }
       />
       {showBody ? (
         <div

@@ -1,10 +1,17 @@
 import {
+  keepPreviousData,
   useInfiniteQuery,
   useQuery,
   useQueryClient,
   type QueryClient,
 } from "@tanstack/react-query";
-import type { ChatRoomDetail, ChatRoomSummary } from "@veolms/contracts";
+import type {
+  ChatRoomDetail,
+  ChatRoomSummary,
+  ChatScheduledListResponse,
+  ChatScheduledMessage,
+  ChatTaskStatus,
+} from "@veolms/contracts";
 import {
   useCallback,
   useEffect,
@@ -14,11 +21,22 @@ import {
 } from "react";
 import { useNavigate } from "react-router";
 
-import { upsertMessages, type ChatThread } from "./chat.cache";
+import { chatAccount, upsertMessages, type ChatThread } from "./chat.cache";
 import { chatKeys } from "./chat.keys";
-import { getOutboxSnapshot, subscribeOutbox } from "./chat.outbox";
+import {
+  discardMessage,
+  dropLeftBehind,
+  getOutboxSnapshot,
+  getScheduledUploads,
+  saveAnswered,
+  whileOurs,
+  resumeOutbox,
+  subscribeOutbox,
+  type OutgoingMessage,
+} from "./chat.outbox";
 import {
   getTypingSnapshot,
+  isRecordingIn,
   isChatStreamLive,
   setChatLinkOpener,
   startChatStream,
@@ -27,7 +45,10 @@ import {
 } from "./chat.realtime";
 import { chatService, type ChatRoomList } from "./chat.service";
 
-export function useChatRooms(enabled = true) {
+function useChatRoomsQuery<T>(
+  enabled: boolean,
+  select?: (rooms: ChatRoomList) => T,
+) {
   const live = useSyncExternalStore(
     subscribeChatStreamLive,
     isChatStreamLive,
@@ -41,7 +62,31 @@ export function useChatRooms(enabled = true) {
     // The stream keeps it current; without it, ask again now and then.
     refetchInterval: live ? false : 60_000,
     refetchOnWindowFocus: true,
+    select,
   });
+}
+
+export function useChatRooms(enabled = true) {
+  return useChatRoomsQuery<ChatRoomList>(enabled);
+}
+
+/**
+ * Pull to refresh on Chats: asks for the chat list again now. Resolves to
+ * false when that failed (the list on screen stays as it was).
+ */
+export function useRefreshChatRooms() {
+  const client = useQueryClient();
+  return useCallback(async () => {
+    await client.refetchQueries({ queryKey: chatKeys.rooms(), type: "active" });
+    return client.getQueryState(chatKeys.rooms())?.status !== "error";
+  }, [client]);
+}
+
+const unreadTotalOf = (rooms: ChatRoomList) => rooms.unreadTotal;
+
+/** How many chats' messages are unread; changes only when the count does. */
+export function useUnreadChatCount(enabled = true): number {
+  return useChatRoomsQuery(enabled, unreadTotalOf).data ?? 0;
 }
 
 /**
@@ -93,18 +138,25 @@ const PREFETCH_STALE_MS = 30_000;
  * opening it is instant. Does nothing for a chat already in the cache.
  */
 export function prefetchChat(client: QueryClient, roomId: string) {
-  if (!client.getQueryData(chatKeys.messages(roomId))) {
-    void client.prefetchQuery({
-      queryKey: chatKeys.messages(roomId),
-      queryFn: () => chatService.listMessages(roomId, { limit: 50 }),
-      staleTime: Number.POSITIVE_INFINITY,
-    });
-  }
-  void client.prefetchQuery({
-    queryKey: chatKeys.room(roomId),
-    queryFn: async () => (await chatService.getRoom(roomId)).room,
-    staleTime: PREFETCH_STALE_MS,
-  });
+  void loadChat(client, roomId);
+}
+
+/** The same, for one who waits for it before showing the chat. */
+export async function loadChat(client: QueryClient, roomId: string) {
+  await Promise.all([
+    client.getQueryData(chatKeys.messages(roomId))
+      ? null
+      : client.prefetchQuery({
+          queryKey: chatKeys.messages(roomId),
+          queryFn: () => chatService.listMessages(roomId, { limit: 50 }),
+          staleTime: Number.POSITIVE_INFINITY,
+        }),
+    client.prefetchQuery({
+      queryKey: chatKeys.room(roomId),
+      queryFn: async () => (await chatService.getRoom(roomId)).room,
+      staleTime: PREFETCH_STALE_MS,
+    }),
+  ]);
 }
 
 /** A chat's messages (newest page first), and a way to load older ones. */
@@ -168,22 +220,108 @@ export function useChatStream(viewerId: string | null, enabled = true) {
   }, [navigate, enabled]);
 }
 
+// One chat's own, and the same list while nothing about it changes: someone
+// typing, or a file being sent, in one chat is nothing to the others.
+const NOBODY: string[] = [];
+
 export function useTypingNames(roomId: string | null): string[] {
-  const snapshot = useSyncExternalStore(
-    subscribeTyping,
-    getTypingSnapshot,
-    getTypingSnapshot,
+  const names = () =>
+    (roomId ? getTypingSnapshot().get(roomId) : undefined) ?? NOBODY;
+  return useSyncExternalStore(subscribeTyping, names, names);
+}
+
+/** Whether those names are recording a voice message rather than typing. */
+export function useIsRecording(roomId: string | null): boolean {
+  const recording = () => (roomId ? isRecordingIn(roomId) : false);
+  return useSyncExternalStore(subscribeTyping, recording, recording);
+}
+
+/** Your messages that are sent later, all chats together (staff). */
+export function useScheduledMessages(enabled: boolean) {
+  const client = useQueryClient();
+  return useQuery({
+    queryKey: chatKeys.scheduled(),
+    queryFn: async () => {
+      const account = chatAccount();
+      const uploads = getScheduledUploads();
+      const list = await chatService.listScheduled();
+      if (chatAccount() === account) {
+        dropLeftBehind(client, list.messages, uploads);
+      }
+      return list;
+    },
+    enabled,
+    // The stream says when it changes, on whichever device.
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+  });
+}
+
+const NOTHING: OutgoingMessage[] = [];
+
+/** The server's copy of a message for later, by the id this device gave it. */
+export async function findScheduled(client: QueryClient, clientId: string) {
+  const isIt = (one: ChatScheduledMessage) => one.clientId === clientId;
+  const known = client.getQueryData<ChatScheduledListResponse>(
+    chatKeys.scheduled(),
   );
-  return roomId ? (snapshot.get(roomId) ?? []) : [];
+  return (
+    known?.messages.find(isIt) ??
+    (await chatService.listScheduled()).messages.find(isIt)
+  );
+}
+
+/**
+ * Takes back a message for later wherever it is by now: still going up from
+ * this device, or saved on the server. False when it was sent already. Throws
+ * when that can't be looked up: it is not called deleted while it may still
+ * go out.
+ */
+export async function takeBackUpload(
+  client: QueryClient,
+  roomId: string,
+  clientId: string,
+) {
+  await saveAnswered(roomId, clientId);
+  return whileOurs(roomId, clientId, async () => {
+    const here = getScheduledUploads().find((one) => one.clientId === clientId);
+    const saved =
+      here && !here.schedule?.asked
+        ? undefined
+        : await findScheduled(client, clientId);
+    if (saved) await chatService.deleteScheduled(saved.id);
+    if (here) await discardMessage(roomId, clientId);
+    return Boolean(here || saved);
+  });
+}
+
+/** Messages for later whose files still go up from this device. */
+export function useScheduledUploads() {
+  return useSyncExternalStore(
+    subscribeOutbox,
+    getScheduledUploads,
+    () => NOTHING,
+  );
 }
 
 export function useOutgoingMessages(roomId: string | null) {
-  const snapshot = useSyncExternalStore(
-    subscribeOutbox,
-    getOutboxSnapshot,
-    getOutboxSnapshot,
-  );
-  return roomId ? (snapshot.get(roomId) ?? []) : [];
+  const messages = () =>
+    (roomId ? getOutboxSnapshot().get(roomId) : undefined) ?? NOTHING;
+  return useSyncExternalStore(subscribeOutbox, messages, messages);
+}
+
+/**
+ * Sends what this account left on its way on this device (a tab closed
+ * mid-send, a laptop that slept), on whatever page the app opens: kept
+ * there since Send was pressed (chat.outbox.ts). Mounted with the chat
+ * stream, in the shell.
+ */
+export function useResumeChatOutbox(viewerId: string | null, enabled: boolean) {
+  const client = useQueryClient();
+  useEffect(() => {
+    if (!enabled || !viewerId) return;
+    void resumeOutbox(client, viewerId);
+  }, [client, enabled, viewerId]);
 }
 
 export function useChatMembers(roomId: string | null, search: string) {
@@ -314,5 +452,28 @@ export function useChatRestrictions(roomId: string | null, enabled: boolean) {
       }),
     enabled,
     staleTime: 30_000,
+  });
+}
+
+/**
+ * Speak to text: shown only to staff when the server has it turned on.
+ * Minutes left change as it is used; the answer to each part updates them.
+ */
+export function useChatSpeechStatus(enabled = true) {
+  return useQuery({
+    queryKey: chatKeys.speech(),
+    queryFn: () => chatService.speechStatus(),
+    enabled,
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+}
+
+/** The academy's chat settings (Settings › Speak to text; chat managers). */
+export function useChatPlatformSettings(enabled = true) {
+  return useQuery({
+    queryKey: chatKeys.platformSettings(),
+    queryFn: async () => (await chatService.getPlatformSettings()).settings,
+    enabled,
   });
 }

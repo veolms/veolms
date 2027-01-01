@@ -22,6 +22,11 @@ const PATH_MAX_LENGTH = 120;
 const PROXY_MARK = "/~/";
 const LOOKUP_TIMEOUT_MS = 3_000;
 const PROXY_TIMEOUT_MS = 15_000;
+// Link previews and crawlers are not visits (docs/campaign-tracking.md).
+// A preview names itself first ("WhatsApp/2.23"); "Cubot" is a phone maker.
+// "VeoLMS-LinkPreview" is the API, fetching a link in chat for its card.
+const PREVIEW_AGENT =
+  /^whatsapp\/|facebookexternalhit|facebot|slack-imgproxy|skypeuripreview|bingpreview|veolms-linkpreview|(?<!cu)bot\b|crawler|spider/iu;
 const PAGE_EDGE_SECONDS = 60;
 const FILE_EDGE_SECONDS = 300;
 
@@ -29,6 +34,14 @@ const FILE_EDGE_SECONDS = 300;
 // cookies or storage, nor call its API with the visitor's session.
 const SANDBOX_POLICY =
   "sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads allow-top-navigation-by-user-activation";
+// A page we trust (our own, such as a static explainer) can be given its real
+// storage, so its settings survive a reload: the link's "keep storage" switch
+// in Settings > Links. Such a page shares this origin's storage and session.
+const SAME_ORIGIN_SANDBOX_POLICY = SANDBOX_POLICY.replace(
+  "sandbox allow-scripts",
+  "sandbox allow-scripts allow-same-origin",
+);
+
 const FORWARDED_REQUEST_HEADERS = ["accept", "accept-language", "user-agent"];
 const KEPT_RESPONSE_HEADERS = [
   "content-type",
@@ -106,6 +119,25 @@ function countVisit(link, env, ctx) {
 }
 
 /**
+ * The link path this address would be looked up as, or null: links are off,
+ * it cannot be one, or it is one of the app's pages.
+ */
+async function lookupPath(pathname, request, env) {
+  if (!env.LINKS_API_URL) return null;
+  const path = normalizeLinkPath(pathname);
+  if (!path) return null;
+  const firstSegment = path.slice(1).split("/")[0];
+  const appSegments = await readAppSegments(request, env);
+  return appSegments.has(firstSegment) ? null : path;
+}
+
+/** Whether a link made later could answer this address. */
+export async function mayBecomeShortLink(request, env) {
+  const { pathname } = new URL(request.url);
+  return (await lookupPath(pathname, request, env)) !== null;
+}
+
+/**
  * The response for a short link at this address, or null when there is none
  * (the caller then serves the app as before).
  */
@@ -116,26 +148,37 @@ export async function handleShortLink(request, env, ctx) {
 
   const markAt = url.pathname.indexOf(PROXY_MARK);
   const linkPart = markAt > 0 ? url.pathname.slice(0, markAt) : url.pathname;
-  const path = normalizeLinkPath(linkPart);
+  const path = await lookupPath(linkPart, request, env);
   if (!path) return null;
-  const firstSegment = path.slice(1).split("/")[0];
-  if ((await readAppSegments(request, env)).has(firstSegment)) return null;
 
   const link = await resolveLink(path, env);
   if (!link) return null;
 
+  const keepStorage = link.keepStorage === true;
+
   if (markAt > 0) {
     if (link.mode !== "rewrite") return null;
     return await proxy(request, link, {
+      keepStorage,
       prefix: `${linkPart}/~`,
       upstreamPath: url.pathname.slice(markAt + PROXY_MARK.length - 1),
       isLinkPage: false,
     });
   }
 
-  if (request.method === "GET") countVisit(link, env, ctx);
+  const agent = request.headers.get("user-agent") ?? "";
+  // Not the offline worker fetching the address on its own (to keep or check
+  // a copy): nobody is visiting.
+  if (
+    request.method === "GET" &&
+    !PREVIEW_AGENT.test(agent) &&
+    !request.headers.has("x-veolms-offline-warm")
+  ) {
+    countVisit(link, env, ctx);
+  }
   if (link.mode === "rewrite") {
     return await proxy(request, link, {
+      keepStorage,
       prefix: `${linkPart.replace(/\/+$/u, "")}/~`,
       upstreamPath: null,
       isLinkPage: true,
@@ -143,8 +186,17 @@ export async function handleShortLink(request, env, ctx) {
   }
   // A page of this site is stored as its path: sent to it on the address
   // the visitor came on (procodrr.com stays procodrr.com).
+  const target = new URL(link.destination, url);
+  // The page counts the visitor for this link (docs/campaign-tracking.md): its
+  // id replaces any other. One that names it already is not rewritten.
+  if (
+    link.destination.startsWith("/") &&
+    target.searchParams.getAll("vl").join() !== link.id
+  ) {
+    target.searchParams.set("vl", link.id);
+  }
   return redirectTo(
-    withVisitorQuery(new URL(link.destination, url).toString(), url),
+    withVisitorQuery(target.toString(), url),
     link.redirectStatus,
   );
 }
@@ -152,7 +204,7 @@ export async function handleShortLink(request, env, ctx) {
 function redirectTo(location, status) {
   return new Response(null, {
     status: status === 301 ? 301 : 302,
-    headers: { location, "cache-control": "private, max-age=0" },
+    headers: { location, "cache-control": "no-store" },
   });
 }
 
@@ -171,7 +223,11 @@ function withVisitorQuery(destination, url) {
  * own host is proxied (under `<link>/~/`); its addresses in HTML and CSS are
  * rewritten to that prefix so its files load from this origin.
  */
-async function proxy(request, link, { prefix, upstreamPath, isLinkPage }) {
+async function proxy(
+  request,
+  link,
+  { prefix, upstreamPath, isLinkPage, keepStorage = false },
+) {
   const destination = new URL(link.destination);
   const visitorUrl = new URL(request.url);
   const target = isLinkPage
@@ -219,7 +275,10 @@ async function proxy(request, link, { prefix, upstreamPath, isLinkPage }) {
     const value = upstream.headers.get(name);
     if (value) responseHeaders.set(name, value);
   }
-  responseHeaders.set("content-security-policy", SANDBOX_POLICY);
+  responseHeaders.set(
+    "content-security-policy",
+    keepStorage ? SAME_ORIGIN_SANDBOX_POLICY : SANDBOX_POLICY,
+  );
   responseHeaders.set("x-content-type-options", "nosniff");
   responseHeaders.set("referrer-policy", "strict-origin-when-cross-origin");
   // The sandboxed page is an opaque origin: its fonts and module scripts

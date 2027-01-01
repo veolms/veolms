@@ -1,5 +1,5 @@
 /* lilac palette - dark mode. */
-:root[data-palette="lilac"] {
+:root:where(:not([data-theme="light"]))[data-palette="lilac"] {
   --canvas: #1d1823;
   --header: #1c171f;
   --surface: #32283c;
@@ -25,9 +25,15 @@
   --card-surface-raised: #3b3047;
   --card-surface-soft: #211a28;
   --card-surface-hover: #40334c;
+  --button-primary: #8b65b8;
+  --button-primary-hover: #9471be;
+  --on-button-primary: #ffffff;
 }
 
-:root[data-high-contrast="true"][data-palette="lilac"] {
+/* Ties would lose to the shared high-contrast rule, which arrives later. */
+:root:not(
+    [data-theme="light"]
+  )[data-high-contrast="true"][data-palette="lilac"] {
   --text: #fff8ff;
   --text-secondary: #eadbef;
   --muted: #bea9c5;

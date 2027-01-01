@@ -4,18 +4,24 @@ import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/Ma
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { ProhibitIcon as Prohibit } from "@phosphor-icons/react/Prohibit";
 import type { StaffCertificate } from "@veolms/contracts";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "react-router";
 
 import { Button } from "../components/Button";
 import { InfiniteListEnd } from "../components/InfiniteListEnd";
 import { LoadingSpinnerIcon } from "../components/LoadingSpinner";
+import { SidePanel, useSidePanel } from "../components/SidePanel";
+import { useBesidePanel } from "../courses/course-edit/besidePanel";
+import { useBackDismiss } from "../navigation/useBackDismiss";
 import {
   useCourseCertificates,
+  useIssueCertificate,
   useRestoreCertificate,
   useRevokeCertificate,
 } from "../services/certificates";
-import { IssueCertificateDialog } from "./IssueCertificateDialog";
+import { useCourseEditor } from "../services/courses";
+import { IssueCertificateForm } from "./IssueCertificateForm";
 import { RevokeCertificateDialog } from "./RevokeCertificateDialog";
 import {
   certificateInputClass,
@@ -25,23 +31,44 @@ import {
 } from "./certificateUi";
 
 const iconButtonClass =
-  "inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) disabled:cursor-default disabled:opacity-50";
+  "inline-flex size-8 shrink-0 cursor-pointer items-center justify-center rounded-lg border-0 bg-transparent text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) disabled:cursor-default disabled:opacity-50 max-sm:size-11";
 
 /**
  * The course editor's list of the certificates issued for the course,
  * newest first, loaded as it scrolls: search, open, download, and revoke
  * or restore, and issue one by hand to any learner on the course. Hidden
- * from staff who may not see them.
+ * from staff who may not see them. `bare` leaves out its card and its
+ * heading, for a place that already names it (Extras' closed row).
  */
-export function CourseCertificatesSection({ courseId }: { courseId: string }) {
+export function CourseCertificatesSection({
+  courseId,
+  bare = false,
+}: {
+  courseId: string;
+  bare?: boolean;
+}) {
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
   const list = useCourseCertificates(courseId, search);
+  const editor = useCourseEditor(courseId);
   const revoke = useRevokeCertificate();
   const restore = useRestoreCertificate();
   const [revoking, setRevoking] = useState<StaffCertificate | null>(null);
   const [rowError, setRowError] = useState<string | null>(null);
   const [issuing, setIssuing] = useState(false);
+  useBesidePanel(issuing);
+  const issue = useIssueCertificate(courseId);
+  const closeIssue = () => {
+    setIssuing(false);
+    // A failure seen is done with; one still to come is kept for next time.
+    if (!issue.isPending) issue.reset();
+  };
+  const [frame, setFrame] = useState<Element | null>(null);
+  const findFrame = useCallback(
+    (section: HTMLElement | null) =>
+      setFrame(section?.closest(".courses-main-frame") ?? null),
+    [],
+  );
   /** Certificates whose PDF is being drawn for download. */
   const [downloading, setDownloading] = useState<ReadonlySet<string>>(
     () => new Set(),
@@ -60,25 +87,34 @@ export function CourseCertificatesSection({ courseId }: { courseId: string }) {
 
   return (
     <section
-      className="flex flex-col rounded-[14px] border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-(--surface) p-5 pb-6 shadow-(--card-shadow)"
-      aria-labelledby="course-certificates-title"
+      ref={findFrame}
+      className={
+        bare
+          ? "flex flex-col pt-1 pb-3"
+          : "flex flex-col rounded-[14px] border border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-(--surface) p-5 pb-6 shadow-(--card-shadow)"
+      }
+      aria-labelledby={bare ? undefined : "course-certificates-title"}
+      aria-label={bare ? "Issued certificates" : undefined}
     >
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h3
-            id="course-certificates-title"
-            className="m-0 mb-1 text-[1.05rem] font-bold text-(--text)"
-          >
-            Issued certificates
-          </h3>
-          <p className="m-0 text-[0.83rem] text-(--muted)">
+          {bare ? null : (
+            <h3
+              id="course-certificates-title"
+              className="m-0 mb-1 text-[calc(1.05rem*var(--le-scale,1))] font-bold text-(--text)"
+            >
+              Issued certificates
+            </h3>
+          )}
+          <p className="m-0 text-[calc(0.83rem*var(--le-scale,1))] text-(--muted)">
             {issuedCount === 1
               ? "1 learner holds this course's certificate."
               : `${issuedCount} learners hold this course's certificate.`}
           </p>
         </div>
         <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-          <label className="relative min-w-0 flex-1 sm:w-72 sm:flex-none">
+          {/* On a phone the search takes its own line, above the button. */}
+          <label className="relative min-w-0 flex-1 max-sm:basis-full sm:w-72 sm:flex-none">
             <span className="sr-only">Search certificates</span>
             <MagnifyingGlass
               size={16}
@@ -86,7 +122,7 @@ export function CourseCertificatesSection({ courseId }: { courseId: string }) {
               aria-hidden="true"
             />
             <input
-              className={`${certificateInputClass} h-10 pl-9 text-sm`}
+              className={`${certificateInputClass} h-10 pl-9 text-sm max-sm:h-11`}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Name, email or certificate ID"
@@ -94,7 +130,7 @@ export function CourseCertificatesSection({ courseId }: { courseId: string }) {
             />
           </label>
           <Button
-            className="h-10 shrink-0 rounded-lg px-3.5 text-sm"
+            className="h-10 shrink-0 rounded-lg px-3.5 text-sm whitespace-nowrap max-sm:h-11"
             onClick={() => {
               setIssuedNote(null);
               setIssuing(true);
@@ -107,13 +143,19 @@ export function CourseCertificatesSection({ courseId }: { courseId: string }) {
       </div>
 
       {issuedNote ? (
-        <p className="m-0 mb-3 text-[0.82rem] text-emerald-600" role="status">
+        <p
+          className="m-0 mb-3 text-[calc(0.82rem*var(--le-scale,1))] text-emerald-500"
+          role="status"
+        >
           {issuedNote}
         </p>
       ) : null}
 
       {rowError ? (
-        <p className="m-0 mb-3 text-[0.82rem] text-rose-500" role="alert">
+        <p
+          className="m-0 mb-3 text-[calc(0.82rem*var(--le-scale,1))] text-rose-500"
+          role="alert"
+        >
           {rowError}
         </p>
       ) : null}
@@ -133,7 +175,7 @@ export function CourseCertificatesSection({ courseId }: { courseId: string }) {
           <button
             type="button"
             onClick={() => void list.refetch()}
-            className="cursor-pointer border-0 bg-transparent p-0 font-semibold text-(--accent) hover:underline"
+            className="cursor-pointer border-0 bg-transparent p-0 font-semibold text-(--accent-ink,var(--accent)) hover:underline"
           >
             Try again
           </button>
@@ -152,7 +194,7 @@ export function CourseCertificatesSection({ courseId }: { courseId: string }) {
               className="flex flex-wrap items-center gap-x-4 gap-y-1 py-3"
             >
               <div className="min-w-0 flex-1">
-                <p className="m-0 truncate text-[0.92rem] font-semibold text-(--text)">
+                <p className="m-0 truncate text-[calc(0.92rem*var(--le-scale,1))] font-semibold text-(--text)">
                   {item.recipientName}
                   {item.learner && item.learner.name !== item.recipientName ? (
                     <span className="font-normal text-(--muted)">
@@ -161,12 +203,12 @@ export function CourseCertificatesSection({ courseId }: { courseId: string }) {
                     </span>
                   ) : null}
                 </p>
-                <p className="m-0 truncate text-[0.78rem] text-(--muted)">
+                <p className="m-0 truncate text-[calc(0.78rem*var(--le-scale,1))] text-(--muted)">
                   {item.learner?.email ?? "Account deleted"} ·{" "}
                   {formatCertificateDate(item.issuedOn)} ·{" "}
                   <Link
                     to={certificatePath(item.code)}
-                    className="font-mono text-(--text-secondary) hover:underline"
+                    className="font-mono text-(--text-secondary) hover:underline max-sm:flex max-sm:min-h-11 max-sm:items-center"
                   >
                     {item.displayCode}
                   </Link>
@@ -174,7 +216,7 @@ export function CourseCertificatesSection({ courseId }: { courseId: string }) {
               </div>
               {item.status === "revoked" ? (
                 <span
-                  className="rounded-full bg-rose-500/12 px-2.5 py-0.5 text-[0.72rem] font-semibold text-rose-500"
+                  className="rounded-full bg-rose-500/12 px-2.5 py-0.5 text-[calc(0.72rem*var(--le-scale,1))] font-semibold text-rose-500"
                   title={item.revokeReason ?? undefined}
                 >
                   Revoked
@@ -197,7 +239,7 @@ export function CourseCertificatesSection({ courseId }: { courseId: string }) {
                     setDownloading((current) => new Set(current).add(item.id));
                     void downloadCertificatePdf({
                       code: item.code,
-                      courseTitle: "certificate",
+                      courseTitle: editor.data?.course.title ?? "Course",
                       recipientName: item.recipientName,
                     })
                       .catch((error: unknown) =>
@@ -267,16 +309,31 @@ export function CourseCertificatesSection({ courseId }: { courseId: string }) {
         label="certificates"
       />
 
-      <IssueCertificateDialog
-        courseId={courseId}
-        open={issuing}
-        onClose={() => setIssuing(false)}
-        onIssued={(name) =>
-          setIssuedNote(
-            `Issued ${name}'s certificate. They are emailed the PDF.`,
+      {/* Drawn beside the editor's page, not inside the closed row. */}
+      {frame
+        ? createPortal(
+            <SidePanel
+              itemId={issuing ? "new" : null}
+              onClose={closeIssue}
+              onReopen={() => setIssuing(true)}
+              noun="certificate"
+              storageKey="veolms-certificate-panel-width"
+              wideList
+            >
+              <CloseOnBack open={issuing} onDismiss={closeIssue} />
+              <IssueCertificateForm
+                courseId={courseId}
+                issue={issue}
+                onIssued={(name) =>
+                  setIssuedNote(
+                    `Issued ${name}'s certificate. They are emailed the PDF.`,
+                  )
+                }
+              />
+            </SidePanel>,
+            frame,
           )
-        }
-      />
+        : null}
 
       <RevokeCertificateDialog
         certificate={revoking}
@@ -297,4 +354,20 @@ export function CourseCertificatesSection({ courseId }: { courseId: string }) {
       />
     </section>
   );
+}
+
+/**
+ * The editor allows no address for the panel, so Back closes it as it does a
+ * pop-up. Where the panel lies over the page, it sees to that itself.
+ */
+function CloseOnBack({
+  open,
+  onDismiss,
+}: {
+  open: boolean;
+  onDismiss: () => void;
+}) {
+  const { variant } = useSidePanel();
+  useBackDismiss({ open: open && variant === "desktop", onDismiss });
+  return null;
 }

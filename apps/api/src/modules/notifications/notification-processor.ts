@@ -1,11 +1,13 @@
 import type { ServerConfig } from "@veolms/config";
-import type { Database } from "@veolms/database";
+import type { Database, NotificationDeliveryLane } from "@veolms/database";
 import type { FastifyBaseLogger } from "fastify";
-import type { Kysely } from "kysely";
+import { sql, type Kysely } from "kysely";
 import { z } from "zod";
 
 import * as outboxRepository from "../../events/outbox.repository.ts";
 import type { EmailAttachment, EmailService } from "@veolms/services/email";
+import { classifyEmailFailure } from "./email-failure.ts";
+import { addEmailSuppression } from "./email-suppressions.repository.ts";
 import {
   createNotificationIntents,
   UnknownNotificationEventError,
@@ -18,9 +20,14 @@ import {
   type NotificationEmailAttachment,
   type NotificationHandlerDependencies,
   type NotificationRecipientDirectory,
+  type NotificationCalendarInviteBuilder,
 } from "./notifications.types.ts";
+import type { MarketingSender } from "../marketing/marketing-sender.ts";
 import type { PushSender, PushSendResult } from "./push/push-sender.ts";
-import { createNotificationService } from "./notifications.service.ts";
+import {
+  createNotificationService,
+  type NotificationQuietHoursProcessingResult,
+} from "./notifications.service.ts";
 
 const emailDeliveryPayloadSchema = z.strictObject({
   subject: z.string().min(1),
@@ -37,18 +44,54 @@ const emailDeliveryPayloadSchema = z.strictObject({
       ]),
     )
     .optional(),
+  calendar: z
+    .strictObject({
+      kind: z.literal("workshop-invite"),
+      workshopId: z.uuid(),
+      method: z.enum(["REQUEST", "CANCEL"]),
+    })
+    .optional(),
+  /** List-Unsubscribe and friends, decided when the email was queued. */
+  headers: z.record(z.string(), z.string()).optional(),
 });
+
+/**
+ * Only one process sends queued email at a time. Every API process runs the
+ * inline worker, and six of them sending at once from one mailbox is what
+ * made providers throttle the domain; with the lock, the per-process send
+ * rate (EMAIL_RATE_PER_SECOND) is the account's rate. Outbox and push
+ * processing are not locked: they are safe in parallel.
+ */
+const EMAIL_SENDER_LOCK_KEY = 820_261_110;
 
 export interface NotificationProcessorResult {
   outbox: { processed: number; retried: number; failed: number };
   email: { sent: number; retried: number; failed: number };
   /** Null while push is off. */
   push: PushSendResult | null;
+  /** Quiet-hours worker pass (windows opened/finalized, digests, recovery). */
+  quietHours: NotificationQuietHoursProcessingResult;
   cleanedUp: number;
 }
 
 export interface NotificationProcessor {
   process(): Promise<NotificationProcessorResult>;
+}
+
+/** The quiet-hours pass's "nothing happened" result, for failure fallback. */
+function emptyQuietHoursResult(): NotificationQuietHoursProcessingResult {
+  return {
+    opened: 0,
+    finalized: 0,
+    emailDigests: 0,
+    pushDigests: 0,
+    recovered: 0,
+    overridesExpired: 0,
+    // The quiet-hours pass failed before reporting completion: hold
+    // originals for enabled schedules fail-closed for this cycle.
+    openingIncomplete: true,
+    openingIncompleteUserIds: [],
+  };
 }
 
 function errorMessage(error: unknown): string {
@@ -85,9 +128,13 @@ export function createNotificationProcessor({
   handlers,
   recipients,
   attachments,
+  calendarInvites,
   push,
   chat,
+  marketing,
 }: {
+  /** Builds workshop calendar invitations; without it they are left out. */
+  calendarInvites?: NotificationCalendarInviteBuilder;
   database: Kysely<Database>;
   email: EmailService;
   /**
@@ -99,13 +146,16 @@ export function createNotificationProcessor({
   config: Pick<
     ServerConfig,
     | "NOTIFICATION_BATCH_SIZE"
+    | "NOTIFICATION_BULK_PER_CYCLE"
     | "NOTIFICATION_LEASE_SECONDS"
     | "NOTIFICATION_OUTBOX_MAX_ATTEMPTS"
     | "NOTIFICATION_EMAIL_MAX_ATTEMPTS"
     | "NOTIFICATION_RETRY_SECONDS"
+    | "NOTIFICATION_THROTTLE_PAUSE_SECONDS"
     | "NOTIFICATION_OUTBOX_RETENTION_DAYS"
     | "NOTIFICATION_COURSE_WIDE_EMAIL"
     | "NOTIFICATION_COURSE_WIDE_PUSH"
+    | "MARKETING_EMAILS_PER_CYCLE"
   >;
   handlers: NotificationHandlerDependencies;
   recipients: NotificationRecipientDirectory;
@@ -113,13 +163,62 @@ export function createNotificationProcessor({
   push?: PushSender | null;
   /** Who gets a chat message's push (the chat module's rules). */
   chat?: ChatPushSource;
+  /**
+   * Marketing email, sent after the notices under the same lock; absent,
+   * none is sent.
+   */
+  marketing?: MarketingSender;
 }): NotificationProcessor {
   const service = createNotificationService({
     database,
     pushEnabled: Boolean(push),
     webPushEnabled: push?.sendsToBrowsers ?? false,
+    recipients: {
+      listRecipientsByIds: async (userIds) => {
+        if (recipients.findRecipients) {
+          return await recipients.findRecipients(userIds);
+        }
+        const found = [];
+        for (const userId of userIds) {
+          const recipient = await recipients.findRecipient(userId);
+          if (recipient) found.push(recipient);
+        }
+        return found;
+      },
+    },
+    logger: {
+      warn: (object, message) => log.warn(object, message),
+    },
   });
   const log = logger.child({ job: "notification-worker" });
+
+  /**
+   * When each lane may send again. A lane rests after the provider
+   * throttles us or refuses a message for policy: sending more right then
+   * only burns quota and reputation. Kept in memory: the lock above means
+   * one process sends, and a restart simply tries again.
+   */
+  const lanePausedUntil = new Map<NotificationDeliveryLane, number>();
+
+  function lanePauseEnd(lane: NotificationDeliveryLane, nowMs: number) {
+    const until = lanePausedUntil.get(lane);
+    return until !== undefined && until > nowMs ? until : null;
+  }
+
+  function pauseLane(
+    lane: NotificationDeliveryLane,
+    nowMs: number,
+    reason: string,
+  ) {
+    const until = nowMs + config.NOTIFICATION_THROTTLE_PAUSE_SECONDS * 1000;
+    const current = lanePausedUntil.get(lane) ?? 0;
+    if (until <= current) return;
+    lanePausedUntil.set(lane, until);
+    log.warn(
+      { lane, pausedUntil: new Date(until).toISOString(), reason },
+      "Email lane paused",
+    );
+  }
 
   async function processOutbox() {
     const now = new Date();
@@ -163,6 +262,7 @@ export function createNotificationProcessor({
           event.payload,
           {
             ...handlers,
+            claim: { eventId: event.id, lockedUntil: leaseUntil },
             courseWideEmail: config.NOTIFICATION_COURSE_WIDE_EMAIL,
             courseWidePush: config.NOTIFICATION_COURSE_WIDE_PUSH,
           },
@@ -271,29 +371,118 @@ export function createNotificationProcessor({
     return files;
   }
 
-  async function processEmail() {
+  const noEmailWork = { sent: 0, retried: 0, failed: 0 };
+
+  async function processEmail(
+    holdEnabledSchedules = false,
+    holdScheduleUserIds: readonly string[] = [],
+  ) {
+    // The lock lives for this transaction, which only holds the lock: the
+    // sends and their marks use the pool as before.
+    return await database.transaction().execute(async (lockHolder) => {
+      const lock = await sql<{ locked: boolean }>`
+        select pg_try_advisory_xact_lock(${sql.lit(EMAIL_SENDER_LOCK_KEY)}) as locked
+      `.execute(lockHolder);
+      if (!lock.rows[0]?.locked) {
+        log.debug("Another process is sending email; skipped this cycle");
+        return noEmailWork;
+      }
+      const notices = await sendDueEmails(
+        holdEnabledSchedules,
+        holdScheduleUserIds,
+      );
+      if (marketing) await sendMarketing();
+      return notices;
+    });
+  }
+
+  /**
+   * Never ahead of the notices, and never their problem: a failure here is
+   * logged and tried again next cycle. A throttle rests the bulk lane.
+   */
+  async function sendMarketing() {
+    try {
+      await marketing!.prepare();
+      await marketing!.send({
+        budget: config.MARKETING_EMAILS_PER_CYCLE,
+        isPaused: () => lanePauseEnd("bulk", Date.now()) !== null,
+        pause: (reason) => pauseLane("bulk", Date.now(), reason),
+      });
+    } catch (error) {
+      log.error(
+        { err: error },
+        "Marketing email cycle failed; tried again next cycle",
+      );
+    }
+  }
+
+  async function sendDueEmails(
+    holdEnabledSchedules: boolean,
+    holdScheduleUserIds: readonly string[],
+  ) {
     const now = new Date();
-    const leaseUntil = new Date(
-      now.getTime() + config.NOTIFICATION_LEASE_SECONDS * 1000,
-    );
+    const leaseMs = config.NOTIFICATION_LEASE_SECONDS * 1000;
+    let leaseUntil = new Date(now.getTime() + leaseMs);
+    let leaseStartedAt = now.getTime();
     const claimed = await notificationRepository.claimEmailDeliveries(
       database,
       {
         limit: config.NOTIFICATION_BATCH_SIZE,
+        bulkLimit:
+          lanePauseEnd("bulk", now.getTime()) === null
+            ? config.NOTIFICATION_BULK_PER_CYCLE
+            : 0,
+        transactionalPaused:
+          lanePauseEnd("transactional", now.getTime()) !== null,
         now,
         leaseUntil,
         maxAttempts: config.NOTIFICATION_EMAIL_MAX_ATTEMPTS,
+        holdEnabledSchedules,
+        holdScheduleUserIds,
       },
     );
-    const result = { sent: 0, retried: 0, failed: 0 };
+    const result = { ...noEmailWork };
 
-    for (const delivery of claimed) {
+    for (const [index, delivery] of claimed.entries()) {
+      // A slow provider must not make the batch outlive its lease: another
+      // worker would re-claim and re-send what is still in flight here.
+      if (Date.now() - leaseStartedAt > leaseMs / 2) {
+        const extended = new Date(Date.now() + leaseMs);
+        await notificationRepository.extendDeliveryLeases(database, {
+          deliveryIds: claimed.slice(index).map((row) => row.id),
+          from: leaseUntil,
+          to: extended,
+        });
+        leaseUntil = extended;
+        leaseStartedAt = Date.now();
+      }
+
+      // The lane rested after this batch was claimed (an earlier message in
+      // it was throttled): back to the queue, no attempt burned.
+      const pausedUntil = lanePauseEnd(delivery.lane, Date.now());
+      if (pausedUntil !== null) {
+        await notificationRepository.markDeliveryRetry(database, {
+          deliveryId: delivery.id,
+          nextAttemptAt: new Date(pausedUntil),
+          error: "Lane paused after a provider throttle",
+          now: new Date(),
+          lockedUntil: leaseUntil,
+          rewindAttempt: true,
+        });
+        result.retried += 1;
+        continue;
+      }
+
       try {
         if (!delivery.destination) {
           throw new Error("Email delivery has no destination.");
         }
-        const { attachments: wanted = [], ...content } =
-          emailDeliveryPayloadSchema.parse(delivery.payload);
+        const {
+          attachments: wanted = [],
+          calendar: wantedCalendar,
+          headers = {},
+          ...content
+        } = emailDeliveryPayloadSchema.parse(delivery.payload);
         const files = await resolveAttachments(
           wanted,
           delivery.id,
@@ -301,8 +490,20 @@ export function createNotificationProcessor({
           // rather than not at all.
           delivery.attempt_count >= config.NOTIFICATION_EMAIL_MAX_ATTEMPTS,
         );
+        const calendar =
+          wantedCalendar && calendarInvites
+            ? await calendarInvites.build({
+                workshopId: wantedCalendar.workshopId,
+                method: wantedCalendar.method,
+                attendeeEmail: delivery.destination,
+              })
+            : null;
         const sendResult = await email.send(delivery.destination, content, {
           attachments: files,
+          ...(calendar ? { calendar } : {}),
+          // One id per delivery: Gmail then shows each notice on its own
+          // instead of threading a learner's reminders into one.
+          headers: { ...headers, "X-Entity-Ref-ID": delivery.id },
         });
         if (sendResult.status === "failed") throw sendResult.error;
 
@@ -318,21 +519,56 @@ export function createNotificationProcessor({
         // attempt_count was already incremented at claim time.
         const attemptCount = delivery.attempt_count;
         const message = errorMessage(error);
-        const permanent = error instanceof z.ZodError;
+        const failure = classifyEmailFailure(error);
         const failureTime = new Date();
-        if (
-          permanent ||
+
+        if (failure.pauseLane) {
+          pauseLane(delivery.lane, failureTime.getTime(), failure.reason);
+        }
+        if (failure.suppress && delivery.destination) {
+          await addEmailSuppression(database, {
+            email: delivery.destination,
+            reason: "hard_bounce",
+            source: "smtp",
+            detail: message,
+          });
+        }
+
+        if (failure.kind === "throttled") {
+          await notificationRepository.markDeliveryRetry(database, {
+            deliveryId: delivery.id,
+            nextAttemptAt: new Date(
+              failureTime.getTime() +
+                config.NOTIFICATION_THROTTLE_PAUSE_SECONDS * 1000,
+            ),
+            error: `${failure.reason}: ${message}`,
+            now: failureTime,
+            lockedUntil: leaseUntil,
+            rewindAttempt: true,
+          });
+          result.retried += 1;
+          log.warn(
+            { err: error, deliveryId: delivery.id, lane: delivery.lane },
+            "Provider throttled email; lane paused",
+          );
+        } else if (
+          failure.kind === "permanent" ||
           attemptCount >= config.NOTIFICATION_EMAIL_MAX_ATTEMPTS
         ) {
           await notificationRepository.markDeliveryFailed(database, {
             deliveryId: delivery.id,
-            error: message,
+            error: `${failure.reason}: ${message}`,
             now: failureTime,
             lockedUntil: leaseUntil,
           });
           result.failed += 1;
           log.error(
-            { err: error, deliveryId: delivery.id },
+            {
+              err: error,
+              deliveryId: delivery.id,
+              lane: delivery.lane,
+              suppressed: failure.suppress,
+            },
             "Notification email failed permanently",
           );
         } else {
@@ -343,13 +579,13 @@ export function createNotificationProcessor({
               attemptCount,
               config.NOTIFICATION_RETRY_SECONDS,
             ),
-            error: message,
+            error: `${failure.reason}: ${message}`,
             now: failureTime,
             lockedUntil: leaseUntil,
           });
           result.retried += 1;
           log.warn(
-            { err: error, deliveryId: delivery.id },
+            { err: error, deliveryId: delivery.id, lane: delivery.lane },
             "Notification email scheduled for retry",
           );
         }
@@ -360,8 +596,38 @@ export function createNotificationProcessor({
 
   async function process(): Promise<NotificationProcessorResult> {
     const outbox = await processOutbox();
-    const emailResult = await processEmail();
-    const pushResult = push ? await push.process() : null;
+    // Quiet hours run before any email/push claim, so a window that just
+    // opened starts holding queued deliveries in the same cycle, and a
+    // window that just ended is finalized (digests + held skips) before its
+    // deliveries would be claimed. A quiet-hours failure is logged and the
+    // cycle continues: one learner's unresolvable window must never stop
+    // unrelated transactional email or chat push.
+    const quietHours = await service
+      .processQuietHours()
+      .catch((error: unknown) => {
+        log.error(
+          { err: error },
+          "Quiet-hours pass failed; delivery continues",
+        );
+        return emptyQuietHoursResult();
+      });
+    if (push && chat) {
+      await service.releaseHeldChats(chat).catch((error: unknown) => {
+        log.error({ err: error }, "Could not release held chat pushes");
+      });
+    }
+    const incompleteUserIds = quietHours.openingIncomplete
+      ? quietHours.openingIncompleteUserIds
+      : [];
+    const holdAllSchedules =
+      quietHours.openingIncomplete && incompleteUserIds.length === 0;
+    const emailResult = await processEmail(holdAllSchedules, incompleteUserIds);
+    const pushResult = push
+      ? await push.process({
+          holdEnabledSchedules: holdAllSchedules,
+          holdScheduleUserIds: incompleteUserIds,
+        })
+      : null;
     if (push) {
       await push
         .maintain(config.NOTIFICATION_OUTBOX_RETENTION_DAYS)
@@ -377,7 +643,13 @@ export function createNotificationProcessor({
       database,
       olderThan,
     );
-    return { outbox, email: emailResult, push: pushResult, cleanedUp };
+    return {
+      outbox,
+      email: emailResult,
+      push: pushResult,
+      quietHours,
+      cleanedUp,
+    };
   }
 
   return { process };
