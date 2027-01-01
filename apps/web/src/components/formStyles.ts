@@ -9,7 +9,8 @@ export const inputClass = `${inputLook} bg-[color-mix(in_srgb,var(--canvas)_75%,
 
 /**
  * A text box of the staff's list pages (Coupons, Tasks, Quizzes, Live): the
- * colour of their search bar, never darker than the panel it lies on.
+ * colour of their search bar in every theme. In light ones that is a touch
+ * darker than a white panel, as the search bar itself is.
  */
 export const fieldFill =
   "bg-[color-mix(in_srgb,var(--surface-strong)_72%,var(--canvas))]";
