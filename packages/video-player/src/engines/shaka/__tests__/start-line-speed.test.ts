@@ -29,6 +29,7 @@ interface Chooser {
     context?: unknown,
   ): void;
   getBandwidthEstimate(): number;
+  playbackRateChanged(rate: number): void;
   release(): void;
 }
 
@@ -68,11 +69,15 @@ afterEach(() => {
 });
 
 /** A lesson opened again; `held` seconds of it come from the cache. */
-function reopenLesson(options: { held?: number; automatic?: boolean } = {}) {
+function reopenLesson(
+  options: { held?: number; automatic?: boolean; rate?: number } = {},
+) {
   let held = 0;
+  let rate = options.rate ?? 1;
   const media = {
     readyState: 1,
     currentTime: 0,
+    playbackRate: rate,
     buffered: {
       get length() {
         return held > 0 ? 1 : 0;
@@ -139,6 +144,12 @@ function reopenLesson(options: { held?: number; automatic?: boolean } = {}) {
     hold(seconds: number) {
       held = seconds;
     },
+    /** As Shaka tells it; the video itself stands at 0 while it waits. */
+    playAt(speed: number) {
+      rate = speed;
+      media.playbackRate = 0;
+      chooser.playbackRateChanged(speed);
+    },
     nextLesson() {
       chooser.setMediaElement(media);
     },
@@ -153,15 +164,21 @@ function reopenLesson(options: { held?: number; automatic?: boolean } = {}) {
     /**
      * A piece of `height` arriving at `speeds` (bits/s, one per report of
      * 120 ms) after `wait` ms without a byte; the video plays meanwhile.
+     * At report `retryAt` the line broke, and Shaka asks for all of it again.
+     * Returns how many reports came before a smaller piece was asked for.
      */
-    arrives(height: number, speeds: number[], wait = 200) {
+    arrives(height: number, speeds: number[], wait = 200, retryAt = 0) {
       const { request: asked, context } = request("video", height);
       timing(0, 0);
       let first = true;
-      for (const speed of speeds) {
+      for (const [report, speed] of speeds.entries()) {
         const before = switches.length;
+        if (retryAt > 0 && report === retryAt) {
+          asked.requestStartTime += 1000;
+          first = true;
+        }
         const ms = first ? wait + 120 : 120;
-        held = Math.max(0, held - ms / 1000);
+        held = Math.max(0, held - (ms / 1000) * rate);
         chooser.segmentDownloaded(
           ms,
           Math.round((speed * 0.12) / 8),
@@ -170,8 +187,11 @@ function reopenLesson(options: { held?: number; automatic?: boolean } = {}) {
           context,
         );
         first = false;
-        if (switches.slice(before).some((next) => next < height)) return;
+        if (switches.slice(before).some((next) => next < height)) {
+          return report + 1;
+        }
       }
+      return speeds.length;
     },
     /** A small piece that a fast line brings in one single report. */
     arrivesAtOnce(height: number, speed: number) {
@@ -296,6 +316,36 @@ describe("a lesson opened again, its first piece in the browser's cache", () => 
     lesson.fromCache();
     lesson.arrives(1080, steady(1_500_000, 45));
     assert.deepEqual(lesson.switches, [1080]);
+  });
+
+  it("gives the piece up at once at 2x, where the video held lasts half as long", () => {
+    const fromStart = reopenLesson({ held: 12, rate: 2 });
+    fromStart.fromCache();
+    // Late, it would already have waited for most of the piece.
+    assert.ok(fromStart.arrives(1080, steady(1_500_000, 45)) < 8);
+    assert.ok(fromStart.switches.at(-1)! < 1080);
+
+    const changed = reopenLesson({ held: 12 });
+    changed.playAt(2);
+    changed.fromCache();
+    assert.ok(changed.arrives(1080, steady(1_500_000, 45)) < 8);
+    assert.deepEqual(changed.switches, fromStart.switches);
+  });
+
+  it("still gives the piece up at 16x, where little held lasts no time", () => {
+    const lesson = reopenLesson({ held: 14, rate: 16 });
+    lesson.fromCache();
+    lesson.arrives(1080, steady(1_000_000));
+    assert.deepEqual(lesson.switches, [1080, 360]);
+  });
+
+  it("counts a piece asked for again from its first byte", () => {
+    // 5 s of it had come when the line broke; the rest alone would be in time.
+    const lesson = reopenLesson({ held: 11 });
+    lesson.fromCache();
+    lesson.arrives(1080, steady(1_500_000, 80), 200, 40);
+    assert.equal(lesson.switches[0], 1080);
+    assert.ok(lesson.switches.at(-1)! < 1080);
   });
 
   it("remembers the line's real speed, not the cache's", () => {
