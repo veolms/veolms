@@ -32,8 +32,10 @@ export function ChatThreadSkeleton() {
           key={index}
           className={cn(
             bar,
-            "h-10 rounded-lg",
-            index % 3 === 1 ? "self-end" : "self-start",
+            "h-10 rounded-[20px]",
+            index % 3 === 1
+              ? "self-end rounded-tr-[6px]"
+              : "self-start rounded-tl-[6px]",
           )}
           style={{ width: `${width}%` }}
         />
