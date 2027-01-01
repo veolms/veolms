@@ -1041,6 +1041,8 @@ test("a quiz on no lesson says nobody can take it, and a link to it keeps the ke
   }
   await panelClose.click();
   await expect(page).toHaveURL(/\/quizzes$/);
-  await page.waitForTimeout(500);
+  await expect(
+    page.getByLabel("Search quizzes", { exact: true }),
+  ).toBeFocused();
   expect(errors.filter((message) => message.includes("selector"))).toEqual([]);
 });
