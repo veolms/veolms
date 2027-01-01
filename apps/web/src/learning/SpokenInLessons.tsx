@@ -66,13 +66,14 @@ export const SpokenInLessons = memo(function SpokenInLessons({
   onClose,
 }: SpokenInLessonsProps) {
   // "useEffect" is also found said as "use effect": mark that too.
-  const apart = query.replace(/(?<=\p{Ll})(?=\p{Lu})/gu, " ");
+  const apart = query.replace(/(\p{Ll})(\p{Lu})/gu, "$1 $2");
   const marked = apart === query ? query : `${query} ${apart}`;
-  const byLesson = Map.groupBy(moments ?? [], (moment) => moment.lessonId);
   const lessons = sections.flatMap((section) =>
     section.lessons.flatMap((lesson) => {
-      const said = lesson[6] ? byLesson.get(lesson[6]) : undefined;
-      return said ? [{ section, lesson, said }] : [];
+      const said = (moments ?? []).filter(
+        (moment) => moment.lessonId === lesson[6],
+      );
+      return said.length > 0 ? [{ section, lesson, said }] : [];
     }),
   );
 
