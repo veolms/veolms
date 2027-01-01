@@ -652,7 +652,12 @@ export function StaffQuizzesPage({
           onPlace={onPlace}
           onClose={() => {
             // Opened by a link, the panel has no button to hand the keyboard back to.
-            if (openQuiz) focusRow(openQuiz);
+            // A quiz the loaded list does not have leaves it on the search.
+            const unlisted =
+              list.data &&
+              !list.isPlaceholderData &&
+              !rows.some((quiz) => quiz.id === openQuiz);
+            if (openQuiz) focusRow(unlisted ? undefined : openQuiz);
             showQuiz(null);
           }}
           onReopen={showQuiz}
