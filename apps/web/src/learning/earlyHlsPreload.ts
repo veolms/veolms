@@ -24,6 +24,8 @@ import { prepareCachedStartHeight } from "./player/segmentCacheStart";
 import { canAffordSpeculativePlayback } from "./player/playbackHeadroom";
 import { cannotStreamLesson } from "./player/mediaSourceSupport";
 import { warmLikelyLesson, warmOpenedLesson } from "./player/cdnWarm";
+import { prepareLessonStart } from "./player/prepareLessonStart";
+import { currentPlayerSwitches } from "./player/playerSwitches";
 
 // Before this module loads the player's runtime (see segmentCache.ts).
 installSegmentCache();
@@ -159,7 +161,7 @@ export async function startEarlyHlsPreload(
 
   if (bootstrap) {
     // The quality kept on this device, for the preload to start at.
-    await prepareCachedStartHeight(bootstrap.manifestUrl);
+    await prepareCachedStartHeight(bootstrap);
     return startPreloadForBootstrap(bootstrap, false);
   }
 
@@ -334,10 +336,10 @@ export async function preloadLessonPlayback(
         };
       }
     : undefined;
-  speculativeManifestUrl = toAbsoluteLearningMediaUrl(
-    playbackBootstrap.manifestUrl,
-  );
-  await startPreloadForBootstrap(
+  const before = speculativeManifestUrl;
+  const mine = toAbsoluteLearningMediaUrl(playbackBootstrap.manifestUrl);
+  speculativeManifestUrl = mine;
+  const session = await startPreloadForBootstrap(
     playbackBootstrap,
     playbackBootstrap.source === "paid-bootstrap-api",
     refreshSegmentToken,
@@ -345,6 +347,23 @@ export async function preloadLessonPlayback(
     options.segments,
     !options.unlock,
   ).catch(() => null);
+  // The next lesson's preparation kept the player (startEarlyShakaPreload):
+  // the slot is still its own, and this lesson's first pieces are fetched
+  // alone, as on a small computer.
+  const holder = getEarlyShakaPreloadSession();
+  if (
+    !session &&
+    before !== mine &&
+    speculativeManifestUrl === mine &&
+    holder &&
+    !holder.consumed &&
+    holder.manifestUrl === before &&
+    currentPlayerSwitches().preparedLessonKept !== false
+  ) {
+    speculativeManifestUrl = before;
+    // shortcut: a pointer that leaves does not drop it, it ends by itself in 10 s; give the drop back if rows prove costly.
+    prepareLessonStart(courseSlug, lessonNumber);
+  }
 }
 
 /**
@@ -364,10 +383,11 @@ export function scheduleLessonHoverPreload(
   lessonNumber: number,
 ): () => void {
   if (typeof window === "undefined") return () => undefined;
-  // Its video only with room to spare (see canAffordSpeculativePlayback);
-  // otherwise only the start-up answer, which the click then finds.
+  // In a player only with room to spare (see canAffordSpeculativePlayback);
+  // otherwise the start-up answer, and the first pieces by fetching alone.
   const affordable = canAffordSpeculativePlayback();
   if (!affordable && prefersReducedData()) return () => undefined;
+  let dropPreparation: (() => void) | undefined;
   const timer = window.setTimeout(() => {
     if (affordable) {
       void preloadLessonPlayback(courseIdOrSlug, lessonNumber, {
@@ -378,7 +398,11 @@ export function scheduleLessonHoverPreload(
         courseSlug: courseIdOrSlug,
         lessonNumber,
       }).catch(() => undefined);
+      dropPreparation = prepareLessonStart(courseIdOrSlug, lessonNumber);
     }
   }, LESSON_HOVER_PRELOAD_DELAY_MS);
-  return () => window.clearTimeout(timer);
+  return () => {
+    window.clearTimeout(timer);
+    dropPreparation?.();
+  };
 }

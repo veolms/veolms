@@ -12,6 +12,7 @@ import type { AiService } from "../../ai/index.ts";
 import type { CourseService } from "../../courses/course/course.service.ts";
 import type { CodingAuthoringService } from "../authoring/authoring.service.ts";
 import * as repo from "../shared/coding.repository.ts";
+import { generatedCases } from "../authoring/generated-cases.ts";
 import { readContent } from "../shared/coding.presenters.ts";
 import { DEFAULT_CODING_SETTINGS } from "../shared/coding.suite.ts";
 import type { CodingActor } from "../shared/coding.types.ts";
@@ -323,6 +324,9 @@ export function createCodingAiService(options: CodingAiServiceOptions) {
       links.find((link) => link.lesson_id)?.lesson_id ?? null,
     );
     const content = readContent(latest);
+    // The AI cannot write big tests: they stay as they are, unseen by it.
+    const bigTests = generatedCases(content);
+    const generators = new Set(bigTests.map((test) => test.generate!.file));
     const current = {
       title: exercise.title,
       kind: exercise.kind,
@@ -330,10 +334,18 @@ export function createCodingAiService(options: CodingAiServiceOptions) {
       estimatedMinutes: exercise.estimated_minutes,
       topics: exercise.topics ?? [],
       statement: content.statement,
-      starterFiles: content.starterFiles,
+      starterFiles: content.starterFiles.filter(
+        (file) => !generators.has(file.path),
+      ),
       answerFiles: content.solutionFiles,
       entry: content.entry,
-      tests: content.tests,
+      tests:
+        content.tests.format === "cases"
+          ? {
+              ...content.tests,
+              cases: content.tests.cases.filter((test) => !test.generate),
+            }
+          : content.tests,
       hints: content.hints.map((hint) => hint.body),
       editorial: content.editorial,
     };
@@ -360,16 +372,23 @@ export function createCodingAiService(options: CodingAiServiceOptions) {
       signal,
     });
     emit({ type: "progress", stage: "saving", message: "Saving the draft…" });
+    const { starterFiles, tests } = question.content;
     const updated = await authoring.update(actor, exerciseId, {
       title: question.title,
       difficulty: question.difficulty,
       estimatedMinutes: question.estimatedMinutes,
       topics: question.topics,
       statement: question.content.statement,
-      starterFiles: question.content.starterFiles,
+      starterFiles: [
+        ...starterFiles.filter((file) => !generators.has(file.path)),
+        ...content.starterFiles.filter((file) => generators.has(file.path)),
+      ],
       solutionFiles: question.content.solutionFiles,
       entry: question.content.entry,
-      tests: question.content.tests,
+      tests:
+        tests.format === "cases"
+          ? { ...tests, cases: [...tests.cases, ...bigTests] }
+          : tests,
       hints: question.content.hints,
       editorial: question.content.editorial,
     });

@@ -1,3 +1,4 @@
+import { LockIcon } from "@phosphor-icons/react/Lock";
 import type { DescriptionChapterDeclaration } from "@veolms/video-player";
 import React, { createContext, useContext, useMemo } from "react";
 import ReactMarkdown, { type Components } from "react-markdown";
@@ -226,6 +227,8 @@ interface DiscussionMarkdownProps {
   preserveSoftBreaks?: boolean;
   /** A comment, message or reply: tags in it show as typed. */
   typedByPeople?: boolean;
+  /** Code blocks as in lesson notes: a faint wash, no bar on top. */
+  quietCode?: boolean;
   className?: string;
 }
 
@@ -646,13 +649,22 @@ function MarkdownImage({ src, alt }: React.ComponentProps<"img">) {
   );
 }
 
+function CoveredCode() {
+  return (
+    <span className="my-2 flex items-center gap-2 rounded-[10px] bg-[repeating-linear-gradient(-45deg,color-mix(in_srgb,var(--text)_5%,transparent)_0_8px,color-mix(in_srgb,var(--text)_9%,transparent)_8px_16px)] px-3.75 py-3.25 text-sm font-semibold text-(--muted)">
+      <LockIcon size={17} weight="fill" aria-hidden="true" />
+      Code, covered until you solve it
+    </span>
+  );
+}
+
 // How each Markdown element is drawn. These are made once, here, and not
 // inside `DiscussionMarkdown`: React treats a renderer that is a new function
 // as a different kind of element, so it threw away and rebuilt every
 // paragraph, link, image, video and code block of every comment each time
 // anything above them rendered. What differs per comment (its attachments,
 // chapters and timestamp handler) reaches the renderers through context.
-const MARKDOWN_COMPONENTS: Components = {
+const markdownComponents = (quiet: boolean): Components => ({
   a: MarkdownLink,
   blockquote: ({ children }) => (
     <blockquote className="my-3 border-l-3 border-(--accent) pl-4 text-(--muted)">
@@ -662,6 +674,8 @@ const MARKDOWN_COMPONENTS: Components = {
   code: ({ className: codeClassName, children }) => {
     const code = String(children).replace(/\n$/, "");
     const language = /language-([^\s]+)/.exec(codeClassName ?? "")?.[1];
+    // The server leaves this empty fence where a post's code was.
+    if (language === "covered") return <CoveredCode />;
     if (!language && !code.includes("\n")) {
       return (
         <code className="rounded bg-[color-mix(in_srgb,var(--text)_9%,transparent)] px-1.5 py-0.5 font-mono text-[0.9em] text-(--text)">
@@ -669,7 +683,14 @@ const MARKDOWN_COMPONENTS: Components = {
         </code>
       );
     }
-    return <HighlightedCodeBlock code={code} language={language} />;
+    return (
+      <HighlightedCodeBlock
+        code={code}
+        language={language}
+        quiet={quiet}
+        copyBeside={quiet}
+      />
+    );
   },
   h1: ({ children }) => (
     <h1 className="my-3 text-xl font-bold tracking-tight text-(--text) sm:text-2xl">
@@ -753,7 +774,9 @@ const MARKDOWN_COMPONENTS: Components = {
   ul: ({ children }) => (
     <ul className="my-2 list-disc space-y-1 pl-6">{children}</ul>
   ),
-};
+});
+const MARKDOWN_COMPONENTS = markdownComponents(false);
+const QUIET_CODE_COMPONENTS = markdownComponents(true);
 
 /**
  * A line of "=" or "-" under text is Markdown's underlined heading. Nobody
@@ -807,6 +830,7 @@ export function DiscussionMarkdown({
   chapterDeclarations,
   preserveSoftBreaks = false,
   typedByPeople = false,
+  quietCode = false,
   className = "",
 }: DiscussionMarkdownProps) {
   const markdown = textDiagramsToCodeBlocks(
@@ -849,12 +873,18 @@ export function DiscussionMarkdown({
         }
         skipHtml
         urlTransform={safeMarkdownUrl}
-        components={MARKDOWN_COMPONENTS}
+        components={quietCode ? QUIET_CODE_COMPONENTS : MARKDOWN_COMPONENTS}
       >
         {chapterMarkdown}
       </ReactMarkdown>
     );
-  }, [chapterMarkdown, preserveSoftBreaks, searchQuery, typedByPeople]);
+  }, [
+    chapterMarkdown,
+    preserveSoftBreaks,
+    quietCode,
+    searchQuery,
+    typedByPeople,
+  ]);
 
   return (
     <div

@@ -14,10 +14,13 @@ import type {
   ChatSpeechOutput,
   ChatSpeechStatus,
   ChatStartDirectRequest,
+  ChatUpdateScheduledRequest,
   ChatUpdateSettingsRequest,
 } from "@veolms/contracts";
 
 import {
+  applyScheduled,
+  chatAccount,
   applyMessages,
   applyStartedDirect,
   type ChatThread,
@@ -123,9 +126,11 @@ export function useReactToMessage() {
       previous: string | null;
       /** Your reaction before this one on the message: they go in order. */
       after: Promise<void>;
+      /** Who reacted: another account may be signed in once it is sent. */
+      account: string | null;
     }) => {
       await v.after;
-      return chatService.react(v.roomId, v.seq, v.emoji);
+      return chatService.react(v.roomId, v.seq, v.emoji, v.account);
     },
     // Shows at once, like WhatsApp; the answer (and the event) correct it.
     onMutate: (v) => {
@@ -571,11 +576,68 @@ export function useConvertSpeech() {
 export function useUpdateChatPlatformSettings() {
   const client = useQueryClient();
   return useMutation({
+    // One after another: the last choice is the one that stays.
+    scope: { id: "chat-platform-settings" },
     mutationFn: async (patch: ChatUpdateSettingsRequest) =>
       (await chatService.updatePlatformSettings(patch)).settings,
     onSuccess: (settings) => {
       client.setQueryData(chatKeys.platformSettings(), settings);
+      void client.invalidateQueries({ queryKey: chatKeys.scheduled() });
       void client.invalidateQueries({ queryKey: chatKeys.speech() });
     },
   });
+}
+
+/**
+ * Changes to your messages that are sent later. Each answers once the server
+ * has it, with the list already changed; a refusal asks for the list again
+ * (it may have been sent, or changed on another device).
+ */
+export function useScheduledActions() {
+  const client = useQueryClient();
+  const onError = () =>
+    client.invalidateQueries({ queryKey: chatKeys.scheduled() });
+  const onMutate = chatAccount;
+  const apply = (
+    account: string | null,
+    change: Parameters<typeof applyScheduled>[1],
+  ) => {
+    if (account === chatAccount()) applyScheduled(client, change);
+  };
+
+  const update = useMutation({
+    mutationFn: (v: { id: string } & ChatUpdateScheduledRequest) => {
+      const { id, ...patch } = v;
+      return chatService.updateScheduled(id, patch);
+    },
+    onMutate,
+    onSuccess: ({ scheduled }, _, account) =>
+      apply(account, { put: scheduled }),
+    onError,
+  });
+  const remove = useMutation({
+    mutationFn: (id: string) => chatService.deleteScheduled(id),
+    onMutate,
+    onSuccess: (_, id, account) => apply(account, { gone: id }),
+    onError,
+  });
+  const restore = useMutation({
+    mutationFn: (id: string) => chatService.restoreScheduled(id),
+    onMutate,
+    onSuccess: ({ scheduled }, _, account) =>
+      apply(account, { put: scheduled }),
+    onError,
+  });
+  const sendNow = useMutation({
+    mutationFn: (id: string) => chatService.sendScheduledNow(id),
+    onMutate,
+    onSuccess: (_, id, account) => apply(account, { gone: id }),
+    onError,
+  });
+  return {
+    update: update.mutateAsync,
+    remove: remove.mutateAsync,
+    restore: restore.mutateAsync,
+    sendNow: sendNow.mutateAsync,
+  };
 }

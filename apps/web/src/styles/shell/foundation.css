@@ -254,24 +254,25 @@
     --main-surface-inline-start: calc(14px + var(--app-inset-left));
   }
 
-  /* The same box as a shell-level overlay. A split frame gives it a shadow
-     to cast (components/split-frame-pane.css). */
+  /* The box a split frame casts its pane's shadow from
+     (components/split-frame-pane.css). Until then it waits where that pane
+     opens, at the frame's right edge with no width: over the whole frame, it
+     jumped there as a closed pane arrived, a layout shift of 0.66. */
   :root[data-content-layout="framed"] .courses-app::after {
-    --main-surface-inline-start: inherit;
     content: "";
     position: absolute;
     z-index: 46;
     top: var(--shell-frame-block-start);
     right: calc(12px + var(--app-inset-right));
     bottom: var(--shell-frame-block-end);
-    left: var(--main-surface-inline-start);
+    width: 0;
     border-radius: 18px;
     pointer-events: none;
   }
 
   /* With a mouse or trackpad the frame draws the edge highlight over its own
-     page, from an overlay of its own (below). It used to be this shell-level
-     overlay, but that box only follows the frame through its `left`, and
+     page, from an overlay of its own (below). It used to be a shell-level
+     overlay, but that box only followed the frame through its `left`, and
      Safari did not repaint the place it had just left: collapsing the
      sidebar left a faint copy of the frame's rounded edge standing over the
      page. On touch devices neither paints and FrameEdge draws the edge

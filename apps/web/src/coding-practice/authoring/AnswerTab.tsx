@@ -50,3 +50,45 @@ export function AnswerTab({
     </div>
   );
 }
+
+/**
+ * A lab with a big test also keeps a slow answer: right, but too slow.
+ * Publishing checks that it runs out of time, so learners' slow code does too.
+ */
+export function SlowAnswer({
+  form,
+  onChange,
+}: {
+  form: ExerciseForm;
+  onChange: (files: CodingFile[]) => void;
+}) {
+  // A form kept on this computer from before the slow answer has none.
+  const files = form.slowSolutionFiles ?? [];
+  return (
+    <section aria-label="Slow answer" className="grid gap-3">
+      <div>
+        <h3 className="text-sm font-bold text-(--text)">Slow answer</h3>
+        <p className="mt-1 text-sm leading-normal text-(--le-text-3)">
+          A right but slow way to solve it. Publish checks that it runs out of
+          time on a big test. Learners never see it.
+        </p>
+      </div>
+      {files.length === 0 ? (
+        <Button
+          className="justify-self-start"
+          onClick={() => onChange(answerFromStarter(form))}
+        >
+          Write the slow answer
+        </Button>
+      ) : (
+        <FilesEditor
+          files={files}
+          onChange={onChange}
+          withFlags={false}
+          label="Slow answer files"
+          accent="green"
+        />
+      )}
+    </section>
+  );
+}

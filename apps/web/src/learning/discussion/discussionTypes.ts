@@ -14,7 +14,6 @@ export interface DiscussionProps {
   /** Who created the course: they moderate its discussion. */
   courseCreatorId?: string | null;
   lessonId?: string;
-  mobileLessonHeader?: React.ReactNode;
   mobileBottomNavigation?: boolean;
   lessonDescription?: string | null;
   isLessonDescriptionLoading?: boolean;

@@ -33,6 +33,8 @@ import type { RunStopped } from "./lab-run.ts";
 import {
   loadSuite,
   pickKnown,
+  refreshHints,
+  type HintsAt,
   type LabSuite,
   type SuiteStore,
 } from "./lab-suite.ts";
@@ -417,6 +419,24 @@ export function createRunCheck(deps: RunCheckDeps) {
     return true;
   }
 
+  // One at a time per lab: two arrivals of one answer fetch the hints once.
+  const hinting = new Map<string, Promise<void>>();
+  /** Not waited for: the verdict shows first, and the strip redraws when the texts arrive. */
+  function fetchHints(labKey: string, state: HintsAt, author?: string): void {
+    const at = labKey.indexOf("|");
+    const next = (hinting.get(labKey) ?? Promise.resolve()).then(async () => {
+      const saved = await refreshHints(
+        { api: deps.api, store: deps.suites },
+        labKey.slice(0, at),
+        labKey.slice(at + 1),
+        state,
+        author,
+      );
+      if (saved) deps.refreshStrip?.(labKey);
+    });
+    hinting.set(labKey, next);
+  }
+
   /** The server's answer to an attempt: kept on disk, then shown from what the store kept. One mapping for every way it arrives. */
   async function answer(
     labKey: string,
@@ -446,14 +466,17 @@ export function createRunCheck(deps: RunCheckDeps) {
     }
     // False: no record of that attempt (e.g. it was dropped), so nothing took the answer.
     if (!stored) {
-      if (state && (await isCurrent(labKey, author)))
+      if (state && (await isCurrent(labKey, author))) {
         deps.refreshStrip?.(labKey);
+        fetchHints(labKey, state, author);
+      }
       return false;
     }
     // Kept for its author; the screen and the asking are for whoever is signed in now.
     if (!(await isCurrent(labKey, author))) return true;
     // The hints and the answer button follow the counts, so the strip redraws.
     if (!show(labKey, stored) && state) deps.refreshStrip?.(labKey);
+    if (state) fetchHints(labKey, state, author);
     if (stored.status === "checking") poll(labKey, attemptId);
     return true;
   }
@@ -714,8 +737,9 @@ export function createRunCheck(deps: RunCheckDeps) {
         suite = await Promise.race([
           (async () => {
             // The checks were brought here when the lab was opened: nothing is fetched to start.
+            // Not so for a copy from a quick check: its hints may be back by now.
             const saved = await deps.suites.read(labKey);
-            return saved?.versionId === lab.versionId
+            return saved?.versionId === lab.versionId && !saved.quickCheck
               ? saved
               : loadSuite(
                   { api: deps.api, store: deps.suites },

@@ -108,6 +108,7 @@ export function createModerationController({
           speechToTextEnabled?: boolean;
           speechMinutesPerDay?: number;
           speechKeyterms?: string[];
+          maxScheduledPerPerson?: number;
         };
       }>,
     ) {

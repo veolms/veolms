@@ -149,14 +149,8 @@ test("an upright phone video sent in a chat plays with all its controls on a lap
   await expect(sound.locator('[data-mute-icon="sound"] svg')).toBeVisible();
   await expect(sound.locator('[data-mute-icon="muted"] svg')).toBeHidden();
 
-  // Settings: a faster speed.
-  await viewer.getByRole("button", { name: "Settings" }).click();
-  await page.getByRole("menuitem", { name: /Playback speed/u }).click();
-  await page.getByRole("menuitemradio", { name: /^1\.5/u }).first().click();
-  await expect.poll(async () => (await viewerVideo(page)).rate).toBe(1.5);
-  // Escape closes the menu, not the viewer.
-  await page.keyboard.press("Escape");
-  await expect(page.getByRole("menu")).toHaveCount(0);
+  // A chat video has no settings (owner, 29 Dec 2026).
+  await expect(viewer.getByRole("button", { name: "Settings" })).toHaveCount(0);
   await expect(viewer).toBeVisible();
 
   // Full screen and back. The button used to sit under the time, which

@@ -81,6 +81,7 @@ export function VideoStage({
           height={file.height}
           // Its keys stay with the caption box below.
           keyboardEnabled={false}
+          showSettings={false}
           className="overflow-hidden rounded-lg shadow-[0_8px_30px_rgb(0_0_0/0.25)]"
         />
       </div>

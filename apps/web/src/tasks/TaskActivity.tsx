@@ -45,7 +45,7 @@ import {
   taskIconButtonClasses,
   taskQuietClasses,
   taskSendClasses,
-} from "./taskStyles";
+} from "./taskPageStyles";
 
 export function toTaskAttachmentItems(
   attachments: readonly TaskAttachment[],

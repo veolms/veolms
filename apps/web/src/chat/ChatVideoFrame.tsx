@@ -1,3 +1,4 @@
+import type { PlayerController } from "@veolms/video-player";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 
 import { FileVideoPlayer } from "../components/video";
@@ -42,6 +43,9 @@ export function ChatVideoFrame({
   keyboardEnabled = true,
   className,
   downloadUrl,
+  showSettings = true,
+  fillScreen = false,
+  onController,
 }: {
   src: string;
   mimeType?: string;
@@ -53,6 +57,14 @@ export function ChatVideoFrame({
   className?: string;
   /** Where the "can't play here" notice's Download saves the file from. */
   downloadUrl?: string;
+  /** False: no settings button (quality, speed), as in a chat. */
+  showSettings?: boolean;
+  /**
+   * The whole room, black beside the picture, with no controls: the viewer
+   * on a phone held sideways draws its own. The player stays the same one.
+   */
+  fillScreen?: boolean;
+  onController?: (controller: PlayerController | null) => void;
 }) {
   const [unplayable, setUnplayable] = useState<VideoFormatCheck | null>(null);
   const checked = useRef<string | null>(null);
@@ -86,13 +98,15 @@ export function ChatVideoFrame({
     <div className="flex size-full items-center justify-center [container-type:size]">
       <div
         className={cn(
-          "w-[min(100cqw,calc(100cqh*var(--chat-video-ratio)))]",
+          fillScreen
+            ? "size-full"
+            : "w-[min(100cqw,calc(100cqh*var(--chat-video-ratio)))]",
           className,
         )}
         style={
           {
             "--chat-video-ratio": ratio,
-            aspectRatio: String(ratio),
+            aspectRatio: fillScreen ? undefined : String(ratio),
           } as CSSProperties
         }
         onClick={(event) => event.stopPropagation()}
@@ -125,6 +139,9 @@ export function ChatVideoFrame({
             autoPlay={autoPlay}
             keyboardEnabled={keyboardEnabled}
             fillFrame
+            showSettings={showSettings}
+            pageControls={fillScreen}
+            onController={onController}
             onError={() => {
               // This device's copy did not play: the network's is used.
               if (media.local) media.fallBack();

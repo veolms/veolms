@@ -99,7 +99,7 @@ export function useDiscussionWorkspaceCardActions({
     if (isNote) {
       const revision = ++noteBookmarkRevision.current;
       void learningInteractionsService
-        .toggleNoteBookmark(sourceId)
+        .toggleNoteBookmark(sourceId, desiredBookmarked)
         .then((response) => {
           if (revision !== noteBookmarkRevision.current) return;
           const bookmarked =

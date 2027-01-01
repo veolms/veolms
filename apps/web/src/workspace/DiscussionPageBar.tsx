@@ -458,8 +458,8 @@ const TAB_NOUNS: Record<string, [string, string]> = {
 
 export interface DiscussionListCountProps {
   tab: string;
-  /** Unknown until the first page of this list is in. */
-  total: number | undefined;
+  /** Unknown until the first page of this list is in; null if it failed. */
+  total: number | null | undefined;
   page: number;
   perPage: number;
   search: string;
@@ -475,6 +475,8 @@ export function DiscussionListCount({
   search,
   onClearSearch,
 }: DiscussionListCountProps) {
+  // Empty, so the filters beside it stay where they are.
+  if (total === null) return <span className="flex-1" />;
   if (total === undefined) {
     // Takes the line's room, as the count does once it is in, so what sits
     // after it (the phone's filter button) is already where it stays.

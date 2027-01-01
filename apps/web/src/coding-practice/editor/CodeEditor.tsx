@@ -131,7 +131,7 @@ const theme = EditorView.theme({
   },
   ".cm-gutters": {
     backgroundColor: "transparent",
-    color: "color-mix(in srgb, var(--muted) 75%, transparent)",
+    color: "var(--text-secondary)",
     border: "none",
   },
   ".cm-activeLine": {

@@ -11,6 +11,8 @@ export const chatKeys = {
   person: (userId: string) => [...chatKeys.all, "person", userId] as const,
   stars: () => [...chatKeys.all, "stars"] as const,
   profile: () => [...chatKeys.all, "profile"] as const,
+  /** Your messages that are sent later, all chats. */
+  scheduled: () => [...chatKeys.all, "scheduled"] as const,
   speech: () => [...chatKeys.all, "speech"] as const,
   platformSettings: () => [...chatKeys.all, "platform-settings"] as const,
   search: (roomId: string, q: string) =>

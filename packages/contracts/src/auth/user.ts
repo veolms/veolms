@@ -75,8 +75,15 @@ export const phoneCodeStatusResponseSchema = z.object({
   failure: z.enum(["not_on_whatsapp", "other"]).nullable(),
 });
 
+/**
+ * True when the screen said that going on means agreeing to offers and course
+ * updates on WhatsApp. Left out by screens that don't say so.
+ */
+const agreesToWhatsAppOffersSchema = z.boolean().optional();
+
 export const phoneVerificationVerifyRequestSchema = z.object({
   phoneNo: phoneNumberSchema,
+  agreesToWhatsAppOffers: agreesToWhatsAppOffersSchema,
   code: z
     .string()
     .length(6, "Code must be exactly 6 digits")
@@ -137,6 +144,7 @@ export const registerRequestSchema = z
       .min(1, "Display name is required")
       .max(100)
       .meta({ example: "Ada Lovelace" }),
+    agreesToWhatsAppOffers: agreesToWhatsAppOffersSchema,
   })
   .refine((data) => data.email || data.phoneNo, {
     message: "Either email or phone number must be provided",

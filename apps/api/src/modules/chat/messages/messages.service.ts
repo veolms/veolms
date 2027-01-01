@@ -17,6 +17,7 @@ import {
   isAssistantUserId,
   isSystemNoticesUserId,
   type ChatAttachmentRef,
+  type DatabaseExecutor,
 } from "@veolms/database";
 
 import { AppError } from "../../../lib/errors.ts";
@@ -649,6 +650,11 @@ export function createMessagesService(runtime: ChatRuntime) {
          * stream joins it before its first message arrives.
          */
         beforePublish?: () => Promise<void>;
+        /**
+         * A message that waited for its time: its files are held (`waiting`),
+         * and it stops waiting in the transaction that saves it.
+         */
+        scheduled?: { stopWaiting: (trx: DatabaseExecutor) => Promise<void> };
       } = {},
     ) {
       if (Buffer.byteLength(input.body) > CHAT_BODY_MAX_BYTES) {
@@ -668,6 +674,7 @@ export function createMessagesService(runtime: ChatRuntime) {
       // Files: finished uploads of this sender for this chat. A retry of a
       // message already sent finds its files attached: return that message.
       const attachmentIds = [...new Set(input.attachmentIds ?? [])];
+      const fileStatus = options.scheduled ? "waiting" : "ready";
       let attachments: ChatAttachmentRef[] = [];
       if (attachmentIds.length > 0) {
         if (!room.attachments_allowed && !ctx.canModerate) {
@@ -678,6 +685,7 @@ export function createMessagesService(runtime: ChatRuntime) {
           userId,
           roomId,
           attachmentIds,
+          fileStatus,
         );
         if (uploads.length !== attachmentIds.length) {
           const already = await repository.findSeqByClient(
@@ -722,7 +730,12 @@ export function createMessagesService(runtime: ChatRuntime) {
               room.kind,
               input.replyToRoomId,
               input.replyToSeq,
-            )
+            ).catch((error: unknown) => {
+              // Gone since it was scheduled: sent without the quote, as a
+              // reply in a group is.
+              if (options.scheduled && error instanceof AppError) return null;
+              throw error;
+            })
           : null;
 
       const recipientOfRequest =
@@ -761,7 +774,7 @@ export function createMessagesService(runtime: ChatRuntime) {
           kind: "text",
           body: input.body,
           // A private reply's quote is in another chat: set after sending.
-          replyToSeq: privateQuote ? null : (input.replyToSeq ?? null),
+          replyToSeq: input.replyToRoomId ? null : (input.replyToSeq ?? null),
           mentions,
           mentionAll,
           exemptLimits:
@@ -770,6 +783,7 @@ export function createMessagesService(runtime: ChatRuntime) {
             isSystemNoticesUserId(userId),
           maxBeforeAccept,
           attachments,
+          bySystem: Boolean(options.scheduled),
         },
         // In the same transaction as the message: its files are its own the
         // moment it exists (a failure after saving it used to leave them
@@ -783,6 +797,7 @@ export function createMessagesService(runtime: ChatRuntime) {
               attachments.map((a) => a.id),
               roomId,
               seq,
+              fileStatus,
             );
             if (attached !== attachments.length) {
               throw ChatErrors.uploadNotReady();
@@ -791,6 +806,7 @@ export function createMessagesService(runtime: ChatRuntime) {
           if (options.forwarded) {
             await repository.markForwarded(trx, roomId, seq);
           }
+          await options.scheduled?.stopWaiting(trx);
         },
       );
 
@@ -850,8 +866,11 @@ export function createMessagesService(runtime: ChatRuntime) {
           });
         }
       }
-      // Your own message counts as read.
-      receipts.add({ roomId, userId, readSeq: seq, deliveredSeq: seq });
+      // Your own message counts as read. One that went out by itself says
+      // nothing about what its sender has seen.
+      if (!options.scheduled) {
+        receipts.add({ roomId, userId, readSeq: seq, deliveredSeq: seq });
+      }
       return { message, duplicate: result.outcome === "duplicate" };
     },
 

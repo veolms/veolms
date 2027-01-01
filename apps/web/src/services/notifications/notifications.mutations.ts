@@ -1,16 +1,87 @@
 import type {
+  Notification,
+  NotificationListResponse,
+  NotificationPreferencesResponse,
+  NotificationSummary,
   NotificationQuietHoursOverride,
   NotificationQuietHoursState,
   UpdateNotificationPreferences,
   UpsertNotificationQuietHours,
 } from "@veolms/contracts";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import {
+  useMutation,
+  useQueryClient,
+  type InfiniteData,
+  type QueryClient,
+} from "@tanstack/react-query";
 import type { ApiError } from "../../lib/api-error";
 import { authStore, useAuthStore } from "../../store/auth.store";
 
 import { notificationKeys } from "./notifications.keys";
 import { noteNotificationQuietHoursWrite } from "./notifications.queries";
 import { notificationsService } from "./notifications.service";
+
+type Lists = InfiniteData<NotificationListResponse>;
+
+/**
+ * Shows a change at once, also while it waits for internet. A refused one is
+ * put right by asking the server again.
+ */
+function showInLists(
+  queryClient: QueryClient,
+  change: (item: Notification) => Notification | null,
+) {
+  let unread = 0;
+  const counted = new Set<string>();
+  queryClient.setQueriesData<Lists>(
+    { queryKey: notificationKeys.lists() },
+    (lists) =>
+      lists && {
+        ...lists,
+        pages: lists.pages.map((page) => ({
+          ...page,
+          items: page.items.flatMap((item) => {
+            const next = change(item);
+            if (!counted.has(item.id)) {
+              counted.add(item.id);
+              const isUnread = next !== null && next.readAt === null;
+              unread += Number(isUnread) - Number(item.readAt === null);
+            }
+            return next ? [next] : [];
+          }),
+        })),
+      },
+  );
+  queryClient.setQueryData<NotificationSummary>(
+    notificationKeys.summary(),
+    (summary) =>
+      summary && {
+        ...summary,
+        unreadCount: Math.max(0, summary.unreadCount + unread),
+      },
+  );
+}
+
+function useNotificationChange<TVariables, TData>(
+  mutationFn: (variables: TVariables) => Promise<TData>,
+  change: (item: Notification, variables: TVariables) => Notification | null,
+) {
+  const queryClient = useQueryClient();
+  const refresh = useRefreshNotifications();
+  return useMutation({
+    mutationFn,
+    networkMode: "always",
+    onMutate: async (variables) => {
+      // A list still on its way would show the old state again.
+      await queryClient.cancelQueries({ queryKey: notificationKeys.lists() });
+      showInLists(queryClient, (item) => change(item, variables));
+    },
+    onSuccess: refresh,
+    onError: () => void refresh(),
+  });
+}
+
+const now = () => new Date().toISOString();
 
 function useRefreshNotifications() {
   const queryClient = useQueryClient();
@@ -47,46 +118,66 @@ function publishQuietHours(
   queryClient.setQueryData(notificationKeys.quietHours(accountId), data);
 }
 
-export function useMarkNotificationRead() {
-  const refresh = useRefreshNotifications();
-  return useMutation({
-    mutationFn: notificationsService.markRead,
-    onSuccess: refresh,
-  });
-}
+export const useMarkNotificationRead = () =>
+  useNotificationChange(notificationsService.markRead, (item, id) =>
+    item.id === id ? { ...item, readAt: item.readAt ?? now() } : item,
+  );
 
-export function useMarkNotificationUnread() {
-  const refresh = useRefreshNotifications();
-  return useMutation({
-    mutationFn: notificationsService.markUnread,
-    onSuccess: refresh,
-  });
-}
+export const useMarkNotificationUnread = () =>
+  useNotificationChange(notificationsService.markUnread, (item, id) =>
+    item.id === id ? { ...item, readAt: null } : item,
+  );
 
-export function useMarkAllNotificationsRead() {
-  const refresh = useRefreshNotifications();
-  return useMutation({
-    mutationFn: notificationsService.markAllRead,
-    onSuccess: refresh,
-  });
-}
+export const useMarkAllNotificationsRead = () =>
+  useNotificationChange<void, { updatedCount: number }>(
+    notificationsService.markAllRead,
+    (item) => ({ ...item, readAt: item.readAt ?? now() }),
+  );
 
-export function useArchiveNotification() {
-  const refresh = useRefreshNotifications();
-  return useMutation({
-    mutationFn: notificationsService.archive,
-    onSuccess: refresh,
-  });
-}
+export const useArchiveNotification = () =>
+  useNotificationChange(notificationsService.archive, (item, id) =>
+    item.id === id ? null : item,
+  );
+
+const preferenceChanges = ["notification-preferences"];
 
 export function useUpdateNotificationPreferences() {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (input: UpdateNotificationPreferences) =>
       notificationsService.updatePreferences(input),
+    networkMode: "always",
+    onMutate: async ({ preferences }) => {
+      const queryKey = notificationKeys.preferences();
+      await queryClient.cancelQueries({ queryKey });
+      const changed = new Map(
+        preferences.map((item) => [
+          `${item.notificationType}:${item.channel}`,
+          item,
+        ]),
+      );
+      queryClient.setQueryData<NotificationPreferencesResponse>(
+        queryKey,
+        (shown) => {
+          if (!shown) return shown;
+          const kept = shown.preferences.filter(
+            (item) => !changed.has(`${item.notificationType}:${item.channel}`),
+          );
+          return { ...shown, preferences: [...kept, ...changed.values()] };
+        },
+      );
+    },
     onSuccess: (data) => {
+      // An answer to an earlier change must not undo a later one on screen.
+      if (queryClient.isMutating({ mutationKey: preferenceChanges }) > 1)
+        return;
       queryClient.setQueryData(notificationKeys.preferences(), data);
     },
+    onError: () =>
+      void queryClient.invalidateQueries({
+        queryKey: notificationKeys.preferences(),
+      }),
+    mutationKey: preferenceChanges,
   });
 }
 
@@ -102,6 +193,7 @@ export function useUpsertNotificationQuietHours() {
       assertActiveAccount(accountId);
       return notificationsService.upsertQuietHours(input, accountId);
     },
+    networkMode: "always",
     onSuccess: (data, variables) => {
       publishQuietHours(queryClient, variables.accountId, data);
     },
@@ -150,6 +242,7 @@ export function useDisableNotificationQuietHours() {
       assertActiveAccount(accountId);
       return notificationsService.disableQuietHours(accountId);
     },
+    networkMode: "always",
     onSuccess: (data, variables) => {
       publishQuietHours(queryClient, variables.accountId, data);
     },

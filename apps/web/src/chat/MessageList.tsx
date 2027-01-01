@@ -20,7 +20,8 @@ import type { ChatThread, OutgoingMessage } from "../services/chat";
 import { StorageFullNotice } from "../storage/StorageFullNotice";
 import { useHasMouse } from "./useHasMouse";
 import { dayLabel, sameDay } from "./chatFormat";
-import { LOST_PHOTO } from "./ChatImage";
+import { asAttachment } from "./outgoingAttachment";
+import { FlyAway } from "./schedule/FlyAway";
 import { DAY_PILL } from "./chatTheme";
 import { useFloatingDayChip } from "./useFloatingDayChip";
 import { FailedMark } from "./BubbleMeta";
@@ -84,8 +85,9 @@ function topRow(box: HTMLElement): { seq: number; offset: number } | null {
  * the guess, then at their real size (a video message 470px, not 56), and
  * everything above slid up by hundreds of pixels (production, 15 Nov). From
  * `start` (the bottom when null) about two screens of rows are drawn now;
- * two frames later they go back to being skipped when off screen, with
- * their real size remembered.
+ * each goes back to being skipped when off screen once it is off screen,
+ * with its real size remembered. Given back while on screen, Chrome counted
+ * the row as having jumped there.
  */
 function drawRowsNow(box: HTMLElement, start: HTMLElement | null) {
   const rows = [...box.querySelectorAll<HTMLElement>('[id^="chat-message-"]')];
@@ -104,6 +106,8 @@ function drawRowsNow(box: HTMLElement, start: HTMLElement | null) {
   const drawn: HTMLElement[] = [];
   const draw = (row: HTMLElement) => {
     row.style.contentVisibility = "visible";
+    // As `auto` has it: drawn from a whole pixel, not a fraction beside.
+    row.style.contain = "layout style paint";
     drawn.push(row);
     return row.offsetHeight;
   };
@@ -124,11 +128,19 @@ function drawRowsNow(box: HTMLElement, start: HTMLElement | null) {
       height += draw(rows[i]!);
     }
   }
-  requestAnimationFrame(() =>
-    requestAnimationFrame(() => {
-      for (const row of drawn) row.style.contentVisibility = "";
-    }),
+  const observer = new IntersectionObserver(
+    (entries) => {
+      for (const { isIntersecting, target } of entries) {
+        if (isIntersecting) continue;
+        const { style } = target as HTMLElement;
+        style.contentVisibility = "";
+        style.contain = "";
+        observer.unobserve(target);
+      }
+    },
+    { root: box },
   );
+  for (const row of drawn) observer.observe(row);
 }
 
 /** Puts a message in the middle of the list. */
@@ -182,23 +194,9 @@ function asMessage(
     mentioned: outgoing.mentioned ?? [],
     mentionAll: outgoing.mentionAll,
     reactions: {},
-    attachments: outgoing.files.map((file) => ({
-      id: file.localId,
-      kind: file.kind,
-      name: file.name,
-      mimeType: file.mimeType,
-      size: file.file.size,
-      width: file.width ?? null,
-      height: file.height ?? null,
-      durationMs: file.durationMs ?? null,
-      waveform: file.waveform ?? null,
-      transcript: null,
-      url:
-        file.previewUrl ??
-        (file.kind === "image" && outgoing.status === "failed"
-          ? LOST_PHOTO
-          : "blob:pending"),
-    })),
+    attachments: outgoing.files.map((file) =>
+      asAttachment(file, outgoing.status === "failed"),
+    ),
     pinned: false,
     createdAt: outgoing.createdAt,
     editedAt: null,
@@ -801,8 +799,10 @@ export function MessageList({
                       ? pending.find((p) => p.message.id === message.id)
                           ?.outgoing
                       : undefined;
+                  // Scheduled a moment ago: seen here once, then gone.
+                  const Frame = pendingInfo?.schedule ? FlyAway : Fragment;
                   return (
-                    <Fragment key={rowKey(message)}>
+                    <Frame key={rowKey(message)}>
                       {showUnread ? (
                         <div
                           data-unread-divider
@@ -825,14 +825,14 @@ export function MessageList({
                         onJumpTo={calls.onJumpTo}
                         onFollow={calls.onFollow}
                       />
-                      {pendingInfo ? (
+                      {pendingInfo && !pendingInfo.schedule ? (
                         <PendingStatus
                           outgoing={pendingInfo}
                           onRetry={() => onRetry(pendingInfo.clientId)}
                           onDiscard={() => onDiscard(pendingInfo.clientId)}
                         />
                       ) : null}
-                    </Fragment>
+                    </Frame>
                   );
                 })}
             </section>

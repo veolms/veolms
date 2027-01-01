@@ -103,6 +103,7 @@ export interface UseAcademyPageContentArgs {
   navigateBackSection: string | undefined;
   onExitSettings: (() => void) | undefined;
   onNavigateBack: (() => void) | undefined;
+  onCloseMiniPlayer: (() => void) | undefined;
   onNavigatePage: NavigateTo;
   onOpenCourse: (
     course: Course | LearningCourse,
@@ -238,6 +239,7 @@ export function useAcademyPageContent({
   navigateBackSection,
   onExitSettings,
   onNavigateBack,
+  onCloseMiniPlayer,
   onNavigatePage,
   onOpenCourse,
   page,
@@ -879,6 +881,7 @@ export function useAcademyPageContent({
             {
               onNavigateBack: showPageBackButton ? onNavigateBack : undefined,
               sidebarPreferences,
+              onCloseMiniPlayer,
             } satisfies ExtensionPageOutletContext
           }
         />

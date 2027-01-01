@@ -12,10 +12,17 @@ import type {
   UpdateCodingAssignmentPlacementRequest,
   UpdateCodingExerciseRequest,
 } from "@veolms/contracts";
+import type { CheckInput } from "@veolms/code-checker";
 import { noteLinkRefs } from "@veolms/lesson-notes";
 import { RESTORE_REFUSALS } from "@veolms/contracts";
+import { config } from "../../../config.ts";
 import { AppError } from "../../../lib/errors.ts";
 import { getCourseForRestore } from "../../courses/shared/courses.utils.ts";
+import { buildCheckInput } from "../check/check-input.ts";
+import {
+  CheckUnavailableError,
+  getCodeCheckRunner,
+} from "../check/check-runner.ts";
 import * as repo from "../shared/coding.repository.ts";
 import {
   presentAssignment,
@@ -28,6 +35,7 @@ import {
   suiteHash,
   templateFor,
   testsFormatFor,
+  withoutAnswers,
   type CodingContent,
 } from "../shared/coding.suite.ts";
 import {
@@ -37,6 +45,12 @@ import {
   type CodingActor,
   type CodingServiceOptions,
 } from "../shared/coding.types.ts";
+import {
+  generatedCases,
+  judgeSlowRun,
+  judgeSolutionRuns,
+  setupProblems,
+} from "./generated-cases.ts";
 
 type ExerciseRow = NonNullable<Awaited<ReturnType<typeof repo.findExercise>>>;
 
@@ -49,6 +63,7 @@ const contentKeys = [
   "hints",
   "settings",
   "editorial",
+  "slowSolutionFiles",
 ] as const;
 
 /** Everything a new question starts with (a blank one, or the AI's). */
@@ -101,7 +116,11 @@ export function publishProblems(
   if (kind === "function" && content.tests.format === "cases" && testsWritten) {
     if (!content.entry.name) problems.push("Name the function the tests call.");
     if (content.tests.cases.every((test) => test.hidden))
-      problems.push("Show at least one test case to the learner.");
+      problems.push(
+        content.tests.cases.every((test) => test.generate)
+          ? "Big tests stay hidden: add at least one normal test the learner can see."
+          : "Show at least one test case to the learner.",
+      );
     const ids = new Set(content.tests.cases.map((test) => test.id));
     if (ids.size !== content.tests.cases.length)
       problems.push("Two test cases share an id.");
@@ -113,6 +132,68 @@ export function publishProblems(
   if (kind === "node" && !/\.(js|cjs|mjs|ts)$/.test(content.entry.file))
     problems.push("A Node.js exercise starts from a .js or .ts file.");
   return problems;
+}
+
+function refuse(problems: string[]): void {
+  if (problems.length > 0)
+    throw new AppError(400, "CODING_INCOMPLETE", problems.join(" "));
+}
+
+/**
+ * A lab with generated tests is run here, on the server: its answer (twice) for
+ * each right answer, then its slow answer, which must run out of time. Answers
+ * the author sent are thrown away. The tests come back with their answers.
+ */
+export async function answerBigTests(
+  kind: CodingExerciseKind,
+  draft: CodingContent,
+): Promise<CodingContent> {
+  const content = { ...draft, tests: withoutAnswers(draft.tests) };
+  refuse(setupProblems(kind, content));
+  const runner = getCodeCheckRunner(config);
+  if (content.tests.format !== "cases" || !runner.report)
+    throw new AppError(
+      400,
+      "CODING_INCOMPLETE",
+      "This server does not run lab code, so a lab with big tests cannot be published here.",
+    );
+  const run = async (input: CheckInput) => {
+    try {
+      return await runner.report!(input);
+    } catch (error) {
+      if (!(error instanceof CheckUnavailableError)) throw error;
+      throw new AppError(
+        503,
+        "CODING_CHECK_UNAVAILABLE",
+        "The code checker did not answer. Publish again in a moment.",
+      );
+    }
+  };
+  const { cases } = content.tests;
+  const solution: CheckInput = {
+    ...buildCheckInput("function", content, content.solutionFiles),
+    capture: true,
+  };
+  const judged = judgeSolutionRuns(
+    cases,
+    await run(solution),
+    await run(solution),
+  );
+  refuse(judged.problems);
+  const answered = cases.map((test) =>
+    test.generate ? { ...test, answer: judged.answers.get(test.id)! } : test,
+  );
+  const tests = { format: "cases" as const, cases: answered };
+  const slow = buildCheckInput(
+    "function",
+    {
+      ...content,
+      tests: { ...tests, cases: generatedCases({ ...content, tests }) },
+    },
+    content.slowSolutionFiles ?? [],
+  );
+  refuse(judgeSlowRun(cases, await run(slow)));
+  return { ...content, tests };
 }
 
 export function createAuthoringService(options: CodingServiceOptions) {
@@ -342,6 +423,7 @@ export function createAuthoringService(options: CodingServiceOptions) {
       hints: repo.toJson(content.hints),
       settings: repo.toJson(content.settings),
       editorial: content.editorial,
+      slow_solution_files: repo.toJson(content.slowSolutionFiles ?? []),
       suite_hash: suiteHash(kind, content),
       validated_at: null,
       published_at: null,
@@ -428,6 +510,7 @@ export function createAuthoringService(options: CodingServiceOptions) {
           hints: values.hints,
           settings: values.settings,
           editorial: values.editorial,
+          slow_solution_files: values.slow_solution_files,
           suite_hash: values.suite_hash,
           validated_at: null,
           updated_at: now,
@@ -455,6 +538,8 @@ export function createAuthoringService(options: CodingServiceOptions) {
       hints: payload.hints ?? current.hints,
       settings: payload.settings ?? current.settings,
       editorial: payload.editorial ?? current.editorial,
+      slowSolutionFiles:
+        payload.slowSolutionFiles ?? current.slowSolutionFiles ?? [],
     };
   }
 
@@ -506,11 +591,22 @@ export function createAuthoringService(options: CodingServiceOptions) {
         );
       content = { ...content, tests: { ...content.tests, tests: found } };
     }
-    const problems = publishProblems(exercise.kind, content);
-    if (problems.length > 0)
-      throw new AppError(400, "CODING_INCOMPLETE", problems.join(" "));
+    refuse(publishProblems(exercise.kind, content));
+    const big = generatedCases(content).length > 0;
+    if (big) content = await answerBigTests(exercise.kind, content);
     const now = new Date();
     await database.transaction().execute(async (trx) => {
+      // The server runs above take a while: an edit saved meanwhile must not
+      // be published with the answers of what was run.
+      if (big) {
+        const current = await repo.findLatestVersion(trx, exerciseId);
+        if (current?.updated_at.getTime() !== latest.updated_at.getTime())
+          throw new AppError(
+            409,
+            "CODING_SUITE_CHANGED",
+            "The lab changed while it was being checked. Publish again.",
+          );
+      }
       await repo.updateVersion(trx, latest.id, {
         tests: repo.toJson(content.tests),
         suite_hash: suiteHash(exercise.kind, content),
