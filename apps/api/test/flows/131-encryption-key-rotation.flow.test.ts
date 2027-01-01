@@ -4,21 +4,29 @@
  * the old key and is lost the moment the API starts with the new one, so the
  * columns are found in the database, not listed here: one added later fails
  * this file until it is saved below and in the command's COLUMNS.
+ * On a database of its own: the command rewrites every encrypted value there is.
  */
+import { FLOW_DATABASE_URL, assertFlowDatabaseName } from "./setup/flow-env.ts";
+
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import { execFile } from "node:child_process";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import pg from "pg";
 import { sql } from "kysely";
 
-// The flow environment first: the API's config is read on first import.
-import {
-  signedInAdmin,
-  signedUpLearner,
-  startFlowApp,
-} from "./setup/flow-app.ts";
+import { rebuildTestDatabase } from "./setup/flow-database.ts";
+import { FLOW_ADMIN } from "./setup/flow-fixtures.ts";
 
+const url = new URL(FLOW_DATABASE_URL);
+url.pathname = `${url.pathname}_key_rotation`;
+const databaseName = assertFlowDatabaseName(url.toString());
+await rebuildTestDatabase(url.toString());
+// Before the API's config is read: this file's API and the command use it.
+process.env.DATABASE_URL = url.toString();
+
+const { signedInAdmin, startFlowApp } = await import("./setup/flow-app.ts");
 const { config } = await import("../../src/config.ts");
 const { decryptSecret, encryptSecret } =
   await import("../../src/lib/secret-crypto.ts");
@@ -26,7 +34,6 @@ const totp = await import("../../src/modules/auth/shared/auth.utils.ts");
 
 const flow = await startFlowApp();
 const admin = await signedInAdmin(flow);
-const { userId } = await signedUpLearner(flow, "rotation");
 
 const OLD_KEY = config.MFA_ENCRYPTION_KEY;
 const NEW_KEY = "flow_test_rotated_encryption_key_at_least_32_chars";
@@ -101,50 +108,84 @@ function readAll(stored: Stored) {
   );
 }
 
-// Other files share this database: only this file's values are rotated.
-async function clearValues() {
-  await flow.database.deleteFrom("user_totp_credentials").execute();
-  await flow.database.deleteFrom("creator_payment_configs").execute();
-  await flow.database.deleteFrom("ai_provider_keys").execute();
-  await flow.database.deleteFrom("ai_settings").execute();
+// One value at least in every encrypted column. The AI keys are saved as an
+// admin saves them; Anthropic's is also kept in ai_settings.
+for (const provider of ["anthropic", "openai", "gemini", "xai"]) {
+  const saved = await admin.put(`/v1/platform/ai-providers/${provider}`, {
+    apiKey: `sk-${provider}-flow-rotation-key-0000`,
+  });
+  assert.equal(saved.status, 200, JSON.stringify(saved.body));
 }
-
-async function saveValues() {
-  await clearValues();
-  await flow.database
-    .insertInto("user_totp_credentials")
-    .values({
-      id: crypto.randomUUID(),
-      user_id: userId,
-      secret_encrypted: totp.encryptSecret("JBSWY3DPEHPK3PXP", OLD_KEY),
-    })
-    .execute();
-  await flow.database
-    .insertInto("creator_payment_configs")
-    .values({
-      id: crypto.randomUUID(),
-      creator_id: userId,
-      provider: "razorpay",
-      encrypted_key_id: encryptSecret("rzp_test_rotation"),
-      encrypted_key_secret: encryptSecret("rotation-key-secret"),
-      encrypted_webhook_secret: encryptSecret("rotation-webhook-secret"),
-    })
-    .execute();
-  // As an admin saves them; Anthropic's is also kept in ai_settings.
-  for (const provider of ["anthropic", "openai", "gemini", "xai"]) {
-    const saved = await admin.put(`/v1/platform/ai-providers/${provider}`, {
-      apiKey: `sk-${provider}-flow-rotation-key-0000`,
-    });
-    assert.equal(saved.status, 200, JSON.stringify(saved.body));
-  }
-}
+await flow.database
+  .insertInto("user_totp_credentials")
+  .values({
+    id: crypto.randomUUID(),
+    user_id: FLOW_ADMIN.id,
+    secret_encrypted: totp.encryptSecret("JBSWY3DPEHPK3PXP", OLD_KEY),
+  })
+  .execute();
+await flow.database
+  .insertInto("creator_payment_configs")
+  .values({
+    id: crypto.randomUUID(),
+    creator_id: FLOW_ADMIN.id,
+    provider: "razorpay",
+    encrypted_key_id: encryptSecret("rzp_test_rotation"),
+    encrypted_key_secret: encryptSecret("rotation-key-secret"),
+    encrypted_webhook_secret: encryptSecret("rotation-webhook-secret"),
+  })
+  .execute();
+// One row, whose id is `true`.
+await flow.database
+  .insertInto("self_host_storage_settings")
+  .values({
+    provider: "s3",
+    region: "auto",
+    bucket: "rotation",
+    access_key_id: "rotation",
+    secret_access_key_encrypted: encryptSecret("rotation-storage-secret"),
+  })
+  .execute();
+await flow.database
+  .insertInto("outgoing_webhook_endpoints")
+  .values({
+    name: "Rotated",
+    host: "hooks.example",
+    event_types: ["user.registered"],
+    address_encrypted: encryptSecret("https://hooks.example/rotation"),
+    secret_encrypted: encryptSecret("whsec_rotation_new"),
+    previous_secret_encrypted: encryptSecret("whsec_rotation_old"),
+  })
+  .execute();
+const workshopId = crypto.randomUUID();
+await flow.database
+  .insertInto("workshops")
+  .values({
+    id: workshopId,
+    slug: "key-rotation",
+    title: "Key rotation",
+    host_user_id: FLOW_ADMIN.id,
+    created_by: FLOW_ADMIN.id,
+    resources: "[]",
+  })
+  .execute();
+await flow.database
+  .insertInto("workshop_sessions")
+  .values({
+    id: crypto.randomUUID(),
+    workshop_id: workshopId,
+    starts_at: new Date("2030-01-01T10:00:00Z"),
+    ends_at: new Date("2030-01-01T11:00:00Z"),
+    time_zone: "Asia/Kolkata",
+    join_url_encrypted: encryptSecret("https://meet.example/rotation"),
+  })
+  .execute();
 
 await test("changing the encryption key keeps every saved secret readable, AI keys included", async () => {
-  await saveValues();
   const before = await storedValues();
   const secrets = readAll(before);
   for (const [column, values] of Object.entries(secrets)) {
-    assert.ok(values.length > 0, `${column}: save a value in saveValues()`);
+    assert.ok(values.length > 0, `${column}: save a value above`);
     assert.ok(!values.includes(null), `${column} is readable to begin with`);
   }
   assert.deepEqual(secrets["ai_provider_keys.api_key_encrypted"], [
@@ -176,7 +217,6 @@ await test("changing the encryption key keeps every saved secret readable, AI ke
 });
 
 await test("an AI key that cannot be read stops the change before anything is written", async () => {
-  await saveValues();
   await flow.database
     .updateTable("ai_provider_keys")
     .set({ api_key_encrypted: "not:a:secret" })
@@ -195,5 +235,15 @@ await test("an AI key that cannot be read stops the change before anything is wr
   assert.deepEqual(await storedValues(), before);
 });
 
-await clearValues();
 await flow.close();
+
+const maintenanceUrl = new URL(FLOW_DATABASE_URL);
+maintenanceUrl.pathname = "/postgres";
+const maintenance = new pg.Client({
+  connectionString: maintenanceUrl.toString(),
+});
+await maintenance.connect();
+await maintenance.query(
+  `drop database if exists "${databaseName}" with (force)`,
+);
+await maintenance.end();
