@@ -221,7 +221,7 @@ with the old key.
 | `CACHE_ENABLED`                           | true    | Every process-local cache; `false` sends every read to the database. See docs/caching.md.                                                                                                                                                                                                                                            |
 | `CACHE_BUS_ENABLED`                       | true    | Cross-process cache invalidation over Postgres LISTEN/NOTIFY (one connection per process).                                                                                                                                                                                                                                           |
 | `LEARNING_PROGRESS_SYNC_SECONDS`          | 60      | Seconds between lesson progress batches while a video plays (15–600); pauses, a lesson's end and leaving the page send at once. Raise it in a load spike: pages follow after an API reload.                                                                                                                                          |
-| `PLAYER_SWITCHES_OFF`                     | unset   | Player changes to turn off, comma-separated, after an API reload (every server), no deploy: `stepDownReachesScreen`, `autoKeepsAllQualities`, `loaderUntilPicture`, `silentPlaylistAskedAgain`, `preparedLessonKept`, `keepPictureOnReload`. Who gets it when: see below.                                                            |
+| `PLAYER_SWITCHES_OFF`                     | unset   | Player changes to turn off, comma-separated, after an API reload (every server), no deploy: `stepDownReachesScreen`, `autoKeepsAllQualities`, `loaderUntilPicture`, `silentPlaylistAskedAgain`, `preparedLessonKept`, `keepPictureOnReload`, `stillBeforePicture`. Who gets it when: see below.                                      |
 | `CAPACITY_CPU_FULL_PERCENT`               | 80      | `GET /v1/ready/capacity` answers 503 (full) from this whole-machine CPU use, 5 s average; the proxy in front sends new requests to another server. Lower on the database boss.                                                                                                                                                       |
 | `CAPACITY_CPU_ROOM_PERCENT`               | 65      | Room again only below this, so a server does not flip around one value.                                                                                                                                                                                                                                                              |
 | `CAPACITY_MEMORY_FULL_PERCENT`            | 85      | The same for memory in use (page cache not counted).                                                                                                                                                                                                                                                                                 |
@@ -276,6 +276,12 @@ or with 4 cores or fewer), and not on Apple's browsers, in picture-in-picture
 or when the video itself is full screen; there, and with the switch off, the
 screen is black during the reload as it was. Turn it off if a wrong or frozen
 picture is reported after a repair.
+
+`stillBeforePicture`: a lesson with no first picture 0.4 s after it is opened
+shows a still of the place it starts at, from its own storyboard, until the
+picture comes. That asks for the storyboard's index and one small sheet at low
+priority, which the seek preview then has too. Turn it off if a still of the
+wrong place or lesson is reported.
 
 ## Migration notes
 
