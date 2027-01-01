@@ -14,10 +14,10 @@ import {
 import { cacheTags, createCache } from "@veolms/api-core";
 
 import {
+  type DatabaseExecutor,
   isAssistantUserId,
   isSystemNoticesUserId,
   type ChatAttachmentRef,
-  type DatabaseExecutor,
 } from "@veolms/database";
 
 import { AppError } from "../../../lib/errors.ts";
@@ -27,6 +27,8 @@ import {
   CHAT_MESSAGE_SENT_EVENT,
   isPushConfigured,
 } from "../../notifications/index.ts";
+import { listUserRoleNames } from "../../auth/authentication/authentication.repository.ts";
+import { createStorageGuard } from "../../storage/index.ts";
 import type { ChatMessageSentEvent } from "../push/chat-push.service.ts";
 import { encodeChatEvent } from "../realtime/chat-bus.ts";
 import { ROLE_LEVEL } from "../shared/chat.access.ts";
@@ -37,7 +39,7 @@ import {
   preview,
 } from "../shared/chat.presenters.ts";
 import { createRoomViews, type RoomAccess } from "../shared/chat.room-views.ts";
-import type { ChatRuntime } from "../shared/chat.runtime.ts";
+import type { ChatMessageSent, ChatRuntime } from "../shared/chat.runtime.ts";
 
 const HOUR_MS = 60 * 60 * 1000;
 /** One emoji (with skin tones / joiners), like WhatsApp reactions. */
@@ -84,6 +86,7 @@ export function createMessagesService(runtime: ChatRuntime) {
   const { database, repository, access, receipts, updates } = runtime;
   const views = createRoomViews(runtime);
   const outbox = createOutboxService();
+  const space = createStorageGuard();
 
   async function publishMessage(
     type: "message" | "update",
@@ -104,6 +107,16 @@ export function createMessagesService(runtime: ChatRuntime) {
       // Best effort: clients catch up by number (CHAT_ROOM_PLAN.md §5.4).
     }
   }
+
+  /** What other modules keep with a private chat's message as it changes. */
+  const changing =
+    (kind: string, message: ChatMessageSent) =>
+    async (trx: DatabaseExecutor) => {
+      if (kind !== "direct") return;
+      for (const change of runtime.directMessageChanging) {
+        await change(trx, message);
+      }
+    };
 
   async function loadMessage(roomId: string, seq: number) {
     const row = await repository.findMessage(database, roomId, seq);
@@ -602,15 +615,27 @@ export function createMessagesService(runtime: ChatRuntime) {
         let error: string | null = null;
         for (const row of rows) {
           try {
-            const attachmentIds = await repository.copyUploadsForForward(
-              database,
-              {
-                sourceRoomId: input.fromRoomId,
-                sourceIds: (row.attachments ?? []).map((a) => a.id),
-                ownerId: userId,
-                roomId,
-              },
-            );
+            const files = {
+              sourceRoomId: input.fromRoomId,
+              sourceIds: (row.attachments ?? []).map((a) => a.id),
+            };
+            const attachmentIds = await database
+              .transaction()
+              .execute(async (trx) => {
+                const bytes = await repository.bytesToForward(trx, files);
+                if (bytes > 0) {
+                  await space.assertCanStore(trx, {
+                    userId,
+                    roles: await listUserRoleNames(trx, userId),
+                    bytes,
+                  });
+                }
+                return await repository.copyUploadsForForward(trx, {
+                  ...files,
+                  ownerId: userId,
+                  roomId,
+                });
+              });
             await this.send(
               userId,
               roomId,
@@ -806,6 +831,20 @@ export function createMessagesService(runtime: ChatRuntime) {
           if (options.forwarded) {
             await repository.markForwarded(trx, roomId, seq);
           }
+          if (room.kind === "direct") {
+            for (const save of runtime.directMessageSaving) {
+              await save(trx, {
+                roomId,
+                seq,
+                senderId: userId,
+                clientId: input.clientId,
+                body: input.body,
+                hasFiles: attachments.length > 0,
+                isReply: Boolean(input.replyToSeq),
+                fromPage: input.fromPage ?? null,
+              });
+            }
+          }
           await options.scheduled?.stopWaiting(trx);
         },
       );
@@ -898,10 +937,13 @@ export function createMessagesService(runtime: ChatRuntime) {
       }
       await assertCanPost(userId, ctx);
       if (row.body === body) return { message: presentMessage(row) };
-      await repository.changeMessage(database, roomId, seq, {
-        kind: "edit",
-        body,
-      });
+      await repository.changeMessage(
+        database,
+        roomId,
+        seq,
+        { kind: "edit", body },
+        changing(ctx.room.kind, { roomId, seq, senderId: row.sender_id ?? "" }),
+      );
       return { message: await reloadAndPublish(roomId, seq) };
     },
 
@@ -930,11 +972,13 @@ export function createMessagesService(runtime: ChatRuntime) {
       } else {
         await assertCanActOnSender(userId, ctx, row.sender_id, row.sender_role);
       }
-      await repository.changeMessage(database, roomId, seq, {
-        kind: "delete",
-        by: userId,
-        reason: own ? "self" : "admin",
-      });
+      await repository.changeMessage(
+        database,
+        roomId,
+        seq,
+        { kind: "delete", by: userId, reason: own ? "self" : "admin" },
+        changing(ctx.room.kind, { roomId, seq, senderId: row.sender_id ?? "" }),
+      );
       if (!own) {
         await repository.log(database, {
           actorId: userId,

@@ -3,7 +3,7 @@
  * only picks which topic a message is about. Learners see these too, so no
  * text here may mention tasks unless it is for the team only.
  */
-import type { SupportTicketStatus } from "@veolms/contracts";
+import type { SupportTicketStatus, VeoHelpAnswerText } from "@veolms/contracts";
 
 import type {
   AiDecisionAnswer,
@@ -50,6 +50,50 @@ export function pickTopic(answers: Record<string, AiDecisionAnswer>): Topic {
     : "other";
 }
 
+/** Whole messages that mean one thing only: answered without the AI. */
+const SIMPLE: Partial<Record<Topic, readonly string[]>> = {
+  greeting: [
+    ...["hi", "hii", "hello", "hey", "hi there", "hello there", "hi veo"],
+    ...["hello veo", "hey veo", "good morning", "good afternoon"],
+    ...["good evening", "namaste", "namaskar", "नमस्ते", "नमस्कार", "हेलो"],
+  ],
+  thanks: [
+    ...["thanks", "thank you", "thankyou", "thanks a lot", "thank you so much"],
+    ...["thank you very much", "many thanks", "thx", "ty", "thanks veo"],
+    ...["shukriya", "dhanyavad", "dhanyawad", "धन्यवाद", "शुक्रिया"],
+  ],
+  my_tickets: [
+    ...["my tickets", "show my tickets", "show my open tickets"],
+    ...["my support tickets", "show my support tickets", "ticket status"],
+    ...["meri tickets", "meri tickets dikhao", "मेरी टिकट", "मेरे टिकट"],
+  ],
+  what_can_you_do: [
+    ...["what can you do", "who are you", "what are you", "help"],
+    ...["aap kya kar sakte ho", "tum kya kar sakte ho", "aap kaun ho"],
+  ],
+  talk_to_human: [
+    ...["talk to a human", "talk to human", "talk to a person"],
+    ...["talk to support", "talk to someone", "human", "agent"],
+  ],
+};
+const SIMPLE_TOPIC = new Map(
+  Object.entries(SIMPLE).flatMap(([topic, texts]) =>
+    texts.map((text) => [text, topic as Topic] as const),
+  ),
+);
+
+/** Words alone, in small letters: no punctuation, no emoji. */
+export const plainWords = (text: string) =>
+  text
+    .normalize("NFKC")
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ")
+    .trim();
+
+/** The topic of a message that is exactly one of `SIMPLE`, else null. */
+export const simpleTopic = (text: string): Topic | null =>
+  SIMPLE_TOPIC.get(plainWords(text)) ?? null;
+
 /** Who is being answered. */
 export interface Listener {
   firstName: string;
@@ -86,6 +130,28 @@ const HOW_TO: Partial<Record<Topic, (origin: string) => string>> = {
   profile: (origin) =>
     `You can change your name, photo, email and mobile number here: ${origin}/settings/profile`,
 };
+
+/** Built-in how-to answers: not used where approved help answers are. */
+export const isHowTo = (topic: Topic) => HOW_TO[topic] !== undefined;
+
+const STARTER_QUESTIONS: Partial<Record<Topic, string>> = {
+  my_courses: "Where do I find or open the courses I joined?",
+  lesson_files: "How do I download the files or resources of a lesson?",
+  certificates: "Where is my certificate? How do I download or share it?",
+  sign_in: "How do I sign in? How does the sign-in code (OTP) work?",
+  orders_refunds:
+    "Where are my purchases and invoices? How do I ask for a refund?",
+  profile: "How do I change my name, photo, email or mobile number?",
+};
+
+/** The built-in answers as drafts for an admin to read and approve. */
+export const HOW_TO_STARTERS = (origin: string): VeoHelpAnswerText[] =>
+  Object.entries(STARTER_QUESTIONS).map(([topic, question]) => ({
+    question,
+    en: HOW_TO[topic as Topic]!(origin),
+    hi: null,
+    hinglish: null,
+  }));
 
 /**
  * The fixed reply for a topic; null for `my_tickets` (it needs the list)

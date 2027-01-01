@@ -585,11 +585,13 @@ export async function startEarlyShakaPreload(
     return null;
   }
   if (
-    !existing &&
+    (!existing || !isThisVideo(existing)) &&
     lastAdoptedManifestUrl !== null &&
     withoutPathToken(source.src) === withoutPathToken(lastAdoptedManifestUrl)
   ) {
-    // Already being played by the player that adopted its preload.
+    // Already being played by the player that adopted its preload. Whatever
+    // else is prepared meanwhile (the next lesson) stays: the page's late
+    // request for the opened lesson used to throw it away.
     return null;
   }
   if (existing && !isThisVideo(existing)) {

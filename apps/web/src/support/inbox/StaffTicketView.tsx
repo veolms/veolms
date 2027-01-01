@@ -12,6 +12,7 @@ import {
   SUPPORT_CATEGORIES,
   SUPPORT_RATINGS,
 } from "../supportCatalog";
+import { DeveloperTask } from "./DeveloperTask";
 import { Fold } from "./Fold";
 import { ReportPicture } from "./ReportPicture";
 import { TicketActivity } from "./TicketActivity";
@@ -171,6 +172,8 @@ export function StaffTicketView({
         openField={openField}
         onOpenFieldChange={onOpenFieldChange}
       />
+
+      <DeveloperTask key={ticket.id} ticket={ticket} canManage={canManage} />
 
       <TicketActivity
         ticket={ticket}

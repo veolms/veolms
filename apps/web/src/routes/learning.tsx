@@ -219,7 +219,19 @@ export default function LearningRoute() {
     () => new URLSearchParams(location.search),
     [location.search],
   );
-  const targetLessonUuid = searchParams.get("lessonId");
+  // A lesson chosen by hand ends the look-up at the click: its address comes
+  // a moment later, and the list may arrive in between.
+  const [chosenLesson, setChosenLesson] = useState<{
+    locationKey: string;
+    lessonId: number;
+    view: CoursePlayerView | undefined;
+  } | null>(null);
+  const chosenLessonId =
+    chosenLesson?.locationKey === location.key ? chosenLesson.lessonId : null;
+  // Going back to that address looks its lesson up again.
+  useEffect(() => setChosenLesson(null), [location.key]);
+  const targetLessonUuid =
+    chosenLessonId === null ? searchParams.get("lessonId") : null;
   const threadDeepLinkId = getCoursePlayerThread(location.search);
   const noteDeepLinkId = getCoursePlayerNote(location.search);
   const hasDiscussionDeepLink = Boolean(threadDeepLinkId || noteDeepLinkId);
@@ -227,8 +239,6 @@ export default function LearningRoute() {
     (threadDeepLinkId || noteDeepLinkId) && targetLessonUuid
       ? targetLessonUuid
       : null;
-  // The quiz (`?view=quiz`) or the notes (`?view=notes`) in the video's place.
-  const requestedLessonView = getCoursePlayerView(location.search);
   const hasDiscussionReturnPath = isDiscussionsReturnPath(playerReturnPath);
 
   const canonicalCourseSlug = courseOverview?.course?.slug;
@@ -291,7 +301,9 @@ export default function LearningRoute() {
     return () => window.clearTimeout(timer);
   }, [namedLessonUuid]);
   const storedLessonUuid =
-    arrivalLessonUuid === givenUpLessonUuid ? null : arrivalLessonUuid;
+    chosenLessonId !== null || arrivalLessonUuid === givenUpLessonUuid
+      ? null
+      : arrivalLessonUuid;
   const wantedLessonUuid = targetLessonUuid ?? storedLessonUuid;
   const resolvedFromUuid = useMemo(() => {
     if (!wantedLessonUuid || allApiLessons.length === 0) return null;
@@ -301,7 +313,7 @@ export default function LearningRoute() {
     return idx >= 0 ? idx + 1 : null;
   }, [wantedLessonUuid, allApiLessons]);
 
-  const lessonId = resolvedFromUuid ?? routeLessonId;
+  const lessonId = chosenLessonId ?? resolvedFromUuid ?? routeLessonId;
 
   // The course's own address on a browser that has not opened the course
   // (a new device, a new Chrome profile) has no lesson of its own to go to
@@ -381,6 +393,29 @@ export default function LearningRoute() {
               isCourseOverviewFetching &&
               targetLessonUuid !== givenUpLessonUuid)),
   );
+  // A quiz link whose lesson the course does not have opens a lesson without
+  // the quiz view: it would start a try of that lesson's own quiz. So does one
+  // whose list does not come in time; a list that comes later still leads it
+  // to its lesson and quiz.
+  const quizLessonIsGone = Boolean(
+    targetLessonUuid &&
+    !resolvedFromUuid &&
+    (!isLessonUuidResolutionPending ||
+      targetLessonUuid === givenUpLessonUuid) &&
+    searchParams.get("view") === "quiz",
+  );
+  const lessonSearch = useMemo(() => {
+    if (!quizLessonIsGone) return location.search;
+    const kept = new URLSearchParams(location.search);
+    kept.delete("view");
+    return `?${kept}`;
+  }, [location.search, quizLessonIsGone]);
+  // The quiz (`?view=quiz`) or the notes (`?view=notes`) in the video's place.
+  // A lesson chosen by hand brings its own: the address still has the link's.
+  const requestedLessonView =
+    chosenLessonId === null
+      ? getCoursePlayerView(lessonSearch)
+      : chosenLesson?.view;
   // Until the address has the lesson's number, only this lesson may play.
   const awaitedLessonUuid =
     isLessonUuidResolutionPending || resolvedFromUuid ? storedLessonUuid : null;
@@ -441,7 +476,13 @@ export default function LearningRoute() {
     Boolean(targetLessonUuid) && resolvedFromUuid !== routeLessonId;
   useLayoutEffect(() => {
     // The number the address is about to get brings this back.
-    if (!courseSlug || storedLessonUuid || linkLeavesAddressLesson) return;
+    if (
+      !courseSlug ||
+      chosenLessonId !== null ||
+      storedLessonUuid ||
+      linkLeavesAddressLesson
+    )
+      return;
     const request = getLearningPlaybackRequestMetadata({
       courseSlug,
       lectureSlug,
@@ -460,10 +501,17 @@ export default function LearningRoute() {
     void import("../learning/earlyHlsPreload")
       .then(({ startEarlyHlsPreload }) => startEarlyHlsPreload(null, request))
       .catch(() => undefined);
-  }, [courseSlug, lectureSlug, linkLeavesAddressLesson, storedLessonUuid]);
+  }, [
+    chosenLessonId,
+    courseSlug,
+    lectureSlug,
+    linkLeavesAddressLesson,
+    storedLessonUuid,
+  ]);
 
   useEffect(() => {
     if (isLessonUuidResolutionPending) return;
+    if (chosenLessonId !== null) return;
     if (
       hasDiscussionDeepLink &&
       (!courseOverview ||
@@ -475,11 +523,7 @@ export default function LearningRoute() {
     // they are left out of the comparison and carried over a rewrite.
     const currentPath = `${location.pathname}${stripLoginDialogParams(location.search)}`;
     const nextPath = courseSlug
-      ? upsertCoursePlayerSessionFromRoute(
-          courseSlug,
-          location.search,
-          lessonId,
-        )
+      ? upsertCoursePlayerSessionFromRoute(courseSlug, lessonSearch, lessonId)
       : playerReturnPath;
     if (currentPath !== nextPath) {
       // A heading of the notes (`#<heading id>`) stays in the address.
@@ -489,12 +533,14 @@ export default function LearningRoute() {
       );
     }
   }, [
+    chosenLessonId,
     courseSlug,
     canonicalCourseSlug,
     courseOverview,
     hasDiscussionDeepLink,
     isLessonUuidResolutionPending,
     lessonId,
+    lessonSearch,
     location.hash,
     location.pathname,
     location.search,
@@ -511,7 +557,9 @@ export default function LearningRoute() {
       canonicalCourseSlug === courseSlug
     )
       return;
-    if (hasDiscussionDeepLink && isLessonUuidResolutionPending) return;
+    // The lesson being looked up is not in the address this one replaces.
+    if (isLessonUuidResolutionPending) return;
+    if (chosenLessonId !== null) return;
 
     migrateCoursePlayerSessionKey(courseSlug, canonicalCourseSlug);
     const threadId = noteDeepLinkId ? null : threadDeepLinkId;
@@ -528,6 +576,7 @@ export default function LearningRoute() {
     );
   }, [
     canonicalCourseSlug,
+    chosenLessonId,
     courseSlug,
     hasDiscussionDeepLink,
     requestedLessonView,
@@ -543,6 +592,13 @@ export default function LearningRoute() {
   const selectLesson = useCallback(
     (nextLessonId: number, view?: CoursePlayerView) => {
       if (!courseSlug) return;
+      if (namedLessonUuid) {
+        setChosenLesson({
+          locationKey: location.key,
+          lessonId: nextLessonId,
+          view,
+        });
+      }
       const isSameLesson = nextLessonId === lessonId;
       const noteId = isSameLesson ? getCoursePlayerNote(location.search) : null;
       const threadId =
@@ -555,7 +611,14 @@ export default function LearningRoute() {
       });
       navigateTo(path, { exact: true });
     },
-    [courseSlug, lessonId, location.search, navigateTo],
+    [
+      courseSlug,
+      lessonId,
+      location.key,
+      location.search,
+      namedLessonUuid,
+      navigateTo,
+    ],
   );
   const openCourseOverview = useCallback(() => {
     if (!courseSlug) return;
@@ -646,6 +709,7 @@ export default function LearningRoute() {
           lessonId={lessonId}
           awaitedLessonUuid={awaitedLessonUuid}
           linkedLessonUuid={linkedLessonUuid}
+          targetLessonUuid={targetLessonUuid}
           initialLessonView={requestedLessonView ?? "video"}
           mobileBottomNavigation={mobileBottomNavigation}
           onSelectLesson={selectLesson}

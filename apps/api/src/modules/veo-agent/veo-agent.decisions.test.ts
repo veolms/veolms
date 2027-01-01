@@ -56,5 +56,5 @@ void test("a request to change something that exists is asked for as a problem",
   assert.ok(question?.type === "choice");
   assert.match(question.options["problem"]!, /changed or fixed/);
   assert.match(question.options["feedback"]!, /entirely new/);
-  assert.equal(PROMPT_VERSION, "veo-agent-decisions-2026-12-23.1");
+  assert.equal(PROMPT_VERSION, "veo-agent-decisions-2026-12-31.2");
 });

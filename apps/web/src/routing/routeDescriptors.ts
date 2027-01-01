@@ -759,6 +759,13 @@ export const routeDescriptors = {
     title: "Support",
     description: "Problems reported by learners.",
   },
+  "support-inbox-veo": {
+    kind: "shell",
+    page: "extension",
+    section: "Support",
+    title: "Veo chats",
+    description: "What learners write to Veo.",
+  },
   "support-inbox-feedback": {
     kind: "shell",
     page: "extension",
@@ -829,6 +836,7 @@ export const destinationPaths: Readonly<Record<string, string>> = {
   support: "/support",
   "support-inbox": "/support-inbox",
   "support-inbox-feedback": "/support-inbox/feedback",
+  "support-inbox-veo": "/support-inbox/veo",
   tasks: "/tasks",
   chat: "/chat",
   practice: "/practice",
@@ -1224,6 +1232,7 @@ export const getEffectiveRouteId = (
   if (routeId === "support-inbox") {
     if (normalizedPath === "/support-inbox/feedback")
       return "support-inbox-feedback";
+    if (normalizedPath === "/support-inbox/veo") return "support-inbox-veo";
     return normalizedPath === "/support-inbox" ? routeId : "home-fallback";
   }
 

@@ -76,7 +76,9 @@ import {
 import type { ChatThread } from "../services/chat/chat.cache";
 import { useBackDismiss } from "../navigation/useBackDismiss";
 import { AssistantWelcome } from "./assistant/AssistantWelcome";
+import { useAgentReads } from "./veo-agent/useAgentReads";
 import { VeoAgentWelcome } from "./veo-agent/VeoAgentWelcome";
+import { VeoTeamNotice } from "./veo-agent/VeoTeamNotice";
 import {
   useVeoAgentCards,
   useVeoAgentInfo,
@@ -228,6 +230,13 @@ export function Conversation({
   const isAgentRoom =
     Boolean(agent.data?.roomId) && agent.data?.roomId === room.id;
   const agentCards = useVeoAgentCards(isAgentRoom ? room.id : null);
+  const agentReads = useAgentReads(
+    // Quiet while a team member answers: nothing is being read.
+    isAgentRoom && !agent.data?.takenOver
+      ? thread.data?.messages.at(-1)
+      : undefined,
+    viewerId,
+  );
   // Its messages are written and edited as a card changes: load the cards
   // again when any of them does.
   const agentSignature = useMemo(() => {
@@ -240,6 +249,8 @@ export function Conversation({
   useEffect(() => {
     if (!agentSignature) return;
     void client.invalidateQueries({ queryKey: veoAgentKeys.cards(room.id) });
+    // Someone from the team may have joined, or left.
+    void client.invalidateQueries({ queryKey: veoAgentKeys.info() });
   }, [agentSignature, room.id, client]);
   // Cards for every reply loaded, back to the oldest message here.
   const oldestLoadedSeq = useMemo(() => {
@@ -607,7 +618,11 @@ export function Conversation({
       }),
     knownPerson,
     ...(isAgentRoom
-      ? { agentCards: agentCards.bySeq, onAgentError: onToast }
+      ? {
+          agentCards: agentCards.bySeq,
+          agentPaused: Boolean(agent.data?.takenOver),
+          onAgentError: onToast,
+        }
       : {}),
     ...(isAssistantRoom
       ? {
@@ -996,7 +1011,9 @@ export function Conversation({
   const subtitle = isAgentRoom
     ? typing.length > 0
       ? doing
-      : "Bot"
+      : agentReads
+        ? `${agent.data?.agent?.name ?? "Veo"} is reading…`
+        : "Bot"
     : assistantSubtitle
       ? typing.length > 0
         ? doing
@@ -1163,6 +1180,7 @@ export function Conversation({
         subtitle={subtitle}
         active={
           typing.length > 0 ||
+          agentReads ||
           !!(isAssistantRoom
             ? assistant.data?.online && !assistant.data.problem
             : presence?.online)
@@ -1456,6 +1474,7 @@ export function Conversation({
             onDiscard={(clientId) => discardMessage(room.id, clientId)}
             typing={typing}
             recording={recording}
+            reading={agentReads}
           />
         ) : offline ? (
           <div className="relative flex flex-1">
@@ -1474,6 +1493,8 @@ export function Conversation({
           <ChatThreadSkeleton />
         )}
       </div>
+
+      {isAgentRoom && agent.data ? <VeoTeamNotice info={agent.data} /> : null}
 
       {isRequestForMe ? (
         <div className="flex flex-col items-center gap-3 border-t border-solid border-(--chat-line) bg-(--chat-panel) px-4 pt-4 pb-[max(1rem,var(--app-inset-bottom))] min-[641px]:[:root[data-content-layout=framed]_&]:pb-4">

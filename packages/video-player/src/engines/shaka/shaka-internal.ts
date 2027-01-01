@@ -298,9 +298,7 @@ export interface ShakaRuntimeLike {
     };
   };
   abr?: {
-    SimpleAbrManager?: new () => QualityChooserLike & {
-      playbackRateChanged(rate: number): void;
-    };
+    SimpleAbrManager?: new () => QualityChooserLike;
   };
 }
 

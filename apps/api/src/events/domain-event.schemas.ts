@@ -256,6 +256,13 @@ export const taskDoneEventSchema = z.strictObject({
   deepLink: internalDeepLink,
 });
 
+/** A task was for the owner of an area, and nobody is there to take it. */
+export const taskUnassignedEventSchema = z.strictObject({
+  recipientUserId: z.uuid(),
+  taskTitle: z.string().min(1).max(255),
+  deepLink: internalDeepLink,
+});
+
 /** The daily 10:00 note: tasks to do, and how many are late. */
 export const taskReminderEventSchema = z.strictObject({
   recipientUserId: z.uuid(),
@@ -302,6 +309,17 @@ export const supportAssignedEventSchema = z.strictObject({
   ticketKind: z.enum(["problem", "feedback"]),
   ticketTitle: z.string().max(200),
   assignedByName: z.string().min(1).max(255),
+  /** This many people reported it in a few minutes: told of once. */
+  reports: z.number().int().positive().optional(),
+});
+
+/** The developer task made from a ticket is done. */
+export const supportTaskDoneEventSchema = z.strictObject({
+  recipientUserId: z.uuid(),
+  ticketNumber: z.number().int(),
+  taskTitle: z.string().min(1).max(255),
+  actorName: z.string().min(1).max(255),
+  deepLink: internalDeepLink,
 });
 
 /** A new report or feedback item was sent to the support team. */
@@ -311,6 +329,21 @@ export const supportTicketCreatedEventSchema = z.strictObject({
   ticketNumber: z.number().int(),
   ticketKind: z.enum(["problem", "feedback"]),
   ticketTitle: z.string().max(200),
+  reports: z.number().int().positive().optional(),
+  /** Its owner and backup are away or left the team. */
+  nobodyThere: z.boolean().optional(),
+  /** For admins who may not read tickets: they set who has the area. */
+  outside: z.boolean().optional(),
+});
+
+/** A learner answered on a ticket through the Veo Agent. */
+export const supportLearnerRepliedEventSchema = z.strictObject({
+  recipientUserIds: z.array(z.uuid()).min(1).max(200),
+  ticketId: z.uuid(),
+  ticketNumber: z.number().int(),
+  ticketKind: z.enum(["problem", "feedback"]),
+  learnerName: z.string().min(1).max(255),
+  replySnippet: z.string().max(300),
 });
 
 /** Someone wrote to our WhatsApp number in a chat that was read. */
@@ -467,6 +500,21 @@ export const webhookHeldEventSchema = z.strictObject({
   name: z.string().min(1),
   host: z.string().min(1),
   reason: z.enum(["failing", "gone", "secret_unreadable"]),
+});
+
+/** Veo could not read too many of the messages it was sent lately. */
+export const veoAgentFailingEventSchema = z.strictObject({
+  failed: z.number().int().positive(),
+  total: z.number().int().positive(),
+  minutes: z.number().int().positive(),
+});
+
+/** A chat with Veo that a team member answers waits for them. */
+export const veoAgentTakeoverEventSchema = z.strictObject({
+  reason: z.enum(["message", "idle", "idle_admins"]),
+  roomId: z.uuid(),
+  takenBy: z.uuid().nullable(),
+  learnerName: z.string(),
 });
 
 /** Someone turned off a group of emails from an email's unsubscribe link. */

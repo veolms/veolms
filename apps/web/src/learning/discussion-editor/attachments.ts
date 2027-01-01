@@ -1,4 +1,7 @@
-import { CHAT_UPLOAD_MIME_TYPES } from "@veolms/contracts/chat";
+import {
+  CHAT_UPLOAD_CODE_EXTENSIONS,
+  CHAT_UPLOAD_MIME_TYPES,
+} from "@veolms/contracts/chat";
 
 import {
   createLocalComposerAttachment,
@@ -101,10 +104,11 @@ export function getClipboardMediaFiles(
 
 export async function selectDiscussionAttachment(
   file: File,
-  /** `audio`: also take the audio files chat takes (support does). */
-  { audio = false }: { audio?: boolean } = {},
+  /** `anyChatFile`: every file chat takes, ZIP and code too (support does). */
+  { anyChatFile = false }: { anyChatFile?: boolean } = {},
 ): Promise<DiscussionAttachmentResult> {
-  const validationMessage = validateAttachment(file, audio);
+  if (anyChatFile) file = withChatType(file);
+  const validationMessage = validateAttachment(file, anyChatFile);
   if (validationMessage) return { accepted: false, message: validationMessage };
 
   return {
@@ -114,6 +118,42 @@ export async function selectDiscussionAttachment(
       withTypeFromExtension(file),
     ),
   };
+}
+
+/** What browsers leave empty or name in their own way, by extension. */
+const CHAT_TYPE_BY_EXTENSION: Readonly<Record<string, string>> = {
+  ".zip": "application/zip",
+  ".mkv": "video/x-matroska",
+  ".m4a": "audio/mp4",
+  ".mp3": "audio/mpeg",
+  ".aac": "audio/aac",
+  ".wav": "audio/wav",
+  ".ogg": "audio/ogg",
+  ".oga": "audio/ogg",
+  ".weba": "audio/webm",
+};
+
+/** The file under the type chat keeps it as; code is a plain download. */
+function withChatType(file: File): File {
+  const ext = getExtension(file);
+  const isCode = (CHAT_UPLOAD_CODE_EXTENSIONS as readonly string[]).includes(
+    ext.slice(1),
+  );
+  const type = isCode
+    ? "application/octet-stream"
+    : isChatType(file.type)
+      ? file.type
+      : CHAT_TYPE_BY_EXTENSION[ext];
+  return !type || type === file.type
+    ? file
+    : new File([file], file.name, { type, lastModified: file.lastModified });
+}
+
+function isChatType(mimeType: string): boolean {
+  const type = mimeType.split(";")[0]!.trim().toLowerCase();
+  return Object.values(CHAT_UPLOAD_MIME_TYPES).some((types) =>
+    (types as readonly string[]).includes(type),
+  );
 }
 
 function getExtension(file: File): string {
@@ -136,12 +176,11 @@ function withTypeFromExtension(file: File): File {
   });
 }
 
-function validateAttachment(file: File, audio: boolean): string | null {
+function validateAttachment(file: File, anyChatFile: boolean): string | null {
   const ext = getExtension(file);
   const mimeType = file.type.toLowerCase();
 
-  const audioTypes: readonly string[] = CHAT_UPLOAD_MIME_TYPES.audio;
-  if (audio && audioTypes.includes(mimeType.split(";")[0]!.trim())) {
+  if (anyChatFile && isChatType(mimeType)) {
     return file.size > MAX_ATTACHMENT_BYTES
       ? "Files must be smaller than 50 MB."
       : null;

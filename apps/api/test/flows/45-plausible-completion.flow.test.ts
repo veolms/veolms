@@ -465,6 +465,90 @@ test("videos opened before the purchase, or carried over, do not count", async (
   assert.equal(await askRefund(account.client, orderId), "approved");
 });
 
+/** As if the last request for this lesson had been `seconds` earlier. */
+async function movedBack(userId: string, lessonId: string, seconds: number) {
+  await sql`update lesson_playback_records
+    set last_at = last_at - make_interval(secs => ${seconds})
+    where user_id = ${userId}::uuid and lesson_id = ${lessonId}::uuid`.execute(
+    db,
+  );
+}
+
+const recordOf = (userId: string, lessonId: string) =>
+  db
+    .selectFrom("lesson_playback_records")
+    .select(["opens", "seconds"])
+    .where("user_id", "=", userId)
+    .where("lesson_id", "=", lessonId)
+    .executeTakeFirstOrThrow();
+
+test("a lesson only got ready counts as opened, with no time played", async () => {
+  const course = await createCourse(flow, {
+    price: 800,
+    lessons: lessonsOf(4),
+    videoSeconds: 900,
+  });
+  const { client, userId } = await signedUpLearner(flow, "ready");
+  const { orderId, paymentId } = await buy(client, course);
+  const lessonId = course.lessons[0]!.id;
+
+  // The page asks for the start answer again and again over 14 minutes,
+  // each time while the token of the last one still holds.
+  assert.equal((await play(client, course, 1)).status, 200);
+  await settled(userId, lessonId, 1);
+  for (let again = 1; again <= 4; again += 1) {
+    await movedBack(userId, lessonId, 210);
+    assert.equal((await play(client, course, 1)).status, 200);
+    await settled(userId, lessonId, again + 1);
+  }
+
+  assert.deepEqual(await recordOf(userId, lessonId), { opens: 5, seconds: 0 });
+  const option = await refundOption(client, orderId);
+  assert.equal(option?.eligible, true);
+  assert.equal(option?.staffReview, undefined);
+  assert.equal(await askRefund(client, orderId), "approved");
+  assert.deepEqual(refundsOf(paymentId), [80_000]);
+});
+
+test("a lesson that plays collects the time between its token renewals", async () => {
+  const course = await createCourse(flow, {
+    pricing: "free",
+    lessons: lessonsOf(2),
+    videoSeconds: 3600,
+  });
+  const { client, userId } = await learnerIn(course, "plays");
+  const lessonId = course.lessons[0]!.id;
+  let opens = 0;
+  const start = async () => {
+    assert.equal((await play(client, course, 1)).status, 200);
+    await settled(userId, lessonId, (opens += 1));
+  };
+  const renewAfter = async (seconds: number) => {
+    await movedBack(userId, lessonId, seconds);
+    ok(await client.get(`/v1/courses/${course.slug}/lessons/1/playback-token`));
+    await settled(userId, lessonId, (opens += 1));
+  };
+  /** The test's own run adds a moment to each gap. */
+  const played = async (seconds: number) => {
+    const record = await recordOf(userId, lessonId);
+    assert.ok(
+      record.seconds >= seconds && record.seconds < seconds + 60,
+      `${record.seconds} s, not ${seconds}`,
+    );
+  };
+
+  await start();
+  await renewAfter(260);
+  await renewAfter(260);
+  await played(520);
+  // Opened again: what was played stays, and it goes on from here.
+  await movedBack(userId, lessonId, 120);
+  await start();
+  await played(520);
+  await renewAfter(260);
+  await played(780);
+});
+
 // ---------------------------------------------------------------------------
 // Coding practice
 // ---------------------------------------------------------------------------

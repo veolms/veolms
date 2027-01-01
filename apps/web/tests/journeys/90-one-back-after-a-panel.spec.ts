@@ -74,6 +74,42 @@ async function oneBackLeaves(page: Page) {
   await expect(page).toHaveURL(/\/students$/u);
 }
 
+test.describe("on a phone that is busy", () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true });
+
+  test("a step back that takes seconds is not taken twice", async ({
+    page,
+    academy,
+  }) => {
+    await academy.signInAsAdmin();
+    const { word, made } = await coupons(page, 1);
+    const { code } = made[0]!;
+    const list = `/coupons?q=${word}`;
+    // Every step back the page itself asks for comes late.
+    await page.addInitScript(() => {
+      const back = History.prototype.back;
+      History.prototype.back = function () {
+        window.setTimeout(() => back.call(this), 1_500);
+      };
+    });
+    await openPage(page, list, row(page, code));
+    const at = await steps(page);
+    for (const way of ["Escape", "the cross"])
+      await test.step(way, async () => {
+        await row(page, code).click();
+        await expect(codeField(page)).toHaveValue(code);
+        await page.waitForTimeout(500);
+        if (way === "Escape") await page.keyboard.press("Escape");
+        else await panel(page).click();
+        await closedToList(page, list, at);
+        // One step too many would come now.
+        await page.waitForTimeout(3_500);
+        await closedToList(page, list, at);
+      });
+    await oneBackLeaves(page);
+  });
+});
+
 for (const [device, viewport] of [
   ["a laptop", { width: 1440, height: 900 }],
   ["a phone", { width: 390, height: 844 }],
