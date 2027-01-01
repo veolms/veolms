@@ -147,6 +147,52 @@ test("a price or a number of seats that cannot be is said at its field", async (
     .toMatchObject({ priceMinor: 50_000_000, capacity: 100_000 });
 });
 
+test("a workshop whose price is from before the limits is saved with a new title", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  const made = await create<WorkshopAdmin>(page, "/workshops/admin", {
+    title: mark("old"),
+    priceMinor: 49_900,
+    sessions: [],
+  });
+  const path = `/workshops/admin/${made.id}`;
+  // The server takes no such price any more, so the page is told of one.
+  let old = 0;
+  const sent: unknown[] = [];
+  await page.route(`${API}${path}`, async (route) => {
+    if (route.request().method() === "PATCH")
+      sent.push(route.request().postDataJSON());
+    if (route.request().method() !== "GET") return route.continue();
+    const response = await route.fetch();
+    const body = await response.json();
+    body.data.priceMinor = old;
+    return route.fulfill({ response, json: body });
+  });
+  for (old of [99, 50_000_001]) {
+    await page.goto(`/workshops/${made.id}/edit?kind=workshops&tab=edit`);
+    const title = mark(`kept${old}x`);
+    await page.getByLabel(/^Title/u).fill(title, { timeout: 60_000 });
+    await button(page, "Save").click();
+    await expect.poll(() => sent.at(-1)).toEqual({ title });
+    await expect
+      .poll(() => read<WorkshopAdmin>(page, path))
+      .toMatchObject({ title, priceMinor: 49_900 });
+  }
+
+  // Another price is looked at as always.
+  await page.goto(`/workshops/${made.id}/edit?kind=workshops&tab=edit`);
+  await button(page, /^More options/u).click({ timeout: 60_000 });
+  const price = page
+    .locator("label")
+    .filter({ has: page.getByLabel(/^Price/u) });
+  await price.getByRole("spinbutton").fill("500002");
+  await button(page, "Save").click();
+  await expect(price).toContainText("The highest price is ₹5,00,000");
+  expect(sent).toHaveLength(2);
+});
+
 test("without a network a meeting is not made or changed later, and its forms can be left", async ({
   page,
   context,

@@ -367,7 +367,10 @@ export type WorkshopTimelineResponse = z.infer<
   typeof workshopTimelineResponseSchema
 >;
 
-/** In paise: free, or from one rupee to what one payment can take. */
+/**
+ * In paise: free, or from one rupee to ₹5,00,000. The highest is our own
+ * choice, the same as the highest voluntary contribution.
+ */
 export const WORKSHOP_MIN_PRICE_MINOR = 100;
 export const WORKSHOP_MAX_PRICE_MINOR = 50_000_000;
 export const WORKSHOP_MAX_SEATS = 100_000;

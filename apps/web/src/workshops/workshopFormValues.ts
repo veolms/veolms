@@ -174,9 +174,13 @@ function priceProblem(rupees: number, priceMinor: number): string | null {
   return null;
 }
 
-/** The request for what is filled in, or what is missing. */
+/**
+ * The request for what is filled in, or what is missing. `saved` is what an
+ * open workshop has: its price, left as it is, may be from before the limits.
+ */
 export function workshopRequest(
   values: WorkshopValues,
+  saved: WorkshopValues | null = null,
 ): CreateWorkshopRequest | WorkshopProblem {
   const title = values.title.trim();
   if (title.length < 3)
@@ -190,7 +194,11 @@ export function workshopRequest(
   const sold = values.isPaid && !values.courseId;
   const rupees = Number(values.priceRupees);
   const priceMinor = Math.round(rupees * 100);
-  if (sold) {
+  const savedPrice =
+    saved?.isPaid &&
+    !saved.courseId &&
+    saved.priceRupees === values.priceRupees;
+  if (sold && !savedPrice) {
     const problem = priceProblem(rupees, priceMinor);
     if (problem) return { field: "price", message: problem };
   }
@@ -246,7 +254,7 @@ export function changedRequest(
   base: WorkshopValues,
   request: CreateWorkshopRequest,
 ): UpdateWorkshopRequest {
-  const before = workshopRequest(base);
+  const before = workshopRequest(base, base);
   if ("field" in before) return request;
   const changed = Object.fromEntries(
     Object.entries(request).filter(

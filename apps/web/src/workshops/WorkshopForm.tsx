@@ -210,7 +210,7 @@ export function WorkshopForm({
   const tells = waiting ? waiting.tells : 0;
 
   const submit = async () => {
-    const request = workshopRequest(form);
+    const request = workshopRequest(form, workshop && base);
     if ("field" in request) {
       setProblem(request);
       if (UNDER_MORE.includes(request.field)) setMore(true);
