@@ -163,8 +163,6 @@ import { ChapterPictureContext } from "./chapters/chapterPicture";
  * streaming site.
  */
 const RECONNECTING_NOTICE_AFTER_RETRIES = 3;
-/** An opened lesson that got no video to load for this long is reported. */
-const NO_LOAD_MS = 10_000;
 
 // Where the learner is, kept this often while the video plays: a reload
 // then starts within half a second of where it was (it is also kept the
@@ -1201,12 +1199,7 @@ export function LessonVideoPlayer({
   const awaitingStartAnswer =
     playbackBootstrapPending && !playbackAccessError && !readingPending;
   useEffect(() => {
-    if (!awaitingStartAnswer) return;
-    const timer = window.setTimeout(() => {
-      // A page in the background is given no time to load.
-      if (!document.hidden) playbackTelemetry.noLoad(mediaKey, NO_LOAD_MS);
-    }, NO_LOAD_MS);
-    return () => window.clearTimeout(timer);
+    if (awaitingStartAnswer) return playbackTelemetry.watchNoLoad(mediaKey);
   }, [awaitingStartAnswer, mediaKey, playbackTelemetry]);
 
   const handleEvent = useCallback(

@@ -46,6 +46,8 @@ const STUCK_START_REPORT_MS = 10_000;
 const LONG_BUFFERING_MS = 8_000;
 /** ...and one still going this long is reported before it ends. */
 const ONGOING_BUFFERING_MS = 30_000;
+/** An opened lesson that got no video to load for this long is reported. */
+const NO_LOAD_MS = 10_000;
 /** Retries in a row that make an outage worth reporting. */
 const CONNECTION_LOST_ATTEMPTS = 2;
 /** Incidents one playback reports at most. */
@@ -197,8 +199,8 @@ export function createPlaybackTelemetry(
   flush: () => void;
   /** The page is about to load itself again for a newer build. */
   releaseReload: () => void;
-  /** An opened lesson got no video to load for this long. */
-  noLoad: (mediaKey: string, waitedMs: number) => void;
+  /** Reports an opened lesson that gets no video to load; returns a stop. */
+  watchNoLoad: (mediaKey: string) => () => void;
 } {
   let open: OpenPlayback | null = null;
   // Incident bookkeeping for the open playback (see playbackIncidents.ts).
@@ -762,26 +764,42 @@ export function createPlaybackTelemetry(
     handle,
     flush: () => finish("flush"),
     releaseReload: () => incident("release_reload"),
-    noLoad: (mediaKey, waitedMs) => {
-      const { courseKey, lessonNumber } = getContext();
-      if (!courseKey || mediaKey === noLoadTold) return;
-      noLoadTold = mediaKey;
-      reportPlaybackIncident(
-        "no_load",
-        {
-          // There is no playback yet to belong to.
-          playbackId: crypto.randomUUID(),
-          courseKey,
-          lessonNumber,
-          mediaKey,
-          started: false,
-          positionSeconds: null,
-          durationSeconds: null,
-          qualityHeight: null,
-          bufferAheadSeconds: null,
+    watchNoLoad: (mediaKey) => {
+      const now = performance.now();
+      const asked = askedForAt(getContext().lessonNumber);
+      // From when the lesson was asked for: the page gives up on the start
+      // answer about then too, and its message would end this wait. An older
+      // asking is not this one's.
+      const since = asked !== null && now - asked < NO_LOAD_MS ? asked : now;
+      const timer = window.setTimeout(
+        () => {
+          const { courseKey, lessonNumber } = getContext();
+          // A page in the background is given no time to load.
+          if (!courseKey || mediaKey === noLoadTold || document.hidden) return;
+          noLoadTold = mediaKey;
+          reportPlaybackIncident(
+            "no_load",
+            {
+              // There is no playback yet to belong to.
+              playbackId: crypto.randomUUID(),
+              courseKey,
+              lessonNumber,
+              mediaKey,
+              started: false,
+              positionSeconds: null,
+              durationSeconds: null,
+              qualityHeight: null,
+              bufferAheadSeconds: null,
+            },
+            {
+              waitedMs: performance.now() - since,
+              waitingStep: "start_answer",
+            },
+          );
         },
-        { waitedMs, waitingStep: "start_answer" },
+        since + NO_LOAD_MS - now,
       );
+      return () => window.clearTimeout(timer);
     },
   };
 }
