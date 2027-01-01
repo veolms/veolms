@@ -41,6 +41,8 @@ const heldEntryIds = new Set<string>();
  * that stayed on the screen has lost its address.
  */
 let undoingStep = false;
+/** The entry that step forward leads to: the page on the screen. */
+let undoneIndex = -1;
 
 const getOverlayHistoryEntryId = (state: unknown) => {
   if (typeof state !== "object" || state === null) return null;
@@ -165,8 +167,27 @@ export const handAddressDownFromLayers = () => {
   const go = history.go.bind(history);
   history.go = (delta) => {
     // Called while a step arrives: the router's undoing, not a move of a page.
-    if (delta && window.event?.type === "popstate") waitForUndoneStep();
-    go(delta);
+    if (!delta || window.event?.type !== "popstate") {
+      go(delta);
+      return;
+    }
+    if (!undoingStep) waitForUndoneStep(getHistoryIndex() + delta);
+    // One more Back came before that step: the router counts from there, and
+    // would step on, away from the page on the screen.
+    const steps = undoneIndex - getHistoryIndex() || delta;
+    // With one more Back still on its way `go` counts from where that leads,
+    // and ends on this same entry. A step to the entry itself does not.
+    const { navigation } = window;
+    const entry =
+      navigation?.entries()[(navigation.currentEntry?.index ?? -1) + steps];
+    if (!entry) {
+      go(steps);
+      return;
+    }
+    const { committed, finished } = navigation.traverseTo(entry.key);
+    // Cut off by the next step: nothing to do.
+    committed?.catch(() => {});
+    finished?.catch(() => {});
   };
   history.pushState = (...entry) => {
     pushState(...entry);
@@ -254,16 +275,20 @@ const endClosingStep = () => {
   addHeldEntries();
 };
 
-const waitForUndoneStep = () => {
+const waitForUndoneStep = (index: number) => {
   undoingStep = true;
+  undoneIndex = index;
+  const onPopState = () => {
+    if (getHistoryIndex() === index) finish();
+  };
   const finish = () => {
-    window.removeEventListener("popstate", finish);
+    window.removeEventListener("popstate", onPopState);
     stopWatching();
     undoingStep = false;
     addHeldEntries();
     scheduleActiveLayerRestoration();
   };
-  window.addEventListener("popstate", finish);
+  window.addEventListener("popstate", onPopState);
   const stopWatching = ifStepIsLost(finish);
 };
 
@@ -316,22 +341,26 @@ const layerHistoryState = (historyState: object, entryId: string) => {
   };
 };
 
+const restoreActiveLayer = () => {
+  if (undoingStep) return;
+  const topmostLayer = getTopmostActiveLayer();
+  if (!topmostLayer) return;
+
+  const [entryId] = topmostLayer;
+  const browserEntryId = getOverlayHistoryEntryId(window.history.state);
+  currentHistoryEntryId = browserEntryId;
+  if (browserEntryId === entryId || heldEntryIds.has(entryId)) return;
+
+  pushLayerEntry(entryId);
+};
+
 /** Gives the topmost open layer its Back entry again, if it lost it. */
 export const scheduleActiveLayerRestoration = () => {
   if (activeLayerRestorationFrame !== null) return;
 
   activeLayerRestorationFrame = window.requestAnimationFrame(() => {
     activeLayerRestorationFrame = null;
-    if (undoingStep) return;
-    const topmostLayer = getTopmostActiveLayer();
-    if (!topmostLayer) return;
-
-    const [entryId] = topmostLayer;
-    const browserEntryId = getOverlayHistoryEntryId(window.history.state);
-    currentHistoryEntryId = browserEntryId;
-    if (browserEntryId === entryId || heldEntryIds.has(entryId)) return;
-
-    pushLayerEntry(entryId);
+    restoreActiveLayer();
   });
 };
 
@@ -353,8 +382,9 @@ const handlePopState = (event: PopStateEvent) => {
       ];
       if (topmostLayer.dismiss() === false) {
         // Back may have landed on a lower layer's entry, or on a closed
-        // one's: the layer that stays takes its own again either way.
-        if (!itemLeft) scheduleActiveLayerRestoration();
+        // one's: the layer that stays takes its own again either way. At once:
+        // a second quick Back would take the entry under it, the page's own.
+        if (!itemLeft) restoreActiveLayer();
         return;
       }
       activeLayers.delete(topmostEntryId);
