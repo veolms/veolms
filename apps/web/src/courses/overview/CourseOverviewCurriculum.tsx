@@ -13,6 +13,8 @@ import {
   useRef,
   useState,
   type CSSProperties,
+  type ElementType,
+  type MouseEvent,
 } from "react";
 import { flushSync } from "react-dom";
 import type { CourseSection } from "../../learning/courseContent";
@@ -21,6 +23,7 @@ import {
   lessonContentTypeKind,
 } from "../curriculum/LessonContentTypeIcon";
 import { formatDuration } from "../courseAdapter";
+import { leavesClickToBrowser } from "../../shell/navigationLink";
 import {
   CurriculumIntentContext,
   useCurriculumIntent,
@@ -72,6 +75,7 @@ interface CurriculumSectionRowProps {
   animate: boolean;
   onToggle: () => void;
   onSelectLesson?: (lessonNumber: number) => void;
+  lessonHref?: (lessonNumber: number) => string;
   lessonIntentFor?: LessonIntentFor;
   isReadOnlyPreview?: boolean;
   isPaidCourse?: boolean;
@@ -105,6 +109,7 @@ function CurriculumSectionRow({
   animate,
   onToggle,
   onSelectLesson,
+  lessonHref,
   lessonIntentFor,
   isReadOnlyPreview = false,
   isPaidCourse = false,
@@ -299,6 +304,10 @@ function CurriculumSectionRow({
                       // the title, before the lesson's length.
                       const TypeIcon = isDone ? CheckCircle : typeGlyph.Icon;
                       const typeLabel = typeGlyph.label;
+                      // A link to the lesson's own address, for Ctrl/⌘ or
+                      // middle click and for whatever reads the page.
+                      const href = lessonHref?.(number);
+                      const Row: ElementType = href ? "a" : "button";
                       return (
                         // A lesson is a small card of its own, as on the
                         // learning page: its title (two lines at most),
@@ -310,22 +319,30 @@ function CurriculumSectionRow({
                         // title, the free tag and the length, in that order;
                         // the line under the title takes itself apart
                         // (`contents`) so its pieces line up in the row.
-                        <button
-                          type="button"
+                        <Row
+                          {...(href
+                            ? { href, draggable: false }
+                            : {
+                                type: "button",
+                                disabled: isReadOnlyPreview,
+                              })}
                           data-fixed-radius
-                          className={`group/lesson flex w-full flex-col gap-2 rounded-xl border-0 bg-[color-mix(in_srgb,var(--text)_4%,transparent)] px-3.5 py-3 text-left transition-colors duration-140 lg:min-h-12 lg:flex-row lg:items-center lg:gap-3 lg:bg-transparent lg:py-2 ${
+                          className={`group/lesson select-none flex w-full flex-col gap-2 rounded-xl border-0 bg-[color-mix(in_srgb,var(--text)_4%,transparent)] px-3.5 py-3 text-left transition-colors duration-140 lg:min-h-12 lg:flex-row lg:items-center lg:gap-3 lg:bg-transparent lg:py-2 ${
                             isReadOnlyPreview
                               ? "cursor-default"
                               : "cursor-pointer hover:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] lg:hover:bg-[color-mix(in_srgb,var(--text)_6%,transparent)] focus-visible:ring-2 focus-visible:ring-(--accent) focus-visible:outline-none focus-visible:ring-inset"
                           }`}
                           key={number}
-                          disabled={isReadOnlyPreview}
                           // Only a video has anything to ready.
                           {...(isDoc || isQuiz || isAudio || isImage
                             ? undefined
                             : lessonIntentFor?.(number, Boolean(isPreview)))}
-                          onClick={() => {
+                          onClick={(event: MouseEvent<HTMLElement>) => {
                             if (isReadOnlyPreview) return;
+                            if (href) {
+                              if (leavesClickToBrowser(event)) return;
+                              event.preventDefault();
+                            }
                             onSelectLesson?.(number);
                           }}
                         >
@@ -403,7 +420,7 @@ function CurriculumSectionRow({
                               </span>
                             ) : null}
                           </span>
-                        </button>
+                        </Row>
                       );
                     },
                   )
@@ -429,6 +446,8 @@ interface CourseOverviewCurriculumProps {
   onExpandAll: (count: number) => void;
   onCollapseAll: () => void;
   onSelectLesson?: (lessonNumber: number) => void;
+  /** The address of a lesson, which its row links to. */
+  lessonHref?: (lessonNumber: number) => string;
   /** Readies a lesson while the pointer rests on its row. */
   lessonIntentFor?: LessonIntentFor;
   isReadOnlyPreview?: boolean;
@@ -459,6 +478,7 @@ export function CourseOverviewCurriculum({
   onExpandAll,
   onCollapseAll,
   onSelectLesson,
+  lessonHref,
   lessonIntentFor,
   isReadOnlyPreview = false,
   isPaidCourse = false,
@@ -600,6 +620,7 @@ export function CourseOverviewCurriculum({
                 onToggleSection(index);
               }}
               onSelectLesson={onSelectLesson}
+              lessonHref={lessonHref}
               lessonIntentFor={lessonIntentFor}
               isReadOnlyPreview={isReadOnlyPreview}
               isPaidCourse={isPaidCourse}
