@@ -9,6 +9,7 @@ const COURSE_MEDIA_CDN_BASE_URL = String(
 export const COURSE_THUMBNAIL_WIDTHS = [
   160, 240, 320, 480, 640, 960, 1280,
 ] as const;
+export type CourseThumbnailWidth = (typeof COURSE_THUMBNAIL_WIDTHS)[number];
 
 export function getCourseThumbnailCdnUrl(
   mediaId: string | null | undefined,
