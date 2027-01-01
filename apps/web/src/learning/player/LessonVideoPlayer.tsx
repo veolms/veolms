@@ -36,6 +36,11 @@ import type {
 import type { VideoPlaybackBootstrapError } from "../videoPlaybackBootstrap";
 import type { CourseVideo } from "../courseContent";
 import {
+  onLessonStartAsked,
+  readAskedLessonStart,
+  takeAskedLessonStart,
+} from "../askedLessonStart";
+import {
   useHaptics,
   useNativeMediaScreenHandlers,
   useNativeMediaVolume,
@@ -782,6 +787,21 @@ export function LessonVideoPlayer({
     return onSeekToTimestampReady(seekToTimestamp);
   }, [mediaKey, onSeekToTimestampReady]);
 
+  // A minute asked of the lesson already loaded here (askedLessonStart.ts).
+  useEffect(
+    () =>
+      onLessonStartAsked(() => {
+        const player = playerRef.current;
+        if (!player || resumeAppliedMediaKeyRef.current !== mediaKey) return;
+        const askedStart = takeAskedLessonStart(
+          mediaKey,
+          player.getSnapshot().media.duration,
+        );
+        if (askedStart !== null) player.seekTo(askedStart);
+      }),
+    [mediaKey],
+  );
+
   // Report on the error screen, for a signed-in learner: one press sends
   // the team the page, a screenshot and the requests (videoProblemReport.ts).
   const signedIn = useAuthStore((state) => state.isAuthenticated);
@@ -839,11 +859,12 @@ export function LessonVideoPlayer({
       media: playbackMedia,
       mediaKey,
       startTime:
-        handedOver && (resumeFromLastPosition || keepsMiniPlayerPlace)
+        readAskedLessonStart(mediaKey, playbackBootstrap?.duration) ??
+        (handedOver && (resumeFromLastPosition || keepsMiniPlayerPlace)
           ? readResumePosition(mediaKey)
           : resumeFromLastPosition
             ? readStartPosition(mediaKey)
-            : 0,
+            : 0),
       protectedPlayback: playbackBootstrap
         ? playbackBootstrap.source === "paid-bootstrap-api"
         : protectedPlayback,
@@ -1293,11 +1314,21 @@ export function LessonVideoPlayer({
           actualDuration > 0 &&
           loadedPosition >=
             actualDuration - FINISHED_LESSON_RESUME_TAIL_SECONDS;
-        const clampedPosition = reopenedAtEnd
-          ? 0
-          : actualDuration > 0
-            ? Math.min(loadedPosition, Math.max(0, actualDuration - 1))
-            : loadedPosition;
+        const askedStart = takeAskedLessonStart(
+          activeMediaKeyRef.current,
+          actualDuration,
+        );
+        const clampedPosition =
+          askedStart !== null
+            ? // Loaded there already, but for a start asked during the load.
+              Math.abs(loadedPosition - askedStart) < 1
+              ? loadedPosition
+              : askedStart
+            : reopenedAtEnd
+              ? 0
+              : actualDuration > 0
+                ? Math.min(loadedPosition, Math.max(0, actualDuration - 1))
+                : loadedPosition;
         if (clampedPosition !== loadedPosition) {
           playerRef.current?.seekTo(clampedPosition);
         }
