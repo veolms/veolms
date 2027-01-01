@@ -1,5 +1,11 @@
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
-import { useRef, useState, type ReactElement, type ReactNode } from "react";
+import {
+  useId,
+  useRef,
+  useState,
+  type ReactElement,
+  type ReactNode,
+} from "react";
 
 import {
   DropdownMenu,
@@ -61,6 +67,7 @@ export function TaskMenu<Value extends string>({
   // Typing a date changes it digit by digit: taken on Enter or on leaving.
   const [typedDay, setTypedDay] = useState<string | null>(null);
   const [pastDay, setPastDay] = useState(false);
+  const pastDayId = useId();
   const needle = query.trim().toLowerCase();
   const shown = needle
     ? options.filter((option) => option.label.toLowerCase().includes(needle))
@@ -196,6 +203,7 @@ export function TaskMenu<Value extends string>({
                   setTypedDay((now) => now ?? day.value);
               }}
               aria-invalid={pastDay || undefined}
+              aria-describedby={pastDay ? pastDayId : undefined}
               onChange={(event) => {
                 setPastDay(false);
                 if (typedDay === null) takeDay(event.target.value);
@@ -210,6 +218,7 @@ export function TaskMenu<Value extends string>({
         ) : null}
         {pastDay ? (
           <p
+            id={pastDayId}
             role="alert"
             className="m-0 px-2.5 pb-1 text-xs font-medium text-rose-500"
           >

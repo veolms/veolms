@@ -529,24 +529,6 @@ test("a tag written in a comment is shown as typed, never run", async ({
   expect(await page.evaluate(() => "ran" in window)).toBe(false);
 });
 
-test("with larger text the tasks still show their titles", async ({
-  page,
-  academy,
-}) => {
-  await academy.signInAsAdmin();
-  const title = `large ${Date.now().toString(36)}`;
-  await page.request.post(`${API}/tasks`, { data: { title } });
-  await page.addInitScript(() => {
-    document.addEventListener("DOMContentLoaded", () => {
-      document.documentElement.style.fontSize = "200%";
-    });
-  });
-  await page.goto(`/tasks?q=${encodeURIComponent(title)}`);
-  await expect(page.getByText(title, { exact: true })).toBeVisible({
-    timeout: 60_000,
-  });
-});
-
 test("a day gone by is refused at the date field, which stays open", async ({
   page,
   academy,

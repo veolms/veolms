@@ -11,16 +11,16 @@ const rootTextPx = () =>
     ? 16
     : parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
 
+// Columns are in rem: with larger text they need that much more room.
+const compactBelowPx = () => (COMPACT_LIST_PX / 16) * rootTextPx();
+
 /**
  * Whether the page takes the phone's layout. While a filter menu is open it
  * stays as it is: the other layout has other buttons, and the menu would
  * close with what was just ticked in it.
  */
 export function useCompactList() {
-  // Columns are in rem: with larger text they need that much more room.
-  const { ref, narrow } = useNarrowColumn(
-    (COMPACT_LIST_PX / 16) * rootTextPx(),
-  );
+  const { ref, narrow } = useNarrowColumn(compactBelowPx);
   const phone = useSidePanelVariant() === "phone";
   const [filterBar, filterBarRef] = useState<HTMLElement | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);

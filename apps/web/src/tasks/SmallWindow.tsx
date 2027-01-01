@@ -38,7 +38,7 @@ function keepTabInside(event: ReactKeyboardEvent<HTMLElement>) {
     !event.currentTarget.contains(event.target as Node)
   )
     return;
-  const stops = [
+  const all = [
     ...event.currentTarget.querySelectorAll<HTMLElement>(
       "button, a[href], input, textarea, select, [tabindex], [contenteditable=true]",
     ),
@@ -48,6 +48,14 @@ function keepTabInside(event: ReactKeyboardEvent<HTMLElement>) {
       !(stop as HTMLButtonElement).disabled &&
       stop.getClientRects().length > 0,
   );
+  // A group of radios is one stop: its chosen one, or else its first.
+  const isRadio = (stop: HTMLElement): stop is HTMLInputElement =>
+    stop instanceof HTMLInputElement && stop.type === "radio";
+  const stops = all.filter((stop) => {
+    if (!isRadio(stop)) return true;
+    const group = all.filter(isRadio).filter((one) => one.name === stop.name);
+    return stop === (group.find((one) => one.checked) ?? group[0]);
+  });
   const [from, to] = event.shiftKey
     ? [stops[0], stops.at(-1)]
     : [stops.at(-1), stops[0]];
