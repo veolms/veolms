@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { VideoNetworkRequest, VideoSource } from "../core/types";
+import { watchStartStill } from "../storyboard/startStill";
 import { SpriteStoryboardLoader } from "../storyboard/SpriteStoryboardLoader";
 import { usePlayerController } from "./context";
 import { usePlayerState } from "./usePlayerState";
@@ -34,6 +35,8 @@ function resolveDocumentUrl(url: string): string {
 export function useSpriteStoryboard(
   url: string | undefined,
   onError?: (error: unknown) => void,
+  /** False where a poster stands before the first picture. */
+  stillBeforePicture = true,
 ): void {
   const controller = usePlayerController();
   const source = usePlayerState(({ media }) => media.source);
@@ -66,6 +69,10 @@ export function useSpriteStoryboard(
       onError: (error) => onErrorRef.current?.(error),
       onPreviewVideo: () => controller.setScrubWithStoryboard(true),
     });
+
+    const endStill = stillBeforePicture
+      ? watchStartStill(controller, loader)
+      : undefined;
 
     let anchor: { time: number; at: number } | null = null;
     let lastTime: number | null = null;
@@ -111,10 +118,11 @@ export function useSpriteStoryboard(
 
     return () => {
       unsubscribe();
+      endStill?.();
       window.clearTimeout(dwellTimer);
       loader.destroy();
       controller.setScrubWithStoryboard(false);
       controller.setStoryboard([]);
     };
-  }, [controller, url]);
+  }, [controller, stillBeforePicture, url]);
 }
