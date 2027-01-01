@@ -178,7 +178,7 @@ export function OrdersPage({
             Manage purchases, transactions, and refunds across your academy.
           </p>
         </div>
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <div className="flex min-w-0 flex-wrap items-center gap-2 @xl/orders:shrink-0">
           <DateRangeControl
             range={filters.state.range}
             customFrom={filters.state.customFrom}

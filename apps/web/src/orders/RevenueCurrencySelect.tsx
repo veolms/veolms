@@ -26,18 +26,20 @@ export function RevenueCurrencySelect({
   className,
   triggerClassName,
 }: {
+  /** Sizes and places the whole control. */
   className?: string;
   triggerClassName?: string;
 }) {
   const { currency } = useRevenueCurrency();
   return (
-    <ThemedSelect
-      value={currency}
-      onValueChange={setRevenueCurrency}
-      options={OPTIONS}
-      ariaLabel="Currency"
-      className={className}
-      triggerClassName={triggerClassName}
-    />
+    <div className={className}>
+      <ThemedSelect
+        value={currency}
+        onValueChange={setRevenueCurrency}
+        options={OPTIONS}
+        ariaLabel="Currency"
+        triggerClassName={triggerClassName}
+      />
+    </div>
   );
 }
