@@ -8,7 +8,11 @@ import {
 } from "../commerce/webhooks/webhook-person.ts";
 import { keepMarketingNo } from "../marketing/marketing-optout-markers.ts";
 import { markdownToPlainText } from "../support/support.text.ts";
-import { withoutWhatsAppNumber } from "../whatsapp/index.ts";
+import {
+  keepWhatsAppStop,
+  settleWaitingChoices,
+  withoutWhatsAppNumber,
+} from "../whatsapp/index.ts";
 import { assistantAndNoticesIds } from "./account-closing.repository.ts";
 
 /**
@@ -816,11 +820,19 @@ async function eraseFromWhatsAppDeliveries(
   phone: string,
 ): Promise<void> {
   // Meta writes a number without the plus.
-  const found = await sql<{ id: string; payload: unknown }>`
-    select id::text, payload from whatsapp_webhook_events
+  const found = await sql<{ id: string; payload: unknown; waiting: boolean }>`
+    select id::text, payload, processed_at is null as waiting
+    from whatsapp_webhook_events
     where payload::text like ${`%${phone.replace(/\D/gu, "")}%`}
+    order by received_at
     for update
   `.execute(trx);
+  // A stop that was not processed yet would go with them.
+  await settleWaitingChoices(
+    trx,
+    found.rows.flatMap((row) => (row.waiting ? [row.payload] : [])),
+    phone,
+  );
   for (const { id, payload } of found.rows) {
     const rest = withoutWhatsAppNumber(payload, phone);
     await (
@@ -858,7 +870,10 @@ export async function eraseContactRecords(
     where lower(email) = ${email} or phone_no = ${phone}`.execute(trx);
 
   // First, as the worker may be turning one of these into messages just now.
-  if (phone) await eraseFromWhatsAppDeliveries(trx, phone);
+  if (phone) {
+    await eraseFromWhatsAppDeliveries(trx, phone);
+    await keepWhatsAppStop(trx, phone);
+  }
   // A WhatsApp chat is its number: it goes as a whole, our side too. Only by
   // the confirmed number: a contact can still point at this account after the
   // number went to someone else, whose chat and "no offers" must stay.

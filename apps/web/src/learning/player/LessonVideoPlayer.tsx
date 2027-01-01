@@ -1170,6 +1170,7 @@ export function LessonVideoPlayer({
           buffered: media.buffered,
           qualityHeight:
             media.qualities.find((quality) => quality.active)?.height ?? null,
+          tracks: playerRef.current?.getTrackBuffers() ?? null,
         };
       },
     ),

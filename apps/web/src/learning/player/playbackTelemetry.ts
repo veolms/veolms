@@ -1,6 +1,7 @@
 import {
   decodeRecoveryOf,
   networkFailureHttpStatus,
+  type TrackBuffers,
   type VideoPlayerEvent,
 } from "@veolms/video-player";
 import type { PlaybackSummary } from "@veolms/web-core";
@@ -24,6 +25,7 @@ export interface PlaybackTelemetryState {
   duration: number;
   buffered: readonly { start: number; end: number }[];
   qualityHeight: number | null;
+  tracks: TrackBuffers | null;
 }
 
 /** Play asked for this long with no picture: a stuck start. */
@@ -58,6 +60,8 @@ interface OpenPlayback {
   /** The token renewal counts when the load started. */
   tokenRefreshAtStart: TokenRefreshStats;
   bufferingSince: number | null;
+  /** What each track had loaded as that began: by its end it is mended. */
+  bufferingTracks: TrackBuffers | null;
   bufferingCount: number;
   bufferingMs: number;
   playing: boolean;
@@ -128,6 +132,14 @@ export function createPlaybackTelemetry(
     ongoingBufferingTimer = undefined;
   };
 
+  const readState = (): PlaybackTelemetryState | null => {
+    try {
+      return getState();
+    } catch {
+      return null;
+    }
+  };
+
   const incident = (
     kind: Parameters<typeof reportPlaybackIncident>[0],
     fields: Parameters<typeof reportPlaybackIncident>[2] = {},
@@ -138,12 +150,7 @@ export function createPlaybackTelemetry(
     const courseKey = playback.courseKey ?? context.courseKey;
     if (!courseKey) return;
     incidentsSent += 1;
-    let state: PlaybackTelemetryState | null = null;
-    try {
-      state = getState();
-    } catch {
-      state = null;
-    }
+    const state = readState();
     const position = state?.currentTime ?? playback.lastMediaTime ?? null;
     const ahead =
       state && position !== null
@@ -164,7 +171,11 @@ export function createPlaybackTelemetry(
         qualityHeight: state?.qualityHeight ?? playback.currentHeight,
         bufferAheadSeconds: ahead,
       },
-      fields,
+      {
+        ...fields,
+        tracks:
+          kind === "long_buffering" ? playback.bufferingTracks : state?.tracks,
+      },
     );
   };
 
@@ -297,6 +308,7 @@ export function createPlaybackTelemetry(
           streamingRetries: 0,
           tokenRefreshAtStart: getTokenRefreshStats(),
           bufferingSince: null,
+          bufferingTracks: null,
           bufferingCount: 0,
           bufferingMs: 0,
           playing: false,
@@ -369,6 +381,7 @@ export function createPlaybackTelemetry(
         if (event.detail.buffering) {
           if (open.bufferingSince === null) {
             open.bufferingSince = performance.now();
+            open.bufferingTracks = readState()?.tracks ?? null;
             open.bufferingCount += 1;
             const playback = open;
             const since = open.bufferingSince;

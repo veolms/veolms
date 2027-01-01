@@ -561,6 +561,13 @@ export interface PlaybackIncident {
   marks: string[];
   /** For a decode failure: what the player did about it. */
   decode?: PlaybackIncidentDecode;
+  /**
+   * What sound and picture each had loaded when the video got stuck, as
+   * [start, end] in seconds, and which of them had run out at the playhead.
+   */
+  audioRanges?: [number, number][];
+  videoRanges?: [number, number][];
+  dryTrack?: "audio" | "video" | "both";
   /** The web app's build (the release commit), where known. */
   appVersion?: string;
 }

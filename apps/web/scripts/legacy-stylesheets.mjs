@@ -11,8 +11,9 @@ import { LEGACY_SCRIPT_NAMES, readLegacyScript } from "./legacy-scripts.mjs";
  * (src/shell/legacyBrowserSupport.ts), so every `x.css` gets its copy and
  * that script needs no list. The scripts it also loads go to `legacy/`.
  *
- * Stylesheets with layers go first: the others must outrank all of their
- * rules, as rules outside layers do in a current browser.
+ * Stylesheets with layers go first: every rule outside layers must outrank all
+ * of theirs, as it does in a current browser. Their own rules outside layers
+ * too, so those with fewer ids than the highest are written once more.
  */
 export async function writeLegacyStylesheets(
   clientDirectory,
@@ -52,6 +53,11 @@ export async function writeLegacyStylesheets(
   );
   const bump =
     Math.max(0, ...layeredResults.map((result) => result.layeredBump)) + 1;
+  await Promise.all(
+    layered
+      .filter((_, index) => layeredResults[index].layeredBump + 1 < bump)
+      .map((name) => write(name, bump)),
+  );
   const otherResults = await Promise.all(
     names
       .filter((name) => !layered.includes(name))
@@ -72,7 +78,7 @@ export async function writeLegacyStylesheets(
       0,
     );
     console.log(
-      `Legacy CSS: ${names.length} stylesheets, ${layered.length} with layers (the others raised by ${bump}), ${mixes} colour mixes worked out`,
+      `Legacy CSS: ${names.length} stylesheets, ${layered.length} with layers (rules outside them raised by ${bump}), ${mixes} colour mixes worked out`,
     );
   }
 }
