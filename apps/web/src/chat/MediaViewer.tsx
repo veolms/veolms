@@ -1,22 +1,20 @@
 import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
 import { CaretLeftIcon as CaretLeft } from "@phosphor-icons/react/CaretLeft";
 import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
-import { FileTextIcon as FileText } from "@phosphor-icons/react/FileText";
 import { ImageBrokenIcon as ImageBroken } from "@phosphor-icons/react/ImageBroken";
-import { PlayIcon as Play } from "@phosphor-icons/react/Play";
 import {
   useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
   useState,
-  type RefObject,
 } from "react";
 import { createPortal } from "react-dom";
+import { toPlayerPoint, type PlayerController } from "@veolms/video-player";
 
 import { useModalLayer } from "../components/layers/useModalLayer";
 import { useBackDismiss } from "../navigation/useBackDismiss";
-import { chatService, queuedFileId } from "../services/chat";
+import { chatService } from "../services/chat";
 import { ChatVideoFrame } from "./ChatVideoFrame";
 import { cn } from "../lib/utils";
 import { ChatAvatar } from "./ChatAvatar";
@@ -25,21 +23,20 @@ import { dayLabel, formatBytes, messageTime } from "./chatFormat";
 import { CHAT_THEME } from "./chatTheme";
 import { ChatImage, LOST_PHOTO, retryChatPhoto } from "./ChatImage";
 import { DocumentView } from "./FilePreview";
-import { fileTone, type ViewableMedia } from "./MessageAttachments";
+import type { ViewableMedia } from "./MessageAttachments";
 import type { BubbleContext } from "./MessageBubble";
+import { mediaKey, MediaThumb } from "./MediaThumb";
 import { MediaViewerBar, type ViewerAction } from "./MediaViewerBar";
 import { MessageText } from "./MessageText";
+import { SidewaysViewer, type KeptSettings } from "./SidewaysViewer";
 import { usePhoneLayout } from "./usePhoneLayout";
+import { useLandscape, usePhone } from "../components/video/usePhone";
+import { useViewerFullscreen } from "./useViewerFullscreen";
 import { usePlatform } from "../native-bridge";
 import { usePhotoZoom } from "../components/photo-viewer/usePhotoZoom";
 import { useViewerSwipe } from "../components/photo-viewer/useViewerSwipe";
-import { VideoThumb } from "./VideoThumb";
 import { FullScreenLayer } from "../components/layers/FullScreenLayer";
 import { markDrawerOpen } from "../components/ui/drawerPresence";
-
-/** A file's key on screen: a photo's is the same before and after sending. */
-const mediaKey = (media: ViewableMedia) =>
-  media.kind === "image" ? queuedFileId(media.attachment.id) : media.url;
 
 /**
  * Full screen photos, videos and documents (WhatsApp's media viewer): the
@@ -51,6 +48,9 @@ const mediaKey = (media: ViewableMedia) =>
  * WhatsApp: a swipe moves between files, with no arrows or strip. A photo zooms with a pinch, Ctrl + wheel, a double tap or the
  * bar's buttons (see usePhotoZoom); a PDF shows its pages one under
  * another (PdfPages).
+ *
+ * On a phone held sideways a photo or video fills the screen, with controls
+ * of its own (SidewaysViewer); a document keeps this one.
  *
  * It lies under the chat's dialogs (z-250), so Forward, Delete or Report
  * opened from its bar appear over it.
@@ -104,10 +104,45 @@ export function MediaViewer({
     }
   }, []);
 
+  // A phone held sideways, or turned so by the video's full screen button.
+  const isPhone = usePhone();
+  const landscape = useLandscape();
+  const screen = useViewerFullscreen(root);
+  const [locked, setLocked] = useState(false);
+  const sideways =
+    isPhone &&
+    item !== undefined &&
+    item.kind !== "file" &&
+    // Locked, it stays as it is whichever way the phone is held.
+    (landscape || screen.turned || locked);
+  const [controller, setController] = useState<PlayerController | null>(null);
+  const keptSettingsRef = useRef<KeptSettings>({});
+  const sidewaysKeys = useRef<((event: KeyboardEvent) => boolean) | null>(null);
+  // On a phone the player's full screen button fills the screen with the
+  // viewer, not with the video alone.
+  const { enter: enterFullscreen, enteredBy, leave: leaveFullscreen } = screen;
+  useEffect(() => {
+    if (!controller || !isPhone) return undefined;
+    // The player does not know it is full screen: asked again (F), it leaves.
+    controller.setFullscreenRequestHandler(() => {
+      if (enteredBy === "button") leaveFullscreen();
+      else void enterFullscreen("button");
+    });
+    return () => controller.setFullscreenRequestHandler(null);
+  }, [controller, enteredBy, enterFullscreen, isPhone, leaveFullscreen]);
+  // Turned upright, the browser's bars come back with today's viewer; a
+  // document is never shown turned.
+  const isDocument = item?.kind === "file";
+  useEffect(() => {
+    if (enteredBy && !sideways && (enteredBy === "tap" || isDocument))
+      leaveFullscreen();
+  }, [enteredBy, isDocument, leaveFullscreen, sideways]);
+
   const closeViewer = useCallback(() => {
     exitViewerFullscreen();
+    leaveFullscreen();
     onClose();
-  }, [exitViewerFullscreen, onClose]);
+  }, [exitViewerFullscreen, leaveFullscreen, onClose]);
 
   useEffect(() => {
     if (!phone || platform.data) return;
@@ -124,10 +159,15 @@ export function MediaViewer({
   }, [exitViewerFullscreen, phone, platform.data]);
   const stageRef = useRef<HTMLDivElement>(null);
   const photoRef = useRef<HTMLDivElement>(null);
+  const toLocal = useCallback(
+    (x: number, y: number) => toPlayerPoint(x, y, rootRef.current),
+    [],
+  );
   const zoom = usePhotoZoom(
     stageRef,
     photoRef,
     item?.kind === "image" ? mediaKey(item) : `${index}:`,
+    { toLocal },
   );
   // A finger swipes between the files (WhatsApp); a zoomed photo pans.
   const slideRef = useRef<HTMLDivElement>(null);
@@ -137,7 +177,8 @@ export function MediaViewer({
     onPrevious: () => onIndex(index - 1),
     onNext: () => onIndex(index + 1),
     onDismiss: phone && item?.kind !== "file" ? closeViewer : undefined,
-    isZoomed: zoom.isZoomed,
+    // Sideways a drag has other work (SidewaysViewer).
+    isZoomed: () => sideways || zoom.isZoomed(),
   });
 
   // Opened on (or moved to) one of the first files: earlier ones are probably
@@ -162,6 +203,10 @@ export function MediaViewer({
         target !== document.body &&
         (!viewer?.contains(target) || target.closest('[role="menu"]'))
       ) {
+        return;
+      }
+      if (sidewaysKeys.current?.(event)) {
+        event.stopImmediatePropagation();
         return;
       }
       if (event.key === "Escape") {
@@ -206,7 +251,7 @@ export function MediaViewer({
   const handleStageClick = (event: React.MouseEvent<HTMLDivElement>) => {
     if (!phone) return;
     event.stopPropagation();
-    if (item.kind !== "image") return;
+    if (item.kind !== "image" || sideways) return;
     // Defer single-tap toggle briefly so a double-tap zoom doesn't flash the bars.
     if (event.detail >= 2) {
       window.clearTimeout(tapTimerRef.current);
@@ -240,66 +285,74 @@ export function MediaViewer({
         ref={setRootRef}
         role="dialog"
         aria-modal="true"
+        // A drag here is the viewer's, not the page menu's behind it.
+        data-sidebar-swipe-ignore={sideways || undefined}
         aria-label={item.name}
         tabIndex={-1}
         // Let photos and videos extend edge-to-edge behind the status bar and
         // home indicator; the header and caption clear the insets themselves.
-        insets="sides"
+        insets={sideways ? "none" : "sides"}
         className={cn("z-240 bg-black outline-none", CHAT_THEME)}
-        onClick={phone ? undefined : closeViewer}
+        onClick={phone || sideways ? undefined : closeViewer}
       >
-        <div
-          className={cn(
-            "flex items-center gap-2 pt-[max(0.5rem,var(--app-inset-top))] pr-2 pb-2 pl-2 text-white sm:gap-3 sm:pt-[max(0.75rem,var(--app-inset-top))] sm:pr-3 sm:pb-3 sm:pl-4",
-            overlayPhoneImageChrome &&
-              "absolute inset-x-0 top-0 z-20 bg-gradient-to-b from-black/85 via-black/50 to-transparent transition-opacity duration-200",
-            overlayPhoneImageChrome &&
-              (chromeVisible ? "opacity-100" : "pointer-events-none opacity-0"),
-          )}
-          onClick={(e) => e.stopPropagation()}
-        >
-          {phone ? (
-            <button
-              type="button"
-              aria-label="Back"
-              title="Back"
-              onClick={closeViewer}
-              className="inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-white/90 transition-colors hover:bg-white/15 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-white"
-            >
-              <ArrowLeft size={24} />
-            </button>
-          ) : null}
-          {sender ? (
-            <ChatAvatar
-              name={item.senderAvatarName ?? sender}
-              url={item.senderAvatarUrl}
-              size={phone ? "sm" : "md"}
-              className="text-white"
-            />
-          ) : null}
-          <span className="flex min-w-0 flex-1 flex-col">
-            <span className="truncate text-[15px] font-semibold">{title}</span>
-            <span className="flex min-w-0 items-center text-xs text-white/70">
-              {when ? <span className="min-w-0 truncate">{when}</span> : null}
-              {items.length > 1 ? (
-                <span className="shrink-0 whitespace-pre">
-                  {when
-                    ? ` · ${index + 1} of ${items.length}`
-                    : `${index + 1} of ${items.length}`}
-                </span>
-              ) : null}
+        {sideways ? null : (
+          <div
+            className={cn(
+              "flex items-center gap-2 pt-[max(0.5rem,var(--app-inset-top))] pr-2 pb-2 pl-2 text-white sm:gap-3 sm:pt-[max(0.75rem,var(--app-inset-top))] sm:pr-3 sm:pb-3 sm:pl-4",
+              overlayPhoneImageChrome &&
+                "absolute inset-x-0 top-0 z-20 bg-gradient-to-b from-black/85 via-black/50 to-transparent transition-opacity duration-200",
+              overlayPhoneImageChrome &&
+                (chromeVisible
+                  ? "opacity-100"
+                  : "pointer-events-none opacity-0"),
+            )}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {phone ? (
+              <button
+                type="button"
+                aria-label="Back"
+                title="Back"
+                onClick={closeViewer}
+                className="inline-flex size-10 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-white/90 transition-colors hover:bg-white/15 hover:text-white focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-white"
+              >
+                <ArrowLeft size={24} />
+              </button>
+            ) : null}
+            {sender ? (
+              <ChatAvatar
+                name={item.senderAvatarName ?? sender}
+                url={item.senderAvatarUrl}
+                size={phone ? "sm" : "md"}
+                className="text-white"
+              />
+            ) : null}
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate text-[15px] font-semibold">
+                {title}
+              </span>
+              <span className="flex min-w-0 items-center text-xs text-white/70">
+                {when ? <span className="min-w-0 truncate">{when}</span> : null}
+                {items.length > 1 ? (
+                  <span className="shrink-0 whitespace-pre">
+                    {when
+                      ? ` · ${index + 1} of ${items.length}`
+                      : `${index + 1} of ${items.length}`}
+                  </span>
+                ) : null}
+              </span>
             </span>
-          </span>
-          <MediaViewerBar
-            item={item}
-            ctx={ctx}
-            phone={phone}
-            zoom={item.kind === "image" ? zoom : null}
-            menuContainer={root}
-            onAction={(action) => onAction?.(action, item)}
-            onClose={closeViewer}
-          />
-        </div>
+            <MediaViewerBar
+              item={item}
+              ctx={ctx}
+              phone={phone}
+              zoom={item.kind === "image" ? zoom : null}
+              menuContainer={root}
+              onAction={(action) => onAction?.(action, item)}
+              onClose={closeViewer}
+            />
+          </div>
+        )}
         <div
           ref={stageRef}
           onClick={handleStageClick}
@@ -308,15 +361,15 @@ export function MediaViewer({
             // The photo takes pinches and drags itself (and on a phone,
             // photos/videos take downward swipe-to-dismiss): the browser must
             // not zoom or scroll the page under it. Documents scroll as usual.
-            item.kind === "image" || (phone && item.kind !== "file")
+            item.kind === "image" || sideways || (phone && item.kind !== "file")
               ? "touch-none"
               : "touch-pan-y",
             // A phone's photo or video takes the whole width (WhatsApp); a
             // wider screen leaves a margin round it. Give a phone video bottom
             // clearance so its scrubber dot (translated half-height below the
             // video box) is never clipped by overflow-hidden.
-            item.kind !== "file" && !phone ? "p-4" : "",
-            phone && item.kind === "video"
+            item.kind !== "file" && !phone && !sideways ? "p-4" : "",
+            phone && !sideways && item.kind === "video"
               ? caption
                 ? "pb-3"
                 : "pb-[max(0.75rem,var(--app-inset-bottom))]"
@@ -324,7 +377,7 @@ export function MediaViewer({
             phone && item.kind === "file" ? "pb-(--app-inset-bottom)" : "",
           )}
         >
-          {index > 0 && !phone ? (
+          {index > 0 && !phone && !sideways ? (
             <button
               type="button"
               className={`${arrow} left-3 sm:left-4`}
@@ -350,7 +403,7 @@ export function MediaViewer({
                 // space around it close the viewer; on phones, taps anywhere
                 // on the stage toggle the chrome bars.
                 onClick={(e) => {
-                  if (!phone && e.target !== e.currentTarget)
+                  if (!phone && !sideways && e.target !== e.currentTarget)
                     e.stopPropagation();
                 }}
               >
@@ -398,6 +451,9 @@ export function MediaViewer({
                 width={item.width}
                 height={item.height}
                 autoPlay
+                showSettings={false}
+                fillScreen={sideways}
+                onController={setController}
                 downloadUrl={chatService.fileUrl(item.attachment, true)}
               />
             ) : (
@@ -411,7 +467,7 @@ export function MediaViewer({
               </div>
             )}
           </div>
-          {index < items.length - 1 && !phone ? (
+          {index < items.length - 1 && !phone && !sideways ? (
             <button
               type="button"
               className={`${arrow} right-3 sm:right-4`}
@@ -425,7 +481,7 @@ export function MediaViewer({
             </button>
           ) : null}
         </div>
-        {caption ? (
+        {caption && !sideways ? (
           // The message's text under the file, as WhatsApp shows a caption.
           <div
             className={cn(
@@ -448,7 +504,7 @@ export function MediaViewer({
             />
           </div>
         ) : null}
-        {!phone && (items.length > 1 || onNearStart) ? (
+        {!phone && !sideways && (items.length > 1 || onNearStart) ? (
           <div className="pb-(--app-inset-bottom)">
             <MediaStrip
               items={items}
@@ -457,6 +513,25 @@ export function MediaViewer({
               onNearStart={onNearStart}
             />
           </div>
+        ) : null}
+        {sideways ? (
+          <SidewaysViewer
+            items={items}
+            index={index}
+            onIndex={onIndex}
+            onBack={closeViewer}
+            onNearStart={onNearStart}
+            root={rootRef}
+            controller={item.kind === "video" ? controller : null}
+            downloadUrl={chatService.fileUrl(item.attachment, true)}
+            isPhotoZoomed={zoom.isZoomed}
+            screen={screen}
+            mayFillScreen={!platform.data}
+            locked={locked}
+            onLockedChange={setLocked}
+            keys={sidewaysKeys}
+            keptRef={keptSettingsRef}
+          />
         ) : null}
       </FullScreenLayer>
     </ChatIconTheme>,
@@ -566,74 +641,10 @@ function MediaStrip({
                 : "opacity-60 hover:opacity-100",
             )}
           >
-            <StripThumb media={media} root={stripRef} />
+            <MediaThumb media={media} root={stripRef} />
           </button>
         );
       })}
     </div>
-  );
-}
-
-/**
- * One file's picture in the strip, made only once it scrolls near the view
- * (a long chat has many videos; each would fetch its start).
- */
-function StripThumb({
-  media,
-  root,
-}: {
-  media: ViewableMedia;
-  root: RefObject<HTMLDivElement | null>;
-}) {
-  const ref = useRef<HTMLSpanElement>(null);
-  const [near, setNear] = useState(false);
-  useEffect(() => {
-    const box = ref.current;
-    if (!box || media.kind === "file") return;
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry?.isIntersecting) {
-          setNear(true);
-          observer.disconnect();
-        }
-      },
-      { root: root.current, rootMargin: "0px 400px" },
-    );
-    observer.observe(box);
-    return () => observer.disconnect();
-  }, [media.kind, root]);
-
-  if (media.kind === "file") {
-    const extension = media.name.split(".").pop()?.toUpperCase() ?? "FILE";
-    return (
-      <span
-        className={cn(
-          "flex size-full flex-col items-center justify-center gap-0.5 text-[0.62rem] font-bold tracking-wide text-white",
-          fileTone(extension),
-        )}
-      >
-        <FileText size={20} weight="fill" className="opacity-80" />
-        {extension.slice(0, 4)}
-      </span>
-    );
-  }
-  return (
-    <span ref={ref} className="block size-full">
-      {!near ? null : media.kind === "image" ? (
-        <ChatImage
-          src={media.url}
-          alt=""
-          draggable={false}
-          className="size-full object-cover"
-        />
-      ) : (
-        <>
-          <VideoThumb src={media.url} className="size-full object-cover" />
-          <span className="absolute inset-0 grid place-items-center text-white">
-            <Play size={16} weight="fill" />
-          </span>
-        </>
-      )}
-    </span>
   );
 }

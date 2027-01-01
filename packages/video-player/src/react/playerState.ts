@@ -75,6 +75,8 @@ export interface PlayerZoomState {
 export interface PlayerUiState {
   controlsVisible: boolean;
   controlsLocked: boolean;
+  /** Locked against stray touches: no controls until it is unlocked. */
+  screenLocked: boolean;
   temporarySpeedBoost: boolean;
   settingsView: PlayerSettingsView;
   scrubbing: boolean;
@@ -121,6 +123,7 @@ export function createInitialPlayerUiState(): PlayerUiState {
   return {
     controlsVisible: true,
     controlsLocked: false,
+    screenLocked: false,
     temporarySpeedBoost: false,
     settingsView: "closed",
     scrubbing: false,
