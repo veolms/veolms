@@ -57,6 +57,10 @@ test("only plans the buyer pays interest on are read; odd entries are skipped", 
     },
   ]);
   assert.deepEqual(readEmiBanks({}), []);
+  assert.deepEqual(
+    readEmiBanks({ emi: false, emi_options: { HDFC: [option] } }),
+    [],
+  );
 });
 
 test("plans below their minimum are left out, and totals add up", () => {

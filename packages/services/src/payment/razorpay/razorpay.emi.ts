@@ -50,8 +50,11 @@ function feeOf(raw: unknown) {
  * the list with it.
  */
 export function readEmiBanks(body: unknown): GatewayEmiBank[] {
-  const options = (body as { emi_options?: unknown } | null)?.emi_options;
-  if (!options || typeof options !== "object") return [];
+  const methods = body as { emi?: unknown; emi_options?: unknown } | null;
+  const options = methods?.emi_options;
+  // `emi: false` says the account takes none, whatever else is listed.
+  if (methods?.emi === false || !options || typeof options !== "object")
+    return [];
 
   return Object.entries(options).flatMap(([code, entries]) => {
     if (!Array.isArray(entries)) return [];
