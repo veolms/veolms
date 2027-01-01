@@ -13,7 +13,9 @@
  *   - self_host_storage_settings.secret_access_key_encrypted (the storage
  *     secret saved by web setup, same helper; its id is a boolean);
  *   - outgoing_webhook_endpoints.address_encrypted, secret_encrypted and
- *     previous_secret_encrypted (outgoing webhooks, same helper).
+ *     previous_secret_encrypted (outgoing webhooks, same helper);
+ *   - workshop_sessions.join_url_encrypted (a workshop's or meeting's link,
+ *     same helper).
  *     That helper falls back to SESSION_SECRET only when
  *     MFA_ENCRYPTION_KEY is empty, which the config schema never allows, so
  *     SESSION_SECRET plays no part.
@@ -110,7 +112,8 @@ type Column = {
     | "ai_settings"
     | "ai_provider_keys"
     | "self_host_storage_settings"
-    | "outgoing_webhook_endpoints";
+    | "outgoing_webhook_endpoints"
+    | "workshop_sessions";
   /** The primary key the row is found by. */
   key: string;
   column: string;
@@ -176,6 +179,12 @@ const COLUMNS: Column[] = [
     table: "outgoing_webhook_endpoints",
     key: "id",
     column: "previous_secret_encrypted",
+    cipher: gatewayCipher,
+  },
+  {
+    table: "workshop_sessions",
+    key: "id",
+    column: "join_url_encrypted",
     cipher: gatewayCipher,
   },
 ];
