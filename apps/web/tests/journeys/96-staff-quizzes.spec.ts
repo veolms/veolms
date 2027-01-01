@@ -1039,10 +1039,26 @@ test("a quiz on no lesson says nobody can take it, and a link to it keeps the ke
       timeout: 90_000,
     });
   }
+  const search = page.getByLabel("Search quizzes", { exact: true });
   await panelClose.click();
   await expect(page).toHaveURL(/\/quizzes$/);
-  await expect(
-    page.getByLabel("Search quizzes", { exact: true }),
-  ).toBeFocused();
+  await expect(search).toBeFocused();
+
+  // Closed while the list is still loading: the same, once it is there.
+  let listMayCome = () => {};
+  const held = new Promise<void>((resolve) => (listMayCome = resolve));
+  await page.route("**/quizzes/overview*", async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto("/quizzes/abc");
+  await expect(page.getByText("This quiz is not here any more")).toBeVisible({
+    timeout: 90_000,
+  });
+  await panelClose.click();
+  await expect(page).toHaveURL(/\/quizzes$/);
+  await expect(search).not.toBeFocused();
+  listMayCome();
+  await expect(search).toBeFocused();
   expect(errors.filter((message) => message.includes("selector"))).toEqual([]);
 });
