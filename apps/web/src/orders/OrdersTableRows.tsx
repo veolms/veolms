@@ -2,6 +2,7 @@ import type { KeyboardEvent } from "react";
 import type { AdminOrder, OrderCourseOption } from "@veolms/contracts";
 import { CaretRightIcon as CaretRight } from "@phosphor-icons/react/CaretRight";
 import { CourseThumb } from "./CourseThumb";
+import { OrderAmount } from "./OrderAmount";
 import { StudentAvatar } from "./StudentAvatar";
 import {
   formatCurrency,
@@ -171,9 +172,7 @@ export function OrderTableRow({
       </td>
       {!freeOnly && (
         <td className="px-3 py-2.5 whitespace-nowrap">
-          <p className="m-0 text-sm font-bold text-(--text) tabular-nums">
-            {formatCurrency(order.totalAmount, order.currency)}
-          </p>
+          <OrderAmount order={order} />
           <CouponLine order={order} />
         </td>
       )}
@@ -242,9 +241,7 @@ export function OrderListCard({
             </p>
           </div>
           {!freeOnly && (
-            <p className="m-0 shrink-0 text-sm font-bold text-(--text) tabular-nums">
-              {formatCurrency(order.totalAmount, order.currency)}
-            </p>
+            <OrderAmount order={order} className="shrink-0 text-right" />
           )}
         </div>
         <div className="flex w-full items-center gap-2.5">
