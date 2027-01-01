@@ -4097,7 +4097,11 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     const runtime = this.#runtime;
     const source = this.getSnapshot().source;
     const wasPicked = this.#qualityChoice === "manual";
-    const strainedPick = wasPicked ? this.#strainedPick : null;
+    // Not when the line was why the pick is left, nor once it plays well again.
+    const strainedPick =
+      options.fallback || this.#pressureController.playsWell
+        ? null
+        : this.#strainedPick;
     this.#strainedPick = null;
     this.#qualityChoice = "auto";
     this.#recoveryState.setQualityChoice("auto", null);
@@ -6222,11 +6226,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       player.configure({ abr: this.abrConfiguration(source, runtime) });
       markPlayback("auto-quality-step-up", { toHeight: action.toHeight });
     }
-    if (
-      action.type === "offer-auto" &&
-      this.#qualityChoice === "manual" &&
-      active?.height
-    ) {
+    if (action.type === "offer-auto" && active?.height) {
       this.#strainedPick = active.height;
       this.emit("pickedqualitystrain", { height: active.height });
     }

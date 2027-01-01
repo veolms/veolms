@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect } from "react";
 
 import { usePlayerController } from "../react/context";
 import { usePlayerState } from "../react/usePlayerState";
@@ -42,10 +42,14 @@ export function PlaybackStrainNotice() {
   );
 }
 
+/** Long enough to read it and press, as nothing else closes it. */
+const QUALITY_NOTICE_MS = 20_000;
+
 /**
  * Says that the device does not keep up with the quality picked by hand
  * (`pickedqualitystrain`) and offers Auto. The pick is the learner's: it
- * stays until they press. The notice about the speed goes first.
+ * stays until they press, and the notice goes by itself. The notice about the
+ * speed goes first.
  */
 export function PickedQualityNotice() {
   const controller = usePlayerController();
@@ -53,7 +57,16 @@ export function PickedQualityNotice() {
   const waits = usePlayerState(
     ({ ui }) => ui.strainNotice !== null || ui.hud?.variant === "outside-speed",
   );
-  if (!notice || waits) return null;
+  const shown = notice !== null && !waits;
+  useEffect(() => {
+    if (!shown) return;
+    const timer = setTimeout(
+      () => controller.dismissQualityNotice(),
+      QUALITY_NOTICE_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [controller, shown]);
+  if (!shown) return null;
 
   return (
     <NoticeCard
@@ -62,9 +75,6 @@ export function PickedQualityNotice() {
     >
       <NoticeButton primary onClick={() => controller.selectQuality(null)}>
         Switch to Auto
-      </NoticeButton>
-      <NoticeButton onClick={() => controller.dismissQualityNotice()}>
-        Keep {notice.height}p
       </NoticeButton>
     </NoticeCard>
   );

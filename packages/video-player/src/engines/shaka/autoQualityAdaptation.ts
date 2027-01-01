@@ -298,6 +298,11 @@ export class AutoQualityPressureController {
     return this.#stepDownCount > 0;
   }
 
+  /** No strain for as long as it takes to offer Auto. */
+  get playsWell(): boolean {
+    return this.#cleanTicks >= PICKED_STRAIN_TICKS;
+  }
+
   get lastPressuredAt(): number {
     return this.#lastPressuredAt;
   }

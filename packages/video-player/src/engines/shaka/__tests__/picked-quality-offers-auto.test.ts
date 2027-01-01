@@ -19,7 +19,12 @@ import {
 /** Longer than the wait and the seconds that show a strain is there. */
 const LONG = PICKED_STRAIN_TICKS + 10;
 
-async function watching(t: TestContext, picked: number | null) {
+async function watching(
+  t: TestContext,
+  picked: number | null,
+  /** The quality kept on the device from an earlier lesson. */
+  kept?: number,
+) {
   installFakeElementClasses();
   Object.assign(document, {
     visibilityState: "visible",
@@ -42,7 +47,13 @@ async function watching(t: TestContext, picked: number | null) {
   const media = new FakeMedia();
   await controller.attachMedia(media.asVideo());
   const open = (id: string) =>
-    controller.load({ source: { id, src: `https://x.test/${id}.mpd` } });
+    controller.load({
+      source: {
+        id,
+        src: `https://x.test/${id}.mpd`,
+        streaming: kept ? { preferredVideoHeight: kept } : undefined,
+      },
+    });
   await open("lesson-1");
 
   let limit: number | null = null;
@@ -90,6 +101,7 @@ async function watching(t: TestContext, picked: number | null) {
     }
   };
   return {
+    engine,
     controller,
     open,
     pick,
@@ -141,6 +153,30 @@ describe("a picked quality the computer cannot keep up with", () => {
     pick(720);
     assert.equal(notice(), null);
     controller.selectQuality(null);
+    assert.equal(limit(), null);
+  });
+
+  it("is said too when the lesson opened at a quality kept from earlier", async (t) => {
+    const { controller, lag, notice, limit } = await watching(t, null, 1080);
+    lag(LONG);
+    assert.deepEqual(notice(), { height: 1080 });
+    controller.selectQuality(null);
+    assert.equal(limit(), 720);
+  });
+
+  it("leaves Auto free once the picked quality plays well again", async (t) => {
+    const { controller, lag, playWell, auto, limit } = await watching(t, 1080);
+    lag(LONG);
+    playWell(60);
+    controller.selectQuality(null);
+    assert.equal(auto(), true);
+    assert.equal(limit(), null);
+  });
+
+  it("leaves Auto free when the line was why the pick was given up", async (t) => {
+    const { engine, lag, limit } = await watching(t, 1080);
+    lag(LONG);
+    engine.enableAutoQuality({ fallback: true });
     assert.equal(limit(), null);
   });
 
