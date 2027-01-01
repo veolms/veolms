@@ -32,6 +32,8 @@ const READING_MS = 300;
 
 const leaving = await startFlowApp();
 const flow = await startFlowApp();
+// Also when a check fails: a server left open keeps the run from ending.
+test.after(() => Promise.all([leaving.close(), flow.close()]));
 await switchAiOn(await signedInAdmin(flow));
 
 let reading = 0;
@@ -161,5 +163,3 @@ test("100 chats at once, and a server that stops: one answer each", async (t) =>
     .execute();
   assert.equal(tickets.length, 0);
 });
-
-test.after(() => flow.close());
