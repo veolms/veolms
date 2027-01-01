@@ -23,17 +23,21 @@ describe("a preloaded player that cannot take the element", () => {
     preloaded.attach = async () => {
       throw new Error("cut off");
     };
-    preloaded.destroy = async () => {
-      await sleep(50);
-      preloaded.dead = true;
-    };
+    // Not a fixed time: on a busy machine the attach had not begun by then.
+    const beingPutAway = new Promise<void>((resolve) => {
+      preloaded.destroy = async () => {
+        resolve();
+        await sleep(50);
+        preloaded.dead = true;
+      };
+    });
     const engine = new ShakaVideoEngine({
       runtimeLoader: shaka.runtimeLoader(),
     });
     const media = new FakeMedia();
     const attaching = engine.attach(media.asVideo());
     attaching.catch(() => undefined);
-    await sleep(10);
+    await beingPutAway;
     assert.equal(
       preloaded.dead,
       false,
