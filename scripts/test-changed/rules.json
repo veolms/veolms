@@ -800,6 +800,7 @@
       "name": "without internet",
       "paths": [
         "apps/web/src/lib/connection.ts",
+        "apps/web/src/lib/lazy-part.tsx",
         "apps/web/src/lib/offline-data.ts",
         "apps/web/src/lib/waitingActionsDb.ts",
         "apps/web/src/lib/chatOutboxDb.ts",
