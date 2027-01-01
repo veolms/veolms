@@ -617,6 +617,7 @@ export function createPlaybackTelemetry(
       case "pause":
       case "ended": {
         if (!open) return;
+        look();
         open.ended = event.type === "ended";
         open.playing = false;
         open.lastMediaTime = null;
