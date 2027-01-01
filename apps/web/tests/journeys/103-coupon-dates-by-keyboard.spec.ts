@@ -45,3 +45,18 @@ test("a coupon's expiry day is chosen and cleared with the keyboard alone", asyn
   await expect(field).toHaveAttribute("aria-label", /: dd\/mm\/yyyy --:--$/u);
   await expect(field).toBeFocused();
 });
+
+test("the search box's clear button gives the keyboard back to the box", async ({
+  page,
+  academy,
+}) => {
+  await academy.signInAsAdmin();
+  await page.goto("/coupons?q=nothing");
+  const search = page.getByRole("textbox", { name: "Search coupons" });
+  await expect(search).toHaveValue("nothing", { timeout: 60_000 });
+  await search.focus();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Enter");
+  await expect(search).toHaveValue("");
+  await expect(search).toBeFocused();
+});
