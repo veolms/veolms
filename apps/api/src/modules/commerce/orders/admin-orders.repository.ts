@@ -1,6 +1,7 @@
 import { sql } from "kysely";
 import type { OrderScope, OrderSortOrder } from "@veolms/contracts";
 import type { Executor } from "../shared/repository.types.ts";
+import { inSettledCurrency, settledCurrency } from "./order.repository.ts";
 import {
   adminOrderConditions,
   allOf,
@@ -45,6 +46,9 @@ export async function listAdminOrdersSlice(
       "o.tax_amount",
       "o.total_amount",
       "o.after_commission_amount",
+      "o.settlement_amount",
+      "o.settlement_currency",
+      "o.settlement_estimated",
       "o.coupon_id",
       "o.paid_at",
       "o.invoice_number",
@@ -156,13 +160,13 @@ export async function getAdminOrderDiscountTotals(
   const rows = await database
     .selectFrom("orders as o")
     .select([
-      "o.currency",
-      sql<number>`coalesce(sum(o.discount_amount) filter (where o.status in ${SUCCESSFUL}), 0)::bigint`.as(
+      settledCurrency.as("currency"),
+      sql<number>`coalesce(sum(${inSettledCurrency(sql`o.discount_amount`)}) filter (where o.status in ${SUCCESSFUL}), 0)::bigint`.as(
         "discount_total",
       ),
     ])
     .where(allOf(adminOrderConditions(scope, filters)))
-    .groupBy("o.currency")
+    .groupBy(settledCurrency)
     .execute();
   return new Map(rows.map((row) => [row.currency, Number(row.discount_total)]));
 }

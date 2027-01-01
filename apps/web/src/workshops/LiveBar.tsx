@@ -218,15 +218,17 @@ export function LiveBar({
             {card.title}
           </span>
           {compact ? null : (
-            <span className="flex min-w-0 items-center gap-1.75 text-[0.8125rem] text-(--muted)">
+            <span className="flex max-w-3/5 shrink-0 items-center gap-1.75 text-[0.8125rem] text-(--muted)">
               <WorkshopHostAvatar
                 name={card.hostName}
                 avatarUrl={card.hostAvatarUrl}
                 size={18}
               />
-              <span className="truncate">
-                {card.kind === "meeting" ? "Meeting" : card.hostName} ·{" "}
-                {/* A room can be opened before its time. */}
+              <span className="min-w-0 truncate">
+                {card.kind === "meeting" ? "Meeting" : card.hostName}
+              </span>
+              <span className="shrink-0">
+                · {/* A room can be opened before its time. */}
                 {state === "live" && Date.parse(card.startsAt) <= now
                   ? `started ${clock(card.startsAt)}`
                   : clockSpan(card.startsAt, card.endsAt)}
