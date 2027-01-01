@@ -1048,7 +1048,8 @@ test("a quiz on no lesson says nobody can take it, and a link to it keeps the ke
   let listMayCome = () => {};
   const held = new Promise<void>((resolve) => (listMayCome = resolve));
   await page.route("**/quizzes/overview*", async (route) => {
-    await held;
+    // The open quiz is asked for at the same address, by its id.
+    if (!route.request().url().includes("quizId=")) await held;
     await route.continue();
   });
   await page.goto("/quizzes/abc");
