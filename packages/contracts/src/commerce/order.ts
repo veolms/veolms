@@ -571,14 +571,6 @@ export const orderStudentInfoSchema = z.strictObject({
 });
 export type OrderStudentInfo = z.infer<typeof orderStudentInfoSchema>;
 
-/** The EMI plan a payment was really made with. `rate` is percent a year. */
-export const paymentEmiSchema = z.object({
-  issuer: z.string().nullable().optional(),
-  duration: z.number().int().positive(),
-  rate: z.number().nonnegative(),
-});
-export type PaymentEmi = z.infer<typeof paymentEmiSchema>;
-
 // Deliberately not strict: `payments.payment_method` is untyped jsonb written
 // by several paths (gateway webhooks, manual grants, free checkout) and can
 // carry keys we don't want to expose. A plain object strips anything not
@@ -592,7 +584,6 @@ export const orderPaymentMethodSchema = z.object({
   cardLast4: z.string().nullable().optional(),
   cardNetwork: z.string().nullable().optional(),
   transactionReference: z.string().nullable().optional(),
-  emi: paymentEmiSchema.optional().catch(undefined),
 });
 export type OrderPaymentMethod = z.infer<typeof orderPaymentMethodSchema>;
 
@@ -803,7 +794,6 @@ export const adminOrderSchema = z.strictObject({
           .strictObject({
             method: z.string(),
             vpa: z.string().nullable(),
-            emi: paymentEmiSchema.optional(),
           })
           .nullable(),
         /** What the gateway said when the payment failed; null otherwise. */

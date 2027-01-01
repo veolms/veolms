@@ -4,8 +4,6 @@ import {
   checkoutPreviewResponseSchema,
   createCheckoutOrderRequestSchema,
   createCheckoutOrderResponseSchema,
-  emiPlansQuerySchema,
-  emiPlansResponseSchema,
   pricingRegionResponseSchema,
   releaseCheckoutOrderResponseSchema,
 } from "@veolms/contracts";
@@ -29,7 +27,6 @@ const checkoutRoutes: RoutePlugin = async (app, options) => {
   });
   const controller = createCheckoutController({
     service,
-    paymentGateways: options.services.paymentGateways,
     platformSettings: createPlatformSettingsService({
       database: options.database,
     }),
@@ -113,28 +110,6 @@ const checkoutRoutes: RoutePlugin = async (app, options) => {
       },
     },
     controller.getPricingRegion,
-  );
-
-  // 1c. GET /checkout/emi-plans - What paying an amount by EMI would cost
-  app.get(
-    "/checkout/emi-plans",
-    {
-      // Open to visitors who are not signed in, as the prices are.
-      config: { rateLimit: { max: 60, timeWindow: "1 minute" } },
-      schema: {
-        operationId: "getEmiPlans",
-        tags: ["Commerce - Checkout"],
-        summary: "EMI plans for an amount",
-        description:
-          "Lists each bank's instalments, interest and total for an amount in paise, to show before payment. Empty when EMI is not available. The amount charged still comes from the order.",
-        querystring: emiPlansQuerySchema,
-        response: {
-          200: jsonResponse("EMI plans by bank", emiPlansResponseSchema),
-          429: errorResponse("Too many requests."),
-        },
-      },
-    },
-    controller.getEmiPlans,
   );
 
   // 2. POST /checkout/orders - Creates internal order, items snapshots, and initializes payment

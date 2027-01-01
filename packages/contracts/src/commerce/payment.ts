@@ -1,9 +1,5 @@
 import { z } from "zod";
-import {
-  orderStatusSchema,
-  paymentEmiSchema,
-  type PaymentEmi,
-} from "./order.ts";
+import { orderStatusSchema } from "./order.ts";
 import type {
   CreateGatewayRefundInput,
   GatewayRefundOutput,
@@ -121,7 +117,6 @@ export const paymentMethodDetailsSchema = z.strictObject({
   vpa: z.string().nullable().optional(),
   cardLast4: z.string().nullable().optional(),
   cardNetwork: z.string().nullable().optional(),
-  emi: paymentEmiSchema.optional(),
 });
 export type PaymentMethodDetails = z.infer<typeof paymentMethodDetailsSchema>;
 
@@ -143,59 +138,6 @@ export const paymentSchema = z.strictObject({
   updatedAt: z.string().or(z.date()),
 });
 export type Payment = z.infer<typeof paymentSchema>;
-
-/**
- * The EMI plans for an amount about to be paid, for showing only: what is
- * charged comes from the order. `amount` is in paise, as is all money here.
- */
-export const emiPlansQuerySchema = z.strictObject({
-  amount: z.coerce.number().int().positive(),
-  currency: z.string().length(3),
-});
-export type EmiPlansQuery = z.infer<typeof emiPlansQuerySchema>;
-
-export const emiCardTypeSchema = z.enum(["credit", "debit"]);
-
-export const emiPlanSchema = z.strictObject({
-  months: z.number().int().positive(),
-  /** Percent a year. */
-  annualRate: z.number().nonnegative(),
-  monthlyInstalment: z.number().int().positive(),
-  totalInterest: z.number().int().nonnegative(),
-  /** `monthlyInstalment * months`. */
-  totalPayable: z.number().int().positive(),
-  /** The bank's fee, when the gateway names one. */
-  processingFee: z.number().int().nonnegative().nullable(),
-});
-export type EmiPlan = z.infer<typeof emiPlanSchema>;
-
-export const emiBankSchema = z.strictObject({
-  /** The gateway's code ("HDFC", "HDFC_DC" for its debit card). */
-  code: z.string(),
-  name: z.string(),
-  type: emiCardTypeSchema,
-  plans: z.array(emiPlanSchema).min(1),
-});
-export type EmiBank = z.infer<typeof emiBankSchema>;
-
-export const emiPlansResponseSchema = z.strictObject({
-  banks: z.array(emiBankSchema),
-});
-export type EmiPlansResponse = z.infer<typeof emiPlansResponseSchema>;
-
-/** One bank's offer as its gateway lists it, before any amount is applied. */
-export interface GatewayEmiBank {
-  code: string;
-  name: string;
-  type: z.infer<typeof emiCardTypeSchema>;
-  plans: {
-    months: number;
-    annualRate: number;
-    /** Minor units. */
-    minAmount: number;
-    fee?: { fixed?: number; percentage?: number };
-  }[];
-}
 
 /**
  * What the payment widget reported when the buyer paid. Razorpay's widget
@@ -377,8 +319,6 @@ export interface GatewayPaymentDetails {
   errorSource?: string | null;
   errorStep?: string | null;
   errorReason?: string | null;
-  /** For a payment by EMI, the plan used. */
-  emi?: PaymentEmi;
 }
 
 export interface GatewayOrderStatus {
@@ -403,11 +343,6 @@ export interface PaymentGateway {
    * widget is opened with the order's id (Razorpay).
    */
   checkoutUrl(gatewayOrderId: string): string | undefined;
-  /**
-   * The EMI plans this account offers, where the buyer pays the interest.
-   * A gateway without EMI leaves this out.
-   */
-  listEmiPlans?(): Promise<GatewayEmiBank[]>;
   fetchOrder(gatewayOrderId: string): Promise<GatewayOrderStatus>;
   /**
    * Ends a gateway order that is not to be paid (the buyer closed its window

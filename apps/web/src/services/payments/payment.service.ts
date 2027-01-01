@@ -3,8 +3,6 @@ import type {
   CheckoutPreviewResponse,
   CreateCheckoutOrderRequest,
   CreateCheckoutOrderResponse,
-  EmiPlansQuery,
-  EmiPlansResponse,
   ManualPaymentRequest,
   ReleaseCheckoutOrderResponse,
   VerifyManualPaymentRequest,
@@ -16,11 +14,6 @@ import { api } from "../../lib/api-client";
 export const paymentService = {
   preview: (input: CheckoutPreviewRequest) =>
     api.post<CheckoutPreviewResponse>("/checkout/preview", input),
-  /** `amount` in paise. */
-  emiPlans: ({ amount, currency }: EmiPlansQuery) =>
-    api.get<EmiPlansResponse>(
-      `/checkout/emi-plans?amount=${amount}&currency=${encodeURIComponent(currency)}`,
-    ),
   createOrder: (input: CreateCheckoutOrderRequest) =>
     api.post<CreateCheckoutOrderResponse>("/checkout/orders", input),
   /**

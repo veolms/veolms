@@ -13,8 +13,6 @@
  * a while: a press from long ago is not what someone signing in today means.
  */
 
-import type { EmiChoice } from "../../services/payments";
-
 const STORAGE_KEY = "veolms-pending-purchase-v1";
 const MAX_AGE_MS = 30 * 60 * 1000;
 
@@ -24,22 +22,10 @@ export interface PendingPurchase {
   amount?: number;
   /** The coupon applied when the button was pressed. */
   couponCode?: string;
-  /** The EMI plan chosen, when "EMI" was pressed. */
-  emi?: EmiChoice;
 }
 
 interface StoredPurchase extends PendingPurchase {
   savedAt: number;
-}
-
-function isEmiChoice(value: unknown): value is EmiChoice {
-  const choice = value as Partial<EmiChoice> | null | undefined;
-  return (
-    typeof choice?.code === "string" &&
-    (choice.type === "credit" || choice.type === "debit") &&
-    typeof choice.months === "number" &&
-    typeof choice.amount === "number"
-  );
 }
 
 function read(): StoredPurchase | null {
@@ -61,7 +47,6 @@ function read(): StoredPurchase | null {
       ...(typeof stored.couponCode === "string"
         ? { couponCode: stored.couponCode }
         : {}),
-      ...(isEmiChoice(stored.emi) ? { emi: stored.emi } : {}),
     };
   } catch {
     return null;

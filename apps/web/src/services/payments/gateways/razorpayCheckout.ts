@@ -43,35 +43,6 @@ async function loadRazorpay(): Promise<void> {
 }
 
 /**
- * Shows only the chosen bank's EMI. Razorpay documents no way to preselect
- * the tenure, so the page tells the buyer which to pick.
- */
-function emiDisplay({
-  code,
-  type,
-}: NonNullable<GatewayCheckoutRequest["emi"]>) {
-  return {
-    display: {
-      blocks: {
-        emi: {
-          name: "Pay with EMI",
-          instruments: [
-            {
-              method: "emi",
-              // A debit card's plans are listed as "HDFC_DC".
-              issuers: [code.replace(/_DC$/u, "")],
-              types: [type],
-            },
-          ],
-        },
-      },
-      sequence: ["block.emi"],
-      preferences: { show_default_blocks: false },
-    },
-  };
-}
-
-/**
  * Razorpay's window, opened with the order's id and key.
  *
  * Two ways it can end without telling the page are watched for. Its
@@ -82,7 +53,7 @@ function emiDisplay({
  * page watches it, and a close nobody answered is reported as such.
  */
 export async function openRazorpayCheckout(
-  { gateway, name, description, prefill, emi }: GatewayCheckoutRequest,
+  { gateway, name, description, prefill }: GatewayCheckoutRequest,
   callbacks: GatewayCheckoutCallbacks,
 ): Promise<StopGatewayCheckout> {
   await loadRazorpay();
@@ -108,7 +79,6 @@ export async function openRazorpayCheckout(
     name,
     description,
     order_id: gateway.gatewayOrderId,
-    ...(emi ? { config: emiDisplay(emi) } : {}),
     // The window closes itself, so a payment cannot be completed in it
     // long after the server has let the buyer start another one.
     timeout: CHECKOUT_WINDOW_SECONDS,

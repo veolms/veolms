@@ -100,11 +100,6 @@ export interface CoursePriceBarProps {
   includedCourses?: ReactNode;
   /** A small line right under the button: how the payment is made. */
   checkoutNote?: ReactNode;
-  /**
-   * The EMI offer, on the checkout note's line. It draws nothing until there
-   * are plans (`EmiOffer`), so it moves nothing when it arrives.
-   */
-  emi?: ReactNode;
   /** The green box at the foot of the card, for a course that is paid for. */
   guarantee?: CoursePurchaseGuarantee;
   /** A further row under the price, above the perks. */
@@ -376,7 +371,6 @@ export function CoursePriceBar({
   perks,
   includedCourses,
   checkoutNote,
-  emi,
   guarantee,
   children,
   panelRef,
@@ -511,15 +505,7 @@ export function CoursePriceBar({
         {checkoutNote && !closedMessage ? (
           <p className="-mt-1 m-0 flex items-center justify-center gap-1.5 text-center text-[0.8rem] text-(--muted)">
             <LockSimple size={15} className="shrink-0" aria-hidden="true" />
-            {/* On a narrow card the ways to pay make room for the EMI
-                offer, so the line stays one line. */}
-            <span className="@max-[30rem]/price:has-[~[data-emi-offer]]:hidden">
-              {checkoutNote}
-            </span>
-            <span className="hidden @max-[30rem]/price:has-[~[data-emi-offer]]:inline">
-              Secure checkout
-            </span>
-            {emi}
+            {checkoutNote}
           </p>
         ) : null}
 

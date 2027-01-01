@@ -1,6 +1,5 @@
 import type {
   CreateCheckoutOrderResponse,
-  EmiBank,
   VerifyPaymentRequest,
 } from "@veolms/contracts";
 
@@ -9,17 +8,7 @@ export type CheckoutGateway = NonNullable<
   CreateCheckoutOrderResponse["gateway"]
 >;
 
-/** The EMI plan a buyer chose, and the amount (paise) it was chosen for. */
-export interface EmiChoice {
-  code: string;
-  type: EmiBank["type"];
-  months: number;
-  amount: number;
-}
-
 export interface GatewayCheckoutRequest {
-  /** Opens Razorpay's window on this bank's EMI only; others ignore it. */
-  emi?: EmiChoice;
   gateway: CheckoutGateway;
   /** What the window is headed with: the academy's name. */
   name: string;

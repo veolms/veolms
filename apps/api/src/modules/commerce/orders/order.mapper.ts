@@ -135,11 +135,7 @@ export function toOrderPaymentSummary(
   return {
     provider: payment.gateway_provider,
     method: method.method,
-    detail: method.emi
-      ? [method.emi.issuer, `${method.emi.duration} months`]
-          .filter(Boolean)
-          .join(" · ")
-      : (method.wallet ?? method.bank ?? method.cardNetwork ?? null),
+    detail: method.wallet ?? method.bank ?? method.cardNetwork ?? null,
   };
 }
 
@@ -219,11 +215,7 @@ export function toAdminOrder(
             gatewayProvider: payment.gateway_provider,
             gatewayPaymentId: payment.gateway_payment_id,
             paymentMethod: paymentMethod
-              ? {
-                  method: paymentMethod.method,
-                  vpa: paymentMethod.vpa ?? null,
-                  ...(paymentMethod.emi ? { emi: paymentMethod.emi } : {}),
-                }
+              ? { method: paymentMethod.method, vpa: paymentMethod.vpa ?? null }
               : null,
             // Only for an order that was not paid: a paid order's payment
             // may carry an old error from a retried attempt.
