@@ -659,6 +659,24 @@ for (const [device, width] of [
         await stay();
       });
 
+    await test.step("a second Back right behind the first leaves the form open", async () => {
+      // Pressed as the first one arrives, before the page has drawn anything.
+      await page.evaluate(() => {
+        window.addEventListener("popstate", () => history.back(), {
+          once: true,
+        });
+        history.back();
+      });
+      await page.waitForTimeout(1500);
+      // The second one may have answered the question: that is "Stay" too.
+      if (await question.isVisible())
+        await question.getByRole("button", { name: "Stay" }).click();
+      await expect(question).toBeHidden();
+      await page.waitForTimeout(500);
+      expect(addressOf(page)).toBe(address);
+      await expect(value).toHaveValue("33");
+    });
+
     await test.step("after a reload it is still open, and one Back closes it", async () => {
       await page.reload();
       await expect(codeField(page)).toHaveValue(code, { timeout: 60_000 });
