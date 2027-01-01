@@ -216,7 +216,7 @@ function lessonStart(
       service.getPlaybackBootstrap(
         "course",
         1,
-        { id: "owner" },
+        { id: "owner", roles: ["instructor"] },
         { inlineManifest: true, logger: logger as never },
       ),
   };
