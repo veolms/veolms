@@ -214,7 +214,12 @@ export default function PhoneVerificationDialog({
   const verify = async (phoneNo: string, entered: string) => {
     setCodeError(null);
     try {
-      await verifyNumber.mutateAsync({ phoneNo, code: entered });
+      await verifyNumber.mutateAsync({
+        phoneNo,
+        code: entered,
+        // Said below the form.
+        agreesToWhatsAppOffers: phoneWords.whatsapp,
+      });
       forgetCodeSent(SENT_CODE_SCOPE);
       // The page's copy of the account learns it at once; the account
       // itself is fetched again by the mutation.
@@ -333,6 +338,12 @@ export default function PhoneVerificationDialog({
             }
           />
         )}
+        {phoneWords.whatsapp ? (
+          <p className="auth-account-form__legal">
+            By verifying your number, you agree to get offers and course updates
+            on WhatsApp. Reply STOP at any time.
+          </p>
+        ) : null}
       </section>
     </AuthCardDialog>
   );
