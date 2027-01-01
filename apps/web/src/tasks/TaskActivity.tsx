@@ -316,6 +316,7 @@ function CommentCard({
         ) : (
           <div className="mt-1.5">
             <DiscussionMarkdown
+              typedByPeople
               content={createDiscussionDraft(comment.content)}
               preserveSoftBreaks
               label={`Comment from ${comment.author?.name ?? "someone"}`}

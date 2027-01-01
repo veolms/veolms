@@ -211,7 +211,11 @@ export async function startFlowApp(
   // AI is settings in the database too. Each file starts with it off, so
   // a file that turned it on (with fake keys) does not send the next
   // file's written quiz answers to an AI. A file that needs AI turns it on.
-  await sql`update ai_settings set enabled = false`.execute(database);
+  // The keys and the models go too: the first key saved chooses the models.
+  await sql`delete from ai_settings`.execute(database);
+  await sql`delete from ai_provider_keys`.execute(database);
+  // What Veo may do is switched on by the files that are about it.
+  await sql`delete from veo_agent_features`.execute(database);
   // Nor does a provider that failed on purpose in one file stay paused.
   await sql`delete from ai_provider_health`.execute(database);
   const email = new CapturingEmailService();
