@@ -739,7 +739,7 @@ test("tapping the lesson that is already loading in the small player does not st
   ).toHaveCount(0);
 
   await small.getByRole("button", { name: "Expand curriculum menu" }).click();
-  const slow = small.getByRole("link", { name: /\b1\. Lesson 1\b/u });
+  const slow = small.getByRole("button", { name: /\b1\. Lesson 1\b/u });
   await slow.click();
   await expect(small).toHaveAccessibleName("Mini player for Lesson 1");
   await slow.click();
