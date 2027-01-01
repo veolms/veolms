@@ -8,8 +8,8 @@ const piece = (seconds: number, transferSize: number) => ({
   name: "https://x.test/seg-1.m4s",
   encodedBodySize: 250_000,
   transferSize,
-  requestStart: 0,
-  responseEnd: seconds * 1_000,
+  requestStart: 1_000,
+  responseEnd: 1_000 + seconds * 1_000,
 });
 
 it("does not take pieces the browser had kept for a fast line, where asked", (t) => {
