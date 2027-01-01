@@ -85,7 +85,13 @@ export function StudentContactModal({
     ) : null;
 
   return (
-    <StudentBox title="Edit contact details" anchor={anchor} onClose={onClose}>
+    <StudentBox
+      title="Edit contact details"
+      anchor={anchor}
+      onClose={onClose}
+      unsaved={emailValue !== (email ?? "") || phoneValue !== (phoneNo ?? "")}
+      sending={updateContact.isPending}
+    >
       <form
         noValidate
         onSubmit={(event) => {

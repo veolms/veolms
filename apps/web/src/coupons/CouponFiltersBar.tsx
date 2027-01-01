@@ -16,6 +16,7 @@ import {
   type MultiSelectValue,
 } from "../components/MultiSelectFilter";
 import { useSidePanelVariant } from "../components/useSidePanelVariant";
+import { focusAfterClear } from "../lib/focusAfterClear";
 import {
   SEARCH_SHORTCUT_ARIA_KEYSHORTCUTS,
   SearchShortcutHint,
@@ -295,7 +296,10 @@ export function CouponFiltersBar({
           {searchQuery ? (
             <button
               type="button"
-              onClick={() => onSearchChange("")}
+              onClick={() => {
+                onSearchChange("");
+                focusAfterClear("coupons-search-input");
+              }}
               aria-label="Clear search"
               className="relative cursor-pointer text-(--muted) after:absolute after:-inset-3 hover:text-(--text)"
             >

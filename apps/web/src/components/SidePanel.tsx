@@ -106,6 +106,9 @@ interface SidePanelContextValue {
   /** Something typed here is not saved: the question comes before the panel
    * is put away, so staying keeps the typing. */
   unsavedRef: RefObject<boolean>;
+  /** Who holds something unsaved: one that closes must not speak for the
+   * others. */
+  unsavedGuards: Set<object>;
 }
 
 const SidePanelContext = createContext<SidePanelContextValue | null>(null);
@@ -215,6 +218,7 @@ export function SidePanel(props: SidePanelProps) {
 
   const dismissThenRef = useRef<DrawerDismissThen | null>(null);
   const unsavedRef = useRef(false);
+  const [unsavedGuards] = useState(() => new Set<object>());
   const leave = useLeave(dismissThenRef, unsavedRef);
   // The phone's sheet slides away before it closes.
   const sheetCloseRef = useRef<(() => void) | null>(null);
@@ -285,6 +289,7 @@ export function SidePanel(props: SidePanelProps) {
               noun,
               leave: overPage ? leave : leaveAtOnce,
               unsavedRef,
+              unsavedGuards,
               onStay: props.onStay,
             }}
           >
@@ -852,20 +857,27 @@ export function UnsavedPanelGuard({
   allows,
   title = "Leave without saving?",
   description,
+  overlayClassName,
 }: {
   unsaved: boolean;
   allows?: () => boolean;
   /** Other words, for something else that leaving stops: an upload. */
   title?: string;
   description?: string;
+  /** When what was typed in is a pop-up above the panel. */
+  overlayClassName?: string;
 }) {
-  const { noun, unsavedRef, onStay } = useSidePanel();
+  const { noun, unsavedRef, unsavedGuards, onStay } = useSidePanel();
   useEffect(() => {
-    unsavedRef.current = unsaved;
+    if (!unsaved) return;
+    const guard = {};
+    unsavedGuards.add(guard);
+    unsavedRef.current = true;
     return () => {
-      unsavedRef.current = false;
+      unsavedGuards.delete(guard);
+      unsavedRef.current = unsavedGuards.size > 0;
     };
-  }, [unsaved, unsavedRef]);
+  }, [unsaved, unsavedRef, unsavedGuards]);
   return (
     <LeaveGuard
       id="side-panel-unsaved"
@@ -879,6 +891,7 @@ export function UnsavedPanelGuard({
         Boolean(allows?.())
       }
       title={title}
+      overlayClassName={overlayClassName}
       description={
         description ??
         `Your changes to this ${noun} are not saved yet. If you leave, they are lost.`
