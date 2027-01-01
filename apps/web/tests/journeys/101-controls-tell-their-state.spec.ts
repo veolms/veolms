@@ -39,7 +39,7 @@ test("the edge of the student panel is at 0 while the panel is closed", async ({
   await expect(edge).toHaveAttribute("aria-valuenow", "0");
 
   await page
-    .getByRole("row", { name: /^View profile of/u })
+    .getByRole("row", { name: /^Open /u })
     .first()
     .click({ position: { x: 8, y: 8 } });
   await expect(edge).toHaveAttribute("aria-valuenow", /^[1-9]\d{2}$/u);

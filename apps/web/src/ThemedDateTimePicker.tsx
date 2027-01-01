@@ -209,6 +209,10 @@ export function ThemedDateTimePicker({
 
   const [open, setOpen] = useState(false);
   const [position, setPosition] = useState<PopoverPosition | null>(null);
+  /** The day the arrow keys stand on ("YYYY-MM-DD"). */
+  const [cursor, setCursor] = useState("");
+  /** The focus goes to that day once it is drawn: opened by the keyboard. */
+  const focusDay = useRef(false);
 
   const parsed = useMemo(() => parseDateTime(value), [value]);
 
@@ -278,8 +282,10 @@ export function ThemedDateTimePicker({
     };
   }, [dateOnly]);
 
-  const openPicker = () => {
+  const openPicker = (byKeyboard: boolean) => {
     if (disabled) return;
+    focusDay.current = byKeyboard;
+    setCursor("");
     if (parsed) {
       setViewYear(parsed.year);
       setViewMonth(parsed.month);
@@ -432,10 +438,52 @@ export function ThemedDateTimePicker({
     if (dateOnly) closePicker(true);
   };
 
+  const dayOf = (date: Date) =>
+    formatToDay(date.getFullYear(), date.getMonth(), date.getDate());
+  // The one day Tab reaches: where the arrows stand, else the chosen day,
+  // else today, else the 1st; never one before the first day allowed.
+  const cursorDay = (() => {
+    const month = formatToDay(viewYear, viewMonth, 1).slice(0, 8);
+    const day =
+      [
+        cursor,
+        parsed ? formatToDay(parsed.year, parsed.month, parsed.day) : "",
+        formatToDay(today.year, today.month, today.day),
+      ].find((candidate) => candidate.startsWith(month)) ?? `${month}01`;
+    const first = minDay
+      ? formatToDay(minDay.year, minDay.month, minDay.day)
+      : "";
+    return day < first ? first : day;
+  })();
+
+  useEffect(() => {
+    if (!open || !position || !focusDay.current) return;
+    focusDay.current = false;
+    contentRef.current
+      ?.querySelector<HTMLElement>("[data-day][tabindex='0']")
+      ?.focus();
+  }, [open, position, cursorDay]);
+
+  const handleDayKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const step = (
+      { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 } as const
+    )[event.key as "ArrowLeft"];
+    const from = (event.target as HTMLElement).dataset.day;
+    if (!step || !from) return;
+    event.preventDefault();
+    const at = parseDateTime(from)!;
+    const next = new Date(at.year, at.month, at.day + step);
+    if (isBeforeMin(next.getDate(), 0, next)) return;
+    focusDay.current = true;
+    setCursor(dayOf(next));
+    setViewYear(next.getFullYear());
+    setViewMonth(next.getMonth());
+  };
+
   const handleTriggerKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (["ArrowDown", "ArrowUp", "Enter", " "].includes(event.key)) {
       event.preventDefault();
-      if (!open) openPicker();
+      if (!open) openPicker(true);
       else closePicker();
     }
   };
@@ -450,9 +498,12 @@ export function ThemedDateTimePicker({
     );
   };
 
-  const isBeforeMin = (day: number, monthOffset: number) => {
+  const isBeforeMin = (
+    day: number,
+    monthOffset: number,
+    cellDate = new Date(viewYear, viewMonth + monthOffset, day),
+  ) => {
     if (!minDay) return false;
-    const cellDate = new Date(viewYear, viewMonth + monthOffset, day);
     return cellDate < new Date(minDay.year, minDay.month, minDay.day);
   };
 
@@ -472,7 +523,9 @@ export function ThemedDateTimePicker({
         type="button"
         id={id}
         disabled={disabled}
-        onClick={() => (open ? closePicker() : openPicker())}
+        onClick={(event) =>
+          open ? closePicker() : openPicker(event.detail === 0)
+        }
         onKeyDown={handleTriggerKeyDown}
         aria-label={
           ariaLabel
@@ -497,26 +550,8 @@ export function ThemedDateTimePicker({
           {displayLabel || placeholder}
         </span>
         <div className="flex items-center gap-1.5 shrink-0 text-(--muted)">
-          {value && !disabled && (
-            <span
-              role="button"
-              tabIndex={0}
-              aria-label={dateOnly ? "Clear date" : "Clear date and time"}
-              onClick={(e) => {
-                e.stopPropagation();
-                onChange("");
-              }}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") {
-                  e.stopPropagation();
-                  onChange("");
-                }
-              }}
-              className="p-1 rounded-md hover:text-(--text) hover:bg-(--hover) transition-colors cursor-pointer"
-            >
-              <X size={13} weight="bold" />
-            </span>
-          )}
+          {/* Room for the clear button, which lies over it. */}
+          {value && !disabled && <span className="size-5.25" />}
           <CalendarBlank
             size={16}
             weight="duotone"
@@ -531,6 +566,21 @@ export function ThemedDateTimePicker({
           </span>
         </div>
       </button>
+      {value && !disabled && (
+        // Beside the field's button: a button inside a button cannot be
+        // reached by every keyboard or screen reader.
+        <button
+          type="button"
+          aria-label={dateOnly ? "Clear date" : "Clear date and time"}
+          onClick={() => {
+            onChange("");
+            triggerRef.current?.focus();
+          }}
+          className="absolute top-1/2 right-[3.6875rem] -translate-y-1/2 cursor-pointer rounded-md border-0 bg-transparent p-1 text-(--muted) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent)"
+        >
+          <X size={13} weight="bold" aria-hidden="true" />
+        </button>
+      )}
 
       {open &&
         position &&
@@ -601,7 +651,10 @@ export function ThemedDateTimePicker({
                   </div>
 
                   {/* Days grid */}
-                  <div className="grid grid-cols-7 gap-1">
+                  <div
+                    className="grid grid-cols-7 gap-1"
+                    onKeyDown={handleDayKeyDown}
+                  >
                     {calendarCells.map((cell, idx) => {
                       const selected = isSelectedDate(
                         cell.day,
@@ -623,8 +676,11 @@ export function ThemedDateTimePicker({
                           }
                           disabled={isBeforeMin(cell.day, cell.monthOffset)}
                           aria-label={dateAriaLabel}
+                          aria-pressed={selected}
+                          data-day={dayOf(cellDate)}
+                          tabIndex={dayOf(cellDate) === cursorDay ? 0 : -1}
                           className={joinClasses(
-                            "relative flex size-7 sm:size-7.5 items-center justify-center rounded-lg text-xs transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent",
+                            "relative flex size-7 sm:size-7.5 focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-(--accent) items-center justify-center rounded-lg text-xs transition-all cursor-pointer disabled:cursor-not-allowed disabled:opacity-30 disabled:hover:bg-transparent",
                             selected
                               ? "bg-(--accent) text-(--on-accent-glyph,#000) font-bold shadow-xs scale-105 z-1"
                               : isToday
@@ -729,7 +785,7 @@ export function ThemedDateTimePicker({
                   type="button"
                   onClick={() => {
                     onChange("");
-                    closePicker();
+                    closePicker(true);
                   }}
                   className="text-xs font-semibold text-(--muted) hover:text-(--text) transition-colors px-1.5 py-1 cursor-pointer"
                 >

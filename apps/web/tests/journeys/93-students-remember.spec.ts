@@ -29,7 +29,7 @@ const addressOf = (page: Page) => {
 /** The middle of a row may be the email, which copies: press its corner. */
 const openStudent = (page: Page, name: string) =>
   list(page)
-    .getByRole("row", { name: `View profile of ${name}` })
+    .getByRole("row", { name: `Open ${name}` })
     .click({ position: { x: 8, y: 8 } });
 
 /** Student type and Sort: one tick of several, applied by Done. */

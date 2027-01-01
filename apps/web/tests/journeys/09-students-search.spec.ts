@@ -23,7 +23,7 @@ test("the students search survives opening a student, Back and a reload", async 
 
   // The name opens the profile box; the rest of the row opens the student.
   const openRow = page.getByRole("row", {
-    name: `View profile of ${learner.displayName}`,
+    name: `Open ${learner.displayName}`,
   });
   await openRow.click({ position: { x: 8, y: 8 } });
   await expect(page).toHaveURL(
@@ -57,7 +57,7 @@ test("a student opened from Add student closes back to the list", async ({
   await expect(adding).toBeVisible({ timeout: 60_000 });
 
   await page
-    .getByRole("row", { name: `View profile of ${learner.displayName}` })
+    .getByRole("row", { name: `Open ${learner.displayName}` })
     .click({ position: { x: 8, y: 8 } });
   await expect(page).toHaveURL(
     new RegExp(`/students/${learner.username}\\?`, "u"),
@@ -77,7 +77,7 @@ test("a second press on the open student closes it", async ({
   await academy.signInAsAdmin();
   await page.goto(`/students?q=${learner.username}`);
   const row = page.getByRole("row", {
-    name: `View profile of ${learner.displayName}`,
+    name: `Open ${learner.displayName}`,
   });
   const close = page.getByRole("button", { name: "Close panel" });
   await row.click({ position: { x: 8, y: 8 }, timeout: 60_000 });

@@ -59,7 +59,7 @@ test("a refund amount with a comma is refused, and a refunded student leaves the
     `/students/${learner.username}?q=${learner.username}&type=paid`,
   );
   const row = staff.page.getByRole("row", {
-    name: `View profile of ${learner.displayName}`,
+    name: `Open ${learner.displayName}`,
   });
   await expect(row).toBeVisible({ timeout: 60_000 });
   await staff.page
@@ -152,7 +152,7 @@ test("Lifetime access switched off with no date gives no access", async ({
 
   await test.step("Grant course access", async () => {
     await page
-      .getByRole("row", { name: `View profile of ${learner.displayName}` })
+      .getByRole("row", { name: `Open ${learner.displayName}` })
       .click({ position: { x: 8, y: 8 } });
     await page.getByRole("button", { name: "Grant course" }).click();
     const box = page.getByRole("dialog", { name: "Grant course access" });
