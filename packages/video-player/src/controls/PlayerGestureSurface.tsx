@@ -18,6 +18,8 @@ import {
 const DOUBLE_TAP_WINDOW_MS = 300;
 const LONG_PRESS_DELAY_MS = 500;
 const TOUCH_MOVE_TOLERANCE_PX = 12;
+/** Where the page drags over the picture itself (from 8px): not a hold. */
+const PAGE_DRAG_TOLERANCE_PX = 7;
 
 type SeekDirection = -1 | 1;
 
@@ -53,9 +55,12 @@ export interface PlayerGestureSurfaceProps {
    * What a single tap on the picture does. "responsive": shows or hides the
    * controls in the phone layout and for any tap made with a finger or pen
    * (a tablet or a touch screen laptop too), and plays or pauses for a
-   * mouse. A touch never pauses: that is left to the pause button.
+   * mouse. A touch never pauses: that is left to the pause button. "none":
+   * the page has its own answer to taps, double taps and drags over the
+   * picture; only holding it still (2x, or a scrub while paused) is left.
    */
-  emptyTapBehavior?: "responsive" | "toggle-controls" | "toggle-playback";
+  emptyTapBehavior?:
+    "none" | "responsive" | "toggle-controls" | "toggle-playback";
   /** Replaces what a single tap does; told which kind of pointer made it. */
   onEmptyTap?: (pointerType: string) => void;
   seekIntervalSeconds?: number;
@@ -85,13 +90,18 @@ export function PlayerGestureSurface({
 }: PlayerGestureSurfaceProps) {
   const controller = usePlayerController();
   const mobileInteraction = usePlayerMobileInteraction();
-  const { ready, zoomGestureActive } = usePlayerState(
+  const { ready, swipeAdjusting, zoomGestureActive } = usePlayerState(
     ({ media, ui }) => ({
       ready: media.lifecycle === "ready",
+      // A volume or brightness swipe is under way (it shows its own level).
+      swipeAdjusting:
+        ui.hud?.variant === "swipe-volume" ||
+        ui.hud?.variant === "swipe-brightness",
       zoomGestureActive: ui.zoom.gestureActive,
     }),
     (left, right) =>
       left.ready === right.ready &&
+      left.swipeAdjusting === right.swipeAdjusting &&
       left.zoomGestureActive === right.zoomGestureActive,
   );
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -304,6 +314,20 @@ export function PlayerGestureSurface({
     if (zoomGestureActive) cancelCompetingGestures();
   }, [cancelCompetingGestures, zoomGestureActive]);
 
+  // A swipe along the edge that sets the volume or brightness is not a long
+  // press: its moves never reach this surface (the swipe takes them), so the
+  // press's timer ran out under the finger and the video went to 2x. Once
+  // the swipe shows its level, the press is cancelled, and a 2x that had
+  // already begun ends. Only a press that stays put and does not swipe holds
+  // the video at 2x.
+  useEffect(() => {
+    if (!swipeAdjusting) return;
+    clearLongPressTimer();
+    pointerPressRef.current = null;
+    touchGestureRef.current = null;
+    endBoost();
+  }, [clearLongPressTimer, endBoost, swipeAdjusting]);
+
   // Positions are read in the player's own axes: a player turned a quarter
   // for a page full screen has its left half at the top of the screen.
   const pressX = (
@@ -364,6 +388,8 @@ export function PlayerGestureSurface({
       return;
     }
 
+    if (emptyTapBehavior === "none") return;
+
     const seeksOnDoubleTap =
       doubleTapSeek === "always" ||
       mobileInteraction ||
@@ -420,6 +446,11 @@ export function PlayerGestureSurface({
     };
   };
 
+  const moveTolerance =
+    emptyTapBehavior === "none"
+      ? PAGE_DRAG_TOLERANCE_PX
+      : TOUCH_MOVE_TOLERANCE_PX;
+
   const handlePointerDown = (event: PointerEvent<HTMLButtonElement>) => {
     event.currentTarget.setPointerCapture?.(event.pointerId);
     pointerPressRef.current = {
@@ -448,7 +479,7 @@ export function PlayerGestureSurface({
     }
     if (
       Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) <=
-      TOUCH_MOVE_TOLERANCE_PX
+      moveTolerance
     ) {
       return;
     }
@@ -511,7 +542,7 @@ export function PlayerGestureSurface({
     }
     if (
       Math.hypot(touch.clientX - gesture.x, touch.clientY - gesture.y) <=
-      TOUCH_MOVE_TOLERANCE_PX
+      moveTolerance
     ) {
       return;
     }

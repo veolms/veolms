@@ -4,18 +4,24 @@ import { MagnifyingGlassIcon as MagnifyingGlass } from "@phosphor-icons/react/Ma
 import { PlusIcon as Plus } from "@phosphor-icons/react/Plus";
 import { ProhibitIcon as Prohibit } from "@phosphor-icons/react/Prohibit";
 import type { StaffCertificate } from "@veolms/contracts";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Link } from "react-router";
 
 import { Button } from "../components/Button";
 import { InfiniteListEnd } from "../components/InfiniteListEnd";
 import { LoadingSpinnerIcon } from "../components/LoadingSpinner";
+import { SidePanel, useSidePanel } from "../components/SidePanel";
+import { useBesidePanel } from "../courses/course-edit/besidePanel";
+import { useBackDismiss } from "../navigation/useBackDismiss";
 import {
   useCourseCertificates,
+  useIssueCertificate,
   useRestoreCertificate,
   useRevokeCertificate,
 } from "../services/certificates";
-import { IssueCertificateDialog } from "./IssueCertificateDialog";
+import { useCourseEditor } from "../services/courses";
+import { IssueCertificateForm } from "./IssueCertificateForm";
 import { RevokeCertificateDialog } from "./RevokeCertificateDialog";
 import {
   certificateInputClass,
@@ -44,11 +50,25 @@ export function CourseCertificatesSection({
   const [query, setQuery] = useState("");
   const [search, setSearch] = useState("");
   const list = useCourseCertificates(courseId, search);
+  const editor = useCourseEditor(courseId);
   const revoke = useRevokeCertificate();
   const restore = useRestoreCertificate();
   const [revoking, setRevoking] = useState<StaffCertificate | null>(null);
   const [rowError, setRowError] = useState<string | null>(null);
   const [issuing, setIssuing] = useState(false);
+  useBesidePanel(issuing);
+  const issue = useIssueCertificate(courseId);
+  const closeIssue = () => {
+    setIssuing(false);
+    // A failure seen is done with; one still to come is kept for next time.
+    if (!issue.isPending) issue.reset();
+  };
+  const [frame, setFrame] = useState<Element | null>(null);
+  const findFrame = useCallback(
+    (section: HTMLElement | null) =>
+      setFrame(section?.closest(".courses-main-frame") ?? null),
+    [],
+  );
   /** Certificates whose PDF is being drawn for download. */
   const [downloading, setDownloading] = useState<ReadonlySet<string>>(
     () => new Set(),
@@ -67,6 +87,7 @@ export function CourseCertificatesSection({
 
   return (
     <section
+      ref={findFrame}
       className={
         bare
           ? "flex flex-col pt-1 pb-3"
@@ -80,12 +101,12 @@ export function CourseCertificatesSection({
           {bare ? null : (
             <h3
               id="course-certificates-title"
-              className="m-0 mb-1 text-[1.05rem] font-bold text-(--text)"
+              className="m-0 mb-1 text-[calc(1.05rem*var(--le-scale,1))] font-bold text-(--text)"
             >
               Issued certificates
             </h3>
           )}
-          <p className="m-0 text-[0.83rem] text-(--muted)">
+          <p className="m-0 text-[calc(0.83rem*var(--le-scale,1))] text-(--muted)">
             {issuedCount === 1
               ? "1 learner holds this course's certificate."
               : `${issuedCount} learners hold this course's certificate.`}
@@ -122,13 +143,19 @@ export function CourseCertificatesSection({
       </div>
 
       {issuedNote ? (
-        <p className="m-0 mb-3 text-[0.82rem] text-emerald-600" role="status">
+        <p
+          className="m-0 mb-3 text-[calc(0.82rem*var(--le-scale,1))] text-emerald-500"
+          role="status"
+        >
           {issuedNote}
         </p>
       ) : null}
 
       {rowError ? (
-        <p className="m-0 mb-3 text-[0.82rem] text-rose-500" role="alert">
+        <p
+          className="m-0 mb-3 text-[calc(0.82rem*var(--le-scale,1))] text-rose-500"
+          role="alert"
+        >
           {rowError}
         </p>
       ) : null}
@@ -148,7 +175,7 @@ export function CourseCertificatesSection({
           <button
             type="button"
             onClick={() => void list.refetch()}
-            className="cursor-pointer border-0 bg-transparent p-0 font-semibold text-(--accent) hover:underline"
+            className="cursor-pointer border-0 bg-transparent p-0 font-semibold text-(--accent-ink,var(--accent)) hover:underline"
           >
             Try again
           </button>
@@ -167,7 +194,7 @@ export function CourseCertificatesSection({
               className="flex flex-wrap items-center gap-x-4 gap-y-1 py-3"
             >
               <div className="min-w-0 flex-1">
-                <p className="m-0 truncate text-[0.92rem] font-semibold text-(--text)">
+                <p className="m-0 truncate text-[calc(0.92rem*var(--le-scale,1))] font-semibold text-(--text)">
                   {item.recipientName}
                   {item.learner && item.learner.name !== item.recipientName ? (
                     <span className="font-normal text-(--muted)">
@@ -176,7 +203,7 @@ export function CourseCertificatesSection({
                     </span>
                   ) : null}
                 </p>
-                <p className="m-0 truncate text-[0.78rem] text-(--muted)">
+                <p className="m-0 truncate text-[calc(0.78rem*var(--le-scale,1))] text-(--muted)">
                   {item.learner?.email ?? "Account deleted"} ·{" "}
                   {formatCertificateDate(item.issuedOn)} ·{" "}
                   <Link
@@ -189,7 +216,7 @@ export function CourseCertificatesSection({
               </div>
               {item.status === "revoked" ? (
                 <span
-                  className="rounded-full bg-rose-500/12 px-2.5 py-0.5 text-[0.72rem] font-semibold text-rose-500"
+                  className="rounded-full bg-rose-500/12 px-2.5 py-0.5 text-[calc(0.72rem*var(--le-scale,1))] font-semibold text-rose-500"
                   title={item.revokeReason ?? undefined}
                 >
                   Revoked
@@ -212,7 +239,7 @@ export function CourseCertificatesSection({
                     setDownloading((current) => new Set(current).add(item.id));
                     void downloadCertificatePdf({
                       code: item.code,
-                      courseTitle: "certificate",
+                      courseTitle: editor.data?.course.title ?? "Course",
                       recipientName: item.recipientName,
                     })
                       .catch((error: unknown) =>
@@ -282,16 +309,31 @@ export function CourseCertificatesSection({
         label="certificates"
       />
 
-      <IssueCertificateDialog
-        courseId={courseId}
-        open={issuing}
-        onClose={() => setIssuing(false)}
-        onIssued={(name) =>
-          setIssuedNote(
-            `Issued ${name}'s certificate. They are emailed the PDF.`,
+      {/* Drawn beside the editor's page, not inside the closed row. */}
+      {frame
+        ? createPortal(
+            <SidePanel
+              itemId={issuing ? "new" : null}
+              onClose={closeIssue}
+              onReopen={() => setIssuing(true)}
+              noun="certificate"
+              storageKey="veolms-certificate-panel-width"
+              wideList
+            >
+              <CloseOnBack open={issuing} onDismiss={closeIssue} />
+              <IssueCertificateForm
+                courseId={courseId}
+                issue={issue}
+                onIssued={(name) =>
+                  setIssuedNote(
+                    `Issued ${name}'s certificate. They are emailed the PDF.`,
+                  )
+                }
+              />
+            </SidePanel>,
+            frame,
           )
-        }
-      />
+        : null}
 
       <RevokeCertificateDialog
         certificate={revoking}
@@ -312,4 +354,20 @@ export function CourseCertificatesSection({
       />
     </section>
   );
+}
+
+/**
+ * The editor allows no address for the panel, so Back closes it as it does a
+ * pop-up. Where the panel lies over the page, it sees to that itself.
+ */
+function CloseOnBack({
+  open,
+  onDismiss,
+}: {
+  open: boolean;
+  onDismiss: () => void;
+}) {
+  const { variant } = useSidePanel();
+  useBackDismiss({ open: open && variant === "desktop", onDismiss });
+  return null;
 }

@@ -6,6 +6,7 @@ import type {
 import { ArrowRightIcon as ArrowRight } from "@phosphor-icons/react/ArrowRight";
 import { CalendarBlankIcon as CalendarBlank } from "@phosphor-icons/react/CalendarBlank";
 import { VideoConferenceIcon as VideoConference } from "@phosphor-icons/react/VideoConference";
+import { LoadError } from "../components/LoadError";
 import { PageTopWorkshopStrip } from "../home/learner/LearnerWorkshopStrip";
 import { liveClassPath } from "../live/liveClassLink";
 import type { NavigateTo } from "../routing/navigation";
@@ -118,10 +119,14 @@ export function WorkshopsPage({ onNavigatePage }: WorkshopsPageProps) {
   const now = useNow();
 
   const meetingsUpcoming = meetings.data?.upcoming ?? [];
-  // Meetings first when one is coming up; else the workshops.
+  // Meetings first when one is coming up, or when that cannot be told (the
+  // page then says so); else the workshops.
   const kind: LiveKind = !signedIn
     ? "workshops"
-    : (chosenKind ?? (meetingsUpcoming.length > 0 ? "meetings" : "workshops"));
+    : (chosenKind ??
+      (meetingsUpcoming.length > 0 || (meetings.isError && !meetings.data)
+        ? "meetings"
+        : "workshops"));
   const chooseKind = (next: LiveKind) => {
     setChosenKind(next);
     setWhen("upcoming");
@@ -230,6 +235,12 @@ export function WorkshopsPage({ onNavigatePage }: WorkshopsPageProps) {
 
         {loading ? (
           <WorkshopsListLoadingRows />
+        ) : source.isError && !source.data ? (
+          <LoadError
+            subject={kind === "meetings" ? "your meetings" : "the workshops"}
+            error={source.error}
+            onRetry={() => void source.refetch()}
+          />
         ) : items.length === 0 ? (
           <EmptyState
             title={
@@ -278,7 +289,7 @@ export function WorkshopsPage({ onNavigatePage }: WorkshopsPageProps) {
 function EmptyState({ title, text }: { title: string; text: string }) {
   return (
     <div className="grid place-items-center p-6 text-center sm:p-12">
-      <span className="flex size-10 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent) sm:size-11">
+      <span className="flex size-10 items-center justify-center rounded-xl bg-(--accent)/10 text-(--accent-ink,var(--accent)) sm:size-11">
         <VideoConference size={22} weight="bold" />
       </span>
       <h3 className="mt-3 text-sm font-semibold">{title}</h3>
@@ -365,7 +376,7 @@ function LiveRow({
             joinable={{ sessionId: item.nextSessionId!, passcode: null }}
             size="sm"
             label={started ? "Join now" : "Join"}
-            {...(item.kind === "meeting"
+            {...(item.kind === "meeting" || item.nextSessionDelivery === "live"
               ? { liveHref: liveClassPath(item.slug, item.nextSessionId!) }
               : {})}
           />
@@ -373,7 +384,7 @@ function LiveRow({
           <button
             type="button"
             onClick={onOpen}
-            className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-(--accent)"
+            className="inline-flex cursor-pointer items-center gap-1 text-xs font-medium text-(--accent-ink,var(--accent))"
           >
             Open
             <ArrowRight size={14} weight="bold" />

@@ -1,159 +1,200 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
+import type { CouponSort } from "@veolms/contracts";
+import type { MultiSelectValue } from "../components/MultiSelectFilter";
+import { shortId } from "../components/addressIds";
 import { useCouponsList } from "../services/coupons";
 import {
+  ADDRESS_KEYS,
+  readSelection,
+  useAddressFilters,
+  useSearchBox,
+  writeSelection,
+} from "../components/useAddressFilters";
+import {
+  couponSortOptions,
+  couponStatusOptions,
+  couponTypeOptions,
   getCouponStatus,
-  type CouponSortOption,
-  type CouponTabFilter,
 } from "./couponHelpers";
-import { fuzzyMatches } from "../lib/fuzzySearch";
 
-export type {
-  CouponStatus,
-  CouponTabFilter,
-  CouponSortOption,
-} from "./couponHelpers";
-export { getCouponStatus } from "./couponHelpers";
-
-/** How often coupon statuses are re-read against the clock. */
+/** How often the loaded coupons are held against the clock. */
 const STATUS_CLOCK_INTERVAL_MS = 60_000;
 
-export function useCouponsFilter(options?: {
-  courseId?: string | null;
-  enabled?: boolean;
+export interface CouponFilters {
+  status: MultiSelectValue;
+  type: MultiSelectValue;
+  sortBy: CouponSort;
+  reverse: boolean;
+}
+
+export const NO_SELECTION: MultiSelectValue = { selected: [], mode: "include" };
+export const DEFAULT_COUPON_FILTERS: CouponFilters = {
+  status: NO_SELECTION,
+  type: NO_SELECTION,
+  sortBy: "newest",
+  reverse: false,
+};
+
+/** How many of the three (status, type, sort) are not as they start. */
+export const couponFiltersInUse = (filters: CouponFilters) =>
+  Number(filters.status.selected.length > 0) +
+  Number(filters.type.selected.length > 0) +
+  Number(filters.sortBy !== "newest" || filters.reverse);
+
+const ADDRESS_NAMES = [
+  ADDRESS_KEYS.search,
+  ADDRESS_KEYS.status,
+  ADDRESS_KEYS.exceptStatus,
+  ADDRESS_KEYS.type,
+  ADDRESS_KEYS.exceptType,
+  ADDRESS_KEYS.sort,
+] as const;
+/**
+ * The address a short link to the coupons is made for: the list's search and
+ * filters and nothing else, always in one order, so the same view gets the same
+ * link. `typed` is what the search box holds, which the address may trail.
+ */
+export function couponLinkPath(pathname: string, typed?: string) {
+  const now = new URLSearchParams(window.location.search);
+  const kept = new URLSearchParams();
+  for (const name of ADDRESS_NAMES) {
+    const value =
+      name === ADDRESS_KEYS.search && typed !== undefined
+        ? typed.trim().slice(0, 200)
+        : now.get(name);
+    if (value) kept.set(name, value);
+  }
+  return kept.size > 0 ? `${pathname}?${kept}` : pathname;
+}
+
+const statusIds = couponStatusOptions.map(([id]) => id);
+const typeIds = couponTypeOptions.map(([id]) => id);
+
+/** The filters an address holds, without anything this page does not know. */
+function readFilters(
+  address: Record<(typeof ADDRESS_NAMES)[number], string>,
+): CouponFilters {
+  const reversed = address.sort.startsWith("-");
+  const sort = address.sort.slice(reversed ? 1 : 0);
+  const sortBy = couponSortOptions.find(([id]) => id === sort)?.[0];
+  return {
+    status: readSelection(address.status, address.xs, statusIds),
+    type: readSelection(address.type, address.xt, typeIds),
+    sortBy: sortBy ?? "newest",
+    reverse: Boolean(sortBy) && reversed,
+  };
+}
+
+function writeFilters({ status, type, sortBy, reverse }: CouponFilters) {
+  const { chosen, except } = writeSelection(status);
+  const types = writeSelection(type);
+  return {
+    status: chosen,
+    xs: except,
+    type: types.chosen,
+    xt: types.except,
+    sort: reverse ? `-${sortBy}` : sortBy === "newest" ? "" : sortBy,
+  };
+}
+
+/** Nothing ticked is no filter, whichever way the switch stands. */
+const listOf = ({ selected }: MultiSelectValue) =>
+  selected.length > 0 ? selected.join() : undefined;
+const modeOf = ({ selected, mode }: MultiSelectValue) =>
+  selected.length > 0 && mode === "exclude" ? mode : undefined;
+
+export function useCouponsFilter({
+  enabled,
+  openCoupon,
+}: {
+  enabled: boolean;
+  /** The coupon open in the panel; "create" is not brought back by the menu. */
+  openCoupon: string | null;
 }) {
-  const enabled = options?.enabled ?? true;
-  const {
-    data,
-    isLoading,
-    isError,
-    error,
-    refetch,
-    fetchNextPage,
-    hasNextPage,
-    isFetchingNextPage,
-  } = useCouponsList({ courseId: options?.courseId, limit: 10, enabled });
+  const [address, setAddress] = useAddressFilters(ADDRESS_NAMES, {
+    path:
+      openCoupon && openCoupon !== "create"
+        ? `/coupons/${shortId(openCoupon)}`
+        : "/coupons",
+    list: "/coupons",
+  });
+  const filters = readFilters(address);
+  const search = address.q.slice(0, 200).trim();
+  const searchBox = useSearchBox(search, (q) => setAddress({ q }));
+
+  // The server searches, filters and sorts, so all of it covers every
+  // coupon, not only the pages loaded so far.
+  const { data, isError, refetch, ...list } = useCouponsList({
+    filters: {
+      search: search || undefined,
+      statuses: listOf(filters.status),
+      statusMode: modeOf(filters.status),
+      discountTypes: listOf(filters.type),
+      discountTypeMode: modeOf(filters.type),
+      sortBy: filters.sortBy,
+      reverse: filters.reverse ? "true" : undefined,
+    },
+    limit: 10,
+    enabled,
+  });
 
   const coupons = useMemo(
     () => data?.pages.flatMap((page) => page.items) ?? [],
     [data],
   );
 
-  // "Now" decides each coupon's status (scheduled, active, expired), and
-  // those turn over on the minute. Ticking every five seconds re-filtered
-  // and re-sorted the whole list, and redrew the table, twelve times as
-  // often as anything could change.
-  const [now, setNow] = useState(() => Date.now());
+  // A coupon starts or ends while the page is open: only then is the list
+  // read again, so its status, the counts and the filters still agree. With a
+  // status filter it may be one that is not in the list yet.
+  const hiddenMayTurn = filters.status.selected.length > 0;
+  const checkedAt = useRef(Date.now());
   useEffect(() => {
     const timer = setInterval(() => {
-      setNow(Date.now());
+      const now = Date.now();
+      const turned = coupons.some(
+        (coupon) =>
+          getCouponStatus(coupon, checkedAt.current) !==
+          getCouponStatus(coupon, now),
+      );
+      checkedAt.current = now;
+      if (turned || (hiddenMayTurn && !document.hidden)) void refetch();
     }, STATUS_CLOCK_INTERVAL_MS);
     return () => clearInterval(timer);
-  }, []);
-
-  const [activeTab, setActiveTab] = useState<CouponTabFilter>("all");
-  const [searchQuery, setSearchQuery] = useState("");
-  const [sortBy, setSortBy] = useState<CouponSortOption>("newest");
-  const [discountTypeFilter, setDiscountTypeFilter] = useState<
-    "all" | "percentage" | "fixed"
-  >("all");
-
-  // The library-wide summary arrives with the first page only.
-  const serverSummary = data?.pages[0]?.summary;
-
-  const counts = useMemo(
-    () => ({
-      all: serverSummary?.totalCount ?? 0,
-      active: serverSummary?.activeCount ?? 0,
-      scheduled: serverSummary?.scheduledCount ?? 0,
-      expired: serverSummary?.expiredCount ?? 0,
-      draft: serverSummary?.inactiveCount ?? 0,
-    }),
-    [serverSummary],
-  );
-
-  const summaryMetrics = useMemo(
-    () => ({
-      totalCoupons: serverSummary?.totalCount ?? 0,
-      totalRedemptions: serverSummary?.totalRedemptions ?? 0,
-      totalDiscountGiven: serverSummary?.totalDiscountGiven,
-      activeCoupons: serverSummary?.activeCount ?? 0,
-      expiredCoupons: serverSummary?.expiredCount ?? 0,
-      draftCoupons: serverSummary?.inactiveCount ?? 0,
-      scheduledCoupons: serverSummary?.scheduledCount ?? 0,
-    }),
-    [serverSummary],
-  );
-
-  const filteredCoupons = useMemo(() => {
-    return coupons
-      .filter((coupon) => {
-        const status = getCouponStatus(coupon, now);
-
-        if (activeTab !== "all" && status !== activeTab) {
-          return false;
-        }
-
-        if (
-          discountTypeFilter !== "all" &&
-          coupon.discountType !== discountTypeFilter
-        ) {
-          return false;
-        }
-
-        if (searchQuery.trim()) {
-          if (!fuzzyMatches(searchQuery, coupon.code, coupon.description)) {
-            return false;
-          }
-        }
-
-        return true;
-      })
-      .sort((a, b) => {
-        if (sortBy === "newest") {
-          return (
-            new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-          );
-        }
-        if (sortBy === "oldest") {
-          return (
-            new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()
-          );
-        }
-        if (sortBy === "discount_high") {
-          return b.discountValue - a.discountValue;
-        }
-        return (
-          new Date(a.expiresAt).getTime() - new Date(b.expiresAt).getTime()
-        );
-      });
-  }, [coupons, now, activeTab, discountTypeFilter, searchQuery, sortBy]);
-
-  // Nothing here asks for the next page on its own. When a search or filter
-  // matched none of the coupons loaded so far, an effect used to fetch the
-  // next page, and the next, until something matched or the library ran
-  // out: a search with no match downloaded every coupon there is, and each
-  // of those pages then refetched on the list's timer. The table offers
-  // "Load more" instead.
+  }, [coupons, hiddenMayTurn, refetch]);
 
   return {
-    coupons: filteredCoupons,
-    rawCoupons: coupons,
-    counts,
-    summaryMetrics,
-    activeTab,
-    setActiveTab,
-    searchQuery,
-    setSearchQuery,
-    sortBy,
-    setSortBy,
-    discountTypeFilter,
-    setDiscountTypeFilter,
-    isLoading,
-    isError,
-    error,
+    ...list,
+    coupons,
+    /** The library-wide figures arrive with the first page only. */
+    summary: data?.pages[0]?.summary,
+    matchingCount: data?.pages[0]?.matchingCount,
+    searchQuery: searchBox.text,
+    setSearchQuery: searchBox.type,
+    filters,
+    // Only what differs: another filter set a moment ago is not in `filters` yet.
+    setFilters: (next: CouponFilters) => {
+      const before = writeFilters(filters);
+      setAddress(
+        Object.fromEntries(
+          Object.entries(writeFilters(next)).filter(
+            ([name, value]) => value !== before[name as keyof typeof before],
+          ),
+        ),
+      );
+    },
+    clearAll: () => {
+      searchBox.empty();
+      // The order hides nothing, so it stays.
+      setAddress({
+        q: "",
+        ...writeFilters({
+          ...DEFAULT_COUPON_FILTERS,
+          sortBy: filters.sortBy,
+          reverse: filters.reverse,
+        }),
+      });
+    },
+    isError: isError && !data,
     refetch,
-    fetchNextPage,
-    hasNextPage,
-    isFetchingNextPage,
   };
 }

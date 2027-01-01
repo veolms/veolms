@@ -64,6 +64,8 @@ Use the correct state tool based on data ownership:
 - **Server / Backend Data -> TanStack Query**: All data fetched from or synchronized with the backend (`currentUser`, `courses`, `sessions`, `notifications`, `reviews`, etc.).
 - **Shared Frontend State -> Store**: Global or cross-component UI state only (`theme`, `sidebar`, `player preferences`, `temporary auth navigation state`).
 - **Component State -> useState / useReducer**: State local to a single screen or component (`modal open`, `form field state`, `dropdown toggle`).
+- **What a page shows -> the address**: search, filters, order, open tab and open item survive a reload, Back, a shared link and a visit to another section. Use `useAddressFilters`/`useSearchBox` (names and short forms from `ADDRESS_KEYS`; a default is left out; ids through `shortId`/`fullId`) and `usePanelItem`; a page with its own address handling names what the menu brings back with `useReturnAddress`.
+  Never name a one-off (a new form, a token, a payment's return) there. Typed words go under `q` only, and whatever sends the address on uses `currentAddressWithoutSearchText`.
 
 ### Anti-Duplication Rule (Single Source of Truth)
 
@@ -154,7 +156,8 @@ Match existing screens for hierarchy, density, loading/empty/error treatment, an
 - Do not use Tailwind's `group-has-[…]` variants. The rule they generate puts `:has()` inside `:is()`, and with such a rule in the stylesheet Chrome restyles the whole page every time any element is added or removed, on every page, whether the class is used there or not (measured 2026-10-13 on a lesson page: about 20 ms per change, 1 ms without them). Write the same condition as an arbitrary variant, `[:where(<the group element>):has(…)_&]:…`, which matches the same elements with the same specificity; `learning/player/MiniPlayerControls.tsx` shows the form. `peer-has-[…]` generates the same shape of rule and should be avoided the same way. Plain `has-[…]` on the element itself is fine.
 - After a `:has()`, never end a selector in a bare tag (`[&:has(…)>span]:…`): Chrome then restyles every element of that tag on every page whenever anything is added or removed, which cost 47 of 64 ms per insertion on a lesson page (2026-11-01). Put an `[:where(<parent>):has(…)>&]:…` variant on the child instead. Keep `aria-hidden` and `role` out of `:has()` arguments, and write attributes in per-frame code only when their value changes: with such an argument, any element changing that attribute restyled the whole lesson page (40 to 70 ms).
 - Inside a `:has()`, name only an attribute or class of the feature's own that changes rarely (`:has([data-discussion-hub-page])`). No `:not(…)`, no bare tag or `*`, and no attribute the whole app uses (`aria-label`, `aria-expanded`, `data-open`, `disabled`): each change of one, anywhere, had Chrome recheck 115 to 155 elements, and each insertion 100 to 147, on every page (2026-12-02; 2 to 6 without). If none fits, mark the state on the element with a `data-` attribute from React and drop the `:has()`. Splitting a slow rule in two with the same declarations does nothing: the build merges them back into one `:is(…)`.
-- A custom property written while the page scrolls or a finger drags must be registered with `@property … { inherits: false }` (`learning.css` shows it) and read only by the element it is written on. An inherited one restyles everything inside that element at each write: 651 elements per scroll step in a 600-lesson list, 26 without (2026-12-02).
+- A custom property written while the page scrolls or a finger drags must be registered with `@property … { inherits: false }` in `styles/base/registered-properties.css` (never in a feature's own stylesheet: one that arrives later with an `@property` in it restyles the whole page) and read only by the element it is written on. An inherited one restyles everything inside that element at each write: 651 elements per scroll step in a 600-lesson list, 26 without (2026-12-02).
+- Never put a plain `:root { … }` rule in a stylesheet that loads after the page has started (a lazy feature's own CSS, or a library's): Chrome restyles every element when it arrives, about 480 ms on a lesson page with a slow processor, often in the middle of a scroll (measured 2026-12-31). `:root[data-…]` is fine. A library that brings one gets it taken out in the build, as in `scripts/swiperRootRulePlugin.ts`.
 
 ---
 
@@ -209,6 +212,8 @@ Preserve existing UI, business logic, functionality, responsive behavior, access
 
 Code that talks to the native app (the WebView bridge) follows [docs/native-bridge.md](../../docs/native-bridge.md): which API to use for each job, where the code goes in `src/native-bridge/`, and how to keep native calls from running more than once.
 
+Haptic feedback for a gesture goes through `useHaptics()`, never `navigator.vibrate` or the bridge directly. Which effect to use for which gesture, the rules and the browser fallback: [docs/haptics.md](../../docs/haptics.md).
+
 ## 8. Layers and edges
 
 Anything drawn outside the page's normal flow (`fixed`, portalled, `inset-0`, a top or bottom bar, a sheet, a side panel, a full-screen viewer) has two parts that must stay separate:
@@ -226,7 +231,11 @@ Build such surfaces from the shared layer components, which own that split, inst
 | A panel sliding in from a side                                                 | `components/SlideOverPanel.tsx`                                      |
 | A menu, popover or context menu                                                | `components/ui/dropdown-menu.tsx`, `popover.tsx`, `context-menu.tsx` |
 
+`components/sheet/Sheet.tsx` is the bottom sheet to use where a long list must slide in at once on a slow phone (the Lessons sheet): it opens without a React render and can stay built and drawn while closed. Everything else uses `ui/drawer.tsx`.
+
 Extend a component with a typed variant when a surface needs something it lacks; do not copy its classes into a new hand-built layer. Keep each surface's own behaviour (focus, Escape, dismissal, back navigation, ARIA) with the surface.
+
+The content box is also where the screen's safe-area insets are kept clear (status bar, notch or Dynamic Island, home indicator; 0 on desktop). The shell and the components above handle them; a bespoke surface at a screen edge pads by the `--app-inset-*` tokens itself. Never write raw `env(safe-area-inset-*)`. Rules, recipes and how to check a change: `docs/safe-area-insets.md`.
 
 ## Manual commit verification
 

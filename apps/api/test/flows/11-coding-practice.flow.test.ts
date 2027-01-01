@@ -658,13 +658,13 @@ await test("practised work is protected from deleting, and a question goes only 
   assert.equal(foreignLecture.status, 404);
 });
 
-await test("more than 30 submits in an hour are refused", async () => {
+await test("more than 60 submits in an hour are refused", async () => {
   const { course, lessonId } = await courseWithPractice("free");
   const { client } = await signedUpLearner(flow);
   await enrollForFree(client, course);
   const practice = await openFirst(client, course, lessonId);
   let lastStatus = 0;
-  for (let attempt = 0; attempt < 31; attempt += 1) {
+  for (let attempt = 0; attempt < 61; attempt += 1) {
     lastStatus = (
       await client.post(
         `/v1/coding-assignments/${practice.assignment.id}/submissions`,

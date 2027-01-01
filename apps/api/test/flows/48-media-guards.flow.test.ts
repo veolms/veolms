@@ -1,7 +1,9 @@
 /**
  * Media: a transcode callback only publishes its own job's output and is
  * ignored when it is history; a protected upload is refused when it is not
- * what it was declared as; signed links answer with the declared type.
+ * what it was declared as; signed links answer with the declared type; a
+ * file too large for one request (any type) is sent in parts; a cancelled
+ * upload leaves no file behind.
  */
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
@@ -308,6 +310,110 @@ test("uploads that are what they were declared as are kept", async () => {
     );
     assert.equal(flow.storage.has(key), true);
   }
+});
+
+test("a file too large for one request is sent in parts, whatever its type", async () => {
+  const recording = {
+    filename: "lecture.mp3",
+    contentType: "audio/mpeg",
+    fileSize: 96_000_000,
+    type: "audio",
+    visibility: "protected",
+  };
+  const whole = await admin.post("/v1/media/presign", recording);
+  assert.equal(whole.status, 400);
+  assert.equal(whole.body.error?.code, "USE_MULTIPART_UPLOAD");
+
+  // Storage opens the upload; nothing else of storage is reached.
+  const storage = flow.services.storage;
+  const open = storage.createMultipartUpload;
+  storage.createMultipartUpload = async () => "flow-upload-id";
+  try {
+    const started = await admin.post<{
+      mediaAssetId: string;
+      totalParts: number;
+    }>("/v1/media/multipart/start", recording);
+    assert.equal(started.status, 200, JSON.stringify(started.body));
+    assert.ok(started.body.data!.totalParts > 1);
+    const id = started.body.data!.mediaAssetId;
+    const row = await flow.database
+      .selectFrom("media_assets")
+      .select(["type", "status"])
+      .where("id", "=", id)
+      .executeTakeFirstOrThrow();
+    assert.deepEqual(row, { type: "audio", status: "uploading" });
+    const jobs = await flow.database
+      .selectFrom("video_jobs")
+      .select("id")
+      .where("video_id", "=", id)
+      .execute();
+    assert.deepEqual(jobs, [], "no video job for a recording");
+  } finally {
+    storage.createMultipartUpload = open;
+  }
+});
+
+test("cancelling an upload sent in one request removes its file, and a confirmed one is kept", async () => {
+  const presign = async () => {
+    const presigned = await admin.post<{ mediaAssetId: string }>(
+      "/v1/media/presign",
+      {
+        filename: "lesson.mp4",
+        contentType: "video/mp4",
+        fileSize: 10,
+        type: "video",
+        visibility: "protected",
+      },
+    );
+    assert.equal(presigned.status, 200, JSON.stringify(presigned.body));
+    return presigned.body.data!.mediaAssetId;
+  };
+  const row = (id: string) =>
+    flow.database
+      .selectFrom("media_assets")
+      .select(["storage_key", "status"])
+      .where("id", "=", id)
+      .executeTakeFirst();
+  const abort = (id: string) =>
+    admin.post(`/v1/media/${id}/multipart/abort`, {});
+
+  // Storage took the file, but the browser never got its answer.
+  const id = await presign();
+  const key = (await row(id))!.storage_key;
+  flow.storage.put(key, Buffer.from("test video"), "video/mp4");
+
+  const storage = flow.services.storage;
+  const deleteObject = storage.deleteObject;
+  storage.deleteObject = async () => {
+    throw new Error("storage is down");
+  };
+  try {
+    const failed = await abort(id);
+    assert.equal(failed.status, 503, JSON.stringify(failed.body));
+    assert.ok(await row(id), "kept: it is the only way to find the file again");
+  } finally {
+    storage.deleteObject = deleteObject;
+  }
+
+  const aborted = await abort(id);
+  assert.equal(aborted.status, 200, JSON.stringify(aborted.body));
+  assert.equal(flow.storage.has(key), false);
+  assert.equal(await row(id), undefined);
+
+  // Nothing had reached storage yet.
+  const unsent = await presign();
+  assert.equal((await abort(unsent)).status, 200);
+  assert.equal(await row(unsent), undefined);
+
+  const confirmed = await upload(
+    { name: "kept.pdf", type: "document", declared: "application/pdf" },
+    PDF,
+    "application/pdf",
+  );
+  assert.equal(confirmed.confirmed.status, 200);
+  assert.equal((await abort(confirmed.id)).status, 200);
+  assert.equal(flow.storage.has(confirmed.key), true);
+  assert.equal((await row(confirmed.id))?.status, "uploaded");
 });
 
 test("a lesson file's signed link answers with the declared type, and a page only as a download", async () => {

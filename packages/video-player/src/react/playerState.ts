@@ -10,6 +10,7 @@ export type PlayerSettingsView =
   | "quality"
   | "playback-rate"
   | "captions"
+  | "captions-options"
   | "audio"
   | "theme"
   | "advanced";
@@ -69,11 +70,19 @@ export interface PlayerZoomState {
    * shown.
    */
   snap: "fill" | "original" | null;
+  /**
+   * The zoom at which the picture fills the player.
+   * shortcut: as of the last gesture, so a resize while zoomed (full screen,
+   * a turned phone) is stale until the next one; measure on resize if seen.
+   */
+  fillScale: number;
 }
 
 export interface PlayerUiState {
   controlsVisible: boolean;
   controlsLocked: boolean;
+  /** Locked against stray touches: no controls until it is unlocked. */
+  screenLocked: boolean;
   temporarySpeedBoost: boolean;
   settingsView: PlayerSettingsView;
   scrubbing: boolean;
@@ -89,8 +98,21 @@ export interface PlayerUiState {
   theater: boolean;
   hud: PlayerHudMessage | null;
   brightness: number;
+  /**
+   * The phone's media volume (0 to 1) while the page lets the player use it
+   * (`systemVolume` on the player), or null. Set, it is the volume shown and
+   * changed by the person's controls; the element's own volume then stays a
+   * gain the page may lower for a moment (a fade), resting at 1.
+   */
+  systemVolume: number | null;
   strainNotice: PlayerStrainNotice | null;
   zoom: PlayerZoomState;
+  /**
+   * Whether the brightness is the screen's (`systemBrightness` on the
+   * player, inside a native app). Then the screen itself dims and the
+   * player draws no scrim of its own.
+   */
+  systemBrightness: boolean;
 }
 
 export interface PlayerSnapshot {
@@ -107,6 +129,7 @@ export function createInitialPlayerUiState(): PlayerUiState {
   return {
     controlsVisible: true,
     controlsLocked: false,
+    screenLocked: false,
     temporarySpeedBoost: false,
     settingsView: "closed",
     scrubbing: false,
@@ -117,8 +140,10 @@ export function createInitialPlayerUiState(): PlayerUiState {
     theater: false,
     hud: null,
     brightness: MAX_PLAYER_BRIGHTNESS,
+    systemVolume: null,
     strainNotice: null,
     zoom: createInitialPlayerZoomState(),
+    systemBrightness: false,
   };
 }
 
@@ -131,5 +156,6 @@ export function createInitialPlayerZoomState(): PlayerZoomState {
     feedbackVisible: false,
     transitioning: false,
     snap: null,
+    fillScale: 1,
   };
 }

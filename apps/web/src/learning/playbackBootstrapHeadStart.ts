@@ -156,6 +156,25 @@ export function keepPlaybackBootstrap(
   }
 }
 
+/** Drops the answer kept in this tab: the lesson is refused by now. */
+export function forgetKeptPlaybackBootstrap(
+  viewer: string,
+  request: { courseSlug: string; lessonNumber: number; learnerView: boolean },
+) {
+  try {
+    sessionStorage.removeItem(
+      keptKey(
+        viewer,
+        request.learnerView,
+        request.courseSlug,
+        request.lessonNumber,
+      ),
+    );
+  } catch {
+    // Without storage nothing was kept.
+  }
+}
+
 /** The answer kept in this tab, while it may still be used. */
 export function readKeptPlaybackBootstrap(
   viewer: string,
@@ -272,7 +291,7 @@ function startFromHead(config: {
             encodeURIComponent(courseSlug) +
             "/lessons/" +
             lessonNumber +
-            "/playback-bootstrap?inlineManifest=1&storyboard=1&resume=1&subtitles=1",
+            "/playback-bootstrap?inlineManifest=1&storyboard=1&resume=1&subtitles=1&pathToken=1&playerSwitches=1",
           {
             credentials: "include",
             headers: learnerView

@@ -32,7 +32,7 @@ export function Notice({
         <p className="m-0 text-sm leading-snug font-bold text-(--le-notice-title)">
           {title}
         </p>
-        <div className="mt-0.5 text-[0.8125rem] leading-normal text-(--le-text-2)">
+        <div className="mt-0.5 text-[calc(0.8125rem*var(--le-scale,1))] leading-normal text-(--le-text-2)">
           {children}
         </div>
       </div>

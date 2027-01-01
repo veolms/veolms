@@ -87,6 +87,25 @@
     grid-template-columns: var(--sidebar-expanded-width) minmax(0, 1fr);
   }
 
+  /* The page takes its new width at once (sliding the grid's columns laid
+     the whole page out on every frame) and the sidebar opens into the room
+     it is given. It closes at once: see-through, it would show over the
+     page's card on its way. */
+  .courses-app:not(
+      .courses-app--hidden,
+      .courses-app--collapsed,
+      .courses-app--resizing
+    )
+    > .courses-sidebar {
+    width: var(--sidebar-expanded-width);
+    transition: width 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .courses-app--collapsed:not(.courses-app--hidden, .courses-app--resizing)
+    > .courses-sidebar {
+    width: 76px;
+  }
+
   .courses-app--resizing {
     cursor: e-resize;
     user-select: none;
@@ -315,7 +334,7 @@
     pointer-events: none;
   }
 
-  .courses-app--collapsed .courses-logo-clip svg {
+  .courses-app--collapsed .courses-logo-clip svg.courses-logo {
     width: 156px;
     height: 38px;
     max-width: none;
@@ -332,12 +351,10 @@
   }
 
   .courses-app--collapsed .courses-nav :is(button, a) > .courses-nav__text,
-  .courses-app--collapsed .courses-nav :is(button, a) > b,
+  .courses-app--collapsed .courses-profile__button > span.courses-profile__copy,
   .courses-app--collapsed
     .courses-profile__button
-    > span:not(.courses-profile__avatar-wrap),
-  .courses-app--collapsed .courses-profile__button > svg,
-  .courses-app--collapsed .sidebar-appearance > :is(button, a) > span {
+    > svg.courses-profile__caret {
     display: block;
     max-width: 0;
     margin-left: 0;
@@ -346,26 +363,17 @@
     pointer-events: none;
   }
 
-  .courses-app--collapsed .courses-nav :is(button, a) > b {
-    display: inline-flex;
-    min-width: 0;
-    width: 0;
-    padding-inline: 0;
+  .courses-app--collapsed
+    .courses-profile__button
+    > span.courses-profile__copy {
+    display: grid;
   }
 
   .courses-app--collapsed
     .courses-profile__button
-    > span:not(.courses-profile__avatar-wrap) {
-    display: grid;
-  }
-
-  .courses-app--collapsed .courses-profile__button > svg {
+    > svg.courses-profile__caret {
     display: block;
     width: 0;
-  }
-
-  .courses-app--collapsed .sidebar-appearance > :is(button, a) > span {
-    display: inline-block;
   }
 
   :root[data-collapsed-sidebar-logo="true"]
@@ -428,7 +436,7 @@
   :root
     .courses-app--resize-content-visible.courses-app--collapsed
     .courses-logo-clip
-    svg {
+    svg.courses-logo {
     width: 156px;
     max-width: none;
     height: 38px;
@@ -492,7 +500,7 @@
   :root[data-sidebar-header-layout="inline"][data-collapsed-sidebar-logo="true"]
     .courses-app--collapsed
     .courses-logo-clip
-    svg {
+    svg.courses-logo {
     width: 156px;
     height: 38px;
   }
@@ -564,7 +572,9 @@
     flex-direction: row;
   }
 
-  .courses-app--resizing .sidebar-appearance--horizontal > :is(button, a),
+  .courses-app--resizing
+    .sidebar-appearance--horizontal
+    > :is(button, a):where([data-dock-item]),
   .courses-app--resizing
     .sidebar-appearance--horizontal
     > .sidebar-palette-wrap {
@@ -600,7 +610,7 @@
     > .courses-nav__text,
   .courses-app--resize-content-visible.courses-app--collapsed
     .courses-profile__button
-    > span {
+    > :is(span.courses-profile__avatar-wrap, span.courses-profile__copy) {
     display: block;
     max-width: 190px;
     margin-left: initial;

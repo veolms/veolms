@@ -28,6 +28,7 @@ import {
 import { config } from "../../config.ts";
 import { systemClock, type Clock } from "../../lib/clock.ts";
 import { AppError } from "../../lib/errors.ts";
+import { resolveSupportedTimeZone as resolveTimeZone } from "../../lib/time-zone.ts";
 import type { AppServices } from "../../services/index.ts";
 import {
   createCourseService,
@@ -40,23 +41,19 @@ import {
 } from "../platform/index.ts";
 import { createOutboxService } from "../../events/outbox.service.ts";
 import {
+  createLearningSignalService,
+  type LearningSignalService,
+} from "../notifications/learning-signal.service.ts";
+import {
   createQuizCompletionService,
   type QuizCompletionService,
 } from "../quizzes/index.ts";
+import { createDeviceTimeZone } from "./device-time-zone.ts";
 import * as learningProgressRepository from "./learning-progress.repository.ts";
 import {
   createLearningStreakService,
   type LearningStreakService,
 } from "./learning-streak.service.ts";
-
-/**
- * Known legacy-to-canonical aliases where Intl.resolvedOptions().timeZone
- * retains the legacy name (e.g. Asia/Calcutta in ICU/V8) rather than the
- * modern identifier recognized by PostgreSQL (Asia/Kolkata).
- */
-const TIME_ZONE_ALIASES: Record<string, string> = {
-  "Asia/Calcutta": "Asia/Kolkata",
-};
 
 /** Streak lengths that earn a one-time milestone notification. */
 const LEARNING_STREAK_MILESTONES = [7, 30, 100, 365] as const;
@@ -430,6 +427,7 @@ export function createLearningProgressService({
   accessService = createAccessService(),
   courseService = createCourseService({ database, services }),
   quizCompletionService = createQuizCompletionService({ database }),
+  learningSignal = createLearningSignalService({ database }),
 }: {
   database: Kysely<Database>;
   services: AppServices;
@@ -442,11 +440,10 @@ export function createLearningProgressService({
     "findCourseById" | "findCourseBySlug" | "getCourseContent"
   >;
   quizCompletionService?: QuizCompletionService;
+  learningSignal?: LearningSignalService;
 }): LearningProgressService {
   const outbox = createOutboxService();
-  // Learners known to have a settings row, so the heartbeat does not look
-  // it up every time. Per process; a miss only costs one indexed read.
-  const usersWithSettings = new Set<string>();
+  const deviceTimeZone = createDeviceTimeZone(database);
 
   async function findCourse(courseKey: string) {
     return isUuid(courseKey)
@@ -744,9 +741,10 @@ export function createLearningProgressService({
     // Read per request, so an API reloaded with a new value reaches every
     // open page within one interval.
     const nextSyncSeconds = config.LEARNING_PROGRESS_SYNC_SECONDS;
+    const playerSwitchesOff = config.PLAYER_SWITCHES_OFF;
 
     if (rowsToUpsert.length === 0 && !(watchedSeconds && watchedSeconds >= 1)) {
-      return { synced: true, nextSyncSeconds };
+      return { synced: true, nextSyncSeconds, playerSwitchesOff };
     }
 
     // Daily-activity accrual: one atomic statement upserts progress and
@@ -755,18 +753,23 @@ export function createLearningProgressService({
     // progress but plays nothing, so it earns nothing. Activity accrues
     // even before a goal is configured, so a later goal setting finds an
     // intact history/streak.
-    await seedTimeZoneFromDevice(user.id, input.timeZone);
+    // Part of the heartbeat, and only a default the learner can change: it
+    // need not wait for the replica either (`withLocalCommit`).
+    await deviceTimeZone.seed(user.id, input.timeZone, (work) =>
+      withLocalCommit(database, work),
+    );
 
     // The threshold in force today, read from the cached platform settings.
     const thresholdPolicy = await platformSettings.getStreakThresholdPolicy();
 
     // One statement: progress, the day's activity, and — when this batch
     // takes the day across the learner's goal — the goal-completed event.
-    // A heartbeat, so it does not wait for the replica (`withLocalCommit`):
-    // the page keeps what it sent until this answers, and sends it again.
-    const accrual = await withLocalCommit(database, (executor) =>
-      learningProgressRepository.upsertProgressAndAccrueActivity(
-        executor,
+    // A heartbeat, so it does not wait for the replica (the statement sees
+    // to that): the page keeps what it sent until this answers, and sends it
+    // again.
+    const accrual =
+      await learningProgressRepository.upsertProgressAndAccrueActivity(
+        database,
         user.id,
         course.id,
         DEFAULT_DAILY_GOAL_MINUTES,
@@ -774,8 +777,7 @@ export function createLearningProgressService({
         watchedSeconds,
         thresholdPolicy,
         now,
-      ),
-    );
+      );
 
     if (accrual) {
       // A day that has just qualified changes the streak; more time on a
@@ -822,6 +824,10 @@ export function createLearningProgressService({
       } catch {
         // See above.
       }
+      // The VS Code extension's tree shows what is done: it reads the
+      // course again. Only a finished lesson changes that, so the many
+      // heartbeats of a lesson being watched send nothing.
+      learningSignal.changed(user.id, course.id);
     }
 
     // Announced after the write, for listeners such as a plugin's
@@ -838,72 +844,11 @@ export function createLearningProgressService({
       // See above.
     }
 
-    return { synced: true, nextSyncSeconds };
+    return { synced: true, nextSyncSeconds, playerSwitchesOff };
   }
 
-  /**
-   * A learner who has never saved settings gets the zone their device
-   * reports, so their learning days are their own calendar days rather
-   * than UTC ones. Never overrides a saved zone, and never fails a
-   * heartbeat: an id that cannot be used is simply skipped.
-   */
-  async function seedTimeZoneFromDevice(
-    userId: string,
-    deviceTimeZone: string | undefined,
-  ) {
-    if (!deviceTimeZone || usersWithSettings.has(userId)) return;
-    try {
-      const existing =
-        await learningProgressRepository.findUserLearningSettings(
-          database,
-          userId,
-        );
-      if (!existing) {
-        const timeZone = await resolveSupportedTimeZone(deviceTimeZone);
-        if (!timeZone) return;
-        // Part of the heartbeat, and only a default the learner can change:
-        // it need not wait for the replica either (`withLocalCommit`).
-        await withLocalCommit(database, (executor) =>
-          learningProgressRepository.seedUserTimeZone(
-            executor,
-            userId,
-            timeZone,
-          ),
-        );
-      }
-      if (usersWithSettings.size >= 20_000) usersWithSettings.clear();
-      usersWithSettings.add(userId);
-    } catch {
-      // Best-effort; the next heartbeat tries again.
-    }
-  }
-
-  /**
-   * The zone id to store for what the client sent: the id itself when
-   * Postgres knows it, else its canonical form ("US/Pacific" →
-   * "America/Los_Angeles"), else nothing.
-   */
-  async function resolveSupportedTimeZone(
-    timeZone: string,
-  ): Promise<string | null> {
-    const alias = TIME_ZONE_ALIASES[timeZone];
-    const candidates = alias ? [alias, timeZone] : [timeZone];
-    try {
-      const canonical = new Intl.DateTimeFormat("en-US", {
-        timeZone,
-      }).resolvedOptions().timeZone;
-      if (!candidates.includes(canonical)) candidates.push(canonical);
-    } catch {
-      return null;
-    }
-    const supported = await learningProgressRepository.listSupportedTimeZones(
-      database,
-      candidates,
-    );
-    return (
-      candidates.find((candidate) => supported.includes(candidate)) ?? null
-    );
-  }
+  const resolveSupportedTimeZone = (timeZone: string) =>
+    resolveTimeZone(database, timeZone);
 
   /**
    * Announces a streak milestone on the heartbeat that makes today a
@@ -1066,7 +1011,7 @@ export function createLearningProgressService({
       },
       clock.now(),
     );
-    usersWithSettings.add(user.id);
+    deviceTimeZone.remember(user.id);
     // A goal change before the day's first activity applies to the day; a
     // day that already has a row keeps the goal it began with.
     await learningProgressRepository.stampTodayGoal(

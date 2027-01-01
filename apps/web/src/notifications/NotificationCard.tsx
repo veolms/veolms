@@ -1,223 +1,181 @@
 import { useState } from "react";
+import type { Icon } from "@phosphor-icons/react";
 import { AtIcon as At } from "@phosphor-icons/react/At";
-import { BellIcon as Bell } from "@phosphor-icons/react/Bell";
+import { WhatsappLogoIcon as WhatsappLogo } from "@phosphor-icons/react/WhatsappLogo";
 import { BookOpenIcon as BookOpen } from "@phosphor-icons/react/BookOpen";
 import { CalendarBlankIcon as CalendarBlank } from "@phosphor-icons/react/CalendarBlank";
 import { ChatTeardropTextIcon as ChatTeardropText } from "@phosphor-icons/react/ChatTeardropText";
-import { CheckIcon as Check } from "@phosphor-icons/react/Check";
-import { ClipboardTextIcon as ClipboardText } from "@phosphor-icons/react/ClipboardText";
 import { DotsThreeVerticalIcon as DotsThreeVertical } from "@phosphor-icons/react/DotsThreeVertical";
-import { EnvelopeSimpleIcon as EnvelopeSimple } from "@phosphor-icons/react/EnvelopeSimple";
-import { GraduationCapIcon as GraduationCap } from "@phosphor-icons/react/GraduationCap";
-import { LinkSimpleIcon as LinkSimple } from "@phosphor-icons/react/LinkSimple";
+import { ExamIcon as Exam } from "@phosphor-icons/react/Exam";
+import { FireIcon as Fire } from "@phosphor-icons/react/Fire";
+import { LifebuoyIcon as Lifebuoy } from "@phosphor-icons/react/Lifebuoy";
+import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/ListChecks";
 import { ShieldCheckIcon as ShieldCheck } from "@phosphor-icons/react/ShieldCheck";
-import { TrashIcon as Trash } from "@phosphor-icons/react/Trash";
 import { TrophyIcon as Trophy } from "@phosphor-icons/react/Trophy";
 import { WalletIcon as Wallet } from "@phosphor-icons/react/Wallet";
-import type { NotificationItem } from "./notificationsData";
-import { useBackDismiss } from "../navigation/useBackDismiss";
+import type { NotificationItem, NotificationTone } from "./notificationsData";
+import { DropdownMenuTrigger } from "../components/ui/dropdown-menu";
+import type { NotificationRowMenuHandle } from "./NotificationRowMenu";
 
 export interface NotificationCardProps {
   notification: NotificationItem;
+  /** The list's one menu, which this row's dots open. */
+  menu: NotificationRowMenuHandle;
+  menuOpen: boolean;
   onMarkRead: (id: string) => void;
-  onMarkUnread: (id: string) => void;
-  onArchive: (id: string) => void;
   onOpen?: (destination: string) => void;
-  setNotice?: (message: string) => void;
+}
+
+/* One hue per kind; the ink is mixed with the text colour, so it stays
+   readable on every palette, light and dark. */
+const TONE_CLASSES: Record<NotificationTone, string> = {
+  people: "[--tone:#22c55e]",
+  mention: "[--tone:#a855f7]",
+  live: "[--tone:#f43f5e]",
+  learn: "[--tone:#3b82f6]",
+  win: "[--tone:#eab308]",
+  money: "[--tone:#0ea5e9]",
+  quiet: "[--tone:#94a3b8]",
+};
+
+const ICONS: Record<NotificationItem["iconType"], Icon> = {
+  at: At,
+  calendar: CalendarBlank,
+  lifebuoy: Lifebuoy,
+  tasks: ListChecks,
+  exam: Exam,
+  trophy: Trophy,
+  fire: Fire,
+  book: BookOpen,
+  wallet: Wallet,
+  chat: ChatTeardropText,
+  whatsapp: WhatsappLogo,
+  shield: ShieldCheck,
+};
+
+/** The course or workshop picture on the right, like a video thumbnail. */
+function NotificationThumbnail({
+  thumbnail,
+}: {
+  thumbnail: NonNullable<NotificationItem["thumbnail"]>;
+}) {
+  const [failed, setFailed] = useState(false);
+  if (failed) return null;
+  return (
+    <img
+      src={thumbnail.src}
+      srcSet={thumbnail.srcSet}
+      sizes="72px"
+      alt=""
+      loading="lazy"
+      decoding="async"
+      onError={() => setFailed(true)}
+      className="mt-1 aspect-video w-16 shrink-0 rounded-md bg-(--surface-strong) object-cover sm:w-18"
+    />
+  );
 }
 
 export function NotificationCard({
   notification,
+  menu,
+  menuOpen,
   onMarkRead,
-  onMarkUnread,
-  onArchive,
   onOpen,
-  setNotice,
 }: NotificationCardProps) {
-  const [menuOpen, setMenuOpen] = useState(false);
+  const TypeIcon = ICONS[notification.iconType];
 
-  useBackDismiss({ open: menuOpen, onDismiss: () => setMenuOpen(false) });
-
-  const getIcon = (type: NotificationItem["iconType"]) => {
-    switch (type) {
-      case "graduation":
-        return <GraduationCap size={22} weight="duotone" />;
-      case "chat":
-        return <ChatTeardropText size={22} weight="duotone" />;
-      case "clipboard":
-        return <ClipboardText size={22} weight="duotone" />;
-      case "calendar":
-        return <CalendarBlank size={22} weight="duotone" />;
-      case "at":
-        return <At size={22} weight="duotone" />;
-      case "book":
-        return <BookOpen size={22} weight="duotone" />;
-      case "bell":
-        return <Bell size={22} weight="duotone" />;
-      case "trophy":
-        return <Trophy size={22} weight="duotone" />;
-      case "wallet":
-        return <Wallet size={22} weight="duotone" />;
-      case "shield":
-        return <ShieldCheck size={22} weight="duotone" />;
-    }
-  };
-
-  const handleCopyLink = () => {
-    setMenuOpen(false);
-    if (typeof navigator !== "undefined" && navigator.clipboard) {
-      void navigator.clipboard.writeText(
-        `${window.location.origin}/notifications#${notification.id}`,
-      );
-      setNotice?.("Notification link copied to clipboard.");
-    }
-  };
-
-  const handleArchive = () => {
-    setMenuOpen(false);
-    onArchive(notification.id);
-  };
-
-  const handleMarkRead = () => {
-    setMenuOpen(false);
+  // Opens its page and marks it read; with no page, only marks it.
+  const open = () => {
     if (!notification.isRead) onMarkRead(notification.id);
-  };
-
-  const handleMarkUnread = () => {
-    setMenuOpen(false);
-    if (notification.isRead) onMarkUnread(notification.id);
+    if (notification.actionUrl) onOpen?.(notification.actionUrl);
   };
 
   return (
-    // A read card's opacity makes it a stacking context, so its menu's
-    // z-index only counted inside the card and the next card painted over
-    // the menu. The card with an open menu is lifted above its neighbours
-    // and drops the fade, which the menu would otherwise show through.
+    // The title's button is stretched over the row, so a click anywhere opens
+    // it; the menu's button sits above that.
     <article
       id={notification.id}
-      className={`group relative rounded-2xl border border-(--border) p-4 transition-all duration-200 hover:bg-(--card-surface-hover,var(--hover)) bg-(--card-surface-raised,var(--surface)) ${
-        menuOpen ? "z-30" : notification.isRead ? "opacity-90" : ""
-      }`}
-      style={{ boxShadow: "var(--card-shadow)" }}
+      tabIndex={0}
+      data-read={notification.isRead}
+      data-open={menuOpen || undefined}
+      onKeyDown={(event) => {
+        // The row itself has the keyboard (Tab, J or K), not a button in it.
+        if (event.key !== "Enter" || event.target !== event.currentTarget)
+          return;
+        event.preventDefault();
+        open();
+      }}
+      aria-label={`${notification.isRead ? "" : "Unread. "}${notification.title}. ${notification.fullTimestamp}`}
+      className="group relative flex items-start gap-3 rounded-xl py-3 pr-3 pl-4 outline-none hover:bg-(--hover) focus-visible:bg-(--hover) data-open:bg-(--hover) sm:pr-4"
     >
-      <div className="flex items-start justify-between gap-3.5">
-        {/* Left: Icon Badge */}
-        <div
-          className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[13px] shadow-sm"
-          style={{
-            backgroundColor: notification.iconColor,
-            color: notification.iconTextColor,
-          }}
+      {!notification.isRead && (
+        <span
+          // Level with the middle of the icon (row padding 12px + half of 36px).
+          className="absolute top-7.5 left-1 size-2 -translate-y-1/2 rounded-full bg-(--accent)"
           aria-hidden="true"
-        >
-          {getIcon(notification.iconType)}
-        </div>
+        />
+      )}
 
-        {/* Middle: Content */}
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-2">
-            <h3 className="font-bold text-sm sm:text-base text-(--text) tracking-tight">
-              {notification.actionUrl ? (
-                <button
-                  type="button"
-                  onClick={() => {
-                    handleMarkRead();
-                    onOpen?.(notification.actionUrl!);
-                  }}
-                  className="cursor-pointer text-left hover:underline"
-                >
-                  {notification.title}
-                </button>
-              ) : (
-                notification.title
-              )}
-            </h3>
-          </div>
-          <p className="mt-1 text-xs sm:text-sm text-(--text-secondary) leading-relaxed">
-            {notification.body}
-          </p>
-        </div>
+      <div
+        className={`flex size-9 shrink-0 items-center justify-center rounded-full bg-[color-mix(in_srgb,var(--tone)_16%,transparent)] text-[color-mix(in_srgb,var(--tone)_60%,var(--text))] ${TONE_CLASSES[notification.tone]}`}
+        aria-hidden="true"
+      >
+        <TypeIcon size={19} weight="duotone" />
+      </div>
 
-        {/* Right: Timestamp + Unread Dot + Context Menu */}
-        <div className="flex items-center gap-2 sm:gap-3 shrink-0 pt-0.5">
-          <span className="text-xs text-(--muted) whitespace-nowrap">
-            {notification.timestamp}
-          </span>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-start gap-2">
+          <h4
+            className={`m-0 min-w-0 flex-1 text-sm leading-5 text-(--text) ${
+              notification.isRead ? "font-medium" : "font-bold"
+            }`}
+          >
+            {!notification.isRead || notification.actionUrl ? (
+              <button
+                type="button"
+                onClick={open}
+                className="line-clamp-2 cursor-pointer text-left after:absolute after:inset-0 after:content-['']"
+              >
+                {notification.title}
+              </button>
+            ) : (
+              <span className="line-clamp-2">{notification.title}</span>
+            )}
+          </h4>
 
-          {/* Unread Accent Dot */}
-          {!notification.isRead && (
-            <span
-              className="h-2 w-2 rounded-full bg-(--accent) shrink-0 shadow-[0_0_8px_var(--accent)]"
-              aria-label="Unread notification"
-            />
-          )}
-
-          {/* Action Menu */}
-          <div className="relative shrink-0">
-            <button
-              type="button"
-              onClick={() => setMenuOpen((prev) => !prev)}
-              aria-label={`Options for notification: ${notification.title}`}
-              aria-expanded={menuOpen}
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-(--muted) hover:bg-(--hover) hover:text-(--text) transition-colors cursor-pointer"
+          {/* The time, on the title's line. With a mouse the dots take its
+              place on hover, focus or while open; on touch both show. */}
+          <div className="relative z-10 flex h-5 shrink-0 items-center justify-end">
+            <time
+              className={`text-xs whitespace-nowrap tabular-nums [@media(hover:hover)]:group-hover:invisible [@media(hover:hover)]:group-focus-within:invisible [@media(hover:hover)]:group-data-open:invisible ${
+                notification.isRead
+                  ? "text-(--muted)"
+                  : "font-semibold text-(--accent-ink)"
+              }`}
+              title={notification.fullTimestamp}
+            >
+              {notification.timestamp}
+            </time>
+            <DropdownMenuTrigger
+              handle={menu}
+              payload={notification}
+              aria-label={`Options for: ${notification.title}`}
+              // 32px to see, 44px to tap.
+              className="relative -mr-2 inline-flex size-8 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-(--muted) after:absolute after:-inset-1.5 after:content-[''] hover:text-(--text) [@media(hover:hover)]:absolute [@media(hover:hover)]:right-0 [@media(hover:hover)]:opacity-0 [@media(hover:hover)]:group-hover:opacity-100 [@media(hover:hover)]:group-focus-within:opacity-100 [@media(hover:hover)]:group-data-open:opacity-100"
             >
               <DotsThreeVertical size={18} weight="bold" />
-            </button>
-
-            {menuOpen && (
-              <>
-                <div
-                  className="fixed inset-0 z-20"
-                  onClick={() => setMenuOpen(false)}
-                />
-                <div
-                  role="menu"
-                  className="absolute right-0 top-full z-30 mt-1 min-w-42.5 rounded-xl border border-(--border) bg-(--card-surface) p-1.5 shadow-xl backdrop-blur-md animate-in fade-in zoom-in-95 duration-100"
-                >
-                  {!notification.isRead && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={handleMarkRead}
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-(--text) hover:bg-(--hover) cursor-pointer"
-                    >
-                      <Check size={14} />
-                      <span>Mark as read</span>
-                    </button>
-                  )}
-                  {notification.isRead && (
-                    <button
-                      type="button"
-                      role="menuitem"
-                      onClick={handleMarkUnread}
-                      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-(--text) hover:bg-(--hover) cursor-pointer"
-                    >
-                      <EnvelopeSimple size={14} />
-                      <span>Mark as unread</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={handleCopyLink}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-(--text) hover:bg-(--hover) cursor-pointer"
-                  >
-                    <LinkSimple size={14} />
-                    <span>Copy link</span>
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={handleArchive}
-                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs text-rose-400 hover:bg-(--hover) cursor-pointer"
-                  >
-                    <Trash size={14} />
-                    <span>Archive</span>
-                  </button>
-                </div>
-              </>
-            )}
+            </DropdownMenuTrigger>
           </div>
+        </div>
+
+        {/* The text, with the picture at one right edge in every row. */}
+        <div className="mt-0.5 flex items-start gap-3">
+          <p className="m-0 line-clamp-2 min-w-0 flex-1 text-[13px] leading-[1.4] text-(--text-secondary)">
+            {notification.body}
+          </p>
+          {notification.thumbnail && (
+            <NotificationThumbnail thumbnail={notification.thumbnail} />
+          )}
         </div>
       </div>
     </article>

@@ -65,8 +65,8 @@ export const NoteTextColor = colorMark(TIPTAP_MARK.textColor, false);
 export const NoteBackgroundColor = colorMark(TIPTAP_MARK.backgroundColor, true);
 
 /**
- * Inline LaTeX from a paste. The toolbar cannot make it, but it is kept and
- * drawn as the reader draws it: a code chip.
+ * Inline LaTeX from a paste. The toolbar cannot make it, but it is kept, and
+ * shown as its source in a code chip (the reader draws the formula).
  */
 export const InlineMath = Mark.create({
   name: TIPTAP_MARK.inlineMath,

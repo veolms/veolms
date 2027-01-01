@@ -13,7 +13,7 @@ export interface SwatchOption<T extends string> {
 }
 
 const SWATCH_CLASS =
-  "inline-grid h-6.5 w-6.5 shrink-0 cursor-pointer place-items-center rounded-[8px] text-[0.8125rem] font-semibold ring-1 ring-[color-mix(in_srgb,var(--text)_14%,transparent)] ring-inset transition-[outline-color] duration-150 motion-reduce:transition-none aria-checked:outline-2 aria-checked:outline-offset-2 aria-checked:outline-(--accent) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--text)";
+  "inline-grid h-6.5 w-6.5 shrink-0 cursor-pointer place-items-center rounded-[8px] text-[calc(0.8125rem*var(--le-scale,1))] font-semibold ring-1 ring-[color-mix(in_srgb,var(--text)_14%,transparent)] ring-inset transition-[outline-color] duration-150 motion-reduce:transition-none aria-checked:outline-2 aria-checked:outline-offset-2 aria-checked:outline-(--accent) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--text)";
 
 /**
  * A choice of colour as a row of swatches: a `radiogroup` named by

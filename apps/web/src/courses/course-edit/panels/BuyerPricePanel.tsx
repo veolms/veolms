@@ -44,7 +44,7 @@ function FactRows({ rows }: { rows: { name: string; value: string }[] }) {
       {rows.map(({ name, value }) => (
         <div
           key={name}
-          className="flex items-center justify-between gap-3 border-t border-[color-mix(in_srgb,var(--text)_9%,transparent)] py-2 text-[0.8125rem] first:border-t-0"
+          className="flex items-center justify-between gap-3 border-t border-[color-mix(in_srgb,var(--text)_9%,transparent)] py-2 text-[calc(0.8125rem*var(--le-scale,1))] first:border-t-0"
         >
           <dt className="text-(--le-text-2)">{name}</dt>
           <dd className="m-0 text-right font-semibold text-(--text)">
@@ -124,7 +124,7 @@ export function BuyerPricePanel({
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center justify-between gap-2">
-        <p className="m-0 text-[0.8125rem] text-(--le-text-3)">
+        <p className="m-0 text-[calc(0.8125rem*var(--le-scale,1))] text-(--le-text-3)">
           {unsaved ? "After you save" : "In the course list"}
         </p>
         {unsaved ? (
@@ -146,13 +146,13 @@ export function BuyerPricePanel({
           )}
         </div>
         <div className="flex flex-col gap-2 px-3.5 pt-3 pb-3.5">
-          <p className="m-0 text-[0.9375rem] leading-snug font-bold break-words text-(--text)">
+          <p className="m-0 text-[calc(0.9375rem*var(--le-scale,1))] leading-snug font-bold break-words text-(--text)">
             {title.trim() || "Course Title"}
           </p>
           {listPricing ? (
             <CourseCardPricing pricing={listPricing} studentHome={false} />
           ) : (
-            <p className="m-0 text-[0.8125rem] text-(--le-text-3)">
+            <p className="m-0 text-[calc(0.8125rem*var(--le-scale,1))] text-(--le-text-3)">
               {priceWords(pricing)}
             </p>
           )}

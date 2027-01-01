@@ -14,6 +14,7 @@ import {
   type NavigationItem,
 } from "./navigation";
 import { leavesClickToBrowser, navigationHref } from "./navigationLink";
+import { useMenuAddress } from "../routing/sectionReturn";
 import {
   setMobileBottomNavHidden,
   useMobileBottomNavHidden,
@@ -59,6 +60,7 @@ export function MobileBottomNavigation({
   unreadNotificationCount,
   unreadChatCount,
 }: MobileBottomNavigationProps) {
+  const menuAddress = useMenuAddress();
   const liveEventCount = useLiveEventCount();
   const mobileBottomNavHidden = useMobileBottomNavHidden();
   // prettier-ignore
@@ -69,8 +71,10 @@ export function MobileBottomNavigation({
       // to black: it all but vanished on a light bar. The other tones
       // read well as they are. When it is the active page its label,
       // which is the icon's colour, darkens with it. Both are marked
-      // important: the bar's own stylesheet is not in a layer.
-      className={`mobile-bottom-nav [:root[data-theme=light]_&>a[aria-label=Discussions].is-active]:text-[color-mix(in_srgb,var(--nav-icon-color)_66%,black)]! [:root[data-theme=light]_&>a[aria-label=Discussions]_svg]:text-[color-mix(in_srgb,var(--nav-icon-color)_66%,black)]! ${mobileBottomNavHidden ? "is-scroll-hidden" : ""}`}
+      // important: the bar's own stylesheet is not in a layer. So is the
+      // blur, which rests while a sheet slides over the bar (see `holdBlur`
+      // in components/sheet/sheetController.ts).
+      className={`mobile-bottom-nav [[data-sheet-over-bars]_&]:[-webkit-backdrop-filter:none]! [[data-sheet-over-bars]_&]:[backdrop-filter:none]! ${mobileBottomNavHidden ? "is-scroll-hidden" : ""}`}
       aria-label={`${effectiveRole === "creator" ? "Creator" : "Student"} mobile navigation`}
       onFocusCapture={() => setMobileBottomNavHidden(false)}
     >
@@ -89,7 +93,7 @@ export function MobileBottomNavigation({
           <Fragment key={label}>
             {/* A link, as the sidebar's items are (see SidebarNavigation). */}
             <a
-              href={navigationHref(getNavigationDestination(item))}
+              href={navigationHref(menuAddress(getNavigationDestination(item)))}
               data-control-radius-surface=""
               className={active ? "is-active" : ""}
               style={
@@ -151,7 +155,7 @@ export function MobileBottomNavigation({
               <GuestProfileIcon
                 size={24}
                 ringWidth={16}
-                className="block size-full !text-(--accent)"
+                className="block size-full !text-(--accent-ink,var(--accent))"
                 aria-hidden="true"
               />
             )}

@@ -50,7 +50,7 @@ export function SettingRow({
   children: ReactNode;
 }) {
   const nameClass =
-    "block text-[0.84375rem] leading-snug font-semibold text-(--text)";
+    "block text-[calc(0.84375rem*var(--le-scale,1))] leading-snug font-semibold text-(--text)";
   return (
     <div
       className={`grid gap-2.5 border-t py-3.75 first:border-t-0 sm:grid-cols-[minmax(12rem,21.25rem)_minmax(0,28.75rem)] sm:items-center sm:gap-7 ${LESSON_EDITOR_HAIRLINE}`}
@@ -63,7 +63,7 @@ export function SettingRow({
         ) : (
           <span className={nameClass}>{name}</span>
         )}
-        <span className="mt-0.5 block text-[0.78125rem] leading-normal text-(--le-text-3)">
+        <span className="mt-0.5 block text-[calc(0.78125rem*var(--le-scale,1))] leading-normal text-(--le-text-3)">
           {reason}
         </span>
       </div>

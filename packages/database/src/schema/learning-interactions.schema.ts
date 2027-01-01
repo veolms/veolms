@@ -26,6 +26,8 @@ export interface LearningThreadTable {
   academy_id: string;
   course_id: string;
   lesson_id: string | null;
+  /** Set on a post about one coding question; it shows with that question. */
+  question_assignment_id: Generated<string | null>;
   user_id: string;
   kind: DiscussionEntryKind;
   title: string | null;
@@ -46,6 +48,8 @@ export interface LearningThreadTable {
   /** The creator's heart: when and by whom it was given. */
   hearted_at: Date | null;
   hearted_by_user_id: string | null;
+  /** The lab the post is about, if any. */
+  coding_assignment_id: string | null;
   created_at: Generated<Date>;
   updated_at: Generated<Date>;
 }

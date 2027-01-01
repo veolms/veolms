@@ -20,8 +20,8 @@ export function NumberTile({
 }) {
   const box =
     size === "md"
-      ? "h-8 w-8 rounded-[9px] text-[0.8125rem]"
-      : "h-6 w-6 rounded-[7px] text-[0.6875rem]";
+      ? "h-8 w-8 rounded-[9px] text-[calc(0.8125rem*var(--le-scale,1))]"
+      : "h-6 w-6 rounded-[7px] text-[calc(0.6875rem*var(--le-scale,1))]";
   const fill = accent
     ? "bg-(--accent) text-(--on-accent)"
     : selected

@@ -1,5 +1,6 @@
 import {
   forwardRef,
+  useCallback,
   useContext,
   useEffect,
   useId,
@@ -17,7 +18,9 @@ import {
 import type { Icon } from "@phosphor-icons/react";
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
 import { SidebarSimpleIcon } from "@phosphor-icons/react/SidebarSimple";
+import { STATUS_DOTS } from "../../components/lesson-editor/chips";
 import { IconTile } from "../../components/lesson-editor/IconTile";
+import { BesidePanelContext } from "./besidePanel";
 import { PartFrame } from "../../components/lesson-editor/PartFrame";
 import {
   PartHeader,
@@ -48,8 +51,16 @@ import type { CourseEditorStepId } from "../courseEditorRouting";
 import { COURSE_PARTS } from "./courseParts";
 import { CourseEditTopBar, SaveStateSlot } from "./CourseEditTopBar";
 import { AppMenuOpenContext } from "./useCourseSidebarOverride";
+import { useEditorBack } from "../editorReturn";
 
-/** Where the Edit Course page remembers how its rail and panels sit. */
+/** Back with no page to return to: the course list. */
+const COURSES_BACK = {
+  href: "/courses",
+  label: "Courses",
+  name: "Back to Courses",
+} as const;
+
+/** Where the Edit course page remembers how its rail and panels sit. */
 export const COURSE_EDIT_STORAGE = {
   rail: "veolms-course-edit-rail",
   panel: (part: CourseEditorStepId) => `veolms-course-edit-panel-${part}`,
@@ -163,7 +174,7 @@ function partsButtonLabel(
 export const COURSE_PART_PANEL_ID = "course-wizard-tab-panel";
 
 /**
- * The Edit Course page's frame, the Edit lesson page's kit inside the app:
+ * The Edit course page's frame, the Edit lesson page's kit inside the app:
  * the top bar, the list of parts on the left (a button and a sheet below
  * 1024 px), the part's header and its work, and the part's right panel.
  * The list folds to icons while the app menu is open, without saving that.
@@ -185,7 +196,9 @@ export function CourseEditFrame({
   courseKey = null,
   children,
 }: CourseEditFrameProps) {
-  const heading = mode === "edit" ? "Edit Course" : "Create New Course";
+  const heading = mode === "edit" ? "Edit course" : "Create new course";
+  // Back: the page Edit course was opened from, else the course list.
+  const back = useEditorBack(COURSES_BACK);
   const part = COURSE_PARTS.find((entry) => entry.id === active);
   const wide = useWide();
 
@@ -225,7 +238,25 @@ export function CourseEditFrame({
     "open",
     panelNarrow ? { forceOnLoad: "closed" } : undefined,
   );
-  const panelOpen = panelState === "open";
+  const [beside, setBeside] = useState(false);
+  const panelOpen = panelState === "open" && !beside;
+  // The panel's width moves (280 ms) only when it is opened or closed in
+  // the part on show. Another part coming in sets its width at once, with
+  // or without a panel of its own (a moving panel would shift the whole
+  // part). Reset during render, so a part switch costs no extra render.
+  const [panelMotionPart, setPanelMotionPart] =
+    useState<CourseEditorStepId | null>(null);
+  if (panelMotionPart !== null && panelMotionPart !== active) {
+    setPanelMotionPart(null);
+  }
+  const panelInstant = panelMotionPart !== active;
+  const setPanelOpen = useCallback(
+    (open: boolean) => {
+      setPanelMotionPart(active);
+      setPanelState(open ? "open" : "closed");
+    },
+    [active, setPanelState],
+  );
   const panelId = useId();
   const resize = useEdgeResize({
     storageKey: COURSE_EDIT_STORAGE.panelWidth(active),
@@ -268,17 +299,17 @@ export function CourseEditFrame({
   useEffect(() => {
     if (revealSeenRef.current === revealPanel) return;
     revealSeenRef.current = revealPanel;
-    setPanelState("open");
+    setPanelOpen(true);
     setRowChoices((choices) => ({ ...choices, [active]: true }));
-  }, [revealPanel, setPanelState, active]);
+  }, [revealPanel, setPanelOpen, active]);
 
   const panelToggle: PanelToggleProps | undefined =
     header.panelToggle ??
-    (panel && wide
+    (panel && wide && !beside
       ? {
           panelId,
           open: panelOpen,
-          onToggle: () => setPanelState(panelOpen ? "closed" : "open"),
+          onToggle: () => setPanelOpen(!panelOpen),
           label: panel.title,
           icon: PanelIcon,
         }
@@ -295,121 +326,125 @@ export function CourseEditFrame({
   };
 
   return (
-    <MotionConfig reducedMotion="user">
-      <div className="lesson-editor-depth flex min-h-0 min-w-0 flex-1 flex-col bg-(--main-surface)">
-        <CourseEditTopBar
-          title={title}
-          isPublished={isPublished}
-          saveState={saveState}
-          saveAction={saveAction}
-          onPreview={onPreview}
-          previewOffReason={previewOffReason}
-        />
-        {/* Below 1024 px the rail (and its h1) is not drawn: the h1 stays
+    <BesidePanelContext value={setBeside}>
+      <MotionConfig reducedMotion="user">
+        <div className="lesson-editor-depth le-scale flex min-h-0 min-w-0 flex-1 flex-col bg-(--main-surface)">
+          <CourseEditTopBar
+            back={back}
+            title={title}
+            isPublished={isPublished}
+            saveState={saveState}
+            saveAction={saveAction}
+            onPreview={onPreview}
+            previewOffReason={previewOffReason}
+          />
+          {/* Below 1024 px the rail (and its h1) is not drawn: the h1 stays
             for screen readers, and the parts sit behind one button. */}
-        <h1 className="sr-only lg:hidden">{heading}</h1>
-        <div
-          className={`lesson-editor-chrome flex shrink-0 items-center gap-3 border-b bg-(--header) px-3 py-2 lg:hidden ${LESSON_EDITOR_HAIRLINE}`}
-        >
-          <PartRailMenu
-            {...railProps}
-            sheet={{ heading }}
-            buttonLabel={partsButtonLabel(active, part?.label ?? "", rail)}
-            className="max-w-80 flex-1"
-          />
-          <SaveStateSlot action={saveAction}>{saveState}</SaveStateSlot>
-        </div>
-        <div
-          className="lesson-editor-rail-grid min-h-0 flex-1"
-          data-rail={railMode}
-        >
-          <PartRail
-            {...railProps}
-            heading={
-              <h1 className="m-0 truncate text-[0.8125rem] font-semibold">
-                {heading}
-              </h1>
-            }
-            keepHeading
-            mode={railMode}
-            onModeChange={setRailMode}
-            toggleLabels={{
-              shrink: "Shrink the course parts to icons",
-              show: "Show the course part names",
-            }}
-          />
-          <div className="min-h-0 min-w-0">
-            <PartFrame
-              header={
-                part ? (
-                  <PartHeader
-                    tile={{ colour: part.colour, icon: part.icon }}
-                    title={part.label}
-                    purpose={part.purpose}
-                    facts={header.facts}
-                    actions={header.actions}
-                    panelToggle={panelToggle}
-                    actionsBelowOnPhone
-                  />
-                ) : null
+          <h1 className="sr-only lg:hidden">{heading}</h1>
+          <div
+            className={`lesson-editor-chrome flex shrink-0 items-center gap-3 border-b bg-(--header) px-3 py-2 lg:hidden ${LESSON_EDITOR_HAIRLINE}`}
+          >
+            <PartRailMenu
+              {...railProps}
+              sheet={{ heading }}
+              buttonLabel={partsButtonLabel(active, part?.label ?? "", rail)}
+              className="max-w-80 flex-1"
+            />
+            <SaveStateSlot action={saveAction}>{saveState}</SaveStateSlot>
+          </div>
+          <div
+            className="lesson-editor-rail-grid min-h-0 flex-1"
+            data-rail={railMode}
+          >
+            <PartRail
+              {...railProps}
+              heading={
+                <h1 className="m-0 truncate text-[calc(0.8125rem*var(--le-scale,1))] font-semibold">
+                  {heading}
+                </h1>
               }
-              main={{
-                id: COURSE_PART_PANEL_ID,
-                role: "tabpanel",
-                "aria-labelledby": railTabId(COURSE_PART_PANEL_ID, active),
+              keepHeading
+              mode={railMode}
+              onModeChange={setRailMode}
+              toggleLabels={{
+                shrink: "Shrink the course parts to icons",
+                show: "Show the course part names",
               }}
-              panel={
-                panel && wide
-                  ? {
-                      open: panelOpen,
-                      width: resize.width,
-                      resizing: resize.resizing,
-                      grip: (
-                        <ResizeGrip
-                          {...resize.gripProps}
-                          resizing={resize.resizing}
-                        />
-                      ),
-                      node: (
-                        <SidePanel
-                          id={panelId}
-                          title={panel.title}
-                          tile={panel.tile}
-                          closeLabel={`Close ${panel.title}`}
-                          onClose={() => setPanelState("closed")}
-                          open={panelOpen}
-                        >
-                          <div className="px-4.5 pb-5">{panel.node}</div>
-                        </SidePanel>
-                      ),
-                    }
-                  : undefined
-              }
-            >
-              {/* On a phone the kit's 38 px dropdowns are 44 px tall here
+            />
+            <div className="min-h-0 min-w-0">
+              <PartFrame
+                header={
+                  part ? (
+                    <PartHeader
+                      tile={{ colour: part.colour, icon: part.icon }}
+                      title={part.label}
+                      purpose={part.purpose}
+                      facts={header.facts}
+                      actions={header.actions}
+                      panelToggle={panelToggle}
+                      actionsBelowOnPhone
+                    />
+                  ) : null
+                }
+                instant={panelInstant}
+                main={{
+                  id: COURSE_PART_PANEL_ID,
+                  role: "tabpanel",
+                  "aria-labelledby": railTabId(COURSE_PART_PANEL_ID, active),
+                }}
+                panel={
+                  panel && wide
+                    ? {
+                        open: panelOpen,
+                        width: resize.width,
+                        resizing: resize.resizing,
+                        grip: (
+                          <ResizeGrip
+                            {...resize.gripProps}
+                            resizing={resize.resizing}
+                          />
+                        ),
+                        node: (
+                          <SidePanel
+                            id={panelId}
+                            title={panel.title}
+                            tile={panel.tile}
+                            closeLabel={`Close ${panel.title}`}
+                            onClose={() => setPanelOpen(false)}
+                            open={panelOpen}
+                          >
+                            <div className="px-4.5 pb-5">{panel.node}</div>
+                          </SidePanel>
+                        ),
+                      }
+                    : undefined
+                }
+              >
+                {/* On a phone the kit's 38 px dropdowns are 44 px tall here
                   (the kit's own stylesheet is unlayered, hence the !; the
                   escaped underscores keep the class name's own). */}
-              <div
-                className={String.raw`flex min-h-full flex-col gap-4 px-4 py-5 sm:px-6 lg:px-8 max-sm:[&_.described-select\_\_trigger]:min-h-11!`}
-              >
-                {children}
-                {panel && !wide ? (
-                  <PanelRow
-                    title={panel.title}
-                    tile={panel.tile}
-                    summary={panel.row?.summary}
-                    open={rowOpen}
-                    onToggle={() => setRowOpen(!rowOpen)}
-                  >
-                    {panel.node}
-                  </PanelRow>
-                ) : null}
-              </div>
-            </PartFrame>
+                <div
+                  className={String.raw`flex min-h-full flex-col gap-4 px-4 py-5 sm:px-6 lg:px-8 max-sm:[&_.described-select\_\_trigger]:min-h-11!`}
+                >
+                  {children}
+                  {panel && !wide ? (
+                    <PanelRow
+                      title={panel.title}
+                      tile={panel.tile}
+                      summary={panel.row?.summary}
+                      open={rowOpen}
+                      onToggle={() => setRowOpen(!rowOpen)}
+                    >
+                      {panel.node}
+                    </PanelRow>
+                  ) : null}
+                </div>
+              </PartFrame>
+            </div>
           </div>
         </div>
-      </div>
-    </MotionConfig>
+      </MotionConfig>
+    </BesidePanelContext>
   );
 }
 
@@ -450,8 +485,12 @@ function PanelRow({
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="truncate">{title}</span>
             {summary && !open ? (
-              <span className="truncate text-[0.8125rem] font-medium text-(--status-changes)">
-                {summary}
+              <span className="flex items-center gap-1.5 text-[calc(0.8125rem*var(--le-scale,1))] font-medium text-(--muted)">
+                <span
+                  aria-hidden="true"
+                  className={`h-2 w-2 shrink-0 rounded-full ${STATUS_DOTS.changes}`}
+                />
+                <span className="truncate">{summary}</span>
               </span>
             ) : null}
           </span>
@@ -485,7 +524,8 @@ function PanelRow({
 /**
  * One part's work in the tabpanel. Parts already opened stay mounted and
  * hidden, so moving between them keeps what is typed; the part coming in
- * fades in and rises 3 px (180 ms; with less motion it only fades).
+ * fades in and rises 3 px in 100 ms (opacity and transform only), and
+ * simply appears with less motion.
  */
 export function CoursePartPane({
   shown,
@@ -494,12 +534,16 @@ export function CoursePartPane({
   shown: boolean;
   children: ReactNode;
 }) {
+  const reduceMotion = useReducedMotion();
   return (
     <motion.div
       hidden={!shown}
       initial={false}
       animate={shown ? { opacity: 1, y: 0 } : { opacity: 0, y: 3 }}
-      transition={{ duration: shown ? 0.18 : 0 }}
+      transition={{
+        duration: shown && !reduceMotion ? 0.1 : 0,
+        ease: "easeOut",
+      }}
       className="flex min-w-0 flex-col gap-4"
     >
       {children}

@@ -1,14 +1,14 @@
 import { ArrowBendUpLeftIcon as ArrowBendUpLeft } from "@phosphor-icons/react/ArrowBendUpLeft";
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
+import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
+import { CircleIcon as Circle } from "@phosphor-icons/react/Circle";
 import { InfoIcon as Info } from "@phosphor-icons/react/Info";
 import { ShareFatIcon as ShareFat } from "@phosphor-icons/react/ShareFat";
 import { ProhibitIcon as Prohibit } from "@phosphor-icons/react/Prohibit";
-import { PushPinIcon as PushPin } from "@phosphor-icons/react/PushPin";
-import { StarIcon as Star } from "@phosphor-icons/react/Star";
-import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import type {
   AssistantCard as AssistantCardData,
   ChatMessage,
+  VeoAgentCard as VeoAgentCardData,
 } from "@veolms/contracts";
 import {
   memo,
@@ -20,8 +20,10 @@ import {
 } from "react";
 
 import { cn } from "../lib/utils";
+import { useHaptics } from "../native-bridge";
 import { ContextMenu, ContextMenuTrigger } from "../components/ui/context-menu";
 import { ChatAvatar } from "./ChatAvatar";
+import { BubbleMeta as Meta } from "./BubbleMeta";
 import { StatusTicks } from "./ChatTicks";
 import { teamBadge } from "../team/teamBadge";
 import { messageTime, nameTone } from "./chatFormat";
@@ -30,13 +32,17 @@ import {
   viewableMediaOf,
   type ViewableMedia,
 } from "./MessageAttachments";
+import { ReadMore, useFoldedText } from "./FoldedText";
 import {
   MessageContextMenu,
   MessageMenu,
   type MessageAction,
 } from "./MessageMenu";
 import { SelectionReactionBar } from "./SelectionReactionBar";
+import { LinkPreviewCard } from "./LinkPreviewCard";
 import { MessageText } from "./MessageText";
+import { TaskChip } from "./TaskChip";
+import { readTask } from "./chatTasks";
 import {
   CopyCodeButton,
   parseSignInCode,
@@ -45,7 +51,12 @@ import {
 import { ReactionDetails } from "./ReactionDetails";
 import { quoteTitle, ReplyQuoteBody } from "./ReplyQuote";
 import { AssistantCard } from "./assistant/AssistantCard";
+import { VeoAgentCard } from "./veo-agent/VeoAgentCard";
 import { useSwipeToReply } from "./useSwipeToReply";
+import {
+  useCommentTapGestures,
+  type TapPoint,
+} from "../learning/useCommentTapGestures";
 
 export interface BubbleContext {
   viewerId: string | null;
@@ -61,6 +72,8 @@ export interface BubbleContext {
   /** Choosing messages (Forward several): a tap ticks instead. */
   selected?: ReadonlySet<number> | null;
   onToggleSelect?: (seq: number) => void;
+  /** A double tap or double click on a message (a like). */
+  onDoubleTap?: (message: ChatMessage, point: TapPoint) => void;
   /** A name, picture or @mention was clicked: show that person's card. */
   onOpenPerson?: (
     person: { id: string; name: string; avatarUrl: string | null },
@@ -74,6 +87,12 @@ export interface BubbleContext {
   assistantCards?: ReadonlyMap<number, AssistantCardData>;
   /** A status card's Stop failed. */
   onAssistantError?: (message: string) => void;
+  /** In the Veo Agent chat: its cards by the number of their message. */
+  agentCards?: ReadonlyMap<number, VeoAgentCardData>;
+  /** Someone from the team answers in its place now. */
+  agentPaused?: boolean;
+  /** A card's action failed. */
+  onAgentError?: (message: string) => void;
   /** File messages a reply shows inline (its pictures): not drawn again. */
   assistantInlineSeqs?: ReadonlySet<number>;
   /** A message of this chat, by its number (a reply's pictures). */
@@ -82,12 +101,9 @@ export interface BubbleContext {
   onCopyCode?: (code: string) => void;
   /** The message viewport: menus stay here, clear of the header and composer. */
   menuBoundary?: HTMLElement | null;
+  /** Messages here can be made tasks (the chat is staff only). */
+  tasksEnabled?: boolean;
 }
-
-/** Longer messages show this much, then "Read more". */
-const LONG_MESSAGE_CHARS = 700;
-/** Not folded for only a few more characters. */
-const FOLD_SLACK = 200;
 
 const EMOJI_ONLY =
   /^(?:\p{Extended_Pictographic}(?:\p{Emoji_Modifier}|\uFE0F|\u200D\p{Extended_Pictographic})*\s*){1,3}$/u;
@@ -162,14 +178,19 @@ function sameBubble(before: MessageBubbleProps, after: MessageBubbleProps) {
     (!after.rightClickMenu || a.menuBoundary === b.menuBoundary) &&
     a.myReactions === b.myReactions &&
     a.onToggleSelect === b.onToggleSelect &&
+    a.onDoubleTap === b.onDoubleTap &&
     a.onOpenPerson === b.onOpenPerson &&
     a.knownPerson === b.knownPerson &&
     a.onAssistantError === b.onAssistantError &&
+    a.onAgentError === b.onAgentError &&
+    a.agentPaused === b.agentPaused &&
+    a.agentCards?.get(seq) === b.agentCards?.get(seq) &&
     a.onCopyCode === b.onCopyCode &&
     a.assistantCards?.get(seq) === b.assistantCards?.get(seq) &&
     Boolean(a.assistantInlineSeqs?.has(seq)) ===
       Boolean(b.assistantInlineSeqs?.has(seq)) &&
     a.starred.has(id) === b.starred.has(id) &&
+    a.tasksEnabled === b.tasksEnabled &&
     Boolean(a.selected) === Boolean(b.selected) &&
     Boolean(a.selected?.has(seq)) === Boolean(b.selected?.has(seq)) &&
     (!b.selected?.has(seq) ||
@@ -198,16 +219,12 @@ export const MessageBubble = memo(function MessageBubble({
   onFollow,
 }: MessageBubbleProps) {
   const [menuOpen, setMenuOpen] = useState(false);
-  // WhatsApp folds a very long message: the start, then "Read more".
-  const [expanded, setExpanded] = useState(false);
-  const collapsed =
-    !expanded && message.body.length > LONG_MESSAGE_CHARS + FOLD_SLACK;
-  const shownBody = collapsed
-    ? message.body.slice(0, LONG_MESSAGE_CHARS).replace(/\s+\S*$/, "")
-    : message.body;
+  const { shown: shownBody, collapsed, expand } = useFoldedText(message.body);
   const bigEmoji = emojiOnlyCount(message.body);
   // An assistant's status card: drawn from the card's own data.
   const card = ctx.assistantCards?.get(message.seq) ?? null;
+  // The Veo Agent's card: drawn from the card's own data.
+  const agentCard = ctx.agentCards?.get(message.seq) ?? null;
   // A reply in blocks reads like the Claude app: full width, no bubble.
   const asReply = Boolean(card && card.blocks.length > 0);
   const codeNotice = ctx.onCopyCode ? parseSignInCode(message.body) : null;
@@ -247,6 +264,12 @@ export const MessageBubble = memo(function MessageBubble({
     canReply: swipeable,
     canInfo: swipeable && outgoing && message.seq > 0,
   });
+  const haptic = useHaptics();
+  const { onDoubleTap } = ctx;
+  const tapGestures = useCommentTapGestures({
+    onDoubleTap: (point) => onDoubleTap?.(message, point),
+    enabled: Boolean(onDoubleTap) && swipeable && message.seq > 0,
+  });
 
   // Its pictures are drawn inside the reply that made them.
   if (ctx.assistantInlineSeqs?.has(message.seq)) return null;
@@ -262,6 +285,7 @@ export const MessageBubble = memo(function MessageBubble({
   }
 
   const deleted = message.deleted !== null;
+  const task = readTask(message.task);
   const chevron = (
     <span
       className={cn(
@@ -325,10 +349,13 @@ export const MessageBubble = memo(function MessageBubble({
       // Off-screen messages skip layout and paint (sizes are remembered),
       // so a chat with thousands of messages scrolls as lightly as a short one.
       // The row with the reaction bar paints outside itself (the bar
-      // floats over the message above), which `auto` would clip.
+      // floats over the message above), which `auto` would clip. It keeps
+      // the size rule: a row that loses it forgets its height, stood at 56px
+      // when unselected, and a tall last message threw the chat upwards.
+      "[contain-intrinsic-size:auto_56px]",
       showReactionBar
-        ? "z-30 [content-visibility:visible]"
-        : "[contain-intrinsic-size:auto_56px] [content-visibility:auto]",
+        ? "z-30 [contain:none]! [content-visibility:visible]"
+        : "[content-visibility:auto]",
       // A long press selects the message (WhatsApp), not the phone's own
       // text selection and callout; Copy is in the selection bar.
       "[-webkit-touch-callout:none] [@media(hover:none)]:select-none",
@@ -367,7 +394,7 @@ export const MessageBubble = memo(function MessageBubble({
       };
       start.timer = setTimeout(() => {
         start.long = true;
-        navigator.vibrate?.(12);
+        haptic("long-press", 12);
       }, 450);
       touch.current = start;
       swipe.begin(t, event.target);
@@ -492,15 +519,16 @@ export const MessageBubble = memo(function MessageBubble({
         className={cn(
           "relative max-w-[min(68%,560px)] min-w-24 rounded-[20px] px-2.5 pt-2 pb-1.5 text-(length:--chat-text,0.92rem) leading-[1.4] max-[640px]:max-w-[84%]",
           outgoing
-            ? "bg-(--chat-out) text-(--text)"
+            ? "bg-(--chat-out) text-(--text) [--accent-ink:var(--chat-out-link)] [--chat-mention:var(--chat-out-mention)] [--muted:var(--chat-out-muted)]"
             : "bg-(--chat-in) text-(--text)",
           // Leaf: soft corners all round but one, the same on every
           // message: tight at the top on the sender's side.
           outgoing ? "rounded-tr-[6px]" : "rounded-tl-[6px]",
           hasMedia && "p-1",
-          // A photo or video with a caption: the caption wraps at the
-          // photo's width instead of widening the bubble (WhatsApp).
-          hasMedia && !onlyMedia && "w-min max-w-[min(19rem,85vw)] min-w-0",
+          // A photo or video sets the bubble's width, as in WhatsApp: its
+          // caption wraps there, and a long quote or name over it is cut
+          // there instead of leaving an empty area beside the picture.
+          hasMedia && "w-min max-w-[min(19rem,85vw)] min-w-0",
           reactions.length > 0 && "pb-3.5",
           // Claude's reply: wide like the Claude app, but on the bubble's
           // own background so it never sits on the chat wallpaper.
@@ -508,6 +536,9 @@ export const MessageBubble = memo(function MessageBubble({
             "w-full max-w-[min(100%,46rem)] px-2.5 pt-2 pb-1.5 max-[640px]:max-w-[94%]",
         )}
         data-bubble
+        data-tap-gesture
+        onMouseDown={tapGestures.onMouseDown}
+        onClick={tapGestures.onClick}
         ref={swipe.bubbleRef}
       >
         {firstOfRun && ctx.isGroup && !outgoing && message.sender ? (
@@ -554,6 +585,18 @@ export const MessageBubble = memo(function MessageBubble({
             <ShareFat size={12} aria-hidden="true" />
             Forwarded
           </div>
+        ) : null}
+
+        {task && !deleted && message.seq > 0 ? (
+          <TaskChip
+            task={task}
+            className={hasMedia ? "mx-1.5 mt-1" : undefined}
+            onStatus={(status) => onAction(`task-${status}`, message)}
+            onOpen={() => onAction("task-open", message)}
+            onForward={() => onAction("task-forward", message)}
+            onEdit={() => onAction("task-edit", message)}
+            onUnassign={() => onAction("task-unassign", message)}
+          />
         ) : null}
 
         {message.replyTo && !deleted ? (
@@ -669,6 +712,23 @@ export const MessageBubble = memo(function MessageBubble({
                   ticks={ticks}
                 />
               </div>
+            ) : agentCard ? (
+              <div>
+                <VeoAgentCard
+                  card={agentCard}
+                  paused={ctx.agentPaused ?? false}
+                  onError={ctx.onAgentError ?? (() => {})}
+                />
+                <Meta
+                  spacer
+                  overlay={false}
+                  edited={false}
+                  pinned={message.pinned}
+                  starred={ctx.starred.has(message.id)}
+                  time={messageTime(message.createdAt)}
+                  ticks={ticks}
+                />
+              </div>
             ) : codeNotice ? (
               <SignInCodeText notice={codeNotice} />
             ) : message.body ? (
@@ -681,6 +741,9 @@ export const MessageBubble = memo(function MessageBubble({
                   bigEmoji > 1 && "text-[2rem] leading-[1.2]",
                 )}
               >
+                {!hasMedia && !asReply && !bigEmoji ? (
+                  <LinkPreviewCard text={message.body} />
+                ) : null}
                 <MessageText
                   text={shownBody}
                   mentions={{
@@ -700,18 +763,7 @@ export const MessageBubble = memo(function MessageBubble({
                       : {}),
                   }}
                 />
-                {collapsed ? (
-                  <>
-                    {"… "}
-                    <button
-                      type="button"
-                      onClick={() => setExpanded(true)}
-                      className="cursor-pointer border-0 bg-transparent p-0 text-[0.88em] font-semibold text-(--accent-ink) hover:underline"
-                    >
-                      Read more
-                    </button>
-                  </>
-                ) : null}
+                {collapsed ? <ReadMore onClick={expand} /> : null}
                 {/* Room for "Edited", the time and ticks, exactly as wide as
                     they are, so the last line never runs under them. */}
                 <Meta
@@ -754,6 +806,10 @@ export const MessageBubble = memo(function MessageBubble({
           <div
             className={cn(
               "absolute top-0 right-0 opacity-0 group-hover/message:opacity-100 focus-within:opacity-100",
+              // Touch: holding the message selects it; the unseen arrow
+              // must not take taps meant for what is under it. One still on
+              // its way can't be selected: this is how it is discarded.
+              message.seq > 0 && "[@media(hover:none)]:pointer-events-none",
               menuOpen && "opacity-100",
             )}
           >
@@ -869,65 +925,6 @@ export const MessageBubble = memo(function MessageBubble({
   );
 }, sameBubble);
 
-function Meta({
-  overlay,
-  inset = false,
-  edited,
-  pinned,
-  starred,
-  time,
-  ticks,
-  spacer = false,
-}: {
-  overlay: boolean;
-  /** Keep captioned media metadata clear of the bubble's rounded corner. */
-  inset?: boolean;
-  edited: boolean;
-  pinned: boolean;
-  starred: boolean;
-  time: string;
-  ticks: ReactNode;
-  /** An invisible copy at the end of the text that keeps its room free. */
-  spacer?: boolean;
-}) {
-  if (spacer) {
-    return (
-      <span
-        aria-hidden="true"
-        className={cn(
-          "invisible ml-2 inline-flex items-center gap-1 align-baseline text-[0.68rem] leading-none tabular-nums select-none",
-          inset && "pr-0.5",
-        )}
-      >
-        {starred ? <Star size={11} /> : null}
-        {pinned ? <PushPin size={11} /> : null}
-        {edited ? <span>Edited</span> : null}
-        <span>{time}</span>
-        {ticks}
-      </span>
-    );
-  }
-  return (
-    <span
-      data-meta
-      className={cn(
-        "float-right -mt-3.5 ml-2 flex items-center gap-1 text-[0.68rem] leading-none tabular-nums",
-        overlay
-          ? "absolute right-2.5 bottom-2 mt-0 rounded-full bg-black/40 px-1.5 py-0.5 text-white"
-          : inset
-            ? "relative -top-0.5 mr-2 text-(--muted)"
-            : "relative top-1 text-(--muted)",
-      )}
-    >
-      {starred ? <Star size={11} weight="fill" aria-label="Starred" /> : null}
-      {pinned ? <PushPin size={11} weight="fill" aria-label="Pinned" /> : null}
-      {edited ? <span>Edited</span> : null}
-      <span>{time}</span>
-      {ticks}
-    </span>
-  );
-}
-
 /** Clock, ✓ sent, ✓✓ delivered, blue ✓✓ read (groups: by everyone). */
 function Ticks({ message, ctx }: { message: ChatMessage; ctx: BubbleContext }) {
   return (
@@ -935,17 +932,6 @@ function Ticks({ message, ctx }: { message: ChatMessage; ctx: BubbleContext }) {
       seq={message.seq}
       deliveredSeq={ctx.peerDeliveredSeq}
       readSeq={ctx.peerReadSeq}
-    />
-  );
-}
-
-export function FailedMark() {
-  return (
-    <WarningCircle
-      size={15}
-      weight="fill"
-      className="text-red-500"
-      aria-label="Not sent"
     />
   );
 }

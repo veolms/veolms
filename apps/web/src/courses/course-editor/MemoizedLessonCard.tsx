@@ -25,7 +25,7 @@ export function LessonDescriptionPreview({
   return (
     <div className="flex flex-col gap-2 mb-3">
       <div className="flex items-center justify-between gap-3">
-        <span className="text-(--text-secondary) text-[0.84rem] font-semibold">
+        <span className="text-(--text-secondary) text-[calc(0.84rem*var(--le-scale,1))] font-semibold">
           Lesson Description
         </span>
         <button
@@ -40,7 +40,7 @@ export function LessonDescriptionPreview({
       </div>
       <p
         data-lesson-description-preview
-        className={`m-0 whitespace-pre-line line-clamp-4 overflow-hidden text-sm leading-6 sm:text-[15px] ${hasDescription ? "text-(--text-secondary)" : "italic text-(--muted)"}`}
+        className={`m-0 whitespace-pre-line line-clamp-4 overflow-hidden text-sm leading-6 sm:text-[calc(15px*var(--le-scale,1))] ${hasDescription ? "text-(--text-secondary)" : "italic text-(--muted)"}`}
       >
         {preview}
       </p>

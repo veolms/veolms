@@ -17,6 +17,7 @@ import {
   mediaSourceResponseSchema,
   videoPlaybackBootstrapQuerySchema,
   videoPlaybackBootstrapSchema,
+  videoPlaybackTokenQuerySchema,
   videoPlaybackTokenSchema,
   videoTranscodeCancelResponseSchema,
   videoTranscodeRetryResponseSchema,
@@ -36,6 +37,7 @@ import {
   createAuthorizationService,
 } from "../authorization/index.ts";
 
+import { createSignInWatch } from "../auth/shared/sign-in-watch.ts";
 import { createMediaController } from "./media.controller.ts";
 import { createMediaService } from "./media.service.ts";
 
@@ -78,7 +80,10 @@ const mediaRoutes: RoutePlugin = async (app, options) => {
       database: options.database,
     }),
   });
-  const controller = createMediaController({ service });
+  const controller = createMediaController({
+    service,
+    watchSignIn: createSignInWatch(sessionService),
+  });
 
   app.get(
     "/courses/:idOrSlug/lessons/:lessonNumber/playback-bootstrap",
@@ -122,11 +127,12 @@ const mediaRoutes: RoutePlugin = async (app, options) => {
         tags: ["Media"],
         summary: "Refresh an authorized lesson video segment token",
         description:
-          "Returns only a new short-lived token for protected HLS segments. The same course access and media readiness rules as playback bootstrap are applied.",
+          "Returns only a new short-lived token for protected HLS segments. The same course access and media readiness rules as playback bootstrap are applied. With `lessonId`, the token is for that lesson of the course, whatever its number is now, and 404 when it is no longer published.",
         params: z.object({
           idOrSlug: z.string().min(1).max(160),
           lessonNumber: z.coerce.number().int().positive(),
         }),
+        querystring: videoPlaybackTokenQuerySchema,
         response: {
           200: jsonResponse(
             "Protected video playback token",
@@ -192,6 +198,7 @@ const mediaRoutes: RoutePlugin = async (app, options) => {
             "Pre-signed upload response",
             presignMediaResponseSchema,
           ),
+          400: errorResponse("Invalid upload request, or USE_MULTIPART_UPLOAD"),
         },
       },
       preHandler: requireMediaAuthor,
@@ -205,7 +212,7 @@ const mediaRoutes: RoutePlugin = async (app, options) => {
       schema: {
         operationId: "startMultipartMediaUpload",
         tags: ["Media"],
-        summary: "Start a resumable video upload",
+        summary: "Start a resumable upload in parts",
         body: multipartUploadStartRequestSchema,
         response: {
           200: jsonResponse(

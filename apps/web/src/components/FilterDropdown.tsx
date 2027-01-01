@@ -1,5 +1,6 @@
-import type { ComponentProps, ReactNode } from "react";
+import { useEffect, type ComponentProps, type ReactNode } from "react";
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
+import { dropClickOnListRow } from "../lib/pressOnListRow";
 import { Popover, PopoverContent, PopoverTrigger } from "./ui/popover";
 import { Drawer, DrawerContent, DrawerTitle } from "./ui/drawer";
 import { useSidePanelVariant } from "./useSidePanelVariant";
@@ -59,6 +60,17 @@ export function FilterDropdown({
     </>
   );
 
+  // The popover closes on the click, after the list row under it has already
+  // opened. So a press on a row closes it here, and that is all it does.
+  useEffect(() => {
+    if (!open || phone) return undefined;
+    const closeFromRow = (event: PointerEvent) => {
+      if (dropClickOnListRow(event)) onOpenChange(false);
+    };
+    window.addEventListener("pointerdown", closeFromRow, true);
+    return () => window.removeEventListener("pointerdown", closeFromRow, true);
+  }, [open, phone, onOpenChange]);
+
   if (phone) {
     return (
       <>
@@ -81,7 +93,7 @@ export function FilterDropdown({
             className="bg-(--surface) data-[swipe-axis=y]:[--drawer-content-max-height:calc(100dvh-2.5rem)]"
           >
             <DrawerTitle className="sr-only">{label}</DrawerTitle>
-            <div className="flex min-h-0 flex-1 flex-col pb-[env(safe-area-inset-bottom)]">
+            <div className="flex min-h-0 flex-1 flex-col pb-(--app-inset-bottom)">
               {children}
             </div>
           </DrawerContent>

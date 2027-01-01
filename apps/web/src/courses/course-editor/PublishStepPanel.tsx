@@ -25,6 +25,8 @@ export interface PublishStepPanelProps {
   onCheckAgain: () => void;
   /** Opens a part from its checklist row. */
   onOpenPart: (part: CourseEditorStepId) => void;
+  /** Takes the author to the section or lesson a Curriculum problem names. */
+  onGoToIssue?: (target: { sectionId?: string; lessonId?: string }) => void;
   /** Why the last publish was refused, if it was. */
   publishValidationError: string | null;
 }
@@ -45,6 +47,7 @@ export function PublishStepPanel({
   onUnpublish,
   onCheckAgain,
   onOpenPart,
+  onGoToIssue,
   publishValidationError,
 }: PublishStepPanelProps) {
   return (
@@ -69,6 +72,7 @@ export function PublishStepPanel({
             factData={factData}
             onCheckAgain={onCheckAgain}
             onOpenPart={onOpenPart}
+            onGoToIssue={onGoToIssue}
           />
         </div>
         <CourseEditSection
@@ -77,7 +81,7 @@ export function PublishStepPanel({
           title="When you publish"
           purpose="What learners see from then on"
         >
-          <p className="m-0 text-[0.875rem] leading-normal text-(--text)">
+          <p className="m-0 text-[calc(0.875rem*var(--le-scale,1))] leading-normal text-(--text)">
             After publishing, every saved change is live for learners.
           </p>
         </CourseEditSection>

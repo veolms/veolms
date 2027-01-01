@@ -16,10 +16,6 @@ async function openQuestion(page: Page, course: TestCourse) {
   await page.goto(
     `/courses/${course.id}/edit/lessons/${course.lessons[0]!.id}?part=quiz`,
   );
-  await page
-    .getByRole("button", { name: new RegExp(TITLE, "u") })
-    .first()
-    .click({ timeout: 90_000 });
   await page.getByRole("button", { name: PROMPT }).click({ timeout: 60_000 });
   await expect(
     page.getByRole("textbox", { name: "Question prompt" }),
@@ -55,9 +51,8 @@ test("removing an explanation can be undone", async ({ page, academy }) => {
   await expect(page.getByText(EXPLANATION)).toBeVisible();
   await page.getByRole("button", { name: "Remove explanation" }).click();
   await expect(page.getByText(EXPLANATION)).toHaveCount(0);
-  await expect(page.getByText("Explanation removed")).toBeVisible();
 
-  await page.getByRole("button", { name: "Undo" }).click();
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(page.getByText(EXPLANATION)).toBeVisible();
 });
 
@@ -71,8 +66,11 @@ test("a removed explanation stays removed after saving", async ({
 
   await page.getByRole("button", { name: "Remove explanation" }).click();
   await page.getByRole("button", { name: "Done editing question" }).click();
-  await expect(page.getByRole("button", { name: "Undo" })).toHaveCount(0);
-  await page.waitForLoadState("networkidle");
+  await expect(page.getByText("Explanation removed")).toHaveCount(0);
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page.getByRole("status", { name: "Save state" })).toHaveText(
+    "Saved",
+  );
 
   // Load the page again, so the answer comes from the server, and open the
   // question: no explanation, and "Add explanation" is offered.

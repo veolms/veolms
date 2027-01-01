@@ -14,10 +14,11 @@
  *
  * This runs first in the head, as plain old JavaScript like the outdated
  * browser check (it is source text for the same reason). When the app has
- * not started after `limitMs` of the tab being shown (longer on a slow line),
- * it:
+ * not started and nothing of the page has arrived for `limitMs` of the tab
+ * being shown (longer on a slow line, or where the browser does not tell how
+ * fast the line is), it:
  * 1. sends a report of what was still on its way (the start files with no
- *    timing, the slowest ones, the worker) to the API's
+ *    timing or answered with an error, the slowest ones, the worker) to the API's
  *    `/diagnostics/boot-stalls`, logged there;
  * 2. the first time in the tab, removes the site's service worker (its
  *    stored files and stored pages are no longer used, nor its routes) and
@@ -26,8 +27,21 @@
  * 3. if it is stuck again within `retryWindowMs`, shows a short message with
  *    a Reload button instead of placeholders for good, and reports again.
  *
- * A tab in the background is not counted: Chrome may freeze it, and its page
- * is not being waited on. A page shown the "please update your browser" page
+ * When a start file fails to load, the start script runs again in the same
+ * page: at once, then once more after 1 s. The files that did arrive are kept
+ * and run only once, so the app cannot start twice. Only recent browsers ask
+ * for the failed file again (Chrome from 156, Firefox from 155; Safari
+ * perhaps not when a file of a file failed): older ones keep the failure for
+ * as long as the page lives, and the script fails again at once. So after the
+ * last try the page recovers as above without waiting for `limitMs`, or, in a
+ * tab in the background or offline, as soon as it is shown and online.
+ *
+ * A page that is only slow is left to start: each file that arrives begins
+ * the wait again, and a processor busy with the start is not counted, as the
+ * wait is added up from checks that such a page is late to run. The wait also
+ * begins again in a tab in the background (Chrome may freeze it, and its page
+ * is not being waited on) and offline, where a reload would only lose the
+ * page. A page shown the "please update your browser" page
  * is left alone. The app marks that it started (`markAppStarted`, the first
  * thing entry.client does once its files are in).
  */
@@ -41,7 +55,7 @@ const SCRIPT = `(function (c) {
     var w = window, d = document;
     var line = navigator.connection;
     var type = (line && line.effectiveType) || "";
-    var limit = c.limitMs * (line && (line.saveData || /2g$/.test(type)) ? 3 : type === "3g" ? 2 : 1);
+    var limit = c.limitMs * (!line ? 2 : line.saveData || /2g$/.test(type) ? 3 : type === "3g" ? 2 : 1);
     var shown = 0, since = d.visibilityState === "visible" ? Date.now() : 0;
     d.addEventListener("visibilitychange", function () {
       if (d.visibilityState === "visible") { if (!since) since = Date.now(); }
@@ -49,13 +63,16 @@ const SCRIPT = `(function (c) {
     });
     var waited = function () { return shown + (since ? Date.now() - since : 0); };
     var started = function () { return !!w[c.flag]; };
+    // The browser keeps 250 timings unless told otherwise; the home page alone starts with more files.
+    if (performance.setResourceTimingBufferSize) performance.setResourceTimingBufferSize(2000);
 
     var report = function (retry) {
       try {
         var timed = {}, slow = [], entries = performance.getEntriesByType("resource");
         for (var i = 0; i < entries.length; i++) {
           var e = entries[i];
-          timed[e.name] = 1;
+          // Chrome also times files that were answered with an error.
+          if (!(e.responseStatus >= 400)) timed[e.name] = 1;
           if (/\\/assets\\//.test(e.name)) slow.push(e);
         }
         slow.sort(function (a, b) { return b.responseEnd - a.responseEnd; });
@@ -112,11 +129,15 @@ const SCRIPT = `(function (c) {
       (d.body || d.documentElement).appendChild(box);
     };
 
+    var recovering = false;
+    var over = function () { return recovering || started() || d.querySelector("main.ob"); };
     var recover = function () {
+      recovering = true;
       var retry = false;
       try {
         var at = Number(w.sessionStorage.getItem(c.retryKey)) || 0;
-        retry = at > 0 && Date.now() - at < c.retryWindowMs;
+        // From when this page opened: one that trickled in for longer than the window must not reload again.
+        retry = at > 0 && Date.now() - performance.now() - at < c.retryWindowMs;
         if (!retry) w.sessionStorage.setItem(c.retryKey, String(Date.now()));
       } catch (error) {
         // Without the tab's storage a reload could loop: only the message.
@@ -125,7 +146,7 @@ const SCRIPT = `(function (c) {
       report(retry);
       if (retry) { notice(); return; }
       var gone = false;
-      var reload = function () { if (!gone) { gone = true; location.reload(); } };
+      var reload = function () { if (!gone && !started()) { gone = true; location.reload(); } };
       var workers = navigator.serviceWorker;
       if (workers && workers.getRegistrations) {
         workers.getRegistrations().then(function (all) {
@@ -135,9 +156,46 @@ const SCRIPT = `(function (c) {
       } else reload();
     };
 
+    var fails = 0;
+    var startFailed = function (script) {
+      if (over()) return;
+      fails++;
+      if (fails > 2) { if (d.visibilityState === "visible" && navigator.onLine !== false) recover(); return; }
+      setTimeout(function () {
+        if (over() || !script.parentNode) return;
+        var again = d.createElement("script");
+        again.type = "module";
+        again.async = true;
+        again.textContent = script.textContent;
+        script.parentNode.replaceChild(again, script);
+      }, fails === 1 ? 0 : 1000);
+    };
+    // A file the start script names in an import statement: the script element fails.
+    w.addEventListener("error", function (e) {
+      var script = e.target;
+      if (script && script.tagName === "SCRIPT" && script.type === "module" && /\\/assets\\//.test(script.textContent)) startFailed(script);
+    }, true);
+    // A file its import() needs: the promise is refused, naming the file asked for (Safari names none).
+    w.addEventListener("unhandledrejection", function (e) {
+      var words = String((e.reason && e.reason.message) || "");
+      if (over() || !/dynamically imported module|Importing a module script failed/i.test(words)) return;
+      var file = /\\/assets\\/[^\\s"']+\\.js/.exec(words), scripts = d.querySelectorAll('script[type="module"]');
+      for (var i = 0; i < scripts.length; i++) {
+        if (scripts[i].textContent.indexOf(file ? file[0] : 'import("/assets/') < 0) continue;
+        e.preventDefault();
+        startFailed(scripts[i]);
+        return;
+      }
+    });
+
+    var arrived = 0, quiet = 0;
     var check = function () {
-      if (started() || d.querySelector("main.ob")) return;
-      if (waited() < limit) { setTimeout(check, 500); return; }
+      if (over()) return;
+      // The files that are in, and how much of the document is.
+      var now = performance.getEntriesByType("resource").filter(function (e) { return /\\/assets\\//.test(e.name); }).length + d.getElementsByTagName("*").length;
+      if (now !== arrived || d.visibilityState !== "visible" || navigator.onLine === false) { arrived = now; quiet = 0; }
+      else quiet += fails > 2 ? limit : 500;
+      if (quiet < limit) { setTimeout(check, 500); return; }
       recover();
     };
     setTimeout(check, 500);
@@ -161,4 +219,5 @@ export function getBootWatchdogScript(apiBaseUrl: string): string {
 /** The app's files are in and it is starting: the watchdog stands down. */
 export function markAppStarted(): void {
   (window as unknown as Record<string, unknown>)[APP_STARTED_FLAG] = true;
+  document.getElementById("veo-boot-stall")?.remove();
 }

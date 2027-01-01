@@ -7,7 +7,7 @@ import { useState } from "react";
 
 import { chatService } from "../services/chat";
 import { formatDuration } from "./chatFormat";
-import { ChatImage } from "./ChatImage";
+import { ChatImage, useChatPhotoFailed } from "./ChatImage";
 import { VideoThumb } from "./VideoThumb";
 
 /**
@@ -89,7 +89,7 @@ export function ReplyQuoteBody({
     ? "This message was deleted"
     : text || (media ? mediaLabel(media) : "Message");
   return (
-    <span className="flex min-w-0 items-stretch gap-2">
+    <span className="flex w-full min-w-0 items-stretch gap-2">
       <span className="min-w-0 flex-1 py-0.5">
         <span className="block truncate text-[0.76rem] font-semibold text-(--accent-ink)">
           {title}
@@ -116,33 +116,38 @@ export function ReplyQuoteBody({
 }
 
 function QuoteThumb({ media }: { media: QuoteMedia }) {
-  const [failed, setFailed] = useState(false);
-  const [fallback, setFallback] = useState<string | null>(null);
-  if (failed) return null;
-  const url =
-    fallback ??
-    chatService.fileUrl({ url: media.url, directUrl: media.directUrl });
+  const [videoFailed, setVideoFailed] = useState(false);
+  const url = chatService.fileUrl({
+    url: media.url,
+    directUrl: media.directUrl,
+  });
+  // A thumbnail that can't be loaded goes away (the viewer offers a retry).
+  const photoFailed = useChatPhotoFailed(url);
+  if (videoFailed || photoFailed) return null;
   return (
-    <span className="-my-1 -mr-2 block size-12 shrink-0 overflow-hidden rounded-r-md bg-(--chat-input)">
+    <span className="-my-1 -mr-2 relative flex size-12 shrink-0 items-center justify-center overflow-hidden rounded-r-md bg-[color-mix(in_srgb,var(--text)_8%,transparent)]">
       {media.kind === "image" ? (
         <ChatImage
           src={url}
           alt=""
           loading="lazy"
           decoding="async"
-          onError={() => {
-            const to = fallback ? null : chatService.fileFallbackUrl(url);
-            if (to) setFallback(to);
-            else setFailed(true);
-          }}
           className="size-full object-cover"
         />
       ) : (
-        <VideoThumb
-          src={url}
-          onError={() => setFailed(true)}
-          className="pointer-events-none size-full object-cover"
-        />
+        <>
+          <VideoCamera
+            size={18}
+            weight="fill"
+            className="text-(--muted) opacity-60"
+            aria-hidden="true"
+          />
+          <VideoThumb
+            src={url}
+            onError={() => setVideoFailed(true)}
+            className="pointer-events-none absolute inset-0 size-full object-cover"
+          />
+        </>
       )}
     </span>
   );

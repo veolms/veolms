@@ -16,7 +16,8 @@ export const QUESTION_TYPE_LABELS: Record<QuizQuestionType, string> = {
   short_answer: "Short answer",
 };
 
-const CHOICES: readonly {
+/** Each kind with its icon and the line that says what it is. */
+export const CHOICES: readonly {
   type: QuizQuestionType;
   line: string;
   icon: Icon;

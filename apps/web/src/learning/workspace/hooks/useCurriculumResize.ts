@@ -20,6 +20,8 @@ import {
   startSplitFrameDrag,
 } from "../../../components/splitFrame";
 import { applyCurriculumDragWidth } from "../../curriculumDragWidth";
+import { storeCourseLesson } from "../../coursePlayerNavigation";
+import { isPlaceholderLesson } from "../../staticLessonPage";
 import { CURRICULUM_COLLAPSED_WIDTH } from "../../learningShellPreferences";
 import { CURRICULUM_RESIZE_STATE_SYNC_MS } from "../workspaceConstants";
 import type {
@@ -28,8 +30,11 @@ import type {
 } from "../workspaceGestureTypes";
 
 export interface UseCurriculumResizeArgs {
-  lessonStorageKey: string;
+  courseSlug: string | undefined;
   selectedLesson: number;
+  currentLessonUuid: string | undefined;
+  /** The page is still looking up which lesson it opens. */
+  lookingUpLesson: boolean;
   lessonDrawer: boolean;
   courseContentDrawerViewport: boolean;
   curriculumWidth: number;
@@ -76,8 +81,10 @@ export interface UseCurriculumResizeResult {
 }
 
 export function useCurriculumResize({
-  lessonStorageKey,
+  courseSlug,
   selectedLesson,
+  currentLessonUuid,
+  lookingUpLesson,
   lessonDrawer,
   courseContentDrawerViewport,
   curriculumWidth,
@@ -329,12 +336,15 @@ export function useCurriculumResize({
   });
 
   useEffect(() => {
-    try {
-      localStorage.setItem(lessonStorageKey, String(selectedLesson));
-    } catch {
-      // Lesson selection remains usable when browser storage is unavailable.
-    }
-  }, [lessonStorageKey, selectedLesson]);
+    if (lookingUpLesson) return;
+    storeCourseLesson(
+      courseSlug || "default",
+      selectedLesson,
+      currentLessonUuid && !isPlaceholderLesson({ id: currentLessonUuid })
+        ? currentLessonUuid
+        : undefined,
+    );
+  }, [courseSlug, currentLessonUuid, lookingUpLesson, selectedLesson]);
 
   useEffect(() => {
     try {

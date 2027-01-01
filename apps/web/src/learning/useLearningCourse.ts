@@ -13,6 +13,7 @@ import {
   useStaticCurriculum,
 } from "../services/courses";
 import { curriculumToOverview } from "../courses/staticCurriculum";
+import { isNetworkFailure } from "../lib/offline-data";
 import {
   lessonPageSeedToOverview,
   type LessonPageSeed,
@@ -139,11 +140,24 @@ export function useLearningCourse(
     (file && !fileBehind ? file : undefined) ??
     wholeFromCoursePage;
 
-  const usesPersonal = shouldLoadPersonalCourseOverview({
-    access,
-    publicCurriculumMissing,
-    curriculum: whole ?? (builtBeforeChange ? undefined : seed?.curriculum),
-  });
+  // Without a network nothing below would ask for the course. The overview
+  // query does run then, and reads the copy kept on the device when there is
+  // one (a downloaded course). The access answer alone does not tell: a tab
+  // that was online holds a fresh copy of it, which is not asked again, so
+  // the curriculum's own request is the one that fails.
+  const offlineWithoutCourse =
+    !whole &&
+    [accessQuery, apiCurriculum].some(
+      (query) =>
+        query.fetchStatus === "paused" || isNetworkFailure(query.error),
+    );
+  const usesPersonal =
+    offlineWithoutCourse ||
+    shouldLoadPersonalCourseOverview({
+      access,
+      publicCurriculumMissing,
+      curriculum: whole ?? (builtBeforeChange ? undefined : seed?.curriculum),
+    });
   const personal = useCourseOverview(courseSlug, {
     enabled: enabled && usesPersonal,
   });
@@ -163,7 +177,13 @@ export function useLearningCourse(
     return undefined;
   }, [canSelfEnroll, pricing, seed, whole]);
 
-  const data = usesPersonal && personal.data ? personal.data : fromCurriculum;
+  // The copy already read also stands when there is nothing else to show:
+  // offline, asking for the access answer again clears its error, and
+  // `usesPersonal` with it, which emptied the page over and over.
+  const data =
+    personal.data && (usesPersonal || !fromCurriculum)
+      ? personal.data
+      : fromCurriculum;
   const isComplete = data === personal.data ? Boolean(data) : Boolean(whole);
 
   const isLoading =

@@ -1,9 +1,14 @@
 import type {
   AcademyRequest,
   CreatorRegisterRequest,
+  SetupGoogleCallbackQuery,
+  SetupGoogleStartRequest,
+  SetupStorageRequest,
   SetupTokenRequest,
 } from "@veolms/contracts";
 import type { FastifyReply, FastifyRequest } from "fastify";
+
+import { AppError } from "../../../lib/errors.ts";
 
 import {
   SETUP_COOKIE,
@@ -66,7 +71,69 @@ export function createSetupController(context: AuthContext) {
     return { message: "Academy setup finalized successfully." };
   }
 
-  return { verifyToken, registerCreator, academy, finish };
+  async function googleStart(
+    request: FastifyRequest<{ Body: SetupGoogleStartRequest }>,
+  ) {
+    return setupService.startGoogleSetup(
+      request.body,
+      setupService.hasSetupSession(getSignedSetupCookie(request)),
+    );
+  }
+
+  // The browser lands here after Google: the owner is made, signed in, and
+  // sent to the academy, or back to the setup page if that started it.
+  async function googleCallback(
+    request: FastifyRequest<{ Querystring: SetupGoogleCallbackQuery }>,
+    reply: FastifyReply,
+  ) {
+    let result;
+    try {
+      result = await setupService.completeGoogleSetup(request.query, {
+        ip: request.ip,
+        userAgent: request.headers["user-agent"] ?? null,
+        location: requestLocation(request.headers),
+      });
+    } catch (error) {
+      // A person's browser goes back to the setup page, not to raw JSON.
+      if (
+        !(error instanceof AppError) ||
+        !request.headers.accept?.includes("text/html")
+      ) {
+        throw error;
+      }
+      request.log.warn({ err: error }, "Google setup sign-in failed");
+      return reply.redirect("/setup?google=failed", 302);
+    }
+    setSessionCookie(reply, result.session.token);
+    if (!result.fromSetupPage) return reply.redirect("/", 302);
+    setSetupCookie(reply, Date.now() + SETUP_SESSION_TTL_MS);
+    return reply.redirect("/setup", 302);
+  }
+
+  async function getStatus(request: FastifyRequest) {
+    return setupService.getSetupStatus(
+      setupService.hasSetupSession(getSignedSetupCookie(request)),
+    );
+  }
+
+  async function configureStorage(
+    request: FastifyRequest<{ Body: SetupStorageRequest }>,
+  ) {
+    await setupService.assertSetupOpen();
+    await setupService.assertValidSetupSession(getSignedSetupCookie(request));
+    return setupService.configureStorage(request.body, request.log);
+  }
+
+  return {
+    getStatus,
+    verifyToken,
+    registerCreator,
+    academy,
+    configureStorage,
+    finish,
+    googleStart,
+    googleCallback,
+  };
 }
 
 export type SetupController = ReturnType<typeof createSetupController>;

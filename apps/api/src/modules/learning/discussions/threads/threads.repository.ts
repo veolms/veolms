@@ -33,6 +33,7 @@ import {
   authorMatchesSql,
   containsPattern,
   teamRepliedSql,
+  notAboutAQuestionSql,
   threadRepliesMatchSql,
 } from "../shared/discussion.utils.ts";
 import { exactCursorTimestamp } from "../../../../lib/keyset.ts";
@@ -79,6 +80,7 @@ export interface ThreadRowWithAuthor {
   courseTitle: string | null;
   lessonId: string | null;
   lessonTitle: string | null;
+  codingAssignmentId: string | null;
   userId: string;
   kind: DiscussionEntryKind;
   title: string | null;
@@ -98,6 +100,8 @@ export interface ThreadRowWithAuthor {
   authorAvatarUrl: string | null;
   authorRole: string | null;
   authorTitle: string | null;
+  /** The lab the post is about; read by `findThreadById` only. */
+  assignmentId?: string | null;
 }
 
 export interface ThreadMarksRow {
@@ -163,6 +167,8 @@ export type MentionFilterOptions = Partial<
   academyId: string;
   currentUserId: string;
   accessibleCourseIds?: readonly string[];
+  /** Courses whose posts about coding questions this list may hold. */
+  staffCourseIds?: readonly string[] | "all";
   pageCursor?: DiscussionListCursor;
   limit: number;
   /** Rows to skip, for a numbered page (in place of `pageCursor`). */
@@ -269,6 +275,14 @@ function applyMentionFilters<O>(
       sql<boolean>`coalesce(t.academy_id, pt.academy_id, n.academy_id) = ${options.academyId}`,
     );
 
+  q = q.where(
+    notAboutAQuestionSql(
+      "coalesce(t.question_assignment_id, pt.question_assignment_id)",
+      "coalesce(t.course_id, pt.course_id)",
+      options.staffCourseIds,
+    ),
+  );
+
   if (options.courseId) {
     q = q.where(
       sql<boolean>`coalesce(t.course_id, pt.course_id, n.course_id) = ${options.courseId}`,
@@ -314,7 +328,10 @@ function applyMentionFilters<O>(
             lower(coalesce(t.title, '')) like ${pattern}
             or lower(t.plain_text) like ${pattern}
             or ${authorMatchesSql("t.user_id", pattern)}
-            or ${threadRepliesMatchSql("t.id", pattern)}
+            or ${threadRepliesMatchSql("t.id", pattern, {
+              userId: options.currentUserId,
+              staffCourseIds: options.staffCourseIds,
+            })}
           )
         )
         or (
@@ -438,6 +455,10 @@ export type ThreadFilterOptions = ListLearningThreadsQuery & {
   ids?: readonly string[];
   /** Rows to skip, for a numbered page (in place of `pageCursor`). */
   offset?: number;
+  /** One coding question's posts; without it lists leave such posts out. */
+  codingAssignmentId?: string;
+  /** Courses whose posts about coding questions this list may hold. */
+  staffCourseIds?: readonly string[] | "all";
 };
 
 export interface ThreadsRepository {
@@ -448,6 +469,10 @@ export interface ThreadsRepository {
       academyId: string;
       courseId: string;
       lessonId?: string | null;
+      /** Set on a post in one coding question's own room. */
+      codingAssignmentId?: string;
+      /** The lab a lesson's post is about. */
+      assignmentId?: string | null;
       userId: string;
       kind: DiscussionEntryKind;
       title: string | null;
@@ -511,11 +536,16 @@ export interface ThreadsRepository {
 
   deleteThread(db: DatabaseExecutor, threadId: string): Promise<void>;
 
-  incrementRepliesCount(
-    db: DatabaseExecutor,
-    threadId: string,
-    delta: number,
-  ): Promise<void>;
+  /** One reply more, just written. */
+  incrementRepliesCount(db: DatabaseExecutor, threadId: string): Promise<void>;
+
+  /**
+   * Sets the thread's reply count to the replies that can be read, after one
+   * was hidden, shown again or deleted. Counted rather than added to or taken
+   * from, so a reply hidden and then deleted is not taken off twice. Call it
+   * in the transaction that changed the reply.
+   */
+  recountReplies(db: DatabaseExecutor, threadId: string): Promise<void>;
 
   incrementLikesCount(
     db: DatabaseExecutor,
@@ -596,6 +626,18 @@ export interface ThreadsRepository {
     db: DatabaseExecutor,
     lessonIds: readonly string[],
   ): Promise<Array<{ id: string; lessonNumber: number }>>;
+
+  /** Which of the threads are about a coding question, and where it is. */
+  listQuestionThreadPlaces(
+    db: DatabaseExecutor,
+    threadIds: readonly string[],
+  ): Promise<
+    Array<{
+      id: string;
+      codingAssignmentId: string | null;
+      courseSlug: string;
+    }>
+  >;
 
   /** The viewer's likes among threads, replies and notes, in one lookup. */
   listViewerLikes(
@@ -810,8 +852,13 @@ function applyThreadFilters<O>(
         where live_course.id = t.course_id
           and live_course.deleted_at is null
       )`,
-    )
-    .where(
+    );
+
+  if (options.codingAssignmentId) {
+    // Who may read them was asked of the question itself.
+    q = q.where("t.question_assignment_id", "=", options.codingAssignmentId);
+  } else {
+    q = q.where(
       sql<boolean>`(
         t.lesson_id is null
         or exists (
@@ -826,6 +873,17 @@ function applyThreadFilters<O>(
         )
       )`,
     );
+    // A writer's own list keeps their posts about questions.
+    if (!(options.mine || options.sort === "me")) {
+      q = q.where(
+        notAboutAQuestionSql(
+          "t.question_assignment_id",
+          "t.course_id",
+          options.staffCourseIds,
+        ),
+      );
+    }
+  }
 
   if (options.courseId) {
     q = q.where("t.course_id", "=", options.courseId);
@@ -838,6 +896,10 @@ function applyThreadFilters<O>(
 
   if (options.lessonId) {
     q = q.where("t.lesson_id", "=", options.lessonId);
+  }
+
+  if (options.assignmentId) {
+    q = q.where("t.coding_assignment_id", "=", options.assignmentId);
   }
 
   if (options.ids) {
@@ -928,7 +990,10 @@ function applyThreadFilters<O>(
         eb(sql`lower(t.plain_text)`, "like", searchPattern),
         // The author, and anyone who replied (or what they wrote).
         authorMatchesSql("t.user_id", searchPattern),
-        threadRepliesMatchSql("t.id", searchPattern),
+        threadRepliesMatchSql("t.id", searchPattern, {
+          userId: options.currentUserId,
+          staffCourseIds: options.staffCourseIds,
+        }),
       ]),
     );
   }
@@ -1111,6 +1176,8 @@ export function createThreadsRepository(): ThreadsRepository {
           academy_id: thread.academyId,
           course_id: thread.courseId,
           lesson_id: thread.lessonId || null,
+          question_assignment_id: thread.codingAssignmentId ?? null,
+          coding_assignment_id: thread.assignmentId ?? null,
           user_id: thread.userId,
           kind: thread.kind === "qna" ? "question" : thread.kind,
           title: thread.title,
@@ -1141,6 +1208,7 @@ export function createThreadsRepository(): ThreadsRepository {
           "c.title as courseTitle",
           "t.lesson_id as lessonId",
           "cl.title as lessonTitle",
+          "t.question_assignment_id as codingAssignmentId",
           "t.user_id as userId",
           "t.kind as kind",
           "t.title as title",
@@ -1160,6 +1228,7 @@ export function createThreadsRepository(): ThreadsRepository {
           "u.avatar_data_url as authorAvatarUrl",
           authorRoleSql("t.user_id"),
           "u.team_title as authorTitle",
+          "t.coding_assignment_id as assignmentId",
         ])
         .where("t.id", "=", threadId)
         .executeTakeFirst();
@@ -1196,6 +1265,7 @@ export function createThreadsRepository(): ThreadsRepository {
           "c.title as courseTitle",
           "t.lesson_id as lessonId",
           "cl.title as lessonTitle",
+          "t.question_assignment_id as codingAssignmentId",
           "t.user_id as userId",
           "t.kind as kind",
           "t.title as title",
@@ -1299,6 +1369,7 @@ export function createThreadsRepository(): ThreadsRepository {
         .where("t.academy_id", "=", academyId)
         .where("t.kind", "in", ["comment", "question"])
         .where("t.status", "=", "active")
+        .where("t.question_assignment_id", "is", null)
         .where(discussionVisibilityPredicate("t", null, false));
       ranked = threadIds
         ? ranked
@@ -1469,12 +1540,34 @@ export function createThreadsRepository(): ThreadsRepository {
         .execute();
     },
 
-    async incrementRepliesCount(db, threadId, delta) {
+    async incrementRepliesCount(db, threadId) {
       await db
         .updateTable("learning_threads")
         .set((eb) => ({
-          replies_count: sql`GREATEST(0, ${eb.ref("replies_count")} + ${delta})`,
-          ...(delta > 0 ? { updated_at: new Date() } : {}),
+          replies_count: eb("replies_count", "+", 1),
+          updated_at: new Date(),
+        }))
+        .where("id", "=", threadId)
+        .execute();
+    },
+
+    async recountReplies(db, threadId) {
+      // Locked first, in a statement of its own: the count after it then sees
+      // every change to the count that was waited for.
+      await db
+        .selectFrom("learning_threads")
+        .select("id")
+        .where("id", "=", threadId)
+        .forUpdate()
+        .execute();
+      await db
+        .updateTable("learning_threads")
+        .set((eb) => ({
+          replies_count: eb
+            .selectFrom("learning_replies")
+            .select(sql<number>`count(*)::int`.as("count"))
+            .where("thread_id", "=", threadId)
+            .where("status", "=", "active"),
         }))
         .where("id", "=", threadId)
         .execute();
@@ -1646,6 +1739,21 @@ export function createThreadsRepository(): ThreadsRepository {
         where numbered.id in (${sql.join([...lessonIds])})
       `.execute(db);
       return result.rows;
+    },
+
+    async listQuestionThreadPlaces(db, threadIds) {
+      if (threadIds.length === 0) return [];
+      return db
+        .selectFrom("learning_threads as t")
+        .innerJoin("courses as c", "c.id", "t.course_id")
+        .select([
+          "t.id as id",
+          "t.question_assignment_id as codingAssignmentId",
+          "c.slug as courseSlug",
+        ])
+        .where("t.id", "in", [...threadIds])
+        .where("t.question_assignment_id", "is not", null)
+        .execute();
     },
 
     async listViewerLikes(db, userId, targetIds) {

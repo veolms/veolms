@@ -59,7 +59,7 @@ function Choice<Id extends string>({
               size={15}
               aria-hidden="true"
               className={cn(
-                "shrink-0 text-(--accent)",
+                "shrink-0 text-(--accent-ink,var(--accent))",
                 item.id !== value && "invisible",
               )}
             />

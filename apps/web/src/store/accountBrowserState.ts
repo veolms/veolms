@@ -1,7 +1,10 @@
+import { getOfflineDataProvider } from "@veolms/web-core";
 import { forgetChatCache } from "../lib/chatCacheDb";
-import { forgetChatOutbox } from "../lib/chatOutboxDb";
+import { leaveChatOutbox } from "../lib/chatOutboxDb";
 import { forgetChatMediaCache } from "../lib/chatMediaCacheForget";
 import { forgetChatDrafts } from "./chatDrafts.store";
+import { forgetChatDraftFiles } from "./chatDraftFiles.store";
+import { forgetChatDraftVoices } from "./chatDraftVoices.store";
 import { forgetChatMediaEdits } from "./chatMediaEdits.store";
 import { forgetSessionTabs } from "../routing/tabSessionState";
 
@@ -26,6 +29,7 @@ import { forgetSessionTabs } from "../routing/tabSessionState";
  * its author's account (`veolms-account-v1:<user>:veolms:quiz-builder:draft:…`,
  * see `accountScopedStorage.ts`), and a draft saved under the old
  * browser-wide key is moved to the first account that opens that builder.
+ * The discussion drafts are kept the same way (see `useNewEntryDraft.ts`).
  *
  * The last-opened lesson of a course (`veolms-last-lesson-`) stays as well:
  * it is what brings the same learner back to their lesson after signing in
@@ -57,6 +61,8 @@ export const COURSE_ENROLMENT_WORDS_SESSION_KEY_PREFIX =
   "veolms-course-enrolment-words:";
 export const NOTIFICATION_SUMMARY_SESSION_KEY_PREFIX =
   "veolms-notification-summary:";
+/** Where each menu section was left (see `routing/sectionReturn.ts`). */
+export const SECTION_RETURN_SESSION_KEY_PREFIX = "veolms-section-return:";
 /** Where in a course to carry on (`<prefix><user id>:<course key>`). */
 export const RESUME_CONTEXT_SESSION_KEY_PREFIX = "veolms-resume-context:";
 /** Today's learning against the daily goal (the laptop on the home). */
@@ -92,6 +98,12 @@ export const LEARNER_HOME_SNAPSHOT_SESSION_KEY_PREFIX = "veolms-learner-home:";
  * `shell/profileHintEarlyState.ts`).
  */
 export const PROFILE_CHIP_SESSION_KEY = "veolms-profile-chip";
+/**
+ * The editors' undo list of this tab (`<prefix><user id>`, see
+ * `editing/history/TabHistoryProvider.tsx`): it holds the account's typed
+ * text and its courses' pages, so it goes with the session.
+ */
+export const EDITOR_HISTORY_SESSION_KEY_PREFIX = "veolms:editor-history:";
 
 /**
  * Copies of the entries above that "the app opens as it was left" kept on
@@ -130,6 +142,7 @@ export function isAccountSessionStorageKey(key: string): boolean {
     key.startsWith(COURSE_ACCESS_SESSION_KEY_PREFIX) ||
     key.startsWith(COURSE_ENROLMENT_WORDS_SESSION_KEY_PREFIX) ||
     key.startsWith(NOTIFICATION_SUMMARY_SESSION_KEY_PREFIX) ||
+    key.startsWith(SECTION_RETURN_SESSION_KEY_PREFIX) ||
     key.startsWith(RESUME_CONTEXT_SESSION_KEY_PREFIX) ||
     key.startsWith(LEARNING_SUMMARY_SESSION_KEY_PREFIX) ||
     key.startsWith(LESSON_DISCUSSION_COUNTS_SESSION_KEY_PREFIX) ||
@@ -137,6 +150,7 @@ export function isAccountSessionStorageKey(key: string): boolean {
     key.startsWith(LEARNER_HOME_SNAPSHOT_SESSION_KEY_PREFIX) ||
     key.startsWith(PLAYBACK_BOOTSTRAP_SESSION_KEY_PREFIX) ||
     key === PROFILE_CHIP_SESSION_KEY ||
+    key.startsWith(EDITOR_HISTORY_SESSION_KEY_PREFIX) ||
     /^veolms-learning-.+-curriculum-search(-open)?$/.test(key)
   );
 }
@@ -218,18 +232,31 @@ export function claimLastOpenedLessons(
   }
 }
 
+/**
+ * What a plugin keeps to open pages without the internet (see
+ * services/offlinePageCopies.ts): the answers and who was signed in.
+ */
+export function forgetOfflinePages(): void {
+  void getOfflineDataProvider()
+    ?.forgetPageAnswers?.()
+    .catch(() => undefined);
+}
+
 export function forgetAccountBrowserState(): void {
   if (typeof window === "undefined") return;
+  forgetOfflinePages();
   forgetSessionTabs();
   // The chats kept for instant opening (lib/chatCacheDb.ts), and their
   // photos and videos kept on this device (lib/chatMediaCache.ts).
   forgetChatCache();
   forgetChatMediaCache();
   forgetChatDrafts();
+  forgetChatDraftVoices();
+  forgetChatDraftFiles();
   forgetChatMediaEdits();
-  // Messages kept on this device until sent (lib/chatOutboxDb.ts): like
-  // the drafts, they go with the session.
-  forgetChatOutbox();
+  // What was done here and is not sent is only deleted once signed out
+  // (lib/waitingActionsDb.ts); this tab lets go of its chat messages.
+  leaveChatOutbox();
   try {
     removeMatchingKeys(window.sessionStorage, isAccountSessionStorageKey);
   } catch {

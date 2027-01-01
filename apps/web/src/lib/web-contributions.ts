@@ -33,6 +33,7 @@ const SERVER_CONTRIBUTIONS: WebContributions = {
   analyticsTabs: [],
   courseEditorSections: [],
   settingsRows: [],
+  platformTabs: [],
 };
 
 function getServerWebContributions(): WebContributions {

@@ -362,7 +362,7 @@ export function LiveLobby({
   const live = peek.state === "live";
 
   return (
-    <div className="relative isolate flex min-h-full flex-col overflow-hidden bg-(--canvas) text-(--text)">
+    <div className="relative isolate flex min-h-full flex-col overflow-hidden bg-(--canvas) pt-(--app-inset-top) pb-(--app-inset-bottom) text-(--text)">
       <AccentGlow />
       {/* Meet's top bar: what you are joining on the left, who you are on
           the right. */}

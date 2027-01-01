@@ -21,6 +21,17 @@ import {
 import { repairDuplicateCompositionTimes } from "./fmp4-composition-repair";
 import { PREFERRED_AUDIO_CODECS, preferredVideoCodecs } from "./codec-choice";
 import { notifyShakaRuntimeLoaded } from "./shaka-runtime-hooks";
+import { measureLinkBandwidth } from "./start-need";
+import {
+  askAgainIfSilent,
+  installSilentPlaylistAsk,
+  type ShakaAbortableLike,
+  type ShakaSchemePluginLike,
+} from "./silent-playlist";
+import {
+  measureLineAtStart,
+  type QualityChooserLike,
+} from "./start-line-speed";
 
 export interface ShakaEventLike {
   detail?: unknown;
@@ -83,6 +94,9 @@ export interface ShakaNetworkRequestLike {
   headers: Record<string, string>;
   body?: ArrayBuffer | ArrayBufferView | null;
   allowCrossSiteCredentials?: boolean;
+  /** Which try this is, from 0, and the request's own copy of its limits. */
+  attempt?: number;
+  retryParameters?: { connectionTimeout?: number };
 }
 
 export interface ShakaNetworkResponseLike {
@@ -122,10 +136,16 @@ export interface ShakaNetworkingEngineLike {
   unregisterRequestFilter(filter: ShakaRequestFilterLike): void;
   registerResponseFilter(filter: ShakaResponseFilterLike): void;
   unregisterResponseFilter(filter: ShakaResponseFilterLike): void;
+  addEventListener?(type: string, listener: (event: Event) => void): void;
+  removeEventListener?(type: string, listener: (event: Event) => void): void;
 }
 
 export interface ShakaPreloadManagerLike {
   destroy(): Promise<unknown>;
+  addEventListener?(
+    type: string,
+    listener: (event: ShakaEventLike) => void,
+  ): void;
 }
 
 /** The parts of a Shaka manifest read for segment times. */
@@ -153,7 +173,6 @@ export interface ShakaManifestStreamLike {
       startTime: number;
       endTime: number;
       getUris?(): string[];
-      initSegmentReference?: { getUris?(): string[] } | null;
     } | null;
   } | null;
 }
@@ -246,9 +265,24 @@ export interface ShakaRuntimeLike {
   net?: {
     NetworkingEngine?: {
       RequestType?: Record<string, number>;
+      registerScheme?(
+        scheme: string,
+        plugin: ShakaSchemePluginLike,
+        priority?: number,
+        progressSupport?: boolean,
+      ): void;
+      PluginPriority?: { PREFERRED?: number };
+    };
+    HttpFetchPlugin?: {
+      parse?: ShakaSchemePluginLike;
+      isSupported?(): boolean;
     };
   };
   util?: {
+    AbortableOperation?: new (
+      promise: Promise<unknown>,
+      onAbort: () => Promise<unknown>,
+    ) => ShakaAbortableLike;
     Error?: {
       Category?: Record<string, number>;
       Severity?: Record<string, number>;
@@ -264,7 +298,7 @@ export interface ShakaRuntimeLike {
     };
   };
   abr?: {
-    SimpleAbrManager?: new () => { playbackRateChanged(rate: number): void };
+    SimpleAbrManager?: new () => QualityChooserLike;
   };
 }
 
@@ -279,7 +313,8 @@ const speedBlindAbrFactories = new WeakMap<ShakaRuntimeLike, () => unknown>();
  * on a 200 Mbps line (whose measured speed, waits included, read 4.5 Mbps:
  * 2026-11-21). YouTube keeps the quality when the speed goes up, and so do
  * we: quality follows the connection, and fetching several segments at once
- * (`parallel-segment-fetch.ts`) is what keeps a fast video fed. One factory
+ * (`parallel-segment-fetch.ts`) is what keeps a fast video fed. It also
+ * measures the line at a lesson's start (`start-line-speed.ts`). One factory
  * per runtime: Shaka makes a new chooser only when the factory changes.
  */
 export function speedBlindAbrFactory(
@@ -293,11 +328,94 @@ export function speedBlindAbrFactory(
       const manager = new Manager();
       const original = manager.playbackRateChanged.bind(manager);
       manager.playbackRateChanged = () => original(1);
+      measureLineAtStart(manager);
       return manager;
     };
     speedBlindAbrFactories.set(runtime, factory);
   }
   return factory;
+}
+
+/** Of a manifest variant, what the list keeper below reads. */
+interface ListedVariantLike {
+  video?: { codecs?: string } | null;
+}
+
+/** Of Shaka's keeper of the list Auto chooses from, what is used here. */
+interface AutoListLike {
+  configure(config: AutoListConfiguration): void;
+  getConfiguration(): AutoListConfiguration | null;
+  create(variants: ListedVariantLike[]): unknown;
+}
+
+interface AutoListConfiguration {
+  preferredVideo?: readonly { codec?: string }[];
+}
+
+type AutoListRuntime = ShakaRuntimeLike & {
+  util: {
+    PlayerConfiguration: {
+      createDefault(): { adaptationSetCriteriaFactory(): AutoListLike };
+    };
+  };
+};
+
+/**
+ * Whether automatic quality is given all of a lesson's heights back after a
+ * track was selected (see `allHeightsAutoList`): not with the switch off,
+ * and not on a Shaka build that does not hand out its list keeper.
+ */
+export function keepsAllQualities(
+  source: VideoSource,
+  runtime: ShakaRuntimeLike,
+): runtime is AutoListRuntime {
+  return (
+    source.streaming?.autoKeepsAllQualities !== false &&
+    typeof (runtime as Partial<AutoListRuntime>).util?.PlayerConfiguration
+      ?.createDefault === "function"
+  );
+}
+
+/**
+ * Shaka's list of what Auto may choose from, kept whole after a track was
+ * selected. `Player.selectVariantTrack` narrows it to the selected track's
+ * exact codec string and widens it again only when `preferredVideo` changes
+ * (which also drops everything buffered, sound included). AV1 has one
+ * string per height, so a quality picked by hand or a step-down above normal
+ * speed left Auto at that one height for the rest of the lesson. Here the
+ * selected track holds the list to its kind of codec ("av01") instead.
+ */
+function allHeightsAutoList(runtime: AutoListRuntime): AutoListLike {
+  const list =
+    runtime.util.PlayerConfiguration.createDefault().adaptationSetCriteriaFactory();
+  const create = list.create.bind(list);
+  list.create = (variants) => {
+    const config = list.getConfiguration();
+    // A whole codec string comes from a selected track; the lesson's own
+    // preferences are only the start of one.
+    const selected = config?.preferredVideo?.find((entry) =>
+      entry.codec?.includes("."),
+    )?.codec;
+    if (!config || !selected) return create(variants);
+    const kind = selected.slice(0, selected.indexOf(".") + 1);
+    const ofKind = variants.filter(
+      (variant) => variant.video?.codecs?.startsWith(kind) ?? true,
+    );
+    // Only while the list is made: Shaka reads this configuration, changes
+    // it and gives it back (`selectAudioTrack`), so it stays whole.
+    list.configure({
+      ...config,
+      preferredVideo: config.preferredVideo?.map((entry) =>
+        entry.codec?.includes(".") ? { ...entry, codec: "" } : entry,
+      ),
+    });
+    try {
+      return create(ofKind.length ? ofKind : variants);
+    } finally {
+      list.configure(config);
+    }
+  };
+  return list;
 }
 
 /**
@@ -324,8 +442,17 @@ export const SHAKA_STREAMING_DEFAULTS = {
   rebufferingGoal: 1.5,
   bufferingGoal: 60,
   bufferBehind: 30,
-  /** Static VOD segment fetches must append complete CMAF segments atomically. */
+  /** Whole segments only: added chunk by chunk, one cut off and asked again joins its new bytes to the old ones, which the browser can refuse. */
   lowLatencyMode: false,
+  /**
+   * How far before the asked place Shaka looks for the first piece, in case
+   * a playlist's piece times are wrong. Its 2 s fetched the piece before the
+   * needed one for every DASH start or seek into a piece's first 2 s, and
+   * the picture waited for both (veolms#92). Our playlists state each
+   * piece's time, so a few frames are enough. A piece that starts later than
+   * that shows once the video plays; paused, it stays without a picture.
+   */
+  inaccurateManifestTolerance: 0.1,
   /** Never seek +0.1s forward on decoder-bound freezes (`StallDetector`). */
   stallEnabled: false,
   stallSkip: 0,
@@ -370,9 +497,14 @@ export const SHAKA_SEGMENT_RETRY_DEFAULTS = {
 } as const;
 
 /**
- * A licence is a few hundred bytes from the API: one that has not answered
- * in 8s is not coming, and a video cannot start without it. Three tries,
- * then the error (a licence refused outright, 401/403, is never retried).
+ * A licence is a few hundred bytes from the API, and a video cannot start
+ * without it. A busy server can take 12 to 20s over one: cut at 8s, every
+ * try was dropped just before its answer and asked again, so the key never
+ * came and the server had three requests to answer in place of one. The
+ * first try now has 24s for its first byte; a later one has
+ * SHAKA_LICENSE_LATER_TRY_TIMEOUT. Three tries, then the error. Shaka would
+ * try a refused licence (401/403) again too: `endOnLicenceRefusal` stops it.
+ * A line that fails answers at once and is tried again as before.
  */
 export const SHAKA_LICENSE_RETRY_DEFAULTS = {
   maxAttempts: 3,
@@ -380,9 +512,18 @@ export const SHAKA_LICENSE_RETRY_DEFAULTS = {
   backoffFactor: 1.5,
   fuzzFactor: 0.3,
   timeout: 0,
-  connectionTimeout: 8_000,
+  connectionTimeout: 24_000,
   stallTimeout: 8_000,
 } as const;
+
+/**
+ * A try after the first is cut as before: a first try that got no answer
+ * in 24s was lost, not slow, and a key that never comes is given up after
+ * about 41s, before a prepared lesson's load runs out of its own time.
+ * Shaka reads the limit of a request before each try, after the request
+ * filters. Not applied to limits the page set itself (`licenseRetry`).
+ */
+export const SHAKA_LICENSE_LATER_TRY_TIMEOUT = 8_000;
 
 /**
  * ABR defaults. With nothing measured yet the first segment is fetched from
@@ -464,6 +605,47 @@ export function noteAssumedShakaBandwidthEstimate(
   assumedBandwidthEstimates.set(player, estimate);
 }
 
+/** What `player` measured the connection at, or null when it has not. */
+function measuredByPlayer(
+  player: Pick<ShakaPlayerLike, "getStats"> | null | undefined,
+): number | null {
+  let estimate: number | undefined;
+  try {
+    estimate = player?.getStats?.().estimatedBandwidth;
+  } catch {
+    return null;
+  }
+  if (typeof estimate !== "number" || !Number.isFinite(estimate)) return null;
+  if (estimate <= 0) return null;
+  // The start value a chosen quality sets (nothing measured yet).
+  if (estimate >= PREFERRED_QUALITY_START_BANDWIDTH) return null;
+  if (player && assumedBandwidthEstimates.get(player) === estimate) return null;
+  return Math.min(
+    MAX_REMEMBERED_BANDWIDTH,
+    Math.max(MIN_REMEMBERED_BANDWIDTH, estimate),
+  );
+}
+
+/**
+ * The line's speed as Shaka measured it (bits per second), or null while its
+ * estimate is still a value it was given: the start value of a picked
+ * quality, or one the engine assumed for it.
+ */
+export function measuredShakaBandwidth(
+  player: Pick<ShakaPlayerLike, "getStats">,
+): number | null {
+  let estimate: number | undefined;
+  try {
+    estimate = player.getStats?.().estimatedBandwidth;
+  } catch {
+    return null;
+  }
+  if (typeof estimate !== "number" || !(estimate > 0)) return null;
+  if (estimate >= PREFERRED_QUALITY_START_BANDWIDTH) return null;
+  if (assumedBandwidthEstimates.get(player) === estimate) return null;
+  return estimate;
+}
+
 /**
  * Remembers what Shaka measured, so the next video in this page (and the
  * next page load, see above) starts at a tier the connection is known to
@@ -472,21 +654,9 @@ export function noteAssumedShakaBandwidthEstimate(
 export function rememberShakaBandwidthEstimate(
   player: Pick<ShakaPlayerLike, "getStats"> | null | undefined,
 ): void {
-  let estimate: number | undefined;
-  try {
-    estimate = player?.getStats?.().estimatedBandwidth;
-  } catch {
-    return;
-  }
-  if (typeof estimate !== "number" || !Number.isFinite(estimate)) return;
-  if (estimate <= 0) return;
-  // The start value a chosen quality sets (nothing measured yet).
-  if (estimate >= PREFERRED_QUALITY_START_BANDWIDTH) return;
-  if (player && assumedBandwidthEstimates.get(player) === estimate) return;
-  lastEstimatedBandwidth = Math.min(
-    MAX_REMEMBERED_BANDWIDTH,
-    Math.max(MIN_REMEMBERED_BANDWIDTH, estimate),
-  );
+  const measured = measuredByPlayer(player);
+  if (measured === null) return;
+  lastEstimatedBandwidth = measured;
   try {
     globalThis.localStorage?.setItem(
       BANDWIDTH_STORAGE_KEY,
@@ -497,17 +667,38 @@ export function rememberShakaBandwidthEstimate(
   }
 }
 
+/** The player whose measurement the next video starts from. */
+let playingPlayer: Pick<ShakaPlayerLike, "getStats"> | null = null;
+
+export function notePlayingShakaPlayer(player: ShakaPlayerLike): void {
+  playingPlayer = player;
+}
+
+export function forgetPlayingShakaPlayer(player: ShakaPlayerLike): void {
+  if (playingPlayer === player) playingPlayer = null;
+}
+
+/**
+ * What `getShakaMeasuredBandwidth` will be once the video playing now is
+ * stopped for the next one: its measurement is remembered only then.
+ */
+export function getNextShakaMeasuredBandwidth(): number | null {
+  return measuredByPlayer(playingPlayer) ?? lastEstimatedBandwidth;
+}
+
 /**
  * The bandwidth to assume before the first segment: a conservative share of
  * the last measurement, or the cold-start default.
  */
-export function getShakaStartupBandwidthEstimate(): number {
-  if (lastEstimatedBandwidth === null) {
+export function getShakaStartupBandwidthEstimate(
+  measured = lastEstimatedBandwidth,
+): number {
+  if (measured === null) {
     return SHAKA_ABR_DEFAULTS.defaultBandwidthEstimate;
   }
   return Math.round(
     Math.min(
-      lastEstimatedBandwidth * WARM_START_BANDWIDTH_FRACTION,
+      measured * WARM_START_BANDWIDTH_FRACTION,
       MAX_WARM_START_BANDWIDTH,
     ),
   );
@@ -521,6 +712,24 @@ export function getShakaStartupBandwidthEstimate(): number {
  */
 export function getShakaMeasuredBandwidth(): number | null {
   return lastEstimatedBandwidth;
+}
+
+/**
+ * What the connection is known to carry, by the rule the engine limits a
+ * heavy opening with (`ShakaVideoEngine.knownBandwidth`): how fast the link
+ * carried the large segments just fetched, else the last measurement.
+ */
+export function getKnownLinkBandwidth(): number | null {
+  try {
+    const link = measureLinkBandwidth(
+      performance.getEntriesByType("resource") as PerformanceResourceTiming[],
+      performance.now(),
+    );
+    if (link !== null) return link;
+  } catch {
+    // No resource timing here: the last measurement stands.
+  }
+  return getNextShakaMeasuredBandwidth();
 }
 
 export function resetShakaBandwidthEstimateForTests(): void {
@@ -602,10 +811,49 @@ export function withoutPreferredVideoHeight(source: VideoSource): VideoSource {
   return { ...source, streaming: { ...streaming, abrEnabled: true } };
 }
 
-export async function defaultShakaRuntimeLoader(): Promise<unknown> {
-  const runtimeModule = await import("shaka-player");
-  // Extensions get the runtime before the caller creates a player from it.
+/**
+ * Asks for a file of the player twice more, a second apart, before its
+ * failure is passed on: one request lost on the way ended in the error
+ * screen. A browser that keeps a failed file as failed (the standard until
+ * 2026) answers each further try with the first failure, with no request.
+ */
+export async function importAgainOnFailure<T>(
+  load: () => Promise<T>,
+  waitMs = 1000,
+): Promise<T> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await load();
+    } catch (error) {
+      const offline =
+        typeof navigator !== "undefined" && navigator.onLine === false;
+      // Offline, the next try fails as this one did.
+      if (attempt === 3 || offline) throw error;
+      await new Promise((resolve) => setTimeout(resolve, waitMs));
+    }
+  }
+}
+
+/**
+ * What the default loader does with the runtime it loaded: the player's own
+ * change to Shaka's requests first, then the extensions' (they get the
+ * runtime before the caller creates a player from it).
+ */
+export function prepareShakaRuntime(runtimeModule: unknown): void {
+  try {
+    const record = runtimeModule as { default?: unknown } | null;
+    installSilentPlaylistAsk((record?.default ?? record) as ShakaRuntimeLike);
+  } catch {
+    // Playback does not depend on it.
+  }
   notifyShakaRuntimeLoaded(runtimeModule);
+}
+
+export async function defaultShakaRuntimeLoader(): Promise<unknown> {
+  const runtimeModule = await importAgainOnFailure(
+    () => import("shaka-player"),
+  );
+  prepareShakaRuntime(runtimeModule);
   return runtimeModule;
 }
 
@@ -859,6 +1107,8 @@ export function createShakaConfiguration(
       streaming?.bufferBehind ?? SHAKA_STREAMING_DEFAULTS.bufferBehind,
     lowLatencyMode:
       streaming?.lowLatencyMode ?? SHAKA_STREAMING_DEFAULTS.lowLatencyMode,
+    inaccurateManifestTolerance:
+      SHAKA_STREAMING_DEFAULTS.inaccurateManifestTolerance,
     stallEnabled: SHAKA_STREAMING_DEFAULTS.stallEnabled,
     stallSkip: SHAKA_STREAMING_DEFAULTS.stallSkip,
     retryParameters: networking?.segmentRetry
@@ -908,6 +1158,9 @@ export function createShakaConfiguration(
   };
   const abrFactory = speedBlindAbrFactory(runtime);
   if (abrFactory) result.abrFactory = abrFactory;
+  if (keepsAllQualities(source, runtime)) {
+    result.adaptationSetCriteriaFactory = () => allHeightsAutoList(runtime);
+  }
 
   // One video codec and one sound codec for the whole lesson, chosen per
   // device (codec-choice.ts): Shaka keeps only the first of these the
@@ -1043,8 +1296,8 @@ export function createShakaConfiguration(
 
   // A licence rides out a flaky mobile link as a segment does. Shaka's own
   // default is two tries, and a licence that fails stops the lesson (Shaka
-  // 6007). Shaka never retries a refusal (401/403). Set for every source:
-  // an extension (DRM) may supply the licence server itself.
+  // 6007). A refusal is not retried (`endOnLicenceRefusal`). Set for every
+  // source: an extension (DRM) may supply the licence server itself.
   result.drm = {
     ...(result.drm as Record<string, unknown> | undefined),
     retryParameters: networking?.licenseRetry
@@ -1178,6 +1431,118 @@ export function configureShakaPlayer(
 export interface ShakaNetworkingFilters {
   requestFilter: ShakaRequestFilterLike | null;
   responseFilter: ShakaResponseFilterLike | null;
+  /** Their player's, from the moment they are registered on it. */
+  licenceWait?: ShakaLicenceWait;
+}
+
+/**
+ * The wait for a lesson's first licence on a player: when its last try
+ * left (every try passes the request filter), 0 with none under way.
+ * Kept by player, so a preload's request is known to the engine that takes
+ * the player over. Once a licence has come the lesson has a key, and a
+ * later request (a second key, a renewal) is no longer this wait. A try
+ * that fails is not told here: whoever reads this gives a try its time.
+ */
+export interface ShakaLicenceWait {
+  askedAt: number;
+  answered: boolean;
+  changed?: () => void;
+}
+
+const licenceWaits = new WeakMap<object, ShakaLicenceWait>();
+
+export function shakaLicenceWait(player: ShakaPlayerLike): ShakaLicenceWait {
+  let wait = licenceWaits.get(player);
+  if (!wait) {
+    wait = { askedAt: 0, answered: false };
+    licenceWaits.set(player, wait);
+  }
+  return wait;
+}
+
+export function setShakaLicenceAskedAt(
+  wait: ShakaLicenceWait | undefined,
+  askedAt: number,
+): void {
+  if (!wait || wait.answered) return;
+  wait.askedAt = askedAt;
+  wait.changed?.();
+}
+
+/** Shaka's BAD_HTTP_STATUS, and HTTP_ERROR (the fetch itself failed). */
+const SHAKA_BAD_HTTP_STATUS = 1001;
+const SHAKA_HTTP_ERROR = 1002;
+
+/**
+ * Whom to tell when a request fails, by Shaka's own request object: the
+ * source it was made for, also after the player went on to another one.
+ */
+const failureReports = new WeakMap<
+  object,
+  (uris: readonly string[], status: number | null) => void
+>();
+
+/**
+ * A "downloadfailed" listener: passes the failure on to the source the
+ * request was made for. A preload tells of its own on its manager until a
+ * player takes it over, and then on the player.
+ */
+export function reportDownloadFailure(event: ShakaEventLike): void {
+  const { request, error } = event as {
+    request?: ShakaNetworkRequestLike;
+    error?: { code?: number; data?: readonly unknown[] } | null;
+  };
+  const report = request && failureReports.get(request);
+  if (!report) return;
+  if (error?.code === SHAKA_BAD_HTTP_STATUS) {
+    const status = error.data?.[1];
+    report(request.uris, typeof status === "number" ? status : null);
+  } else if (error?.code === SHAKA_HTTP_ERROR) {
+    report(request.uris, null);
+  }
+}
+
+/** Shaka's RequestType.LICENSE, when the build does not export the enum. */
+export const SHAKA_LICENSE_REQUEST = 2;
+
+/**
+ * A "retry" listener on Shaka's networking: a licence the server refused is
+ * not asked for again, as the answer would be the same and the learner waits
+ * for the error. Every 4xx is a refusal but 408, 425 and 429, which say to
+ * try later. Not a warm-up's: its next try can be the opened lesson's own.
+ */
+function endOnLicenceRefusal(event: Event): void {
+  const { error } = event as { error?: ShakaErrorLike };
+  const [uri, status, , , type] = error?.data ?? [];
+  if (
+    error?.code === SHAKA_BAD_HTTP_STATUS &&
+    type === SHAKA_LICENSE_REQUEST &&
+    typeof status === "number" &&
+    status >= 400 &&
+    status < 500 &&
+    ![408, 425, 429].includes(status) &&
+    !WARM_FLAG.test(String(uri))
+  ) {
+    event.preventDefault();
+  }
+}
+
+/** The mark of a warm-up's licence request (see `LicenceWarm`). */
+export const WARM_FLAG = /([?&])warm=1(&|(?=$|#))/;
+
+/** `uri` with `warm=1` in its query. */
+export function withWarmFlag(uri: string): string {
+  if (WARM_FLAG.test(uri)) return uri;
+  const hash = uri.indexOf("#");
+  const base = hash < 0 ? uri : uri.slice(0, hash);
+  const tail = hash < 0 ? "" : uri.slice(hash);
+  return `${base}${base.includes("?") ? "&" : "?"}warm=1${tail}`;
+}
+
+function withoutWarmFlag(uri: string): string {
+  return uri.replace(WARM_FLAG, (_flag, before: string, after: string) =>
+    after ? before : "",
+  );
 }
 
 export function createShakaNetworkingFilters(
@@ -1186,21 +1551,62 @@ export function createShakaNetworkingFilters(
 ): ShakaNetworkingFilters {
   const userRequestFilter = source.networking?.requestFilter;
   const userResponseFilter = source.networking?.responseFilter;
+  const onRequestFailed = source.networking?.onRequestFailed;
   const requestTypes = runtime.net?.NetworkingEngine?.RequestType;
   const answerFromInlinedManifest = createInlinedManifestRequestRewrite(source);
+  // Once per playlist: one that is read again and again (a live lesson's)
+  // would otherwise be asked twice each time the server is slow.
+  const playlistsAsked = new Set<string>();
+  const askSilentPlaylistAgain =
+    source.streaming?.silentPlaylistAskedAgain !== false;
   const filters: ShakaNetworkingFilters = {
     requestFilter: null,
     responseFilter: null,
   };
 
-  if (userRequestFilter || answerFromInlinedManifest) {
+  if (
+    userRequestFilter ||
+    onRequestFailed ||
+    answerFromInlinedManifest ||
+    typeof requestTypes?.LICENSE === "number"
+  ) {
     filters.requestFilter = async (
       type: number,
       request: ShakaNetworkRequestLike,
     ): Promise<void> => {
       const kind = mapRequestKind(type, requestTypes);
+      if (kind === "license") {
+        setShakaLicenceAskedAt(filters.licenceWait, Date.now());
+        if (
+          request.retryParameters &&
+          (request.attempt ?? 0) > 0 &&
+          !source.networking?.licenseRetry
+        ) {
+          // Shaka keeps the address of the try before. A warm-up's failure
+          // says nothing of a real request, which has a first try's time.
+          request.retryParameters.connectionTimeout = request.uris.some((uri) =>
+            WARM_FLAG.test(uri),
+          )
+            ? SHAKA_LICENSE_RETRY_DEFAULTS.connectionTimeout
+            : SHAKA_LICENSE_LATER_TRY_TIMEOUT;
+        }
+        // Set again after this filter while the lesson is not opened.
+        request.uris = request.uris.map(withoutWarmFlag);
+      }
       // Served from memory: no token, cache query or refresh applies.
       if (kind === "manifest" && answerFromInlinedManifest?.(request)) return;
+      if (kind === "manifest" && askSilentPlaylistAgain) {
+        const playlist = manifestIdentity(request.uris[0] ?? "");
+        if (playlist && !playlistsAsked.has(playlist)) {
+          playlistsAsked.add(playlist);
+          askAgainIfSilent(request, playlistsAsked);
+        }
+      }
+      if (onRequestFailed) {
+        failureReports.set(request, (uris, status) =>
+          onRequestFailed({ type: kind, uris, status }),
+        );
+      }
       if (!userRequestFilter) return;
       const normalized = toVideoNetworkRequest(kind, request);
       await userRequestFilter(normalized);
@@ -1213,6 +1619,12 @@ export function createShakaNetworkingFilters(
     response: ShakaNetworkResponseLike,
   ): Promise<void> => {
     const kind = mapRequestKind(type, requestTypes);
+    if (kind === "license" && filters.licenceWait) {
+      setShakaLicenceAskedAt(filters.licenceWait, 0);
+      filters.licenceWait.answered = true;
+      // Told of every key that comes, also one after the first.
+      filters.licenceWait.changed?.();
+    }
     if (userResponseFilter) {
       const normalized = toVideoNetworkResponse(kind, response);
       await userResponseFilter(normalized);
@@ -1272,8 +1684,16 @@ export function registerShakaNetworkingFilters(
   if (!networkingEngine) {
     return;
   }
+  filters.licenceWait = shakaLicenceWait(player);
+  // Stays, and is taken off first, as the listener below.
+  networkingEngine.removeEventListener?.("retry", endOnLicenceRefusal);
+  networkingEngine.addEventListener?.("retry", endOnLicenceRefusal);
   if (filters.requestFilter) {
     networkingEngine.registerRequestFilter(filters.requestFilter);
+    // Stays on the player like the filters of a source it left; Shaka would
+    // call a listener added twice twice.
+    player.removeEventListener("downloadfailed", reportDownloadFailure);
+    player.addEventListener("downloadfailed", reportDownloadFailure);
   }
   // Every player now has a response filter (segment repair), so an engine
   // without response filters must not stop the request filter or the load.

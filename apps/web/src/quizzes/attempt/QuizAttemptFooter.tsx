@@ -11,6 +11,8 @@ interface QuizAttemptFooterProps {
   answeredCount: number;
   /** The first question that would score 0, and why; null when none. */
   firstIncomplete: IncompleteQuestion | null;
+  /** A retry: the next question still holding its wrong answer, or null. */
+  nextToFix: number | null;
   locked: boolean;
   submitting: boolean;
   onGoTo: (index: number) => void;
@@ -32,6 +34,7 @@ export function QuizAttemptFooter({
   total,
   answeredCount,
   firstIncomplete,
+  nextToFix,
   locked,
   submitting,
   onGoTo,
@@ -72,6 +75,14 @@ export function QuizAttemptFooter({
           <p className="truncate font-semibold text-(--text-secondary)">
             {firstIncomplete.reason}
           </p>
+        ) : nextToFix !== null ? (
+          <button
+            type="button"
+            onClick={() => onGoTo(nextToFix)}
+            className="max-w-full cursor-pointer truncate rounded-md px-1.5 py-1 text-[0.8125rem]! font-semibold! text-(--accent-ink,var(--accent)) underline-offset-4 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
+          >
+            Go to question {nextToFix + 1}
+          </button>
         ) : (
           <p className="truncate tabular-nums">
             <span className="font-semibold text-(--text-secondary)">

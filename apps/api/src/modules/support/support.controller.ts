@@ -3,8 +3,11 @@ import type {
   CreateSupportTicketRequest,
   PinSupportNoteRequest,
   SupportAdminListQuery,
+  SupportTicketCategory,
   SupportTicketViewQuery,
-  UpdateSupportNoteRequest,
+  UpdateSupportMessageRequest,
+  UpdateSupportAwayRequest,
+  UpdateSupportRouteRequest,
   UpdateSupportTicketRequest,
 } from "@veolms/contracts";
 import type { FastifyReply, FastifyRequest } from "fastify";
@@ -27,15 +30,34 @@ function multipartNumber(field: unknown): number | null {
 
 export function createSupportController({
   service,
+  makeDeveloperTask,
 }: {
   service: SupportService;
+  makeDeveloperTask: (userId: string, ticketId: string) => Promise<void>;
 }) {
+  async function createDeveloperTask(
+    request: FastifyRequest<{ Params: { ticketId: string } }>,
+  ) {
+    const { ticketId } = request.params;
+    await makeDeveloperTask(request.user!.id, ticketId);
+    return await service.getTicket(request.user!.id, ticketId, true);
+  }
+
   async function createTicket(
     request: FastifyRequest<{ Body: CreateSupportTicketRequest }>,
     reply: FastifyReply,
   ) {
-    const created = await service.createTicket(request.user!.id, request.body);
-    await reply.status(201).send(created);
+    const created = await service.createTicket(request.user!.id, request.body, {
+      withoutMissingFiles: true,
+    });
+    const leftOut = (request.body.attachmentIds ?? []).filter(
+      (id) => !created.attachmentIds.includes(id),
+    );
+    await reply.status(201).send({
+      id: created.id,
+      number: created.number,
+      ...(leftOut.length > 0 ? { leftOutAttachmentIds: leftOut } : {}),
+    });
   }
 
   async function listMine(request: FastifyRequest) {
@@ -81,10 +103,10 @@ export function createSupportController({
     );
   }
 
-  async function editNote(
-    request: FastifyRequest<NoteParams & { Body: UpdateSupportNoteRequest }>,
+  async function editMessage(
+    request: FastifyRequest<NoteParams & { Body: UpdateSupportMessageRequest }>,
   ) {
-    return await service.editNote(
+    return await service.editMessage(
       request.user!.id,
       request.params.ticketId,
       request.params.messageId,
@@ -103,8 +125,8 @@ export function createSupportController({
     );
   }
 
-  async function deleteNote(request: FastifyRequest<NoteParams>) {
-    return await service.deleteNote(
+  async function deleteMessage(request: FastifyRequest<NoteParams>) {
+    return await service.deleteMessage(
       request.user!.id,
       request.params.ticketId,
       request.params.messageId,
@@ -113,6 +135,32 @@ export function createSupportController({
 
   async function listTeam(request: FastifyRequest) {
     return await service.listTeam(request.user!.id);
+  }
+
+  async function listRoutes() {
+    return await service.listRoutes();
+  }
+
+  async function setRoute(
+    request: FastifyRequest<{
+      Params: { category: SupportTicketCategory };
+      Body: UpdateSupportRouteRequest;
+    }>,
+  ) {
+    return await service.setRoute(request.params.category, request.body);
+  }
+
+  async function setAway(
+    request: FastifyRequest<{
+      Params: { userId: string };
+      Body: UpdateSupportAwayRequest;
+    }>,
+  ) {
+    return await service.setAway(
+      request.user!.id,
+      request.params.userId,
+      request.body.away,
+    );
   }
 
   async function listForStaff(
@@ -178,16 +226,20 @@ export function createSupportController({
   }
 
   return {
+    createDeveloperTask,
     createTicket,
     listMine,
     unreadCount,
     getTicket,
     postMessage,
     updateTicket,
-    editNote,
+    editMessage,
     pinNote,
-    deleteNote,
+    deleteMessage,
     listTeam,
+    listRoutes,
+    setRoute,
+    setAway,
     listForStaff,
     statsForStaff,
     uploadAttachment,

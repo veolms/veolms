@@ -42,6 +42,8 @@ export interface PlatformSecuritySettings {
    * notice. Staff are never limited.
    */
   maxSimultaneousStreams: number | null;
+  /** Staff may connect their own AI app (Claude, Codex, Gemini). */
+  allowAiApps: boolean;
 }
 
 /** What a student's device limit is until an admin changes it. */
@@ -148,7 +150,7 @@ export const DEFAULT_PLATFORM_APPEARANCE_SETTINGS: PlatformAppearanceSettings =
   {
     defaultDisplayMode: "dark",
     defaultColorTheme: "ocean",
-    defaultVideoPlayerTheme: "youtube",
+    defaultVideoPlayerTheme: "veo-player",
   };
 
 /** The threshold a day uses until an admin changes it. */

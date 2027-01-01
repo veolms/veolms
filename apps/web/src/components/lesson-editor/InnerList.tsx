@@ -60,7 +60,7 @@ export function InnerList({
             />
           </button>
           <h3
-            className={`m-0 flex-1 truncate text-[0.84rem] font-bold whitespace-nowrap text-(--text) transition-opacity duration-160 motion-reduce:transition-none ${
+            className={`m-0 flex-1 truncate text-[calc(0.84rem*var(--le-scale,1))] font-bold whitespace-nowrap text-(--text) transition-opacity duration-160 motion-reduce:transition-none ${
               strip ? "pointer-events-none opacity-0" : ""
             }`}
           >

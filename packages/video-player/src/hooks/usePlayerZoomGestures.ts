@@ -3,6 +3,7 @@ import {
   useEffect,
   useRef,
   type PointerEvent as ReactPointerEvent,
+  type RefObject,
   type TouchEvent as ReactTouchEvent,
 } from "react";
 import { playerRectOf, toPlayerPoint } from "../react/pageFullscreen";
@@ -12,14 +13,11 @@ import {
   clampPlayerZoom,
   getPlayerFillZoom,
   getPlayerZoomGeometry,
+  getPlayerZoomRest,
   type PlayerZoomGeometry,
 } from "./playerZoomMath";
 
 const PAN_START_DISTANCE_PX = 6;
-/** A pinch let go this close to the fill zoom snaps to it. */
-const FILL_SNAP_DISTANCE = 0.06;
-/** A pinch counts as one once the fingers have changed the zoom this much. */
-const PINCH_SCALE_DELTA = 0.02;
 /** A tick as the pinch passes the fill zoom, and a firmer one as it snaps. */
 const FILL_PASS_VIBRATION_MS = 25;
 const SNAP_VIBRATION_MS = 45;
@@ -41,6 +39,8 @@ const MOUSE_DRAG_START_WINDOW_MS = 450;
 const CONTROL_WHEEL_ZOOM_PER_PX = 0.01;
 /** One notch of a mouse wheel counts as no more than this many pixels. */
 const CONTROL_WHEEL_MAX_STEP_PX = 40;
+/** A trackpad pinch reports small steps; they count this many times over. */
+const PINCH_WHEEL_BOOST = 2.5;
 /** The gesture is over once the wheel has been still for this long. */
 const CONTROL_WHEEL_IDLE_MS = 220;
 /** Dragging this far from the pressed point doubles the zoom. */
@@ -165,6 +165,8 @@ function getFirstTwoPoints(
 
 export function usePlayerZoomGestures(
   controller: PlayerController,
+  /** This player's own root: the wheel over another's picture is not its. */
+  rootRef: RefObject<HTMLElement | null>,
 ): ZoomGestureHandlers {
   const pointerPointsRef = useRef(new Map<number, GesturePoint>());
   const suppressedPointersRef = useRef(new Set<number>());
@@ -324,7 +326,7 @@ export function usePlayerZoomGestures(
         scale >= pinch.fillScale
       ) {
         pinch.passedFill = true;
-        navigator.vibrate?.(FILL_PASS_VIBRATION_MS);
+        controller.haptic("tick", FILL_PASS_VIBRATION_MS);
       }
       controller.setZoomState({
         feedbackVisible: true,
@@ -332,6 +334,7 @@ export function usePlayerZoomGestures(
         panX: pan.x,
         panY: pan.y,
         scale,
+        fillScale: pinch.fillScale,
         transitioning: false,
       });
       return true;
@@ -339,66 +342,71 @@ export function usePlayerZoomGestures(
     [controller],
   );
 
-  const finishGesture = useCallback(() => {
-    const pinch = pinchRef.current;
-    const zoom = controller.getSnapshot().ui.zoom;
-    let scale = zoom.scale;
-    let panX = zoom.panX;
-    let panY = zoom.panY;
-    let transitioning = false;
-    let snap: "fill" | "original" | null = null;
+  /**
+   * The gesture is over: the zoom comes to rest (getPlayerZoomRest).
+   * `wheelStartScale` is the zoom a wheel or trackpad gesture began at; a
+   * pinch knows its own.
+   */
+  const finishGesture = useCallback(
+    (wheelStartScale?: number) => {
+      const pinch = pinchRef.current;
+      const zoom = controller.getSnapshot().ui.zoom;
+      let scale = zoom.scale;
+      let panX = zoom.panX;
+      let panY = zoom.panY;
+      let transitioning = false;
+      let snap: "fill" | "original" | null = null;
 
-    // As YouTube's app does: a pinch out from below the fill zoom snaps the
-    // picture to fill the player, centred, however far or fast it went; a
-    // pinch from there zooms on freely. A pinch in below the fill zoom
-    // snaps back to the original size. One let go close to the fill zoom
-    // snaps to it.
-    const fill = pinch && pinch.fillScale > 1.01 ? pinch.fillScale : null;
-    const pinchedOut =
-      pinch !== null && scale >= pinch.startScale + PINCH_SCALE_DELTA;
-    const pinchedIn =
-      pinch !== null && scale <= pinch.startScale - PINCH_SCALE_DELTA;
-    if (pinch && fill && pinchedOut && pinch.startScale < fill - 0.01) {
-      snap = "fill";
-    } else if (
-      pinch &&
-      fill &&
-      (pinchedOut || pinchedIn) &&
-      Math.abs(scale - fill) <= FILL_SNAP_DISTANCE
-    ) {
-      snap = "fill";
-    } else if (pinch && fill && pinchedIn && scale < fill) {
-      snap = "original";
-    } else if (scale <= 1.01) {
-      if (pinch && pinch.startScale > 1.01) snap = "original";
-      scale = 1;
-      panX = 0;
-      panY = 0;
-      transitioning = zoom.scale !== 1 || zoom.panX !== 0 || zoom.panY !== 0;
-    }
-    if (snap) {
-      scale = snap === "fill" && fill ? fill : 1;
-      panX = 0;
-      panY = 0;
-      transitioning = true;
-      navigator.vibrate?.(SNAP_VIBRATION_MS);
-    }
+      const startScale = pinch?.startScale ?? wheelStartScale ?? zoom.scale;
+      const fill = pinch ? pinch.fillScale : zoom.fillScale;
+      // A pan leaves the zoom as it was, and so has nothing to come to rest.
+      const rest =
+        pinch || wheelStartScale !== undefined
+          ? getPlayerZoomRest(startScale, scale, fill)
+          : null;
+      if (rest === "fill") {
+        snap = "fill";
+      } else if (rest === "original") {
+        // Said aloud when a zoomed picture is put back.
+        if ((pinch && startScale > 1.01) || (fill > 1.01 && scale > 1.01)) {
+          snap = "original";
+        }
+        transitioning = scale !== 1 || panX !== 0 || panY !== 0;
+        scale = 1;
+        panX = 0;
+        panY = 0;
+      } else if (scale <= 1.01) {
+        transitioning = scale !== 1 || panX !== 0 || panY !== 0;
+        scale = 1;
+        panX = 0;
+        panY = 0;
+      }
+      if (snap) {
+        scale = snap === "fill" ? fill : 1;
+        panX = 0;
+        panY = 0;
+        transitioning = true;
+        controller.haptic("tick", SNAP_VIBRATION_MS);
+      }
 
-    pinchRef.current = null;
-    panRef.current = null;
-    controller.setZoomState({
-      feedbackVisible: true,
-      gestureActive: false,
-      snap,
-      panX,
-      panY,
-      scale,
-      transitioning,
-    });
-    if (transitioning) scheduleTransitionEnd();
-    scheduleFeedbackHide();
-    suppressLegacyTouchUntilRef.current = Date.now() + POINTER_TOUCH_DEDUPE_MS;
-  }, [controller, scheduleFeedbackHide, scheduleTransitionEnd]);
+      pinchRef.current = null;
+      panRef.current = null;
+      controller.setZoomState({
+        feedbackVisible: true,
+        gestureActive: false,
+        snap,
+        panX,
+        panY,
+        scale,
+        transitioning,
+      });
+      if (transitioning) scheduleTransitionEnd();
+      scheduleFeedbackHide();
+      suppressLegacyTouchUntilRef.current =
+        Date.now() + POINTER_TOUCH_DEDUPE_MS;
+    },
+    [controller, scheduleFeedbackHide, scheduleTransitionEnd],
+  );
 
   useEffect(
     () => () => {
@@ -416,13 +424,16 @@ export function usePlayerZoomGestures(
   useEffect(() => {
     let controlHeld = false;
     let active = false;
+    // The zoom a zooming (not only panning) gesture began at.
+    let zoomStartScale: number | undefined;
     let idleTimer: ReturnType<typeof setTimeout> | null = null;
     const end = () => {
       if (idleTimer !== null) clearTimeout(idleTimer);
       idleTimer = null;
       if (!active) return;
       active = false;
-      finishGesture();
+      finishGesture(zoomStartScale);
+      zoomStartScale = undefined;
       controller.setControlsVisible(true);
     };
     const handleKey = (event: KeyboardEvent) => {
@@ -435,22 +446,62 @@ export function usePlayerZoomGestures(
       end();
     };
     const handleWheel = (event: WheelEvent) => {
-      if (!controlHeld || !event.ctrlKey) return;
       const target = event.target;
       const surface =
         target instanceof Element
           ? target.closest<HTMLElement>("[data-player-zoom-surface]")
           : null;
-      if (!surface) return;
-      // Ours: the page is not to zoom or scroll under it.
-      event.preventDefault();
-      const step =
-        event.deltaY *
-        (event.deltaMode === WheelEvent.DOM_DELTA_LINE
+      // Every player on the page listens here: each answers for its own.
+      const root = rootRef.current;
+      if (!surface || !root?.contains(surface)) return;
+      // Where the player has its zoom switched off (the small window), the
+      // wheel is the page's.
+      if (root.getAttribute("data-player-zoom-enabled") === "false") return;
+      const unit =
+        event.deltaMode === WheelEvent.DOM_DELTA_LINE
           ? 16
           : event.deltaMode === WheelEvent.DOM_DELTA_PAGE
             ? 120
-            : 1);
+            : 1;
+      // No Control: two fingers moved over a zoomed picture pan it, as in a
+      // map or an image viewer. Only while it is zoomed, so over a picture
+      // that is not, the page scrolls as ever.
+      if (!event.ctrlKey) {
+        const current = controller.getSnapshot().ui.zoom;
+        if (current.scale <= 1.001) return;
+        event.preventDefault();
+        const panGeometry = getGeometry(surface);
+        const moved = clampPlayerPan(
+          {
+            x: current.panX - event.deltaX * unit,
+            y: current.panY - event.deltaY * unit,
+          },
+          current.scale,
+          panGeometry,
+        );
+        if (!active) {
+          active = true;
+          beginVisualFeedback();
+        }
+        controller.setZoomState({
+          feedbackVisible: true,
+          gestureActive: true,
+          panX: moved.x,
+          panY: moved.y,
+          fillScale: getPlayerFillZoom(panGeometry),
+          transitioning: false,
+        });
+        if (idleTimer !== null) clearTimeout(idleTimer);
+        idleTimer = setTimeout(end, CONTROL_WHEEL_IDLE_MS);
+        return;
+      }
+      // A pinch on a trackpad arrives as a wheel with Control marked though
+      // no key is held; with the key held it is the turn of a wheel or a
+      // pinch alike. Either zooms the picture, and the page is not to zoom
+      // or scroll under it.
+      const pinch = !controlHeld;
+      event.preventDefault();
+      const step = event.deltaY * unit * (pinch ? PINCH_WHEEL_BOOST : 1);
       const distance = Math.max(
         -CONTROL_WHEEL_MAX_STEP_PX,
         Math.min(CONTROL_WHEEL_MAX_STEP_PX, step),
@@ -462,6 +513,7 @@ export function usePlayerZoomGestures(
       }
       // The point of the picture under the pointer stays under it.
       const zoom = controller.getSnapshot().ui.zoom;
+      zoomStartScale ??= zoom.scale;
       const geometry = getGeometry(surface);
       const local = getLocalPoint(surface, {
         x: event.clientX,
@@ -488,6 +540,7 @@ export function usePlayerZoomGestures(
         panX: pan.x,
         panY: pan.y,
         scale,
+        fillScale: getPlayerFillZoom(geometry),
         transitioning: false,
       });
       if (idleTimer !== null) clearTimeout(idleTimer);
@@ -496,33 +549,96 @@ export function usePlayerZoomGestures(
     window.addEventListener("keydown", handleKey);
     window.addEventListener("keyup", handleKey);
     window.addEventListener("blur", handleBlur);
-    window.addEventListener("wheel", handleWheel, { passive: false });
+    // Capturing, so it is first: a page that forwards the wheel to its own
+    // scroller (the lesson page does) sees it already taken.
+    window.addEventListener("wheel", handleWheel, {
+      capture: true,
+      passive: false,
+    });
     return () => {
       if (idleTimer !== null) clearTimeout(idleTimer);
       window.removeEventListener("keydown", handleKey);
       window.removeEventListener("keyup", handleKey);
       window.removeEventListener("blur", handleBlur);
-      window.removeEventListener("wheel", handleWheel);
+      window.removeEventListener("wheel", handleWheel, { capture: true });
     };
-  }, [beginVisualFeedback, controller, finishGesture]);
+  }, [beginVisualFeedback, controller, finishGesture, rootRef]);
+
+  // Escape on a zoomed picture puts the picture back to its size, and is
+  // not the player's to leave full screen with: it takes the key first
+  // (window, capturing). A menu or a field that has the key keeps it. A
+  // browser's own full screen takes Escape before the page hears of it, so
+  // while the picture is zoomed in one the key is asked for with the
+  // keyboard lock (Chromium; Escape held two seconds still leaves).
+  useEffect(() => {
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
+        return;
+      }
+      const zoom = controller.getSnapshot().ui.zoom;
+      if (zoom.scale <= 1.001 && zoom.panX === 0 && zoom.panY === 0) return;
+      const target = event.target;
+      if (
+        target instanceof Element &&
+        target.closest(
+          '[role="menu"], [role="dialog"], input, textarea, select, [contenteditable="true"]',
+        )
+      ) {
+        return;
+      }
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      controller.resetZoom();
+    };
+    window.addEventListener("keydown", handleKeyDown, true);
+
+    type KeyboardLock = {
+      lock?: (codes?: string[]) => Promise<void>;
+      unlock?: () => void;
+    };
+    const keyboard = (navigator as Navigator & { keyboard?: KeyboardLock })
+      .keyboard;
+    let locked = false;
+    const syncLock = () => {
+      const wanted =
+        controller.getSnapshot().ui.zoom.scale > 1.001 &&
+        document.fullscreenElement !== null;
+      if (wanted === locked || !keyboard?.lock) return;
+      locked = wanted;
+      if (wanted) keyboard.lock(["Escape"]).catch(() => {});
+      else keyboard.unlock?.();
+    };
+    const unsubscribe = controller.subscribe(syncLock);
+    document.addEventListener("fullscreenchange", syncLock);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown, true);
+      document.removeEventListener("fullscreenchange", syncLock);
+      unsubscribe();
+      if (locked) keyboard?.unlock?.();
+    };
+  }, [controller]);
 
   // Shift over the picture offers the pan: an open hand, closed from the
   // moment the picture is pressed until it is let go. Set on the surface
   // itself, and as important, because host pages give buttons a cursor of
   // their own that a value inherited from the player would lose to.
-  const syncPanCursor = useCallback((shiftKey: boolean) => {
-    const surface = hoveredRootRef.current?.querySelector<HTMLElement>(
-      "[data-player-zoom-surface]",
-    );
-    if (!surface) return;
-    if (mouseDragRef.current?.mode === "pan") {
-      surface.style.setProperty("cursor", "grabbing", "important");
-    } else if (shiftKey) {
-      surface.style.setProperty("cursor", "grab", "important");
-    } else {
-      surface.style.removeProperty("cursor");
-    }
-  }, []);
+  const syncPanCursor = useCallback(
+    (shiftKey: boolean) => {
+      const surface = hoveredRootRef.current?.querySelector<HTMLElement>(
+        "[data-player-zoom-surface]",
+      );
+      if (!surface) return;
+      if (mouseDragRef.current?.mode === "pan") {
+        surface.style.setProperty("cursor", "grabbing", "important");
+      } else if (shiftKey || controller.getSnapshot().ui.zoom.scale > 1.001) {
+        surface.style.setProperty("cursor", "grab", "important");
+      } else {
+        surface.style.removeProperty("cursor");
+      }
+    },
+    [controller],
+  );
 
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
@@ -590,8 +706,12 @@ export function usePlayerZoomGestures(
     const onSurface =
       event.target instanceof Element &&
       event.target.closest("[data-player-zoom-surface]") !== null;
-    // Only the pan is a drag now; without Shift a press is a click.
-    if (event.button !== 0 || !onSurface || !event.shiftKey) return false;
+    // Only the pan is a drag: with Shift, or on a picture that is zoomed in.
+    // Otherwise a press is a click.
+    const zoomedIn = controller.getSnapshot().ui.zoom.scale > 1.001;
+    if (event.button !== 0 || !onSurface || !(event.shiftKey || zoomedIn)) {
+      return false;
+    }
     const press = {
       pointerId: event.pointerId,
       pressedAt: Date.now(),
@@ -612,7 +732,7 @@ export function usePlayerZoomGestures(
       geometry,
       localX: local.x,
       localY: local.y,
-      mode: event.shiftKey ? "pan" : "zoom",
+      mode: "pan",
       startPanX: zoom.panX,
       startPanY: zoom.panY,
       startScale: zoom.scale,

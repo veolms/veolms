@@ -4,6 +4,7 @@ import { createOutboxService } from "../../../events/outbox.service.ts";
 import * as repo from "../shared/quiz.repository.ts";
 import type { AssignmentRow } from "../shared/quiz.presenters.ts";
 import type { FindAttemptCourse } from "./attempt.closing.ts";
+import { passMarkOf } from "./attempt.pass-mark.ts";
 
 type AttemptRow = NonNullable<Awaited<ReturnType<typeof repo.findAttempt>>>;
 
@@ -20,6 +21,44 @@ export function totalsFor(
 }
 
 /**
+ * A passed quiz finishes its quiz lesson on the server, so a pass that
+ * arrives after the learner left (late AI grading, a re-score) still counts
+ * and the page need not report it. Only on a live link: a removed quiz
+ * tells the learner nothing. The course is told once per learner and lesson.
+ */
+export async function finishLessonOnPass(
+  trx: Transaction<Database>,
+  input: {
+    userId: string;
+    assignment: Pick<AssignmentRow, "course_id" | "lesson_id">;
+    linkLive: boolean;
+    passed: boolean;
+    now: Date;
+  },
+) {
+  if (!input.passed || !input.linkLive) return;
+  const { userId, assignment, now } = input;
+  const newly = await repo.finishQuizLesson(trx, {
+    userId,
+    courseId: assignment.course_id,
+    lessonId: assignment.lesson_id,
+    now,
+  });
+  if (!newly) return;
+  await createOutboxService().publish(trx, {
+    type: "learning.lesson_completed",
+    version: 1,
+    dedupeKey: `learning.lesson_completed:${userId}:${assignment.lesson_id}`,
+    occurredAt: now,
+    payload: {
+      userId,
+      courseId: assignment.course_id,
+      lessonId: assignment.lesson_id,
+    },
+  });
+}
+
+/**
  * The learner's result notice: "passed", or "failed with no attempts
  * left". Sent once an attempt's score is final, inside the transaction
  * that records it.
@@ -29,6 +68,8 @@ export async function publishOutcome(
   input: {
     attempt: Pick<AttemptRow, "id" | "user_id" | "attempt_number">;
     assignment: AssignmentRow;
+    /** Decided under the link lock taken before the attempt lock. */
+    linkLive: boolean;
     findCourse?: FindAttemptCourse;
     now: Date;
     score: number;
@@ -39,6 +80,8 @@ export async function publishOutcome(
 ) {
   const { attempt, assignment, now, score, maxScore, percentage, passed } =
     input;
+  // A removed link tells the learner nothing: the score is kept, quietly.
+  if (!input.linkLive) return;
   const course = await input.findCourse?.(assignment.course_id);
   // The quiz is only named in the notice, and no course means no notice.
   const quiz = course ? await repo.findQuiz(trx, assignment.quiz_id) : null;
@@ -109,8 +152,9 @@ export async function finishAttempt(
     afterClose?: AfterClose;
   },
 ) {
-  const locked = await repo.findAttemptForUpdate(trx, input.attemptId);
-  if (!locked) return null;
+  const lockedRow = await repo.lockAttemptForUpdate(trx, input.attemptId);
+  if (!lockedRow) return null;
+  const locked = lockedRow.attempt;
   if (locked.status !== (input.rescore ? "graded" : "submitted")) return null;
   const assignment = await repo.findAssignment(trx, locked.assignment_id);
   if (!assignment) return null;
@@ -125,6 +169,8 @@ export async function finishAttempt(
   // caller missed it, and the attempt stays being checked.
   if (answers.some((answer) => answer.points_awarded === null))
     throw new Error("QUIZ_ANSWER_NOT_SCORED");
+  // A re-score keeps the mark the try was graded by; a new try has none yet.
+  const passMark = passMarkOf(locked, assignment);
   const totals = totalsFor(
     questions.map((question) => Number(question.points)),
     answers
@@ -132,7 +178,7 @@ export async function finishAttempt(
         questions.some((question) => question.id === answer.question_id),
       )
       .map((answer) => Number(answer.points_awarded)),
-    Number(assignment.pass_percentage),
+    passMark,
   );
   const { passed } = totals;
   const closed = await repo.updateAttempt(trx, locked.id, {
@@ -141,6 +187,7 @@ export async function finishAttempt(
     max_score: totals.maxScore,
     score_percentage: totals.percentage,
     is_passed: passed,
+    pass_percentage: passMark,
     grading_next_at: null,
     grading_lease_until: null,
     grading_since: null,
@@ -149,6 +196,7 @@ export async function finishAttempt(
     await publishOutcome(trx, {
       attempt: locked,
       assignment,
+      linkLive: lockedRow.linkLive,
       findCourse: input.findCourse,
       now: input.now,
       score: totals.score,
@@ -156,6 +204,13 @@ export async function finishAttempt(
       percentage: totals.percentage,
       passed,
     });
+  await finishLessonOnPass(trx, {
+    userId: locked.user_id,
+    assignment,
+    linkLive: lockedRow.linkLive,
+    passed,
+    now: input.now,
+  });
   await input.afterClose?.(trx, { before: locked, after: closed, assignment });
   return closed;
 }

@@ -11,6 +11,7 @@ export function PublishChangesButton({
   disabled,
   pending,
   icon,
+  busyLabel = "Publishing...",
 }: {
   authoring: QuizAuthoring;
   label: string;
@@ -20,6 +21,7 @@ export function PublishChangesButton({
   /** Its own steps are under way (otherwise: publishing changes). */
   pending?: boolean;
   icon?: ReactNode;
+  busyLabel?: string;
 }) {
   const busy = pending ?? authoring.publishingChanges;
   return (
@@ -33,7 +35,7 @@ export function PublishChangesButton({
       {busy ? (
         <>
           <CircleNotch size={15} className="animate-spin" />
-          Publishing...
+          {busyLabel}
         </>
       ) : (
         <>

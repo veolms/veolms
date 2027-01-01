@@ -1,8 +1,10 @@
+import { isAppleTouch } from "../../lib/appleTouch";
 import {
   getChatPrefs,
   setChatPrefs,
   subscribeChatPrefs,
 } from "../../store/chatPrefs.store";
+import { ensureSiteServiceWorker } from "../serviceWorker";
 import { writeWorkerPrefs } from "./webPush.prefs";
 import { webPushService } from "./webPush.service";
 import { readSavedWebPush, writeSavedWebPush } from "./webPush.state";
@@ -27,7 +29,6 @@ export type WebPushSupport =
   | "in-app"
   | "unsupported";
 
-const SW_URL = "/sw.js";
 /** A visit re-saves an unchanged subscription at most this often. */
 const RESAVE_MS = 24 * 60 * 60 * 1000;
 
@@ -45,10 +46,7 @@ export function webPushSupport(): WebPushSupport {
   ) {
     return "supported";
   }
-  const appleTouch =
-    /iPhone|iPad|iPod/u.test(navigator.userAgent) ||
-    (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-  return appleTouch ? "install-first" : "unsupported";
+  return isAppleTouch() ? "install-first" : "unsupported";
 }
 
 function keyBytes(base64Url: string): Uint8Array<ArrayBuffer> {
@@ -92,28 +90,6 @@ function deviceLabel(): string | undefined {
             ? "Linux"
             : "";
   return os ? `${browser} on ${os}` : browser;
-}
-
-let registering: Promise<ServiceWorkerRegistration> | null = null;
-/**
- * The site's service worker, registering /sw.js only when the site has none.
- * A site has one worker for "/": an extension that registers its own there
- * (cloud's offline downloads, offline-sw.js) loads /sw.js inside it with
- * importScripts. Registering /sw.js over it would swap the two on every
- * visit, and pushes would reach whichever lacked the push handler.
- */
-function registration(): Promise<ServiceWorkerRegistration> {
-  registering ??= (async () => {
-    const existing = await navigator.serviceWorker.getRegistration("/");
-    if (!existing || new URL(existing.scope).pathname !== "/") {
-      await navigator.serviceWorker.register(SW_URL, { scope: "/" });
-    }
-    return navigator.serviceWorker.ready;
-  })().catch((error: unknown) => {
-    registering = null;
-    throw error;
-  });
-  return registering;
 }
 
 let stopPrefsCopy: (() => void) | null = null;
@@ -175,7 +151,7 @@ function subscribeWithin(
 }
 
 async function subscribeAndSave(userId: string, publicKey: string) {
-  const reg = await registration();
+  const reg = await ensureSiteServiceWorker();
   let subscription = await reg.pushManager.getSubscription();
   // Made with another key (the server's changed): it can never receive.
   if (

@@ -19,6 +19,8 @@ import { createPortal } from "react-dom";
 import { DEFAULT_DEBOUNCE_DELAY_MS, useDebounce } from "./hooks/useDebounce";
 import { useBackDismiss } from "./navigation/useBackDismiss";
 import { fuzzyMatches } from "./lib/fuzzySearch";
+import { movedSince } from "./lib/movedSince";
+import { dropClickOnListRow } from "./lib/pressOnListRow";
 
 const THEMED_SELECT_MENU_MAX_WIDTH = 300;
 /**
@@ -364,11 +366,28 @@ export function ThemedSelect<Value extends string>({
     }
   }, [open, calculatePosition]);
 
+  // Safari before 17 has no popovers: the list is then a plain fixed box in
+  // the dialog.
+  const usesPopover =
+    dialogHost !== null && "showPopover" in HTMLElement.prototype;
   useLayoutEffect(() => {
     const content = contentRef.current;
-    if (!open || !dialogHost || !content?.isConnected) return;
-    if (!content.matches(":popover-open")) content.showPopover();
-  }, [dialogHost, open, position]);
+    if (!open || !dialogHost || !position || !content?.isConnected) return;
+    if (usesPopover) {
+      if (!content.matches(":popover-open")) content.showPopover();
+      return;
+    }
+    // A sheet moved by a transform moves a fixed box in it too: moved back.
+    // Measured without the opening animation, which moves it as well.
+    content.style.animation = "none";
+    content.style.translate = "none";
+    const { left, top, bottom } = content.getBoundingClientRect();
+    const y =
+      position.top === undefined
+        ? window.innerHeight - (position.bottom ?? 0) - bottom
+        : position.top - top;
+    content.style.translate = `${position.left - left}px ${y}px`;
+  }, [dialogHost, open, position, usesPopover]);
 
   useEffect(() => {
     if (!open) return undefined;
@@ -379,6 +398,7 @@ export function ThemedSelect<Value extends string>({
         contentRef.current?.contains(target)
       )
         return;
+      dropClickOnListRow(event);
       closeMenu();
     };
     const reposition = () => {
@@ -388,6 +408,7 @@ export function ThemedSelect<Value extends string>({
     // Only a scroll that moves the trigger closes the menu: the page's, or
     // one of a box the trigger sits in. A scroll inside the menu, or in some
     // other box (a panel still settling as it opens), leaves it open.
+    const triggerMoved = movedSince(triggerRef.current);
     const handleScroll = (event: Event) => {
       const target = event.target;
       if (target instanceof Node && contentRef.current?.contains(target)) {
@@ -399,7 +420,7 @@ export function ThemedSelect<Value extends string>({
         (target instanceof Node &&
           trigger !== null &&
           target.contains(trigger));
-      if (!movesTrigger) return;
+      if (!movesTrigger || !triggerMoved()) return;
       closeMenu();
     };
     document.addEventListener("pointerdown", closeFromOutside, true);
@@ -621,7 +642,7 @@ export function ThemedSelect<Value extends string>({
             role="listbox"
             aria-label={ariaLabel}
             data-side={position.side}
-            popover={dialogHost ? "manual" : undefined}
+            popover={usesPopover ? "manual" : undefined}
             className={joinClasses("themed-select__content", contentClassName)}
             onKeyDown={handleMenuKeyDown}
             style={

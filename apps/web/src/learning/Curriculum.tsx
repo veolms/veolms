@@ -1,24 +1,27 @@
 import type { LessonPracticeMarks } from "../coding-practice/learner/useLessonPractice";
 import type { LessonNotesMarks } from "./CurriculumLessonRows";
 import { OctopusIllustration } from "../components/OctopusIllustration";
-import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
-import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { ImageIcon as Image } from "@phosphor-icons/react/Image";
+import { SidebarSimpleIcon as SidebarSimple } from "@phosphor-icons/react/SidebarSimple";
+import { XIcon as X } from "@phosphor-icons/react/X";
 import {
   memo,
   useCallback,
   useEffect,
   useEffectEvent,
   useId,
+  useImperativeHandle,
   useLayoutEffect,
   useRef,
   useState,
 } from "react";
 import { PAGE_FULLSCREEN_CHANGE_EVENT } from "@veolms/video-player";
-import type { ReactNode, RefObject } from "react";
+import type { ReactNode, Ref, RefObject } from "react";
 import type { LessonResource } from "@veolms/contracts";
 import { DEFAULT_DEBOUNCE_DELAY_MS, useDebounce } from "../hooks/useDebounce";
 import { ExpandableSearch } from "../ExpandableSearch";
+import { COURSE_CONTENT_SHORTCUT_ARIA } from "../keyboardShortcuts";
+import { fuzzyMatches } from "../lib/fuzzySearch";
 import { ContextMenu, ContextMenuTrigger } from "../components/ui/context-menu";
 import { ElasticScroller } from "../components/elastic-scroller";
 import type { ElasticScrollerHandle } from "../components/elastic-scroller";
@@ -29,7 +32,7 @@ import {
 import { getInitialCurriculumExpandedSections } from "./curriculumExpandedSections";
 import { formatTotalLessonDuration } from "./courseContent";
 import type { CourseSection, Lesson } from "./courseContent";
-import { CurriculumProgressBar } from "./CurriculumProgressBar";
+import { CurriculumSectionBlock, Dot } from "./CurriculumSectionBlock";
 
 import {
   isStoredBoolean,
@@ -39,10 +42,12 @@ import {
 import type { LessonDrawerHeroControlProps } from "./useLessonDrawerHeroControl";
 import { CurriculumLessonRows, lessonListHeight } from "./CurriculumLessonRows";
 import { DeferredSectionLessons } from "./DeferredSectionLessons";
+import { WindowedCurriculumSections } from "./WindowedCurriculumSections";
 import { useContinuousLessonNumbering } from "./useContinuousLessonNumbering";
 import { useLearningPreferenceValue } from "./useLearningPreferenceValue";
 import { useStuckSectionHeadings } from "./useStuckSectionHeadings";
 import { useCurriculumSectionScrollAnchor } from "./useCurriculumSectionScrollAnchor";
+import { useAuthIdentityHint, useAuthStore } from "../store/auth.store";
 import {
   formatCourseProgress,
   roundCourseProgress,
@@ -124,7 +129,18 @@ const JUMP_CHIP_DIVIDER_CLASS =
 const JUMP_CHIP_RIPPLE_CLASS =
   "overflow-hidden after:pointer-events-none after:absolute after:inset-y-0 after:w-1/4 after:opacity-0 after:content-[''] motion-reduce:after:animate-none!";
 const JUMP_CHIP_FIRST_CLASS = `${JUMP_CHIP_DIVIDER_CLASS} ${JUMP_CHIP_RIPPLE_CLASS} [border-start-start-radius:calc(8px_+_(var(--curriculum-top-radius,16px)_-_8px)_*_var(--bar-stick,0))] before:right-0 after:right-0 after:origin-right after:bg-[linear-gradient(to_right,color-mix(in_srgb,var(--accent)_55%,white),color-mix(in_srgb,var(--accent)_30%,transparent)_45%,transparent)] [[data-collision]>&]:after:animate-[curriculum-seam-ripple-start_720ms_cubic-bezier(0.2,0.7,0.3,1)_both]`;
-const JUMP_CHIP_LAST_CLASS = `${JUMP_CHIP_DIVIDER_CLASS} ${JUMP_CHIP_RIPPLE_CLASS} [border-start-end-radius:calc(8px_+_(var(--curriculum-top-radius,16px)_-_8px)_*_var(--bar-stick,0))] before:left-0 after:left-0 after:origin-left after:bg-[linear-gradient(to_left,color-mix(in_srgb,var(--accent)_55%,white),color-mix(in_srgb,var(--accent)_30%,transparent)_45%,transparent)] [[data-collision]>&]:after:animate-[curriculum-seam-ripple-end_720ms_cubic-bezier(0.2,0.7,0.3,1)_both]`;
+const JUMP_CHIP_LAST_CLASS = `${JUMP_CHIP_DIVIDER_CLASS} ${JUMP_CHIP_RIPPLE_CLASS} before:left-0 after:left-0 after:origin-left after:bg-[linear-gradient(to_left,color-mix(in_srgb,var(--accent)_55%,white),color-mix(in_srgb,var(--accent)_30%,transparent)_45%,transparent)] [[data-collision]>&]:after:animate-[curriculum-seam-ripple-end_720ms_cubic-bezier(0.2,0.7,0.3,1)_both]`;
+
+/** The bar's last button rounds out into the panel's top right corner. */
+const BAR_END_CORNER_CLASS =
+  "[border-start-end-radius:calc(8px_+_(var(--curriculum-top-radius,16px)_-_8px)_*_var(--bar-stick,0))]";
+/**
+ * The button that hides the list, at the end of the bar: always in sight,
+ * however far the list is scrolled (it opens at the lesson being played,
+ * with the panel's head out of view). It grows with the chips, in their
+ * measures, and a thin line parts it from them once joined.
+ */
+const HIDE_BUTTON_CLASS = `relative inline-flex shrink-0 cursor-pointer items-center justify-center border-0 p-0 text-(--text) [background-color:color-mix(in_srgb,color-mix(in_srgb,var(--accent)_14%,var(--canvas))_calc(var(--bar-stick,0)_*_100%),color-mix(in_srgb,var(--text)_4%,transparent))] [border-radius:calc(8px_*_(1_-_var(--bar-stick,0)))] [height:calc(32px_+_24px_*_var(--bar-stick,0))] [width:calc(36px_+_12px_*_var(--bar-stick,0))] transition-colors duration-150 before:pointer-events-none before:absolute before:inset-y-4 before:left-0 before:w-px before:bg-[color-mix(in_srgb,var(--text)_18%,transparent)] before:opacity-(--bar-stick,0) before:content-[''] hover:bg-[color-mix(in_srgb,var(--text)_8%,transparent)] active:bg-[color-mix(in_srgb,var(--text)_12%,transparent)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent) ${BAR_END_CORNER_CLASS}`;
 
 /**
  * The bar of chips: whatever scrolls up passes behind it. As the list
@@ -146,20 +162,6 @@ const JUMP_CHIP_LAST_CLASS = `${JUMP_CHIP_DIVIDER_CLASS} ${JUMP_CHIP_RIPPLE_CLAS
 // Written out in full: Tailwind only generates classes it can read whole.
 const STICKY_BAR_CLASS =
   "sticky top-0 z-4 flex min-w-0 shrink-0 [padding:calc(10px_*_(1_-_var(--bar-stick,0)))_calc(16px_*_(1_-_var(--bar-stick,0)))_calc(8px_*_(1_-_var(--bar-stick,0)))] [gap:calc(6px_*_(1_-_var(--bar-stick,0)))] [--curriculum-top-radius:var(--control-radius-learning-panel,8px)] bg-[color-mix(in_srgb,var(--surface)_91%,var(--canvas))] phone-sheet:[--curriculum-top-radius:0px] phone-sheet:bg-(--canvas) phone-sheet:before:pointer-events-none phone-sheet:before:absolute phone-sheet:before:top-0 phone-sheet:before:left-1/2 phone-sheet:before:z-1 phone-sheet:before:h-2.5 phone-sheet:before:w-28 phone-sheet:before:-translate-x-1/2 phone-sheet:before:rounded-b-lg phone-sheet:before:bg-(--canvas) phone-sheet:before:opacity-(--bar-stick,0) phone-sheet:before:content-['']";
-/**
- * How far down the panel an open section's heading holds: under the bar of
- * chips as it stands once stuck (56px, the two buttons) and the room kept
- * under that (STICKY_BAR_GAP). The class is the one place it is set; code
- * that needs the number reads it off the heading.
- */
-const STUCK_HEADING_TOP_CLASS = "top-[66px]";
-/**
- * The setting as the document's head found it, before the panel reads it
- * (`data-curriculum-stick-open-section`, settingsPreferences.ts): a heading
- * drawn held while the setting is off stays in the list's flow.
- */
-const STICK_SETTING_OFF_CLASS =
-  "[:root[data-curriculum-stick-open-section=off]_&]:relative!";
 const stuckHeadingTopOf = (heading: HTMLElement | null) =>
   (heading && Number.parseFloat(getComputedStyle(heading).top)) || 0;
 /**
@@ -167,54 +169,9 @@ const stuckHeadingTopOf = (heading: HTMLElement | null) =>
  * The lessons pad their foot by as much (CurriculumLessonRows).
  */
 const SECTION_FOOT_DEPTH = 16;
-/**
- * The heading's share of the block's frame while the section is open: the
- * top and the sides, and the bottom edge only once the frame's own has
- * gone behind it (useStuckSectionHeadings gives it a width,
- * `--section-foot-border-width`, then, and `--section-foot-radius` as the heading's bottom corners round
- * off along the frame's foot). Overflow is hidden so the progress bar at
- * its foot stays inside those corners.
- */
-const OPEN_HEADING_FRAME_CLASS =
-  "overflow-hidden rounded-t-2xl border-[color-mix(in_srgb,var(--accent)_32%,transparent)] [border-bottom-width:var(--section-foot-border-width,0px)] [border-bottom-left-radius:var(--section-foot-radius,0px)] [border-bottom-right-radius:var(--section-foot-radius,0px)]";
-/**
- * The lessons' frame paints only below the heading's bottom edge
- * (`--frame-clip-top`, set by useStuckSectionHeadings while the heading
- * holds; nothing is clipped otherwise), so none of its sides shows beside
- * the heading's corners.
- */
-const LESSONS_FRAME_CLASS =
-  "rounded-b-2xl border border-t-0 [clip-path:inset(var(--frame-clip-top,0px)_0_0_0)]";
-
-/*
- * A narrow panel (the lesson list is the container, `@container/lessons`):
- * under 330px of list, about a 360px panel, the sections and lesson cards
- * (CurriculumLessonCard) set smaller type in less room, so a title keeps more
- * of its words on fewer lines; under 230px, about a 260px panel (a phone's
- * Lessons panel beside a full-screen video, dragged small), a section's line
- * of facts under its title goes too, and its count (the bar under the
- * heading still shows how far it has come), leaving the title the room, and
- * a word too long for a line breaks rather than being cut off. The resizing
- * itself is unchanged.
- */
-const SECTION_TOGGLE_NARROW_CLASS =
-  "@max-[330px]/lessons:gap-2 @max-[330px]/lessons:px-3 @max-[330px]/lessons:py-2.5";
-const SECTION_TITLE_NARROW_CLASS =
-  "@max-[330px]/lessons:text-sm/5 @max-[230px]/lessons:wrap-break-word";
-const SECTION_FACTS_NARROW_CLASS =
-  "@max-[330px]/lessons:text-xs/4 @max-[230px]/lessons:hidden";
-const SECTION_COUNT_NARROW_CLASS =
-  "@max-[330px]/lessons:text-xs/4 @max-[230px]/lessons:hidden";
-const SECTION_CARET_NARROW_CLASS = "@max-[330px]/lessons:size-6";
-
-/** A small drawn dot between the facts of a line. */
-function Dot() {
-  return (
-    <span
-      aria-hidden="true"
-      className="size-[3px] shrink-0 rounded-full bg-current opacity-70"
-    />
-  );
+export interface CurriculumHandle {
+  /** Puts the list at the lesson being played, at once. */
+  placeAtLesson(): void;
 }
 
 interface CurriculumProps {
@@ -237,9 +194,17 @@ interface CurriculumProps {
   courseThumbnail?: string;
   courseThumbnailSrcSet?: string;
   onClose?: () => void;
+  /** Puts the list away: a button for it ends the bar of chips. */
+  onHide?: () => void;
+  /** The keys that do the same, for the button's hint. */
+  hideShortcutLabel?: string;
+  /**
+   * The list lies over the page (the Lessons sheet) instead of beside the
+   * lesson: its button is a cross, not the side panel it folds away.
+   */
+  overPage?: boolean;
   onLessonSearchOpen?: () => void;
   focusRequest?: number;
-  topRequest?: number;
   persistenceKey: string;
   isLessonAvailable?: (lessonNumber: number) => boolean;
   /** Lessons the visitor cannot play yet; their cards show a lock. */
@@ -283,6 +248,14 @@ interface CurriculumProps {
    * there.
    */
   editLessonOf?: (lessonNumber: number) => { onOpen(): void } | null;
+  /**
+   * Only the rows near the screen are in the page (the Lessons sheet on a
+   * phone or tablet, which has to open at once however long the course is).
+   * Not for the mini player's rows (`hideHero`).
+   */
+  windowed?: boolean;
+  /** For an owner that shows the list itself (the Lessons sheet). */
+  handleRef?: Ref<CurriculumHandle>;
 }
 
 /** A little over the time a section takes to close (learning.css). */
@@ -302,10 +275,6 @@ const FULLSCREEN_CHANGE_EVENTS = [
 ];
 
 const SECTIONS_OPENING_AT_ONCE_ATTRIBUTE = "data-sections-opening-at-once";
-/** On a section's lessons: see `openSectionsAtOnce`. */
-const SECTION_OPENING_AT_ONCE_CLASS =
-  "[.learning-curriculum[data-sections-opening-at-once]_&.is-open]:transition-none!";
-
 const HOLD_CANCEL_EVENTS = [
   "wheel",
   "touchstart",
@@ -352,18 +321,6 @@ function ClosingSectionLessons({
  * panel being dragged wider is one), and everything it is given is stable
  * across those.
  */
-/**
- * A closed section is not styled or laid out while it is off screen. Built
- * in a sheet kept while closed and shown by a tap, the 29 closed headings
- * of a 30-section course were most of what that tap restyled (1,570 of
- * the sheet's elements, against 580 without them: 9 Dec 2026). They stand
- * at a heading's height meanwhile (79px; 103 when the title takes two
- * lines). Not while something in it has focus: the skipping clips to the
- * section's edges, and its heading's focus ring is drawn just outside.
- */
-const CLOSED_SECTION_OFF_SCREEN_CLASSES =
-  "[&:not(:focus-within)]:[content-visibility:auto] [contain-intrinsic-size:auto_79px]";
-
 export const Curriculum = memo(function Curriculum({
   selectedLesson,
   sections = EMPTY_CURRICULUM_SECTIONS,
@@ -377,9 +334,11 @@ export const Curriculum = memo(function Curriculum({
   courseThumbnail = "",
   courseThumbnailSrcSet,
   onClose,
+  onHide,
+  hideShortcutLabel,
+  overPage = false,
   onLessonSearchOpen,
   focusRequest = 0,
-  topRequest = 0,
   persistenceKey,
   isLessonAvailable,
   lockedLessonNumbers,
@@ -402,7 +361,16 @@ export const Curriculum = memo(function Curriculum({
   lessonPractice,
   lessonNotes,
   editLessonOf,
+  windowed = false,
+  handleRef,
 }: CurriculumProps) {
+  // Signed out, a lesson card has no More menu. The page is built for nobody,
+  // so its markup has none either: the account this tab remembers counts only
+  // from after hydration (not `useRememberedAccount`), or the first render
+  // has a menu the document lacks and React draws the whole page again.
+  const isAuthenticated = useAuthStore((state) => state.isAuthenticated);
+  const identityHint = useAuthIdentityHint();
+  const viewerSignedIn = isAuthenticated || identityHint !== null;
   const sectionIds = sections.map(({ id }) => id);
   const isExpandedControlled = controlledExpandedSectionIds !== undefined;
   const [uncontrolledExpandedSectionIds, setUncontrolledExpandedSectionIds] =
@@ -454,6 +422,15 @@ export const Curriculum = memo(function Curriculum({
     DEFAULT_DEBOUNCE_DELAY_MS,
   );
   const activeLessonSearch = searchOpen ? debouncedLessonSearch : "";
+  const nothingFound =
+    activeLessonSearch.trim() !== "" &&
+    !sections.some(
+      (section) =>
+        fuzzyMatches(activeLessonSearch, section.title) ||
+        section.lessons.some((lesson) =>
+          fuzzyMatches(activeLessonSearch, lesson[1]),
+        ),
+    );
   const lessonSearchInputId = `learning-curriculum-search-${useId().replaceAll(":", "")}`;
   const activeLessonRef = useRef<HTMLButtonElement>(null);
   const currentSectionRef = useRef<HTMLElement>(null);
@@ -462,7 +439,6 @@ export const Curriculum = memo(function Curriculum({
   const contextMenuPortalHostRef = useRef<HTMLElement | null>(null);
   const scrollControlRef = useRef<ElasticScrollerHandle>(null);
   const handledFocusRequestRef = useRef(0);
-  const handledTopRequestRef = useRef(0);
   const fallbackSection: CourseSection = {
     id: 0,
     title: "",
@@ -703,9 +679,8 @@ export const Curriculum = memo(function Curriculum({
         );
         const lessonList = lessonListRef.current;
         if (!targetElement || !curriculum || !lessonList) return false;
-        // A list in a sheet kept built while closed is not laid out until
-        // the sheet opens (`display: none`): nothing can be measured or
-        // scrolled yet, so it is looked for again on the next frame.
+        // A list that is not laid out (`display: none`) cannot be measured
+        // or scrolled yet, so it is looked for again on the next frame.
         if (curriculum.getClientRects().length === 0) return false;
 
         const targetTop = measureItemTop(targetElement, curriculum);
@@ -973,6 +948,30 @@ export const Curriculum = memo(function Curriculum({
     setExpanded,
   ]);
 
+  // Called in the tap that shows the list, so it is first seen at the lesson.
+  useImperativeHandle(
+    handleRef,
+    () => ({
+      placeAtLesson() {
+        if (hideHero) return;
+        if (searchOpen) setSearchOpen(false);
+        if (!expandedRef.current.includes(currentSection.id)) {
+          setExpanded((current) => [...current, currentSection.id]);
+        }
+        listTakenRef.current = false;
+        revealAtTop(() => activeLessonRef.current, { instant: true });
+      },
+    }),
+    [
+      currentSection.id,
+      hideHero,
+      revealAtTop,
+      searchOpen,
+      setExpanded,
+      setSearchOpen,
+    ],
+  );
+
   const openLessonSearch = useCallback(() => {
     onLessonSearchOpen?.();
     scrollControlRef.current?.scrollToStart();
@@ -1108,9 +1107,8 @@ export const Curriculum = memo(function Curriculum({
       return;
 
     handledFocusRequestRef.current = focusRequest;
-    // A search left open would hide the lesson it is opened at (as the
-    // request for the top of the list, it is closed first). Until it is
-    // drawn again, revealAtTop looks for the lesson each frame.
+    // A search left open would hide the lesson it is opened at: it is
+    // closed first. Until the lesson is drawn again, revealAtTop looks for the lesson each frame.
     if (searchOpen) setSearchOpen(false);
     setExpanded((current) =>
       current.includes(currentSection.id)
@@ -1126,27 +1124,6 @@ export const Curriculum = memo(function Curriculum({
     setExpanded,
     setSearchOpen,
   ]);
-
-  useEffect(() => {
-    if (!topRequest || topRequest === handledTopRequestRef.current)
-      return undefined;
-
-    handledTopRequestRef.current = topRequest;
-    setSearchOpen(false);
-
-    let firstFrame: number;
-    let secondFrame: number | undefined;
-    firstFrame = window.requestAnimationFrame(() => {
-      secondFrame = window.requestAnimationFrame(() => {
-        scrollControlRef.current?.scrollToStart();
-      });
-    });
-
-    return () => {
-      window.cancelAnimationFrame(firstFrame);
-      if (secondFrame) window.cancelAnimationFrame(secondFrame);
-    };
-  }, [setSearchOpen, topRequest]);
 
   useEffect(() => {
     if (!hideHero) return undefined;
@@ -1196,6 +1173,65 @@ export const Curriculum = memo(function Curriculum({
     };
   }, [hideHero, currentSection.id, measureItemTop, scrollItemToTop]);
 
+  /** What a section's lessons are drawn with, whichever way they are listed. */
+  const lessonRowsOf = (section: CourseSection) => ({
+    sectionId: section.id,
+    sectionTitle: section.title,
+    lessonNumberBase: getLessonNumberBase(section),
+    selectedLesson,
+    lessonProgress,
+    onSelectLesson,
+    isLessonAvailable,
+    lockedLessonNumbers,
+    onClose,
+    activeLessonRef,
+    compact: hideHero,
+    lessonResources,
+    resourceCourseKey,
+    quizLessonNumbers,
+    activeQuizLesson,
+    onOpenLessonQuiz,
+    lessonPractice,
+    lessonNotes,
+    editLessonOf,
+    viewerSignedIn,
+    portalContainer: contextMenuPortalHostRef,
+  });
+
+  /** A section as it is to be listed; null when a search leaves it out. */
+  const sectionViewOf = (section: CourseSection) => {
+    const matchingLessons = section.lessons.filter((lesson) =>
+      fuzzyMatches(activeLessonSearch, lesson[1]),
+    );
+    if (
+      activeLessonSearch &&
+      !fuzzyMatches(activeLessonSearch, section.title) &&
+      matchingLessons.length === 0
+    )
+      return null;
+    return {
+      section,
+      matchingLessons,
+      completedLessons: section.lessons.filter(
+        ([number, , , status]) =>
+          getLessonProgress(number, status) >=
+          LESSON_PROGRESS_COMPLETE_THRESHOLD,
+      ).length,
+      isOpen:
+        expanded.includes(section.id) ||
+        section.id === sectionOpeningForLesson ||
+        Boolean(activeLessonSearch && matchingLessons.length > 0),
+      // The section's own list when nothing is being searched for: the
+      // filtered one is a new list each time, and would have every
+      // section's lessons render again with the panel.
+      lessons: activeLessonSearch ? matchingLessons : section.lessons,
+    };
+  };
+  const sectionViews = sections.flatMap((section) => {
+    const view = sectionViewOf(section);
+    return view ? [{ ...view, rows: lessonRowsOf(section) }] : [];
+  });
+
   return (
     <ContextMenu>
       <aside
@@ -1214,6 +1250,7 @@ export const Curriculum = memo(function Curriculum({
           scrollAreaLabel="Curriculum"
           contentRevision={`${selectedLesson}:${activeLessonSearch}:${expanded.join(",")}`}
           bottomClearance={scrollControlBottomClearance}
+          disabled={nothingFound}
         />
         {/* Until the course is known the header has nothing true to show:
             its title would be the address's slug, its progress zero, its
@@ -1243,6 +1280,9 @@ export const Curriculum = memo(function Curriculum({
             <div className="mt-2.5 flex gap-1.5">
               <div className={`h-8 flex-1 rounded-lg ${SKELETON_BAR}`} />
               <div className={`h-8 flex-1 rounded-lg ${SKELETON_BAR}`} />
+              {onHide ? (
+                <div className={`h-8 w-9 rounded-lg ${SKELETON_BAR}`} />
+              ) : null}
             </div>
           </div>
         ) : null}
@@ -1310,7 +1350,7 @@ export const Curriculum = memo(function Curriculum({
                           courseNavigationActionLabel ??
                           `View course overview for ${courseTitle}`
                         }
-                        title={courseNavigationActionLabel ?? "View course"}
+                        title={courseTitle}
                         onClick={() => onOpenCourseOverview?.()}
                       >
                         {courseTitle}
@@ -1435,7 +1475,7 @@ export const Curriculum = memo(function Curriculum({
             <button
               type="button"
               data-fixed-radius
-              className={`${JUMP_CHIP_CLASS} ${JUMP_CHIP_LAST_CLASS}`}
+              className={`${JUMP_CHIP_CLASS} ${JUMP_CHIP_LAST_CLASS} ${onHide ? "" : BAR_END_CORNER_CLASS}`}
               aria-label={`Go to current chapter, Chapter ${selectedLessonDisplayNumber}: ${currentLesson[1]}`}
               title={`Lesson ${selectedLessonDisplayNumber}: ${currentLesson[1]}`}
               onClick={() => {
@@ -1456,6 +1496,29 @@ export const Curriculum = memo(function Curriculum({
                 {currentLesson[1]}
               </span>
             </button>
+            {onHide ? (
+              <button
+                type="button"
+                data-fixed-radius
+                className={HIDE_BUTTON_CLASS}
+                aria-label="Hide lessons"
+                aria-keyshortcuts={
+                  hideShortcutLabel ? COURSE_CONTENT_SHORTCUT_ARIA : undefined
+                }
+                title={
+                  hideShortcutLabel
+                    ? `Hide lessons (${hideShortcutLabel})`
+                    : "Hide lessons"
+                }
+                onClick={onHide}
+              >
+                {overPage ? (
+                  <X size={18} aria-hidden="true" />
+                ) : (
+                  <SidebarSimple size={18} mirrored aria-hidden="true" />
+                )}
+              </button>
+            ) : null}
           </div>
         ) : null}
 
@@ -1501,283 +1564,69 @@ export const Curriculum = memo(function Curriculum({
                 </div>
               ))}
             </div>
+          ) : nothingFound ? (
+            <div role="status" className="px-6 py-10 text-center">
+              <p className="text-[0.9375rem] font-semibold wrap-anywhere text-(--text)">
+                No lessons match “{activeLessonSearch.trim()}”.
+              </p>
+              <p className="mt-1 text-[0.8125rem] leading-5 text-(--muted)">
+                Try one word from the lesson’s name.
+              </p>
+            </div>
+          ) : windowed && !hideHero ? (
+            <WindowedCurriculumSections
+              views={sectionViews}
+              selectedLesson={selectedLesson}
+              currentSectionId={currentSection.id}
+              currentSectionRef={currentSectionRef}
+              stickHeading={stickHeadings}
+              // As `revealOpenedLesson` below.
+              startAtLesson={
+                !searchOpen && !expandAllSections && !isExpandedControlled
+              }
+              onToggle={toggleSection}
+              onCollapseEnd={handleCollapseTransitionEnd}
+            />
           ) : (
-            sections.map((section) => {
-              const matchingLessons = section.lessons.filter((lesson) =>
-                lesson[1]
-                  .toLowerCase()
-                  .includes(activeLessonSearch.toLowerCase()),
-              );
-              const completedLessons = section.lessons.filter(
-                ([number, , , status]) =>
-                  getLessonProgress(number, status) >=
-                  LESSON_PROGRESS_COMPLETE_THRESHOLD,
-              ).length;
-              const lessonCount = section.lessons.length;
-              const sectionDuration = formatTotalLessonDuration(
-                section.lessons,
-              );
-              const sectionProgress = `${completedLessons}/${lessonCount}`;
-              const sectionComplete =
-                lessonCount > 0 && completedLessons === lessonCount;
-              const isOpen =
-                expanded.includes(section.id) ||
-                section.id === sectionOpeningForLesson ||
-                Boolean(activeLessonSearch && matchingLessons.length > 0);
-              if (
-                activeLessonSearch &&
-                !section.title
-                  .toLowerCase()
-                  .includes(activeLessonSearch.toLowerCase()) &&
-                matchingLessons.length === 0
-              )
-                return null;
-              return (
-                <section
+            sectionViews.map(
+              ({
+                section,
+                isOpen,
+                matchingLessons,
+                lessons,
+                completedLessons,
+                rows,
+              }) => (
+                <CurriculumSectionBlock
                   key={section.id}
-                  ref={
+                  section={section}
+                  sectionRef={
                     section.id === currentSection.id
                       ? currentSectionRef
                       : undefined
                   }
-                  // In the full panel a section is a block of its own, as on
-                  // the course's page: a thin edge and a faint fill, which
-                  // take a trace of the accent while it is open. The frame is
-                  // drawn in two halves, the top by the heading and the bottom
-                  // by the lessons, so that when the heading holds to the top
-                  // of the panel (the setting) its corners and sides travel
-                  // with it and the lessons' sides carry on straight below;
-                  // the block itself draws nothing. While a heading holds, the
-                  // frame paints only below it, and as the section ends the
-                  // heading's bottom corners round off along the frame's foot
-                  // (useStuckSectionHeadings), so the block closes up into one
-                  // card instead of the heading lying over the corners.
-                  // An open block reaches out past the list's 14px gutter to
-                  // 1px from the panel's edges, and draws back in as it shuts.
-                  // On a phone every block already runs 1px short of the sheet's
-                  // edges (learning.css), so there is nothing to reach out to.
-                  // Beside a full-screen video it reaches out at every width,
-                  // as in the wide panel (`phone-sheet`, styles.css).
-                  //
-                  // The mini player's rows are dense and keep their faint
-                  // hairline between sections, half a pixel thick: a full
-                  // pixel there is two on a scaled screen, and reads as a bar.
-                  className={
-                    hideHero
-                      ? "learning-curriculum__section relative after:pointer-events-none after:absolute after:inset-x-0 after:bottom-0 after:h-px after:origin-bottom after:scale-y-50 after:bg-[color-mix(in_srgb,var(--text)_10%,transparent)] after:content-['']"
-                      : `learning-curriculum__section relative transition-[margin] duration-220 ease-[cubic-bezier(0.22,1,0.36,1)] motion-reduce:transition-none ${isOpen ? "-mx-[13px] phone-sheet:mx-0" : `mx-0 ${CLOSED_SECTION_OFF_SCREEN_CLASSES}`}`
-                  }
-                  data-fixed-radius={hideHero ? undefined : ""}
-                  // The lessons it numbers, and whether every one is done,
-                  // for the heading's tick and count (see the course's
-                  // progress above): "4-16".
-                  data-lesson-range={
-                    section.lessons.length > 0
-                      ? `${section.lessons[0]![0]}-${section.lessons[section.lessons.length - 1]![0]}`
-                      : undefined
-                  }
-                  data-section-complete={sectionComplete || undefined}
-                  // For the lessons a learner holding part of the course
-                  // opens (`lessonPageEarlyState`).
-                  data-section-id={section.sectionId}
-                  data-expanded={isOpen}
+                  isOpen={isOpen}
+                  completedLessons={completedLessons}
+                  hasLessons={matchingLessons.length > 0}
+                  compact={hideHero}
+                  stickHeading={stickHeadings}
+                  skipOffScreen
+                  onToggle={toggleSection}
+                  onCollapseEnd={handleCollapseTransitionEnd}
                 >
-                  <button
-                    type="button"
-                    onClick={() => toggleSection(section.id)}
-                    aria-expanded={isOpen}
-                    // The top half of the block's frame (all of it while the
-                    // section is closed). An open section's heading is picked
-                    // out in a dark shade of the accent (deeper than the panel,
-                    // as the bar of chips is on a phone), opaque: with the setting on it holds flush under the bar
-                    // of chips, 56px, while its lessons pass behind it.
-                    className={
-                      hideHero
-                        ? "learning-curriculum__section-toggle"
-                        : `learning-curriculum__section-toggle group/section relative flex w-full cursor-pointer items-center gap-3 border px-4 py-3.5 ${SECTION_TOGGLE_NARROW_CLASS} text-left text-(--text) transition-[background-color,border-color] duration-150 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent) ${
-                            isOpen
-                              ? `${OPEN_HEADING_FRAME_CLASS} bg-[color-mix(in_srgb,var(--accent)_8%,var(--surface))] hover:bg-[color-mix(in_srgb,var(--accent)_13%,var(--surface))] ${stickHeadings ? `sticky ${STUCK_HEADING_TOP_CLASS} z-2 ${STICK_SETTING_OFF_CLASS}` : ""}`
-                              : "overflow-hidden rounded-2xl border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-[color-mix(in_srgb,var(--text)_4.5%,transparent)] hover:border-[color-mix(in_srgb,var(--text)_14%,transparent)] hover:bg-[color-mix(in_srgb,var(--text)_6%,transparent)]"
-                          }`
-                    }
-                  >
-                    {hideHero ? (
-                      <>
-                        <span
-                          className={`learning-curriculum__section-arrow${isOpen ? " is-open" : ""}`}
-                          aria-hidden="true"
-                        >
-                          <CaretDown size={17} />
-                        </span>
-                        <span className="min-w-0 flex-1 truncate">
-                          Section {section.id}: {section.title}
-                        </span>
-                        <span
-                          className="learning-curriculum__section-progress"
-                          data-curriculum-section-count=""
-                        >
-                          {sectionProgress}
-                        </span>
-                      </>
-                    ) : (
-                      <>
-                        {/* The title, with the section's facts in a small
-                            line under it: its number, how many lessons, how
-                            long. */}
-                        <span className="flex min-w-0 flex-1 flex-col gap-1">
-                          {/* Whole, even line heights (see the lesson card):
-                              the sections stack too, and the count and
-                              caret are centred against this column, so an
-                              odd height would put them on a half pixel. */}
-                          {/* A section reads as a heading over its lessons:
-                              bold, a size above a lesson's title (16px over
-                              14px, the user's call; they were all but the
-                              same), in the case it was written in. */}
-                          <span
-                            className={`line-clamp-2 text-base/6 font-bold tracking-[-0.01em] ${SECTION_TITLE_NARROW_CLASS}`}
-                          >
-                            <span className="sr-only">
-                              Section {section.id}:{" "}
-                            </span>
-                            {section.title}
-                          </span>
-                          <span
-                            className={`inline-flex flex-wrap items-center gap-x-1.5 text-[0.78rem]/5 font-medium text-(--muted) tabular-nums ${SECTION_FACTS_NARROW_CLASS}`}
-                          >
-                            <span aria-hidden="true">Section {section.id}</span>
-                            <Dot />
-                            <span>
-                              {lessonCount}{" "}
-                              {lessonCount === 1 ? "lesson" : "lessons"}
-                            </span>
-                            {sectionDuration ? (
-                              <>
-                                <Dot />
-                                <span>{sectionDuration}</span>
-                              </>
-                            ) : null}
-                          </span>
-                        </span>
-                        <span
-                          className="sr-only"
-                          data-curriculum-section-spoken=""
-                        >
-                          {`${completedLessons} of ${lessonCount} lessons completed`}
-                        </span>
-                        {/* How far the section has come, then a round caret
-                            that turns as it opens. A finished section shows
-                            a green tick in place of its count. */}
-                        <span className="flex shrink-0 items-center gap-2">
-                          {/* Both are in the markup; the section's own
-                              attribute picks one (see the course's
-                              progress above). */}
-                          <CheckCircle
-                            size={18}
-                            weight="fill"
-                            className="hidden text-(--success) [[data-section-complete]_&]:block"
-                            aria-hidden="true"
-                          />
-                          <span
-                            className={`text-[0.8rem]/5 font-semibold text-(--text-secondary,var(--muted)) tabular-nums [[data-section-complete]_&]:hidden ${SECTION_COUNT_NARROW_CLASS}`}
-                            aria-hidden="true"
-                            data-curriculum-section-count=""
-                          >
-                            {sectionProgress}
-                          </span>
-                          <span
-                            className={`learning-curriculum__section-arrow size-7 ${SECTION_CARET_NARROW_CLASS} rounded-full bg-[color-mix(in_srgb,var(--text)_6%,transparent)] transition-[transform,background-color,color] group-hover/section:bg-[color-mix(in_srgb,var(--text)_10%,transparent)] group-hover/section:text-(--text) ${
-                              isOpen
-                                ? "is-open text-(--text)"
-                                : "text-(--muted)"
-                            }`}
-                            aria-hidden="true"
-                          >
-                            <CaretDown size={14} weight="bold" />
-                          </span>
-                        </span>
-                        <CurriculumProgressBar
-                          percent={
-                            lessonCount > 0
-                              ? (completedLessons / lessonCount) * 100
-                              : 0
-                          }
-                          hidden={
-                            !isOpen &&
-                            (completedLessons === 0 || sectionComplete)
-                          }
-                        />
-                      </>
-                    )}
-                  </button>
-                  {matchingLessons.length > 0 && (
-                    <div
-                      className={`learning-curriculum__section-lessons ${SECTION_OPENING_AT_ONCE_CLASS} ${isOpen ? "is-open" : ""} ${
-                        hideHero
-                          ? ""
-                          : `${LESSONS_FRAME_CLASS} ${
-                              isOpen
-                                ? "border-[color-mix(in_srgb,var(--accent)_32%,transparent)] bg-[color-mix(in_srgb,var(--accent)_6%,transparent)]"
-                                : "border-transparent bg-transparent"
-                            }`
-                      }`}
-                      aria-hidden={!isOpen ? true : undefined}
-                      inert={!isOpen ? true : undefined}
-                      data-curriculum-section-panel={section.id}
-                      onTransitionEnd={(event) => {
-                        if (event.target === event.currentTarget) {
-                          handleCollapseTransitionEnd(section.id);
-                        }
-                      }}
+                  <ClosingSectionLessons open={isOpen}>
+                    <DeferredSectionLessons
+                      // The mini player's rows are few and small.
+                      immediate={hideHero || section.id === currentSection.id}
+                      height={lessonListHeight(matchingLessons.length)}
+                      scrollportRef={curriculumRef}
                     >
-                      <div className="learning-curriculum__section-lessons-inner">
-                        <ClosingSectionLessons open={isOpen}>
-                          <DeferredSectionLessons
-                            // The mini player's rows are few and small.
-                            immediate={
-                              hideHero || section.id === currentSection.id
-                            }
-                            height={lessonListHeight(matchingLessons.length)}
-                            scrollportRef={curriculumRef}
-                          >
-                            <CurriculumLessonRows
-                              sectionId={section.id}
-                              sectionTitle={section.title}
-                              // The section's own list when nothing is being
-                              // searched for: the filtered one is a new list
-                              // each time, and would have every section's
-                              // lessons render again with the panel.
-                              lessons={
-                                activeLessonSearch
-                                  ? matchingLessons
-                                  : section.lessons
-                              }
-                              lessonNumberBase={getLessonNumberBase(section)}
-                              selectedLesson={selectedLesson}
-                              lessonProgress={lessonProgress}
-                              onSelectLesson={onSelectLesson}
-                              isLessonAvailable={isLessonAvailable}
-                              lockedLessonNumbers={lockedLessonNumbers}
-                              onClose={onClose}
-                              activeLessonRef={activeLessonRef}
-                              compact={hideHero}
-                              lessonResources={lessonResources}
-                              resourceCourseKey={resourceCourseKey}
-                              quizLessonNumbers={quizLessonNumbers}
-                              activeQuizLesson={activeQuizLesson}
-                              onOpenLessonQuiz={onOpenLessonQuiz}
-                              lessonPractice={lessonPractice}
-                              lessonNotes={lessonNotes}
-                              editLessonOf={editLessonOf}
-                              portalContainer={contextMenuPortalHostRef}
-                            />
-                          </DeferredSectionLessons>
-                        </ClosingSectionLessons>
-                      </div>
-                    </div>
-                  )}
-                </section>
-              );
-            })
+                      <CurriculumLessonRows {...rows} lessons={lessons} />
+                    </DeferredSectionLessons>
+                  </ClosingSectionLessons>
+                </CurriculumSectionBlock>
+              ),
+            )
           )}
         </div>
       </aside>

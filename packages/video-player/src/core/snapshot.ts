@@ -13,6 +13,11 @@ export interface VideoEngineSnapshot {
   source: VideoSource | null;
   paused: boolean;
   playing: boolean;
+  /**
+   * The browser refused to start the video without a press from the person
+   * (its autoplay rules). Cleared once it plays or ends, by a pause and by a load.
+   */
+  playBlocked: boolean;
   buffering: boolean;
   /**
    * The streaming engine itself is holding playback for data: Shaka sets the
@@ -21,6 +26,23 @@ export interface VideoEngineSnapshot {
    * engine that holds like this sets it; a native player leaves it false.
    */
   bufferingHold: boolean;
+  /**
+   * The key of a protected video was asked for a moment ago and has not
+   * been answered yet. Only an engine that fetches keys itself sets it.
+   */
+  awaitingKey: boolean;
+  /**
+   * No frame of the loaded video has been drawn yet: from a load, or the
+   * element being emptied under it, until the browser reports a frame of
+   * it. Where frames are not reported (an old browser, sound only, playing
+   * on another screen) it ends when the video plays on.
+   */
+  awaitingPicture: boolean;
+  /**
+   * The video should be playing and its playhead has stood still for half
+   * a second, with the page in view: see `PlaybackFreezeDetector`.
+   */
+  frozen: boolean;
   seeking: boolean;
   ended: boolean;
   currentTime: number;
@@ -46,8 +68,12 @@ export function createInitialVideoEngineSnapshot(): VideoEngineSnapshot {
     source: null,
     paused: true,
     playing: false,
+    playBlocked: false,
     buffering: false,
     bufferingHold: false,
+    awaitingKey: false,
+    awaitingPicture: false,
+    frozen: false,
     seeking: false,
     ended: false,
     currentTime: 0,

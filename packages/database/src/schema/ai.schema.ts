@@ -17,6 +17,10 @@ export interface AiSettingsTable {
   tier_models: Generated<Record<string, string>>;
   /** "auto" | "low" | "medium" | "high". */
   effort: Generated<string>;
+  /** Learner comments (names removed) may be sent to the AI provider. */
+  use_learner_comments: Generated<boolean>;
+  /** Confusion summaries may go to the AI apps staff connect. */
+  share_confusion_summaries: Generated<boolean>;
   updated_by: string | null;
   updated_at: Generated<Date>;
 }
@@ -47,6 +51,24 @@ export interface AiCustomModelTable {
 
 export type AiUsageStatus = "ok" | "error" | "refused" | "cancelled";
 
+/** Whether a provider is left alone for now (20261231120000). */
+export interface AiProviderHealthTable {
+  provider: string;
+  /** In a row, over all servers. */
+  failures: Generated<number>;
+  paused_until: Date | null;
+  updated_at: Generated<Date>;
+}
+
+/** What a month's calls cost (UTC); a trigger on `ai_usage` keeps it. */
+export interface AiUsageMonthlyTable {
+  /** The month's first day. */
+  month: Date;
+  /** Numeric: read as a string. */
+  cost_usd: Generated<string>;
+  updated_at: Generated<Date>;
+}
+
 /** One call to the AI provider. */
 export interface AiUsageTable {
   id: Generated<string>;
@@ -66,5 +88,9 @@ export interface AiUsageTable {
   /** Numeric: read as a string. */
   cost_usd: Generated<string>;
   duration_ms: Generated<number>;
+  /** Where the call came from: the app, or a teacher's own assistant. */
+  via: Generated<"app" | "mcp">;
+  /** Which version of the instructions wrote the answer, when known. */
+  recipe_version: Generated<string | null>;
   created_at: Generated<Date>;
 }

@@ -236,7 +236,8 @@ export function EditorToolbar(props: EditorToolbarProps) {
         aria-label="Editing tools"
         onKeyDown={moveFocus}
         onPointerEnter={props.onNear}
-        className="flex shrink-0 flex-col px-1.5 pt-[max(0.375rem,env(safe-area-inset-top))]"
+        // The open chat around it already starts below the status bar.
+        className="flex shrink-0 flex-col px-1.5 pt-1.5"
       >
         <div className="flex h-11 items-center">
           {close}

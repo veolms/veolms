@@ -1,16 +1,13 @@
 import type { Kysely } from "kysely";
 
 import type { Database } from "../schema.ts";
-import {
-  CLAUDE_ASSISTANT_USER_ID,
-  SYSTEM_NOTICES_USER_ID,
-} from "../schema/index.ts";
+import { ASSISTANT_USER_IDS, SYSTEM_NOTICES_USER_ID } from "../schema/index.ts";
 
 /**
  * User rows the migrations themselves create. They can never sign in, and a
  * freshly migrated database already holds them, so they are not real data.
  */
-const MIGRATION_USER_IDS = [CLAUDE_ASSISTANT_USER_ID, SYSTEM_NOTICES_USER_ID];
+const MIGRATION_USER_IDS = [...ASSISTANT_USER_IDS, SYSTEM_NOTICES_USER_ID];
 
 /** The seed's own academy and administrator. */
 export interface SeedOwnIds {

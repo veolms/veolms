@@ -38,11 +38,11 @@ function SellRow({
     <div className="le-card flex min-h-14 flex-wrap items-center gap-x-3.25 gap-y-2.5 rounded-xl bg-(--surface) px-4.5 py-2.5">
       <IconTile colour={colour} icon={icon} size="sm" />
       <div className="min-w-0 flex-1 basis-48">
-        <p className="m-0 flex flex-wrap items-center gap-x-2 text-[0.9375rem] leading-snug font-bold text-(--text)">
+        <p className="m-0 flex flex-wrap items-center gap-x-2 text-[calc(0.9375rem*var(--le-scale,1))] leading-snug font-bold text-(--text)">
           {name}
           {status}
         </p>
-        <p className="m-0 mt-0.5 text-[0.84375rem] leading-normal text-(--le-text-2)">
+        <p className="m-0 mt-0.5 text-[calc(0.84375rem*var(--le-scale,1))] leading-normal text-(--le-text-2)">
           {line}
         </p>
       </div>
@@ -117,7 +117,7 @@ export function MoreWaysToSell({
     >
       <h3
         id="more-ways-to-sell"
-        className="m-0 mt-2 text-[0.84375rem] font-semibold text-(--le-text-2)"
+        className="m-0 mt-2 text-[calc(0.84375rem*var(--le-scale,1))] font-semibold text-(--le-text-2)"
       >
         More ways to sell this course
       </h3>
@@ -167,7 +167,8 @@ export function MoreWaysToSell({
           rel="noopener noreferrer"
           className={buttonClassName({
             variant: "quiet",
-            className: "h-9 px-3 text-[0.84rem] whitespace-nowrap max-sm:h-11",
+            className:
+              "h-9 px-3 text-[calc(0.84rem*var(--le-scale,1))] whitespace-nowrap max-sm:h-11",
           })}
         >
           Go to coupons

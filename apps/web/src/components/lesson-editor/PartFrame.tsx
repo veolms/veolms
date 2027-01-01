@@ -13,12 +13,16 @@ import type { ListState } from "./useStoredLayoutState";
  * `panel.resizing` while it is dragged (the width then changes at once).
  * `main`: attributes for the scrolling main area (the course editor makes
  * it the tabpanel its part tabs control).
+ * `instant`: the panel's width changes at once, without its 280 ms motion
+ * (the course editor sets it except while its panel is opened or closed,
+ * so another part comes in without the panel moving).
  */
 export function PartFrame({
   header,
   list,
   panel,
   main: mainProps,
+  instant = false,
   children,
 }: {
   header: ReactNode;
@@ -31,6 +35,7 @@ export function PartFrame({
     resizing?: boolean;
   };
   main?: HTMLAttributes<HTMLDivElement> & { id?: string };
+  instant?: boolean;
   children: ReactNode;
 }) {
   const width = panel ? `${panel.width}px` : "0px";
@@ -47,7 +52,7 @@ export function PartFrame({
   return (
     <div
       className="lesson-editor-panel-grid h-full min-h-0 bg-(--main-surface)"
-      data-resizing={panel?.resizing || undefined}
+      data-resizing={panel?.resizing || instant || undefined}
       style={style}
     >
       <div className="flex min-h-0 min-w-0 flex-col">

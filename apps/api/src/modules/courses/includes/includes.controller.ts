@@ -73,6 +73,20 @@ export function createIncludesController({
     );
   }
 
+  async function restoreCourseInclude(
+    request: FastifyRequest<{
+      Params: { id: string; includeId: string };
+    }>,
+  ) {
+    const { id, includeId } = request.params;
+    return await service.restoreCourseInclude(
+      id,
+      includeId,
+      request.user!.id,
+      request.user?.roles,
+    );
+  }
+
   async function reorderCourseIncludes(
     request: FastifyRequest<{
       Params: { id: string };
@@ -96,6 +110,7 @@ export function createIncludesController({
     listCourseIncludes,
     updateCourseInclude,
     deleteCourseInclude,
+    restoreCourseInclude,
     reorderCourseIncludes,
   };
 }

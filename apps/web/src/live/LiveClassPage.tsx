@@ -31,6 +31,7 @@ import {
 import { useSidePanelVariant } from "../components/useSidePanelVariant";
 import { Drawer, DrawerContent, DrawerTitle } from "../components/ui/drawer";
 import { getApiError } from "../lib/api-error";
+import { useBackDismiss } from "../navigation/useBackDismiss";
 import { buildLoginPath } from "../routing/routeAccess";
 import { ToastNotification } from "../ToastNotification";
 import { useCurrentUser } from "../services/auth";
@@ -59,11 +60,16 @@ import { LiveReactionsOverlay } from "./LiveReactionsOverlay";
 import { LiveInitials } from "./LiveTile";
 import { LiveRoomController, type LiveLeaveReason } from "./liveRoomController";
 import { LiveStage, type LiveLayout } from "./LiveStage";
-import { LiveStreamPlayer } from "./LiveStreamPlayer";
+import { loadLiveStreamPlayer, LiveStreamPlayer } from "./LiveStreamPlayer";
 import { useLiveRoom } from "./useLiveRoom";
 
 import { LIVE_WORKSHOPS_PATH as WORKSHOPS_PATH } from "./liveClassLink";
-import { forgetOnCall, recallOnCall, rememberOnCall } from "./liveRejoinMemory";
+import {
+  forgetOnCall,
+  liveDeviceId,
+  recallOnCall,
+  rememberOnCall,
+} from "./liveRejoinMemory";
 import { FullScreenLayer } from "../components/layers/FullScreenLayer";
 
 type Dialog =
@@ -222,6 +228,12 @@ export function LiveClassPage() {
     }
   }, [warmUrl]);
 
+  // A release while people wait must not take the player before they join.
+  const waiting = Boolean(peek.data);
+  useEffect(() => {
+    if (waiting) void loadLiveStreamPlayer().catch(() => undefined);
+  }, [waiting]);
+
   useEffect(
     () => () => {
       controllerRef.current?.dispose();
@@ -248,8 +260,6 @@ export function LiveClassPage() {
       workshopSlug ? `${WORKSHOPS_PATH}/${workshopSlug}` : WORKSHOPS_PATH,
     );
   }, [inOwnWindow, navigate, workshopSlug]);
-  // Meet's word: the class has a tab of its own, and Leave closes it.
-  const backLabel = inOwnWindow ? "Leave" : "Back to the workshop";
 
   const connect = useCallback(
     async (
@@ -263,8 +273,11 @@ export function LiveClassPage() {
       };
       setBusy(true);
       try {
+        const deviceId = await liveDeviceId();
         const access: LiveJoinResponse = await withRetry(() =>
-          liveClassService.join(workshopId, sessionId),
+          liveClassService.join(workshopId, sessionId, {
+            deviceId,
+          }),
         );
         if (access.state !== "live" || !access.serverUrl || !access.token) {
           stopPreview();
@@ -469,14 +482,43 @@ export function LiveClassPage() {
 
   const closeDialog = useCallback(() => setDialog(null), []);
 
+  // Back (a phone's button or swipe, or the browser's) never walks out of a
+  // call. An open panel or menu closes first, as each holds its own history
+  // entry; then a dialog; and with nothing open it asks before leaving.
+  useBackDismiss({
+    open: phase === "call",
+    // `false`: Back never closes the call itself.
+    onDismiss: () => {
+      setDialog((current) => (current ? null : { kind: "leave" }));
+      return false;
+    },
+  });
+
   if (!sessionId || !workshopSlug) return null;
 
   const title = peek.data?.title ?? workshop.data?.title ?? "Class";
-  const meeting = peek.data?.meeting === true;
+  // A refused check has no data; the workshop's page still says which it is.
+  const meeting = peek.data?.meeting ?? workshop.data?.kind === "meeting";
   const noun = meeting ? "meeting" : "class";
+  // Meet's word: the class has a tab of its own, and Leave closes it.
+  const backLabel = inOwnWindow
+    ? "Leave"
+    : `Back to the ${meeting ? "meeting" : "workshop"}`;
   let body: ReactNode;
-  if (workshop.isError || peek.isError) {
-    const error = getApiError(workshop.error ?? peek.error);
+  // A failed check never covers a running call, nor what is already shown
+  // when it only failed to get through (network, busy server).
+  const failed =
+    phase === "call" && controller
+      ? undefined
+      : [workshop, peek].find((query) => {
+          if (!query.isError) return false;
+          if (!query.data) return true;
+          const status = getApiError(query.error).status ?? 0;
+          const passing = status === 0 || status === 429 || status >= 500;
+          return phase !== "rejoining" && !passing;
+        });
+  if (failed) {
+    const error = getApiError(failed.error);
     const reason =
       error.status === 403
         ? {
@@ -686,7 +728,17 @@ export function LiveClassPage() {
 
   const live = controllerRef.current;
   return (
-    <FullScreenLayer layout="scroll" className="bg-(--canvas)">
+    <FullScreenLayer
+      layout="scroll"
+      // The page's own header and control bar clear the status bar and the
+      // home indicator (max of their own padding and the inset).
+      insets="sides"
+      className="bg-(--canvas)"
+      // No reload for a missing file while on the call (chunk-reload.ts).
+      data-live-class={
+        phase === "call" || phase === "rejoining" ? "" : undefined
+      }
+    >
       {body}
       <ToastNotification message={notice} onDismiss={() => setNotice(null)} />
       {dialog?.kind === "leave" &&
@@ -848,7 +900,7 @@ function StateScreen({
       >
         <AccentGlow />
         {icon ? (
-          <span className="flex size-12 items-center justify-center rounded-2xl bg-(--accent)/15 text-(--accent) ring-1 ring-(--accent)/25">
+          <span className="flex size-12 items-center justify-center rounded-2xl bg-(--accent)/15 text-(--accent-ink,var(--accent)) ring-1 ring-(--accent)/25">
             {icon}
           </span>
         ) : null}
@@ -971,7 +1023,7 @@ function TurnOnPrompt({
       aria-label={`${by} asks you to turn on your ${what}`}
       className="absolute inset-x-0 bottom-4 z-30 mx-auto flex w-[min(26rem,calc(100%-2rem))] items-center gap-3 rounded-2xl bg-(--surface) p-3 pl-4 shadow-[0_18px_48px_rgb(0_0_0/0.35)] ring-1 ring-(--border)"
     >
-      <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-(--accent)/15 text-(--accent)">
+      <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-full bg-(--accent)/15 text-(--accent-ink,var(--accent))">
         {what === "microphone" ? (
           <Microphone size={20} weight="fill" />
         ) : (
@@ -1242,7 +1294,8 @@ function LiveCall({
     ) : null;
 
   return (
-    <div className="flex h-dvh flex-col bg-(--canvas) text-(--text)">
+    // Below the status bar: the banners, the phone header and the stage.
+    <div className="flex h-dvh flex-col bg-(--canvas) pt-(--app-inset-top) text-(--text)">
       {controller.offline ? (
         <CallBanner tone="warning">
           <CloudSlash size={16} weight="bold" />
@@ -1263,7 +1316,7 @@ function LiveCall({
         </CallBanner>
       ) : null}
       {phone ? (
-        <div className="flex shrink-0 items-center justify-between gap-3 px-4 pt-[max(10px,env(safe-area-inset-top))] pb-1 text-(--text)">
+        <div className="flex shrink-0 items-center justify-between gap-3 px-4 pt-[max(0px,calc(10px-var(--app-inset-top)))] pb-1 text-(--text)">
           <p className="m-0 truncate text-[15px] font-medium">{title}</p>
         </div>
       ) : null}

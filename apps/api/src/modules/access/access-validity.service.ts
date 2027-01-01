@@ -8,7 +8,12 @@ import type { Kysely } from "kysely";
 import { createOutboxService } from "../../events/outbox.service.ts";
 import { AppError } from "../../lib/errors.ts";
 import { addAccessPeriod, extensionBase } from "@veolms/contracts";
+import { isAccountOpen } from "./access.repository.ts";
 import { syncLinkedCourseAccess } from "./linked-course-access.ts";
+import {
+  recordStartedAccess,
+  startedAccess,
+} from "../outgoing-webhooks/index.ts";
 
 /**
  * Staff extend one learner's access to one course (Students → Extend
@@ -35,6 +40,9 @@ export function createAccessValidityService({
   ): Promise<CourseValidityResponse> {
     const now = new Date();
     return await database.transaction().execute(async (trx) => {
+      if (!(await isAccountOpen(trx, userId))) {
+        throw new AppError(404, "USER_NOT_FOUND", "Learner not found.");
+      }
       const grant = await trx
         .selectFrom("access_grants")
         .select(["id", "status", "valid_until"])
@@ -92,13 +100,15 @@ export function createAccessValidityService({
         })
         .where("id", "=", grant.id)
         .execute();
-      await trx
+      const extended = await trx
         .updateTable("enrollments")
         .set({ status: "active", access_expires_at: next, updated_at: now })
         .where("user_id", "=", userId)
         .where("course_id", "=", courseId)
         .where("status", "<>", "revoked")
+        .returning(startedAccess.as("started_access"))
         .execute();
+      await recordStartedAccess(trx, extended);
       // Courses linked to this one follow it; a linked course keeps the
       // extension it was given.
       await syncLinkedCourseAccess(trx, [userId]);

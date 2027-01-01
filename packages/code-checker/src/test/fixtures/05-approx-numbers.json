@@ -1,0 +1,53 @@
+{
+  "note": "compare approx",
+  "input": {
+    "kind": "function",
+    "files": [
+      {
+        "path": "index.js",
+        "content": "function third(n) { return n / 3; }\n"
+      }
+    ],
+    "entry": {
+      "file": "index.js",
+      "name": "third"
+    },
+    "tests": {
+      "format": "cases",
+      "cases": [
+        {
+          "id": "a",
+          "name": "Close enough",
+          "args": [1],
+          "expected": 0.3333333,
+          "compare": "approx",
+          "hidden": false
+        },
+        {
+          "id": "b",
+          "name": "Too far",
+          "args": [1],
+          "expected": 0.4,
+          "compare": "approx",
+          "hidden": false
+        },
+        {
+          "id": "c",
+          "name": "Strict fails",
+          "args": [1],
+          "expected": 0.3333333,
+          "compare": "deepEqual",
+          "hidden": false
+        },
+        {
+          "id": "d",
+          "name": "Nested approx",
+          "args": [3],
+          "expected": 1,
+          "compare": "approx",
+          "hidden": false
+        }
+      ]
+    }
+  }
+}

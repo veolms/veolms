@@ -44,8 +44,13 @@ type CourseRow = Pick<
   | "updated_at"
   | "published_at"
 > &
-  // List queries do not read the banner; the editor and single-course reads do.
-  Partial<Pick<Selectable<Database["courses"]>, "banner_media_id">>;
+  // List queries read neither; the editor and single-course reads do.
+  Partial<
+    Pick<
+      Selectable<Database["courses"]>,
+      "banner_media_id" | "cover_art_media_id"
+    >
+  >;
 
 /** The full authoring view of a course (`courseSchema`). */
 export function presentCourse(
@@ -53,6 +58,7 @@ export function presentCourse(
   extras: {
     thumbnail?: CourseThumbnailUrls;
     banner?: CourseThumbnailUrls;
+    coverArtUrl?: string | null;
     totalDurationSeconds?: number;
   } = {},
 ): Course {
@@ -82,6 +88,12 @@ export function presentCourse(
           bannerUrl: extras.banner.thumbnailUrl,
           bannerSrcSet: extras.banner.thumbnailSrcSet,
         }
+      : {}),
+    ...(course.cover_art_media_id !== undefined
+      ? { coverArtMediaId: course.cover_art_media_id }
+      : {}),
+    ...(extras.coverArtUrl !== undefined
+      ? { coverArtUrl: extras.coverArtUrl }
       : {}),
     instructorAlias: course.instructor_alias,
     version: course.version,

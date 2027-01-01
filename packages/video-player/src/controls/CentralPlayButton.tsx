@@ -2,6 +2,7 @@ import { usePlayerController } from "../react/context";
 import { usePlayerState } from "../react/usePlayerState";
 import { usePlayerTheme } from "../themes/PlayerThemeContext";
 import { usePlayerMobileInteraction } from "../react/PlayerInteractionMode";
+import { useTapToPlay } from "./TapToPlayPrompt";
 
 export function CentralPlayButton() {
   const controller = usePlayerController();
@@ -15,8 +16,12 @@ export function CentralPlayButton() {
       left.controlsVisible === right.controlsVisible &&
       left.paused === right.paused,
   );
+  const tapToPlay = useTapToPlay();
   const { icons } = usePlayerTheme();
   const Icon = paused ? icons.play : icons.pause;
+
+  // The prompt stands in the same place and plays too.
+  if (tapToPlay) return null;
 
   return (
     <button

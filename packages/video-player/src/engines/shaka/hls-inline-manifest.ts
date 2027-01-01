@@ -17,6 +17,73 @@ export function playbackTokenQueryParameter(token: string): "t" | "veo_token" {
   return token.length === 40 ? "t" : "veo_token";
 }
 
+/** A Veo Media playback token in a URL path: `/t/<kid>.<exp>.<folder>[.<viewer>].<sig>/`. */
+const PATH_TOKEN = /\/t\/[\w-]+(?:\.[\w-]+){3,4}\//u;
+
+/**
+ * `uri` with the playback token in its path swapped for `token` (a renewed
+ * one); a URI without one is returned unchanged.
+ */
+export function withPathToken(uri: string, token: string): string {
+  return uri.replace(PATH_TOKEN, () => `/t/${token}/`);
+}
+
+/**
+ * `uri` with its path token (`<kid>.<exp>.<folder>[.<viewer>].<sig>`) cut
+ * to the folder and viewer, for a cache key that a renewed token keeps.
+ * The viewer stays: a watermarked video's segments differ per viewer.
+ * A URI without one is returned unchanged.
+ */
+export function pathTokenCacheKey(uri: string): string {
+  return uri.replace(
+    PATH_TOKEN,
+    (match) => `/t/${match.slice(3, -1).split(".").slice(2, -1).join(".")}/`,
+  );
+}
+
+/**
+ * `uri` with its path token cut to the folder, which says what video it is:
+ * the same for every token of one video, whoever it was given to. A URI
+ * without one is returned unchanged.
+ */
+export function withoutPathToken(uri: string): string {
+  return uri.replace(PATH_TOKEN, (match) => `/t/${match.split(".")[2]}/`);
+}
+
+/** A folder of kept pieces, and the lesson it was last played for. */
+export interface KeptFolder {
+  lessonKey: string;
+  lessonId?: string;
+  /** When a page last began to use it. */
+  usedAt: number;
+}
+
+/** `…/t/<folder>.<viewer>/`: one video, kept apart for each viewer. */
+const withoutViewer = (lessonKey: string) =>
+  lessonKey.replace(/(\/t\/[^/.]+)\.[^/]+\/$/u, "$1/");
+
+/**
+ * The folders a lesson's video was in before it was published again into
+ * `current`. By the lesson's id: its number moves when another lesson goes.
+ * A folder used since the server was asked (`askedAt`) may be the newer one:
+ * a page can sleep, or hold an answer fetched ahead, while it is published.
+ */
+export function replacedFolders(
+  kept: readonly KeptFolder[],
+  lessonId: string,
+  current: string,
+  askedAt: number,
+): string[] {
+  return kept
+    .filter(
+      (folder) =>
+        folder.lessonId === lessonId &&
+        folder.usedAt < askedAt &&
+        withoutViewer(folder.lessonKey) !== withoutViewer(current),
+    )
+    .map((folder) => folder.lessonKey);
+}
+
 function resolvePlaylistUri(
   uri: string,
   manifestUrl: string,

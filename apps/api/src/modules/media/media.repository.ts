@@ -52,6 +52,7 @@ export async function findMediaAssetSummaryById(
       "duration_seconds",
       "upload_id",
       "upload_part_size",
+      "veo_media_video_id",
     ])
     .where("id", "=", mediaId);
 
@@ -74,9 +75,9 @@ export async function findMediaAssetSummaryById(
  * which makes it publicly deliverable.
  *
  * The asset's own type has to match the slot: only an image counts as a
- * thumbnail or banner and only a video as a trailer. Matching on the id alone meant
- * any asset that ended up in `thumbnail_media_id` — a paid lesson's source
- * file, a private document — was served to anonymous callers.
+ * thumbnail, banner or cover art and only a video as a trailer. Matching on
+ * the id alone meant any asset that ended up in `thumbnail_media_id` — a paid
+ * lesson's source file, a private document — was served to anonymous callers.
  */
 export async function isMediaAttachedToPublishedCourse(
   database: Kysely<Database>,
@@ -124,6 +125,10 @@ async function listCourseIdsShowingMedia(
         ]),
         eb.and([eb("c.trailer_media_id", "=", mediaId), assetOfType("video")]),
         eb.and([eb("c.banner_media_id", "=", mediaId), assetOfType("image")]),
+        eb.and([
+          eb("c.cover_art_media_id", "=", mediaId),
+          assetOfType("image"),
+        ]),
       ]);
     })
     .execute();
@@ -168,6 +173,27 @@ export async function deleteMediaAssets(
     .execute();
 }
 
+/** Whether an asset other than these has its file, or a size of it, in this folder. */
+export async function hasOtherMediaUnder(
+  database: DatabaseExecutor,
+  folder: string,
+  excludedIds: string[],
+) {
+  const row = await database
+    .selectFrom("media_assets")
+    .select("id")
+    .where("id", "not in", excludedIds)
+    .where((eb) =>
+      eb.or([
+        eb("storage_key", "like", `${folder}%`),
+        eb(sql<string>`metadata::text`, "like", `%${folder}%`),
+      ]),
+    )
+    .limit(1)
+    .executeTakeFirst();
+  return row !== undefined;
+}
+
 export async function insertMediaAsset(
   database: DatabaseExecutor,
   values: {
@@ -186,6 +212,92 @@ export async function insertMediaAsset(
   },
 ) {
   await database.insertInto("media_assets").values(values).execute();
+}
+
+/** Ties an asset to the Veo Media video its file is uploaded to. */
+export async function setMediaAssetVeoMediaVideo(
+  database: Kysely<Database>,
+  mediaId: string,
+  values: { veoMediaVideoId: string; partSize: number | null },
+) {
+  await database
+    .updateTable("media_assets")
+    .set({
+      veo_media_video_id: values.veoMediaVideoId,
+      upload_part_size: values.partSize,
+      updated_at: new Date(),
+    })
+    .where("id", "=", mediaId)
+    .execute();
+}
+
+/** The asset a Veo Media video holds the file of. */
+export async function findMediaAssetByVeoMediaVideoId(
+  database: Kysely<Database>,
+  veoMediaVideoId: string,
+) {
+  return await database
+    .selectFrom("media_assets")
+    .select(["id", "status", "storage_key", "duration_seconds"])
+    .where("veo_media_video_id", "=", veoMediaVideoId)
+    .executeTakeFirst();
+}
+
+/**
+ * Videos at Veo Media whose job is not finished and has not changed since
+ * `quietSince`. In random order, so ones that never finish cannot keep the
+ * others out of the batch.
+ */
+export async function listWaitingVeoMediaVideos(
+  database: Kysely<Database>,
+  options: { quietSince: Date; createdAfter: Date; limit: number },
+) {
+  return await database
+    .selectFrom("video_jobs")
+    .innerJoin("media_assets", "media_assets.id", "video_jobs.video_id")
+    .select([
+      "media_assets.veo_media_video_id as videoId",
+      "video_jobs.status as jobStatus",
+    ])
+    .where("media_assets.veo_media_video_id", "is not", null)
+    .where("video_jobs.status", "in", [
+      "queued",
+      "provisioning",
+      "processing",
+      "ready",
+    ])
+    .where("video_jobs.updated_at", "<", options.quietSince)
+    .where("video_jobs.created_at", ">", options.createdAfter)
+    .orderBy(sql`random()`)
+    .limit(options.limit)
+    .$narrowType<{ videoId: string }>()
+    .execute();
+}
+
+/** Where an asset's Veo Media video plays from, locked until the transaction ends. */
+export async function lockMediaAssetVeoMediaPlayback(
+  database: DatabaseExecutor,
+  mediaId: string,
+) {
+  const row = await database
+    .selectFrom("media_assets")
+    .select("veo_media_playback")
+    .where("id", "=", mediaId)
+    .forUpdate()
+    .executeTakeFirst();
+  return row?.veo_media_playback ?? null;
+}
+
+export async function setMediaAssetVeoMediaPlayback(
+  database: DatabaseExecutor,
+  mediaId: string,
+  playback: Json,
+) {
+  await database
+    .updateTable("media_assets")
+    .set({ veo_media_playback: playback, updated_at: new Date() })
+    .where("id", "=", mediaId)
+    .execute();
 }
 
 /** Records where a video came from (one source per video; a second is ignored). */
@@ -259,12 +371,15 @@ export async function updateMediaAssetStatus(
   database: Kysely<Database>,
   mediaId: string,
   status: MediaAssetStatus,
+  /** Only while the asset is still in this status. */
+  onlyFrom?: MediaAssetStatus,
 ) {
-  await database
+  let query = database
     .updateTable("media_assets")
     .set({ status, updated_at: new Date() })
-    .where("id", "=", mediaId)
-    .execute();
+    .where("id", "=", mediaId);
+  if (onlyFrom) query = query.where("status", "=", onlyFrom);
+  await query.execute();
 }
 
 export async function updateMediaAssetDuration(
@@ -331,12 +446,17 @@ export async function insertVideoJob(
     .values({
       status: "queued",
       ...rest,
+      // The time left is worked out from here (processing-estimate.ts).
+      ...(rest.status === "processing" ? { started_at: new Date() } : {}),
       video_metadata: video_metadata
         ? JSON.stringify(video_metadata)
         : undefined,
     })
     .execute();
 }
+
+/** Keeps a job's first start, or makes it now. */
+const startedByNow = () => sql<Date>`coalesce(started_at, ${new Date()})`;
 
 export async function updateVideoJobStatus(
   database: Kysely<Database>,
@@ -352,6 +472,9 @@ export async function updateVideoJobStatus(
     .updateTable("video_jobs")
     .set({
       ...values,
+      ...(values.status === "processing" ? { started_at: startedByNow() } : {}),
+      // Queued again: its next run is timed from its own start.
+      ...(values.status === "queued" ? { started_at: null } : {}),
       updated_at: new Date(),
     })
     .where("id", "=", jobId)
@@ -372,11 +495,27 @@ export async function markVideoJobProcessing(
     .set({
       status: sql<VideoJobStatus>`case when status = 'ready' then 'ready' else 'processing' end`,
       progress_percent: progressPercent,
+      started_at: startedByNow(),
       error_message: null,
       updated_at: new Date(),
     })
     .where("id", "=", jobId)
     .where("status", "not in", ["completed", "failed", "cancelled"])
+    .execute();
+}
+
+/** Raises an encoding job's percentage; never lowers it or touches a finished job. */
+export async function raiseVideoJobProgress(
+  database: Kysely<Database>,
+  jobId: string,
+  progressPercent: number,
+) {
+  await database
+    .updateTable("video_jobs")
+    .set({ progress_percent: progressPercent, updated_at: new Date() })
+    .where("id", "=", jobId)
+    .where("status", "in", ["queued", "provisioning", "processing", "ready"])
+    .where("progress_percent", "<", progressPercent)
     .execute();
 }
 
@@ -440,6 +579,34 @@ export async function lockVideoJobStateById(
 }
 
 /** Identity and state of a video's latest job, without its dispatch details. */
+/**
+ * Whether Veo Media marks this video: true when the course it was uploaded
+ * for (`metadata.courseId`, sent with the upload) or a course whose lesson
+ * holds it has the forensic watermark on. A video for no course is never
+ * marked. The lessons count for videos sent before uploads named a course.
+ */
+export async function findForensicWatermarkForMedia(
+  database: Kysely<Database>,
+  mediaId: string,
+): Promise<boolean> {
+  const { rows } = await sql<{ forensic_watermark: boolean | null }>`
+    select bool_or(c.forensic_watermark) as forensic_watermark
+    from courses c
+    where c.id in (
+        -- A uuid already: the upload's courseId is checked as one.
+        select (m.metadata->>'courseId')::uuid from media_assets m
+        where m.id = ${mediaId} and m.metadata ? 'courseId'
+        union
+        select l.course_id from course_lessons l
+        where l.content_media_id = ${mediaId}
+        union
+        select l.course_id from course_lesson_contents k
+        join course_lessons l on l.id = k.lesson_id
+        where k.media_id = ${mediaId}
+      )`.execute(database);
+  return rows[0]?.forensic_watermark === true;
+}
+
 export async function findVideoJobStateByVideoId(
   database: Kysely<Database>,
   videoId: string,
@@ -492,7 +659,9 @@ export async function findVideoJobProgress(
       "video_jobs.id as job_id",
       "video_jobs.status as job_status",
       "video_jobs.progress_percent as progress_percent",
+      "video_jobs.started_at as started_at",
       "video_jobs.error_message as error_message",
+      "media_assets.veo_media_video_id as veo_media_video_id",
     ])
     .where("media_assets.id", "=", videoId);
 
@@ -533,16 +702,36 @@ export async function findPlaybackCourseBySlug(
 }
 
 /**
+ * Whether the lesson is its course's first published one, in the same order
+ * the lesson numbers use: section position, then lesson position.
+ */
+const isFirstPublishedLesson = sql<boolean>`not exists (
+  select 1
+  from course_lessons earlier
+  join course_sections earlier_section
+    on earlier_section.id = earlier.section_id
+  where earlier.course_id = course_lessons.course_id
+    and earlier.deleted_at is null
+    and earlier.is_published = true
+    and earlier_section.deleted_at is null
+    and (earlier_section.position, earlier.position, earlier.id)
+      < (course_sections.position, course_lessons.position, course_lessons.id)
+)`;
+
+/**
  * Resolves the public, sequential lesson number used by the learning route to
  * the canonical course/lesson/media records. The web app deliberately keeps
  * database UUIDs out of learner URLs, so the ordering must match the course
  * overview adapter: section position, then lesson position.
+ *
+ * With `lessonId`, that lesson of the course is resolved instead, whatever
+ * number it has now.
  */
 export async function findPlaybackLessonContext(
   database: Kysely<Database>,
   courseIdOrSlug: string,
   lessonNumber: number,
-  options?: { includeUnpublished?: boolean },
+  options?: { includeUnpublished?: boolean; lessonId?: string },
 ) {
   const isUuid =
     /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
@@ -572,6 +761,8 @@ export async function findPlaybackLessonContext(
       "courses.slug as course_slug",
       "courses.status as course_status",
       "courses.creator_id as course_creator_id",
+      // Each signed-in viewer gets their own watermarked mix (CDN token).
+      "courses.forensic_watermark as forensic_watermark",
       "course_pricing.pricing_type as pricing_type",
       "course_access_rules.access_type as access_type",
       "course_lessons.id as lesson_id",
@@ -581,12 +772,16 @@ export async function findPlaybackLessonContext(
       "course_lessons.content_type as content_type",
       "course_lessons.is_preview as is_preview",
       "course_lessons.is_published as is_published",
+      "course_lessons.created_at as lesson_created_at",
+      "media_assets.created_at as media_created_at",
       // The lesson's media travels with it so playback does not read the
       // asset a second time.
       "media_assets.type as media_type",
       "media_assets.status as media_status",
       "media_assets.storage_key as media_storage_key",
       "media_assets.duration_seconds as duration_seconds",
+      "media_assets.veo_media_video_id as veo_media_video_id",
+      "media_assets.veo_media_playback as veo_media_playback",
     ])
     .where((eb) =>
       isUuid
@@ -601,7 +796,14 @@ export async function findPlaybackLessonContext(
     query = query.where("course_lessons.is_published", "=", true);
   }
 
-  return await query
+  if (options?.lessonId) {
+    return await query
+      .where("course_lessons.id", "=", options.lessonId)
+      .select(isFirstPublishedLesson.as("is_first_lesson"))
+      .executeTakeFirst();
+  }
+
+  const lesson = await query
     .orderBy("course_sections.position", "asc")
     .orderBy("course_lessons.position", "asc")
     .orderBy("course_lessons.id", "asc")
@@ -611,6 +813,9 @@ export async function findPlaybackLessonContext(
     .offset(lessonNumber - 1)
     .limit(1)
     .executeTakeFirst();
+  // Numbers count the published lessons in order for everyone the
+  // first-lesson rule applies to.
+  return lesson && { ...lesson, is_first_lesson: lessonNumber === 1 };
 }
 
 /** Resolves the lesson that owns a media asset for HLS request authorization. */
@@ -641,20 +846,7 @@ export async function findPlaybackMediaContext(
       "course_lessons.section_id as section_id",
       "course_lessons.is_preview as is_preview",
       "course_lessons.is_published as is_published",
-      // Whether this is the course's first published lesson, in the same
-      // order the lesson numbers use: section position, then lesson position.
-      sql<boolean>`not exists (
-        select 1
-        from course_lessons earlier
-        join course_sections earlier_section
-          on earlier_section.id = earlier.section_id
-        where earlier.course_id = course_lessons.course_id
-          and earlier.deleted_at is null
-          and earlier.is_published = true
-          and earlier_section.deleted_at is null
-          and (earlier_section.position, earlier.position, earlier.id)
-            < (course_sections.position, course_lessons.position, course_lessons.id)
-      )`.as("is_first_lesson"),
+      isFirstPublishedLesson.as("is_first_lesson"),
       "media_assets.type as media_type",
       "media_assets.status as media_status",
       "media_assets.storage_key as media_storage_key",

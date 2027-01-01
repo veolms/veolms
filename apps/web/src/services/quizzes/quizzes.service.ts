@@ -8,6 +8,7 @@ import {
   quizAnswerSyncResponseSchema,
   quizAssignmentSchema,
   quizAnalyticsSchema,
+  quizCopySchema,
   quizCoursePricingSchema,
   quizDeleteResponseSchema,
   quizHistoryResponseSchema,
@@ -16,20 +17,34 @@ import {
   quizSchema,
   quizSubmissionSchema,
   quizSummarySchema,
+  restoreResultSchema,
   studentQuizReportSchema,
   type AssignQuizRequest,
   type BulkQuizAnswersRequest,
   type CreateQuizQuestionRequest,
   type CreateQuizRequest,
   type CreateQuizWithQuestionsRequest,
+  type RestoreQuizRequest,
   type SetQuizCoursePricingRequest,
   type SubmitQuizAttemptRequest,
   type UpdateQuizAssignmentRequest,
   type UpdateQuizQuestionRequest,
   type UpdateQuizRequest,
+  staffQuizListSchema,
 } from "@veolms/contracts";
 
+export type StaffQuizParams = Record<string, string | number | undefined>;
+
 export const quizzesService = {
+  /** The staff Quizzes page: quizzes with their lessons and results. */
+  listStaff: async (params: StaffQuizParams) => {
+    const query = new URLSearchParams();
+    for (const [name, value] of Object.entries(params))
+      if (value !== undefined && value !== "") query.set(name, String(value));
+    return staffQuizListSchema.parse(
+      await api.get<unknown>(`/quizzes/overview?${query}`),
+    );
+  },
   /** The quiz library: one summary row per quiz, no questions. */
   listMine: async () =>
     quizSummarySchema.array().parse(await api.get<unknown>("/quizzes/mine")),
@@ -49,6 +64,13 @@ export const quizzesService = {
   deleteQuiz: async (id: string) =>
     quizDeleteResponseSchema.parse(
       await api.delete<unknown>(`/quizzes/${encodeURIComponent(id)}`),
+    ),
+  restoreQuiz: async (id: string, payload: RestoreQuizRequest) =>
+    restoreResultSchema.parse(
+      await api.post<unknown>(
+        `/quizzes/${encodeURIComponent(id)}/restore`,
+        payload,
+      ),
     ),
   addQuestion: async (id: string, payload: CreateQuizQuestionRequest) =>
     quizSchema.parse(
@@ -72,6 +94,13 @@ export const quizzesService = {
     quizDeleteResponseSchema.parse(
       await api.delete<unknown>(
         `/quizzes/${encodeURIComponent(quizId)}/questions/${encodeURIComponent(questionId)}`,
+      ),
+    ),
+  restoreQuestion: async (quizId: string, questionId: string) =>
+    restoreResultSchema.parse(
+      await api.post<unknown>(
+        `/quizzes/${encodeURIComponent(quizId)}/questions/${encodeURIComponent(questionId)}/restore`,
+        {},
       ),
     ),
   /**
@@ -161,6 +190,13 @@ export const quizzesService = {
         {},
       ),
     ),
+  /** The quiz to take without internet (see kept-quizzes.ts). */
+  getCopy: async (assignmentId: string) =>
+    quizCopySchema.parse(
+      await api.get<unknown>(
+        `/quiz-assignments/${encodeURIComponent(assignmentId)}/copy`,
+      ),
+    ),
   getAttempt: async (attemptId: string) =>
     learnerQuizAttemptSchema.parse(
       await api.get<unknown>(`/quiz-attempts/${encodeURIComponent(attemptId)}`),
@@ -235,3 +271,8 @@ export const quizzesService = {
       ),
     ),
 };
+
+/** One lesson's results, with every student who can take the quiz. */
+export type AssignmentAnalytics = Awaited<
+  ReturnType<typeof quizzesService.assignmentAnalytics>
+>;

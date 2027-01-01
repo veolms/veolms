@@ -1,0 +1,45 @@
+{
+  "note": "TypeScript entry with types and export",
+  "input": {
+    "kind": "function",
+    "files": [
+      {
+        "path": "solution.ts",
+        "content": "export function clamp(n: number, lo: number, hi: number): number {\n  return Math.min(Math.max(n, lo), hi);\n}\n"
+      }
+    ],
+    "entry": {
+      "file": "solution.ts",
+      "name": "clamp"
+    },
+    "tests": {
+      "format": "cases",
+      "cases": [
+        {
+          "id": "a",
+          "name": "Inside",
+          "args": [5, 0, 10],
+          "expected": 5,
+          "compare": "deepEqual",
+          "hidden": false
+        },
+        {
+          "id": "b",
+          "name": "Above",
+          "args": [15, 0, 10],
+          "expected": 10,
+          "compare": "deepEqual",
+          "hidden": false
+        },
+        {
+          "id": "c",
+          "name": "Below",
+          "args": [-1, 0, 10],
+          "expected": 1,
+          "compare": "deepEqual",
+          "hidden": false
+        }
+      ]
+    }
+  }
+}

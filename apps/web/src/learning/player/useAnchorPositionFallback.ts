@@ -69,7 +69,11 @@ export function useAnchorPositionFallback(
       const parent = (host.offsetParent as HTMLElement | null) ?? null;
       const anchorRect = anchor.getBoundingClientRect();
       if (anchorRect.width <= 0 && anchorRect.height <= 0) return;
-      let top = anchorRect.top;
+      // Below the slot's top border, as the stylesheet places it: on a phone
+      // that border is the black band under the status bar
+      // (LessonPlayerSlot.tsx), 0 everywhere else.
+      const band = anchor.clientTop;
+      let top = anchorRect.top + band;
       let left = anchorRect.left;
       if (parent) {
         const parentRect = parent.getBoundingClientRect();
@@ -83,7 +87,7 @@ export function useAnchorPositionFallback(
         top: `${top}px`,
         left: `${left}px`,
         width: `${anchorRect.width}px`,
-        height: `${anchorRect.height}px`,
+        height: `${anchorRect.height - band}px`,
       };
       for (const property of GEOMETRY_PROPERTIES) {
         if (host.style.getPropertyValue(property) !== next[property]) {

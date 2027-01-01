@@ -45,7 +45,7 @@ export function InnerListItem({
         <NumberTile n={number} selected={selected} size="md" />
       </span>
       <strong
-        className={`truncate text-[0.84375rem] leading-snug font-semibold text-(--text) ${STRIP_HIDDEN}`}
+        className={`truncate text-[calc(0.84375rem*var(--le-scale,1))] leading-snug font-semibold text-(--text) ${STRIP_HIDDEN}`}
       >
         {title}
       </strong>
@@ -89,7 +89,7 @@ export function InnerListReopenButton({
       aria-expanded={false}
       aria-controls={listId}
       onClick={onOpen}
-      className="inline-flex h-8.5 shrink-0 cursor-pointer items-center gap-1.75 rounded-lg px-3 text-[0.84rem] font-semibold whitespace-nowrap text-(--text-secondary) transition-colors motion-reduce:transition-none hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
+      className="inline-flex h-8.5 shrink-0 cursor-pointer items-center gap-1.75 rounded-lg px-3 text-[calc(0.84rem*var(--le-scale,1))] font-semibold whitespace-nowrap text-(--text-secondary) transition-colors motion-reduce:transition-none hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
     >
       <ListDashes size={16} weight="bold" aria-hidden="true" />
       {children}

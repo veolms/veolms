@@ -30,8 +30,13 @@ export function createQuizCompletionService({
     async listLearnerIdsWhoPassedLesson(
       lessonId: string,
       executor: DatabaseExecutor = database,
+      liveOnly = false,
     ): Promise<string[]> {
-      return await repo.listLearnerIdsWhoPassedLesson(executor, lessonId);
+      return await repo.listLearnerIdsWhoPassedLesson(
+        executor,
+        lessonId,
+        liveOnly,
+      );
     },
   };
 }

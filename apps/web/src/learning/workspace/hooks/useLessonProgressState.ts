@@ -29,6 +29,7 @@ import {
 } from "../../../services/courses";
 
 export interface UseLessonProgressStateArgs {
+  awaitedLessonUuid: string | null;
   courseSlug: string | undefined;
   userId: string | undefined;
   isApiRoute: boolean;
@@ -67,6 +68,7 @@ export interface UseLessonProgressStateResult {
 }
 
 export function useLessonProgressState({
+  awaitedLessonUuid,
   courseSlug,
   userId,
   isApiRoute,
@@ -195,6 +197,7 @@ export function useLessonProgressState({
   // finishing while it plays is not opened again).
   const notedOpenRef = useRef<number | null>(null);
   useEffect(() => {
+    if (awaitedLessonUuid) return;
     if (!progressKept || !progressKnown || !progressCourseKey) return;
     const durationSeconds =
       adaptedCurriculum?.lessonsByNumber.get(selectedLesson)?.durationSeconds;
@@ -214,6 +217,7 @@ export function useLessonProgressState({
     );
   }, [
     adaptedCurriculum,
+    awaitedLessonUuid,
     lessonProgress,
     progressCourseKey,
     progressKept,
@@ -276,6 +280,7 @@ export function useLessonProgressState({
         thumbnailMediaId: nextLessonRecord?.thumbnailMediaId,
         videoMediaId: nextLessonMediaId,
         fallback: courseThumbnail,
+        width: 640,
       }),
       lectureNumber: nextIndex >= 0 ? nextIndex + 1 : undefined,
       totalLessons: lessonSequence.length,

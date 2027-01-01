@@ -8,7 +8,7 @@ export type NativeMessageHandler = (message: string) => void;
  * Platform endpoint classifier.
  */
 export type EndpointPlatform =
-  "android-modern" | "android-legacy" | "ios" | "unknown";
+  "android-modern" | "android-legacy" | "ios" | "editor" | "unknown";
 
 /**
  * Lowest-level JavaScript abstraction over platform WebView message channels.

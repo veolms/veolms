@@ -13,6 +13,11 @@ export function getAcademyRoutes(): RouteConfigEntry {
     index(marker, { id: "root-courses" }),
     route("home", homeMarker, { id: "home-alias", caseSensitive: true }),
     route("dashboard", homeMarker, { id: "dashboard", caseSensitive: true }),
+    // "Copy short link" on a staff page: /s/<code> goes on to that page.
+    route("s/:code", "routes/short-link.tsx", {
+      id: "short-link",
+      caseSensitive: true,
+    }),
     route("courses", marker, { id: "courses", caseSensitive: true }),
     route("courses/create", marker, {
       id: "course-create",
@@ -94,6 +99,78 @@ export function getAcademyRoutes(): RouteConfigEntry {
       id: "chat",
       caseSensitive: true,
     }),
+    // WhatsApp conversations, for the staff who answer them.
+    route("chat/whatsapp/:chatId?", "routes/chat/whatsapp.tsx", {
+      id: "chat-whatsapp",
+      caseSensitive: true,
+    }),
+    route("tasks/:taskId?", "routes/tasks/tasks.tsx", {
+      id: "tasks",
+      caseSensitive: true,
+    }),
+    // Marketing: emails and automations, then WhatsApp messages and their
+    // templates.
+    route("marketing", marker, { id: "marketing", caseSensitive: true }),
+    route("marketing/leads", marker, {
+      id: "marketing-leads",
+      caseSensitive: true,
+    }),
+    route("marketing/new", marker, {
+      id: "marketing-new",
+      caseSensitive: true,
+    }),
+    route("marketing/links", marker, {
+      id: "marketing-links",
+      caseSensitive: true,
+    }),
+    route("marketing/analytics", marker, {
+      id: "marketing-analytics",
+      caseSensitive: true,
+    }),
+    route("marketing/templates", marker, {
+      id: "marketing-templates",
+      caseSensitive: true,
+    }),
+    route("marketing/templates/:templateId", marker, {
+      id: "marketing-template",
+      caseSensitive: true,
+    }),
+    route("marketing/automations", marker, {
+      id: "marketing-automations",
+      caseSensitive: true,
+    }),
+    route("marketing/emails/:emailId", marker, {
+      id: "marketing-email",
+      caseSensitive: true,
+    }),
+    route("marketing/automations/:automationKey", marker, {
+      id: "marketing-automation",
+      caseSensitive: true,
+    }),
+    route("marketing/whatsapp", marker, {
+      id: "marketing-whatsapp",
+      caseSensitive: true,
+    }),
+    route("marketing/whatsapp/leads", marker, {
+      id: "marketing-whatsapp-leads",
+      caseSensitive: true,
+    }),
+    route("marketing/whatsapp/messages/:campaignId", marker, {
+      id: "marketing-whatsapp-message",
+      caseSensitive: true,
+    }),
+    route("marketing/whatsapp/templates", marker, {
+      id: "marketing-whatsapp-templates",
+      caseSensitive: true,
+    }),
+    route("marketing/whatsapp/templates/new", marker, {
+      id: "marketing-whatsapp-template-new",
+      caseSensitive: true,
+    }),
+    route("marketing/whatsapp/templates/:templateId", marker, {
+      id: "marketing-whatsapp-template",
+      caseSensitive: true,
+    }),
     route("support-inbox/:inboxTab?", "routes/support/inbox.tsx", {
       id: "support-inbox",
       caseSensitive: true,
@@ -159,6 +236,10 @@ export function getAcademyRoutes(): RouteConfigEntry {
       id: "notifications",
       caseSensitive: true,
     }),
+    route("settings/settings.json", marker, {
+      id: "settings-json",
+      caseSensitive: true,
+    }),
     route("settings/:settingsTab?", "routes/settings-marker.tsx", {
       id: "settings",
       caseSensitive: true,
@@ -220,6 +301,20 @@ export function getAcademyRoutes(): RouteConfigEntry {
     }),
     route("practice/:courseSlug/:questionId", "routes/practice/question.tsx", {
       id: "practice-question",
+      caseSensitive: true,
+    }),
+    // Coding challenge: the public page about it, patterns, and the home with
+    // what is open in its middle (a problem, a video day, a pattern).
+    route("challenge/:slug/about", "routes/challenge/about.tsx", {
+      id: "challenge-overview",
+      caseSensitive: true,
+    }),
+    route("challenge/:slug/patterns", "routes/challenge/patterns.tsx", {
+      id: "challenge-patterns",
+      caseSensitive: true,
+    }),
+    route("challenge/:slug/:view?/:itemId?", "routes/challenge/home.tsx", {
+      id: "challenge-home",
       caseSensitive: true,
     }),
     route("learn/:courseSlug/:lectureSlug?", "routes/learning.tsx", {

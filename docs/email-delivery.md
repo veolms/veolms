@@ -64,6 +64,31 @@ the settings page shows and can undo. Bulk-lane mail also carries
 `EMAIL_API_URL` must be the address mail clients can reach the API at
 (`https://api.example.com`); unset, `WEB_URL/api` is assumed.
 
+## What we know about a marketing email
+
+| Shown        | Where it comes from                                                                                          |
+| ------------ | ------------------------------------------------------------------------------------------------------------ |
+| Sent         | The mail provider accepted it                                                                                |
+| Delivered    | Amazon SES says the person's mail server took it                                                             |
+| Opened       | A small picture was loaded. A guide only: some mail apps load every picture by themselves, others block them |
+| Clicked      | A link was opened; exact                                                                                     |
+| Bounced      | Amazon SES says the address turned it away                                                                   |
+| Spam         | Amazon SES says the person marked it as spam                                                                 |
+| Unsubscribed | The person used the email's unsubscribe link                                                                 |
+
+Delivered, bounced and spam need Amazon SES to report back. Once, in AWS:
+
+1. SNS: create a standard topic.
+2. SES: create a configuration set with an event destination to that topic,
+   for Delivery, Bounce, Complaint and Reject.
+3. Set `EMAIL_SES_CONFIGURATION_SET` and `EMAIL_SES_TOPIC_ARN` and restart.
+4. SNS: subscribe `https://<api>/v1/email/events/ses` (HTTPS) to the topic. The
+   API confirms the subscription by itself.
+
+A permanently bounced address and one that marked an email as spam are never
+mailed again. A broadcast pauses itself when over 5 % of it bounces or over
+0.3 % is marked as spam, before the provider limits the whole account.
+
 ## Re-publishing a course
 
 Learners are told when a course is published the first time. A re-publish
@@ -78,6 +103,8 @@ after edits sends nothing unless the request asks:
 | `EMAIL_REPLY_TO`                      | unset   | A mailbox someone reads                                  |
 | `EMAIL_RATE_PER_SECOND`               | 5       | Sends per second handed to the provider                  |
 | `EMAIL_API_URL`                       | unset   | Public API address for unsubscribe links                 |
+| `EMAIL_SES_CONFIGURATION_SET`         | unset   | Amazon SES configuration set that reports on marketing   |
+| `EMAIL_SES_TOPIC_ARN`                 | unset   | The SNS topic those reports come from                    |
 | `NOTIFICATION_BULK_PER_CYCLE`         | 20      | Bulk emails per worker cycle (0 pauses bulk mail)        |
 | `NOTIFICATION_THROTTLE_PAUSE_SECONDS` | 900     | How long a lane rests after a throttle or policy refusal |
 | `NOTIFICATION_COURSE_WIDE_EMAIL`      | true    | false keeps course-wide notices in-app and push only     |

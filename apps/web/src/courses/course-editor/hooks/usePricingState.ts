@@ -22,6 +22,8 @@ export interface UsePricingStateArgs {
 
 export interface UsePricingStateResult {
   setServerPricing: Dispatch<SetStateAction<PricingFormState>>;
+  /** The price as last saved. */
+  serverPricing: PricingFormState;
   serverPricingRef: RefObject<PricingFormState>;
   pricingDraft: PricingFormState;
   setPricingDraft: Dispatch<SetStateAction<PricingFormState>>;
@@ -295,6 +297,7 @@ export function usePricingState({
   const [isUnpublishModalOpen, setIsUnpublishModalOpen] =
     useState<boolean>(false);
   return {
+    serverPricing,
     setServerPricing,
     serverPricingRef,
     pricingDraft,

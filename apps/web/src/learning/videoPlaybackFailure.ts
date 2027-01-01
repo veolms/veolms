@@ -15,6 +15,7 @@ export function videoPlaybackFailureNotice(error: unknown) {
     kind: "retry",
     illustration: "went-wrong",
     actionLabel: "Try again",
+    failure: toVideoPlaybackBootstrapError(error),
     ...videoPlaybackFailureWords(error),
   } as const;
 }
@@ -41,11 +42,29 @@ export function toVideoPlaybackBootstrapError(
       );
 }
 
+/**
+ * Whether a video's failure may be the connection's: worth asking again,
+ * without a click, as soon as the browser is back online.
+ */
+export function mayPlayOnceOnline(
+  failure: VideoPlaybackBootstrapError | null,
+): boolean {
+  return (
+    failure?.code === "OFFLINE_LESSON_UNAVAILABLE" ||
+    failure?.code === "NETWORK_UNAVAILABLE" ||
+    failure?.code === "PLAYBACK_BOOTSTRAP_TIMEOUT"
+  );
+}
+
 function videoPlaybackFailureWords(error: unknown): {
   title: string;
   message: string;
 } {
   const failure = toVideoPlaybackBootstrapError(error);
+  // Kept on this device but not playable now (expired, say): its own words.
+  if (failure.code === "OFFLINE_LESSON_UNAVAILABLE") {
+    return { title: "Not available offline", message: failure.message };
+  }
   const offline =
     typeof navigator !== "undefined" && navigator.onLine === false;
   if (offline || failure.code === "NETWORK_UNAVAILABLE") {

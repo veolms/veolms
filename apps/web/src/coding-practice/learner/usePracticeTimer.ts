@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { readTimer, writeTimer, type DeviceTimer } from "./deviceStore";
+import { useDeviceKey } from "./useDeviceKey";
 
 /** While running, the counted time is saved this often (a crash loses less). */
 const CHECKPOINT_MS = 30_000;
@@ -99,8 +100,9 @@ export function usePracticeTimer(
     bestSolveSeconds,
   }: { solved: boolean; bestSolveSeconds: number | null },
 ) {
+  const key = useDeviceKey(assignmentId);
   const [state, setState] = useState<TimerState>(() =>
-    initial(readTimer(assignmentId), solved, bestSolveSeconds),
+    initial(readTimer(key), solved, bestSolveSeconds),
   );
   const [now, setNow] = useState(() => Date.now());
   // The latest state, for saving from page-hide and unmount handlers.
@@ -108,17 +110,18 @@ export function usePracticeTimer(
   latest.current = state;
 
   useEffect(() => {
-    writeTimer(assignmentId, toDevice(state, Date.now()));
-  }, [assignmentId, state]);
+    writeTimer(key, toDevice(state, Date.now()));
+  }, [key, state]);
 
   const running = state.since !== null;
   useEffect(() => {
     if (!running) return undefined;
     const tick = window.setInterval(() => setNow(Date.now()), 1_000);
-    const checkpoint = window.setInterval(
-      () => setState((current) => fold(current, Date.now())),
-      CHECKPOINT_MS,
-    );
+    const checkpoint = window.setInterval(() => {
+      // Hidden: whether that time counts is known when the learner is back.
+      if (document.visibilityState !== "hidden")
+        setState((current) => fold(current, Date.now()));
+    }, CHECKPOINT_MS);
     return () => {
       window.clearInterval(tick);
       window.clearInterval(checkpoint);
@@ -130,14 +133,17 @@ export function usePracticeTimer(
   // Closing the page saves it too; it goes on from there when reopened.
   useEffect(() => {
     let hiddenAt: number | null = null;
-    const save = () =>
-      writeTimer(assignmentId, toDevice(latest.current, Date.now()));
+    const save = () => {
+      // Already saved when the tab hid; what came after is not counted.
+      if (hiddenAt === null)
+        writeTimer(key, toDevice(latest.current, Date.now()));
+    };
     const onVisibility = () => {
       const at = Date.now();
       if (document.visibilityState === "hidden") {
-        hiddenAt = at;
         setState((current) => fold(current, at));
         save();
+        hiddenAt = at;
         return;
       }
       const away = hiddenAt === null ? 0 : at - hiddenAt;
@@ -157,7 +163,7 @@ export function usePracticeTimer(
       window.removeEventListener("pagehide", save);
       save();
     };
-  }, [assignmentId]);
+  }, [key]);
 
   const seconds = Math.max(0, Math.floor(counted(state, now)));
   const limit = limitMinutes ? limitMinutes * 60 : null;

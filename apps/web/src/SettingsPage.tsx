@@ -1,6 +1,9 @@
+import { ArrowLeftIcon as ArrowLeft } from "@phosphor-icons/react/ArrowLeft";
+import { BracketsCurlyIcon as BracketsCurly } from "@phosphor-icons/react/BracketsCurly";
 import { GearSixIcon as GearSix } from "@phosphor-icons/react/GearSix";
 import {
   Suspense,
+  lazy,
   memo,
   useCallback,
   useEffect,
@@ -8,6 +11,8 @@ import {
   useRef,
   useState,
 } from "react";
+import { useLocation } from "react-router";
+import { StatusBarBand } from "./components/StatusBarBand";
 import { AppearanceSettings } from "./settings/AppearanceSettings";
 import { LearningSettings } from "./settings/LearningSettings";
 import { SidebarSettings } from "./settings/SidebarSettings";
@@ -30,16 +35,33 @@ import {
 } from "./routing/tabSessionState";
 import type { SettingsTab } from "./routing/tabSessionState";
 import { isEditingShortcutTarget } from "./keyboardShortcuts";
+import { PanelSlotContext } from "./components/PanelSlot";
 import { SwipeableTabPanel } from "./navigation/SwipeableTabPanel";
+import { cn } from "./lib/utils";
 import { authStore, useAuthStore } from "./store/auth.store";
 import { useCapabilities } from "./services/authorization";
 import { getSettingsTabs } from "./settings/settingsTabs";
 import { SettingsTabBar } from "./settings/SettingsTabBar";
 import { useSettingsTabShortcuts } from "./settings/useSettingsTabShortcuts";
 import { definePrerenderedBody } from "./routing/prerenderedBodies";
+import {
+  isSettingsJsonPath,
+  preloadSettingsJsonEditor,
+  SETTINGS_JSON_PATH,
+} from "./custom-themes/settingsJsonRouting";
+import { SettingsJsonEditorSkeleton } from "./custom-themes/SettingsJsonEditorSkeleton";
 import "./styles/features/settings/foundation.css";
 import "./styles/features/settings/preferences-responsive.css";
 export type { SettingsTab } from "./routing/tabSessionState";
+
+// The settings.json screen is its own chunk: only its address loads it (and
+// the editor pulls Monaco in on top). Never part of Settings itself, so
+// opening the Appearance tab costs nothing extra.
+const SettingsJsonRoute = lazy(() =>
+  import("./custom-themes/SettingsJsonRoute").then((module) => ({
+    default: module.SettingsJsonRoute,
+  })),
+);
 
 // Profile, notifications, privacy and the account only mean something to a
 // signed-in account, so their code is a chunk of its own that a guest's
@@ -69,6 +91,8 @@ export interface SettingsPageProps {
   showBackButton?: boolean;
   onProfileSaved?: (profile: ProfilePreferences) => void;
   theme: DisplayMode;
+  /** The mode actually on screen after resolving `theme`. */
+  resolvedTheme: "light" | "dark";
   isFullscreen: boolean;
   onToggleFullscreen: () => void;
   onThemeChange: (theme: DisplayMode, origin?: ThemeRevealOrigin) => void;
@@ -139,6 +163,7 @@ export function SettingsPage({
   showBackButton = false,
   onProfileSaved,
   theme,
+  resolvedTheme,
   isFullscreen,
   onToggleFullscreen,
   onThemeChange,
@@ -155,6 +180,8 @@ export function SettingsPage({
   userRoles,
 }: SettingsPageProps) {
   const activeTab = normalizeSettingsTab(tab);
+  const location = useLocation();
+  const settingsJsonOpen = isSettingsJsonPath(location.pathname);
   const storeIsAuthenticated = useAuthStore((state) => state.isAuthenticated);
   // Settings routes remain reachable so users can see where to sign in, but
   // account-owned controls must follow the same live session state as the
@@ -168,6 +195,7 @@ export function SettingsPage({
   const isConfirmedGuest = isAuthReady && !isAuthenticated;
   // Staff with link.manage also get Links. Added once the page has mounted,
   // so the first render matches the prerendered tab row.
+  const [panelSlot, setPanelSlot] = useState<HTMLElement | null>(null);
   const [mounted, setMounted] = useState(false);
   useEffect(() => setMounted(true), []);
   const capabilities = useCapabilities({
@@ -199,6 +227,7 @@ export function SettingsPage({
       onExitSettings,
       onProfileSaved,
       theme,
+      resolvedTheme,
       isFullscreen,
       onToggleFullscreen,
       onThemeChange,
@@ -230,6 +259,7 @@ export function SettingsPage({
       onToggleFullscreen,
       pageTabColors,
       role,
+      resolvedTheme,
       sidebarMode,
       sidebarPreferences,
       sidebarWidthIsDefault,
@@ -255,9 +285,20 @@ export function SettingsPage({
 
   const leaveSettings = useCallback(() => onExitSettings?.(), [onExitSettings]);
 
-  const renderSettingsTab = (panelTab: SettingsTab) => (
-    <SettingsTabContent panelTab={panelTab} pageProps={pageProps} />
-  );
+  const renderSettingsTab = (panelTab: SettingsTab) => {
+    if (panelTab === "appearance" && settingsJsonOpen) {
+      return (
+        <Suspense fallback={<SettingsJsonEditorSkeleton />}>
+          <SettingsJsonRoute
+            academyTheme={academyTheme}
+            currentMode={resolvedTheme}
+            canEdit={canEditAuthenticatedSettings}
+          />
+        </Suspense>
+      );
+    }
+    return <SettingsTabContent panelTab={panelTab} pageProps={pageProps} />;
+  };
 
   const prepareTab = useCallback((id: SettingsTab) => {
     setPreparedTabs((current) => {
@@ -315,7 +356,7 @@ export function SettingsPage({
 
       const transientSurfaceIsOpen = Array.from(
         document.querySelectorAll<HTMLElement>(
-          '[role="dialog"], [role="menu"], [role="listbox"]',
+          '[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"], [data-side-panel]',
         ),
       ).some((element) => {
         const style = getComputedStyle(element);
@@ -336,13 +377,21 @@ export function SettingsPage({
   }, [leaveSettings]);
 
   useSettingsTabShortcuts({
-    tabIds: visibleTabIds,
+    tabIds: settingsJsonOpen ? [] : visibleTabIds,
     getCurrentTab: readSettingsTab,
     onNavigate: navigateTabShortcut,
   });
 
   return (
-    <div className="settings-page" aria-labelledby="settings-page-title">
+    <div
+      className={cn(
+        "settings-page",
+        settingsJsonOpen &&
+          "flex flex-col max-[640px]:min-h-[calc(100dvh-var(--application-page-block-start)-var(--application-page-block-end))]! [:root[data-content-layout=edge-to-edge]_&]:min-h-[calc(100dvh-var(--application-page-block-start)-var(--application-page-block-end))]!",
+      )}
+      aria-labelledby="settings-page-title"
+    >
+      <StatusBarBand />
       {/* Only the section tabs stay pinned while the page scrolls; the
           heading above them scrolls away. The header therefore takes no
           box of its own (`contents`), which lets the tabs stick against the
@@ -360,6 +409,40 @@ export function SettingsPage({
               dock's palette), not here. On a phone or narrow window the gear,
               decoration only, is hidden so the heading's text keeps its room. */}
           <div className="ml-auto flex shrink-0 items-center gap-3">
+            {canEditAuthenticatedSettings ? (
+              settingsJsonOpen ? (
+                <button
+                  type="button"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-(--border) bg-(--card-surface) px-2.5 text-[0.74rem] font-semibold text-(--text-secondary) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
+                  title="Back to appearance"
+                  onClick={() =>
+                    onNavigatePage?.(`/settings/${SETTINGS_DEFAULT_TAB}`)
+                  }
+                >
+                  <ArrowLeft size={14} weight="bold" />
+                  Appearance
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-(--border) bg-(--card-surface) px-2.5 text-[0.74rem] font-semibold text-(--text-secondary) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
+                  aria-label="Open settings.json"
+                  title="Open settings.json"
+                  onPointerEnter={() =>
+                    void preloadSettingsJsonEditor().catch(() => undefined)
+                  }
+                  onPointerDown={() =>
+                    void preloadSettingsJsonEditor().catch(() => undefined)
+                  }
+                  onFocus={() =>
+                    void preloadSettingsJsonEditor().catch(() => undefined)
+                  }
+                  onClick={() => onNavigatePage?.(SETTINGS_JSON_PATH)}
+                >
+                  <BracketsCurly size={16} weight="bold" />
+                </button>
+              )
+            ) : null}
             <div
               className="settings-page__icon max-md:hidden!"
               aria-hidden="true"
@@ -369,42 +452,59 @@ export function SettingsPage({
           </div>
         </div>
 
-        <SettingsTabBar
-          tabs={visibleTabs}
-          activeTab={activeTab}
-          idPrefix="settings-tab"
-          panelId="settings-tab-panel"
-          label="Settings sections"
-          navRef={tabListRef}
-          onPrepare={prepareTab}
-          onSelect={navigateTab}
-          getTabClassName={(id) =>
-            !isAuthReady && isSignedInSettingsTab(id)
-              ? "[html:not([data-session-hint])_&]:hidden!"
-              : ""
-          }
-        />
+        {settingsJsonOpen ? null : (
+          <SettingsTabBar
+            tabs={visibleTabs}
+            activeTab={activeTab}
+            idPrefix="settings-tab"
+            panelId="settings-tab-panel"
+            label="Settings sections"
+            navRef={tabListRef}
+            onPrepare={prepareTab}
+            onSelect={navigateTab}
+            getTabClassName={(id) =>
+              !isAuthReady && isSignedInSettingsTab(id)
+                ? "[html:not([data-session-hint])_&]:hidden!"
+                : ""
+            }
+          />
+        )}
       </header>
 
-      <SwipeableTabPanel
-        tabs={visibleTabIds}
-        activeTab={activeTab}
-        onTabChange={(nextTab) => void navigateTab(nextTab)}
-        tabListRef={tabListRef}
-        id="settings-tab-panel"
-        className="settings-tab-content pb-8"
-        stateAttribute="data-settings-tab"
-        labelledBy={`settings-tab-${activeTab}`}
-        onSwipeStart={prepareSwipeNeighbors}
-        nativeOnFinePointer
-        focusable={false}
-      >
-        {(panelTab) =>
-          panelTab === activeTab || preparedTabs.has(panelTab)
-            ? renderSettingsTab(panelTab)
-            : null
-        }
-      </SwipeableTabPanel>
+      {settingsJsonOpen ? (
+        <div
+          id="settings-tab-panel"
+          className="settings-tab-content flex min-h-0 flex-1 flex-col"
+        >
+          {renderSettingsTab(activeTab)}
+        </div>
+      ) : (
+        <SwipeableTabPanel
+          tabs={visibleTabIds}
+          activeTab={activeTab}
+          onTabChange={(nextTab) => void navigateTab(nextTab)}
+          tabListRef={tabListRef}
+          id="settings-tab-panel"
+          className="settings-tab-content pb-8"
+          stateAttribute="data-settings-tab"
+          labelledBy={`settings-tab-${activeTab}`}
+          onSwipeStart={prepareSwipeNeighbors}
+          nativeOnFinePointer
+          focusable={false}
+        >
+          {(panelTab) =>
+            panelTab === activeTab || preparedTabs.has(panelTab) ? (
+              // A tab kept ready out of sight shows no panel.
+              <PanelSlotContext
+                value={panelTab === activeTab ? panelSlot : null}
+              >
+                {renderSettingsTab(panelTab)}
+              </PanelSlotContext>
+            ) : null
+          }
+        </SwipeableTabPanel>
+      )}
+      <div ref={setPanelSlot} className="contents" />
     </div>
   );
 }

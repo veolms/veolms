@@ -182,3 +182,12 @@ export function copiedMessagesText(messages: readonly CopiedMessage[]): string {
 export function plainPreview(text: string): string {
   return chatPreviewText(text);
 }
+
+export function formatPersonSubline(
+  username: string | null | undefined,
+  roleLabel: string,
+): string {
+  return [username ? `@${username}` : null, roleLabel]
+    .filter(Boolean)
+    .join(" · ");
+}

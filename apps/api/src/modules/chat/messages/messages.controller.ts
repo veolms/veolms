@@ -189,8 +189,19 @@ export function createMessagesController({
       return service.receipts(request.user!.id, request.body.receipts);
     },
 
-    async typing(request: FastifyRequest<RoomParams>) {
-      return service.typing(request.user!.id, request.params.roomId);
+    async typing(
+      request: FastifyRequest<
+        RoomParams & { Querystring: { activity?: string } }
+      >,
+    ) {
+      const { activity } = request.query;
+      return service.typing(
+        request.user!.id,
+        request.params.roomId,
+        activity === "recording" || activity === "stopped"
+          ? activity
+          : undefined,
+      );
     },
   };
 }

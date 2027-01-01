@@ -33,6 +33,8 @@ export interface UseShellRefsResult {
   appliedThemeRef: RefObject<"light" | "dark" | null>;
   appliedPaletteRef: RefObject<string | null>;
   paletteStyleRequestRef: RefObject<number>;
+  paletteSelectionRequestRef: RefObject<number>;
+  paletteSelectionPendingRef: RefObject<boolean>;
   themeRevealOriginRef: RefObject<ThemeRevealOrigin | null>;
   revertPalettePreviewRef: RefObject<
     ((origin?: ThemeRevealOrigin) => void) | null
@@ -87,6 +89,12 @@ export function useShellRefs({
   const appliedThemeRef = useRef<"light" | "dark" | null>(null);
   const appliedPaletteRef = useRef<string | null>(null);
   const paletteStyleRequestRef = useRef(0);
+  // Monotonic id of the newest confirmed palette choice. It keeps its own
+  // identity so dismissing an unconfirmed preview cannot cancel the choice.
+  const paletteSelectionRequestRef = useRef(0);
+  // Whether that confirmed choice is still waiting on its stylesheet.
+  // Closing the menu must leave a pending choice alone.
+  const paletteSelectionPendingRef = useRef(false);
   // Pointer-triggered display-mode commits stage their pointer position
   // here so the next reveal emanates from the interaction that caused it.
   // Keyboard and OS-triggered commits leave it null, and the theme effect
@@ -169,6 +177,8 @@ export function useShellRefs({
     appliedThemeRef,
     appliedPaletteRef,
     paletteStyleRequestRef,
+    paletteSelectionRequestRef,
+    paletteSelectionPendingRef,
     themeRevealOriginRef,
     revertPalettePreviewRef,
     activateAppearanceOptionRef,

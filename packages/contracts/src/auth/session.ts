@@ -120,6 +120,15 @@ export const otpSendResponseSchema = authMessageResponseSchema.extend({
         "WhatsApp (other countries, and India when SMS fails), or (a TA " +
         "account) the notices chat of the learner account it is linked to.",
     }),
+  loggedToConsole: z
+    .boolean()
+    .optional()
+    .meta({
+      description:
+        "True when email is not configured on a production server " +
+        "(EMAIL_TRANSPORT=console), so the code was written to the server log " +
+        "instead of emailed.",
+    }),
 });
 
 export const loginResponseSchema = z.object({
@@ -401,3 +410,6 @@ export type TotpEnableRequest = z.input<typeof totpEnableRequestSchema>;
 export type GoogleOneTapNonceResponse = z.output<
   typeof googleOneTapNonceResponseSchema
 >;
+
+/** Live stream event: the sign-in behind the stream has ended. */
+export const SESSION_ENDED_EVENT = "session.ended";

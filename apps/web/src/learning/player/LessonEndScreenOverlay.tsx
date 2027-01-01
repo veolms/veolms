@@ -12,6 +12,7 @@ import { ArrowElbowDownLeftIcon as ArrowElbowDownLeft } from "@phosphor-icons/re
 import { ListChecksIcon as ListChecks } from "@phosphor-icons/react/ListChecks";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { usePlayerMobileInteraction } from "@veolms/video-player";
+import { UNSAVED_WRITING_SELECTOR } from "../keptWriting";
 
 export interface NextLessonInfo {
   id: number;
@@ -126,6 +127,13 @@ export function LessonEndScreenOverlay({
 
   useEffect(() => {
     if (!isCountdownActive || countdownHeld || minimized) {
+      return;
+    }
+
+    // Someone with unsaved words on the page is writing: the next lesson
+    // waits, as after a click on this screen.
+    if (document.querySelector(UNSAVED_WRITING_SELECTOR)) {
+      setCountdownHeld(true);
       return;
     }
 
@@ -280,7 +288,7 @@ export function LessonEndScreenOverlay({
           <ListChecks
             weight="bold"
             aria-hidden="true"
-            className="mb-3 hidden size-11 text-(--accent) [@container_(min-height:15rem)]:block @4xl:size-16"
+            className="mb-3 hidden size-11 text-(--accent-on-dark) [@container_(min-height:15rem)]:block @4xl:size-16"
           />
           <p className="text-sm font-medium text-white/65 @4xl:text-base">
             {QUIZ_LABEL}
@@ -385,7 +393,7 @@ export function LessonEndScreenOverlay({
             <CheckCircle
               weight="fill"
               aria-hidden="true"
-              className="mb-3 hidden size-11 text-(--accent) [@container_(min-height:15rem)]:block @4xl:size-16"
+              className="mb-3 hidden size-11 text-(--accent-on-dark) [@container_(min-height:15rem)]:block @4xl:size-16"
             />
             {/* The last lesson ending used to announce the course as
                 completed even with earlier lessons skipped. */}
@@ -451,6 +459,16 @@ const centralBandClass = "h-15.5 w-[12.625rem] shrink-0";
 /** Side buttons, beside the central controls: no key marks, less padding. */
 const sideButtonClass =
   "inline-flex h-9 shrink-0 cursor-pointer items-center justify-center rounded-lg px-3 text-sm font-semibold whitespace-nowrap transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white";
+/**
+ * The quiz's two buttons need about 14rem beside the central controls, on
+ * top of the controls' own 12.6rem. A player narrower than this (a phone)
+ * puts them in a row under the controls instead of letting them run off
+ * the screen's edges.
+ */
+const HIDE_WHEN_QUIZ_BUTTONS_BELOW = "[@container_(max-width:30rem)]:hidden";
+const SHOW_WHEN_QUIZ_BUTTONS_BELOW = "[@container_(max-width:30rem)]:flex";
+const quizRowButtonClass =
+  "inline-flex h-8 min-w-0 shrink-0 cursor-pointer items-center justify-center rounded-lg px-4 text-sm font-semibold whitespace-nowrap transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white";
 
 /**
  * The end screen where the player's central controls are shown. Three
@@ -532,7 +550,9 @@ function LessonEndScreenAroundCentralControls({
             <button
               type="button"
               onClick={firstAction.onClick}
-              className={`${sideButtonClass} bg-white/12 text-white hover:bg-white/20 [@container_(min-height:16.5rem)]:hidden`}
+              className={`${sideButtonClass} bg-white/12 text-white hover:bg-white/20 [@container_(min-height:16.5rem)]:hidden ${
+                quiz ? HIDE_WHEN_QUIZ_BUTTONS_BELOW : ""
+              }`}
             >
               {firstAction.label}
             </button>
@@ -544,7 +564,9 @@ function LessonEndScreenAroundCentralControls({
             <button
               type="button"
               onClick={secondAction.onClick}
-              className={`${sideButtonClass} bg-white text-black hover:bg-white/85 [@container_(min-height:16.5rem)]:hidden`}
+              className={`${sideButtonClass} bg-white text-black hover:bg-white/85 [@container_(min-height:16.5rem)]:hidden ${
+                quiz ? HIDE_WHEN_QUIZ_BUTTONS_BELOW : ""
+              }`}
               aria-label={secondAction.ariaLabel}
             >
               {secondAction.label}
@@ -552,11 +574,36 @@ function LessonEndScreenAroundCentralControls({
           ) : null}
         </div>
       </div>
-      <div className="hidden items-start justify-center gap-2 pt-2 [@container_(min-height:16.5rem)]:flex">
+      <div
+        className={`hidden items-start justify-center gap-2 px-3 pt-2 [@container_(min-height:16.5rem)]:flex ${
+          quiz ? SHOW_WHEN_QUIZ_BUTTONS_BELOW : ""
+        }`}
+      >
         {quiz ? (
           <>
-            <SkipQuizKeycap onSkip={quiz.onSkip} />
-            <AttemptQuizKeycap onAttempt={quiz.onAttempt} />
+            {/* A short, narrow player: plain buttons in a row under the
+                central controls. Tall enough, the keycaps take their place. */}
+            <div className="flex items-center justify-center gap-2 [@container_(min-height:16.5rem)]:hidden">
+              <button
+                type="button"
+                onClick={quiz.onSkip}
+                className={`${quizRowButtonClass} bg-white/12 text-white hover:bg-white/20`}
+              >
+                Skip Quiz
+              </button>
+              <button
+                type="button"
+                onClick={quiz.onAttempt}
+                className={`${quizRowButtonClass} bg-white text-black hover:bg-white/85`}
+                aria-label="Attempt quiz"
+              >
+                Attempt Quiz
+              </button>
+            </div>
+            <div className="hidden flex-wrap items-center justify-center gap-2 [@container_(min-height:16.5rem)]:flex">
+              <SkipQuizKeycap onSkip={quiz.onSkip} />
+              <AttemptQuizKeycap onAttempt={quiz.onAttempt} />
+            </div>
           </>
         ) : isCountdownActive ? (
           <button
@@ -797,7 +844,7 @@ function CountdownRing({
           strokeWidth="3"
           strokeDasharray={RING_LENGTH}
           strokeDashoffset={RING_LENGTH}
-          className="stroke-(--accent)"
+          className="stroke-(--accent-on-dark)"
         />
       </svg>
       <span className="text-xl font-semibold tabular-nums @4xl:text-3xl">

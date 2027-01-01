@@ -167,9 +167,11 @@ export interface OrderQuizTotals {
  * For each order with a quiz pass in it: how many of the quizzes it opens
  * the buyer has attempted. A quiz pass opens every quiz attached to its
  * course (`course_quiz_pricing`), and each attached quiz is a
- * `quiz_assignments` row; those of deleted quizzes, and of deleted or
- * unpublished lessons, are not offered and do not count. An attempt still
- * in progress counts: its questions have been seen.
+ * `quiz_assignments` row; those of deleted or unpublished lessons are not
+ * offered and do not count. A removed link (quiz deleted or taken off its
+ * lesson) counts only for a buyer who attempted it, so removing a quiz
+ * never makes that buyer more refundable. An attempt still in progress
+ * counts: its questions have been seen.
  */
 export async function getOrderQuizTotals(
   database: Executor,
@@ -194,9 +196,14 @@ export async function getOrderQuizTotals(
       select distinct p.order_id, p.order_item_id, qa.id as assignment_id
       from passes p
       join quiz_assignments qa on qa.course_id = p.course_id
-      join quizzes q on q.id = qa.quiz_id and q.deleted_at is null
+      join quizzes q on q.id = qa.quiz_id
       join course_lessons l on l.id = qa.lesson_id
         and l.deleted_at is null and l.is_published
+      where (qa.deleted_at is null and q.deleted_at is null)
+        or exists (
+          select 1 from quiz_attempts a
+          where a.assignment_id = qa.id and a.user_id = ${userId}
+        )
     )
     select
       o.order_id,

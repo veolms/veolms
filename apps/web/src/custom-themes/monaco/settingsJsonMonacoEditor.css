@@ -1,0 +1,16 @@
+/*
+ * Plain CSS because these are third-party custom properties Monaco reads
+ * internally; Tailwind cannot express values for another library's widgets.
+ *
+ * monaco-editor 0.58 styles its menus, suggest list and hover widgets with
+ * VS Code's "modern UI" dimension variables, but standalone Monaco never
+ * defines them. Without values the context menu loses its rounding and its
+ * border (`var(--vscode-strokeThickness)` makes the whole border declaration
+ * invalid). Colors still come from the theme built in the component; only the
+ * dimensions live here, scoped to this editor and the widgets it opens.
+ */
+.settings-json-editor {
+  --vscode-cornerRadius-large: 0.75rem;
+  --vscode-cornerRadius-medium: 0.5rem;
+  --vscode-strokeThickness: 1px;
+}

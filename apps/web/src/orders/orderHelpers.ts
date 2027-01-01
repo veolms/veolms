@@ -314,7 +314,8 @@ export function getCourseBrandBadge(title: string = ""): BrandBadge {
 
   return {
     label: initials || "CO",
-    bgColor: "color-mix(in srgb, var(--accent) 80%, black)",
+    // Darker, and the dark letters most themes put on it get hard to read.
+    bgColor: "color-mix(in srgb, var(--accent) 93%, black)",
     textColor: "var(--on-accent, #ffffff)",
   };
 }

@@ -104,18 +104,23 @@ export function createMasterManifestCache(
 
   /**
    * The master playlist at `key` if it is cached or can be read within the
-   * timeout; otherwise undefined. Never throws.
+   * timeout; otherwise undefined. Never throws. `onTimeout` is told when it
+   * was only the timeout.
    */
   async function resolve(
     key: string,
     read: ManifestTextReader,
+    onTimeout?: () => void,
   ): Promise<string | undefined> {
     const cached = get(key);
     if (cached !== undefined) return cached;
 
     let timer: ReturnType<typeof setTimeout> | undefined;
     const timeout = new Promise<undefined>((settle) => {
-      timer = setTimeout(() => settle(undefined), timeoutMs);
+      timer = setTimeout(() => {
+        settle(undefined);
+        onTimeout?.();
+      }, timeoutMs);
     });
     try {
       const pending = startRead(key, read);

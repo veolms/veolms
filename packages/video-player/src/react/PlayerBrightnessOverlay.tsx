@@ -10,6 +10,9 @@ const MAX_BRIGHTNESS_SCRIM_OPACITY = 0.85;
  */
 export function PlayerBrightnessOverlay() {
   const brightness = usePlayerState(({ ui }) => ui.brightness);
+  // Inside the app the screen itself dims: a scrim too would dim twice.
+  const systemBrightness = usePlayerState(({ ui }) => ui.systemBrightness);
+  if (systemBrightness) return null;
   if (brightness >= MAX_PLAYER_BRIGHTNESS - 0.001) return null;
 
   const dimOpacity = Math.max(

@@ -91,8 +91,8 @@
      `.courses-main-frame`. `will-change` gives each a layer of its own. */
   [data-shell-drag-surface] > i {
     position: absolute;
-    top: 12px;
-    bottom: 10px;
+    top: var(--shell-frame-block-start, 12px);
+    bottom: var(--shell-frame-block-end, 10px);
     border-radius: 18px;
     background: var(--main-surface);
     box-shadow: var(--application-frame-shadow, var(--card-shadow));
@@ -109,7 +109,9 @@
      uncover. Its size depends on the viewport alone, so a drag never changes
      it. */
   [data-shell-drag-surface="body"] > i {
-    right: 12px;
+    /* the frame's right edge, beside the Dynamic Island's strip when it is
+       on this side (landscape iPhone) */
+    right: calc(12px + var(--app-inset-right));
     width: calc(100vw - 112px);
   }
 }

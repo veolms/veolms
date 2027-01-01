@@ -155,6 +155,7 @@ test("a draft says what to fix before Publish, the checklist opens that part, an
     mimeType: "image/png",
     buffer: THUMBNAIL,
   });
+  await page.getByRole("button", { name: "Use picture" }).click();
   expect((await thumbnailSaved).status()).toBe(200);
   await expect(saveState(page, "All saved")).toBeVisible();
 
@@ -191,22 +192,29 @@ test("unpublishing a course takes it out of the learners' course list", async ({
   browser,
 }) => {
   test.setTimeout(180_000);
+  // A tag of their own in the titles, to find both by searching.
+  const tag = `list${Date.now().toString(36)}`;
+  const unpublished = `Unpublish journey ${tag}`;
+  const stays = `Still listed ${tag}`;
   const course = await academy.createCourse({
-    title: "Unpublish journey",
+    title: unpublished,
     status: "published",
   });
-  // A second course that stays published: once it shows, the list is in.
-  await academy.createCourse({ title: "Still listed", status: "published" });
+  // A second course that stays published: once it shows, the results are in.
+  await academy.createCourse({ title: stays, status: "published" });
   const learner = await openSecondBrowser(
     browser,
     await academy.createLearner(),
   );
-  await learner.page.goto("/courses");
+  // The list loads a page at a time. Searching for the tag puts both courses
+  // on one page, so a course that is not shown is not in the list at all.
+  const searchCourses = async () => {
+    await learner.page.goto("/courses");
+    await learner.page.getByPlaceholder("Search courses...").fill(tag);
+  };
+  await searchCourses();
   await expect(
-    learner.page
-      .getByText("Unpublish journey")
-      .filter({ visible: true })
-      .first(),
+    learner.page.getByText(unpublished).filter({ visible: true }).first(),
   ).toBeVisible({ timeout: 60_000 });
 
   await academy.signInAsAdmin();
@@ -221,10 +229,10 @@ test("unpublishing a course takes it out of the learners' course list", async ({
   ).toBeVisible();
   await page.keyboard.up("Enter");
 
-  await learner.page.goto("/courses");
+  await searchCourses();
   await expect(
-    learner.page.getByText("Still listed").filter({ visible: true }).first(),
+    learner.page.getByText(stays).filter({ visible: true }).first(),
   ).toBeVisible({ timeout: 60_000 });
-  await expect(learner.page.getByText("Unpublish journey")).toHaveCount(0);
+  await expect(learner.page.getByText(unpublished)).toHaveCount(0);
   await learner.context.close();
 });

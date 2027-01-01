@@ -49,11 +49,17 @@ export function ResultsPane({
   onGoToLine,
   actions,
   testcasePanel,
+  serverCases,
+  score,
 }: {
   /** Buttons at the end of the tab row (maximise). */
   actions?: ReactNode;
   /** Function questions: the editable cases (LeetCode's Testcase tab). */
   testcasePanel?: ReactNode;
+  /** The big tests, shown under the device's results. */
+  serverCases?: ReactNode;
+  /** The server's counts, when a test this device never ran failed. */
+  score?: { passed: number; total: number };
   kind: CodingExerciseKind;
   /** False for free practice: no Tests tab. */
   withTests?: boolean;
@@ -111,8 +117,10 @@ export function ResultsPane({
   }, [previewInput, tab]);
 
   const passed =
-    report?.tests.filter((test) => test.status === "passed").length ?? 0;
-  const total = report?.tests.length ?? 0;
+    score?.passed ??
+    report?.tests.filter((test) => test.status === "passed").length ??
+    0;
+  const total = score?.total ?? report?.tests.length ?? 0;
   const hasPreview = kind === "web" || kind === "react";
 
   return (
@@ -202,7 +210,9 @@ export function ResultsPane({
               kind={kind}
               showHiddenDetails={showHiddenDetails}
               onGoToLine={onGoToLine}
+              score={score}
             />
+            {serverCases}
             {report && !report.problem && report.errors.length > 0 ? (
               <div className={`border-t px-4 py-3 ${HAIRLINE}`}>
                 <p className="text-xs font-semibold text-(--text-secondary)">

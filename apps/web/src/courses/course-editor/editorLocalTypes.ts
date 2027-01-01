@@ -43,6 +43,28 @@ export interface ExtrasState {
   autoEmailCertificate: boolean;
 }
 
+/**
+ * What a lesson save did: true (all sent), false (failed), "held" (nothing
+ * sent: only fields kept from earlier wait for Keep or Discard) or
+ * "partly-held" (the rest was sent, kept fields wait). Both held words are
+ * truthy, so a caller that only asks "did it go?" needs no change.
+ */
+export type PersistLessonResult = boolean | "held" | "partly-held";
+
+/** The toast a card Save shows for a save that did not fail. */
+export const lessonSaveToast = (
+  result: Exclude<PersistLessonResult, false>,
+): { message: string; type: "success" | "info" } =>
+  result === true
+    ? { message: "Lesson changes saved successfully.", type: "success" }
+    : {
+        message:
+          result === "held"
+            ? "Your kept changes wait for Keep or Discard at the top of the page. Answer that first, then try again."
+            : "Your other changes were saved. Your kept changes wait for Keep or Discard at the top of the page. Answer that first, then try again.",
+        type: "info",
+      };
+
 export interface PersistLessonOptions {
   collapseOnSuccess?: boolean;
   showCleanToast?: boolean;

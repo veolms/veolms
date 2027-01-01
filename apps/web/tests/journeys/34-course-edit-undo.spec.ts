@@ -134,6 +134,7 @@ async function uploadBanner(page: Page) {
     mimeType: "image/png",
     buffer: BANNER,
   });
+  await page.getByRole("button", { name: "Use picture" }).click();
   expect((await saved).status()).toBe(200);
   await expect(saveState(page, "All saved")).toBeVisible();
 }
@@ -169,7 +170,7 @@ test("a removed banner can be undone for a moment, then goes when the message en
   });
 
   await uploadBanner(page);
-  await expect(page.getByText("course-banner.png")).toBeVisible();
+  await expect(page.getByText("course-banner.webp")).toBeVisible();
 
   // Undo sends nothing: after a reload the banner is still there.
   await removeBanner(page);
@@ -252,6 +253,7 @@ test("after a failed thumbnail upload, a removal, a refused file and Undo, Try a
     mimeType: "image/png",
     buffer: BANNER,
   });
+  await page.getByRole("button", { name: "Use picture" }).click();
   expect((await saved).status()).toBe(200);
   await expect(saveState(page, "All saved")).toBeVisible();
 
@@ -267,6 +269,7 @@ test("after a failed thumbnail upload, a removal, a refused file and Undo, Try a
     mimeType: "image/png",
     buffer: BANNER,
   });
+  await page.getByRole("button", { name: "Use picture" }).click();
   await expect(cardTryAgain).toBeVisible({
     timeout: 60_000,
   });
@@ -573,3 +576,49 @@ async function useOwnOptionOnSecondCourse(
     page.getByRole("button", { name: `Remove ${title}` }),
   ).toBeVisible({ timeout: 60_000 });
 }
+
+test("a thumbnail picture being framed in one course is dropped when the page moves to another course", async ({
+  page,
+  context,
+  academy,
+}) => {
+  test.setTimeout(240_000);
+  await servePictures(context);
+  const first = await academy.createCourse({
+    title: "First course",
+    status: "draft",
+  });
+  const second = await academy.createCourse({
+    title: "Second course",
+    status: "draft",
+  });
+  await academy.signInAsAdmin();
+  await page.goto(`/courses/${second.id}/edit/basics`);
+  await expect(page.getByRole("button", { name: "Add banner" })).toBeVisible({
+    timeout: 90_000,
+  });
+
+  await page.getByLabel("Upload thumbnail").setInputFiles({
+    name: "course-thumbnail.png",
+    mimeType: "image/png",
+    buffer: BANNER,
+  });
+  const adjust = page.getByRole("dialog", { name: "Adjust your thumbnail" });
+  await expect(adjust).toBeVisible();
+
+  // Browser Back to the other course, with the Adjust box still open.
+  const saves: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "PATCH" && request.url().includes("/basics")) {
+      saves.push(request.url());
+    }
+  });
+  await page.evaluate((path) => {
+    window.history.pushState({}, "", path);
+    window.dispatchEvent(new PopStateEvent("popstate"));
+  }, `/courses/${first.id}/edit/basics`);
+
+  await expect(adjust).toBeHidden();
+  await page.waitForTimeout(1_500);
+  expect(saves.filter((url) => url.includes(first.id))).toEqual([]);
+});

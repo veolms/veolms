@@ -79,7 +79,7 @@ export function PartHeader({
         <Heading className="m-0 truncate text-lg leading-tight font-bold tracking-[-0.01em] text-(--text)">
           {title}
         </Heading>
-        <div className="mt-0.75 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[0.8125rem] text-(--le-text-4)">
+        <div className="mt-0.75 flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[calc(0.8125rem*var(--le-scale,1))] text-(--le-text-4)">
           <span className="text-(--le-text-2)">{purpose}</span>
           {facts}
         </div>

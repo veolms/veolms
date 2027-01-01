@@ -29,7 +29,7 @@ export function TopReviewersWidget({
           <button
             type="button"
             onClick={onViewAll}
-            className="text-xs font-semibold text-(--accent) hover:underline cursor-pointer"
+            className="text-xs font-semibold text-(--accent-ink) hover:underline cursor-pointer"
           >
             View all
           </button>
@@ -38,33 +38,34 @@ export function TopReviewersWidget({
 
       <div className="mt-4 flex flex-col gap-2.5">
         {reviewers.map((reviewer) => (
-          <div
+          <button
+            type="button"
             key={reviewer.id}
             onClick={() => onSelectReviewer?.(reviewer.name)}
-            className="flex items-center justify-between gap-3 rounded-xl p-2 transition-colors hover:bg-(--hover) cursor-pointer"
+            className="flex w-full items-center justify-between gap-3 rounded-xl border-0 bg-transparent p-2 text-left transition-colors hover:bg-(--hover) cursor-pointer"
           >
-            <div className="flex items-center gap-3 min-w-0">
+            <span className="flex items-center gap-3 min-w-0">
               <img
                 src={reviewer.avatarUrl}
-                alt={reviewer.name}
+                alt=""
                 className="h-8 w-8 rounded-full object-cover border border-(--border) bg-(--surface-strong)"
                 loading="lazy"
               />
-              <div className="min-w-0">
-                <div className="truncate font-bold text-xs md:text-sm text-(--text)">
+              <span className="block min-w-0">
+                <span className="block truncate font-bold text-xs md:text-sm text-(--text)">
                   {reviewer.name}
-                </div>
-                <div className="text-xs text-(--muted)">
+                </span>
+                <span className="block text-xs text-(--muted)">
                   {reviewer.reviewCount} reviews
-                </div>
-              </div>
-            </div>
+                </span>
+              </span>
+            </span>
 
-            <div className="flex items-center gap-1 text-xs font-bold text-(--text) shrink-0">
-              <Star size={13} weight="fill" className="text-(--accent)" />
+            <span className="flex items-center gap-1 text-xs font-bold text-(--text) shrink-0">
+              <Star size={13} weight="fill" className="text-(--accent-ink)" />
               <span>{reviewer.rating.toFixed(1)}</span>
-            </div>
-          </div>
+            </span>
+          </button>
         ))}
       </div>
     </ElevatedCard>

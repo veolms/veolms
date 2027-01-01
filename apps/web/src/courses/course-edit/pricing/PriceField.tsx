@@ -43,7 +43,7 @@ export function PriceField({
       <span className="flex items-center gap-2">
         <label
           htmlFor={id}
-          className="text-[0.84375rem] font-semibold text-(--text)"
+          className="text-[calc(0.84375rem*var(--le-scale,1))] font-semibold text-(--text)"
         >
           {label}
         </label>
@@ -58,7 +58,7 @@ export function PriceField({
       >
         <span
           aria-hidden="true"
-          className="pointer-events-none pl-3.5 text-[0.875rem] font-semibold text-(--le-text-3)"
+          className="pointer-events-none pl-3.5 text-[calc(0.875rem*var(--le-scale,1))] font-semibold text-(--le-text-3)"
         >
           {symbol}
         </span>
@@ -74,13 +74,13 @@ export function PriceField({
           aria-describedby={describedBy}
           onChange={(event) => onChange(event.target.value)}
           onBlur={onBlur}
-          className="h-full min-w-0 flex-1 border-none bg-transparent pr-3.5 pl-2 max-sm:-my-px max-sm:min-h-11 text-[0.875rem] font-semibold text-(--text) outline-none placeholder:text-(--le-text-4) disabled:cursor-not-allowed disabled:opacity-60"
+          className="h-full min-w-0 flex-1 border-none bg-transparent pr-3.5 pl-2 max-sm:-my-px max-sm:min-h-11 text-[calc(0.875rem*var(--le-scale,1))] font-semibold text-(--text) outline-none placeholder:text-(--le-text-4) disabled:cursor-not-allowed disabled:opacity-60"
         />
       </div>
       {error ? (
         <p
           id={errorId}
-          className="m-0 flex items-start gap-1.5 text-[0.78125rem] leading-normal font-medium text-(--danger)"
+          className="m-0 flex items-start gap-1.5 text-[calc(0.78125rem*var(--le-scale,1))] leading-normal font-medium text-(--danger)"
         >
           <WarningCircle
             size={14}
@@ -93,7 +93,7 @@ export function PriceField({
       ) : hint ? (
         <p
           id={hintId}
-          className="m-0 text-[0.78125rem] leading-normal text-(--le-text-3)"
+          className="m-0 text-[calc(0.78125rem*var(--le-scale,1))] leading-normal text-(--le-text-3)"
         >
           {hint}
         </p>

@@ -19,7 +19,7 @@ export function ProfileButtonPlaceholder({ className }: { className: string }) {
       <span className="courses-profile__avatar-wrap">
         <span className={`${PLACEHOLDER_SHAPE_CLASS} size-full rounded-full`} />
       </span>
-      <span className="gap-0!" aria-hidden="true">
+      <span className="courses-profile__copy gap-0!" aria-hidden="true">
         <span className={`${PLACEHOLDER_SHAPE_CLASS} h-3.5 w-24 rounded-md`} />
         <span
           className={`${PLACEHOLDER_SHAPE_CLASS} mt-2 h-3 w-16 rounded-md`}

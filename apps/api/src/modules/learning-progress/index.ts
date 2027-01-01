@@ -30,3 +30,12 @@ export {
   type CourseCompletionReader,
   type CourseWatchEvidence,
 } from "./course-completion.service.ts";
+// Used by the courses module: the learners a lesson's delete question names.
+export { countLearnersStarted } from "./lesson-learners.service.ts";
+// Used by the coding challenge: day ticks, goal and streak as Progress has them.
+export {
+  createLearningDays,
+  type LearningDay,
+  type LearningDays,
+  type LearningDaysView,
+} from "./learning-days.service.ts";

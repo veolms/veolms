@@ -28,6 +28,20 @@ export const liveStreamSchema = z.strictObject({
 });
 export type LiveStream = z.infer<typeof liveStreamSchema>;
 
+/**
+ * Which of the person's browser tabs is joining. One person may be on the
+ * call from several devices at once, so each gets its own place in the
+ * room. Left out, the join takes the person's single place, replacing
+ * whatever held it.
+ */
+export const liveJoinRequestSchema = z.strictObject({
+  deviceId: z
+    .string()
+    .regex(/^[A-Za-z0-9_-]{8,40}$/)
+    .optional(),
+});
+export type LiveJoinRequest = z.infer<typeof liveJoinRequestSchema>;
+
 /** What the class page needs to show the room (or the waiting screen). */
 export const liveJoinResponseSchema = z.strictObject({
   sessionId: z.uuid(),

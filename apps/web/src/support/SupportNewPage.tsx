@@ -3,17 +3,30 @@ import { MapPinIcon as MapPin } from "@phosphor-icons/react/MapPin";
 import { PaperPlaneRightIcon as PaperPlaneRight } from "@phosphor-icons/react/PaperPlaneRight";
 import { SealCheckIcon as SealCheck } from "@phosphor-icons/react/SealCheck";
 import type {
+  CreateSupportTicketRequest,
+  CreateSupportTicketResponse,
   SupportTicketCategory,
   SupportTicketKind,
 } from "@veolms/contracts/support";
+import type { VeoAgentSupportPrefill } from "@veolms/contracts";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
 
+import { buttonClassName } from "../components/Button";
 import { Checkbox } from "../components/Checkbox";
 import { ElevatedCard } from "../components/ElevatedCard";
+import { LoadError } from "../components/LoadError";
+import { CenteredLoadingSpinner } from "../components/LoadingSpinner";
+import { ToggleSwitch } from "../components/ToggleSwitch";
+import { useAccountKey } from "../learning/keptWriting";
+import { addressWithoutSearchText } from "../lib/currentAddress";
 import { useCurrentUser } from "../services/auth";
 import { useEnrolledCourses } from "../services/enrollments";
 import { useCreateSupportTicket } from "../services/support";
+import {
+  useSendVeoSupportForm,
+  useVeoSupportPrefill,
+} from "../services/veo-agent";
 import { SupportComposer } from "./SupportComposer";
 import { SupportPageHeader } from "./SupportTabs";
 import { SupportSelect } from "./SupportSelect";
@@ -26,7 +39,8 @@ import {
 } from "./supportCatalog";
 import { supportFieldLabelClasses, supportPageClasses } from "./supportLayout";
 import { readTechnicalDetails } from "./technicalDetails";
-import { useSupportDraft } from "./useSupportDraft";
+import { useKeptSupportForm } from "./useKeptSupportForm";
+import { readKeptWords, useSupportDraft } from "./useSupportDraft";
 
 const NO_COURSE = "none";
 
@@ -38,9 +52,12 @@ function readOrigin(params: URLSearchParams) {
   const label = params.get("fromLabel")?.trim().slice(0, 200);
   // Opened from a course (its card's menu): the course goes with the report.
   const courseId = params.get("courseId");
+  // The way back keeps a list's search; the report does not say what it was.
+  const reported = addressWithoutSearchText(path).slice(0, 500);
   return {
-    path: path.slice(0, 500),
-    label: label || path,
+    path,
+    reported,
+    label: label || reported.slice(0, 200),
     courseId: courseId && UUID_PATTERN.test(courseId) ? courseId : null,
   };
 }
@@ -48,37 +65,137 @@ function readOrigin(params: URLSearchParams) {
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu;
 
-/** /support/new?type=problem|feedback: report a problem or send feedback. */
+/**
+ * /support/new?type=problem|feedback: report a problem or send feedback. What
+ * is half written waits for the same account, a report about a post apart:
+ * words about something else must not go with it.
+ */
 export function SupportNewPage() {
+  const [params] = useSearchParams();
+  const post = params.get("category") === "post" ? params.get("from") : null;
+  const veoCard = params.get("veoDraft");
+  const cardId = veoCard && UUID_PATTERN.test(veoCard) ? veoCard : null;
+  const about = cardId ? `-veo-${cardId}` : post ? `-${post}` : "";
+  const keepAs = useAccountKey(`veolms-support-new${about}`);
+  return cardId ? (
+    <VeoSupportForm key={keepAs} keepAs={keepAs} cardId={cardId} />
+  ) : (
+    <SupportForm key={keepAs} keepAs={keepAs} />
+  );
+}
+
+/**
+ * Opened from a message Veo could not read: filled with the learner's own
+ * words, apart from a report they had begun here themselves.
+ */
+function VeoSupportForm({
+  keepAs,
+  cardId,
+}: {
+  keepAs: string;
+  cardId: string;
+}) {
+  const prefill = useVeoSupportPrefill(cardId);
+  if (prefill.data && !prefill.data.sent) {
+    return <SupportForm keepAs={keepAs} veo={{ cardId, ...prefill.data }} />;
+  }
+  return (
+    <main className={supportPageClasses} aria-labelledby="support-title">
+      <SupportPageHeader active="problem" />
+      <ElevatedCard padded className="flex flex-col items-center gap-4">
+        {prefill.data?.sent ? (
+          <>
+            <p className="m-0 text-center text-(--text)">
+              You sent this already. It is report #{prefill.data.sent.number}.
+            </p>
+            <Link
+              to={`/support/${prefill.data.sent.id}`}
+              className={buttonClassName({ elevation: "flat" })}
+            >
+              View my report
+            </Link>
+          </>
+        ) : prefill.isError ? (
+          <>
+            <LoadError
+              subject="your message"
+              error={prefill.error}
+              onRetry={() => void prefill.refetch()}
+              retrying={prefill.isFetching}
+            />
+            <Link
+              to="/support/new?type=problem"
+              className="text-sm font-semibold text-(--accent-ink,var(--accent)) hover:underline"
+            >
+              Write a new report
+            </Link>
+          </>
+        ) : (
+          <CenteredLoadingSpinner label="Loading your message" />
+        )}
+      </ElevatedCard>
+    </main>
+  );
+}
+
+function SupportForm({
+  keepAs,
+  veo,
+}: {
+  keepAs: string;
+  veo?: VeoAgentSupportPrefill & { cardId: string };
+}) {
   const [params, setParams] = useSearchParams();
   const navigate = useNavigate();
   const kind: SupportTicketKind =
     params.get("type") === "feedback" ? "feedback" : "problem";
-  const origin = useMemo(() => readOrigin(params), [params]);
+  const page = veo?.page ?? null;
+  const origin = useMemo(
+    () =>
+      page
+        ? { ...page, reported: page.path, courseId: null }
+        : readOrigin(params),
+    [page, params],
+  );
   const { data: user } = useCurrentUser();
-  const create = useCreateSupportTicket();
-  const draft = useSupportDraft();
+  const createTicket = useCreateSupportTicket();
+  const sendForVeo = useSendVeoSupportForm();
+  const create = veo ? sendForVeo : createTicket;
+  const [withFiles, setWithFiles] = useState(true);
+  const draft = useSupportDraft(veo?.content ?? "", undefined, keepAs);
 
   // Reported from a comment, reply or question: the post is what the
   // report is about, so its category is set and its link always goes.
   const reportingPost =
     kind === "problem" && params.get("category") === "post" && Boolean(origin);
-  const [problemCategory, setProblemCategory] =
-    useState<SupportTicketCategory | null>(() =>
-      reportingPost ? "post" : null,
-    );
-  const [feedbackCategory, setFeedbackCategory] =
-    useState<SupportTicketCategory>("idea");
-  const [rating, setRating] = useState<number | null>(null);
-  const [courseId, setCourseId] = useState<string>(
-    () => origin?.courseId ?? NO_COURSE,
+  const { choices, choose, forgetLater } = useKeptSupportForm(
+    `${keepAs}:choices`,
+    {
+      about: origin?.path ?? null,
+      category: reportingPost
+        ? "post"
+        : params.get("category") === "payment"
+          ? "payment"
+          : null,
+      courseId: origin?.courseId ?? null,
+    },
   );
-  const [linkPage, setLinkPage] = useState(true);
-  const [includeTechnical, setIncludeTechnical] = useState(true);
+  const {
+    problemCategory,
+    feedbackCategory,
+    rating,
+    includeTechnical,
+    contactAllowed,
+  } = choices;
+  const courseId = choices.courseId ?? NO_COURSE;
+  const linkPage = !origin || choices.removedPage !== origin.path;
   const [showTechnical, setShowTechnical] = useState(false);
-  const [contactAllowed, setContactAllowed] = useState(true);
   const [triedSubmit, setTriedSubmit] = useState(false);
-  const [sent, setSent] = useState<{ id: string; number: number } | null>(null);
+  const [sent, setSent] = useState<{
+    id: string;
+    number: number;
+    leftOutFiles: string[];
+  } | null>(null);
   const technical = useMemo(() => readTechnicalDetails(), []);
   const courses = useEnrolledCourses({
     enabled: kind === "feedback" && feedbackCategory === "content",
@@ -91,8 +208,8 @@ export function SupportNewPage() {
     !missingCategory &&
     !missingText &&
     !draft.uploading &&
-    !draft.failed &&
-    !create.isPending;
+    !create.isPending &&
+    !draft.sending;
 
   const switchKind = (next: SupportTicketKind) => {
     const nextParams = new URLSearchParams(params);
@@ -119,39 +236,69 @@ export function SupportNewPage() {
     setTriedSubmit(true);
     if (!canSubmit || !category || sendingRef.current) return;
     sendingRef.current = true;
-    create.mutate(
-      {
-        kind,
-        category,
-        rating: kind === "feedback" ? rating : null,
-        content: draft.draft.markdown,
-        pagePath: origin && linkPage ? origin.path : null,
-        pageLabel: origin && linkPage ? origin.label : null,
-        courseId:
-          kind === "feedback" && category === "content"
-            ? courseId !== NO_COURSE
-              ? courseId
-              : null
-            : origin && linkPage
-              ? origin.courseId
-              : null,
-        technical:
-          kind === "problem" && includeTechnical && !reportingPost
-            ? technical
+    // A promise, not `onSuccess`: that is not called once the page is left,
+    // and the sent report would wait here as if it were not sent.
+    const leftOutFiles = draft.failedFiles;
+    const files = draft.attachments;
+    const namesOf = (ids: readonly string[]) =>
+      files
+        .filter((file) => file.uploaded && ids.includes(file.uploaded.id))
+        .map((file) => file.fileName);
+    const ticket: CreateSupportTicketRequest = {
+      kind,
+      category,
+      rating: kind === "feedback" ? rating : null,
+      content: draft.draft.markdown,
+      pagePath: origin && linkPage ? origin.reported : null,
+      pageLabel: origin && linkPage ? origin.label : null,
+      courseId:
+        kind === "feedback" && category === "content"
+          ? courseId !== NO_COURSE
+            ? courseId
+            : null
+          : origin && linkPage
+            ? origin.courseId
             : null,
-        contactAllowed: kind === "feedback" ? contactAllowed : true,
-        attachmentIds: draft.attachmentIds,
-      },
-      {
-        onSuccess: (created) => {
-          setSent(created);
-          draft.reset();
+      technical:
+        kind === "problem" && includeTechnical && !reportingPost
+          ? technical
+          : null,
+      contactAllowed: kind === "feedback" ? contactAllowed : true,
+      attachmentIds: draft.attachmentIds,
+    };
+    const request: Promise<
+      CreateSupportTicketResponse & { leftOutFiles?: string[] }
+    > = veo
+      ? sendForVeo.mutateAsync({
+          cardId: veo.cardId,
+          ticket,
+          withFiles,
+          fileNames: veo.files,
+        })
+      : createTicket.mutateAsync(ticket);
+    void draft.clearOnceSent(request);
+    const forget = forgetLater();
+    request
+      .then(
+        (created) => {
+          // A newer report begun meanwhile keeps its choices.
+          if (!readKeptWords(keepAs)) forget();
+          setSent({
+            id: created.id,
+            number: created.number,
+            leftOutFiles: [
+              ...leftOutFiles,
+              ...namesOf(created.leftOutAttachmentIds ?? []),
+              ...(created.leftOutFiles ?? []),
+            ],
+          });
         },
-        onSettled: () => {
-          sendingRef.current = false;
-        },
-      },
-    );
+        // Said beside the button (`create.error`).
+        () => undefined,
+      )
+      .finally(() => {
+        sendingRef.current = false;
+      });
   };
 
   if (sent) {
@@ -161,6 +308,7 @@ export function SupportNewPage() {
           kind={kind}
           number={sent.number}
           ticketId={sent.id}
+          leftOutFiles={sent.leftOutFiles}
           email={user?.email ?? null}
           onDone={leave}
         />
@@ -204,7 +352,7 @@ export function SupportNewPage() {
                       key={value}
                       category={value}
                       selected={problemCategory === value}
-                      onSelect={() => setProblemCategory(value)}
+                      onSelect={() => choose({ problemCategory: value })}
                     />
                   ),
                 )}
@@ -239,7 +387,9 @@ export function SupportNewPage() {
                       type="button"
                       role="radio"
                       aria-checked={selected}
-                      onClick={() => setRating(selected ? null : option.value)}
+                      onClick={() =>
+                        choose({ rating: selected ? null : option.value })
+                      }
                       style={selected ? { color: option.color } : undefined}
                       className="flex flex-col items-center gap-2 rounded-xl bg-(--surface-strong) px-1 pt-3.5 pb-3 text-(--muted) ring-1 ring-transparent transition-[background-color,color,box-shadow] ring-inset hover:bg-(--hover) hover:text-(--text-secondary) aria-checked:bg-[color-mix(in_srgb,currentColor_12%,var(--surface-strong))] aria-checked:ring-current"
                     >
@@ -272,7 +422,7 @@ export function SupportNewPage() {
                       type="button"
                       role="radio"
                       aria-checked={selected}
-                      onClick={() => setFeedbackCategory(value)}
+                      onClick={() => choose({ feedbackCategory: value })}
                       className="inline-flex h-10 items-center gap-2 rounded-full bg-(--surface-strong) px-3.5 text-[0.84rem] font-semibold text-(--text-secondary) ring-1 ring-transparent transition-[background-color,color,box-shadow] ring-inset hover:bg-(--hover) hover:text-(--text) aria-checked:bg-(--accent)/12 aria-checked:text-(--text) aria-checked:ring-(--accent)"
                     >
                       <ChipIcon
@@ -299,7 +449,7 @@ export function SupportNewPage() {
                 <SupportSelect
                   id="support-course"
                   value={courseId}
-                  onValueChange={setCourseId}
+                  onValueChange={(next) => choose({ courseId: next })}
                   ariaLabel="Which course?"
                   className="w-full sm:max-w-md"
                   options={[
@@ -333,7 +483,7 @@ export function SupportNewPage() {
                 aria-hidden="true"
                 className={
                   linkPage
-                    ? "shrink-0 text-(--accent)"
+                    ? "shrink-0 text-(--accent-ink,var(--accent))"
                     : "shrink-0 text-(--muted)"
                 }
               />
@@ -356,15 +506,17 @@ export function SupportNewPage() {
                   href={origin.path}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="h-9 shrink-0 content-center rounded-lg px-3 text-[0.8rem] font-semibold text-(--accent) hover:bg-(--hover)"
+                  className="h-9 shrink-0 content-center rounded-lg px-3 text-[0.8rem] font-semibold text-(--accent-ink,var(--accent)) hover:bg-(--hover)"
                 >
                   View
                 </a>
               ) : (
                 <button
                   type="button"
-                  onClick={() => setLinkPage((value) => !value)}
-                  className="h-9 shrink-0 rounded-lg px-3 text-[0.8rem] font-semibold text-(--accent) hover:bg-(--hover)"
+                  onClick={() =>
+                    choose({ removedPage: linkPage ? origin.path : null })
+                  }
+                  className="h-9 shrink-0 rounded-lg px-3 text-[0.8rem] font-semibold text-(--accent-ink,var(--accent)) hover:bg-(--hover)"
                 >
                   {linkPage ? "Remove" : "Add back"}
                 </button>
@@ -387,15 +539,15 @@ export function SupportNewPage() {
                       type="button"
                       onClick={() => setShowTechnical((value) => !value)}
                       aria-expanded={showTechnical}
-                      className="font-semibold text-(--accent) hover:underline"
+                      className="font-semibold text-(--accent-ink,var(--accent)) hover:underline"
                     >
                       {showTechnical ? "Hide" : "See what's sent"}
                     </button>
                   </div>
                 </div>
-                <Switch
+                <ToggleSwitch
                   checked={includeTechnical}
-                  onChange={setIncludeTechnical}
+                  onChange={(next) => choose({ includeTechnical: next })}
                   label="Include technical details"
                 />
               </div>
@@ -406,7 +558,7 @@ export function SupportNewPage() {
                       ["Browser", technical.browser],
                       ["System", technical.os],
                       ["Screen", technical.screen],
-                      ["Page", origin?.path],
+                      ["Page", origin?.reported],
                       ["User agent", technical.userAgent],
                     ] as const
                   ).map(([term, value]) =>
@@ -426,7 +578,7 @@ export function SupportNewPage() {
         ) : (
           <Checkbox
             checked={contactAllowed}
-            onCheckedChange={setContactAllowed}
+            onCheckedChange={(next) => choose({ contactAllowed: next })}
             className="-mx-2.5 w-fit"
             label={
               <span>
@@ -454,6 +606,8 @@ export function SupportNewPage() {
             placeholder={placeholder}
             invalid={triedSubmit && missingText}
             minHeightClassName="min-h-40"
+            anyChatFile
+            sendsWithoutFailed
             actions={
               <button
                 type="submit"
@@ -471,6 +625,24 @@ export function SupportNewPage() {
               </button>
             }
           />
+          {veo?.files.length ? (
+            <Checkbox
+              checked={withFiles}
+              onCheckedChange={setWithFiles}
+              className="mt-2 -ml-2.5 w-fit max-w-full"
+              label={
+                <span>
+                  <span className="block text-sm text-(--text)">
+                    Send the {veo.files.length === 1 ? "file" : "files"} from
+                    your message too
+                  </span>
+                  <span className="block text-xs font-normal break-words text-(--muted)">
+                    {veo.files.join(", ")}
+                  </span>
+                </span>
+              }
+            />
+          ) : null}
           {triedSubmit && missingText ? (
             <p
               role="alert"
@@ -502,7 +674,7 @@ export function SupportNewPage() {
                 <button
                   type="button"
                   onClick={() => switchKind("problem")}
-                  className="font-semibold text-(--accent) hover:underline"
+                  className="font-semibold text-(--accent-ink,var(--accent)) hover:underline"
                 >
                   Report a problem
                 </button>
@@ -557,41 +729,19 @@ function CategoryTile({
   );
 }
 
-function Switch({
-  checked,
-  onChange,
-  label,
-}: {
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-  label: string;
-}) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-      onClick={() => onChange(!checked)}
-      className="relative h-6.5 w-11 shrink-0 rounded-full bg-[color-mix(in_srgb,var(--text)_22%,transparent)] transition-colors aria-checked:bg-(--accent) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent)"
-    >
-      <span
-        className={`absolute top-0.75 left-0.75 size-5 rounded-full bg-white shadow transition-transform ${checked ? "translate-x-4.5" : ""}`}
-      />
-    </button>
-  );
-}
-
 function SentCard({
   kind,
   number,
   ticketId,
+  leftOutFiles,
   email,
   onDone,
 }: {
   kind: SupportTicketKind;
   number: number;
   ticketId: string;
+  /** Files that did not upload, so did not go with it. */
+  leftOutFiles: string[];
   email: string | null;
   onDone: () => void;
 }) {
@@ -602,7 +752,7 @@ function SentCard({
       className="flex flex-col items-center px-8 py-12 text-center motion-safe:animate-in motion-safe:fade-in motion-safe:zoom-in-95"
     >
       <span
-        className={`grid size-16 place-items-center rounded-full ${isProblem ? "bg-emerald-400/15 text-emerald-500" : "bg-(--accent)/15 text-(--accent)"}`}
+        className={`grid size-16 place-items-center rounded-full ${isProblem ? "bg-emerald-400/15 text-emerald-500" : "bg-(--accent)/15 text-(--accent-ink,var(--accent))"}`}
         aria-hidden="true"
       >
         {isProblem ? (
@@ -622,6 +772,12 @@ function SentCard({
           ? `Thanks for letting us know. We'll look into it and reply here${email ? ` and at ${email}` : ""}.`
           : "Every message is read by the ProCodrr team and helps decide what we build and improve next."}
       </p>
+      {leftOutFiles.length > 0 ? (
+        <p className="mt-3 mb-0 max-w-md text-sm leading-6 font-medium break-words text-(--text)">
+          Sent without {leftOutFiles.join(", ")}, which didn&apos;t upload. You
+          can add {leftOutFiles.length === 1 ? "it" : "them"} in a reply.
+        </p>
+      ) : null}
       <div className="mt-5 inline-flex items-center gap-2 rounded-xl bg-(--surface-strong) px-4 py-2 text-sm text-(--muted)">
         Reference{" "}
         <span className="font-bold tracking-wide text-(--text)">#{number}</span>

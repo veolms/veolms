@@ -1,19 +1,27 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { usePlayerController } from "../react/context";
+import {
+  handOverLoaderWait,
+  LOADER_DELAY_MS,
+  loaderDelayLeft,
+  loaderWaitStart,
+  useLoaderDue,
+} from "../react/loadingWait";
+import { setLoaderVisible } from "../react/loaderVisibility";
 import { useAwaitingFirstFrame } from "../react/useAwaitingFirstFrame";
 import { usePlayerState } from "../react/usePlayerState";
 import { classNames } from "../utils/classNames";
 import {
-  isCurrentPositionBuffered,
-  isPlaybackStalled,
+  isInitialLoadingLifecycle,
+  isStartPending,
+  isWaitingForMedia,
 } from "../core/playbackStall";
 
 export interface BufferingIndicatorProps {
   delay?: number;
   /**
-   * Shows the spinner immediately during startup and play/resume waits.
-   * Defaults to true. A requested play that is waiting for a newly loaded
-   * video's first frame shows it immediately either way.
+   * Shows the spinner at once during startup and play/resume waits, without
+   * the delay every other wait has. Off by default.
    */
   immediatePlayWaits?: boolean;
 }
@@ -22,7 +30,8 @@ export interface VideoLoadingSpinnerProps {
   className?: string;
 }
 
-const FIRST_FRAME_HIDE_TIMEOUT_MS = 800;
+/** With `loaderUntilPicture` off: how long the loader waits for the frame. */
+const FIRST_FRAME_HIDE_TIMEOUT_MS = 400;
 
 export const VideoLoadingSpinner = memo(function VideoLoadingSpinner({
   className,
@@ -41,127 +50,128 @@ export const VideoLoadingSpinner = memo(function VideoLoadingSpinner({
   );
 });
 
-function isInitialLoadingLifecycle(lifecycle: string): boolean {
-  return (
-    lifecycle === "idle" ||
-    lifecycle === "attached" ||
-    lifecycle === "loading" ||
-    lifecycle === "unloading"
-  );
+/**
+ * The spinner of a waiting surface drawn in the player's place: like the
+ * player's own, it is seen only once the wait has lasted long enough, and
+ * one takes over the other's wait (useLoaderDue).
+ */
+export function DelayedVideoLoadingSpinner(props: VideoLoadingSpinnerProps) {
+  return useLoaderDue() ? <VideoLoadingSpinner {...props} /> : null;
 }
 
-/**
- * How long a mid-play wait lasts before the spinner shows: as soon as a
- * freeze is noticeable (YouTube shows its own after about 0.5 s), while a
- * blip shorter than that does not flash it.
- */
-const BUFFERING_SPINNER_DELAY_MS = 500;
-
 export function BufferingIndicator({
-  delay = BUFFERING_SPINNER_DELAY_MS,
-  immediatePlayWaits = true,
+  delay = LOADER_DELAY_MS,
+  immediatePlayWaits = false,
 }: BufferingIndicatorProps) {
   const controller = usePlayerController();
   const awaitingFirstFrame = useAwaitingFirstFrame(controller);
   const {
+    awaitingKey,
+    frozen,
     initialLoading,
     playInFlight,
-    playbackHasBegun,
     startPending,
     waitingForMedia,
   } = usePlayerState(
-    (snapshot) => {
-      const { lifecycle } = snapshot.media;
-      const initialLoading = isInitialLoadingLifecycle(lifecycle);
-      const currentPositionBuffered = isCurrentPositionBuffered(snapshot.media);
-      const playbackHasBegun = snapshot.media.playing || snapshot.media.ended;
-      const playInFlight = !playbackHasBegun && !snapshot.media.paused;
-      // Play has been asked for and nothing is buffered to play from.
-      const startPending =
-        snapshot.media.error === null &&
-        !snapshot.ui.scrubbing &&
-        !snapshot.media.paused &&
-        !snapshot.media.ended &&
-        !currentPositionBuffered;
-      return {
-        initialLoading,
-        playInFlight,
-        playbackHasBegun,
-        startPending,
-        // A player that has failed is not waiting for anything: it says
-        // so, and a spinner turning over that message would say it is
-        // still trying. (A play that was asked for before the failure
-        // stays "in flight", which is what kept the spinner up.)
-        waitingForMedia:
-          snapshot.media.error === null &&
-          !snapshot.ui.scrubbing &&
-          (initialLoading || playInFlight || isPlaybackStalled(snapshot.media)),
-      };
-    },
+    ({ media, ui }) => ({
+      awaitingKey: media.awaitingKey,
+      frozen: media.frozen,
+      initialLoading: isInitialLoadingLifecycle(media.lifecycle),
+      // Seeking temporarily drops `playing` to false; do not treat a seek
+      // as an initial play-in-flight wait, otherwise the 500ms delay is
+      // bypassed and the spinner flashes on every short seek (Task #82).
+      playInFlight:
+        !media.playing && !media.ended && !media.paused && !media.seeking,
+      // The play button is away for all of a wait (isLoaderUp, and the
+      // loader's own state below), so the two never meet.
+      waitingForMedia: isWaitingForMedia(media, ui.scrubbing),
+      startPending: isStartPending(media, ui.scrubbing),
+    }),
     (left, right) =>
+      left.awaitingKey === right.awaitingKey &&
+      left.frozen === right.frozen &&
       left.initialLoading === right.initialLoading &&
       left.playInFlight === right.playInFlight &&
-      left.playbackHasBegun === right.playbackHasBegun &&
       left.startPending === right.startPending &&
       left.waitingForMedia === right.waitingForMedia,
   );
-  // A newly opened video waiting for its first frame: a black frame with
-  // no spinner reads as broken, however short the wait.
+  // Only with `loaderUntilPicture` off (isStartPending): the wait for a newly
+  // opened video's first frame, as it was before the engine told of it.
   const firstFrameWait = awaitingFirstFrame && startPending;
   const waiting = waitingForMedia || firstFrameWait;
+  // A freeze has lasted the half second already when it is told.
   const immediate =
     delay <= 0 ||
-    firstFrameWait ||
+    frozen ||
     (immediatePlayWaits && (initialLoading || playInFlight));
   const [visible, setVisible] = useState(() => waiting && immediate);
   const visibleRef = useRef(visible);
   const holdForFirstFrameRef = useRef(false);
+  // When the wait going on began, null while there is none.
+  const waitStartRef = useRef<number | null>(null);
+  useLayoutEffect(
+    () => () => {
+      if (waitStartRef.current !== null) {
+        handOverLoaderWait(waitStartRef.current);
+      }
+    },
+    [],
+  );
   // Declared before the effect below, so on every commit it has already
   // run when that effect reads these refs.
   useEffect(() => {
     visibleRef.current = visible;
-    if (playInFlight || firstFrameWait) {
-      holdForFirstFrameRef.current = true;
-    }
+    if (firstFrameWait) holdForFirstFrameRef.current = true;
   });
 
   useEffect(() => {
     if (waiting) {
+      const startedAt = (waitStartRef.current ??= loaderWaitStart());
       if (visibleRef.current || immediate) {
         setVisible(true);
         return;
       }
-      const showTimer = window.setTimeout(() => setVisible(true), delay);
+      const showTimer = window.setTimeout(
+        () => setVisible(true),
+        loaderDelayLeft(startedAt, delay),
+      );
       return () => window.clearTimeout(showTimer);
     }
-
-    if (!visibleRef.current) {
-      return undefined;
-    }
-
-    if (!holdForFirstFrameRef.current || !playbackHasBegun) {
-      holdForFirstFrameRef.current = false;
+    waitStartRef.current = null;
+    if (!visibleRef.current) return undefined;
+    const hold = holdForFirstFrameRef.current;
+    holdForFirstFrameRef.current = false;
+    const { ended, playing } = controller.getSnapshot().media;
+    if (!hold || !(playing || ended)) {
       setVisible(false);
       return undefined;
     }
-
-    holdForFirstFrameRef.current = false;
     let cancelled = false;
     const hide = () => {
       if (!cancelled) setVisible(false);
     };
     const timeoutId = window.setTimeout(hide, FIRST_FRAME_HIDE_TIMEOUT_MS);
-    void controller.waitForPresentedFrame().then(() => {
-      window.clearTimeout(timeoutId);
-      hide();
-    });
+    void controller.waitForPresentedFrame().then(hide);
     return () => {
       cancelled = true;
       window.clearTimeout(timeoutId);
     };
-  }, [controller, delay, immediate, playbackHasBegun, waiting]);
+  }, [controller, delay, immediate, waiting]);
 
-  const label = initialLoading ? "Loading video" : "Buffering video";
+  // Told to the play button in the middle, which steps aside for it.
+  useLayoutEffect(() => {
+    setLoaderVisible(controller, visible);
+  }, [controller, visible]);
+  useLayoutEffect(
+    () => () => setLoaderVisible(controller, false),
+    [controller],
+  );
+
+  const label = awaitingKey
+    ? "Unlocking the video"
+    : initialLoading
+      ? "Loading video"
+      : "Buffering video";
 
   return (
     <div
@@ -173,6 +183,12 @@ export function BufferingIndicator({
       data-video-player-buffering-visible={visible ? "true" : "false"}
     >
       <VideoLoadingSpinner />
+      {awaitingKey ? (
+        // Hung under the spinner, which stays in the middle.
+        <span className="absolute inset-x-0 top-1/2 mt-9 px-3 text-center text-xs font-medium text-(--video-player-control-text)">
+          {label}
+        </span>
+      ) : null}
     </div>
   );
 }

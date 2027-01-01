@@ -61,7 +61,8 @@ export function createLessonProgressResetService({
      * A quiz lesson counts as finished only while its quiz is passed. When
      * a learner's pass is taken away (an old attempt scored again falls
      * below the pass mark), their progress on the lesson is cleared, unless
-     * another of their attempts still passes. True when it was cleared.
+     * another of their attempts on the quiz the lesson holds now still
+     * passes (a pass on a quiz taken off does not count). True when cleared.
      */
     async clearQuizLessonForLearner(
       executor: DatabaseExecutor,
@@ -72,6 +73,7 @@ export function createLessonProgressResetService({
         await quizCompletionService.listLearnerIdsWhoPassedLesson(
           lessonId,
           executor,
+          true,
         );
       if (passedLearnerIds.includes(userId)) return false;
       return await learningProgressRepository.deleteLessonProgressForUser(

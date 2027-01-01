@@ -3,7 +3,11 @@ import { hasAcademyPermission } from "../authorization/index.ts";
 import crypto from "node:crypto";
 import type { FastifyBaseLogger } from "fastify";
 import type { Kysely } from "kysely";
-import type { Database, MediaAssetStatus } from "@veolms/database";
+import type {
+  Database,
+  DatabaseExecutor,
+  MediaAssetStatus,
+} from "@veolms/database";
 import type {
   LessonResourceDownloadResponse,
   MediaImageVariantManifest,
@@ -18,7 +22,13 @@ import type {
   VideoPlaybackToken,
   VideoQualityLevel,
 } from "@veolms/contracts";
+import { PLAYER_SWITCHES, SINGLE_PUT_MAX_BYTES } from "@veolms/contracts";
 import { AppError } from "../../lib/errors.ts";
+import {
+  IMAGE_SIZE_HEAD_BYTES,
+  readImageSize,
+  type ImageSize,
+} from "../../lib/image-size.ts";
 import type { AppServices } from "../../services/index.ts";
 import { ADMIN_ROLE } from "../auth/index.ts";
 import {
@@ -40,9 +50,25 @@ import { resolveYoutubeSource } from "./youtube-source.ts";
 import { probeVideoSource } from "../../lib/video-prober.ts";
 import { getCdnDeliveryUrl } from "../../services/cdn-delivery.ts";
 import {
+  createVeoMediaClient,
+  parseVeoMediaPlayback,
+  signVeoMediaPlaybackToken,
+  type VeoMediaPlayback,
+  type VeoMediaVideo,
+  veoMediaPlaybackOf,
+  VeoMediaError,
+  verifyVeoMediaWebhook,
+} from "../../services/veo-media.ts";
+import {
   createMasterManifestCache,
+  isInlinableMasterManifest,
   MASTER_MANIFEST_MAX_BYTES,
 } from "./master-manifest-cache.ts";
+import {
+  createPlaybackFileLog,
+  NO_ANSWER,
+  type PlaybackFile,
+} from "./playback-file-log.ts";
 import {
   createStoryboardPresenceCache,
   STORYBOARD_INDEX_MAX_BYTES,
@@ -55,10 +81,13 @@ import {
   isAcceptableStoredType,
   UPLOAD_SNIFF_BYTES,
 } from "./uploaded-file-type.ts";
+import { estimateProcessingSecondsLeft } from "./processing-estimate.ts";
 import type {
   MediaConvertWebhookPayload,
   MediaConvertWebhookResponse,
 } from "./webhooks/mediaconvert-webhook.schema.ts";
+import { saveVeoMediaPoster } from "./veo-media-poster.ts";
+import type { VeoMediaWebhookPayload } from "./webhooks/veo-media-webhook.schema.ts";
 
 export interface MediaServiceOptions {
   database: Kysely<Database>;
@@ -76,6 +105,34 @@ export interface MediaServiceOptions {
   lessonPlayback?: LessonPlaybackRecorder;
 }
 
+/**
+ * The bootstrap's `resumePosition`. A position saved (here or in a browser)
+ * before this lesson or its video existed belongs to another one (a replaced
+ * video, a new lesson that took an old number), so the answer is then 0 as of
+ * that moment. A re-encode keeps the media row, so it restarts nobody.
+ *
+ * A video is dated by its media row, made when its upload began: when it was
+ * put on the lesson is not saved. A place saved in the old video after that
+ * (during the upload, or since a video uploaded earlier was switched in) is
+ * still taken for the new one.
+ */
+function startPosition(
+  saved: { seconds: number | null; savedAt: Date } | null | undefined,
+  lesson: { lesson_created_at?: Date | null; media_created_at?: Date | null },
+): { seconds: number; savedAt: Date } | undefined {
+  if (saved === undefined) return undefined;
+  const bornAt = Math.max(
+    lesson.lesson_created_at?.getTime() ?? 0,
+    lesson.media_created_at?.getTime() ?? 0,
+  );
+  if (saved && saved.savedAt.getTime() >= bornAt) {
+    return saved.seconds === null
+      ? undefined
+      : { seconds: saved.seconds, savedAt: saved.savedAt };
+  }
+  return bornAt ? { seconds: 0, savedAt: new Date(bornAt) } : undefined;
+}
+
 const VIDEO_QUALITIES: VideoQualityLevel[] = ["360p", "720p", "1080p"];
 // S3/R2 require at least 5 MiB per non-final part. 8 MiB keeps a 5 GiB video
 // under 10,000 parts while keeping each retry cheap.
@@ -90,17 +147,37 @@ const accessService = createAccessService();
 const MASTER_MANIFEST_CACHE = createMasterManifestCache();
 // Likewise for storyboards; see storyboard-presence-cache.ts.
 const STORYBOARD_PRESENCE_CACHE = createStoryboardPresenceCache();
+// Likewise, so a cause is logged once and not per request.
+const PLAYBACK_FILE_LOG = createPlaybackFileLog();
 
-/** Reads a small text object, giving up past `maxBytes`. */
+/**
+ * How long a read of a lesson start's file may go on after the start went
+ * out without it. Far above a slow but good one (450ms); past it the read is
+ * closed, so that a later start asks again.
+ */
+const PLAYBACK_FILE_READ_LIMIT_MS = 5_000;
+
+/** Reads a small text object, giving up past `maxBytes` or on `signal`. */
 async function readStorageText(
   storage: AppServices["storage"],
   key: string,
   maxBytes: number,
+  signal: AbortSignal,
+  onNone: (reason: "not there" | "too large") => void,
 ): Promise<string | null> {
-  const file = await storage.getObject(key);
-  if (!file) return null;
+  const file = await storage.getObject(key, { signal });
+  if (!file) {
+    onNone("not there");
+    return null;
+  }
+  if (signal.aborted) {
+    file.body.destroy();
+    return null;
+  }
+  signal.addEventListener("abort", () => file.body.destroy());
   if (file.contentLength !== undefined && file.contentLength > maxBytes) {
     file.body.destroy();
+    onNone("too large");
     return null;
   }
   const chunks: Buffer[] = [];
@@ -110,6 +187,7 @@ async function readStorageText(
     bytes += buffer.length;
     if (bytes > maxBytes) {
       file.body.destroy();
+      onNone("too large");
       return null;
     }
     chunks.push(buffer);
@@ -408,6 +486,146 @@ const VIDEO_JOB_FAILED_MESSAGE = "Video processing failed. Please try again.";
 /** One answer for every webhook authentication failure. */
 const WEBHOOK_UNAUTHORIZED_MESSAGE = "Webhook authentication failed.";
 
+/** Veo Media playback links last 2 hours; the player renews them as it plays. */
+const VEO_MEDIA_PLAYBACK_TTL_SECONDS = 2 * 3_600;
+
+/** Veo Media's answers a client already handles under our own codes. */
+const VEO_MEDIA_KNOWN_ERRORS: Readonly<
+  Record<string, readonly [number, string, string]>
+> = {
+  upload_missing: [
+    400,
+    "FILE_NOT_FOUND",
+    "File could not be found in storage.",
+  ],
+  upload_size_mismatch: [
+    400,
+    "FILE_SIZE_MISMATCH",
+    "Uploaded file size does not match presigned size.",
+  ],
+  upload_parts_incomplete: [
+    400,
+    "MULTIPART_PARTS_INCOMPLETE",
+    "Every part must be uploaded before the upload can be completed.",
+  ],
+  not_playable: [409, "MEDIA_NOT_READY", "This video is still being prepared."],
+};
+
+/** A failed Veo Media call as the error our clients get. */
+function veoMediaAppError(error: unknown): AppError {
+  if (!(error instanceof VeoMediaError)) {
+    return new AppError(
+      503,
+      "VEO_MEDIA_UNAVAILABLE",
+      "The video service could not be reached. Try again.",
+    );
+  }
+  const known = VEO_MEDIA_KNOWN_ERRORS[error.code];
+  return known
+    ? new AppError(...known)
+    : new AppError(
+        502,
+        "VEO_MEDIA_ERROR",
+        `The video service refused the request (${error.code}).`,
+      );
+}
+
+const VEO_MEDIA_ENCODING = new Set([
+  "queued",
+  "provisioning",
+  "processing",
+  "ready",
+]);
+const VEO_MEDIA_PROGRESS_EVERY_MS = 3_000;
+/** How long a learner's page waits for the percentage before going without. */
+const VEO_MEDIA_PROGRESS_WAIT_MS = 2_000;
+
+/** A video is asked about once no event came for this long, … */
+const VEO_MEDIA_CHECK_AFTER_MS = 2 * 60_000;
+/** … for this long after its upload, … */
+const VEO_MEDIA_CHECK_FOR_MS = 7 * 24 * 60 * 60_000;
+/** … and at most this many in one pass. */
+const VEO_MEDIA_CHECK_BATCH = 50;
+
+/** The parts of a video, from an event or GET /videos/:id, that are applied. */
+type VeoMediaEventVideo = Pick<
+  VeoMediaVideo,
+  "id" | "duration" | "revision" | "folder" | "outputs"
+> & { error?: { code: string; message?: string | null } | null };
+
+/**
+ * The job status a Veo Media event moves a job in `current` to; null for no
+ * change. Events are retried and may come twice or out of order, so a job
+ * only moves forward: never from ready back to processing. Only video.ready
+ * moves a failed job on, as Veo Media can encode the video again.
+ */
+export function veoMediaJobStatus(
+  current: string,
+  eventType: string,
+): "processing" | "ready" | "completed" | "failed" | "cancelled" | null {
+  const waiting = current === "queued" || current === "provisioning";
+  const encoding = waiting || current === "processing";
+  switch (eventType) {
+    case "video.processing":
+      return waiting ? "processing" : null;
+    case "video.partially_ready":
+      return encoding ? "ready" : null;
+    case "video.ready":
+      return encoding || current === "ready" || current === "failed"
+        ? "completed"
+        : null;
+    // Veo Media plays an errored or deleted video no more, at any size.
+    case "video.errored":
+      return encoding || current === "ready" ? "failed" : null;
+    case "video.deleted":
+      return current === "failed" || current === "cancelled"
+        ? null
+        : "cancelled";
+    default:
+      return null;
+  }
+}
+
+type VeoMediaPlaybackPlace = Pick<VeoMediaPlayback, "revision" | "final"> &
+  Partial<VeoMediaPlayback>;
+
+/** A stored `media_assets.veo_media_playback`, when it can sign a link. */
+export function playableVeoMediaPlayback(
+  stored: unknown,
+): VeoMediaPlayback | null {
+  const s = stored as Partial<VeoMediaPlayback> | null | undefined;
+  return s &&
+    typeof s.folder === "string" &&
+    typeof s.revision === "number" &&
+    typeof s.hls === "string" &&
+    typeof s.dash === "string"
+    ? {
+        folder: s.folder,
+        revision: s.revision,
+        hls: s.hls,
+        dash: s.dash,
+        final: s.final === true,
+      }
+    : null;
+}
+
+/**
+ * Whether `next` should replace the stored playback place: a later
+ * revision, the same one now final (ready after partially_ready), or the
+ * same one with its manifests learned. Events come late and out of order;
+ * an older one never replaces a newer.
+ */
+export function isNewerVeoMediaPlayback(
+  stored: unknown,
+  next: VeoMediaPlaybackPlace,
+): boolean {
+  const s = stored as Partial<VeoMediaPlayback> | null | undefined;
+  if (typeof s?.revision !== "number") return true;
+  if (next.revision !== s.revision) return next.revision > s.revision;
+  if (next.final !== (s.final === true)) return next.final;
+  return typeof s.hls !== "string" && typeof next.hls === "string";
+}
+
 /** A video asset as `getVideoAssetPlayback` needs it. */
 export interface VideoAssetForPlayback {
   id: string;
@@ -417,6 +635,9 @@ export interface VideoAssetForPlayback {
   durationSeconds: number | string | null;
 }
 
+/** How far into a JPEG its size is looked for, behind its metadata. */
+const JPEG_SIZE_SEARCH_BYTES = 1024 * 1024;
+
 export function createMediaService({
   database,
   services,
@@ -424,6 +645,166 @@ export function createMediaService({
   lessonPlayback,
 }: MediaServiceOptions) {
   const chapterSyncService = createChapterSyncService({ database, services });
+  const veoMedia = createVeoMediaClient(services.config);
+  /** When each encoding Veo Media video's percentage was last asked for. */
+  const veoMediaProgressAskedAt = new Map<string, number>();
+  const switchedOff = PLAYER_SWITCHES.filter((name) =>
+    services.config?.PLAYER_SWITCHES_OFF?.includes(name),
+  );
+  /** Left out of a start answer while every player change is on. */
+  const playerSwitchesOff =
+    switchedOff.length > 0 ? { playerSwitchesOff: switchedOff } : {};
+  const veoMediaSigner =
+    services.config?.VEO_MEDIA_PLAYBACK_KEY_ID &&
+    services.config.VEO_MEDIA_PLAYBACK_KEY_SECRET &&
+    services.config.VEO_MEDIA_DELIVERY_URL
+      ? {
+          kid: services.config.VEO_MEDIA_PLAYBACK_KEY_ID,
+          secret: services.config.VEO_MEDIA_PLAYBACK_KEY_SECRET,
+          delivery: services.config.VEO_MEDIA_DELIVERY_URL.replace(/\/+$/u, ""),
+        }
+      : null;
+
+  /** Stores where a Veo Media video plays from, unless what is kept is newer. */
+  async function saveVeoMediaPlayback(
+    executor: DatabaseExecutor,
+    mediaId: string,
+    next: VeoMediaPlaybackPlace,
+  ) {
+    const stored = await mediaRepo.lockMediaAssetVeoMediaPlayback(
+      executor,
+      mediaId,
+    );
+    if (isNewerVeoMediaPlayback(stored, next)) {
+      await mediaRepo.setMediaAssetVeoMediaPlayback(executor, mediaId, {
+        ...next,
+      });
+    }
+  }
+
+  /** For a file already at Veo Media, whatever the settings say now. */
+  function requireVeoMedia() {
+    if (!veoMedia) {
+      throw new AppError(
+        503,
+        "VEO_MEDIA_NOT_CONFIGURED",
+        "This video is kept by Veo Media, which is not set up.",
+      );
+    }
+    return veoMedia;
+  }
+
+  /** Lesson videos (named course, kept private) go to Veo Media when set up. */
+  function isVeoMediaUpload(payload: PresignMediaRequest): boolean {
+    return (
+      veoMedia !== null &&
+      payload.type === "video" &&
+      payload.visibility !== "public" &&
+      Boolean(payload.courseId)
+    );
+  }
+
+  /**
+   * Makes the asset row and its Veo Media video, which the browser then
+   * uploads to directly. The row goes again when Veo Media refuses.
+   */
+  async function createVeoMediaUpload(
+    ownerId: string,
+    payload: PresignMediaRequest,
+    mediaId: string,
+    uploadMode: "single" | "parts",
+  ) {
+    const client = requireVeoMedia();
+    await mediaRepo.insertMediaAsset(database, {
+      id: mediaId,
+      owner_id: ownerId,
+      type: payload.type,
+      storage_provider: "veo-media",
+      // Never written: the file is at Veo Media. Kept so paths that read
+      // an asset's key still have one.
+      storage_key: resolveUploadStorageKey(ownerId, payload, mediaId),
+      original_filename: payload.filename,
+      mime_type: payload.contentType,
+      size_bytes: payload.fileSize,
+      status: "uploading",
+      ...(payload.courseId ? { metadata: { courseId: payload.courseId } } : {}),
+    });
+    try {
+      const apiBase =
+        services.config.API_PUBLIC_URL ??
+        new URL("/api", services.config.WEB_URL).toString();
+      const created = await client.createVideo({
+        size: payload.fileSize,
+        title: payload.filename,
+        external_id: mediaId,
+        content_type: payload.contentType,
+        upload_mode: uploadMode,
+        settings: {
+          webhook_url: `${apiBase.replace(/\/+$/u, "")}/v1/webhooks/veo-media`,
+          watermark: await mediaRepo.findForensicWatermarkForMedia(
+            database,
+            mediaId,
+          ),
+        },
+      });
+      await mediaRepo.setMediaAssetVeoMediaVideo(database, mediaId, {
+        veoMediaVideoId: created.video.id,
+        partSize:
+          created.upload.method === "parts" ? created.upload.part_size : null,
+      });
+      return created.upload;
+    } catch (error) {
+      await mediaRepo.deleteMediaAssets(database, [mediaId]).catch(() => {});
+      throw error instanceof AppError ? error : veoMediaAppError(error);
+    }
+  }
+
+  /** Tells Veo Media the upload is whole; it encodes and calls back. */
+  async function confirmVeoMediaUpload(media: {
+    id: string;
+    storage_key: string;
+    size_bytes: number | string;
+    veo_media_video_id: string;
+  }): Promise<{ status: MediaAssetStatus }> {
+    // The job row is what progress, cancelling and the webhook follow, so
+    // it exists before Veo Media is told: its first event may come at once.
+    if (!(await mediaRepo.findVideoJobStateByVideoId(database, media.id))) {
+      await mediaRepo.insertVideoJob(database, {
+        id: crypto.randomUUID(),
+        video_id: media.id,
+        video_key: media.storage_key,
+        output_prefix: `veo-media/${media.veo_media_video_id}`,
+        video_size: Number(media.size_bytes) || 0,
+        qualities: VIDEO_QUALITIES,
+        status: "processing",
+      });
+    }
+    await requireVeoMedia()
+      .completeUpload(media.veo_media_video_id)
+      .catch((error: unknown) => {
+        throw veoMediaAppError(error);
+      });
+    await mediaRepo.updateMediaAssetUploadSession(database, media.id, {
+      uploadId: null,
+      partSize: null,
+    });
+    // An event that came meanwhile may have made it ready or failed already.
+    await mediaRepo.updateMediaAssetStatus(
+      database,
+      media.id,
+      "uploaded",
+      "uploading",
+    );
+    const current = await mediaRepo.findMediaAssetSummaryById(
+      database,
+      media.id,
+    );
+    // Aborted meanwhile: the row is gone.
+    if (!current) {
+      throw new AppError(404, "MEDIA_NOT_FOUND", "Media asset not found.");
+    }
+    return { status: current.status };
+  }
 
   /**
    * Pre-signs an S3/storage upload URL for media asset creation.
@@ -432,7 +813,25 @@ export function createMediaService({
     ownerId: string,
     payload: PresignMediaRequest,
   ) {
+    // A stale client fails here, not at the CDN in front of storage.
+    if (payload.fileSize > SINGLE_PUT_MAX_BYTES) {
+      throw new AppError(
+        400,
+        "USE_MULTIPART_UPLOAD",
+        "This file is too large for one request. Upload it in parts.",
+      );
+    }
     const mediaId = crypto.randomUUID();
+    if (isVeoMediaUpload(payload)) {
+      const upload = await createVeoMediaUpload(
+        ownerId,
+        payload,
+        mediaId,
+        "single",
+      );
+      if (upload.method !== "PUT") throw veoMediaAppError(null);
+      return { uploadUrl: upload.url, mediaAssetId: mediaId };
+    }
     const isPublic = payload.visibility === "public";
     const storageKey = resolveUploadStorageKey(ownerId, payload, mediaId);
 
@@ -460,6 +859,7 @@ export function createMediaService({
       mime_type: payload.contentType,
       size_bytes: payload.fileSize,
       status: "uploading",
+      ...(payload.courseId ? { metadata: { courseId: payload.courseId } } : {}),
     });
 
     return {
@@ -512,7 +912,9 @@ export function createMediaService({
   }
 
   /**
-   * Starts a resumable multipart upload for a video. The returned media id is
+   * Starts a resumable multipart upload (any type: a video, or a file too
+   * large for one request; completing it confirms it as its type). The
+   * returned media id is
    * the anchor a client stores locally: after a reload it asks the API which
    * parts storage already has and uploads only the rest.
    */
@@ -521,15 +923,22 @@ export function createMediaService({
     payload: PresignMediaRequest,
     logger?: FastifyBaseLogger,
   ): Promise<MultipartUploadStartResponse> {
-    if (payload.type !== "video") {
-      throw new AppError(
-        400,
-        "MULTIPART_UNSUPPORTED",
-        "Only videos can be uploaded in resumable parts.",
-      );
-    }
-
     const mediaId = crypto.randomUUID();
+    if (isVeoMediaUpload(payload)) {
+      // Veo Media picks the part size; the browser slices by what we return.
+      const upload = await createVeoMediaUpload(
+        ownerId,
+        payload,
+        mediaId,
+        "parts",
+      );
+      if (upload.method !== "parts") throw veoMediaAppError(null);
+      return {
+        mediaAssetId: mediaId,
+        partSize: upload.part_size,
+        totalParts: upload.part_count,
+      };
+    }
     const storageKey = resolveUploadStorageKey(ownerId, payload, mediaId);
     const partSize = resolveMultipartPartSize(payload.fileSize);
     const totalParts = Math.ceil(payload.fileSize / partSize);
@@ -565,6 +974,9 @@ export function createMediaService({
         status: "uploading",
         upload_id: uploadId,
         upload_part_size: partSize,
+        ...(payload.courseId
+          ? { metadata: { courseId: payload.courseId } }
+          : {}),
       });
     } catch (error) {
       // Never leave an orphaned multipart upload behind when the asset row
@@ -603,7 +1015,10 @@ export function createMediaService({
         "This upload has already been completed.",
       );
     }
-    if (!media.upload_id || !media.upload_part_size) {
+    if (
+      (!media.upload_id && !media.veo_media_video_id) ||
+      !media.upload_part_size
+    ) {
       throw new AppError(
         409,
         "MULTIPART_UPLOAD_NOT_ACTIVE",
@@ -648,6 +1063,11 @@ export function createMediaService({
   ): Promise<MultipartUploadStatusResponse> {
     const media = await findMultipartUpload(mediaId, ownerId, userRoles);
     const { fileSize, partSize, totalParts } = multipartGeometry(media);
+    // shortcut: Veo Media does not list the parts it holds, so a resumed
+    // upload sends every part again; list them once Veo Media can.
+    if (media.veo_media_video_id) {
+      return { partSize, totalParts, uploadedParts: [] };
+    }
 
     try {
       const parts = await services.storage.listMultipartUploadParts(
@@ -699,6 +1119,24 @@ export function createMediaService({
       );
     }
 
+    const veoMediaVideoId = media.veo_media_video_id;
+    if (veoMediaVideoId) {
+      const client = requireVeoMedia();
+      const signed: MultipartUploadPartUrlsResponse["parts"] = [];
+      // Veo Media signs at most 100 parts a call.
+      for (let at = 0; at < payload.partNumbers.length; at += 100) {
+        const batch = await client
+          .signParts(veoMediaVideoId, payload.partNumbers.slice(at, at + 100))
+          .catch((error: unknown) => {
+            throw veoMediaAppError(error);
+          });
+        for (const part of batch.parts) {
+          signed.push({ partNumber: part.part_number, url: part.url });
+        }
+      }
+      return { parts: signed };
+    }
+
     const parts = await Promise.all(
       payload.partNumbers.map(async (partNumber) => ({
         partNumber,
@@ -725,6 +1163,10 @@ export function createMediaService({
     userRoles?: readonly string[],
   ): Promise<{ status: MediaAssetStatus }> {
     const media = await findMultipartUpload(mediaId, ownerId, userRoles);
+    // Veo Media joins the parts itself when told the upload is complete.
+    if (media.veo_media_video_id) {
+      return await confirmUpload(mediaId, ownerId, logger, userRoles);
+    }
     const { fileSize, partSize, totalParts } = multipartGeometry(media);
 
     // Storage is the authority on which parts exist and their ETags. Reading
@@ -833,6 +1275,32 @@ export function createMediaService({
     }
 
     if (media.status === "uploading") {
+      // Before the row goes: the row holds the only id to delete it by, so
+      // a failed delete keeps it and the abort can be retried.
+      if (media.veo_media_video_id) {
+        await requireVeoMedia()
+          .deleteVideo(media.veo_media_video_id)
+          .catch((error: unknown) => {
+            if (error instanceof VeoMediaError && error.status === 404) return;
+            throw veoMediaAppError(error);
+          });
+      } else if (!media.upload_id) {
+        // Storage may hold the whole file although its answer was lost.
+        // Deleting a file that is not there succeeds.
+        await services.storage
+          .deleteObject(media.storage_key)
+          .catch((error: unknown) => {
+            logger?.error(
+              { err: error, mediaId, storageKey: media.storage_key },
+              "Failed to delete a cancelled upload; its row is kept",
+            );
+            throw new AppError(
+              503,
+              "STORAGE_UNAVAILABLE",
+              "The storage service could not delete the upload. Try again.",
+            );
+          });
+      }
       await mediaRepo.deleteMediaAssets(database, [mediaId]);
     } else {
       await mediaRepo.updateMediaAssetUploadSession(database, mediaId, {
@@ -875,6 +1343,42 @@ export function createMediaService({
       if (await hasAcademyPermission(database, userId, key)) return true;
     }
     return false;
+  }
+
+  /**
+   * The width and height of an uploaded PNG, JPEG or WebP, read from the
+   * file itself; null when the file is missing or is not such a picture.
+   */
+  async function readPictureSize(media: {
+    mime_type: string;
+    storage_key: string;
+  }): Promise<ImageSize | null> {
+    const type = baseMimeType(media.mime_type);
+    if (
+      type !== "image/png" &&
+      type !== "image/jpeg" &&
+      type !== "image/webp"
+    ) {
+      return null;
+    }
+    // The start is nearly always enough. A JPEG's size can stand behind more
+    // metadata than that, so one not found there is looked for further on.
+    for (const limit of [IMAGE_SIZE_HEAD_BYTES, JPEG_SIZE_SEARCH_BYTES]) {
+      const file = await services.storage.getObject(media.storage_key, {
+        range: `bytes=0-${limit - 1}`,
+      });
+      if (!file) return null;
+      const chunks: Buffer[] = [];
+      let bytes = 0;
+      for await (const chunk of file.body) {
+        chunks.push(Buffer.from(chunk));
+        bytes += chunk.length;
+        if (bytes >= limit) break;
+      }
+      const size = readImageSize(Buffer.concat(chunks), type);
+      if (size || type !== "image/jpeg" || bytes < limit) return size;
+    }
+    return null;
   }
 
   /**
@@ -933,6 +1437,13 @@ export function createMediaService({
 
     if (media.status !== "uploading") {
       return { status: media.status };
+    }
+
+    if (media.veo_media_video_id) {
+      return await confirmVeoMediaUpload({
+        ...media,
+        veo_media_video_id: media.veo_media_video_id,
+      });
     }
 
     const metadata = await services.storage.headObject(media.storage_key);
@@ -1049,6 +1560,10 @@ export function createMediaService({
     // A YouTube import is packaged by its own worker, never transcoded:
     // attaching one (to a new lesson, or again) only waits for it.
     if (isYoutubeImportMedia(media.metadata)) {
+      return { should202: media.status !== "ready", jobId: null };
+    }
+    // Veo Media encodes it on its own once the upload is complete.
+    if (media.veo_media_video_id) {
       return { should202: media.status !== "ready", jobId: null };
     }
 
@@ -1229,6 +1744,10 @@ export function createMediaService({
         videoSize,
         videoMetadata: videoMetadata ?? undefined,
         thumbnailDestination: `public/thumbnails/${media.id}/original.webp`,
+        forensicWatermark: await mediaRepo.findForensicWatermarkForMedia(
+          database,
+          media.id,
+        ),
       });
       if (dispatchResult?.providerJobId) {
         // Cancellation must address the provider by ITS job id.
@@ -1274,6 +1793,15 @@ export function createMediaService({
     );
     if (!media || media.type !== "video") {
       throw new AppError(404, "MEDIA_NOT_FOUND", "Video asset not found.");
+    }
+    // shortcut: a Veo Media video is not encoded again from here; the
+    // author uploads it again. Add a re-encode call once Veo Media has one.
+    if (media.veo_media_video_id) {
+      throw new AppError(
+        409,
+        "MEDIA_REUPLOAD_REQUIRED",
+        "Upload the video again to process it.",
+      );
     }
     if (media.status !== "failed" && media.status !== "uploaded") {
       throw new AppError(
@@ -1354,6 +1882,12 @@ export function createMediaService({
         videoSize: retryVideoSize,
         videoMetadata: retryVideoMetadata ?? undefined,
         thumbnailDestination: `public/thumbnails/${mediaId}/original.webp`,
+        // Read again, not stored: the switch is fixed once the video is in a
+        // lesson, and before that the course's current setting is the right one.
+        forensicWatermark: await mediaRepo.findForensicWatermarkForMedia(
+          database,
+          mediaId,
+        ),
       });
       if (dispatchResult?.providerJobId) {
         await mediaRepo.setVideoJobProviderJobId(
@@ -1412,17 +1946,25 @@ export function createMediaService({
     }
 
     try {
-      await services.videoDispatch.dispatch({
-        status: "cancelled",
-        jobId: job.id,
-        // The provider cancels by ITS job id, not our internal uuid.
-        providerJobId: job.provider_job_id ?? undefined,
-        videoId: mediaId,
-        videoKey: job.video_key,
-        outputPrefix: job.output_prefix,
-        deleteFiles: true,
-        deleteMedia: false,
-      });
+      if (media.veo_media_video_id) {
+        await requireVeoMedia()
+          .deleteVideo(media.veo_media_video_id)
+          .catch((error: unknown) => {
+            throw veoMediaAppError(error);
+          });
+      } else {
+        await services.videoDispatch.dispatch({
+          status: "cancelled",
+          jobId: job.id,
+          // The provider cancels by ITS job id, not our internal uuid.
+          providerJobId: job.provider_job_id ?? undefined,
+          videoId: mediaId,
+          videoKey: job.video_key,
+          outputPrefix: job.output_prefix,
+          deleteFiles: true,
+          deleteMedia: false,
+        });
+      }
     } catch (error) {
       logger?.error(
         { err: error, jobId: job.id, mediaId },
@@ -1564,6 +2106,63 @@ export function createMediaService({
   }
 
   /**
+   * How far a job is: what is stored, or for a video Veo Media is encoding,
+   * its own percentage, asked for at most every few seconds and stored.
+   */
+  async function readVideoJobPercent(
+    videoId: string,
+    job: {
+      job_id: string | null;
+      job_status: string | null;
+      progress_percent: number | string | null;
+      veo_media_video_id: string | null;
+    },
+  ): Promise<number> {
+    const stored = Number(job.progress_percent ?? 0);
+    if (!veoMedia || !job.veo_media_video_id || !job.job_id) return stored;
+    if (!VEO_MEDIA_ENCODING.has(job.job_status ?? "")) {
+      veoMediaProgressAskedAt.delete(videoId);
+      return stored;
+    }
+    if (
+      Date.now() - (veoMediaProgressAskedAt.get(videoId) ?? 0) <
+      VEO_MEDIA_PROGRESS_EVERY_MS
+    ) {
+      return stored;
+    }
+    veoMediaProgressAskedAt.set(videoId, Date.now());
+    // Up to 99: only the ready webhook says every size is in.
+    const percent = await veoMedia.getProgress(job.veo_media_video_id).then(
+      ({ percent }) => Math.min(99, Math.floor(Number(percent))),
+      () => Number.NaN,
+    );
+    if (!(percent > stored)) return stored;
+    await mediaRepo.raiseVideoJobProgress(database, job.job_id, percent);
+    return percent;
+  }
+
+  /** The same for a learner's page, which a slow or failed read never holds up. */
+  async function readVideoJobPercentSoon(
+    videoId: string,
+    job: Parameters<typeof readVideoJobPercent>[1],
+  ): Promise<number> {
+    const stored = Number(job.progress_percent ?? 0);
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      return await Promise.race([
+        readVideoJobPercent(videoId, job),
+        new Promise<number>((resolve) => {
+          timer = setTimeout(resolve, VEO_MEDIA_PROGRESS_WAIT_MS, stored);
+        }),
+      ]);
+    } catch {
+      return stored;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
    * Fetches transcoding progress for a video asset.
    */
   async function getVideoJobProgress(
@@ -1596,7 +2195,7 @@ export function createMediaService({
     }
 
     const status = progress.job_status;
-    const progressPercent = Number(progress.progress_percent ?? 0);
+    const progressPercent = await readVideoJobPercent(videoId, progress);
 
     if (status === "completed" && progress.media_status !== "ready") {
       await mediaRepo.updateMediaAssetStatus(database, videoId, "ready");
@@ -1724,10 +2323,34 @@ export function createMediaService({
     }
 
     if (media.media_status !== "ready") {
+      // Told how far along it is, so the learner sees an estimate and not
+      // just "check back later".
+      const job = await mediaRepo.findVideoJobProgress(database, mediaId);
+      const percent = job
+        ? Math.max(
+            0,
+            Math.min(
+              100,
+              Math.floor(await readVideoJobPercentSoon(mediaId, job)),
+            ),
+          )
+        : 0;
       throw new AppError(
         409,
         "MEDIA_NOT_READY",
         "This video is still being prepared.",
+        undefined,
+        {
+          processing: {
+            percent,
+            secondsLeft: estimateProcessingSecondsLeft({
+              status: job?.job_status ?? "",
+              progressPercent: percent,
+              startedAt: job?.started_at ? new Date(job.started_at) : null,
+              now: new Date(),
+            }),
+          },
+        },
       );
     }
 
@@ -1819,7 +2442,7 @@ export function createMediaService({
     if (media.type === "video") {
       try {
         thumbnailUrl = getDirectDelivery(
-          `public/thumbnails/${media.id}/original.webp`,
+          `public/thumbnails/${media.id}/1280.webp`,
         ).url;
       } catch {
         // Ignore
@@ -1884,12 +2507,14 @@ export function createMediaService({
   /**
    * Resolves a lesson by its public number and applies the access rules of
    * watching it. A lesson's resources go through this too, and then through
-   * assertResourceDownloadAccess, which asks for more.
+   * assertResourceDownloadAccess, which asks for more. With `lessonId`, that
+   * lesson of the course is resolved and checked, not the numbered one.
    */
   async function resolveAuthorizedLesson(
     courseIdOrSlug: string,
     lessonNumber: number,
     user?: PlaybackUser,
+    lessonId?: string,
   ) {
     if (!Number.isInteger(lessonNumber) || lessonNumber < 1) {
       throw new AppError(404, "LESSON_NOT_FOUND", "Lesson not found.");
@@ -1926,18 +2551,16 @@ export function createMediaService({
       // Lesson numbers count the lessons the viewer is shown, so a manager
       // in their Student view is counted through published lessons only,
       // as the course overview and the resume context count them.
-      { includeUnpublished: canManageCourse && !user?.learnerView },
+      {
+        includeUnpublished: canManageCourse && !user?.learnerView,
+        lessonId,
+      },
     );
     if (!context) {
       throw new AppError(404, "LESSON_NOT_FOUND", "Lesson not found.");
     }
 
-    // Lesson numbers count the published lessons in order, so number one is
-    // the course's first lesson for everyone this rule applies to.
-    await assertPlaybackAccess(
-      { ...context, is_first_lesson: lessonNumber === 1 },
-      user,
-    );
+    await assertPlaybackAccess(context, user);
     return context;
   }
 
@@ -1945,11 +2568,13 @@ export function createMediaService({
     courseIdOrSlug: string,
     lessonNumber: number,
     user?: PlaybackUser,
+    lessonId?: string,
   ) {
     const context = await resolveAuthorizedLesson(
       courseIdOrSlug,
       lessonNumber,
       user,
+      lessonId,
     );
     // A reading lesson has no video to play, even with media still attached
     // (a video lesson switched to a reading keeps its old video's id).
@@ -2017,6 +2642,7 @@ export function createMediaService({
   function notePlayback(
     context: { course_id: string; lesson_id: string },
     user: PlaybackUser | undefined,
+    renewal: boolean,
     logger?: FastifyBaseLogger,
   ): void {
     if (!user || !lessonPlayback) return;
@@ -2026,14 +2652,28 @@ export function createMediaService({
         lessonId: context.lesson_id,
         courseId: context.course_id,
         tokenSeconds: services.storage.getCdnHlsTokenTtlSeconds(),
+        renewal,
       })
       .catch((error: unknown) => {
         logger?.warn({ err: error }, "Playback was not recorded.");
       });
   }
 
+  /**
+   * The viewer id a lesson's token carries: the signed-in user's id when the
+   * course has the forensic watermark on, so the CDN hands them their own
+   * mix of marked pieces. Otherwise none (everyone gets the plain pieces).
+   */
+  function forensicViewer(
+    context: { forensic_watermark?: boolean | null },
+    user: PlaybackUser | undefined,
+  ): string | undefined {
+    return context.forensic_watermark && user ? user.id : undefined;
+  }
+
   function createPlaybackSegmentToken(
     manifestKey: string,
+    viewer?: string,
   ): VideoPlaybackToken | null {
     const manifestPrefix = manifestKey.replace(/\/[^/]+$/u, "");
     if (services.storage.isCdnPublicKey(manifestPrefix)) return null;
@@ -2052,6 +2692,7 @@ export function createMediaService({
     const token = services.storage.createCdnAccessToken(
       manifestPrefix,
       expiresAt,
+      viewer,
     );
     if (!token) {
       throw new AppError(
@@ -2063,6 +2704,53 @@ export function createMediaService({
     return { token, expiresAt };
   }
 
+  function playbackFile(file: PlaybackFile["file"], key: string): PlaybackFile {
+    const { storage } = services;
+    return {
+      file,
+      storage:
+        storage.getBucket(key) === storage.getBucket() ? "first" : "second",
+    };
+  }
+
+  /**
+   * `readStorageText` with a limit, that logs why there is no text; it still
+   * throws.
+   */
+  async function readPlaybackFile(
+    file: PlaybackFile,
+    key: string,
+    maxBytes: number,
+    mediaId: string,
+    logger?: FastifyBaseLogger,
+  ): Promise<string | null> {
+    const controller = new AbortController();
+    let timer: NodeJS.Timeout | undefined;
+    const limit = new Promise<never>((_resolve, reject) => {
+      timer = setTimeout(() => {
+        reject(Object.assign(new Error("No answer."), { name: NO_ANSWER }));
+        controller.abort();
+      }, PLAYBACK_FILE_READ_LIMIT_MS);
+    });
+    try {
+      return await Promise.race([
+        readStorageText(
+          services.storage,
+          key,
+          maxBytes,
+          controller.signal,
+          (reason) => PLAYBACK_FILE_LOG.leftOut(logger, file, mediaId, reason),
+        ),
+        limit,
+      ]);
+    } catch (error) {
+      PLAYBACK_FILE_LOG.readFailed(logger, file, mediaId, error);
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
   /**
    * The HLS master playlist or DASH MPD to hand the player with its
    * bootstrap, when it can be had within a few hundred milliseconds. Never
@@ -2071,20 +2759,32 @@ export function createMediaService({
   async function readInlinedMasterManifest(
     manifestKey: string,
     outputVersion: string,
+    mediaId: string,
     logger?: FastifyBaseLogger,
   ): Promise<string | undefined> {
     if (!/\.(?:m3u8|mpd)$/iu.test(manifestKey)) return undefined;
     try {
+      const file = playbackFile("playlist", manifestKey);
+      const leftOut = (reason: string) =>
+        PLAYBACK_FILE_LOG.leftOut(logger, file, mediaId, reason);
       // Keyed by output too: a re-transcode writes the same key, and the
       // cached copy of the old manifest must not outlive it.
       const text = await MASTER_MANIFEST_CACHE.resolve(
         `${manifestKey}#${outputVersion}`,
-        () =>
-          readStorageText(
-            services.storage,
+        async () => {
+          const read = await readPlaybackFile(
+            file,
             manifestKey,
             MASTER_MANIFEST_MAX_BYTES,
-          ),
+            mediaId,
+            logger,
+          );
+          if (read !== null && !isInlinableMasterManifest(read)) {
+            leftOut("not a playlist");
+          }
+          return read;
+        },
+        () => leftOut("slow storage"),
       );
       if (text === undefined) {
         logger?.debug(
@@ -2109,6 +2809,7 @@ export function createMediaService({
   async function readStoryboardUrl(
     manifestKey: string,
     outputId: string,
+    mediaId: string,
     logger?: FastifyBaseLogger,
   ): Promise<string | undefined> {
     const indexKey = storyboardIndexKeyFor(manifestKey);
@@ -2117,7 +2818,13 @@ export function createMediaService({
         indexKey,
         outputId,
         (key) =>
-          readStorageText(services.storage, key, STORYBOARD_INDEX_MAX_BYTES),
+          readPlaybackFile(
+            playbackFile("storyboard index", key),
+            key,
+            STORYBOARD_INDEX_MAX_BYTES,
+            mediaId,
+            logger,
+          ),
       );
       if (indexPath === false) return undefined;
       // Not known yet (slow or failed read) is offered too, as the folder's
@@ -2133,6 +2840,76 @@ export function createMediaService({
     }
   }
 
+  /**
+   * A signed HLS address at Veo Media's delivery server for this viewer,
+   * with its token (in the path) for the player to renew. Signed here when
+   * the playback key is set; a video whose place no webhook gave (made
+   * before events carried it) is looked up once and kept. Without the key,
+   * Veo Media signs it.
+   */
+  async function getVeoMediaPlayback(
+    context: {
+      content_media_id: string | null;
+      veo_media_video_id: string;
+      veo_media_playback?: unknown;
+    },
+    /** From forensicViewer: only set when the course is watermarked. */
+    viewer: string | undefined,
+    logger?: FastifyBaseLogger,
+  ): Promise<{ manifestUrl: string; token: VideoPlaybackToken | null }> {
+    let known = playableVeoMediaPlayback(context.veo_media_playback);
+    if (veoMediaSigner && !known) {
+      const { video } = await requireVeoMedia()
+        .getVideo(context.veo_media_video_id)
+        .catch((error: unknown) => {
+          throw veoMediaAppError(error);
+        });
+      known = veoMediaPlaybackOf(video);
+      const mediaId = context.content_media_id;
+      if (known && mediaId) {
+        const place = known;
+        await database
+          .transaction()
+          .execute((trx) => saveVeoMediaPlayback(trx, mediaId, place))
+          .catch((error: unknown) => {
+            logger?.warn({ err: error }, "Could not keep the video's place.");
+          });
+      }
+    }
+    if (veoMediaSigner && known) {
+      const expiresAt =
+        Math.floor(Date.now() / 1000) + VEO_MEDIA_PLAYBACK_TTL_SECONDS;
+      const token = signVeoMediaPlaybackToken(
+        veoMediaSigner.kid,
+        veoMediaSigner.secret,
+        known.folder,
+        expiresAt,
+        viewer,
+      );
+      return {
+        manifestUrl: `${veoMediaSigner.delivery}/t/${token}/r${known.revision}/${known.hls}`,
+        token: { token, expiresAt },
+      };
+    }
+    const answer = await requireVeoMedia()
+      .playback(context.veo_media_video_id, {
+        ttl_seconds: VEO_MEDIA_PLAYBACK_TTL_SECONDS,
+        ...(viewer ? { viewer_id: viewer } : {}),
+      })
+      .catch((error: unknown) => {
+        throw veoMediaAppError(error);
+      });
+    const token = parseVeoMediaPlayback(answer)?.token;
+    const expiresAt = Math.floor(Date.parse(answer.expires_at) / 1000);
+    return {
+      manifestUrl: answer.hls,
+      token:
+        token && Number.isInteger(expiresAt) && expiresAt > 0
+          ? { token, expiresAt }
+          : null,
+    };
+  }
+
   async function getPlaybackBootstrap(
     courseIdOrSlug: string,
     lessonNumber: number,
@@ -2144,6 +2921,10 @@ export function createMediaService({
       resume?: boolean;
       /** Include the video's subtitle tracks. */
       subtitles?: boolean;
+      /** The page can renew a token kept in the URL path (Veo Media). */
+      pathToken?: boolean;
+      /** Include the player changes that are turned off. */
+      playerSwitches?: boolean;
       logger?: FastifyBaseLogger;
     } = {},
   ): Promise<VideoPlaybackBootstrap> {
@@ -2160,17 +2941,21 @@ export function createMediaService({
       database,
       context.lesson_id,
     ).catch(() => []);
+    // Played from Veo Media: what follows from our own storage (inlined
+    // manifest, storyboard, subtitles kept beside it) is left out.
+    const veoMediaVideoId = context.veo_media_video_id;
     // Subtitles are optional too: a failed read plays without them.
-    const subtitleRowsPromise = options.subtitles
-      ? listLessonSubtitlesForPlayback(
-          database,
-          context.lesson_id,
-          context.content_media_id!,
-        ).catch((error: unknown) => {
-          options.logger?.warn({ err: error }, "Subtitle lookup failed.");
-          return [];
-        })
-      : Promise.resolve([]);
+    const subtitleRowsPromise =
+      options.subtitles && !veoMediaVideoId
+        ? listLessonSubtitlesForPlayback(
+            database,
+            context.lesson_id,
+            context.content_media_id!,
+          ).catch((error: unknown) => {
+            options.logger?.warn({ err: error }, "Subtitle lookup failed.");
+            return [];
+          })
+        : Promise.resolve([]);
 
     // The transcode worker only marks a job completed after publishing its
     // output. Avoid an extra storage HEAD round-trip on every first play;
@@ -2179,7 +2964,16 @@ export function createMediaService({
       await getReadyPlaybackOutput(context.content_media_id!, context, {
         verifyManifest: false,
       });
-    const baseManifestUrl = services.storage.getCdnObjectUrl(manifestKey);
+    const veoMediaPlayback = veoMediaVideoId
+      ? await getVeoMediaPlayback(
+          { ...context, veo_media_video_id: veoMediaVideoId },
+          forensicViewer(context, user),
+          options.logger,
+        )
+      : null;
+    const baseManifestUrl = veoMediaPlayback
+      ? veoMediaPlayback.manifestUrl
+      : services.storage.getCdnObjectUrl(manifestKey);
     const manifestUrl =
       baseManifestUrl && manifestVersion !== null
         ? `${baseManifestUrl}?v=${encodeURIComponent(manifestVersion)}`
@@ -2191,41 +2985,68 @@ export function createMediaService({
         "Media delivery is not configured.",
       );
     }
-    const playbackToken = createPlaybackSegmentToken(manifestKey);
-    notePlayback(context, user, options.logger);
+    // Veo Media's links carry their token in the path: only a page that
+    // can swap it there (pathToken) is given it to renew.
+    const playbackToken = veoMediaPlayback
+      ? options.pathToken
+        ? veoMediaPlayback.token
+        : null
+      : createPlaybackSegmentToken(manifestKey, forensicViewer(context, user));
+    notePlayback(context, user, false, options.logger);
     // Read alongside the chapters; access has already been checked above.
     const playbackJob = await mediaRepo.findVideoJobStateByVideoId(
       database,
       context.content_media_id!,
     );
+    const mediaId = context.content_media_id!;
+    const wantsManifest = options.inlineManifest && !veoMediaVideoId;
+    // "ready" plays while its other sizes are still being made.
+    const stillEncoding = playbackJob?.status === "ready";
+    if (wantsManifest && stillEncoding) {
+      PLAYBACK_FILE_LOG.leftOut(
+        options.logger,
+        playbackFile("playlist", manifestKey),
+        mediaId,
+        "sizes still being made",
+      );
+    }
     const inlinedMasterManifestPromise =
-      options.inlineManifest && playbackJob?.status !== "ready"
-        ? readInlinedMasterManifest(manifestKey, outputVersion, options.logger)
+      wantsManifest && !stillEncoding
+        ? readInlinedMasterManifest(
+            manifestKey,
+            outputVersion,
+            mediaId,
+            options.logger,
+          )
         : Promise.resolve(undefined);
-    const storyboardUrlPromise = options.storyboard
-      ? readStoryboardUrl(manifestKey, outputId, options.logger)
-      : Promise.resolve(undefined);
+    const storyboardUrlPromise =
+      options.storyboard && !veoMediaVideoId
+        ? readStoryboardUrl(manifestKey, outputId, mediaId, options.logger)
+        : Promise.resolve(undefined);
     // Where this learner left the video, from whichever device. Optional:
-    // a failure plays from wherever this browser says.
-    const resumePositionPromise =
+    // a failure (undefined) plays from wherever this browser says.
+    const savedPositionPromise =
       options.resume && user && lessonPositions
         ? lessonPositions
             .findLessonPosition(user.id, context.course_id, context.lesson_id)
-            .catch(() => null)
+            .catch(() => undefined)
         : Promise.resolve(null);
     const [
       chapterRows,
       inlinedMasterManifest,
       storyboardUrl,
-      resumePosition,
+      savedPosition,
       subtitleRows,
     ] = await Promise.all([
       chapterRowsPromise,
       inlinedMasterManifestPromise,
       storyboardUrlPromise,
-      resumePositionPromise,
+      savedPositionPromise,
       subtitleRowsPromise,
     ]);
+    const resumePosition = options.resume
+      ? startPosition(savedPosition, context)
+      : undefined;
     // The playback token covers the video's folder only, so a track kept
     // anywhere else could not be loaded and is left out.
     const outputFolder = manifestKey.replace(/[^/]+$/u, "");
@@ -2268,6 +3089,7 @@ export function createMediaService({
         ? {
             segmentToken: playbackToken.token,
             segmentTokenExpiresAt: playbackToken.expiresAt,
+            ...(veoMediaPlayback ? { pathToken: true as const } : {}),
           }
         : {}),
       ...(context.duration_seconds !== null &&
@@ -2288,6 +3110,7 @@ export function createMediaService({
           }
         : {}),
       ...(subtitles.length > 0 ? { subtitles } : {}),
+      ...(options.playerSwitches ? playerSwitchesOff : {}),
     };
   }
 
@@ -2296,18 +3119,28 @@ export function createMediaService({
     lessonNumber: number,
     user?: PlaybackUser,
     logger?: FastifyBaseLogger,
+    /** The lesson being played: its number may be another lesson's by now. */
+    lessonId?: string,
   ): Promise<VideoPlaybackToken> {
     const context = await resolveAuthorizedPlaybackLesson(
       courseIdOrSlug,
       lessonNumber,
       user,
+      lessonId,
     );
     const { manifestKey } = await getReadyPlaybackOutput(
       context.content_media_id!,
       context,
       { verifyManifest: false },
     );
-    const playbackToken = createPlaybackSegmentToken(manifestKey);
+    const veoMediaVideoId = context.veo_media_video_id;
+    const playbackToken = veoMediaVideoId
+      ? await getVeoMediaPlayback(
+          { ...context, veo_media_video_id: veoMediaVideoId },
+          forensicViewer(context, user),
+          logger,
+        ).then(({ token }) => token && { ...token, pathToken: true as const })
+      : createPlaybackSegmentToken(manifestKey, forensicViewer(context, user));
     if (!playbackToken) {
       throw new AppError(
         409,
@@ -2315,7 +3148,7 @@ export function createMediaService({
         "This lesson does not require a protected playback token.",
       );
     }
-    notePlayback(context, user, logger);
+    notePlayback(context, user, true, logger);
     return playbackToken;
   }
 
@@ -2855,6 +3688,231 @@ export function createMediaService({
   }
 
   /**
+   * A Veo Media event about a lesson video uploaded to it: moves its job and
+   * the asset along. Unknown videos are answered 200, so Veo Media stops
+   * sending them.
+   */
+  async function handleVeoMediaWebhook({
+    headers,
+    rawBody,
+    body,
+    logger,
+  }: {
+    headers: Record<string, string | undefined>;
+    rawBody?: Buffer;
+    body: VeoMediaWebhookPayload;
+    logger?: FastifyBaseLogger;
+  }): Promise<{ success: boolean; status: string; keyCheck?: string }> {
+    const secret = services.config?.VEO_MEDIA_WEBHOOK_SECRET;
+    const signature = headers["veolms-signature"];
+    if (
+      !secret ||
+      !signature ||
+      !rawBody ||
+      !verifyVeoMediaWebhook(secret, rawBody.toString("utf-8"), signature)
+    ) {
+      logger?.warn(
+        { configured: Boolean(secret), signed: Boolean(signature) },
+        "[veo-media-webhook] Rejected: signature missing or wrong",
+      );
+      throw new AppError(401, "UNAUTHORIZED", WEBHOOK_UNAUTHORIZED_MESSAGE);
+    }
+
+    const video = body.data?.video;
+    const applied =
+      video && (await applyVeoMediaEvent(body.type, video, logger));
+    if (!applied) {
+      logger?.info(
+        { type: body.type, veoMediaVideoId: video?.id },
+        "[veo-media-webhook] Ignoring an event for no video of ours",
+      );
+      const { VEO_MEDIA_API_KEY, STORAGE_ACCESS_KEY_ID } = services.config;
+      return {
+        success: true,
+        status: "ignored",
+        // Tells `pnpm connect:media` which video and storage keys this process
+        // runs with: the webhook secret can stay the same, so it proves nothing.
+        keyCheck: crypto
+          .createHmac("sha256", secret)
+          .update(`${VEO_MEDIA_API_KEY ?? ""}:${STORAGE_ACCESS_KEY_ID ?? ""}`)
+          .digest("hex"),
+      };
+    }
+    return { success: true, status: applied.status };
+  }
+
+  /**
+   * Moves a lesson video's job and asset along for a Veo Media event, and
+   * returns the job's status and whether this changed it; null for a video
+   * that is not ours.
+   */
+  async function applyVeoMediaEvent(
+    type: string,
+    video: VeoMediaEventVideo,
+    logger?: FastifyBaseLogger,
+  ): Promise<{ status: string; moved: boolean } | null> {
+    const media = await mediaRepo.findMediaAssetByVeoMediaVideoId(
+      database,
+      video.id,
+    );
+    const job =
+      media && (await mediaRepo.findVideoJobStateByVideoId(database, media.id));
+    if (!media || !job) return null;
+
+    const result = await database.transaction().execute(async (trx) => {
+      const locked = await mediaRepo.lockVideoJobStateById(trx, job.id);
+      // Where the revision now playing is. Older senders give only its
+      // number; the first play then asks Veo Media for the rest.
+      if (
+        locked &&
+        typeof video.revision === "number" &&
+        (type === "video.partially_ready" || type === "video.ready")
+      ) {
+        await saveVeoMediaPlayback(
+          trx,
+          media.id,
+          veoMediaPlaybackOf({ ...video, revision: video.revision }) ?? {
+            revision: video.revision,
+            final: type === "video.ready",
+          },
+        );
+      }
+      const next = locked && veoMediaJobStatus(locked.status, type);
+      if (!locked || !next) {
+        return {
+          status: locked?.status ?? job.status,
+          moved: false,
+          firstReady: false,
+        };
+      }
+      await mediaRepo.updateVideoJobStatus(trx, locked.id, {
+        status: next,
+        error_message: null,
+        ...(next === "completed"
+          ? { progress_percent: 100, failed_at: null }
+          : {}),
+        ...(next === "failed"
+          ? {
+              error_message: video.error?.code
+                ? `Veo Media: ${video.error.code} ${video.error.message ?? ""}`.trim()
+                : "Veo Media could not encode the video.",
+              failed_at: new Date(),
+            }
+          : {}),
+      });
+      if (next === "ready" || next === "completed") {
+        await mediaRepo.updateMediaAssetStatus(trx, media.id, "ready");
+        if (typeof video.duration === "number" && video.duration > 0) {
+          await mediaRepo.updateMediaAssetDuration(
+            trx,
+            media.id,
+            Math.round(video.duration),
+          );
+        }
+      } else if (next === "failed" || next === "cancelled") {
+        await mediaRepo.updateMediaAssetStatus(trx, media.id, "failed");
+      }
+      return {
+        status: next,
+        moved: true,
+        firstReady:
+          (next === "ready" || next === "completed") &&
+          locked.status !== "ready",
+      };
+    });
+
+    if (result.firstReady) {
+      // The duration is only known now, so chapters authored before are
+      // placed here. Not "ready": chapter frames are taken by our own
+      // transcoder from our storage, which never holds this video.
+      try {
+        await chapterSyncService.syncChaptersForMedia(
+          {
+            id: media.id,
+            status: "processing",
+            durationSeconds:
+              typeof video.duration === "number"
+                ? Math.round(video.duration)
+                : media.duration_seconds === null
+                  ? null
+                  : Number(media.duration_seconds),
+            storageKey: media.storage_key,
+          },
+          logger,
+        );
+      } catch (err) {
+        logger?.warn(
+          { err, videoId: media.id },
+          "[veo-media-webhook] Failed to sync lesson chapters",
+        );
+      }
+    }
+    if (
+      veoMedia &&
+      (type === "video.partially_ready" || type === "video.ready") &&
+      (result.status === "ready" || result.status === "completed")
+    ) {
+      // Not waited for: Veo Media counts an answer later than 10 s as failed.
+      // On both events, so the second one tries again what the first missed.
+      void saveVeoMediaPoster({
+        veoMedia,
+        storage: services.storage,
+        ffmpegPath: services.config.FFMPEG_PATH,
+        mediaId: media.id,
+        videoId: video.id,
+      }).catch((err: unknown) => {
+        logger?.warn(
+          { err, videoId: media.id },
+          "[veo-media-webhook] Failed to save the video's poster",
+        );
+      });
+    }
+    return { status: result.status, moved: result.moved };
+  }
+
+  /**
+   * Asks Veo Media about videos still waiting for an event, and applies what
+   * it says: an event is lost for good when this API stays unreachable for a
+   * day or its address changes. Returns how many videos moved on.
+   */
+  async function checkWaitingVeoMediaVideos({
+    logger,
+    signal,
+    now = new Date(),
+  }: {
+    logger?: FastifyBaseLogger;
+    signal?: AbortSignal;
+    now?: Date;
+  } = {}): Promise<number> {
+    if (!veoMedia) return 0;
+    const waiting = await mediaRepo.listWaitingVeoMediaVideos(database, {
+      quietSince: new Date(now.getTime() - VEO_MEDIA_CHECK_AFTER_MS),
+      createdAfter: new Date(now.getTime() - VEO_MEDIA_CHECK_FOR_MS),
+      limit: VEO_MEDIA_CHECK_BATCH,
+    });
+    let moved = 0;
+    for (const { videoId, jobStatus } of waiting) {
+      if (signal?.aborted) break;
+      try {
+        const { video } = await veoMedia.getVideo(videoId, signal);
+        const type = `video.${video.status}`;
+        if (!veoMediaJobStatus(jobStatus, type)) continue;
+        const applied = await applyVeoMediaEvent(type, video, logger);
+        if (applied?.moved) moved += 1;
+      } catch (error) {
+        if (signal?.aborted) break;
+        logger?.warn(
+          { err: error, veoMediaVideoId: videoId },
+          "Could not check a video at Veo Media",
+        );
+        // Not an answer about this video: Veo Media is down, so are the rest.
+        if (!(error instanceof VeoMediaError)) break;
+      }
+    }
+    return moved;
+  }
+
+  /**
    * Playback for a video asset whose viewer the caller has already
    * authorized (the home page's hero video, which an admin made public).
    * No course or lesson access rule is applied here.
@@ -2887,7 +3945,11 @@ export function createMediaService({
     }
     const playbackToken = createPlaybackSegmentToken(manifestKey);
     // The seek previews, as a lesson's (read from a cache, never failing).
-    const storyboardUrl = await readStoryboardUrl(manifestKey, outputId);
+    const storyboardUrl = await readStoryboardUrl(
+      manifestKey,
+      outputId,
+      media.id,
+    );
     return {
       mediaKey: details.mediaKey,
       manifestUrl,
@@ -2902,6 +3964,7 @@ export function createMediaService({
         : {}),
       ...(details.title ? { title: details.title } : {}),
       ...(storyboardUrl ? { storyboardUrl } : {}),
+      ...playerSwitchesOff,
     };
   }
 
@@ -2944,6 +4007,7 @@ export function createMediaService({
     cancelTranscodeJob,
     getMediaAsset,
     getMediaAssets,
+    readPictureSize,
     getImageVariantManifest,
     getMediaSource,
     getVideoJobProgress,
@@ -2956,6 +4020,8 @@ export function createMediaService({
     getHlsStream,
     getImageVariantStream,
     handleMediaConvertWebhook,
+    handleVeoMediaWebhook,
+    checkWaitingVeoMediaVideos,
   };
 }
 

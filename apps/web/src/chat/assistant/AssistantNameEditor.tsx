@@ -1,22 +1,26 @@
 import { PencilSimpleIcon as PencilSimple } from "@phosphor-icons/react/PencilSimple";
+import type { UseMutationResult } from "@tanstack/react-query";
 import { ASSISTANT_LIMITS } from "@veolms/contracts";
 import { useState } from "react";
 
 import { getApiError } from "../../lib/api-error";
-import { useRenameAssistant } from "../../services/assistant";
 
 /**
- * "Rename" under the assistant's name in its chat details (admins): the
+ * "Rename" under a chat bot's name in its chat details (admins): the
  * name everyone sees in chats, notifications and search.
  */
 export function AssistantNameEditor({
   name,
+  label,
+  rename,
   onToast,
 }: {
   name: string;
+  /** What the field is called, for screen readers. */
+  label: string;
+  rename: UseMutationResult<{ name: string }, Error, string>;
   onToast: (message: string) => void;
 }) {
-  const rename = useRenameAssistant();
   const [draft, setDraft] = useState<string | null>(null);
 
   if (draft === null) {
@@ -65,7 +69,7 @@ export function AssistantNameEditor({
             setDraft(null);
           }
         }}
-        aria-label="Assistant name"
+        aria-label={label}
         className="h-9 w-full min-w-0 rounded-lg border border-solid border-(--chat-line) bg-transparent px-3 text-[0.84rem] text-(--text) placeholder-(--muted) outline-none focus:border-(--accent)"
       />
       <div className="flex justify-end gap-2">

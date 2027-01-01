@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import { Button } from "../../components/Button";
+import { ModalOverlay } from "../../components/layers/ModalOverlay";
 import type { IncompleteQuestion } from "../quizDraft";
 import { QUIZ_PRIMARY_ACTION, QUIZ_SECONDARY_ACTION } from "./QuizStage";
 
@@ -10,6 +11,8 @@ interface QuizSubmitDialogProps {
   total: number;
   /** The questions that would score 0, in quiz order; empty when none. */
   incomplete: readonly IncompleteQuestion[];
+  /** A retry where no answer differs from the last try's. */
+  unchangedSinceLastTry: boolean;
   onCancel: () => void;
   /** Hand the quiz in; `allowIncomplete` is "Submit anyway". */
   onConfirm: (allowIncomplete: boolean) => void;
@@ -29,6 +32,7 @@ export function QuizSubmitDialog({
   answeredCount,
   total,
   incomplete,
+  unchangedSinceLastTry,
   onCancel,
   onConfirm,
   onGoTo,
@@ -40,37 +44,24 @@ export function QuizSubmitDialog({
   const mustChange = incomplete.find((item) => item.mustChange);
   const goToTarget = mustChange ?? firstIncomplete;
   const confirmRef = useRef<HTMLButtonElement>(null);
-  // The quiz re-renders every second while a timer runs, handing this a new
-  // `onCancel` each time. Read through a ref, the effect below runs once
-  // and does not pull focus back to the button on every tick.
-  const onCancelRef = useRef(onCancel);
-  onCancelRef.current = onCancel;
-
   useEffect(() => {
     confirmRef.current?.focus();
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onCancelRef.current();
-    };
-    window.addEventListener("keydown", closeOnEscape);
-    return () => window.removeEventListener("keydown", closeOnEscape);
   }, []);
 
   return (
-    <div
-      className="fixed inset-0 z-50 grid place-items-center bg-black/60 backdrop-blur-xs p-4"
+    <ModalOverlay
+      className="bg-black/60 backdrop-blur-xs"
       role="presentation"
-      onClick={(event) => {
-        if (event.target === event.currentTarget) onCancel();
-      }}
+      onClose={onCancel}
     >
       <div
         role="dialog"
         aria-modal="true"
         aria-labelledby="submit-quiz-title"
-        aria-describedby="submit-quiz-description"
+        aria-describedby={`submit-quiz-description${unchangedSinceLastTry ? " submit-quiz-unchanged" : ""}`}
         // Never taller than the screen: a long list of missing answers
         // scrolls inside, and the buttons stay in reach on a phone.
-        className="flex max-h-[calc(100dvh-2rem)] w-full max-w-md flex-col rounded-[20px] bg-(--card-surface,var(--surface)) p-5 text-(--text) shadow-[var(--surface-frame-edge-shadow),var(--card-floating-shadow)] sm:rounded-3xl sm:p-6"
+        className="flex max-h-full w-full max-w-md flex-col rounded-[20px] bg-(--card-surface,var(--surface)) p-5 text-(--text) shadow-[var(--surface-frame-edge-shadow),var(--card-floating-shadow)] sm:rounded-3xl sm:p-6"
       >
         <div className="grid size-11 shrink-0 place-items-center rounded-xl bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-(--accent-ink,var(--accent))">
           {firstIncomplete ? (
@@ -123,6 +114,14 @@ export function QuizSubmitDialog({
             its answers can no longer be changed.
           </p>
         )}
+        {unchangedSinceLastTry ? (
+          <p
+            id="submit-quiz-unchanged"
+            className="mt-3 shrink-0 text-sm leading-relaxed font-semibold text-(--text)"
+          >
+            You haven&apos;t changed any answer since your last try.
+          </p>
+        ) : null}
         <div className="mt-6 flex shrink-0 flex-col-reverse gap-2.5 sm:flex-row sm:justify-end">
           {goToTarget ? (
             <>
@@ -171,6 +170,6 @@ export function QuizSubmitDialog({
           )}
         </div>
       </div>
-    </div>
+    </ModalOverlay>
   );
 }

@@ -40,6 +40,11 @@ export function withReadCopy<T>(work: () => T): T {
   return readContext.run(true, work);
 }
 
+/** Runs `work` with every read on the boss, whatever context called it. */
+export function withPrimary<T>(work: () => T): T {
+  return readContext.exit(work);
+}
+
 const WRITING_SELECT =
   /\bfor\s+(update|no\s+key\s+update|share|key\s+share)\b|\bpg_advisory|\bnextval\s*\(|\bsetval\s*\(|\bpg_notify\s*\(|\bset_config\s*\(/i;
 

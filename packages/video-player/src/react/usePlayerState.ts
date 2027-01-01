@@ -63,8 +63,10 @@ export const useDuration = () => usePlayerState(({ media }) => media.duration);
 
 export const useVolume = () =>
   usePlayerState(
-    ({ media }) => ({
-      volume: media.volume,
+    ({ media, ui }) => ({
+      // The phone's media volume when the player uses it (see
+      // `ui.systemVolume`), otherwise the element's.
+      volume: ui.systemVolume ?? media.volume,
       muted: media.muted,
     }),
     shallowEqual,

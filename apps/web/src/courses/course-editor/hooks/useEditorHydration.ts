@@ -13,7 +13,6 @@ import {
   type BasicsFormState,
   normalizeBasicsState,
 } from "../basicsState";
-import { readLessonEditorDraft } from "../lessonEditorDraft";
 import {
   type CurriculumSectionItem,
   getSavedReadingBody,
@@ -530,32 +529,23 @@ export function useEditorHydration({
                 const existingLesson = existing?.lessons.find(
                   (l) => l.id === les.id,
                 );
-                const storedLessonDraft = readLessonEditorDraft(
-                  currentCourseIdRef.current,
-                  les.id,
-                );
                 const isDirty = existingLesson
                   ? isLessonDirty(existingLesson)
                   : false;
                 const title =
-                  isDirty && existingLesson
-                    ? existingLesson.title
-                    : (storedLessonDraft?.title ?? les.title);
+                  isDirty && existingLesson ? existingLesson.title : les.title;
                 const description =
                   isDirty && existingLesson
                     ? existingLesson.description || ""
-                    : (storedLessonDraft?.description ??
-                      (les.description || ""));
+                    : les.description || "";
                 const contentType =
                   isDirty && existingLesson
                     ? existingLesson.contentType
-                    : (storedLessonDraft?.contentType ?? les.contentType);
+                    : les.contentType;
                 const contentMediaId =
                   isDirty && existingLesson
                     ? (existingLesson.contentMediaId ?? null)
-                    : (storedLessonDraft?.contentMediaId ??
-                      les.contentMediaId ??
-                      null);
+                    : (les.contentMediaId ?? null);
                 const durationSeconds =
                   isDirty && existingLesson
                     ? existingLesson.durationSeconds
@@ -565,15 +555,17 @@ export function useEditorHydration({
                     ? existingLesson.isPublished !== undefined
                       ? existingLesson.isPublished
                       : true
-                    : (storedLessonDraft?.isPublished ??
-                      (les.isPublished !== undefined ? les.isPublished : true));
+                    : les.isPublished !== undefined
+                      ? les.isPublished
+                      : true;
                 const isPrev =
                   isDirty && existingLesson
                     ? existingLesson.isPreview !== undefined
                       ? existingLesson.isPreview
                       : false
-                    : (storedLessonDraft?.isPreview ??
-                      (les.isPreview !== undefined ? les.isPreview : false));
+                    : les.isPreview !== undefined
+                      ? les.isPreview
+                      : false;
                 const desc = les.description || "";
                 const savedReadingBody = getSavedReadingBody(les);
                 const readingBody =

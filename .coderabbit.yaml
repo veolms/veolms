@@ -1,11 +1,185 @@
+# How CodeRabbit reviews this repository.
+# Keys checked against https://coderabbit.ai/integrations/schema.v2.json
+# and https://docs.coderabbit.ai/reference/configuration
+language: en-US
+tone_instructions: "Short and plain. Real bugs first. Respect the PR's 'Decided on purpose' and 'Not in this PR' lists."
+early_access: false
+
 reviews:
   pre_merge_checks:
     # This TypeScript/React codebase relies on types, explicit names, and focused
     # comments instead of requiring docstrings on every touched function.
     docstrings:
       mode: off
+  profile: chill
+  high_level_summary: true
+  poem: false
+  sequence_diagrams: false
+  estimate_code_review_effort: false
+  suggested_reviewers: false
+  in_progress_fortune: false
+  review_status: true
+  collapse_walkthrough: true
+  enable_prompt_for_ai_agents: true
+
   auto_review:
     enabled: true
     auto_incremental_review: true
+    drafts: false
     base_branches:
       - "dev"
+
+  path_filters:
+    - "!**/pnpm-lock.yaml"
+    - "!**/package-lock.json"
+    - "!**/yarn.lock"
+    - "!**/dist/**"
+    - "!**/build/**"
+    - "!**/.react-router/**"
+    - "!**/coverage/**"
+    - "!**/node_modules/**"
+    - "!**/*.min.js"
+    - "!**/*.generated.*"
+    - "!reports/**"
+    - "!downloads/**"
+
+  path_instructions:
+    - path: "**"
+      instructions: |
+        How to review this repository (read this first on every pull request).
+
+        1. Report real bugs first: lost or overwritten data, a person seeing
+           or editing something they should not (wrong access), wrong money
+           (price, refund, payment, coupon), and a broken learner flow
+           (sign in, open a lesson, buy or join a course, watch video, save
+           progress). Say clearly why it is a bug and when it happens.
+        2. Leave out style, naming, formatting and refactor ideas unless they
+           hide a bug. Do not suggest rewrites of working code.
+        3. Every PR description has two lists: "Decided on purpose" and
+           "Not in this PR". Items on those lists are choices the team made
+           knowingly or work left for later. They are not findings. Do not
+           raise them, even as a nitpick or a question. If the code does
+           something that the list says it does not, that is a finding.
+        4. Put every finding in an inline comment on the line it is about.
+           Do not leave a finding only in the review summary or walkthrough.
+           Give each problem one comment, not several rewordings of it.
+        5. Do not re-raise something the author already answered in a thread.
+        6. Rules for tests (from AGENTS.md). Do not ask for what these rules
+           forbid.
+           - No unit tests for the frontend under apps/web. Never ask for
+             them, and flag any that are added.
+           - Browser tests (apps/web/tests/journeys/) are journeys: what a
+             person does and gets (sign in, open, pay, watch, save). They find
+             elements by role, label or visible text, never by CSS class. They
+             never check layout, styling, colours, preferences or screenshots.
+           - API flow tests live in apps/api/test/flows/. API unit tests live
+             next to the code as apps/api/src/**/*.test.ts.
+           - A test must not be changed, skipped (.skip, .fixme) or deleted
+             just to get a green run. Flag that as a finding.
+        7. Request and response shapes between the API and the web app come
+           from the shared package @veolms/contracts. Flag a local copy of a
+           backend type or schema in either app.
+        8. Cloud-only features (billing, tenancy, analytics) must not be added
+           to this repository.
+        9. Hunt for problems the author may not have thought of. For each one
+           say when it happens (the steps or the state) and what the person
+           sees or loses.
+           - Stale data: a cache, a kept draft, a query result or a CDN copy
+             that keeps showing an old value after a change.
+           - Duplicates: the same row, event, email, payment or upload
+             created twice (double click, retry, two tabs, a job run again).
+           - Actions that are not safe to repeat: a retry or a replayed
+             request that changes the result the second time.
+           - Consistency: two writes that must both happen but are not in
+             one transaction; counts, progress or status that can disagree
+             with the rows they come from; two people editing at once.
+           - Order and timing: a late response overwriting a newer one, work
+             finishing after the person left the page, a check done before
+             the write it guards.
+           - Unexpected input and states: empty, missing, very large,
+             deleted in between, signed out half way.
+           - Design weak spots in this change that will break as data or use
+             grows, with the concrete case.
+        10. Find everything in one pass. On the first review, read the whole
+            change and every caller of the code it touches, and report all
+            findings together. Do not hold findings back for a later round.
+            When you find one bug, look for the same mistake elsewhere in
+            the change and report every place in the same comment.
+        11. When a fix is pushed, check three things at once: that it fixes
+            the cause and not only the one case, that the same fix was made
+            in every place with the same mistake, and that it breaks no
+            caller. Report all of that in one round. Do not bring up new
+            points about code the push did not change, unless it is a real
+            bug you missed before; then say so.
+
+    - path: "apps/api/**"
+      instructions: |
+        Backend rules (apps/api/AGENTS.md). The layers are
+        Route -> Controller -> Service -> Repository -> Database.
+        - Every endpoint is declared in a .routes.ts file and calls a
+          controller. Routes have no SQL, repository calls or transactions.
+        - Controllers handle HTTP only and never call repositories or Kysely.
+        - Services hold business rules and own transactions.
+        - Repositories hold all Kysely queries and decide no policy. They only
+          touch tables their own module owns.
+        - A module never imports another module's repository or queries its
+          tables. It calls that module's public service.
+        - Public request and response shapes come from @veolms/contracts.
+        - Refactors must keep URLs, status codes, error codes, cookies and
+          auth, MFA, CSRF and rate-limit behaviour unchanged.
+        Having no base repository class, no interfaces for symmetry and no
+        dependency injection is on purpose. Do not suggest adding them.
+
+    - path: "apps/web/**"
+      instructions: |
+        Frontend rules (apps/web/AGENTS.md).
+        - Data flow is UI -> TanStack Query hook -> service -> api client.
+          Components never call axios or the api client directly.
+        - Server data lives in TanStack Query. Do not copy it into a store.
+        - Styling is Tailwind v4 utilities. New plain CSS is only allowed in a
+          feature-local file with a comment saying why Tailwind could not do
+          it. Never in a global stylesheet.
+        - Do not use Tailwind group-has-[...] or peer-has-[...]. They make
+          Chrome restyle the whole page. Writing a :has() selector that ends
+          in a bare tag is also a bug for the same reason.
+        - Reuse existing components in src/components. A new look for an
+          existing control is a finding.
+        - No frontend unit tests (see the general rules).
+        Skip suggestions to add useMemo, useCallback, React.memo, lazy
+        loading or virtualization without a measured reason. That is the rule
+        here, not an oversight.
+
+    - path: "apps/web/tests/journeys/**"
+      instructions: |
+        Journey tests only. Each test is one thing a person does and gets.
+        Find elements by role, label or visible text, never by CSS class.
+        Flag any test of layout, styling, colours, preferences or screenshots.
+
+    - path: "apps/api/test/flows/**"
+      instructions: |
+        Flow tests run the real API against a Postgres database. Flag a test
+        that is skipped or loosened to pass, or that depends on another
+        test's data.
+
+    - path: "packages/contracts/**"
+      instructions: |
+        Shared Zod schemas and types for requests and responses. A change here
+        reaches both apps. Check that the API and the web app still agree, and
+        that an old client is not broken without the PR saying so.
+
+    - path: "packages/database/**"
+      instructions: |
+        Migrations and schema. Look for data loss (dropped or narrowed
+        columns, destructive updates without a backup path), migrations that
+        cannot run on a table with existing rows, and missing indexes on new
+        lookups used by learner pages.
+
+knowledge_base:
+  code_guidelines:
+    enabled: true
+    filePatterns:
+      - "AGENTS.md"
+      - "apps/web/AGENTS.md"
+      - "apps/api/AGENTS.md"
+      - "apps/web/tests/**/README.md"
+      - "apps/api/test/flows/README.md"

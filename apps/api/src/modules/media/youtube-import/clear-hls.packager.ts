@@ -6,6 +6,7 @@ import type {
   MediaImportPackageResult,
 } from "@veolms/services";
 import {
+  FMP4_HLS_START_IN_TIMESTAMPS_ARGS,
   readAvc1CodecString,
   toFfmpegPath,
 } from "../../../lib/media-tools/fmp4.ts";
@@ -83,6 +84,7 @@ export const clearHlsPackager: MediaImportPackager = {
           "independent_segments",
           "-hls_fmp4_init_filename",
           "init.mp4",
+          ...FMP4_HLS_START_IN_TIMESTAMPS_ARGS,
           // ffmpeg writes the init segment next to the playlist only when it
           // can split the playlist path on "/": with Windows backslashes it
           // lands in the working directory instead.

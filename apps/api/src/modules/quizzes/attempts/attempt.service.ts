@@ -1,6 +1,7 @@
 import crypto from "node:crypto";
 import type {
   BulkQuizAnswersRequest,
+  HandInQuizCopyRequest,
   QuizResponseValue,
 } from "@veolms/contracts";
 import {
@@ -13,6 +14,7 @@ import { cacheTags, createCache } from "@veolms/api-core";
 import { AppError } from "../../../lib/errors.ts";
 import { scopeOpensSection } from "../../access/index.ts";
 import { createAiService } from "../../ai/index.ts";
+import { createLearningSignalService } from "../../notifications/learning-signal.service.ts";
 import { createWrittenGradingService } from "../grading/written-grading.service.ts";
 import * as repo from "../shared/quiz.repository.ts";
 import * as pricingRepo from "../shared/quiz-pricing.repository.ts";
@@ -30,6 +32,8 @@ import {
   isPastDeadline,
   type GradedAttempt,
 } from "./attempt.closing.ts";
+import { loadLastTry, previousAttemptOf } from "./attempt.last-try.ts";
+import { passMarkOf } from "./attempt.pass-mark.ts";
 import { presentAttemptResult, resultScope } from "./attempt.result.ts";
 import { answerIssues } from "./attempt.rules.ts";
 
@@ -109,6 +113,8 @@ function checkRateLimit(
 
 export function createAttemptService(options: QuizServiceOptions) {
   const { database, accessService, courseService } = options;
+  const learningSignal =
+    options.learningSignal ?? createLearningSignalService({ database });
   const findCourse = (courseId: string) =>
     courseService.findCourseById(courseId);
   const grading = createWrittenGradingService({
@@ -156,6 +162,9 @@ export function createAttemptService(options: QuizServiceOptions) {
         "ASSIGNMENT_NOT_FOUND",
         "Quiz assignment not found.",
       );
+    // Raw findAssignment stays for the grading of attempts already submitted.
+    if (assignment.deleted_at)
+      throw new AppError(410, "QUIZ_REMOVED", "This quiz was removed.");
     return assignment;
   }
 
@@ -272,7 +281,18 @@ export function createAttemptService(options: QuizServiceOptions) {
    * read: no answer key, no explanations, and not the authored position
    * that shuffling is meant to hide.
    */
-  async function buildAttempt(attempt: AttemptRow, assignment: AssignmentRow) {
+  async function buildAttempt(
+    attempt: Pick<
+      AttemptRow,
+      | "id"
+      | "attempt_number"
+      | "status"
+      | "expires_at"
+      | "quiz_version_id"
+      | "prefilled_from_attempt_id"
+    > & { pass_percentage?: AttemptRow["pass_percentage"] },
+    assignment: AssignmentRow,
+  ) {
     const questions = await repo.listAttemptQuestions(
       database,
       attempt.quiz_version_id,
@@ -286,6 +306,16 @@ export function createAttemptService(options: QuizServiceOptions) {
       ),
       repo.listAnswerResponses(database, attempt.id),
     ]);
+    // A try filled from an earlier one (a try from before this was not).
+    const source = attempt.prefilled_from_attempt_id
+      ? await repo.findAttempt(database, attempt.prefilled_from_attempt_id)
+      : undefined;
+    const last = source
+      ? await loadLastTry(database, {
+          versionId: attempt.quiz_version_id,
+          source,
+        })
+      : null;
     const presentedQuestions = assignment.shuffle_questions
       ? stableShuffle(questions, attempt.id)
       : questions;
@@ -304,6 +334,18 @@ export function createAttemptService(options: QuizServiceOptions) {
       // The countdown is measured against this, not the device clock.
       serverNow: new Date().toISOString(),
       writtenScoredByAi,
+      passPercentage: passMarkOf(attempt, assignment),
+      lastTry:
+        source && last
+          ? {
+              attemptNumber: source.attempt_number,
+              answers: last.answers,
+              // With feedback off nothing is marked, not even as none wrong.
+              wrongQuestionIds: resultScope(source, assignment).includeFeedback
+                ? last.wrongQuestionIds
+                : null,
+            }
+          : null,
       questions: presentedQuestions.map((question) => {
         const questionOptions = options.filter(
           (option) => option.question_id === question.id,
@@ -342,19 +384,32 @@ export function createAttemptService(options: QuizServiceOptions) {
     };
   }
 
-  async function start(
+  /** The quiz, for a learner who may take it now. */
+  async function admit(
     userId: string,
     assignmentId: string,
-    roles: readonly string[] = [],
+    roles: readonly string[],
   ) {
     const assignment = await getAssignment(assignmentId);
     const placement = await loadPlacement(assignment);
-    await assertAssignmentReleased(
-      placement,
-      userId,
-      roles,
-      assignment.quiz_id,
-    );
+    try {
+      await assertAssignmentReleased(
+        placement,
+        userId,
+        roles,
+        assignment.quiz_id,
+      );
+    } catch (error) {
+      // The quiz may have been deleted after the link was read live: that is
+      // "removed" (410), not "not found".
+      if (
+        error instanceof AppError &&
+        error.statusCode === 404 &&
+        (await repo.findAssignment(database, assignmentId))?.deleted_at
+      )
+        throw new AppError(410, "QUIZ_REMOVED", "This quiz was removed.");
+      throw error;
+    }
     await assertAssignmentAccess(
       assignment,
       placement,
@@ -362,62 +417,66 @@ export function createAttemptService(options: QuizServiceOptions) {
       roles,
       "You need active course access to take this Quiz.",
     );
-    const version = await repo.findVersion(
-      database,
-      assignment.quiz_version_id,
-    );
-    if (!version?.published_at)
+    return assignment;
+  }
+
+  /** A published version: the assigned one, or an earlier one of this quiz. */
+  async function requireVersion(assignment: AssignmentRow, versionId: string) {
+    const version = await repo.findVersion(database, versionId);
+    if (
+      !version?.published_at ||
+      (versionId !== assignment.quiz_version_id &&
+        version.quiz_id !== assignment.quiz_id)
+    )
       throw new AppError(
         409,
         "QUIZ_VERSION_NOT_PUBLISHED",
         "The assigned Quiz version is not published.",
       );
+    return version;
+  }
+
+  /** The try still open for answers; one whose time ran out is closed. */
+  async function findOpenAttempt(userId: string, assignment: AssignmentRow) {
     const existing = await repo.findActiveAttempt(
       database,
-      assignmentId,
+      assignment.id,
       userId,
     );
     if (existing) {
       const now = new Date();
-      const stillOpen = !isPastDeadline(
-        attemptDeadline(existing, assignment),
-        now,
-        ANSWER_SAVE_GRACE_MS,
-      );
-      if (stillOpen && existing.quiz_version_id === version.id)
-        return buildAttempt(existing, assignment);
-      if (stillOpen) {
-        // Open on a version the assignment has since moved away from. The
-        // move clears these out; this one was started while it happened.
-        // It goes the same way, and a fresh attempt on the current version
-        // is opened below under the same attempt number.
-        await repo.deleteOpenAttemptsOnOtherVersions(
-          database,
-          assignmentId,
-          version.id,
+      // An attempt keeps the version it was started on, even when the
+      // assignment has moved on: the learner finishes what they began.
+      if (
+        !isPastDeadline(
+          attemptDeadline(existing, assignment),
           now,
-        );
-      } else {
-        // Time ran out on the previous attempt: grade what was saved
-        // before a new attempt is opened.
-        await closer.closeIfOverdue(existing.id, now, ANSWER_SAVE_GRACE_MS);
-      }
+          ANSWER_SAVE_GRACE_MS,
+        )
+      )
+        return existing;
+      // Time ran out on the previous attempt: grade what was saved before
+      // a new attempt is opened.
+      await closer.closeIfOverdue(existing.id, now, ANSWER_SAVE_GRACE_MS);
     }
     // The last attempt's written answers are still with the AI: its result
     // (and whether a new attempt is needed at all) is not known yet.
-    if (await repo.findAttemptBeingChecked(database, assignmentId, userId))
+    if (await repo.findAttemptBeingChecked(database, assignment.id, userId))
       throw new AppError(
         409,
         "QUIZ_ATTEMPT_BEING_CHECKED",
         "Your last attempt is still being checked.",
       );
-    checkRateLimit(
-      startAttemptTimestamps,
-      `${userId}:${assignmentId}`,
-      5,
-      60_000,
-      "Too many attempt start requests. Please wait a moment.",
-    );
+    return undefined;
+  }
+
+  /** The learner's next try as it is stored, if they may still have one. */
+  async function nextAttempt(
+    userId: string,
+    assignment: AssignmentRow,
+    versionId: string,
+    id: string,
+  ) {
     const now = new Date();
     if (assignment.available_from && assignment.available_from > now)
       throw new AppError(
@@ -431,7 +490,7 @@ export function createAttemptService(options: QuizServiceOptions) {
         "QUIZ_NOT_AVAILABLE",
         "This Quiz is no longer available.",
       );
-    const max = await repo.maxAttemptNumber(database, assignmentId, userId);
+    const max = await repo.maxAttemptNumber(database, assignment.id, userId);
     const attemptNumber = Number(max?.max ?? 0) + 1;
     if (attemptNumber > assignment.max_attempts)
       throw new AppError(
@@ -439,27 +498,98 @@ export function createAttemptService(options: QuizServiceOptions) {
         "MAX_ATTEMPTS_REACHED",
         "You have used all allowed Quiz attempts.",
       );
+    return {
+      id,
+      assignment_id: assignment.id,
+      quiz_version_id: versionId,
+      user_id: userId,
+      attempt_number: attemptNumber,
+      status: "in_progress" as const,
+      started_at: now,
+      expires_at: assignment.time_limit_seconds
+        ? new Date(now.getTime() + assignment.time_limit_seconds * 1000)
+        : null,
+      submitted_at: null,
+      score_obtained: null,
+      max_score: null,
+      score_percentage: null,
+      is_passed: null,
+      created_at: now,
+      updated_at: now,
+    };
+  }
+
+  async function start(
+    userId: string,
+    assignmentId: string,
+    roles: readonly string[] = [],
+  ) {
+    const assignment = await admit(userId, assignmentId, roles);
+    const version = await requireVersion(
+      assignment,
+      assignment.quiz_version_id,
+    );
+    const attempt =
+      (await findOpenAttempt(userId, assignment)) ??
+      (await openAttempt(userId, assignment, version.id, crypto.randomUUID()));
+    return buildAttempt(attempt, assignment);
+  }
+
+  /** Stores the learner's next try, with their last answers filled in. */
+  async function openAttempt(
+    userId: string,
+    assignment: AssignmentRow,
+    versionId: string,
+    id: string,
+  ): Promise<AttemptRow> {
+    const assignmentId = assignment.id;
+    checkRateLimit(
+      startAttemptTimestamps,
+      `${userId}:${assignmentId}`,
+      5,
+      60_000,
+      "Too many attempt start requests. Please wait a moment.",
+    );
+    const next = await nextAttempt(userId, assignment, versionId, id);
+    const now = next.created_at;
     try {
-      const attempt = await repo.insertAttempt(database, {
-        id: crypto.randomUUID(),
-        assignment_id: assignmentId,
-        quiz_version_id: version.id,
-        user_id: userId,
-        attempt_number: attemptNumber,
-        status: "in_progress",
-        started_at: now,
-        expires_at: assignment.time_limit_seconds
-          ? new Date(now.getTime() + assignment.time_limit_seconds * 1000)
-          : null,
-        submitted_at: null,
-        score_obtained: null,
-        max_score: null,
-        score_percentage: null,
-        is_passed: null,
-        created_at: now,
-        updated_at: now,
+      // Locked live while the attempt is added: a removal waits for it, so no
+      // open attempt can appear after the removal has closed the open ones.
+      return await database.transaction().execute(async (trx) => {
+        if (!(await repo.lockLiveAssignment(trx, assignmentId)))
+          throw new AppError(410, "QUIZ_REMOVED", "This quiz was removed.");
+        const source = await repo.findLastScoredAttempt(
+          trx,
+          assignmentId,
+          userId,
+        );
+        const created = await repo.insertAttempt(trx, {
+          ...next,
+          prefilled_from_attempt_id: source?.id ?? null,
+        });
+        if (source) {
+          // Saved answers only: graded when the try is submitted, as any are.
+          const { answers } = await loadLastTry(trx, {
+            versionId,
+            source,
+          });
+          await repo.upsertAnswers(
+            trx,
+            Object.entries(answers).map(([questionId, responseValue]) => ({
+              id: crypto.randomUUID(),
+              attempt_id: created.id,
+              question_id: questionId,
+              response_value: responseValue,
+              is_correct: null,
+              points_awarded: null,
+              time_spent_seconds: null,
+              created_at: now,
+              updated_at: now,
+            })),
+          );
+        }
+        return created;
       });
-      return buildAttempt(attempt, assignment);
     } catch (error) {
       // The partial unique index is the final concurrency guard. If another
       // request won the race to create the active attempt, resume that one.
@@ -469,9 +599,120 @@ export function createAttemptService(options: QuizServiceOptions) {
         assignmentId,
         userId,
       );
-      if (concurrent) return buildAttempt(concurrent, assignment);
+      if (concurrent) return concurrent;
       throw error;
     }
+  }
+
+  /**
+   * The quiz to take without internet: the open try, or the one a start now
+   * would give. That one is not stored: a learner who only downloaded the
+   * course has used up nothing.
+   */
+  async function copy(
+    userId: string,
+    assignmentId: string,
+    roles: readonly string[] = [],
+  ) {
+    const assignment = await admit(userId, assignmentId, roles);
+    const version = await requireVersion(
+      assignment,
+      assignment.quiz_version_id,
+    );
+    const about = {
+      assignmentId,
+      timeLimitSeconds: assignment.time_limit_seconds,
+    };
+    if (assignment.time_limit_seconds)
+      return { ...about, quizVersionId: version.id, attempt: null };
+    const open = await findOpenAttempt(userId, assignment);
+    if (open)
+      return {
+        ...about,
+        quizVersionId: open.quiz_version_id,
+        attempt: await buildAttempt(open, assignment),
+      };
+    const next = await nextAttempt(
+      userId,
+      assignment,
+      version.id,
+      crypto.randomUUID(),
+    );
+    const source = await repo.findLastScoredAttempt(
+      database,
+      assignmentId,
+      userId,
+    );
+    const attempt = await buildAttempt(
+      { ...next, prefilled_from_attempt_id: source?.id ?? null },
+      assignment,
+    );
+    return {
+      ...about,
+      quizVersionId: version.id,
+      attempt: { ...attempt, answers: attempt.lastTry?.answers ?? {} },
+    };
+  }
+
+  /**
+   * Hands in a copy: opens its try, saves the answers and submits, each only
+   * if it is not done yet. Sent again after a lost answer it is the same try.
+   */
+  async function handInCopy(
+    userId: string,
+    assignmentId: string,
+    payload: HandInQuizCopyRequest,
+    roles: readonly string[] = [],
+  ) {
+    const { attemptId } = payload;
+    const known = await repo.findAttempt(database, attemptId);
+    if (
+      known &&
+      (known.user_id !== userId || known.assignment_id !== assignmentId)
+    )
+      throw new AppError(404, "ATTEMPT_NOT_FOUND", "Quiz attempt not found.");
+    if (known && known.status !== "in_progress")
+      return result(userId, attemptId);
+    if (!known) {
+      const assignment = await admit(userId, assignmentId, roles);
+      if (assignment.time_limit_seconds)
+        throw new AppError(
+          409,
+          "QUIZ_NEEDS_INTERNET",
+          "This quiz has a time limit now, so it needs the internet.",
+        );
+      // The questions the learner was given, also when the quiz has moved on.
+      const version = await requireVersion(assignment, payload.quizVersionId);
+      const open =
+        (await findOpenAttempt(userId, assignment)) ??
+        (await openAttempt(userId, assignment, version.id, attemptId));
+      if (open.id !== attemptId)
+        throw new AppError(
+          409,
+          "QUIZ_OPEN_ELSEWHERE",
+          "You already have this quiz open. Open it and hand it in there.",
+        );
+    }
+    try {
+      await bulkSaveAnswers(
+        userId,
+        attemptId,
+        { answers: payload.answers },
+        roles,
+      );
+    } catch (error) {
+      // Handed in meanwhile, or its last day is over: the result says so.
+      if (
+        error instanceof AppError &&
+        (error.code === "ATTEMPT_NOT_ACTIVE" ||
+          error.code === "ATTEMPT_EXPIRED")
+      )
+        return submit(userId, attemptId, roles, { allowIncomplete: true });
+      throw error;
+    }
+    return submit(userId, attemptId, roles, {
+      allowIncomplete: payload.allowIncomplete === true,
+    });
   }
 
   /**
@@ -651,7 +892,12 @@ export function createAttemptService(options: QuizServiceOptions) {
       );
     const now = new Date();
     await database.transaction().execute(async (trx) => {
-      const locked = await repo.findAttemptForUpdate(trx, attemptId);
+      // Link first, then attempt: a removal waits for this save, or this
+      // save finds the link removed and writes nothing.
+      const lockedRow = await repo.lockAttemptForUpdate(trx, attemptId);
+      const locked = lockedRow?.attempt;
+      if (lockedRow && locked?.user_id === userId && !lockedRow.linkLive)
+        throw new AppError(410, "QUIZ_REMOVED", "This quiz was removed.");
       if (
         !locked ||
         locked.user_id !== userId ||
@@ -729,6 +975,7 @@ export function createAttemptService(options: QuizServiceOptions) {
       questions,
       options,
       answers,
+      previousAttempt: await previousAttemptOf(database, attempt),
     });
   }
 
@@ -774,8 +1021,9 @@ export function createAttemptService(options: QuizServiceOptions) {
     const graded = await database
       .transaction()
       .execute(async (trx): Promise<GradedAttempt | null> => {
-        const locked = await repo.findAttemptForUpdate(trx, attemptId);
-        if (!locked || locked.user_id !== userId)
+        const lockedRow = await repo.lockAttemptForUpdate(trx, attemptId);
+        const locked = lockedRow?.attempt;
+        if (!lockedRow || !locked || locked.user_id !== userId)
           throw new AppError(
             404,
             "ATTEMPT_NOT_FOUND",
@@ -789,6 +1037,7 @@ export function createAttemptService(options: QuizServiceOptions) {
         return await gradeLockedAttempt(trx, {
           attempt: locked,
           assignment,
+          linkLive: lockedRow.linkLive,
           // Closed now, after the AI check and the lock: the worker's wait
           // counts from here, so it never scores while this request does.
           now: new Date(),
@@ -803,10 +1052,16 @@ export function createAttemptService(options: QuizServiceOptions) {
     if (!graded) return result(userId, attemptId);
     if (graded.outcome === "submitted") {
       await scoreNow(attemptId);
+      learningSignal.changed(userId, assignment.course_id);
       return result(userId, attemptId);
     }
+    learningSignal.changed(userId, assignment.course_id);
     // Built from what was just graded; nothing is read a second time.
-    return presentAttemptResult({ ...graded, assignment });
+    return presentAttemptResult({
+      ...graded,
+      assignment,
+      previousAttempt: await previousAttemptOf(database, existing),
+    });
   }
 
   async function getAttempt(
@@ -822,11 +1077,12 @@ export function createAttemptService(options: QuizServiceOptions) {
     return buildAttempt(attempt, assignment);
   }
 
-  async function listMine(userId: string) {
+  async function listMine(userId: string, assignmentId?: string) {
     const attempts = await repo.listAttemptHistory(
       database,
       userId,
       ATTEMPT_HISTORY_LIMIT,
+      assignmentId,
     );
     return attempts.map((attempt) => ({
       id: attempt.id,
@@ -838,7 +1094,8 @@ export function createAttemptService(options: QuizServiceOptions) {
     }));
   }
 
-  async function listAssignments(userId: string) {
+  /** `courseId` reads that course's quizzes only (the editor's outline). */
+  async function listAssignments(userId: string, courseId?: string) {
     const scopes = await accessService.listAccessScopes(database, userId);
     const freeCourseIds = new Set(
       await publishedFreeCourseIds.fetch(
@@ -847,7 +1104,9 @@ export function createAttemptService(options: QuizServiceOptions) {
         { tags: [cacheTags.catalog, cacheTags.site] },
       ),
     );
-    const courseIds = [...new Set([...scopes.keys(), ...freeCourseIds])];
+    const courseIds = [...new Set([...scopes.keys(), ...freeCourseIds])].filter(
+      (id) => courseId === undefined || id === courseId,
+    );
     const assignments = await repo.listAssignmentsForCourses(
       database,
       courseIds,
@@ -929,6 +1188,7 @@ export function createAttemptService(options: QuizServiceOptions) {
         lessonTitle: lesson.title,
         courseTitle,
         maxAttempts: assignment.max_attempts,
+        passPercentage: Number(assignment.pass_percentage),
         availableFrom: toIso(assignment.available_from),
         availableUntil: toIso(assignment.available_until),
         activeAttemptId: activeAttempt?.id ?? null,
@@ -953,6 +1213,8 @@ export function createAttemptService(options: QuizServiceOptions) {
 
   return {
     start,
+    copy,
+    handInCopy,
     getAttempt,
     bulkSaveAnswers,
     submit,

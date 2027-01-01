@@ -146,6 +146,7 @@ test("the course preview shows the uploaded banner and thumbnail", async ({
     mimeType: "image/png",
     buffer: PICTURE,
   });
+  await page.getByRole("button", { name: "Use picture" }).click();
   expect((await thumbnailSaved).status()).toBe(200);
   await expect(saveState(page, "All saved")).toBeVisible();
   // The card's picture now holds the thumbnail, so its button changes it.
@@ -159,6 +160,7 @@ test("the course preview shows the uploaded banner and thumbnail", async ({
     mimeType: "image/png",
     buffer: PICTURE,
   });
+  await page.getByRole("button", { name: "Use picture" }).click();
   expect((await bannerSaved).status()).toBe(200);
   await expect(saveState(page, "All saved")).toBeVisible();
 

@@ -1,0 +1,45 @@
+{
+  "note": "loop stops one short",
+  "input": {
+    "kind": "function",
+    "files": [
+      {
+        "path": "index.js",
+        "content": "function upTo(n) {\n  let total = 0;\n  for (let i = 1; i < n; i++) total += i;\n  return total;\n}\nmodule.exports = { upTo };\n"
+      }
+    ],
+    "entry": {
+      "file": "index.js",
+      "name": "upTo"
+    },
+    "tests": {
+      "format": "cases",
+      "cases": [
+        {
+          "id": "a",
+          "name": "Up to 1",
+          "args": [1],
+          "expected": 1,
+          "compare": "deepEqual",
+          "hidden": false
+        },
+        {
+          "id": "b",
+          "name": "Up to 4",
+          "args": [4],
+          "expected": 10,
+          "compare": "deepEqual",
+          "hidden": false
+        },
+        {
+          "id": "c",
+          "name": "Up to 0",
+          "args": [0],
+          "expected": 0,
+          "compare": "deepEqual",
+          "hidden": false
+        }
+      ]
+    }
+  }
+}

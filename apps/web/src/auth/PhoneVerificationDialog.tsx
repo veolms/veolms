@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useBackDismiss } from "../navigation/useBackDismiss";
 import { Icon } from "../icons/Icon";
 import {
   usePhoneCodeStatus,
@@ -83,6 +84,7 @@ export default function PhoneVerificationDialog({
   onClose: () => void;
   onVerified: () => void;
 }) {
+  useBackDismiss({ open: true, onDismiss: onClose });
   const [step, setStep] = useState<Step>(() =>
     savedPhoneNo
       ? {
@@ -189,6 +191,16 @@ export default function PhoneVerificationDialog({
     }
   };
 
+  // Closed while the code was being checked: the number is verified all the
+  // same, but the learner no longer asked to go on to paying.
+  const openRef = useRef(true);
+  useEffect(() => {
+    openRef.current = true;
+    return () => {
+      openRef.current = false;
+    };
+  }, []);
+
   // Sent once, as the pop-up opens (an effect, so once in strict mode too).
   const sentToSavedRef = useRef(false);
   useEffect(() => {
@@ -202,7 +214,12 @@ export default function PhoneVerificationDialog({
   const verify = async (phoneNo: string, entered: string) => {
     setCodeError(null);
     try {
-      await verifyNumber.mutateAsync({ phoneNo, code: entered });
+      await verifyNumber.mutateAsync({
+        phoneNo,
+        code: entered,
+        // Said below the form.
+        agreesToWhatsAppOffers: phoneWords.whatsapp,
+      });
       forgetCodeSent(SENT_CODE_SCOPE);
       // The page's copy of the account learns it at once; the account
       // itself is fetched again by the mutation.
@@ -213,7 +230,7 @@ export default function PhoneVerificationDialog({
           { refresh: true },
         );
       }
-      onVerified();
+      if (openRef.current) onVerified();
     } catch (error) {
       // The server's wording covers every case at length; one line is
       // enough here.
@@ -321,6 +338,12 @@ export default function PhoneVerificationDialog({
             }
           />
         )}
+        {phoneWords.whatsapp ? (
+          <p className="auth-account-form__legal">
+            By verifying your number, you agree to get offers and course updates
+            on WhatsApp. Reply STOP at any time.
+          </p>
+        ) : null}
       </section>
     </AuthCardDialog>
   );

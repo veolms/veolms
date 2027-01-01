@@ -58,6 +58,8 @@ export function createLearningProgressController({
       request.params.courseKey,
       request.body,
     );
+    // An editor token has no login to claim playback for.
+    if (!request.session) return { ...synced };
     // reportPlayback is best-effort: a transient database error (lock-wait
     // timeout, connection blip) must not fail the heartbeat after
     // syncProgress has already committed progress and watch time. The client
@@ -70,7 +72,7 @@ export function createLearningProgressController({
           roles: request.user!.roles,
           email: request.user!.email,
         },
-        request.session!.id,
+        request.session.id,
         request.body.playing,
       );
       return { ...synced, playback };

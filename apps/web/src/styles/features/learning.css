@@ -215,6 +215,16 @@ html[data-app-hydrated="false"] .learning-workspace__main {
   .learning-persistent-player--full {
     position-visibility: always;
   }
+
+  /* Shortened or held, the slot is stuck to the top of the screen. The first
+     iOS 26 Safari still measures it where it would have scrolled to, so the
+     player slid away with the comments. Its place is known here: the top. */
+  .courses-main:has(
+      :is([data-learning-player-shortened], [data-learning-player-held])
+    )
+    .learning-persistent-player--full {
+    top: var(--app-inset-top, 0px);
+  }
 }
 
 .learning-persistent-player--full .video-shell {
@@ -291,10 +301,11 @@ html[data-app-hydrated="false"] .learning-workspace__main {
 @media (max-width: 640px) {
   /* Prevent video overlays (such as scaled/blurred ambient projections) from
      bleeding past mobile viewport boundaries, which causes horizontal
-     document overflow and pushes fixed bottom navigation offscreen. */
+     document overflow and pushes fixed bottom navigation offscreen. Sideways
+     only: clipped above and below too, the ambient glow was cut to the
+     video's own box, and the opaque player hid all of it. */
   [data-video-player-shell-overlay-host] {
-    overflow: hidden;
-    contain: paint;
+    overflow-x: clip;
   }
 
   .learning-persistent-player--full {
@@ -860,31 +871,6 @@ html[data-app-hydrated="false"] .learning-workspace__main {
   font-weight: 700;
 }
 
-/*
- * Written on an open section's heading and on the frame around its lessons
- * at every scroll event (useStuckSectionHeadings), and read by those two
- * alone. Left to inherit, as a custom property does unless registered, each
- * write had every lesson of the section styled again: some 650 elements a
- * step, most of what scrolling a long course cost on a phone.
- */
-@property --frame-clip-top {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
-
-@property --section-foot-radius {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
-
-@property --section-foot-border-width {
-  syntax: "<length>";
-  inherits: false;
-  initial-value: 0px;
-}
-
 .learning-curriculum__section-lessons {
   display: grid;
   grid-template-rows: 0fr;
@@ -1420,11 +1406,9 @@ html[data-app-hydrated="false"] .learning-workspace__main {
   }
 
   /* The title is pressed anywhere between the description and a little
-     below the video (the 10px its header stands below it, the discussion
-     area's top padding or the header's own until the page knows it is on
-     a phone, keep it clear of the timeline), out to the screen's edges,
-     and lights up all of that, with as much room above the title as
-     below it. */
+     below the video (its header's 10px at the top keep it clear of the
+     timeline), out to the screen's edges, and lights up all of that, with
+     as much room above the title as below it. */
   .learning-workspace__lesson-heading {
     margin-top: 0;
   }
@@ -1576,6 +1560,23 @@ aside[data-learning-mini-player] {
     var(--accent) 22%,
     transparent
   );
+}
+
+/* The mini window is near-black in every theme, so a light theme's words
+   inside it take dark-surface values. */
+:root[data-theme="light"] aside[data-learning-mini-player] {
+  color-scheme: dark;
+  --surface: #141416;
+  --surface-strong: #1f1f23;
+  --hover: rgb(255 255 255 / 10%);
+  --selected: rgb(255 255 255 / 14%);
+  --text: #f7f5fa;
+  --text-secondary: #ded9e3;
+  --muted: #aaa6b2;
+  --accent-ink: var(--accent-on-dark);
+  --success: #4ade80;
+  --danger: #ff9a94;
+  --warning: #fbbf24;
 }
 
 aside[data-learning-mini-player] [data-learning-mini-player-info-bar] {

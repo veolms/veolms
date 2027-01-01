@@ -84,6 +84,7 @@ export function PlatformLearningTab({
             note="The share of the daily goal a learner must reach for the day to keep their streak going. A lower share makes the streak easier to keep."
           >
             <form
+              data-settings-row-form
               className="flex flex-wrap items-center gap-2"
               onSubmit={(event) => {
                 event.preventDefault();

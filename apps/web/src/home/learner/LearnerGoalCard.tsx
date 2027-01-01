@@ -18,6 +18,7 @@ import {
   LearnerGoalCardSkeleton,
   goalCardClasses,
 } from "./LearnerGoalCardSkeleton";
+import { goalTextFromMinutes } from "./goalInput";
 import { useGoalEditor } from "./useGoalEditor";
 
 /**
@@ -152,6 +153,12 @@ export function LearnerGoalCard({
                 </span>
               </p>
             )}
+            {!editor.editing && currentGoalMinutes !== goalMinutes ? (
+              <p className="mt-2 text-xs text-(--muted)">
+                Your new goal, {goalTextFromMinutes(currentGoalMinutes)}, starts
+                tomorrow.
+              </p>
+            ) : null}
           </div>
           {/* The tick that saves the goal takes its place while the goal
               is edited. */}
@@ -167,7 +174,7 @@ export function LearnerGoalCard({
               onClick={editor.open}
               aria-label="Edit your daily goal"
               title="Edit your daily goal"
-              className="grid size-12 shrink-0 cursor-pointer place-items-center rounded-2xl bg-current/6 text-[color-mix(in_srgb,var(--accent)_70%,white)] shadow-[inset_0_0_0_1px_color-mix(in_srgb,currentColor_12%,transparent)] transition-colors hover:bg-current/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) [:root[data-theme=light]_&]:text-(--accent)"
+              className="grid size-12 shrink-0 cursor-pointer place-items-center rounded-2xl bg-current/6 text-[color-mix(in_srgb,var(--accent)_70%,white)] shadow-[inset_0_0_0_1px_color-mix(in_srgb,currentColor_12%,transparent)] transition-colors hover:bg-current/10 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) [:root[data-theme=light]_&]:text-(--accent-ink,var(--accent))"
             >
               <Target size={24} weight="bold" aria-hidden="true" />
             </button>
@@ -181,20 +188,23 @@ export function LearnerGoalCard({
           aria-valuemax={100}
           aria-valuenow={Math.min(100, percent)}
           aria-valuetext={`${today.done} of ${today.goal}`}
-          className="mt-4 flex h-2.5 gap-1 overflow-hidden rounded-full bg-current/10"
+          className={`mt-4 flex h-2.5 overflow-hidden rounded-full ${
+            beyond ? "gap-0.5" : "bg-current/10"
+          }`}
         >
           <span
             style={{ width: `${barShare}%` }}
-            // Past the goal the two parts are each rounded at both ends,
-            // with the track between them; the glow would fill that space.
-            className={`h-full shrink-0 rounded-full bg-[linear-gradient(90deg,color-mix(in_srgb,var(--accent)_55%,white),color-mix(in_srgb,var(--accent)_85%,white))] transition-[width] duration-700 ease-out motion-reduce:transition-none [:root[data-theme=light]_&]:bg-[linear-gradient(90deg,color-mix(in_srgb,var(--accent)_70%,white),var(--accent))] ${
+            // Past the goal the two parts sit 2px apart (the track
+            // is not drawn, so the card shows in the gap); a glow
+            // would spill over it.
+            className={`h-full shrink-0 rounded-l-full bg-[linear-gradient(90deg,color-mix(in_srgb,var(--accent)_55%,white),color-mix(in_srgb,var(--accent)_85%,white))] transition-[width] duration-700 ease-out motion-reduce:transition-none [:root[data-theme=light]_&]:bg-[linear-gradient(90deg,color-mix(in_srgb,var(--accent)_70%,white),var(--accent))] ${
               beyond
                 ? ""
-                : "shadow-[0_0_14px_color-mix(in_srgb,var(--accent)_50%,transparent)]"
+                : "rounded-r-full shadow-[0_0_14px_color-mix(in_srgb,var(--accent)_50%,transparent)]"
             }`}
           />
           {beyond ? (
-            <span className="h-full min-w-0 flex-1 rounded-full bg-[linear-gradient(90deg,#4ade80,#86efac)]" />
+            <span className="h-full min-w-0 flex-1 rounded-r-full bg-[linear-gradient(90deg,#4ade80,#86efac)]" />
           ) : null}
         </div>
 
@@ -208,9 +218,9 @@ export function LearnerGoalCard({
                 <BookOpen
                   weight="fill"
                   aria-hidden="true"
-                  // The same blue in every theme, beside the amber and
-                  // green of the other two.
-                  className={`${chipIconClasses} text-[#5b82ff]`}
+                  // Blue beside the amber and green of the other two, deepened
+                  // on light themes as they are (see lib/tone.ts).
+                  className={`${chipIconClasses} text-[oklch(from_#5b82ff_min(l,var(--tone-max-l))_c_h)]`}
                 />
               }
             >
