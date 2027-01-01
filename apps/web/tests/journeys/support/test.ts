@@ -51,6 +51,8 @@ export interface CourseOptions {
    */
   lessons?: {
     title?: string;
+    /** Lines that begin with a time ("00:06 The idea") are its chapters. */
+    description?: string;
     preview?: boolean;
     published?: boolean;
     video?: "ready" | "processing" | "queued" | "none";
@@ -211,6 +213,7 @@ export class Academy {
       title?: string;
       questions: CreateQuizQuestionRequest[];
       maxAttempts?: number;
+      timeLimitSeconds?: number;
     },
   ): Promise<{ quizId: string; assignmentId: string; questionIds: string[] }> {
     return callTestServer("POST", "/quizzes", {

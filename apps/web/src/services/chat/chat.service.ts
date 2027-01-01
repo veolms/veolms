@@ -20,6 +20,9 @@ import type {
   ChatRestrictionType,
   ChatRoomDetail,
   ChatRoomSummary,
+  ChatScheduledListResponse,
+  ChatScheduledResponse,
+  ChatScheduleMessageRequest,
   ChatSenderRole,
   ChatSettingsResponse,
   ChatSpeechOutput,
@@ -27,8 +30,10 @@ import type {
   ChatSpeechStatus,
   ChatTypingActivity,
   ChatUploadKind,
+  ChatUpdateScheduledRequest,
   ChatUpdateSettingsRequest,
 } from "@veolms/contracts";
+import { CHAT_ACCOUNT_HEADER } from "@veolms/contracts/chat-account";
 
 import api, { getApiRequestUrl } from "../../lib/api-client";
 
@@ -301,6 +306,10 @@ async function putParts(
   );
 }
 
+/** Without it the request goes by the account this tab shows (api-client). */
+const ofAccount = (account?: string | null) =>
+  account ? { headers: { [CHAT_ACCOUNT_HEADER]: account } } : undefined;
+
 export const chatService = {
   /** Speak to text: whether you may use it, and seconds left today. */
   speechStatus: () => api.get<ChatSpeechStatus>("/chat/speech-to-text"),
@@ -316,6 +325,35 @@ export const chatService = {
       timeout: 45_000,
       ...(signal ? { signal } : {}),
     }),
+  /** Your messages that are sent later, all chats together. */
+  listScheduled: () => api.get<ChatScheduledListResponse>("/chat/scheduled"),
+  schedule: (message: ChatScheduleMessageRequest, account: string | null) =>
+    api.post<ChatScheduledResponse>(
+      "/chat/scheduled",
+      message,
+      ofAccount(account),
+    ),
+  updateScheduled: (
+    id: string,
+    patch: ChatUpdateScheduledRequest,
+    account?: string | null,
+  ) =>
+    api.patch<ChatScheduledResponse>(
+      `/chat/scheduled/${id}`,
+      patch,
+      ofAccount(account),
+    ),
+  deleteScheduled: (id: string, account?: string | null) =>
+    api.delete<{ ok: true }>(`/chat/scheduled/${id}`, ofAccount(account)),
+  /** Undo after a delete. */
+  restoreScheduled: (id: string) =>
+    api.post<ChatScheduledResponse>(`/chat/scheduled/${id}/restore`),
+  sendScheduledNow: (id: string, account?: string | null) =>
+    api.post<{ ok: true }>(
+      `/chat/scheduled/${id}/send`,
+      undefined,
+      ofAccount(account),
+    ),
   listRooms: () => api.get<ChatRoomList>("/chat/rooms"),
   getProfile: () => api.get<ChatProfile>("/chat/me/profile"),
   updateProfile: (patch: Partial<ChatProfile>) =>
@@ -364,10 +402,12 @@ export const chatService = {
     api.get<ChatChangesResponse>(`/chat/rooms/${roomId}/changes`, {
       params: { since },
     }),
-  send: (roomId: string, input: ChatSendInput) =>
+  /** `account`: whose message it is; only ever sent as that person. */
+  send: (roomId: string, input: ChatSendInput, account: string | null) =>
     api.post<{ message: ChatMessage; duplicate: boolean }>(
       `/chat/rooms/${roomId}/messages`,
       input,
+      ofAccount(account),
     ),
   edit: (roomId: string, seq: number, body: string) =>
     api.patch<{ message: ChatMessage }>(
@@ -390,10 +430,16 @@ export const chatService = {
       : api.delete<{ message: ChatMessage }>(
           `/chat/rooms/${roomId}/messages/${seq}/pin`,
         ),
-  react: (roomId: string, seq: number, emoji: string | null) =>
+  react: (
+    roomId: string,
+    seq: number,
+    emoji: string | null,
+    account: string | null,
+  ) =>
     api.put<{ message: ChatMessage }>(
       `/chat/rooms/${roomId}/messages/${seq}/reaction`,
       { emoji },
+      ofAccount(account),
     ),
   star: (roomId: string, seq: number, starred: boolean) =>
     starred
@@ -515,12 +561,23 @@ export const chatService = {
       durationMs?: number;
       waveform?: number[];
     },
-  ) => api.post<ChatUploadStart>(`/chat/rooms/${roomId}/uploads`, input),
+    account?: string | null,
+  ) =>
+    api.post<ChatUploadStart>(
+      `/chat/rooms/${roomId}/uploads`,
+      input,
+      ofAccount(account),
+    ),
   /** `storageUploadId`: a file sent in parts, joined first. */
-  completeUpload: (uploadId: string, storageUploadId?: string) =>
+  completeUpload: (
+    uploadId: string,
+    storageUploadId?: string,
+    account?: string | null,
+  ) =>
     api.post<{ attachment: ChatAttachment }>(
       `/chat/uploads/${uploadId}/complete`,
       storageUploadId ? { storageUploadId } : undefined,
+      ofAccount(account),
     ),
   /**
    * A photo for a group's icon: uploaded like a message's photo (signed,

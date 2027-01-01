@@ -368,6 +368,8 @@ export function LoginView({
         ...codePayload,
         displayName: name,
         username,
+        // The account form says so when the academy uses WhatsApp.
+        agreesToWhatsAppOffers: phoneWords.whatsapp,
       };
 
       const response = await registerMutation.mutateAsync(payload);

@@ -1,3 +1,4 @@
+import { OfflineLine } from "../components/OfflineLine";
 import "./learning-feature.css";
 import "./learning-split-layout.css";
 import type { LessonNotesMarks } from "./CurriculumLessonRows";
@@ -218,7 +219,6 @@ export function LearningWorkspace({
     floatingLessonDrawerResizing,
     setFloatingLessonDrawerResizing,
     courseContentDrawerViewport,
-    phoneLessonDrawerViewport,
     desktopLearningMinimizeViewport,
     phoneLessonDrawer,
     lessonDrawerSnapPoints,
@@ -963,12 +963,18 @@ export function LearningWorkspace({
             readingGrowable={readingGrowable}
           />
 
+          {/* Under the video or quiz, whose top bar has its own words. */}
+          {embedded ? null : (
+            <OfflineLine
+              className="m-2"
+              updatedAt={courseAccessQuery.dataUpdatedAt}
+            />
+          )}
           {embedded ? null : (
             <LessonContentPanel
               lessonContentRef={lessonContentRef}
               desktopLearningMinimizeViewport={desktopLearningMinimizeViewport}
               courseUnavailable={courseUnavailable}
-              phoneLessonDrawerViewport={phoneLessonDrawerViewport}
               lessonHeader={lessonHeader}
               isLearningBootstrapLoading={isLearningBootstrapLoading}
               isLearningDeepLinkReady={isLearningDeepLinkReady}

@@ -50,7 +50,7 @@
 }
 
 :root[data-content-layout="framed"]
-  .courses-main.student-surface-main:has(.discussion-hub) {
+  .courses-main.student-surface-main:has([data-discussion-hub-page]) {
   --student-surface-block-start: var(--application-page-block-start, 0px);
 }
 

@@ -153,12 +153,12 @@ describe("createHelp", () => {
     h.model(input(k));
     assert.deepEqual(log, []);
   });
-  it("the answer is ready on the server's count; local failed runs do not open it, they do open hints", () => {
+  it("the answer is ready on the server's count; local failed runs open neither it nor a hint", () => {
     const { h } = make({});
     const failed = [{ passed: 0, total: 2, status: "confirmed" as const }];
     const m = h.model({ ...input(), attempts: failed as never });
     assert.equal(m.answer?.state, "locked");
-    assert.equal(m.hints[0]?.body, "b");
+    assert.equal(m.hints[0]?.body, undefined);
     assert.equal(
       h.model(input({ ...known, failedAttempts: 2 })).answer?.state,
       "ready",

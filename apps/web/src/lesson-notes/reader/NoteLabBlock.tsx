@@ -117,19 +117,28 @@ export function NoteLabBlock({ courseSlug, assignmentId }: NoteLabBlockProps) {
   }
 
   let body;
-  if (practice.error || (account.isError && !account.data)) {
+  // A failed re-read keeps the lab that is open.
+  if ((practice.error && !lesson) || (account.isError && !account.data)) {
+    // A challenge's lab may ask for something first; its own page does that.
+    const heldBack = courseSlug && getApiError(practice.error).status === 409;
     body = (
       <div className="flex flex-wrap items-center gap-3 p-4">
         <p className="m-0 min-w-0 flex-1 text-sm text-(--text-secondary)">
           This lab could not be opened here.
         </p>
-        <Button
-          variant="quiet"
-          disabled={practice.isFetching}
-          onClick={() => void practice.refetch()}
-        >
-          Try again
-        </Button>
+        {heldBack ? (
+          <Link to={fullLabPath} state={fullLabState} className={LINK_BUTTON}>
+            Open lab
+          </Link>
+        ) : (
+          <Button
+            variant="quiet"
+            disabled={practice.isFetching || account.isFetching}
+            onClick={() => void (account.data ? practice : account).refetch()}
+          >
+            Try again
+          </Button>
+        )}
       </div>
     );
   } else if (account.data === null) {

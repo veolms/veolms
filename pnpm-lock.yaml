@@ -176,6 +176,9 @@ importers:
       livekit-server-sdk:
         specifier: ^2.20.1
         version: 2.20.1
+      mdast-util-from-markdown:
+        specifier: 2.0.3
+        version: 2.0.3(supports-color@10.2.2)
       nodemailer:
         specifier: ^10.6.1
         version: 10.6.1

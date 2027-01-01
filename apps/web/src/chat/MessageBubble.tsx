@@ -351,7 +351,7 @@ export const MessageBubble = memo(function MessageBubble({
       // when unselected, and a tall last message threw the chat upwards.
       "[contain-intrinsic-size:auto_56px]",
       showReactionBar
-        ? "z-30 [content-visibility:visible]"
+        ? "z-30 [contain:none]! [content-visibility:visible]"
         : "[content-visibility:auto]",
       // A long press selects the message (WhatsApp), not the phone's own
       // text selection and callout; Copy is in the selection bar.

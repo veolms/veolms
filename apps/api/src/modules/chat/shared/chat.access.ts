@@ -354,6 +354,19 @@ export function createChatAccess(repository: ChatRepository) {
   }
 
   /**
+   * Who may send messages later (`/schedule`): the team. The one place that
+   * says so; everything else asks here. `cached` is for showing the command,
+   * never for letting someone use it.
+   */
+  function maySchedule(
+    db: Executor,
+    userId: string,
+    { cached = false }: { cached?: boolean } = {},
+  ): Promise<boolean> {
+    return cached ? isTeamMember(db, userId) : isTeamMemberNow(db, userId);
+  }
+
+  /**
    * Tasks live only in private and team chats where every active member is
    * on the team (CHAT_TASKS_PLAN.md D-3): learners never see the feature.
    * It once asked for chat staff, which left out TAs and editors (18 Dec).
@@ -373,6 +386,7 @@ export function createChatAccess(repository: ChatRepository) {
     receiptsOff,
     receiptsOffIn,
     allowsTasks,
+    maySchedule,
     isTeamMember,
     isTeamMemberNow,
     isPlatformModerator,

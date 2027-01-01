@@ -33,6 +33,9 @@
  *   c|<roomId>|<json>                              an assistant card changed
  *                                                  (assistant.card SSE data;
  *                                                  change null when too big)
+ *   w|<userId>                                     that person's messages sent
+ *                                                  later changed (their own
+ *                                                  streams only)
  *   d|-|<json [[roomId,userId,readSeq,deliveredSeq,isDirect,hideRead],…]>
  *                                                  receipts (hideRead: read
  *                                                  receipts off, private chat)
@@ -64,6 +67,7 @@ export type ChatBusEvent =
   | { type: "room"; roomId: string; eventSeq: number }
   | { type: "added" | "removed"; roomId: string; userIds: string[] }
   | { type: "opened"; roomId: string }
+  | { type: "scheduled"; userId: string }
   | {
       type: "assistant_card";
       roomId: string;
@@ -133,6 +137,8 @@ export function encodeChatEvent(event: ChatBusEvent): string[] {
       return [`g|${event.roomId}|${event.eventSeq}`];
     case "opened":
       return [`o|${event.roomId}`];
+    case "scheduled":
+      return [`w|${event.userId}`];
     case "assistant_card": {
       const full = `c|${event.roomId}|${event.json ?? ""}`;
       if (
@@ -260,6 +266,9 @@ export function decodeChatEvent(payload: string): ChatBusEvent | null {
       }
       case "o":
         return UUID.test(roomId) ? { type: "opened", roomId } : null;
+      case "w":
+        // The second field is the person, not a chat.
+        return UUID.test(roomId) ? { type: "scheduled", userId: roomId } : null;
       case "c": {
         if (!UUID.test(roomId)) return null;
         const json = payload.slice(2 + roomId.length + 1);

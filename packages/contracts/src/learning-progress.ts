@@ -38,6 +38,13 @@ export const learningProgressPlayingSchema = z.strictObject({
   event: z.enum(["play", "heartbeat"]),
 });
 
+/**
+ * The device's IANA time zone. Used only to set the learner's zone when they
+ * have never saved one, so their learning days follow their own calendar
+ * instead of UTC. Ignored once a zone is saved, or if unknown.
+ */
+export const deviceTimeZoneSchema = z.string().min(1).max(64).optional();
+
 export const learningProgressBatchRequestSchema = z.strictObject({
   /** May be empty when the batch only reports watch time. */
   items: z.array(learningProgressItemSchema).max(100),
@@ -50,12 +57,7 @@ export const learningProgressBatchRequestSchema = z.strictObject({
    * credited the old way from how far its progress moved.
    */
   watchedSeconds: z.number().min(0).max(86_400).optional(),
-  /**
-   * The device's IANA time zone. Used only to set the learner's zone when
-   * they have never saved one, so their learning days follow their own
-   * calendar instead of UTC. Ignored once a zone is saved, or if unknown.
-   */
-  timeZone: z.string().min(1).max(64).optional(),
+  timeZone: deviceTimeZoneSchema,
   /** The lesson playing on this device when the report was sent. Absent when
    *  nothing is playing here, which releases this device's claim. */
   playing: learningProgressPlayingSchema.optional(),
@@ -136,6 +138,11 @@ export const learningProgressSyncResponseSchema = z.strictObject({
    * at once. The server raises it to shed load; absent from an older API.
    */
   nextSyncSeconds: z.number().int().min(15).max(600).optional(),
+  /**
+   * Player changes turned off now (`PLAYER_SWITCHES`), empty when all are
+   * on: for the videos this page loads next. Absent from an older API.
+   */
+  playerSwitchesOff: z.array(z.string().min(1)).optional(),
 });
 
 export type LearningProgressCourseParams = z.infer<

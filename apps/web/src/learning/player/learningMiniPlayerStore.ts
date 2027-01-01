@@ -45,6 +45,18 @@ export function openLearningMiniPlayerSession(
 }
 
 /**
+ * Puts another lesson in the open session. Without a stored copy the visitor
+ * has signed out, and gets none: a refresh would bring it back.
+ */
+export function changeLearningMiniPlayerSession(
+  session: LearningMiniPlayerSession,
+): void {
+  currentSession = session;
+  if (readLearningMiniPlayerSession()) writeLearningMiniPlayerSession(session);
+  emitChange();
+}
+
+/**
  * Keeps the stored copy of the session on the lesson that is now playing.
  * The in-page mini player changes lessons without opening a new session, so
  * the stored one went on naming the lesson that was minimized, and a reload
@@ -63,7 +75,11 @@ export function syncStoredLearningMiniPlayerLesson(lesson: {
   readingArticle?: string;
 }): void {
   const session = getLearningMiniPlayerSnapshot();
-  if (!session || session.mediaKey === lesson.mediaKey) return;
+  // Compared with the stored copy: back on the lesson that was minimized,
+  // storage still names the one played in between. Without one, the visitor
+  // has signed out.
+  const stored = readLearningMiniPlayerSession();
+  if (!session || !stored || stored.mediaKey === lesson.mediaKey) return;
   const { manifestUrl, readingArticle, ...fields } = lesson;
   writeLearningMiniPlayerSession({
     ...session,
@@ -81,6 +97,31 @@ export function syncStoredLearningMiniPlayerLesson(lesson: {
       ...(manifestUrl ? { src: manifestUrl } : {}),
       startTime: 0,
     },
+  });
+}
+
+/**
+ * Keeps in the stored copy how the lesson plays now, for a page that reloads:
+ * paused stays paused, whatever it did when it became small. Only for the
+ * lesson that is stored; its place is kept apart (`writeResumePosition`).
+ */
+export function storeLearningMiniPlayerPlayback(
+  mediaKey: string,
+  {
+    muted,
+    playbackRate,
+    playing,
+    volume,
+  }: Omit<LearningPlayerPlaybackSnapshot, "currentTime">,
+): void {
+  const stored = readLearningMiniPlayerSession();
+  if (stored?.mediaKey !== mediaKey) return;
+  writeLearningMiniPlayerSession({
+    ...stored,
+    muted,
+    playbackRate,
+    playing,
+    volume,
   });
 }
 

@@ -1,4 +1,5 @@
 import { normalizeIP } from "@fastify/rate-limit";
+import { CHAT_ACCOUNT_HEADER } from "@veolms/contracts";
 import type { FastifyRequest } from "fastify";
 
 import { config } from "../../../config.ts";
@@ -15,9 +16,19 @@ export function perUser(max: number, timeWindow: string) {
   } as const;
 }
 
-/** CHAT_ENABLED off: every chat route answers 404, nothing is deleted. */
-export async function requireChatEnabled(): Promise<void> {
+/**
+ * On every chat route. CHAT_ENABLED off: it answers 404, nothing is deleted.
+ * A page still open for another account than the one signed in is refused
+ * (see `CHAT_ACCOUNT_HEADER`).
+ */
+export async function requireChatEnabled(
+  request: FastifyRequest,
+): Promise<void> {
   if (!config.CHAT_ENABLED) throw ChatErrors.disabled();
+  const account = request.headers[CHAT_ACCOUNT_HEADER];
+  if (account && request.user && account !== request.user.id) {
+    throw ChatErrors.otherAccount();
+  }
 }
 
 export const chatTags = ["Chat"];

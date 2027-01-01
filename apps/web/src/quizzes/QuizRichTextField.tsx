@@ -52,7 +52,7 @@ export function QuizRichTextField({
   const draft = useMemo(() => createDiscussionDraft(value), [value]);
 
   return (
-    <div className="overflow-hidden rounded-[12px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-[color-mix(in_srgb,var(--canvas)_75%,var(--surface))] shadow-[inset_0_1px_2px_color-mix(in_srgb,black_10%,transparent)] transition-all focus-within:border-(--accent) focus-within:ring-2 focus-within:ring-(--accent)/20">
+    <div className="overflow-hidden rounded-[12px] border border-[color-mix(in_srgb,var(--text)_12%,transparent)] bg-(--rich-field,color-mix(in_srgb,var(--canvas)_75%,var(--surface))) shadow-[inset_0_1px_2px_color-mix(in_srgb,black_10%,transparent)] transition-all focus-within:border-(--accent) focus-within:ring-2 focus-within:ring-(--accent)/20">
       <DiscussionEditor
         value={draft}
         documentId={documentId}

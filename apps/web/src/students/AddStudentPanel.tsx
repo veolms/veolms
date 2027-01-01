@@ -1,7 +1,7 @@
 import { CaretDownIcon as CaretDown } from "@phosphor-icons/react/CaretDown";
 import { UserPlusIcon as UserPlus } from "@phosphor-icons/react/UserPlus";
 import { XIcon as X } from "@phosphor-icons/react/X";
-import { useEffect, useState } from "react";
+import { startTransition, useEffect, useState } from "react";
 import {
   studentCreateRequestSchema,
   type StudentCreateResponse,
@@ -135,7 +135,18 @@ export function AddStudentPanel({
     createStudent.mutateAsync(parsed.data).then(
       (student) => {
         // Closed and opened again meanwhile: the next student's text stays.
-        if (JSON.stringify(kept.get(viewerId)) === sent) kept.delete(viewerId);
+        if (JSON.stringify(kept.get(viewerId)) === sent) {
+          kept.delete(viewerId);
+          // The form is still up until the student takes its place. "Add
+          // student" pressed right then keeps this very form on the page.
+          startTransition(() => {
+            setDisplayName(EMPTY.displayName);
+            setEmail(EMPTY.email);
+            setPhoneNo(EMPTY.phoneNo);
+            setCourseIds(EMPTY.courseIds);
+            setAccessEnd(EMPTY.accessEnd);
+          });
+        }
         onCreated(student);
         // Closed or on another student by then: that stays.
         if (!panel.gone()) onOpen(student);

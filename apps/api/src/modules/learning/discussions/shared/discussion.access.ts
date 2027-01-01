@@ -7,7 +7,11 @@ import {
   isOpenFreeCourse,
 } from "../../../access/index.ts";
 import { hasAcademyPermission } from "../../../authorization/index.ts";
-import { httpError } from "../../../../lib/errors.ts";
+import { AppError, httpError } from "../../../../lib/errors.ts";
+import type {
+  QuestionPosts,
+  QuestionPostsAccess,
+} from "../../../coding-practice/challenge/question-posts.service.ts";
 import { DiscussionErrors } from "./discussion.errors.ts";
 import { createDiscussionRepository } from "./discussion.repository.ts";
 
@@ -51,7 +55,21 @@ export interface ThreadAccessTarget {
   visibility: string;
   status?: string;
   isLocked?: boolean;
+  /** Set on a thread about a coding question: read by the question's rule. */
+  codingAssignmentId: string | null;
 }
+
+/**
+ * How much of a thread the viewer reads. `covered` leaves out other people's
+ * code; `closed` leaves only the viewer's own posts, in their own thread.
+ */
+export type ThreadView = "full" | "covered" | "closed";
+
+const VIEW_OF_STATE = {
+  open: "full",
+  covered: "covered",
+  closed: "closed",
+} as const;
 
 export interface NoteAccessTarget {
   userId: string;
@@ -81,11 +99,43 @@ export interface DiscussionAccess {
     courseId: string,
     kind: string,
   ): Promise<void>;
+  /** With `reply`, whether that reply in the thread may be seen too. */
   assertCanAccessThread(
     db: DatabaseExecutor,
     actor: DiscussionActor,
     thread: ThreadAccessTarget,
+    reply?: { userId: string },
+  ): Promise<ThreadView>;
+  /**
+   * `assertCanParticipateInCourse`, except on a question's thread: whoever
+   * may practise it takes part, joined or not (`assertCanAccessThread` asks).
+   */
+  assertCanParticipateInThread(
+    db: DatabaseExecutor,
+    actor: DiscussionActor,
+    thread: ThreadAccessTarget,
   ): Promise<void>;
+  /**
+   * What the viewer may read about one coding question. Throws when they may
+   * not practise it and are not staff who read every post of its course.
+   */
+  questionDiscussion(
+    db: DatabaseExecutor,
+    actor: DiscussionActor,
+    assignmentId: string,
+  ): Promise<QuestionPostsAccess>;
+  /** `questionDiscussion` for someone who posts there: refused while closed. */
+  assertCanPostAboutQuestion(
+    db: DatabaseExecutor,
+    actor: DiscussionActor,
+    assignmentId: string,
+  ): Promise<QuestionPostsAccess>;
+  /** Whether a mention or a reply in this thread may still be sent to them. */
+  canStillReach(
+    db: DatabaseExecutor,
+    userId: string,
+    thread: { courseId: string; codingAssignmentId: string | null },
+  ): Promise<boolean>;
   /**
    * The thread-level half of `assertCanAccessThread`, for a caller that has
    * already established the actor's access to the thread's course and knows
@@ -150,7 +200,14 @@ export interface DiscussionAccess {
   ): Promise<void>;
 }
 
-export function createDiscussionAccess(): DiscussionAccess {
+/**
+ * `questionPosts` reads on the connection it is given, so a check inside a
+ * transaction takes no second one. Without it, a question's thread is read by
+ * staff alone.
+ */
+export function createDiscussionAccess(
+  questionPosts?: (db: DatabaseExecutor) => QuestionPosts,
+): DiscussionAccess {
   const access = createAccessService();
   const discussionRepo = createDiscussionRepository();
 
@@ -235,6 +292,60 @@ export function createDiscussionAccess(): DiscussionAccess {
     return isCourseCreator(db, actor.userId, courseId);
   }
 
+  async function listStaffReadableCourseIds(
+    db: DatabaseExecutor,
+    actor: DiscussionActor,
+  ): Promise<readonly string[] | "all"> {
+    if (
+      (await readsEveryCourse(db, actor)) ||
+      (await moderatesEveryCourse(db, actor))
+    ) {
+      return "all";
+    }
+    const rows = await discussionRepo.listActiveCreatedCourseIds(
+      db,
+      actor.userId,
+    );
+    const ids = new Set(rows.map((row) => row.id));
+    if (await respondsInPublishedCourses(db, actor)) {
+      for (const course of await listPublishedCourses(db)) {
+        ids.add(course.id);
+      }
+    }
+    return [...ids];
+  }
+
+  async function readsAsStaff(
+    db: DatabaseExecutor,
+    actor: DiscussionActor,
+    courseId: string,
+  ) {
+    const ids = await listStaffReadableCourseIds(db, actor);
+    return ids === "all" || ids.includes(courseId);
+  }
+
+  /** The question's own answer, or "no such thread" to one it refuses. */
+  async function threadView(
+    db: DatabaseExecutor,
+    actor: DiscussionActor,
+    thread: ThreadAccessTarget,
+  ): Promise<ThreadView> {
+    if (await readsAsStaff(db, actor, thread.courseId)) return "full";
+    if (!questionPosts) throw DiscussionErrors.threadNotFound();
+    try {
+      const { state } = await questionPosts(db).access(
+        { id: actor.userId, roles: actor.roles },
+        thread.codingAssignmentId!,
+      );
+      return VIEW_OF_STATE[state];
+    } catch (error) {
+      if (error instanceof AppError && error.statusCode < 500) {
+        throw DiscussionErrors.threadNotFound();
+      }
+      throw error;
+    }
+  }
+
   function scopesForKind(kind: string): Array<"commenting" | "qa" | "all"> {
     const normalized = kind === "qna" ? "question" : kind;
     if (normalized === "question") return ["qa", "all"];
@@ -292,6 +403,8 @@ export function createDiscussionAccess(): DiscussionAccess {
     },
 
     assertThreadVisibleToMember(actor, thread, canModerate) {
+      // A question's thread is never read by a lesson's rule.
+      if (thread.codingAssignmentId) throw DiscussionErrors.threadNotFound();
       if (thread.visibility === "private" && thread.userId !== actor.userId) {
         throw DiscussionErrors.threadNotFound();
       }
@@ -303,9 +416,11 @@ export function createDiscussionAccess(): DiscussionAccess {
       }
     },
 
-    async assertCanAccessThread(db, actor, thread) {
-      const allowed = await canAccessCourse(db, actor, thread.courseId);
-      if (!allowed) {
+    async assertCanAccessThread(db, actor, thread, reply) {
+      let view: ThreadView = "full";
+      if (thread.codingAssignmentId) {
+        view = await threadView(db, actor, thread);
+      } else if (!(await canAccessCourse(db, actor, thread.courseId))) {
         throw DiscussionErrors.threadNotFound();
       }
 
@@ -320,6 +435,71 @@ export function createDiscussionAccess(): DiscussionAccess {
           throw DiscussionErrors.threadNotFound();
         }
       }
+
+      if (view === "closed") {
+        if (!isOwner) throw DiscussionErrors.threadNotFound();
+        if (reply && reply.userId !== actor.userId) {
+          throw DiscussionErrors.replyNotFound();
+        }
+      }
+      return view;
+    },
+
+    async assertCanParticipateInThread(db, actor, thread) {
+      if (thread.codingAssignmentId) return;
+      await this.assertCanParticipateInCourse(db, actor, thread.courseId);
+    },
+
+    async questionDiscussion(db, actor, assignmentId) {
+      try {
+        if (!questionPosts) throw DiscussionErrors.threadNotFound();
+        const place = await questionPosts(db).access(
+          { id: actor.userId, roles: actor.roles },
+          assignmentId,
+        );
+        if (
+          place.state !== "open" &&
+          (await readsAsStaff(db, actor, place.courseId))
+        ) {
+          const { courseId, lessonId } = place;
+          return { courseId, lessonId, state: "open" };
+        }
+        return place;
+      } catch (error) {
+        // Staff who read every post need not be able to practise it.
+        const posted = await discussionRepo.findPostedQuestion(
+          db,
+          assignmentId,
+        );
+        if (posted && (await readsAsStaff(db, actor, posted.courseId))) {
+          return { ...posted, state: "open" };
+        }
+        throw error;
+      }
+    },
+
+    async assertCanPostAboutQuestion(db, actor, assignmentId) {
+      const question = await this.questionDiscussion(db, actor, assignmentId);
+      if (question.state === "closed") {
+        throw DiscussionErrors.questionDiscussionClosed();
+      }
+      return question;
+    },
+
+    async canStillReach(db, userId, thread) {
+      const actor = { userId, roles: [] };
+      if (thread.codingAssignmentId && questionPosts) {
+        try {
+          await questionPosts(db).access(
+            { id: userId, roles: [] },
+            thread.codingAssignmentId,
+          );
+          return true;
+        } catch (error) {
+          if (!(error instanceof AppError)) throw error;
+        }
+      }
+      return canAccessCourse(db, actor, thread.courseId);
     },
 
     async assertCanAccessNote(db, actor, note, maskedNotFoundError) {
@@ -408,25 +588,7 @@ export function createDiscussionAccess(): DiscussionAccess {
       return rows.map((row) => row.id);
     },
 
-    async listStaffReadableCourseIds(db, actor) {
-      if (
-        (await readsEveryCourse(db, actor)) ||
-        (await moderatesEveryCourse(db, actor))
-      ) {
-        return "all";
-      }
-      const rows = await discussionRepo.listActiveCreatedCourseIds(
-        db,
-        actor.userId,
-      );
-      const ids = new Set(rows.map((row) => row.id));
-      if (await respondsInPublishedCourses(db, actor)) {
-        for (const course of await listPublishedCourses(db)) {
-          ids.add(course.id);
-        }
-      }
-      return [...ids];
-    },
+    listStaffReadableCourseIds,
 
     async canModerateCourse(db, actor, courseId) {
       return canModerateCourse(db, actor, courseId);
