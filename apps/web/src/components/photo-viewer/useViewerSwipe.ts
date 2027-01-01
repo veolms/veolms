@@ -20,7 +20,11 @@ const NOT_A_SWIPE =
   'button, a, input, textarea, select, [role="slider"], [role="menu"], [data-player-control], [data-no-viewer-swipe]';
 
 /** Whether something under the finger still scrolls sideways that way. */
-function scrollsSideways(from: EventTarget | null, area: Element, dx: number) {
+export function scrollsSideways(
+  from: EventTarget | null,
+  area: Element,
+  dx: number,
+) {
   let element = from instanceof Element ? from : null;
   for (; element && element !== area; element = element.parentElement) {
     const room =

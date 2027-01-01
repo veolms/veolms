@@ -673,6 +673,61 @@ test("where a page cannot change the volume, a pull for it does not close the vi
   await expect(viewer(page, "wide-video.mp4")).toHaveCount(0);
 });
 
+test("a file closed without going to another leaves the chat where it was", async ({
+  page,
+  academy,
+}) => {
+  // Short lines, so the message is not folded: far longer than the screen.
+  await openChatWithFiles(page, academy, [
+    { ...FILES[0]!, words: "word\n".repeat(150) },
+    FILES[3]!,
+  ]);
+  const first = page.getByRole("button", {
+    name: "Open photo first-photo.png",
+  });
+  const last = page.getByRole("button", { name: "Open photo last-photo.png" });
+  await first.scrollIntoViewIfNeeded();
+  const before = (await first.boundingBox())!.y;
+  await first.tap();
+  await expect(viewer(page, "first-photo.png")).toBeVisible();
+  await press(page, "Back to the chat");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.waitForTimeout(600);
+  expect(Math.abs((await first.boundingBox())!.y - before)).toBeLessThan(3);
+
+  // Gone to from another file, the photo is there, not the middle of its words.
+  await last.scrollIntoViewIfNeeded();
+  await expect(first).not.toBeInViewport();
+  await last.tap();
+  await press(page, "Previous in this chat");
+  await expect(viewer(page, "first-photo.png")).toBeVisible();
+  await press(page, "Back to the chat");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(first).toBeInViewport();
+});
+
+test("code wider than the screen in a file's words is scrolled, and the file stays", async ({
+  page,
+  academy,
+}) => {
+  await openChatWithFiles(page, academy, [
+    { ...FILES[0]!, words: "```js\n" + "const a = 1; ".repeat(20) + "\n```" },
+    FILES[3]!,
+  ]);
+  await page.getByRole("button", { name: "Open photo first-photo.png" }).tap();
+  const open = viewer(page, "first-photo.png");
+  const code = open.locator("pre");
+  const at = (await code.boundingBox())!;
+  const y = at.y + Math.min(at.height / 2, 20);
+  await drag(page, [
+    { x: 300, y },
+    { x: 80, y },
+  ]);
+  await page.waitForTimeout(600);
+  await expect(open).toBeVisible();
+  expect(await code.evaluate((pre) => pre.scrollLeft)).toBeGreaterThan(50);
+});
+
 test("F leaves the viewer's full screen again", async ({ page, academy }) => {
   await openChatWithFiles(page, academy);
   await openWideVideo(page);

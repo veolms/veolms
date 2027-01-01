@@ -7,6 +7,7 @@ import {
   COMMIT_SHARE,
   EDGE_RESISTANCE,
   FLICK_SPEED,
+  scrollsSideways,
   SETTLE_MS,
 } from "../components/photo-viewer/useViewerSwipe";
 
@@ -94,6 +95,7 @@ interface Drag {
   picture: boolean;
   /** It went down on words that scroll. */
   words: boolean;
+  target: Element | null;
   lift: 0 | 1;
   pulled: number;
   movedAt: number;
@@ -289,6 +291,7 @@ export function usePhoneViewerGestures(
         at: event.timeStamp,
         picture: !control || control.hasAttribute("data-player-zoom-surface"),
         words: Boolean(target?.closest(SCROLLS)),
+        target,
         lift: now.rowOpen ? 1 : 0,
         pulled: now.rowOpen ? 1 : 0,
         movedAt: event.timeStamp,
@@ -345,6 +348,10 @@ export function usePhoneViewerGestures(
           (vertical && moved.words) ||
           moved.y < TOP_EDGE_PX ||
           (vertical && moved.fixed && dy > 0) ||
+          // Code in the message's words, wider than its place.
+          (!vertical &&
+            !moved.row &&
+            scrollsSideways(moved.target, area, dx)) ||
           (!moved.row && now.isZoomed()) ||
           // The open row is scrolled by the browser; above it, nothing.
           (!vertical && moved.lift === 1 && moved.rowScroll === null)

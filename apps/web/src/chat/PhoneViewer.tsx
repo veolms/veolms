@@ -871,7 +871,7 @@ function Words({
       data-viewer-long-words={long ? "" : undefined}
       inert={away}
       className={cn(
-        "absolute max-h-21 overflow-hidden text-center text-[14.5px]/[21px] text-balance [overflow-wrap:anywhere] whitespace-pre-wrap text-white/94 [text-shadow:0_1px_2px_rgb(0_0_0/0.6)] [&_a]:pointer-events-auto",
+        "absolute max-h-21 overflow-hidden text-center text-[14.5px]/[21px] text-balance [overflow-wrap:anywhere] whitespace-pre-wrap text-white/94 [text-shadow:0_1px_2px_rgb(0_0_0/0.6)] [&_a]:pointer-events-auto [&_pre]:pointer-events-auto",
         long &&
           "pointer-events-auto touch-pan-y [scrollbar-width:none] overflow-y-auto [mask-image:linear-gradient(#000_calc(100%-18px),transparent)]",
         MOVES,
