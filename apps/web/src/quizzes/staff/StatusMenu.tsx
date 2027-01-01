@@ -1,27 +1,30 @@
-import type { QuizStatus } from "@veolms/contracts";
+import type { StaffQuizRow } from "@veolms/contracts";
 import type { ReactElement } from "react";
 
 import { TaskMenu } from "../../tasks/TaskMenu";
-import { QUIZ_STATUS, StatusIcon } from "./quizLook";
+import { publishedNote, QUIZ_STATUS, StatusIcon } from "./quizLook";
 
 /** Draft or published; "archived" is not offered, as on the server. */
 export function StatusMenu({
-  value,
+  quiz,
   onPick,
   trigger,
 }: {
-  value: QuizStatus;
+  quiz: Pick<StaffQuizRow, "status" | "lessons" | "inNote">;
   onPick: (status: "draft" | "published") => void;
   trigger: ReactElement;
 }) {
   return (
     <TaskMenu
       heading="Who can see it?"
-      value={value === "archived" ? null : value}
+      value={quiz.status === "archived" ? null : quiz.status}
       options={(["published", "draft"] as const).map((status) => ({
         value: status,
         label: QUIZ_STATUS[status].label,
-        note: QUIZ_STATUS[status].note,
+        note:
+          status === "published"
+            ? publishedNote(quiz)
+            : QUIZ_STATUS[status].note,
         icon: <StatusIcon status={status} size={18} />,
       }))}
       onPick={onPick}

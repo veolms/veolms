@@ -258,6 +258,32 @@ export const Composer = forwardRef<
   const [mentionQuery, setMentionQuery] = useState<string | null>(null);
   const mentionStartRef = useRef<number | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  // Opening the send screen, and its code arriving, each put a new box in the
+  // old one's place: the cursor moves along, or the next words would be lost
+  // or land in front of the others.
+  const movingCursorRef = useRef<{
+    start: number;
+    end: number;
+    focused: boolean;
+  } | null>(null);
+  const boxRef = useCallback((area: HTMLTextAreaElement) => {
+    textareaRef.current = area;
+    const cursor = movingCursorRef.current;
+    if (cursor) {
+      area.setSelectionRange(cursor.start, cursor.end);
+      if (cursor.focused) area.focus({ preventScroll: true });
+    }
+    return () => {
+      textareaRef.current = null;
+      movingCursorRef.current = {
+        start: area.selectionStart,
+        end: area.selectionEnd,
+        focused: document.activeElement === area,
+      };
+      // Only for a box that comes in the same moment.
+      queueMicrotask(() => (movingCursorRef.current = null));
+    };
+  }, []);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const emojiPanelRef = useRef<HTMLDivElement>(null);
   // Back closes the emoji panel before it leaves the chat (as the "+" menu).
@@ -1451,7 +1477,7 @@ export const Composer = forwardRef<
       <span className="sr-only">Type a message</span>
       <textarea
         id="chat-composer"
-        ref={textareaRef}
+        ref={boxRef}
         rows={1}
         value={text}
         {...emoji.aria}

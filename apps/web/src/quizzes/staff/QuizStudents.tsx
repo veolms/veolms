@@ -71,7 +71,7 @@ export function QuizStudents({
   return (
     <>
       <div className="-mb-2 flex gap-2.5">
-        <label className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-xl border border-(--border) bg-[color-mix(in_srgb,var(--surface-strong)_72%,var(--canvas))] px-3">
+        <label className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-xl border border-(--border) bg-[color-mix(in_srgb,var(--surface-strong)_72%,var(--canvas))] px-3 focus-within:border-(--accent)">
           <MagnifyingGlass
             size={16}
             aria-hidden="true"
@@ -131,7 +131,7 @@ export function QuizStudents({
             type="button"
             data-student={student.studentId}
             onClick={() => onOpen(student.studentId)}
-            className={`flex min-h-18 w-full cursor-pointer items-center gap-3 rounded-none border-0 bg-transparent py-2.5 pr-4 pl-3.5 text-left text-(--text) hover:bg-(--hover) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent) max-[350px]:px-3 ${index ? panelLineClasses : ""}`}
+            className={`flex min-h-18 w-full cursor-pointer items-center gap-3 rounded-none! border-0 bg-transparent py-2.5 pr-4 pl-3.5 text-left text-(--text) hover:bg-(--hover) focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-(--accent) max-[350px]:px-3 ${index ? panelLineClasses : ""}`}
           >
             <StudentAvatar
               name={student.studentName}
@@ -168,7 +168,7 @@ export function QuizStudents({
           <button
             type="button"
             onClick={onShowMore}
-            className={`flex h-12.5 w-full cursor-pointer items-center justify-center gap-2 rounded-none border-0 bg-transparent text-sm! font-semibold! text-(--text-secondary) hover:bg-(--hover) ${panelLineClasses}`}
+            className={`flex h-12.5 w-full cursor-pointer items-center justify-center gap-2 rounded-none! border-0 bg-transparent text-sm! font-semibold! text-(--text-secondary) hover:bg-(--hover) ${panelLineClasses}`}
           >
             Show {Math.min(left, 20)} more
             <CaretDown size={14} aria-hidden="true" />

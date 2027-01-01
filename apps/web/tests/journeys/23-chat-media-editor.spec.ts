@@ -290,6 +290,40 @@ test("a photo is drawn on, undone, drawn on again and sent with its caption", as
   await expect(sendScreen(page)).toHaveCount(0);
 });
 
+test("a caption written while the photo's screen opens keeps every word, in order", async ({
+  page,
+  academy,
+}) => {
+  // The screen's code comes late, as on a slow connection.
+  let arrive = () => {};
+  const late = new Promise<void>((resolve) => (arrive = resolve));
+  await page.route("**/src/chat/media-editor/index.ts*", async (route) => {
+    await late;
+    await route.continue();
+  });
+  const sent = await openChat(page, academy);
+  const caption = page.getByRole("textbox", { name: "Type a message" });
+  await caption.click();
+  await page.keyboard.insertText("Our board");
+  const picked = pickPhotos(page, [
+    { name: "board.png", width: 120, height: 80 },
+  ]);
+  await expect(
+    page.getByRole("status", { name: "Opening the preview" }),
+  ).toBeVisible();
+
+  // Nobody presses on the box again: the words go where the cursor is.
+  await page.keyboard.insertText(" for");
+  await expect(caption).toHaveValue("Our board for");
+  arrive();
+  await picked;
+  await page.keyboard.insertText(" today");
+  await expect(caption).toHaveValue("Our board for today");
+  await page.keyboard.press("Enter");
+  await waitForSent(sent);
+  expect(sent.messages[0]!.body).toBe("Our board for today");
+});
+
 test("a photo is turned and cropped square; HD keeps its pixels", async ({
   page,
   academy,
