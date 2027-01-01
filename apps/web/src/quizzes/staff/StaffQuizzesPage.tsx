@@ -61,14 +61,17 @@ const NOTICE_MS = 8_000;
 
 /**
  * Puts the keyboard on a quiz's row once it is listed (and `gone`'s row is
- * not); with no quiz named, on the search. Only while the keyboard is nowhere
+ * not); with no quiz named, or one that is not there once the list is no longer
+ * `loading`, on the search. Only while the keyboard is nowhere
  * (on the page or what holds the target): it is never taken from a control. It
  * keeps watching for ten seconds, as a closing panel or a redrawn list can drop
  * the keyboard late, and stops at the person's first press.
  */
-function focusRow(id?: string, gone?: string) {
+function focusRow(id?: string, gone?: string, loading?: () => boolean) {
   const row = (quizId: string) =>
-    document.querySelector<HTMLElement>(`[data-quiz="${quizId}"] button`);
+    document.querySelector<HTMLElement>(
+      `[data-quiz="${CSS.escape(quizId)}"] button`,
+    );
   const presses = ["keydown", "pointerdown", "wheel"] as const;
   let tries = 0;
   const stop = () => {
@@ -76,9 +79,11 @@ function focusRow(id?: string, gone?: string) {
     for (const press of presses) window.removeEventListener(press, stop, true);
   };
   const timer = window.setInterval(() => {
-    const target = id
-      ? row(id)
-      : document.querySelector<HTMLElement>('[aria-label="Search quizzes"]');
+    const listed = id ? row(id) : null;
+    const target =
+      listed || (id && loading?.() !== false)
+        ? listed
+        : document.querySelector<HTMLElement>('[aria-label="Search quizzes"]');
     if (
       target &&
       !(gone && row(gone)) &&
@@ -110,6 +115,8 @@ export function StaffQuizzesPage({
   const { can } = useCapabilities();
   const navigateItem = useItemNavigate();
   const queryClient = useQueryClient();
+  const listLoading = () =>
+    queryClient.isFetching({ queryKey: quizKeys.staff() }) > 0;
   const sidebarPreferences = useExtensionPageSidebarPreferences();
   const filter = useStaffQuizFilters({
     path: openQuiz ? `/quizzes/${openQuiz}` : "/quizzes",
@@ -149,6 +156,8 @@ export function StaffQuizzesPage({
     [queryClient],
   );
   const openRow = open.data?.quizzes[0];
+  // A link with a broken id is refused (400): no retry can mend it.
+  const badLink = open.isError && getApiError(open.error).status === 400;
 
   // An address can ask for the order by results from someone without them.
   const refused =
@@ -320,7 +329,11 @@ export function StaffQuizzesPage({
         status === "published"
           ? quiz.lessons.some((lesson) => lesson.live)
             ? "Published. Learners can take it now."
-            : "Published."
+            : quiz.lessons.length
+              ? "Published."
+              : quiz.inNote
+                ? "Published. Learners can take it in a note."
+                : "Published. It is on no lesson, so no learner can take it yet."
           : "Now a draft. Learners do not see it.";
       say(
         gone ? `${done} It left this list.` : done,
@@ -362,7 +375,7 @@ export function StaffQuizzesPage({
       if (now === quiz.id) showQuiz(null);
       if (!now || now === quiz.id) {
         // With no other row, the search.
-        focusRow(following?.id, quiz.id);
+        focusRow(following?.id, quiz.id, listLoading);
       }
       // The server puts it back on its lessons by the delete's own mark.
       // A refused restore keeps Undo beside the reason.
@@ -373,7 +386,7 @@ export function StaffQuizzesPage({
           .mutateAsync({ id: quiz.id, payload: { assignments: [] } })
           .then(
             () => {
-              focusRow(quiz.id);
+              focusRow(quiz.id, undefined, listLoading);
               void sayWhatCameBack(quiz, undone);
             },
             (error) => say(getApiError(error).message, undo, undone),
@@ -637,11 +650,16 @@ export function StaffQuizzesPage({
         <QuizSidePanel
           quizId={openQuiz}
           data={open.data}
-          error={open.isError}
+          error={open.isError && !badLink}
+          missing={badLink}
           onRetry={() => void open.refetch()}
           place={place}
           onPlace={onPlace}
-          onClose={() => showQuiz(null)}
+          onClose={() => {
+            // Opened by a link, the panel has no button to hand the keyboard back to.
+            if (openQuiz) focusRow(openQuiz, undefined, listLoading);
+            showQuiz(null);
+          }}
           onReopen={showQuiz}
           onOpenStudent={(quizId, assignmentId) =>
             showQuiz(quizId, {

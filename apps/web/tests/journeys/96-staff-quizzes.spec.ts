@@ -980,3 +980,86 @@ test("a refused Undo is still said after a second quiz's Undo", async ({
   // And it can be tried again.
   await expect(undo).toBeVisible();
 });
+
+test("a quiz on no lesson says nobody can take it, and a link to it keeps the keyboard's place", async ({
+  page,
+  academy,
+}) => {
+  const label = `alone${Date.now().toString(36)}`;
+  await academy.signInAsAdmin();
+  await page.goto("/quizzes");
+  const made = await page.request.post(`${API}/quizzes/complete`, {
+    data: { title: `Alone ${label}`, questions: oneQuestion },
+  });
+  const { id } = ((await made.json()) as { data: { id: string } }).data;
+  await page.request.post(`${API}/quizzes/${id}/publish`, { data: {} });
+
+  await page.goto(`/quizzes/${id}?q=${label}`);
+  const change = page.getByRole("button", {
+    name: "Status: Published. Change",
+  });
+  const panelClose = page.getByRole("button", { name: "Close panel" });
+  await expect(panelClose).toBeVisible({ timeout: 90_000 });
+  await change.last().click();
+  await expect(page.getByText("No learner can take it yet")).toBeVisible();
+  await expect(page.getByText("Learners can take it")).toHaveCount(0);
+  await page.getByText("Only the team sees it").click();
+  await page
+    .getByRole("button", { name: "Status: Draft. Change" })
+    .last()
+    .click();
+  await page.getByText("No learner can take it yet").click();
+  await expect(
+    page.getByText(
+      "Published. It is on no lesson, so no learner can take it yet.",
+    ),
+  ).toBeVisible();
+
+  // On a laptop, then on a phone.
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.reload();
+    await expect(panelClose).toBeVisible({ timeout: 90_000 });
+    await page.keyboard.press("Escape");
+    await expect(panelClose).toHaveCount(0);
+    await expect(
+      page
+        .getByRole("list", { name: "Quizzes list" })
+        .getByRole("button", { name: `Alone ${label}`, exact: true }),
+    ).toBeFocused();
+    await page.goto(`/quizzes/${id}?q=${label}`);
+  }
+
+  // A broken link, also with a quotation mark in it.
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  for (const broken of ["abc", "%22"]) {
+    await page.goto(`/quizzes/${broken}`);
+    await expect(page.getByText("This quiz is not here any more")).toBeVisible({
+      timeout: 90_000,
+    });
+  }
+  const search = page.getByLabel("Search quizzes", { exact: true });
+  await panelClose.click();
+  await expect(page).toHaveURL(/\/quizzes$/);
+  await expect(search).toBeFocused();
+
+  // Closed while the list is still loading: the same, once it is there.
+  let listMayCome = () => {};
+  const held = new Promise<void>((resolve) => (listMayCome = resolve));
+  await page.route("**/quizzes/overview*", async (route) => {
+    // The open quiz is asked for at the same address, by its id.
+    if (!route.request().url().includes("quizId=")) await held;
+    await route.continue();
+  });
+  await page.goto("/quizzes/abc");
+  await expect(page.getByText("This quiz is not here any more")).toBeVisible({
+    timeout: 90_000,
+  });
+  await panelClose.click();
+  await expect(page).toHaveURL(/\/quizzes$/);
+  await expect(search).not.toBeFocused();
+  listMayCome();
+  await expect(search).toBeFocused();
+  expect(errors.filter((message) => message.includes("selector"))).toEqual([]);
+});
