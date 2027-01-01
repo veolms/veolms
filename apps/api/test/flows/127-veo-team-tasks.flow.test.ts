@@ -21,6 +21,7 @@ import {
   startFlowApp,
   type FlowClient,
 } from "./setup/flow-app.ts";
+import { FLOW_ADMIN } from "./setup/flow-fixtures.ts";
 import {
   cardFor,
   cardsOf,
@@ -74,26 +75,37 @@ for (const [person, name] of [
     roleId: SYSTEM_ROLES.instructor.id,
   });
 }
-const roleId = crypto.randomUUID();
-await flow.database
-  .insertInto("roles")
-  .values({ id: roleId, name: `support_${Date.now()}` })
-  .execute();
-for (const key of ["support.read", "support.manage"]) {
-  const permission = await flow.database
-    .selectFrom("permissions")
-    .select("id")
-    .where("permission_key", "=", key)
-    .executeTakeFirstOrThrow();
+const giveRole = async (
+  name: string,
+  keys: string[],
+  people: Array<{ userId: string }>,
+) => {
+  const roleId = crypto.randomUUID();
   await flow.database
-    .insertInto("role_permissions")
-    .values({ role_id: roleId, permission_id: permission.id, effect: "allow" })
+    .insertInto("roles")
+    .values({ id: roleId, name: `${name}_${Date.now()}` })
     .execute();
-}
-await flow.database
-  .insertInto("user_roles")
-  .values(team.map(({ userId }) => ({ user_id: userId, role_id: roleId })))
-  .execute();
+  for (const key of keys) {
+    const permission = await flow.database
+      .selectFrom("permissions")
+      .select("id")
+      .where("permission_key", "=", key)
+      .executeTakeFirstOrThrow();
+    await flow.database
+      .insertInto("role_permissions")
+      .values({
+        role_id: roleId,
+        permission_id: permission.id,
+        effect: "allow",
+      })
+      .execute();
+  }
+  await flow.database
+    .insertInto("user_roles")
+    .values(people.map(({ userId }) => ({ user_id: userId, role_id: roleId })))
+    .execute();
+};
+await giveRole("support", ["support.read", "support.manage"], team);
 await flow.database.deleteFrom("support_routes").execute();
 
 const owners = async (category: string, userIds: string[], backupId?: string) =>
@@ -268,24 +280,41 @@ test("an owner who left meanwhile does not get it by Confirm", async (t) => {
 });
 
 test("with nobody there it is made for nobody, and admins are told", async (t) => {
+  const settingsAdmin = await signedUpLearner(flow, "tt_settings");
+  await giveRole("settings", ["platform.settings.update"], [settingsAdmin]);
   await awayDuring(t, devendra.userId);
   await awayDuring(t, mark.userId);
   const card = await say("Please fix the wrong page title on phones");
   assert.equal(taskOn(card).assignee, null);
   assert.equal(taskOn(card).assignedAs, "nobody");
   const { result } = ok(await onCard(ishita.client, `${card.id}/confirm`)).card;
-  const alerts = await flow.database
-    .selectFrom("outbox_events")
-    .select("payload")
-    .where("event_type", "=", "task.unassigned")
-    .execute();
-  assert.ok(alerts.length > 0);
-  for (const { payload } of alerts) {
-    assert.equal(
-      (payload as { deepLink: string }).deepLink,
-      `/tasks/${result!.id}`,
-    );
-  }
+  // Of this task alone: other files leave alerts of their own.
+  const alerts = new Map(
+    (
+      await flow.database
+        .selectFrom("outbox_events")
+        .select("payload")
+        .where("event_type", "=", "task.unassigned")
+        .where("dedupe_key", "like", `task.unassigned:${result!.id}:%`)
+        .execute()
+    ).map(({ payload }) => {
+      const { recipientUserId, taskTitle, deepLink } = payload as {
+        recipientUserId: string;
+        taskTitle: string;
+        deepLink: string;
+      };
+      return [recipientUserId, { taskTitle, deepLink }];
+    }),
+  );
+  assert.deepEqual(alerts.get(FLOW_ADMIN.id), {
+    taskTitle: taskOn(card).title,
+    deepLink: `/tasks/${result!.id}`,
+  });
+  // Who may not read tasks is led to where owners are set.
+  assert.deepEqual(alerts.get(settingsAdmin.userId), {
+    taskTitle: "A task",
+    deepLink: "/platform/ai",
+  });
 });
 
 test("a name in passing and an unclear day are asked about, once each", async () => {
