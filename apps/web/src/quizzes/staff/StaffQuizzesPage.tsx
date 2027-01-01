@@ -608,7 +608,7 @@ export function StaffQuizzesPage({
               type="button"
               disabled={list.isFetchingNextPage}
               onClick={() => void list.fetchNextPage()}
-              className="h-13 w-full cursor-pointer rounded-none border-0 border-t border-solid border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-transparent text-sm! font-semibold! text-(--text-secondary) hover:bg-(--hover) disabled:opacity-60"
+              className="h-13 w-full cursor-pointer rounded-none! border-0 border-t border-solid border-[color-mix(in_srgb,var(--text)_8%,transparent)] bg-transparent text-sm! font-semibold! text-(--text-secondary) hover:bg-(--hover) disabled:opacity-60"
             >
               {list.isFetchingNextPage
                 ? "Loading…"
