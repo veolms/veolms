@@ -1,0 +1,45 @@
+name: Trial self-host install
+on:
+  push:
+    branches: [trial/self-host-real-install]
+permissions:
+  contents: read
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Script checks
+        run: |
+          shellcheck -S warning deploy/install.sh deploy/veolms deploy/get.sh deploy/helper.sh deploy/test-install.sh
+          bash deploy/test-install.sh
+      - name: Pack the kit
+        run: |
+          touch deploy/veolms-setup.mjs
+          tar -czf /tmp/kit.tar.gz -C deploy compose.yaml Caddyfile install.sh create-admin.mjs veolms get.sh helper.sh veolms-setup.mjs README.md .gitignore
+          cd /tmp && sha256sum kit.tar.gz > kit.tar.gz.sha256
+      - name: First install, no options, Enter at every question
+        run: |
+          export VEOLMS_KIT_URL=file:///tmp/kit.tar.gz
+          (for i in 1 2 3 4 5; do sleep 20; echo; done) | script -qec "sh deploy/get.sh" /tmp/first.log
+          sudo grep -E '^(ACADEMY_NAME|VEOLMS_DOMAIN|VEOLMS_IMAGE)=' /opt/veolms/.env
+          sudo grep -qx 'ACADEMY_NAME="VeoLMS"' /opt/veolms/.env
+      - name: Same install on localhost answers over HTTPS
+        run: |
+          export VEOLMS_KIT_URL=file:///tmp/kit.tar.gz
+          sh deploy/get.sh --domain localhost < /dev/null
+          for i in $(seq 1 20); do curl -fsSk https://localhost/v1/auth/setup/status && break; sleep 3; done
+          curl -fsSk -o /dev/null -w '%{http_code}\n' https://localhost/setup
+      - name: Update
+        run: |
+          echo "# newer release" >> deploy/compose.yaml
+          tar -czf /tmp/kit.tar.gz -C deploy compose.yaml Caddyfile install.sh create-admin.mjs veolms get.sh helper.sh veolms-setup.mjs README.md .gitignore
+          (cd /tmp && sha256sum kit.tar.gz > kit.tar.gz.sha256)
+          cd /opt/veolms
+          sudo VEOLMS_KIT_URL=file:///tmp/kit.tar.gz ./veolms update < /dev/null
+          grep -q 'newer release' compose.yaml
+          curl -fsSk https://localhost/v1/auth/setup/status
+      - name: State
+        if: always()
+        run: cd /opt/veolms && sudo ./veolms status < /dev/null
