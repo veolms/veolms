@@ -524,5 +524,5 @@ export async function expectNoVideo(page: Page) {
 export function lessonInList(page: Page, lessonNumber: number) {
   return page
     .getByRole("complementary", { name: "Course curriculum" })
-    .getByRole("button", { name: new RegExp(`^${lessonNumber}\\. `, "u") });
+    .getByRole("link", { name: new RegExp(`^${lessonNumber}\\. `, "u") });
 }

@@ -451,7 +451,7 @@ export const Curriculum = memo(function Curriculum({
     );
   const nothingFound = noTitleFound && !showSpoken;
   const lessonSearchInputId = `learning-curriculum-search-${useId().replaceAll(":", "")}`;
-  const activeLessonRef = useRef<HTMLButtonElement>(null);
+  const activeLessonRef = useRef<HTMLElement>(null);
   const currentSectionRef = useRef<HTMLElement>(null);
   const lessonListRef = useRef<HTMLDivElement>(null);
   const curriculumRef = useRef<HTMLElement>(null);

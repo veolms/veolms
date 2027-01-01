@@ -257,7 +257,7 @@ test("a creator writes a reading and adds audio to a video lesson, and learners 
   // The course page marks it as an audio lesson.
   await openCoursePage(page, course);
   await page.getByRole("button", { name: "Expand all sections" }).click();
-  const audioRow = page.getByRole("button", { name: /RegEx Project Ideas/u });
+  const audioRow = page.getByRole("link", { name: /RegEx Project Ideas/u });
   await expect(
     audioRow.getByRole("img", { name: "Audio", exact: true }),
   ).toBeVisible({ timeout: 60_000 });
@@ -340,7 +340,7 @@ test("a document takes a Markdown, text or HTML file as its reading, to edit, an
   // The course page marks it as a document lesson.
   await openCoursePage(page, course);
   await page.getByRole("button", { name: "Expand all sections" }).click();
-  const documentRow = page.getByRole("button", {
+  const documentRow = page.getByRole("link", {
     name: /RegEx Project Ideas/u,
   });
   await expect(
@@ -398,7 +398,7 @@ test("an image lesson shows its picture to the creator and, once selected, to le
   // The course page lists it as an image lesson, not a video.
   await openCoursePage(page, course);
   await page.getByRole("button", { name: "Expand all sections" }).click();
-  const lessonRow = page.getByRole("button", { name: /RegEx Project Ideas/u });
+  const lessonRow = page.getByRole("link", { name: /RegEx Project Ideas/u });
   await expect(lessonRow).toContainText("Image", { timeout: 60_000 });
   await expect(lessonRow).not.toContainText("Video");
 });

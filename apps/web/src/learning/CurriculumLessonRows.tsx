@@ -1,6 +1,6 @@
 import type { LessonPracticeMarks } from "../coding-practice/learner/useLessonPractice";
 import { memo, useMemo } from "react";
-import type { RefObject } from "react";
+import type { ElementType, MouseEvent, RefObject } from "react";
 import { CheckIcon as Check } from "@phosphor-icons/react/Check";
 import { CircleIcon as Circle } from "@phosphor-icons/react/Circle";
 import { ProgressRing } from "../components/ProgressRing";
@@ -8,6 +8,8 @@ import type { LessonResource } from "@veolms/contracts";
 import type { Lesson } from "./courseContent";
 import { CurriculumLessonCard } from "./CurriculumLessonCard";
 import { useLessonHoverPreload } from "./useLessonHoverPreload";
+import { getCoursePlayerPath } from "./coursePlayerNavigation";
+import { leavesClickToBrowser } from "../shell/navigationLink";
 
 const LESSON_PROGRESS_COMPLETE_THRESHOLD = 99.5;
 
@@ -27,7 +29,9 @@ interface CurriculumLessonButtonProps {
   isAvailable: boolean;
   onSelectLesson: (lessonNumber: number) => void;
   onClose?: () => void;
-  activeLessonRef?: RefObject<HTMLButtonElement | null>;
+  activeLessonRef?: RefObject<HTMLElement | null>;
+  /** The lesson's address: the row is a link to it. */
+  lessonHref?: string;
   /**
    * The course to preload the lesson through while the pointer rests on
    * it. Left out, the lesson is not preloaded.
@@ -46,6 +50,7 @@ const CurriculumLessonButton = memo(function CurriculumLessonButton({
   onSelectLesson,
   onClose,
   activeLessonRef,
+  lessonHref,
   hoverPreloadCourseKey,
   className = "",
 }: CurriculumLessonButtonProps) {
@@ -59,11 +64,19 @@ const CurriculumLessonButton = memo(function CurriculumLessonButton({
     status === "done" || progress >= LESSON_PROGRESS_COMPLETE_THRESHOLD;
   const showProgress = isActive || progress > 0;
 
+  const Row: ElementType = lessonHref ? "a" : "button";
   return (
-    <button
-      type="button"
-      ref={activeLessonRef}
-      disabled={!isAvailable}
+    <Row
+      {...(lessonHref
+        ? {
+            href: lessonHref,
+            draggable: false,
+            "aria-disabled": isAvailable ? undefined : true,
+            tabIndex: isAvailable ? undefined : -1,
+          }
+        : { type: "button", disabled: !isAvailable })}
+      // A link or a button, whichever the tag below is.
+      ref={activeLessonRef as RefObject<HTMLButtonElement & HTMLAnchorElement>}
       title={isAvailable ? undefined : "Log in to watch this lecture"}
       aria-label={isAvailable ? undefined : `${title} (log in to watch)`}
       onPointerEnter={hoverPreload?.onPointerEnter}
@@ -71,13 +84,18 @@ const CurriculumLessonButton = memo(function CurriculumLessonButton({
       onFocus={hoverPreload?.onFocus}
       onBlur={hoverPreload?.onBlur}
       onPointerDown={hoverPreload?.onPointerDown}
-      onClick={() => {
+      onClick={(event: MouseEvent<HTMLElement>) => {
+        if (lessonHref) {
+          if (leavesClickToBrowser(event)) return;
+          event.preventDefault();
+        }
         if (!isAvailable) return;
         hoverPreload?.cancel();
         onSelectLesson(number);
         onClose?.();
       }}
-      className={`${className} learning-curriculum__lesson ${isActive ? "is-active" : ""} ${!isAvailable ? "cursor-not-allowed opacity-50" : ""}`}
+      // A link's words can be selected by dragging; a button's are not.
+      className={`${className} learning-curriculum__lesson select-none ${isActive ? "is-active" : ""} ${!isAvailable ? "cursor-not-allowed opacity-50" : ""}`}
     >
       {completed ? (
         <span
@@ -119,7 +137,7 @@ const CurriculumLessonButton = memo(function CurriculumLessonButton({
         {title}
       </span>
       <span className="learning-curriculum__lesson-duration">{duration}</span>
-    </button>
+    </Row>
   );
 });
 
@@ -134,7 +152,7 @@ export interface CurriculumLessonRowsProps {
   /** Lessons the visitor cannot play yet; their cards show a lock. */
   lockedLessonNumbers?: ReadonlySet<number>;
   onClose?: () => void;
-  activeLessonRef: RefObject<HTMLButtonElement | null>;
+  activeLessonRef: RefObject<HTMLElement | null>;
   /** The mini player's playlist keeps the dense single-line rows. */
   compact?: boolean;
   /**
@@ -304,6 +322,10 @@ export function CurriculumLesson({
     onSelectLesson: rows.onSelectLesson,
     onClose: rows.onClose,
     activeLessonRef: isActive ? rows.activeLessonRef : undefined,
+    // Locked lessons too: their page says what is needed to watch.
+    lessonHref: rows.resourceCourseKey
+      ? getCoursePlayerPath(rows.resourceCourseKey, number)
+      : undefined,
     // A locked lesson would only be refused; nothing to preload.
     hoverPreloadCourseKey: rows.lockedLessonNumbers?.has(number)
       ? undefined
