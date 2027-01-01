@@ -600,6 +600,16 @@ for (const [device, width] of [
         if (delta && delta > 0) setTimeout(() => go.call(this, delta), 300);
         else go.call(this, delta);
       };
+      const { traverseTo } = Navigation.prototype;
+      Navigation.prototype.traverseTo = function (key) {
+        const gone = new Promise<NavigationHistoryEntry>((resolve) => {
+          setTimeout(
+            () => void traverseTo.call(this, key).finished?.then(resolve),
+            300,
+          );
+        });
+        return { committed: gone, finished: gone };
+      };
     });
     await page.setViewportSize({ width, height: 844 });
     await academy.signInAsAdmin();

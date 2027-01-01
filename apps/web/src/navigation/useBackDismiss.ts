@@ -174,7 +174,20 @@ export const handAddressDownFromLayers = () => {
     if (!undoingStep) waitForUndoneStep(getHistoryIndex() + delta);
     // One more Back came before that step: the router counts from there, and
     // would step on, away from the page on the screen.
-    go(undoneIndex - getHistoryIndex() || delta);
+    const steps = undoneIndex - getHistoryIndex() || delta;
+    // With one more Back still on its way `go` counts from where that leads,
+    // and ends on this same entry. A step to the entry itself does not.
+    const { navigation } = window;
+    const entry =
+      navigation?.entries()[(navigation.currentEntry?.index ?? -1) + steps];
+    if (!entry) {
+      go(steps);
+      return;
+    }
+    const { committed, finished } = navigation.traverseTo(entry.key);
+    // Cut off by the next step: nothing to do.
+    committed?.catch(() => {});
+    finished?.catch(() => {});
   };
   history.pushState = (...entry) => {
     pushState(...entry);
