@@ -58,6 +58,7 @@ import { useShownAfterFirstPaint } from "./workspace/hooks/useShownAfterFirstPai
 import { useStageCoversPlayer } from "./workspace/hooks/useStageCoversPlayer";
 import { LEARNING_SPLIT_MIN_WIDTH } from "./learningShellPreferences";
 import type { CoursePlayerView } from "./coursePlayerNavigation";
+import { getCourseCoverArtUrl } from "../courses/courseMedia";
 
 interface LearningWorkspaceProps {
   courseSlug: string | undefined;
@@ -756,6 +757,7 @@ export function LearningWorkspace({
       previousLessonId,
       nextLessonId,
       courseThumbnail,
+      coverArtUrl: getCourseCoverArtUrl(courseOverview?.course),
       nextLessonInfo,
       shortPlayer,
       seekTimeOnly,

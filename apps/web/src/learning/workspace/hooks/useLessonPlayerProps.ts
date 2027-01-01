@@ -84,6 +84,8 @@ export interface UseLessonPlayerPropsArgs {
   previousLessonId: number | undefined;
   nextLessonId: number | undefined;
   courseThumbnail: string | undefined;
+  /** The picture for the phone's media controls (getCourseCoverArtUrl). */
+  coverArtUrl: string | undefined;
   nextLessonInfo: NextLessonInfo | undefined;
   shortPlayer: boolean;
   seekTimeOnly: boolean;
@@ -153,6 +155,7 @@ export function useLessonPlayerProps({
   previousLessonId,
   nextLessonId,
   courseThumbnail,
+  coverArtUrl,
   nextLessonInfo,
   shortPlayer,
   seekTimeOnly,
@@ -329,6 +332,7 @@ export function useLessonPlayerProps({
         playbackBootstrap?.lessonId,
       watchTimeCourseKey: courseSlug,
       courseTitle,
+      coverArtUrl,
       lessonIndex: currentLessonIndex >= 0 ? currentLessonIndex + 1 : 1,
       totalLessons: lessonSequence.length,
       theaterMode,
@@ -393,6 +397,7 @@ export function useLessonPlayerProps({
       coursePersistenceKey,
       courseSlug,
       courseTitle,
+      coverArtUrl,
       curriculumCollapsed,
       currentLesson,
       currentLessonMedia,

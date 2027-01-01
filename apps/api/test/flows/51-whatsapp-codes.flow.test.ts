@@ -127,6 +127,50 @@ await test("a number outside India gets its code on WhatsApp and is verified wit
   assert.ok(user.phone_verified_at);
 });
 
+await test("adding a number agrees to WhatsApp offers only when the screen said so, and never undoes a stop", async () => {
+  const addNumber = async (
+    prefix: string,
+    agreesToWhatsAppOffers: boolean | undefined,
+    stopped = false,
+  ) => {
+    const { client } = await signedUpLearner(flow, prefix);
+    const phoneNo = foreignNumber();
+    if (stopped) {
+      await flow.database
+        .insertInto("whatsapp_contacts")
+        .values({
+          phone_no: phoneNo,
+          user_id: null,
+          profile_name: null,
+          last_incoming_at: null,
+          marketing_opted_in_at: null,
+          marketing_opted_out_at: new Date(),
+        })
+        .execute();
+    }
+    const sent = await client.post<Sent>("/v1/auth/me/phone/otp/send", {
+      phoneNo,
+    });
+    assert.equal(sent.status, 200, JSON.stringify(sent.body));
+    const verified = await client.post("/v1/auth/me/phone/otp/verify", {
+      phoneNo,
+      code: flow.whatsapp.lastFor(phoneNo).code,
+      ...(agreesToWhatsAppOffers === undefined
+        ? {}
+        : { agreesToWhatsAppOffers }),
+    });
+    assert.equal(verified.status, 200, JSON.stringify(verified.body));
+    const offers = await client.get<{ agreed: boolean }>(
+      "/v1/notifications/whatsapp-offers",
+    );
+    return offers.body.data?.agreed;
+  };
+
+  assert.equal(await addNumber("wa_agrees", true), true);
+  assert.equal(await addNumber("wa_not_told", undefined), false);
+  assert.equal(await addNumber("wa_stopped", true, true), false);
+});
+
 await test("an Indian number gets an SMS, and WhatsApp only when the SMS fails", async () => {
   const { client } = await signedUpLearner(flow, "wa_india");
   const phoneNo = indianNumber();
