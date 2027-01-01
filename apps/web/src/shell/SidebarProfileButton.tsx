@@ -89,7 +89,7 @@ export function SidebarProfileButton({
               avatarSrcSet={shellProfileAvatarSrcSet}
             />
           </span>
-          <span>
+          <span className="courses-profile__copy">
             {/* A box of its own, as wide as the room there is: a
                         name too long for it ends in an ellipsis. Left as
                         inline text it was cut off mid-letter by the box
