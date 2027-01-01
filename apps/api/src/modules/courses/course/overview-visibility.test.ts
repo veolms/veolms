@@ -43,7 +43,8 @@ await test("a draft opens for its creator and admins only", () => {
     false,
   );
   assert.equal(
-    resolveOverviewVisibility(draft, { id: OWNER, roles: [] }).mayOpen,
+    resolveOverviewVisibility(draft, { id: OWNER, roles: ["instructor"] })
+      .mayOpen,
     true,
   );
   assert.equal(
