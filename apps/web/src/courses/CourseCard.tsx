@@ -37,8 +37,6 @@ import {
   type LessonOpenTarget,
 } from "../learning/lessonOpenIntent";
 import { formatCourseProgress } from "../learning/courseProgressFormat";
-import { getCoursePlayerPath } from "../learning/coursePlayerNavigation";
-import { leavesClickToBrowser } from "../shell/navigationLink";
 import type { Course, CourseRole } from "./catalogue";
 import { shortId } from "../components/addressIds";
 import { ALT_DRAG_TEXT_SELECT_CLASSES } from "./altDragTextSelect";
@@ -307,36 +305,6 @@ export function CourseCard({
       ? overviewPath
       : new URL(overviewPath, window.location.origin).toString();
 
-  // Where the picture's play button and the main button lead, as the
-  // address of a link: Ctrl/⌘ or middle click then opens it in a new tab,
-  // and a plain click still goes through the app.
-  const learnPath = `/learn/${encodeURIComponent(courseRouteKey)}`;
-  const playHref = isDeleting
-    ? undefined
-    : isPublic
-      ? overviewPath
-      : playTarget
-        ? typeof playTarget.lesson === "number"
-          ? getCoursePlayerPath(courseRouteKey, playTarget.lesson)
-          : learnPath
-        : undefined;
-  const mainHref =
-    isDeleting || viewerStatePending
-      ? undefined
-      : role === "creator"
-        ? isBin || course.deletedAt
-          ? undefined
-          : canEdit
-            ? `/courses/${encodeURIComponent(course.id)}/edit/basics`
-            : overviewPath
-        : course.enrolled
-          ? learnPath
-          : overviewPath;
-  // A link where the control leads to a page, a button otherwise (restore,
-  // deleting).
-  const MediaControl: ElementType = playHref ? "a" : "button";
-  const MainControl: ElementType = mainHref ? "a" : "button";
-
   const closeThen = (action: () => void) => {
     setMenuOpen(null);
     action();
@@ -455,8 +423,8 @@ export function CourseCard({
           />
         )}
 
-        <MediaControl
-          {...(playHref ? { href: playHref } : { type: "button" })}
+        <button
+          type="button"
           // On a device with no hover the button itself lets a touch through
           // and only the round play button inside it takes one: a tap
           // elsewhere on the thumbnail must not start the video (it reaches
@@ -465,13 +433,7 @@ export function CourseCard({
           aria-label={thumbnailActionLabel}
           title={thumbnailActionTooltip}
           {...(playTarget ? playIntent.handlers : {})}
-          onClick={(event: MouseEvent<HTMLElement>) => {
-            if (playHref) {
-              if (leavesClickToBrowser(event)) return;
-              event.preventDefault();
-            }
-            openThumbnail();
-          }}
+          onClick={openThumbnail}
           disabled={isDeleting}
         >
           {/* A device with no hover (a phone, a tablet without a mouse) can
@@ -488,7 +450,7 @@ export function CourseCard({
           <span className="relative flex min-h-16 min-w-16 scale-90 items-center justify-center rounded-full bg-black/70 text-white opacity-0 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:min-h-18 [@media(hover:none)]:min-w-18 [@media(hover:none)]:scale-100 [@media(hover:none)]:opacity-100 [@media(hover:none)]:[&>svg]:size-9 shadow-[0_10px_28px_rgba(0,0,0,0.5)] transition-[opacity,transform,backdrop-filter] duration-200 group-hover/media:scale-100 group-hover/media:opacity-100 group-hover/media:backdrop-blur-[2px] group-focus-visible/media:scale-100 group-focus-visible/media:opacity-100 group-focus-visible/media:backdrop-blur-[2px]">
             <Play size={30} weight="fill" />
           </span>
-        </MediaControl>
+        </button>
 
         {playIntent.pageLinks}
 
