@@ -24,8 +24,11 @@ export {
 export { setNativeSystemBarColors, useSystemBarsSupported } from "./systemBars";
 export { useNativeMediaScreenHandlers } from "./mediaScreen";
 export { useNativeMediaVolume } from "./mediaVolume";
+export { useNowPlaying, type NowPlaying } from "./nowPlaying";
+export { useHaptics, type Haptic } from "./haptics";
 export type {
   GoogleSignInMode,
+  HapticEffect,
   NotificationLaunchData,
   SystemBarColors,
 } from "./native-bridge-contracts";

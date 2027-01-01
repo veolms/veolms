@@ -1,4 +1,5 @@
 import { useEffect, useRef, type MouseEvent, type PointerEvent } from "react";
+import { useHaptics } from "../native-bridge";
 
 /** Held this long without moving: a long press (as chat's messages). */
 const HOLD_MS = 450;
@@ -20,6 +21,7 @@ export function useTouchLongPress(onLongPress: () => void) {
   const fired = useRef(false);
   const latest = useRef(onLongPress);
   latest.current = onLongPress;
+  const haptic = useHaptics();
 
   const cancel = () => {
     if (press.current) clearTimeout(press.current.timer);
@@ -38,7 +40,7 @@ export function useTouchLongPress(onLongPress: () => void) {
         timer: setTimeout(() => {
           press.current = null;
           fired.current = true;
-          navigator.vibrate?.(12);
+          haptic("long-press", 12);
           latest.current();
         }, HOLD_MS),
       };

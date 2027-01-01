@@ -9,6 +9,7 @@ import type {
   AnalyticsSelectProps,
   AnalyticsTabContribution,
 } from "@veolms/web-core";
+import { StatusBarBand } from "../components/StatusBarBand";
 import { handleRovingTabKeyDown } from "../accessibility/rovingTabFocus";
 import { elevatedCardTokenScopeClasses } from "../components/ElevatedCard";
 import { PageHeading } from "../components/PageHeading";
@@ -345,6 +346,7 @@ export function AnalyticsPageChrome({
       className={`settings-page ${elevatedCardTokenScopeClasses}`}
       aria-labelledby="analytics-page-title"
     >
+      <StatusBarBand />
       {/* As in Settings, only the tabs stay pinned; the heading scrolls
           away, so the header takes no box of its own. */}
       <header className="settings-page__topbar contents!">
