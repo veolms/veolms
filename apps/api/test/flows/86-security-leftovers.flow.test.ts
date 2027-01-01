@@ -311,4 +311,55 @@ await test("a quiz pass is gone once its pending refund settles", async () => {
   await assertRefused(attempt);
 });
 
+await test("one refund failing gives back its own pass, not one another refund still holds", async () => {
+  const first = await quizPassCourse();
+  const second = await quizPassCourse();
+  const { client } = await signedUpLearner(flow, "twopasses");
+  await enrollForFree(client, first.course);
+  await enrollForFree(client, second.course);
+  const attempt = (assignmentId: string) => () =>
+    client.post(`/v1/quiz-assignments/${assignmentId}/attempts`, {});
+  const started = await client.post<{
+    order: { id: string };
+    gateway: { gatewayOrderId: string };
+  }>("/v1/checkout/orders", {
+    items: [first, second].map(({ pricingId }) => ({
+      itemType: "quiz",
+      quizPricingId: pricingId,
+    })),
+  });
+  const { order, gateway } = started.body.data!;
+  const paid = flow.gateway.pay(gateway.gatewayOrderId);
+  await client.post("/v1/payments/verify", {
+    orderId: order.id,
+    gatewayOrderId: gateway.gatewayOrderId,
+    ...paid,
+  });
+  const items = await flow.database
+    .selectFrom("order_items")
+    .select(["id", "quiz_pricing_id"])
+    .where("order_id", "=", order.id)
+    .execute();
+  // Part of each price, so the two refunds do not make up the whole order.
+  for (const { pricingId } of [first, second]) {
+    flow.gateway.nextRefund("pending");
+    const refunded = await admin.post("/v1/refunds", {
+      orderId: order.id,
+      orderItemId: items.find((item) => item.quiz_pricing_id === pricingId)!.id,
+      amount: 100,
+      idempotencyKey: crypto.randomUUID(),
+    });
+    assert.equal(refunded.status, 200, JSON.stringify(refunded.body));
+  }
+  await assertRefused(attempt(first.assignmentId));
+  await assertRefused(attempt(second.assignmentId));
+
+  const [refund] = flow.gateway.refundsOf(paid.gatewayPaymentId);
+  flow.gateway.failRefund(refund!.gatewayRefundId);
+  await reconcile();
+  const again = await attempt(first.assignmentId)();
+  assert.ok(again.status < 300, JSON.stringify(again.body));
+  await assertRefused(attempt(second.assignmentId));
+});
+
 await flow.close();
