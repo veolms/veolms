@@ -95,6 +95,9 @@ const adminRow = {
   tax_amount: 0,
   total_amount: 79900,
   after_commission_amount: null,
+  settlement_amount: null,
+  settlement_currency: null,
+  settlement_estimated: false,
   paid_at: null,
   created_at: new Date("2026-11-11T08:00:00Z"),
 };

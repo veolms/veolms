@@ -143,6 +143,12 @@ export type OrderCountryOptionsResponse = z.infer<
   typeof orderCountryOptionsResponseSchema
 >;
 
+/** Today's rates, to show revenue in another currency: units per US dollar. */
+export const exchangeRatesResponseSchema = z.strictObject({
+  perUsd: z.record(z.string(), z.number().positive()),
+});
+export type ExchangeRatesResponse = z.infer<typeof exchangeRatesResponseSchema>;
+
 /**
  * A course the Orders screen can filter by: the published ones and any other
  * that has orders (an archived course still has its sales).

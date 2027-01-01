@@ -6,6 +6,7 @@ import type {
   GatewayOrderStatus,
   VerifyGatewayPaymentInput,
   GatewayPaymentDetails,
+  GatewayPaymentEarnings,
   CreateGatewayRefundInput,
   GatewayRefundOutput,
   GatewayRefundDetails,
@@ -56,6 +57,12 @@ interface DodoPayment {
   total_amount: number;
   currency: string;
   tax?: number | null;
+  /** What goes to our balance, in `settlement_currency`, tax included. */
+  settlement_amount?: number | null;
+  settlement_currency?: string | null;
+  settlement_tax?: number | null;
+  /** Dodo's fees, in `settlement_currency`; null until they are posted. */
+  settlement_fee?: number | null;
   payment_method?: string | null;
   payment_method_type?: string | null;
   card_last_four?: string | null;
@@ -95,6 +102,19 @@ export class DodoApiError extends AppError {
   }
 }
 
+/** `instead`, when Dodo refuses the request; a failure is thrown on. */
+function whenRefused<T>(instead: T) {
+  return (error: unknown): T => {
+    if (
+      error instanceof DodoApiError &&
+      [403, 404].includes(error.statusCode)
+    ) {
+      return instead;
+    }
+    throw error;
+  };
+}
+
 interface DodoRefund {
   refund_id: string;
   payment_id: string;
@@ -103,6 +123,44 @@ interface DodoRefund {
   is_partial?: boolean;
   status: string;
 }
+
+/** One line of our balance with Dodo. Amounts carry no sign (`is_credit`). */
+interface DodoLedgerEntry {
+  event_type: string;
+  amount: number;
+  currency: string;
+  is_credit: boolean;
+  created_at: string;
+  payout_id?: string | null;
+}
+
+interface DodoPayout {
+  payout_id: string;
+  status: string;
+  currency: string;
+}
+
+/** A balance line in a payout, with its value in the payout's currency. */
+interface DodoPayoutRow {
+  event_type: string;
+  original_amount: number;
+  original_currency: string;
+  payout_currency_amount: number;
+  reference_object_id?: string | null;
+}
+
+/** The balance lines that are Dodo's fee for taking a payment. */
+const FEE_EVENTS = new Set([
+  "payment_fees",
+  "dodo_fixed_fee",
+  "interchange_fee",
+  "scheme_fee",
+]);
+/** With these, what a sale earned. Refunds and disputes are not part of it. */
+const SALE_EVENTS = new Set([...FEE_EVENTS, "payment", "tax", "fee_credit"]);
+const PAGE_SIZE = 100;
+/** Most pages read looking for one payout, or one payment in it. */
+const MAX_PAGES = 20;
 
 interface DodoProduct {
   product_id: string;
@@ -339,6 +397,131 @@ export class DodoPaymentGateway implements PaymentGateway {
       { method: "GET" },
     );
     return toPaymentDetails(payment);
+  }
+
+  /**
+   * What a payment earned, from our balance with Dodo: the sale less the
+   * tax and the fees Dodo took, in the currency Dodo holds it in. Once it is
+   * in a payout, also that at the payout's own rate. What a payout costs as
+   * a whole (a transfer fee) belongs to no one sale and is not in it.
+   */
+  async fetchEarnings(
+    gatewayPaymentId: string,
+  ): Promise<GatewayPaymentEarnings> {
+    // A key that may not read the balance or the payouts still gives the
+    // estimate the payment's own figures make.
+    const { items: ledger } = await this.request<{ items: DodoLedgerEntry[] }>(
+      `/balances/ledger?${new URLSearchParams({
+        reference_object_id: gatewayPaymentId,
+        page_size: String(PAGE_SIZE),
+      })}`,
+      { method: "GET" },
+    ).catch(whenRefused({ items: [] }));
+    const sale = ledger.find((entry) => entry.event_type === "payment");
+    const payment = await this.request<DodoPayment>(
+      `/payments/${encodeURIComponent(gatewayPaymentId)}`,
+      { method: "GET" },
+    );
+
+    if (!sale) {
+      // Not on the balance yet: what the payment itself says.
+      const fee = payment.settlement_fee ?? null;
+      const gross = payment.settlement_amount ?? payment.total_amount;
+      const tax = payment.settlement_tax ?? 0;
+      return {
+        net: {
+          amount: Math.max(0, gross - tax - (fee ?? 0)),
+          currency: (
+            payment.settlement_currency ?? payment.currency
+          ).toUpperCase(),
+        },
+        feesKnown: false,
+        paidOut: null,
+      };
+    }
+
+    const lines = ledger.filter(
+      (entry) =>
+        SALE_EVENTS.has(entry.event_type) && entry.currency === sale.currency,
+    );
+    let amount = lines.reduce(
+      (sum, entry) => sum + (entry.is_credit ? 1 : -1) * Math.abs(entry.amount),
+      0,
+    );
+    const currency = sale.currency.toUpperCase();
+    let feesKnown = lines.some((entry) => FEE_EVENTS.has(entry.event_type));
+    if (
+      !feesKnown &&
+      payment.settlement_fee != null &&
+      payment.settlement_currency?.toUpperCase() === currency
+    ) {
+      // Posted, but not listed under the payment's id.
+      amount -= payment.settlement_fee;
+      feesKnown = true;
+    }
+    amount = Math.max(0, amount);
+
+    const payout = sale.payout_id
+      ? await this.payoutRate(sale.payout_id, gatewayPaymentId, sale).catch(
+          whenRefused(null),
+        )
+      : null;
+    return {
+      net: { amount, currency },
+      feesKnown,
+      paidOut: payout && {
+        amount: Math.round(amount * payout.rate),
+        currency: payout.currency,
+      },
+    };
+  }
+
+  /** The rate a payment was paid out at, or null before the payout is made. */
+  private async payoutRate(
+    payoutId: string,
+    gatewayPaymentId: string,
+    sale: DodoLedgerEntry,
+  ): Promise<{ rate: number; currency: string } | null> {
+    // No endpoint gives one payout; it was made after the sale.
+    const payout = await this.findInPages<DodoPayout>(
+      "/payouts",
+      { created_at_gte: sale.created_at },
+      (item) => item.payout_id === payoutId,
+    );
+    if (payout?.status !== "success") return null;
+    const row = await this.findInPages<DodoPayoutRow>(
+      `/payouts/${encodeURIComponent(payoutId)}/breakup/details`,
+      {},
+      (item) =>
+        item.event_type === "payment" &&
+        item.reference_object_id === gatewayPaymentId &&
+        item.original_currency.toUpperCase() === sale.currency.toUpperCase(),
+    );
+    if (!row?.original_amount) return null;
+    return {
+      rate: Math.abs(row.payout_currency_amount / row.original_amount),
+      currency: payout.currency.toUpperCase(),
+    };
+  }
+
+  private async findInPages<T>(
+    endpoint: string,
+    query: Record<string, string>,
+    matches: (item: T) => boolean,
+  ): Promise<T | undefined> {
+    for (let page = 0; page < MAX_PAGES; page++) {
+      const { items } = await this.request<{ items: T[] }>(
+        `${endpoint}?${new URLSearchParams({
+          ...query,
+          page_size: String(PAGE_SIZE),
+          page_number: String(page),
+        })}`,
+        { method: "GET" },
+      );
+      const found = items.find(matches);
+      if (found || items.length < PAGE_SIZE) return found;
+    }
+    return undefined;
   }
 
   async fetchOrder(gatewayOrderId: string): Promise<GatewayOrderStatus> {
