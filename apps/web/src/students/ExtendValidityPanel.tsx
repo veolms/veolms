@@ -292,7 +292,7 @@ export function ExtendValidityPanel({
                       setError(null);
                     }}
                     aria-invalid={!amountValid || undefined}
-                    className="h-11 rounded-xl border border-(--border) bg-(--canvas) px-3.5 text-base font-semibold text-(--text) outline-none focus:border-(--accent) aria-invalid:border-rose-500"
+                    className="h-11 rounded-xl border border-(--border) bg-[color-mix(in_srgb,var(--surface-strong)_72%,var(--canvas))] px-3.5 text-base font-semibold text-(--text) outline-none focus:border-(--accent) aria-invalid:border-rose-500"
                   />
                   <div
                     role="radiogroup"

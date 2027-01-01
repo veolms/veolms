@@ -131,11 +131,11 @@ export function LiveStatusFilter({
       value={value}
       defaultValue={NO_STATUS}
       onChange={onChange}
-      triggerClassName={
+      triggerClassName={`not-data-open:border-[color-mix(in_srgb,var(--accent)_20%,transparent)]! not-data-open:not-hover:bg-[color-mix(in_srgb,var(--surface-strong)_72%,var(--canvas))]! ${
         compact
           ? "relative w-11! min-w-0! shrink-0 justify-center! gap-0! px-0! [&>span]:sr-only [&>svg:not(:first-child)]:hidden"
           : "w-43.5 shrink-0 text-sm! font-medium! [&>svg:last-child]:hidden"
-      }
+      }`}
     />
   );
 }

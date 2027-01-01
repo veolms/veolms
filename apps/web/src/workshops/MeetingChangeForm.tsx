@@ -7,7 +7,7 @@ import { getApiError } from "../lib/api-error";
 import { useUpdateMeeting } from "../services/workshops";
 import { ConfirmActionModal } from "../shell/ConfirmActionModal";
 import { TaskMenu } from "../tasks/TaskMenu";
-import { taskFieldClasses } from "../tasks/taskStyles";
+import { taskFieldClasses } from "../tasks/taskPageStyles";
 import { MONTH_NAMES } from "../ThemedDateTimePicker";
 import { DayAndStart } from "./DayAndStart";
 import { useKeptForm } from "./keptForm";
