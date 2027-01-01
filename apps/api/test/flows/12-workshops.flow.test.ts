@@ -237,4 +237,18 @@ await test("learners and visitors are kept out of the admin side", async () => {
   assert.equal((await visitor.get("/v1/workshops/admin")).status, 401);
 });
 
+await test("a price is free, or between 1 and 5,00,000 rupees", async () => {
+  const price = async (priceMinor: number) =>
+    (
+      await admin.post("/v1/workshops/admin", {
+        title: "Priced workshop",
+        priceMinor,
+      })
+    ).status;
+  for (const refused of [1, 99, 50_000_001, 10_000_000_000])
+    assert.equal(await price(refused), 400, String(refused));
+  for (const taken of [0, 100, 50_000_000])
+    assert.equal(await price(taken), 201, String(taken));
+});
+
 await flow.close();

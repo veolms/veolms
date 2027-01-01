@@ -17,7 +17,10 @@ import { DefaultControls } from "../controls/DefaultControls";
 import { ErrorOverlay } from "../controls/ErrorOverlay";
 import { PlayerGestureSurface } from "../controls/PlayerGestureSurface";
 import { PlayerHud } from "../controls/PlayerHud";
-import { PlaybackStrainNotice } from "../controls/PlaybackStrainNotice";
+import {
+  PickedQualityNotice,
+  PlaybackStrainNotice,
+} from "../controls/PlaybackStrainNotice";
 import { TapToPlayPrompt } from "../controls/TapToPlayPrompt";
 import { PlaybackFeedback } from "../controls/PlaybackFeedback";
 import { ZoomLevelIndicator } from "../controls/ZoomLevelIndicator";
@@ -494,6 +497,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(
             : (bufferingIndicator ?? <BufferingIndicator />)}
           <PlayerHud />
           <PlaybackStrainNotice />
+          <PickedQualityNotice />
           {errorOverlay === false
             ? null
             : (errorOverlay ?? (

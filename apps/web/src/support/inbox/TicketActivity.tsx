@@ -34,6 +34,7 @@ import { SUPPORT_CATEGORIES, SUPPORT_STATUSES } from "../supportCatalog";
 import {
   SupportDeleteConfirm,
   SupportMessageEditor,
+  useBackToMenu,
   useEditWaiting,
 } from "./SupportMessageEditing";
 import { SupportNoteCard } from "./SupportNoteCard";
@@ -360,12 +361,14 @@ function ReplyBubble({
   const [mode, setMode] = useState<"view" | "edit" | "delete">(
     canEdit && !message.deletedAt && editWaiting ? "edit" : "view",
   );
+  const cardRef = useBackToMenu(mode);
   const fromTeam = message.authorRole === "staff";
   const firstName = studentName.split(" ")[0] || "the student";
   const deleted = Boolean(message.deletedAt);
   const hasMenu = fromTeam && !deleted && (canEdit || canDelete);
   return (
     <li
+      ref={cardRef}
       className={`flex flex-col gap-1.5 ${fromTeam ? "items-end" : "items-start"}`}
     >
       <div className="flex min-h-7 max-w-full items-center gap-2 text-xs/4.5 text-(--muted)">

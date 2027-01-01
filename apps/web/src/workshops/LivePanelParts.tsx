@@ -72,8 +72,16 @@ export function useLiveNotice() {
             type="button"
             onClick={() => {
               setNotice(null);
+              // This button goes: the keyboard stays with what is undone.
+              document
+                .querySelector<HTMLElement>("[data-side-panel]")
+                ?.focus({ preventScroll: true });
               undo().catch((error: unknown) =>
-                say(getApiError(error).message || "Couldn't undo it."),
+                say(
+                  getApiError(error).message || "Couldn't undo it.",
+                  // Still to be had once there is a network again.
+                  navigator.onLine ? undefined : undo,
+                ),
               );
             }}
             className="min-h-8 cursor-pointer rounded-lg border-0 bg-transparent px-2 text-sm! font-bold! text-(--canvas) underline"
@@ -532,7 +540,9 @@ function FactWords({
       <span className="grid size-6 shrink-0 place-items-center text-(--muted)">
         {icon}
       </span>
-      <span className="min-w-0 flex-1 truncate font-semibold">{children}</span>
+      <span className="line-clamp-2 min-w-0 flex-1 font-semibold [overflow-wrap:anywhere]">
+        {children}
+      </span>
     </>
   );
 }

@@ -16,6 +16,7 @@ import { parseFilterState, serializeFilterState } from "./ordersFilterModel";
 import { useOrdersFilter } from "./useOrdersFilter";
 import { DateRangeControl } from "./filters/DateRangeControl";
 import { OrderSummaryCards } from "./OrderSummaryCards";
+import { RevenueCurrencySelect } from "./RevenueCurrencySelect";
 import { OrderFiltersBar } from "./OrderFiltersBar";
 import { OrdersTable } from "./OrdersTable";
 import { OrderDetailsPanel } from "./OrderDetailsPanel";
@@ -177,13 +178,19 @@ export function OrdersPage({
             Manage purchases, transactions, and refunds across your academy.
           </p>
         </div>
-        <DateRangeControl
-          range={filters.state.range}
-          customFrom={filters.state.customFrom}
-          customTo={filters.state.customTo}
-          onRangeChange={filters.setRange}
-          onCustomRange={filters.setCustomRange}
-        />
+        <div className="flex min-w-0 flex-wrap items-center gap-2 @xl/orders:shrink-0">
+          <DateRangeControl
+            range={filters.state.range}
+            customFrom={filters.state.customFrom}
+            customTo={filters.state.customTo}
+            onRangeChange={filters.setRange}
+            onCustomRange={filters.setCustomRange}
+          />
+          <RevenueCurrencySelect
+            className="w-28 shrink-0"
+            triggerClassName="!h-11 !rounded-xl !border !border-(--border) !bg-(--card-surface) !px-3.5 !text-sm !font-semibold !text-(--text)"
+          />
+        </div>
       </header>
 
       {/* A list that failed to load would look like "nothing to refund". */}

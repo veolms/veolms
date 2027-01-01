@@ -10,7 +10,7 @@ import "./setup/flow-env.ts";
 
 import assert from "node:assert/strict";
 import crypto from "node:crypto";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 
 import { grantPlatformRole } from "@veolms/database";
 
@@ -21,6 +21,7 @@ import {
   startFlowApp,
   type FlowClient,
 } from "./setup/flow-app.ts";
+import { FLOW_ADMIN } from "./setup/flow-fixtures.ts";
 import {
   cardFor,
   cardsOf,
@@ -54,15 +55,15 @@ const jev = standInForJev((words) => {
   };
 });
 
-const ann = await signedUpLearner(flow, "tt_ann");
+const ishita = await signedUpLearner(flow, "tt_ishita");
 const mark = await signedUpLearner(flow, "tt_mark");
-const rahul = await signedUpLearner(flow, "tt_rahul");
+const devendra = await signedUpLearner(flow, "tt_devendra");
 const learner = await signedUpLearner(flow, "tt_learner");
-const team = [ann, mark, rahul];
+const team = [ishita, mark, devendra];
 for (const [person, name] of [
-  [ann, "Ann Archer"],
+  [ishita, "Ishita Kulkarni"],
   [mark, "Mark Taylor"],
-  [rahul, "Rahul Verma"],
+  [devendra, "Devendra Pillai"],
 ] as const) {
   await flow.database
     .updateTable("users")
@@ -74,26 +75,37 @@ for (const [person, name] of [
     roleId: SYSTEM_ROLES.instructor.id,
   });
 }
-const roleId = crypto.randomUUID();
-await flow.database
-  .insertInto("roles")
-  .values({ id: roleId, name: `support_${Date.now()}` })
-  .execute();
-for (const key of ["support.read", "support.manage"]) {
-  const permission = await flow.database
-    .selectFrom("permissions")
-    .select("id")
-    .where("permission_key", "=", key)
-    .executeTakeFirstOrThrow();
+const giveRole = async (
+  name: string,
+  keys: string[],
+  people: Array<{ userId: string }>,
+) => {
+  const roleId = crypto.randomUUID();
   await flow.database
-    .insertInto("role_permissions")
-    .values({ role_id: roleId, permission_id: permission.id, effect: "allow" })
+    .insertInto("roles")
+    .values({ id: roleId, name: `${name}_${Date.now()}` })
     .execute();
-}
-await flow.database
-  .insertInto("user_roles")
-  .values(team.map(({ userId }) => ({ user_id: userId, role_id: roleId })))
-  .execute();
+  for (const key of keys) {
+    const permission = await flow.database
+      .selectFrom("permissions")
+      .select("id")
+      .where("permission_key", "=", key)
+      .executeTakeFirstOrThrow();
+    await flow.database
+      .insertInto("role_permissions")
+      .values({
+        role_id: roleId,
+        permission_id: permission.id,
+        effect: "allow",
+      })
+      .execute();
+  }
+  await flow.database
+    .insertInto("user_roles")
+    .values(people.map(({ userId }) => ({ user_id: userId, role_id: roleId })))
+    .execute();
+};
+await giveRole("support", ["support.read", "support.manage"], team);
 await flow.database.deleteFrom("support_routes").execute();
 
 const owners = async (category: string, userIds: string[], backupId?: string) =>
@@ -103,14 +115,19 @@ const owners = async (category: string, userIds: string[], backupId?: string) =>
       ...(backupId ? { backupId } : {}),
     }),
   );
-const away = async (userId: string, isAway: boolean) =>
+const setAway = async (userId: string, isAway: boolean) =>
   ok(await admin.put(`/v1/support/admin/away/${userId}`, { away: isAway }));
+/** Away for this one test, and back after it, also when it fails. */
+const awayDuring = async (t: TestContext, userId: string) => {
+  t.after(() => setAway(userId, false));
+  await setAway(userId, true);
+};
 
 const rooms = new Map<FlowClient, string>();
-for (const { client } of [ann, learner]) {
+for (const { client } of [ishita, learner]) {
   rooms.set(client, await openChat(client));
 }
-const say = async (words: string, client: FlowClient = ann.client) => {
+const say = async (words: string, client: FlowClient = ishita.client) => {
   const room = rooms.get(client)!;
   return await cardFor(client, room, await write(flow, client, room, words));
 };
@@ -129,14 +146,14 @@ const taskOn = (card: Card) => {
   return card.draft as unknown as TaskDraft;
 };
 const answer = async (card: Card, optionId: string) =>
-  ok(await onCard(ann.client, `${card.id}/answer`, { optionId })).card;
+  ok(await onCard(ishita.client, `${card.id}/answer`, { optionId })).card;
 const changed = async (card: Card) =>
-  (await cardsOf(ann.client, card.roomId)).find(({ id }) => id === card.id)!;
+  (await cardsOf(ishita.client, card.roomId)).find(({ id }) => id === card.id)!;
 /** The question is settled by what they write next. */
 async function writeAnswer(card: Card, words: string) {
-  await write(flow, ann.client, card.roomId, words);
+  await write(flow, ishita.client, card.roomId, words);
   for (let wait = 0; wait < 100; wait += 1) {
-    const now = (await cardsOf(ann.client, card.roomId)).find(
+    const now = (await cardsOf(ishita.client, card.roomId)).find(
       (one) =>
         one.messageSeq !== null &&
         one.messageSeq > card.messageSeq! &&
@@ -149,26 +166,30 @@ async function writeAnswer(card: Card, words: string) {
 }
 
 test("a bug from the team is a task; from a learner it is a ticket", async () => {
-  await owners("bug", [rahul.userId]);
+  await owners("bug", [devendra.userId]);
   const words = "The certificate page shows a blank screen after the test";
   const card = await say(words);
   const draft = taskOn(card);
   assert.equal(draft.category, "bug");
-  assert.equal(draft.assignee?.id, rahul.userId, "the area's owner, not Ann");
+  assert.equal(
+    draft.assignee?.id,
+    devendra.userId,
+    "the area's owner, not Ishita",
+  );
   assert.equal(draft.assignedAs, "owner");
   assert.equal(draft.dueOn, null);
 
-  const { result } = ok(await onCard(ann.client, `${card.id}/confirm`)).card;
+  const { result } = ok(await onCard(ishita.client, `${card.id}/confirm`)).card;
   assert.match(result!.path, /^\/tasks\/\d+$/);
   const { task } = ok<{
     task: { assignee: { id: string }; createdBy: { id: string } };
-  }>(await ann.client.get(`/v1/tasks/${result!.id}`));
-  assert.equal(task.assignee.id, rahul.userId);
-  assert.equal(task.createdBy.id, ann.userId);
+  }>(await ishita.client.get(`/v1/tasks/${result!.id}`));
+  assert.equal(task.assignee.id, devendra.userId);
+  assert.equal(task.createdBy.id, ishita.userId);
   const tickets = await flow.database
     .selectFrom("support_tickets")
     .select("id")
-    .where("user_id", "=", ann.userId)
+    .where("user_id", "=", ishita.userId)
     .execute();
   assert.equal(tickets.length, 0);
 
@@ -189,14 +210,14 @@ test("words that look like a name or a day are neither", async () => {
   const dark = taskOn(
     await say("Add a dark theme to the player, support must be there 24/7"),
   );
-  assert.equal(dark.assignee?.id, rahul.userId);
+  assert.equal(dark.assignee?.id, devendra.userId);
   assert.equal(dark.assignedAs, "owner");
   assert.equal(dark.dueOn, null);
   assert.match(dark.title, /dark theme/);
   const broken = taskOn(
     await say("The dark theme is broken since Monday, marks are not shown"),
   );
-  assert.equal(broken.assignee?.id, rahul.userId);
+  assert.equal(broken.assignee?.id, devendra.userId);
   assert.equal(broken.dueOn, null);
 });
 
@@ -206,45 +227,44 @@ test("a person who is named gets it, whoever owns the area", async () => {
   assert.equal(draft.assignedAs, undefined);
   assert.match(draft.dueOn ?? "", /^\d{4}-\d{2}-\d{2}$/);
   const mine = taskOn(await say("Remind me to check the search box"));
-  assert.equal(mine.assignee?.id, ann.userId);
+  assert.equal(mine.assignee?.id, ishita.userId);
 });
 
-test("the backup gets it while the owner is away; a new area, a new owner", async () => {
-  await owners("bug", [rahul.userId], mark.userId);
-  await owners("content", [ann.userId]);
-  await away(rahul.userId, true);
+test("the backup gets it while the owner is away; a new area, a new owner", async (t) => {
+  await owners("bug", [devendra.userId], mark.userId);
+  await owners("content", [ishita.userId]);
+  await awayDuring(t, devendra.userId);
   const card = await say("Please fix the broken footer links");
   const draft = taskOn(card);
   assert.equal(draft.assignee?.id, mark.userId);
   assert.equal(draft.assignedAs, "backup");
 
   const edited = ok<{ card: Card }>(
-    await ann.client.patch(`/v1/veo-agent/cards/${card.id}`, {
+    await ishita.client.patch(`/v1/veo-agent/cards/${card.id}`, {
       category: "content",
     }),
   ).card;
-  assert.equal(taskOn(edited).assignee?.id, ann.userId);
+  assert.equal(taskOn(edited).assignee?.id, ishita.userId);
   assert.equal(taskOn(edited).assignedAs, "owner");
   const picked = ok<{ card: Card }>(
-    await ann.client.patch(`/v1/veo-agent/cards/${card.id}`, {
+    await ishita.client.patch(`/v1/veo-agent/cards/${card.id}`, {
       assigneeId: mark.userId,
     }),
   ).card;
   assert.equal(taskOn(picked).assignedAs, undefined);
   const kept = ok<{ card: Card }>(
-    await ann.client.patch(`/v1/veo-agent/cards/${card.id}`, {
+    await ishita.client.patch(`/v1/veo-agent/cards/${card.id}`, {
       category: "bug",
     }),
   ).card;
   assert.equal(taskOn(kept).assignee?.id, mark.userId, "chosen by hand");
-  await away(rahul.userId, false);
 });
 
-test("an owner who left meanwhile does not get it by Confirm", async () => {
+test("an owner who left meanwhile does not get it by Confirm", async (t) => {
   const card = await say("Please fix the slow dashboard charts");
-  assert.equal(taskOn(card).assignee?.id, rahul.userId);
-  await away(rahul.userId, true);
-  const refused = await onCard(ann.client, `${card.id}/confirm`);
+  assert.equal(taskOn(card).assignee?.id, devendra.userId);
+  await awayDuring(t, devendra.userId);
+  const refused = await onCard(ishita.client, `${card.id}/confirm`);
   assert.equal(refused.status, 409);
   assert.equal(
     (refused.body.error as { code: string }).code,
@@ -254,33 +274,47 @@ test("an owner who left meanwhile does not get it by Confirm", async () => {
   assert.equal(taskOn(now).assignee?.id, mark.userId);
   assert.equal(taskOn(now).assignedAs, "backup");
   const made = ok(
-    await onCard(ann.client, `${card.id}/confirm`, { version: now.version }),
+    await onCard(ishita.client, `${card.id}/confirm`, { version: now.version }),
   ).card;
   assert.equal(made.state, "confirmed");
-  await away(rahul.userId, false);
 });
 
-test("with nobody there it is made for nobody, and admins are told", async () => {
-  await away(rahul.userId, true);
-  await away(mark.userId, true);
+test("with nobody there it is made for nobody, and admins are told", async (t) => {
+  const settingsAdmin = await signedUpLearner(flow, "tt_settings");
+  await giveRole("settings", ["platform.settings.update"], [settingsAdmin]);
+  await awayDuring(t, devendra.userId);
+  await awayDuring(t, mark.userId);
   const card = await say("Please fix the wrong page title on phones");
   assert.equal(taskOn(card).assignee, null);
   assert.equal(taskOn(card).assignedAs, "nobody");
-  const { result } = ok(await onCard(ann.client, `${card.id}/confirm`)).card;
-  const alerts = await flow.database
-    .selectFrom("outbox_events")
-    .select("payload")
-    .where("event_type", "=", "task.unassigned")
-    .execute();
-  assert.ok(alerts.length > 0);
-  for (const { payload } of alerts) {
-    assert.equal(
-      (payload as { deepLink: string }).deepLink,
-      `/tasks/${result!.id}`,
-    );
-  }
-  await away(rahul.userId, false);
-  await away(mark.userId, false);
+  const { result } = ok(await onCard(ishita.client, `${card.id}/confirm`)).card;
+  // Of this task alone: other files leave alerts of their own.
+  const alerts = new Map(
+    (
+      await flow.database
+        .selectFrom("outbox_events")
+        .select("payload")
+        .where("event_type", "=", "task.unassigned")
+        .where("dedupe_key", "like", `task.unassigned:${result!.id}:%`)
+        .execute()
+    ).map(({ payload }) => {
+      const { recipientUserId, taskTitle, deepLink } = payload as {
+        recipientUserId: string;
+        taskTitle: string;
+        deepLink: string;
+      };
+      return [recipientUserId, { taskTitle, deepLink }];
+    }),
+  );
+  assert.deepEqual(alerts.get(FLOW_ADMIN.id), {
+    taskTitle: taskOn(card).title,
+    deepLink: `/tasks/${result!.id}`,
+  });
+  // Who may not read tasks is led to where owners are set.
+  assert.deepEqual(alerts.get(settingsAdmin.userId), {
+    taskTitle: "A task",
+    deepLink: "/platform/ai",
+  });
 });
 
 test("a name in passing and an unclear day are asked about, once each", async () => {
@@ -298,16 +332,16 @@ test("a name in passing and an unclear day are asked about, once each", async ()
   assert.equal(days[2], "no_date");
   const draft = taskOn(await answer(when, days[1]!));
   assert.equal(draft.dueOn, days[1]);
-  assert.equal(draft.assignee?.id, rahul.userId);
+  assert.equal(draft.assignee?.id, devendra.userId);
   assert.equal(draft.assignedAs, "owner");
 });
 
 test("the answer can be typed; it is no part of the work", async () => {
-  const when = await say("Task for Rahul: fix the search by next Friday");
+  const when = await say("Task for Devendra: fix the search by next Friday");
   assert.equal(when.state, "needs_input");
   const asked = jev.length;
   const draft = taskOn(await writeAnswer(when, "tomorrow"));
-  assert.equal(draft.assignee?.id, rahul.userId);
+  assert.equal(draft.assignee?.id, devendra.userId);
   assert.match(draft.dueOn ?? "", /^\d{4}-\d{2}-\d{2}$/);
   assert.doesNotMatch(draft.description, /tomorrow/);
   assert.ok(jev.length - asked <= 1);
