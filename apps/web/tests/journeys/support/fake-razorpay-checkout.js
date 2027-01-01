@@ -44,11 +44,20 @@ window.Razorpay = class FakeRazorpay {
       "font:16px sans-serif;display:grid;gap:12px";
     const amount = document.createElement("p");
     amount.textContent = `Amount: ₹${(options.amount / 100).toLocaleString("en-IN")}`;
+    // What the app asked the window to open with, for the tests to read.
+    window.journeyRazorpayOptions = Object.keys(options).sort();
+    const emi = options.config?.display?.blocks?.emi?.instruments[0];
+    if (emi) {
+      const only = document.createElement("p");
+      only.textContent = `EMI only: ${emi.issuers} ${emi.types}`;
+      panel.append(only);
+    }
     const pay = document.createElement("button");
     pay.textContent = "Pay";
     const cancel = document.createElement("button");
     cancel.textContent = "Cancel";
-    panel.append(amount, pay, cancel);
+    panel.prepend(amount);
+    panel.append(pay, cancel);
     container.append(frame, panel);
     document.body.append(container);
 

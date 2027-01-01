@@ -229,6 +229,80 @@ await test("a declined payment enrolls nobody, and the course can still be bough
   assert.equal((await play(client, course, 2)).status, 200);
 });
 
+await test("EMI plans are listed to anyone, for rupees and above the bank's minimum", async () => {
+  const plans = async (query: string) => {
+    const answer = await flow
+      .visitor()
+      .get<{ banks: { code: string }[] }>(`/v1/checkout/emi-plans?${query}`);
+    assert.equal(answer.status, 200, JSON.stringify(answer.body));
+    return answer.body.data!.banks.map((bank) => bank.code);
+  };
+
+  assert.deepEqual(await plans("amount=1200000&currency=INR"), ["HDFC"]);
+  assert.deepEqual(await plans("amount=100000&currency=INR"), []);
+  assert.deepEqual(await plans("amount=1200000&currency=USD"), []);
+});
+
+const EMI = { issuer: "HDFC", duration: 6, rate: 13 };
+
+async function paidMethod(orderId: string) {
+  const row = await flow.database
+    .selectFrom("payments")
+    .select("payment_method")
+    .where("order_id", "=", orderId)
+    .executeTakeFirstOrThrow();
+  return row.payment_method;
+}
+
+for (const webhookFirst of [true, false]) {
+  await test(`an EMI payment with its ${webhookFirst ? "webhook before" : "webhook after"} the page's confirmation enrolls once and keeps the plan`, async () => {
+    const course = await createCourse(flow, { pricing: "paid" });
+    const { client, userId } = await signedUpLearner(flow);
+    const checkout = await startCheckout(client, course);
+    const paid = flow.gateway.pay(checkout.gateway.gatewayOrderId, EMI);
+    const webhook = async () => {
+      // The same event twice.
+      for (const _ of [1, 2]) {
+        const delivered = await deliverWebhook(
+          "payment.captured",
+          paid.gatewayPaymentId,
+        );
+        assert.equal(delivered.status, 200);
+      }
+      await waitFor(
+        async () => (await play(client, course, 2)).status === 200,
+        "the webhook's payment unlocks the course",
+      );
+    };
+
+    if (webhookFirst) await webhook();
+    assert.equal((await confirmPayment(client, checkout, paid)).status, 200);
+    if (!webhookFirst) await webhook();
+
+    assert.equal((await enrollmentsOf(userId, course.id)).length, 1);
+    assert.deepEqual(await paidMethod(checkout.order.id), {
+      ...((await paidMethod(checkout.order.id)) as object),
+      method: "emi",
+      emi: EMI,
+    });
+  });
+}
+
+await test("a failed EMI attempt followed by a captured one on the same order enrolls the buyer", async () => {
+  const course = await createCourse(flow, { pricing: "paid" });
+  const { client } = await signedUpLearner(flow);
+  const checkout = await startCheckout(client, course);
+  const declined = flow.gateway.decline(checkout.gateway.gatewayOrderId);
+  await deliverWebhook("payment.failed", declined.gatewayPaymentId);
+  const paid = flow.gateway.pay(checkout.gateway.gatewayOrderId, EMI);
+  await deliverWebhook("payment.captured", paid.gatewayPaymentId);
+
+  await waitFor(
+    async () => (await play(client, course, 2)).status === 200,
+    "the captured payment unlocks the course",
+  );
+});
+
 await test("a learner who already owns a course is not charged for it again", async () => {
   const course = await createCourse(flow, { pricing: "paid" });
   const { client } = await signedUpLearner(flow);
