@@ -600,6 +600,16 @@ for (const [device, width] of [
         if (delta && delta > 0) setTimeout(() => go.call(this, delta), 300);
         else go.call(this, delta);
       };
+      const { traverseTo } = Navigation.prototype;
+      Navigation.prototype.traverseTo = function (key) {
+        const gone = new Promise<NavigationHistoryEntry>((resolve) => {
+          setTimeout(
+            () => void traverseTo.call(this, key).finished?.then(resolve),
+            300,
+          );
+        });
+        return { committed: gone, finished: gone };
+      };
     });
     await page.setViewportSize({ width, height: 844 });
     await academy.signInAsAdmin();
@@ -658,6 +668,24 @@ for (const [device, width] of [
         await close();
         await stay();
       });
+
+    await test.step("a second Back right behind the first leaves the form open", async () => {
+      // Pressed as the first one arrives, before the page has drawn anything.
+      await page.evaluate(() => {
+        window.addEventListener("popstate", () => history.back(), {
+          once: true,
+        });
+        history.back();
+      });
+      await page.waitForTimeout(1500);
+      // The second one may have answered the question: that is "Stay" too.
+      if (await question.isVisible())
+        await question.getByRole("button", { name: "Stay" }).click();
+      await expect(question).toBeHidden();
+      await page.waitForTimeout(500);
+      expect(addressOf(page)).toBe(address);
+      await expect(value).toHaveValue("33");
+    });
 
     await test.step("after a reload it is still open, and one Back closes it", async () => {
       await page.reload();
