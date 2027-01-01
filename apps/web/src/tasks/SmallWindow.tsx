@@ -3,6 +3,7 @@ import {
   useEffect,
   useRef,
   useState,
+  type KeyboardEvent as ReactKeyboardEvent,
   type ReactElement,
   type ReactNode,
   type RefObject,
@@ -28,6 +29,42 @@ const onEmptySpace = ({ reason, event }: { reason: string; event: Event }) =>
 /** On such a press the panel itself, no control in it, takes the keyboard. */
 const isNoControl = (target: EventTarget | null) =>
   !target || (target as Element).hasAttribute("data-side-panel");
+
+/** Tab goes round inside the window, it does not leave it for what is behind. */
+function keepTabInside(event: ReactKeyboardEvent<HTMLElement>) {
+  // A menu opened from in here is drawn elsewhere: its Tab is its own.
+  if (
+    event.key !== "Tab" ||
+    !event.currentTarget.contains(event.target as Node)
+  )
+    return;
+  const all = [
+    ...event.currentTarget.querySelectorAll<HTMLElement>(
+      "button, a[href], input, textarea, select, [tabindex], [contenteditable=true]",
+    ),
+  ].filter(
+    (stop) =>
+      stop.tabIndex >= 0 &&
+      !(stop as HTMLButtonElement).disabled &&
+      stop.getClientRects().length > 0,
+  );
+  // A group of radios is one stop: its chosen one, or else its first.
+  const isRadio = (stop: HTMLElement): stop is HTMLInputElement =>
+    stop instanceof HTMLInputElement && stop.type === "radio";
+  const stops = all.filter((stop) => {
+    if (!isRadio(stop)) return true;
+    const group = all.filter(isRadio).filter((one) => one.name === stop.name);
+    return stop === (group.find((one) => one.checked) ?? group[0]);
+  });
+  const [from, to] = event.shiftKey
+    ? [stops[0], stops.at(-1)]
+    : [stops.at(-1), stops[0]];
+  // A press on its words leaves the keyboard on the window itself.
+  const at = document.activeElement;
+  if ((at !== from && at !== event.currentTarget) || !to) return;
+  event.preventDefault();
+  to.focus();
+}
 
 /**
  * Where a window that stays open is drawn: over the phone's sheet (z-180),
@@ -164,6 +201,7 @@ export function SmallWindow({
         >
           <DrawerContent
             aria-label={title}
+            onKeyDown={keepTabInside}
             className="bg-(--surface) data-[swipe-axis=y]:[--drawer-content-max-height:calc(100dvh-2.5rem)]"
           >
             <DrawerTitle className="sr-only">{title}</DrawerTitle>
@@ -220,6 +258,7 @@ export function SmallWindow({
         align={anchor ? "start" : "end"}
         collisionAvoidance={anchor ? { side: "none" } : undefined}
         aria-label={title}
+        onKeyDown={keepTabInside}
         className={`flex flex-col overflow-hidden border border-solid border-[color-mix(in_srgb,var(--text)_16%,transparent)]! bg-[color-mix(in_srgb,var(--text)_5%,var(--surface))]! p-0 ${anchor ? "w-(--anchor-width) max-w-none!" : "w-88 max-w-[calc(100vw-1.5rem)]!"}`}
       >
         {body}

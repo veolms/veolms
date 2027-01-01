@@ -17,6 +17,27 @@ export function useEditWaiting(messageId: string): boolean {
 }
 
 /**
+ * For a message's card: back from its edit or its question, whose buttons are
+ * gone, the keyboard is on its menu again.
+ */
+export function useBackToMenu(mode: "view" | "edit" | "delete") {
+  const card = useRef<HTMLLIElement>(null);
+  const before = useRef(mode);
+  useEffect(() => {
+    if (
+      mode === "view" &&
+      before.current !== "view" &&
+      document.activeElement === document.body
+    )
+      card.current
+        ?.querySelector<HTMLElement>("[aria-haspopup=menu]")
+        ?.focus({ preventScroll: true });
+    before.current = mode;
+  }, [mode]);
+  return card;
+}
+
+/**
  * Edits a sent message in the composer it was written in, prefilled. Text
  * only: its files stay as they are. Esc cancels; Enter saves and
  * Shift+Enter adds a line, as in the box it was written in. Half made it

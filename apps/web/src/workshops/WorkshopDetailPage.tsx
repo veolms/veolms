@@ -164,9 +164,12 @@ export function WorkshopDetailPage({
   const isStaff = can("workshop.read") || can("workshop.manage");
   // Who may open (start) a session in our own live room without a seat.
   const canHost = can("workshop.manage") || workshop.host.userId === user?.id;
-  const upcoming = workshop.sessions.find(
-    (session) => new Date(session.endsAt).getTime() > now,
-  );
+  const cancelled = workshop.status === "cancelled";
+  const upcoming = cancelled
+    ? undefined
+    : workshop.sessions.find(
+        (session) => new Date(session.endsAt).getTime() > now,
+      );
   const recordingSession = recordingSessionId
     ? workshop.sessions.find((session) => session.id === recordingSessionId)
     : undefined;
@@ -222,7 +225,7 @@ export function WorkshopDetailPage({
             {workshop.courseTitle ? (
               <span>· For {workshop.courseTitle}</span>
             ) : null}
-            {viewer?.registered ? (
+            {viewer?.registered && !cancelled ? (
               <span className="inline-flex items-center gap-1 font-medium text-emerald-600 dark:text-emerald-400">
                 <CalendarCheck size={15} weight="bold" />
                 You&apos;re in
@@ -260,12 +263,14 @@ export function WorkshopDetailPage({
         </div>
       </header>
 
-      <CalendarConsentPrompt enabled={Boolean(user && viewer?.registered)} />
+      <CalendarConsentPrompt
+        enabled={Boolean(user && viewer?.registered && !cancelled)}
+      />
 
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_380px] xl:items-start">
         <aside className="grid gap-4 xl:sticky xl:top-4 xl:order-2">
           <section
-            aria-label={`Join this ${noun}`}
+            aria-label={cancelled ? `This ${noun}` : `Join this ${noun}`}
             className={`${surfaceClass} relative isolate grid gap-4 p-5 sm:p-6`}
           >
             <AccentGlow className="opacity-80" />
@@ -346,9 +351,11 @@ export function WorkshopDetailPage({
                   : `${workshop.sessions.length} sessions`
               }
               description={
-                isMeeting
-                  ? "Join from here when it's time. Everyone invited can come in."
-                  : "Each session, and its recording once it's over."
+                cancelled
+                  ? undefined
+                  : isMeeting
+                    ? "Join from here when it's time. Everyone invited can come in."
+                    : "Each session, and its recording once it's over."
               }
             />
             <ol className="m-0 grid list-none p-0">
@@ -357,6 +364,7 @@ export function WorkshopDetailPage({
                   key={session.id}
                   workshopId={workshop.id}
                   workshopSlug={workshop.slug}
+                  cancelled={cancelled}
                   canHost={canHost}
                   session={session}
                   index={index}
@@ -429,6 +437,7 @@ export function WorkshopDetailPage({
 function SessionRow({
   workshopId,
   workshopSlug,
+  cancelled,
   canHost,
   session,
   index,
@@ -440,6 +449,7 @@ function SessionRow({
 }: {
   workshopId: string;
   workshopSlug: string;
+  cancelled: boolean;
   canHost: boolean;
   session: WorkshopSessionPublic;
   index: number;
@@ -476,6 +486,8 @@ function SessionRow({
           {session.hasRecording ? "Recording available" : "Ended"}
         </span>
       );
+  } else if (cancelled) {
+    right = <span className="text-[12px] text-(--muted)">Cancelled</span>;
   } else if (joinable) {
     right = (
       <WorkshopJoinButton

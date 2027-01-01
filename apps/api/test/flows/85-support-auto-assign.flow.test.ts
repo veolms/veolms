@@ -54,13 +54,17 @@ await flow.database
   .execute();
 await flow.database.deleteFrom("support_routes").execute();
 
+const PROBLEM = "Subtitles jump backwards after rewinding";
+
 async function report(client: FlowClient, body: object = {}) {
   const response = await client.post<{ id: string; number: number }>(
     "/v1/support/tickets",
     {
       kind: "problem",
       category: "video",
-      content: "The lesson video stops",
+      // Words no other file reports: a problem that three people report within
+      // minutes is told of once, for the first of them.
+      content: PROBLEM,
       ...body,
     },
   );
@@ -179,7 +183,7 @@ await test("resolving writes to the sender once each time, and their reply reope
   assert.match(
     first[0]!,
     new RegExp(
-      `^Hi Lena, your support ticket #${ticket.number} "The lesson video stops" is resolved\\..*/support/${ticket.id}$`,
+      `^Hi Lena, your support ticket #${ticket.number} "${PROBLEM}" is resolved\\..*/support/${ticket.id}$`,
       "u",
     ),
   );
@@ -356,10 +360,7 @@ await test("finishing your own ticket, or taking it back, writes nothing", async
 
 await test("with nobody set for its category a ticket stays unassigned, and the whole team hears of it", async () => {
   await admin.put("/v1/support/admin/routes/payment", { userIds: [] });
-  const ticket = await report(learner.client, {
-    category: "payment",
-    content: "I was charged twice",
-  });
+  const ticket = await report(learner.client, { category: "payment" });
   assert.equal(await assigneeOf(ticket.id), null);
   const assigned = await flow.database
     .selectFrom("support_events")
