@@ -16,6 +16,7 @@ import {
   expectNoVideo,
   expectVideoToPlay,
   lessonInList,
+  openCoursePage,
   openLesson,
   test,
   type TestCourse,
@@ -51,6 +52,52 @@ test("a visitor watches the free preview lesson, and the other lessons show as l
   for (const segment of segments) {
     expect(segment.status, `${segment.file} was served`).toBe(200);
   }
+});
+
+test("a lesson in a list is a link: a click opens it here, Ctrl/Cmd-click in a new tab", async ({
+  page,
+  context,
+  academy,
+}) => {
+  const course = await academy.createCourse({ lessons: NAMED_LESSONS });
+  const address = (lesson: number) => `/learn/${course.slug}/lecture-${lesson}`;
+  const at = (lesson: number) => new RegExp(`${address(lesson)}$`, "u");
+  /** Marks the page: a full load of another address would lose the mark. */
+  const markPage = () =>
+    page.evaluate(() => {
+      (window as unknown as { sameDocument?: boolean }).sameDocument = true;
+    });
+  const pageMarked = () =>
+    page.evaluate(() => "sameDocument" in (window as object));
+  const opensInNewTab = async (link: Locator, lesson: number) => {
+    const opened = context.waitForEvent("page");
+    await link.click({ modifiers: ["ControlOrMeta"] });
+    const tab = await opened;
+    await expect(tab).toHaveURL(at(lesson));
+    await tab.close();
+  };
+
+  // The lesson list beside the player.
+  await openLesson(page, course, 1);
+  await expect(lessonInList(page, 2)).toHaveAttribute("href", address(2));
+  await opensInNewTab(lessonInList(page, 2), 2);
+  await expect(page).toHaveURL(at(1));
+  await markPage();
+  await lessonInList(page, 2).click();
+  await expect(page).toHaveURL(at(2));
+  expect(await pageMarked(), "opened without loading the page").toBe(true);
+
+  // The curriculum on the course's page.
+  await openCoursePage(page, course);
+  await page.getByRole("button", { name: "Expand all sections" }).click();
+  const row = page.getByRole("link", { name: /^1\. Variables and types/u });
+  await expect(row).toHaveAttribute("href", address(1));
+  await opensInNewTab(row, 1);
+  await expect(page).toHaveURL(/\/overview$/u);
+  await markPage();
+  await row.click();
+  await expect(page).toHaveURL(at(1));
+  expect(await pageMarked(), "opened without loading the page").toBe(true);
 });
 
 test("a visitor opening a locked lesson is asked to log in, and gets no video", async ({
@@ -692,7 +739,7 @@ test("tapping the lesson that is already loading in the small player does not st
   ).toHaveCount(0);
 
   await small.getByRole("button", { name: "Expand curriculum menu" }).click();
-  const slow = small.getByRole("button", { name: /\b1\. Lesson 1\b/u });
+  const slow = small.getByRole("link", { name: /\b1\. Lesson 1\b/u });
   await slow.click();
   await expect(small).toHaveAccessibleName("Mini player for Lesson 1");
   await slow.click();
