@@ -9,8 +9,9 @@
  * - Built-ins the bundle calls that older engines lack, each added only
  *   where it is missing: `Array/String/TypedArray#at` (Chrome 92),
  *   `crypto.randomUUID` (92), `Object.hasOwn` (93), `structuredClone` (98),
- *   `Element#checkVisibility` (105), `Promise.withResolvers` (119, the video
- *   player) and `URL.canParse` (120).
+ *   `Array#findLast` and `#findLastIndex` (97, the video player's quality
+ *   choice), `Element#checkVisibility` (105), `Array#toReversed` (110),
+ *   `Promise.withResolvers` (119, the video player) and `URL.canParse` (120).
  * - CSS from after 2022: cascade layers (Chrome 99, Firefox 97, Safari
  *   15.4) above all, since a browser that does not know `@layer` drops every
  *   rule inside one, but also `:has()`, container queries, `color-mix()` and
@@ -40,6 +41,17 @@ const SCRIPT = `(function () {
   define(Array.prototype, "at", at);
   define(String.prototype, "at", at);
   if (typeof Int8Array !== "undefined") define(Object.getPrototypeOf(Int8Array.prototype), "at", at);
+  var findLastIndex = function (test, self) {
+    for (var i = this.length - 1; i >= 0; i--) if (test.call(self, this[i], i, this)) return i;
+    return -1;
+  };
+  define(Array.prototype, "findLastIndex", findLastIndex);
+  define(Array.prototype, "findLast", function (test, self) {
+    return this[findLastIndex.call(this, test, self)];
+  });
+  define(Array.prototype, "toReversed", function () {
+    return Array.prototype.slice.call(this).reverse();
+  });
   define(Object, "hasOwn", function (object, key) {
     if (object == null) throw new TypeError("Cannot convert undefined or null to object");
     return Object.prototype.hasOwnProperty.call(Object(object), key);
