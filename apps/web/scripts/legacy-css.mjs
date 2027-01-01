@@ -15,8 +15,8 @@ import nesting from "postcss-nesting";
  *   priority through added specificity (`:not(#\#)`) instead. Rules outside
  *   layers must still beat every layered rule, also those in other files
  *   (the sidebar's and dock's raised look lives in shell-theme.css), so the
- *   unlayered files get more of that specificity than the layered one has:
- *   `outsideLayersBump`, from `layeredBump` of the layered file.
+ *   rules outside layers get more of that specificity than any layered rule
+ *   has: `outsideLayersBump`, from `layeredBump` of the layered files.
  * - `:has()`: encoded by `css-has-pseudo`; its browser script, loaded with
  *   these copies, marks the elements. The attributes the selectors test are
  *   listed in `--legacy-has-attributes` for that script to watch.
@@ -47,14 +47,26 @@ export async function transformLegacyCss(
   { from, outsideLayersBump = 0 } = {},
 ) {
   const hasLayers = source.includes("@layer");
-  const state = { attributes: new Set(), mixes: 0 };
+  const state = {
+    attributes: new Set(),
+    mixes: 0,
+    outside: new Set(),
+    layeredBump: 0,
+  };
   const result = await postcss([
     nesting(),
     mediaMinmax(),
     containerMinmax(),
     collectHasAttributes(state),
     hasPseudo({ preserve: false }),
-    ...(hasLayers ? [splitLayerBlocks(), cascadeLayers()] : []),
+    ...(hasLayers
+      ? [
+          splitLayerBlocks(),
+          findOutsideLayers(state),
+          cascadeLayers(),
+          raiseOutsideLayers(state, outsideLayersBump),
+        ]
+      : []),
     legacyValues(state),
     ...(hasLayers || outsideLayersBump <= 0
       ? []
@@ -69,7 +81,7 @@ export async function transformLegacyCss(
     css,
     hasLayers,
     mixes: state.mixes,
-    layeredBump: hasLayers ? maxIdSpecificity(result.root) : 0,
+    layeredBump: state.layeredBump,
   };
 }
 
@@ -200,10 +212,10 @@ function hasNestedLayer(block) {
 
 const ID_IN_SELECTOR = /#(?:\\#|[A-Za-z_\\-][\w\\-]*)/gu;
 
-function maxIdSpecificity(root) {
+function maxIdSpecificity(root, except) {
   let max = 0;
   root.walkRules((rule) => {
-    if (isKeyframesRule(rule)) return;
+    if (isKeyframesRule(rule) || except.has(rule)) return;
     for (const selector of rule.selectors ?? []) {
       max = Math.max(max, (selector.match(ID_IN_SELECTOR) ?? []).length);
     }
@@ -215,6 +227,44 @@ function isKeyframesRule(rule) {
   return (
     rule.parent?.type === "atrule" && /keyframes$/iu.test(rule.parent.name)
   );
+}
+
+/** Notes the rules outside every layer, while the layers are still there. */
+function findOutsideLayers(state) {
+  return {
+    postcssPlugin: "veo-legacy-find-outside-layers",
+    OnceExit(root) {
+      root.walkRules((rule) => {
+        for (let node = rule.parent; node; node = node.parent) {
+          if (node.type === "atrule" && /^layer$/iu.test(node.name)) return;
+        }
+        if (!isKeyframesRule(rule)) state.outside.add(rule);
+      });
+    },
+  };
+}
+
+/**
+ * In a stylesheet with layers, the rules outside them. The layer rewrite puts
+ * those above that stylesheet's own layers only, but they must outrank the
+ * layers of every stylesheet: one small `@layer` in the player's styles left
+ * all the learning styles below the app's utilities, and a black placeholder
+ * covered the player (Chrome 91). Their important declarations are rules of
+ * their own by now, which the rewrite has ranked.
+ */
+function raiseOutsideLayers(state, outsideLayersBump) {
+  return {
+    postcssPlugin: "veo-legacy-raise-outside-layers",
+    OnceExit(root) {
+      state.layeredBump = maxIdSpecificity(root, state.outside);
+      const count = Math.max(outsideLayersBump, state.layeredBump + 1);
+      for (const rule of state.outside) {
+        rule.selectors = rule.selectors.map((selector) =>
+          bumpSelector(selector.replaceAll(ID_BUMP, ""), count),
+        );
+      }
+    },
+  };
 }
 
 /** Raises a selector by `count` ids, before any pseudo-element. */
