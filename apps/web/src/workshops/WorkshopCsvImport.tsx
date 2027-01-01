@@ -4,10 +4,9 @@ import {
   type ImportWorkshopRegistrantsResponse,
 } from "@veolms/contracts";
 import { DownloadSimpleIcon as DownloadSimple } from "@phosphor-icons/react/DownloadSimple";
-import { FileCsvIcon as FileCsv } from "@phosphor-icons/react/FileCsv";
-import { UploadSimpleIcon as UploadSimple } from "@phosphor-icons/react/UploadSimple";
 import { getApiError } from "../lib/api-error";
 import { useImportWorkshopRegistrants } from "../services/workshops";
+import { WindowButtons } from "./LivePanelParts";
 
 const REASON_LABEL: Record<
   ImportWorkshopRegistrantsResponse["skipped"][number]["reason"],
@@ -94,15 +93,20 @@ export function parseAttendeeCsv(
 }
 
 /**
- * One "Import CSV" button. Emails without an account get a student account
- * (they sign in with an emailed code). Meant for a wrapping flex row: the
- * result line takes a row of its own under the buttons.
+ * What the window "Import a list" holds. Emails without an account get a
+ * student account (they sign in with an emailed code).
  */
-export function WorkshopCsvImport({ workshopId }: { workshopId: string }) {
+export function WorkshopImport({
+  workshopId,
+  importRows,
+  onClose,
+}: {
+  workshopId: string;
+  importRows: ReturnType<typeof useImportWorkshopRegistrants>;
+  onClose: () => void;
+}) {
   const inputRef = useRef<HTMLInputElement>(null);
-  const importRows = useImportWorkshopRegistrants();
   const [problem, setProblem] = useState<string | null>(null);
-  const [showFormat, setShowFormat] = useState(false);
   const [result, setResult] =
     useState<ImportWorkshopRegistrantsResponse | null>(null);
 
@@ -139,89 +143,38 @@ export function WorkshopCsvImport({ workshopId }: { workshopId: string }) {
 
   return (
     <>
-      <button
-        type="button"
-        onClick={() => inputRef.current?.click()}
-        disabled={importRows.isPending}
-        title="A CSV with an email column and, optionally, a name column"
-        className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-xl bg-(--surface-strong) px-3.5 text-[13px] font-semibold text-(--text-secondary) hover:bg-(--hover) hover:text-(--text) disabled:opacity-60"
+      <p className="m-0 text-[0.8125rem]/5 text-(--muted)">
+        The first row names the columns: <b>email</b>, and <b>name</b> if you
+        have it. Up to {WORKSHOP_IMPORT_MAX_ROWS.toLocaleString("en-IN")} people
+        in one file. Who has no account gets one, and signs in with a code sent
+        to that email.
+      </p>
+      <a
+        href={SAMPLE_HREF}
+        download="workshop-attendees-sample.csv"
+        className="inline-flex min-h-10 w-fit items-center gap-2 text-sm font-semibold text-(--text) hover:underline"
       >
-        <UploadSimple size={15} />
-        {importRows.isPending ? "Importing..." : "Import CSV"}
-      </button>
-      <button
-        type="button"
-        onClick={() => setShowFormat((open) => !open)}
-        aria-expanded={showFormat}
-        className="inline-flex h-9 cursor-pointer items-center gap-2 rounded-xl px-3 text-[13px] font-semibold text-(--text-secondary) hover:bg-(--hover) hover:text-(--text)"
-      >
-        <FileCsv size={15} />
-        CSV format
-      </button>
-      {showFormat ? (
-        <div className="grid basis-full gap-3 rounded-xl border border-[color-mix(in_srgb,var(--text)_10%,transparent)] p-3.5">
-          <p className="text-[13px] text-(--muted)">
-            One person per row. The first row names the columns:{" "}
-            <span className="font-semibold text-(--text)">email</span>{" "}
-            (required) and{" "}
-            <span className="font-semibold text-(--text)">name</span>{" "}
-            (optional). Up to {WORKSHOP_IMPORT_MAX_ROWS.toLocaleString("en-IN")}{" "}
-            rows per file. Emails without an account get one; they sign in with
-            a code sent to that email.
-          </p>
-          <div className="overflow-x-auto rounded-lg border border-[color-mix(in_srgb,var(--text)_8%,transparent)]">
-            <table className="w-full min-w-[320px] border-collapse text-left font-mono text-xs">
-              <thead className="bg-[color-mix(in_srgb,var(--surface-strong)_45%,transparent)] text-(--muted)">
-                <tr>
-                  {SAMPLE_ROWS[0]!.map((cell) => (
-                    <th
-                      key={cell}
-                      scope="col"
-                      className="px-3 py-2 font-semibold"
-                    >
-                      {cell}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[color-mix(in_srgb,var(--text)_6%,transparent)] text-(--text)">
-                {SAMPLE_ROWS.slice(1).map((row) => (
-                  <tr key={row[0]}>
-                    <td className="px-3 py-2">{row[0]}</td>
-                    <td className="px-3 py-2 text-(--muted)">
-                      {row[1] || "—"}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          <a
-            href={SAMPLE_HREF}
-            download="workshop-attendees-sample.csv"
-            className="inline-flex h-9 w-fit items-center gap-2 rounded-xl bg-(--surface-strong) px-3.5 text-[13px] font-semibold text-(--text-secondary) hover:bg-(--hover) hover:text-(--text)"
-          >
-            <DownloadSimple size={15} />
-            Download sample CSV
-          </a>
-        </div>
-      ) : null}
+        <DownloadSimple size={17} aria-hidden="true" />
+        Download an example file
+      </a>
       <input
         ref={inputRef}
         type="file"
         accept=".csv,text/csv,text/plain"
+        aria-label="CSV file"
         onChange={(event) => void start(event)}
         className="hidden"
-        tabIndex={-1}
-        aria-hidden="true"
       />
       {problem ? (
-        <p className="basis-full text-sm text-rose-500" role="alert">
+        <p className="m-0 text-sm text-rose-500" role="alert">
           {problem}
         </p>
       ) : null}
       {result ? (
-        <p className="basis-full text-[13px] text-(--muted)" role="status">
+        <p
+          className="m-0 text-sm [overflow-wrap:anywhere] text-(--text)"
+          role="status"
+        >
           {result.added} added
           {result.accountsCreated > 0
             ? ` (${result.accountsCreated} new accounts)`
@@ -239,6 +192,19 @@ export function WorkshopCsvImport({ workshopId }: { workshopId: string }) {
           .
         </p>
       ) : null}
+      <WindowButtons
+        no={result ? "Close" : "Cancel"}
+        yes={
+          importRows.isPending
+            ? "Importing…"
+            : result
+              ? "Pick another file"
+              : "Pick a file"
+        }
+        busy={importRows.isPending}
+        onNo={onClose}
+        onYes={() => inputRef.current?.click()}
+      />
     </>
   );
 }

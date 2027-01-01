@@ -8,6 +8,8 @@ import {
 import type {
   ChatRoomDetail,
   ChatRoomSummary,
+  ChatScheduledListResponse,
+  ChatScheduledMessage,
   ChatTaskStatus,
 } from "@veolms/contracts";
 import {
@@ -19,16 +21,22 @@ import {
 } from "react";
 import { useNavigate } from "react-router";
 
-import { upsertMessages, type ChatThread } from "./chat.cache";
+import { chatAccount, upsertMessages, type ChatThread } from "./chat.cache";
 import { chatKeys } from "./chat.keys";
 import {
+  discardMessage,
+  dropLeftBehind,
   getOutboxSnapshot,
+  getScheduledUploads,
+  saveAnswered,
+  whileOurs,
   resumeOutbox,
   subscribeOutbox,
   type OutgoingMessage,
 } from "./chat.outbox";
 import {
   getTypingSnapshot,
+  isRecordingIn,
   isChatStreamLive,
   setChatLinkOpener,
   startChatStream,
@@ -130,18 +138,25 @@ const PREFETCH_STALE_MS = 30_000;
  * opening it is instant. Does nothing for a chat already in the cache.
  */
 export function prefetchChat(client: QueryClient, roomId: string) {
-  if (!client.getQueryData(chatKeys.messages(roomId))) {
-    void client.prefetchQuery({
-      queryKey: chatKeys.messages(roomId),
-      queryFn: () => chatService.listMessages(roomId, { limit: 50 }),
-      staleTime: Number.POSITIVE_INFINITY,
-    });
-  }
-  void client.prefetchQuery({
-    queryKey: chatKeys.room(roomId),
-    queryFn: async () => (await chatService.getRoom(roomId)).room,
-    staleTime: PREFETCH_STALE_MS,
-  });
+  void loadChat(client, roomId);
+}
+
+/** The same, for one who waits for it before showing the chat. */
+export async function loadChat(client: QueryClient, roomId: string) {
+  await Promise.all([
+    client.getQueryData(chatKeys.messages(roomId))
+      ? null
+      : client.prefetchQuery({
+          queryKey: chatKeys.messages(roomId),
+          queryFn: () => chatService.listMessages(roomId, { limit: 50 }),
+          staleTime: Number.POSITIVE_INFINITY,
+        }),
+    client.prefetchQuery({
+      queryKey: chatKeys.room(roomId),
+      queryFn: async () => (await chatService.getRoom(roomId)).room,
+      staleTime: PREFETCH_STALE_MS,
+    }),
+  ]);
 }
 
 /** A chat's messages (newest page first), and a way to load older ones. */
@@ -215,7 +230,79 @@ export function useTypingNames(roomId: string | null): string[] {
   return useSyncExternalStore(subscribeTyping, names, names);
 }
 
+/** Whether those names are recording a voice message rather than typing. */
+export function useIsRecording(roomId: string | null): boolean {
+  const recording = () => (roomId ? isRecordingIn(roomId) : false);
+  return useSyncExternalStore(subscribeTyping, recording, recording);
+}
+
+/** Your messages that are sent later, all chats together (staff). */
+export function useScheduledMessages(enabled: boolean) {
+  const client = useQueryClient();
+  return useQuery({
+    queryKey: chatKeys.scheduled(),
+    queryFn: async () => {
+      const account = chatAccount();
+      const uploads = getScheduledUploads();
+      const list = await chatService.listScheduled();
+      if (chatAccount() === account) {
+        dropLeftBehind(client, list.messages, uploads);
+      }
+      return list;
+    },
+    enabled,
+    // The stream says when it changes, on whichever device.
+    staleTime: 60_000,
+    refetchOnWindowFocus: true,
+  });
+}
+
 const NOTHING: OutgoingMessage[] = [];
+
+/** The server's copy of a message for later, by the id this device gave it. */
+export async function findScheduled(client: QueryClient, clientId: string) {
+  const isIt = (one: ChatScheduledMessage) => one.clientId === clientId;
+  const known = client.getQueryData<ChatScheduledListResponse>(
+    chatKeys.scheduled(),
+  );
+  return (
+    known?.messages.find(isIt) ??
+    (await chatService.listScheduled()).messages.find(isIt)
+  );
+}
+
+/**
+ * Takes back a message for later wherever it is by now: still going up from
+ * this device, or saved on the server. False when it was sent already. Throws
+ * when that can't be looked up: it is not called deleted while it may still
+ * go out.
+ */
+export async function takeBackUpload(
+  client: QueryClient,
+  roomId: string,
+  clientId: string,
+) {
+  await saveAnswered(roomId, clientId);
+  return whileOurs(roomId, clientId, async () => {
+    const here = getScheduledUploads().find((one) => one.clientId === clientId);
+    const saved =
+      here && !here.schedule?.asked
+        ? undefined
+        : await findScheduled(client, clientId);
+    if (saved) await chatService.deleteScheduled(saved.id);
+    if (here) await discardMessage(roomId, clientId);
+    return Boolean(here || saved);
+  });
+}
+
+/** Messages for later whose files still go up from this device. */
+export function useScheduledUploads() {
+  return useSyncExternalStore(
+    subscribeOutbox,
+    getScheduledUploads,
+    () => NOTHING,
+  );
+}
 
 export function useOutgoingMessages(roomId: string | null) {
   const messages = () =>

@@ -41,6 +41,14 @@ const TAB_LOOKS = {
       "bg-[color-mix(in_srgb,var(--text)_8%,transparent)] text-(--text)",
     resting: "text-(--text-secondary) hover:bg-(--hover) hover:text-(--text)",
   },
+  // The challenge's solving screen: words on a line, the open one underlined.
+  calm: {
+    strip: "gap-1 px-3.5 pt-2 [scrollbar-width:none] @max-[47.5rem]:px-2",
+    tab: "relative min-h-11.5 px-2.5 text-[0.9375rem]!",
+    selected:
+      "text-(--text) after:absolute after:inset-x-2.5 after:bottom-0 after:h-0.75 after:rounded-t-[3px] after:bg-(--accent)",
+    resting: "text-(--soft) hover:text-(--text)",
+  },
   rail: {
     strip: "gap-1 overflow-y-hidden p-2 [scrollbar-width:thin]",
     tab: "h-9 gap-2.25 rounded-[10px] pr-3 pl-1.75 duration-150 motion-reduce:transition-none",
@@ -73,7 +81,7 @@ export function PanelTabs<T extends string>({
   label: string;
   className?: string;
   trailing?: ReactNode;
-  look?: "underline" | "rail";
+  look?: keyof typeof TAB_LOOKS;
 }) {
   const enabled = tabs.filter((tab) => !tab.disabled);
   const styles = TAB_LOOKS[look];
@@ -252,6 +260,18 @@ export function DraftLabel() {
       className={`ml-1.5 inline-flex h-5 shrink-0 items-center rounded-full bg-[color-mix(in_srgb,var(--code-warn)_15%,transparent)] px-1.5 align-middle text-[0.6875rem] font-bold text-(--code-warn) ${CODE_TONES}`}
     >
       Draft
+    </span>
+  );
+}
+
+/** Under a box whose text does not parse: the last value that did is kept. */
+export function InvalidValue({ id }: { id: string }) {
+  return (
+    <span
+      id={id}
+      className="text-xs font-normal leading-normal text-(--danger)"
+    >
+      Not a valid value yet, so it will not be saved.
     </span>
   );
 }

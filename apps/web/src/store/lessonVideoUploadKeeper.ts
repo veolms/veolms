@@ -25,7 +25,8 @@ import {
  *    that is on screen claims it (it follows the transcoding and attaches).
  *    With no card on screen the keeper attaches it itself.
  *  - attaching: the keeper is attaching it.
- *  - failed: the transfer gave up. Retry resumes where it stopped.
+ *  - failed: the transfer gave up. Retry resumes a file sent in parts where
+ *    it stopped, and sends a smaller one again.
  *  - attach-failed: sent, but the lesson would not take it. Retry attaches.
  */
 export type KeptUploadStatus =
@@ -149,7 +150,7 @@ function plainError(error: unknown): string {
   if (isFinalFailure(error)) {
     return error instanceof Error ? error.message : getApiError(error).message;
   }
-  return "The upload stopped after several tries. Press Retry to carry on from where it stopped.";
+  return "The upload stopped after several tries. Press Retry to try again.";
 }
 
 function wait(ms: number, signal: AbortSignal): Promise<void> {

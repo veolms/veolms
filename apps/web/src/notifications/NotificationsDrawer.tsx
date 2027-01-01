@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { useLocation } from "react-router";
 import { SlideOverFrame } from "../components/SlideOverPanel";
-import { useBackDismiss } from "../navigation/useBackDismiss";
 import type { NavigateTo } from "../routing/navigation";
 import { NotificationsPanel } from "./NotificationsPanel";
 import { markReopenNotificationsOnBack } from "./reopenOnBack";
@@ -15,7 +14,7 @@ export interface NotificationsDrawerProps {
 
 /**
  * The bell's notifications, sliding in from the right over the page: the
- * whole screen on a phone, about 40% of a large one.
+ * whole screen on a phone, about 40% of a large one and at most 560px.
  */
 export function NotificationsDrawer({
   open,
@@ -24,7 +23,6 @@ export function NotificationsDrawer({
   setNotice,
 }: NotificationsDrawerProps) {
   const closeRef = useRef<HTMLButtonElement>(null);
-  useBackDismiss({ open, onDismiss: onClose });
   // The link takes the drawer's own history step, and the drawer stays up
   // until the new page is in: closing first stepped Back to the page under
   // it, which then showed for a moment (navigation waits for saves to end).
@@ -48,21 +46,15 @@ export function NotificationsDrawer({
   };
 
   useEffect(() => {
-    if (!open) return undefined;
-    closeRef.current?.focus();
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+    if (open) closeRef.current?.focus();
+  }, [open]);
 
   if (!open) return null;
   return (
     <SlideOverFrame
       label="Notifications"
       onClose={onClose}
-      className="sm:max-w-115 lg:max-w-[max(40vw,460px)]"
+      className="sm:max-w-115 lg:max-w-[clamp(460px,40vw,560px)]"
       // No backdrop-filter: a full-screen blur is redrawn on every scroll step
       // of the list above it (measured: frames twice as long).
       backdropClassName="bg-black/55"

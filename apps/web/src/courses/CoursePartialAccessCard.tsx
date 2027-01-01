@@ -161,7 +161,7 @@ export function CoursePartialAccessCard({
                     <PuzzlePiece
                       size={16}
                       weight="bold"
-                      className="shrink-0 text-(--accent)"
+                      className="shrink-0 text-(--accent-ink,var(--accent))"
                     />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-[calc(0.88rem*var(--le-scale,1))] font-semibold text-(--text)">
@@ -480,7 +480,7 @@ function PartialAccessForm({
                 ),
               }))
             }
-            className={`${linkButtonClass} text-(--accent)`}
+            className={`${linkButtonClass} text-(--accent-ink,var(--accent))`}
           >
             {allChosen ? "Clear" : "Choose all"}
           </button>

@@ -84,7 +84,7 @@ export function HeroVideoEditor({
       title="Laptop video"
       description="The video that plays on the laptop in the hero picture. Tip: a preview lesson, or a lesson of a free course, plays for every visitor, signed in or not."
     >
-      <fieldset className="min-w-0">
+      <fieldset className="min-w-0" disabled={uploadSaving}>
         <legend className="sr-only">Video source</legend>
         <div className="grid gap-2.5 sm:grid-cols-3">
           {SOURCES.map(([value, label, help]) => (

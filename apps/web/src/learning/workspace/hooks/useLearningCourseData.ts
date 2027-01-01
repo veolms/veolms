@@ -47,7 +47,6 @@ export interface UseLearningCourseDataResult {
   isInteractionCapabilitiesLoading: boolean;
   interactionCapabilities: InteractionCapabilities;
   isLessonAvailable: (lessonNumber: number) => boolean;
-  lessonStorageKey: string;
 }
 
 export function useLearningCourseData({
@@ -113,7 +112,6 @@ export function useLearningCourseData({
       }),
     [publicPreviewLessonSet, viewerSignedIn],
   );
-  const lessonStorageKey = `veolms-last-lesson-${encodeURIComponent(courseSlug || "default")}`;
   return {
     isAuthenticated,
     resolvedAuthUser,
@@ -131,6 +129,5 @@ export function useLearningCourseData({
     isInteractionCapabilitiesLoading,
     interactionCapabilities,
     isLessonAvailable,
-    lessonStorageKey,
   };
 }

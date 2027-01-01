@@ -21,6 +21,7 @@ export const aiProviderSchema = z.enum([
   "gemini",
   "xai",
   "typesafe",
+  "deepseek",
 ]);
 export type AiProvider = z.infer<typeof aiProviderSchema>;
 
@@ -65,6 +66,14 @@ export const AI_PROVIDERS = [
     company: "TypeSafe",
     keyPlaceholder: "ts-…",
     keyHelp: "console.typesafe.ai → API keys",
+    hasWorkspace: false,
+  },
+  {
+    id: "deepseek",
+    label: "DeepSeek",
+    company: "DeepSeek",
+    keyPlaceholder: "sk-…",
+    keyHelp: "platform.deepseek.com → API keys",
     hasWorkspace: false,
   },
 ] as const satisfies readonly {
@@ -298,6 +307,18 @@ export const AI_MODELS = [
     effort: false,
     kind: "score",
   },
+  {
+    id: "deepseek-flash",
+    provider: "deepseek",
+    label: "DeepSeek V4.1 Flash",
+    note: "Writes the Veo Agent's short texts. Very cheap.",
+    // Its price on weekdays 6:30-9:30 and 11:30-15:30 in India; half of it
+    // at other times. The dearer one, so a budget is never overrun.
+    inputUsdPerMillion: 0.3,
+    outputUsdPerMillion: 1.2,
+    cacheReadUsdPerMillion: 0.006,
+    effort: false,
+  },
 ] as const satisfies readonly AiModelInfo[];
 
 export const DEFAULT_AI_MODEL = "claude-opus-5-5";
@@ -319,6 +340,8 @@ export const DEFAULT_GRADING_MODEL = "jev-1.14.0";
  * the same TypeSafe key as Written answers.
  */
 export const DEFAULT_DECISION_MODEL = DEFAULT_GRADING_MODEL;
+/** The model that words the Veo Agent's titles, summaries and questions. */
+export const DEFAULT_WRITING_MODEL = "deepseek-flash";
 
 /** A model an admin added (a newer model, or another price). */
 export const aiCustomModelRequestSchema = z.strictObject({
@@ -391,7 +414,18 @@ export const aiFeatureSchema = z.enum([
   "course.questions",
   "quiz.grade",
   "agent.decide",
+  /** A ticket's title and summary, or the agent's question. */
+  "agent.write",
+  /** A reply to a ticket, for a team member to check and send. */
+  "agent.draft",
+  /** What a part of the agent that is tried out would have decided. */
+  "agent.trial",
+  /** What confuses a lecture's learners, summarised from their comments. */
+  "confusion.summary",
 ]);
+
+/** Where an AI call came from: the app, or a teacher's own assistant (MCP). */
+export const aiCallViaSchema = z.enum(["app", "mcp"]);
 
 export const aiSettingsSchema = z.strictObject({
   enabled: z.boolean(),
@@ -423,6 +457,16 @@ export const aiSettingsSchema = z.strictObject({
   /** Built-in and admin-added models, each marked usable or not. */
   models: z.array(aiModelSchema),
   monthlyBudgetUsd: z.number().nonnegative().nullable(),
+  /**
+   * Learner comments under a lecture (names removed) may be sent to the AI
+   * provider, to find what confuses learners.
+   */
+  useLearnerComments: z.boolean(),
+  /**
+   * What learners find hard may go to the AI apps staff connect, whatever
+   * company each belongs to. Needs `useLearnerComments` too.
+   */
+  shareConfusionSummaries: z.boolean(),
   updatedAt: z.string().nullable(),
 });
 
@@ -490,6 +534,8 @@ export const updateAiSettingsRequestSchema = z.strictObject({
     .nullable()
     .optional(),
   monthlyBudgetUsd: z.number().min(0).max(100_000).nullable().optional(),
+  useLearnerComments: z.boolean().optional(),
+  shareConfusionSummaries: z.boolean().optional(),
 });
 
 /** Test one provider (its key with one of its models), or the default model. */
@@ -528,6 +574,7 @@ export const aiAvailabilitySchema = z.strictObject({
 });
 
 export type AiFeature = z.infer<typeof aiFeatureSchema>;
+export type AiCallVia = z.infer<typeof aiCallViaSchema>;
 export type AiSettings = z.infer<typeof aiSettingsSchema>;
 export type AiUsageSummary = z.infer<typeof aiUsageSummarySchema>;
 export type AiSettingsResponse = z.infer<typeof aiSettingsResponseSchema>;

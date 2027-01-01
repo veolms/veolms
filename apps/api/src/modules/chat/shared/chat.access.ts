@@ -1,4 +1,4 @@
-import { createCache } from "@veolms/api-core";
+import { cacheTags, createCache } from "@veolms/api-core";
 import type { ChatSenderRole } from "@veolms/contracts";
 import {
   CLAUDE_ASSISTANT_USER_ID,
@@ -91,11 +91,15 @@ export function createChatAccess(repository: ChatRepository) {
    * course (its creator). Learners wait for them to write first.
    */
   async function isChatStaff(db: Executor, userId: string) {
-    return chatStaffCache.fetch(
-      userId,
-      async () =>
-        (await isPlatformModerator(db, userId)) ||
-        (await repository.createsAnyCourse(db, userId)),
+    return chatStaffCache.fetch(userId, () => readChatStaff(db, userId), {
+      tags: [cacheTags.user(userId)],
+    });
+  }
+
+  async function readChatStaff(db: Executor, userId: string) {
+    return (
+      (await isPlatformModerator(db, userId)) ||
+      (await repository.createsAnyCourse(db, userId))
     );
   }
 
@@ -215,8 +219,8 @@ export function createChatAccess(repository: ChatRepository) {
   }
 
   /**
-   * Whether two people may start (or keep writing in) a private chat under
-   * the platform policy. Blocks and restrictions are checked separately.
+   * Whether two people may start a private chat under the platform policy.
+   * Blocks and restrictions are checked separately.
    */
   async function directAllowed(
     db: Executor,
@@ -257,6 +261,25 @@ export function createChatAccess(repository: ChatRepository) {
     const shared = aList.filter((id) => bSet.has(id));
     if (shared.length === 0) return false;
     return repository.anyCourseAllowsDirect(db, shared);
+  }
+
+  /**
+   * Whether two people may keep writing in a private chat they already have.
+   * Two team members always may: a forwarded task opens one between them.
+   */
+  async function directWritable(
+    db: Executor,
+    policy: "off" | "staff_only" | "course_peers",
+    a: string,
+    b: string,
+  ): Promise<boolean> {
+    if (await bothOnTeamNow(db, a, b)) return true;
+    return directAllowed(db, policy, a, b);
+  }
+
+  /** `isTeamMemberNow` for both. */
+  async function bothOnTeamNow(db: Executor, a: string, b: string) {
+    return (await isTeamMemberNow(db, a)) && (await isTeamMemberNow(db, b));
   }
 
   /**
@@ -312,14 +335,35 @@ export function createChatAccess(repository: ChatRepository) {
    * student (a TA, an editor, a reviewer...).
    */
   async function isTeamMember(db: Executor, userId: string) {
-    return teamMemberCache.fetch(
-      userId,
-      async () =>
-        (await isChatStaff(db, userId)) ||
-        (await listPlatformRoleNames(db, userId)).some(
-          (role) => role !== "student",
-        ),
+    return teamMemberCache.fetch(userId, () => isTeamMemberNow(db, userId), {
+      tags: [cacheTags.user(userId)],
+    });
+  }
+
+  /**
+   * `isTeamMember` read fresh: a role given until a set time must stop
+   * counting when that time comes, not when the cache runs out.
+   */
+  async function isTeamMemberNow(db: Executor, userId: string) {
+    return (
+      (await readChatStaff(db, userId)) ||
+      (await listPlatformRoleNames(db, userId)).some(
+        (role) => role !== "student",
+      )
     );
+  }
+
+  /**
+   * Who may send messages later (`/schedule`): the team. The one place that
+   * says so; everything else asks here. `cached` is for showing the command,
+   * never for letting someone use it.
+   */
+  function maySchedule(
+    db: Executor,
+    userId: string,
+    { cached = false }: { cached?: boolean } = {},
+  ): Promise<boolean> {
+    return cached ? isTeamMember(db, userId) : isTeamMemberNow(db, userId);
   }
 
   /**
@@ -342,7 +386,9 @@ export function createChatAccess(repository: ChatRepository) {
     receiptsOff,
     receiptsOffIn,
     allowsTasks,
+    maySchedule,
     isTeamMember,
+    isTeamMemberNow,
     isPlatformModerator,
     isChatStaff,
     isManager,
@@ -354,6 +400,8 @@ export function createChatAccess(repository: ChatRepository) {
     roleIn,
     restrictionsFor,
     directAllowed,
+    directWritable,
+    bothOnTeamNow,
     /**
      * Whether `actorId` may restrict `targetId` across all chats: chat
      * managers always; holders of chat.restrict_platform for every course;

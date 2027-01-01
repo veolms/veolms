@@ -35,6 +35,7 @@ import {
   COULD_NOT_CHECK_TEXT,
   DIFFERENT_TEXT,
   withServerResults,
+  serverDisagrees,
 } from "../../coding-practice/learner/serverCheck";
 import { serverChecksLab } from "../../services/coding-practice";
 import { SubmitVerdict } from "../../coding-practice/learner/SubmitVerdict";
@@ -106,7 +107,7 @@ export function NoteLabPanel({
         draft.markSaved(editableOnly(submitted.current));
         submitted.current = null;
       }
-      const { status, agreed } = response.check;
+      const { status } = response.check;
       // Counts are placeholders until the server has checked.
       if (status === "checking" || status === "error") {
         setAnnouncement(
@@ -122,13 +123,13 @@ export function NoteLabPanel({
         );
       } else {
         setAnnouncement(
-          agreed === false
+          serverDisagrees(response, lesson.exercise.serverCases)
             ? DIFFERENT_TEXT
             : `${response.passedCount} of ${response.totalCount} tests passed.`,
         );
       }
     },
-    [draft, pauseTimer],
+    [draft, pauseTimer, lesson.exercise.serverCases],
   );
   const submitter = useSubmitWithRetry(lesson, recorded, pauseTimer);
 
@@ -156,6 +157,7 @@ export function NoteLabPanel({
         runningRef.current = false;
         setRunning(null);
       }
+      if (result.cancelled) return null;
       setReport(result);
       if (scope === "visible") {
         const passed = result.tests.filter(
@@ -177,7 +179,6 @@ export function NoteLabPanel({
     if (!ran) return;
     // The code that was tested, not whatever the editor holds by now.
     const { result, files } = ran;
-    submitted.current = files;
     // A node or function pass stops the timer once the server confirms it.
     if (
       !serverChecksLab(exercise.kind) &&
@@ -185,12 +186,13 @@ export function NoteLabPanel({
       result.tests.every((test) => test.status === "passed")
     )
       timer.pause();
-    submitter.submit(
+    const isSent = submitter.submit(
       submissionBody(lesson, files, result, {
         solveSeconds: timer.seconds,
         activeSeconds: activeTime.take(),
       }),
     );
+    submitted.current = isSent ? files : null;
   }, [run, submitter, lesson, exercise.kind, timer, activeTime]);
 
   const goToLine = useCallback((_file: string, line: number) => {

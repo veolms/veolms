@@ -7,8 +7,7 @@ export const privacyDocument: LegalDocument = {
   description:
     "Privacy Policy for the ProCodrr website, learning platform, and Android app, published by ProCodrr Labs LLP. Learn what we collect, why, how long we keep it, and how to delete your account.",
   heading: "Privacy Policy",
-  effective:
-    "Effective date: October 18, 2026 · Last updated: December 4, 2026",
+  effective: "Effective date: October 18, 2026 · Last updated: January 1, 2027",
   intro: (
     <>
       <p>
@@ -197,14 +196,17 @@ export const privacyDocument: LegalDocument = {
         <h3>Cookies, local storage, and analytics</h3>
         <ul>
           <li>
-            <strong>Learning platform and app:</strong> we use only strictly
+            <strong>Learning platform and app:</strong> we use strictly
             necessary cookies and local storage to keep you signed in, protect
-            against cross-site request forgery, and remember your settings. We
-            do not use advertising cookies, cross-site tracking, or third-party
-            analytics inside the learning platform or the app. Usage statistics
-            we show to instructors (such as how many learners completed a
-            lesson) are produced from the learning data described above on our
-            own servers.
+            against cross-site request forgery, and remember your settings.
+            Besides these, a first-party cookie with a random number remembers
+            for up to 30 days which link or message of ours brought you, so we
+            know which of our messages help and can apply an offer; it is not
+            shared and is not used for advertising. We do not use advertising
+            cookies, cross-site tracking, or third-party analytics inside the
+            learning platform or the app. Usage statistics we show to
+            instructors (such as how many learners completed a lesson) are
+            produced from the learning data described above on our own servers.
           </li>
           <li>
             <strong>Website (procodrr.com only):</strong> our marketing website
@@ -292,9 +294,11 @@ export const privacyDocument: LegalDocument = {
             and answers to your support requests.
           </li>
           <li>
-            <strong>To send marketing, with your consent:</strong> emails and,
-            in the app, push notifications about new courses, offers, and sales.
-            You can opt out at any time (see section 9).
+            <strong>To send marketing, with your consent:</strong> emails,
+            WhatsApp messages to your verified number, and, in the app, push
+            notifications about new courses, offers, and sales. You can opt out
+            at any time (see section 9). By creating an account, you agree to
+            get offers and course updates on WhatsApp.
           </li>
           <li>
             <strong>To keep the Services safe:</strong> detect and prevent
@@ -359,9 +363,12 @@ export const privacyDocument: LegalDocument = {
               </tr>
               <tr>
                 <td>Meta Platforms (WhatsApp Business Platform)</td>
-                <td>Sending one-time codes on WhatsApp</td>
                 <td>
-                  Mobile number, the code, and the message’s delivery status
+                  Sending one-time codes, offers and course updates on WhatsApp
+                </td>
+                <td>
+                  Mobile number, the code or message content, and the message’s
+                  delivery status
                 </td>
               </tr>
               <tr>
@@ -517,10 +524,11 @@ export const privacyDocument: LegalDocument = {
               <tr>
                 <td>Discussion posts and attachments</td>
                 <td>
-                  While the course exists. If your account is deleted, your
-                  posts stay in the discussion and are shown as posted by a
-                  “Deleted user”, with your name, username, photo, and account
-                  link removed
+                  While the course exists. If your account is deleted, the text
+                  and attachments of your posts are deleted. Where someone else
+                  has replied to a question or comment of yours, an empty note
+                  saying “This comment was removed.” stays in its place, without
+                  your name, username, photo, or account link
                 </td>
               </tr>
               <tr>
@@ -568,13 +576,18 @@ export const privacyDocument: LegalDocument = {
           including for courses you paid for.
         </p>
         <p>
-          Public comments you posted are not deleted, because others have
-          replied to them; your name, username, and photo are removed and they
-          are shown as posted by a “Deleted user”. We also keep order and
-          invoice records (for tax purposes, without your account link) and
-          records of fraud or abuse investigations. Section 7 lists how long
-          each is kept. Deletion from backups completes within the backup
-          retention period.
+          The text and attachments of the questions, comments, and replies you
+          posted are deleted too. If someone else has replied to a question or
+          comment of yours, an empty note saying “This comment was removed.”
+          stays in its place, without your name, username, or photo, so that
+          their replies stay readable. We also keep order and invoice records
+          (for tax purposes, without your account link) and records of fraud or
+          abuse investigations. Section 7 lists how long each is kept. Deletion
+          from backups completes within the backup retention period. If you had
+          unsubscribed from marketing emails, or reported one of our emails as
+          spam, we keep a scrambled code made from your email address, only so
+          that we do not send you marketing emails again. It does not show your
+          name or address, and has no time limit.
         </p>
       </section>
       <section id="rights">
@@ -594,6 +607,11 @@ export const privacyDocument: LegalDocument = {
             <strong>Marketing emails:</strong> every marketing email has an
             unsubscribe link. Service emails such as receipts and sign-in codes
             continue because they are needed to run your account.
+          </li>
+          <li>
+            <strong>WhatsApp offers:</strong> turn them off in your notification
+            settings or reply STOP to any offer. Sign-in codes on WhatsApp
+            continue when you ask for one.
           </li>
           <li>
             <strong>Push notifications (app):</strong> turn them off in the

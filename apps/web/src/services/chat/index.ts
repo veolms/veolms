@@ -4,9 +4,15 @@ export * from "./chat.cache";
 export * from "./chat.queries";
 export * from "./chat.mutations";
 export {
+  changeScheduledUpload,
   discardMessage,
   enqueueMessage,
+  getScheduledUploads,
+  inTurn,
+  mentionsLeft,
+  queuedFileId,
   retryMessage,
+  sentFileId,
   type OutgoingFile,
   type OutgoingMessage,
 } from "./chat.outbox";

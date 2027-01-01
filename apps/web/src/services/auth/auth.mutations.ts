@@ -28,6 +28,7 @@ import type {
   PhoneVerificationSendRequest,
   PhoneVerificationVerifyRequest,
   RegisterRequest,
+  SetupStorageRequest,
   ProfileUpdateRequest,
   TotpEnableRequest,
   TotpVerifyRequest,
@@ -44,12 +45,19 @@ import {
   notePendingMfaLogin,
 } from "../../store/pendingMfaLogin";
 import { clearCoursePlayerSessions } from "../../learning/coursePlayerNavigation";
+import {
+  forgetWaitingActions,
+  setSigningOut,
+} from "../../lib/waitingActionsDb";
 import { forgetAccountBrowserState } from "../../store/accountBrowserState";
 import { tellNativeSignedOut } from "../../native-bridge";
 import { unregisterThisPushDevice } from "../notifications";
 import { loadWebPush, readSavedWebPush } from "../webPush";
 import { authKeys } from "./auth.keys";
-import { updatePublicProfileCacheFromUser } from "./auth.queries";
+import {
+  forgetPreviousAccount,
+  updatePublicProfileCacheFromUser,
+} from "./auth.queries";
 import { authService, type TotpSetupResponse } from "./auth.service";
 import {
   recordSignInFailure,
@@ -102,16 +110,8 @@ function persistAuthenticatedSession(
   // account boundary so a prior account's fallback sessions cannot be
   // associated with the newly authenticated account.
   clearCoursePlayerSessions();
-  // A different account than the one last signed in on this page — after
-  // a sign-out, or after its session simply expired. Whatever was cached
-  // for the previous account (enrolments, orders, notifications) must not
-  // be shown to this one while it is still considered fresh.
-  const previousUserId = authStore.getLastSignedInUserId();
-  if (previousUserId && previousUserId !== data.user.id) {
-    queryClient.removeQueries({
-      predicate: (query) => query.queryKey[0] !== authKeys.all[0],
-    });
-  }
+  // After a sign-out, or after the last account's session simply expired.
+  forgetPreviousAccount(queryClient, data.user.id);
   signedOutHere = false;
   notePendingMfaLogin(data.mfaRequired);
   authStore.setUser(data.user);
@@ -557,6 +557,7 @@ export function useLogout() {
 
   return useMutation<AuthMessageResponse, ApiError, void>({
     mutationFn: () => authService.logout(),
+    onSuccess: forgetWaitingActions,
     onSettled: (_data, error) => clearSignedOutState(queryClient, !error),
   });
 }
@@ -654,6 +655,7 @@ export function useSignOut() {
       queryClient.getQueryData<CurrentUserResponse>(authKeys.me()) ?? null;
     // Sent before the page turns signed out, so what the signed-out page
     // asks for at once waits for it (see store/signOutInFlight.ts).
+    setSigningOut(true);
     const loggedOut = authService.logout();
     holdUntilSignedOut(loggedOut);
     signedOutHere = true;
@@ -672,6 +674,7 @@ export function useSignOut() {
       }
       if (user) {
         signedOutHere = false;
+        setSigningOut(false);
         writeSessionPresence(true);
         authStore.setUser(user);
         queryClient.setQueryData(authKeys.me(), user);
@@ -679,6 +682,8 @@ export function useSignOut() {
       }
     }
 
+    // The learner was asked about these (LogoutConfirmModal).
+    forgetWaitingActions();
     queryClient.removeQueries({
       predicate: (query) => !isVisitorQuery(query.queryKey),
     });
@@ -693,4 +698,52 @@ export function useSignOut() {
   }, [queryClient]);
 
   return { isPending, signOut };
+}
+
+/**
+ * A setup write. Whatever it answers (done, owner exists, session ran out),
+ * the status is read again and decides the step.
+ */
+function useSetupMutation<TData, TVariables>(
+  mutationFn: (variables: TVariables) => Promise<TData>,
+) {
+  const queryClient = useQueryClient();
+  return useMutation<TData, ApiError, TVariables>({
+    mutationFn,
+    onSettled: () =>
+      queryClient.invalidateQueries({ queryKey: authKeys.setupStatus() }),
+  });
+}
+
+export function useVerifySetupToken() {
+  return useSetupMutation((token: string) =>
+    authService.verifySetupToken(token),
+  );
+}
+
+export function useStartGoogleSetup() {
+  return useSetupMutation((payload: { academyName: string }) =>
+    authService.startGoogleSetup(payload),
+  );
+}
+
+export function useCreateSetupOwner() {
+  return useSetupMutation(
+    async (owner: { academyName: string; name: string; email: string }) => {
+      // The name first: it can be saved again, the owner is made only once.
+      await authService.configureAcademy({ name: owner.academyName });
+      await authService.registerCreator({
+        name: owner.name,
+        email: owner.email,
+      });
+    },
+  );
+}
+
+/** Saves the storage, when given one, then closes setup. */
+export function useFinishSetup() {
+  return useSetupMutation(async (storage: SetupStorageRequest | null) => {
+    if (storage) await authService.configureSetupStorage(storage);
+    await authService.finalizeSetup();
+  });
 }

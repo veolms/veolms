@@ -28,35 +28,73 @@ describe("lab commands in the manifest", () => {
   it("points every menu entry at a declared command", () => {
     for (const m of [pro, veo]) {
       const declared = m.contributes.commands.map((c: any) => c.command);
-      for (const menu of [
-        "view/item/context",
-        "editor/title",
-        "commandPalette",
-      ])
+      for (const menu of ["view/title", "editor/title", "commandPalette"])
         for (const e of m.contributes.menus[menu])
           assert.ok(declared.includes(e.command), `${menu}: ${e.command}`);
     }
   });
 
-  it("puts the buttons on the rows they belong to", () => {
-    const [setup] = inMenu(pro, "view/item/context", "procodrr.setupCourse");
-    assert.ok(setup.when.endsWith("viewItem == course-labs"));
-    const [entry] = inMenu(pro, "view/item/context", "procodrr.runCheck");
-    assert.ok(entry.when.includes("viewItem == lab"));
-    assert.ok(entry.group.startsWith("inline"));
-  });
-
-  it("keeps Run with Node hidden until something sets runnable", () => {
-    for (const menu of ["editor/title", "commandPalette"]) {
-      const [entry] = inMenu(pro, menu, "procodrr.runFile");
-      assert.equal(entry.when, "procodrr.runnable");
+  it("keeps what asks which course in the labs list's More menu", () => {
+    for (const [m, prefix] of [
+      [pro, "procodrr"],
+      [veo, "veolms"],
+    ] as const) {
+      assert.equal(m.contributes.menus["view/item/context"], undefined);
+      for (const [name, title] of [
+        ["setupCourse", "Set up a course"],
+        ["downloadSection", "Download for offline"],
+        ["openNotes", "Read lesson notes"],
+      ]) {
+        const command = `${prefix}.${name}`;
+        const [entry] = inMenu(m, "view/title", command);
+        assert.equal(
+          entry.when,
+          `view == ${prefix}.courses && !${prefix}.paused`,
+        );
+        // Outside "navigation", VS Code puts it under the title's "…".
+        assert.ok(!entry.group.startsWith("navigation"), name);
+        assert.equal(
+          m.contributes.commands.find((c: any) => c.command === command).title,
+          title,
+        );
+        assert.equal(inMenu(m, "commandPalette", command)[0].when, "false");
+      }
     }
   });
 
-  it("shows Run & check in the editor title only inside a lab", () => {
+  it("shows Run with Node for a runnable file, but never inside a lab", () => {
+    for (const menu of ["editor/title", "commandPalette"]) {
+      const [entry] = inMenu(pro, menu, "procodrr.runFile");
+      assert.equal(
+        entry.when,
+        menu === "commandPalette"
+          ? "procodrr.runnable && !procodrr.inLab && !procodrr.paused"
+          : "procodrr.runnable && !procodrr.inLab",
+      );
+    }
+  });
+
+  it("shows Run in the editor title only inside a lab", () => {
     const [entry] = inMenu(pro, "editor/title", "procodrr.runCheck");
     assert.equal(entry.when, "procodrr.inLab");
     assert.equal(entry.group, "navigation");
+  });
+
+  it("puts the history button on the Lab panel, for past attempts", () => {
+    for (const [m, prefix] of [
+      [pro, "procodrr"],
+      [veo, "veolms"],
+    ] as const) {
+      const name = `${prefix}.attempts`;
+      const [entry] = inMenu(m, "view/title", name);
+      assert.equal(entry.when, `view == ${prefix}.strip && !${prefix}.paused`);
+      assert.equal(entry.group, "navigation");
+      const cmd = m.contributes.commands.find((c: any) => c.command === name);
+      assert.equal(cmd.title, "Your tries");
+      assert.equal(cmd.icon, "$(history)");
+      const [palette] = inMenu(m, "commandPalette", name);
+      assert.equal(palette.when, `${prefix}.inLab && !${prefix}.paused`);
+    }
   });
 
   it("Ctrl+Enter runs the check only inside a lab", () => {
@@ -70,56 +108,22 @@ describe("lab commands in the manifest", () => {
     const cmd = pro.contributes.commands.find(
       (c: any) => c.command === "procodrr.runCheck",
     );
-    assert.equal(cmd.title, "Run & check");
+    assert.equal(cmd.title, "Run");
     assert.equal(cmd.icon, "$(play)");
   });
 
-  it("Esc Esc leaves focus only when Esc has no other job", () => {
-    const [key] = pro.contributes.keybindings.filter(
-      (k: any) => k.command === "procodrr.leaveFocus",
+  it("has no focus mode: no command, no Esc Esc, nothing on a title bar", () => {
+    assert.doesNotMatch(
+      JSON.stringify(pro.contributes),
+      /enterFocus|leaveFocus|escape escape|procodrr\.focus\b/,
     );
-    assert.equal(key.key, "escape escape");
-    for (const part of [
-      "procodrr.focus",
-      "!findWidgetVisible",
-      "!suggestWidgetVisible",
-      "!parameterHintsVisible",
-      "!renameInputVisible",
-      "!inSnippetMode",
-      "!editorHasMultipleSelections",
-      "!terminalFocus",
-      "!inQuickOpen",
-    ])
-      assert.ok(key.when.split(" && ").includes(part), part);
-  });
-
-  it("Esc Esc gives way to every Esc job of VS Code's own", () => {
-    // An extension chord takes the first Esc whenever its when holds (keybindingResolver.resolve),
-    // so each of these keys must switch the chord off.
-    const [key] = pro.contributes.keybindings.filter(
-      (k: any) => k.command === "procodrr.leaveFocus",
-    );
-    for (const part of [
-      "editorTextFocus",
-      "!editorHasSelection",
-      "!inlineSuggestionVisible",
-      "!referenceSearchVisible",
-      "!testing.isPeekVisible",
-      "!editorHoverVisible",
-      "!notificationToastsVisible",
-      "!markersNavigationVisible",
-      "!breakpointWidgetVisible",
-      "!exceptionWidgetVisible",
-      "!linkedEditingInputVisible",
-    ])
-      assert.ok(key.when.split(" && ").includes(part), part);
   });
 
   it("keeps the commands that need arguments out of the Command Palette", () => {
     const hidden = pro.contributes.menus.commandPalette
       .filter((e: any) => e.when === "false")
       .map((e: any) => e.command);
-    for (const name of ["setupCourse", "openLab"])
+    for (const name of ["setupCourse", "openLab", "continue"])
       assert.ok(hidden.includes(`procodrr.${name}`), name);
   });
 });

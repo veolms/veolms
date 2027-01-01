@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { SignOutIcon as SignOut } from "@phosphor-icons/react/SignOut";
+import { useUnsentCount } from "../services/unsent";
 import { ConfirmActionModal } from "./ConfirmActionModal";
 
 const LOGOUT_DESCRIPTION =
@@ -21,6 +22,7 @@ export function LogoutConfirmModal({
   onConfirm,
   notice,
 }: LogoutConfirmModalProps) {
+  const unsent = useUnsentCount(isOpen);
   return (
     <ConfirmActionModal
       id="logout-modal"
@@ -34,9 +36,16 @@ export function LogoutConfirmModal({
       closeOnConfirm
       title="Sign out?"
       description={
-        notice ? (
+        notice || unsent > 0 ? (
           <>
             <span>{LOGOUT_DESCRIPTION}</span>
+            {unsent > 0 ? (
+              <strong className="mt-2 block text-(--danger)">
+                {unsent === 1
+                  ? "1 thing you did here is not sent yet. If you sign out now, it is deleted."
+                  : `${unsent} things you did here are not sent yet. If you sign out now, they are deleted.`}
+              </strong>
+            ) : null}
             {notice}
           </>
         ) : (
@@ -44,7 +53,7 @@ export function LogoutConfirmModal({
         )
       }
       cancelLabel="Cancel"
-      confirmLabel="Sign out"
+      confirmLabel={unsent > 0 ? "Sign out and delete" : "Sign out"}
       pendingLabel="Signing out…"
     />
   );

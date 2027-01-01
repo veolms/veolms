@@ -9,9 +9,10 @@ import {
 import type { VideoPlaybackBootstrap } from "@veolms/contracts";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "../learning-feature.css";
-import type {
-  LearningMiniPlayerSession,
-  LearningPlayerPlaybackSnapshot,
+import {
+  isPlayWanted,
+  type LearningMiniPlayerSession,
+  type LearningPlayerPlaybackSnapshot,
 } from "./learningMiniPlayerTypes";
 import {
   clearResumePosition,
@@ -22,14 +23,19 @@ import {
 import { readLearningPreferences } from "../../settings/settingsPreferences";
 import {
   getLearningMiniPlayerSnapshot,
-  openLearningMiniPlayerSession,
+  changeLearningMiniPlayerSession,
   registerLearningMiniPlayerRuntime,
+  storeLearningMiniPlayerPlayback,
 } from "./learningMiniPlayerStore";
 import {
   getCachedVideoPlaybackBootstrap,
   getVideoPlaybackBootstrap,
   refreshVideoPlaybackToken,
 } from "../videoPlaybackBootstrap";
+import {
+  isPlaybackAccessRefusal,
+  onPlaybackAccessRefused,
+} from "../playbackAccessRefused";
 import {
   recordDetachedLearningProgress,
   syncDetachedLearningProgress,
@@ -52,6 +58,7 @@ import { createLearningLessonVideoSource } from "./lessonVideoSource";
 import { CenteredLoadingSpinner } from "../../components/LoadingSpinner";
 import { useAuthStore } from "../../store/auth.store";
 import { useLearningMiniPlayerGestures } from "./useLearningMiniPlayerGestures";
+import { useLastingPlaybackFailure } from "./useLastingPlaybackFailure";
 import { useMiniPlayerSwipeVolume } from "./useMiniPlayerSwipeVolume";
 import { MINI_PLAYER_THEME } from "./useLearningPlayerTheme";
 import {
@@ -82,6 +89,8 @@ import {
 } from "../courseContent";
 import { adaptCourseOverviewToCurriculum } from "../courseCurriculumAdapter";
 import { useLearningCourse } from "../useLearningCourse";
+import { getCourseCoverArtUrl } from "../../courses/courseMedia";
+import { useNowPlaying } from "../../native-bridge";
 
 const EMPTY_CURRICULUM_SECTIONS: CourseSection[] = [];
 
@@ -91,6 +100,8 @@ const RESUME_PERSIST_INTERVAL_MS = 5_000;
 export interface LearningMiniPlayerProps {
   session: LearningMiniPlayerSession;
   onClose: () => void;
+  /** Asks for a login that comes back to this lesson. */
+  onLogin: () => void;
   onPrepared?: () => void;
   onRestore: () => void;
   onOpenCourseOverview?: () => void;
@@ -100,6 +111,7 @@ export interface LearningMiniPlayerProps {
 export function LearningMiniPlayer({
   session,
   onClose,
+  onLogin,
   onPrepared,
   onRestore,
   onOpenCourseOverview,
@@ -148,7 +160,7 @@ export function LearningMiniPlayer({
       currentTime: snapshot?.currentTime ?? currentTimeRef.current,
       muted: snapshot?.muted ?? session.muted,
       playbackRate: snapshot?.playbackRate ?? session.playbackRate,
-      playing: snapshot?.playing ?? session.playing,
+      playing: snapshot ? isPlayWanted(snapshot) : session.playing,
       volume: snapshot?.volume ?? session.volume,
     };
   }, [session.muted, session.playbackRate, session.playing, session.volume]);
@@ -171,7 +183,7 @@ export function LearningMiniPlayer({
   const handleRestore = useCallback(() => {
     const snapshot = playerRef.current?.getSnapshot();
     persistCurrentTime();
-    writeMiniPlayerRestore(session.mediaKey, snapshot?.media.playing ?? false);
+    writeMiniPlayerRestore(session.mediaKey, isPlayWanted(snapshot?.media));
     onRestore();
   }, [onRestore, persistCurrentTime, session.mediaKey]);
 
@@ -203,9 +215,10 @@ export function LearningMiniPlayer({
   );
 
   const selectedLesson = session.selectedLesson ?? 1;
-  const { data: courseOverview } = useLearningCourse(session.courseSlug, {
-    enabled: Boolean(session.courseSlug),
-  });
+  const { data: courseOverview, isLoading: isCourseLoading } =
+    useLearningCourse(session.courseSlug, {
+      enabled: Boolean(session.courseSlug),
+    });
   const adaptedCurriculum = useMemo(
     () =>
       courseOverview ? adaptCourseOverviewToCurriculum(courseOverview) : null,
@@ -294,6 +307,7 @@ export function LearningMiniPlayer({
         resolveLearningMiniPlayerLessonPath({
           courseRouteKey: courseSlug,
           lessonNumber,
+          lessonId: adaptedCurriculum?.lessonsByNumber.get(lessonNumber)?.id,
           lessonPath: session.lessonPath,
         }) ?? session.lessonPath;
       const openLesson = (manifestUrl: string, mediaKey: string) => {
@@ -302,7 +316,7 @@ export function LearningMiniPlayer({
         if (!readLearningPreferences().resumeFromLastPosition) {
           clearResumePosition(mediaKey);
         }
-        openLearningMiniPlayerSession({
+        changeLearningMiniPlayerSession({
           ...session,
           lessonTitle: newLesson[1],
           lessonIndex: lessonIndex >= 0 ? lessonIndex + 1 : undefined,
@@ -331,20 +345,27 @@ export function LearningMiniPlayer({
 
       // Lessons only play from their API manifest, so switch once it is known
       // instead of starting the new lesson with a placeholder source.
-      void getVideoPlaybackBootstrap({ courseSlug, lessonNumber })
-        .then((bootstrap) => {
-          const current = getLearningMiniPlayerSnapshot();
-          if (
-            current &&
-            current.courseSlug === courseSlug &&
-            requestedLessonRef.current === lessonNumber
-          ) {
-            openLesson(bootstrap.manifestUrl, bootstrap.mediaKey);
-          }
-        })
-        .catch(() => undefined);
+      const openIfStillAsked = (manifestUrl: string, mediaKey: string) => {
+        if (
+          getLearningMiniPlayerSnapshot()?.courseSlug === courseSlug &&
+          requestedLessonRef.current === lessonNumber
+        ) {
+          openLesson(manifestUrl, mediaKey);
+        }
+      };
+      void getVideoPlaybackBootstrap({ courseSlug, lessonNumber }).then(
+        (bootstrap) =>
+          openIfStillAsked(bootstrap.manifestUrl, bootstrap.mediaKey),
+        // Refused, or no answer: it opens without a video, asks once more,
+        // and says so when that fails too.
+        () =>
+          openIfStillAsked(
+            "",
+            `${encodeURIComponent(courseSlug)}-lesson-${lessonNumber}`,
+          ),
+      );
     },
-    [curriculumLessonsById, lessonSequence, session],
+    [adaptedCurriculum, curriculumLessonsById, lessonSequence, session],
   );
 
   const handleGoPrevious = useCallback(() => {
@@ -463,9 +484,12 @@ export function LearningMiniPlayer({
     return () => window.clearInterval(interval);
   }, [progressTarget]);
 
+  const { failed: videoFailed, noteEvent: notePlaybackFailure } =
+    useLastingPlaybackFailure(session.mediaKey);
   const handleEvent = useCallback(
     (event: VideoPlayerEvent) => {
       trackWatchTime(event);
+      notePlaybackFailure(event);
       if (event.type === "timeupdate") {
         currentTimeRef.current = event.detail.currentTime;
         // Saved as the lesson plays, not only on pause: a reload or a
@@ -513,6 +537,7 @@ export function LearningMiniPlayer({
     },
     [
       completePreparation,
+      notePlaybackFailure,
       persistCurrentTime,
       progressTarget,
       recordProgress,
@@ -557,14 +582,23 @@ export function LearningMiniPlayer({
     [persistCurrentTime],
   );
 
-  // The last few seconds before the page goes away (reload, closed tab).
+  // The last few seconds before the page goes away (reload, closed tab), and
+  // whether it was playing. A phone drops a hidden tab without a `pagehide`.
   useEffect(() => {
-    const persistOnPageHide = () => {
+    const persist = () => {
       persistCurrentTime();
+      storeLearningMiniPlayerPlayback(session.mediaKey, getPlaybackSnapshot());
     };
-    window.addEventListener("pagehide", persistOnPageHide);
-    return () => window.removeEventListener("pagehide", persistOnPageHide);
-  }, [persistCurrentTime]);
+    const persistWhenHidden = () => {
+      if (document.visibilityState === "hidden") persist();
+    };
+    window.addEventListener("pagehide", persist);
+    document.addEventListener("visibilitychange", persistWhenHidden);
+    return () => {
+      window.removeEventListener("pagehide", persist);
+      document.removeEventListener("visibilitychange", persistWhenHidden);
+    };
+  }, [getPlaybackSnapshot, persistCurrentTime, session.mediaKey]);
 
   // A session read back from storage after a reload has lost the part of its
   // source that authorises each video request (a function cannot be stored),
@@ -586,8 +620,10 @@ export function LearningMiniPlayer({
   const [fetchedBootstrap, setFetchedBootstrap] = useState<{
     mediaKey: string;
     bootstrap: VideoPlaybackBootstrap | null;
+    refused?: boolean;
   } | null>(null);
   const sessionMediaKey = session.mediaKey;
+  const storedSrc = session.source.src;
   useEffect(() => {
     if (
       !needsPlaybackBootstrap ||
@@ -606,11 +642,15 @@ export function LearningMiniPlayer({
           setFetchedBootstrap({ mediaKey: sessionMediaKey, bootstrap });
         }
       },
-      () => {
+      (error: unknown) => {
         // Could not be fetched: fall back to the stored source, which still
-        // plays a lesson that needs no token.
+        // plays a lesson that needs no token. Without one, nothing can play.
         if (!cancelled) {
-          setFetchedBootstrap({ mediaKey: sessionMediaKey, bootstrap: null });
+          setFetchedBootstrap({
+            mediaKey: sessionMediaKey,
+            bootstrap: null,
+            refused: isPlaybackAccessRefusal(error) || !storedSrc,
+          });
         }
       },
     );
@@ -618,16 +658,47 @@ export function LearningMiniPlayer({
       cancelled = true;
     };
   }, [
+    storedSrc,
     needsPlaybackBootstrap,
     playbackCourseSlug,
     playbackLessonNumber,
     sessionMediaKey,
   ]);
+  // Access ended while the lesson plays here.
+  useEffect(
+    () =>
+      onPlaybackAccessRefused((lesson) => {
+        if (
+          lesson.courseSlug === playbackCourseSlug &&
+          lesson.lessonNumber === playbackLessonNumber
+        ) {
+          setFetchedBootstrap({
+            mediaKey: sessionMediaKey,
+            bootstrap: null,
+            refused: true,
+          });
+        }
+      }),
+    [playbackCourseSlug, playbackLessonNumber, sessionMediaKey],
+  );
   const settledBootstrap =
     fetchedBootstrap?.mediaKey === sessionMediaKey ? fetchedBootstrap : null;
   const awaitingPlaybackBootstrap =
     needsPlaybackBootstrap && settledBootstrap === null;
   const playbackBootstrap = settledBootstrap?.bootstrap ?? null;
+  // Named once the course, which has the picture, is known. A reading, or a
+  // lesson this viewer may not watch or whose video failed, plays nothing.
+  useNowPlaying(
+    reading || settledBootstrap?.refused || videoFailed
+      ? null
+      : isCourseLoading || awaitingPlaybackBootstrap
+        ? undefined
+        : {
+            title: session.lessonTitle,
+            subtitle: session.courseTitle,
+            artworkUrl: getCourseCoverArtUrl(courseOverview?.course),
+          },
+  );
   const playerSource = useMemo<VideoSource>(() => {
     if (
       !playbackBootstrap ||
@@ -656,6 +727,7 @@ export function LearningMiniPlayer({
             refreshVideoPlaybackToken({
               courseSlug: playbackCourseSlug,
               lessonNumber: playbackLessonNumber,
+              lessonId: playbackBootstrap.lessonId,
             })
         : undefined,
     });
@@ -715,6 +787,30 @@ export function LearningMiniPlayer({
             size={22}
           />
         </div>
+      ) : settledBootstrap?.refused ? (
+        // The stored source would only be refused again. The lesson's own
+        // page says why, and what opens it. Signed out, that page leads Home.
+        <div className="relative aspect-video w-full bg-black" role="alert">
+          <VideoPlayerNotice
+            className="z-20"
+            title={
+              userId
+                ? "You can't watch this lesson right now"
+                : "Log in to dive in"
+            }
+            action={
+              userId
+                ? { label: "Open lesson", onSelect: handleRestore }
+                : { label: "Log in", onSelect: onLogin }
+            }
+          />
+          <PlayerThemeProvider theme={MINI_PLAYER_THEME}>
+            <MiniPlayerWindowControls
+              onClose={handleClose}
+              onRestore={handleRestore}
+            />
+          </PlayerThemeProvider>
+        </div>
       ) : (
         <VideoPlayer
           ref={playerRef}
@@ -748,7 +844,7 @@ export function LearningMiniPlayer({
                   label: "Play here",
                   onSelect: () => {
                     setStreamConflict(null);
-                    void playerRef.current?.play();
+                    void playerRef.current?.play().catch(() => undefined);
                   },
                 }}
               />
@@ -762,6 +858,16 @@ export function LearningMiniPlayer({
               totalLessons={session.totalLessons}
               canGoNext={nextLessonId !== undefined}
               canGoPrevious={previousLessonId !== undefined}
+              nextLessonTitle={
+                nextLessonId === undefined
+                  ? undefined
+                  : curriculumLessonsById.get(nextLessonId)?.[1]
+              }
+              previousLessonTitle={
+                previousLessonId === undefined
+                  ? undefined
+                  : curriculumLessonsById.get(previousLessonId)?.[1]
+              }
               onGoNext={handleGoNext}
               onGoPrevious={handleGoPrevious}
               onClose={handleClose}

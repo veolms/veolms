@@ -12,14 +12,18 @@
  *   POST /learners                 signs a new learner up; returns their session
  *   POST /sessions                 signs an existing learner in again (another device)
  *   POST /admin-session            signs the administrator in; returns the session
+ *   POST /ai-app-staff             an instructor with an authenticator app, AI apps switched on
+ *   GET  /authenticator-code?secret=  the code that app shows now
  *   POST /grants                   staff give a learner a course
  *   POST /revocations              staff take a course away from a learner
+ *   POST /unpublished-lessons      staff unpublish a lesson
  *   POST /quizzes                  staff write a quiz, publish it and attach it to a lesson
  *   POST /note-quizzes             staff write a quiz and publish it, attached to no lesson (a note's quiz)
  *   POST /quiz-removals            staff delete a quiz (a note that used it keeps its block)
  *   POST /note-labs                staff write and publish a function lab on a lesson (a note's lab)
  *   POST /payments/pay             the fake gateway takes a payment for an order
  *   GET  /cdn/requests?mediaId=    what the test CDN was asked for that video
+ *   POST /notifications/run        the notification worker takes what is waiting
  *   POST /storage/uploads          a browser's upload reached storage (its bytes, optionally)
  *   GET  /storage/objects?key=     a stored file's bytes (base64)
  *
@@ -31,12 +35,16 @@ import { createServer, type IncomingMessage, type Server } from "node:http";
 
 import { clearAllCaches } from "@veolms/api-core";
 import type {
+  CodingHint,
   CreateQuizQuestionRequest,
   Quiz,
   QuizAssignment,
   WorkshopAdmin,
 } from "@veolms/contracts";
 
+import { grantPlatformRole } from "@veolms/database";
+
+import { SYSTEM_ROLES } from "../../../../packages/database/src/seed/rbac.ts";
 import type { CdnRequest } from "./cdn-server.ts";
 import {
   signedInAdmin,
@@ -50,6 +58,10 @@ import {
   type FlowCourseOptions,
 } from "../flows/setup/flow-courses.ts";
 import { FLOW_ADMIN } from "../flows/setup/flow-fixtures.ts";
+import { config } from "../../src/config.ts";
+import { createNotificationProcessor } from "../../src/modules/notifications/index.ts";
+import { listWorkshopAudienceUserIds } from "../../src/modules/workshops/workshop-audience.ts";
+import { totpCode } from "../flows/setup/flow-mfa.ts";
 
 const SESSION_COOKIE = "veolms-session";
 
@@ -123,6 +135,40 @@ export function startControlServer(
     (url: URL, request: IncomingMessage) => Promise<unknown>
   > = {
     "GET /health": async () => ({ ok: true }),
+
+    // Nothing runs background jobs here: a test says when notices go out.
+    "POST /notifications/run": async () => {
+      const worker = createNotificationProcessor({
+        database: flow.database,
+        email: flow.email,
+        logger: flow.app.log,
+        config,
+        handlers: {
+          listActiveCourseRecipientUserIds: async () => [],
+          listWorkshopRegistrantUserIds: (workshopId: string) =>
+            listWorkshopAudienceUserIds(
+              flow.database,
+              workshopId,
+              async () => [],
+            ),
+        },
+        recipients: {
+          findRecipient: async (id: string) => {
+            const user = await flow.database
+              .selectFrom("users")
+              .select(["id", "email"])
+              .where("id", "=", id)
+              .executeTakeFirst();
+            return user;
+          },
+        },
+      });
+      for (let round = 0; round < 20; round += 1) {
+        const result = await worker.process();
+        if (result.outbox.processed === 0 && result.email.sent === 0) break;
+      }
+      return { ok: true };
+    },
 
     "GET /emails/code": async (url) => ({
       code: flow.email.lastCodeFor(url.searchParams.get("to") ?? ""),
@@ -363,6 +409,41 @@ export function startControlServer(
       return { ...learner, userId, session: sessionOf(client) };
     },
 
+    // An instructor who may let an AI app in: AI apps are switched on, and
+    // the account has an authenticator app (its secret is handed back).
+    "POST /ai-app-staff": async (_url, request) => {
+      const { label } = await readJson(request);
+      const on = await (
+        await staff()
+      ).patch("/v1/platform/settings", { security: { allowAiApps: true } });
+      if (on.status !== 200)
+        throw new Error(`Switching AI apps on answered ${on.status}`);
+      const { learner, userId } = await signedUpLearner(flow, label);
+      await grantPlatformRole(flow.database, {
+        userId,
+        roleId: SYSTEM_ROLES.instructor.id,
+      });
+      clearAllCaches();
+      const client = flow.visitor();
+      await client.signIn(learner.email);
+      const setup = await client.post<{ secret: string }>(
+        "/v1/auth/totp/setup",
+      );
+      const { secret } = setup.body.data!;
+      // Set up with the code before this one, so the present one is unused.
+      const enabled = await client.post("/v1/auth/totp/enable", {
+        secret,
+        code: totpCode(secret, -1),
+      });
+      if (enabled.status !== 200)
+        throw new Error(`Turning the code on answered ${enabled.status}`);
+      return { ...learner, userId, secret, session: sessionOf(client) };
+    },
+
+    "GET /authenticator-code": async (url) => ({
+      code: totpCode(url.searchParams.get("secret") ?? ""),
+    }),
+
     // A course workshop with one live session (our own room, not a meeting
     // link) that is open for joining now, and a learner who has the course
     // and registered for the workshop.
@@ -475,14 +556,21 @@ export function startControlServer(
     // and the options not shuffled. The tries allowed are the API default
     // (one) unless `maxAttempts` is given.
     "POST /quizzes": async (_url, request) => {
-      const { courseId, lessonId, title, questions, maxAttempts } =
-        (await readJson(request)) as {
-          courseId: string;
-          lessonId: string;
-          title?: string;
-          maxAttempts?: number;
-          questions: CreateQuizQuestionRequest[];
-        };
+      const {
+        courseId,
+        lessonId,
+        title,
+        questions,
+        maxAttempts,
+        timeLimitSeconds,
+      } = (await readJson(request)) as {
+        courseId: string;
+        lessonId: string;
+        title?: string;
+        maxAttempts?: number;
+        timeLimitSeconds?: number;
+        questions: CreateQuizQuestionRequest[];
+      };
       const author = await staff();
 
       const created = await author.post<Quiz>("/v1/quizzes/complete", {
@@ -521,6 +609,7 @@ export function startControlServer(
           feedbackMode: "after_submit",
           shuffleOptions: false,
           ...(maxAttempts === undefined ? {} : { maxAttempts }),
+          ...(timeLimitSeconds === undefined ? {} : { timeLimitSeconds }),
         },
       );
       if (assigned.status !== 201 || !assigned.body.data) {
@@ -585,20 +674,32 @@ export function startControlServer(
     // A published function lab on a lesson: the starter code fails its
     // tests and the given answer passes them, as a lab is published.
     "POST /note-labs": async (_url, request) => {
-      const { courseId, lessonId, title, statement, starter, answer, entry } =
-        (await readJson(request)) as {
-          courseId: string;
-          lessonId: string;
-          title: string;
-          statement: string;
-          starter: string;
-          answer: string;
-          entry: { file: string; name: string };
-        };
+      const {
+        courseId,
+        lessonId,
+        title,
+        statement,
+        starter,
+        answer,
+        entry,
+        noteOnly,
+        hints,
+      } = (await readJson(request)) as {
+        courseId: string;
+        lessonId: string;
+        title: string;
+        statement: string;
+        starter: string;
+        answer: string;
+        entry: { file: string; name: string };
+        /** Not in the learners' lab lists: opened from the notes only. */
+        noteOnly?: boolean;
+        hints?: (Pick<CodingHint, "id" | "body"> & Partial<CodingHint>)[];
+      };
       const author = await staff();
       const created = await author.post<{ id: string }>(
         `/v1/courses/${courseId}/coding-exercises`,
-        { lessonId, title, kind: "function" },
+        { lessonId, title, kind: "function", noteOnly },
       );
       if (created.status !== 201 || !created.body.data) {
         throw new Error(`Creating the lab answered ${created.status}`);
@@ -611,6 +712,7 @@ export function startControlServer(
           starterFiles: [{ path: entry.file, content: starter }],
           solutionFiles: [{ path: entry.file, content: answer }],
           entry,
+          hints,
           tests: {
             format: "cases",
             cases: [
@@ -666,6 +768,19 @@ export function startControlServer(
       if (!assignmentId) throw new Error("The lab has no assignment.");
       clearAllCaches();
       return { exerciseId, assignmentId };
+    },
+
+    "POST /unpublished-lessons": async (_url, request) => {
+      const { courseId, lessonId } = await readJson(request);
+      const saved = await (
+        await staff()
+      ).patch(`/v1/courses/${courseId}/lessons/${lessonId}`, {
+        isPublished: false,
+      });
+      if (saved.status !== 200) {
+        throw new Error(`Unpublishing the lesson answered ${saved.status}`);
+      }
+      return { ok: true };
     },
 
     "POST /payments/pay": async (_url, request) => {

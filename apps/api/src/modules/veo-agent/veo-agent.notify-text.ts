@@ -3,6 +3,13 @@ import type {
   SupportTicketKind,
 } from "@veolms/contracts";
 
+/** What a team member writes to a learner, sent as the agent. */
+export const teamMessageText = (
+  name: string | null,
+  brand: string,
+  text: string,
+) => `Message from ${name}, ${brand} team:\n\n${text}`;
+
 /** What the agent writes when a ticket is finished. */
 export function ticketFinishedText(
   ticket: {

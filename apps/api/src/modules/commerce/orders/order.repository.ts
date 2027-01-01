@@ -697,7 +697,14 @@ export async function listOrdersAwaitingPayment(
  */
 export async function countPendingOrdersUsingCoupon(
   database: Executor,
-  input: { couponId: string; userId?: string; now: Date },
+  input: {
+    couponId: string;
+    /** Only this buyer's orders. */
+    userId?: string;
+    /** Everyone's orders but this buyer's. */
+    exceptUserId?: string;
+    now: Date;
+  },
 ): Promise<number> {
   let query = database
     .selectFrom("orders")
@@ -708,6 +715,9 @@ export async function countPendingOrdersUsingCoupon(
 
   if (input.userId) {
     query = query.where("user_id", "=", input.userId);
+  }
+  if (input.exceptUserId) {
+    query = query.where("user_id", "<>", input.exceptUserId);
   }
   const row = await query.executeTakeFirst();
   return Number(row?.count ?? 0);
@@ -1157,13 +1167,12 @@ export async function listUsersByIds(database: Executor, userIds: string[]) {
     .execute();
 }
 
-/** The buyer details an invoice prints; a deleted account has none. */
+/** The buyer details an invoice prints; also of a deactivated account. */
 export async function findInvoiceBuyer(database: Executor, userId: string) {
   return await database
     .selectFrom("users")
     .select(["display_name", "username", "email", "phone_no"])
     .where("id", "=", userId)
-    .where("is_deleted", "=", false)
     .executeTakeFirst();
 }
 

@@ -10,13 +10,14 @@ import {
   type ChatAttachment,
   type ChatUploadKind,
 } from "@veolms/contracts";
-import { isAssistantUserId } from "@veolms/database";
+import { VEO_AGENT_USER_ID, isAssistantUserId } from "@veolms/database";
 import type { S3StorageService } from "@veolms/storage";
+import { sql } from "kysely";
 
 import { createDiscussionUploadStore } from "../../discussion-uploads/discussion-upload.storage.ts";
 import { createStorageGuard } from "../../storage/index.ts";
 import type { MessagesService } from "../messages/messages.service.ts";
-import { ROLE_LEVEL } from "../shared/chat.access.ts";
+import { ROLE_LEVEL, directKey } from "../shared/chat.access.ts";
 import { hasObjectStorage, thumbnailKey } from "../shared/chat.direct-links.ts";
 import { ChatErrors } from "../shared/chat.errors.ts";
 import { chatUploadUrl } from "../shared/chat.presenters.ts";
@@ -65,6 +66,7 @@ const EXTENSIONS: Record<string, string> = {
   "video/mp4": ".mp4",
   "video/webm": ".webm",
   "video/quicktime": ".mov",
+  "video/x-matroska": ".mkv",
   "audio/webm": ".weba",
   "audio/ogg": ".ogg",
   "audio/mp4": ".m4a",
@@ -222,6 +224,7 @@ export function createUploadsService(
     height: number | null;
     duration_ms: number | null;
     waveform: number[] | null;
+    transcript?: string | null;
   }): ChatAttachment {
     return {
       id: upload.id,
@@ -233,6 +236,7 @@ export function createUploadsService(
       height: upload.height,
       durationMs: upload.duration_ms,
       waveform: upload.waveform,
+      transcript: upload.transcript ?? null,
       url: chatUploadUrl(upload.id),
     };
   }
@@ -282,6 +286,10 @@ export function createUploadsService(
         }
       }
 
+      // A report to the team must get through with no space left. The room
+      // says so, never the request.
+      const toVeo =
+        ctx.room.direct_key === directKey(userId, VEO_AGENT_USER_ID);
       const id = crypto.randomUUID();
       const month = new Date().toISOString().slice(0, 7);
       // A month prefix lets a storage lifecycle rule expire old chat files.
@@ -290,7 +298,27 @@ export function createUploadsService(
       // The file must fit in the uploader's space, checked and recorded in
       // one transaction (two uploads at once take turns).
       await database.transaction().execute(async (trx) => {
-        await space.assertCanStore(trx, { userId, roles, bytes: input.size });
+        if (toVeo) {
+          await space.assertNotBlocked(trx, { userId, roles });
+          // No space limits these, so the daily limit must hold by itself:
+          // one at a time, with those still on their way.
+          if (!isStaff) {
+            await sql`select pg_advisory_xact_lock(hashtextextended(${`veo-uploads:${userId}`}, 0))`.execute(
+              trx,
+            );
+            const started = await repository.uploadedBytesSince(
+              trx,
+              userId,
+              new Date(Date.now() - DAY_MS),
+              true,
+            );
+            if (started + input.size > CHAT_UPLOAD_DAILY_BYTES) {
+              throw ChatErrors.uploadQuota();
+            }
+          }
+        } else {
+          await space.assertCanStore(trx, { userId, roles, bytes: input.size });
+        }
         await repository.insertUpload(trx, {
           id,
           owner_id: userId,
@@ -304,6 +332,7 @@ export function createUploadsService(
           duration_ms: input.durationMs ?? null,
           waveform: input.waveform ?? null,
           storage_key: storageKey,
+          storage_exempt: toVeo,
         });
       });
 
@@ -511,19 +540,23 @@ export function createUploadsService(
 
     /** Removes files nobody can read any more (retention job). */
     async purge(limit = 500) {
+      const neverSentCutoff = new Date(Date.now() - DAY_MS);
+      const deletedCutoff = new Date(Date.now() - CHAT_RESTORE_DAYS * DAY_MS);
       const rows = await repository.listRemovableUploads(
         database,
-        new Date(Date.now() - DAY_MS),
-        new Date(Date.now() - CHAT_RESTORE_DAYS * DAY_MS),
+        neverSentCutoff,
+        deletedCutoff,
         limit,
       );
       if (rows.length === 0) return 0;
       // The rows go first; a stored object goes only when no row (a
       // forwarded copy) uses it any more, decided in the same transaction.
       const unused = await database.transaction().execute((trx) =>
-        repository.deleteUploadsKeepingShared(
+        repository.deleteRemovableUploads(
           trx,
           rows.map((row) => row.id),
+          neverSentCutoff,
+          deletedCutoff,
         ),
       );
       if (hasObjectStorage()) {

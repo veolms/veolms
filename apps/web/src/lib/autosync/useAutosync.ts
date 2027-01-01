@@ -31,9 +31,6 @@ const defaultEqual = <TValue>(left: TValue, right: TValue) => {
   }
 };
 
-const browserIsOnline = () =>
-  typeof navigator === "undefined" ? true : navigator.onLine;
-
 const toErrorMessage = (error: unknown) => {
   if (error && typeof error === "object" && "message" in error) {
     return String(error.message);
@@ -51,6 +48,7 @@ export function useAutosync<TValue, TServerValue = TValue>({
   isEqual = defaultEqual,
   validate,
   onSynced,
+  isKeptCopyStale,
 }: AutosyncOptions<TValue, TServerValue>): AutosyncResult<TValue> {
   const queryClient = useQueryClient();
   const { entity, entityId, scope } = key;
@@ -72,7 +70,6 @@ export function useAutosync<TValue, TServerValue = TValue>({
   equalRef.current = isEqual;
   validateRef.current = validate;
   onSyncedRef.current = onSynced;
-
   const [value, setValue] = useState(initialValue);
   const [baseline, setBaseline] = useState(initialValue);
   const [status, setStatus] = useState<AutosyncStatus>("idle");
@@ -98,6 +95,23 @@ export function useAutosync<TValue, TServerValue = TValue>({
   statusRef.current = status;
   valueRef.current = value;
   baselineRef.current = baseline;
+
+  const staleRef = useRef(isKeptCopyStale);
+  staleRef.current = isKeptCopyStale;
+  const [isCopyHeld, setCopyHeld] = useState(false);
+  const heldRef = useRef(false);
+  const holdCopy = useCallback((held: boolean) => {
+    heldRef.current = held;
+    setCopyHeld(held);
+  }, []);
+  /** Keeps the change in this browser, with what it was made on if asked for. */
+  const keep = useCallback((draft: TValue) => {
+    saveAutosyncDraft(
+      keyRef.current,
+      draft,
+      staleRef.current ? baselineRef.current : undefined,
+    );
+  }, []);
 
   const mutation = useMutation(
     getAutosyncMutationOptions<TServerValue, TValue>(key, async (draft) => {
@@ -131,11 +145,21 @@ export function useAutosync<TValue, TServerValue = TValue>({
 
   const flush = useCallback(async (): Promise<void> => {
     clearTimers();
-    if (!enabledRef.current) return;
+    if (!enabledRef.current || heldRef.current) return;
 
-    const online = browserIsOnline();
-    onlineManager.setOnline(online);
-    const isOffline = !online || !getAutosyncOnlineState();
+    const isOffline = !getAutosyncOnlineState();
+
+    // Waited for before anything else is judged: a save still on its way
+    // can carry a value the learner has since changed back.
+    const inFlight = requestRef.current;
+    if (inFlight) {
+      if (isOffline) return;
+      await inFlight;
+      if (!equalRef.current(valueRef.current, baselineRef.current)) {
+        await flushRef.current();
+      }
+      return;
+    }
 
     const draft = valueRef.current;
     const previousValue = baselineRef.current;
@@ -162,16 +186,6 @@ export function useAutosync<TValue, TServerValue = TValue>({
       return;
     }
 
-    const inFlight = requestRef.current;
-    if (inFlight) {
-      if (isOffline) return;
-      await inFlight;
-      if (!equalRef.current(valueRef.current, baselineRef.current)) {
-        await flushRef.current();
-      }
-      return;
-    }
-
     const submittedValue = draft;
     setError("");
     setStatus(isOffline ? "offline" : "syncing");
@@ -189,19 +203,15 @@ export function useAutosync<TValue, TServerValue = TValue>({
           markAutosyncDraftClean(keyRef.current);
           setStatus("saved");
         } else {
+          // What is still typed now stands on what was just saved.
+          keep(valueRef.current);
           markAutosyncDraftDirty(keyRef.current);
           setStatus("pending");
           scheduleRef.current(0);
         }
       })
       .catch((requestError: unknown) => {
-        const onlineNow = browserIsOnline();
-        if (!onlineNow) {
-          onlineManager.setOnline(false);
-          setStatus("offline");
-        } else {
-          setStatus("error");
-        }
+        setStatus(getAutosyncOnlineState() ? "error" : "offline");
         setError(toErrorMessage(requestError));
         throw requestError;
       })
@@ -219,7 +229,7 @@ export function useAutosync<TValue, TServerValue = TValue>({
       return;
     }
     await request;
-  }, [clearTimers, mutation, setValueInternally]);
+  }, [clearTimers, keep, mutation, setValueInternally]);
 
   flushRef.current = flush;
 
@@ -254,7 +264,7 @@ export function useAutosync<TValue, TServerValue = TValue>({
 
   const update = useCallback(
     (nextUpdate: AutosyncUpdater<TValue>) => {
-      if (!enabledRef.current) return;
+      if (!enabledRef.current || heldRef.current) return;
       const currentValue = valueRef.current;
       const nextValue =
         typeof nextUpdate === "function"
@@ -273,17 +283,18 @@ export function useAutosync<TValue, TServerValue = TValue>({
         return;
       }
 
-      saveAutosyncDraft(keyRef.current, nextValue);
+      keep(nextValue);
       markAutosyncDraftDirty(keyRef.current);
-      setStatus(browserIsOnline() ? "pending" : "offline");
+      setStatus(getAutosyncOnlineState() ? "pending" : "offline");
       scheduleRef.current();
     },
-    [clearTimers, setValueInternally],
+    [clearTimers, keep, setError, setStatus, setValueInternally],
   );
 
   const replaceFromServer = useCallback(
     (nextValue: TValue) => {
       clearTimers();
+      holdCopy(false);
       baselineRef.current = nextValue;
       setBaseline(nextValue);
       setValueInternally(nextValue);
@@ -292,7 +303,14 @@ export function useAutosync<TValue, TServerValue = TValue>({
       setError("");
       setStatus("saved");
     },
-    [clearTimers, setValueInternally],
+    [
+      clearTimers,
+      holdCopy,
+      setBaseline,
+      setError,
+      setStatus,
+      setValueInternally,
+    ],
   );
 
   const mergeFromServer = useCallback(
@@ -320,18 +338,27 @@ export function useAutosync<TValue, TServerValue = TValue>({
         setStatus("saved");
         return;
       }
-      saveAutosyncDraft(keyRef.current, nextValue);
+      keep(nextValue);
       markAutosyncDraftDirty(keyRef.current);
-      setStatus(browserIsOnline() ? "pending" : "offline");
+      setStatus(getAutosyncOnlineState() ? "pending" : "offline");
       scheduleRef.current(0);
     },
-    [setValueInternally],
+    [keep, setBaseline, setStatus, setValueInternally],
   );
 
   const discard = useCallback(
     () => replaceFromServer(baselineRef.current),
     [replaceFromServer],
   );
+
+  /** The held copy was chosen: it is saved over what is there now. */
+  const saveHeldCopy = useCallback(() => {
+    holdCopy(false);
+    keep(valueRef.current);
+    markAutosyncDraftDirty(keyRef.current);
+    setStatus(getAutosyncOnlineState() ? "pending" : "offline");
+    scheduleRef.current(0);
+  }, [holdCopy, keep, setStatus]);
 
   useEffect(() => {
     const keyChanged = initializedKeyRef.current !== draftKey;
@@ -355,6 +382,7 @@ export function useAutosync<TValue, TServerValue = TValue>({
 
     if (keyChanged) {
       clearTimers();
+      holdCopy(false);
       initializedKeyRef.current = draftKey;
       loadedKeyRef.current = null;
       baselineRef.current = initialValue;
@@ -381,7 +409,8 @@ export function useAutosync<TValue, TServerValue = TValue>({
     ) => {
       if (
         generation !== restoreGenerationRef.current ||
-        valueVersion !== valueVersionRef.current
+        valueVersion !== valueVersionRef.current ||
+        heldRef.current
       ) {
         setIsRestoring(false);
         return;
@@ -391,9 +420,20 @@ export function useAutosync<TValue, TServerValue = TValue>({
         baselineRef.current = initialValue;
         setBaseline(initialValue);
         setValueInternally(draft.value);
-        markAutosyncDraftDirty(keyRef.current);
-        setStatus(browserIsOnline() ? "pending" : "offline");
-        scheduleRef.current(0);
+        // Only as the editor opens: later reads are of this sitting's typing.
+        if (
+          loadedKeyRef.current !== draftKey &&
+          staleRef.current?.(draft.base, initialValue)
+        ) {
+          holdCopy(true);
+          // It stays stored until a choice is made: signing out need not wait.
+          markAutosyncDraftClean(keyRef.current);
+          setStatus("idle");
+        } else {
+          markAutosyncDraftDirty(keyRef.current);
+          setStatus(getAutosyncOnlineState() ? "pending" : "offline");
+          scheduleRef.current(0);
+        }
       } else if (draft) {
         removeAutosyncDraft(keyRef.current);
         markAutosyncDraftClean(keyRef.current);
@@ -412,11 +452,19 @@ export function useAutosync<TValue, TServerValue = TValue>({
     return () => {
       restoreGenerationRef.current += 1;
     };
-  }, [clearTimers, draftKey, enabled, initialValue, setValueInternally]);
+  }, [
+    clearTimers,
+    draftKey,
+    enabled,
+    holdCopy,
+    initialValue,
+    setValueInternally,
+  ]);
 
   useEffect(() => {
-    onlineManager.setOnline(browserIsOnline());
     return onlineManager.subscribe((online) => {
+      // A held copy is not on its way anywhere, with or without a connection.
+      if (heldRef.current) return;
       if (!online) {
         if (!equalRef.current(valueRef.current, baselineRef.current)) {
           clearTimers();
@@ -442,7 +490,10 @@ export function useAutosync<TValue, TServerValue = TValue>({
       key,
       mutationKey,
       flush: () => flushRef.current(),
-      isDirty: () => !equalRef.current(valueRef.current, baselineRef.current),
+      // A held copy waits for a choice: signing out need not wait for it.
+      isDirty: () =>
+        !heldRef.current &&
+        !equalRef.current(valueRef.current, baselineRef.current),
       getStatus: () => statusRef.current,
     };
     return autosyncManager.register(registration);
@@ -461,6 +512,16 @@ export function useAutosync<TValue, TServerValue = TValue>({
     });
   }, [key, mutationKey, queryClient]);
 
+  // Read at the moment of asking, not at the last render: `flush` returns
+  // without saving while offline, so a caller that must not go ahead of the
+  // save asks this afterwards.
+  const isSaved = useCallback(
+    () =>
+      requestRef.current === null &&
+      equalRef.current(valueRef.current, baselineRef.current),
+    [],
+  );
+
   const isDirty = !isEqual(value, baseline);
   return {
     value,
@@ -472,6 +533,9 @@ export function useAutosync<TValue, TServerValue = TValue>({
     error,
     isDirty,
     isRestoring,
+    isCopyHeld,
+    saveHeldCopy,
     flush,
+    isSaved,
   };
 }

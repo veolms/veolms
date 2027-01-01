@@ -53,6 +53,26 @@ export function findUserCardByUsername(database: Executor, username: string) {
 }
 
 /**
+ * Username and display name of each id, deleted accounts included: used to
+ * take people's names out of text before it leaves the platform.
+ */
+export function listUserNamesByIds(
+  database: Executor,
+  userIds: readonly string[],
+) {
+  if (userIds.length === 0) {
+    return Promise.resolve(
+      [] as { id: string; username: string; display_name: string }[],
+    );
+  }
+  return database
+    .selectFrom("users")
+    .select(["id", "username", "display_name"])
+    .where("id", "in", [...userIds])
+    .execute();
+}
+
+/**
  * Bulk display-name lookup for fan-out callers (quiz analytics, lists).
  * Narrow select on purpose: callers that loop findUserById per row pull the
  * full selectAll row — including avatar_data_url — once per user.
@@ -528,7 +548,8 @@ export async function updateUserProfile(
 
 export async function updateUserPhoneNumber(
   database: Executor,
-  userId: string,
+  /** The account as the caller read it. */
+  account: { id: string; email: string | null; phone_no: string | null },
   phoneNo: string,
   verifiedAt: Date,
 ) {
@@ -542,8 +563,12 @@ export async function updateUserPhoneNumber(
         mobile_public: false,
         updated_at: new Date(),
       })
-      .where("id", "=", userId)
+      .where("id", "=", account.id)
       .where("is_deleted", "=", false)
+      // Staff may have changed the contact since: the login that asked for
+      // this has then ended, and must not add a number to sign in with.
+      .where("email", "is not distinct from", account.email)
+      .where("phone_no", "is not distinct from", account.phone_no)
       // Only adds a number, or confirms the one already there: a confirmed
       // number is replaced through a contact change, which proves it first.
       // Checked in the write itself, so a number confirmed since the caller

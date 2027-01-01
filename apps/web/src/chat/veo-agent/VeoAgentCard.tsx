@@ -19,7 +19,7 @@ import {
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 
-import { Button } from "../../components/Button";
+import { Button, buttonClassName } from "../../components/Button";
 import { getApiError } from "../../lib/api-error";
 import { cn } from "../../lib/utils";
 import {
@@ -41,9 +41,18 @@ import {
 } from "../../support/supportCatalog";
 import { QUEUE_PRIORITIES } from "../../support/inbox/supportQueueCatalog";
 import { SupportSelect } from "../../support/SupportSelect";
+import { SplitNote, useBeingJoined } from "./SplitNote";
 
 const PRIORITIES: readonly TaskPriority[] = ["urgent", "high", "medium", "low"];
 const NOBODY = "none";
+const NO_TICKET = "none";
+
+/** Why a task that names nobody goes where it goes. */
+const ASSIGNED_AS = {
+  owner: "Owner of this area",
+  backup: "Backup, the owner is away",
+  nobody: "This area's owner is away or not set",
+} as const;
 
 const titleCase = (value: string) =>
   value.charAt(0).toUpperCase() + value.slice(1);
@@ -77,6 +86,7 @@ function Row({
 function Fields({ card, draft }: { card: Card; draft: Card["draft"] }) {
   if (!draft) return null;
   if (draft.kind === "message") {
+    const aboutTicket = draft.tickets?.find((one) => one.id === draft.ticketId);
     return (
       <dl className="m-0 flex flex-col gap-1">
         <Row label="To">
@@ -88,6 +98,23 @@ function Fields({ card, draft }: { card: Card; draft: Card["draft"] }) {
         <Row label="Message">
           <span className="whitespace-pre-wrap">{draft.text}</span>
         </Row>
+        {aboutTicket ? (
+          <Row label="About">
+            #{aboutTicket.number} {aboutTicket.title}
+          </Row>
+        ) : null}
+      </dl>
+    );
+  }
+  if (draft.kind === "ticket" && draft.target) {
+    return (
+      <dl className="m-0 flex flex-col gap-1">
+        <Row label="Message">
+          <span className="whitespace-pre-wrap">{draft.content}</span>
+        </Row>
+        {draft.attachmentCount > 0 ? (
+          <Row label="Files">{draft.attachmentCount} attached</Row>
+        ) : null}
       </dl>
     );
   }
@@ -96,6 +123,12 @@ function Fields({ card, draft }: { card: Card; draft: Card["draft"] }) {
       <dl className="m-0 flex flex-col gap-1">
         <Row label="For" check={draft.unsure.includes("assignee")}>
           {draft.assignee?.name ?? "Nobody yet"}
+          {draft.assignedAs ? (
+            <span className="text-(--muted)">
+              {" "}
+              · {ASSIGNED_AS[draft.assignedAs]}
+            </span>
+          ) : null}
         </Row>
         <Row label="Type" check={draft.unsure.includes("category")}>
           {titleCase(draft.category)}
@@ -103,7 +136,9 @@ function Fields({ card, draft }: { card: Card; draft: Card["draft"] }) {
         <Row label="Priority" check={draft.unsure.includes("priority")}>
           {QUEUE_PRIORITIES[draft.priority].label}
         </Row>
-        <Row label="Due">{draft.dueOn ? dueLabel(draft.dueOn) : "No date"}</Row>
+        <Row label="Due" check={draft.unsure.includes("dueOn")}>
+          {draft.dueOn ? dueLabel(draft.dueOn) : "No date"}
+        </Row>
         {draft.attachmentCount > 0 ? (
           <Row label="Files">
             {draft.attachmentCount} attached
@@ -115,6 +150,7 @@ function Fields({ card, draft }: { card: Card; draft: Card["draft"] }) {
   }
   return (
     <dl className="m-0 flex flex-col gap-1">
+      {draft.summary ? <Row label="Summary">{draft.summary}</Row> : null}
       <Row label="Type" check={draft.unsure.includes("category")}>
         {SUPPORT_CATEGORIES[draft.category].label}
       </Row>
@@ -132,6 +168,7 @@ function Fields({ card, draft }: { card: Card; draft: Card["draft"] }) {
       {draft.attachmentCount > 0 ? (
         <Row label="Files">{draft.attachmentCount} attached</Row>
       ) : null}
+      {draft.pageLabel ? <Row label="Page">{draft.pageLabel}</Row> : null}
     </dl>
   );
 }
@@ -151,6 +188,8 @@ function EditForm({
   saving: boolean;
 }) {
   const isTask = draft.kind === "task";
+  // Words for a ticket that is there: it keeps its type.
+  const wordsOnly = !isTask && draft.target !== undefined;
   const team = useTaskTeam(isTask);
   const [title, setTitle] = useState(isTask ? draft.title : "");
   const [description, setDescription] = useState(
@@ -167,10 +206,17 @@ function EditForm({
 
   const categoryOptions = isTask
     ? taskCategories.map((one) => [one, titleCase(one)] as const)
-    : (draft.ticketKind === "feedback"
-        ? FEEDBACK_CATEGORY_ORDER
-        : PROBLEM_CATEGORY_ORDER
-      ).map((one) => [one, SUPPORT_CATEGORIES[one].label] as const);
+    : // Every type, problems first: picking one of the other kind turns a
+      // report into feedback, or back.
+      [...PROBLEM_CATEGORY_ORDER, ...FEEDBACK_CATEGORY_ORDER].map(
+        (one) => [one, SUPPORT_CATEGORIES[one].label] as const,
+      );
+  // Feedback has no priority.
+  const showPriority =
+    !wordsOnly &&
+    draft.priority !== null &&
+    (isTask ||
+      (PROBLEM_CATEGORY_ORDER as readonly string[]).includes(category));
 
   const save = () => {
     const body: VeoAgentEditRequest = {};
@@ -180,8 +226,7 @@ function EditForm({
     if (description !== text) body.description = description;
     if (category !== draft.category)
       body.category = category as VeoAgentEditRequest["category"];
-    if (draft.priority !== null && priority !== draft.priority)
-      body.priority = priority;
+    if (showPriority && priority !== draft.priority) body.priority = priority;
     if (isTask) {
       const was = draft.assignee?.id ?? NOBODY;
       if (assignee !== was)
@@ -215,7 +260,7 @@ function EditForm({
       ) : null}
       <label className="flex flex-col gap-1">
         <span className={taskLabelClasses}>
-          {isTask ? "Details" : "What happened"}
+          {isTask ? "Details" : wordsOnly ? "Message" : "What happened"}
         </span>
         <textarea
           value={description}
@@ -225,16 +270,18 @@ function EditForm({
         />
       </label>
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-        <div className="flex flex-col gap-1">
-          <span className={taskLabelClasses}>Type</span>
-          <SupportSelect
-            value={category}
-            onValueChange={setCategory}
-            options={categoryOptions}
-            ariaLabel="Type"
-          />
-        </div>
-        {draft.priority !== null ? (
+        {wordsOnly ? null : (
+          <div className="flex flex-col gap-1">
+            <span className={taskLabelClasses}>Type</span>
+            <SupportSelect
+              value={category}
+              onValueChange={setCategory}
+              options={categoryOptions}
+              ariaLabel="Type"
+            />
+          </div>
+        )}
+        {showPriority ? (
           <div className="flex flex-col gap-1">
             <span className={taskLabelClasses}>Priority</span>
             <SupportSelect
@@ -259,6 +306,13 @@ function EditForm({
                   ...(team.data?.people ?? []).map(
                     (person) => [person.id, person.name] as const,
                   ),
+                  // Until the team loads, the draft's person still has a name.
+                  ...(draft.assignee &&
+                  !team.data?.people.some(
+                    (one) => one.id === draft.assignee?.id,
+                  )
+                    ? [[draft.assignee.id, draft.assignee.name] as const]
+                    : []),
                 ]}
                 searchable
                 ariaLabel="For"
@@ -344,14 +398,18 @@ function useBefore(until: string | null): boolean {
 /**
  * The Veo Agent's answer to one message: what it understood as a card
  * (a task or a support ticket) to Confirm, Edit or Cancel, a question with
- * buttons, or what was made with a link and Undo. Nothing exists until
+ * buttons, or what was made: a task with a link and Undo, a support ticket
+ * with a button that opens it. Nothing exists until
  * Confirm; the agent only reads and proposes.
  */
 export function VeoAgentCard({
   card,
+  paused = false,
   onError,
 }: {
   card: Card;
+  /** Someone from the team answers here: only Undo works meanwhile. */
+  paused?: boolean;
   onError: (message: string) => void;
 }) {
   const roomId = card.roomId;
@@ -363,7 +421,10 @@ export function VeoAgentCard({
   const edit = useEditVeoAgentCard(roomId);
   const [editing, setEditing] = useState(false);
   const canUndo = useBefore(card.undoUntil);
+  const joining = useBeingJoined(card);
   const busy =
+    joining ||
+    (paused && card.state !== "confirmed") ||
     confirm.isPending ||
     cancel.isPending ||
     undo.isPending ||
@@ -374,6 +435,8 @@ export function VeoAgentCard({
   const draft = card.draft;
   const isTicket = draft?.kind === "ticket";
   const isMessage = draft?.kind === "message";
+  /** The ticket these words are added to, when it is there already. */
+  const target = draft?.kind === "ticket" ? draft.target : undefined;
   const saveEdit = (body: VeoAgentEditRequest) =>
     edit.mutate(
       { cardId: card.id, body },
@@ -398,7 +461,9 @@ export function VeoAgentCard({
           ? isMessage
             ? "Sent"
             : isTicket
-              ? "Sent to support"
+              ? target
+                ? `Added to ticket #${target.number}`
+                : "Sent to support"
               : "Task created"
           : card.state === "cancelled"
             ? "Cancelled"
@@ -407,11 +472,15 @@ export function VeoAgentCard({
               : isMessage
                 ? "Message to send"
                 : isTicket
-                  ? draft.category === "idea"
-                    ? "Idea to send"
-                    : draft.ticketKind === "feedback"
-                      ? "Feedback to send"
-                      : "Support ticket to send"
+                  ? target
+                    ? target.reopens
+                      ? `Reopen ticket #${target.number}`
+                      : `Add to ticket #${target.number}`
+                    : draft.category === "idea"
+                      ? "Idea to send"
+                      : draft.ticketKind === "feedback"
+                        ? "Feedback to send"
+                        : "Support ticket to send"
                   : "Task to create";
 
   return (
@@ -437,6 +506,8 @@ export function VeoAgentCard({
           {heading}
         </h3>
       </header>
+
+      <SplitNote card={card} disabled={busy} joining={joining} onError={fail} />
 
       {card.state === "needs_input" && card.question ? (
         <>
@@ -486,7 +557,7 @@ export function VeoAgentCard({
       {card.state === "failed" ? (
         <>
           <p className="m-0 text-[0.88rem] text-(--text)">{card.failure}</p>
-          <div>
+          <div className="flex flex-wrap gap-2">
             <Button
               type="button"
               variant="quiet"
@@ -496,6 +567,13 @@ export function VeoAgentCard({
               <ArrowCounterClockwise size={15} aria-hidden="true" />
               Try again
             </Button>
+            <Link
+              to={`/support/new?type=problem&veoDraft=${card.id}`}
+              className={buttonClassName({ variant: "quiet" })}
+            >
+              <Lifebuoy size={15} aria-hidden="true" />
+              Open support form
+            </Link>
           </div>
         </>
       ) : null}
@@ -557,21 +635,56 @@ export function VeoAgentCard({
         </p>
       ) : null}
 
+      {card.state === "pending" && !editing && target?.reopens ? (
+        <p className="m-0 text-[0.84rem] text-(--muted)">
+          It was resolved. Sending this opens it again.
+        </p>
+      ) : null}
+
+      {card.state === "pending" &&
+      !editing &&
+      draft?.kind === "message" &&
+      draft.tickets?.length ? (
+        <div className="flex flex-col gap-1">
+          <span className={taskLabelClasses}>Replies go to</span>
+          <SupportSelect
+            value={draft.ticketId ?? NO_TICKET}
+            disabled={busy}
+            onValueChange={(value) =>
+              saveEdit({ ticketId: value === NO_TICKET ? null : value })
+            }
+            options={[
+              [NO_TICKET, "No ticket"] as const,
+              ...draft.tickets.map(
+                (one) => [one.id, `#${one.number} ${one.title}`] as const,
+              ),
+            ]}
+            ariaLabel="Replies go to"
+          />
+        </div>
+      ) : null}
+
       {card.state === "pending" && !editing ? (
         <div className="flex flex-wrap gap-2">
           <Button
             type="button"
             disabled={busy}
-            onClick={() => confirm.mutate(card.id, { onError: fail })}
+            onClick={() => confirm.mutate(card, { onError: fail })}
           >
             <CheckCircle size={16} weight="bold" aria-hidden="true" />
             {isMessage
               ? confirm.isPending
                 ? "Sending…"
                 : "Send"
-              : confirm.isPending
-                ? "Creating…"
-                : "Confirm"}
+              : target
+                ? confirm.isPending
+                  ? "Sending…"
+                  : target.reopens
+                    ? "Reopen and send"
+                    : "Add to ticket"
+                : confirm.isPending
+                  ? "Creating…"
+                  : "Confirm"}
           </Button>
           <Button
             type="button"
@@ -582,6 +695,16 @@ export function VeoAgentCard({
             <PencilSimple size={15} aria-hidden="true" />
             Edit
           </Button>
+          {target ? (
+            <Button
+              type="button"
+              variant="quiet"
+              disabled={busy}
+              onClick={() => saveEdit({ newTicket: true })}
+            >
+              Different problem
+            </Button>
+          ) : null}
           <Button
             type="button"
             variant="quiet"
@@ -595,19 +718,41 @@ export function VeoAgentCard({
 
       {card.state === "confirmed" && draft?.kind === "ticket" ? (
         <p className="m-0 text-[0.84rem] text-(--muted)">
-          {draft.ticketKind === "problem"
-            ? "We'll message you here when it's resolved."
-            : `Thanks! Your ${draft.category === "idea" ? "idea" : "feedback"} is with the team for review.`}
+          {target
+            ? target.reopens
+              ? "It is open again, and the team was told."
+              : "The team was told."
+            : draft.ticketKind === "problem"
+              ? "We'll message you here when it's resolved."
+              : `Thanks! Your ${draft.category === "idea" ? "idea" : "feedback"} is with the team for review.`}
         </p>
       ) : null}
 
-      {card.state === "confirmed" && card.result ? (
+      {card.state === "confirmed" && card.result?.leftOutFiles?.length ? (
+        <p className="m-0 text-[0.84rem] font-medium break-words text-(--text)">
+          Sent without {card.result.leftOutFiles.join(", ")}, which
+          couldn&apos;t be added.
+        </p>
+      ) : null}
+
+      {card.state === "confirmed" && card.result?.kind === "ticket" ? (
+        // A ticket the team already has is not taken back from here.
+        <div>
+          <Link
+            to={card.result.path}
+            className={buttonClassName({ elevation: "flat" })}
+          >
+            Open ticket
+            {card.result.number ? ` #${card.result.number}` : ""}
+          </Link>
+        </div>
+      ) : card.state === "confirmed" && card.result ? (
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
           <Link
             to={card.result.path}
             className="inline-flex items-center gap-1.5 text-[0.88rem] font-semibold text-(--accent-ink) hover:underline"
           >
-            {card.result.kind === "task" ? "Open task" : "Open ticket"}
+            Open task
             {card.result.number ? ` #${card.result.number}` : ""}
           </Link>
           {canUndo ? (

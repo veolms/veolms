@@ -8,6 +8,7 @@ import {
   type GenerateCodingExerciseRequest,
   type ReviseCodingExerciseRequest,
   codingExerciseSchema,
+  codingHintsResponseSchema,
   codingLessonSchema,
   codingSolutionResponseSchema,
   codingSubmissionsResponseSchema,
@@ -16,16 +17,19 @@ import {
   restoreResultSchema,
   saveCodingDraftResponseSchema,
   submitCodingResponseSchema,
+  submitCodingWebsiteResponseSchema,
   type CreateCodingExerciseRequest,
   type PublishCodingExerciseRequest,
   type RestoreCodingExerciseRequest,
   type RestoreResult,
   type SaveCodingDraftRequest,
   type SubmitCodingRequest,
+  type SubmitCodingResponse,
   type UpdateCodingAssignmentPlacementRequest,
   type UpdateCodingExerciseRequest,
 } from "@veolms/contracts";
 import { api, getApiError, getApiRequestUrl } from "../../lib/api-client";
+import { getDeviceTimeZone } from "../../lib/device-time-zone";
 
 const id = encodeURIComponent;
 
@@ -214,9 +218,17 @@ export const codingPracticeService = {
   /** `preview`: staff open the newest version, as a student sees it. */
   getPractice: async (assignmentId: string, preview = false) =>
     codingLessonSchema.parse(
-      await api.get<unknown>(
-        `/coding-assignments/${id(assignmentId)}${preview ? "?preview=1" : ""}`,
-      ),
+      await api.get<unknown>(`/coding-assignments/${id(assignmentId)}`, {
+        params: {
+          timeZone: getDeviceTimeZone(),
+          preview: preview ? "1" : undefined,
+        },
+      }),
+    ),
+  /** The hints again: more of them may be open after a failed submit. */
+  getHints: async (assignmentId: string) =>
+    codingHintsResponseSchema.parse(
+      await api.get<unknown>(`/coding-assignments/${id(assignmentId)}/hints`),
     ),
   saveDraft: async (assignmentId: string, payload: SaveCodingDraftRequest) =>
     saveCodingDraftResponseSchema.parse(
@@ -244,11 +256,36 @@ export const codingPracticeService = {
       },
     ).catch(() => undefined);
   },
-  submit: async (assignmentId: string, payload: SubmitCodingRequest) =>
-    submitCodingResponseSchema.parse(
+  submit: async (
+    assignmentId: string,
+    payload: SubmitCodingRequest,
+  ): Promise<SubmitCodingResponse> => {
+    const answer = submitCodingWebsiteResponseSchema.parse(
       await api.post<unknown>(
         `/coding-assignments/${id(assignmentId)}/submissions`,
         payload,
+      ),
+    );
+    if ("check" in answer) return answer;
+    // An API from before attempt ids: it stored this run's own result.
+    return {
+      ...answer,
+      attemptId: null,
+      rerun: false,
+      check: {
+        status: "checked",
+        clientPassed: answer.passed,
+        agreed: true,
+        serverNodeVersion: null,
+        results: payload.results,
+      },
+    };
+  },
+  /** One of my submits, by the attempt id it was sent with. */
+  getAttempt: async (assignmentId: string, attemptId: string) =>
+    submitCodingResponseSchema.parse(
+      await api.get<unknown>(
+        `/coding-assignments/${id(assignmentId)}/attempts/${id(attemptId)}`,
       ),
     ),
   listSubmissions: async (assignmentId: string) =>

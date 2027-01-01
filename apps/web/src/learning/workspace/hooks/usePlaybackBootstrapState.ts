@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useEffect,
   useRef,
   useState,
   type Dispatch,
@@ -7,6 +8,7 @@ import {
   type RefObject,
 } from "react";
 import type { VideoPlaybackBootstrap } from "@veolms/contracts";
+import { onPlaybackAccessRefused } from "../../playbackAccessRefused";
 import {
   getCachedVideoPlaybackBootstrap,
   refreshVideoPlaybackToken,
@@ -14,6 +16,7 @@ import {
 } from "../../videoPlaybackBootstrap";
 
 export interface UsePlaybackBootstrapStateArgs {
+  awaitedLessonUuid: string | null;
   courseSlug: string | undefined;
   isAuthenticated: boolean;
   selectedLesson: number;
@@ -34,6 +37,7 @@ export interface UsePlaybackBootstrapStateResult {
 }
 
 export function usePlaybackBootstrapState({
+  awaitedLessonUuid,
   courseSlug,
   isAuthenticated,
   selectedLesson,
@@ -77,7 +81,7 @@ export function usePlaybackBootstrapState({
       }),
     [lessonKey],
   );
-  const playbackBootstrap =
+  const lessonBootstrap =
     storedBootstrap.lessonKey === lessonKey
       ? storedBootstrap.bootstrap
       : courseSlug
@@ -86,17 +90,46 @@ export function usePlaybackBootstrapState({
             lessonNumber: selectedLesson,
           })
         : null;
+  // Read when a new token is asked for, so that the callback stays the same
+  // one: with another, the player would be given a new source.
+  const playingLessonRef = useRef<
+    { key: string; id: VideoPlaybackBootstrap["lessonId"] } | undefined
+  >(undefined);
+  // Asked for by its number at once, and used once it is the lesson meant: the
+  // answer names its lesson, so nothing waits for the course's list. A lesson
+  // the player already has keeps its video until the selection moves on:
+  // taken away for that moment, the player was closed and built again.
+  const playbackBootstrap =
+    awaitedLessonUuid &&
+    lessonBootstrap &&
+    String(lessonBootstrap.lessonId) !== awaitedLessonUuid &&
+    playingLessonRef.current?.key !== lessonKey
+      ? null
+      : lessonBootstrap;
   const [playbackBootstrapAttempt, setPlaybackBootstrapAttempt] = useState(0);
   const playbackRequestKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (playbackBootstrap) {
+      playingLessonRef.current = {
+        key: lessonKey,
+        id: playbackBootstrap.lessonId,
+      };
+    } else if (playingLessonRef.current?.key !== lessonKey) {
+      // A lesson without a video was opened since: the player let go of it.
+      playingLessonRef.current = undefined;
+    }
+  }, [lessonKey, playbackBootstrap]);
   const refreshPlaybackToken = useCallback(async () => {
     if (!courseSlug) {
       throw new Error("A course is required to refresh playback access.");
     }
+    const playing = playingLessonRef.current;
     return refreshVideoPlaybackToken({
       courseSlug,
       lessonNumber: selectedLesson,
+      lessonId: playing?.key === lessonKey ? playing.id : undefined,
     });
-  }, [courseSlug, selectedLesson]);
+  }, [courseSlug, lessonKey, selectedLesson]);
 
   const retryPlaybackBootstrap = useCallback(() => {
     playbackRequestKeyRef.current = null;
@@ -104,6 +137,20 @@ export function usePlaybackBootstrapState({
     setPlaybackBootstrap(null);
     setPlaybackBootstrapAttempt((attempt) => attempt + 1);
   }, [setPlaybackBootstrap, setPlaybackBootstrapError]);
+  // Access ended while the lesson was open: asked for again, it comes back
+  // refused, and the page shows its lock in the player's place.
+  useEffect(
+    () =>
+      onPlaybackAccessRefused((refused) => {
+        if (
+          refused.courseSlug === courseSlug &&
+          refused.lessonNumber === selectedLesson
+        ) {
+          retryPlaybackBootstrap();
+        }
+      }),
+    [courseSlug, retryPlaybackBootstrap, selectedLesson],
+  );
   return {
     protectedPlayback,
     playbackRequestKey,

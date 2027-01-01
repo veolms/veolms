@@ -17,6 +17,7 @@ import type {
 } from "react";
 import { createPortal } from "react-dom";
 import { isModifiedLinkClick } from "../components/PageBackButton";
+import { movedSince } from "../lib/movedSince";
 import { useBackDismiss } from "../navigation/useBackDismiss";
 import { readAppInsets } from "../shell/readAppInsets";
 
@@ -79,7 +80,7 @@ export function MenuAction({
     disabled
       ? "cursor-not-allowed text-(--muted) opacity-60"
       : destructive
-        ? "text-rose-400 hover:bg-rose-500/10 hover:text-rose-300"
+        ? "text-(--danger) hover:bg-rose-500/10"
         : "text-(--text-secondary) hover:bg-(--hover) hover:text-(--text)"
   }`;
 
@@ -360,7 +361,10 @@ export function CourseActionMenu({
         updateMenuPlacement();
       });
     };
-    const dismissFromScroll = () => dismissMenuThen(() => {});
+    const buttonMoved = movedSince(menuButtonRef.current);
+    const dismissFromScroll = () => {
+      if (buttonMoved()) dismissMenuThen(() => {});
+    };
     const handleScroll = dismissOnScroll ? dismissFromScroll : reposition;
 
     document.addEventListener("pointerdown", closeFromOutside);
@@ -418,7 +422,7 @@ export function CourseActionMenu({
         <button
           type="button"
           ref={menuButtonRef}
-          className={`group/action relative isolate flex ${triggerClassName} items-center justify-center overflow-visible rounded-full text-(--text-secondary) focus-visible:outline-none!`}
+          className={`group/action relative tap-area isolate flex ${triggerClassName} items-center justify-center overflow-visible rounded-full text-(--text-secondary) focus-visible:outline-none!`}
           aria-label={ariaLabel}
           aria-haspopup="menu"
           aria-expanded={open}

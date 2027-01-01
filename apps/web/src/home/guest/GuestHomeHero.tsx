@@ -20,7 +20,7 @@ import { type MouseEvent, type ReactNode } from "react";
 import { HeroDesk } from "./HeroDesk";
 import { guestHeroCopyWhenComplete, HeroCopyEnd } from "./HeroPicture";
 import { glassActionClasses, primaryActionClasses } from "./heroActionClasses";
-import { DiwaliHeroGreeting } from "../../festive/DiwaliHeroGreeting";
+import { FestiveHeroGreeting } from "../../festive/FestiveHeroGreeting";
 
 /**
  * Scrolls to a section of the home page from a link to its id. The page may
@@ -302,14 +302,15 @@ export function GuestHomeHero({
             ) : (
               <span
                 aria-hidden="true"
-                className="block h-[2.1em] w-[min(26rem,80vw)] animate-pulse rounded-xl bg-white/10"
+                className="block h-[2.1em] w-[min(26rem,80vw)] animate-pulse rounded-xl bg-[color-mix(in_srgb,var(--text)_10%,transparent)]"
               />
             )}
           </h1>
           {festive?.enabled ? (
             // The festive greeting stands where the quote does, for the
             // visitor and the returning learner alike, and on a phone too.
-            <DiwaliHeroGreeting
+            <FestiveHeroGreeting
+              theme={festive.theme}
               greeting={festive.greeting}
               message={festive.message}
               align={festive.align}

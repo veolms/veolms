@@ -72,6 +72,17 @@ await test("the mention email names the lecture, quotes the comment and links to
   assert.doesNotMatch(email.html + email.text, /VeoLMS/u);
 });
 
+await test("the mention email marks the whole of a name with dots, hyphens or underscores", async () => {
+  const { email } = await render("user.mentioned", {
+    recipientUserId,
+    actorName: "Anurag Singh",
+    context: "@john.doe-x_1 and @ada. See me@example.com",
+    deepLink: commentLink,
+  });
+  assert.match(email.html, />@john\.doe-x_1<\/span> and /u);
+  assert.match(email.html, />@ada<\/span>\. See me@example\.com/u);
+});
+
 await test("the reply email says who replied and shows the comment replied to", async () => {
   const rendered = await render("discussion.reply_created", {
     recipientUserId,

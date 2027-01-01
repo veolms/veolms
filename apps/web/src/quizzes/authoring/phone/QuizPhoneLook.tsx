@@ -6,11 +6,11 @@ import { StatusWord } from "../../../components/lesson-editor/chips";
 import { InnerListItem } from "../../../components/lesson-editor/InnerListItem";
 import { LESSON_EDITOR_HAIRLINE } from "../../../components/lesson-editor/partIdentity";
 import { QuizAuthoringLoadingSkeleton } from "../../QuizAuthoringLoadingSkeleton";
-import { QuizAiWriter } from "../../ai/QuizAiTools";
 import { QuizDetailsFields } from "../../part/QuizDetailsFields";
 import type { SheetQuestion } from "../../part/QuizReadingSheet";
 import { NOTE_QUESTION_TYPES, inputClass } from "../quizAuthoringModel";
 import type { EditableQuestion } from "../quizAuthoringModel";
+import { QuizAiWriterBlock } from "../QuizAiWriterBlock";
 import { QuizAlerts } from "../QuizAlerts";
 import type { QuizAuthoring } from "../useQuizAuthoring";
 import { PhoneSheet } from "./PhoneSheet";
@@ -229,23 +229,12 @@ export function QuizPhoneLook({
                   data-quiz-add-question=""
                   disabled={authoring.create.isPending}
                   onClick={() => setAddOpen(true)}
-                  className="flex h-13 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-(--accent) text-base font-semibold text-(--accent) transition-colors hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-55 motion-reduce:transition-none"
+                  className="flex h-13 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-(--accent) text-base font-semibold text-(--accent-ink,var(--accent)) transition-colors hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-(--accent) disabled:cursor-not-allowed disabled:opacity-55 motion-reduce:transition-none"
                 >
                   <Plus size={18} weight="bold" aria-hidden="true" />
                   Add a question
                 </button>
-                {authoring.aiAvailable &&
-                authoring.effectiveCourseId &&
-                authoring.effectiveLessonId ? (
-                  <QuizAiWriter
-                    courseId={authoring.effectiveCourseId}
-                    lessonId={authoring.effectiveLessonId}
-                    existingPrompts={authoring.editableQuestions.map(
-                      (question) => question.prompt,
-                    )}
-                    onResult={(result) => void authoring.addAiQuestions(result)}
-                  />
-                ) : null}
+                <QuizAiWriterBlock authoring={authoring} />
               </>
             ) : null}
           </>

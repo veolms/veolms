@@ -32,6 +32,12 @@ export interface GoogleSignInTakeRequest {
   requestId?: string | null;
 }
 
+export interface NowPlayingInfo {
+  title?: string | null;
+  subtitle?: string | null;
+  artworkUrl?: string | null;
+}
+
 export type HapticEffect =
   | "long-press"
   | "drag-start"
@@ -117,6 +123,10 @@ export interface IAuthContract {
   signedOut(): Promise<void>;
 }
 
+export interface IMediaContract {
+  setNowPlaying(info?: NowPlayingInfo | null): Promise<void>;
+}
+
 export interface ISystemBarsContract {
   setColors(colors?: SystemBarColors | null): Promise<SystemBarsState>;
   reset(): Promise<SystemBarsState>;
@@ -164,6 +174,7 @@ export interface RootBridgeContract {
 
 export interface NativeBridgeContract extends RootBridgeContract {
   readonly auth: IAuthContract;
+  readonly media: IMediaContract;
   readonly systemBars: ISystemBarsContract;
   readonly haptics: IHapticsContract;
   readonly screen: IScreenContract;

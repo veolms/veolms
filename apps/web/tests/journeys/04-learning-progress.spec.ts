@@ -60,6 +60,15 @@ async function watchToTheEnd(
   await saved;
 }
 
+function videosWithASource(page: Page) {
+  return page.evaluate(
+    () =>
+      [...document.querySelectorAll("video")].filter(
+        (video) => video.currentSrc !== "",
+      ).length,
+  );
+}
+
 /** The course page's "Your progress in this course" box. */
 function progressBox(page: Page) {
   return page.getByRole("region", { name: "Your progress in this course" });
@@ -176,6 +185,83 @@ test("on another device, a half-watched lesson starts a few seconds before where
   } finally {
     await phone.context.close();
   }
+});
+
+test("a course opens the lesson that was open last, also when that lesson has another number now", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse({
+    lessons: ["Boxes", "Floats", "Flexbox", "Grid", "Subgrid"].map((title) => ({
+      title,
+    })),
+  });
+  await academy.giveCourse(await academy.signedInLearner("returner"), course);
+  await openLesson(page, course, 4);
+  await expect(
+    page.getByRole("region", { name: "Lesson video player for Grid" }),
+  ).toBeVisible();
+  await expect(lessonInList(page, 5)).toBeVisible();
+
+  // Grid is lesson 3 from here on, and Subgrid lesson 4.
+  await academy.unpublishLesson(course, 2);
+  await page.goto(`/learn/${course.slug}`);
+
+  await expect(page).toHaveURL(
+    new RegExp(`/learn/${course.slug}/lecture-3$`, "u"),
+  );
+  await expect(
+    page.getByRole("region", { name: "Lesson video player for Grid" }),
+  ).toBeVisible();
+});
+
+test("a course whose lessons moved plays nothing of another lesson while its list is on the way, and opens paused", async ({
+  page,
+  academy,
+}) => {
+  const course = await academy.createCourse({
+    lessons: ["Boxes", "Floats", "Flexbox", "Grid", "Subgrid"].map((title) => ({
+      title,
+    })),
+  });
+  await academy.giveCourse(await academy.signedInLearner("waiter"), course);
+  await openLesson(page, course, 4);
+  await expect(
+    page.getByRole("region", { name: "Lesson video player for Grid" }),
+  ).toBeVisible();
+  await expect(lessonInList(page, 5)).toBeVisible();
+  await academy.unpublishLesson(course, 2);
+
+  let listComes = () => {};
+  const held = new Promise<void>((resolve) => (listComes = resolve));
+  await page.route(
+    (url) => url.pathname.endsWith(`/courses/${course.slug}/curriculum`),
+    async (route) => {
+      await held;
+      await route.continue();
+    },
+  );
+  // Number 4 is Subgrid now, and its video is there to be played.
+  const subgridAnswered = page.waitForResponse((response) =>
+    new URL(response.url()).pathname.endsWith("/lessons/4/playback-bootstrap"),
+  );
+  await page.goto(`/learn/${course.slug}`);
+  await subgridAnswered;
+  await page.waitForTimeout(2_000);
+  expect(await videosWithASource(page)).toBe(0);
+
+  listComes();
+  await expect(page).toHaveURL(
+    new RegExp(`/learn/${course.slug}/lecture-3$`, "u"),
+  );
+  await expect(
+    page.getByRole("region", { name: "Lesson video player for Grid" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Play", exact: true }),
+  ).toBeVisible();
+  await page.waitForTimeout(2_000);
+  expect(await videoPosition(page)).toBe(0);
 });
 
 // A known gap, found while writing these tests (2026-10-29). When the

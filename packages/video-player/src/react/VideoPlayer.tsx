@@ -18,12 +18,14 @@ import { ErrorOverlay } from "../controls/ErrorOverlay";
 import { PlayerGestureSurface } from "../controls/PlayerGestureSurface";
 import { PlayerHud } from "../controls/PlayerHud";
 import { PlaybackStrainNotice } from "../controls/PlaybackStrainNotice";
+import { TapToPlayPrompt } from "../controls/TapToPlayPrompt";
 import { PlaybackFeedback } from "../controls/PlaybackFeedback";
 import { ZoomLevelIndicator } from "../controls/ZoomLevelIndicator";
 import type { VideoEngine } from "../core/VideoEngine";
 import type { VideoSource } from "../core/types";
 import { NativeVideoEngine } from "../engines/native/NativeVideoEngine";
 import { ShakaVideoEngine } from "../engines/shaka/ShakaVideoEngine";
+import { withoutPathToken } from "../engines/shaka/hls-inline-manifest";
 import { isEarlyShakaStandbyReady } from "../engines/shaka/shaka-early-preload";
 import type { PlayerShortcutOverrides } from "../keyboard";
 import type {
@@ -67,7 +69,7 @@ export interface VideoPlayerProgress {
 
 export type VideoPlayerEngine = "shaka" | "native";
 export type VideoPlayerEmptyTapBehavior =
-  "responsive" | "toggle-controls" | "toggle-playback";
+  "none" | "responsive" | "toggle-controls" | "toggle-playback";
 
 export interface VideoPlayerProps extends Omit<
   HTMLAttributes<HTMLDivElement>,
@@ -94,7 +96,10 @@ export interface VideoPlayerProps extends Omit<
   spriteStoryboardUrl?: string;
   markers?: readonly TimelineMarker[];
   controls?: ReactNode | false;
-  /** Replaces the default central play affordance. Pass false to omit it. */
+  /**
+   * Replaces the default central play affordance. Pass false to omit it, and
+   * with it the "Tap to play" prompt: such controls draw `TapToPlayPrompt`.
+   */
   centralControl?: ReactNode | false;
   /** Replaces the desktop transient play/pause feedback. Pass false to omit it. */
   playbackFeedback?: ReactNode | false;
@@ -251,7 +256,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(
     const presentationContainerRef = useRef<HTMLDivElement | null>(null);
     const orientationLockGenerationRef = useRef(0);
     const orientationLockOwnedRef = useRef(false);
-    const sourceIdentity = `${source.id ?? ""}\u0000${source.src}`;
+    const sourceIdentity = `${source.id ?? ""}\u0000${withoutPathToken(source.src)}`;
     const [playedSourceIdentity, setPlayedSourceIdentity] = useState<
       string | null
     >(null);
@@ -480,6 +485,7 @@ export const VideoPlayer = forwardRef<VideoPlayerHandle, VideoPlayerProps>(
           {centralControl === false
             ? null
             : (centralControl ?? <CentralPlayButton />)}
+          {centralControl === false ? null : <TapToPlayPrompt />}
           {playbackFeedback === false
             ? null
             : (playbackFeedback ?? <PlaybackFeedback />)}

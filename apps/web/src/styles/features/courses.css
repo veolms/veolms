@@ -15,14 +15,6 @@
       transparent 38%
     ),
     var(--canvas);
-  transition: grid-template-columns 220ms cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-/* The analytics dashboard contains multiple responsive charts. Interpolating
-   the shell grid forces the whole dashboard to reflow on every animation
-   frame, so commit sidebar changes immediately on that route. */
-.courses-app--dashboard {
-  transition: none;
 }
 
 .courses-app--collapsed {
@@ -638,12 +630,12 @@
 }
 
 .profile-menu__role-icon--student {
-  color: #5da9ff;
+  color: oklch(from #5da9ff clamp(var(--tone-min-l), l, var(--tone-max-l)) c h);
 }
 
 .profile-menu__role-icon--admin,
 .profile-menu__role-icon--creator {
-  color: #a16cff;
+  color: oklch(from #a16cff clamp(var(--tone-min-l), l, var(--tone-max-l)) c h);
 }
 
 .profile-menu__item .profile-menu__check {
@@ -651,19 +643,19 @@
 }
 
 .profile-menu__item-icon--profile {
-  color: #5da9ff;
+  color: oklch(from #5da9ff clamp(var(--tone-min-l), l, var(--tone-max-l)) c h);
 }
 
 .profile-menu__item-icon--notifications {
-  color: #f1be4b;
+  color: oklch(from #f1be4b clamp(var(--tone-min-l), l, var(--tone-max-l)) c h);
 }
 
 .profile-menu__item-icon--orders {
-  color: #d68eea;
+  color: oklch(from #d68eea clamp(var(--tone-min-l), l, var(--tone-max-l)) c h);
 }
 
 .profile-menu__item-icon--sidebar {
-  color: #63c8d5;
+  color: oklch(from #63c8d5 clamp(var(--tone-min-l), l, var(--tone-max-l)) c h);
 }
 
 .profile-menu__item--logout {
@@ -742,19 +734,9 @@
   height: 48px;
 }
 
-.courses-app--collapsed .courses-logo-clip img {
-  width: 177px;
-  height: auto;
-  max-width: none;
-}
-
 .courses-app--collapsed .courses-sidebar__label,
-.courses-app--collapsed .courses-nav :is(button, a) > span,
-.courses-app--collapsed .courses-nav :is(button, a) > b,
-.courses-app--collapsed
-  .courses-profile__button
-  > span:not(.courses-profile__avatar-wrap),
-.courses-app--collapsed .courses-profile__button > svg {
+.courses-app--collapsed .courses-profile__button > span.courses-profile__copy,
+.courses-app--collapsed .courses-profile__button > svg.courses-profile__caret {
   display: none;
 }
 
@@ -763,7 +745,7 @@
   align-items: center;
 }
 
-.courses-app--collapsed .courses-nav :is(button, a) {
+.courses-app--collapsed .courses-nav :is(button, a):where(.sidebar-squircle) {
   width: 50px;
   justify-content: center;
   padding: 0;

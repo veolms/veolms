@@ -1,5 +1,10 @@
 import { ArrowClockwiseIcon as ArrowClockwise } from "@phosphor-icons/react/ArrowClockwise";
+import {
+  CHAT_UPLOAD_CODE_EXTENSIONS,
+  CHAT_UPLOAD_MIME_TYPES,
+} from "@veolms/contracts/chat";
 import { FileTextIcon as FileText } from "@phosphor-icons/react/FileText";
+import { HighlighterIcon as Highlighter } from "@phosphor-icons/react/Highlighter";
 import { PaperclipIcon as Paperclip } from "@phosphor-icons/react/Paperclip";
 import { VideoCameraIcon as VideoCamera } from "@phosphor-icons/react/VideoCamera";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
@@ -22,6 +27,18 @@ import type {
 /** The files the comment editor takes (see its toolbar). */
 const ATTACH_ACCEPT =
   "image/*,video/*,application/pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.md,.csv,.json";
+
+/**
+ * Support takes every file chat takes: recordings, ZIP and code files too.
+ * Tasks, which share this composer, do not.
+ */
+const ATTACH_ACCEPT_ANY_CHAT_FILE = [
+  ATTACH_ACCEPT,
+  ...CHAT_UPLOAD_MIME_TYPES.audio,
+  ".mkv",
+  ".zip",
+  ...CHAT_UPLOAD_CODE_EXTENSIONS.map((extension) => `.${extension}`),
+].join(",");
 
 const EMPTY_FORMATTING_STATE: DiscussionFormattingState = {
   bold: false,
@@ -50,7 +67,12 @@ export function SupportComposer({
   minHeightClassName = "min-h-36",
   actions,
   allowAttach = true,
+  foldTools = false,
+  allowFormatting = true,
+  anyChatFile = false,
+  sendsWithoutFailed = false,
   className = "",
+  onSend,
 }: {
   state: SupportDraftState;
   documentId: string;
@@ -63,13 +85,40 @@ export function SupportComposer({
   actions?: ReactNode;
   /** False when only the text can change (editing a sent message). */
   allowAttach?: boolean;
+  /** The writing tools behind one button, on a line of their own. */
+  foldTools?: boolean;
+  /** False for a box with the paperclip alone (New task's details). */
+  allowFormatting?: boolean;
+  /** Every file chat takes (support messages). */
+  anyChatFile?: boolean;
+  /** The message can go without a file that did not upload; says so. */
+  sendsWithoutFailed?: boolean;
   className?: string;
+  /**
+   * What the send button does, for a message box: Enter then does it too,
+   * Shift+Enter adds a line, as in the comment box under a video. Left out
+   * for long text (a new report, a task's details), where Enter is a line.
+   */
+  onSend?: () => void;
 }) {
   const [editor, setEditor] = useState<DiscussionEditorController | null>(null);
   const [formatting, setFormatting] = useState(EMPTY_FORMATTING_STATE);
   const [attachmentError, setAttachmentError] = useState<string | null>(null);
   const notice = attachmentError ?? state.notice;
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const toolbar = !allowFormatting ? null : editor ? (
+    <CommentFormattingToolbar
+      editor={editor}
+      formattingState={formatting}
+      leadingDivider={false}
+      toolsAlwaysOpen
+      // The paperclip beside it takes several files at once.
+      attachmentsEnabled={false}
+    />
+  ) : (
+    <span aria-hidden="true" className="min-w-0 flex-1" />
+  );
 
   return (
     <div
@@ -78,7 +127,13 @@ export function SupportComposer({
     >
       <div className="px-1 pt-1">
         <DiscussionEditor
-          documentId={documentId}
+          // A file still being read goes to the message it was picked for.
+          key={documentId}
+          documentId={
+            state.restoreToken === 0
+              ? documentId
+              : `${documentId}-restored-${state.restoreToken}`
+          }
           resetToken={state.resetToken}
           value={state.draft}
           label={label}
@@ -86,12 +141,18 @@ export function SupportComposer({
           invalid={invalid}
           autoFocus={autoFocus}
           autoGrow
+          anyChatFile={anyChatFile}
           maxHeight="26rem"
           className={minHeightClassName}
           onChange={state.setDraft}
           onControllerChange={setEditor}
           onFormattingStateChange={setFormatting}
           onAttachmentError={setAttachmentError}
+          onAttachmentPreparing={state.setFilePreparing}
+          onAttachmentRefused={
+            sendsWithoutFailed ? state.addRefused : undefined
+          }
+          onSubmitShortcut={onSend}
           onAttachmentSelected={(attachment) => {
             setAttachmentError(null);
             state.addAttachment(attachment);
@@ -103,6 +164,15 @@ export function SupportComposer({
         onRemove={state.removeAttachment}
         onRetry={state.retryAttachment}
       />
+      {sendsWithoutFailed && state.failedFiles.length > 0 ? (
+        <p
+          role="status"
+          className="mx-3 mb-2 rounded-lg bg-amber-500/10 px-3 py-2 text-xs font-medium break-words text-(--text)"
+        >
+          {state.failedFiles.join(", ")} didn&apos;t upload. Try again, or send
+          without {state.failedFiles.length === 1 ? "it" : "them"}.
+        </p>
+      ) : null}
       {notice ? (
         <p
           role="alert"
@@ -112,18 +182,27 @@ export function SupportComposer({
         </p>
       ) : null}
       {/* Formatting, files and the send button, all in the box. */}
-      <div className="flex min-h-14 items-center gap-1 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-2 py-2">
-        {editor ? (
-          <CommentFormattingToolbar
-            editor={editor}
-            formattingState={formatting}
-            leadingDivider={false}
-            toolsAlwaysOpen
-            // The paperclip beside it takes several files at once.
-            attachmentsEnabled={false}
-          />
+      {foldTools && allowFormatting && toolsOpen ? (
+        <div className="flex min-h-11 items-center border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-2">
+          {toolbar}
+        </div>
+      ) : null}
+      <div
+        className={`flex items-center gap-1 ${foldTools ? "flex-wrap justify-end p-1.5" : allowFormatting ? "min-h-14 border-t border-[color-mix(in_srgb,var(--text)_8%,transparent)] px-2 py-2" : "px-2 pb-1"}`}
+      >
+        {foldTools && allowFormatting ? (
+          <button
+            type="button"
+            onClick={() => setToolsOpen(!toolsOpen)}
+            aria-expanded={toolsOpen}
+            aria-label="Text tools"
+            title="Text tools"
+            className="grid size-9 shrink-0 place-items-center rounded-lg text-(--text-secondary) transition-colors hover:bg-(--hover) hover:text-(--text) focus-visible:outline-2 focus-visible:outline-(--accent) aria-expanded:bg-(--hover) aria-expanded:text-(--text)"
+          >
+            <Highlighter size={19} aria-hidden="true" />
+          </button>
         ) : (
-          <span aria-hidden="true" className="min-w-0 flex-1" />
+          toolbar
         )}
         {allowAttach ? (
           <>
@@ -131,8 +210,8 @@ export function SupportComposer({
               type="button"
               onClick={() => fileInputRef.current?.click()}
               disabled={!editor}
-              aria-label="Attach files"
-              title="Attach files: images, videos or documents, up to 10 files of 50 MB. You can also paste or drop them in."
+              aria-label={foldTools ? "Add a file" : "Attach files"}
+              title={`${foldTools ? "Add a file" : "Attach files"}: images, videos${anyChatFile ? ", audio, documents, ZIP or code" : " or documents"}, up to 10 files of 50 MB. You can also paste or drop them in.`}
               className="grid size-9 shrink-0 place-items-center rounded-lg text-(--text-secondary) transition-colors hover:bg-(--hover) hover:text-(--text) disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-(--accent)"
             >
               <Paperclip size={19} weight="bold" aria-hidden="true" />
@@ -141,7 +220,7 @@ export function SupportComposer({
               ref={fileInputRef}
               type="file"
               multiple
-              accept={ATTACH_ACCEPT}
+              accept={anyChatFile ? ATTACH_ACCEPT_ANY_CHAT_FILE : ATTACH_ACCEPT}
               tabIndex={-1}
               aria-hidden="true"
               className="hidden"
@@ -153,11 +232,19 @@ export function SupportComposer({
             />
           </>
         ) : null}
+        {/* Alone, the paperclip sits at the left. */}
+        {allowFormatting ? null : (
+          <span aria-hidden="true" className="min-w-0 flex-1" />
+        )}
         {actions ? (
           <>
             <span
               aria-hidden="true"
-              className="mx-1 h-6 w-px shrink-0 bg-[color-mix(in_srgb,var(--text)_10%,transparent)]"
+              className={
+                foldTools
+                  ? "flex-1"
+                  : "mx-1 h-6 w-px shrink-0 bg-[color-mix(in_srgb,var(--text)_10%,transparent)]"
+              }
             />
             {actions}
           </>
@@ -312,7 +399,7 @@ function AttachmentPreview({ item }: { item: SupportDraftAttachment }) {
     ? (item.fileName.split(".").pop() ?? "").slice(0, 5).toUpperCase()
     : "FILE";
   return (
-    <span className="flex size-full flex-col items-center justify-center gap-1 text-(--accent)">
+    <span className="flex size-full flex-col items-center justify-center gap-1 text-(--accent-ink,var(--accent))">
       <FileText size={24} weight="duotone" aria-hidden="true" />
       <span className="text-[0.62rem] font-bold tracking-wide text-(--muted)">
         {extension}

@@ -11,7 +11,9 @@ import type {
   SupportTeamResponse,
   SupportTicketListResponse,
   SupportUnreadResponse,
+  UpdateSupportRouteRequest,
   UpdateSupportTicketRequest,
+  UpdateSupportTicketResponse,
 } from "@veolms/contracts";
 
 import api, { getApiRequestUrl } from "../../lib/api-client";
@@ -57,8 +59,17 @@ export const supportService = {
   updateTicket: (
     ticketId: string,
     body: UpdateSupportTicketRequest,
-  ): Promise<SupportTicketDetail> =>
-    api.patch<SupportTicketDetail>(`/support/tickets/${ticketId}`, body),
+  ): Promise<UpdateSupportTicketResponse> =>
+    api.patch<UpdateSupportTicketResponse>(
+      `/support/tickets/${ticketId}`,
+      body,
+    ),
+
+  makeDeveloperTask: (ticketId: string): Promise<SupportTicketDetail> =>
+    api.post<SupportTicketDetail>(
+      `/support/tickets/${ticketId}/developer-task`,
+      {},
+    ),
 
   editMessage: (
     ticketId: string,
@@ -93,11 +104,12 @@ export const supportService = {
 
   setRoute: (
     category: SupportTicketCategory,
-    userIds: string[],
+    people: UpdateSupportRouteRequest,
   ): Promise<SupportRoutesResponse> =>
-    api.put<SupportRoutesResponse>(`/support/admin/routes/${category}`, {
-      userIds,
-    }),
+    api.put<SupportRoutesResponse>(`/support/admin/routes/${category}`, people),
+
+  setAway: (userId: string, away: boolean): Promise<SupportRoutesResponse> =>
+    api.put<SupportRoutesResponse>(`/support/admin/away/${userId}`, { away }),
 
   team: (): Promise<SupportTeamResponse> =>
     api.get<SupportTeamResponse>("/support/admin/team"),
@@ -107,7 +119,7 @@ export const supportService = {
     cursor?: string,
   ): Promise<SupportAdminListResponse> =>
     api.get<SupportAdminListResponse>("/support/admin/tickets", {
-      params: { ...filters, ...(cursor ? { cursor } : {}) },
+      params: { ...filters, limit: 20, ...(cursor ? { cursor } : {}) },
     }),
 
   statsForStaff: (): Promise<SupportAdminStatsResponse> =>

@@ -2,12 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 
 import { ApiError } from "../api.ts";
-import {
-  createLive,
-  createSseParser,
-  describeStatus,
-  type LiveStatus,
-} from "../live.ts";
+import { createLive, createSseParser, type LiveStatus } from "../live.ts";
 
 const A = "https://a.example.com";
 const B = "https://b.example.com";
@@ -52,6 +47,7 @@ function setup(script: Script[] = []) {
   const refreshed: string[] = [];
   const checked: Array<[string, string | null]> = [];
   let readies = 0;
+  const gaps: boolean[] = [];
   const timers: { id: number; ms: number; fn: () => void }[] = [];
   let nextId = 0;
   let random = 0;
@@ -76,7 +72,7 @@ function setup(script: Script[] = []) {
     onLearningChanged: (courseId) => void refreshed.push(courseId),
     onCodingChecked: (event, site) =>
       void checked.push([site, event.attemptId]),
-    onReady: () => void readies++,
+    onReady: (gap) => void (readies++, gaps.push(gap)),
     onStatus: (status) => void statuses.push(status),
     timers: {
       setTimeout: (fn: () => void, ms: number) => {
@@ -103,6 +99,7 @@ function setup(script: Script[] = []) {
     refreshed,
     checked,
     readies: () => readies,
+    gaps,
     timers,
     lastTimer,
     setRandom: (v: number) => void (random = v),
@@ -159,7 +156,10 @@ describe("the live stream", () => {
       attemptId,
     };
     const s = t.connections[0]!.stream;
-    s.write(`event: coding.checked\ndata: ${JSON.stringify(event)}\n\n`);
+    // A field a newer site added does not stop it.
+    s.write(
+      `event: coding.checked\ndata: ${JSON.stringify({ ...event, added: 1 })}\n\n`,
+    );
     s.write("event: coding.checked\ndata: {oops\n\n");
     s.write('event: coding.checked\ndata: {"attemptId":"no"}\n\n');
     await settle();
@@ -190,6 +190,70 @@ describe("the live stream", () => {
     await settle();
     assert.equal(t.readies(), 1);
     assert.deepEqual(t.refreshed, []);
+  });
+
+  it("says whether a ready follows a gap: not the first after a start, yes after a reconnect", async () => {
+    const t = setup();
+    const ready = async (at: number) => {
+      t.connections[at]!.stream.write("event: ready\ndata: {}\n\n");
+      await settle();
+    };
+    t.live.start(A);
+    await settle();
+    await ready(0);
+    t.connections[0]!.stream.end();
+    await settle();
+    t.lastTimer()!.fn();
+    await settle();
+    await ready(1);
+    // Another site is a fresh start.
+    t.live.start(B);
+    await settle();
+    await ready(2);
+    assert.deepEqual(t.gaps, [false, true, false]);
+  });
+
+  it("a ready after a first try that failed follows a gap", async () => {
+    const t = setup([new Error("offline")]);
+    t.live.start(A);
+    await settle();
+    t.lastTimer()!.fn();
+    await settle();
+    t.connections[0]!.stream.write("event: ready\ndata: {}\n\n");
+    await settle();
+    assert.deepEqual(t.gaps, [true]);
+  });
+
+  it("says whether a ready follows a gap: not the first after a start, yes after a reconnect", async () => {
+    const t = setup();
+    const ready = async (at: number) => {
+      t.connections[at]!.stream.write("event: ready\ndata: {}\n\n");
+      await settle();
+    };
+    t.live.start(A);
+    await settle();
+    await ready(0);
+    t.connections[0]!.stream.end();
+    await settle();
+    t.lastTimer()!.fn();
+    await settle();
+    await ready(1);
+    // Another site is a fresh start.
+    t.live.start(B);
+    await settle();
+    await ready(2);
+    assert.deepEqual(t.gaps, [false, true, false]);
+  });
+
+  it("a ready after a first try that failed follows a gap", async () => {
+    const t = setup([new Error("offline")]);
+    t.live.start(A);
+    await settle();
+    t.lastTimer()!.fn();
+    await settle();
+    t.connections[0]!.stream.write("event: ready\ndata: {}\n\n");
+    await settle();
+    assert.deepEqual(t.gaps, [true]);
   });
 
   it("notes the time of the last sync for the status", async () => {
@@ -476,58 +540,5 @@ describe("the event stream parser", () => {
 
   it("refuses an endless line", () => {
     assert.throws(() => parse(["x".repeat(2_000_000)]));
-  });
-});
-
-describe("the status bar text", () => {
-  const status = (over: Partial<LiveStatus>): LiveStatus => ({
-    state: "live",
-    site: A,
-    lastSync: undefined,
-    ...over,
-  });
-  const time = () => "10:42:03";
-
-  it("says live, with the last sync in the tooltip", () => {
-    const view = describeStatus(status({ lastSync: 1 }), time)!;
-    assert.equal(view.text, "● VeoLMS live");
-    assert.ok(view.tooltip.includes(A));
-    assert.ok(view.tooltip.includes("Last sync 10:42:03"));
-  });
-
-  it("says reconnecting…", () => {
-    const view = describeStatus(status({ state: "reconnecting" }), time)!;
-    assert.equal(view.text, "● VeoLMS reconnecting…");
-  });
-
-  it("puts why the last try failed in the tooltip, text unchanged", () => {
-    const view = describeStatus(
-      status({ state: "reconnecting", reason: "fetch failed (ECONNREFUSED)" }),
-      time,
-    )!;
-    assert.equal(view.text, "● VeoLMS reconnecting…");
-    assert.ok(
-      view.tooltip.includes("Last try failed: fetch failed (ECONNREFUSED)."),
-    );
-    assert.ok(
-      !describeStatus(
-        status({ state: "reconnecting" }),
-        time,
-      )!.tooltip.includes("Last try failed"),
-    );
-  });
-
-  it("says signed out", () => {
-    const view = describeStatus(status({ state: "signed-out" }), time)!;
-    assert.equal(view.text, "● VeoLMS signed out");
-    assert.ok(view.tooltip.includes(`Signed out of ${A}`));
-  });
-
-  it("shows nothing when off, and no sync line before the first sync", () => {
-    assert.equal(
-      describeStatus(status({ state: "off", site: undefined }), time),
-      undefined,
-    );
-    assert.ok(!describeStatus(status({}), time)!.tooltip.includes("Last sync"));
   });
 });

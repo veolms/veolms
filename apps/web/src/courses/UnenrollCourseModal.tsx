@@ -1,6 +1,7 @@
 import { SignOutIcon as SignOut } from "@phosphor-icons/react/SignOut";
 import { useUnenrollFromCourse } from "../services/enrollments";
 import { ConfirmActionModal } from "../shell/ConfirmActionModal";
+import { type ToastMessage } from "../ToastNotification";
 
 /**
  * Asks before a learner leaves a course, then removes the enrollment.
@@ -19,7 +20,7 @@ export function UnenrollCourseModal({
   course: { id: string; title: string };
   resetsProgress?: boolean;
   onClose: () => void;
-  setNotice: (notice: string) => void;
+  setNotice: (notice: ToastMessage) => void;
 }) {
   const unenroll = useUnenrollFromCourse();
 
@@ -27,10 +28,12 @@ export function UnenrollCourseModal({
     unenroll.mutate(course.id, {
       onSuccess: () => setNotice(`You have unenrolled from “${course.title}”.`),
       onError: (error) =>
-        setNotice(
-          error.message ||
+        setNotice({
+          type: "error",
+          message:
+            error.message ||
             `Could not unenroll from “${course.title}”. Please try again.`,
-        ),
+        }),
       onSettled: onClose,
     });
   };

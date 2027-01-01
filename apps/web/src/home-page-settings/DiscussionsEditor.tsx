@@ -60,7 +60,7 @@ function CommentTile({
     <li
       // The outline marks the card off the settings surface it sits on,
       // which shares its colour.
-      className={`flex min-w-0 flex-col ${guestHomeCommentCardClass} p-0! ring-1 ring-[color-mix(in_srgb,var(--text)_10%,transparent)] ${dimmed ? "opacity-55" : ""}`}
+      className={`flex min-w-0 flex-col ${guestHomeCommentCardClass} p-0! ring-1 ring-[color-mix(in_srgb,var(--text)_10%,transparent)] ${dimmed ? "opacity-70 [--muted:var(--text)] [--text-secondary:var(--text)]" : ""}`}
     >
       <a
         href={getGuestHomeCommentDestination(discussion)}

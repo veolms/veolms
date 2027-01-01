@@ -2,9 +2,7 @@ import {
   WORKSHOP_DEFAULT_TIME_ZONE,
   formatMoney,
   isOpenEndedSession,
-  type WorkshopAdminListItem,
   type WorkshopPublicState,
-  type WorkshopSessionState,
 } from "@veolms/contracts";
 
 import { elevatedCardClasses } from "../components/ElevatedCard";
@@ -17,32 +15,20 @@ export const inputClass =
 
 export const fieldClass = `${inputClass} h-11 rounded-xl`;
 
+/** The date field takes the colours of the fields around it. */
+export { dateFieldFill as dateFieldColours } from "../components/formStyles";
+
 export const selectTriggerClass =
   "h-11! p-0! bg-transparent! shadow-none! border-0! text-sm font-medium hover:bg-transparent! flex w-full items-center justify-between";
+
+/** One workshop, open in the panel beside the list. The learner's page links here too. */
+export function workshopEditPath(workshopId: string): string {
+  return `/workshops/${workshopId}/edit`;
+}
 
 /** What a card says about a workshop, in one word. */
 export type WorkshopDisplayStatus =
   "draft" | "upcoming" | "live" | "past" | "cancelled";
-
-export function workshopDisplayStatus(
-  item: Pick<
-    WorkshopAdminListItem,
-    "status" | "nextSessionAt" | "lastSessionEndsAt"
-  >,
-  now: number = Date.now(),
-): WorkshopDisplayStatus {
-  if (item.status === "draft") return "draft";
-  if (item.status === "cancelled") return "cancelled";
-  const lastEnd = item.lastSessionEndsAt
-    ? new Date(item.lastSessionEndsAt).getTime()
-    : null;
-  if (lastEnd !== null && lastEnd <= now) return "past";
-  const next = item.nextSessionAt
-    ? new Date(item.nextSessionAt).getTime()
-    : null;
-  if (next !== null && next <= now) return "live";
-  return "upcoming";
-}
 
 export function workshopStatusLabel(status: WorkshopDisplayStatus): string {
   switch (status) {
@@ -62,7 +48,7 @@ export function workshopStatusLabel(status: WorkshopDisplayStatus): string {
 export function workshopStatusClass(status: WorkshopDisplayStatus): string {
   switch (status) {
     case "upcoming":
-      return "bg-(--accent)/12 text-(--accent) border border-(--accent)/20";
+      return "bg-(--accent)/12 text-(--accent-ink,var(--accent)) border border-(--accent)/20";
     case "live":
       return "bg-emerald-500/12 text-emerald-500 border border-emerald-500/20";
     case "cancelled":
@@ -73,35 +59,12 @@ export function workshopStatusClass(status: WorkshopDisplayStatus): string {
   }
 }
 
-export function sessionStateLabel(state: WorkshopSessionState): string {
-  switch (state) {
-    case "upcoming":
-      return "Upcoming";
-    case "join_open":
-      return "Starting soon";
-    case "live":
-      return "Live now";
-    case "ended":
-      return "Ended";
-  }
-}
-
 export function formatWorkshopPrice(
   priceMinor: number | null,
   currency: string,
 ): string {
   if (priceMinor === null || priceMinor === 0) return "Free";
   return formatMoney(priceMinor, { currency });
-}
-
-export function formatRegistrations(
-  count: number,
-  capacity: number | null,
-): string {
-  if (capacity === null) {
-    return count === 1 ? "1 joined or added" : `${count} joined or added`;
-  }
-  return `${count} / ${capacity} seats`;
 }
 
 /** "Wed, 12 Nov 2026" */
@@ -322,7 +285,7 @@ export function publicStateLabel(state: WorkshopPublicState): string {
 export function publicStateClass(state: WorkshopPublicState): string {
   switch (state) {
     case "live":
-      return "bg-emerald-500 text-white";
+      return "bg-emerald-700 text-white";
     case "ended":
       return "bg-black/60 text-white";
     case "upcoming":

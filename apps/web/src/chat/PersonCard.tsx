@@ -3,7 +3,7 @@ import { ChatCircleTextIcon as ChatCircleText } from "@phosphor-icons/react/Chat
 import { ProhibitIcon as Prohibit } from "@phosphor-icons/react/Prohibit";
 import { UserCircleIcon as UserCircle } from "@phosphor-icons/react/UserCircle";
 import type { ChatPersonCardResponse } from "@veolms/contracts";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useNavigate } from "react-router";
 
@@ -11,10 +11,12 @@ import { getApiError } from "../lib/api-error";
 import { cn } from "../lib/utils";
 import { screenBox } from "../shell/readAppInsets";
 import { useAppInsetsKey } from "../shell/useScreenEdgePadding";
-import { useBackDismiss } from "../navigation/useBackDismiss";
+import { useModalLayer } from "../components/layers/useModalLayer";
 import { getPublicProfilePath } from "../profiles/ProfileLink";
 import { useAssistantInfo } from "../services/assistant";
 import { useBlockUser, useChatPersonCard } from "../services/chat";
+import { askFirst } from "../shell/askFirst";
+import { blockQuestion } from "./chatQuestions";
 import { ChatAvatar } from "./ChatAvatar";
 import { ChatIconTheme } from "./ChatControls";
 import { teamBadge } from "../team/teamBadge";
@@ -79,7 +81,7 @@ export function PersonCard({
   const [sheet, setSheet] = useState(
     () => typeof window !== "undefined" && window.innerWidth < 640,
   );
-  const dismissThen = useBackDismiss({ open: true, onDismiss: onClose });
+  const dismissThen = useModalLayer(boxRef, onClose);
   useSwipeDownToClose({
     sheetRef: boxRef,
     backdropRef,
@@ -87,17 +89,6 @@ export function PersonCard({
     enabled: sheet,
     onClose,
   });
-
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.stopPropagation();
-        onClose();
-      }
-    };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
-  }, [onClose]);
 
   // Placed again when the insets change (the phone is turned) while open,
   // and once more after it turns from the bottom sheet into the card, so it
@@ -163,6 +154,7 @@ export function PersonCard({
           role="dialog"
           aria-modal="true"
           aria-label={shown.name}
+          tabIndex={-1}
           onClick={(event) => event.stopPropagation()}
           style={
             sheet
@@ -174,7 +166,7 @@ export function PersonCard({
                 }
           }
           className={cn(
-            "overflow-hidden bg-(--chat-panel) text-(--text) shadow-[0_18px_50px_rgb(0_0_0/0.45)]",
+            "overflow-hidden bg-(--chat-panel) text-(--text) outline-none shadow-[0_18px_50px_rgb(0_0_0/0.45)]",
             sheet
               ? "max-h-[85vh] w-full overflow-y-auto overscroll-contain rounded-t-2xl pb-(--app-inset-bottom)"
               : "fixed max-h-[80vh] overflow-y-auto rounded-2xl border border-solid border-(--chat-line)",
@@ -315,20 +307,21 @@ export function PersonCard({
               <button
                 type="button"
                 disabled={block.isPending}
-                onClick={() =>
-                  block.mutate(
-                    { userId: person.id, blocked: !data.blockedByMe },
-                    {
-                      onSuccess: () =>
+                onClick={() => {
+                  const blocked = !data.blockedByMe;
+                  // mutateAsync: it still answers after the card has closed.
+                  const set = () =>
+                    void block.mutateAsync({ userId: person.id, blocked }).then(
+                      () =>
                         onToast(
-                          data.blockedByMe
-                            ? `${shown.name} unblocked`
-                            : `${shown.name} blocked`,
+                          `${shown.name} ${blocked ? "blocked" : "unblocked"}`,
                         ),
-                      onError: (error) => onToast(getApiError(error).message),
-                    },
-                  )
-                }
+                      (error) => onToast(getApiError(error).message),
+                    );
+                  if (!blocked) set();
+                  else
+                    dismissThen(() => askFirst(blockQuestion(shown.name), set));
+                }}
                 className="flex w-full cursor-pointer items-center gap-3 border-0 bg-transparent px-5 py-3 text-left text-[0.86rem] text-red-500 hover:bg-(--chat-hover)"
               >
                 <Prohibit size={20} aria-hidden="true" />

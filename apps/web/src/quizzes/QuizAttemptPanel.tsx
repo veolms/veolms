@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { onlineManager, useQueryClient } from "@tanstack/react-query";
 import { CheckCircleIcon as CheckCircle } from "@phosphor-icons/react/CheckCircle";
+import { ClockIcon as Clock } from "@phosphor-icons/react/Clock";
 import { WarningCircleIcon as WarningCircle } from "@phosphor-icons/react/WarningCircle";
 import { AnimatePresence, motion, type Variants } from "motion/react";
 import {
@@ -10,21 +11,28 @@ import {
 } from "@veolms/contracts";
 import { Button } from "../components/Button";
 import { LoadingSpinnerIcon } from "../components/LoadingSpinner";
-import { getApiError } from "../lib/api-error";
+import { getApiError, isNetworkFailure } from "../lib/api-error";
 import {
   AutosaveStatus,
   isAutosaveUnsaved,
   useAutosync,
 } from "../lib/autosync";
+import { awaitFlushUntilSettledOrOffline } from "../lib/autosync/manager";
+import { testConnection } from "../lib/connection";
 import { courseKeys } from "../services/courses";
 import { quizKeys } from "../services/quizzes";
 import {
+  isHandedInFromHere,
+  saveQuizAnswers,
+} from "../services/quizzes/kept-quizzes";
+import { useWaitingActions } from "../services/waitingActions";
+import {
+  useIsQuizOnDevice,
   useMyQuizAssignments,
   useQuizAttempt,
   useQuizPricingPreview,
   useQuizResult,
 } from "../services/quizzes/quizzes.queries";
-import { quizzesService } from "../services/quizzes/quizzes.service";
 import {
   useStartQuizAttempt,
   useSubmitQuizAttempt,
@@ -63,6 +71,8 @@ import {
   type QuizAttemptDraft,
 } from "./quizDraft";
 import { QuizEnrollmentCard } from "./QuizEnrollmentCard";
+import { holdPageReload } from "../lib/chunk-reload";
+import { useOnlineStatus } from "../lib/useOnlineStatus";
 
 /**
  * An error as a learner should read it. A request the server could not
@@ -89,6 +99,17 @@ function firstRefusedQuestionId(error: unknown) {
     { error?: { issues?: Array<{ path?: unknown }> } } | undefined;
   const path = details?.error?.issues?.[0]?.path;
   return typeof path === "string" ? path.replace(/^\/questions\//, "") : null;
+}
+
+/** Resolves when the browser is online again. */
+function backOnline() {
+  return new Promise<void>((resolve) => {
+    const unsubscribe = onlineManager.subscribe((online) => {
+      if (!online) return;
+      unsubscribe();
+      resolve();
+    });
+  });
 }
 
 /**
@@ -142,6 +163,8 @@ export function QuizAttemptPanel({
   onPassed,
   lessonBadge,
 }: QuizAttemptPanelProps) {
+  // Answers being chosen: the page is not reloaded under a quiz.
+  useEffect(() => holdPageReload(), []);
   const [attemptId, setAttemptId] = useState(activeAttemptId);
   const [result, setResult] = useState<QuizResult | null>(null);
   // A first attempt starts as the quiz opens. Once the student has attempted
@@ -215,6 +238,18 @@ export function QuizAttemptPanel({
     reset: resetStart,
   } = start;
   const submit = useSubmitQuizAttempt();
+  // Handed in from this device: waits for internet, or was not accepted.
+  const handedIn = useWaitingActions().find(
+    ({ written }) => written?.kind === "quiz" && written.clientId === attemptId,
+  );
+  const isOnDevice = useIsQuizOnDevice(attemptId);
+  const isOnline = useOnlineStatus();
+  // Stays once it has waited: what comes next is its result, not the quiz.
+  const [handedInId, setHandedInId] = useState<string | null>(null);
+  if (handedIn && attemptId && handedInId !== attemptId) {
+    setHandedInId(attemptId);
+  }
+  const wasHandedIn = attemptId !== null && handedInId === attemptId;
   const attemptQuery = useQuizAttempt(attemptId);
   const attempt = attemptQuery.data;
   // The server has closed this attempt — time ran out, or it was handed in
@@ -305,24 +340,23 @@ export function QuizAttemptPanel({
     // A written answer over its maximum waits on its own (the server would
     // refuse the whole batch with it); every other answer keeps saving.
     sync: (draft) =>
-      quizzesService
-        .saveAnswers(
-          attempt!.id,
-          toBulkQuizAnswers(withoutOverLimitAnswers(attempt!, draft)),
-        )
-        .catch((error: unknown) => {
-          // The attempt is gone: see the restart below. Asking for it again
-          // is what notices.
-          if (getApiError(error).code === "QUIZ_REMOVED") {
-            setSaveFoundQuizRemoved(true);
-          }
-          if (getApiError(error).code === "ATTEMPT_NOT_FOUND") {
-            void attemptQuery.refetch();
-          }
-          throw error;
-        }),
+      saveQuizAnswers(
+        attempt!.id,
+        toBulkQuizAnswers(withoutOverLimitAnswers(attempt!, draft)),
+      ).catch((error: unknown) => {
+        // The attempt is gone: see the restart below. Asking for it again
+        // is what notices.
+        if (getApiError(error).code === "QUIZ_REMOVED") {
+          setSaveFoundQuizRemoved(true);
+        }
+        if (getApiError(error).code === "ATTEMPT_NOT_FOUND") {
+          void attemptQuery.refetch();
+        }
+        throw error;
+      }),
   });
-  const answersUnsaved = isAutosaveUnsaved(autosync.status);
+  const isSavedHere = isOnDevice && autosync.status === "offline";
+  const answersUnsaved = !isSavedHere && isAutosaveUnsaved(autosync.status);
   // The saved-state check clears the "couldn't save" notice once autosave
   // catches up on its own.
   useEffect(() => {
@@ -332,6 +366,9 @@ export function QuizAttemptPanel({
   const autosyncIsRestoring = autosync.isRestoring;
   const flushAutosync = autosync.flush;
   const discardAutosync = autosync.discard;
+  const isAutosyncSaved = autosync.isSaved;
+  const latestDraftRef = useRef(autosyncValue);
+  latestDraftRef.current = autosyncValue;
 
   useEffect(() => {
     if (
@@ -380,12 +417,22 @@ export function QuizAttemptPanel({
 
   const refetchAttempt = attemptQuery.refetch;
 
+  // Sent, perhaps from another tab or after the app was closed: asked for
+  // again, the attempt is closed and its result is shown.
+  const isSent = wasHandedIn && !handedIn && !result && !submit.isPending;
+  useEffect(() => {
+    if (isSent) void refetchAttempt();
+  }, [isSent, refetchAttempt]);
+
   // An open attempt is removed when the author publishes new questions for
   // the quiz: the learner restarts on those, without using up an attempt.
   // The page that still had the old attempt open finds it gone and starts
   // again here, instead of stopping at "Unable to open this quiz".
   const attemptGone =
-    Boolean(attemptId) && !result && attemptErrorCode === "ATTEMPT_NOT_FOUND";
+    Boolean(attemptId) &&
+    !result &&
+    !handedIn &&
+    attemptErrorCode === "ATTEMPT_NOT_FOUND";
   useEffect(() => {
     if (!attemptGone) return;
     dismissedAttemptIdRef.current = attemptId;
@@ -393,12 +440,13 @@ export function QuizAttemptPanel({
     expiryRefreshRef.current = null;
     discardAutosync();
     resetStart();
-    setRestartedForUpdate(true);
+    // Handed in from this device and refused: nothing was updated.
+    setRestartedForUpdate(!wasHandedIn);
     // The count of attempts the page was given still includes the one that
     // is gone; without this it would stop to ask before starting.
-    setStartConfirmed(true);
+    setStartConfirmed(!wasHandedIn);
     setAttemptId(null);
-  }, [attemptGone, attemptId, discardAutosync, resetStart]);
+  }, [attemptGone, attemptId, discardAutosync, resetStart, wasHandedIn]);
   // Ticks once a second, but outside this component's state: only the
   // countdown is drawn again each second, and this panel when time runs out.
   const quizClock = useQuizClock(attempt?.expiresAt);
@@ -413,6 +461,22 @@ export function QuizAttemptPanel({
   const timeExpired = useQuizTimeExpired(quizClock, expiresAtMs, clockOffsetMs);
 
   const submitAttempt = submit.mutateAsync;
+  /** Hands in a quiz that is on this device; false for any other. */
+  const handInFromDevice = useCallback(
+    async (id: string, draft: QuizAttemptDraft, allowIncomplete: boolean) => {
+      if (!(await isHandedInFromHere(id))) return false;
+      const next = await submitAttempt({
+        attemptId: id,
+        allowIncomplete,
+        answers: toBulkQuizAnswers(draft).answers,
+      });
+      setResult(next);
+      discardAutosync();
+      if (next.passed) onPassed?.(next);
+      return true;
+    },
+    [discardAutosync, onPassed, submitAttempt],
+  );
   useEffect(() => {
     if (
       !attempt ||
@@ -428,7 +492,16 @@ export function QuizAttemptPanel({
     setIsSubmitting(true);
     void (async () => {
       try {
+        const draft = withoutOverLimitAnswers(attempt, latestDraftRef.current);
+        if (await handInFromDevice(attempt.id, draft, true)) return;
         await flushAutosync().catch(() => undefined);
+        // Offline, the submit would be held and then sent together with the
+        // held save, ahead of the newest answers. Wait for the connection,
+        // save, and only then hand in.
+        if (!onlineManager.isOnline()) {
+          await backOnline();
+          await flushAutosync().catch(() => undefined);
+        }
         const next = await submitAttempt({ attemptId: attempt.id });
         setResult(next);
         discardAutosync();
@@ -445,6 +518,7 @@ export function QuizAttemptPanel({
     attempt,
     discardAutosync,
     flushAutosync,
+    handInFromDevice,
     onPassed,
     refetchAttempt,
     submitAttempt,
@@ -562,6 +636,42 @@ export function QuizAttemptPanel({
     );
   }
 
+  if (handedIn?.refused) {
+    return (
+      <QuizStageMessage
+        lessonBadge={lessonBadge}
+        onBackToVideo={onBackToVideo}
+        role="alert"
+        visual={
+          <span className="grid size-12 place-items-center rounded-2xl bg-[color-mix(in_srgb,var(--quiz-negative)_13%,transparent)] text-(--quiz-negative)">
+            <WarningCircle size={26} weight="duotone" aria-hidden="true" />
+          </span>
+        }
+        title="Your quiz was not accepted"
+      >
+        {handedIn.refused} Your answers are still on this device.
+      </QuizStageMessage>
+    );
+  }
+  if (handedIn) {
+    return (
+      <QuizStageMessage
+        lessonBadge={lessonBadge}
+        onBackToVideo={onBackToVideo}
+        role="status"
+        visual={
+          <span className="grid size-12 place-items-center rounded-2xl bg-[color-mix(in_srgb,var(--accent)_12%,transparent)] text-(--accent-ink,var(--accent))">
+            <Clock size={26} weight="duotone" aria-hidden="true" />
+          </span>
+        }
+        title={isOnline ? "Not sent yet, still trying" : "Waiting for internet"}
+      >
+        Your answers are saved on this device. They are sent and graded when the
+        internet is back, also if you close the app.
+      </QuizStageMessage>
+    );
+  }
+
   const apiError = startError ? getApiError(startError) : null;
   // A paid quiz the student has not bought yet. The server also reports this as
   // QUIZ_ENROLLMENT_REQUIRED if the attempt is started anyway.
@@ -657,7 +767,8 @@ export function QuizAttemptPanel({
     isStarting ||
     !attempt ||
     attemptClosed ||
-    attemptGone
+    attemptGone ||
+    isSent
   ) {
     return (
       <QuizStageMessage
@@ -813,8 +924,19 @@ export function QuizAttemptPanel({
     setIsSubmitting(true);
     setSaveFailed(false);
     try {
+      const saving = autosync.flush();
+      // A save cut off by the internet going waits for its return.
+      await awaitFlushUntilSettledOrOffline(() => saving);
+      if (await handInFromDevice(attemptId, autosync.value, allowIncomplete))
+        return;
       try {
-        await autosync.flush();
+        await saving;
+        // A submit sent offline is held, and later goes out together with a
+        // save of anything changed meanwhile. So it waits here instead.
+        if (!onlineManager.isOnline() && isAutosyncSaved()) {
+          await backOnline();
+          await autosync.flush();
+        }
       } catch (error) {
         const code = getApiError(error).code;
         if (code === "ATTEMPT_NOT_ACTIVE" || code === "ATTEMPT_EXPIRED") {
@@ -828,6 +950,11 @@ export function QuizAttemptPanel({
         setSaveFailed(true);
         return;
       }
+      // Offline, `flush` returns without saving: nothing is handed in.
+      if (!isAutosyncSaved()) {
+        setSaveFailed(true);
+        return;
+      }
       const next = await submit.mutateAsync({ attemptId, allowIncomplete });
       setResult(next);
       autosync.discard();
@@ -835,6 +962,16 @@ export function QuizAttemptPanel({
         onPassed(next);
       }
     } catch (error) {
+      // No answer: a quiz on this device is handed in from here instead.
+      if (isNetworkFailure(error)) {
+        await testConnection();
+        const isDone = await handInFromDevice(
+          attemptId,
+          autosync.value,
+          allowIncomplete,
+        ).catch(() => false);
+        if (isDone) return;
+      }
       /* Autosync keeps the draft for retry. */
       // A written answer too short or too long: go to it. The notice below
       // says what to change.
@@ -899,7 +1036,11 @@ export function QuizAttemptPanel({
           }
         >
           <span className="max-w-32 sm:max-w-56 [&>p]:truncate">
-            <AutosaveStatus status={autosync.status} />
+            {isSavedHere ? (
+              <p role="status">Saved on this device</p>
+            ) : (
+              <AutosaveStatus status={autosync.status} />
+            )}
           </span>
         </QuizStatusChip>
       </QuizStageBar>

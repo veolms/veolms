@@ -1,5 +1,7 @@
 # Created by install.sh: your secrets. Never commit.
 .env
+.env.new
+.env.before-settings*
 backups/
 # Built at release time (packages/deploy-agent), and the installer's log.
 veolms-setup.mjs

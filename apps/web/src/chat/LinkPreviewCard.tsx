@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
-import api from "../lib/api-client";
+import api, { getApiError } from "../lib/api-client";
+import { isFinalRefusal } from "../lib/api-error";
 
 export interface ChatLinkPreview {
   url: string;
@@ -26,6 +27,8 @@ export function extractFirstPreviewUrl(text: string): string | null {
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
       return null;
     }
+    // A name or password in a link stays out of the request's address.
+    if (parsed.username || parsed.password) return null;
     return parsed.toString();
   } catch {
     return null;
@@ -44,8 +47,9 @@ function fetchPreview(url: string): Promise<ChatLinkPreview | null> {
       clientCache.set(url, value);
       return value;
     })
-    .catch(() => {
-      clientCache.set(url, null);
+    .catch((error: unknown) => {
+      // "Too many requests" or no connection passes: the next card asks again.
+      if (isFinalRefusal(getApiError(error).status)) clientCache.set(url, null);
       return null;
     })
     .finally(() => {
@@ -61,31 +65,35 @@ function fetchPreview(url: string): Promise<ChatLinkPreview | null> {
  */
 export function LinkPreviewCard({ text }: { text: string }) {
   const url = extractFirstPreviewUrl(text);
-  const [preview, setPreview] = useState<ChatLinkPreview | null>(() =>
-    url && clientCache.has(url) ? (clientCache.get(url) ?? null) : null,
-  );
+  // With the link it was read for: an edited message does not show the old
+  // link’s card over the new one.
+  const [read, setRead] = useState<{
+    url: string;
+    preview: ChatLinkPreview | null;
+  } | null>(null);
+  const preview = !url
+    ? null
+    : read?.url === url
+      ? read.preview
+      : (clientCache.get(url) ?? null);
   const [imageFailed, setImageFailed] = useState(false);
 
   useEffect(() => {
     setImageFailed(false);
-    if (!url) {
-      setPreview(null);
-      return;
-    }
-    if (clientCache.has(url)) {
-      setPreview(clientCache.get(url) ?? null);
-      return;
-    }
+    if (!url || clientCache.has(url)) return;
     let cancelled = false;
     void fetchPreview(url).then((next) => {
-      if (!cancelled) setPreview(next);
+      if (!cancelled) setRead({ url, preview: next });
     });
     return () => {
       cancelled = true;
     };
   }, [url]);
 
-  if (!preview || (!preview.title && !preview.description && !preview.imageUrl)) {
+  if (
+    !preview ||
+    (!preview.title && !preview.description && !preview.imageUrl)
+  ) {
     return null;
   }
 
@@ -100,14 +108,14 @@ export function LinkPreviewCard({ text }: { text: string }) {
 
   return (
     <a
-      href={preview.url}
+      href={url ?? preview.url}
       target="_blank"
       rel="noopener noreferrer"
       onClick={(event) => event.stopPropagation()}
-      className="mb-1.5 block max-w-[320px] overflow-hidden rounded-lg border border-black/10 bg-black/[0.04] no-underline transition-colors hover:bg-black/[0.07] dark:border-white/10 dark:bg-white/[0.06] dark:hover:bg-white/[0.1]"
+      className="mb-1.5 block max-w-[320px] overflow-hidden rounded-lg border border-solid border-(--chat-line) bg-[color-mix(in_srgb,var(--text)_5%,transparent)] no-underline transition-colors hover:bg-[color-mix(in_srgb,var(--text)_9%,transparent)]"
     >
       {preview.imageUrl && !imageFailed ? (
-        <div className="aspect-[1.91/1] w-full overflow-hidden bg-black/10">
+        <div className="aspect-[1.91/1] w-full overflow-hidden bg-[color-mix(in_srgb,var(--text)_8%,transparent)]">
           <img
             src={preview.imageUrl}
             alt=""

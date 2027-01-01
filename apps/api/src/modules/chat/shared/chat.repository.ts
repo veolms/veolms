@@ -9,7 +9,7 @@ import type {
   DatabaseExecutor as Executor,
 } from "@veolms/database";
 import { ASSISTANT_USER_IDS, SYSTEM_NOTICES_USER_ID } from "@veolms/database";
-import { sql, type Selectable } from "kysely";
+import { sql, type RawBuilder, type Selectable } from "kysely";
 
 import {
   fuzzyMatchesAny,
@@ -17,6 +17,21 @@ import {
   isFuzzySearchTerm,
 } from "../../../lib/fuzzy-search.ts";
 import { CHAT_CHANNEL } from "../realtime/chat-bus.ts";
+
+/**
+ * A file its owner sent to the Veo Agent takes none of their space there.
+ * Passed on it does, once: unless a passed-on one that counts is still there.
+ */
+const TAKES_NEW_SPACE = `(
+  source.storage_exempt and not exists (
+    select 1 from chat_uploads counted
+    where counted.storage_key = source.storage_key
+      and not counted.storage_exempt
+      and not counted.is_copy
+      and not counted.message_deleted
+      and counted.removed_at is null
+  )
+)`;
 
 /**
  * Every chat query. The chat tables are owned by this module; the course
@@ -89,7 +104,7 @@ export interface MessageRow {
   task_seq?: string | null;
   task_row_id?: string | null;
   task_title?: string | null;
-  task_status?: "todo" | "doing" | "done" | null;
+  task_status?: "todo" | "doing" | "review" | "done" | null;
   task_due_on?: string | null;
   task_status_changed_at?: Date | null;
   task_assignee_id?: string | null;
@@ -155,6 +170,53 @@ export interface SendResult {
 /** Chat writes don't wait for the synchronous copy (plan decision 8). */
 async function localCommit(trx: Executor): Promise<void> {
   await sql`set local synchronous_commit = local`.execute(trx);
+}
+
+/**
+ * Who hears about a chat message, for member `cm` and message `m`. One set
+ * of rules for a push sent now and one held through quiet hours.
+ */
+function mayHearOf(senderId: RawBuilder<unknown>) {
+  return sql`(
+    m.deleted_at is null
+    and cm.state = 'active'
+    and (cm.muted_until is null or cm.muted_until <= now())
+    -- Not from before they cleared or deleted the chat.
+    and m.seq > coalesce(cm.cleared_seq, 0)
+    and not exists (
+      select 1 from chat_hidden_messages hidden
+      where hidden.user_id = cm.user_id
+        and hidden.room_id = m.room_id and hidden.seq = m.seq
+    )
+    and not exists (
+      select 1 from chat_user_blocks b
+      where b.blocker_id = cm.user_id and b.blocked_id = ${senderId}
+    )
+  )`;
+}
+
+function hearsMessage(mentionsOnly: boolean) {
+  return sql`(
+    cm.last_read_seq < m.seq
+    and (
+      (cm.notify_level = 'all' and ${!mentionsOnly})
+      or (
+        cm.notify_level in ('all', 'mentions')
+        and (m.mention_all or cm.user_id = any (m.mentions))
+      )
+    )
+  )`;
+}
+
+function hearsReaction(reactorId: RawBuilder<unknown>) {
+  return sql`(
+    cm.notify_level <> 'none'
+    and exists (
+      select 1 from chat_reactions r
+      where r.room_id = m.room_id and r.seq = m.seq
+        and r.user_id = ${reactorId}
+    )
+  )`;
 }
 
 export function createChatRepository() {
@@ -275,6 +337,7 @@ export function createChatRepository() {
           speech_to_text_enabled: true,
           speech_minutes_per_day: 60,
           speech_keyterms: [] as string[],
+          max_scheduled_per_person: 10,
           updated_by: null,
           updated_at: new Date(0),
         }
@@ -291,6 +354,7 @@ export function createChatRepository() {
         speech_to_text_enabled?: boolean;
         speech_minutes_per_day?: number;
         speech_keyterms?: string[];
+        max_scheduled_per_person?: number;
       },
       userId: string,
     ) {
@@ -455,6 +519,42 @@ export function createChatRepository() {
         .executeTakeFirst();
     },
 
+    /** Holds the chat until the transaction ends, against another answer. */
+    async lockRoom(trx: Executor, roomId: string) {
+      await trx
+        .selectFrom("chat_rooms")
+        .select("id")
+        .where("id", "=", roomId)
+        .forUpdate()
+        .execute();
+    },
+
+    /**
+     * Accepts a chat request, for the room and the person asked in one step.
+     * Nothing happens (undefined) when it is no longer open, so an answer
+     * given at the same moment, such as a decline, always stands.
+     */
+    async acceptDirectRequest(db: Executor, roomId: string) {
+      const result = await sql<{ last_event_seq: string }>`
+        with room as (
+          update chat_rooms
+          set direct_status = 'accepted',
+              updated_at = now(),
+              last_event_seq = last_event_seq + 1
+          where id = ${roomId} and direct_status = 'requested'
+          returning id, requested_by, last_event_seq
+        ), asked as (
+          update chat_members
+          set state = 'active', updated_at = now()
+          from room
+          where chat_members.room_id = room.id
+            and chat_members.user_id is distinct from room.requested_by
+        )
+        select last_event_seq from room
+      `.execute(db);
+      return result.rows[0];
+    },
+
     async anyCourseAllowsDirect(db: Executor, courseIds: readonly string[]) {
       if (courseIds.length === 0) return false;
       const row = await db
@@ -527,7 +627,11 @@ export function createChatRepository() {
             .onRef("lm.room_id", "=", "r.id")
             .onRef("lm.seq", "=", "r.last_seq"),
         )
-        .leftJoin("users as lu", "lu.id", "lm.sender_id")
+        .leftJoin("users as lu", (join) =>
+          join
+            .onRef("lu.id", "=", "lm.sender_id")
+            .on("lu.is_deleted", "=", false),
+        )
         .leftJoin("courses as c", "c.id", "r.course_id")
         .selectAll("r")
         .select([
@@ -640,6 +744,8 @@ export function createChatRepository() {
       // for "read by everyone": nobody can tell whether they read it.
       return db
         .selectFrom("chat_members as cm")
+        .innerJoin("users as u", "u.id", "cm.user_id")
+        .where("u.is_deleted", "=", false)
         .leftJoin("chat_profiles as p", "p.user_id", "cm.user_id")
         .select([
           "cm.room_id",
@@ -1093,6 +1199,16 @@ export function createChatRepository() {
         .executeTakeFirst();
     },
 
+    /** Closed or gone: nobody writes to them, and they do nothing here. */
+    async isAccountClosed(db: Executor, userId: string): Promise<boolean> {
+      const user = await db
+        .selectFrom("users")
+        .select("is_deleted")
+        .where("id", "=", userId)
+        .executeTakeFirst();
+      return user?.is_deleted !== false;
+    },
+
     async listMembersOf(db: Executor, roomId: string) {
       return db
         .selectFrom("chat_members")
@@ -1223,21 +1339,10 @@ export function createChatRepository() {
         join users u on u.id = cm.user_id
         where m.room_id = ${input.roomId}
           and m.seq = ${String(input.seq)}
-          and m.deleted_at is null
           and cm.user_id <> ${input.reactorId}
-          and cm.state = 'active'
           and u.is_deleted = false
-          and (cm.muted_until is null or cm.muted_until <= now())
-          and cm.notify_level <> 'none'
-          and exists (
-            select 1 from chat_reactions r
-            where r.room_id = m.room_id and r.seq = m.seq
-              and r.user_id = ${input.reactorId}
-          )
-          and not exists (
-            select 1 from chat_user_blocks b
-            where b.blocker_id = cm.user_id and b.blocked_id = ${input.reactorId}
-          )
+          and ${mayHearOf(sql`${input.reactorId}::uuid`)}
+          and ${hearsReaction(sql`${input.reactorId}::uuid`)}
       `.execute(db);
       return result.rows.map((row) => ({
         userId: row.user_id,
@@ -1253,6 +1358,8 @@ export function createChatRepository() {
         seq: number;
         senderId: string;
         mentionsOnly: boolean;
+        /** Asks about this person alone. */
+        onlyUserId?: string | undefined;
       },
     ) {
       const result = await sql<{
@@ -1280,33 +1387,109 @@ export function createChatRepository() {
         join users u on u.id = cm.user_id
         where m.room_id = ${input.roomId}
           and m.seq = ${String(input.seq)}
-          and cm.state = 'active'
           and cm.user_id <> ${input.senderId}
-          and cm.last_read_seq < m.seq
+          and (
+            ${input.onlyUserId ?? null}::uuid is null
+            or cm.user_id = ${input.onlyUserId ?? null}::uuid
+          )
           and u.is_deleted = false
-          and (cm.muted_until is null or cm.muted_until <= now())
-          and (
-            cm.notify_level = 'all'
-            or (
-              cm.notify_level = 'mentions'
-              and (m.mention_all or cm.user_id = any (m.mentions))
-            )
-          )
-          and (
-            ${!input.mentionsOnly}
-            or m.mention_all
-            or cm.user_id = any (m.mentions)
-          )
-          and not exists (
-            select 1 from chat_user_blocks b
-            where b.blocker_id = cm.user_id and b.blocked_id = ${input.senderId}
-          )
+          and ${mayHearOf(sql`${input.senderId}::uuid`)}
+          and ${hearsMessage(input.mentionsOnly)}
       `.execute(db);
       return result.rows.map((row) => ({
         userId: row.user_id,
         isMention: row.is_mention,
         unreadCount: Number(row.unread),
       }));
+    },
+
+    /**
+     * Of pushes held through someone's quiet hours, the newest one the same
+     * rules would still push now (a message before a reaction).
+     */
+    async newestHeldPush(
+      db: Executor,
+      input: {
+        userId: string;
+        roomId: string;
+        pushes: readonly {
+          deliveryId: string;
+          messageId: string;
+          senderId: string;
+        }[];
+        /** A large group: only @mentions are pushed. */
+        mentionsOnly: boolean;
+      },
+    ) {
+      const result = await sql<{
+        delivery_id: string;
+        message_id: string;
+        sender_id: string;
+        seq: string;
+        /** Set when the push is a reaction to this person's own message. */
+        emoji: string | null;
+      }>`
+        select
+          h."deliveryId" as delivery_id,
+          m.id as message_id,
+          coalesce(cr.user_id, h."senderId") as sender_id,
+          m.seq,
+          cr.emoji
+        from jsonb_to_recordset(${JSON.stringify(input.pushes)}::jsonb)
+          as h("deliveryId" uuid, "messageId" uuid, "senderId" uuid)
+        join chat_messages m
+          on m.id = h."messageId" and m.room_id = ${input.roomId}
+        join chat_members cm
+          on cm.room_id = m.room_id and cm.user_id = ${input.userId}
+        join push_deliveries held on held.id = h."deliveryId"
+        -- One push is held per message, so it also stands for whoever else
+        -- reacted since; the person it was held for comes first.
+        left join lateral (
+          select r.user_id, r.emoji from chat_reactions r
+          where m.sender_id = cm.user_id
+            and r.room_id = m.room_id and r.seq = m.seq
+            and r.user_id <> cm.user_id
+            and (
+              r.user_id = h."senderId" or r.created_at >= held.created_at
+            )
+            and exists (
+              select 1 from users u
+              where u.id = r.user_id and u.is_deleted = false
+            )
+            and not exists (
+              select 1 from chat_user_blocks b
+              where b.blocker_id = cm.user_id and b.blocked_id = r.user_id
+            )
+          order by r.user_id = h."senderId" desc, r.created_at desc
+          limit 1
+        ) cr on true
+        where ${mayHearOf(sql`coalesce(cr.user_id, h."senderId")`)}
+          and case
+            -- Someone reacted to this person's own message.
+            when m.sender_id = cm.user_id then
+              ${hearsReaction(sql`cr.user_id`)}
+            else
+              ${hearsMessage(input.mentionsOnly)}
+              -- A newer one already rang (quiet hours skipped for a while).
+              -- Asks nothing of m, so it is worked out once for the chat.
+              and m.seq >= coalesce((
+                select max(newer.seq) from chat_messages newer
+                join push_deliveries p
+                  on p.dedupe_key =
+                    'chat:' || newer.id || ':' || ${input.userId}::text
+                  and p.status = 'sent'
+                where newer.room_id = ${input.roomId}
+                  and newer.seq > (
+                    select min(oldest.seq) from chat_messages oldest
+                    where oldest.id =
+                      any(${input.pushes.map((push) => push.messageId)}::uuid[])
+                  )
+              ), 0)
+          end
+        order by cr.emoji is not null, m.seq desc
+        limit 1
+      `.execute(db);
+      return result.rows[0] ?? null;
     },
 
     async countPinnedChats(db: Executor, userId: string) {
@@ -1332,6 +1515,8 @@ export function createChatRepository() {
     async countActiveMembers(db: Executor, roomId: string) {
       const row = await db
         .selectFrom("chat_members")
+        .innerJoin("users", "users.id", "chat_members.user_id")
+        .where("users.is_deleted", "=", false)
         .select(sql<string>`count(*)`.as("n"))
         .where("room_id", "=", roomId)
         .where("state", "=", "active")
@@ -1484,6 +1669,8 @@ export function createChatRepository() {
         exemptLimits: boolean;
         maxBeforeAccept: number | null;
         attachments?: readonly ChatAttachmentRef[];
+        /** At its time, not by its sender: they may not have seen the chat. */
+        bySystem?: boolean;
       },
       /** Runs in the same transaction once the message is saved (its seq). */
       inTransaction?: (trx: Executor, seq: number) => Promise<void>,
@@ -1508,7 +1695,8 @@ export function createChatRepository() {
         const row = result.rows[0]!;
         if (row.outcome === "sent" && row.message_seq !== null) {
           // Sending means you have seen the chat up to your own message, so
-          // a group's "everyone has read" (the ticks) can count you in.
+          // a group's "everyone has read" (the ticks) can count you in. One
+          // that went out by itself is only read when all before it was.
           await trx
             .updateTable("chat_members")
             .set({
@@ -1517,6 +1705,13 @@ export function createChatRepository() {
             })
             .where("room_id", "=", input.roomId)
             .where("user_id", "=", input.senderId)
+            .$if(input.bySystem === true, (query) =>
+              query.where(
+                "last_read_seq",
+                ">=",
+                sql<string>`${row.message_seq}::bigint - 1`,
+              ),
+            )
             .execute();
         }
         if (
@@ -1627,6 +1822,8 @@ export function createChatRepository() {
         | { kind: "recount_reactions" }
         /** Nothing changes but the change number (a task was set or done). */
         | { kind: "touch" },
+      /** Saved with the change, in its transaction. */
+      within?: (trx: Executor) => Promise<void>,
     ) {
       const set = (() => {
         switch (change.kind) {
@@ -1665,6 +1862,7 @@ export function createChatRepository() {
           where room_id = ${roomId}::uuid and seq = ${seq}::bigint
           returning version_seq
         `.execute(trx);
+        await within?.(trx);
         return result.rows[0] ? Number(result.rows[0].version_seq) : null;
       });
     },
@@ -1733,11 +1931,13 @@ export function createChatRepository() {
       return rows.map((row) => row.sender_id!);
     },
 
+    /** Newest first; `firstUserId`'s own comes before them, inside the limit. */
     async listReactions(
       db: Executor,
       roomId: string,
       seq: number,
       limit: number,
+      firstUserId: string,
     ) {
       return db
         .selectFrom("chat_reactions as r")
@@ -1752,6 +1952,7 @@ export function createChatRepository() {
         ])
         .where("r.room_id", "=", roomId)
         .where("r.seq", "=", String(seq))
+        .orderBy((eb) => eb("r.user_id", "=", firstUserId), "desc")
         .orderBy("r.created_at", "desc")
         .limit(limit)
         .execute();
@@ -1908,6 +2109,8 @@ export function createChatRepository() {
     async listActiveMemberIds(db: Executor, roomId: string) {
       const rows = await db
         .selectFrom("chat_members")
+        .innerJoin("users", "users.id", "chat_members.user_id")
+        .where("users.is_deleted", "=", false)
         .select("user_id")
         .where("room_id", "=", roomId)
         .where("state", "=", "active")
@@ -1991,6 +2194,7 @@ export function createChatRepository() {
         duration_ms: number | null;
         waveform: number[] | null;
         storage_key: string;
+        storage_exempt: boolean;
       },
     ) {
       await db
@@ -2041,6 +2245,8 @@ export function createChatRepository() {
       ownerId: string,
       roomId: string,
       ids: readonly string[],
+      /** `waiting`: files held by a message that is sent later. */
+      status: "ready" | "waiting" = "ready",
     ) {
       if (ids.length === 0) return [];
       return (
@@ -2050,7 +2256,7 @@ export function createChatRepository() {
           .where("id", "in", ids)
           .where("owner_id", "=", ownerId)
           .where("room_id", "=", roomId)
-          .where("status", "=", "ready")
+          .where("status", "=", status)
           // Deleted by its sender (to free space) before it was sent.
           .where("removed_at", "is", null)
           .execute()
@@ -2074,7 +2280,8 @@ export function createChatRepository() {
         message_seq: string | null;
       }>`
         update chat_uploads u
-          set removed_at = now(), message_deleted = true
+          -- A voice message's words go with its file.
+          set removed_at = now(), message_deleted = true, transcript = null
           where u.id = any (${[...ids]}::uuid[])
             and u.owner_id = ${ownerId}::uuid
             and not u.is_copy
@@ -2108,7 +2315,8 @@ export function createChatRepository() {
           attachments = coalesce((
             select jsonb_agg(
               case when a->>'id' = any (${[...uploadIds]}::text[])
-                then a || '{"removed": true}'::jsonb else a end
+                -- A deleted file's words go with it.
+                then (a - 'transcript') || '{"removed": true}'::jsonb else a end
               order by ord
             )
             from jsonb_array_elements(m.attachments) with ordinality as t (a, ord)
@@ -2119,9 +2327,79 @@ export function createChatRepository() {
     },
 
     /**
+     * Saves a voice message's words on its upload and in the message that
+     * shows it, and moves the chat's change number on. False when there is
+     * nothing to save them to any more: the message was deleted, or its
+     * sender deleted the file.
+     */
+    async saveTranscript(
+      db: Executor,
+      input: {
+        roomId: string;
+        seq: number;
+        uploadId: string;
+        transcript: string;
+      },
+    ): Promise<boolean> {
+      const { roomId, seq, uploadId, transcript } = input;
+      return db.transaction().execute(async (trx) => {
+        // Locked in the order the other changes take them, so none can
+        // deadlock with this one: the upload, the chat, then the message.
+        const upload = await trx
+          .selectFrom("chat_uploads")
+          .select("id")
+          .where("id", "=", uploadId)
+          .where("room_id", "=", roomId)
+          .where("message_seq", "=", String(seq))
+          .where("removed_at", "is", null)
+          .forUpdate()
+          .executeTakeFirst();
+        if (!upload) return false;
+        const room = await sql`
+          select id from chat_rooms where id = ${roomId}::uuid
+          for no key update
+        `.execute(trx);
+        if (room.rows.length === 0) return false;
+        const message = await sql`
+          select seq from chat_messages
+          where room_id = ${roomId}::uuid and seq = ${seq}::bigint
+            and deleted_at is null
+          for no key update
+        `.execute(trx);
+        if (message.rows.length === 0) return false;
+        await trx
+          .updateTable("chat_uploads")
+          .set({ transcript })
+          .where("id", "=", uploadId)
+          .execute();
+        await sql`
+          with bump as (
+            update chat_rooms set last_event_seq = last_event_seq + 1
+            where id = ${roomId}::uuid
+            returning last_event_seq
+          )
+          update chat_messages m set
+            attachments = (
+              select jsonb_agg(
+                case when a->>'id' = ${uploadId}
+                  then a || jsonb_build_object('transcript', ${transcript}::text)
+                  else a end
+                order by ord
+              )
+              from jsonb_array_elements(m.attachments) with ordinality as t (a, ord)
+            ),
+            version_seq = (select last_event_seq from bump)
+          where m.room_id = ${roomId}::uuid and m.seq = ${seq}::bigint
+        `.execute(trx);
+        return true;
+      });
+    },
+
+    /**
      * A forwarded file: a new ready upload for `roomId`, owned by the person
      * forwarding, pointing at the same stored object. In the source's order.
-     * A copy (`is_copy`): it takes no new space from the forwarder.
+     * A copy (`is_copy`): it takes no new space from the forwarder. A voice
+     * message's words stay in the chat they were said in (not copied).
      *
      * Only from a file that is there: stored (`ready`/`attached`), not
      * deleted by its sender to free space. The source row is locked while
@@ -2129,6 +2407,25 @@ export function createChatRepository() {
      * first, and the copy is refused, or sees the copy and keeps the stored
      * object for it.
      */
+    /**
+     * What forwarding these files takes of the forwarder's space: only files
+     * sent to the Veo Agent, which take none where they are.
+     */
+    async bytesToForward(
+      db: Executor,
+      input: { sourceRoomId: string; sourceIds: readonly string[] },
+    ): Promise<number> {
+      if (input.sourceIds.length === 0) return 0;
+      const row = await sql<{ bytes: string }>`
+        select coalesce(sum(size_bytes), 0) as bytes from chat_uploads source
+        where id = any (${[...input.sourceIds]}::uuid[])
+          and room_id = ${input.sourceRoomId}::uuid
+          and removed_at is null
+          and ${sql.raw(TAKES_NEW_SPACE)}
+      `.execute(db);
+      return Number(row.rows[0]?.bytes ?? 0);
+    },
+
     async copyUploadsForForward(
       db: Executor,
       input: {
@@ -2147,8 +2444,9 @@ export function createChatRepository() {
           )
           select gen_random_uuid(), ${input.ownerId}::uuid, ${input.roomId}::uuid,
             kind, mime_type, file_name, size_bytes, width, height,
-            duration_ms, waveform, storage_key, 'ready', true
-          from chat_uploads
+            duration_ms, waveform, storage_key, 'ready',
+            not ${sql.raw(TAKES_NEW_SPACE)}
+          from chat_uploads source
           where id = ${sourceId}::uuid and room_id = ${input.sourceRoomId}::uuid
             and status in ('ready', 'attached')
             and removed_at is null
@@ -2199,6 +2497,7 @@ export function createChatRepository() {
       ids: readonly string[],
       roomId: string,
       seq: number,
+      status: "ready" | "waiting" = "ready",
     ): Promise<number> {
       if (ids.length === 0) return 0;
       const result = await db
@@ -2206,7 +2505,7 @@ export function createChatRepository() {
         .set({ status: "attached", message_seq: String(seq) })
         .where("id", "in", ids)
         .where("room_id", "=", roomId)
-        .where("status", "=", "ready")
+        .where("status", "=", status)
         .where("removed_at", "is", null)
         .executeTakeFirst();
       return Number(result.numUpdatedRows);
@@ -2219,19 +2518,32 @@ export function createChatRepository() {
      * the whole file again, so one video retried a few times used up the
      * day's allowance.
      */
-    async uploadedBytesSince(db: Executor, ownerId: string, since: Date) {
+    async uploadedBytesSince(
+      db: Executor,
+      ownerId: string,
+      since: Date,
+      /** Also uploads that were started and not finished. */
+      withPending = false,
+    ) {
       const row = await db
         .selectFrom("chat_uploads")
         .select(sql<string | null>`sum(size_bytes)`.as("n"))
         .where("owner_id", "=", ownerId)
         .where("created_at", ">", since)
-        .where("status", "in", ["ready", "attached"])
+        .where(
+          "status",
+          "in",
+          withPending
+            ? ["pending", "ready", "waiting", "attached"]
+            : ["ready", "waiting", "attached"],
+        )
         .executeTakeFirst();
       return Number(row?.n ?? 0);
     },
 
     /**
-     * Uploads to remove from storage: never sent (pending/ready for a day),
+     * Uploads to remove from storage: never sent (for a day, and no message
+     * that is sent later holds them),
      * whose message is gone (retention) or deleted past its restore window,
      * or deleted by their sender to free space.
      */
@@ -2240,6 +2552,8 @@ export function createChatRepository() {
       olderThan: Date,
       deletedBefore: Date,
       limit: number,
+      /** Only among these. */
+      ids?: readonly string[],
     ) {
       // A group's icon is attached to the group, not to a message: it is
       // never removable while a group uses it (deleting it would also clear
@@ -2254,7 +2568,12 @@ export function createChatRepository() {
         from chat_uploads u
         left join chat_messages m on m.room_id = u.room_id and m.seq = u.message_seq
         where (
-             (u.status <> 'attached' and u.created_at < ${olderThan})
+             (u.status <> 'attached' and u.created_at < ${olderThan}
+               -- Held by a message that is sent later.
+               and not exists (
+                 select 1 from chat_scheduled_messages s
+                 where s.sender_id = u.owner_id and u.id = any (s.attachment_ids)
+               ))
           or (u.status = 'attached' and m.room_id is null)
           or (u.status = 'attached' and m.deleted_at < ${deletedBefore})
           -- Deleted by its sender to free space.
@@ -2263,9 +2582,42 @@ export function createChatRepository() {
           and not exists (
             select 1 from chat_rooms r where r.icon_upload_id = u.id
           )
+          ${ids ? sql`and u.id = any (${ids}::uuid[])` : sql``}
         limit ${limit}
       `.execute(db);
       return result.rows;
+    },
+
+    /**
+     * Deletes the ones of `listRemovableUploads` that still are removable:
+     * a message sent later may have taken one since. Run it in a transaction.
+     */
+    async deleteRemovableUploads(
+      trx: Executor,
+      ids: readonly string[],
+      olderThan: Date,
+      deletedBefore: Date,
+    ): Promise<string[]> {
+      if (ids.length === 0) return [];
+      // Held first, then looked at: nobody can take one in between.
+      await trx
+        .selectFrom("chat_uploads")
+        .select("id")
+        .where("id", "in", ids)
+        .orderBy("id")
+        .forUpdate()
+        .execute();
+      const still = await this.listRemovableUploads(
+        trx,
+        olderThan,
+        deletedBefore,
+        ids.length,
+        ids,
+      );
+      return this.deleteUploadsKeepingShared(
+        trx,
+        still.map((row) => row.id),
+      );
     },
 
     /**
@@ -2741,13 +3093,25 @@ export function createChatRepository() {
       return Number(result.numAffectedRows ?? 0);
     },
 
-    /** Clears the text of messages deleted before `cutoff` (no longer restorable). */
+    /**
+     * Clears the text of messages deleted before `cutoff` (no longer
+     * restorable), and the words written out from their voice messages.
+     */
     async clearDeletedBodies(db: Executor, cutoff: Date, limit: number) {
       const result = await sql`
-        update chat_messages m set body = '', reaction_counts = '{}'::jsonb
+        update chat_messages m set body = '', reaction_counts = '{}'::jsonb,
+          attachments = case
+            when jsonb_path_exists(m.attachments, '$[*].transcript ? (@ != null)')
+            then (
+              select jsonb_agg(a - 'transcript' order by ord)
+              from jsonb_array_elements(m.attachments) with ordinality as t (a, ord)
+            )
+            else m.attachments end
         from (
           select room_id, seq from chat_messages
-          where deleted_at < ${cutoff} and body <> ''
+          where deleted_at < ${cutoff}
+            and (body <> ''
+              or jsonb_path_exists(attachments, '$[*].transcript ? (@ != null)'))
           limit ${limit}
         ) old
         where m.room_id = old.room_id and m.seq = old.seq

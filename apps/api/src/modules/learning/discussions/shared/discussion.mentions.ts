@@ -5,6 +5,7 @@ import type {
   DiscussionVisibility,
   EngagementTargetType,
 } from "@veolms/contracts";
+import { findMentions } from "@veolms/contracts/username-rules";
 import type { Kysely, Transaction } from "kysely";
 import {
   createOutboxService,
@@ -12,7 +13,10 @@ import {
 } from "../../../../events/outbox.service.ts";
 import { extractPlainText } from "./discussion.utils.ts";
 import { DISCUSSION_CONSTANTS } from "./discussion.constants.ts";
-import { createDiscussionAccess } from "./discussion.access.ts";
+import {
+  createDiscussionAccess,
+  type DiscussionAccess,
+} from "./discussion.access.ts";
 import { createDiscussionRepository } from "./discussion.repository.ts";
 import {
   commentDeepLink,
@@ -23,55 +27,60 @@ import {
 
 export { isCourseParticipant } from "./discussion.repository.ts";
 
-const MENTION_PATTERN = /(^|[^A-Za-z0-9_])@([A-Za-z0-9_]{3,30})/g;
 const MAX_ACTOR_NAME = 255;
 const MAX_CONTEXT = 1000;
 const MAX_TITLE = 255;
 const HOUR_MS = 60 * 60 * 1000;
+/**
+ * What a notification calls a thread about a coding question. It quotes no
+ * post and no title: the receiver may not have solved the question.
+ */
+export const QUESTION_THREAD_LABEL = "a problem's discussion";
 
 const discussionRepo = createDiscussionRepository();
 const discussionAccess = createDiscussionAccess();
-
-/**
- * Whether someone may still read the course's discussions (the rule every
- * discussion read uses), so a mention or a reply is never sent to someone
- * who lost the course: refunded, or whose grant ended.
- */
-function canStillRead(
-  db: DatabaseExecutor,
-  userId: string,
-  courseId: string,
-): Promise<boolean> {
-  return discussionAccess.canAccessCourse(db, { userId, roles: [] }, courseId);
-}
 
 export function createDiscussionOutbox(): OutboxService {
   return createOutboxService();
 }
 
-export function extractMentionUsernames(content: string): string[] {
-  const usernames = new Set<string>();
-  const text = extractPlainText(content);
-  for (const match of text.matchAll(MENTION_PATTERN)) {
-    const username = match[2]?.toLowerCase();
-    if (username) usernames.add(username);
+/**
+ * The different "@name"s of a post, each as the usernames it may be, the
+ * likeliest first (see `findMentions`).
+ */
+function extractMentions(content: string): string[][] {
+  const mentions = new Map<string, string[]>();
+  for (const { candidates } of findMentions(extractPlainText(content))) {
+    mentions.set(candidates[0]!, candidates);
   }
-  return [...usernames];
+  return [...mentions.values()];
 }
 
-export async function resolveMentionedUserIds(
+/**
+ * Who the mentions name: for each, the first of its usernames that is a
+ * member's (the one the web app links), if they take part in the course.
+ */
+async function resolveMentionedUserIds(
   db: DatabaseExecutor,
-  usernames: readonly string[],
+  mentions: readonly string[][],
   courseId: string,
 ): Promise<string[]> {
-  if (usernames.length === 0) return [];
+  if (mentions.length === 0) return [];
 
-  const users = await discussionRepo.listCourseParticipantIdsByUsername(
-    db,
-    usernames,
-    courseId,
+  const members = new Map(
+    (
+      await discussionRepo.listMembersByUsername(
+        db,
+        [...new Set(mentions.flat())],
+        courseId,
+      )
+    ).map((member) => [member.username, member]),
   );
-  return users.map((user) => user.id);
+  return mentions.flatMap((candidates) => {
+    const name = candidates.find((candidate) => members.has(candidate));
+    const member = name === undefined ? undefined : members.get(name);
+    return member?.inCourse ? [member.id] : [];
+  });
 }
 
 export async function withWriteTransaction<T>(
@@ -124,6 +133,12 @@ export async function resolveDeepLink(
   target:
     | string
     | {
+        type: "question";
+        assignmentId: string;
+        threadId: string;
+        replyId?: string | null;
+      }
+    | {
         type: "note";
         noteId: string;
         lessonId: string;
@@ -133,6 +148,10 @@ export async function resolveDeepLink(
   if (course?.slug) {
     if (typeof target === "string") {
       return `/learn/${encodeURIComponent(course.slug)}?thread=${target}`;
+    }
+    if (target.type === "question") {
+      const reply = target.replyId ? `&reply=${target.replyId}` : "";
+      return `/practice/${encodeURIComponent(course.slug)}/${target.assignmentId}?panel=discussion&thread=${target.threadId}${reply}`;
     }
     return `/learn/${encodeURIComponent(course.slug)}?lessonId=${encodeURIComponent(target.lessonId)}&noteId=${encodeURIComponent(target.noteId)}`;
   }
@@ -166,6 +185,8 @@ export async function syncMentionsAndNotify(
         becamePublic?: boolean;
         /** For a reply to a reply: the reply it answers. */
         replyToReplyId?: string | null;
+        /** The caller's rules; a question's thread needs theirs. */
+        access?: DiscussionAccess;
       }
     | {
         sourceType: "note";
@@ -181,16 +202,16 @@ export async function syncMentionsAndNotify(
         becamePublic?: boolean;
       },
 ): Promise<void> {
-  const usernames = extractMentionUsernames(input.content).slice(
+  const mentions = extractMentions(input.content).slice(
     0,
     DISCUSSION_CONSTANTS.MAX_MENTIONS_PER_POST,
   );
   const mentionedIds = new Set<string>();
 
-  if (usernames.length > 0) {
+  if (mentions.length > 0) {
     const resolvedIds = await resolveMentionedUserIds(
       db,
-      usernames,
+      mentions,
       input.courseId,
     );
     for (const userId of resolvedIds) mentionedIds.add(userId);
@@ -226,15 +247,24 @@ export async function syncMentionsAndNotify(
   }
 
   const actorName = await resolveActorName(db, input.actorUserId);
-  const context = mentionContext(
-    input.plainText ?? extractPlainText(input.content),
-  );
   // A comment or reply links to the lecture with the comment highlighted
   // (and the reply on top of it); a note to the note, as before.
   const thread =
     input.sourceType === "note"
       ? undefined
       : await findThreadNotificationContext(db, input.threadId);
+  const assignmentId = thread?.codingAssignmentId ?? null;
+  const context = assignmentId
+    ? `In ${QUESTION_THREAD_LABEL}.`
+    : mentionContext(input.plainText ?? extractPlainText(input.content));
+  const access =
+    (input.sourceType === "note" ? undefined : input.access) ??
+    discussionAccess;
+  const canStillRead = (userId: string) =>
+    access.canStillReach(db, userId, {
+      courseId: input.courseId,
+      codingAssignmentId: assignmentId,
+    });
   const deepLink =
     input.sourceType === "note"
       ? await resolveDeepLink(db, input.courseId, {
@@ -242,17 +272,30 @@ export async function syncMentionsAndNotify(
           noteId: input.sourceId,
           lessonId: input.lessonId,
         })
-      : thread
-        ? commentDeepLink({
-            courseSlug: thread.courseSlug,
+      : assignmentId
+        ? await resolveDeepLink(db, input.courseId, {
+            type: "question",
+            assignmentId,
             threadId: input.threadId,
-            lessonId: thread.lessonId,
             replyId: input.sourceType === "reply" ? input.sourceId : null,
           })
-        : await resolveDeepLink(db, input.courseId, input.threadId);
+        : thread
+          ? commentDeepLink({
+              courseSlug: thread.courseSlug,
+              threadId: input.threadId,
+              lessonId: thread.lessonId,
+              replyId: input.sourceType === "reply" ? input.sourceId : null,
+            })
+          : await resolveDeepLink(db, input.courseId, input.threadId);
   const occurredAt = new Date();
   const emailContext =
-    input.sourceType === "note" ? {} : emailContextOf(thread, occurredAt);
+    input.sourceType === "note"
+      ? {}
+      : emailContextOf(
+          // The lesson's name may give a hidden pattern away.
+          thread && assignmentId ? { ...thread, lessonTitle: null } : thread,
+          occurredAt,
+        );
 
   // 1. Record new @mentions
   const insertedIds: string[] = [];
@@ -281,7 +324,7 @@ export async function syncMentionsAndNotify(
         : insertedIds;
   const notifiedIds = new Set<string>();
   for (const mentionedUserId of toNotify) {
-    if (!(await canStillRead(db, mentionedUserId, input.courseId))) continue;
+    if (!(await canStillRead(mentionedUserId))) continue;
     if (!replyTargetIds.has(mentionedUserId)) {
       const { current } = await countInWindow(
         db,
@@ -349,16 +392,18 @@ export async function syncMentionsAndNotify(
     // Comments have no title. The old "Discussion Thread" stand-in ended up
     // in subjects ("New reply on Discussion Thread"); the comment's own
     // words say which one it is.
-    const commentSnippet = thread ? snippetOf(thread.plainText, 1000) : null;
-    const threadTitle = clamp(
-      thread?.title?.trim() || commentSnippet || "a discussion",
-      MAX_TITLE,
-    );
-    const repliedToSnippet = repliedTo
-      ? snippetOf(repliedTo.plainText, 1000)
-      : null;
+    const commentSnippet =
+      thread && !assignmentId ? snippetOf(thread.plainText, 1000) : null;
+    const threadTitle = assignmentId
+      ? QUESTION_THREAD_LABEL
+      : clamp(
+          thread?.title?.trim() || commentSnippet || "a discussion",
+          MAX_TITLE,
+        );
+    const repliedToSnippet =
+      repliedTo && !assignmentId ? snippetOf(repliedTo.plainText, 1000) : null;
     for (const subscriberUserId of subscriberIds) {
-      if (!(await canStillRead(db, subscriberUserId, input.courseId))) {
+      if (!(await canStillRead(subscriberUserId))) {
         continue;
       }
       // The reply is under the comment, answering it or a reply in it. The

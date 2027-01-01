@@ -78,6 +78,11 @@ function isDiscussionsWorkspaceQuery(queryKey: readonly unknown[]): boolean {
   );
 }
 
+/** The feed of one that the open discussion is kept in, not a list. */
+function isOpenDiscussionQuery(queryKey: readonly unknown[]): boolean {
+  return isDiscussionsWorkspaceQuery(queryKey) && queryKey[2] === "open";
+}
+
 function getWorkspaceQueryFilters(
   queryKey: readonly unknown[],
 ): DiscussionsWorkspaceQueryFilters {
@@ -372,9 +377,10 @@ export function updateDiscussionsWorkspaceItem(
 }
 
 /**
- * Takes a deleted item out of every cached Discussions feed: a thread with
- * its replies, a single reply, or a note. Returns the data as it was, for
- * putting it back if the delete fails.
+ * Takes a deleted item out of every cached Discussions list: a thread with
+ * its replies, a single reply, or a note. The panel keeps the one it has open
+ * until it is closed (a hidden post can be shown again from there). Returns
+ * the data as it was, for putting it back if the delete fails.
  */
 export function removeFromDiscussionsWorkspaceCache(
   queryClient: QueryClient,
@@ -392,6 +398,7 @@ export function removeFromDiscussionsWorkspaceCache(
   })) {
     const data = query.state.data as DiscussionsWorkspaceCache | undefined;
     if (!data) continue;
+    if (isOpenDiscussionQuery(query.queryKey)) continue;
     let removed = false;
     const pages = data.pages.map((page) => {
       const items = page.items.filter((item) => !isTarget(item));

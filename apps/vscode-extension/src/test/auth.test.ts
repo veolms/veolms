@@ -13,6 +13,7 @@ function setup(
     exchange?: () => Promise<unknown>;
     confirm?: boolean;
     fixedSite?: string;
+    editor?: string;
   } = {},
 ) {
   const data = new Map<string, unknown>();
@@ -54,6 +55,7 @@ function setup(
     showInfo: (m) => void log.infos.push(m),
     now: () => time,
     fixedSite: opts.fixedSite ?? null,
+    editor: opts.editor ?? "vscode",
   });
   return {
     auth,
@@ -82,6 +84,14 @@ describe("auth", () => {
       `${opened.origin}${opened.pathname}`,
       `${SITE}/editor/connect`,
     );
+  });
+
+  it("tells the site which editor to send the browser back to", async () => {
+    const { auth, log } = setup({ editor: "cursor" });
+    await auth.startSignIn(SITE);
+    const opened = new URL(log.opened[0]!);
+    assert.equal(opened.searchParams.get("app"), "cursor");
+    assert.ok(opened.searchParams.get("state"));
   });
 
   it("exchanges a code for a sign-in this extension started, without asking", async () => {

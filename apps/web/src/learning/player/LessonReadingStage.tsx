@@ -1,4 +1,5 @@
 import {
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -6,6 +7,7 @@ import {
   type ReactNode,
 } from "react";
 import { BookOpenText } from "@phosphor-icons/react/BookOpenText";
+import { holdPageReload } from "../../lib/chunk-reload";
 import { cn } from "../../lib/utils";
 import { DiscussionMarkdown } from "../discussion-editor/DiscussionMarkdown";
 import { createDiscussionDraft } from "../discussion-editor/types";
@@ -17,7 +19,7 @@ import {
   parseLessonPdfReading,
 } from "../lessonWithoutVideo";
 import { LessonPdfReading } from "./LessonPdfReading";
-import { LessonMediaStage } from "./LessonMediaStage";
+import { LessonMediaStage, type RefusedPrompts } from "./LessonMediaStage";
 
 /**
  * What the player's shell wears while it holds a reading, in place of the
@@ -61,8 +63,11 @@ export function LessonReadingStage({
   picture = false,
   lessonTitle,
   courseTitle,
+  refusedPrompts,
 }: {
   article: string;
+  /** For a picture the viewer is refused; see `LessonMediaStage`. */
+  refusedPrompts?: RefusedPrompts;
   /** The mini player's still of it: an audio file does not play there. */
   picture?: boolean;
   /** Named on an audio lesson's stage and the device's media controls. */
@@ -87,6 +92,8 @@ export function LessonReadingStage({
    */
   onTap?: () => void;
 }) {
+  // An open lesson: the page is not reloaded under it (chunk-reload.ts).
+  useEffect(() => holdPageReload(), []);
   const pdfReading = useMemo(() => parseLessonPdfReading(article), [article]);
   const mediaReading = useMemo(
     () => parseLessonMediaReading(article),
@@ -170,6 +177,7 @@ export function LessonReadingStage({
           lessonTitle={lessonTitle}
           courseTitle={courseTitle}
           picture={picture}
+          refusedPrompts={refusedPrompts}
         />
         {minimizeControl ? (
           <div

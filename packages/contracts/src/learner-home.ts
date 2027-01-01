@@ -1,5 +1,8 @@
 import { z } from "zod";
-import { enrolledCourseSchema } from "./commerce/enrollment.ts";
+import {
+  endedCourseSchema,
+  enrolledCourseSchema,
+} from "./commerce/enrollment.ts";
 import { learningSummaryResponseSchema } from "./learning-goals.ts";
 import { learningProgressResumeContextResponseSchema } from "./learning-progress.ts";
 import { workshopHomeCardSchema } from "./workshop.ts";
@@ -25,6 +28,8 @@ export type LearnerHomeQuery = z.infer<typeof learnerHomeQuerySchema>;
 export const learnerHomeResponseSchema = z.strictObject({
   /** The learner's active enrolments, as `/enrollments/courses` lists them. */
   courses: z.array(enrolledCourseSchema),
+  /** As `/enrollments/courses` lists them; the home shows none of them. */
+  endedCourses: z.array(endedCourseSchema).optional(),
   /** Their goal progress and streaks, as `/learning/summary` gives them. */
   summary: learningSummaryResponseSchema,
   /**

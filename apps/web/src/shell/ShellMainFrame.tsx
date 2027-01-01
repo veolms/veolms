@@ -1,14 +1,36 @@
 import type { RefObject } from "react";
-import type { ReactNode, Ref } from "react";
+import type { ComponentProps, CSSProperties, ReactNode, Ref } from "react";
 import { deepGroundClasses } from "../components/ElevatedCard";
 import { LongScrollElasticScroller } from "../components/elastic-scroller";
 import { usePageScrollportRef } from "../components/elastic-scroller/pageScrollport";
+import { NeedsInternet } from "../components/NeedsInternet";
+import { OfflineLine } from "../components/OfflineLine";
+import { useCourseAccess } from "../services/courses";
+import { useEnrolledCourses } from "../services/enrollments";
+import { isKeptPage, useNeedsInternet } from "./useNeedsInternet";
 import type { CourseRole } from "../courses/catalogue";
 import { AcademyRouteSkeleton } from "../routing/AcademyRouteSkeleton";
 import { FrameEdge } from "./FrameEdge";
+import { usePageScrollButtonClearance } from "./pageScrollButtonClearance";
 import { SCROLLING_MARK_CLASS } from "./useScrollingMark";
 import { LearningBackgroundSurface } from "../learning/LearningBackgroundSurface";
 import type { CoursesPageRenderContext } from "./academyShellTypes";
+
+/** Where the page does not say, clear of the bar the page may have. */
+function PageScrollButton({
+  bottomClearance,
+  ...props
+}: ComponentProps<typeof LongScrollElasticScroller>) {
+  const clearance = usePageScrollButtonClearance();
+  return (
+    <LongScrollElasticScroller
+      {...props}
+      bottomClearance={
+        bottomClearance ?? clearance ?? "clamp(96px, 28dvh, 200px)"
+      }
+    />
+  );
+}
 
 export interface ShellMainFrameProps {
   mainScrollportRef: RefObject<HTMLElement | null>;
@@ -57,6 +79,9 @@ export interface ShellMainFrameProps {
   }) => ReactNode;
   routeContentHeld: boolean;
   compactNavigation: boolean;
+  /** The open section's colour in the menu; its lists are marked with it
+   * (see `item-look`). */
+  itemTone: string;
 }
 
 export function ShellMainFrame({
@@ -77,13 +102,30 @@ export function ShellMainFrame({
   renderPageContent,
   routeContentHeld,
   compactNavigation,
+  itemTone,
 }: ShellMainFrameProps) {
   // On a phone the document scrolls, not the main box (see
   // `usePageScrollportRef`); the control is set up again when that changes.
   const pageScrollportRef = usePageScrollportRef(mainScrollportRef);
+  const needsInternet = useNeedsInternet(cataloguePathname, effectiveRole);
+  // Chats put the line in their list, and the downloads have their own.
+  const lineHere =
+    !renderMain && !/^\/(?:chat|downloads)(?:\/|$)/.test(cataloguePathname);
+  // Only read what is already there: when those courses were last answered.
+  const { dataUpdatedAt } = useEnrolledCourses({ enabled: false });
+  // A course's page may show its price: never without its time.
+  const { dataUpdatedAt: courseUpdatedAt } = useCourseAccess(
+    /^\/courses\/([^/]+)\/overview/.exec(cataloguePathname)?.[1],
+    { enabled: false },
+  );
+  const showsKeptCourses =
+    !needsInternet && (page === "home" || page === "courses");
   // prettier-ignore
   return (
-    <div className="courses-main-frame">
+    <div
+      className="courses-main-frame"
+      style={{ "--item-tone": itemTone } as CSSProperties}
+    >
       <main
         id="courses-main-scrollport"
         ref={mainScrollportRef}
@@ -119,11 +161,8 @@ export function ShellMainFrame({
                 // read to set themselves one fixed step lighter (see
                 // `ElevatedCard`), and is solid, as the note above
                 // requires. By night it is the frame's colour taken part
-                // of the way to the shell's. By day the frame is already
-                // close to white, with no room above it for a lighter
-                // box, so the ground is the frame's colour made a fixed
-                // step darker instead; the plain mix is what a browser
-                // without relative colours falls back to.
+                // of the way to the shell's. By day it is the frame's colour
+                // itself: a darker one read as grey.
                 deepGroundClasses
               : "in-data-[content-layout=framed]:bg-(--main-surface)!",
           renderMain
@@ -149,7 +188,7 @@ export function ShellMainFrame({
               lesson's comments): a page that scrolls a little gets none.
               A lesson's page counts as long sooner, since its video stays
               in view and leaves less room to read in. */}
-        <LongScrollElasticScroller
+        <PageScrollButton
           key={compactNavigation ? "page" : "main"}
           scrollportRef={pageScrollportRef}
           ariaControls="courses-main-scrollport"
@@ -166,10 +205,17 @@ export function ShellMainFrame({
           bottomClearance={
             renderMain
               ? "var(--learning-elastic-scroller-clearance, 268px)"
-              : "var(--page-elastic-scroller-clearance, clamp(96px, 28dvh, 200px))"
+              : undefined
           }
           minScrollScreens={renderMain ? 1 : 2}
         />
+        {lineHere ? (
+          <OfflineLine
+            className="mb-3"
+            kept={isKeptPage(cataloguePathname, effectiveRole)}
+            updatedAt={showsKeptCourses ? dataUpdatedAt : courseUpdatedAt}
+          />
+        ) : null}
         <div
           ref={learningMotionStageRef}
           className={
@@ -214,7 +260,7 @@ export function ShellMainFrame({
                 })}
               </LearningBackgroundSurface>
             ) : null
-          ) : routeContentHeld ? (
+          ) : routeContentHeld && !needsInternet ? (
             <AcademyRouteSkeleton
               page={page}
               role={effectiveRole}
@@ -229,7 +275,7 @@ export function ShellMainFrame({
               behindLesson={false}
               keepBox={keepLessonPageBoxes}
             >
-              {renderPageContent()}
+              {needsInternet ? <NeedsInternet /> : renderPageContent()}
             </LearningBackgroundSurface>
           )}
           {renderMain && !routeContentBlocked ? (

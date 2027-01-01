@@ -16,3 +16,12 @@ export async function isShortLinkPath(
   if (!path) return false;
   return (await findTakenLinkPaths(database, [path])).has(path);
 }
+
+export { isFromWebsiteWorker } from "./links.visit-key.ts";
+
+/** The pure rules other modules that make short paths share. */
+export {
+  checkPageDestination,
+  isRudePath,
+  randomShortPath,
+} from "./links.rules.ts";

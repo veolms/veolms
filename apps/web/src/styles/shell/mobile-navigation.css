@@ -120,7 +120,10 @@
   }
 
   .mobile-bottom-nav > :is(button, a) svg {
-    color: var(--nav-icon-color, var(--muted));
+    color: oklch(
+      from var(--nav-icon-color, var(--muted))
+        clamp(var(--tone-min-l), l, var(--tone-max-l)) c h
+    );
   }
 
   .mobile-bottom-nav > :is(button, a) small {
@@ -150,7 +153,10 @@
   }
 
   .mobile-bottom-nav > :is(button, a).is-active {
-    color: var(--nav-icon-color, var(--accent));
+    color: oklch(
+      from var(--nav-icon-color, var(--accent-ink, var(--accent)))
+        clamp(var(--tone-min-l), l, var(--tone-max-l)) c h
+    );
     background: transparent;
     box-shadow: none;
   }
@@ -405,7 +411,10 @@
   }
 
   .mobile-menu-sheet__list > :is(button, a) svg {
-    color: var(--nav-icon-color, var(--muted));
+    color: oklch(
+      from var(--nav-icon-color, var(--muted))
+        clamp(var(--tone-min-l), l, var(--tone-max-l)) c h
+    );
   }
 
   .mobile-menu-sheet__list > :is(button, a) span {

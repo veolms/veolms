@@ -7,9 +7,11 @@
  * again (services/chat/chat.outbox.ts).
  *
  * Every message carries the account it belongs to and is only ever sent
- * for that account. Everything is deleted when the session ends
- * (`forgetAccountBrowserState`), like the chat drafts. Kept here, apart from
- * the chat code, so signing out can delete it without loading chat.
+ * for that account. It goes the way of everything else done here and not
+ * sent (lib/waitingActionsDb.ts): deleted once the learner, who is asked, is
+ * signed out; a session that runs out keeps it for when they are back, also
+ * when somebody else signs in meanwhile. Kept here, apart from the chat code, so
+ * signing out can delete it without loading chat.
  *
  * Two stores: `messages` (small, rewritten as a message changes) and
  * `files` (each file's bytes, written once).
@@ -130,20 +132,26 @@ export function dropOutgoing(
   });
 }
 
-/** Whether a message is still kept (not sent by another tab meanwhile). */
-export async function isOutgoingKept(clientId: string): Promise<boolean> {
+/**
+ * A message as it is kept now, whichever tab wrote it. Null: sent or
+ * discarded by another tab. Undefined: this browser can't tell.
+ */
+export async function readOutgoing(
+  clientId: string,
+): Promise<StoredOutgoing | null | undefined> {
   const db = await openDb();
-  if (!db) return true;
+  if (!db) return undefined;
   return new Promise((resolve) => {
     try {
       const request = db
         .transaction(MESSAGES)
         .objectStore(MESSAGES)
-        .getKey(clientId);
-      request.onsuccess = () => resolve(request.result !== undefined);
-      request.onerror = () => resolve(true);
+        .get(clientId);
+      request.onsuccess = () =>
+        resolve((request.result as StoredOutgoing | undefined) ?? null);
+      request.onerror = () => resolve(undefined);
     } catch {
-      resolve(true);
+      resolve(undefined);
     }
   });
 }
@@ -200,12 +208,22 @@ export async function listOutgoing(account: string): Promise<
   });
 }
 
-/** Deletes everything kept (the session ended). */
-export function forgetChatOutbox() {
-  // Messages on their way in this tab go too (chat.outbox.ts listens).
+/** How many of the account's messages the server does not have. */
+export async function countOutgoing(account: string): Promise<number> {
+  return (await listOutgoing(account)).length;
+}
+
+/** This tab lets go of its messages (the session ended). */
+export function leaveChatOutbox() {
+  // chat.outbox.ts listens.
   if (typeof window !== "undefined") {
     window.dispatchEvent(new Event(CHAT_OUTBOX_FORGOTTEN));
   }
+}
+
+/** Deletes everything kept (the learner signed out). */
+export function forgetChatOutbox() {
+  leaveChatOutbox();
   if (typeof indexedDB === "undefined") return;
   const pending = opening;
   opening = null;

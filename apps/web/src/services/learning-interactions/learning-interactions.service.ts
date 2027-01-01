@@ -1,3 +1,4 @@
+import { CHAT_ACCOUNT_HEADER } from "@veolms/contracts/chat-account";
 import type {
   AcceptReplyRequest,
   AcceptReplyResponse,
@@ -43,6 +44,7 @@ import {
   endSessionIfUnauthorized,
   getApiRequestUrl,
 } from "../../lib/api-client";
+import { runAction } from "../waitingActions";
 import { mediaService } from "../media/media.service";
 import { requireServerEntityId } from "./interaction-entities";
 
@@ -54,7 +56,15 @@ export interface AttachmentUploadProgress {
 export interface DiscussionAttachmentUploadContext {
   courseId: string;
   lessonId: string;
+  /** Whose files they are, when they waited on this device. */
+  account?: string;
+  /** Set for a post about this coding question. */
+  codingAssignmentId?: string;
 }
+
+/** Pressed several times while it waits, the last press is what is sent. */
+const lastChoice = (key: string) =>
+  ({ method: "POST", lane: key, key }) as const;
 
 export const learningInteractionsService = {
   listPopularDiscussions(): Promise<PublicPopularDiscussionsResponse> {
@@ -240,9 +250,10 @@ export const learningInteractionsService = {
   // Engagements
   toggleLike(payload: ToggleLikeRequest): Promise<ToggleLikeResponse> {
     const serverId = requireServerEntityId(payload.targetId);
-    return api.post<ToggleLikeResponse>("/interactions/likes", {
-      ...payload,
-      targetId: serverId,
+    return runAction<ToggleLikeResponse>({
+      ...lastChoice(`like:${serverId}`),
+      path: "/interactions/likes",
+      body: { ...payload, targetId: serverId },
     });
   },
 
@@ -258,19 +269,40 @@ export const learningInteractionsService = {
     });
   },
 
-  toggleBookmark(threadId: string): Promise<ToggleBookmarkResponse> {
+  toggleBookmark(
+    threadId: string,
+    wanted: boolean,
+  ): Promise<ToggleBookmarkResponse> {
     const serverId = requireServerEntityId(threadId);
-    return api.post<ToggleBookmarkResponse>(`/threads/${serverId}/bookmark`);
+    return runAction<ToggleBookmarkResponse>({
+      ...lastChoice(`bookmark:${serverId}`),
+      path: `/threads/${serverId}/bookmark`,
+      body: { wanted },
+    });
   },
 
-  toggleNoteBookmark(noteId: string): Promise<ToggleBookmarkResponse> {
+  toggleNoteBookmark(
+    noteId: string,
+    wanted: boolean,
+  ): Promise<ToggleBookmarkResponse> {
     const serverId = requireServerEntityId(noteId);
-    return api.post<ToggleBookmarkResponse>(`/notes/${serverId}/bookmark`);
+    return runAction<ToggleBookmarkResponse>({
+      ...lastChoice(`bookmark:${serverId}`),
+      path: `/notes/${serverId}/bookmark`,
+      body: { wanted },
+    });
   },
 
-  toggleFollow(threadId: string): Promise<ToggleFollowResponse> {
+  toggleFollow(
+    threadId: string,
+    wanted: boolean,
+  ): Promise<ToggleFollowResponse> {
     const serverId = requireServerEntityId(threadId);
-    return api.post<ToggleFollowResponse>(`/threads/${serverId}/follow`);
+    return runAction<ToggleFollowResponse>({
+      ...lastChoice(`follow:${serverId}`),
+      path: `/threads/${serverId}/follow`,
+      body: { wanted },
+    });
   },
 
   lockThread(
@@ -388,10 +420,12 @@ export const learningInteractionsService = {
   // Attachments
   initiateUpload(
     payload: InitiateAttachmentUploadRequest,
+    account?: string,
   ): Promise<InitiateAttachmentUploadResponse> {
     return api.post<InitiateAttachmentUploadResponse>(
       "/attachments/initiate",
       payload,
+      account ? { headers: { [CHAT_ACCOUNT_HEADER]: account } } : undefined,
     );
   },
 
@@ -412,17 +446,20 @@ export const learningInteractionsService = {
         new Error("Course and lesson context are required for attachments."),
       );
     }
-    return this.initiateUpload({
-      courseId: context.courseId,
-      lessonId: context.lessonId,
-      fileName: file.name,
-      mimeType: file.type || "application/octet-stream",
-      fileSize: file.size,
-      ...(dimensions?.width !== undefined ? { width: dimensions.width } : {}),
-      ...(dimensions?.height !== undefined
-        ? { height: dimensions.height }
-        : {}),
-    }).then(async (initiated) => {
+    const { account, ...place } = context;
+    return this.initiateUpload(
+      {
+        ...place,
+        fileName: file.name,
+        mimeType: file.type || "application/octet-stream",
+        fileSize: file.size,
+        ...(dimensions?.width !== undefined ? { width: dimensions.width } : {}),
+        ...(dimensions?.height !== undefined
+          ? { height: dimensions.height }
+          : {}),
+      },
+      account,
+    ).then(async (initiated) => {
       await mediaService.uploadFileToPresignedUrl(
         initiated.uploadUrl,
         file,

@@ -1,6 +1,9 @@
 import type { CheckReport } from "@veolms/code-checker";
 
 import type { AttemptStatus, ServerResult } from "./attempts.ts";
+import { checkRow, plainWords } from "./check-rows.ts";
+import { jumpTarget } from "./jump-target.ts";
+import { changedLines } from "./pretty.ts";
 
 const WIDTH = 60;
 const green = (s: string) => `\u001b[32m${s}\u001b[0m`;
@@ -8,17 +11,37 @@ const red = (s: string) => `\u001b[31m${s}\u001b[0m`;
 const white = (s: string) => `\u001b[1;37m${s}\u001b[0m`;
 const dim = (s: string) => `\u001b[2m${s}\u001b[0m`;
 
+/** One value under its label: beside it when short, else each part on its own line below. */
+function valueLines(
+  label: string,
+  value: string,
+  other: string,
+  color: (s: string) => string,
+): string[] {
+  const lines = changedLines(value, other).map((l) =>
+    l.changed ? color(l.text) : l.text,
+  );
+  return lines.length === 1
+    ? [`    ${label}  ${lines[0]}`]
+    : [`    ${label.trimEnd()}`, ...lines.map((l) => `      ${l}`)];
+}
+
 export function formatChecklist(input: {
-  attempt: number;
+  /** Left out when only some checks were run: that is no attempt. */
+  attempt?: number;
   report: CheckReport;
   files: string[];
   /** The suite's showHiddenInputs: hidden checks show expected/got only when true. */
   showHiddenInputs: boolean;
+  /** Where a check with no file of its own points; left out, only listed files link. */
+  jump?: { entry: string; entryLine?: number };
+  mac?: boolean;
 }): string[] {
   const { results } = input.report;
   const passed = results.filter((r) => r.passed).length;
-  const head = `Attempt ${input.attempt} · ${passed} of ${results.length} checks passed`;
+  const head = `${passed} of ${results.length} ${results.length === 1 ? "check" : "checks"} passed${input.attempt === undefined ? "" : ` (try ${input.attempt})`}`;
   const lines = [passed === results.length ? green(head) : white(head)];
+  let linked = false;
   for (const r of results) {
     const ms = `${r.ms} ms`;
     const left = `${r.passed ? "✓" : "✗"} ${r.name}`;
@@ -26,25 +49,49 @@ export function formatChecklist(input: {
     lines.push(`${r.passed ? green("✓") : red("✗")} ${r.name}${pad}${dim(ms)}`);
     if (r.passed) continue;
     const show = !r.hidden || input.showHiddenInputs;
-    const loc =
-      r.file && r.line !== undefined && input.files.includes(r.file)
-        ? `${r.file}:${r.line}`
-        : "";
-    // shortcut: CheckResult has expected/actual strings; no expected means the message carries the detail.
-    const detail =
-      show && r.expected !== undefined
-        ? `expected  ${r.expected}   got  ${r.actual ?? ""}`
-        : show
-          ? (r.message ?? "")
-          : "";
-    const row = [detail, loc].filter(Boolean).join("   ");
-    if (row) lines.push(`    ${row}`);
+    const to = input.jump
+      ? jumpTarget(r, { files: input.files, ...input.jump })
+      : r.file && r.line !== undefined && input.files.includes(r.file)
+        ? { file: r.file, line: r.line }
+        : undefined;
+    const loc = to ? `${to.file}:${to.line}` : "";
+    linked ||= !!to;
+    const row = checkRow(r, input.showHiddenInputs);
+    if (row.want !== undefined) {
+      const got = row.got ?? "nothing";
+      const word = row.word ?? "Should be";
+      lines.push(
+        ...valueLines(word, row.want, got, green),
+        ...valueLines("You got".padEnd(word.length), got, row.want, red),
+      );
+    } else if (show && r.message)
+      lines.push(
+        ...plainWords(r.message)
+          .split(/\r?\n/)
+          .map((l) => `    ${l}`),
+      );
+    if (loc) lines.push(`    ${loc}`);
+    lines.push("");
+  }
+  if (linked) {
+    const key = (input.mac ?? process.platform === "darwin") ? "Cmd" : "Ctrl";
+    lines.push(dim(`${key}+click a file:line to open it.`));
   }
   return lines;
 }
 
 const major = (v: string) => /^v?(\d+)/.exec(v.trim())?.[1];
 const vOf = (v: string) => `v${v.trim().replace(/^v/, "")}`;
+
+/** A different Node.js major version can explain a different result. */
+export function versionLine(
+  name: string,
+  mine?: string,
+  theirs?: string | null,
+): string | undefined {
+  if (!mine || !theirs || major(mine) === major(theirs)) return undefined;
+  return `Node.js ${vOf(mine)} on your computer gave a different result from ${name}'s (${vOf(theirs)}).`;
+}
 
 /** What the server's answer means for the learner, as terminal lines (the Copy table's texts). */
 export function verdictLines(input: {
@@ -63,7 +110,11 @@ export function verdictLines(input: {
   const { name, server } = input;
   switch (input.status) {
     case "waiting":
-      return ["Waiting to send. It is sent when you are back online."];
+      return [
+        input.localPassed
+          ? `Passed on your computer. It is sent to ${name} when you are back online.`
+          : "Waiting to send. It is sent when you are back online.",
+      ];
     case "checking":
       return [
         input.localPassed
@@ -90,19 +141,12 @@ export function verdictLines(input: {
             showHiddenInputs: input.showHiddenInputs,
           }),
         );
-      const mine = input.localNode;
-      if (
-        mine &&
-        server?.nodeVersion &&
-        major(mine) !== major(server.nodeVersion)
-      )
-        lines.push(
-          `Your Node version (${vOf(mine)}) gave a different result from ${name}'s (${vOf(server.nodeVersion)}).`,
-        );
+      const version = versionLine(name, input.localNode, server?.nodeVersion);
+      if (version) lines.push(version);
       return lines;
     }
     case "not-checked":
-      return [`${name} could not check this attempt. Run & check again.`];
+      return [`${name} could not check this try. Press Run again.`];
     case "local":
       return [];
   }

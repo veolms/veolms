@@ -68,12 +68,12 @@ const PROSE = [
   "[&_h3]:mt-6 [&_h3]:mb-2 [&_h3]:text-[17px] [&_h3]:font-bold [&_h3]:text-(--text)",
   "[&_ul]:mb-3.5 [&_ul]:flex [&_ul]:flex-col [&_ul]:gap-2.5 [&_ul>li]:relative [&_ul>li]:pl-5 [&_ul>li]:leading-[1.65]",
   "[&_ul>li]:before:absolute [&_ul>li]:before:top-[0.68em] [&_ul>li]:before:left-0.5 [&_ul>li]:before:size-1.5 [&_ul>li]:before:rounded-full [&_ul>li]:before:bg-(--accent) [&_ul>li]:before:content-['']",
-  "[&_ol]:mb-3.5 [&_ol]:list-decimal [&_ol]:space-y-2.5 [&_ol]:pl-6 [&_ol>li]:pl-1 [&_ol>li]:marker:font-semibold [&_ol>li]:marker:text-(--accent)",
+  "[&_ol]:mb-3.5 [&_ol]:list-decimal [&_ol]:space-y-2.5 [&_ol]:pl-6 [&_ol>li]:pl-1 [&_ol>li]:marker:font-semibold [&_ol>li]:marker:text-(--accent-ink,var(--accent))",
   "[&_address]:not-italic",
   "[&_table]:my-4 [&_table]:block [&_table]:w-full [&_table]:overflow-x-auto [&_table]:rounded-xl [&_table]:border [&_table]:border-(--border) [&_table]:text-sm [&_table]:leading-6",
   "[&_th]:bg-(--surface) [&_th]:px-3.5 [&_th]:py-2.5 [&_th]:text-left [&_th]:font-semibold [&_th]:text-(--text) [&_th]:align-top",
   "[&_td]:border-t [&_td]:border-(--border) [&_td]:px-3.5 [&_td]:py-2.5 [&_td]:align-top",
-  "[&_section]:scroll-mt-6 [&_section]:border-t [&_section]:border-(--border) [&_section]:pt-8.5 [&_section]:pb-5",
+  "[&_section]:scroll-mt-[max(1.5rem,var(--app-inset-top))] [&_section]:border-t [&_section]:border-(--border) [&_section]:pt-8.5 [&_section]:pb-5",
   "[&_h2]:mb-3.5 [&_h2]:flex [&_h2]:items-baseline [&_h2]:gap-3.5 [&_h2]:text-[19px] sm:[&_h2]:text-[22px] [&_h2]:leading-[1.3] [&_h2]:font-bold [&_h2]:tracking-[-0.01em] [&_h2]:text-(--text)",
   "[&_h2>span]:shrink-0 [&_h2>span]:text-[13px] [&_h2>span]:font-bold [&_h2>span]:text-(--accent-ink,var(--accent)) [&_h2>span]:tabular-nums",
 ].join(" ");
@@ -153,7 +153,7 @@ function SideNavigation({ currentPath }: { currentPath: string }) {
   return (
     <nav
       aria-label="Legal pages"
-      className="sticky top-6 hidden w-55 shrink-0 flex-col gap-1 self-start lg:flex"
+      className="sticky top-[max(1.5rem,var(--app-inset-top))] hidden w-55 shrink-0 flex-col gap-1 self-start lg:flex"
     >
       {(["policies", "company"] as const).map((group) => (
         <div key={group} className="flex flex-col gap-1 not-first:pt-5">
@@ -176,7 +176,7 @@ function SideNavigation({ currentPath }: { currentPath: string }) {
                 }`}
               >
                 <Icon
-                  className={`size-4.5 shrink-0 ${current ? "text-(--accent)" : "text-(--muted)"}`}
+                  className={`size-4.5 shrink-0 ${current ? "text-(--accent-ink,var(--accent))" : "text-(--muted)"}`}
                 />
                 {page.title}
               </Link>
@@ -192,26 +192,30 @@ function PageChips({ currentPath }: { currentPath: string }) {
   return (
     <nav
       aria-label="Legal pages"
-      className="flex gap-2 overflow-x-auto border-b border-(--border) px-5 py-3.5 [scrollbar-width:none] lg:hidden [&::-webkit-scrollbar]:hidden"
+      // The insets sit outside the row that scrolls, so no chip passes
+      // beside the camera on its way.
+      className="border-b border-(--border) pr-(--app-inset-right) pl-(--app-inset-left) lg:hidden"
     >
-      {LEGAL_PAGES.map((page) => {
-        const current = page.path === currentPath;
-        return (
-          <Link
-            key={page.path}
-            replace
-            to={page.path}
-            aria-current={current ? "page" : undefined}
-            className={`inline-flex h-10 shrink-0 items-center rounded-full border px-4 text-[13px] whitespace-nowrap no-underline ${FOCUS_RING} ${
-              current
-                ? "border-(--accent-border) bg-(--selected) font-semibold text-(--text)"
-                : "border-(--border) bg-(--surface) font-medium text-(--text-secondary)"
-            }`}
-          >
-            {page.label}
-          </Link>
-        );
-      })}
+      <div className="flex gap-2 overflow-x-auto px-5 py-3.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {LEGAL_PAGES.map((page) => {
+          const current = page.path === currentPath;
+          return (
+            <Link
+              key={page.path}
+              replace
+              to={page.path}
+              aria-current={current ? "page" : undefined}
+              className={`inline-flex h-10 shrink-0 items-center rounded-full border px-4 text-[13px] whitespace-nowrap no-underline ${FOCUS_RING} ${
+                current
+                  ? "border-(--accent-border) bg-(--selected) font-semibold text-(--text)"
+                  : "border-(--border) bg-(--surface) font-medium text-(--text-secondary)"
+              }`}
+            >
+              {page.label}
+            </Link>
+          );
+        })}
+      </div>
     </nav>
   );
 }
@@ -329,7 +333,7 @@ export function LegalPageLayout({
       className={`flex min-h-dvh flex-col bg-(--canvas) text-(--text-secondary) ${PRINT_COLORS}`}
     >
       {!embedded && (
-        <header className="border-b border-(--border) bg-(--header,var(--surface))">
+        <header className="border-b border-(--border) bg-(--header,var(--surface)) pt-(--app-inset-top) pr-(--app-inset-right) pl-(--app-inset-left)">
           {/* Laid out like the page below: on a wide screen the back button
             takes the side menu's column, so the logo starts where the
             content does. */}
@@ -356,7 +360,9 @@ export function LegalPageLayout({
 
       {!embedded && <PageChips currentPath={page.path} />}
 
-      <div className="mx-auto flex w-full max-w-340 flex-1 items-start justify-between gap-14 px-5 pt-7 pb-16 sm:px-8 lg:pt-12">
+      {/* As wide as the bars' content above and below, which sits between
+          the side insets. */}
+      <div className="mx-auto flex w-full max-w-[calc(85rem+var(--app-inset-left)+var(--app-inset-right))] flex-1 items-start justify-between gap-14 pt-7 pr-[calc(1.25rem+var(--app-inset-right))] pb-16 pl-[calc(1.25rem+var(--app-inset-left))] sm:pr-[calc(2rem+var(--app-inset-right))] sm:pl-[calc(2rem+var(--app-inset-left))] lg:pt-12">
         {!embedded && <SideNavigation currentPath={page.path} />}
 
         <main className="min-w-0 max-w-180 flex-1">
@@ -364,7 +370,7 @@ export function LegalPageLayout({
 
           <div className="mt-6 flex flex-wrap items-center gap-4 rounded-2xl border border-(--border) bg-(--surface) p-5 sm:p-6">
             <div className="hidden size-11 shrink-0 items-center justify-center rounded-xl bg-(--accent-soft) sm:flex">
-              <ChatCircle className="size-5 text-(--accent)" />
+              <ChatCircle className="size-5 text-(--accent-ink,var(--accent))" />
             </div>
             <div className="min-w-50 flex-1">
               <div className="text-[15px] font-bold text-(--text) sm:text-base">
@@ -402,7 +408,7 @@ export function LegalPageLayout({
 
         <aside
           aria-label="On this page"
-          className="sticky top-6 hidden max-h-[calc(100dvh-3rem)] w-55 shrink-0 flex-col gap-0.5 self-start overflow-y-auto xl:flex"
+          className="sticky top-[max(1.5rem,var(--app-inset-top))] hidden max-h-[calc(100dvh-max(1.5rem,var(--app-inset-top))-max(1.5rem,var(--app-inset-bottom)))] w-55 shrink-0 flex-col gap-0.5 self-start overflow-y-auto xl:flex"
         >
           {page.sections.length > 1 ? (
             <>
@@ -424,8 +430,8 @@ export function LegalPageLayout({
       </div>
 
       {!embedded && (
-        <footer className="border-t border-(--border) bg-(--surface)">
-          <div className="mx-auto flex w-full max-w-340 flex-col-reverse gap-2.5 px-5 pt-5 pb-8 text-[13px] text-(--muted) sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3 sm:px-8 sm:py-5">
+        <footer className="border-t border-(--border) bg-(--surface) pr-(--app-inset-right) pl-(--app-inset-left)">
+          <div className="mx-auto flex w-full max-w-340 flex-col-reverse gap-2.5 px-5 pt-5 pb-[max(2rem,var(--app-inset-bottom))] text-[13px] text-(--muted) sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-3 sm:px-8 sm:pb-[max(1.25rem,var(--app-inset-bottom))]">
             <span>© 2026 ProCodrr Labs LLP. All rights reserved.</span>
             <span className="flex flex-wrap gap-x-5 gap-y-2">
               {LEGAL_PAGES.map((link) => (

@@ -235,7 +235,8 @@ export function useNotesSaving({
     try {
       const result = await saveMutation.mutateAsync({
         doc,
-        ...(saved ? { expectedUpdatedAt: saved.updatedAt } : {}),
+        // null: this tab saw no notes, so notes saved meanwhile are kept.
+        expectedUpdatedAt: saved?.updatedAt ?? null,
       });
       setSaved(result);
       setConflict(false);

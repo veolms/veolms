@@ -1,4 +1,5 @@
 import type {
+  MarkAllNotificationsReadRequest,
   EmailUnsubscribeParams,
   NotificationListQuery,
   NotificationQuietHoursOverride,
@@ -7,6 +8,7 @@ import type {
 } from "@veolms/contracts";
 import { SETTINGS_ACCOUNT_HEADER } from "@veolms/contracts";
 import { withPrimary } from "@veolms/database";
+import type { WatchSignIn } from "../auth/shared/sign-in-watch.ts";
 import type { FastifyReply, FastifyRequest } from "fastify";
 
 import {
@@ -21,6 +23,8 @@ import {
   unsubscribeGroupLabel,
 } from "./email-unsubscribe.ts";
 import type { NotificationService } from "./notifications.service.ts";
+import type { EmailEvent } from "../marketing/email-events.ts";
+import type { RecipientRef } from "../marketing/marketing.repository.ts";
 
 /**
  * The quiet-hours state belongs to one account. The web sends the account
@@ -48,13 +52,17 @@ function assertQuietHoursAccount(request: FastifyRequest): void {
 export function createNotificationController({
   service,
   stream,
+  recordEmailEvent,
 }: {
   service: NotificationService;
+  /** For counting a marketing email's unsubscribes; absent, they are not counted. */
+  recordEmailEvent?: (event: EmailEvent) => Promise<void>;
   stream: {
     hub: NotificationStreamHub;
     enabled: boolean;
     maxStreamsPerUser: number;
     editorStillSignedIn?: (request: FastifyRequest) => Promise<boolean>;
+    watchSignIn?: WatchSignIn;
   };
 }) {
   const streamHandler = createNotificationStreamHandler(stream);
@@ -83,8 +91,10 @@ export function createNotificationController({
     return await service.markUnread(request.user!.id, request.params.id);
   }
 
-  async function markAllRead(request: FastifyRequest) {
-    return await service.markAllRead(request.user!.id);
+  async function markAllRead(
+    request: FastifyRequest<{ Body: MarkAllNotificationsReadRequest }>,
+  ) {
+    return await service.markAllRead(request.user!.id, request.body?.ageMs);
   }
 
   async function archive(request: FastifyRequest<{ Params: { id: string } }>) {
@@ -157,15 +167,37 @@ export function createNotificationController({
       academyName: config.ACADEMY_NAME,
       state: claims ? (request.query.done === "1" ? "done" : "ask") : "invalid",
       ...(claims ? { groupLabel: unsubscribeGroupLabel(claims.group) } : {}),
-      settingsUrl: settingsUrl(),
+      settingsUrl: claims && "address" in claims ? null : settingsUrl(),
     });
   }
 
   async function unsubscribe(
-    request: FastifyRequest<{ Params: EmailUnsubscribeParams }>,
+    request: FastifyRequest<{
+      Params: EmailUnsubscribeParams;
+      Querystring: { m?: string | undefined; r?: string | undefined };
+    }>,
     reply: FastifyReply,
   ) {
     const result = await service.unsubscribeByToken(request.params.token);
+    // From a marketing email: its report counts the unsubscribe.
+    const claims = result ? readUnsubscribeToken(request.params.token) : null;
+    const by = claims && ("address" in claims ? claims.address : claims.userId);
+    const { m, r } = request.query;
+    const ref: RecipientRef | null = r
+      ? { recipientId: r }
+      : m && claims && "userId" in claims
+        ? { emailId: m, userId: claims.userId }
+        : null;
+    if (by && result?.group === "marketing" && ref) {
+      await recordEmailEvent?.({
+        kind: "unsubscribe",
+        ref,
+        at: new Date(),
+        by,
+      }).catch((error: unknown) =>
+        request.log.warn({ err: error }, "Marketing unsubscribe not counted"),
+      );
+    }
     if ((request.headers.accept ?? "").includes("text/html")) {
       // The page's own button: back to the page, which now confirms (or,
       // for a bad link, says so).

@@ -24,6 +24,8 @@ export interface QuizAiResult {
   title: string;
   questions: CreateQuizQuestionRequest[];
   summary: string;
+  /** Things worth a look before saving; often none. */
+  warnings: string[];
 }
 
 /**
@@ -71,6 +73,7 @@ export function useQuizAiWriter(courseId: string, lessonId: string) {
           title: last.title,
           questions: last.questions,
           summary: last.summary,
+          warnings: last.warnings ?? [],
         };
       } catch (caught) {
         if (abort.signal.aborted) return null;

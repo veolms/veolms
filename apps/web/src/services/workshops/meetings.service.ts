@@ -10,6 +10,7 @@ import type {
 
 import { api } from "../../lib/api-client";
 import type { ApiError } from "../../lib/api-error";
+import { authStore } from "../../store/auth.store";
 import { workshopKeys } from "./workshops.keys";
 
 /** Meetings: quick live rooms the team opens for the people they invite. */
@@ -22,6 +23,8 @@ export const meetingsService = {
     meetingId: string,
     payload: UpdateMeetingRequest,
   ): Promise<Meeting> => api.patch<Meeting>(`/meetings/${meetingId}`, payload),
+  cancel: (meetingId: string): Promise<Meeting> =>
+    api.post<Meeting>(`/meetings/${meetingId}/cancel`, {}),
   invite: (
     meetingId: string,
     userIds: string[],
@@ -65,9 +68,15 @@ export function useMeetingPeople(search: string) {
 function useMeetingWrite<TInput>(run: (input: TInput) => Promise<Meeting>) {
   const queryClient = useQueryClient();
   return useMutation<Meeting, ApiError, TInput>({
-    mutationFn: run,
-    onSuccess: (meeting) => {
-      queryClient.setQueryData(meetingKeys.one(meeting.workshop.id), meeting);
+    mutationFn: async (input) => {
+      const generation = authStore.getWriteGeneration();
+      const meeting = await run(input);
+      // Not for someone else who signed in while it was being saved.
+      if (generation === authStore.getWriteGeneration())
+        queryClient.setQueryData(meetingKeys.one(meeting.workshop.id), meeting);
+      return meeting;
+    },
+    onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: workshopKeys.all });
     },
   });
@@ -83,6 +92,12 @@ export function useUpdateMeeting() {
   return useMeetingWrite(
     (input: { meetingId: string; payload: UpdateMeetingRequest }) =>
       meetingsService.update(input.meetingId, input.payload),
+  );
+}
+
+export function useCancelMeeting() {
+  return useMeetingWrite((meetingId: string) =>
+    meetingsService.cancel(meetingId),
   );
 }
 

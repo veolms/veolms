@@ -29,6 +29,7 @@ import {
   lessonContentFileProblem,
 } from "./lessonContentFiles";
 import type { StudioLessonContentType } from "./LessonContentTypeSelector";
+import { showOriginalThumbnail } from "../courseMedia";
 import { LessonUploadDropzone } from "../LessonUploadDropzone";
 import { LessonVideoPlayer } from "../../learning/player";
 import { VideoProcessingStage } from "../../learning/player/VideoProcessingNotice";
@@ -388,14 +389,19 @@ export function LessonMediaWorkspace({
     previewFile,
   ]);
 
+  const playingLessonId = playbackBootstrap?.lessonId;
   const refreshPlaybackToken = useCallback((): Promise<VideoPlaybackToken> => {
     if (!courseSlug || !lessonNumber) {
       return Promise.reject(
         new Error("A course lesson is required for playback."),
       );
     }
-    return refreshVideoPlaybackToken({ courseSlug, lessonNumber });
-  }, [courseSlug, lessonNumber]);
+    return refreshVideoPlaybackToken({
+      courseSlug,
+      lessonNumber,
+      lessonId: playingLessonId,
+    });
+  }, [courseSlug, lessonNumber, playingLessonId]);
 
   // Attached lessons play from their playback bootstrap manifest. Until it
   // loads, the player shows the lesson thumbnail rather than any other video.
@@ -635,13 +641,19 @@ export function LessonMediaWorkspace({
           <VideoProcessingStage secondsLeft={videoProcessing.secondsLeft} />
         ) : null}
         {videoPreviewUnavailableText && !previewFile && hasMediaAttached ? (
-          <div className="relative flex h-full w-full flex-col items-center justify-center gap-2 p-6 text-center">
+          <div
+            data-dark-surface=""
+            className="relative flex h-full w-full flex-col items-center justify-center gap-2 p-6 text-center"
+          >
             {thumbnailUrl ? (
               <img
                 src={thumbnailUrl}
                 alt=""
                 className="absolute inset-0 h-full w-full object-cover opacity-40"
-                onError={() => setFailedThumbnailUrl(thumbnailUrl)}
+                onError={(event) => {
+                  if (!showOriginalThumbnail(event.currentTarget))
+                    setFailedThumbnailUrl(thumbnailUrl);
+                }}
               />
             ) : null}
             <Video size={30} weight="fill" className="relative text-blue-400" />
@@ -1119,6 +1131,7 @@ export function LessonMediaWorkspace({
             >
               <div className="flex min-w-0 items-center gap-3">
                 <div
+                  data-dark-surface=""
                   className={`relative flex h-10 w-14 ${onLessonPage ? "@2xl:h-11" : "sm:h-11"} ${onLessonPage ? "@2xl:w-16" : "sm:w-16"} shrink-0 items-center justify-center overflow-hidden rounded-[8px] border border-[color-mix(in_srgb,var(--text)_10%,transparent)] bg-[radial-gradient(ellipse_at_center,_#1e1b4b_0%,_#09090b_100%)]`}
                 >
                   {uploadingThumbnailUrl ? (
@@ -1141,7 +1154,10 @@ export function LessonMediaWorkspace({
                       src={thumbnailUrl}
                       alt="Current thumbnail"
                       className="h-full w-full object-cover"
-                      onError={() => setFailedThumbnailUrl(thumbnailUrl)}
+                      onError={(event) => {
+                        if (!showOriginalThumbnail(event.currentTarget))
+                          setFailedThumbnailUrl(thumbnailUrl);
+                      }}
                     />
                   ) : onLessonPage ? (
                     <IconTile colour="teal" icon={Image} size="lg" />

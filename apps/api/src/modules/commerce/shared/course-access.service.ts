@@ -9,6 +9,12 @@ import {
   setAccessGrantValidUntil,
   setOrderGrantsHeld,
 } from "../../access/access.repository.ts";
+import {
+  forgetHeldAccess,
+  giveBackHeldAccess,
+  listHeldWithoutCopy,
+  saveHeldAccess,
+} from "../../access/refund-held-access.ts";
 import { revokeCertificatesForRefundedCourses } from "../../certificates/certificate-refund-revocation.ts";
 import type { Executor } from "./repository.types.ts";
 import * as courseConfigRepo from "../../courses/configuration/configuration.repository.ts";
@@ -106,7 +112,8 @@ export interface CourseAccessService {
    * it will take away is held (`suspended`): the learner cannot go on
    * using what they are being paid back for. `item` null: the whole
    * order. A course the buyer also holds through another paid order is
-   * handed to that order, as a refund would.
+   * handed to that order, as a refund would. The access is kept as it was
+   * (`refund_held_access`): something else may write over its row meanwhile.
    */
   holdAccessForRefund(
     database: Executor,
@@ -117,8 +124,14 @@ export interface CourseAccessService {
   /**
    * Gives back what holdAccessForRefund held, when the refund failed. The
    * refund completing takes it away instead (both revoke calls do this).
+   * `waitingItems`: what other refunds of the order still hold. Returns the
+   * courses no copy was kept of, which may not have come back.
    */
-  releaseRefundHold(database: Executor, order: OrderRefLike): Promise<void>;
+  releaseRefundHold(
+    database: Executor,
+    order: OrderRefLike,
+    waitingItems?: readonly OrderItemRefLike[],
+  ): Promise<string[]>;
 
   /**
    * Ends the access an order gives to one course without looking for
@@ -416,6 +429,25 @@ export function createCourseAccessService({
         );
   }
 
+  /** Holds the quiz pass a quiz item bought; nothing for other items. */
+  async function holdQuizPassOfItem(
+    database: Executor,
+    order: OrderRefLike,
+    item: OrderItemRefLike,
+  ): Promise<void> {
+    if (item.item_type !== "quiz" || !item.quiz_pricing_id) return;
+    const offering = await quizPricingRepo.findPricingById(
+      database,
+      item.quiz_pricing_id,
+    );
+    if (!offering) return;
+    await quizPricingRepo.setOrderQuizGrantsHeld(database, {
+      orderId: order.id,
+      courseId: offering.course_id,
+      held: true,
+    });
+  }
+
   async function holdAccessForRefund(
     database: Executor,
     order: OrderRefLike,
@@ -435,6 +467,7 @@ export function createCourseAccessService({
             )),
           ]),
         ];
+    await saveHeldAccess(database, order.id, courseIds);
     for (const courseId of courseIds) {
       const successor = await orderRepo.findOtherPaidOrderCoveringCourse(
         database,
@@ -461,18 +494,8 @@ export function createCourseAccessService({
         orderId: order.id,
         held: true,
       });
-    } else if (item.item_type === "quiz" && item.quiz_pricing_id) {
-      const offering = await quizPricingRepo.findPricingById(
-        database,
-        item.quiz_pricing_id,
-      );
-      if (offering) {
-        await quizPricingRepo.setOrderQuizGrantsHeld(database, {
-          orderId: order.id,
-          courseId: offering.course_id,
-          held: true,
-        });
-      }
+    } else {
+      await holdQuizPassOfItem(database, order, item);
     }
     await syncLinkedCourseAccess(database, [order.user_id]);
   }
@@ -498,13 +521,33 @@ export function createCourseAccessService({
   async function releaseRefundHold(
     database: Executor,
     order: OrderRefLike,
-  ): Promise<void> {
-    await unhold(database, order);
+    waitingItems: readonly OrderItemRefLike[] = [],
+  ): Promise<string[]> {
+    const stillHeld: string[] = [];
+    for (const item of waitingItems) {
+      stillHeld.push(...(await courseIdsOfItem(database, item)));
+    }
+    const withoutCopy = await listHeldWithoutCopy(database, order);
+    await giveBackHeldAccess(database, order.id, stillHeld);
+    // Held before copies were kept: live again as they are.
+    const rest = {
+      orderId: order.id,
+      exceptCourseIds: stillHeld,
+      held: false,
+    };
+    await setOrderGrantsHeld(database, rest);
+    await enrollmentRepo.setOrderEnrollmentsHeld(database, rest);
     await quizPricingRepo.setOrderQuizGrantsHeld(database, {
       orderId: order.id,
       held: false,
     });
-    await syncLinkedCourseAccess(database, [order.user_id]);
+    for (const item of waitingItems) {
+      await holdQuizPassOfItem(database, order, item);
+    }
+    await syncLinkedCourseAccess(database, [order.user_id], {
+      isHoldReleased: true,
+    });
+    return withoutCopy.filter((courseId) => !stillHeld.includes(courseId));
   }
 
   async function revokeAccessForOrder(
@@ -514,6 +557,7 @@ export function createCourseAccessService({
     // Held while the refund waited at the gateway: live again for a moment,
     // so it is handed over or revoked like any other row below.
     await unhold(database, order);
+    await forgetHeldAccess(database, order.id);
     // Course by course, so a course the buyer also holds through another
     // paid order is handed to that order instead of being taken away.
     const courseIds = new Set([
@@ -557,7 +601,9 @@ export function createCourseAccessService({
   ): Promise<void> {
     const releasedCourseIds: string[] = [];
     const ended = new Set<string>();
-    await unhold(database, order, await courseIdsOfItem(database, item));
+    const heldCourseIds = await courseIdsOfItem(database, item);
+    await unhold(database, order, heldCourseIds);
+    await forgetHeldAccess(database, order.id, heldCourseIds);
     if (item.item_type === "course" && item.course_id) {
       if (
         (await releaseCourseFromOrder(database, order, item.course_id)) ===

@@ -21,7 +21,11 @@ import {
   lessonNotesKeys,
   lessonNotesService,
 } from "../../services/lesson-notes";
-import { quizKeys, quizzesService } from "../../services/quizzes";
+import {
+  quizKeys,
+  quizzesService,
+  refreshQuizQuestions,
+} from "../../services/quizzes";
 import { EDITOR_HISTORY_SESSION_KEY_PREFIX } from "../../store/accountBrowserState";
 import { useAuthStore } from "../../store/auth.store";
 import { sameValue } from "../drafts";
@@ -219,6 +223,8 @@ const HISTORY_STORAGE_PREFIX = EDITOR_HISTORY_SESSION_KEY_PREFIX;
 const PERSIST_DELAY_MS = 300;
 /** How long the line after Undo/Redo stays ("Undid: …"). */
 const SAID_MS = 5000;
+/** A line that asks the person to do something stays long enough to read. */
+const SAID_ASKS_MS = 15_000;
 
 const HISTORY_MOVE_KEY = "__veolmsHistoryMove";
 /** Location state of a move Undo/Redo makes to its step's page. */
@@ -376,7 +382,10 @@ export function TabHistoryProvider({ children }: TabHistoryProviderProps) {
   // The line goes after a moment (or with the next edit, below).
   useEffect(() => {
     if (said === null) return undefined;
-    const timer = setTimeout(() => setSaid(null), SAID_MS);
+    const timer = setTimeout(
+      () => setSaid(null),
+      said.startsWith("Open ") ? SAID_ASKS_MS : SAID_MS,
+    );
     return () => clearTimeout(timer);
   }, [said]);
   const liveCallbacksRef = useRef(new Map<string, LiveStepHandlers>());
@@ -586,9 +595,7 @@ export function TabHistoryProvider({ children }: TabHistoryProviderProps) {
           } else {
             await quizzesService.deleteQuestion(quizId, questionId);
           }
-          await queryClient.invalidateQueries({
-            queryKey: quizKeys.detail(quizId),
-          });
+          await refreshQuizQuestions(queryClient, quizId);
           return { ok: true };
         } catch (error) {
           return { ok: false, reason: getApiError(error).message };
@@ -610,9 +617,7 @@ export function TabHistoryProvider({ children }: TabHistoryProviderProps) {
           } else {
             await quizzesService.restoreQuestion(quizId, questionId);
           }
-          await queryClient.invalidateQueries({
-            queryKey: quizKeys.detail(quizId),
-          });
+          await refreshQuizQuestions(queryClient, quizId);
           return { ok: true };
         } catch (error) {
           return { ok: false, reason: getApiError(error).message };

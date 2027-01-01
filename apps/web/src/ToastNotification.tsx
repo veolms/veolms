@@ -19,6 +19,8 @@ export interface ToastNotice {
   title?: string;
   type?: ToastType;
   icon?: ToastIcon;
+  /** A button in it, such as Undo; the toast then stays long enough to use it. */
+  action?: { label: string; onClick: () => void };
 }
 
 export type ToastMessage = string | ToastNotice;
@@ -29,6 +31,9 @@ export interface ToastNotificationProps {
   duration?: number;
   type?: ToastType;
 }
+
+/** The least time a toast with a button is shown. */
+const ACTION_DURATION = 8000;
 
 const normalizeNotice = (
   message: ToastMessage | null,
@@ -43,9 +48,13 @@ const normalizeNotice = (
 export function ToastNotification({
   message,
   onDismiss,
-  duration = 3200,
+  duration: requestedDuration = 3200,
   type = "info",
 }: ToastNotificationProps) {
+  const duration =
+    typeof message === "object" && message?.action
+      ? Math.max(requestedDuration, ACTION_DURATION)
+      : requestedDuration;
   const [currentNotice, setCurrentNotice] = useState<ToastNotice | null>(() =>
     normalizeNotice(message, type),
   );
@@ -242,6 +251,18 @@ export function ToastNotification({
           {currentNotice.message}
         </div>
       </div>
+      {currentNotice.action && (
+        <button
+          type="button"
+          className="shrink-0 cursor-pointer rounded-lg border-0 bg-transparent px-2.5 py-1.5 text-sm font-bold text-(--accent-ink,var(--accent)) hover:bg-(--hover) focus-visible:outline-2 focus-visible:outline-(--accent)"
+          onClick={() => {
+            currentNotice.action?.onClick();
+            handleStartExit();
+          }}
+        >
+          {currentNotice.action.label}
+        </button>
+      )}
       <button
         type="button"
         className="toast-notification__close"

@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { createOnce } from "../shared/create-once.ts";
 import { Readable } from "node:stream";
 import type { Database, DatabaseExecutor } from "@veolms/database";
 import type { Transaction } from "kysely";
@@ -60,6 +61,7 @@ type NoteAttachmentItem = NoteAttachmentRow;
  * the service checks it.
  */
 export interface CreateNoteInput {
+  id?: string;
   userId: string;
   roles: readonly string[];
   courseId: string;
@@ -87,6 +89,34 @@ function writtenDoc(input: unknown): {
 } {
   const doc = parseLearnerNoteDoc(input);
   return { doc, ...noteDocColumns(doc) };
+}
+
+const OTHER_VERSION =
+  "The other version of a note that was changed in two places:";
+
+/** What a kept version is stored as: it says itself what it is. */
+function asOtherVersion(version: {
+  doc: LessonNoteDoc | null;
+  content: string;
+}): { doc: LessonNoteDoc | null; content: string; plainText: string } {
+  if (version.doc) {
+    const doc: LessonNoteDoc = {
+      ...version.doc,
+      blocks: [
+        {
+          type: "paragraph",
+          content: [
+            { type: "text", text: OTHER_VERSION, marks: [{ type: "italic" }] },
+          ],
+        },
+        ...version.doc.blocks,
+      ],
+    };
+    const { content, plainText } = noteDocColumns(doc);
+    return { doc, content, plainText };
+  }
+  const content = `*${OTHER_VERSION}*\n\n${version.content}`;
+  return { doc: null, content, plainText: extractPlainText(content) };
 }
 
 /** A note written in Markdown, stored as it always was. */
@@ -410,105 +440,149 @@ export function createNotesService(
     }
   }
 
-  return {
-    async createNote(db, input) {
-      const academyId = await resolveAcademyId(db);
+  async function createNewNote(
+    db: DatabaseExecutor,
+    id: string,
+    input: CreateNoteInput,
+  ): Promise<LearningNote> {
+    const academyId = await resolveAcademyId(db);
 
-      // Validate course and lesson hierarchy
-      await assertCanWriteNoteIn(
+    // Validate course and lesson hierarchy
+    await assertCanWriteNoteIn(
+      db,
+      { userId: input.userId, roles: input.roles },
+      input.courseId,
+      input.lessonId,
+    );
+
+    const visibility = input.visibility ?? "private";
+    // A shared note is posted to the course like a comment, so a learner
+    // suspended from commenting cannot share one. Private notes are their
+    // own study material and stay available.
+    if (visibility !== "private") {
+      await courseAccess.assertNotSuspended(
         db,
-        { userId: input.userId, roles: input.roles },
+        input.userId,
         input.courseId,
-        input.lessonId,
+        "comment",
       );
+    }
 
-      const id = crypto.randomUUID();
-      const visibility = input.visibility ?? "private";
-      // A shared note is posted to the course like a comment, so a learner
-      // suspended from commenting cannot share one. Private notes are their
-      // own study material and stay available.
+    // A document is checked only once the caller may write here. Its
+    // Markdown digest is the note's content, so mentions are read from it.
+    const written =
+      input.doc !== undefined
+        ? writtenDoc(input.doc)
+        : writtenMarkdown(input.content);
+    const pictureIds = "pictureIds" in written ? written.pictureIds : [];
+    if (
+      new Set([...pictureIds, ...(input.attachmentIds ?? [])]).size >
+      LEARNING_NOTE_MAX_ATTACHMENTS
+    ) {
+      throw tooManyPicturesError();
+    }
+
+    return withWriteTransaction(db, async (trx) => {
+      await notesRepo.createNote(trx, {
+        id,
+        academyId,
+        userId: input.userId,
+        courseId: input.courseId,
+        lessonId: input.lessonId,
+        timestampSeconds: input.timestampSeconds ?? null,
+        title: input.title || null,
+        content: written.content,
+        plainText: written.plainText,
+        doc: written.doc,
+        tags: input.tags || [],
+        visibility,
+      });
+
+      await linkNotePictures(notesRepo, trx, {
+        pictureIds,
+        keepIds: new Set(),
+        ownerId: input.userId,
+        noteId: id,
+      });
+
       if (visibility !== "private") {
-        await courseAccess.assertNotSuspended(
-          db,
+        await syncMentionsAndNotify(trx, outbox, {
+          sourceType: "note",
+          sourceId: id,
+          actorUserId: input.userId,
+          content: written.content,
+          courseId: input.courseId,
+          lessonId: input.lessonId,
+          plainText: written.plainText,
+          visibility,
+        });
+      }
+
+      // Link verified attachments owned by the caller
+      if (input.attachmentIds && input.attachmentIds.length > 0) {
+        await linkOwnedAttachments(
+          notesRepo,
+          trx,
+          input.attachmentIds,
           input.userId,
-          input.courseId,
-          "comment",
+          id,
         );
       }
 
-      // A document is checked only once the caller may write here. Its
-      // Markdown digest is the note's content, so mentions are read from it.
-      const written =
-        input.doc !== undefined
-          ? writtenDoc(input.doc)
-          : writtenMarkdown(input.content);
-      const pictureIds = "pictureIds" in written ? written.pictureIds : [];
-      if (
-        new Set([...pictureIds, ...(input.attachmentIds ?? [])]).size >
-        LEARNING_NOTE_MAX_ATTACHMENTS
-      ) {
-        throw tooManyPicturesError();
+      const created = await notesRepo.findNoteById(trx, id);
+      if (!created) {
+        throw httpError(
+          500,
+          "CREATE_FAILED",
+          "Failed to retrieve created note",
+        );
       }
 
-      return withWriteTransaction(db, async (trx) => {
-        await notesRepo.createNote(trx, {
-          id,
-          academyId,
-          userId: input.userId,
-          courseId: input.courseId,
-          lessonId: input.lessonId,
-          timestampSeconds: input.timestampSeconds ?? null,
-          title: input.title || null,
-          content: written.content,
-          plainText: written.plainText,
-          doc: written.doc,
-          tags: input.tags || [],
-          visibility,
-        });
+      const attachments = await notesRepo.listReadyNoteAttachments(trx, id);
 
-        await linkNotePictures(notesRepo, trx, {
-          pictureIds,
-          keepIds: new Set(),
-          ownerId: input.userId,
-          noteId: id,
-        });
+      return mapNoteRow(created, input.userId, attachments, false);
+    });
+  }
 
-        if (visibility !== "private") {
-          await syncMentionsAndNotify(trx, outbox, {
-            sourceType: "note",
-            sourceId: id,
-            actorUserId: input.userId,
-            content: written.content,
-            courseId: input.courseId,
-            lessonId: input.lessonId,
-            plainText: written.plainText,
-            visibility,
-          });
-        }
+  /** Keeps the version of a note that is not shown, as a private note. */
+  async function keepOtherVersion(
+    trx: Transaction<Database>,
+    id: string,
+    note: NoteRow,
+    version: { doc: LessonNoteDoc | null; content: string },
+    attachmentIds: string[],
+  ): Promise<void> {
+    await notesRepo.createNote(trx, {
+      id,
+      academyId: await resolveAcademyId(trx),
+      userId: note.userId,
+      courseId: note.courseId,
+      lessonId: note.lessonId,
+      timestampSeconds: note.timestampSeconds ?? null,
+      title: note.title ?? null,
+      ...asOtherVersion(version),
+      tags: note.tags || [],
+      visibility: "private",
+    });
+    // shortcut: a picture both versions hold stays with the note, as an
+    // upload belongs to one note; copy the upload if learners miss it.
+    await linkOwnedAttachments(notesRepo, trx, attachmentIds, note.userId, id);
+  }
 
-        // Link verified attachments owned by the caller
-        if (input.attachmentIds && input.attachmentIds.length > 0) {
-          await linkOwnedAttachments(
-            notesRepo,
-            trx,
-            input.attachmentIds,
+  return {
+    createNote(db, input) {
+      return createOnce({
+        id: input.id,
+        userId: input.userId,
+        find: (id) => notesRepo.findNoteById(db, id),
+        present: async (row) =>
+          mapNoteRow(
+            row,
             input.userId,
-            id,
-          );
-        }
-
-        const created = await notesRepo.findNoteById(trx, id);
-        if (!created) {
-          throw httpError(
-            500,
-            "CREATE_FAILED",
-            "Failed to retrieve created note",
-          );
-        }
-
-        const attachments = await notesRepo.listReadyNoteAttachments(trx, id);
-
-        return mapNoteRow(created, input.userId, attachments, false);
+            await notesRepo.listReadyNoteAttachments(db, row.id),
+            false,
+          ),
+        create: (id) => createNewNote(db, id, input),
       });
     },
 
@@ -720,6 +794,52 @@ export function createNotesService(
 
       const addsFiles = (updates.attachmentIds?.length ?? 0) > 0;
       return withWriteTransaction(db, async (trx) => {
+        const { basedOn, otherVersionId, ageMs = 0 } = updates;
+        const sentDoc = "doc" in written ? written.doc : null;
+        const sentWords =
+          "content" in written ? written.content : updates.content;
+        // The version on the server this change was not made to, if any.
+        let replaced: NoteRow | null = null;
+        if (
+          basedOn !== undefined &&
+          otherVersionId !== undefined &&
+          sentWords !== undefined
+        ) {
+          await notesRepo.lockNoteDoc(trx, noteId);
+          const current = await notesRepo.findNoteById(trx, noteId);
+          if (!current) {
+            throw httpError(404, "NOTE_NOT_FOUND", "Learning note not found");
+          }
+          const kept = await notesRepo.findNoteById(trx, otherVersionId);
+          if (kept && kept.userId !== actor.userId) {
+            throw httpError(
+              409,
+              "ID_IN_USE",
+              "This could not be saved. Try again.",
+            );
+          }
+          const changedElsewhere =
+            current.content !== basedOn && current.content !== sentWords;
+          const isOlder =
+            toDate(current.updatedAt).getTime() > Date.now() - ageMs;
+          if (!kept && changedElsewhere && isOlder) {
+            await keepOtherVersion(
+              trx,
+              otherVersionId,
+              current,
+              { doc: sentDoc, content: sentWords },
+              [...pictureIds, ...(updates.attachmentIds ?? [])],
+            );
+          }
+          // Sent again after a lost answer, or older than what is there.
+          if (kept || (changedElsewhere && isOlder)) {
+            const [saved] = await presentNotes(trx, actor.userId, [current]);
+            return { ...saved!, otherVersionId };
+          }
+          if (changedElsewhere) replaced = current;
+        }
+
+        let letGo: string[] = [];
         if (updates.doc !== undefined || addsFiles) {
           // The row stays locked until this edit is saved: a second edit
           // of the note waits, then reads the pictures this one left.
@@ -744,6 +864,7 @@ export function createNotesService(
           }
           if (updates.doc !== undefined) {
             await notesRepo.unlinkAttachmentsFromNote(trx, removed, noteId);
+            letGo = removed;
             await linkNotePictures(notesRepo, trx, {
               pictureIds,
               keepIds,
@@ -751,6 +872,16 @@ export function createNotesService(
               noteId,
             });
           }
+        }
+
+        if (replaced) {
+          await keepOtherVersion(
+            trx,
+            otherVersionId!,
+            replaced,
+            replaced,
+            letGo,
+          );
         }
 
         await notesRepo.updateNote(trx, noteId, {
@@ -811,13 +942,16 @@ export function createNotesService(
           notesRepo.findNoteBookmark(trx, actor.userId, noteId),
         ]);
 
-        return mapNoteRow(
-          updated,
-          actor.userId,
-          attachments,
-          Boolean(likeRow),
-          Boolean(bookmarkRow),
-        );
+        return {
+          ...mapNoteRow(
+            updated,
+            actor.userId,
+            attachments,
+            Boolean(likeRow),
+            Boolean(bookmarkRow),
+          ),
+          ...(replaced ? { otherVersionId } : {}),
+        };
       });
     },
 

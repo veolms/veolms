@@ -6,13 +6,17 @@ import {
   type QuizQuestionType,
 } from "@veolms/contracts";
 import { NumberTile } from "../../components/lesson-editor/NumberTile";
+import type { QuestionTextPart } from "../authoring/quizAuthoringModel";
 import { QUESTION_TYPE_LABELS } from "./AddQuestionChoices";
 import { CATEGORY_LOOK, CategoryBars } from "../categoryLook";
 
 export type SheetQuestion = {
   id: string;
   number: number;
+  /** The question as plain text. */
   prompt: string;
+  /** The same in pieces, so that code is drawn on its own lines. */
+  promptParts: QuestionTextPart[];
   questionType: QuizQuestionType;
   points: number;
   options: { id: string; text: string; isCorrect: boolean }[];
@@ -155,7 +159,22 @@ export function QuizReadingSheet({
               <div className="flex items-start gap-2.5">
                 <NumberTile n={question.number} size="sm" />
                 <span className="min-w-0 flex-1 pt-0.5 text-[0.90625rem] leading-snug font-semibold text-(--text)">
-                  {title}
+                  {question.promptParts.length
+                    ? question.promptParts.map((part, at) =>
+                        part.code ? (
+                          <code
+                            key={at}
+                            className="my-1.5 block font-mono text-[0.8125rem] font-normal wrap-break-word whitespace-pre-wrap"
+                          >
+                            {part.text}
+                          </code>
+                        ) : (
+                          <span key={at} className="block">
+                            {part.text}
+                          </span>
+                        ),
+                      )
+                    : title}
                 </span>
                 <span className="ml-auto flex shrink-0 items-center gap-2 pt-0.5 text-xs text-(--le-text-4)">
                   <span className="rounded-md bg-(--surface-strong) px-1.75 py-0.5 text-[0.71875rem] font-semibold text-(--le-text-2)">

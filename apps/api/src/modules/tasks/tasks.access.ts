@@ -53,7 +53,18 @@ export function createTasksAccess(database: DatabaseExecutor) {
     );
   }
 
-  return { canManage, canReadAll, isTeamMember, isOwner, isInvolved };
+  /**
+   * Who may open a task: staff who read all, or somebody on it who is still
+   * on the team.
+   */
+  async function canSee(userId: string, task: TaskParties) {
+    return (
+      (await canReadAll(userId)) ||
+      (isInvolved(userId, task) && (await isTeamMember(userId)))
+    );
+  }
+
+  return { canManage, canReadAll, isTeamMember, isOwner, isInvolved, canSee };
 }
 
 export type TasksAccess = ReturnType<typeof createTasksAccess>;

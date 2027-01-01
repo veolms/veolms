@@ -16,8 +16,9 @@ This repository is a monorepo containing the following packages and applications
 
 ## Tests that guard features
 
-These sets of tests protect what learners and staff rely on. Run all of them with
-`pnpm test:all` before pushing to `dev`.
+These sets of tests protect what learners and staff rely on. GitHub runs them
+(`.github/workflows/tests.yml`): on a pull request the ones its change can break, every
+night all of them on `dev`.
 
 | Set            | Where                                            | Command                                   | Needs                          |
 | -------------- | ------------------------------------------------ | ----------------------------------------- | ------------------------------ |
@@ -36,7 +37,8 @@ area. Each folder's README lists what each file covers.
 Rules for agents:
 
 - **Fix rounds run only what changed.** During fix rounds run `pnpm test:changed`
-  after each fix; run `pnpm test:all` once before pushing to `dev`. See
+  after each fix. Do not run `pnpm test:all` on your own computer before a push (it
+  takes hours): "Tests" on the pull request must pass before it is merged. See
   `scripts/test-changed/README.md`.
 - **Ask every time a covered feature changes.** When a change touches a feature these
   tests cover, ask the user before finishing: "This changes <feature>. Should I also
@@ -67,11 +69,12 @@ is available.
 - Check the selected diff for secrets or credentials before sending it to
   CodeRabbit. Never include secret contents in review scope or transcripts.
 - **Before committing:** review staged and unstaged tracked changes with
-  `review --agent --uncommitted`. Add `--include-untracked` only after checking
-  that untracked files contain no secrets.
+  `coderabbit review --agent --uncommitted`. Add `--include-untracked` only after
+  checking that untracked files contain no secrets.
 - **Before pushing:** review committed branch changes with
-  `review --agent --committed --base dev`. Any uncommitted changes must already
-  have been reviewed with `--uncommitted`. Do not use `--use-credits` without
+  `coderabbit review --agent --committed --base <target>`, where `<target>` is
+  the branch the PR goes into (`dev`, or `main` for a release). Any uncommitted
+  changes must already have been reviewed with `--uncommitted`. Do not use `--use-credits` without
   explicit approval.
 - Read `--agent` output as NDJSON, line by line. Ignore `heartbeat` events except
   for liveness, and check the final `complete` event and process exit code. A

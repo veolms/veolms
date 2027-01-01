@@ -1,7 +1,7 @@
 /**
  * Emails one person can make the academy send to another: an @mention
  * notifies each person once for each post, only from a post others can see
- * and only so many times an hour; a suspension notifies when it begins, once
+ * and only so many times an hour, whatever characters the username has; a suspension notifies when it begins, once
  * a day for each course. Also: a note's tags and an upload's text fields are
  * capped.
  */
@@ -112,6 +112,67 @@ await test("hiding and sharing a note again does not notify the same person agai
     rows.map((row) => row.mentioned_user_id),
     [named.userId],
   );
+});
+
+/** Someone enrolled whose username is `username`, set in their settings. */
+async function enrolledAs(username: string) {
+  const person = await enrolled("renamed");
+  ok(await person.client.patch("/v1/auth/me", { username }));
+  return person;
+}
+
+await test("a username with underscores is told, in a comment, an answer and a note", async () => {
+  const author = await enrolled("mentionj");
+  const two = await enrolledAs("john_doe_99");
+  const one = await enrolledAs("jane_doe");
+
+  const thread = await writeThread(author, "public", "Hi @john_doe_99");
+  assert.equal(await mentions(two.userId), 1);
+  await writeThread(author, "public", "@jane_doe please open my_file");
+  assert.equal(await mentions(one.userId), 1);
+
+  ok(
+    await author.client.post(`/v1/threads/${thread}/replies`, {
+      content: "And you, @john_doe_99 and @jane_doe",
+    }),
+    201,
+  );
+  await writeNote(author, "public", "For @john_doe_99 and @jane_doe");
+  assert.equal(await mentions(two.userId), 3);
+  assert.equal(await mentions(one.userId), 3);
+
+  // The notification quotes the comment as it was written.
+  const quoted = await sql<{ context: string }>`
+    select payload->>'context' as context from outbox_events
+    where event_type = 'user.mentioned'
+      and payload->>'recipientUserId' = ${one.userId}
+    order by occurred_at limit 1
+  `.execute(flow.database);
+  assert.equal(quoted.rows[0]?.context, "@jane_doe please open my_file");
+});
+
+await test("a username with dots or hyphens is told, and nobody whose name it starts with", async () => {
+  const author = await enrolled("mentionk");
+  const dotted = await enrolledAs("ravi.kumar");
+  const hyphened = await enrolledAs("ravi-k_1");
+  const short = await enrolledAs("ravi");
+
+  await writeThread(author, "public", "Thanks @ravi.kumar. And @ravi-k_1!");
+  assert.equal(await mentions(dotted.userId), 1);
+  assert.equal(await mentions(hyphened.userId), 1);
+  assert.equal(await mentions(short.userId), 0);
+
+  // A sentence that ends, or goes on, right after the name.
+  await writeThread(author, "public", "Thanks @ravi.");
+  await writeThread(author, "public", "Ask @ravi-please");
+  assert.equal(await mentions(short.userId), 2);
+
+  // A member outside the course is not swapped for a shorter name in it.
+  const outsider = await signedUpLearner(flow, "outsider");
+  ok(await outsider.client.patch("/v1/auth/me", { username: "ravi.out" }));
+  await writeThread(author, "public", "Not here: @ravi.out");
+  assert.equal(await mentions(outsider.userId), 0);
+  assert.equal(await mentions(short.userId), 2);
 });
 
 await test("unlisted and private posts notify nobody until they are public", async () => {

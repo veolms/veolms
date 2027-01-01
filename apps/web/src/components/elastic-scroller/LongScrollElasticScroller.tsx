@@ -48,52 +48,66 @@ export function LongScrollElasticScroller({
   const [long, setLong] = useState(false);
 
   useEffect(() => {
-    const scrollport = scrollportRef.current;
-    if (!scrollport || disabled) return undefined;
-
-    const measure = () => {
-      setLong(
-        scrollport.clientHeight > 0 &&
-          scrollport.scrollHeight - scrollport.clientHeight >=
-            scrollport.clientHeight * minScrollScreens,
-      );
+    if (disabled) return undefined;
+    let stop: (() => void) | undefined;
+    // From the next frame: read while the page is still being built, the
+    // scrollport's style and size had the whole page styled an extra time.
+    const frame = window.requestAnimationFrame(() => {
+      stop = watchContent();
+    });
+    return () => {
+      window.cancelAnimationFrame(frame);
+      stop?.();
     };
 
-    // The content's height is what matters, and the scrollport's own box
-    // does not change with it, so the content's boxes are watched too. The
-    // shell puts each page inside `display: contents` wrappers, so these
-    // are found below them; watching only the wrappers missed a page whose
-    // content grew after its first layout (Discussions, whose tab panel
-    // sets its height a frame after the list arrives).
-    const sizes = new ResizeObserver(measure);
-    const children = new MutationObserver(() => {
+    function watchContent() {
+      const scrollport = scrollportRef.current;
+      if (!scrollport) return undefined;
+
+      const measure = () => {
+        setLong(
+          scrollport.clientHeight > 0 &&
+            scrollport.scrollHeight - scrollport.clientHeight >=
+              scrollport.clientHeight * minScrollScreens,
+        );
+      };
+
+      // The content's height is what matters, and the scrollport's own box
+      // does not change with it, so the content's boxes are watched too. The
+      // shell puts each page inside `display: contents` wrappers, so these
+      // are found below them; watching only the wrappers missed a page whose
+      // content grew after its first layout (Discussions, whose tab panel
+      // sets its height a frame after the list arrives).
+      const sizes = new ResizeObserver(measure);
+      const children = new MutationObserver(() => {
+        observeContent();
+        measure();
+      });
+      const observeContent = () => {
+        sizes.disconnect();
+        children.disconnect();
+        const boxes: Element[] = [];
+        const wrappers: Element[] = [scrollport];
+        collectContentBoxes(scrollport, boxes, wrappers);
+        sizes.observe(scrollport);
+        for (const box of boxes) sizes.observe(box);
+        for (const wrapper of wrappers) {
+          children.observe(wrapper, { childList: true });
+        }
+      };
       observeContent();
       measure();
-    });
-    const observeContent = () => {
-      sizes.disconnect();
-      children.disconnect();
-      const boxes: Element[] = [];
-      const wrappers: Element[] = [scrollport];
-      collectContentBoxes(scrollport, boxes, wrappers);
-      sizes.observe(scrollport);
-      for (const box of boxes) sizes.observe(box);
-      for (const wrapper of wrappers) {
-        children.observe(wrapper, { childList: true });
-      }
-    };
-    observeContent();
-    measure();
-    // A check while scrolling as well: the control only shows on a scroll,
-    // so it is then always right, whatever the observers missed.
-    const scrollEvents = scrollEventTarget(scrollport);
-    scrollEvents.addEventListener("scroll", measure, { passive: true });
+      // A check while scrolling as well: the control only shows on a scroll,
+      // so it is then always right, whatever the observers missed.
+      const scrollEvents = scrollEventTarget(scrollport);
+      scrollEvents.addEventListener("scroll", measure, { passive: true });
 
-    return () => {
-      sizes.disconnect();
-      children.disconnect();
-      scrollEvents.removeEventListener("scroll", measure);
-    };
+      return () => {
+        sizes.disconnect();
+        children.disconnect();
+        scrollEvents.removeEventListener("scroll", measure);
+      };
+    }
   }, [disabled, minScrollScreens, scrollportRef]);
 
   return (

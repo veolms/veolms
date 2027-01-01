@@ -1,6 +1,7 @@
-import type { QueryClient } from "@tanstack/react-query";
+import { type QueryClient, QueryObserver } from "@tanstack/react-query";
 import {
   chatPreviewText,
+  SESSION_ENDED_EVENT,
   type AssistantCardEvent,
   type ChatMessage,
   type ChatRoomSummary,
@@ -9,14 +10,23 @@ import {
   type ChatStreamReadEvent,
   type ChatStreamReadyEvent,
   type ChatStreamTypingEvent,
+  type ChatStreamTypingStoppedEvent,
+  type NotificationQuietHoursState,
 } from "@veolms/contracts";
 
+import { isAccountQuiet } from "../../lib/quiet-hours";
 import { setChatStreamCarriesNotifications } from "../../lib/tabLiveStream";
 import { getChatPrefs, inQuietHours } from "../../store/chatPrefs.store";
 import { setNativeChatOnScreen } from "../../native-bridge";
 import { assistantKeys } from "../assistant/assistant.keys";
 import { applyAssistantCardEvent } from "../assistant/assistant.live";
-import { notificationKeys } from "../notifications";
+import { leaveEndedSession } from "../auth/session-ended";
+import {
+  notificationKeys,
+  noteNotificationQuietHoursWrite,
+  quietHoursQueryOptions,
+} from "../notifications";
+import { whatsAppChatKeys } from "../whatsapp-chats/whatsapp-chats.keys";
 import {
   closeChatNotifications,
   isWebPushActive,
@@ -66,6 +76,8 @@ let retryTimer: ReturnType<typeof setTimeout> | undefined;
 let retryDelay = REFUSED_RETRY_MIN_MS;
 let live = false;
 let stopPersisting: (() => void) | undefined;
+/** Keeps the account's quiet hours loaded while the stream is used. */
+let stopQuietHours: (() => void) | undefined;
 const liveListeners = new Set<() => void>();
 
 /** The chats this tab's stream carries (from `ready`, then added/removed). */
@@ -90,6 +102,18 @@ function desktopAlertsOn() {
     typeof Notification !== "undefined" &&
     Notification.permission === "granted"
   );
+}
+
+/**
+ * The account's daily quiet hours are on now: no sound and no alert here
+ * either. Answered from the saved times, so nothing can change while a
+ * message waits for it. Not known yet counts as quiet.
+ */
+function accountIsQuiet(): boolean {
+  const state = client?.getQueryData<NotificationQuietHoursState>(
+    notificationKeys.quietHours(viewer),
+  );
+  return !state || isAccountQuiet(state);
 }
 
 /** Chats on screen right now: their new messages are read, not unread. */
@@ -122,18 +146,28 @@ export function subscribeChatStreamLive(listener: () => void) {
 }
 
 // ------------------------------------------------------------------ typing
-const typing = new Map<string, Map<string, { name: string; until: number }>>();
+const typing = new Map<
+  string,
+  Map<string, { name: string; until: number; recording: boolean }>
+>();
 const typingListeners = new Set<() => void>();
 let typingSnapshot = new Map<string, string[]>();
+/** Chats where the names above are recording a voice message. */
+let recordingRooms = new Set<string>();
 
 function publishTyping() {
   const now = Date.now();
   const next = new Map<string, string[]>();
+  const nextRecording = new Set<string>();
   for (const [roomId, people] of typing) {
-    const names = [...people.values()]
-      .filter((p) => p.until > now)
-      .map((p) => p.name);
-    if (names.length === 0) continue;
+    const active = [...people.values()].filter((p) => p.until > now);
+    if (active.length === 0) continue;
+    // One sign per chat: a recording is said before typing.
+    const recorders = active.filter((p) => p.recording);
+    if (recorders.length > 0) nextRecording.add(roomId);
+    const names = (recorders.length > 0 ? recorders : active).map(
+      (p) => p.name,
+    );
     const before = typingSnapshot.get(roomId);
     next.set(
       roomId,
@@ -144,6 +178,7 @@ function publishTyping() {
     );
   }
   typingSnapshot = next;
+  recordingRooms = nextRecording;
   for (const listener of typingListeners) listener();
 }
 
@@ -156,6 +191,10 @@ export function getTypingSnapshot() {
   return typingSnapshot;
 }
 
+export function isRecordingIn(roomId: string) {
+  return recordingRooms.has(roomId);
+}
+
 function onTyping(event: ChatStreamTypingEvent) {
   if (event.userId === viewer) return;
   let people = typing.get(event.roomId);
@@ -166,6 +205,7 @@ function onTyping(event: ChatStreamTypingEvent) {
   people.set(event.userId, {
     name: event.name,
     until: Date.now() + TYPING_SHOW_MS,
+    recording: event.activity === "recording",
   });
   publishTyping();
   setTimeout(publishTyping, TYPING_SHOW_MS + 50);
@@ -271,6 +311,7 @@ function alertFor(message: ChatMessage) {
   // Another tab or app in front counts as away, as on WhatsApp Web.
   const away = document.visibilityState === "hidden" || !document.hasFocus();
   if (!away && visibleRooms.has(message.roomId)) return;
+  if (accountIsQuiet()) return;
   const prefs = getChatPrefs();
   const quiet = inQuietHours(prefs.quietHours);
   if (prefs.messageSound && !quiet) chime();
@@ -303,6 +344,17 @@ function alertFor(message: ChatMessage) {
   }
 }
 
+/** The chat, if a reaction in it may alert you now. */
+function reactionAlertRoom(roomId: string) {
+  const room = client
+    ?.getQueryData<{ rooms: ChatRoomSummary[] }>(chatKeys.rooms())
+    ?.rooms.find((r) => r.id === roomId);
+  if (!room || isRoomMuted(room.me) || room.me.notifyLevel === "none") return;
+  const away = document.visibilityState === "hidden" || !document.hasFocus();
+  if ((!away && visibleRooms.has(roomId)) || accountIsQuiet()) return;
+  return { room, away };
+}
+
 /**
  * Someone reacted to your message (WhatsApp: "Reacted 👍 to: …"): a sound,
  * and while you're away a notification, unless the chat is muted. With web
@@ -316,21 +368,20 @@ function reactionAlertFor(before: ChatMessage, after: ChatMessage) {
     ([emoji, count]) => count > (before.reactions[emoji] ?? 0),
   );
   if (!added) return;
-  const list = client.getQueryData<{ rooms: ChatRoomSummary[] }>(
-    chatKeys.rooms(),
-  );
-  const room = list?.rooms.find((r) => r.id === after.roomId);
-  if (!room || isRoomMuted(room.me) || room.me.notifyLevel === "none") return;
-  const away = document.visibilityState === "hidden" || !document.hasFocus();
-  if (!away && visibleRooms.has(after.roomId)) return;
+  if (!reactionAlertRoom(after.roomId)) return;
+  const owner = viewer;
   const [emoji] = added;
   // Who reacted (the newest first); your own reaction alerts no one.
   void chatService
     .messageReactions(after.roomId, after.seq)
-    .then(({ reactions }) => reactions.find((r) => r.id !== viewer))
+    .then(({ reactions }) => reactions.find((r) => r.id !== owner))
     .catch(() => undefined)
     .then((person) => {
-      if (!person) return;
+      // Meanwhile: signed out, or the chat was opened or muted.
+      if (!person || users === 0 || viewer !== owner) return;
+      const alerting = reactionAlertRoom(after.roomId);
+      if (!alerting) return;
+      const { room, away } = alerting;
       const prefs = getChatPrefs();
       const quiet = inQuietHours(prefs.quietHours);
       if (prefs.messageSound && !quiet) chime();
@@ -486,6 +537,9 @@ function attach(next: EventSource) {
     lastStreamEventAt = Date.now();
     streamPings = true;
   });
+  next.addEventListener(SESSION_ENDED_EVENT, () => {
+    if (client) void leaveEndedSession(client);
+  });
   next.addEventListener("ready", (event) => {
     lastStreamEventAt = Date.now();
     retryDelay = REFUSED_RETRY_MIN_MS;
@@ -513,6 +567,13 @@ function attach(next: EventSource) {
         }
       }
     }
+    // The first time too: an answer asked for while signing in is refused,
+    // and without one this tab stays silent.
+    void client.invalidateQueries({
+      queryKey: notificationKeys.quietHours(viewer),
+    });
+    // The first time too: one may have gone out before the stream was here.
+    void client.invalidateQueries({ queryKey: chatKeys.scheduled() });
     if (readyBefore) {
       void client.invalidateQueries({ queryKey: chatKeys.rooms() });
       // Read receipts and presence sent while the stream was away are not
@@ -558,6 +619,12 @@ function attach(next: EventSource) {
     const data = parse<ChatStreamTypingEvent>(event as MessageEvent<string>);
     if (data) onTyping(data);
   });
+  next.addEventListener("chat.typing_stopped", (event) => {
+    const data = parse<ChatStreamTypingStoppedEvent>(
+      event as MessageEvent<string>,
+    );
+    if (data) stopTyping(data.roomId, data.userId);
+  });
   next.addEventListener("chat.room_updated", (event) => {
     const data = parse<{ roomId: string }>(event as MessageEvent<string>);
     if (!data || !client) return;
@@ -585,6 +652,9 @@ function attach(next: EventSource) {
     void client.invalidateQueries({ queryKey: chatKeys.room(data.roomId) });
     client.removeQueries({ queryKey: chatKeys.messages(data.roomId) });
   });
+  next.addEventListener("chat.scheduled", () => {
+    void client?.invalidateQueries({ queryKey: chatKeys.scheduled() });
+  });
   next.addEventListener("resync", () => {
     if (!client) return;
     void client.invalidateQueries({ queryKey: chatKeys.all });
@@ -592,10 +662,20 @@ function attach(next: EventSource) {
   next.addEventListener("notifications.changed", () => {
     void client?.invalidateQueries({ queryKey: notificationKeys.summary() });
     void client?.invalidateQueries({ queryKey: notificationKeys.lists() });
+    // Quiet hours may have been changed on another device: an answer still
+    // on its way may be from before that.
+    noteNotificationQuietHoursWrite(viewer);
+    void client?.invalidateQueries({
+      queryKey: notificationKeys.quietHours(viewer),
+    });
+    // Also says a WhatsApp chat changed; only what is on screen reloads.
+    void client?.invalidateQueries({ queryKey: whatsAppChatKeys.all });
   });
   next.onerror = () => {
     setLive(false);
     if (next.readyState === EventSource.CLOSED && source === next) {
+      // Signed out while this tab was hidden, perhaps.
+      if (client) void leaveEndedSession(client);
       source = null;
       clearTimeout(retryTimer);
       // Busy or refused: come back later, with jitter so a deploy does not
@@ -687,6 +767,10 @@ export function startChatStream(
     if (viewerId) {
       void restoreChatCache(queryClient, viewerId);
       stopPersisting = startChatCachePersistence(queryClient, viewerId);
+      stopQuietHours = new QueryObserver(
+        queryClient,
+        quietHoursQueryOptions(queryClient, viewerId),
+      ).subscribe(() => {});
     }
     open();
   }
@@ -698,6 +782,8 @@ export function startChatStream(
     if (users === 0) {
       stopPersisting?.();
       stopPersisting = undefined;
+      stopQuietHours?.();
+      stopQuietHours = undefined;
       document.removeEventListener("visibilitychange", onVisibilityChange);
       window.removeEventListener("online", onOnline);
       clearInterval(watchTimer);

@@ -2,8 +2,19 @@
 
 Runs only the tests your change can break, and prints a short result.
 
-Use it after each fix in a fix round. Run `pnpm test:all` once before pushing to `dev`:
-the full run is still the safety net.
+Use it after each fix in a fix round. GitHub does the same on every pull request, and runs
+everything each night: the full run is still the safety net.
+
+## On GitHub
+
+`.github/workflows/tests.yml` makes the plan (`--plan --machines <file>`), then starts one
+machine for each part of it, and each runs its own files with `run-files.mjs`.
+`machines.mjs` shares the files out by how long each takes (`seconds.json`), so all
+machines finish at about the same time. A new test file counts as an average one; when one
+machine takes much longer than the others, correct the numbers in `seconds.json`.
+
+On a failure, open the run's summary for the error, and its artifacts for the logs, the
+recording and the trace. The `plan` artifact says why each test was chosen.
 
 ## What it does
 
@@ -12,7 +23,7 @@ the full run is still the safety net.
 2. **Picks the tests.**
    - A changed test file runs itself.
    - **Unit tests:** a unit test runs when it uses the changed file, directly or through
-     other files.
+     other files. This covers the API, the packages, the web app and the VS Code extension.
    - **API flow tests:** a flow test runs when it calls an address of an API module that
      the change reaches.
      - A change inside a module reaches that module.
@@ -20,10 +31,13 @@ the full run is still the safety net.
      - A change to code the whole API uses (like `apps/api/src/app.ts`) runs every flow
        test.
    - **Browser journeys:** they run from the hand-written rules in `rules.json`, one rule
-     per part of the web app.
+     per part of the web app. A web file no rule covers runs the short set instead
+     (`sharedWeb` in `rules.json`: signing in, watching lessons, progress, the staff list).
    - Tests that failed in the last run always run again.
 3. **Runs them** with the repo's own commands. Unit tests run first, then flows, then
    journeys. Full logs go to `.tmp/test-changed/<time>/logs/`.
+   A group that prints nothing for 15 minutes is stopped and reported as hung; all its
+   tests run again next time. Ctrl+C stops everything the run started.
 4. **Prints a few lines.** There is one PASS or FAIL line per group. Each failure shows
    the file and line, the first lines of the error, and its log.
 
@@ -50,9 +64,11 @@ no report. Each run gets its own folder under `.tmp/test-changed/`.
 
 - **Used by the whole API, ran all flow tests:** the change reaches code every API
   request goes through, so every flow test ran.
-- **Not covered by any browser test:** no journey rule covers this web file. Shared web
-  code (components, lib, shell, routes) is like this on purpose. Check it by hand, or add
-  a rule when a journey does cover it.
+- **Not covered by any browser test:** no journey rule covers this web file, so only the
+  short set ran. Shared web code (components, lib, shell, routes) is like this on purpose.
+  Check the change itself by hand, or add a rule when a journey does cover it.
+- The journeys use the development server. What the build does after bundling
+  (`apps/web/scripts/*.mjs`) is not tested by them, also when a rule picks them.
 
 ## Adding a journey rule
 
@@ -67,8 +83,8 @@ Add an entry to `areas` in `rules.json`:
 }
 ```
 
-`flows` can stay empty: flow tests are found by themselves. When the full run before a
-push catches something `test:changed` missed, add the rule that would have caught it.
+`flows` can stay empty: flow tests are found by themselves. When the night's full run
+catches something `test:changed` missed, add the rule that would have caught it.
 
 ## The tool's own tests
 
