@@ -94,7 +94,10 @@ import type {
 } from "./courses.schema.ts";
 import type { CourseLessonNoteTable } from "./course-lesson-notes.schema.ts";
 import type { LessonChapterTable } from "./chapters.schema.ts";
-import type { LessonSubtitleTable } from "./subtitles.schema.ts";
+import type {
+  LessonSegmentTable,
+  LessonSubtitleTable,
+} from "./subtitles.schema.ts";
 import type {
   ImageJobTable,
   MediaAssetTable,
@@ -639,6 +642,7 @@ export interface Database {
 
   // Subtitle tracks for lesson videos
   lesson_subtitles: LessonSubtitleTable;
+  lesson_segments: LessonSegmentTable;
 
   // Self-host web setup storage config
   self_host_storage_settings: SelfHostStorageSettingsTable;
