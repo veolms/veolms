@@ -73,10 +73,12 @@ export function TaskMenu<Value extends string>({
     ? options.filter((option) => option.label.toLowerCase().includes(needle))
     : options;
 
+  // The day it already has is not a new choice.
+  const isPast = (next?: string) =>
+    Boolean(next && next !== day?.value && next < dayFromToday());
   const takeDay = (next: string) => {
     // A day gone by stays in the field, with the reason under it.
-    // The day it already has is not a new choice.
-    if (next && next !== day?.value && next < dayFromToday()) {
+    if (isPast(next)) {
       // The next pick in the date picker is a choice again, not typing.
       setTypedDay(null);
       setPastDay(true);
@@ -100,8 +102,14 @@ export function TaskMenu<Value extends string>({
           popup.current?.querySelector<HTMLElement>("[role=menuitem]")
         )?.focus();
       }}
-      onOpenChange={(next) => {
+      onOpenChange={(next, { reason }) => {
         if (next && resting) return;
+        // Left with Tab after a day gone by was typed: the reason stays.
+        const typed =
+          popup.current?.querySelector<HTMLInputElement>(
+            "input[type=date]",
+          )?.value;
+        if (reason === "focus-out" && isPast(typed)) return;
         if (next) setQuery("");
         setTypedDay(null);
         setPastDay(false);

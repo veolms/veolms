@@ -569,6 +569,21 @@ test("a day gone by is refused at the date field, which stays open", async ({
   await expect(field).toBeHidden();
   await page.waitForTimeout(1_000);
   expect(sent).toBe(0);
+
+  // Left with Tab, the reason is still there to read; Escape closes.
+  await due.click();
+  await expect(
+    page.getByRole("menuitem").and(page.locator(":focus")),
+  ).toHaveCount(1);
+  await field.focus();
+  await page.keyboard.type("01012020");
+  for (let press = 0; press < 5; press++) await page.keyboard.press("Tab");
+  await page.waitForTimeout(500);
+  await expect(page.getByRole("alert")).toHaveText("Pick today or later.");
+  await expect(field).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(field).toBeHidden();
+  expect(sent).toBe(0);
 });
 
 test("Tab stays inside the Delete window", async ({ page, academy }) => {
