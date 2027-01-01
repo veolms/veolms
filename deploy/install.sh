@@ -19,13 +19,14 @@ ok() { printf '    %s✓%s %s\n' "$green" "$reset" "$1"; }
 warn() { printf '    %s!%s %s\n' "$yellow" "$reset" "$1"; }
 fail() { printf '\n%s✗ %s%s\n' "$red" "$1" "$reset" >&2; [ -n "${2:-}" ] && printf '  %s\n' "$2" >&2; exit 1; }
 
-DOMAIN=""; NAME=""; IMAGE=""; ADMIN_NAME=""; ADMIN_EMAIL=""; ADMIN_PHONE=""; ACCEPT_TERMS=""
+DOMAIN=""; NAME=""; IMAGE=""; ADMIN_NAME=""; ADMIN_EMAIL=""; ADMIN_PHONE=""; ACCEPT_TERMS=""; YES=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --domain) DOMAIN="$2"; shift 2 ;;
     --name) NAME="$2"; shift 2 ;;
-    # Nothing is asked any more, but v0.1.4's get.sh still passes these when it updates.
-    --yes|-y|--no-admin) shift ;;
+    --yes|-y) YES=1; shift ;;
+    # v0.1.4's get.sh still passes this when it updates.
+    --no-admin) shift ;;
     --image) IMAGE="$2"; shift 2 ;;
     --admin-name) ADMIN_NAME="$2"; shift 2 ;;
     --admin-email) ADMIN_EMAIL="$2"; shift 2 ;;
