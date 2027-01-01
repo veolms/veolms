@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import { usePlayerController } from "../react/context";
 import { usePlayerState } from "../react/usePlayerState";
 import { formatPlaybackRate } from "../playback/playbackRates";
@@ -22,6 +24,62 @@ export function PlaybackStrainNotice() {
   const suggested = formatPlaybackRate(notice.suggestedRate);
 
   return (
+    <NoticeCard
+      detail={
+        notice.cause === "device"
+          ? "Your device may not keep up at this speed."
+          : "Your connection or device may not keep up at this speed."
+      }
+      title={`Playback keeps pausing at ${rate}`}
+    >
+      <NoticeButton primary onClick={() => controller.acceptStrainNotice()}>
+        Play at {suggested}
+      </NoticeButton>
+      <NoticeButton onClick={() => controller.dismissStrainNotice()}>
+        Dismiss
+      </NoticeButton>
+    </NoticeCard>
+  );
+}
+
+/**
+ * Says that the device does not keep up with the quality picked by hand
+ * (`pickedqualitystrain`) and offers Auto. The pick is the learner's: it
+ * stays until they press. The notice about the speed goes first.
+ */
+export function PickedQualityNotice() {
+  const controller = usePlayerController();
+  const notice = usePlayerState(({ ui }) => ui.qualityNotice);
+  const waits = usePlayerState(
+    ({ ui }) => ui.strainNotice !== null || ui.hud?.variant === "outside-speed",
+  );
+  if (!notice || waits) return null;
+
+  return (
+    <NoticeCard
+      detail="Your device may not keep up with this quality."
+      title={`${notice.height}p is not playing smoothly`}
+    >
+      <NoticeButton primary onClick={() => controller.selectQuality(null)}>
+        Switch to Auto
+      </NoticeButton>
+      <NoticeButton onClick={() => controller.dismissQualityNotice()}>
+        Keep {notice.height}p
+      </NoticeButton>
+    </NoticeCard>
+  );
+}
+
+function NoticeCard({
+  children,
+  detail,
+  title,
+}: {
+  children: ReactNode;
+  detail: string;
+  title: string;
+}) {
+  return (
     <div
       aria-atomic="true"
       aria-live="polite"
@@ -36,32 +94,37 @@ export function PlaybackStrainNotice() {
         onPointerDown={(event) => event.stopPropagation()}
       >
         <div className="flex flex-col gap-1">
-          <span className="text-sm font-semibold">
-            Playback keeps pausing at {rate}
-          </span>
-          <span className="text-xs opacity-80">
-            {notice.cause === "device"
-              ? "Your device may not keep up at this speed."
-              : "Your connection or device may not keep up at this speed."}
-          </span>
+          <span className="text-sm font-semibold">{title}</span>
+          <span className="text-xs opacity-80">{detail}</span>
         </div>
         <div className="flex flex-wrap items-center justify-center gap-2">
-          <button
-            type="button"
-            className="inline-flex min-h-8 items-center rounded-lg bg-white px-3 py-1 text-xs font-semibold whitespace-nowrap text-black transition-colors hover:bg-white/85 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-            onClick={() => controller.acceptStrainNotice()}
-          >
-            Play at {suggested}
-          </button>
-          <button
-            type="button"
-            className="inline-flex min-h-8 items-center rounded-lg border border-white/50 bg-black/35 px-3 py-1 text-xs font-semibold whitespace-nowrap text-white transition-colors hover:border-white/80 hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-            onClick={() => controller.dismissStrainNotice()}
-          >
-            Dismiss
-          </button>
+          {children}
         </div>
       </div>
     </div>
+  );
+}
+
+function NoticeButton({
+  children,
+  onClick,
+  primary = false,
+}: {
+  children: ReactNode;
+  onClick: () => void;
+  primary?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      className={`inline-flex min-h-8 items-center rounded-lg px-3 py-1 text-xs font-semibold whitespace-nowrap transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${
+        primary
+          ? "bg-white text-black hover:bg-white/85"
+          : "border border-white/50 bg-black/35 text-white hover:border-white/80 hover:bg-white/15"
+      }`}
+      onClick={onClick}
+    >
+      {children}
+    </button>
   );
 }

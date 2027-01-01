@@ -1354,6 +1354,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
   /** The place the learner last sought to (see `keepLearnerSeekTarget`). */
   #learnerSeek: { target: number; at: number; restores: number } | null = null;
   #autoQuality = true;
+  /** The picked height that strains (`pickedqualitystrain`), until another choice. */
+  #strainedPick: number | null = null;
   /** The quality the viewer picked since the current load, if any. */
   #qualityChoice: "auto" | "manual" | null = null;
   /**
@@ -3592,6 +3594,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     this.#selectedTextTrackId = null;
     this.#autoQuality = isShakaAutoQuality(source);
     this.#qualityChoice = null;
+    this.#strainedPick = null;
     this.#cancelDeferredStreaming?.();
     this.#cancelPrefetchOff?.();
     this.#stopParallelFetch?.();
@@ -3993,6 +3996,7 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
 
     player.configure({ abr: { enabled: false } });
     this.#qualityChoice = "manual";
+    this.#strainedPick = null;
     this.#heldHeight = null;
     this.#lastMeasuredVideoLagSec = null;
     this.#pressureController.notePlaybackTransition(Date.now(), {
@@ -4093,6 +4097,8 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
     const runtime = this.#runtime;
     const source = this.getSnapshot().source;
     const wasPicked = this.#qualityChoice === "manual";
+    const strainedPick = wasPicked ? this.#strainedPick : null;
+    this.#strainedPick = null;
     this.#qualityChoice = "auto";
     this.#recoveryState.setQualityChoice("auto", null);
     this.#decodeManualHeight = null;
@@ -4104,6 +4110,27 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       });
     }
     this.stopWatchingForHoldRelease();
+    // The device could not keep up with the picked quality: Auto starts below
+    // it, not at the best one the line carries.
+    const below =
+      strainedPick !== null
+        ? nextAutoLimit(
+            player.getVariantTracks().flatMap(({ height }) => height ?? []),
+            strainedPick,
+            null,
+          )
+        : null;
+    if (below !== null && runtime && source) {
+      this.#pressureController.recordStepDownCap(below, Date.now());
+      this.stepDownAutoQuality(
+        player,
+        source,
+        runtime,
+        below,
+        "picked-quality-strain",
+      );
+      return;
+    }
     const abr =
       runtime && source
         ? this.abrConfiguration(source, runtime)
@@ -6194,6 +6221,14 @@ export class ShakaVideoEngine extends MediaElementEngineBase {
       // No cut: Shaka fetches the taller picture after what is loaded.
       player.configure({ abr: this.abrConfiguration(source, runtime) });
       markPlayback("auto-quality-step-up", { toHeight: action.toHeight });
+    }
+    if (
+      action.type === "offer-auto" &&
+      this.#qualityChoice === "manual" &&
+      active?.height
+    ) {
+      this.#strainedPick = active.height;
+      this.emit("pickedqualitystrain", { height: active.height });
     }
     return false;
   }

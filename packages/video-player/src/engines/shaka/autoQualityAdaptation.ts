@@ -20,6 +20,8 @@ const HAVE_FUTURE_DATA = 3;
  * goes up one step; doubled each time a raise did not hold that long.
  */
 export const STEP_UP_CLEAN_TICKS = 120;
+/** Samples of sustained strain in a row before a picked quality's learner is offered Auto. */
+export const PICKED_STRAIN_TICKS = 20;
 
 export interface AdaptationSample {
   now: number;
@@ -59,6 +61,10 @@ export type AdaptationAction =
       /** The limit went up to `toHeight`; gone when that is the tallest. */
       type: "step-up";
       toHeight: number;
+    }
+  | {
+      /** The quality picked by hand is too much for the device. */
+      type: "offer-auto";
     };
 
 export interface SamplePressureAssessment {
@@ -228,7 +234,8 @@ export function nextAutoLimit(
  * 1) Auto quality step-downs (`abr.restrictions.maxHeight`) and the step
  *    back up after clean minutes,
  * 2) AV1 -> H.264 codec fallback (only when AV1 pressure persists),
- * 3) Gating `PlaybackStrainNotice` until adaptations fail or exhaust.
+ * 3) Gating `PlaybackStrainNotice` until adaptations fail or exhaust,
+ * 4) Offering Auto, once a lesson, when a quality picked by hand strains.
  */
 export class AutoQualityPressureController {
   #previous: AdaptationSample | null = null;
@@ -240,6 +247,8 @@ export class AutoQualityPressureController {
   #stepDownCount = 0;
   #codecFallbackTried = false;
   #lastPressuredAt = 0;
+  #pickedStrainTicks = 0;
+  #autoOffered = false;
   /** Waits for the first frames and raises the limit again (see `reset`). */
   #recovers = true;
   #framesShown = false;
@@ -314,6 +323,8 @@ export class AutoQualityPressureController {
     this.#stepDownCount = 0;
     this.#codecFallbackTried = false;
     this.#lastPressuredAt = 0;
+    this.#pickedStrainTicks = 0;
+    this.#autoOffered = false;
     this.#recovers = recovers;
     this.#framesShown = !recovers;
     this.#cleanTicksNeeded = STEP_UP_CLEAN_TICKS;
@@ -489,6 +500,7 @@ export class AutoQualityPressureController {
       this.#previous =
         sample.playing && sample.visible && !held ? sample : null;
       this.#consecutiveSevere = 0;
+      this.#pickedStrainTicks = 0;
       return { type: "none" };
     }
 
@@ -538,7 +550,10 @@ export class AutoQualityPressureController {
     const sustained =
       pressuredCount >= PRESSURE_TICKS_REQUIRED ||
       this.#consecutiveSevere >= SEVERE_TICKS_REQUIRED;
-    if (!sustained) return this.#raiseCapWhenClean(sample);
+    if (!sustained) {
+      this.#pickedStrainTicks = 0;
+      return this.#raiseCapWhenClean(sample);
+    }
 
     const primaryReason =
       this.#window.findLast((entry) => entry.pressured)?.reason ?? "pressure";
@@ -579,6 +594,23 @@ export class AutoQualityPressureController {
         type: "switch-codec-h264",
         reason: primaryReason,
       };
+    }
+
+    // 4. A picked quality is the learner's: it is never lowered without asking.
+    if (
+      !sample.autoQuality &&
+      !this.#autoOffered &&
+      nextLowerAutoHeight(
+        sample.availableHeights,
+        sample.currentHeight,
+        null,
+      ) !== null
+    ) {
+      this.#pickedStrainTicks += 1;
+      if (this.#pickedStrainTicks >= PICKED_STRAIN_TICKS) {
+        this.#autoOffered = true;
+        return { type: "offer-auto" };
+      }
     }
 
     // Nothing left to lower: the strain notice is for real stops only (see
