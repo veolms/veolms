@@ -11,6 +11,7 @@ import type {
 import { SETTINGS_ACCOUNT_HEADER } from "@veolms/contracts";
 
 import { api, getApiRequestUrl } from "../../lib/api-client";
+import { runAction } from "../waitingActions";
 import type { NotificationListFilters } from "./notifications.keys";
 
 /** The account that started a quiet-hours request, so a request answered
@@ -21,6 +22,17 @@ function quietHoursAccountHeaders(
 ): Record<string, string> {
   return accountId ? { [SETTINGS_ACCOUNT_HEADER]: accountId } : {};
 }
+
+const READ_MARKS = "read-marks";
+export const QUIET_HOURS = "quiet-hours";
+
+const readMark = (id: string, mark: "read" | "unread") =>
+  ({
+    lane: READ_MARKS,
+    key: `read-mark:${id}`,
+    method: "PATCH",
+    path: `/notifications/${id}/${mark}`,
+  }) as const;
 
 export const notificationsService = {
   list: (
@@ -43,16 +55,25 @@ export const notificationsService = {
     api.get<NotificationSummary>("/notifications/summary"),
 
   markRead: (id: string): Promise<NotificationReadState> =>
-    api.patch<NotificationReadState>(`/notifications/${id}/read`),
+    runAction<NotificationReadState>(readMark(id, "read")),
 
   markUnread: (id: string): Promise<NotificationReadState> =>
-    api.patch<NotificationReadState>(`/notifications/${id}/unread`),
+    runAction<NotificationReadState>(readMark(id, "unread")),
 
   markAllRead: (): Promise<{ updatedCount: number }> =>
-    api.post<{ updatedCount: number }>("/notifications/read-all"),
+    runAction<{ updatedCount: number }>({
+      lane: READ_MARKS,
+      method: "POST",
+      path: "/notifications/read-all",
+      tellsAge: true,
+    }),
 
   archive: (id: string): Promise<{ archived: true }> =>
-    api.patch<{ archived: true }>(`/notifications/${id}/archive`),
+    runAction<{ archived: true }>({
+      lane: READ_MARKS,
+      method: "PATCH",
+      path: `/notifications/${id}/archive`,
+    }),
 
   getPreferences: (): Promise<NotificationPreferencesResponse> =>
     api.get<NotificationPreferencesResponse>("/notification-preferences"),
@@ -60,10 +81,13 @@ export const notificationsService = {
   updatePreferences: (
     input: UpdateNotificationPreferences,
   ): Promise<NotificationPreferencesResponse> =>
-    api.put<NotificationPreferencesResponse>(
-      "/notification-preferences",
-      input,
-    ),
+    // Each names only what it changes, so all of them go, in order.
+    runAction<NotificationPreferencesResponse>({
+      lane: "notification-preferences",
+      method: "PUT",
+      path: "/notification-preferences",
+      body: input,
+    }),
 
   getQuietHours: (
     accountId?: string | null,
@@ -76,7 +100,12 @@ export const notificationsService = {
     input: UpsertNotificationQuietHours,
     accountId?: string | null,
   ): Promise<NotificationQuietHoursState> =>
-    api.put<NotificationQuietHoursState>("/notification-quiet-hours", input, {
+    runAction<NotificationQuietHoursState>({
+      lane: QUIET_HOURS,
+      key: QUIET_HOURS,
+      method: "PUT",
+      path: "/notification-quiet-hours",
+      body: input,
       headers: quietHoursAccountHeaders(accountId),
     }),
 
@@ -93,7 +122,11 @@ export const notificationsService = {
   disableQuietHours: (
     accountId?: string | null,
   ): Promise<NotificationQuietHoursState> =>
-    api.delete<NotificationQuietHoursState>("/notification-quiet-hours", {
+    runAction<NotificationQuietHoursState>({
+      lane: QUIET_HOURS,
+      key: QUIET_HOURS,
+      method: "DELETE",
+      path: "/notification-quiet-hours",
       headers: quietHoursAccountHeaders(accountId),
     }),
 

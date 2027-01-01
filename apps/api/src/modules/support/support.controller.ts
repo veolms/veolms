@@ -6,6 +6,7 @@ import type {
   SupportTicketCategory,
   SupportTicketViewQuery,
   UpdateSupportMessageRequest,
+  UpdateSupportAwayRequest,
   UpdateSupportRouteRequest,
   UpdateSupportTicketRequest,
 } from "@veolms/contracts";
@@ -29,15 +30,34 @@ function multipartNumber(field: unknown): number | null {
 
 export function createSupportController({
   service,
+  makeDeveloperTask,
 }: {
   service: SupportService;
+  makeDeveloperTask: (userId: string, ticketId: string) => Promise<void>;
 }) {
+  async function createDeveloperTask(
+    request: FastifyRequest<{ Params: { ticketId: string } }>,
+  ) {
+    const { ticketId } = request.params;
+    await makeDeveloperTask(request.user!.id, ticketId);
+    return await service.getTicket(request.user!.id, ticketId, true);
+  }
+
   async function createTicket(
     request: FastifyRequest<{ Body: CreateSupportTicketRequest }>,
     reply: FastifyReply,
   ) {
-    const created = await service.createTicket(request.user!.id, request.body);
-    await reply.status(201).send({ id: created.id, number: created.number });
+    const created = await service.createTicket(request.user!.id, request.body, {
+      withoutMissingFiles: true,
+    });
+    const leftOut = (request.body.attachmentIds ?? []).filter(
+      (id) => !created.attachmentIds.includes(id),
+    );
+    await reply.status(201).send({
+      id: created.id,
+      number: created.number,
+      ...(leftOut.length > 0 ? { leftOutAttachmentIds: leftOut } : {}),
+    });
   }
 
   async function listMine(request: FastifyRequest) {
@@ -127,9 +147,19 @@ export function createSupportController({
       Body: UpdateSupportRouteRequest;
     }>,
   ) {
-    return await service.setRoute(
-      request.params.category,
-      request.body.userIds,
+    return await service.setRoute(request.params.category, request.body);
+  }
+
+  async function setAway(
+    request: FastifyRequest<{
+      Params: { userId: string };
+      Body: UpdateSupportAwayRequest;
+    }>,
+  ) {
+    return await service.setAway(
+      request.user!.id,
+      request.params.userId,
+      request.body.away,
     );
   }
 
@@ -196,6 +226,7 @@ export function createSupportController({
   }
 
   return {
+    createDeveloperTask,
     createTicket,
     listMine,
     unreadCount,
@@ -208,6 +239,7 @@ export function createSupportController({
     listTeam,
     listRoutes,
     setRoute,
+    setAway,
     listForStaff,
     statsForStaff,
     uploadAttachment,

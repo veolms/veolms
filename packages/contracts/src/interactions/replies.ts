@@ -41,6 +41,12 @@ export type LearningReplyEditResponse = z.infer<
 >;
 
 export const createLearningReplyRequestSchema = z.object({
+  /**
+   * The new entry's own id, chosen by the app, so that sending it again (no
+   * answer came, or it waited on the device for a connection) gives back
+   * the first one instead of a second.
+   */
+  id: z.uuid().optional(),
   content: writtenContentSchema(20000),
   parentReplyId: z.uuid().nullable().optional(),
   replyToReplyId: z.uuid().nullable().optional(),

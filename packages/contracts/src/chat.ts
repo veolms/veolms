@@ -665,6 +665,8 @@ export const chatSendMessageRequestSchema = z
       .array(z.uuid())
       .max(CHAT_MAX_ATTACHMENTS_PER_MESSAGE)
       .optional(),
+    /** To the Veo Agent only: the page the person was on before the chat. */
+    fromPage: z.string().max(500).optional(),
   })
   .refine(
     (value) => value.body.length > 0 || (value.attachmentIds?.length ?? 0) > 0,

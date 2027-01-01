@@ -183,6 +183,8 @@ export interface ChatUploadTable {
   status: Generated<"pending" | "ready" | "waiting" | "attached">;
   /** A forwarded copy: shares another upload's stored file (no new space). */
   is_copy: Generated<boolean>;
+  /** Sent to the Veo Agent: takes none of the sender's storage space. */
+  storage_exempt: Generated<boolean>;
   /**
    * Its message was deleted (kept by a trigger on `chat_messages`), or the
    * file was (`removed_at`): either way it takes no space.

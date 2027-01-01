@@ -95,7 +95,6 @@ function Breakdown({ detail }: { detail: StorageLearnerDetailResponse }) {
   const rows = [
     ["Chats", detail.breakdown.chatBytes],
     ["Discussions and notes", detail.breakdown.discussionBytes],
-    ["Support", detail.breakdown.supportBytes],
   ] as const;
   return (
     <dl className="m-0 mt-3 grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-1 text-[0.8rem]">

@@ -10,13 +10,33 @@ import { createHmac } from "node:crypto";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
-import { test } from "node:test";
+import { mock, test } from "node:test";
 import { S3StorageService } from "@veolms/storage";
+import { MASTER_MANIFEST_READ_TIMEOUT_MS } from "./master-manifest-cache.ts";
 import { createMediaService } from "./media.service.ts";
+import { STORYBOARD_READ_TIMEOUT_MS } from "./storyboard-presence-cache.ts";
 
 const JOB_ID = "550e8400-e29b-41d4-a716-446655440000";
 const VIDEO_ID = "550e8400-e29b-41d4-a716-446655440001";
 const PLAYLIST = '<MPD type="static"></MPD>';
+
+// The start gives up a read after some 300 ms. That limit is not tested here,
+// and on a busy machine the first read over a real connection takes longer.
+const READ_LIMITS = [
+  MASTER_MANIFEST_READ_TIMEOUT_MS,
+  STORYBOARD_READ_TIMEOUT_MS,
+];
+const realSetTimeout = globalThis.setTimeout;
+mock.method(globalThis, "setTimeout", ((
+  run: () => void,
+  ms = 0,
+  ...values: []
+) =>
+  realSetTimeout(
+    run,
+    READ_LIMITS.includes(ms) ? 30_000 : ms,
+    ...values,
+  )) as typeof setTimeout);
 
 type Row = Record<string, unknown>;
 

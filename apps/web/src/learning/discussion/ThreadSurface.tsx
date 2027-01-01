@@ -1,4 +1,5 @@
 import React, {
+  Fragment,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -1108,13 +1109,19 @@ export function ThreadSurface({
   const linkedEntry = linkedThreadId
     ? entries.find((entry) => getServerEntityId(entry) === linkedThreadId)
     : undefined;
-  const discussionLoadingWithLinkedEntry = linkedEntry ? (
+  // So does what the learner wrote here and the server does not have yet;
+  // it also stays above the message when the list could not be loaded.
+  const notSentEntries = entries.filter((entry) => !getServerEntityId(entry));
+  const onlyNotSent = notSentEntries.length === entries.length;
+  const notSentContent = notSentEntries.map((entry) => (
+    <Fragment key={getClientEntityId(entry)}>{renderEntry(entry)}</Fragment>
+  ));
+  const discussionLoadingWithLinkedEntry = (
     <>
-      {renderEntry(linkedEntry)}
+      {linkedEntry && renderEntry(linkedEntry)}
+      {notSentContent}
       {discussionLoadingContent}
     </>
-  ) : (
-    discussionLoadingContent
   );
 
   const discussionContent = isInteractionCapabilitiesLoading ? (
@@ -1132,26 +1139,32 @@ export function ThreadSurface({
     discussionLoadingWithLinkedEntry
   ) : // A failed list keeps its message while it is asked for again (see
   // `LoadError`), so it is checked before the loading state.
-  entryFilter === "note" && isNotesError && entries.length === 0 ? (
-    <LoadError
-      subject="your notes"
-      testId="learning-notes-error"
-      offlineTitle={online ? undefined : "Notes need the internet"}
-      onRetry={onRetryNotes}
-      retrying={isNotesLoading}
-    />
-  ) : entryFilter === "note" && isNotesLoading && entries.length === 0 ? (
-    discussionLoadingContent
-  ) : entryFilter !== "note" && isThreadsError && entries.length === 0 ? (
-    <LoadError
-      subject="the discussion"
-      testId="learning-threads-error"
-      offlineTitle={online ? undefined : "Comments need the internet"}
-      onRetry={onRetryThreads}
-      retrying={isThreadsLoading}
-    />
-  ) : entryFilter !== "note" && isThreadsLoading && entries.length === 0 ? (
-    discussionLoadingContent
+  entryFilter === "note" && isNotesError && onlyNotSent ? (
+    <>
+      {notSentContent}
+      <LoadError
+        subject="your notes"
+        testId="learning-notes-error"
+        offlineTitle={online ? undefined : "Notes need the internet"}
+        onRetry={onRetryNotes}
+        retrying={isNotesLoading}
+      />
+    </>
+  ) : entryFilter === "note" && isNotesLoading && onlyNotSent ? (
+    discussionLoadingWithLinkedEntry
+  ) : entryFilter !== "note" && isThreadsError && onlyNotSent ? (
+    <>
+      {notSentContent}
+      <LoadError
+        subject="the discussion"
+        testId="learning-threads-error"
+        offlineTitle={online ? undefined : "Comments need the internet"}
+        onRetry={onRetryThreads}
+        retrying={isThreadsLoading}
+      />
+    </>
+  ) : entryFilter !== "note" && isThreadsLoading && onlyNotSent ? (
+    discussionLoadingWithLinkedEntry
   ) : (
     <>
       <DiscussionVirtualFeed
@@ -1212,7 +1225,9 @@ export function ThreadSurface({
           {!online &&
           entryFilter === "all" &&
           (capabilities.allowComments || capabilities.allowQa) &&
-          entries.every((entry) => entry.entryKind === "note")
+          entries.every(
+            (entry) => entry.entryKind === "note" || !getServerEntityId(entry),
+          )
             ? "Comments need the internet."
             : "You’ve reached the end."}
         </p>

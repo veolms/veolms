@@ -10,7 +10,7 @@ import { useRef, useState } from "react";
 import { Button } from "../components/Button";
 import { askFirst } from "../shell/askFirst";
 import { TaskMenu } from "../tasks/TaskMenu";
-import { taskFieldClasses } from "../tasks/taskStyles";
+import { taskFieldClasses } from "../tasks/taskPageStyles";
 import { ThemedSelect } from "../ThemedSelect";
 import { DayAndStart } from "./DayAndStart";
 import {

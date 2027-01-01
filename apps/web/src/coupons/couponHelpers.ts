@@ -11,7 +11,7 @@ export const surfaceClass = `${elevatedCardClasses} overflow-hidden text-(--text
 export const clearGreyClass =
   "text-[color-mix(in_srgb,var(--muted)_55%,var(--text))]";
 
-export { inputClass } from "../components/formStyles";
+export { lightInputClass as inputClass } from "../components/formStyles";
 
 /** The server filters and counts by the same rule (`hasCouponStatus`). */
 export function getCouponStatus(

@@ -13,7 +13,7 @@ import {
   taskLabelClasses,
   taskQuietClasses,
   taskSendClasses,
-} from "./taskStyles";
+} from "./taskPageStyles";
 
 export type ForwardTask = Pick<TaskSummary, "id" | "assignee">;
 

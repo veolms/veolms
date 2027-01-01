@@ -5,7 +5,8 @@ import type {
   preValidationHookHandler,
 } from "fastify";
 import { config } from "../config.ts";
-import { httpError } from "../lib/errors.ts";
+import { CHAT_ACCOUNT_HEADER, CHAT_OTHER_ACCOUNT } from "@veolms/contracts";
+import { AppError, httpError } from "../lib/errors.ts";
 import {
   isStaffAccount,
   sessionNeedsMfaChallenge,
@@ -191,6 +192,16 @@ export function createAuthMiddleware(
 
     request.user = authenticated.user;
     request.session = authenticated.session;
+
+    // Done by someone who was signed in here before (see the header).
+    const account = request.headers[CHAT_ACCOUNT_HEADER];
+    if (account && account !== authenticated.user.id) {
+      throw new AppError(
+        409,
+        CHAT_OTHER_ACCOUNT,
+        "Another account is signed in now. Reload the page.",
+      );
+    }
   }
 
   async function requireAuthenticated(

@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { orderFilterModeSchema } from "./commerce/order-filters.ts";
+import { taskStatusSchema } from "./tasks.ts";
 
 /**
  * Support: "Report a problem" and "Send feedback" from Help and feedback,
@@ -145,6 +146,8 @@ export type CreateSupportTicketRequest = z.input<
 export const createSupportTicketResponseSchema = z.strictObject({
   id: z.uuid(),
   number: z.number().int(),
+  /** Files that were no longer there, so did not go with it. */
+  leftOutAttachmentIds: z.array(z.uuid()).optional(),
 });
 export type CreateSupportTicketResponse = z.infer<
   typeof createSupportTicketResponseSchema
@@ -303,6 +306,7 @@ export const supportEventTypes = [
   "note_pinned",
   "note_unpinned",
   "note_deleted",
+  "developer_task_made",
 ] as const;
 export const supportEventTypeSchema = z.enum(supportEventTypes);
 export type SupportEventType = z.infer<typeof supportEventTypeSchema>;
@@ -338,6 +342,15 @@ export const supportTeamResponseSchema = z.strictObject({
 });
 export type SupportTeamResponse = z.infer<typeof supportTeamResponseSchema>;
 
+/** The developer task made from a ticket. */
+export const supportDeveloperTaskSchema = z.strictObject({
+  status: taskStatusSchema,
+  /** Null for who may not open the task: they only see that there is one. */
+  title: z.string().nullable(),
+  path: z.string().nullable(),
+});
+export type SupportDeveloperTask = z.infer<typeof supportDeveloperTaskSchema>;
+
 /** What only the team sees about a ticket. */
 export const supportTicketStaffSchema = z.strictObject({
   assignee: supportPersonSchema.nullable(),
@@ -354,6 +367,8 @@ export const supportTicketStaffSchema = z.strictObject({
   repeats: z
     .array(z.strictObject({ id: z.uuid(), number: z.number().int() }))
     .optional(),
+  /** Null: none was made. Left out by a server that cannot make one. */
+  developerTask: supportDeveloperTaskSchema.nullable().optional(),
 });
 export type SupportTicketStaff = z.infer<typeof supportTicketStaffSchema>;
 
@@ -524,16 +539,20 @@ export const supportUnreadResponseSchema = z.strictObject({
 export type SupportUnreadResponse = z.infer<typeof supportUnreadResponseSchema>;
 
 /**
- * Auto-assign: who new tickets of each category go to. A category with
- * nobody goes to anyone on the support team who is free.
+ * Auto-assign: who new tickets of each category go to. Its backup takes them
+ * while none of its people can (away, or no longer on the support team). With
+ * nobody set, or nobody there, a ticket stays unassigned.
  */
 export const supportRoutesResponseSchema = z.strictObject({
   routes: z.array(
     z.strictObject({
       category: supportTicketCategorySchema,
       userIds: z.array(z.uuid()),
+      backupId: z.uuid().optional(),
     }),
   ),
+  /** Who is away; left out when nobody is. */
+  awayIds: z.array(z.uuid()).optional(),
 });
 export type SupportRoutesResponse = z.infer<typeof supportRoutesResponseSchema>;
 
@@ -541,10 +560,26 @@ export const supportRouteParamsSchema = z.object({
   category: supportTicketCategorySchema,
 });
 
-/** An empty list clears the category. */
+/** An empty list clears the category; without `backupId` that one stays. */
 export const updateSupportRouteRequestSchema = z.strictObject({
   userIds: z.array(z.uuid()).max(20),
+  backupId: z.uuid().nullable().optional(),
+  /** Who was set when this was picked: refused when it changed meanwhile. */
+  seen: z
+    .strictObject({
+      userIds: z.array(z.uuid()).max(20),
+      backupId: z.uuid().nullable(),
+    })
+    .optional(),
 });
 export type UpdateSupportRouteRequest = z.infer<
   typeof updateSupportRouteRequestSchema
+>;
+
+export const supportAwayParamsSchema = z.object({ userId: z.uuid() });
+export const updateSupportAwayRequestSchema = z.strictObject({
+  away: z.boolean(),
+});
+export type UpdateSupportAwayRequest = z.infer<
+  typeof updateSupportAwayRequestSchema
 >;

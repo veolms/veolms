@@ -16,7 +16,15 @@ import {
   resolveChatMediaBudget,
   type ChatMediaUsage,
 } from "../lib/chatMediaCache";
+import { isAppleTouch } from "../lib/appleTouch";
+import { queryClient } from "../lib/query-client";
 import { useWebContributions } from "../lib/web-contributions";
+import {
+  clearSavedPages,
+  getSavedPagesSize,
+} from "../services/offlinePageCopies";
+import { useUnsentCount } from "../services/unsent";
+import { useAuthStore } from "../store/auth.store";
 
 export function formatStorageSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -49,7 +57,7 @@ function StorageRow({
       <span className="settings-learning-toggle-row__copy">
         <strong>
           {label}
-          <span className="ml-2 font-semibold text-(--text-secondary) tabular-nums">
+          <span className="ml-2 font-semibold whitespace-nowrap text-(--text-secondary) tabular-nums">
             {size === null ? "…" : formatStorageSize(size)}
           </span>
         </strong>
@@ -90,10 +98,15 @@ function chatMediaDetails(
   return parts.length > 0 ? parts.join(" · ") : undefined;
 }
 
+/** Safari on an iPhone or iPad, not the app opened from the Home Screen. */
+const mayBeEmptiedByBrowser = () =>
+  isAppleTouch() && !window.matchMedia("(display-mode: standalone)").matches;
+
 /**
  * What this device keeps: lesson video, seek previews, chat photos and
- * videos, and whatever plugins add (downloads). Clearing here leaves
- * downloads alone, unlike clearing the site's data in the browser.
+ * videos, pages to open without the internet, and whatever plugins add (downloads). Clearing here leaves
+ * downloads and what is not sent yet alone, unlike clearing the site's data
+ * in the browser.
  */
 export function StorageSettingsCard() {
   const [videoBytes, setVideoBytes] = useState<number | null>(null);
@@ -101,6 +114,9 @@ export function StorageSettingsCard() {
   const [budget, setBudget] = useState<number | null>(null);
   const [chatMedia, setChatMedia] = useState<ChatMediaUsage | null>(null);
   const [chatBudget, setChatBudget] = useState<number | null>(null);
+  const [pagesBytes, setPagesBytes] = useState<number | null>(null);
+  const userId = useAuthStore((state) => state.user?.id);
+  const unsent = useUnsentCount();
   const contributions = useWebContributions();
   const rows = (contributions.settingsRows ?? []).filter(
     (row) => row.section === "storage",
@@ -110,7 +126,8 @@ export function StorageSettingsCard() {
     void getSegmentCacheUsage().then((usage) => setVideoBytes(usage.bytes));
     setPreviewBytes(getPreviewChunkCacheUsage().bytes);
     void getChatMediaUsage().then(setChatMedia);
-  }, []);
+    if (userId) void getSavedPagesSize(userId).then(setPagesBytes);
+  }, [userId]);
 
   useEffect(() => {
     refresh();
@@ -165,10 +182,38 @@ export function StorageSettingsCard() {
             refresh();
           }}
         />
+        {userId && pagesBytes !== null ? (
+          <StorageRow
+            label="Saved pages"
+            size={pagesBytes}
+            note="Pages you opened, kept so they open without internet. After clearing, each is kept again when you next open it online."
+            onClear={async () => {
+              await clearSavedPages(queryClient, userId);
+              refresh();
+            }}
+          />
+        ) : null}
         {rows.map(({ id, component: Row }) => (
           <Row key={id} />
         ))}
       </div>
+      {unsent > 0 ? (
+        <p className="m-0 mt-3 text-xs leading-5 text-(--text-secondary)">
+          <strong className="text-(--text)">
+            {unsent === 1
+              ? "1 thing you did here is not sent yet."
+              : `${unsent} things you did here are not sent yet.`}
+          </strong>{" "}
+          Clearing here does not delete {unsent === 1 ? "it" : "them"}.
+        </p>
+      ) : null}
+      {mayBeEmptiedByBrowser() ? (
+        <p className="m-0 mt-3 text-xs leading-5 text-(--text-secondary)">
+          The browser may delete everything kept here after 7 days without a
+          visit. To avoid that, tap Share, then Add to Home Screen, and open the
+          app from there.
+        </p>
+      ) : null}
     </section>
   );
 }

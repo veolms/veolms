@@ -2926,7 +2926,9 @@ export function DiscussionsWorkspace({
       <div className="discussion-hub__filter-toolbar" data-filter-bar="">
         <DiscussionListCount
           tab={activeTab}
-          total={isWorkspacePending || isLoadingError ? undefined : listTotal}
+          total={
+            isWorkspacePending ? undefined : isLoadingError ? null : listTotal
+          }
           page={currentPage}
           perPage={perPage}
           search={effectiveSearch}

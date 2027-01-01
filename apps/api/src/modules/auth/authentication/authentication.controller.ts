@@ -67,6 +67,7 @@ export function createAuthController(context: AuthContext) {
       phoneCode,
       username,
       displayName,
+      agreesToWhatsAppOffers,
     } = request.body;
     const { identifier, identifierType } = resolveIdentifier(request.body);
     const existingSessionToken = request.cookies["veolms-session"] ?? null;
@@ -80,6 +81,7 @@ export function createAuthController(context: AuthContext) {
       phoneCode,
       username,
       displayName,
+      agreesToWhatsAppOffers,
       request: {
         ip: request.ip,
         userAgent: request.headers["user-agent"] ?? null,

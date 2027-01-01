@@ -124,6 +124,7 @@ export function createThreadsController({
       }
 
       const thread = await service.createThread(database, {
+        id: body.id,
         userId: user.id,
         roles: user.roles,
         courseId,

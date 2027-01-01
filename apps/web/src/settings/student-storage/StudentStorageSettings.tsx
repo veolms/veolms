@@ -148,8 +148,8 @@ export function StudentStorageSettings({
           <div>
             <h2 className="text-lg font-bold text-(--text)">Student storage</h2>
             <p className="text-sm text-(--muted)">
-              Space each student&apos;s files take: what they send in chats,
-              discussions and support.
+              Space each student&apos;s files take: what they send in chats and
+              discussions. Files sent to support don&apos;t count.
               {defaultLimit !== null
                 ? ` Everyone has ${formatStorageBytes(defaultLimit)} unless you give them more.`
                 : ""}
