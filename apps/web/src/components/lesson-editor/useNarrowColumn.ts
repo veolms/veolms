@@ -12,9 +12,12 @@ export const NARROW_COLUMN_PX = 672;
  * parts list and a settings panel open, a laptop's work column is as narrow
  * as a phone. Use it where the phone layout swaps components (a classes-only
  * change can use `@max-2xl:` on a `@container` instead). Pass `ref` to the
- * element; false until it is measured.
+ * element; false until it is measured. A `below` that is a function is read at
+ * every measure, for a limit that follows the page; pass a stable one.
  */
-export function useNarrowColumn(below = NARROW_COLUMN_PX) {
+export function useNarrowColumn(
+  below: number | (() => number) = NARROW_COLUMN_PX,
+) {
   const [element, ref] = useState<HTMLElement | null>(null);
   const [narrow, setNarrow] = useState(false);
   useLayoutEffect(() => {
@@ -22,7 +25,8 @@ export function useNarrowColumn(below = NARROW_COLUMN_PX) {
     const measure = () => {
       // A part that is not shown (`hidden`) is 0 wide: keep what it was.
       const width = element.clientWidth;
-      if (width) setNarrow(width < below);
+      if (width)
+        setNarrow(width < (typeof below === "function" ? below() : below));
     };
     measure();
     const observer = new ResizeObserver(measure);
