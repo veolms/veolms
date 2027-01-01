@@ -31,11 +31,17 @@ test("a coupon's expiry day is chosen and cleared with the keyboard alone", asyn
     "data-day",
     start.toISOString().slice(0, 10),
   );
+  // The field shortens the month: "9 Mar 2027, 23:59".
+  const day = (await focused.getAttribute("aria-label"))!;
   await page.keyboard.press("Enter");
   await page.keyboard.press("Escape");
   await expect(calendar).toBeHidden();
   await expect(field).toBeFocused();
   await expect(field).not.toHaveAttribute("aria-label", before!);
+  await expect(field).toHaveAttribute(
+    "aria-label",
+    new RegExp(`: ${day.replace(/([A-Z][a-z]{2})[a-z]*/u, "$1[a-z]*")},`, "u"),
+  );
   await expect(page).toHaveURL(/\/coupons\/create/u);
 
   await page.keyboard.press("Tab");

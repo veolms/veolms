@@ -722,7 +722,8 @@ export function CouponForm({
   return (
     <>
       <UnsavedPanelGuard
-        unsaved={unsaved}
+        // A new coupon's suggested values can be saved as they are.
+        unsaved={unsaved || saving}
         allows={() => openingRef.current.finished}
         // Sent already: leaving does not take it back, so no "it is lost".
         {...(saving && {

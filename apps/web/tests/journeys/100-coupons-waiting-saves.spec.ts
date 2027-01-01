@@ -148,28 +148,30 @@ test("a coupon created with the net off is refused, not sent after leaving", asy
   expect(await exists(page, code)).toBe(false);
 });
 
-test("leaving during a save does not promise that the typing is lost", async ({
-  page,
-  academy,
-}) => {
-  await academy.signInAsAdmin();
-  await page.route("**/v1/coupons", async (route) => {
-    if (route.request().method() !== "POST") return route.fallback();
-    await new Promise((done) => setTimeout(done, 4_000));
-    await route.fallback();
+for (const typed of [true, false])
+  test(`leaving during a save of ${typed ? "a typed" : "the suggested"} code does not promise that it is lost`, async ({
+    page,
+    academy,
+  }) => {
+    await academy.signInAsAdmin();
+    await page.route("**/v1/coupons", async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      await new Promise((done) => setTimeout(done, 4_000));
+      await route.fallback();
+    });
+    await page.goto("/coupons");
+    await page
+      .getByRole("button", { name: "Create coupon" })
+      .first()
+      .click({ timeout: 60_000 });
+    const field = page.getByRole("textbox", { name: /Coupon Code/u });
+    if (typed) await field.fill(newCode("SLOW"));
+    await expect(field).not.toHaveValue("");
+    const code = await field.inputValue();
+    await field.press("Enter");
+    await page.getByRole("button", { name: "Close panel" }).click();
+    await expect(page.getByText(/still being saved/u)).toBeVisible();
+    await expect(page.getByText(/they are lost/u)).toHaveCount(0);
+    await page.getByRole("button", { name: "Leave", exact: true }).click();
+    await expect.poll(() => exists(page, code), { timeout: 15_000 }).toBe(true);
   });
-  await page.goto("/coupons");
-  await page
-    .getByRole("button", { name: "Create coupon" })
-    .first()
-    .click({ timeout: 60_000 });
-  const code = newCode("SLOW");
-  const field = page.getByRole("textbox", { name: /Coupon Code/u });
-  await field.fill(code);
-  await field.press("Enter");
-  await page.getByRole("button", { name: "Close panel" }).click();
-  await expect(page.getByText(/still being saved/u)).toBeVisible();
-  await expect(page.getByText(/they are lost/u)).toHaveCount(0);
-  await page.getByRole("button", { name: "Leave", exact: true }).click();
-  await expect.poll(() => exists(page, code), { timeout: 15_000 }).toBe(true);
-});
