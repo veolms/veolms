@@ -11,9 +11,12 @@ import type {
   GatewayRefundDetails,
   NormalizedPaymentEvent,
   GatewayWebhookHeaders,
+  GatewayEmiBank,
+  PaymentEmi,
 } from "@veolms/contracts";
 import { AppError } from "@veolms/api-core";
 import { secureCompare } from "../../utils/secure-compare.ts";
+import { readEmiBanks } from "./razorpay.emi.ts";
 
 export interface RazorpayGatewayConfig {
   keyId: string;
@@ -24,6 +27,15 @@ export interface RazorpayGatewayConfig {
 
 /** Upper bound for any single Razorpay API call. */
 const REQUEST_TIMEOUT_MS = 10_000;
+
+/** The plans only decorate a page, so they are not waited for long. */
+const EMI_TIMEOUT_MS = 4_000;
+const EMI_CACHE_MS = 60 * 60 * 1000;
+/** Per key id: the gateway can differ between requests. */
+const emiCache = new Map<
+  string,
+  { at: number; banks: Promise<GatewayEmiBank[]> }
+>();
 
 /**
  * What a payment in another currency settles for. Razorpay settles in
@@ -164,6 +176,61 @@ export class RazorpayPaymentGateway implements PaymentGateway {
     return (await response.json()) as T;
   }
 
+  /**
+   * Kept for an hour. The promise is what is kept, so one request at a time
+   * goes to Razorpay; a failed one is forgotten.
+   */
+  listEmiPlans(): Promise<GatewayEmiBank[]> {
+    const held = emiCache.get(this.keyId);
+    if (held && Date.now() - held.at < EMI_CACHE_MS) return held.banks;
+    const banks = this.fetchEmiBanks();
+    emiCache.set(this.keyId, { at: Date.now(), banks });
+    banks.catch(() => emiCache.delete(this.keyId));
+    return banks;
+  }
+
+  /** Razorpay wants this one signed with the key id alone, not the secret. */
+  private async fetchEmiBanks(): Promise<GatewayEmiBank[]> {
+    if (!this.keyId) return [];
+    const response = await fetch(`${this.baseUrl}/methods`, {
+      headers: {
+        Authorization: `Basic ${Buffer.from(`${this.keyId}:`).toString("base64")}`,
+      },
+      signal: AbortSignal.timeout(EMI_TIMEOUT_MS),
+    });
+    if (!response.ok) {
+      throw new AppError(
+        response.status,
+        "PAYMENT_GATEWAY_ERROR",
+        "Razorpay did not list its payment methods",
+      );
+    }
+    return readEmiBanks(await response.json());
+  }
+
+  /**
+   * The plan of an EMI payment. Asked apart from the payment itself, and
+   * answering nothing on any failure: it must never stop a payment.
+   */
+  private async emiOf(paymentId: string): Promise<PaymentEmi | undefined> {
+    try {
+      const { emi } = await this.request<{
+        emi?: { issuer?: string; rate?: number; duration?: number } | null;
+      }>(`/payments/${paymentId}?expand[]=emi`, { method: "GET" });
+      if (typeof emi?.duration !== "number" || typeof emi.rate !== "number") {
+        return undefined;
+      }
+      // Here Razorpay gives the rate in hundredths of a percent (1300).
+      return {
+        issuer: emi.issuer ?? null,
+        duration: emi.duration,
+        rate: emi.rate / 100,
+      };
+    } catch {
+      return undefined;
+    }
+  }
+
   async createOrder(
     input: CreateGatewayOrderInput,
   ): Promise<GatewayOrderOutput> {
@@ -248,7 +315,11 @@ export class RazorpayPaymentGateway implements PaymentGateway {
       mappedStatus = "refunded";
     }
 
+    const emi =
+      payment.method === "emi" ? await this.emiOf(payment.id) : undefined;
+
     return {
+      ...(emi ? { emi } : {}),
       gatewayPaymentId: payment.id,
       gatewayOrderId: payment.order_id,
       amount: payment.amount,
