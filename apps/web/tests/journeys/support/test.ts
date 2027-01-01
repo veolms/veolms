@@ -201,6 +201,29 @@ export class Academy {
   }
 
   /**
+   * The caption script publishes lesson N's subtitles (each line is said for
+   * three seconds), and the lesson search has read them.
+   */
+  addSubtitles(
+    course: TestCourse,
+    lessonNumber: number,
+    said: [second: number, text: string][],
+    language = "en",
+  ) {
+    const clock = (seconds: number) =>
+      new Date(seconds * 1000).toISOString().slice(11, 23);
+    const lesson = course.lessons[lessonNumber - 1]!;
+    return callTestServer("POST", "/subtitles", {
+      lessonId: lesson.id,
+      mediaId: lesson.mediaId,
+      language,
+      vtt: `WEBVTT\n\n${said
+        .map(([at, text]) => `${clock(at)} --> ${clock(at + 3)}\n${text}`)
+        .join("\n\n")}\n`,
+    });
+  }
+
+  /**
    * Staff write a quiz with these questions, publish it and attach it to
    * lesson N, with the answers shown after submitting and the options in
    * the order written. Left out, the title
