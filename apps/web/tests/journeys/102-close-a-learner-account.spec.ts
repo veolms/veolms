@@ -96,7 +96,7 @@ test("a learner is deleted only after their username is typed, and is gone", asy
   await expectNotListed(admin.page, learner);
   await admin.page.goto(`/students/${learner.username}`);
   await expect(
-    admin.page.getByText("This student could not be loaded."),
+    admin.page.getByText("This student does not exist."),
   ).toBeVisible();
   await admin.context.close();
 });
