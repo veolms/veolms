@@ -41,7 +41,7 @@ const pressId = (event: Event): string => {
 
 const holdBack = (event: Event) => {
   event.stopImmediatePropagation();
-  if (event.cancelable) event.preventDefault();
+  if (event.cancelable && event.type !== "touchstart") event.preventDefault();
 };
 
 const handle = (event: Event) => {
@@ -127,7 +127,10 @@ const holdBackScroll = (event: Event) => holdBack(event);
 
 export function installScreenLockGuard(): void {
   for (const type of [...STARTS, ...MOVES, ...ENDS, ...CLICKS, ...KEYS]) {
-    window.addEventListener(type, handle, { capture: true, passive: false });
+    // Every page has these, and a scroll waits for a `touchstart` that may
+    // still be cancelled. While locked, `touchmove` below ends the scroll.
+    const passive = type === "touchstart";
+    window.addEventListener(type, handle, { capture: true, passive });
   }
 }
 
